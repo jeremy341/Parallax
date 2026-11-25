@@ -7,7 +7,7 @@ const cv = document.getElementById("art");
 const ctx = cv.getContext("2d");
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-const FACE = "400 {size}px 'Archivo Black', 'Arial Black', Impact, sans-serif";
+const FACE = "400 {size}px 'Arial Black', 'Archivo Black', Impact, sans-serif";
 const RAMP = " .:-=+*#%@";
 const NEAR = 180;           // px: how close the pointer must be to the word to steer the views
 const SPLIT = 36;           // px: how far apart the two views get at the extremes
