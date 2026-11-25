@@ -1,4 +1,4 @@
-// The hero: the word "Parallax" drawn in shade blocks, twice: the machine's view and the person's view.
+// The hero: the word "Parallax" drawn in crosses, twice: the machine's view and the person's view.
 // Dark theme: the views are light, they add up, and where they agree they make white.
 // Light theme: the views are inks, they multiply on paper, and where they agree they overprint to deep blue.
 // The viewpoint follows the pointer only when it is over or near the word; otherwise it drifts slowly.
@@ -14,9 +14,8 @@ const NEAR = 180;           // px: how close the pointer must be to the word to 
 const SPLIT = 34;           // px: how far apart the two views get at the extremes
 const MAX_WORD = 1200;      // px
 
-// The word is drawn in shade blocks (the light, medium, dark and full block of a terminal), as filled rectangles with four levels of
-// opacity, so it looks the same on every system and does not depend on a font having the block characters.
-const LEVELS = [0.28, 0.52, 0.76, 1];
+// The word is drawn with crosses: a character ramp from empty to dense.
+const RAMP = " ·+xX#";
 
 let W = 0, H = 0, dpr = 1, CW = 6, CH = 10;
 let cells = [], box = [0, 0, 0, 0];
@@ -70,8 +69,8 @@ function build() {
   let bx0 = 1e9, bx1 = 0, by0 = 1e9, by1 = 0;
   for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
     const v = Math.pow(d[(y * cols + x) * 4] / 255, 1.25);
-    if (v <= 0.09) continue;
-    cells.push([x * CW, y * CH, Math.min(3, Math.floor(v * 3.99))]);
+    if (v <= 0.07) continue;
+    cells.push([x * CW, y * CH, RAMP[Math.min(RAMP.length - 1, Math.floor(v * (RAMP.length - 0.01)))]]);
     bx0 = Math.min(bx0, x * CW); bx1 = Math.max(bx1, x * CW + CW);
     by0 = Math.min(by0, y * CH); by1 = Math.max(by1, y * CH + CH);
   }
@@ -90,16 +89,11 @@ function draw() {
   const dx = sh * SPLIT * (1 - snap);
 
   ctx.globalCompositeOperation = colors.dark ? "lighter" : "multiply";
-  const paint = (color, shift) => {
-    ctx.fillStyle = color;
-    for (let lv = 0; lv < 4; lv++) {
-      ctx.globalAlpha = LEVELS[lv];
-      for (const c of cells) if (c[2] === lv) ctx.fillRect(c[0] + shift, c[1], CW, CH);
-    }
-    ctx.globalAlpha = 1;
-  };
-  paint(colors.a, -Math.round(dx / 2));
-  paint(colors.b, Math.round(dx / 2));
+  ctx.font = `500 ${CW * 1.55}px 'Geist Mono', Consolas, monospace`;
+  ctx.fillStyle = colors.a;
+  for (const c of cells) ctx.fillText(c[2], c[0] - dx / 2, c[1]);
+  ctx.fillStyle = colors.b;
+  for (const c of cells) ctx.fillText(c[2], c[0] + dx / 2, c[1]);
   ctx.globalCompositeOperation = "source-over";
 }
 

@@ -1,15 +1,16 @@
 ---
 import session from "../data/session.json";
 import SessionStrip from "./SessionStrip.astro";
+import Trust from "./Trust.astro";
 const m = Math.round(session.spanSeconds / 60);
 const clock = `${Math.floor(m / 60)} h ${m % 60} min`;
 const rows = [
   ["Two views of the same hour", "One view is what the machine saw: input, the focused window, when an AI agent started and replied. The other is what the person did. Where they agree, the time is attended. Where they don't, we say so instead of averaging them."],
   ["A range, never a score", "Every claim is a lower bound, an upper bound and an amount of unknown time. There is no single number for effort, because nothing here can measure effort."],
-  ["What it stores", "Timestamps, counts and window classes. No prompts, code, keystrokes or screenshots. Everything stays on your device unless you choose to send a claim."],
   ["What it doesn't do", "It does not use an AI model to judge your work, and it does not claim to know whether time was well spent. Those need evidence and a human."],
 ];
 ---
+<div class="after">
 <section class="read" id="method">
   <h2>One session, three different hour counts.</h2>
   <p class="lede">Most trackers pick one number and call it your time. Here is a real session, the one that designed this page. Parallax keeps all three in view, and marks the stretches where it can't tell.</p>
@@ -21,11 +22,14 @@ const rows = [
   </div>
 </section>
 
-<section class="read rows" id="privacy">
+<section class="read rows" id="principles">
   {rows.map(([h, p]) => <div class="row"><h3>{h}</h3><p>{p}</p></div>)}
 </section>
+
+<Trust />
 
 <footer id="source">
   <span>Free software, AGPL-3.0. Built on Kairos. Made for Hack Club.</span>
   <span>Nothing leaves your machine unless you send it.</span>
 </footer>
+</div>
