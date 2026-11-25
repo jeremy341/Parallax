@@ -1,0 +1,11 @@
+[Unit]
+Description=Parallax focus time tracker
+
+[Service]
+ExecStart=%h/.cargo/bin/parallaxd
+Restart=on-failure
+RestartSec=5
+RestartForceExitStatus=75
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,6 @@
+{
+  "uuid": "parallax-focus@parallax.example",
+  "name": "Parallax focus",
+  "description": "Lets the Parallax desktop app see which window has focus.",
+  "shell-version": ["40", "41", "42", "43", "44"]
+}
