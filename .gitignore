@@ -29,3 +29,8 @@ RESEARCH_INDEX.md
 SIGNAL_RESEARCH.md
 STRATEGY.md
 prior-draft/
+
+# Astro site
+site/node_modules/
+site/dist/
+site/.astro/
