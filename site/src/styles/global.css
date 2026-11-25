@@ -9,7 +9,7 @@
   --line: #242838;
   --fg: #e9eaf2;
   --fg2: #a2a6ba;
-  --fg3: #6c7088;
+  --fg3: #8a8ea6;
   --cy: #19d9ff;
   --mg: #ff2d95;
   --red: #d92f26;
@@ -32,14 +32,17 @@ a { color: inherit; }
 .bar nav { display: flex; gap: 24px; color: var(--fg2); }
 .bar nav a { text-decoration: none; }
 .bar nav a:hover, .bar nav a:focus-visible { color: var(--fg); }
-.cta { position: absolute; left: 0; right: 0; bottom: 15vh; display: grid; justify-items: center; gap: 20px; z-index: 2; pointer-events: none; }
-.cta p { margin: 0; font: 400 15px/1.5 var(--mono); text-align: center; max-width: 46ch; padding: 0 24px; }
-.btn { pointer-events: auto; font: 500 13px var(--mono); letter-spacing: .02em; background: var(--red); color: #fff; text-decoration: none; padding: 13px 26px; border-radius: 2px; }
+.cta { position: absolute; left: 0; right: 0; bottom: 15vh; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 20px; padding: 0 16px; z-index: 2; pointer-events: none; }
+.cta p { margin: 0; font: 400 clamp(15px, 1.5vw, 19px)/1.5 var(--mono); text-align: center; max-width: 40ch; }
+.btns { display: flex; gap: 12px; pointer-events: auto; }
+.btn { pointer-events: auto; display: inline-flex; align-items: center; justify-content: center; width: 200px; height: 48px; font: 500 13px var(--mono); letter-spacing: .02em; background: var(--red); color: #fff; text-decoration: none; border: 1px solid var(--red); border-radius: 2px; }
+.btn.ghost { background: transparent; color: var(--fg); border-color: #3a3f56; }
+.btn.ghost:hover, .btn.ghost:focus-visible { border-color: var(--fg); background: transparent; }
 .btn:hover, .btn:focus-visible { background: var(--red-hi); }
-.hint { position: absolute; left: 0; right: 0; bottom: 22px; text-align: center; font: 400 11.5px var(--mono); color: var(--fg3); z-index: 2; letter-spacing: .03em; }
+.hint { position: absolute; left: 0; right: 0; bottom: 22px; padding: 0 16px; text-align: center; font: 400 11.5px var(--mono); color: var(--fg3); z-index: 2; letter-spacing: .03em; }
 
 /* reading sections */
-section.read { max-width: 1180px; margin: 0 auto; padding: 120px 28px 40px; }
+section.read { max-width: 1180px; margin: 0 auto; padding: 96px 28px 24px; }
 .read h2 { font: 500 clamp(28px, 3.6vw, 44px)/1.1 var(--sans); letter-spacing: -.03em; margin: 0 0 20px; max-width: 18ch; }
 .read .lede { color: var(--fg2); max-width: 58ch; font-size: 17px; line-height: 1.6; margin: 0 0 56px; }
 .ledger { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line); }
@@ -50,12 +53,22 @@ section.read { max-width: 1180px; margin: 0 auto; padding: 120px 28px 40px; }
 .ledger .a b { color: var(--fg); } .ledger .b b { color: var(--cy); } .ledger .c b { color: var(--mg); }
 .ledger span { display: block; margin-top: 14px; font-size: 14px; line-height: 1.5; color: var(--fg2); max-width: 30ch; }
 .ledger i { font-style: normal; color: var(--fg3); }
-.rows { padding-top: 40px; }
+.rows { padding-top: 56px; }
+.strip { margin: 0 0 56px; }
+.strip svg { display: block; width: 100%; height: auto; }
+.strip figcaption { margin-top: 12px; font: 400 12px/1.5 var(--mono); color: var(--fg3); max-width: 80ch; }
+.strip .ink { fill: var(--cy); } .strip .msg { fill: var(--mg); } .strip .ax { fill: var(--fg3); font: 400 24px var(--mono); }
 .row { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 40px; padding: 28px 0; border-top: 1px solid var(--line); }
 .row h3 { margin: 0; font: 500 15px var(--mono); letter-spacing: -.01em; }
 .row p { margin: 0; color: var(--fg2); font-size: 16px; line-height: 1.6; max-width: 60ch; }
 footer { max-width: 1180px; margin: 80px auto 0; padding: 22px 28px 30px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; font: 400 12px var(--mono); color: var(--fg3); }
 
+@media (hover: none) { .hint .hov { display: none; } }
+@media (max-width: 520px) {
+  .cta { bottom: 9vh; }
+  .btns { width: 100%; max-width: 340px; }
+  .btn { width: auto; flex: 1; }
+}
 @media (max-width: 760px) {
   .bar nav a:not(:last-child) { display: none; }
   .ledger { grid-template-columns: 1fr; }

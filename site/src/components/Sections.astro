@@ -1,5 +1,6 @@
 ---
 import session from "../data/session.json";
+import SessionStrip from "./SessionStrip.astro";
 const m = Math.round(session.spanSeconds / 60);
 const clock = `${Math.floor(m / 60)} h ${m % 60} min`;
 const rows = [
@@ -12,6 +13,7 @@ const rows = [
 <section class="read" id="method">
   <h2>One session, three different hour counts.</h2>
   <p class="lede">Most trackers pick one number and call it your time. Here is a real session, the one that designed this page. Parallax keeps all three in view, and marks the stretches where it can't tell.</p>
+  <SessionStrip />
   <div class="ledger">
     <div class="a"><b>{clock}</b><span>On the clock, first event to last.</span></div>
     <div class="b"><b>{session.agentActiveMinutes} min</b><span>Minutes with at least one agent event. <i>A proxy: a long build counts as two events.</i></span></div>

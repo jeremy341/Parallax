@@ -22,19 +22,25 @@ function build() {
   dpr = Math.min(window.devicePixelRatio || 1, 2);
   W = hero.clientWidth; H = hero.clientHeight;
   cv.width = W * dpr; cv.height = H * dpr;
-  CW = Math.max(5, Math.round(W / 200)); CH = Math.round(CW * 1.65);
+  const narrow = W < 700;                       // phones: the word is set on two lines so it can be bigger
+  CW = Math.max(4, Math.round(W / (narrow ? 92 : 230))); CH = Math.round(CW * 1.65);
   const cols = Math.floor(W / CW), rows = Math.floor(H / CH);
 
   // the word in real pixels, softened, then averaged down to one value per character cell
   const big = document.createElement("canvas"); big.width = W; big.height = H;
   const g = big.getContext("2d");
+  const track = (px) => { g.letterSpacing = `${px * 0.055}px`; };   // open the letters up so "ll" and "ax" do not fuse
+  const lines = narrow ? ["Par", "all", "ax"] : ["Parallax"];
   let fs = 200;
-  g.font = faceSpec(fs);
-  fs = fs * (W * 0.8) / g.measureText("Parallax").width;
-  g.font = faceSpec(fs);
+  g.font = faceSpec(fs); track(fs);
+  const widest = Math.max(...lines.map((l) => g.measureText(l).width));
+  fs = fs * (W * (narrow ? 0.88 : 0.8)) / widest;
+  if (narrow) fs = Math.min(fs, H * 0.165);
+  g.font = faceSpec(fs); track(fs);
   g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillStyle = "#fff";
-  g.filter = `blur(${CW * 0.45}px)`;
-  g.fillText("Parallax", W / 2, H * 0.44 + fs * 0.35);
+  g.filter = `blur(${CW * (narrow ? 0.2 : 0.45)}px)`;
+  const lh = fs * 0.95;
+  lines.forEach((l, i) => g.fillText(l, W / 2, H * (narrow ? 0.38 : 0.44) + fs * 0.35 - (lh * (lines.length - 1)) / 2 + i * lh));
   const mk = document.createElement("canvas"); mk.width = cols; mk.height = rows;
   const g2 = mk.getContext("2d", { willReadFrequently: true });
   g2.imageSmoothingEnabled = true; g2.imageSmoothingQuality = "high";
@@ -86,7 +92,7 @@ function draw() {
 
 function frame(t) {
   const dt = t - last; last = t;
-  idle = 0.5 * Math.sin(t / 2600);
+  idle = 0.22 * Math.sin(t / 2600);
   inf += (Math.max(0, 1 - distToWord() / NEAR) - inf) * 0.12;
   if (snapT > 0) { snapT -= dt; snap = snapT > 0 ? Math.sin(Math.min(1, snapT / 900) * Math.PI) : 0; }
   draw(); requestAnimationFrame(frame);
