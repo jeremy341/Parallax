@@ -1,0 +1,31 @@
+# build output and logs
+target/
+*.log
+
+# held back from the public repo until the owner decides (contain Slack workspace content)
+SLACK_RESEARCH.md
+PARALLAX_RESEARCH_HANDOFF_V5.md
+
+# stale partial prototype from interrupted builders
+prototype/
+
+# site mockups: keep only the current page; the rest are scratch, screenshots or derived from a private session log
+site-mockup/*
+!site-mockup/site-v3.template.html
+!site-mockup/site-v3.html
+
+# local research clones
+parallax-research-clones/
+
+# research notes that quote named people from Hack Club Slack: local only unless the owner decides otherwise
+ARCHITECTURE_DECISION.md
+ARCHITECTURE_OPTIONS.md
+COMPETITOR_ANALYSIS.md
+EXPERIMENTAL_DESIGN.md
+OPEN_QUESTIONS.md
+PRODUCTIVE_STRUGGLE.md
+REQUIREMENTS.md
+RESEARCH_INDEX.md
+SIGNAL_RESEARCH.md
+STRATEGY.md
+prior-draft/
