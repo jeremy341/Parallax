@@ -18,17 +18,20 @@ The hero draws the word twice, once per view. Moving the pointer near the word c
 2. **Real data only.** Every number and chart on the site comes from a real log. Charts use step lines for binned counts. Unknown time is its own mark (hatching) and is never counted.
 3. **Hard edges.** Radius 2px, 1px hairlines.
 4. **Left-aligned reading.** The hero copy aligns to the word's left edge. Text blocks stay under 60 characters wide.
-5. **Mono is for data.** Geist Mono is for numbers, tiny labels and the nav. Sentences are Geist.
+5. **Pixel type throughout.** Pixelify Sans for sentences and numbers, Silkscreen only for tiny labels. Geist Mono remains only inside the hero canvas.
 
 ## Type
 
+Pixel fonts, to match the dithered edge and the character art.
+
 | Role | Face | Size |
 |---|---|---|
-| Hero word | Archivo Black (drawn from characters on a canvas) | fits 80% of width, max 1040px |
-| Headings, body, buttons | Geist 400/500 | 16 / 18 body, 28 to 40 headings |
-| Numbers, labels, nav | Geist Mono 400/500 | 12 labels, 30 to 52 ledger numbers |
+| Hero word | Archivo Black as the mask, drawn from crosses on a canvas | fits 80% of width, max 1200px |
+| Headings, body, buttons, numbers | Pixelify Sans 400/500/600 | 16 to 28 body and buttons, 30 to 60 headings and ledger numbers |
+| Tiny labels (nav, captions, hints, footer) | Silkscreen 400 | 12 |
+| Data in the app (charts) | the same tokens, so pixel too | |
 
-All fonts are self-hosted from npm (`@fontsource/*`). Arial Black is only a fallback. It is installed on Windows, not on Mac or Linux.
+All fonts are self-hosted from npm (`@fontsource/*`). Pixel fonts take no negative letter-spacing and need a larger size than a normal sans for the same legibility.
 
 ## Tokens (see tokens.css)
 
@@ -39,7 +42,7 @@ All fonts are self-hosted from npm (`@fontsource/*`). Arial Black is only a fall
 
 ## Components
 
-- **Button** (`.btn`, `.btn.ghost`): 184px by 46px, one filled red, one outlined. Same width. On phones they split the row.
+- **Button** (`.btn`): 220px by 50px, filled red. One button per hero: the source link lives in the nav.
 - **Link** (`.link`): small mono text, used in the bar and the theme toggle.
 - **Ledger** (`.ledger`): three numbers separated by hairlines. Colour of the number says which view it counts.
 - **Rows** (`.row`): label left, text right, hairline between.

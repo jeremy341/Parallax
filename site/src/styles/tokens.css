@@ -8,7 +8,8 @@
 
 :root {
   /* type */
-  --font-sans: "Geist", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Pixelify Sans", "Geist", system-ui, sans-serif;   /* body, headings, buttons */
+  --font-label: "Silkscreen", "Geist Mono", ui-monospace, monospace;   /* tiny labels: nav, captions, hints */
   --font-mono: "Geist Mono", ui-monospace, Consolas, monospace;
   --font-display: "Archivo Black", "Arial Black", Impact, sans-serif;
   --text-xs: 12px;
