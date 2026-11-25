@@ -6,7 +6,7 @@
 <title>Parallax</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Rubik+Mono+One&family=Press+Start+2P&family=DM+Serif+Display&family=Unbounded:wght@900&family=Bungee&family=Bowlby+One&display=swap" rel="stylesheet">
 <style>
 :root{
   --bg:#0b0c12; --bg2:#10121b; --line:#242838; --fg:#e9eaf2; --fg2:#a2a6ba; --fg3:#6c7088;
@@ -27,8 +27,8 @@ a{color:inherit}
 .bar nav a:hover{color:var(--fg)}
 .cta{position:absolute;left:0;right:0;bottom:15vh;display:grid;justify-items:center;gap:20px;z-index:2;pointer-events:none}
 .cta p{margin:0;font:400 15px/1.5 var(--mono);color:var(--fg);text-align:center;max-width:46ch;padding:0 24px}
-.btn{pointer-events:auto;font:500 13px var(--mono);letter-spacing:.02em;background:var(--mg);color:#16030c;text-decoration:none;padding:13px 26px;border-radius:2px}
-.btn:hover{background:#ff5aae}
+.btn{pointer-events:auto;font:500 13px var(--mono);letter-spacing:.02em;background:#d92f26;color:#fff;text-decoration:none;padding:13px 26px;border-radius:2px}
+.btn:hover{background:#ee4a3c}
 .hint{position:absolute;left:0;right:0;bottom:22px;text-align:center;font:400 11.5px var(--mono);color:var(--fg3);z-index:2;letter-spacing:.03em}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 
@@ -96,6 +96,8 @@ footer{max-width:1180px;margin:80px auto 0;padding:22px 28px 30px;border-top:1px
   var hero = document.getElementById("hero"), cv = document.getElementById("art"), ctx = cv.getContext("2d");
   var reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   var W = 0, H = 0, dpr = 1, CW = 11, CH = 18, cells = [], dust = [];
+  var FACES = [["Arial Black", "900", "'Arial Black', 'Segoe UI Black', Impact, sans-serif"], ["Rubik Mono One", "400", "'Rubik Mono One'"], ["Press Start 2P", "400", "'Press Start 2P'"], ["DM Serif Display", "400", "'DM Serif Display', serif"], ["Unbounded", "900", "'Unbounded'"], ["Bungee", "400", "'Bungee'"], ["Bowlby One", "400", "'Bowlby One'"]];
+  var face = Math.max(0, Math.min(FACES.length - 1, parseInt(new URLSearchParams(location.search).get("face") || "3", 10) || 0));
   var RAMP = " .:-=+*#%@";
   var px = 0.5, py = 0.5, mx = -9999, my = -9999, inf = 0, idle = 0, box = [0, 0, 0, 0], off = 0, last = 0, snap = 0, snapT = 0, still = false;
 
@@ -108,10 +110,10 @@ footer{max-width:1180px;margin:80px auto 0;padding:22px 28px 30px;border-top:1px
     // mask: the word in real pixels, then averaged down to one value per cell
     var big = document.createElement("canvas"); big.width = W; big.height = H;
     var g = big.getContext("2d");
-    var face = "'Arial Black', 'Segoe UI Black', Impact, sans-serif", fs = 200;
-    g.font = "900 " + fs + "px " + face;
+    var F = FACES[face], fs = 200;
+    g.font = F[1] + " " + fs + "px " + F[2];
     var w0 = g.measureText("Parallax").width; fs = fs * (W * 0.8) / w0;
-    g.font = "900 " + fs + "px " + face;
+    g.font = F[1] + " " + fs + "px " + F[2];
     g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillStyle = "#fff"; g.filter = "blur(" + (CW * 0.45) + "px)";
     g.fillText("Parallax", W / 2, H * 0.44 + fs * 0.35);
     var mk = document.createElement("canvas"); mk.width = cols; mk.height = rows;
@@ -170,7 +172,9 @@ footer{max-width:1180px;margin:80px auto 0;padding:22px 28px 30px;border-top:1px
   });
   hero.addEventListener("pointerleave", function () { mx = my = -9999; if (reduce) { inf = 0; draw(); } });
   addEventListener("resize", build);
-  build();
+  function setFace(i) { face = (i + FACES.length) % FACES.length; (document.fonts ? document.fonts.load(FACES[face][1] + " 100px " + FACES[face][2], "Parallax") : Promise.resolve()).then(build); }
+  addEventListener("keydown", function (e) { if (e.key === "f") setFace(face + 1); });
+  setFace(face);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(build);
   var q = new URLSearchParams(location.search);
   if (q.has("px")) { px = parseFloat(q.get("px")); inf = 1; draw(); }
