@@ -1,0 +1,82 @@
+/*
+  Parallax design tokens. One set, two themes. Nothing else in the site hard-codes a colour.
+
+  The idea: two views of the same hour. The machine's view is a cyan ink, the person's view is a magenta ink.
+  Light theme is print: inks multiply on paper, and where the views agree they overprint to a deep blue.
+  Dark theme is light: the views add, and where they agree they make white.
+*/
+
+:root {
+  /* type */
+  --font-sans: "Geist", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, Consolas, monospace;
+  --font-display: "Archivo Black", "Arial Black", Impact, sans-serif;
+  --text-xs: 12px;
+  --text-sm: 14px;
+  --text-base: 16px;
+  --text-lg: 18px;
+  --text-xl: 22px;
+
+  /* space (4px base) */
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+  --space-6: 24px; --space-8: 32px; --space-12: 48px; --space-18: 72px; --space-24: 96px;
+
+  /* layout */
+  --gutter: 28px;
+  --w-content: 1040px;   /* reading sections */
+  --w-hero: 1040px;      /* the hero word and the copy under it */
+
+  /* shape: hard edges, thin lines, no shadows */
+  --radius: 2px;
+  --hairline: 1px;
+}
+
+/* light: paper and ink */
+:root, :root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f3f0e8;
+  --surface: #ebe7dc;
+  --fg: #15161a;
+  --fg-muted: #4b4e57;
+  --fg-subtle: #656974;
+  --line: #d3cdbd;
+  --line-strong: #b4ad9b;
+  --view-machine: #0089cc;   /* cyan ink */
+  --view-person: #e0007a;    /* magenta ink */
+  --view-agree: #1a1a8c;     /* where the two inks overprint */
+  --accent: #c8281f;         /* the one action colour */
+  --accent-hi: #a91f17;
+  --accent-fg: #ffffff;
+  --focus: #1a1a8c;
+  --hatch: #b4ad9b;
+}
+
+/* dark: ink black and light */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111214;
+  --surface: #18191c;
+  --fg: #ecebe6;
+  --fg-muted: #a6a8b0;
+  --fg-subtle: #8b8e98;
+  --line: #2a2c32;
+  --line-strong: #3d4048;
+  --view-machine: #26c6f0;
+  --view-person: #ff3d9a;
+  --view-agree: #ffffff;
+  --accent: #e0392f;
+  --accent-hi: #f0584c;
+  --accent-fg: #ffffff;
+  --focus: #8fa0ff;
+  --hatch: #3d4048;
+}
+
+/* no-JS fallback: follow the system */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --bg: #111214; --surface: #18191c; --fg: #ecebe6; --fg-muted: #a6a8b0; --fg-subtle: #8b8e98;
+    --line: #2a2c32; --line-strong: #3d4048; --view-machine: #26c6f0; --view-person: #ff3d9a; --view-agree: #ffffff;
+    --accent: #e0392f; --accent-hi: #f0584c; --focus: #8fa0ff; --hatch: #3d4048;
+  }
+}

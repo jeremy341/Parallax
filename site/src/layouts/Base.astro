@@ -10,10 +10,22 @@ const { title = "Parallax", description = "Time tracking that shows its work, an
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
-    <meta name="color-scheme" content="dark" />
+    <meta name="color-scheme" content="light dark" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script is:inline>
+      // set the theme before first paint so there is no flash
+      (function () {
+        var t = null;
+        try { t = localStorage.getItem("parallax-theme"); } catch (e) {}
+        if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.dataset.theme = t;
+      })();
+    </script>
   </head>
   <body>
     <slot />
+    <script>
+      import "../scripts/theme.js";
+    </script>
   </body>
 </html>

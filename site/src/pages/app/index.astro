@@ -5,7 +5,10 @@ import ActivityChart from "../../components/app/ActivityChart";
 <App title="Session · Parallax">
   <header class="flex items-center justify-between border-b px-7 py-4 font-mono text-xs tracking-wide">
     <a href="/" class="flex items-center gap-2.5 font-medium">parallax</a>
-    <span class="text-muted-foreground">app preview · sample session</span>
+    <span class="flex items-center gap-6 text-muted-foreground">
+      app preview · sample session
+      <button type="button" data-theme-toggle class="cursor-pointer text-muted-foreground hover:text-foreground">dark</button>
+    </span>
   </header>
   <main class="mx-auto max-w-5xl px-7 py-12">
     <h1 class="mb-2 text-3xl font-medium tracking-tight">A session, per 15 minutes</h1>
