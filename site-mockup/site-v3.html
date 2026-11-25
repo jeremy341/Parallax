@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parallax</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0b0c12; --bg2:#10121b; --line:#242838; --fg:#e9eaf2; --fg2:#a2a6ba; --fg3:#6c7088;
+  --cy:#19d9ff; --mg:#ff2d95; --blue:#3a3af0;
+  --mono:"Geist Mono",ui-monospace,Consolas,monospace;
+  --sans:"Geist","Segoe UI",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--sans)}
+a{color:inherit}
+.hero{position:relative;height:100vh;min-height:620px;overflow:hidden;touch-action:none;cursor:crosshair}
+#art{position:absolute;inset:0;width:100%;height:100%;display:block}
+.bar{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:18px 28px;font:400 12px var(--mono);letter-spacing:.04em;z-index:2}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;font-weight:500;color:var(--fg)}
+.brand svg{width:22px;height:22px}
+.bar nav{display:flex;gap:24px;color:var(--fg2)}
+.bar nav a{text-decoration:none}
+.bar nav a:hover{color:var(--fg)}
+.cta{position:absolute;left:0;right:0;bottom:15vh;display:grid;justify-items:center;gap:20px;z-index:2;pointer-events:none}
+.cta p{margin:0;font:400 15px/1.5 var(--mono);color:var(--fg);text-align:center;max-width:46ch;padding:0 24px}
+.btn{pointer-events:auto;font:500 13px var(--mono);letter-spacing:.02em;background:var(--mg);color:#16030c;text-decoration:none;padding:13px 26px;border-radius:2px}
+.btn:hover{background:#ff5aae}
+.hint{position:absolute;left:0;right:0;bottom:22px;text-align:center;font:400 11.5px var(--mono);color:var(--fg3);z-index:2;letter-spacing:.03em}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+section.read{max-width:1180px;margin:0 auto;padding:120px 28px 40px}
+.read h2{font:500 clamp(28px,3.6vw,44px)/1.1 var(--sans);letter-spacing:-.03em;margin:0 0 20px;max-width:18ch}
+.read .lede{color:var(--fg2);max-width:58ch;font-size:17px;line-height:1.6;margin:0 0 56px}
+.ledger{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line)}
+.ledger div{padding:26px 28px 32px 0;border-right:1px solid var(--line)}
+.ledger div+div{padding-left:28px}
+.ledger div:last-child{border-right:0}
+.ledger b{display:block;font:400 clamp(34px,4.4vw,60px)/1 var(--mono);letter-spacing:-.05em}
+.ledger .a b{color:var(--fg)} .ledger .b b{color:var(--cy)} .ledger .c b{color:var(--mg)}
+.ledger span{display:block;margin-top:14px;font-size:14px;line-height:1.5;color:var(--fg2);max-width:30ch}
+.ledger i{font-style:normal;color:var(--fg3)}
+.rows{padding-top:40px}.row{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:40px;padding:28px 0;border-top:1px solid var(--line)}.row h3{margin:0;font:500 15px var(--mono);letter-spacing:-.01em;color:var(--fg)}.row p{margin:0;color:var(--fg2);font-size:16px;line-height:1.6;max-width:60ch}
+footer{max-width:1180px;margin:80px auto 0;padding:22px 28px 30px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font:400 12px var(--mono);color:var(--fg3)}
+@media (max-width:760px){
+  .bar nav a:not(:last-child){display:none}
+  .ledger{grid-template-columns:1fr}
+  .row{grid-template-columns:1fr;gap:10px}
+  .ledger div,.ledger div+div{padding:22px 0;border-right:0;border-bottom:1px solid var(--line)}
+}
+</style>
+</head>
+<body>
+<section class="hero" id="hero">
+  <canvas id="art" aria-hidden="true"></canvas>
+  <div class="bar">
+    <a class="brand" href="#"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="6" y="16" width="12" height="13" fill="#e9eaf2"/><rect x="20" y="16" width="24" height="13" fill="#19d9ff"/><rect x="20" y="35" width="24" height="13" fill="#ff2d95"/><rect x="46" y="35" width="12" height="13" fill="#e9eaf2" fill-opacity=".4"/></svg>parallax</a>
+    <nav aria-label="Main"><a href="#method">method</a><a href="#privacy">privacy</a><a href="#source">source</a><a href="#">github</a></nav>
+  </div>
+  <h1 class="sr">Parallax</h1>
+  <div class="cta">
+    <p>Time tracking that shows its work, and says where it can't see.</p>
+    <a class="btn" href="#method">How it works</a>
+  </div>
+  <div class="hint" id="hint">hover the word · its centre is where the two views line up · click to snap into register</div>
+</section>
+
+<section class="read" id="method">
+  <h2>One session, three different hour counts.</h2>
+  <p class="lede">Most trackers pick one number and call it your time. Here is a real session, the one that designed this page. Parallax keeps all three in view, and marks the stretches where it can't tell.</p>
+  <div class="ledger">
+    <div class="a"><b id="n1"></b><span>On the clock, first event to last.</span></div>
+    <div class="b"><b id="n2"></b><span>Minutes with at least one agent event. <i>A proxy: a long build counts as two events.</i></span></div>
+    <div class="c"><b id="n3"></b><span>Messages typed by a person. The only count that is unambiguously theirs.</span></div>
+  </div>
+</section>
+<section class="read rows" id="privacy">
+  <div class="row"><h3>Two views of the same hour</h3><p>One view is what the machine saw: input, the focused window, when an AI agent started and replied. The other is what the person did. Where they agree, the time is attended. Where they don't, we say so instead of averaging them.</p></div>
+  <div class="row"><h3>A range, never a score</h3><p>Every claim is a lower bound, an upper bound and an amount of unknown time. There is no single number for effort, because nothing here can measure effort.</p></div>
+  <div class="row"><h3>What it stores</h3><p>Timestamps, counts and window classes. No prompts, code, keystrokes or screenshots. Everything stays on your device unless you choose to send a claim.</p></div>
+  <div class="row"><h3>What it doesn't do</h3><p>It does not use an AI model to judge your work, and it does not claim to know whether time was well spent. Those need evidence and a human.</p></div>
+</section>
+<footer><span>Free software, AGPL-3.0. Built on Kairos. Made for Hack Club.</span><span>Nothing leaves your machine unless you send it.</span></footer>
+
+<script>
+(function () {
+  var S = {"span": 20874, "agentActiveMin": 71, "prompts": 34};
+  var m = Math.round(S.span / 60);
+  document.getElementById("n1").textContent = Math.floor(m / 60) + " h " + (m % 60) + " min";
+  document.getElementById("n2").textContent = S.agentActiveMin + " min";
+  document.getElementById("n3").textContent = S.prompts;
+
+  var hero = document.getElementById("hero"), cv = document.getElementById("art"), ctx = cv.getContext("2d");
+  var reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var W = 0, H = 0, dpr = 1, CW = 11, CH = 18, cells = [], dust = [];
+  var RAMP = " .:-=+*#%@";
+  var px = 0.5, py = 0.5, mx = -9999, my = -9999, inf = 0, idle = 0, box = [0, 0, 0, 0], off = 0, last = 0, snap = 0, snapT = 0, still = false;
+
+  function build() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = hero.clientWidth; H = hero.clientHeight;
+    cv.width = W * dpr; cv.height = H * dpr;
+    CW = Math.max(5, Math.round(W / 200)); CH = Math.round(CW * 1.65);
+    var cols = Math.floor(W / CW), rows = Math.floor(H / CH);
+    // mask: the word in real pixels, then averaged down to one value per cell
+    var big = document.createElement("canvas"); big.width = W; big.height = H;
+    var g = big.getContext("2d");
+    var face = "'Arial Black', 'Segoe UI Black', Impact, sans-serif", fs = 200;
+    g.font = "900 " + fs + "px " + face;
+    var w0 = g.measureText("Parallax").width; fs = fs * (W * 0.8) / w0;
+    g.font = "900 " + fs + "px " + face;
+    g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillStyle = "#fff"; g.filter = "blur(" + (CW * 0.45) + "px)";
+    g.fillText("Parallax", W / 2, H * 0.44 + fs * 0.35);
+    var mk = document.createElement("canvas"); mk.width = cols; mk.height = rows;
+    var g2 = mk.getContext("2d", { willReadFrequently: true });
+    g2.imageSmoothingEnabled = true; g2.imageSmoothingQuality = "high";
+    g2.drawImage(big, 0, 0, cols * CW, rows * CH, 0, 0, cols, rows);
+    var d = g2.getImageData(0, 0, cols, rows).data; cells = [];
+    for (var y = 0; y < rows; y++) for (var x = 0; x < cols; x++) {
+      var v = Math.pow(d[(y * cols + x) * 4] / 255, 1.25);
+      if (v > 0.07) cells.push([x * CW, y * CH, RAMP[Math.min(9, Math.floor(v * 9.99))]]);
+    }
+    var bx0 = 1e9, bx1 = 0, by0 = 1e9, by1 = 0;
+    cells.forEach(function (c) { bx0 = Math.min(bx0, c[0]); bx1 = Math.max(bx1, c[0] + CW); by0 = Math.min(by0, c[1]); by1 = Math.max(by1, c[1] + CH); });
+    box = [bx0, by0, bx1, by1];
+    dust = [];
+    var n = Math.round(W * H / 5200), marks = "·.+:'`";
+    for (var i = 0; i < n; i++) dust.push([Math.random() * W, Math.random() * H, 0.15 + Math.random() * 0.85, marks[(Math.random() * marks.length) | 0]]);
+    draw();
+  }
+
+  function draw() {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = "#0b0c12"; ctx.fillRect(0, 0, W, H);
+    ctx.textBaseline = "top";
+    var sh = idle * (1 - inf) + (px - 0.5) * 2 * inf;   // -1..1 viewpoint: idle drift, or the pointer when it is near the word
+    // far layer: dust, moves with depth
+    ctx.font = (CW * 1.5) + "px 'Geist Mono', Consolas, monospace";
+    for (var i = 0; i < dust.length; i++) {
+      var p = dust[i], x = (p[0] - sh * 50 * p[2] + W * 2) % W, y = p[1] + (py - 0.5) * -20 * p[2];
+      ctx.fillStyle = "rgba(160,166,200," + (0.1 + p[2] * 0.22) + ")"; ctx.fillText(p[3], x, y);
+    }
+    // the word, in two views that overlap to white where they agree
+    var dx = sh * 36 * (1 - snap) + off;
+    ctx.globalCompositeOperation = "lighter";
+    ctx.font = "500 " + (CW * 1.55) + "px 'Geist Mono', Consolas, monospace";
+    ctx.fillStyle = "#19d9ff";
+    for (i = 0; i < cells.length; i++) ctx.fillText(cells[i][2], cells[i][0] - dx / 2, cells[i][1]);
+    ctx.fillStyle = "#ff2d95";
+    for (i = 0; i < cells.length; i++) ctx.fillText(cells[i][2], cells[i][0] + dx / 2, cells[i][1]);
+    ctx.globalCompositeOperation = "source-over";
+  }
+
+  function frame(t) {
+    var dt = t - last; last = t;
+    idle = still ? 0 : 0.5 * Math.sin(t / 2600);
+    var ddx = Math.max(box[0] - mx, 0, mx - box[2]), ddy = Math.max(box[1] - my, 0, my - box[3]);
+    var tgt = Math.max(0, 1 - Math.hypot(ddx, ddy) / 180);
+    inf += (tgt - inf) * 0.12;
+    if (snapT > 0) { snapT -= dt; snap = Math.min(1, snapT / 900) ; snap = snapT > 0 ? Math.sin(Math.min(1, snapT / 900) * Math.PI) : 0; }
+    draw(); requestAnimationFrame(frame);
+  }
+  hero.addEventListener("pointerdown", function () { snapT = 900; });
+  hero.addEventListener("pointermove", function (e) {
+    var r = hero.getBoundingClientRect(); mx = e.clientX - r.left; my = e.clientY - r.top; px = mx / r.width; py = my / r.height;
+    if (reduce) { var dx0 = Math.max(box[0] - mx, 0, mx - box[2]), dy0 = Math.max(box[1] - my, 0, my - box[3]); inf = Math.max(0, 1 - Math.hypot(dx0, dy0) / 180); draw(); }
+  });
+  hero.addEventListener("pointerleave", function () { mx = my = -9999; if (reduce) { inf = 0; draw(); } });
+  addEventListener("resize", build);
+  build();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(build);
+  var q = new URLSearchParams(location.search);
+  if (q.has("px")) { px = parseFloat(q.get("px")); inf = 1; draw(); }
+  else if (reduce) { idle = 0.3; draw(); } else requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
