@@ -1,0 +1,21 @@
+---
+import App from "../../layouts/App.astro";
+import ActivityChart from "../../components/app/ActivityChart";
+---
+<App title="Session · Parallax">
+  <header class="flex items-center justify-between border-b px-7 py-4 font-mono text-xs tracking-wide">
+    <a href="/" class="flex items-center gap-2.5 font-medium">parallax</a>
+    <span class="text-muted-foreground">app preview · sample session</span>
+  </header>
+  <main class="mx-auto max-w-5xl px-7 py-12">
+    <h1 class="mb-2 text-3xl font-medium tracking-tight">A session, per 15 minutes</h1>
+    <p class="mb-8 max-w-prose text-muted-foreground">
+      <span style="color: var(--chart-1)">Cyan</span> is what the machine saw: agent events.{" "}
+      <span style="color: var(--chart-2)">Magenta</span> is what the person did: messages sent.
+      Gaps are time with nothing recorded.
+    </p>
+    <div class="rounded-sm border p-4">
+      <ActivityChart client:only="react" />
+    </div>
+  </main>
+</App>
