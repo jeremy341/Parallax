@@ -10,6 +10,7 @@ description: "Where things are."
 | `parallax-kairos/crates/cli` | `parallax`, the command line |
 | `parallax-kairos/crates/release` | Signing release builds |
 | `parallax-kairos/crates/sim` | Simulated users for testing the rules |
+| `parallax-kairos/crates/server` | The server from Kairos, restored. It needs Postgres and has not been run yet |
 | `parallax-kairos/extension` | The browser extension, not published |
 | `parallax-kairos/packaging` | Install scripts and the GNOME Shell extension |
 | `site` | This website and these docs |

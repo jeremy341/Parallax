@@ -11,6 +11,17 @@ parallax report --date 2026-11-25 --rule v7
 
 The rules you can pick are `v1`, `v3`, `v4`, `v5`, `v6`, `v7` and `v8`.
 
+## From log to time
+
+1. **The window in front.** The tracker notes its class and the project. The window's title is not written to the log.
+   The classes are `editor`, `terminal`, `agent_terminal`, `agent_app`, `web_agent`, `testing`, `docs`,
+   `browser_unknown` and `other`.
+2. **Which seconds had input.** One line a minute, one bit per second. Keyboard and mouse both count, so it means
+   someone was there, not that they were typing.
+3. **Counts from your agents' own logs.** When a prompt was sent, how many words it had and how it was laid out, and
+   when the reply finished. The text is not copied.
+4. **The rule.** It turns those notes into time, as described below.
+
 ## What the report calls each kind of time
 
 | Name in the report | Roughly |
@@ -49,8 +60,29 @@ Both speeds are assumptions. They have not been measured, and people differ wide
 | `TRIP_MAX_SECS` | 30 s | Longest trip away inside a joined gap |
 | `BRIDGE_ANCHOR_SECS` | 5 s | Activity needed on each side of a joined gap |
 | `BRIDGE_WAIT_SECS` | 30 s | While an agent runs, how far past your last input a gap counts |
-| `TURN_MAX_SECS` | 4 h | Latest end for an agent turn with no reply |
+| `TURN_MAX_SECS` | 4 h | How long a turn with no reply stays open. Turns never add time |
 | `PAUSE_MAX_SECS` | 25 h | Longest pause |
+
+## What counts today
+
+These are results from the scenario tests in `crates/core/tests/what_counts.rs`, which run made-up events through the real rule. Each starts with a 60-word prompt typed over two minutes unless it says otherwise; that prompt alone counts 103 seconds.
+
+| Scenario | Counted |
+| --- | --- |
+| Walk away while the agent works for an hour | 103 s: only the prompt |
+| The agent never replies; you return 3 hours later for a minute | 103 s |
+| A 2000-word reply; you only nudge the mouse every 30 s for 20 minutes | 775 s |
+| The same, with a non-work window in front | 103 s |
+| Read the reply for 5 minutes without touching anything | 103 s |
+| Read for 10 minutes, one scroll every 50 s | 693 s |
+| Read for 10 minutes, one scroll every 70 s | 153 s |
+| No agent: terminal work, a silent 170 s gap, more work (no prompt) | 410 s, including the whole gap |
+| The same gap while an agent turn is open | 270 s |
+| 12 minutes typing a 400-word prompt that is marked as pasted | 103 s |
+| 10 minutes of hand coding, no agent (no prompt) | 600 s |
+| The same while an agent turn is open, with no editor plugin | 5 s |
+
+An agent turn never creates time. It only limits bridging and editor time.
 
 ## Bridging
 

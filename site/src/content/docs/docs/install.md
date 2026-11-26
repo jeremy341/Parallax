@@ -24,7 +24,7 @@ description: "What parallax install changes on your computer."
 | `--keep-wakatime` | Does not point your WakaTime plugins at Parallax |
 | `--server URL` | Uses another server |
 
-Because there is no server, use `--no-login`. Add `--keep-wakatime` if you do not want your editor setup changed:
+No server is hosted, so use `--no-login`. Add `--keep-wakatime` if you do not want your editor setup changed:
 
 ```sh
 ./target/release/parallax install --no-login --keep-wakatime

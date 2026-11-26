@@ -21,7 +21,7 @@ No. It can show that input happened, that agents ran and that files changed. It 
 
 ## Can an agent running alone add time?
 
-We have not ruled it out. The report keeps "Agent runtime" separate from "Human active time", but the rule uses agent turns while it decides what to count. A turn that never gets a reply can run for up to 4 hours in that accounting, and we have not checked every path from there to the total.
+No. In `credit_v8` an agent turn never adds time, and the report shows "Agent runtime" separately. Turns only limit what else is counted. But a mouse nudge counts as input, so the rule can count time when you were not paying attention. See [What counts today](/docs/counting-rule/#what-counts-today).
 
 ## Where does my data go?
 
