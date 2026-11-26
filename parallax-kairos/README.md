@@ -36,29 +36,6 @@ Parallax sends times, counts, project names and which files in a project you wor
 
 The read API follows Hackatime's public API, so if your program reads from Hackatime, you can switch to Parallax by changing the base URL.
 
-## Self-hosting
-
-Copy `deploy/.env.example` to `deploy/.env`, fill it in, and run `deploy/deploy.sh`. It builds the server and starts it with Postgres through Docker Compose. Sign-in uses Hack Club Auth.
-
-## Development
-
-```
-crates/core       events, credit rules, AI tool log readers
-crates/agent      parallaxd, the background app
-crates/cli        parallax, the command line
-crates/server     web app and API
-crates/sim        simulated users for testing the credit rules
-crates/release    signs release builds
-extension/        browser extension
-packaging/        install scripts, GNOME Shell extension
-```
-
-```
-PARALLAX_TEST_DATABASE_URL=postgres://user:pass@localhost/db cargo test --workspace
-```
-
-The server tests create a schema per test in that database.
-
 ## License
 
 AGPL-3.0
