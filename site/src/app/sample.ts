@@ -1,0 +1,234 @@
+// Invented sample data for the ?demo=1 view and for building the pages. Never shown without the "Sample data" banner.
+import { datesIn, fromIso, iso, perDay, total, totalsBy } from "./analytics";
+import { lengthSeconds, segments } from "./day";
+import type { ClassId, ClassTotal, Dashboard, DayTotal, Entry, Me, Period, Project, ProjectTotal, TodaySpan } from "./types";
+
+const H = 3600;
+
+function days(scale: number): DayTotal[] {
+  const out: DayTotal[] = [];
+  const end = new Date();
+  for (let i = 29; i >= 0; i--) {
+    const d = new Date(end.getFullYear(), end.getMonth(), end.getDate() - i);
+    const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const wave = (i * 7) % 11; // fixed pattern, so the sample never changes between reloads
+    out.push({ date, counted_s: wave < 2 ? 0 : Math.round(wave * 0.35 * H * scale), agent_s: wave < 2 ? 0 : Math.round(((wave * 3) % 13) * 0.4 * H * scale) });
+  }
+  return out;
+}
+
+const sum = (list: DayTotal[], key: "counted_s" | "agent_s") => list.reduce((total, d) => total + d[key], 0);
+
+function classes(total: number): ClassTotal[] {
+  const share: [ClassTotal["id"], number][] = [["editing", 0.31], ["typing", 0.24], ["reading", 0.19], ["terminal", 0.12], ["testing", 0.09], ["bridge", 0.05]];
+  return share.map(([id, part]) => ({ id, seconds: Math.round(total * part) }));
+}
+
+export const sampleMe = (): Me => ({
+  user: { username: "sample", display_name: "Sample Person", avatar: null, role: "user", timezone: "UTC", is_public: false },
+  csrf: "sample",
+});
+
+const GAME = "sample/game-port";
+const SITE = "sample/website";
+
+// Today, as spans. Counted time is not a part of input: there is a joined gap with no input (09:24 to 09:26),
+// and input where nothing was counted (11:36 to 11:45 and 13:06 to 13:24). The agent also runs on its own.
+const period = (start_h: number, end_h: number): Period => ({ start_h, end_h });
+const YOU = [period(8.0, 8.55), period(8.62, 9.4), period(9.44, 9.6), period(10.15, 11.5), period(11.6, 11.75), period(13.1, 13.4), period(14.0, 14.35), period(16.5, 17.95)];
+const AGENT: (Period & { project: string })[] = [
+  { ...period(8.55, 9.05), project: GAME },
+  { ...period(9.62, 10.2), project: GAME },
+  { ...period(10.8, 11.4), project: GAME },
+  { ...period(12.0, 13.05), project: GAME },
+  { ...period(14.3, 15.3), project: SITE },
+  { ...period(17.0, 17.4), project: SITE },
+];
+const counted = (start_h: number, end_h: number, kind: ClassId, project: string): TodaySpan => ({ start_h, end_h, class: kind, project });
+const COUNTED = [
+  counted(8.1, 8.55, "typing", GAME),
+  counted(8.62, 9.4, "reading", GAME),
+  counted(9.4, 9.44, "bridge", GAME),
+  counted(9.44, 9.6, "terminal", GAME),
+  counted(10.2, 11.5, "editing", GAME),
+  counted(14.0, 14.3, "testing", SITE),
+  counted(16.5, 17.9, "terminal", SITE),
+];
+
+function todayProjects(): ProjectTotal[] {
+  return [GAME, SITE]
+    .map((name) => ({ name, seconds: lengthSeconds(COUNTED.filter((p) => p.project === name)), agent_s: lengthSeconds(AGENT.filter((p) => p.project === name)) }))
+    .sort((a, b) => b.seconds - a.seconds);
+}
+
+const LOOK: Record<string, { language: string; editor: string }[]> = {
+  [GAME]: [{ language: "Rust", editor: "VS Code" }, { language: "TypeScript", editor: "VS Code" }],
+  [SITE]: [{ language: "TypeScript", editor: "Cursor" }, { language: "CSS", editor: "Cursor" }],
+  "sample/robot-firmware": [{ language: "C++", editor: "Neovim" }, { language: "Python", editor: "Neovim" }],
+  "": [{ language: "", editor: "" }],
+};
+const KINDS: ClassId[] = ["editing", "typing", "reading", "terminal", "editing", "testing", "reading", "bridge"];
+
+/** Splits a span at the hour marks. Rounding the two ends, not the length, keeps the pieces adding up exactly. */
+function byHour(span: Period): { hour: number; seconds: number }[] {
+  const out: { hour: number; seconds: number }[] = [];
+  for (let hour = Math.floor(span.start_h); hour < span.end_h; hour++) {
+    const seconds = Math.round(Math.min(span.end_h, hour + 1) * 3600) - Math.round(Math.max(span.start_h, hour) * 3600);
+    if (seconds > 0) out.push({ hour, seconds });
+  }
+  return out;
+}
+
+/** The made-up days are worked in four parts of the day. A block of work starts in one of the hours of its part. */
+const PARTS = [[7, 8, 9, 10], [12, 13], [15, 16, 17], [19, 20, 21, 22]];
+
+/**
+ * One block of made-up work as one or two hourly rows, so that no hour holds more than 60 minutes of counted time
+ * or of agent runtime. Both parts add up to the block, and together_s stays within both counted_s and agent_s.
+ */
+function hourly(counted_s: number, agent_s: number, together_s: number) {
+  const t1 = Math.min(together_s, H);
+  const c1 = t1 + Math.min(counted_s - together_s, H - t1);
+  const a1 = t1 + Math.min(agent_s - together_s, H - t1);
+  const rows = [{ counted_s: c1, agent_s: a1, together_s: t1 }];
+  if (counted_s > c1 || agent_s > a1) rows.push({ counted_s: counted_s - c1, agent_s: agent_s - a1, together_s: together_s - t1 });
+  return rows;
+}
+
+/** A year of made-up history. The pattern is fixed, so the sample never changes between reloads. */
+function history(today: string): Entry[] {
+  const out: Entry[] = [];
+  const dates = datesIn("365", today);
+  dates.slice(0, -1).forEach((date, i) => {
+    const age = dates.length - 1 - i;
+    const weekday = fromIso(date).getDay();
+    const wave = (age * 7) % 11;
+    if (wave < 2 || (weekday === 0 && age > 7 && age % 3 !== 0)) return; // quieter Sundays, not empty ones
+    const projects = [GAME, SITE, "sample/robot-firmware", ""];
+    for (let block = 0; block < 2 + (wave % 3); block++) {
+      const project = projects[(age + block * block) % 7 === 0 ? 2 : (Math.floor(age / 3) + block) % (block === 3 ? 4 : 2)];
+      const look = LOOK[project][(age + block) % LOOK[project].length];
+      const minutes = 18 + ((age * 13 + block * 29) % 55);
+      const counted_s = minutes * 60;
+      const agent_s = project === "" ? 0 : ((age * 17 + block * 11) % 70) * 60;
+      // The made-up part of the counted time that overlapped the agent: never more than either.
+      const together_s = Math.round((Math.min(counted_s, agent_s) * ((age * 7 + block * 3) % 10)) / 10);
+      // Each block takes its own part of the day, so a day never uses an hour twice. The pattern is fixed.
+      const part = PARTS[(age + block) % PARTS.length];
+      const first = part[(age * 5 + block * 3) % part.length];
+      hourly(counted_s, agent_s, together_s).forEach((row, i) =>
+        out.push({
+          date,
+          hour: first + i,
+          project,
+          ...look,
+          os: project === "sample/robot-firmware" ? "linux" : "windows",
+          kind: KINDS[(age + block * 3) % KINDS.length],
+          ...row,
+        }),
+      );
+    }
+  });
+  // Today is cut where counted time or the agent changes, so each row is wholly one of the three categories and
+  // today's history agrees with today's spans. In this sample the two sides of an overlap are in the same project.
+  for (const segment of segments(COUNTED, undefined, AGENT)) {
+    const span = segment.counted;
+    const project = span?.project ?? AGENT.find((p) => p.start_h <= segment.start_h && segment.start_h < p.end_h)?.project ?? "";
+    for (const p of byHour(segment)) {
+      out.push({
+        date: today, hour: p.hour, project, ...LOOK[project][0], os: "windows", kind: span?.class ?? "other",
+        counted_s: span ? p.seconds : 0,
+        agent_s: segment.agent ? p.seconds : 0,
+        together_s: span && segment.agent ? p.seconds : 0,
+      });
+    }
+  }
+  return out;
+}
+
+/** `?demo=empty` shows a brand-new account; `?demo=today-only` shows only what today's server sends. */
+function emptyDashboard(): Dashboard {
+  const zeros = days(0);
+  return {
+    generated_at: Math.floor(Date.now() / 1000), today: zeros[zeros.length - 1], week: { counted_s: 0, agent_s: 0 },
+    all_time_counted_s: 0, streak_days: 0, days: zeros, projects: [], classes: [], languages: [], today_spans: [], devices: [], history: [],
+    today_detail: { you: [], agent: [], projects: [] }, // reported, and nothing in it: zeros, not "not reported"
+  };
+}
+
+export function sampleDashboard(): Dashboard {
+  const variant = new URLSearchParams(window.location.search).get("demo");
+  if (variant === "empty") return emptyDashboard();
+  const full = fullDashboard();
+  if (variant !== "today-only") return full;
+  return {
+    ...full,
+    history: undefined,
+    today_detail: undefined,
+    today: { date: full.today.date, counted_s: full.today.counted_s, agent_s: full.today.agent_s },
+    days: full.days.map(({ date, counted_s, agent_s }) => ({ date, counted_s, agent_s })),
+    projects: full.projects.map(({ name, seconds }) => ({ name, seconds })),
+    today_spans: full.today_spans.map(({ start_h, end_h, class: kind }) => ({ start_h, end_h, class: kind })),
+  };
+}
+
+function fullDashboard(): Dashboard {
+  const today = iso(new Date());
+  const entries = history(today);
+  const month = new Set(datesIn("30", today));
+  const recent = entries.filter((e) => month.has(e.date));
+  const list = perDay(recent, datesIn("30", today));
+  const week = total(list.slice(-7));
+  let streak = 0;
+  const worked = new Set(entries.filter((e) => e.counted_s > 0).map((e) => e.date));
+  for (const date of datesIn("365", today).reverse()) {
+    if (!worked.has(date)) break;
+    streak++;
+  }
+  return {
+    generated_at: Math.floor(Date.now() / 1000),
+    today: list[list.length - 1],
+    week,
+    all_time_counted_s: total(entries).counted_s,
+    streak_days: streak,
+    days: list,
+    projects: totalsBy(recent, "project").map((t) => ({ name: t.name, seconds: t.counted_s, agent_s: t.agent_s })),
+    classes: totalsBy(recent, "kind").filter((t) => t.counted_s > 0).map((t) => ({ id: t.name as ClassId, seconds: t.counted_s })),
+    languages: totalsBy(recent, "language").filter((t) => t.name && t.counted_s > 0).map((t) => ({ name: t.name, seconds: t.counted_s })),
+    history: entries,
+    today_spans: COUNTED,
+    today_detail: { you: YOU, agent: AGENT, projects: todayProjects() },
+    devices: [
+      { id: 1, name: "Sample laptop", os: "windows", version: "0.1.19", online: true, last_seen_s_ago: 40, events: 18432, focus_backend: "GetForegroundWindow", idle_backend: "GetLastInputInfo" },
+      { id: 2, name: "Old desktop", os: "linux", version: "", online: false, last_seen_s_ago: 3 * 86400, events: 912, focus_backend: "none", idle_backend: null },
+    ],
+  };
+}
+
+export function sampleProject(name: string): Project {
+  const list = days(0.55);
+  const total = sum(list, "counted_s");
+  const week = list.slice(-7);
+  const now = Math.floor(Date.now() / 1000);
+  return {
+    name: name || "sample/game-port",
+    repo_url: null,
+    hidden: false,
+    first_seen: now - 60 * 86400,
+    last_seen: now - 1800,
+    total_counted_s: total * 2,
+    week_counted_s: sum(week, "counted_s"),
+    week_agent_s: sum(week, "agent_s"),
+    commit_count: 41,
+    days: list,
+    classes: classes(total),
+    languages: [
+      { name: "Rust", seconds: Math.round(total * 0.74) },
+      { name: "TOML", seconds: Math.round(total * 0.06) },
+    ],
+    commits: [
+      { short: "a1b2c3d", url: null, at: now - 3600, files: 4, added: 212, removed: 38 },
+      { short: "9f8e7d6", url: null, at: now - 2 * 86400, files: 1, added: 14, removed: 2 },
+    ],
+  };
+}

@@ -1,76 +1,101 @@
-@import "tailwindcss";
-@import "@fontsource/pixelify-sans/400.css";
-@import "@fontsource/pixelify-sans/500.css";
-@import "@fontsource/silkscreen/400.css";
+/* The site's one stylesheet: Tailwind, the design tokens, and the few things utilities can't express. */
+@import "@fontsource-variable/plus-jakarta-sans/wght.css";
 @import "@fontsource/geist-mono/400.css";
-@import "@fontsource/geist-mono/500.css";
-@import "./tokens.css";
+@import "tailwindcss";
 
-@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+@custom-variant dark (&:is(.dark *));
 
-/*
-  The app shares tokens.css with the public pages. Here the tokens are exposed under the names Tailwind and the
-  chart components expect. Nothing below picks its own colour: change tokens.css and both layers follow.
-*/
 :root {
-  --background: var(--bg);
-  --foreground: var(--fg);
-  --muted: var(--surface);
-  --muted-foreground: var(--fg-muted);
+  color-scheme: dark;
+  /* two grounds that alternate down the page, joined by waves */
+  --black: #09090b;
+  --coal: #18181e;
+  /* surfaces */
+  --card: #212129;
+  --card-2: #2a2a34;
+  --line: rgba(255, 255, 255, .09);
+  --line-2: rgba(255, 255, 255, .18);
+  /* text */
+  --ink: #f4f4f5;
+  --dim: #b0b0ba;
+  --subtle: #96969f;
+  /* the logo's two colours */
+  --cyan: #3ecbf5;
+  --magenta: #ff4f9f;
+  /* the signed-in pages: time the rule counted */
+  --counted: #ffc857;
+
+  --sans: "Plus Jakarta Sans Variable", system-ui, sans-serif;
+  --mono: "Geist Mono", ui-monospace, Consolas, monospace;
+  --gut: clamp(20px, 5vw, 80px);
+
+  /* names the Bklit charts expect, all drawn from the tokens above */
+  --background: var(--card);
+  --foreground: var(--ink);
+  --muted: var(--card-2);
+  --muted-foreground: var(--dim);
   --border: var(--line);
+  --popover: var(--card-2);
+  --popover-foreground: var(--ink);
 
-  /* series: machine's view, person's view, then neutrals */
-  --chart-1: var(--view-machine);
-  --chart-2: var(--view-person);
-  --chart-3: var(--fg-muted);
-  --chart-4: var(--fg-subtle);
-  --chart-5: var(--view-agree);
-
-  --chart-positive: #1f9d63;
-  --chart-negative: var(--accent);
-  --chart-background: var(--bg);
-  --chart-foreground: var(--fg);
-  --chart-foreground-muted: var(--fg-subtle);
-  --chart-line-primary: var(--chart-1);
-  --chart-line-secondary: var(--chart-2);
-  --chart-crosshair: var(--fg-subtle);
+  --chart-1: var(--cyan);
+  --chart-2: var(--magenta);
+  --chart-3: var(--dim);
+  --chart-4: var(--subtle);
+  --chart-5: var(--ink);
+  --chart-positive: var(--cyan);
+  --chart-negative: var(--magenta);
+  --chart-background: var(--card);
+  --chart-foreground: var(--ink);
+  --chart-foreground-muted: var(--subtle);
+  --chart-line-primary: var(--cyan);
+  --chart-line-secondary: var(--magenta);
+  --chart-crosshair: var(--subtle);
   --chart-grid: var(--line);
-  --chart-brush-border: var(--chart-grid);
-  --chart-tooltip-background: var(--surface);
-  --chart-tooltip-foreground: var(--fg);
-  --chart-tooltip-muted: var(--fg-muted);
-  --chart-marker-background: var(--surface);
-  --chart-marker-border: var(--line-strong);
-  --chart-marker-foreground: var(--fg);
-  --chart-label: var(--fg-muted);
-  --chart-scale-mix: var(--surface);
+  --chart-brush-border: var(--line);
+  --chart-tooltip-background: var(--card-2);
+  --chart-tooltip-foreground: var(--ink);
+  --chart-tooltip-muted: var(--dim);
+  --chart-marker-background: var(--card-2);
+  --chart-marker-border: var(--line-2);
+  --chart-marker-foreground: var(--ink);
+  --chart-label: var(--subtle);
+  --chart-scale-mix: var(--card);
   --chart-scale-01: var(--line);
-  --chart-scale-02: color-mix(in oklab, var(--chart-1) 35%, var(--chart-scale-mix));
-  --chart-scale-03: color-mix(in oklab, var(--chart-1) 55%, var(--chart-scale-mix));
-  --chart-scale-04: color-mix(in oklab, var(--chart-1) 78%, var(--chart-scale-mix));
-  --chart-scale-05: var(--chart-1);
-  --chart-scale-pattern-color: var(--bg);
-  --chart-indicator-color: var(--fg);
-  --chart-indicator-secondary-color: var(--bg);
-  --chart-marker-badge-background: var(--fg);
-  --chart-marker-badge-foreground: var(--bg);
-  --chart-segment-background: color-mix(in oklab, var(--fg) 6%, transparent);
-  --chart-segment-line: color-mix(in oklab, var(--fg) 25%, transparent);
+  --chart-scale-02: color-mix(in oklab, var(--counted) 35%, var(--card));
+  --chart-scale-03: color-mix(in oklab, var(--counted) 55%, var(--card));
+  --chart-scale-04: color-mix(in oklab, var(--counted) 78%, var(--card));
+  --chart-scale-05: var(--counted);
+  --chart-scale-pattern-color: var(--black);
+  --chart-indicator-color: var(--ink);
+  --chart-indicator-secondary-color: var(--black);
+  --chart-marker-badge-background: var(--ink);
+  --chart-marker-badge-foreground: var(--black);
+  --chart-segment-background: rgba(255, 255, 255, .06);
+  --chart-segment-line: rgba(255, 255, 255, .25);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-border: var(--border);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
-  --font-sans: var(--font-sans);
-  --font-mono: var(--font-mono);
+  --color-black: var(--black);
+  --color-coal: var(--coal);
+  --color-card: var(--card);
+  --color-card-2: var(--card-2);
+  --color-line: var(--line);
+  --color-line-2: var(--line-2);
+  --color-ink: var(--ink);
+  --color-dim: var(--dim);
+  --color-subtle: var(--subtle);
+  --color-cyan: var(--cyan);
+  --color-magenta: var(--magenta);
+  --color-counted: var(--counted);
+  --font-sans: var(--sans);
+  --font-mono: var(--mono);
+  --shadow-lift: 0 0 0 1px var(--line), 0 30px 60px -28px rgba(0, 0, 0, .8);
+  --animate-nudge: nudge 1.8s ease-in-out infinite;
+  --animate-slide: slide 48s linear infinite;
+  --animate-fill: fill 7s linear forwards;
+
+  /* chart colours (from the Bklit install) */
   --color-chart-line-primary: var(--chart-line-primary);
   --color-chart-line-secondary: var(--chart-line-secondary);
   --color-chart-brush-border: var(--chart-brush-border);
@@ -88,22 +113,59 @@
   --color-chart-indicator-secondary-color: var(--chart-indicator-secondary-color);
   --color-chart-indicator-color: var(--chart-indicator-color);
   --color-chart-scale-pattern-color: var(--chart-scale-pattern-color);
+  --chart-scale-05: var(--chart-scale-05);
+  --chart-scale-04: var(--chart-scale-04);
+  --chart-scale-03: var(--chart-scale-03);
+  --chart-scale-02: var(--chart-scale-02);
   --color-chart-scale-01: var(--chart-scale-01);
   --color-chart-scale-mix: var(--chart-scale-mix);
   --color-chart-label: var(--chart-label);
   --color-chart-marker-foreground: var(--chart-marker-foreground);
   --color-chart-marker-border: var(--chart-marker-border);
   --color-chart-marker-background: var(--chart-marker-background);
+  --chart-tooltip-muted: var(--chart-tooltip-muted);
+  --chart-tooltip-foreground: var(--chart-tooltip-foreground);
+  --chart-tooltip-background: var(--chart-tooltip-background);
+  --chart-brush-border: var(--chart-brush-border);
   --color-chart-grid: var(--chart-grid);
   --color-chart-crosshair: var(--chart-crosshair);
+  --chart-line-secondary: var(--chart-line-secondary);
+  --chart-line-primary: var(--chart-line-primary);
   --color-chart-foreground-muted: var(--chart-foreground-muted);
   --color-chart-foreground: var(--chart-foreground);
   --color-chart-background: var(--chart-background);
   --color-chart-negative: var(--chart-negative);
   --color-chart-positive: var(--chart-positive);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
 }
 
+@keyframes nudge { 50% { transform: translateY(4px); } }
+@keyframes slide { to { transform: translateX(-33.3333%); } }
+@keyframes fill { to { width: 100%; } }
+
 @layer base {
-  html, body { background: var(--background); color: var(--foreground); font-family: var(--font-sans); }
-  * { border-color: var(--border); }
+  html { scroll-behavior: smooth; scroll-padding-top: 88px; }
+  body { background: var(--black); color: var(--ink); font: 400 16px/1.55 var(--sans); -webkit-font-smoothing: antialiased; overflow-x: clip; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
 }
+
+/* The drifting wave between two sections: a repeating mask, which utilities can't express. */
+@layer components {
+  .wave { position: absolute; left: 0; right: 0; height: 52px; pointer-events: none; z-index: 2; }
+  .wave > i {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 36px; background: var(--fill);
+    --tile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='216' height='36' viewBox='0 0 216 36' preserveAspectRatio='none'%3E%3Cpath d='M0 18C36 -4 72 -4 108 18S180 40 216 18V36H0Z'/%3E%3C/svg%3E");
+    -webkit-mask: var(--tile) 0 100% / 216px 36px repeat-x;
+    mask: var(--tile) 0 100% / 216px 36px repeat-x;
+    animation: drift 9s linear infinite;
+  }
+  /* a fainter second wave behind, slower and offset, so the edge reads on dark */
+  .wave > i:first-child { bottom: 12px; opacity: .38; animation-duration: 15s; animation-direction: reverse; }
+  @media (prefers-reduced-motion: reduce) { .wave > i { animation: none; } }
+}
+@keyframes drift { to { -webkit-mask-position: -216px 100%; mask-position: -216px 100%; } }

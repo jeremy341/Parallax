@@ -1,63 +1,150 @@
-# Parallax site: design system
+# Parallax site
 
-One system for the public pages (`/`) and the product app (`/app`). Source of truth: `src/styles/tokens.css`.
-Nothing else in the site hard-codes a colour, size or space. The Tailwind layer (`src/styles/app.css`) only renames tokens.
+A landing page, the docs, and the signed-in pages under `/app/` (`src/app/`, in progress). Dark only. Only the logo and the name carry over from the earlier designs.
 
-## The idea
+## Stack
 
-Two views of the same hour. The machine's view is a **cyan ink**. The person's view is a **magenta ink**.
+- **React with Tailwind CSS** for every section (`src/components/*.tsx`). Shared class strings are in `ui.tsx`.
+- **Astro** is only the build shell (`src/pages/index.astro`). It writes the page as static HTML. A component ships
+  JavaScript only where it has a `client:` directive: the nav, the step player, the giant name and the two charts.
+- **One stylesheet,** `src/styles/app.css`: Tailwind, the tokens (exposed as utilities such as `bg-coal` and `text-dim`),
+  and the section wave, which needs a mask that utilities can't express.
+- **Charts use Bklit UI** (React and d3, source copied into `src/components/charts/` through the `@bklit` registry).
+  Add charts with `npx shadcn@latest add @bklit/<name>`; do not hand-draw them. Our grey text token is `--dim`
+  because Bklit uses `--muted` for a surface.
 
-- **Light theme = print.** Inks multiply on paper. Where the views agree they overprint to a deep blue.
-- **Dark theme = light.** The views add. Where they agree they make white.
+## Docs
 
-The hero draws the word twice, once per view. Moving the pointer near the word changes the viewpoint and the two copies split. Click snaps them into register.
+`/docs/` is [Astro Starlight](https://starlight.astro.build/), which Orchard's docs also use. Pages are Markdown files in
+`src/content/docs/docs/`; the sidebar is in `astro.config.mjs`. The theme is `src/styles/docs.css`, and our versions of
+the header, sidebar, site title and page title are in `src/components/docs/`. The docs home is `src/pages/docs/index.astro`.
+They are modelled on Orchard's docs layout. The code is our own. The rules for copy below apply to the docs too.
 
-## Rules
+## References
 
-1. **Colour means a view or an action.** Cyan: machine. Magenta: person. Red: the one action colour (buttons). Everything else is ink, paper or grey. No decorative colour, no gradients, no glow, no shadows.
-2. **Real data only.** Every number and chart on the site comes from a real log. Charts use step lines for binned counts. Unknown time is its own mark (hatching) and is never counted.
-3. **Hard edges.** Radius 2px, 1px hairlines.
-4. **Left-aligned reading.** The hero copy aligns to the word's left edge. Text blocks stay under 60 characters wide.
-5. **Pixel type throughout.** Pixelify Sans for sentences and numbers, Silkscreen only for tiny labels. Geist Mono remains only inside the hero canvas.
-
-## Type
-
-Pixel fonts, to match the dithered edge and the character art.
-
-| Role | Face | Size |
+| | [Hindsight](https://hindsight.mixidthesilly.dev/) | [Orchard](https://orchard.hackclub.com/) |
 |---|---|---|
-| Hero word | Archivo Black as the mask, drawn from crosses on a canvas | fits 80% of width, max 1200px |
-| Headings, body, buttons, numbers | Pixelify Sans 400/500/600 | 16 to 28 body and buttons, 30 to 60 headings and ledger numbers |
-| Tiny labels (nav, captions, hints, footer) | Silkscreen 400 | 12 |
-| Data in the app (charts) | the same tokens, so pixel too | |
+| Built with | Hand-written static HTML, CSS and JavaScript | SvelteKit, Tailwind CSS 4.3.3 |
+| Fonts | Geist, Geist Mono | Plus Jakarta Sans, Space Mono |
+| Edge between sections | One smooth inline SVG curve | A 213×35 wave tile, repeated, drifting over 9 s |
+| Taken from it | the closing button and giant name | The oversized logo beside the headline, the drifting wave, "Scroll to learn more", the floating section nav, the step player, the bento grid, the bold words in headlines |
 
-All fonts are self-hosted from npm (`@fontsource/*`). Pixel fonts take no negative letter-spacing and need a larger size than a normal sans for the same legibility.
+Both are hosted behind Cloudflare. Layout patterns are borrowed. Their art, mascots, copy and branding are not.
 
-## Tokens (see tokens.css)
+"What is Parallax?" follows Orchard: three steps beside a screen built from the real dashboard components with the sample
+data, labelled as sample. Do not turn it into a sidebar window with one big-number card (that was Hindsight's dashboard)
+or into a data report.
 
-- Colour: `--bg --surface --fg --fg-muted --fg-subtle --line --line-strong --view-machine --view-person --view-agree --accent --accent-hi --focus --hatch`. Light and dark values for each.
-- Space: 4, 8, 12, 16, 24, 32, 48, 72, 96.
-- Layout: `--w-content: 1040px`, `--w-hero: 1040px`, `--gutter: 28px`.
-- Theme: `data-theme="light|dark"` on `<html>`, set before first paint, stored in `localStorage` (`parallax-theme`), follows the system until the visitor chooses.
+## Personality: the parallax
 
-## Components
+**Two views that line up when you interact.** It appears in two places only, so that it stays special:
 
-- **Button** (`.btn`): 220px by 50px, filled red. One button per hero: the source link lives in the nav.
-- **Link** (`.link`): small mono text, used in the bar and the theme toggle.
-- **Ledger** (`.ledger`): three numbers separated by hairlines. Colour of the number says which view it counts.
-- **Rows** (`.row`): label left, text right, hairline between.
-- **Session strip** (`SessionStrip.astro`): static SVG drawn at build time from the data. No script.
-- **Charts in the app**: Bklit components, coloured only through the tokens.
+- **Hero mark:** the logo, drawn as large as the right side and running off the edge, as Orchard does with its logo. Its two rows slide apart only while the pointer is over the mark.
+- **Footer name:** a cyan and a magenta copy that snap into one white word at the pointer's middle, or on a click or tap.
 
-## What made it read as AI (and what changed)
+The two-views chart (agent in cyan, you in magenta, with a button that puts both on one chart) sits under "One hour, seen twice." It does not follow the pointer.
 
-| Tell | Change |
+Do not add the effect to headings, buttons, lists, progress bars or section edges. The rest of the personality is voice: the hero asks “Did you?”, and “What we can't tell” lists the blind spots. No mascot.
+
+## System
+
+- **Grounds:** `--black` and `--coal` alternate down the page. `Wave.tsx` joins them and takes the neighbour's colour.
+- **Surfaces:** `--card`, `--card-2`, hairline `--line`, one soft shadow.
+- **Colour:** white is the action, and in the two-views chart it means both. Cyan is the agent, magenta is you (input), and amber
+  (`--counted`) is time the rule counted. Outside donuts and the ranked list of kinds, kinds of counted time share amber. The one exception to
+  amber is the dashboard's three-category time graph, described under "The dashboard".
+- **Charts:** Bklit components with plain totals, and a hover reading on each. Step curves for binned data. No hatching, no
+  decorative pixel grids and no ASCII-style art. A calendar of days is allowed, because every square is a real value.
+- **Type:** Plus Jakarta Sans for everything, Geist Mono for data and commands.
+- **Shape:** 10 px buttons, 18 px cards.
+- **Motion:** waves, the tool marquee, and the step player. All stop under reduced motion.
+
+All tokens are at the top of `src/styles/app.css`.
+
+## The dashboard (`/app/`)
+
+A floating left sidebar (a scrolling row on phones) holds Today, Trends, Projects, Languages & tools, Habits and Computers.
+
+### The three-category time graph
+
+One stacked Bklit bar chart, used by Today and by "Day by day" / "Week by week". Bottom to top:
+
+| Category | Meaning | Colour | Counts? |
+|---|---|---|---|
+| You, no agent | counted while no agent turn was running | magenta (`COLOURS.you`) | yes |
+| You, agent running | counted while an agent turn was running | white (`--ink`) | yes |
+| Agent only | an agent turn ran and none of that time was counted for you | solid cyan mixed 40% into the card | no |
+
+- **In this graph, and in the tiles and legend that go with it, counted time is magenta plus white.** Everywhere else amber
+  still means counted: the Counted tile, donuts, the calendar, ranked bars and the other charts of counted time.
+- Counted = the first two. Agent ran = the last two. The three are never totalled.
+- White here only means the two happened at the same time. Never call it "worked with the agent".
+- The legend is grouped "Counts" and "Doesn't count", with totals. Pressing an item shows only that category.
+- Input that was not counted is not a category. Today may mention it in a note under the graph, when reported.
+- If the split is not reported, Today shows one amber "Counted" series, and the day charts show counted time and agent
+  runtime side by side. Both say why. `together_s` is not sent by the server yet.
+- Today's bars are 15 minutes (30 under 640px). The landing page's sample screen uses a shorter version (`DayGraph`).
+
+### Pages
+
+- **The other analytics pages** share a date range and filters for project, language, editor and system, kept in the address.
+  The range's arrows move by its own length and are kept as a custom range.
+- **Filters take several choices** (`ui/MultiSelect.tsx`: a Radix Popover with a search box, real checkbox rows and Clear). Choices
+  inside one filter are OR, between filters AND, and none ticked means All. The address repeats the parameter
+  (`project=a&project=b`); `project=` is the value "no project", and an old single-value link still works.
+- **Weeks by project** (Trends) stacks counted time per Monday-start week for the five projects with the most counted time,
+  and the rest as grey "Other". Colours come from `colourMap` over the whole history, so a project keeps its donut colour. It says
+  when the first or last week is only partly in the range.
+- **When you work** (Habits) is Bklit's heatmap with the hours as columns and weekdays Monday to Sunday as rows. Its date axis and
+  ghost cells are not used (the dates in it are placeholders). Where 24 columns would make cells under 16px, each column is two hours
+  and the card says so. Hours are in the user's timezone.
+- **Compared with a usual weekday** (Today) is two bars on one scale: today so far, and the average of the previous 8 same
+  weekdays, from the earliest history date on and counting days with none. It says how many weeks were used, and that today isn't over.
+- The activity calendar is Bklit's heatmap, with Sunday-first weeks. It follows the filters but not the date range. It shows
+  the last 12 months, or only the newest weeks where cells would get too small, and says which date it starts on.
+- **Counted and agent time are never added.** Shares (donuts) are of counted time only.
+- **Languages, editors and systems** use their familiar colours (`brand.ts`), in donuts, top cards and language lists.
+- **Other donut slices** use the eight `CATEGORY` colours in `analytics.ts`, with "Other" in grey. A name keeps its colour
+  when filters change, and each kind of counted time has the same colour on Trends. These colours only tell names apart:
+  here blue or pink does not mean the agent or you. The calendar stays one amber ramp, because it shows how much.
+- **Not reported is not zero.** A figure the server does not send says "Not reported".
+- No coloured edges on cards or notices, and no warning notices. A small colour square beside a label says which side it is.
+
+### Parts and measures
+
+The geometry follows Orchard's dashboard, in our colours. Tokens and part styles are in `src/app/app-ui.css`, under
+`.app-ui` (the Shell root, and portalled popovers) or `ui-` classes. They must not change the landing page or docs. The
+parts are in `src/app/ui/`: Widget, StatTile, Button, MultiSelect and DateRange (Radix), SegmentedControl, DataTable,
+EmptyState and Skeleton.
+
+| | |
 |---|---|
-| Neon cyan and magenta on blue-black, with a starfield | Print inks on paper by default, warm ink-black in dark, stars removed |
-| Centred hero: giant word, centred tagline, two buttons | Copy and buttons left-aligned to the word, word narrower (max 1040px) |
-| Mono for everything, including the sentence tagline | Sentences in Geist, mono only for data and labels |
-| Stretched 1180px columns and loose gaps | 1040px column, spacing from the scale |
-| Text-only sections with a three-up stat row | A real session timeline above the numbers |
-| Gray-on-dark body text with low contrast | Muted text raised to AA contrast in both themes |
+| Radius | control 10 (9 small, 12 large), card 14, widget 22, popover 18 (items 12), pill 999 |
+| Height | control 32 (28, 40), nav row 36, table row 44 (dense 36), table header 36. At least 40 for controls on touch and phones |
+| Spacing | widget padding 16 and gap 16, popover padding 6, page gap 12 |
+| Fills (white) | control 6%, hover 8%, quiet button 7% (11%), row hover 6%, selected 10% |
+| Type | page title 17/22 700, widget title 15/20 550, body 14/20 450, labels 550, caption 12/16, big figure 24 650 tabular |
+| Motion | popover in 250ms, out 110ms; button press scales to .96. Reduced motion: opacity only |
+| Focus | 2px ink outline, not cyan (cyan means the agent). Controls use a 1px inset ring with a soft glow |
 
-Still open: the product has no screenshot yet, the hero has no second visual moment, and `/app` has a chart sizing glitch (the card is shorter than the plot).
+The landing page's sample screen still uses `Panel`, `Figure`, `BarList`, `DaysChart` and `DeviceList`. Change those only
+when the landing page should change.
+
+## Rules for copy
+
+1. Every claim matches something the code does today, or it is labelled prototype or planned.
+2. Every number comes from `src/data/day.json` or a real log line. The one exception is the screen in "What is Parallax?",
+   which uses invented sample data and says so on the screen and under it.
+3. No install command or download button until there is something to install.
+4. Do not reuse another product's headlines or product rules.
+
+## Data
+
+`src/data/day.json` holds one real day as totals, 10-minute bins, and the two views as minutes per half hour. It has no project names, clock times or text.
+The one exception on the page is the sample log line in the privacy section, which shows a real timestamp.
+
+To regenerate it, run this on a copy of the log folder:
+
+    python site/scripts/export-day.py YYYY-MM-DD LOG_DIR PARALLAX_BIN
+
+"Nothing in the log" is computed by that script (more than 5 minutes with no event). The tracker does not report it.

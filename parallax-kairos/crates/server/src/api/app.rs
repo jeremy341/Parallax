@@ -1,0 +1,416 @@
+//! JSON for the React pages under /app. The shapes are the contract in site/src/app/types.ts.
+//! The numbers come from the same queries the HTML pages use (web/pages.rs, web/project.rs,
+//! live.rs, streak.rs, api/stats.rs). Every route reads only the signed-in user's own data.
+//!
+//! Errors are written here as JSON on purpose. An `AppError` returned from a handler would carry an
+//! `ErrorMessage` extension, and `web::layer` would swap its body for the HTML error page.
+
+use std::collections::BTreeMap;
+
+use axum::extract::{Query, State};
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use chrono::{Days, NaiveDate};
+use parallax_core::union;
+use serde::{Deserialize, Serialize};
+
+use crate::aliases::{self, canon_commits, canon_projects};
+use crate::api::events::repo_url;
+use crate::api::stats::{languages, load_spans};
+use crate::auth::{MaybeSignedIn, Session};
+use crate::credit::{day_start, local_day};
+use crate::live;
+use crate::streak;
+use crate::util::{err, now, Res};
+use crate::web::avatar;
+use crate::web::pages::{total_since, user_days};
+use crate::St;
+
+const COMMITS: i64 = 15;
+
+#[derive(Serialize)]
+struct UserBody {
+    username: String,
+    display_name: Option<String>,
+    avatar: Option<String>,
+    role: String,
+    timezone: String,
+    is_public: bool,
+}
+
+#[derive(Serialize)]
+struct MeBody {
+    user: UserBody,
+    csrf: String,
+}
+
+#[derive(Serialize)]
+struct DayTotal {
+    date: String,
+    counted_s: f64,
+    agent_s: f64,
+}
+
+#[derive(Serialize)]
+struct Totals {
+    counted_s: f64,
+    agent_s: f64,
+}
+
+#[derive(Serialize)]
+struct ClassTotal {
+    id: &'static str,
+    seconds: f64,
+}
+
+#[derive(Serialize)]
+struct NamedTotal {
+    name: String,
+    seconds: f64,
+}
+
+#[derive(Serialize)]
+struct TodaySpan {
+    start_h: f64,
+    end_h: f64,
+    class: &'static str,
+}
+
+#[derive(Serialize)]
+struct Device {
+    id: i64,
+    name: String,
+    os: String,
+    version: String,
+    online: bool,
+    last_seen_s_ago: Option<f64>,
+    events: i64,
+    focus_backend: Option<String>,
+    idle_backend: Option<String>,
+}
+
+#[derive(Serialize)]
+struct DashboardBody {
+    generated_at: f64,
+    today: DayTotal,
+    week: Totals,
+    all_time_counted_s: f64,
+    streak_days: u32,
+    days: Vec<DayTotal>,
+    projects: Vec<NamedTotal>,
+    classes: Vec<ClassTotal>,
+    languages: Vec<NamedTotal>,
+    today_spans: Vec<TodaySpan>,
+    devices: Vec<Device>,
+}
+
+#[derive(Serialize)]
+struct Commit {
+    short: String,
+    url: Option<String>,
+    at: f64,
+    files: i32,
+    added: i32,
+    removed: i32,
+}
+
+#[derive(Serialize)]
+struct ProjectBody {
+    name: String,
+    repo_url: Option<String>,
+    hidden: bool,
+    first_seen: f64,
+    last_seen: f64,
+    total_counted_s: f64,
+    week_counted_s: f64,
+    week_agent_s: f64,
+    commit_count: i64,
+    days: Vec<DayTotal>,
+    classes: Vec<ClassTotal>,
+    languages: Vec<NamedTotal>,
+    commits: Vec<Commit>,
+}
+
+#[derive(Deserialize)]
+pub struct ProjectQ {
+    name: Option<String>,
+}
+
+/// Anything outside the contract's class list is shown as "other", as `kind()` does for the HTML pages.
+fn class_id(class: &str) -> &'static str {
+    match class {
+        "typing" => "typing",
+        "reading" => "reading",
+        "editing" => "editing",
+        "testing" => "testing",
+        "terminal" => "terminal",
+        "bridge" => "bridge",
+        "trip" => "trip",
+        _ => "other",
+    }
+}
+
+/// Sums counted seconds per contract class id, largest first, dropping zeros.
+fn class_totals(m: &BTreeMap<String, f64>) -> Vec<ClassTotal> {
+    let mut merged: BTreeMap<&'static str, f64> = BTreeMap::new();
+    for (class, secs) in m {
+        *merged.entry(class_id(class)).or_default() += secs;
+    }
+    let mut out: Vec<ClassTotal> = merged.into_iter().filter(|r| r.1 > 0.0).map(|(id, seconds)| ClassTotal { id, seconds }).collect();
+    out.sort_by(|a, b| b.seconds.total_cmp(&a.seconds));
+    out
+}
+
+/// Largest first, zeros dropped.
+fn named(list: Vec<(String, f64)>) -> Vec<NamedTotal> {
+    let mut v: Vec<NamedTotal> = list.into_iter().filter(|r| r.1 > 0.0).map(|(name, seconds)| NamedTotal { name, seconds }).collect();
+    v.sort_by(|a, b| b.seconds.total_cmp(&a.seconds));
+    v
+}
+
+fn named_from_map(m: BTreeMap<String, f64>) -> Vec<NamedTotal> {
+    named(m.into_iter().collect())
+}
+
+fn signed(s: Option<Session>) -> Res<Session> {
+    s.ok_or_else(|| err(StatusCode::UNAUTHORIZED, "sign in first"))
+}
+
+/// The 30 local days ending today, oldest first.
+fn last_30(today: NaiveDate) -> Vec<NaiveDate> {
+    (0..30).rev().filter_map(|i| today.checked_sub_days(Days::new(i))).collect()
+}
+
+fn day_total(d: NaiveDate, per_day: &BTreeMap<NaiveDate, (f64, f64)>) -> DayTotal {
+    let (counted, agent) = per_day.get(&d).copied().unwrap_or_default();
+    DayTotal { date: d.to_string(), counted_s: counted, agent_s: agent }
+}
+
+/// The avatar is drawn as an SVG fragment (other sites' pictures are blocked by the CSP), so it is wrapped as a complete 5 by 5 SVG.
+fn avatar_svg(username: &str) -> String {
+    format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 5 5' shape-rendering='crispEdges'>{}</svg>", avatar(username))
+}
+
+/// Every response, including errors, is JSON that is never cached.
+fn reply<T: Serialize>(r: Res<T>) -> Response {
+    let mut res = match r {
+        Ok(body) => Json(body).into_response(),
+        Err(e) => (e.status, Json(e.body)).into_response(),
+    };
+    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
+}
+
+async fn me_body(s: Option<Session>) -> Res<MeBody> {
+    let s = signed(s)?;
+    let u = &s.user;
+    Ok(MeBody {
+        user: UserBody {
+            username: u.username.clone(),
+            display_name: u.display_name.clone(),
+            avatar: Some(avatar_svg(&u.username)),
+            role: u.role.clone(),
+            timezone: u.timezone.clone(),
+            is_public: u.is_public,
+        },
+        csrf: s.csrf(),
+    })
+}
+
+pub async fn me(MaybeSignedIn(s): MaybeSignedIn) -> Response {
+    reply(me_body(s).await)
+}
+
+async fn dashboard_body(st: &St, s: Option<Session>) -> Res<DashboardBody> {
+    let s = signed(s)?;
+    let u = &s.user;
+    let tz = u.tz();
+    let t = now();
+    let today = local_day(tz, t);
+    let first = today.checked_sub_days(Days::new(29)).unwrap_or(today);
+
+    let rows = user_days(st, u.id, first).await?;
+    let mut per_day: BTreeMap<NaiveDate, (f64, f64)> = BTreeMap::new();
+    let mut projects: BTreeMap<String, f64> = BTreeMap::new();
+    let mut classes: BTreeMap<String, f64> = BTreeMap::new();
+    for r in rows.iter().filter(|r| r.day <= today) {
+        let e = per_day.entry(r.day).or_default();
+        if r.class == "agent" {
+            e.1 += r.seconds;
+        } else {
+            e.0 += r.seconds;
+            *projects.entry(r.project.clone()).or_default() += r.seconds;
+            *classes.entry(r.class.clone()).or_default() += r.seconds;
+        }
+    }
+    let days: Vec<DayTotal> = last_30(today).into_iter().map(|d| day_total(d, &per_day)).collect();
+    let today_total = day_total(today, &per_day);
+
+    let week_rows = live::week(st, u.id, today).await?;
+    let week = Totals { counted_s: week_rows.iter().map(|d| d.1).sum(), agent_s: week_rows.iter().map(|d| d.2).sum() };
+    let all_time_counted_s = total_since(st, u.id, None).await?;
+    let streak_days = {
+        let c = st.pool.get().await?;
+        streak::current(&c, u.id, today).await?
+    };
+
+    let (lo, hi) = (day_start(tz, first), t + 60.0);
+    let spans = load_spans(st, u.id, lo, hi).await?;
+    let credited = union(spans.iter().map(|sp| (sp.start, sp.end)).collect());
+    let langs = languages(st, u.id, &credited, lo, hi).await?;
+
+    let day0 = day_start(tz, today);
+    let mut today_spans: Vec<TodaySpan> = load_spans(st, u.id, day0, t + 60.0)
+        .await?
+        .into_iter()
+        .filter(|sp| sp.class != "agent")
+        .map(|sp| TodaySpan { start_h: (sp.start - day0) / 3600.0, end_h: (sp.end - day0) / 3600.0, class: class_id(&sp.class) })
+        .collect();
+    today_spans.sort_by(|a, b| a.start_h.total_cmp(&b.start_h));
+
+    let devices = {
+        let c = st.pool.get().await?;
+        c.query(
+            "SELECT id, name, os, client_version, event_count, backends->>'focus', backends->>'idle',
+                    extract(epoch FROM now() - last_seen_at)::float8
+             FROM devices WHERE user_id = $1 AND revoked_at IS NULL ORDER BY id",
+            &[&u.id],
+        )
+        .await?
+        .iter()
+        .map(|r| {
+            let age: Option<f64> = r.get(7);
+            Device {
+                id: r.get(0),
+                name: r.get(1),
+                os: r.get(2),
+                version: r.get::<_, Option<String>>(3).unwrap_or_default(),
+                online: age.is_some_and(|a| a < 600.0),
+                last_seen_s_ago: age,
+                events: r.get(4),
+                focus_backend: r.get(5),
+                idle_backend: r.get(6),
+            }
+        })
+        .collect()
+    };
+
+    Ok(DashboardBody {
+        generated_at: t,
+        today: today_total,
+        week,
+        all_time_counted_s,
+        streak_days,
+        days,
+        projects: named_from_map(projects),
+        classes: class_totals(&classes),
+        languages: named(langs),
+        today_spans,
+        devices,
+    })
+}
+
+pub async fn dashboard(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn) -> Response {
+    reply(dashboard_body(&st, s).await)
+}
+
+async fn project_body(st: &St, s: Option<Session>, q: ProjectQ) -> Res<ProjectBody> {
+    let s = signed(s)?;
+    let u = &s.user;
+    let not_found = || err(StatusCode::NOT_FOUND, "no such project");
+    let name = q.name.filter(|n| !n.is_empty()).ok_or_else(not_found)?;
+
+    let c = st.pool.get().await?;
+    let map = aliases::map(&c, u.id).await?;
+    let project = aliases::canonical(&map, &name).to_string();
+    let row = c
+        .query_opt(&format!("SELECT repo_url, hidden, first_seen, last_seen FROM {} p WHERE p.id = $2", canon_projects!()), &[&u.id, &project])
+        .await?
+        .ok_or_else(not_found)?;
+    let (repo_col, hidden, first_seen, last_seen): (Option<String>, bool, f64, f64) = (row.get(0), row.get(1), row.get(2), row.get(3));
+    let repo = repo_col.or_else(|| repo_url(&project)).filter(|r| r.starts_with("https://"));
+
+    let tz = u.tz();
+    let today = local_day(tz, now());
+    let month_ago = today.checked_sub_days(Days::new(29)).unwrap_or(today);
+    let mut per_day: BTreeMap<NaiveDate, (f64, f64)> = BTreeMap::new();
+    let mut class_map: BTreeMap<String, f64> = BTreeMap::new();
+    for r in c
+        .query(
+            "SELECT day, class, sum(seconds)::float8 FROM user_days WHERE user_id = $1 AND project = $2 AND day >= $3 AND day <= $4
+             GROUP BY day, class",
+            &[&u.id, &project, &month_ago, &today],
+        )
+        .await?
+    {
+        let (day, class, secs): (NaiveDate, String, f64) = (r.get(0), r.get(1), r.get(2));
+        let e = per_day.entry(day).or_default();
+        if class == "agent" {
+            e.1 += secs;
+        } else {
+            e.0 += secs;
+            *class_map.entry(class).or_default() += secs;
+        }
+    }
+    let total_counted_s: f64 = c
+        .query_one(
+            "SELECT COALESCE(sum(seconds) FILTER (WHERE class <> 'agent'), 0)::float8 FROM user_days WHERE user_id = $1 AND project = $2",
+            &[&u.id, &project],
+        )
+        .await?
+        .get(0);
+    let commit_count: i64 = c.query_one(&format!("SELECT count(*) FROM {} c WHERE c.project = $2", canon_commits!()), &[&u.id, &project]).await?.get(0);
+    let commit_rows: Vec<(String, f64, i32, i32, i32)> = c
+        .query(
+            &format!("SELECT sha, ts, files, added, removed FROM {} c WHERE c.project = $2 ORDER BY ts DESC, sha LIMIT $3", canon_commits!()),
+            &[&u.id, &project, &COMMITS],
+        )
+        .await?
+        .iter()
+        .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4)))
+        .collect();
+    drop(c);
+
+    let week_from = today.checked_sub_days(Days::new(6)).unwrap_or(today);
+    let (week_counted_s, week_agent_s) = per_day.range(week_from..).fold((0.0, 0.0), |acc, (_, v)| (acc.0 + v.0, acc.1 + v.1));
+    let days: Vec<DayTotal> = last_30(today).into_iter().map(|d| day_total(d, &per_day)).collect();
+
+    let (lo, hi) = (day_start(tz, month_ago), now() + 60.0);
+    let spans = load_spans(st, u.id, lo, hi).await?;
+    let credited = union(spans.iter().filter(|sp| sp.project.as_deref() == Some(project.as_str())).map(|sp| (sp.start, sp.end)).collect());
+    let langs = languages(st, u.id, &credited, lo, hi).await?;
+
+    let github = repo.as_deref().filter(|r| r.starts_with("https://github.com/"));
+    let commits: Vec<Commit> = commit_rows
+        .into_iter()
+        .map(|(sha, ts, files, added, removed)| Commit {
+            short: sha.chars().take(7).collect(),
+            url: github.map(|g| format!("{g}/commit/{sha}")),
+            at: ts,
+            files,
+            added,
+            removed,
+        })
+        .collect();
+
+    Ok(ProjectBody {
+        name: project,
+        repo_url: repo,
+        hidden,
+        first_seen,
+        last_seen,
+        total_counted_s,
+        week_counted_s,
+        week_agent_s,
+        commit_count,
+        days,
+        classes: class_totals(&class_map),
+        languages: named(langs),
+        commits,
+    })
+}
+
+pub async fn project(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Query(q): Query<ProjectQ>) -> Response {
+    reply(project_body(&st, s, q).await)
+}

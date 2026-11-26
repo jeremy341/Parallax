@@ -1,7 +1,7 @@
 ---
-import "../styles/global.css";
+import "../styles/app.css";
 interface Props { title?: string; description?: string }
-const { title = "Parallax", description = "Time tracking that shows its work, and says where it can't see." } = Astro.props;
+const { title = "Parallax", description = "Two views. One honest hour. A passive time tracker for building with AI agents." } = Astro.props;
 ---
 <!doctype html>
 <html lang="en">
@@ -10,22 +10,12 @@ const { title = "Parallax", description = "Time tracking that shows its work, an
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#09090b" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <script is:inline>
-      // set the theme before first paint so there is no flash
-      (function () {
-        var t = null;
-        try { t = localStorage.getItem("parallax-theme"); } catch (e) {}
-        if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-        document.documentElement.dataset.theme = t;
-      })();
-    </script>
   </head>
-  <body>
+  <body id="top">
+    <a class="absolute -top-[60px] left-3 z-[100] rounded-[10px] bg-ink px-3.5 py-2.5 text-black focus:top-3" href="#what">Skip to content</a>
     <slot />
-    <script>
-      import "../scripts/theme.js";
-    </script>
   </body>
 </html>

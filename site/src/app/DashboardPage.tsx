@@ -1,0 +1,54 @@
+// The dashboard: Today (one day seen twice) and the analytics pages, chosen in the sidebar with ?view=.
+import AnalyticsFrame from "./AnalyticsFrame";
+import { Gate, Shell } from "./Shell";
+import { here, useDashboard } from "./api";
+import DayView from "./DayView";
+import HabitsView from "./HabitsView";
+import ProjectsView from "./ProjectsView";
+import ToolsView from "./ToolsView";
+import TrendsView from "./TrendsView";
+import type { Dashboard } from "./types";
+
+const PAGES = {
+  trends: ["Trends", TrendsView],
+  projects: ["Projects", ProjectsView],
+  tools: ["Languages and tools", ToolsView],
+  habits: ["Habits", HabitsView],
+} as const;
+
+function DashboardView({ data }: { data: Dashboard }) {
+  const view = here();
+  if (view !== "today" && view !== "computers") {
+    const [title, Page] = PAGES[view];
+    return (
+      <AnalyticsFrame title={title} data={data}>
+        {(props) => <Page {...props} />}
+      </AnalyticsFrame>
+    );
+  }
+  const streak = data.streak_days;
+  return (
+    <div className="grid min-w-0 gap-3">
+      <div>
+        <h1 className="ui-page-title">Your day, seen twice</h1>
+        <p className="mt-1 text-dim">
+          You and your agent, on the same clock.{streak > 0 && ` ${streak} ${streak === 1 ? "day" : "days"} in a row with counted time.`}
+        </p>
+      </div>
+      <DayView data={data} />
+      <p className="ui-caption !text-subtle">
+        Counted time comes from your input and the window in front of you, plus short joined gaps. It does not show that you were paying attention.{" "}
+        <a className="underline underline-offset-4 hover:text-ink" href="/docs/limitations/">Limitations</a>
+      </p>
+    </div>
+  );
+}
+
+export default function DashboardPage() {
+  const load = useDashboard();
+  return (
+    <Shell>
+      <Gate load={load}>{(data) => <DashboardView data={data} />}</Gate>
+    </Shell>
+  );
+}

@@ -149,7 +149,7 @@ async fn summary(st: &St, u: &User, today: NaiveDate, hidden: &HashSet<String>) 
     })
 }
 
-async fn total_since(st: &St, user_id: i64, from: Option<NaiveDate>) -> Res<f64> {
+pub(crate) async fn total_since(st: &St, user_id: i64, from: Option<NaiveDate>) -> Res<f64> {
     let c = st.pool.get().await?;
     let r = c
         .query_one(

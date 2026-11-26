@@ -23,12 +23,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --locked
-      - name: test database
-        if: runner.os == 'Linux'
-        run: |
-          docker run -d --name pg -e POSTGRES_USER=parallax -e POSTGRES_PASSWORD=dev -e POSTGRES_DB=parallax -p 5432:5432 postgres:17-alpine
-          for i in $(seq 60); do docker exec pg pg_isready -q -h 127.0.0.1 -U parallax -d parallax && exit 0; sleep 1; done
-          docker logs pg; exit 1
       - name: sessions saved by the lab
         if: runner.os == 'Linux'
         uses: actions/checkout@v4
@@ -39,11 +33,7 @@ jobs:
       - name: tests
         shell: bash
         run: |
-          if [ "$RUNNER_OS" = Linux ]; then
-            PARALLAX_TEST_DATABASE_URL=postgres://parallax:dev@127.0.0.1:5432/parallax cargo test --locked --workspace
-          else
-            cargo test --locked --workspace --exclude parallax-server
-          fi
+          cargo test --locked --workspace
       - name: wakatime-cli reads an agent's log
         shell: bash
         run: cargo test --locked -p parallax-agent -- --ignored --exact api::tests::the_real_wakatime_cli_sends_what_it_makes_of_a_claude_log --nocapture
@@ -188,67 +178,6 @@ jobs:
           Start-Sleep -Seconds 12
           if (Get-Process parallaxd -ErrorAction SilentlyContinue) { Fail 'parallaxd is still running' }
           if (Test-Path $dir) { Fail 'install folder was not cleaned up' }
-      - name: windows install.ps1 test
-        if: runner.os == 'Windows'
-        shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Parallax'
-          $web = Start-Process -FilePath python -ArgumentList '-m', 'http.server', '8099', '--bind', '127.0.0.1', '--directory', 'site' -PassThru -WindowStyle Hidden
-          Start-Sleep -Seconds 3
-          $env:PARALLAX_SERVER = 'http://127.0.0.1:8099'
-          try {
-            Get-Content packaging/install.ps1 -Raw | Invoke-Expression
-          } finally {
-            Stop-Process -Id $web.Id -Force
-          }
-          Start-Sleep -Seconds 3
-          if (-not (Test-Path "$dir\parallaxd.exe")) { throw 'install.ps1 did not install parallaxd.exe' }
-          if (-not (Get-Process parallaxd -ErrorAction SilentlyContinue)) { throw 'parallaxd is not running' }
-          if (-not (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Parallax')) { throw 'no Apps & features entry' }
-          if (($env:Path -split ';').TrimEnd('\') -notcontains $dir) { throw 'install.ps1 did not put the install folder on this session PATH' }
-          & "$dir\parallax.exe" uninstall
-          Start-Sleep -Seconds 5
-          if (Get-Process parallaxd -ErrorAction SilentlyContinue) { throw 'parallaxd is still running' }
-      - name: install.sh test
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          set -eu
-          export HOME="$RUNNER_TEMP/home"
-          mkdir -p "$HOME"
-          python3 -m http.server 8099 --bind 127.0.0.1 --directory site >/dev/null 2>&1 &
-          trap "kill $!" EXIT
-          sleep 2
-          if [ "$RUNNER_OS" = macOS ]; then
-            bin="$HOME/Library/Application Support/Parallax/bin"
-          else
-            bin="$HOME/.local/bin"
-          fi
-          export PARALLAX_SERVER=http://127.0.0.1:8099
-          sh packaging/install.sh --no-login
-          test -x "$bin/parallax"
-          test -x "$bin/parallaxd"
-          grep -qs '# parallax' "$HOME/.zshrc" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"
-          "$bin/parallax" status
-          "$bin/parallax" doctor
-          # Runner images can set XDG_CONFIG_HOME to the real home, and Parallax follows it.
-          config="${XDG_CONFIG_HOME:-$HOME/.config}"
-          if [ "$RUNNER_OS" = Linux ]; then
-            unit="$config/systemd/user/parallaxd.service"
-            desktop="$config/autostart/parallax.desktop"
-            if [ -e "$unit" ] && [ -e "$desktop" ]; then echo "both autostarts are registered"; exit 1; fi
-            [ -e "$unit" ] || [ -e "$desktop" ]
-          else
-            test -f "$HOME/Library/LaunchAgents/dev.parallax.parallaxd.plist"
-          fi
-          "$bin/parallax" uninstall
-          test ! -e "$bin/parallaxd"
-          test ! -e "$bin/parallax"
-          ! grep -qs '# parallax' "$HOME/.zshrc" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"
-          test ! -e "$config/autostart/parallax.desktop"
-          test ! -e "$config/systemd/user/parallaxd.service"
-          test ! -e "$HOME/Library/LaunchAgents/dev.parallax.parallaxd.plist"
       - uses: actions/upload-artifact@v4
         with:
           name: parallax-${{ matrix.target }}

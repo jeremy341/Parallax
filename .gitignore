@@ -34,3 +34,6 @@ prior-draft/
 site/node_modules/
 site/dist/
 site/.astro/
+
+# local screenshots: some show private project names
+screenshots/

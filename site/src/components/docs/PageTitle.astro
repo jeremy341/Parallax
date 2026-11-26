@@ -1,0 +1,37 @@
+---
+// Breadcrumbs, the title, and the two Markdown actions.
+const { entry, sidebar, id } = Astro.locals.starlightRoute;
+const group = sidebar.find((item) => item.type === "group" && item.entries.some((e) => e.type === "link" && e.isCurrent));
+const title = entry.data.title;
+const markdown = id.startsWith("docs/") ? `/${id}.md` : null;
+const action = "flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-[13px] text-(--px-dim) no-underline hover:text-(--px-ink)";
+---
+<div class="not-content">
+  <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-2 text-[13px] text-(--px-dim)">
+    <a href="/docs/" class="text-(--px-dim) no-underline hover:text-(--px-ink)">Docs</a>
+    {group && (<><span aria-hidden="true">/</span><span>{group.label}</span></>)}
+    <span aria-hidden="true">/</span>
+    <span class="text-(--px-ink)" aria-current="page">{title}</span>
+  </nav>
+  <h1 id="_top" class="mt-4 mb-0 text-[32px] leading-[1.2] font-[650] tracking-[-.02em] text-balance text-(--px-ink)">{title}</h1>
+  {markdown && (
+    <div class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
+      <button type="button" class={action} data-copy-markdown={markdown}>Copy as Markdown</button>
+      <a class={action} href={markdown}>View as Markdown</a>
+    </div>
+  )}
+</div>
+
+<script>
+  const button = document.querySelector<HTMLButtonElement>("[data-copy-markdown]");
+  button?.addEventListener("click", async () => {
+    try {
+      const text = await (await fetch(button.dataset.copyMarkdown!)).text();
+      await navigator.clipboard.writeText(text);
+      button.textContent = "Copied";
+    } catch {
+      button.textContent = "Could not copy";
+    }
+    setTimeout(() => (button.textContent = "Copy as Markdown"), 1600);
+  });
+</script>

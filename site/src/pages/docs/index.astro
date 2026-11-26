@@ -1,0 +1,59 @@
+---
+// The docs home: a title, four places to start, and every section's pages, after Orchard's docs home.
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import { Icon } from "@astrojs/starlight/components";
+
+const text = "What the tracker records, how it turns that into time, and how to build it yourself.";
+const starts = [
+  { icon: "information", title: "What is Parallax", text: "A passive tracker for building with AI agents.", href: "/docs/what-is-parallax/" },
+  { icon: "laptop", title: "Build from source", text: "There is no installer yet. Build both programs with Rust.", href: "/docs/build-from-source/" },
+  { icon: "list-format", title: "How it counts", text: "The rule, its constants, and which of them are guesses.", href: "/docs/counting-rule/" },
+  { icon: "approve-check", title: "What it records", text: "What goes into the log, and what never does.", href: "/docs/privacy/" },
+] as const;
+const sections = [
+  { icon: "rocket", title: "Get started", links: [["First look", "first-look"], ["Known limitations", "limitations"], ["FAQ", "faq"]] },
+  { icon: "list-format", title: "How it counts", links: [["The counting rule", "counting-rule"], ["Two views", "two-views"], ["The event log", "event-log"], ["Privacy", "privacy"]] },
+  { icon: "setting", title: "The tracker", links: [["Commands", "commands"], ["Install and uninstall", "install"], ["Exclude and pause", "exclude-and-pause"], ["Supported agents", "agents"], ["WakaTime and Hackatime", "wakatime"]] },
+  { icon: "puzzle", title: "Project", links: [["Repository layout", "repository"], ["The website", "site"], ["Credits and licence", "credits"]] },
+] as const;
+const card = "rounded-[22px] bg-(--px-card) shadow-[0_0_0_1px_var(--px-line)]";
+---
+<StarlightPage frontmatter={{ title: "Parallax Docs", head: [{ tag: "title", content: "Parallax Docs" }], description: text, tableOfContents: false, prev: false, next: false }}>
+  <div class="px-home not-content pt-8 pb-12">
+    <h1 class="m-0 text-[32px] font-[650] tracking-[-.03em] text-(--px-ink)">Parallax Docs</h1>
+    <p class="mt-2 mb-0 max-w-[30rem] text-[15px] text-(--px-dim)">{text}</p>
+    <div class="mt-5 flex flex-wrap gap-2">
+      <a href="/docs/what-is-parallax/" class="flex h-10 items-center rounded-[12px] bg-(--px-ink) px-[18px] text-[15px] font-semibold text-(--px-black) no-underline hover:bg-white">Get started</a>
+      <a href="/docs/commands/" class="flex h-10 items-center rounded-[12px] bg-(--px-fill) px-[18px] text-[15px] font-semibold text-(--px-ink) no-underline hover:bg-(--px-raised)">Command reference</a>
+    </div>
+
+    <ul class="mt-12 mb-0 grid list-none grid-cols-1 gap-3 p-0 min-[34rem]:grid-cols-2 min-[64rem]:grid-cols-4">
+      {starts.map((s) => (
+        <li class="m-0">
+          <a href={s.href} class={`${card} block h-full p-4 no-underline transition-colors hover:bg-(--px-raised)`}>
+            <span class="grid size-8 place-items-center rounded-[10px] bg-[rgba(62,203,245,.12)] text-(--px-cyan)"><Icon name={s.icon} size="1.1rem" /></span>
+            <h2 class="!mt-5 mb-0 !text-[15px] !font-semibold !leading-snug text-(--px-ink)">{s.title}</h2>
+            <p class="mt-1 mb-0 text-[13px] leading-[1.4] text-(--px-dim)">{s.text}</p>
+          </a>
+        </li>
+      ))}
+    </ul>
+
+    <h2 class="mt-12 mb-4 text-[20px] font-semibold text-(--px-ink)">Browse the docs</h2>
+    <div class="grid grid-cols-1 gap-3 min-[34rem]:grid-cols-2 min-[64rem]:grid-cols-4">
+      {sections.map((section) => (
+        <div class={`${card} p-4`}>
+          <h3 class="!m-0 flex items-center gap-2 !text-[15px] !font-semibold !leading-snug text-(--px-ink)">
+            <span class="text-(--px-dim)"><Icon name={section.icon} size="1rem" /></span>
+            {section.title}
+          </h3>
+          <ul class="mt-3 mb-0 grid list-none gap-2.5 p-0">
+            {section.links.map(([label, slug]) => (
+              <li class="m-0"><a href={`/docs/${slug}/`} class="text-[13px] text-(--px-dim) no-underline hover:text-(--px-ink)">{label}</a></li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  </div>
+</StarlightPage>

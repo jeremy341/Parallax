@@ -1,0 +1,584 @@
+{
+ "note": "One day from the author's own log, rule v8. Aggregates only. Made by site/scripts/export-day.py.",
+ "binSeconds": 600,
+ "spanSeconds": 58313,
+ "countedSeconds": 6587,
+ "noRecordSeconds": 28591,
+ "classes": {
+  "typing": 2620,
+  "reading": 2379,
+  "bridge": 679,
+  "trip": 566,
+  "editing": 341,
+  "testing": 2
+ },
+ "prompts": 226,
+ "replies": 222,
+ "bins": [
+  {
+   "counted": 56,
+   "no_record": 0
+  },
+  {
+   "counted": 0,
+   "no_record": 369
+  },
+  {
+   "counted": 0,
+   "no_record": 106
+  },
+  {
+   "counted": 0,
+   "no_record": 0
+  },
+  {
+   "counted": 0,
+   "no_record": 16
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 562
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 509
+  },
+  {
+   "counted": 0,
+   "no_record": 374
+  },
+  {
+   "counted": 0,
+   "no_record": 217
+  },
+  {
+   "counted": 0,
+   "no_record": 0
+  },
+  {
+   "counted": 0,
+   "no_record": 342
+  },
+  {
+   "counted": 0,
+   "no_record": 415
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 513
+  },
+  {
+   "counted": 0,
+   "no_record": 310
+  },
+  {
+   "counted": 0,
+   "no_record": 499
+  },
+  {
+   "counted": 0,
+   "no_record": 5
+  },
+  {
+   "counted": 135,
+   "no_record": 0
+  },
+  {
+   "counted": 125,
+   "no_record": 0
+  },
+  {
+   "counted": 417,
+   "no_record": 0
+  },
+  {
+   "counted": 386,
+   "no_record": 0
+  },
+  {
+   "counted": 454,
+   "no_record": 0
+  },
+  {
+   "counted": 88,
+   "no_record": 0
+  },
+  {
+   "counted": 0,
+   "no_record": 0
+  },
+  {
+   "counted": 0,
+   "no_record": 0
+  },
+  {
+   "counted": 3,
+   "no_record": 0
+  },
+  {
+   "counted": 54,
+   "no_record": 0
+  },
+  {
+   "counted": 0,
+   "no_record": 550
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 595
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 29,
+   "no_record": 262
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 125,
+   "no_record": 434
+  },
+  {
+   "counted": 458,
+   "no_record": 0
+  },
+  {
+   "counted": 326,
+   "no_record": 0
+  },
+  {
+   "counted": 203,
+   "no_record": 0
+  },
+  {
+   "counted": 207,
+   "no_record": 0
+  },
+  {
+   "counted": 294,
+   "no_record": 0
+  },
+  {
+   "counted": 469,
+   "no_record": 0
+  },
+  {
+   "counted": 447,
+   "no_record": 0
+  },
+  {
+   "counted": 162,
+   "no_record": 38
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 116,
+   "no_record": 30
+  },
+  {
+   "counted": 69,
+   "no_record": 0
+  },
+  {
+   "counted": 200,
+   "no_record": 0
+  },
+  {
+   "counted": 181,
+   "no_record": 0
+  },
+  {
+   "counted": 91,
+   "no_record": 0
+  },
+  {
+   "counted": 120,
+   "no_record": 0
+  },
+  {
+   "counted": 0,
+   "no_record": 0
+  },
+  {
+   "counted": 0,
+   "no_record": 525
+  },
+  {
+   "counted": 0,
+   "no_record": 600
+  },
+  {
+   "counted": 5,
+   "no_record": 320
+  },
+  {
+   "counted": 0,
+   "no_record": 0
+  },
+  {
+   "counted": 0,
+   "no_record": 0
+  },
+  {
+   "counted": 0,
+   "no_record": 0
+  },
+  {
+   "counted": 0,
+   "no_record": 0
+  },
+  {
+   "counted": 73,
+   "no_record": 0
+  },
+  {
+   "counted": 101,
+   "no_record": 0
+  },
+  {
+   "counted": 268,
+   "no_record": 0
+  },
+  {
+   "counted": 0,
+   "no_record": 0
+  },
+  {
+   "counted": 0,
+   "no_record": 0
+  },
+  {
+   "counted": 135,
+   "no_record": 0
+  },
+  {
+   "counted": 259,
+   "no_record": 0
+  },
+  {
+   "counted": 74,
+   "no_record": 0
+  },
+  {
+   "counted": 57,
+   "no_record": 0
+  },
+  {
+   "counted": 358,
+   "no_record": 0
+  },
+  {
+   "counted": 39,
+   "no_record": 0
+  }
+ ],
+ "views": {
+  "binSeconds": 1800,
+  "bins": [
+   {
+    "agent": 13.0,
+    "you": 2.2,
+    "both": 0.1
+   },
+   {
+    "agent": 11.6,
+    "you": 0.0,
+    "both": 0.0
+   },
+   {
+    "agent": 0.3,
+    "you": 0.0,
+    "both": 0.0
+   },
+   {
+    "agent": 0.0,
+    "you": 0.0,
+    "both": 0.0
+   },
+   {
+    "agent": 0.0,
+    "you": 0.0,
+    "both": 0.0
+   },
+   {
+    "agent": 0.3,
+    "you": 0.0,
+    "both": 0.0
+   },
+   {
+    "agent": 4.7,
+    "you": 0.0,
+    "both": 0.0
+   },
+   {
+    "agent": 0.2,
+    "you": 0.0,
+    "both": 0.0
+   },
+   {
+    "agent": 0.4,
+    "you": 0.0,
+    "both": 0.0
+   },
+   {
+    "agent": 12.7,
+    "you": 11.2,
+    "both": 8.2
+   },
+   {
+    "agent": 20.5,
+    "you": 20.9,
+    "both": 12.6
+   },
+   {
+    "agent": 23.1,
+    "you": 1.7,
+    "both": 1.7
+   },
+   {
+    "agent": 0.6,
+    "you": 6.4,
+    "both": 0.1
+   },
+   {
+    "agent": 0.0,
+    "you": 0.0,
+    "both": 0.0
+   },
+   {
+    "agent": 0.0,
+    "you": 0.0,
+    "both": 0.0
+   },
+   {
+    "agent": 0.0,
+    "you": 0.0,
+    "both": 0.0
+   },
+   {
+    "agent": 0.0,
+    "you": 0.0,
+    "both": 0.0
+   },
+   {
+    "agent": 0.0,
+    "you": 0.0,
+    "both": 0.0
+   },
+   {
+    "agent": 0.0,
+    "you": 0.0,
+    "both": 0.0
+   },
+   {
+    "agent": 5.4,
+    "you": 1.8,
+    "both": 1.2
+   },
+   {
+    "agent": 2.7,
+    "you": 2.7,
+    "both": 2.5
+   },
+   {
+    "agent": 28.1,
+    "you": 26.2,
+    "both": 24.2
+   },
+   {
+    "agent": 23.1,
+    "you": 26.5,
+    "both": 20.4
+   },
+   {
+    "agent": 19.2,
+    "you": 12.9,
+    "both": 12.8
+   },
+   {
+    "agent": 17.6,
+    "you": 14.9,
+    "both": 13.1
+   },
+   {
+    "agent": 14.2,
+    "you": 15.0,
+    "both": 4.6
+   },
+   {
+    "agent": 8.1,
+    "you": 2.6,
+    "both": 1.4
+   },
+   {
+    "agent": 12.2,
+    "you": 0.3,
+    "both": 0.0
+   },
+   {
+    "agent": 21.9,
+    "you": 0.0,
+    "both": 0.0
+   },
+   {
+    "agent": 29.5,
+    "you": 18.7,
+    "both": 18.2
+   },
+   {
+    "agent": 22.1,
+    "you": 1.9,
+    "both": 0.7
+   },
+   {
+    "agent": 22.9,
+    "you": 22.0,
+    "both": 15.9
+   },
+   {
+    "agent": 5.8,
+    "you": 9.2,
+    "both": 4.7
+   }
+  ],
+  "agentSeconds": 19216,
+  "youSeconds": 11832,
+  "bothSeconds": 8525
+ }
+}

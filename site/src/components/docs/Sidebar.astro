@@ -1,0 +1,67 @@
+---
+// Starlight's sidebar with the brand and a filter box above it, as in Orchard's docs. "/" focuses the filter.
+import Default from "@astrojs/starlight/components/Sidebar.astro";
+import SiteTitle from "./SiteTitle.astro";
+---
+<div class="sticky top-0 z-10 bg-(--px-panel) pb-3">
+  <div class="px-2 pb-3 max-[50rem]:hidden"><SiteTitle /></div>
+  <div class="relative">
+    <input
+      type="text"
+      placeholder="Filter sidebar"
+      aria-label="Filter sidebar"
+      aria-keyshortcuts="/"
+      autocomplete="off"
+      spellcheck="false"
+      data-sidebar-filter
+      class="h-8 w-full rounded-[12px] border-0 bg-(--px-fill) pr-9 pl-3 text-[14px] text-(--px-ink) placeholder:text-(--px-dim)"
+    />
+    <kbd aria-hidden="true" class="absolute top-1.5 right-2 grid h-5 min-w-5 place-items-center rounded bg-(--px-fill) font-mono text-[11px] text-(--px-dim)">/</kbd>
+  </div>
+</div>
+
+<div data-sidebar-nav><Default /></div>
+<p data-sidebar-empty hidden class="m-0 px-2.5 py-2 text-[14px] text-(--px-dim)">No matching pages.</p>
+
+<script>
+  const input = document.querySelector<HTMLInputElement>("[data-sidebar-filter]");
+  const nav = document.querySelector<HTMLElement>("[data-sidebar-nav]");
+  const empty = document.querySelector<HTMLElement>("[data-sidebar-empty]");
+
+  if (input && nav && empty) {
+    // only the sidebar's own list: the mobile menu footer sits inside the same wrapper
+    const groups = [...nav.querySelectorAll<HTMLLIElement>("ul.top-level > li")];
+    const apply = () => {
+      const query = input.value.trim().toLowerCase();
+      let any = false;
+      for (const group of groups) {
+        const inGroupName = group.querySelector("summary")?.textContent?.toLowerCase().includes(query) ?? false;
+        let shown = 0;
+        for (const item of group.querySelectorAll<HTMLLIElement>("li")) {
+          const match = !query || inGroupName || (item.textContent ?? "").toLowerCase().includes(query);
+          item.hidden = !match;
+          if (match) shown++;
+        }
+        group.hidden = shown === 0;
+        const details = group.querySelector("details");
+        if (details && query) details.open = true;
+        any ||= shown > 0;
+      }
+      empty.hidden = any;
+    };
+    input.addEventListener("input", apply);
+    input.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      input.value = "";
+      apply();
+      input.blur();
+    });
+    document.addEventListener("keydown", (e) => {
+      const typing = (e.target as HTMLElement).closest("input, textarea, [contenteditable]");
+      if (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        input.focus();
+      }
+    });
+  }
+</script>

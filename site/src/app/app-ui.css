@@ -1,0 +1,152 @@
+/* The dashboard's tokens and parts. Everything hangs off .app-ui (the Shell root, and every portalled popover)
+   or off a ui- class that only app code uses, so the landing page and docs are not touched. .app-ui itself holds
+   only tokens and inherited type, because it also sits on popovers. The layer order matches Tailwind's, so
+   utilities still win over these rules whichever stylesheet loads first. */
+@layer theme, base, components, utilities;
+
+@layer components {
+  .app-ui {
+    --r-sm: 9px; --r: 10px; --r-lg: 12px; --r-card: 14px; --r-widget: 22px; --r-pop: 18px; --r-item: 12px;
+    --h-sm: 28px; --h: 32px; --h-lg: 40px; --h-nav: 36px; --h-option: 36px; --h-segment: 28px;
+    --h-row: 44px; --h-row-dense: 36px; --h-head: 36px;
+    --f-control: rgb(255 255 255 / .06);
+    --f-hover: rgb(255 255 255 / .08);
+    --f-quiet: rgb(255 255 255 / .07);
+    --f-quiet-hover: rgb(255 255 255 / .11);
+    --f-row: rgb(255 255 255 / .06);
+    --f-selected: rgb(255 255 255 / .10);
+    --shadow-raised: 0 0 0 1px var(--line), 0 1px 2px rgb(0 0 0 / .4);
+    --shadow-float: inset 0 .5px 0 rgb(255 255 255 / .14), 0 0 0 1px var(--line), 0 4px 12px rgb(0 0 0 / .35), 0 12px 32px rgb(0 0 0 / .45);
+    --ease-pop: cubic-bezier(.22, 1, .36, 1);
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 450;
+  }
+  @media (max-width: 640px), (pointer: coarse) {
+    .app-ui { --h-sm: 40px; --h: 40px; --h-lg: 44px; --h-nav: 40px; --h-option: 40px; --h-segment: 40px; }
+  }
+
+  /* focus is ink, because cyan means the agent */
+  .app-ui :focus-visible, .app-ui:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .app-ui .ui-scroll :focus-visible, .app-ui .ui-scroll:focus-visible { outline-offset: -2px; }
+
+  .app-ui, .app-ui * { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink) 22%, transparent) transparent; }
+  /* Chrome ignores ::-webkit-scrollbar where scrollbar-color is set, so the pill and hover shade need the reset */
+  @supports selector(::-webkit-scrollbar) {
+    .app-ui, .app-ui * { scrollbar-width: auto; scrollbar-color: auto; }
+    .app-ui ::-webkit-scrollbar, .app-ui::-webkit-scrollbar { width: 10px; height: 10px; }
+    .app-ui ::-webkit-scrollbar-thumb, .app-ui::-webkit-scrollbar-thumb {
+      background: color-mix(in srgb, var(--ink) 22%, transparent) padding-box; border: 2px solid transparent; border-radius: 999px;
+    }
+    .app-ui ::-webkit-scrollbar-thumb:hover, .app-ui::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--ink) 38%, transparent); }
+  }
+
+  /* surfaces and type */
+  .ui-widget { display: flex; flex-direction: column; gap: 16px; min-width: 0; padding: 16px; border-radius: var(--r-widget); background: var(--card); box-shadow: var(--shadow-raised); }
+  .ui-widget-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; }
+  .ui-widget-title { font-size: 15px; line-height: 20px; font-weight: 550; }
+  .ui-page-title { font-size: 17px; line-height: 22px; font-weight: 700; letter-spacing: -.012em; overflow-wrap: anywhere; }
+  .ui-caption { font-size: 12px; line-height: 16px; color: var(--dim); }
+  .ui-label { font-weight: 550; }
+  .ui-tile { min-width: 0; padding: 14px 16px; border-radius: var(--r-card); background: var(--card); box-shadow: var(--shadow-raised); }
+  .ui-tile-value { margin-top: 4px; font-size: 24px; line-height: 30px; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .ui-empty { padding: 20px 16px; border-radius: var(--r-card); background: var(--f-control); text-align: center; }
+
+  /* buttons */
+  .ui-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: var(--h); padding: 0 12px;
+    border-radius: var(--r); font-size: 14px; font-weight: 550; white-space: nowrap; user-select: none;
+    transition: background-color .12s ease, color .12s ease, scale .12s ease;
+  }
+  .ui-btn:active:not(:disabled) { scale: .96; }
+  .ui-btn:disabled { opacity: .4; cursor: not-allowed; }
+  .ui-btn-sm { height: var(--h-sm); padding: 0 10px; border-radius: var(--r-sm); }
+  .ui-btn-lg { height: var(--h-lg); padding: 0 16px; border-radius: var(--r-lg); }
+  .ui-btn-primary { background: var(--ink); color: var(--black); }
+  .ui-btn-primary:hover:not(:disabled) { background: #fff; }
+  .ui-btn-quiet { background: var(--f-quiet); color: var(--ink); }
+  .ui-btn-quiet:hover:not(:disabled) { background: var(--f-quiet-hover); }
+  .ui-btn-ghost { color: var(--dim); }
+  .ui-btn-ghost:hover:not(:disabled) { background: var(--f-hover); color: var(--ink); }
+
+  /* controls: select trigger, date capsule, date inputs */
+  .ui-control {
+    display: inline-flex; align-items: center; gap: 8px; min-width: 0; height: var(--h); padding: 0 10px 0 12px;
+    border-radius: var(--r); background: var(--f-control); color: var(--ink); font-size: 14px; font-weight: 550;
+    transition: background-color .12s ease, box-shadow .12s ease;
+  }
+  .ui-control:hover:not(:disabled), .ui-control[data-state="open"] { background: var(--f-hover); }
+  .app-ui .ui-control:focus-visible { outline: 2px solid transparent; box-shadow: inset 0 0 0 1px var(--ink), 0 0 0 3px rgb(244 244 245 / .22); }
+  .ui-capsule { border-radius: 999px; padding: 0 14px; }
+
+  /* popover surfaces */
+  .ui-pop {
+    z-index: 60; border-radius: var(--r-pop); padding: 6px; color: var(--ink);
+    background: color-mix(in srgb, var(--card-2) 85%, transparent);
+    -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5);
+    box-shadow: var(--shadow-float);
+  }
+  /* a filter with search: the search box and Clear stay put, the rows scroll between them */
+  .ui-pop-filter {
+    display: flex; flex-direction: column; gap: 6px; transform-origin: var(--radix-popover-content-transform-origin);
+    width: min(300px, calc(100vw - 24px)); max-height: var(--radix-popover-content-available-height);
+  }
+  .ui-filter-list { min-height: 0; max-height: 288px; overflow-y: auto; overscroll-behavior: contain; }
+  .ui-pop-panel { transform-origin: var(--radix-popover-content-transform-origin); width: min(300px, calc(100vw - 24px)); max-height: var(--radix-popover-content-available-height); overflow-y: auto; }
+  .ui-pop[data-state="open"] { animation: ui-pop-in .25s var(--ease-pop); }
+  .ui-pop[data-state="closed"] { animation: ui-pop-out .11s ease-in forwards; }
+  .ui-option {
+    display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--h-option);
+    padding: 0 10px; border-radius: var(--r-item); text-align: left; font-weight: 550; cursor: pointer; user-select: none;
+  }
+  .ui-option:hover { background: var(--f-hover); }
+  .ui-option[data-state="checked"], .ui-option[aria-pressed="true"] { background: var(--f-selected); }
+  /* a row that is a real checkbox */
+  .ui-check { justify-content: flex-start; gap: 10px; }
+  .ui-check input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--ink); cursor: pointer; }
+  .ui-check:has(input:checked) { background: var(--f-selected); }
+  .ui-check:has(input:focus-visible) { background: var(--f-hover); }
+
+  /* segmented control */
+  .ui-segmented { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--f-control); }
+  .ui-segment { height: var(--h-segment); padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 550; color: var(--dim); }
+  .ui-segment:hover { color: var(--ink); }
+  .ui-segment[aria-pressed="true"] { background: var(--f-selected); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+
+  /* tables */
+  .ui-table-wrap { overflow-x: auto; }
+  .ui-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .ui-table th, .ui-table td { padding: 8px; text-align: left; vertical-align: middle; overflow-wrap: break-word; }
+  .ui-table thead th { height: var(--h-head); font-size: 12px; line-height: 16px; font-weight: 550; color: var(--dim); border-bottom: 1px solid var(--line); }
+  .ui-table tbody th, .ui-table tbody td { height: var(--h-row); font-weight: 450; border-bottom: 1px solid var(--line); }
+  .ui-table tbody th { font-weight: 550; overflow-wrap: anywhere; min-width: 96px; }
+  .ui-table-dense tbody th, .ui-table-dense tbody td { height: var(--h-row-dense); padding-top: 6px; padding-bottom: 6px; }
+  .ui-table tbody tr:last-child > * { border-bottom: 0; }
+  .ui-table tbody tr:hover { background: var(--f-row); }
+  .ui-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .ui-sort { display: inline-flex; min-height: var(--h-sm); align-items: center; justify-content: flex-end; gap: 4px; border-radius: var(--r-sm); font-weight: 550; color: var(--dim); text-align: right; }
+  .ui-sort:hover { color: var(--ink); }
+  th[aria-sort="ascending"] .ui-sort, th[aria-sort="descending"] .ui-sort { color: var(--ink); }
+
+  /* navigation */
+  .ui-nav-row { display: flex; flex: none; align-items: center; gap: 10px; height: var(--h-nav); padding: 0 10px; border-radius: var(--r); font-size: 14px; font-weight: 550; color: var(--dim); white-space: nowrap; }
+  .ui-nav-row:hover { background: var(--f-hover); color: var(--ink); }
+  .ui-nav-row[aria-current="page"] { background: var(--f-selected); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+
+  /* loading */
+  .ui-skeleton { border-radius: var(--r-card); background: var(--f-control); animation: ui-pulse 1.4s ease-in-out infinite; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ui-pop[data-state="open"] { animation: ui-fade-in .25s ease; }
+    .ui-pop[data-state="closed"] { animation: ui-fade-out .11s ease forwards; }
+    .ui-btn { transition: background-color .12s ease, color .12s ease; }
+    .ui-btn:active:not(:disabled) { scale: 1; }
+    .ui-skeleton { animation: none; }
+  }
+}
+
+@keyframes ui-pop-in { from { opacity: 0; transform: translateY(-4px) scale(.96); } }
+@keyframes ui-pop-out { to { opacity: 0; transform: scale(.98); } }
+@keyframes ui-fade-in { from { opacity: 0; } }
+@keyframes ui-fade-out { to { opacity: 0; } }
+@keyframes ui-pulse { 50% { opacity: .5; } }

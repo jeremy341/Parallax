@@ -1,12 +1,58 @@
 import { defineConfig } from "astro/config";
 import react from "@astrojs/react";
+import starlight from "@astrojs/starlight";
 import tailwindcss from "@tailwindcss/vite";
 
-// Static output. The public pages are plain HTML and CSS plus one small script.
-// The app pages use React islands and Tailwind; Tailwind's stylesheet is only imported by the app layout,
-// so it never touches the public pages.
+// Static output. The landing page (src/pages/index.astro) is React with Tailwind.
+// The docs under /docs/ are Starlight, themed in src/styles/docs.css.
 export default defineConfig({
   output: "static",
-  integrations: [react()],
-  vite: { plugins: [tailwindcss()] },
+  integrations: [
+    starlight({
+      title: "Parallax Docs",
+      description: "What the Parallax tracker records, how it turns that into time, and how to build it.",
+      favicon: "/favicon.svg",
+      customCss: ["./src/styles/docs.css"],
+      credits: false,
+      lastUpdated: false,
+      components: {
+        Header: "./src/components/docs/Header.astro",
+        Sidebar: "./src/components/docs/Sidebar.astro",
+        SiteTitle: "./src/components/docs/SiteTitle.astro",
+        PageTitle: "./src/components/docs/PageTitle.astro",
+        ThemeProvider: "./src/components/docs/ThemeProvider.astro",
+        ThemeSelect: "./src/components/docs/ThemeSelect.astro",
+      },
+      social: [{ icon: "github", label: "GitHub", href: "https://github.com/jeremy341/Parallax" }],
+      sidebar: [
+        {
+          label: "Get started",
+          items: [
+            { label: "Overview", link: "/docs/" },
+            "docs/what-is-parallax",
+            "docs/build-from-source",
+            "docs/first-look",
+            "docs/limitations",
+            "docs/faq",
+          ],
+        },
+        {
+          label: "How it counts",
+          items: ["docs/counting-rule", "docs/two-views", "docs/event-log", "docs/privacy"],
+        },
+        {
+          label: "The tracker",
+          items: ["docs/commands", "docs/install", "docs/exclude-and-pause", "docs/agents", "docs/wakatime"],
+        },
+        { label: "Project", items: ["docs/repository", "docs/site", "docs/credits"] },
+      ],
+    }),
+    react(),
+  ],
+  // In development the Rust server runs on 8787. The browser only ever sees this origin, so the server's
+  // PUBLIC_URL must be this dev server's address.
+  vite: {
+    plugins: [tailwindcss()],
+    server: { proxy: Object.fromEntries(["/api", "/auth", "/mock-auth", "/device"].map((path) => [path, "http://127.0.0.1:8787"])) },
+  },
 });
