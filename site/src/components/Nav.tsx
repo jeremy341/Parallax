@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import Logo from "./Logo";
 import { REPO } from "./ui";
 
-const links = [["what", "What it is"], ["how", "How it counts"], ["views", "Two views"], ["limits", "Limits"], ["features", "Features"], ["privacy", "Privacy"], ["faq", "FAQ"]];
+const links = [["what", "What it is"], ["views", "Two views"], ["limits", "Limits"], ["features", "Features"], ["privacy", "Privacy"], ["faq", "FAQ"]];
 
 // The floating pill that appears once the hero has scrolled away, marking the section being read.
 export default function Nav() {

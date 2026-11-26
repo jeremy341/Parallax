@@ -5,7 +5,7 @@ const items = [
   ["Is it free?", "Yes. It is licensed AGPL-3.0."],
   ["Does it use AI to judge my work?", "No. There is no model in the tracker. It records events and applies a written rule."],
   ["Does it know I was really working?", "No. It can show that input happened, that agents ran and that files changed. It cannot tell whether the time was well spent."],
-  ["Can an agent running alone add time?", "We have not ruled it out. The current rule can let an agent turn that never gets a reply run for up to 4 hours in its accounting, and we have not checked every path from there to the total."],
+  ["Can an agent running alone add time?", "No. In the current rule an agent turn never adds time. Time comes from your input and the window in front of you, plus short gaps joined between them. A mouse nudge counts as input, though, so it does not prove you were paying attention."],
   ["Where did the code come from?", "The tracker is built on Kairos, which is also AGPL-3.0. Parallax is not an official Hack Club product."],
 ];
 

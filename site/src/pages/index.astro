@@ -2,8 +2,8 @@
 import Base from "../layouts/Base.astro";
 import Nav from "../components/Nav";
 import Hero from "../components/Hero";
+import HeroMark from "../components/HeroMark";
 import Overview from "../components/Overview";
-import How from "../components/How";
 import Views from "../components/Views";
 import Limits from "../components/Limits";
 import Features from "../components/Features";
@@ -13,19 +13,17 @@ import Faq from "../components/Faq";
 import Closing from "../components/Closing";
 import GiantName from "../components/GiantName";
 import ViewsChart from "../components/graphs/ViewsChart";
-import HourBars from "../components/graphs/HourBars";
 ---
 <Base>
   <Nav client:load />
   <Hero>
-    <ViewsChart client:only="react" />
+    <HeroMark client:load />
   </Hero>
   <main>
-    <Overview>
-      <HourBars client:only="react" />
-    </Overview>
-    <How client:visible />
-    <Views />
+    <Overview client:visible />
+    <Views>
+      <ViewsChart client:only="react" />
+    </Views>
     <Limits />
     <Features />
     <Tools />

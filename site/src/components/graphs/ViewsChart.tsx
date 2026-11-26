@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { curveStep } from "d3-shape";
 import { Area, AreaChart } from "@/components/charts/area-chart";
 import { Grid } from "@/components/charts/grid";
@@ -67,28 +67,10 @@ function Chart({ keys, still }: { keys: Key[]; still: boolean }) {
 export default function ViewsChart() {
   const [lined, setLined] = useState(false);
   const [still] = useState(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
-  const root = useRef<HTMLDivElement>(null);
   const label = `One real day. The agent was running for ${hm(views.agentSeconds)}, there was keyboard or mouse input during ${hm(views.youSeconds)}, and both happened at once for ${hm(views.bothSeconds)}.`;
 
-  // The parallax: the pointer's distance from the middle of the card sets how far apart the two views sit.
-  useEffect(() => {
-    const card = root.current?.closest<HTMLElement>("[data-graph]");
-    if (!card || still || !window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
-    const move = (e: PointerEvent) => {
-      const box = card.getBoundingClientRect();
-      card.style.setProperty("--p", Math.max(-1, Math.min(1, ((e.clientX - box.left) / box.width - 0.5) * 2)).toFixed(3));
-    };
-    const leave = () => card.style.removeProperty("--p");
-    card.addEventListener("pointermove", move);
-    card.addEventListener("pointerleave", leave);
-    return () => {
-      card.removeEventListener("pointermove", move);
-      card.removeEventListener("pointerleave", leave);
-    };
-  }, [still]);
-
   return (
-    <div ref={root} className="grid min-w-0 gap-3.5">
+    <div className="grid min-w-0 gap-3.5">
       <div data-plot className="flex h-[220px] min-w-0 flex-col gap-2.5" role="img" aria-label={label}>
         {lined ? (
           <div className="h-full">
@@ -98,7 +80,7 @@ export default function ViewsChart() {
           (["agent", "you"] as const).map((key) => (
             <div
               key={key}
-              className={`flex min-h-0 flex-1 flex-col transition-transform duration-[450ms] ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transform-none motion-reduce:transition-none ${key === "agent" ? "[transform:translateX(calc(var(--p,.6)*6px))]" : "[transform:translateX(calc(var(--p,.6)*-6px))]"}`}
+              className="flex min-h-0 flex-1 flex-col"
             >
               <p className="text-[13px] leading-[18px] text-dim">{SERIES[key].name}</p>
               <div className="min-h-0 flex-1">
