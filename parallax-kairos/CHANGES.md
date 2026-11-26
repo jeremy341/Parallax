@@ -41,3 +41,9 @@ These still point at Hack Club services. Changing them changes behaviour, so eac
 - Placeholders, not validated: WINDOW_S, FOCUS_TAIL_S, AGENT_TAIL_S, READ_WPM (Kairos's constant), E2_MIN_RUN, P3_MIN_ANSWER_WORDS.
 - Kairos's own credit path is unchanged. The struggle module reads events and does not call `credit_v8`.
 - Tests: 7 in `struggle::tests`, covering mask decoding, invariants, E2 exclusion totals, P3 lower bound, determinism, and the subtract/intersect helpers.
+
+## Server: removed, then restored
+- The server crate was removed in commit c54b1b7 and restored from the commit before it on 2026-11-26. It compiles with its tests; neither the tests nor the server have been run (no database yet).
+- Added: `src/api/app.rs` (session JSON for the React pages: `/api/app/me`, `/dashboard`, `/project`) and `tests/app_api.rs`. `total_since` in `web/pages.rs` is now `pub(crate)`.
+- Not restored: the Dockerfile, `deploy/`, and the CI Postgres step. `cargo test --workspace` now includes server tests, which need `PARALLAX_TEST_DATABASE_URL`.
+
