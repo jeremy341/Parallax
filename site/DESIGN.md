@@ -13,6 +13,13 @@ One page, dark only. Only the logo and the name carry over from the earlier desi
   Add charts with `npx shadcn@latest add @bklit/<name>`; do not hand-draw them. Our grey text token is `--dim`
   because Bklit uses `--muted` for a surface.
 
+## Docs
+
+`/docs/` is [Astro Starlight](https://starlight.astro.build/), which Orchard's docs also use. Pages are Markdown files in
+`src/content/docs/docs/`; the sidebar is in `astro.config.mjs`. The theme is `src/styles/docs.css`, and our versions of
+the header, sidebar, site title and page title are in `src/components/docs/`. The docs home is `src/pages/docs/index.astro`.
+They are modelled on Orchard's docs layout. The code is our own. The rules for copy below apply to the docs too.
+
 ## References
 
 | | [Hindsight](https://hindsight.mixidthesilly.dev/) | [Orchard](https://orchard.hackclub.com/) |

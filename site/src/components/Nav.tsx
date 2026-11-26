@@ -51,6 +51,9 @@ export default function Nav() {
             {text}
           </a>
         ))}
+        <a className="ml-1 rounded-lg px-3 py-[7px] text-[14px] font-medium whitespace-nowrap text-dim hover:text-ink" href="/docs/">
+          Docs
+        </a>
         <a className="ml-2.5 rounded-lg bg-ink px-3.5 py-[7px] text-[14px] font-semibold text-black" href={REPO}>
           GitHub
         </a>

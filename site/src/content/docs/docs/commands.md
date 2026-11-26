@@ -1,0 +1,64 @@
+---
+title: "Commands"
+description: "Every parallax command."
+---
+
+`parallax --help` prints the usage text. The tables below also include a few commands that the usage text leaves out.
+
+## Read your log
+
+| Command | Does |
+| --- | --- |
+| `parallax report [--date YYYY-MM-DD]` | Counts one day. Defaults to today |
+| `parallax report --rule v7` | Counts with an [older rule](/docs/counting-rule/) |
+| `parallax report --json` | Prints the result as JSON |
+| `parallax report --json --spans [--tune KEY=VALUE]` | Prints each counted stretch, optionally with other constants |
+| `parallax verify [--date YYYY-MM-DD]` | Checks the [hash chain](/docs/event-log/#the-hash-chain) |
+| `parallax analyze [--days N] [--json] [--think-secs S] [DIR…]` | An older estimate made straight from agent session files. With no folder given, it reads Claude Code's |
+
+## Control tracking
+
+| Command | Does |
+| --- | --- |
+| `parallax exclude [PATH]` | Leaves a folder out. With no path, the current folder |
+| `parallax exclude --list` | Lists excluded folders |
+| `parallax exclude --remove PATH` | Records a folder again |
+| `parallax pause [30m\|1h\|2h\|tomorrow]` | Pauses. Defaults to 30 minutes. Needs `parallaxd` running |
+| `parallax resume` | Resumes |
+| `parallax status` | Shows whether `parallaxd` is running, with today's time |
+| `parallax doctor` | Prints details to copy when asking for help. Read it before you share it |
+
+## Set up
+
+| Command | Does |
+| --- | --- |
+| `parallax install [--no-login] [--keep-wakatime] [--server URL]` | See [Install and uninstall](/docs/install/) first |
+| `parallax uninstall` | Removes Parallax and keeps your data |
+| `parallax wakatime [on\|off]` | Shows, takes or releases the WakaTime setting |
+| `parallax hackatime` | Sets up Hackatime for WakaTime plugins |
+| `parallax --version` | Prints the version |
+
+## Need a server
+
+These need a Parallax server, and there is none today.
+
+| Command | Does |
+| --- | --- |
+| `parallax login [--server URL]` | Connects an account |
+| `parallax logout` | Disconnects |
+| `parallax update [--check]` | Checks for and installs a release |
+
+## macOS and Linux only
+
+| Command | Does |
+| --- | --- |
+| `parallax hook` | Receives events from a hook |
+| `parallax hooks print` | Prints the hook snippet |
+
+## Environment variables
+
+| Variable | Changes |
+| --- | --- |
+| `PARALLAX_DIR` | The data folder |
+| `PARALLAX_SOCK` | The socket path |
+| `PARALLAX_SERVER` | The server address |

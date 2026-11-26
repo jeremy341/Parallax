@@ -14,7 +14,10 @@ export default function Hero({ children }: { children?: ReactNode }) {
           <Logo className="w-9" />
           <span>Parallax</span>
         </a>
-        <a className={btnQuiet} href={REPO}>GitHub</a>
+        <div className="flex gap-2.5">
+          <a className={btnQuiet} href="/docs/">Docs</a>
+          <a className={btnQuiet} href={REPO}>GitHub</a>
+        </div>
       </div>
 
       <div className={`${wrap} relative z-[1] grid flex-1 grid-cols-2 items-center gap-14 pt-12 max-[981px]:grid-cols-1 max-[981px]:gap-11 max-[981px]:pt-14`}>
