@@ -22,6 +22,8 @@
   /* the logo's two colours */
   --cyan: #3ecbf5;
   --magenta: #ff4f9f;
+  /* the signed-in pages: time the rule counted */
+  --counted: #ffc857;
 
   --sans: "Plus Jakarta Sans Variable", system-ui, sans-serif;
   --mono: "Geist Mono", ui-monospace, Consolas, monospace;
@@ -60,10 +62,10 @@
   --chart-label: var(--subtle);
   --chart-scale-mix: var(--card);
   --chart-scale-01: var(--line);
-  --chart-scale-02: color-mix(in oklab, var(--cyan) 35%, var(--card));
-  --chart-scale-03: color-mix(in oklab, var(--cyan) 55%, var(--card));
-  --chart-scale-04: color-mix(in oklab, var(--cyan) 78%, var(--card));
-  --chart-scale-05: var(--cyan);
+  --chart-scale-02: color-mix(in oklab, var(--counted) 35%, var(--card));
+  --chart-scale-03: color-mix(in oklab, var(--counted) 55%, var(--card));
+  --chart-scale-04: color-mix(in oklab, var(--counted) 78%, var(--card));
+  --chart-scale-05: var(--counted);
   --chart-scale-pattern-color: var(--black);
   --chart-indicator-color: var(--ink);
   --chart-indicator-secondary-color: var(--black);
@@ -85,6 +87,7 @@
   --color-subtle: var(--subtle);
   --color-cyan: var(--cyan);
   --color-magenta: var(--magenta);
+  --color-counted: var(--counted);
   --font-sans: var(--sans);
   --font-mono: var(--mono);
   --shadow-lift: 0 0 0 1px var(--line), 0 30px 60px -28px rgba(0, 0, 0, .8);

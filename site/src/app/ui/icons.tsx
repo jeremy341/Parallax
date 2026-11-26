@@ -1,0 +1,25 @@
+// Small line icons drawn for the dashboard: 16px, 1.5 stroke, in the text colour.
+const PATHS = {
+  today: "M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM8 1.5V3M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M12.6 3.4l-1 1M4.4 11.6l-1 1",
+  trends: "M2 2v12h12M4.5 10.5l2.5-3 2.5 2 4-5",
+  projects: "M2 12V4.5A1.5 1.5 0 0 1 3.5 3H6l1.5 2h5A1.5 1.5 0 0 1 14 6.5V12a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12Z",
+  tools: "M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5",
+  habits: "M3.5 3h9A1.5 1.5 0 0 1 14 4.5v8a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 12.500v-8A1.500 1.500 0 0 1 3.500 3ZM2 6.500h12M5.500 1.500v3M10.500 1.500v3",
+  computers: "M3 3h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM8 11v2.5M5 13.5h6",
+  docs: "M4 2h5l3 3v8.500a.5.5 0 0 1-.5.5h-7.500a.5.5 0 0 1-.5-.5v-11A.5.5 0 0 1 4 2ZM9 2v3h3M5.500 8.500h5M5.500 11h5",
+  left: "M10 3.5 5.5 8l4.5 4.5",
+  right: "M6 3.5 10.5 8 6 12.5",
+  down: "M3.5 6 8 10.5 12.5 6",
+  up: "M3.5 10 8 5.5l4.5 4.5",
+  check: "M3 8.5 6.5 12 13 4.5",
+} as const;
+
+export type IconName = keyof typeof PATHS;
+
+export function Icon({ name, className = "" }: { name: IconName; className?: string }) {
+  return (
+    <svg aria-hidden="true" className={`size-4 flex-none ${className}`} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d={PATHS[name]} />
+    </svg>
+  );
+}

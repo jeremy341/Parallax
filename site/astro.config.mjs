@@ -49,5 +49,10 @@ export default defineConfig({
     }),
     react(),
   ],
-  vite: { plugins: [tailwindcss()] },
+  // In development the Rust server runs on 8787. The browser only ever sees this origin, so the server's
+  // PUBLIC_URL must be this dev server's address.
+  vite: {
+    plugins: [tailwindcss()],
+    server: { proxy: Object.fromEntries(["/api", "/auth", "/mock-auth", "/device"].map((path) => [path, "http://127.0.0.1:8787"])) },
+  },
 });
