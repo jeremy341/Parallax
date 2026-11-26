@@ -44,9 +44,9 @@ Honesty note: the rows were written from the source tree, its file names, its RE
 | Answer and think time | Working, unvalidated | Constants `ANSWER_*`, `THINK_SECS` 120. |
 | Editing credit | Working | Evidence from saved files near an agent edit. |
 | Bridging of focus-only gaps | Working, disputed | Up to 180 s per gap. Listed as a problem in the audit. |
-| Turn cap | Working | Agent turns with no reply are capped at 4 hours (`TURN_MAX_SECS`). |
+| Turn cap | Working | An agent turn with no reply stays open at most 4 hours (`TURN_MAX_SECS`). Turns never add time; they limit bridging and editor time. |
 | Pause cap | Working | A pause lasts at most 25 hours (`PAUSE_MAX`). |
-| Struggle layer v1 | Prototype | `struggle.rs`: one claim per 60 s window with attended seconds, unknown seconds, lower and upper bounds. Attended time, rubber-stamp runs and typed answers only. Constants are placeholders. |
+| Struggle layer v1 | Prototype | `struggle.rs`: one claim per 60 s window with attended seconds, unknown seconds, lower and upper bounds. Attended time, rubber-stamp runs and typed answers only. Constants are placeholders. Nothing calls it. Known faults, confirmed by a temporary test: three quick approvals spread over two hours removed 7,100 of 7,260 input seconds from the upper bound, and 15 hours with no signal between two window changes reported 0 s unknown. |
 | Range plus unknown output | Planned | The handoff's central rule. Not in Kairos. |
 
 ## 3. Command-line tool (`crates/cli`, binary `parallax`)
@@ -59,7 +59,7 @@ Commands from the usage string:
 - `parallax install [--no-login] [--keep-wakatime] [--server URL]` and `parallax uninstall`.
 - `parallax wakatime [on|off]` and `parallax hackatime`: manage the WakaTime and Hackatime routing.
 - `parallax exclude [PATH | --list | --remove PATH]`.
-- `parallax login [--code] [--server URL]` and `parallax logout`. **Removed with the server.**
+- `parallax login [--code] [--server URL]` and `parallax logout`. Needs the server.
 - `parallax status`, `parallax doctor`, `parallax update [--check]`.
 - `parallax hook` and `parallax hooks print`: shell and agent hooks.
 - `parallax pause` and `parallax resume` (through the daemon).
@@ -73,9 +73,22 @@ Commands from the usage string:
 | Browser extension | Working, not published | Chrome, Firefox and shared code. Counts time spent testing a localhost app, by tab class only. (`extension/`) |
 | PowerShell profile hook | Working | `pwsh_profile.ps1`. (`cli/src/pwsh.rs`) |
 
-## 5. Server (`crates/server`): REMOVED in this change
+## 5. Server (`crates/server`): removed, then restored (not yet run)
 
-The Axum server, Postgres storage and web pages. Everything below existed. It is recorded here so it can be rebuilt on purpose later.
+The Axum server, Postgres storage and web pages. Everything below existed in the removed copy. On 26 November it was restored
+from git (before commit c54b1b7). It compiles with its tests; **the tests and the server have not been run**, because no
+database was available. The old HTML pages came back with it and are to be replaced page by page.
+
+**New pages under `/app/`** (React, in `site/src/app/`): a dashboard with a left sidebar (Today, seen twice; Trends;
+Projects; Languages & tools; Habits, with an activity calendar and weekday and hour charts), date ranges and filters, a
+time graph in three categories (you with no agent, you while an agent ran, and agent only, which doesn't count), a
+read-only computers page and a project page. They are fed by three new session
+endpoints (`/api/app/me`, `/api/app/dashboard`, `/api/app/project`, in `api/app.rs`). They have only been seen with
+sample data (`?demo=1`; `?demo=today-only` shows what the server can send now; `?demo=empty` a new account). The server
+does not yet send your input periods, agent periods, time per project for today, or agent time per project, so those show
+as not reported. It also sends no history, so date ranges, filters, the calendar, the hour chart and most breakdowns work
+only with sample data. Not built yet: settings, managing computers, public profiles, leaderboards, review, admin, goals,
+badges, and imports or exports.
 
 **Accounts and sign-in**
 - Hack Club Auth sign-in (OIDC) and a mock provider for local testing (`auth/`).
@@ -136,12 +149,12 @@ One dark page in React and Tailwind CSS, built to static HTML by Astro, with Bkl
 
 | Section or feature | Status | Notes |
 |---|---|---|
-| Hero | Working | The parallax graph of one real day: agent running, input, and both at once, split or lined up, with the current rule's counted total. |
+| Hero | Working | The headline beside an oversized logo whose two rows slide while the pointer is over it. |
+| Two views chart | Working | One real day under "One hour, seen twice.": agent running, input, and both at once, split or lined up, with the current rule's counted total. |
 | What we can't tell | Working | Six blind spots, stated on the page. |
 | Footer parallax | Working | The giant name snaps together on hover, click or tap. |
-| Charts | Working | Bklit area charts (hero) and bar chart (product window). |
-| What is Parallax | Working | A drawing of a product window filled with the real day. The app it depicts does not exist. |
-| How it counts | Working | Four steps with a live panel. |
+| Charts | Working | Bklit charts: area, stacked bar, donut and heatmap, with hover readings. The dashboard's have only shown sample data. |
+| What is Parallax | Working | Three steps beside parts of the dashboard filled with sample data, labelled as such. |
 | Two views, features, tools, privacy, FAQ, closing | Working | Each idea is labelled partly built, prototype or planned. |
 | Floating section nav, drifting waves | Working | Motion stops under reduced motion. |
 | `site/scripts/export-day.py` | Working | Regenerates `src/data/day.json` from a copy of a log. |
