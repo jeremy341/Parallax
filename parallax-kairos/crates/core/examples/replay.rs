@@ -1,5 +1,6 @@
 //! Replay a bounded multi-device JSON fixture with the production accounting function.
 //! cargo run -p parallax-core --example replay -- fixture.json
+//! Optional `aliases` is the snapshot's resolved {"old/project":"canonical/project"} map.
 use anyhow::{bail, Context, Result};
 use parallax_core::{
     accounting,
@@ -19,6 +20,8 @@ struct Input {
     end: f64,
     project: Option<String>,
     device_id: Option<i64>,
+    #[serde(default)]
+    aliases: std::collections::BTreeMap<String, String>,
 }
 fn main() -> Result<()> {
     let path = std::env::args()
@@ -27,6 +30,13 @@ fn main() -> Result<()> {
     let input: Input = serde_json::from_reader(std::fs::File::open(path)?)?;
     if !input.start.is_finite() || !input.end.is_finite() || input.start >= input.end {
         bail!("start and end must define a finite half-open interval");
+    }
+    if input
+        .aliases
+        .values()
+        .any(|target| input.aliases.get(target).is_some_and(|next| next != target))
+    {
+        bail!("alias targets must be canonical; provide the resolved snapshot map");
     }
     let mut seen = std::collections::BTreeSet::new();
     let mut devices = vec![];
@@ -49,8 +59,9 @@ fn main() -> Result<()> {
         }
         devices.push((d.id, d.events));
     }
-    let report = accounting::replay(
+    let report = accounting::replay_with_aliases(
         &devices,
+        &input.aliases,
         (input.start, input.end),
         input.project.as_deref(),
         input.device_id,

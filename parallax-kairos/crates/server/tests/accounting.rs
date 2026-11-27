@@ -88,7 +88,8 @@ async fn shared_projection_matches_replay_after_upload_and_rejects_duplicate_inf
     let report = stored::load(&db, id, start, start + 300., None, None)
         .await
         .unwrap();
-    let replay = accounting::replay(&[(device, events)], (start, start + 300.), None, None);
+    let devices = vec![(device, events)];
+    let replay = accounting::replay(&devices, (start, start + 300.), None, None);
     assert_eq!(report, replay);
     drop(db);
     assert_eq!(
@@ -96,6 +97,29 @@ async fn shared_projection_matches_replay_after_upload_and_rejects_duplicate_inf
         StatusCode::CONFLICT
     );
     let db = app.st.pool.get().await.unwrap();
+    assert_eq!(
+        stored::load(&db, id, start, start + 300., None, None)
+            .await
+            .unwrap(),
+        report
+    );
+    db.execute("INSERT INTO project_aliases(user_id,alias,canonical) VALUES($1,'ada/site','ada/canonical')", &[&id]).await.unwrap();
+    let aliases = std::collections::BTreeMap::from([("ada/site".into(), "ada/canonical".into())]);
+    assert_eq!(
+        stored::load(&db, id, start, start + 300., Some("ada/canonical"), None)
+            .await
+            .unwrap(),
+        accounting::replay_with_aliases(
+            &devices,
+            &aliases,
+            (start, start + 300.),
+            Some("ada/canonical"),
+            None
+        )
+    );
+    db.execute("DELETE FROM project_aliases WHERE user_id=$1", &[&id])
+        .await
+        .unwrap();
     assert_eq!(
         stored::load(&db, id, start, start + 300., None, None)
             .await

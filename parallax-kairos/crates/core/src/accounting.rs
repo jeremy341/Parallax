@@ -1,6 +1,7 @@
 //! Versioned, deterministic wall-time accounting shared by replay, the app and submitted evidence.
 //! Credit is a claim made by the current credit rule, not proof of learning or of a truthful client.
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 use crate::credit::{agent_turns, Rule, PAUSE_MAX_SECS};
 use crate::event::{Event, Kind, INPUT_WINDOW_SECS};
@@ -374,6 +375,19 @@ pub fn replay(
     project: Option<&str>,
     device: Option<i64>,
 ) -> Report {
+    replay_with_aliases(devices, &BTreeMap::new(), range, project, device)
+}
+
+/// Replay with the account's resolved alias-to-canonical map at the snapshot being compared.
+/// Apply aliases to derived facts, never to sealed events: merge/unmerge remains reversible and
+/// hash verification still describes the original log. Targets must already be canonical.
+pub fn replay_with_aliases(
+    devices: &[(i64, Vec<Event>)],
+    aliases: &BTreeMap<String, String>,
+    range: Interval,
+    project: Option<&str>,
+    device: Option<i64>,
+) -> Report {
     let mut human = vec![];
     let mut agent = vec![];
     let mut observed = vec![];
@@ -398,6 +412,12 @@ pub fn replay(
         );
         observed.extend(observations(events, *id));
     }
+    for activity in human.iter_mut().chain(&mut agent).chain(&mut observed) {
+        if let Some(canonical) = activity.project.as_ref().and_then(|p| aliases.get(p)) {
+            activity.project = Some(canonical.clone());
+        }
+    }
+    let project = project.map(|p| aliases.get(p).map_or(p, String::as_str));
     calculate(human, agent, observed, range, project, device)
 }
 
@@ -530,6 +550,42 @@ mod tests {
                 .map(|p| (p.start, p.end, p.project.as_deref()))
                 .collect::<Vec<_>>(),
             vec![(0., 30., Some("a")), (30., 60., Some("b"))]
+        );
+    }
+
+    #[test]
+    fn replay_aliases_do_not_modify_events_and_unmerge_is_exact() {
+        let events = vec![
+            Event::new(
+                0.,
+                Some("old".into()),
+                Kind::Focus {
+                    class: crate::event::Class::Editor,
+                },
+            ),
+            Event::new(
+                60.,
+                None,
+                Kind::Present {
+                    input: Some("fffffffffffffff".into()),
+                },
+            ),
+        ];
+        let devices = vec![(1, events)];
+        let original = serde_json::to_string(&devices).unwrap();
+        let raw = replay(&devices, (0., 60.), Some("old"), None);
+        assert!(raw.buckets.counted_s() > 0.);
+        let aliases = BTreeMap::from([("old".into(), "canonical".into())]);
+        let merged = replay_with_aliases(&devices, &aliases, (0., 60.), Some("old"), None);
+        assert_eq!(merged.buckets, raw.buckets);
+        assert!(merged
+            .segments
+            .iter()
+            .all(|s| s.project.as_deref() == Some("canonical")));
+        assert_eq!(original, serde_json::to_string(&devices).unwrap());
+        assert_eq!(
+            replay_with_aliases(&devices, &BTreeMap::new(), (0., 60.), Some("old"), None),
+            raw
         );
     }
 }
