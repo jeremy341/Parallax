@@ -56,6 +56,27 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y postgresql-client-17
           printf '/usr/lib/postgresql/17/bin\n' >> "$GITHUB_PATH"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - name: Build the real browser integration fixture
+        run: |
+          cargo build --locked -p parallax-server
+          cargo build --locked -p parallax-core --example load_fixture
+      - name: Install the browser integration dependencies
+        working-directory: site
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run build
+      - name: Exercise real ingestion and consent through Chromium
+        working-directory: site
+        env:
+          PARALLAX_TEST_SERVER_BIN: ${{ github.workspace }}/parallax-kairos/target/debug/parallax-server
+          PARALLAX_TEST_FIXTURE_BIN: ${{ github.workspace }}/parallax-kairos/target/debug/examples/load_fixture
+        run: npm run test:live
       - name: Verify backup and disposable restore
         run: python3 ../scripts/check-database-recovery.py --output ../artifacts/recovery-smoke.json
       - uses: actions/upload-artifact@v4
