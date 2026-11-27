@@ -50,6 +50,10 @@ At 390px and below, stack hero copy and actions. Preserve the complete time scal
 - Verify the build-from-source destination and privacy copy against the repository. Use the project's existing frontend stack and check that the change is limited to the landing page.
 - Capture a baseline render, identify an observable design weakness, fix it, and repeat the same view and interaction.
 
+## Render review
+
+The initial desktop and mobile renders showed crowded headings and a dense mobile readout. The revision loosened tracking, simplified the counting headline, and put concurrent activities on separate lines on small screens. The static timeline preserves the initial reading and disables the slider until its script runs.
+
 ## Previous landing design and shared site conventions
 
 A landing page, the docs, and the signed-in pages under `/app/` (`src/app/`, in progress). Dark only. Only the logo and the name carry over from the earlier designs.

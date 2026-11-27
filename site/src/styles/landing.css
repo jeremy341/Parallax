@@ -87,9 +87,10 @@
 
 .landing h1 {
   margin-top: 18px;
-  font-size: clamp(62px, 9.2vw, 142px);
-  line-height: .87;
-  letter-spacing: -.1em;
+  font-size: clamp(60px, 8.55vw, 122px);
+  line-height: .93;
+  letter-spacing: -.06em;
+  word-spacing: .035em;
   font-weight: 790;
 }
 
@@ -253,6 +254,7 @@
   color: var(--paper-ink);
   background: transparent;
 }
+.score-ruler input:disabled { cursor: default; }
 .score-ruler input::-webkit-slider-runnable-track { height: 1px; background: var(--paper-rule); }
 .score-ruler input::-moz-range-track { height: 1px; background: var(--paper-rule); }
 .score-ruler input::-webkit-slider-thumb {
@@ -295,6 +297,8 @@
   line-height: 1.45;
 }
 
+[data-details] > span + span::before { content: " · "; }
+
 .score-time {
   flex: none;
   padding: 5px 8px;
@@ -314,7 +318,7 @@
 
 .landing-section h2, .landing-close h2 {
   font-size: clamp(38px, 5.8vw, 84px);
-  letter-spacing: -.09em;
+  letter-spacing: -.062em;
   font-weight: 760;
   line-height: .98;
 }
@@ -379,8 +383,8 @@
 .landing-footer { border-bottom: 0; }
 
 @keyframes show-registration {
-  from { opacity: .38; transform: translateX(-14px); }
-  to { opacity: 1; transform: translateX(0); }
+  from { transform: translateX(-14px); }
+  to { transform: translateX(0); }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -402,7 +406,7 @@
   .landing-nav, .landing-footer { min-height: 63px; }
   .hero-copy, .landing-section { grid-template-columns: 1fr; }
   .hero-copy { row-gap: 24px; }
-  .landing h1 { font-size: clamp(58px, 13vw, 90px); }
+  .landing h1 { font-size: clamp(45px, 13.3vw, 85px); letter-spacing: -.055em; }
   .hero-intro { max-width: 470px; }
   .counting-detail { margin-top: 0; }
   .landing-close { align-items: start; flex-direction: column; }
@@ -420,4 +424,6 @@
   .score-ticks { font-size: 10px; grid-template-columns: repeat(2, 1fr) 0; }
   .score-ticks span:nth-child(even) { display: none; }
   .score-reading { min-height: 75px; gap: 8px; font-size: 12px; }
+  [data-details] { display: grid; gap: 3px; }
+  [data-details] > span + span::before { content: none; }
 }

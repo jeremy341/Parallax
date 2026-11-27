@@ -70,7 +70,7 @@ const initialActivities = tracks.flatMap(({ name, spans }) =>
   <div class="score-scale">
     <label for="score-time">Explore the timeline</label>
     <div class="score-ruler">
-      <input id="score-time" type="range" min="0" max={duration} value={initialMinute}
+      <input id="score-time" type="range" disabled min="0" max={duration} value={initialMinute}
         aria-valuetext={`${clock(initialMinute)}. ${initialActivities.join(". ")}`} />
       <div class="score-ticks" aria-hidden="true">
         {[0, 15, 30, 45, 60].map((minute) => <span>{clock(minute)}</span>)}
@@ -80,7 +80,7 @@ const initialActivities = tracks.flatMap(({ name, spans }) =>
 
   <div class="score-reading">
     <span class="score-time" data-time>{clock(initialMinute)}</span>
-    <span data-details>{initialActivities.join(" · ")}</span>
+    <span data-details>{initialActivities.map((activity) => <span>{activity}</span>)}</span>
   </div>
 </activity-score>
 
@@ -109,9 +109,15 @@ const initialActivities = tracks.flatMap(({ name, spans }) =>
         });
         this.style.setProperty("--position", `${minute / duration * 100}%`);
         time.textContent = timestamp;
-        details.textContent = activities.join(" · ") || "No activity in this example";
-        input.setAttribute("aria-valuetext", `${timestamp}. ${activities.join(". ") || details.textContent}`);
+        const readings = activities.length > 0 ? activities : ["No activity in this example"];
+        details.replaceChildren(...readings.map((reading) => {
+          const line = document.createElement("span");
+          line.textContent = reading;
+          return line;
+        }));
+        input.setAttribute("aria-valuetext", `${timestamp}. ${readings.join(". ")}`);
       };
+      input.disabled = false;
       input.addEventListener("input", update);
       update();
     }
