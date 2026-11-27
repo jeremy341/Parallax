@@ -1,0 +1,121 @@
+---
+const initialMinute = 24;
+const duration = 60;
+const tracks = [
+  {
+    name: "Human work",
+    kind: "human",
+    spans: [
+      { start: 2, end: 11, label: "Edit a file" },
+      { start: 21, end: 32, label: "Edit a different file" },
+      { start: 50, end: 57, label: "Check the changes" },
+    ],
+  },
+  {
+    name: "AI-assisted work",
+    kind: "assisted",
+    spans: [
+      { start: 11, end: 16, label: "Write a prompt" },
+      { start: 41, end: 50, label: "Review the agent’s reply" },
+    ],
+  },
+  {
+    name: "Agent runtime",
+    kind: "agent",
+    spans: [
+      { start: 16, end: 41, label: "Agent runs its turn" },
+    ],
+  },
+];
+
+function clock(minute: number) {
+  return minute === duration ? "11:00" : `10:${String(minute).padStart(2, "0")}`;
+}
+
+const initialActivities = tracks.flatMap(({ name, spans }) =>
+  spans.filter(({ start, end }) => start <= initialMinute && initialMinute < end)
+    .map(({ label }) => `${name}: ${label}`),
+);
+---
+
+<activity-score class="score" style={`--position: ${initialMinute / duration * 100}%`}>
+  <div class="score-head">
+    <h2 id="score-title">An hour with an agent</h2>
+    <span>Illustrated session</span>
+  </div>
+
+  <div class="score-chart" aria-hidden="true">
+    <div class="score-rows">
+      {tracks.map(({ name, kind, spans }) => (
+        <div class="score-row">
+          <span class="score-label"><i class:list={["track-key", kind]}></i>{name}</span>
+          <div class="score-rail">
+            {spans.map(({ start, end, label }) => (
+              <span
+                class:list={["activity", kind]}
+                data-start={start}
+                data-end={end}
+                data-reading={`${name}: ${label}`}
+                data-selected={start <= initialMinute && initialMinute < end ? "true" : undefined}
+                style={`--start: ${start / duration * 100}%; --length: ${(end - start) / duration * 100}%`}
+              ></span>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+    <div class="score-guide"><i></i></div>
+  </div>
+
+  <div class="score-scale">
+    <label for="score-time">Explore the timeline</label>
+    <div class="score-ruler">
+      <input id="score-time" type="range" min="0" max={duration} value={initialMinute}
+        aria-valuetext={`${clock(initialMinute)}. ${initialActivities.join(". ")}`} />
+      <div class="score-ticks" aria-hidden="true">
+        {[0, 15, 30, 45, 60].map((minute) => <span>{clock(minute)}</span>)}
+      </div>
+    </div>
+  </div>
+
+  <div class="score-reading">
+    <span class="score-time" data-time>{clock(initialMinute)}</span>
+    <span data-details>{initialActivities.join(" · ")}</span>
+  </div>
+</activity-score>
+
+<script>
+  class ActivityScore extends HTMLElement {
+    connectedCallback() {
+      const input = this.querySelector("input");
+      const time = this.querySelector("[data-time]");
+      const details = this.querySelector("[data-details]");
+      if (!input || !time || !details) return;
+
+      const spans = [...this.querySelectorAll<HTMLElement>("[data-reading]")].map((element) => ({
+        element,
+        start: Number(element.dataset.start),
+        end: Number(element.dataset.end),
+        reading: element.dataset.reading,
+      }));
+      const duration = Number(input.max);
+      const update = () => {
+        const minute = input.valueAsNumber;
+        const timestamp = minute === duration ? "11:00" : `10:${String(minute).padStart(2, "0")}`;
+        const activities = spans.flatMap(({ element, start, end, reading }) => {
+          const selected = start <= minute && minute < end;
+          element.toggleAttribute("data-selected", selected);
+          return selected && reading ? [reading] : [];
+        });
+        this.style.setProperty("--position", `${minute / duration * 100}%`);
+        time.textContent = timestamp;
+        details.textContent = activities.join(" · ") || "No activity in this example";
+        input.setAttribute("aria-valuetext", `${timestamp}. ${activities.join(". ") || details.textContent}`);
+      };
+      input.addEventListener("input", update);
+      update();
+    }
+  }
+
+  customElements.define("activity-score", ActivityScore);
+</script>

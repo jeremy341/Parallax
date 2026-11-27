@@ -1,36 +1,96 @@
 ---
 import Base from "../layouts/Base.astro";
-import Nav from "../components/Nav";
-import Hero from "../components/Hero";
-import HeroMark from "../components/HeroMark";
-import Overview from "../components/Overview";
-import Views from "../components/Views";
-import Limits from "../components/Limits";
-import Features from "../components/Features";
-import Tools from "../components/Tools";
-import Privacy from "../components/Privacy";
-import Faq from "../components/Faq";
-import Closing from "../components/Closing";
-import GiantName from "../components/GiantName";
-import ViewsChart from "../components/graphs/ViewsChart";
+import Logo from "../components/Logo";
+import ActivityScore from "../components/landing/ActivityScore.astro";
+import "../styles/landing.css";
+
+const source = "https://github.com/jeremy341/Parallax";
 ---
-<Base>
-  <Nav client:load />
-  <Hero>
-    <HeroMark client:load />
-  </Hero>
-  <main>
-    <Overview client:visible />
-    <Views>
-      <ViewsChart client:only="react" />
-    </Views>
-    <Limits />
-    <Features />
-    <Tools />
-    <Privacy />
-    <Faq />
-  </main>
-  <Closing>
-    <GiantName client:visible />
-  </Closing>
+
+<Base description="Parallax is a privacy-first activity tracker for people who build with AI agents. See your work and your agent’s runtime on the same timeline.">
+  <div class="landing">
+    <header class="landing-nav landing-wrap">
+      <a class="landing-brand" href="/" aria-label="Parallax home"><Logo />Parallax</a>
+      <nav aria-label="Main navigation">
+        <a href="#timeline">Timeline</a>
+        <a href="#privacy">Privacy</a>
+        <a href="/docs/">Docs <span aria-hidden="true">↗</span></a>
+      </nav>
+    </header>
+
+    <main id="what" class="landing-wrap">
+      <section class="landing-hero" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <div>
+            <p class="landing-kicker"><span></span> Activity tracking for people and agents</p>
+            <h1 id="hero-title">Who worked<br />this <em>hour?</em></h1>
+          </div>
+          <div class="hero-intro">
+            <p>Parallax is a privacy-first tracker for building with AI. See when you worked on your own, when you prompted or reviewed an agent, and when the agent ran on its own.</p>
+            <a class="landing-button" href="/docs/build-from-source/">Build from source <span aria-hidden="true">↗</span></a>
+          </div>
+        </div>
+        <div id="timeline">
+          <ActivityScore />
+        </div>
+      </section>
+
+      <section class="landing-section counting" aria-labelledby="counting-title">
+        <div>
+          <p class="landing-kicker">How it counts</p>
+          <h2 id="counting-title">One clock.<br />Two points of view.</h2>
+        </div>
+        <div class="counting-detail">
+          <p>While an agent is running, you might be editing another file or away from your desk. Parallax estimates your active time from local signals and reports agent runtime separately.</p>
+          <dl class="activity-types">
+            <div>
+              <dt><i class="track-key human"></i>Human work</dt>
+              <dd>Input and editing signals help estimate the time you spend working.</dd>
+            </div>
+            <div>
+              <dt><i class="track-key assisted"></i>AI-assisted work</dt>
+              <dd>Prompt and reply word counts help estimate writing and reading time.</dd>
+            </div>
+            <div>
+              <dt><i class="track-key agent"></i>Agent runtime</dt>
+              <dd>An open agent turn has its own duration. It adds zero time to your total.</dd>
+            </div>
+          </dl>
+          <a class="landing-link" href="/docs/counting-rule/">Read the counting rule <span aria-hidden="true">↗</span></a>
+        </div>
+      </section>
+
+      <section id="privacy" class="landing-section privacy" aria-labelledby="privacy-title">
+        <div>
+          <p class="landing-kicker">Privacy &amp; transparency</p>
+          <h2 id="privacy-title">The log stays<br />on your disk.</h2>
+          <p>One file per day. Each entry carries a hash of the previous one so you can check the chain with <code>parallax verify</code>.</p>
+          <a class="landing-link" href="/docs/privacy/">Read what Parallax records <span aria-hidden="true">↗</span></a>
+        </div>
+        <div class="privacy-ledger">
+          <div class="privacy-record">
+            <h3>In the log</h3>
+            <p>Event times, window classes, input timing, project names, relative file paths, and prompt and reply word counts.</p>
+          </div>
+          <div class="privacy-record">
+            <h3>Out of the log</h3>
+            <p>Source code, prompt and reply text, window titles, URLs, and screenshots.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="landing-close" aria-labelledby="start-title">
+        <div>
+          <h2 id="start-title">Try Parallax locally.</h2>
+          <p>Build the command-line tracker from source and see what a report looks like.</p>
+        </div>
+        <a class="landing-button" href="/docs/build-from-source/">Build from source <span aria-hidden="true">↗</span></a>
+      </section>
+    </main>
+
+    <footer class="landing-footer landing-wrap">
+      <a class="landing-brand" href="/" aria-label="Parallax home"><Logo />Parallax</a>
+      <a href={source}>GitHub <span aria-hidden="true">↗</span></a>
+    </footer>
+  </div>
 </Base>
