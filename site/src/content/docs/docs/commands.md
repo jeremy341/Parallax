@@ -35,6 +35,7 @@ description: "Every parallax command."
 | `parallax install [--no-login] [--keep-wakatime] [--server URL]` | See [Install and uninstall](/docs/install/) first |
 | `parallax uninstall` | Removes Parallax and keeps your data |
 | `parallax wakatime [on\|off]` | Shows, takes or releases the WakaTime setting |
+| `parallax projects [--json]` | Shows the private local map of opaque project IDs to names; uploads nothing |
 | `parallax hackatime` | Sets up Hackatime for WakaTime plugins |
 | `parallax --version` | Prints the version |
 

@@ -25,8 +25,10 @@ This is a real line, spread out, with the hashes shortened:
 | `v` | Format version |
 | `ts` | Time, in Unix seconds |
 | `kind` | What happened |
-| `project`, `harness` | The project and the agent or tool, where known |
+| `project`, `harness` | Opaque project identity and bounded tool identifier, where known |
 | `prev`, `hash` | The hash chain |
+
+Newly captured file/project names become keyed `file:v1:` / `project:v1:` tokens before sealing. Friendly project names remain in a private local map, displayed by `parallax projects`; that command uploads nothing. Older logs are not rewritten, so they can still contain raw names and paths. See [Privacy](/docs/privacy/) for the fresh-upload migration and explicit website labeling controls.
 
 ## The input record
 
@@ -44,7 +46,7 @@ This is a real line, spread out, with the hashes shortened:
 | `answered` | You answered the agent, with word counts |
 | `file_save`, `diff`, `commit` | Saved and changed files, line counts, commit ids and git's dates |
 | `agent_edit`, `agent_commit` | What the agent edited and committed |
-| `heartbeat`, `ai_heartbeat` | Editor and agent heartbeats in WakaTime's format |
+| `heartbeat`, `ai_heartbeat` | Allowlisted editor/agent timing metadata with opaque file/project identities |
 | `project_alias` | A project was renamed or gained a remote |
 | `pause`, `resume` | Pausing and resuming |
 

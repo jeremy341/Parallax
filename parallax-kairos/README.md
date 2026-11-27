@@ -20,7 +20,7 @@ After install, WakaTime editor plugins send their heartbeats to Parallax, and Pa
 
 ## Privacy
 
-Parallax sends validated timing/count metadata, project names and keyed opaque file identities in newly captured events. Your code, prompts, the agent's replies, window titles and tab addresses stay on your computer, and Parallax doesn't take screenshots.
+Parallax sends validated timing/count metadata and keyed opaque project/file identities in newly captured events. Friendly project names stay in a private local map; `parallax projects` shows it to the owner. You can explicitly save a project label or GitHub repository link on the website. Your code, prompts, the agent's replies, window titles and tab addresses stay on your computer, and Parallax doesn't take screenshots.
 
 - `parallax exclude <folder>` keeps a folder out completely.
 - `parallax pause [30m|1h|2h|tomorrow]` pauses tracking, `parallax resume` starts it again.

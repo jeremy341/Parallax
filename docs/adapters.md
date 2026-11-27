@@ -10,7 +10,7 @@ Keep model identity separate from harness capability. An adapter must not award 
 2. Map lifecycle events to typed `Kind` values: prompt metadata, agent start, reply completion, questions/permission answers, safe file/Git metadata as supported. Do not copy prompt/reply/source/command output.
 3. Keep cursor/version/parser state in `state`; make `restore` tolerate missing/older fields and restart without replay inflation. File rotation, truncation and replacement need explicit handling.
 4. Emit observed timestamps with consistent UTC mapping. Never invent a completion when a tool crashes; let the shared bounded-expiry/unknown semantics apply.
-5. Resolve project attribution locally, honor exclusions and pause, and transform path fields through the recorder's keyed file identity layer **before** sealing. Do not independently hash a guessable path.
+5. Resolve project attribution locally, honor exclusions and pause, and transform both path fields and project names through the recorder's keyed identity layer **before** sealing. Preserve friendly project names only in the private local map; never upload the map automatically. Do not independently hash a guessable path/name.
 6. Register in `sources::all()` and preserve existing source names when changing implementation. Declare capabilities and tested source versions in the coverage record.
 7. Add synthetic fixtures for ordinary turns, interrupted/missing completion, repeated polls, restart, rotation, oversized/malformed input, clock skew, no-space language and content-marker leakage. Exercise real capture only on consenting test machines.
 
@@ -19,6 +19,8 @@ An unsupported source version should stop or conservatively omit the affected si
 ## Current source inventory
 
 Source modules include Claude/Claude history, Codex, Cursor, Copilot editor/CLI, Gemini CLI, opencode/Kilo CLI, Cline/Roo/Kilo, Qwen, Pi, Hermes, Amp and Antigravity; T3Code helpers also exist. This is an inventory of code, not a compatibility certification. Editor/WakaTime signals and browser localhost-testing signals complement harness events. Preserve any existing heartbeat relay rather than taking over another tracker's data without a clear user choice.
+
+The supported WakaTime integration is the local agent relay configured by `parallax install` (unless `--keep-wakatime`) or `parallax wakatime on`. The central API rejects vanilla heartbeats containing raw entity/project/branch and unsupported fields. It accepts only the constrained opaque-identity format; pointing an unmodified plugin directly at the central service is unsupported. Existing third-party forwarding is separately chosen and may carry the original heartbeat to its previous destination.
 
 | Coverage field | Record per adapter |
 | --- | --- |

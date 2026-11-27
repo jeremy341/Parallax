@@ -47,6 +47,15 @@ jobs:
           cargo run --locked -p parallax-server -- migrate
       - name: Generate synthetic upload fixtures
         run: cargo run --locked -p parallax-core --example load_fixture -- --output ../artifacts/load-fixture --minutes 5 --devices 2
+      - name: Install matching PostgreSQL backup clients
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl --fail --silent --show-error -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          . /etc/os-release
+          printf 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt %s-pgdg main\n' "$VERSION_CODENAME" | sudo tee /etc/apt/sources.list.d/parallax-pgdg.list >/dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y postgresql-client-17
+          printf '/usr/lib/postgresql/17/bin\n' >> "$GITHUB_PATH"
       - name: Verify backup and disposable restore
         run: python3 ../scripts/check-database-recovery.py --output ../artifacts/recovery-smoke.json
       - uses: actions/upload-artifact@v4

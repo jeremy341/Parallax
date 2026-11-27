@@ -23,6 +23,12 @@ parallax wakatime off
 
 With no argument, it shows where your plugins point now. `off` puts your earlier setting back. [`parallax uninstall`](/docs/install/#uninstall) does the same.
 
+## Connecting to a Parallax account
+
+Keep editor plugins pointed at the local agent relay, normally `http://127.0.0.1:24816/wakatime/v1`. The agent turns file/project names into opaque IDs before recording and uploading its sealed events. `parallax install` configures this relay unless you choose `--keep-wakatime`; `parallax wakatime on` enables it later.
+
+Direct vanilla WakaTime plugin uploads to the central Parallax server are unsupported because they contain raw entity/project/branch fields. The server rejects those fields and unsupported metadata. Do not point a plugin's API URL at your hosted Parallax server. Forwarding through the local relay to a previously chosen WakaTime/Hackatime service is separate from routine Parallax upload; that service can receive the original heartbeat under its own privacy policy.
+
 ## The extra copy
 
 The tracker can also run your own `wakatime-cli` with AI sync turned on, to see what Hackatime would get from agents' logs. Those results are logged as `ai_heartbeat` events, are never counted, and that run sends nothing.

@@ -38,7 +38,7 @@ For a tested central service, use `--server URL` with the actual operator-provid
 
 ## Upgrade from raw-path logs
 
-New capture uses keyed opaque file IDs before sealing. Older logs are not rewritten. To keep old local history without uploading it to a new metadata-only service, run:
+New capture uses keyed opaque file and project IDs before sealing. Friendly names stay in a private local map visible with `parallax projects`. Older logs are not rewritten. To keep old local history without uploading it to a new metadata-only service, run:
 
 ```sh
 parallax login --from-now --server https://YOUR-VERIFIED-SERVICE
