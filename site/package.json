@@ -7,7 +7,7 @@
     "build": "astro build",
     "preview": "astro preview",
     "test": "node --import tsx --test tests/*.test.ts",
-    "check": "tsc --noEmit",
+    "check": "astro sync && tsc --noEmit",
     "test:browser": "node --import tsx tests/browser-smoke.ts",
     "test:live": "node --import tsx tests/live-smoke.ts"
   },

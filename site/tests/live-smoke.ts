@@ -76,7 +76,8 @@ try {
   const ownerPage = await login(owner, "Smoke Builder", "smoke@example.invalid");
   const reviewerPage = await login(reviewer, "Review Person", "review@example.invalid");
   const ownerMe = await (await owner.request.get(origin + "/api/app/me")).json();
-  sql(databaseUrl.toString(), "UPDATE users SET role='reviewer' WHERE username='review'");
+  const reviewerMe = await (await reviewer.request.get(origin + "/api/app/me")).json();
+  execFileSync(serverBin, ["grant", reviewerMe.user.username, "reviewer"], { env: environment, stdio: "pipe" });
   execFileSync(serverBin, ["program", "create", "smoke-program", "Synthetic test program"], { env: environment, stdio: "pipe" });
   const start = await (await owner.request.post(origin + "/api/v1/device/start", { data: { name: "Synthetic smoke device", os: "linux" } })).json();
   const approve = await owner.request.post(origin + "/device/approve", { headers: { origin }, form: { code: start.user_code, csrf: ownerMe.csrf } });
@@ -87,8 +88,9 @@ try {
   execFileSync(fixtureBin, ["--output", fixtureDir, "--minutes", "5", "--devices", "1"], { stdio: "pipe" });
   const fixture = JSON.parse(await readFile(join(fixtureDir, "fixture.json"), "utf8"));
   const workload = JSON.parse(await readFile(join(fixtureDir, "workload.json"), "utf8"));
+  // Send sealed JSON verbatim: parsing through JavaScript changes 1.0 to 1 and invalidates its hash.
   for (const batch of workload.sessions[0].requests) {
-    const response = await owner.request.post(origin + batch.path, { headers: { authorization: `Bearer ${paired.token}` }, data: JSON.parse(await readFile(join(fixtureDir, batch.body_file), "utf8")) });
+    const response = await owner.request.post(origin + batch.path, { headers: { authorization: `Bearer ${paired.token}`, "content-type": "application/json" }, data: await readFile(join(fixtureDir, batch.body_file), "utf8") });
     assert.equal(response.status(), 200, await response.text());
   }
   const dashboard = await (await owner.request.get(origin + "/api/app/dashboard")).json();
@@ -108,9 +110,12 @@ try {
   const minute = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 16);
   await ownerPage.getByLabel("From", { exact: true }).fill(minute(fixture.start - 60));
   await ownerPage.getByLabel("Until", { exact: true }).fill(minute(fixture.start + 330));
-  await ownerPage.getByLabel("Reviewer username", { exact: true }).fill("review");
+  await ownerPage.getByLabel("Reviewer username", { exact: true }).fill(reviewerMe.user.username);
   await ownerPage.getByLabel("Program slug", { exact: true }).fill("smoke-program");
+  const previewResponse = ownerPage.waitForResponse((r) => r.url() === origin + "/api/app/evidence/preview" && r.request().method() === "POST");
   await ownerPage.getByRole("button", { name: "Preview exact evidence", exact: true }).click();
+  const previewResult = await previewResponse;
+  assert.equal(previewResult.status(), 200, await previewResult.text());
   await ownerPage.getByText("Snapshot digest", { exact: true }).waitFor();
   const list = await (await owner.request.get(origin + "/api/app/evidence")).json();
   const packetId = list.packets[0].id;
