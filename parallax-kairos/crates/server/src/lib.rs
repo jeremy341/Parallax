@@ -1,4 +1,5 @@
 pub mod accounts;
+pub mod accounting;
 pub mod agent_work;
 pub mod aliases;
 pub mod api;

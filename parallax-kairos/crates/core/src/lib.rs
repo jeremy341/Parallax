@@ -1,4 +1,5 @@
 pub mod account;
+pub mod accounting;
 pub mod brand;
 pub mod credit;
 pub mod event;
