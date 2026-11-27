@@ -115,7 +115,7 @@ function PreviewForm({ busy, onPreview }: { busy: boolean; onPreview: (values: R
   return <Widget title="Create a private preview" meta="Choose at most 92 days and at least one intended recipient.">
     <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); if (valid) void onPreview({ project: project.trim(), start: startS, end: endS,
       reviewer_username: reviewer.trim() || undefined, program_slug: program.trim() || undefined }); }}>
-      <label className="grid gap-1 text-sm">Project identifier<input className={INPUT} required value={project} onChange={(e) => setProject(e.target.value)} placeholder="owner/project" maxLength={200} /></label>
+      <label className="grid gap-1 text-sm">Project identifier<input className={INPUT} required value={project} onChange={(e) => setProject(e.target.value)} placeholder="project:v1:…" maxLength={200} /></label>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="grid gap-1 text-sm">From<input className={INPUT} type="datetime-local" required value={start} onChange={(e) => setStart(e.target.value)} /></label>
         <label className="grid gap-1 text-sm">Until<input className={INPUT} type="datetime-local" required value={end} onChange={(e) => setEnd(e.target.value)} /></label>
