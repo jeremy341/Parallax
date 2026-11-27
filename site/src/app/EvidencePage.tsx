@@ -1,3 +1,4 @@
+import { projectLabel } from "./ProjectIdentity";
 import { useEffect, useState } from "react";
 import { Gate, Shell } from "./Shell";
 import { useMe } from "./api";
@@ -83,7 +84,7 @@ function EvidenceWorkspace({ me }: { me: Me }) {
                 const result = await jsonRequest<{ packet: EvidencePacket }>(`/api/app/evidence/${encodeURIComponent(packet.id)}`);
                 setSelected(result.packet);
               })}>
-                <span className="block break-words font-semibold">{packet.project}</span>
+                <span className="block break-words font-semibold">{projectLabel(packet.project)}</span>
                 <span className="text-[12px] text-dim">{packet.status} · {dateTime(packet.created_at)}</span>
               </button>
             </li>)}</ul>}
@@ -140,7 +141,7 @@ function PacketDetail({ packet, mine, busy, onSubmit, onRevoke, onDecision, onAc
   const [reason, setReason] = useState("");
   const [decision, setDecision] = useState("needs_changes");
   const [supported, setSupported] = useState("");
-  return <Widget title={packet.project} meta={`${dateTime(packet.start)} — ${dateTime(packet.end)}`}>
+  return <Widget title={projectLabel(packet.project)} meta={`${dateTime(packet.start)} — ${dateTime(packet.end)}`}>
     <div className="grid gap-4">
       <dl className="grid gap-2 text-sm">
         <div><dt className="text-dim">Status</dt><dd>{packet.status}</dd></div>

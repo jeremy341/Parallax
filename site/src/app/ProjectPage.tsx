@@ -1,5 +1,7 @@
 // The page for one project: its totals, the last 30 days, how the time was counted, and recent commits.
 // Counted time and agent runtime are shown apart and are never added together.
+import { ProjectSettings, type ProjectSettingsData } from "./ProjectSettings";
+import { projectLabel } from "./ProjectIdentity";
 import { brandColour } from "./brand";
 import { useState } from "react";
 import { Gate, Shell } from "./Shell";
@@ -20,12 +22,14 @@ const isHttps = (url: unknown): url is string => typeof url === "string" && url.
 export default function ProjectPage() {
   const [name] = useState(() => new URLSearchParams(window.location.search).get("name") ?? "");
   const load = useProject(name);
+  const [preferences, setPreferences] = useState<ProjectSettingsData | null>(null);
 
   return (
     <Shell>
       <Gate load={load}>
         {(p) => {
-          const repoUrl = isHttps(p.repo_url) ? p.repo_url : null;
+          const savedRepo = preferences ? preferences.repo_url : p.repo_url;
+          const repoUrl = isHttps(savedRepo) ? savedRepo : null;
           const classRows: Row[] = p.classes.map((c) => ({
             key: c.id,
             label: CLASSES[c.id].label,
@@ -42,18 +46,20 @@ export default function ProjectPage() {
                   <Icon name="left" />
                   Dashboard
                 </a>
-                <h1 className="ui-page-title max-w-full">{p.name}</h1>
+                <h1 className="ui-page-title max-w-full">{(preferences ? preferences.display_name : p.display_name) || projectLabel(p.name)}</h1>
                 <div className="ui-caption flex flex-wrap items-center gap-x-4 gap-y-1">
                   {repoUrl && (
                     <a className="underline underline-offset-4 hover:text-ink" href={repoUrl} rel="noreferrer noopener" target="_blank">
                       Repository
                     </a>
                   )}
-                  {p.hidden && <span>Hidden from your public profile</span>}
+                  {(preferences?.hidden ?? p.hidden) && <span>Hidden from your public profile</span>}
                   <a className="underline underline-offset-4" href={`/app/evidence/?project=${encodeURIComponent(p.name)}`}>Preview evidence for this project</a>
                   <span>First seen {unixDate(p.first_seen)} · Last seen {unixDate(p.last_seen)}</span>
                 </div>
               </div>
+
+              <ProjectSettings project={p.name} onSaved={setPreferences} />
 
               <div className="grid gap-3 sm:grid-cols-3">
                 <StatTile label="All time (counted)" value={duration(p.total_counted_s)} colour={COLOURS.counted} />

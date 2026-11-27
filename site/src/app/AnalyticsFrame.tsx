@@ -1,6 +1,7 @@
 // The frame of every analytics page: title, date range and filters (kept in the URL), then the page itself.
 import { useState, type ReactNode } from "react";
 import { applyFilters, datesIn, filtersFrom, FILTERS, RANGES, writeFilters, type FilterKey, type Filters, type RangeId } from "./analytics";
+import { useProjectLabel } from "./ProjectIdentity";
 import { osName } from "./format";
 import type { Dashboard, Entry } from "./types";
 import { DateRange, type RangeValue } from "./ui/DateRange";
@@ -17,6 +18,7 @@ export interface ViewProps {
 }
 
 export default function AnalyticsFrame({ title, data, children }: { title: string; data: Dashboard; children: (props: ViewProps) => ReactNode }) {
+  const projectName = useProjectLabel();
   const params = new URLSearchParams(window.location.search);
   const [chosen, setChosen] = useState<RangeValue>(() => ({
     range: RANGES.find(([id]) => id === params.get("range"))?.[0] ?? ("30" as RangeId),
@@ -76,7 +78,7 @@ export default function AnalyticsFrame({ title, data, children }: { title: strin
               key={key}
               label={label}
               choices={options(key)
-                .map((v) => ({ value: v, label: v === "" ? none : key === "os" ? osName(v) : v }))
+                .map((v) => ({ value: v, label: v === "" ? none : key === "os" ? osName(v) : key === "project" ? projectName(v) : v }))
                 .sort((x, y) => x.label.localeCompare(y.label))}
               selected={filters[key] ?? []}
               onChange={(values) => chooseFilter(key, values)}

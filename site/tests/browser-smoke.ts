@@ -28,15 +28,18 @@ const errors:string[]=[];
 page.on("pageerror",e=>errors.push(e.message));
 const buckets={human_only_s:60,human_agent_s:120,agent_only_s:60,unknown_s:30,observed_s:270};
 const today="2026-11-28";
+const projectId="project:v1:"+"a".repeat(64);
+let projectSettings={project:projectId,display_name:"Rocket",repo_url:null as string|null,hidden:true};
 const dashboard={
+ project_labels:{[projectId]:"Rocket"},
  generated_at:1795824000,range:{start_date:"2026-01-01",end_date:today,timezone:"UTC"},
  today:{date:today,counted_s:180,agent_s:180,together_s:120,buckets},
  week:{counted_s:180,agent_s:180},all_time_counted_s:180,streak_days:1,
  days:[{date:today,counted_s:180,agent_s:180,together_s:120,buckets}],
- history:[{date:today,hour:10,project:"demo/rocket",language:"Rust",editor:"VS Code",os:"linux",kind:"editing",counted_s:180,agent_s:180,together_s:120,buckets}],
- projects:[{name:"demo/rocket",seconds:180,agent_s:180}],classes:[{id:"editing",seconds:180}],languages:[{name:"Rust",seconds:180}],
- today_spans:[{start_h:10,end_h:10.05,class:"editing",project:"demo/rocket"}],
- today_detail:{you:null,agent:[{start_h:10.0166666667,end_h:10.0666666667}],projects:[{name:"demo/rocket",seconds:180,agent_s:180}]},
+ history:[{date:today,hour:10,project:projectId,language:"Rust",editor:"VS Code",os:"linux",kind:"editing",counted_s:180,agent_s:180,together_s:120,buckets}],
+ projects:[{name:projectId,seconds:180,agent_s:180}],classes:[{id:"editing",seconds:180}],languages:[{name:"Rust",seconds:180}],
+ today_spans:[{start_h:10,end_h:10.05,class:"editing",project:projectId}],
+ today_detail:{you:null,agent:[{start_h:10.0166666667,end_h:10.0666666667}],projects:[{name:projectId,seconds:180,agent_s:180}]},
  devices:[{id:1,name:"Test laptop",os:"linux",version:"0.1.19",online:true,last_seen_s_ago:2,events:20,focus_backend:"x11",idle_backend:"x11"}],
  buckets,
 };
@@ -60,14 +63,18 @@ await page.route("**/api/**",async route=>{
  if(post)assert.equal(data.csrf,me.csrf);
  if(path==="/api/app/me")return respond(route,me);
  if(path==="/api/app/dashboard")return respond(route,dashboard);
- if(path==="/api/app/project")return respond(route,{name:"demo/rocket",repo_url:null,hidden:true,first_seen:1795820000,last_seen:1795824000,total_counted_s:180,week_counted_s:180,week_agent_s:180,commit_count:0,days:dashboard.days,classes:dashboard.classes,languages:dashboard.languages,commits:[],buckets});
+ if(path==="/api/app/project-settings"){
+  if(post){assert.equal(data.project,projectId);projectSettings={project:data.project,display_name:data.display_name,repo_url:data.repo_url,hidden:data.hidden};dashboard.project_labels[projectId]=data.display_name;}
+  return respond(route,projectSettings);
+ }
+ if(path==="/api/app/project")return respond(route,{name:projectId,display_name:projectSettings.display_name,repo_url:projectSettings.repo_url,hidden:projectSettings.hidden,first_seen:1795820000,last_seen:1795824000,total_counted_s:180,week_counted_s:180,week_agent_s:180,commit_count:0,days:dashboard.days,classes:dashboard.classes,languages:dashboard.languages,commits:[],buckets});
  if(path==="/api/app/privacy"){
   if(post)retention=data.retention_days;
   return respond(route,{retention_days:retention,choices:[30,90,180,365],retained_from:null,description:"Routine history expires; 48 hours of boundary metadata support replay."});
  }
  if(path==="/api/app/evidence"&&!post)return respond(route,{packets:packet?[packet]:[]});
  if(path==="/api/app/evidence/preview"){
-  assert.equal(data.project,"demo/rocket");assert.equal(data.reviewer_username,"reviewer");
+  assert.equal(data.project,projectId);assert.equal(data.reviewer_username,"reviewer");
   packet={id:"packet-test",project:data.project,start:data.start,end:data.end,status:"draft",created_at:1795824000,submitted_at:null,expires_at:1798416000,reviewer_username:"reviewer",program_slug:null,snapshot_hash:"abc123",snapshot:{accounting:{buckets},counted_s:180,commits:[],limitations:["Timing does not prove learning."]},decision:null};
   return respond(route,{packet});
  }
@@ -91,7 +98,16 @@ try {
  await visit("/app/?view=projects","Projects");
  await visit("/app/?view=habits","Habits");
  await visit("/app/?view=tools","Languages and tools");
- await visit("/app/project/?name=demo%2Frocket","demo/rocket");
+ await visit("/app/project/?name="+encodeURIComponent(projectId),"Rocket");
+ await page.getByLabel("Readable project label (optional)",{exact:true}).fill("Moon rocket");
+ await page.getByLabel("GitHub repository URL (optional)",{exact:true}).fill("https://github.com/example/rocket");
+ await page.getByRole("checkbox",{name:/Show this project's label/}).check();
+ assert.equal(await page.getByRole("button",{name:"Save project preferences",exact:true}).isEnabled(),false);
+ await page.getByRole("checkbox",{name:/Save these identifiers to my account/}).check();
+ await page.getByRole("button",{name:"Save project preferences",exact:true}).click();
+ await page.getByRole("heading",{name:"Moon rocket",exact:true}).waitFor();
+ await page.getByText("Project identity and sharing preferences saved.",{exact:true}).waitFor();
+ assert.equal(projectSettings.hidden,false);assert.equal(projectSettings.repo_url,"https://github.com/example/rocket");
  await visit("/app/computers/","Your computers");
  await page.getByLabel("Computer name",{exact:true}).fill("New laptop");
  await page.getByRole("button",{name:"Rename",exact:true}).click();
@@ -105,7 +121,7 @@ try {
  await page.getByText("Retention preference saved.",{exact:false}).waitFor();
  assert.equal(retention,90);
  await visit("/app/evidence/","Share evidence, on your terms");
- await page.getByLabel("Project identifier",{exact:true}).fill("demo/rocket");
+ await page.getByLabel("Project identifier",{exact:true}).fill(projectId);
  await page.getByLabel("From",{exact:true}).fill("2026-11-27T10:00");
  await page.getByLabel("Until",{exact:true}).fill("2026-11-27T11:00");
  await page.getByLabel("Reviewer username",{exact:true}).fill("reviewer");
@@ -122,7 +138,7 @@ try {
  await page.getByRole("tab",{name:"Accepted records",exact:true}).click();
  await page.getByText("No acceptance records have been entered",{exact:true}).waitFor();
  await visit("/app/setup/","Connect a computer");
- for(const path of ["/app/","/app/?view=trends","/app/privacy/","/app/evidence/","/app/setup/"]){
+ for(const path of ["/app/","/app/?view=trends","/app/privacy/","/app/evidence/","/app/setup/","/app/project/?name="+encodeURIComponent(projectId)]){
   await page.setViewportSize({width:390,height:844});await page.goto(origin+path);
   await page.waitForTimeout(350);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),true,"Mobile overflow: "+path);
@@ -134,6 +150,6 @@ try {
  await page.getByRole("heading",{name:"Your day, seen twice"}).waitFor();
  await page.screenshot({path:"test-results/dashboard-desktop.png",fullPage:true});
  assert.deepEqual(errors,[]);
- console.log("Browser smoke passed: live-contract dashboard views, device rename, explicit retention, evidence preview/submit/revoke, accepted empty state, desktop/mobile overflow, no browser exceptions.");
+ console.log("Browser smoke passed: live-contract dashboard views, explicit project naming/sharing, device rename, explicit retention, evidence preview/submit/revoke, accepted empty state, desktop/mobile overflow, no browser exceptions.");
 } finally {await context.close();await browser.close();await new Promise<void>(done=>server.close(()=>done()));}
 

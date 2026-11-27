@@ -1,4 +1,5 @@
 // "Weeks by project": counted time per Monday-start week, stacked by project, in hours. Agent runtime is not in it.
+import { useProjectLabel } from "./ProjectIdentity";
 import { useMemo, useState } from "react";
 import { Bar } from "@/components/charts/bar";
 import { BarChart } from "@/components/charts/bar-chart";
@@ -11,7 +12,7 @@ import type { Entry } from "./types";
 import { EmptyState } from "./ui/EmptyState";
 
 const hoursText = (h: number) => (Number.isInteger(h) ? `${h}h` : duration(Math.round(h * 3600)));
-const projectName = (name: string) => (name === "" ? "No project" : name);
+
 
 /** Says when the first or last week has fewer than seven of its days in the range. */
 export function partialNote(weeks: ProjectWeek[]): string {
@@ -27,6 +28,7 @@ export function partialNote(weeks: ProjectWeek[]): string {
 }
 
 export function WeeksByProject({ entries, dates, order }: { entries: Entry[]; dates: string[]; order: string[] }) {
+  const projectName = useProjectLabel();
   const split = useMemo(() => weeksByProject(entries, dates, order), [entries, dates, order]);
   // The isolated project is kept by name. It only counts while it is still in the chart.
   const [only, setOnly] = useState<string | null>(null);

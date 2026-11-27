@@ -112,6 +112,7 @@ export interface Entry {
 
 /** GET /api/app/dashboard */
 export interface Dashboard {
+  project_labels?: Record<string, string>;
   buckets?: Buckets;
   range?: RecordedRange;
   credit_rule?: string;
@@ -143,6 +144,7 @@ export interface Commit {
 
 /** GET /api/app/project?name=<project id, URL encoded>. 404 {"error": string} when there is none. */
 export interface Project {
+  display_name?: string | null;
   buckets?: Buckets;
   range?: RecordedRange;
   name: string;

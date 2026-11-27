@@ -1,4 +1,5 @@
 // The dashboard: Today (one day seen twice) and the analytics pages, chosen in the sidebar with ?view=.
+import { ProjectLabels } from "./ProjectIdentity";
 import AnalyticsFrame from "./AnalyticsFrame";
 import { Gate, Shell } from "./Shell";
 import { here, useDashboard } from "./api";
@@ -55,7 +56,7 @@ export default function DashboardPage() {
   const load = useDashboard();
   return (
     <Shell>
-      <Gate load={load}>{(data) => <DashboardView data={data} />}</Gate>
+      <Gate load={load}>{(data) => <ProjectLabels.Provider value={data.project_labels ?? {}}><DashboardView data={data} /></ProjectLabels.Provider>}</Gate>
     </Shell>
   );
 }

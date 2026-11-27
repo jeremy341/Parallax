@@ -40,7 +40,7 @@ function PrivacyControls({ me }: { me: Me }) {
     {saved && <p role="status" className="rounded-xl border border-line p-3">Retention preference saved. Deleted history cannot be recovered through the app.</p>}
     <Widget title="What is recorded">
       <dl className="grid gap-3 text-sm">
-        <div><dt className="font-semibold">Event metadata</dt><dd className="mt-1 text-dim">Times, projects, tools, input-presence masks, bounded counts and supported Git metadata. Project names and relative file paths can reveal what you are working on.</dd></div>
+        <div><dt className="font-semibold">Event metadata</dt><dd className="mt-1 text-dim">Times, opaque project and file identifiers, tools, input-presence masks, bounded counts and supported Git metadata. New clients keep the readable project mapping on your computer. A project label or repository address is uploaded only when you explicitly save one.</dd></div>
         <div><dt className="font-semibold">Content stays out</dt><dd className="mt-1 text-dim">Prompt/reply text, source contents, screenshots, key contents, window titles and full browsing URLs are not routine uploads. Agent logs may be read locally to derive metadata.</dd></div>
         <div><dt className="font-semibold">Separate sharing choices</dt><dd className="mt-1 text-dim">Your chosen public aggregates are separate from private activity. Evidence is shared only after preview and submission, with recipient access that can expire or be revoked.</dd></div>
       </dl>

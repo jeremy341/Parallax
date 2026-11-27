@@ -21,6 +21,9 @@ export default function SetupPage() {
       <div className="flex flex-wrap items-center gap-3"><Button onClick={async () => { try { await navigator.clipboard.writeText(command); setCopied(true); } catch { setCopied(false); } }}>{copied ? "Copied" : "Copy command"}</Button><span className="text-sm text-dim">Already installed? Use <code>parallax login --server {origin}</code>.</span></div>
       <p className="ui-caption !text-subtle">Use your deployed service's HTTPS address on another computer. A localhost address only works on the machine running the service.</p>
     </Widget>
+    <Widget title="Upgrading an existing installation">
+      <p className="text-sm text-dim">New clients protect project and file identities before recording. If your older upload chain contains readable identifiers, run <code>parallax login --from-now --server {origin}</code>. This revokes the old device and starts uploads at the current local position. Existing local files remain available to you and are not uploaded by the new pairing.</p>
+    </Widget>
     <Widget title="3. Check permissions and record a short session">
       <ol className="list-inside list-decimal space-y-2 text-sm text-dim">
         <li>Run <code>parallax doctor</code> and resolve unsupported capture backends.</li>

@@ -12,9 +12,11 @@ import { DataTable } from "./ui/DataTable";
 import { EmptyState } from "./ui/EmptyState";
 import { StatTile } from "./ui/StatTile";
 import { Widget } from "./ui/Widget";
+import { useProjectLabel } from "./ProjectIdentity";
 import { BucketSummary } from "./BucketSummary";
 
 export default function DayView({ data }: { data: Dashboard }) {
+  const projectName = useProjectLabel();
   const detail = data.today_detail;
   const agent = detail?.agent;
   const inferred = useMemo(() => (agent === undefined ? undefined : splitSeconds(segments(data.today_spans, undefined, agent))), [data.today_spans, agent]);
@@ -70,7 +72,7 @@ export default function DayView({ data }: { data: Dashboard }) {
                 <tr key={p.name}>
                   <th scope="row">
                     {p.name ? (
-                      <a href={projectHref(p.name)} className="underline underline-offset-4">{p.name}</a>
+                      <a href={projectHref(p.name)} className="underline underline-offset-4">{projectName(p.name)}</a>
                     ) : (
                       "No project"
                     )}

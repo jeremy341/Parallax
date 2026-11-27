@@ -4,6 +4,7 @@ import { PieChart } from "@/components/charts/pie-chart";
 import type { PieData } from "@/components/charts/pie-context";
 import { PieSlice } from "@/components/charts/pie-slice";
 import { colourMap, MAX_SLICES, OTHER_COLOUR, total, totalsBy } from "./analytics";
+import { useProjectLabel } from "./ProjectIdentity";
 import { projectHref } from "./api";
 import type { ViewProps } from "./AnalyticsFrame";
 import { COLOURS, duration } from "./format";
@@ -21,7 +22,7 @@ interface ProjectRow {
   language?: string;
 }
 
-const projectName = (name: string) => (name === "" ? "No project" : name);
+
 
 export default function ProjectsView({ data, entries }: ViewProps) {
   if (entries === undefined) {
@@ -53,6 +54,7 @@ function mainLanguage(list: Entry[]): string {
 }
 
 function ProjectsHistory({ entries, order }: { entries: Entry[]; order: string[] }) {
+  const projectName = useProjectLabel();
   const sum = total(entries);
   if (sum.counted_s === 0 && sum.agent_s === 0) {
     return <EmptyState title="Nothing in this range" text="No time matches this range and these filters." />;
@@ -140,6 +142,7 @@ function ProjectsHistory({ entries, order }: { entries: Entry[]; order: string[]
 type SortKey = "counted_s" | "agent_s";
 
 function ProjectTable({ rows }: { rows: ProjectRow[] }) {
+  const projectName = useProjectLabel();
   const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "counted_s", dir: "desc" });
 
   const pick = (key: SortKey) =>
@@ -174,7 +177,7 @@ function ProjectTable({ rows }: { rows: ProjectRow[] }) {
             <th scope="row">
               {r.name ? (
                 <a className="underline underline-offset-4" href={projectHref(r.name)}>
-                  {r.name}
+                  {projectName(r.name)}
                 </a>
               ) : (
                 projectName(r.name)
