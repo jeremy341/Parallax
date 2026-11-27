@@ -7,7 +7,7 @@ use anyhow::Result;
 use chrono::{DateTime, Days, NaiveDate, TimeZone};
 use chrono_tz::Tz;
 use parallax_core::credit::{agent_turns, Rule, PAUSE_MAX_SECS, REVISION, TURN_MAX_SECS};
-use parallax_core::event::Event;
+use parallax_core::event::{Class, Event, Kind};
 use parallax_core::union;
 use serde_json::Value;
 use tokio_postgres::Transaction;
@@ -81,7 +81,13 @@ pub async fn recompute_device(tx: &Transaction<'_>, device_id: i64, user_id: i64
         .await?;
     let mut rows: Vec<(i64, Value)> = rows.iter().map(|r| (r.get(0), r.get(1))).collect();
     rows.sort_by_key(|r| r.0);
-    let events: Vec<Event> = rows.into_iter().filter_map(|(_, b)| serde_json::from_value(b).ok()).collect();
+    let mut events: Vec<Event> = rows.into_iter().filter_map(|(_, b)| serde_json::from_value(b).ok()).collect();
+    if let Some(seed) =
+        tx.query_opt("SELECT checkpoint_ts,project,class FROM retention_focus WHERE device_id=$1 AND checkpoint_ts<$2", &[&device_id, &ctx]).await?
+    {
+        let class = serde_json::from_value(serde_json::json!(seed.get::<_, String>(2))).unwrap_or(Class::Unknown);
+        events.insert(0, Event::new(seed.get(0), seed.get(1), Kind::Focus { class }));
+    }
 
     let credits: Vec<Piece> = RULE
         .apply(&events)
@@ -269,6 +275,11 @@ pub(crate) fn credit_rank(p: &Piece) -> usize {
 }
 
 pub async fn rebuild_days(tx: &Transaction<'_>, user_id: i64, tz: Tz, first: NaiveDate, last: NaiveDate) -> Result<()> {
+    let retained: f64 = tx.query_one("SELECT retained_from FROM users WHERE id=$1", &[&user_id]).await?.get(0);
+    let first = first.max(local_day(tz, retained));
+    if last < first {
+        return Ok(());
+    }
     let lo = day_start(tz, first);
     let hi = day_start(tz, next_day(last));
     let credit = carve(load(tx, "spans", user_id, lo, hi).await?, credit_rank);
@@ -308,7 +319,8 @@ fn tool_id(s: &str) -> bool {
 }
 
 async fn rebuild_tools(tx: &Transaction<'_>, user_id: i64, tz: Tz, first: NaiveDate, last: NaiveDate) -> Result<()> {
-    let (lo, hi) = (day_start(tz, first), day_start(tz, next_day(last)));
+    let retained: f64 = tx.query_one("SELECT retained_from FROM users WHERE id=$1", &[&user_id]).await?.get(0);
+    let (lo, hi) = (day_start(tz, first).max(retained), day_start(tz, next_day(last)));
     let rows = tx
         .query(
             "SELECT e.ts, e.body->>'harness', COALESCE(a.canonical, e.project, '') FROM events e JOIN devices d ON d.id = e.device_id

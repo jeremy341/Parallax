@@ -46,6 +46,7 @@ impl Out {
 
 /// Each section: (key, query returning one json column, ordered).
 const SECTIONS: &[(&str, &str)] = &[
+    ("retention_focus", "SELECT to_jsonb(f) FROM retention_focus f JOIN devices d ON d.id=f.device_id WHERE d.user_id=$1 ORDER BY f.device_id"),
     ("privacy", "SELECT jsonb_build_object('retention_days',retention_days,'retained_from',retained_from,'replay_context_days',2) FROM users WHERE id=$1"),
     ("evidence_packets", "SELECT to_jsonb(p)-'reviewer_id'-'program_id' FROM evidence_packets p WHERE p.user_id=$1 ORDER BY p.created_at"),
     ("evidence_decisions", "SELECT to_jsonb(d)-'program_key_id' FROM evidence_decisions d JOIN evidence_packets p ON p.id=d.packet_id WHERE p.user_id=$1 ORDER BY d.id"),

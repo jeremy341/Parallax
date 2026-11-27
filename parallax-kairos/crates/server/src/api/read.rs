@@ -469,7 +469,7 @@ async fn stats(State(st): State<St>, h: HeaderMap, ext: Extensions, Path(ident):
     let features = p.raw("features").map_or_else(|| vec!["languages".to_string()], csv);
     let limit = p.raw("limit").map_or(0, to_i).max(0) as usize;
     let no_ai = access.owner && p.is_true("no_ai_coding");
-    let test = p.is_true("test_param");
+    let test = access.owner && p.is_true("test_param");
     let hidden = hidden_for(&st, &t, &access).await?;
     let not_ai = |class: &str| !no_ai || category(class) != "ai coding";
 
@@ -482,12 +482,13 @@ async fn stats(State(st): State<St>, h: HeaderMap, ext: Extensions, Path(ident):
         } else {
             (start.unwrap_or_else(|| years_ago(10)), end.unwrap_or_else(next_midnight))
         };
+        let win = public_window(&access, win);
         let keep = |class: &str| not_ai(class) && cats.as_ref().is_none_or(|c| c.iter().any(|x| x == category(class)));
         let spans = credited(&st, u.id, win, projects.as_deref(), &hidden, keep).await?;
         return Ok(Json(json!({ "total_seconds": total_secs(&intervals(&spans)).round() as i64 })));
     }
 
-    let win = (start.unwrap_or_else(|| years_ago(10)).floor(), end.map_or(next_midnight() - 1.0, f64::floor));
+    let win = public_window(&access, (start.unwrap_or_else(|| years_ago(10)).floor(), end.map_or(next_midnight() - 1.0, f64::floor)));
     let spans = credited(&st, u.id, win, projects.as_deref(), &hidden, not_ai).await?;
     let credit = intervals(&spans);
     let total = total_secs(&credit).round() as i64;

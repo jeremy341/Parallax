@@ -20,9 +20,28 @@ pub async fn prune(tx: &Transaction<'_>, uid: i64) -> anyhow::Result<()> {
     let days: i32 = row.get(0);
     let previous: f64 = row.get(1);
     let tz: chrono_tz::Tz = row.get::<_, String>(2).parse().unwrap_or(chrono_tz::UTC);
-    let day = credit::local_day(tz, now()).checked_sub_days(Days::new((days - 1) as u64)).unwrap_or(chrono::NaiveDate::MIN);
-    let cutoff = previous.max(credit::day_start(tz, day));
+    let requested_day = credit::local_day(tz, now()).checked_sub_days(Days::new((days - 1) as u64)).unwrap_or(chrono::NaiveDate::MIN);
+    let cutoff = previous.max(credit::day_start(tz, requested_day));
+    let day = credit::local_day(tz, cutoff);
     let raw_cutoff = cutoff - CONTEXT_SECONDS;
+    // Keep only the focus state at the boundary. Its original event, timestamp and hash
+    // expire normally. Repeated pruning carries this state forward unless a newer focus won.
+    tx.execute(
+        "INSERT INTO retention_focus(device_id,checkpoint_ts,class,project)
+        SELECT d.id,$2,e.body->>'class',e.project FROM devices d
+        LEFT JOIN retention_focus saved ON saved.device_id=d.id
+        CROSS JOIN LATERAL (SELECT body,project FROM events WHERE device_id=d.id AND kind='focus' AND ts<$2
+            AND (saved.device_id IS NULL OR ts>=saved.checkpoint_ts) ORDER BY ts DESC,seq DESC LIMIT 1) e
+        WHERE d.user_id=$1
+        ON CONFLICT(device_id) DO UPDATE SET checkpoint_ts=EXCLUDED.checkpoint_ts,class=EXCLUDED.class,project=EXCLUDED.project",
+        &[&uid, &raw_cutoff],
+    )
+    .await?;
+    tx.execute(
+        "UPDATE retention_focus f SET checkpoint_ts=$2 FROM devices d WHERE f.device_id=d.id AND d.user_id=$1 AND f.checkpoint_ts<$2",
+        &[&uid, &raw_cutoff],
+    )
+    .await?;
     tx.execute("DELETE FROM events e USING devices d WHERE e.device_id=d.id AND d.user_id=$1 AND e.ts<$2", &[&uid, &raw_cutoff]).await?;
     for table in ["spans", "agent_spans"] {
         tx.execute(&format!("DELETE FROM {table} WHERE user_id=$1 AND end_ts<=$2"), &[&uid, &cutoff]).await?;
@@ -45,7 +64,7 @@ async fn settings(st: &St, uid: i64) -> Res<Value> {
     let db = st.pool.get().await?;
     let r = db.query_one("SELECT retention_days,retained_from FROM users WHERE id=$1", &[&uid]).await?;
     Ok(json!({"retention_days":r.get::<_,i32>(0),"choices":CHOICES,"retained_from":r.get::<_,f64>(1),"replay_context_days":2,
-        "description":"Visible history expires after the selected number of calendar days. Up to two additional days of private event metadata are retained solely to replay the boundary correctly. Increasing retention cannot restore deleted history. Device chain cursors remain so uploads continue. Submitted packets have a separate 30-day access grant; packet content is removed 60 days after that grant expires. Acceptance revisions remain until account deletion; audit detail is scrubbed on deletion. Restricted moderation decisions and notes may be retained for previously reviewed or banned accounts to prevent abuse. Backups expire under the operator's documented backup policy."}))
+        "description":"Visible history expires after the selected number of calendar days. Up to two additional days of private event metadata and one derived focus checkpoint per device are retained solely to replay the boundary correctly. The checkpoint keeps a focus class and opaque project ID, not the expired event or its original time. Increasing retention cannot restore deleted history. Device chain cursors remain so uploads continue. Submitted packets have a separate 30-day access grant; packet content is removed 60 days after that grant expires. Acceptance revisions remain until account deletion; audit detail is scrubbed on deletion. Restricted moderation decisions and notes may be retained for previously reviewed or banned accounts to prevent abuse. Backups expire under the operator's documented backup policy."}))
 }
 pub async fn get(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn) -> Response {
     evidence::response(

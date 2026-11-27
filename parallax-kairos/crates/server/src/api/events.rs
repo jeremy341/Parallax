@@ -223,6 +223,7 @@ pub async fn upload(State(st): State<St>, h: HeaderMap, Json(up): Json<Upload>) 
     }
     store_heartbeats(&tx, dev.user_id, &up.events, &rows, limit).await?;
 
+    crate::retention::prune(&tx, dev.user_id).await?;
     credit::recompute_device(&tx, dev.id, dev.user_id, lo, hi).await?;
     let moves: Vec<(String, String, f64)> = up
         .events
@@ -242,7 +243,6 @@ pub async fn upload(State(st): State<St>, h: HeaderMap, Json(up): Json<Upload>) 
             credit::rebuild_all(&tx, dev.user_id, tz).await?;
         }
     }
-    crate::retention::prune(&tx, dev.user_id).await?;
     tx.commit().await?;
     live::publish(&st, dev.user_id);
     Ok(Json(json!({ "accepted": n, "last_hash": new_head })).into_response())

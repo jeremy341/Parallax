@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use axum::http::StatusCode;
 use deadpool_postgres::GenericClient;
 use parallax_core::accounting::{self, Activity, Report};
-use parallax_core::event::Event;
+use parallax_core::event::{Class, Event, Kind};
 use serde_json::Value;
 
 use crate::credit::MAX_SPAN;
@@ -50,6 +50,18 @@ pub async fn load_data(db: &impl GenericClient, user_id: i64, start: f64, end: f
         return Err(err(StatusCode::UNPROCESSABLE_ENTITY, "too much activity for one response; choose a shorter date range"));
     }
     let mut events: BTreeMap<i64, Vec<Event>> = BTreeMap::new();
+    let checkpoints = db
+        .query(
+            "SELECT f.device_id,f.checkpoint_ts,COALESCE(a.canonical,f.project),f.class FROM retention_focus f
+        JOIN devices d ON d.id=f.device_id LEFT JOIN project_aliases a ON a.user_id=d.user_id AND a.alias=f.project
+        WHERE d.user_id=$1 AND f.checkpoint_ts<=$2",
+            &[&user_id, &(start - CONTEXT)],
+        )
+        .await?;
+    for row in checkpoints {
+        let class = serde_json::from_value(serde_json::json!(row.get::<_, String>(3))).unwrap_or(Class::Unknown);
+        events.entry(row.get(0)).or_default().push(Event::new(row.get(1), row.get(2), Kind::Focus { class }));
+    }
     // A window can remain focused for longer than the requested history. Carry its last known
     // focus forward without inventing any time: only subsequent Present records create coverage.
     let seeds = db
