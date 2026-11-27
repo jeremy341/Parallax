@@ -194,6 +194,8 @@ pub struct Segment {
 }
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Report {
+    pub range_start: f64,
+    pub range_end: f64,
     pub buckets: Buckets,
     pub segments: Vec<Segment>,
     pub credit_rule: &'static str,
@@ -267,6 +269,8 @@ pub fn calculate(
         }
     }
     Report {
+        range_start: range.0,
+        range_end: range.1,
         buckets,
         segments,
         credit_rule: Rule::CURRENT.name(),
