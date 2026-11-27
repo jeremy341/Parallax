@@ -20,6 +20,10 @@ docker compose --env-file deploy/.env -f deploy/compose.yml up -d --wait
 
 The production image requires HTTPS and HCA, rejects mock auth even with an override, and never prints credentials. Treat any source-run `PARALLAX_ALLOW_MOCK_AUTH=1` as a test-only escape hatch that must not appear in a production service. The public origin must not contain a path prefix.
 
+The production Compose configuration explicitly sets `PARALLAX_SELF_DELETE=1`, enabling the account-deletion action advertised on the Privacy page. The signed-in owner opens `/settings`, types their username exactly and submits the confirmation form. The existing same-origin and CSRF checks apply; another account cannot use this flow to delete the owner. An alternative deployment must also set this flag to provide the same controls: the server's unset/default value disables the form and returns 404 from the deletion endpoint.
+
+Deletion removes the live account, activity and linked evidence. It does not remove local logs or previously downloaded copies, and backups expire under the operator's stated policy. Previously moderated/banned accounts may retain the disclosed minimal moderation record; ordinary account deletion does not create that exception. Keep these limits and backup expiry visible in the deployed privacy policy.
+
 The provided PostgreSQL connection uses an isolated container network; the current Rust pool uses `NoTls`. Do not point this build at an untrusted remote database network. A managed database requiring TLS needs an explicitly implemented and tested TLS connection configuration before use.
 
 Pin image digests and the exact source commit in the deployment record after validating them. The example major-version tags are maintainable starting points, not immutable build inputs. Provide an accessible corresponding-source link for the deployed version, including modifications and notices.

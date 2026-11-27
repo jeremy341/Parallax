@@ -32,6 +32,21 @@ A code change or passing synthetic test cannot establish learning, real adoption
 
 The published target is **1,000 weighted projects** recorded in the Unified Projects DB. A separate organizer clarification requires **10,000 accepted tracked hours** actually entering the YSWS DB. No supplied source establishes a conversion between these units. Report both independently; get the official weighting, duplicate and correction rules in writing. The archived posts say the first qualifying submission wins, with no calendar deadline. Reconfirm current bounty availability before submission.
 
+### Archived award, eligibility and payout conditions
+
+The [archived organizer announcement](https://chatgpt.com/space/page_a89b110ff31c81918f39e2dcc91b8054) offers **US$10,000** for the first qualifying tracker. These are the recorded organizer terms, not a new confirmation that the award remains available. Verify them with the organizer before committing a team or submitting a claim.
+
+| Topic | Recorded condition / action |
+| --- | --- |
+| Eligible participants | Current Hack Clubbers, alumni, teen contractors and staff are included in the announcement. Confirm the actual team's current eligibility. |
+| Individual or team | Either may enter. A team needs one submission lead responsible for communicating the final payout split. Record the agreed split before submission. |
+| Existing contractors | Bounty work is outside the existing paid contract; counting it as contract hours requires an explicit exception from the bounty organizer. |
+| Hack Club staff | The archived terms give the full US$10,000 for work wholly outside the normal workday, and US$5,000 when pursued during the workday. Confirm which case applies. |
+| YSWS incentives | A follow-up proposes allowing YSWS participation while deducting the total YSWS value received by all team members from a winning bounty. Valuation uses the program's cost per hour in the Unified DB, including in-person programs/events, and may exceed the value a participant expects. Obtain confirmation of this deduction and valuation rule before relying on a payout estimate. |
+| Acceptance and timing | All eleven requirements plus real program adoption/accepted DB records apply; archived replies describe a first-to-qualify race without a calendar deadline. The separate weighted-project and accepted-hour targets remain independent. |
+
+The [original announcement](https://hackclub.slack.com/archives/C01FXNNF6F2/p1795045121671029) also describes a historical Hackatime bill of US$213/month and the organizer's estimated US$55/month effective resource cost. Its reference server had 32 CPU cores, 192 GB RAM and 4 TB storage; the cited hour used about 10% CPU, 65 GB RAM, 1 TB storage, 1 MB/s network and 60 MB/s disk reads. These are archived comparison figures from the linked announcement, **not Parallax measurements or current hosting quotes**. They cannot substitute for the measured capacity and complete-cost procedure in section 12.
+
 ## 2. Baseline audit
 
 ### Already present; preserve and verify
@@ -287,6 +302,8 @@ Generic program-key reads receive only the same explicit public projection avail
 
 ### Retention, export and deletion
 
+The production Compose preset and documented local startup explicitly enable `PARALLAX_SELF_DELETE=1`. The existing account deletion endpoint requires the owner session, same-origin/CSRF checks and exact username confirmation. Alternative operators must enable the flag to provide the advertised self-service flow; deletion still has the disclosed local-copy, backup and moderation-record limits.
+
 | Data | Effective retention/removal behavior |
 | --- | --- |
 | Visible activity | Owner chooses 30/90/180/365 calendar days; default 365. Cutoff advances monotonically and increasing the setting cannot recover deleted history |
@@ -340,9 +357,9 @@ The initial plan was committed before source implementation. Work was divided in
 | Consent/privacy/project settings | [PR #4](https://github.com/jeremy341/Parallax/pull/4) | Metadata privacy, migration/floor, scoped evidence/review/acceptance, retention/checkpoint, legacy boundaries and explicit project labels implemented; backend precedes consuming frontend |
 | Product flows | [PR #5](https://github.com/jeremy341/Parallax/pull/5) | Live dashboard, ranges/filters, unknowns, setup/devices, labels, evidence/reviewer/ledger and privacy controls implemented |
 | Release/operations | [PR #6](https://github.com/jeremy341/Parallax/pull/6) | Root CI, license/readme/security, same-origin deployment, package/recovery/load/cost tooling and pilot/release/submission docs implemented |
-| Integration follow-up | Final integration PR URL pending final publication | Combined regression gate and same-origin real HTTP flow, configuration fixes, evidence ledger and this plan update |
+| Integration follow-up | [PR #7](https://github.com/jeremy341/Parallax/pull/7) | Combined regression gate and same-origin real HTTP flow, configuration fixes, evidence ledger and this plan update |
 
-Product PR #5 and operations PR #6 are published. The final verification PR link is recorded after GitHub returns it; no PR is merged or configured for auto-merge. Component development commits include `6570b8e`, `c8df0db`, `b79d1b4` (operations/docs), `fe744a9` (explicit project metadata/packet context) and `279af72` (final privacy docs and component verification). Cherry-picking/rebasing can give integrated commits different hashes; the final PR head is the review source of truth. Local worktree integration merges are not independent shipped features.
+All six review PRs (#2–#7) are published in the dependency order above. No PR is merged or configured for auto-merge. The final branch contains the complete proposed tracker; main remains at the audited baseline. Component development commits include `6570b8e`, `c8df0db`, `b79d1b4` (operations/docs), `fe744a9` (explicit project metadata/packet context) and `279af72` (final privacy docs and component verification). Cherry-picking/rebasing can give integrated commits different hashes; the final PR head is the review source of truth. Local worktree integration merges are not independent shipped features.
 
 Use descriptive commits explaining the concrete problem, resulting behavior and relevant test evidence. Preserve upstream notices and chart licenses. Keep raw private source discussions, credentials, participant material, builds and backups out of source control. Continue regular branch commits for remaining integration fixes; do not merge, auto-merge or push to main.
 
@@ -487,7 +504,7 @@ The initial plan preceded implementation. Status vocabulary separates **implemen
 | Synthetic backup/restore and client package tools | Verified within synthetic/tool scope | `docs/verification-2026-11-28.md`; no production RPO/RTO or release signature claim |
 | Integrated Rust/PostgreSQL proof | Verified | 878 passed, 0 failed, 14 ignored across 37 suites; exact command in section 11 |
 | Real HTTP/PostgreSQL/Chromium proof | Verified with synthetic records | Complete local HTTP/browser/DB flow passed; see the dated verification report; no real participant or external acceptance claim |
-| Final product/operations/integration PR publication | Pending final integration | Fill actual URLs/head/check results; retain open PRs and do not merge main |
+| Final product/operations/integration PR publication | Published for review | [PR #5](https://github.com/jeremy341/Parallax/pull/5), [PR #6](https://github.com/jeremy341/Parallax/pull/6), [PR #7](https://github.com/jeremy341/Parallax/pull/7); all remain open, main unchanged |
 | Consented real-user recording and independent pilot review | Pending external evidence | Written program agreement, participant consent, scenario/fairness/error assessment and usefulness evidence |
 | Physical Windows/macOS/Linux, low-spec and battery benchmarks | Pending external evidence | Release matrix with actual hardware, permissions, capture/recovery and resource measurements |
 | Production HCA, hosting, restore/monitoring and representative load | Pending external evidence | Operator credentials/domain, deployment authorization and measured readiness/capacity |
@@ -499,7 +516,7 @@ The initial plan preceded implementation. Status vocabulary separates **implemen
 
 ### Remaining actions in order
 
-1. Record the final published verification PR and observed remote CI conclusions. The full local gate and real HTTP flow passed. Keep the 14 ignored desktop/download checks explicitly unverified; fix only concrete CI failures and repeat the affected gate.
+1. Inspect the current checks on [PR #7](https://github.com/jeremy341/Parallax/pull/7) and the native-build checks on [PR #6](https://github.com/jeremy341/Parallax/pull/6). The full local gate and real HTTP flow passed. Keep the 14 ignored desktop/download checks explicitly unverified; fix concrete CI failures before release.
 2. Review the dependent PR stack with its recorded test evidence and known limits. Leave the PRs open for owner review; do not merge or push main as part of this task.
 3. The owner selects a service operator, authorized domain/HCA setup, trusted signing arrangement, backup lifecycle and target physical devices, then approves the concrete release/deployment. Do not promote throwaway signed artifacts or placeholder configuration.
 4. An authorized program contact confirms current rules, acceptance route, weighting/duplicates and both independent target totals. The prepared templates do not themselves authorize outreach.

@@ -1,6 +1,6 @@
 # Integrated verification: 2026-11-28
 
-Date is recorded in Asia/Kolkata. This report combines the final local integration checks with the earlier operations measurements actually performed in the Linux development workspace. The combined Rust, PostgreSQL, frontend and browser checks passed as recorded below. Remote GitHub Actions execution has not yet been verified.
+Date is recorded in Asia/Kolkata. This report combines the final local integration checks with the earlier operations measurements actually performed in the Linux development workspace. The combined Rust, PostgreSQL, frontend and browser checks passed as recorded below. Remote GitHub Actions started for the published implementation. Their live results are available on [operations PR #6](https://github.com/jeremy341/Parallax/pull/6) and [final integration PR #7](https://github.com/jeremy341/Parallax/pull/7); the local results below remain independently reproducible.
 
 The evidence covers software behavior with synthetic records and disposable databases. Production capacity, physical capture on all three operating systems, participant experience, deployment cost and bounty adoption remain separate validation gates.
 
@@ -115,3 +115,11 @@ The [pilot protocol](pilot.md), [capacity procedure](capacity.md), [release chec
 - Verified Unified Projects DB acceptance and the separate weighted-project and accepted-hour adoption thresholds.
 
 None of these external results is supplied by the local synthetic checks in this report.
+
+## Final configuration and review handoff
+
+The full proposed tracker is available through the ordered open PR stack: [plan #2](https://github.com/jeremy341/Parallax/pull/2), [accounting #3](https://github.com/jeremy341/Parallax/pull/3), [privacy and review #4](https://github.com/jeremy341/Parallax/pull/4), [product #5](https://github.com/jeremy341/Parallax/pull/5), [operations #6](https://github.com/jeremy341/Parallax/pull/6), and [integration #7](https://github.com/jeremy341/Parallax/pull/7). Main remains at `0a144a6db89c9063e6dbc4964eddc4fed2f1ae9a`; no merge or deployment was performed.
+
+Final configuration review also corrected the proxy's address reservation and graceful shutdown signal. The production preset and local quickstart explicitly enable the existing self-service deletion flow with `PARALLAX_SELF_DELETE=1`; owner authentication, same-origin/CSRF checks and exact username confirmation remain enforced. This fixes an otherwise hidden deletion form without changing deletion authorization. Compose YAML and the relevant documentation diff were checked.
+
+The completed [plan](../plan.md) contains the actual API contract, implementation map, recorded organizer conditions, privacy/retention semantics and all remaining external release/bounty gates. Remote CI conclusions should be read from the linked run/check records, rather than inferred from these local measurements.

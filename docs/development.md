@@ -10,6 +10,7 @@ From the repository root:
 docker compose -f deploy/compose.dev.yml up -d --wait
 export DATABASE_URL=postgres://parallax:parallax_local_only@127.0.0.1:55432/parallax
 export PARALLAX_AUTH=mock
+export PARALLAX_SELF_DELETE=1
 export PUBLIC_URL=http://localhost:4321
 export BIND=127.0.0.1:8787
 cd parallax-kairos
@@ -20,6 +21,8 @@ cargo run --locked -p parallax-server -- serve
 Run `npm ci && npm run dev` from `site/` in another terminal. Open `http://localhost:4321/app/`. The browser-facing origin must equal `PUBLIC_URL`, including the port; the API listener is a different local port behind Astro's proxy. Keep the same hostname throughout sign-in (`localhost` and `127.0.0.1` are different origins). If Astro selects another port, restart with the matching public URL. A standalone server without Astro can instead use `PUBLIC_URL=http://localhost:8787` and its server-rendered pages.
 
 Mock auth is only for isolated local synthetic accounts. The production container refuses it. To try the actual HCA flow locally, register a suitable callback and supply HCA credentials; do not put them in commits or browser code.
+
+`PARALLAX_SELF_DELETE=1` enables the same owner deletion controls as the production Compose configuration. In `/settings`, the signed-in owner must type their username exactly and submit the CSRF-protected form. Use only disposable development accounts when exercising deletion; the live account and its tracked activity/evidence are removed. Local logs and backup copies have separate lifecycles.
 
 ## Capture and migration
 

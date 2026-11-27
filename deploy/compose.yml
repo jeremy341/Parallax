@@ -27,6 +27,7 @@ services:
       DATABASE_URL: postgres://parallax:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/parallax
       PUBLIC_URL: https://${PARALLAX_HOST:?Set PARALLAX_HOST}
       PARALLAX_AUTH: hca
+      PARALLAX_SELF_DELETE: "1"
       HCA_URL: ${HCA_URL:-https://auth.hackclub.com}
       HCA_CLIENT_ID: ${HCA_CLIENT_ID:?Set HCA_CLIENT_ID}
       HCA_CLIENT_SECRET: ${HCA_CLIENT_SECRET:?Set HCA_CLIENT_SECRET}

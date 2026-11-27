@@ -14,6 +14,7 @@ cd Parallax
 docker compose -f deploy/compose.dev.yml up -d --wait
 export DATABASE_URL=postgres://parallax:parallax_local_only@127.0.0.1:55432/parallax
 export PARALLAX_AUTH=mock
+export PARALLAX_SELF_DELETE=1
 export PUBLIC_URL=http://localhost:4321
 cd parallax-kairos
 cargo run --locked -p parallax-server -- migrate
