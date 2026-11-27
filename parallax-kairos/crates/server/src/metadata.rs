@@ -1,6 +1,6 @@
 //! Versioned upload boundary. Validate sealed metadata; never rewrite a hashed event.
 use parallax_core::event::{Event, MAX_CHANGES, MAX_PATHS, MAX_PATH_LEN, VERSION};
-use parallax_core::privacy::is_file_id;
+use parallax_core::privacy::{is_file_id, is_project_id};
 use serde_json::Value;
 
 const COMMON: &[&str] = &["v", "ts", "project", "harness", "kind", "prev", "hash"];
@@ -41,6 +41,13 @@ pub fn validate(v: &Value) -> Result<(), &'static str> {
     }
     if serde_json::from_value::<Event>(v.clone()).is_err() {
         return Err("invalid metadata type");
+    }
+    for field in ["project", "from"] {
+        if let Some(value) = v.get(field).filter(|v| !v.is_null()) {
+            if !value.as_str().is_some_and(is_project_id) {
+                return Err("raw project names are unsupported; upgrade the agent and connect a new device chain");
+            }
+        }
     }
     for (field, variants) in [
         ("via", &["commit", "amend", "cherry_pick", "revert", "rebase", "arrived", "unknown"][..]),
@@ -138,12 +145,15 @@ mod tests {
     fn schema_accepts_metadata_and_rejects_content_and_absolute_paths() {
         let mut e = Event::new(
             100.0,
-            Some("owner/repo".into()),
+            Some(format!("project:v1:{}", "a".repeat(64))),
             Kind::Prompt { words: 4, pasted: false, model: None, session: "session".into(), shape: Some(Default::default()), version: None },
         );
         e.seal(GENESIS);
         let v = serde_json::to_value(e).unwrap();
         assert_eq!(validate(&v), Ok(()));
+        let mut named = v.clone();
+        named["project"] = json!("private-owner/private-repo");
+        assert!(validate(&named).unwrap_err().starts_with("raw project names"));
         for extra in ["prompt", "source", "screenshot", "keystrokes", "window_title"] {
             let mut x = v.clone();
             x[extra] = json!("private content");

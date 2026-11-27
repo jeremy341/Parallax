@@ -24,6 +24,7 @@ const GIT_DATE_SLACK: f64 = 86_400.0;
 const VIA: [&str; 7] = ["commit", "amend", "cherry_pick", "revert", "rebase", "arrived", "unknown"];
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Upload {
     events: Vec<Value>,
 }

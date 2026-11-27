@@ -123,7 +123,7 @@ struct Target {
     trust: String,
 }
 
-/// Numeric id, then Slack id, then Hack Club Auth subject, then username (case-insensitive).
+/// Public identifiers only. Private identity mapping belongs to the consent-scoped lookup API.
 async fn find(st: &St, ident: &str) -> Res<Option<Target>> {
     if ident.is_empty() || ident.len() > 200 {
         return Ok(None);
@@ -133,8 +133,8 @@ async fn find(st: &St, ident: &str) -> Res<Option<Target>> {
     let rows = c
         .query(
             &format!(
-                "SELECT {USER_COLUMNS}, u.trust, u.slack_id, u.hca_sub FROM users u
-                 WHERE u.id = $2 OR u.slack_id = $1 OR u.hca_sub = $1 OR u.username = lower($1) ORDER BY u.id"
+                "SELECT {USER_COLUMNS}, u.trust FROM users u
+                 WHERE u.id = $2 OR u.username = lower($1) ORDER BY u.id"
             ),
             &[&ident, &numeric],
         )
@@ -142,8 +142,6 @@ async fn find(st: &St, ident: &str) -> Res<Option<Target>> {
     let lower = ident.to_lowercase();
     let pick = numeric
         .and_then(|n| rows.iter().find(|r| r.get::<_, i64>("id") == n))
-        .or_else(|| rows.iter().find(|r| r.get::<_, Option<String>>("slack_id").as_deref() == Some(ident)))
-        .or_else(|| rows.iter().find(|r| r.get::<_, String>("hca_sub") == ident))
         .or_else(|| rows.iter().find(|r| r.get::<_, String>("username") == lower));
     Ok(pick.map(|r| Target { user: User::from_row(r), trust: r.get("trust") }))
 }
