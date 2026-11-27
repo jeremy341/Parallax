@@ -1,7 +1,7 @@
 // The frame around every /app/ page: sidebar, sample-data banner, and the loading, signed-out and error states.
 import type { ReactNode } from "react";
 import Logo from "../components/Logo";
-import { dashboardHref, here, isDemo, navHref, NAV, useMe, type Load } from "./api";
+import { dashboardHref, here, isDemo, navHref, NAV, refreshData, useMe, type Load } from "./api";
 import { buttonClass } from "./ui/Button";
 import { Icon } from "./ui/icons";
 import { PageSkeleton } from "./ui/Skeleton";
@@ -42,6 +42,11 @@ export function Shell({ children }: { children: ReactNode }) {
                 );
               })}
             </nav>
+            <nav aria-label="Account and evidence" className="flex flex-wrap gap-1 border-t border-line pt-2 text-[13px] min-[902px]:flex-col">
+              <a className="ui-nav-row" href="/app/evidence/">Evidence &amp; reviews</a>
+              <a className="ui-nav-row" href="/app/privacy/">Privacy &amp; account</a>
+              <a className="ui-nav-row" href="/app/setup/">Connect a computer</a>
+            </nav>
             <div className="mt-auto grid gap-0.5 max-[901px]:hidden">
               <a className="ui-nav-row" href="/docs/">
                 <Icon name="docs" />
@@ -61,7 +66,10 @@ export function Shell({ children }: { children: ReactNode }) {
 
 /** Renders the page only once its data is there; otherwise says plainly what is wrong. */
 export function Gate<T>({ load, children }: { load: Load<T>; children: (data: T) => ReactNode }) {
-  if (load.state === "ready") return <>{children(load.data)}</>;
+  if (load.state === "ready") return <>
+    {load.stale && <p role="status" className="mb-3 rounded-xl border border-line p-3 text-sm text-dim">Showing your last loaded data. {load.stale} <button className="underline" onClick={refreshData}>Retry</button></p>}
+    {children(load.data)}
+  </>;
   if (load.state === "loading") return <PageSkeleton />;
   const next = typeof window === "undefined" ? "/app/" : window.location.pathname + window.location.search;
   const text = {
