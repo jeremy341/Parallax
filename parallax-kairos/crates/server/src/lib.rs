@@ -16,6 +16,7 @@ pub mod jobs;
 pub mod leaderboard;
 pub mod limits;
 pub mod live;
+pub mod metadata;
 pub mod programs;
 pub mod security;
 pub mod signals;

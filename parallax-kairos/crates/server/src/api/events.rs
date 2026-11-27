@@ -103,6 +103,11 @@ pub async fn upload(State(st): State<St>, h: HeaderMap, Json(up): Json<Upload>) 
     if let Some(i) = up.events.iter().position(has_nul) {
         return Ok(bad("bad_text", i));
     }
+    for (i, value) in up.events.iter().enumerate() {
+        if let Err(reason) = crate::metadata::validate(value) {
+            return Ok((StatusCode::BAD_REQUEST, Json(json!({ "error": "invalid_metadata", "index": i, "reason": reason }))).into_response());
+        }
+    }
     if let Err(b) = verify_chain(lines.iter().map(String::as_str), None) {
         return Ok((StatusCode::BAD_REQUEST, Json(json!({ "error": "bad_hash", "index": b.line - 1, "reason": b.reason })))
             .into_response());
