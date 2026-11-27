@@ -1,0 +1,10 @@
+FROM node:24-bookworm-slim AS build
+WORKDIR /src
+COPY site/package.json site/package-lock.json ./
+RUN npm ci
+COPY site/ ./
+RUN npm run build
+
+FROM caddy:2-alpine
+COPY --from=build /src/dist /srv
+COPY deploy/Caddyfile /etc/caddy/Caddyfile

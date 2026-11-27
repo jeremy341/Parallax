@@ -1,0 +1,76 @@
+name: parallax
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: parallax
+      POSTGRES_DB: parallax
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the deployment environment}
+    volumes:
+      - database:/var/lib/postgresql/data
+    networks: [private]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U parallax -d parallax"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://parallax:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/parallax
+      PUBLIC_URL: https://${PARALLAX_HOST:?Set PARALLAX_HOST}
+      PARALLAX_AUTH: hca
+      HCA_URL: ${HCA_URL:-https://auth.hackclub.com}
+      HCA_CLIENT_ID: ${HCA_CLIENT_ID:?Set HCA_CLIENT_ID}
+      HCA_CLIENT_SECRET: ${HCA_CLIENT_SECRET:?Set HCA_CLIENT_SECRET}
+      PARALLAX_TRUSTED_PROXY: 172.30.19.3/32
+      PARALLAX_DOWNLOADS: /downloads
+      PARALLAX_GITHUB_TOKEN: ${PARALLAX_GITHUB_TOKEN:-}
+    volumes:
+      - ./downloads:/downloads:ro
+    networks: [private]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8787/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 60s
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      PARALLAX_HOST: ${PARALLAX_HOST:?Set PARALLAX_HOST}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - certificates:/data
+      - caddy_config:/config
+    networks:
+      private:
+        ipv4_address: 172.30.19.3
+    security_opt: [no-new-privileges:true]
+networks:
+  private:
+    ipam:
+      config:
+        - subnet: 172.30.19.0/24
+volumes:
+  database:
+  certificates:
+  caddy_config:

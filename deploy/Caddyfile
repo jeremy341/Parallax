@@ -1,0 +1,20 @@
+{$PARALLAX_HOST} {
+	encode zstd gzip
+	# Axum owns auth, cookies, scoped API, live stream and legacy settings.
+	@backend path /api /api/* /auth /auth/* /me /me/* /device /device/* /settings /settings/* /review /review/* /admin /admin/* /leaderboards /extension /@* /static/* /og.png /install.sh /install.ps1 /download/* /healthz
+	handle @backend {
+		reverse_proxy app:8787 {
+			flush_interval -1
+		}
+	}
+	handle {
+		root * /srv
+		try_files {path} {path}/index.html =404
+		file_server
+		header {
+			X-Content-Type-Options nosniff
+			Referrer-Policy strict-origin-when-cross-origin
+			X-Frame-Options DENY
+		}
+	}
+}

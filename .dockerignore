@@ -1,0 +1,17 @@
+.git
+**/target
+**/node_modules
+site/dist
+site/.astro
+artifacts
+backups
+screenshots
+kairos
+**/.env
+**/.env.*
+!deploy/.env.example
+**/*.log
+**/events-*.jsonl
+SLACK_RESEARCH.md
+PARALLAX_RESEARCH_HANDOFF_V5.md
+parallax-research-clones

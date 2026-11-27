@@ -38,3 +38,11 @@ site/test-results/
 
 # local screenshots: some show private project names
 screenshots/
+
+# local operational artifacts and credentials
+artifacts/
+backups/
+.env
+.env.*
+!deploy/.env.example
+deploy/downloads/

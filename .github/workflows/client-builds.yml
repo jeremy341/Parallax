@@ -1,0 +1,48 @@
+name: Build client artifacts
+on:
+  pull_request:
+    paths: ['parallax-kairos/**', 'scripts/package-client.py', '.github/workflows/client-builds.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: client-builds-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, target: linux-x86_64}
+          - {os: windows-latest, target: windows-x86_64}
+          - {os: macos-latest, target: macos-aarch64}
+          - {os: macos-15-intel, target: macos-x86_64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: parallax-kairos -> target
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build native clients and signing verifier
+        working-directory: parallax-kairos
+        run: cargo build --locked --release -p parallax-cli -p parallax-agent -p parallax-release
+      - name: Verify core and release behavior on this OS
+        working-directory: parallax-kairos
+        run: cargo test --locked -p parallax-core -p parallax-release
+      - name: Package and verify a test signature
+        run: python3 scripts/package-client.py --target ${{ matrix.target }} --test-key --output artifacts/client
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parallax-${{ matrix.target }}-test-signed
+          path: artifacts/client
+          if-no-files-found: error
+          retention-days: 14
+# Throwaway keys: no production release, deployment, OS signing or capture certification.
