@@ -19,7 +19,7 @@ use parallax_core::{analyze, find_session_files, parse_file, Options, Report};
 use anyhow::{bail, Context, Result};
 use chrono::Local;
 
-const USAGE: &str = "usage: parallax analyze [--days N] [--json] [--think-secs S] [DIR...]\n       parallax report [--date YYYY-MM-DD] [--rule v1|v3|v4|v5|v6|v7|v8] [--json [--spans [--tune KEY=VALUE]...]]\n       parallax verify [--date YYYY-MM-DD]\n       parallax install [--no-login] [--keep-wakatime] [--server URL]\n       parallax uninstall\n       parallax wakatime [on|off]\n       parallax hackatime\n       parallax exclude [PATH | --list | --remove PATH]\n       parallax login [--from-now] [--server URL]\n       parallax logout\n       parallax status\n       parallax update [--check]\n       parallax doctor\n       parallax hook\n       parallax hooks print";
+const USAGE: &str = "usage: parallax analyze [--days N] [--json] [--think-secs S] [DIR...]\n       parallax report [--date YYYY-MM-DD] [--rule v1|v3|v4|v5|v6|v7|v8] [--json [--spans [--tune KEY=VALUE]...]]\n       parallax projects [--json]\n       parallax verify [--date YYYY-MM-DD]\n       parallax install [--no-login] [--keep-wakatime] [--server URL]\n       parallax uninstall\n       parallax wakatime [on|off]\n       parallax hackatime\n       parallax exclude [PATH | --list | --remove PATH]\n       parallax login [--from-now] [--server URL]\n       parallax logout\n       parallax status\n       parallax update [--check]\n       parallax doctor\n       parallax hook\n       parallax hooks print";
 
 struct Args {
     opts: Options,
@@ -116,6 +116,10 @@ fn run() -> Result<ExitCode> {
         }
         Some("report") => {
             report::report(&raw[1..])?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        Some("projects") => {
+            report::projects(&raw[1..])?;
             return Ok(ExitCode::SUCCESS);
         }
         Some("sources") => {

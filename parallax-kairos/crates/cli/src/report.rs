@@ -168,6 +168,25 @@ fn hours(secs: f64) -> String {
     format!("{:.2}", secs / 3600.0)
 }
 
+fn printable_label(label: &str) -> String {
+    label.chars().filter(|c| !c.is_control()).collect()
+}
+
+/// The owner can use this local-only map to recognize opaque web projects before naming/merging them.
+pub fn projects(args: &[String]) -> Result<()> {
+    if !(args.is_empty() || args == ["--json"]) { bail!("usage: parallax projects [--json]"); }
+    let labels = parallax_core::privacy::project_labels(&paths::data_dir())?;
+    if !args.is_empty() {
+        println!("{}", serde_json::to_string_pretty(&labels)?);
+    } else if labels.is_empty() {
+        println!("No local project names have been recorded yet.");
+    } else {
+        println!("Local project names (this mapping is never uploaded)");
+        for (id, label) in labels { println!("{id}  {}", printable_label(&label)); }
+    }
+    Ok(())
+}
+
 fn print_spans(o: &Opts) -> Result<()> {
     let files = match o.date {
         Some(d) => vec![paths::log_path(&d.to_string())],
@@ -205,6 +224,7 @@ pub fn report(args: &[String]) -> Result<()> {
         println!("{}", serde_json::to_string_pretty(&s)?);
         return Ok(());
     }
+    let project_labels = parallax_core::privacy::project_labels(&paths::data_dir())?;
     println!("Parallax report for {} (rule {})", s.date, s.rule);
     println!("Human active time  {}", dur(s.active_secs));
     println!("  typing           {}", dur(s.by_class.typing));
@@ -239,7 +259,7 @@ pub fn report(args: &[String]) -> Result<()> {
             hours(c.web_agent),
             hours(c.bridging),
             hours(c.trips),
-            p.project
+            printable_label(project_labels.get(&p.project).unwrap_or(&p.project))
         );
     }
     println!("\nEvents");

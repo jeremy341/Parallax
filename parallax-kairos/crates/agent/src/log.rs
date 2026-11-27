@@ -82,6 +82,7 @@ impl Log {
     }
 
     fn write(&mut self, mut e: Event) -> Result<Event> {
+        self.file_ids.remember_projects(&e)?;
         self.file_ids.protect(&mut e);
         e.seal(&self.last_hash);
         let mut line = serde_json::to_string(&e)?;
@@ -189,11 +190,12 @@ mod tests {
     fn new_log_and_upload_bytes_never_contain_file_paths() {
         let dir = tmp("private-paths");
         let secret = "CUSTOMER_SECRET/name.env";
+        let project = "PRIVATE_PROJECT/customer";
         let mut log = Log::open(&dir).unwrap();
         let first = log
             .append(Event::new(
                 1.,
-                Some("project".into()),
+                Some(project.into()),
                 Kind::FileSave {
                     count: 1,
                     paths: vec![secret.into()],
@@ -205,7 +207,7 @@ mod tests {
         let second = log
             .append(Event::new(
                 2.,
-                Some("project".into()),
+                Some(project.into()),
                 Kind::AgentEdit {
                     session: "s".into(),
                     path: secret.into(),
@@ -215,6 +217,9 @@ mod tests {
             ))
             .unwrap();
         drop(log);
+        assert_eq!(first.project, second.project);
+        assert!(parallax_core::privacy::is_project_id(first.project.as_deref().unwrap()));
+        assert_eq!(parallax_core::privacy::project_labels(&dir).unwrap().get(first.project.as_ref().unwrap()).map(String::as_str), Some(project));
         let Kind::FileSave { paths, .. } = first.kind else {
             panic!()
         };
@@ -227,10 +232,11 @@ mod tests {
             let text = fs::read_to_string(file).unwrap();
             assert!(!text.contains("CUSTOMER_SECRET"));
             assert!(!text.contains("name.env"));
+            assert!(!text.contains("PRIVATE_PROJECT"));
         }
         assert!(sent(&dir)
             .iter()
-            .all(|line| !line.contains("CUSTOMER_SECRET")));
+            .all(|line| !line.contains("CUSTOMER_SECRET") && !line.contains("PRIVATE_PROJECT")));
         fs::remove_dir_all(dir).unwrap();
     }
 }
