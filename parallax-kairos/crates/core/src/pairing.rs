@@ -139,7 +139,7 @@ impl Pairing {
 
     pub fn wait(&self, dir: &Path) -> Result<Account> {
         let deadline = Instant::now() + Duration::from_secs(self.start.expires_in);
-        let last = State::load(dir).last_hash;
+        let last = if fresh_cursor(dir)?.is_some() { None } else { State::load(dir).last_hash };
         loop {
             thread::sleep(self.interval);
             if Instant::now() > deadline {
@@ -161,7 +161,10 @@ impl Pairing {
 /// so signing in twice doesn't leave a second device connected, and a sign-in that fails leaves the old one working.
 fn keep(dir: &Path, acct: &Account, resumed: bool) -> Result<()> {
     let old = account::load(dir).filter(|old| old.token != acct.token);
-    if !resumed {
+    let fresh = fresh_cursor(dir)?;
+    if let Some(cursor) = &fresh {
+        cursor.save(dir).context("saving fresh upload cursor")?;
+    } else if !resumed {
         match State::load(dir).last_hash {
             Some(_) => upload::end(dir).save(dir).context("saving upload.json")?,
             None => {
@@ -170,10 +173,21 @@ fn keep(dir: &Path, acct: &Account, resumed: bool) -> Result<()> {
         }
     }
     account::save(dir, acct)?;
+    if fresh.is_some() {
+        fs::remove_file(dir.join("fresh-login.json")).context("finishing fresh sign-in")?;
+    }
     if let Some(old) = old {
         give_up(&old);
     }
     Ok(())
+}
+
+fn fresh_cursor(dir: &Path) -> Result<Option<State>> {
+    match fs::read(dir.join("fresh-login.json")) {
+        Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes).context("reading fresh upload cursor")?)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e).context("reading fresh upload cursor"),
+    }
 }
 
 /// Explicit privacy migration for `parallax login --from-now`. Existing sealed files stay intact.
@@ -202,9 +216,13 @@ fn start_from_now_with(dir: &Path, client: &Client) -> Result<()> {
         account::remove(dir)?;
     }
     fs::create_dir_all(dir).context("creating local data directory")?;
-    upload::end(dir)
-        .save(dir)
-        .context("saving fresh upload cursor")?;
+    let cursor = upload::end(dir);
+    cursor.save(dir).context("saving fresh upload cursor")?;
+    // Keep the exact boundary through an interrupted or lengthy browser sign-in. Suppress the
+    // old hash at exchange so the server creates a new device instead of reviving the old one.
+    let temporary = dir.join("fresh-login.json.tmp");
+    fs::write(&temporary, serde_json::to_vec(&cursor)?).context("saving fresh sign-in boundary")?;
+    fs::rename(temporary, dir.join("fresh-login.json")).context("publishing fresh sign-in boundary")?;
     Ok(())
 }
 
@@ -249,6 +267,7 @@ impl Connect {
 
     /// Trades the code the browser brought back for this device's token, and saves the account.
     pub fn finish(&self, code: &str, dir: &Path) -> Result<Account> {
+        let last_hash = if fresh_cursor(dir)?.is_some() { None } else { State::load(dir).last_hash };
         let res = self
             .client
             .post(format!("{}/api/v1/device/exchange", self.server))
@@ -257,7 +276,7 @@ impl Connect {
                 "verifier": self.verifier,
                 "name": hostname(),
                 "os": std::env::consts::OS,
-                "last_hash": State::load(dir).last_hash,
+                "last_hash": last_hash,
             }))
             .send()
             .with_context(|| format!("contacting {}", self.server))?;
@@ -532,15 +551,6 @@ mod tests {
         assert!(account::load(&dir).is_none());
         let skipped = State::load(&dir);
         assert_eq!(skipped.last_hash, Some(old.hash.clone()));
-        Connect::with(client, &server)
-            .unwrap()
-            .finish("code", &dir)
-            .unwrap();
-        assert_eq!(
-            State::load(&dir),
-            skipped,
-            "pairing must not reset the explicit fresh cursor"
-        );
         assert_eq!(fs::read_to_string(&file).unwrap(), original);
         let mut new = Event::new(
             2000.,
@@ -560,6 +570,12 @@ mod tests {
             .unwrap()
             .write_all((serde_json::to_string(&new).unwrap() + "\n").as_bytes())
             .unwrap();
+        Connect::with(client, &server)
+            .unwrap()
+            .finish("code", &dir)
+            .unwrap();
+        assert_eq!(State::load(&dir), skipped, "pairing must retain events recorded during sign-in");
+        assert!(!dir.join("fresh-login.json").exists());
         let batch = upload::next_batch(&dir, &State::load(&dir), 100).unwrap();
         assert_eq!(batch.lines.len(), 1);
         assert!(!batch.body().contains("PRIVATE_"));
@@ -567,6 +583,7 @@ mod tests {
         let requests: Vec<_> = seen.try_iter().collect();
         assert!(requests[0].starts_with("POST /api/v1/device/logout"));
         assert!(requests[0].contains("Bearer kd_old"));
+        assert!(requests[1].contains("\"last_hash\":null"), "fresh sign-in must not revive a device by its old hash");
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -588,6 +605,23 @@ mod tests {
         assert!(start_from_now_with(&dir, &client).is_err());
         assert_eq!(account::load(&dir), Some(old));
         assert_eq!(State::load(&dir), cursor);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn explicit_fresh_code_pairing_omits_the_old_hash_and_survives_retry() {
+        let (dir, _, end) = uploaded_some("privacy-code");
+        start_from_now(&dir).unwrap();
+        let (server, seen) = fake_server_seen(vec![start_reply(), (410, "{}".into()), start_reply(),
+            (200, json!({ "status":"approved", "token":"new", "username":"ada", "resumed":false }).to_string())]);
+        assert!(pairing(&server).wait(&dir).is_err());
+        assert_eq!(fresh_cursor(&dir).unwrap(), Some(end.clone()));
+        pairing(&server).wait(&dir).unwrap();
+        assert_eq!(State::load(&dir), end);
+        assert!(fresh_cursor(&dir).unwrap().is_none());
+        let bodies: Vec<_> = seen.try_iter().collect();
+        assert!(bodies[1].contains("\"last_hash\":null"));
+        assert!(bodies[3].contains("\"last_hash\":null"));
         fs::remove_dir_all(dir).unwrap();
     }
 }

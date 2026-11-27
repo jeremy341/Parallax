@@ -138,7 +138,7 @@ pub fn login(args: &[String]) -> Result<()> {
     let data = paths::data_dir();
     if from_now {
         pairing::start_from_now(&data)?;
-        println!("Existing local events are preserved and will not upload to the new device. New uploads start after this sign-in.");
+        println!("Existing local events are preserved and will not upload to the new device. Events recorded from now on can upload after sign-in completes.");
     }
     if !code && browser_here() {
         let t = Trip { server: Some(&server), connect: true, hackatime: None, data: &data, open: &open_browser, wait: WAIT };
