@@ -30,6 +30,7 @@ function EvidenceWorkspace({ me }: { me: Me }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [revision, setRevision] = useState(0);
+  const [truncated, setTruncated] = useState(false);
   const refresh = () => setRevision((n) => n + 1);
 
   useEffect(() => {
@@ -39,7 +40,7 @@ function EvidenceWorkspace({ me }: { me: Me }) {
     setSelected(null);
     const request = tab === "accepted"
       ? jsonRequest<Acceptance>("/api/app/acceptance", { signal: controller.signal }).then(setAccepted)
-      : jsonRequest<{ packets: EvidencePacket[] }>(`/api/app/evidence${tab === "inbox" ? "?inbox=true" : ""}`, { signal: controller.signal }).then((r) => setPackets(r.packets));
+      : jsonRequest<{ packets: EvidencePacket[]; truncated?: boolean }>(`/api/app/evidence${tab === "inbox" ? "?inbox=true" : ""}`, { signal: controller.signal }).then((r) => { setPackets(r.packets); setTruncated(!!r.truncated); });
     request.catch((e) => { if (!controller.signal.aborted) setError(message(e)); }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [tab, revision]);
@@ -75,6 +76,7 @@ function EvidenceWorkspace({ me }: { me: Me }) {
     {loading ? <p role="status" className="text-dim">Loading your records…</p> : tab === "accepted" ? accepted && <AcceptedRecords data={accepted} /> :
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(230px,1fr)_minmax(0,2fr)]">
         <Widget title={tab === "mine" ? "Your packets" : "Assigned to you"}>
+          {truncated && <p className="text-sm text-dim">Showing the newest 100 packets. Your account export includes the complete retained records.</p>}
           {packets.length === 0 ? <EmptyState title={tab === "inbox" ? "No assigned submissions" : "No evidence packets yet"} text="Only explicitly submitted, authorized evidence appears in a review inbox." /> :
             <ul className="grid gap-2">{packets.map((packet) => <li key={packet.id}>
               <button className="w-full rounded-xl border border-line p-3 text-left hover:bg-card-2" aria-pressed={selected?.id === packet.id} onClick={() => action(async () => {
@@ -91,7 +93,8 @@ function EvidenceWorkspace({ me }: { me: Me }) {
           onRevoke={() => mutate("revoke", {}, "Access revoked. Previously downloaded copies cannot be recalled.")}
           onDecision={(values) => mutate("decision", values, "Review recorded. This does not confirm acceptance in the Unified Projects DB.")}
           onAcceptance={(values) => action(async () => {
-            await postJSON(`/api/app/evidence/${encodeURIComponent(selected.id)}/acceptance`, me.csrf, values);
+            const result = await postJSON<{ packet: EvidencePacket }>(`/api/app/evidence/${encodeURIComponent(selected.id)}/acceptance`, me.csrf, values);
+            setSelected(result.packet);
             setNotice("External record saved. View Accepted records to inspect the confirmed totals.");
           })} /> :
           <Widget title="Review a snapshot"><p className="text-dim">Choose a packet or create a preview. Nothing is shared when you create a draft.</p></Widget>}
@@ -136,6 +139,7 @@ function PacketDetail({ packet, mine, busy, onSubmit, onRevoke, onDecision, onAc
   const [revoke, setRevoke] = useState(false);
   const [reason, setReason] = useState("");
   const [decision, setDecision] = useState("needs_changes");
+  const [supported, setSupported] = useState("");
   return <Widget title={packet.project} meta={`${dateTime(packet.start)} — ${dateTime(packet.end)}`}>
     <div className="grid gap-4">
       <dl className="grid gap-2 text-sm">
@@ -159,27 +163,28 @@ function PacketDetail({ packet, mine, busy, onSubmit, onRevoke, onDecision, onAc
         <label className="flex items-start gap-2 text-sm"><input className="mt-1" type="checkbox" checked={revoke} onChange={(e) => setRevoke(e.target.checked)} />Revoke future access. I understand recipients may already have downloaded a copy.</label>
         <Button disabled={busy || !revoke} onClick={() => void onRevoke()}>Revoke recipient access</Button>
       </div>}
-      {packet.decision && <div className="rounded-xl border border-line p-3 text-sm"><p className="font-semibold">Review: {packet.decision.decision}</p><p className="mt-1 text-dim">{packet.decision.reason}</p></div>}
-      {!mine && packet.status === "submitted" && <form className="grid gap-3 border-t border-line pt-3" onSubmit={(e) => { e.preventDefault(); if (reason.trim()) void onDecision({ decision, reason: reason.trim() }); }}>
+      {packet.decision && <div className="rounded-xl border border-line p-3 text-sm"><p className="font-semibold">Review: {packet.decision.decision}</p><p className="mt-1 text-dim">{packet.decision.reason}</p>{packet.decision.supported_seconds != null && <p>Supported time: {duration(packet.decision.supported_seconds)}</p>}</div>}
+      {!mine && packet.status === "submitted" && <form className="grid gap-3 border-t border-line pt-3" onSubmit={(e) => { e.preventDefault(); if (reason.trim()) void onDecision({ decision, reason: reason.trim(), supported_seconds: supported === "" ? undefined : Number(supported) * 3600 }); }}>
         <h3 className="ui-label">Independent review</h3>
         <select aria-label="Review decision" className={INPUT} value={decision} onChange={(e) => setDecision(e.target.value)}>
           <option value="needs_changes">Needs changes / more evidence</option><option value="accepted">Accept the submitted evidence</option><option value="rejected">Reject the submitted evidence</option>
         </select>
+        <label className="grid gap-1 text-sm">Supported hours (optional reduction)<input className={INPUT} type="number" min="0" step="any" max={packet.snapshot?.counted_s === undefined ? undefined : packet.snapshot.counted_s / 3600} value={supported} onChange={(e) => setSupported(e.target.value)} placeholder="Leave blank for an assessment without a time estimate" /></label>
         <label className="grid gap-1 text-sm">Reason<textarea className={INPUT + " !h-24 !py-2"} required value={reason} maxLength={2000} onChange={(e) => setReason(e.target.value)} /></label>
         <Button type="submit" disabled={busy || !reason.trim()}>Record review</Button>
       </form>}
-      {!mine && packet.status === "submitted" && packet.program_slug && <AcceptanceForm busy={busy} onSave={onAcceptance} />}
+      {!mine && packet.status === "submitted" && packet.program_slug && <AcceptanceForm key={packet.acceptance?.revision ?? 0} existing={packet.acceptance} busy={busy} onSave={onAcceptance} />}
     </div>
   </Widget>;
 }
 
-function AcceptanceForm({ busy, onSave }: { busy: boolean; onSave: (values: Record<string, unknown>) => Promise<void> }) {
-  const [id, setId] = useState("");
-  const [weight, setWeight] = useState("1");
-  const [hours, setHours] = useState("0");
-  const [source, setSource] = useState("");
-  const [revision, setRevision] = useState("0");
-  const [status, setStatus] = useState("unverified");
+function AcceptanceForm({ busy, existing, onSave }: { busy: boolean; existing?: EvidencePacket["acceptance"]; onSave: (values: Record<string, unknown>) => Promise<void> }) {
+  const [id, setId] = useState(existing?.external_record_id ?? "");
+  const [weight, setWeight] = useState(String(existing?.weighted_projects ?? 1));
+  const [hours, setHours] = useState(String((existing?.accepted_seconds ?? 0) / 3600));
+  const [source, setSource] = useState(existing?.confirmation_source ?? "");
+  const [revision, setRevision] = useState(String(existing?.revision ?? 0));
+  const [status, setStatus] = useState<string>(existing?.status ?? "unverified");
   const [attested, setAttested] = useState(false);
   return <details className="border-t border-line pt-3"><summary className="cursor-pointer font-semibold">Record external database acceptance</summary>
     <form className="mt-3 grid gap-3" onSubmit={(e) => { e.preventDefault(); if (!attested) return; void onSave({
@@ -192,7 +197,7 @@ function AcceptanceForm({ busy, onSave }: { busy: boolean; onSave: (values: Reco
         <label className="grid gap-1 text-sm">Weighted projects<input className={INPUT} required type="number" min="0" step="0.01" value={weight} onChange={(e) => setWeight(e.target.value)} /></label>
         <label className="grid gap-1 text-sm">Accepted hours<input className={INPUT} required type="number" min="0" step="any" value={hours} onChange={(e) => setHours(e.target.value)} /></label>
       </div>
-      <label className="grid gap-1 text-sm">Confirmation source<input className={INPUT} required value={source} onChange={(e) => setSource(e.target.value)} placeholder="Record URL or written confirmation reference" /></label>
+      <label className="grid gap-1 text-sm">Confirmation source<input className={INPUT} type="url" pattern="https://.*" required value={source} onChange={(e) => setSource(e.target.value)} placeholder="HTTPS link to the record or written confirmation" /></label>
       <label className="grid gap-1 text-sm">Status<select className={INPUT} value={status} onChange={(e) => setStatus(e.target.value)}><option value="unverified">Unverified — excluded from totals</option><option value="confirmed">Confirmed in the external database</option><option value="rejected">Rejected — excluded from totals</option></select></label>
       <label className="grid gap-1 text-sm">Current revision (0 for a new record)<input className={INPUT} required type="number" min="0" step="1" value={revision} onChange={(e) => setRevision(e.target.value)} /></label>
       <label className="flex items-start gap-2 text-sm"><input className="mt-1" type="checkbox" checked={attested} onChange={(e) => setAttested(e.target.checked)} />I checked the source and this status accurately describes external acceptance.</label>
@@ -211,6 +216,7 @@ function AcceptedRecords({ data }: { data: Acceptance }) {
       <p className="ui-caption !text-subtle">{data.totals.confirmed_records} confirmed records. Unverified and rejected records contribute zero. Targets are separate; no conversion is assumed.</p>
     </Widget>
     <Widget title="Reconciliation ledger">
+      {data.truncated && <p className="text-sm text-dim">The newest 1,000 records are shown; totals include every confirmed record in this service. Use account export for the full retained ledger.</p>}
       {data.records.length === 0 ? <EmptyState title="No acceptance records have been entered" text="This is not proof that the external database has zero records." /> :
         <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{["Record", "Status", "Weight", "Accepted time", "Revision"].map((h) => <th key={h} className="p-2">{h}</th>)}</tr></thead>
           <tbody>{data.records.map((r) => <tr className="border-t border-line" key={r.external_record_id}><td className="max-w-64 break-all p-2">{r.external_record_id}<p className="text-[11px] text-dim">{r.confirmation_source}</p></td><td className="p-2">{r.status}</td><td className="p-2">{r.weighted_projects}</td><td className="p-2">{duration(r.accepted_seconds)}</td><td className="p-2">{r.revision}</td></tr>)}</tbody>

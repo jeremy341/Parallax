@@ -20,7 +20,7 @@ export default function DayView({ data }: { data: Dashboard }) {
   const inferred = useMemo(() => (agent === undefined ? undefined : splitSeconds(segments(data.today_spans, undefined, agent))), [data.today_spans, agent]);
   const buckets = data.today.buckets;
   const seconds = buckets ? { solo: buckets.human_only_s, together: buckets.human_agent_s, agentOnly: buckets.agent_only_s } : inferred;
-  const input = detail?.you;
+  const input = detail?.you ?? undefined;
   const projects = detail?.projects;
   const [solo, together, agentOnly] = STACK;
 

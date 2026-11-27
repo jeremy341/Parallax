@@ -19,6 +19,7 @@ export interface RecordedRange {
   timezone: string;
   project?: string | null;
   device_id?: number | null;
+  available_from?: number;
 }
 
 export interface User {
@@ -75,7 +76,7 @@ export interface ProjectTotal extends NamedTotal {
 
 /** The other side of today. Not sent by the server yet: a missing field means "not reported", never "none". */
 export interface TodayDetail {
-  you?: Period[]; // when there was keyboard or mouse input
+  you?: Period[] | null; // null when the backend cannot report input presence
   agent?: Period[]; // when an agent turn was running
   projects?: ProjectTotal[]; // today only; `seconds` is counted time
 }

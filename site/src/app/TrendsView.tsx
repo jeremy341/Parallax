@@ -3,7 +3,8 @@ import { Area, AreaChart } from "@/components/charts/area-chart";
 import { Grid } from "@/components/charts/grid";
 import { ChartTooltip } from "@/components/charts/tooltip";
 import { Tip } from "../components/graphs/Tip";
-import { CATEGORY, addTogether, fromIso, perDay, total, totalsBy, weekStart } from "./analytics";
+import { CATEGORY, addTogether, bucketTotal, fromIso, perDay, total, totalsBy, weekStart } from "./analytics";
+import { BucketSummary } from "./BucketSummary";
 import type { ViewProps } from "./AnalyticsFrame";
 import { CLASSES, COLOURS, duration, shortDate } from "./format";
 import { BarList } from "./parts";
@@ -53,7 +54,8 @@ function byWeek(days: DayTotal[]): DayTotal[] {
 function History({ entries, dates, order }: { entries: Entry[]; dates: string[]; order: string[] }) {
   const [picked, setPicked] = useState<"day" | "week" | null>(null);
   const sum = total(entries);
-  if (sum.counted_s === 0 && sum.agent_s === 0) {
+  const buckets = bucketTotal(entries);
+  if (sum.counted_s === 0 && sum.agent_s === 0 && !buckets?.unknown_s) {
     return <EmptyState title="Nothing in this range" text="No time matches this range and these filters." />;
   }
 
@@ -89,6 +91,7 @@ function History({ entries, dates, order }: { entries: Entry[]; dates: string[];
 
   return (
     <div className="grid min-w-0 gap-3">
+      {buckets && <Widget title="Observed time in this range"><BucketSummary buckets={buckets} /></Widget>}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <StatTile label="Counted" value={duration(sum.counted_s)} colour={COLOURS.counted} />
         <StatTile label="Agent ran" value={duration(sum.agent_s)} colour={COLOURS.agent} note="Not added to counted time." />

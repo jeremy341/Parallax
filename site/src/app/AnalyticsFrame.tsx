@@ -58,6 +58,7 @@ export default function AnalyticsFrame({ title, data, children }: { title: strin
   return (
     <div className="grid min-w-0 gap-3">
       <h1 className="ui-page-title">{title}</h1>
+      {data.range?.available_from !== undefined && <p className="ui-caption !text-subtle">Available recording starts {new Date(data.range.available_from * 1000).toLocaleDateString(undefined, { timeZone: data.range.timezone })}. Blank dates outside retained recording do not establish zero work.</p>}
       {history ? (
         <div className="flex flex-wrap items-center gap-2 max-sm:grid max-sm:grid-cols-2" role="group" aria-label="Date range and filters">
           <div className="min-w-0 max-sm:col-span-2">

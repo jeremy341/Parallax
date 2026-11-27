@@ -49,9 +49,9 @@ function PrivacyControls({ me }: { me: Me }) {
     <Widget title="History retention" meta="This applies to routine history stored on the server. Local log files and downloaded copies are separate.">
       {!policy ? <p className="text-dim">Loading your retention policy…</p> : <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <p className="text-sm text-dim">{policy.description}</p>
-        {policy.retained_from !== null && <p className="text-sm">Retained history starts at {new Date(policy.retained_from * 1000).toLocaleString()}.</p>}
+        {policy.retained_from !== null && policy.retained_from > 0 && <p className="text-sm">Retained history starts at {new Date(policy.retained_from * 1000).toLocaleString()}.</p>}
         <label className="grid max-w-xs gap-1 text-sm">Keep routine history
-          <select className="ui-control w-full !rounded-xl !px-3" value={days} onChange={(e) => { setDays(Number(e.target.value)); setAcknowledged(false); setSaved(false); }}>
+          <select aria-label="Keep routine history" className="ui-control w-full !rounded-xl !px-3" value={days} onChange={(e) => { setDays(Number(e.target.value)); setAcknowledged(false); setSaved(false); }}>
             {policy.choices.map((n) => <option key={n} value={n}>{n} days</option>)}
           </select>
         </label>

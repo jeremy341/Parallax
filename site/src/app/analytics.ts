@@ -1,5 +1,5 @@
 // Pure functions over history entries: date ranges, filters and totals. Every analytics page goes through these.
-import type { DayTotal, Entry } from "./types";
+import type { Buckets, DayTotal, Entry } from "./types";
 
 export const RANGES = [
   ["today", "Today"],
@@ -126,6 +126,14 @@ export const total = (list: { counted_s: number; agent_s: number; together_s?: n
     (sum, e) => ({ counted_s: sum.counted_s + e.counted_s, agent_s: sum.agent_s + e.agent_s, together_s: addTogether(sum.together_s, e.together_s) }),
     { counted_s: 0, agent_s: 0, together_s: 0 },
   );
+
+/** Missing coverage in older records stays unreported instead of becoming zero. */
+export function bucketTotal(entries: { buckets?: Buckets }[]): Buckets | undefined {
+  if (entries.some((entry) => entry.buckets === undefined)) return undefined;
+  const result: Buckets = { human_only_s: 0, human_agent_s: 0, agent_only_s: 0, unknown_s: 0, observed_s: 0 };
+  for (const entry of entries) for (const key of Object.keys(result) as (keyof Buckets)[]) result[key] += entry.buckets![key];
+  return result;
+}
 
 /**
  * Colours that tell names apart in donuts. Checked on the card colour (#212129) for contrast and for

@@ -20,7 +20,8 @@ export interface EvidencePacket {
     accounting_revision?: string;
     [key: string]: unknown;
   };
-  decision?: { decision: string; reason: string; [key: string]: unknown } | null;
+  decision?: { decision: string; reason: string; supported_seconds?: number | null; [key: string]: unknown } | null;
+  acceptance?: AcceptanceRecord | null;
 }
 export interface AcceptanceRecord {
   external_record_id: string;
@@ -34,6 +35,7 @@ export interface AcceptanceRecord {
   [key: string]: unknown;
 }
 export interface Acceptance {
+  truncated?: boolean;
   records: AcceptanceRecord[];
   totals: { weighted_projects: number; accepted_seconds: number; accepted_hours: number; confirmed_records: number };
   coverage: string;
