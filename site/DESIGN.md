@@ -1,5 +1,57 @@
 # Parallax site
 
+## Landing page redesign
+
+Provisional direction based on the product brief. Applies to the Astro landing route at `/`. The existing site contract below continues to govern docs and dashboard.
+
+## Purpose
+
+Parallax is a privacy-first activity tracker for people who work with AI tools and delegate tasks to agents. Within the first screen, readers should understand that a person and an agent can be working at the same time. The first interaction should let them inspect that overlap. The primary conversion is the project's verified installation or getting-started flow.
+
+## Directions explored
+
+| Direction | Composition, type, and behavior | Tradeoff |
+| --- | --- | --- |
+| The activity observatory | A warm, editorial headline sits above an instrument panel. A shared ruler and three textured tracks show simultaneous activity. A scrubber exposes one moment at a time. | Resolves the product's core distinction in a single view. The time scale and detail readout must stay legible on mobile. |
+| Registration print | A broadsheet layout opens with huge, type-led headlines and offset fields of ink. Tapping a layer pulls it out of the overprint to reveal a narrative about who did the work. | Strong physical identity. Overprinting hides the precise timing and makes overlap harder to read. |
+| The work ledger | An off-center margin index pairs with a tall, monospace-led list of timestamped events. Selecting an event reveals its origin and related work. | Good for auditing individual events. Concurrent work is harder to see in a sequential list. |
+
+Choose the activity observatory provisionally. Geometry, textures, and the moving cursor come from the demo's data. The same marks can carry through to the privacy explanation and wordmark.
+
+## Research ledger
+
+| Source | Observed | Decision |
+| --- | --- | --- |
+| [Zed](https://zed.dev/) | A working sample of editor content appears immediately. | Put the timeline in the opening composition and use a concrete work session. |
+| [Raycast](https://www.raycast.com/) | The page uses the keyboard as a visual explanation for the launcher. | Make the shared time ruler the visual identity and the core demo control. |
+| [ActivityWatch](https://activitywatch.net/) | The page names tracking inputs and states where data is stored. | Cite the actual capture fields, storage behavior, and settings using the project’s privacy and event-log docs. |
+| [Pentagram's MIT Media Lab identity](https://www.pentagram.com/news/mit-media-lab) | The wordmark and a family of related forms come from the same underlying grid. | Develop a small set of registration marks from timeline geometry. |
+| [Bartosz Ciechanowski's Mechanical Watch](https://ciechanow.ski/mechanical-watch/) | Interactive diagrams let readers inspect a mechanism one step at a time. | Tie cursor position directly to activity and explain only the selected moment. |
+
+## Composition and visual system
+
+Start with a compact wordmark and navigation, a left-aligned display headline, and a brief product definition. Follow with the wide timeline, then explain the categories using the same marks. Close with specific privacy details and the existing build-from-source guide. Every section answers a question raised by the preceding section.
+
+Keep the site dark and set the single timeline instrument on warm paper. Preserve the existing two-bar mark, human magenta, and agent cyan. Use amber for assisted human work in this illustration. Use the existing Plus Jakarta Sans for display and body, with Geist Mono for the instrument labels. Use thin rules, alignment, and white space to group information. Avoid decorative cards, glow, stock visuals, and copied interface chrome.
+
+The schematic distinguishes solo human activity, prompting or reviewing, and agent runtime with text, color, and marks. These are example actions. The actual tracker can estimate prompting and reading but cannot infer collaboration from overlap alone. The illustration uses a native HTML ruler with positioned activity bands. Bklit remains the chart system for the dashboard. A single timestamp runs vertically across all three. Use one example whose overlap has an immediate explanation, such as an agent running a test suite while a person edits a file.
+
+## Interaction and responsive behavior
+
+Keep the example visibly labeled. The initial timestamp shows overlap. A native range input supports touch, click and drag, arrow keys, and Home and End. Display the time and active work together. Keep the details panel height stable and the full example usable without any remote request. With JavaScript disabled, preserve the initial moment and its explanation.
+
+At 390px and below, stack hero copy and actions. Preserve the complete time scale within the viewport and shorten the ruler's visible labels while keeping all three named tracks and the full selected time. Allow text to wrap at zoom. Use visible keyboard focus. Use short cursor and control-state transitions. Under reduced motion, render updates immediately. Keep scroll-triggered effects decorative so content stays available when scripts or animation are disabled.
+
+## Acceptance
+
+- Inspect the rendered first viewport and full page at 320, 390, 768, 1024, and 1440 CSS pixels.
+- Verify keyboard and pointer scrubbing, an overlap timestamp, a single-category timestamp, an idle timestamp, and reduced motion.
+- Check keyboard navigation, focus order, text contrast, layout overflow, and browser errors.
+- Verify the build-from-source destination and privacy copy against the repository. Use the project's existing frontend stack and check that the change is limited to the landing page.
+- Capture a baseline render, identify an observable design weakness, fix it, and repeat the same view and interaction.
+
+## Previous landing design and shared site conventions
+
 A landing page, the docs, and the signed-in pages under `/app/` (`src/app/`, in progress). Dark only. Only the logo and the name carry over from the earlier designs.
 
 ## Stack
