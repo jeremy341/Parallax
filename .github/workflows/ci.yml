@@ -47,6 +47,8 @@ jobs:
           cargo run --locked -p parallax-server -- migrate
       - name: Generate synthetic upload fixtures
         run: cargo run --locked -p parallax-core --example load_fixture -- --output ../artifacts/load-fixture --minutes 5 --devices 2
+      - name: Verify backup and disposable restore
+        run: python3 ../scripts/check-database-recovery.py --output ../artifacts/recovery-smoke.json
       - uses: actions/upload-artifact@v4
         with:
           name: synthetic-load-fixtures
@@ -68,7 +70,9 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
+      - run: npx playwright install --with-deps chromium
       - run: npm run build
+      - run: npm run test:browser
   operations:
     runs-on: ubuntu-latest
     timeout-minutes: 10

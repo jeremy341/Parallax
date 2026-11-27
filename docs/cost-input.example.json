@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "basis": "illustrative assumptions; replace with pilot measurements",
+  "workload": {
+    "monthly_active_users": 15488,
+    "logged_hours_per_month": 109759,
+    "events_per_logged_hour": 180,
+    "bytes_per_event_with_indexes": 1500,
+    "visible_retention_days": 365,
+    "replay_context_days": 2,
+    "derived_and_packet_gb": 20,
+    "storage_headroom_fraction": 0.3,
+    "backup_equivalent_copies": 2,
+    "egress_gb_per_month": 50,
+    "cost_headroom_fraction": 0.2
+  },
+  "prices": {
+    "source": null,
+    "quote_date": null,
+    "app_compute_usd": null,
+    "database_compute_usd": null,
+    "storage_usd_per_gb": null,
+    "backup_usd_per_gb": null,
+    "egress_usd_per_gb": null,
+    "monitoring_usd": null,
+    "other_usd": null
+  }
+}

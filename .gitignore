@@ -46,3 +46,5 @@ backups/
 .env.*
 !deploy/.env.example
 deploy/downloads/
+__pycache__/
+*.py[cod]
