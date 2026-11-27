@@ -13,7 +13,7 @@ use parallax_core::{total_secs, union, Interval};
 use serde_json::{json, Value};
 
 use crate::aliases;
-use crate::api::stats::{by, hidden_projects, languages, load_carved, Span};
+use crate::api::stats::{by, languages, load_carved, Span};
 use crate::auth::{User, USER_COLUMNS};
 use crate::credit::MAX_SPAN;
 use crate::leaderboard::{self, Period};
@@ -150,13 +150,12 @@ async fn find(st: &St, ident: &str) -> Res<Option<Target>> {
 
 struct Access {
     owner: bool,
-    program: bool,
 }
 
 impl Access {
-    // Project hiding is a privacy setting for the public. The owner and the programs the user joined see everything.
+    // Only the owner sees hidden routine activity. Programs use explicitly submitted packets.
     fn sees_hidden(&self) -> bool {
-        self.owner || self.program
+        self.owner
     }
 }
 
@@ -168,12 +167,12 @@ async fn open(st: &St, caller: &Caller, ident: &str, endpoint: &str) -> Res<(Tar
     };
     let t = found.ok_or_else(|| err(StatusCode::NOT_FOUND, "User not found"))?;
     let access = match caller {
-        Caller::Program(k) => {
+        Caller::Program(k) if t.user.is_public => {
             programs::audit_read(st, k, t.user.id, endpoint).await?;
-            Access { owner: false, program: true }
+            Access { owner: false }
         }
-        Caller::User(id) if *id == t.user.id => Access { owner: true, program: false },
-        _ if t.user.is_public => Access { owner: false, program: false },
+        Caller::User(id) if *id == t.user.id => Access { owner: true },
+        _ if t.user.is_public => Access { owner: false },
         _ => return Err(err(StatusCode::FORBIDDEN, "user has disabled public stats")),
     };
     Ok((t, access))
@@ -181,9 +180,29 @@ async fn open(st: &St, caller: &Caller, ident: &str, endpoint: &str) -> Res<(Tar
 
 async fn hidden_for(st: &St, t: &Target, a: &Access) -> Res<HashSet<String>> {
     if a.sees_hidden() {
-        Ok(HashSet::new())
+        return Ok(HashSet::new());
+    }
+    let db = st.pool.get().await?;
+    let rows=db.query("WITH names AS (SELECT project AS id FROM spans WHERE user_id=$1 UNION SELECT project FROM heartbeats WHERE user_id=$1 UNION SELECT id FROM projects WHERE user_id=$1) SELECT n.id FROM names n WHERE n.id IS NOT NULL AND (NOT EXISTS(SELECT 1 FROM projects p WHERE p.user_id=$1 AND p.id=n.id AND NOT p.hidden) OR EXISTS(SELECT 1 FROM project_aliases a JOIN projects p ON p.user_id=a.user_id AND p.id=a.alias WHERE a.user_id=$1 AND a.canonical=n.id AND p.hidden))",&[&t.user.id]).await?;
+    Ok(rows.iter().map(|r| r.get(0)).collect())
+}
+
+fn public_window(a: &Access, window: (f64, f64)) -> (f64, f64) {
+    if a.owner {
+        window
     } else {
-        hidden_projects(st, t.user.id).await
+        ((window.0 / DAY).floor() * DAY, (window.1 / DAY).ceil() * DAY)
+    }
+}
+fn public_details(a: &Access, rows: &mut [Value]) {
+    if !a.owner {
+        for row in rows {
+            if let Some(m) = row.as_object_mut() {
+                for key in ["first_heartbeat", "last_heartbeat", "most_recent_heartbeat", "total_heartbeats", "languages"] {
+                    m.remove(key);
+                }
+            }
+        }
     }
 }
 
@@ -440,24 +459,18 @@ async fn unique_seconds(st: &St, user_id: i64, (start, end): (f64, f64), project
     Ok(secs.floor() as i64)
 }
 
-async fn stats(
-    State(st): State<St>,
-    h: HeaderMap,
-    ext: Extensions,
-    Path(ident): Path<String>,
-    Query(q): Query<HashMap<String, String>>,
-) -> Res<Json<Value>> {
+async fn stats(State(st): State<St>, h: HeaderMap, ext: Extensions, Path(ident): Path<String>, Query(q): Query<HashMap<String, String>>) -> Res<Json<Value>> {
     let p = P(q);
     let caller = authenticate(&st, &h, &ext, &p).await?;
     let (t, access) = open(&st, &caller, &ident, "stats").await?;
     let u = &t.user;
 
-    let start = strict(&p, "start_date")?;
-    let end = strict(&p, "end_date")?;
+    let start = strict(&p, "start_date")?.map(|v| if access.owner { v } else { (v / DAY).floor() * DAY });
+    let end = strict(&p, "end_date")?.map(|v| if access.owner { v } else { (v / DAY).ceil() * DAY });
     let projects = canonical_filter(&st, u.id, p.get("filter_by_project").map(csv)).await?;
     let features = p.raw("features").map_or_else(|| vec!["languages".to_string()], csv);
     let limit = p.raw("limit").map_or(0, to_i).max(0) as usize;
-    let no_ai = p.is_true("no_ai_coding");
+    let no_ai = access.owner && p.is_true("no_ai_coding");
     let test = p.is_true("test_param");
     let hidden = hidden_for(&st, &t, &access).await?;
     let not_ai = |class: &str| !no_ai || category(class) != "ai coding";
@@ -465,7 +478,7 @@ async fn stats(
     if p.is_true("total_seconds") {
         // Only this branch reads filter_by_category, and not in strict (test_param) mode. Parallax credit is
         // already clipped to the window, so boundary_aware has nothing left to change.
-        let cats = if test { None } else { p.get("filter_by_category").map(csv) };
+        let cats = if test || !access.owner { None } else { p.get("filter_by_category").map(csv) };
         let win = if test {
             (start.unwrap_or_else(|| years_ago(10)).floor(), end.map_or(next_midnight() - 1.0, f64::floor))
         } else {
@@ -486,7 +499,7 @@ async fn stats(
     let days = (end_i - start_i).div_euclid(86_400);
     let average = if days == 0 { 0 } else { total / days };
     let mut data = json!({
-        "username": u.display_name.as_deref().unwrap_or(&u.username),
+        "username": if access.owner {u.display_name.as_deref().unwrap_or(&u.username)} else {&u.username},
         "user_id": u.id.to_string(),
         "is_coding_activity_visible": true,
         "is_other_usage_visible": true,
@@ -500,34 +513,36 @@ async fn stats(
         "human_readable_total": detailed(total),
         "human_readable_daily_average": detailed(average),
     });
-    if features.iter().any(|f| f == "languages") {
+    if access.owner && features.iter().any(|f| f == "languages") {
         data["languages"] = json!(chunk(&languages(&st, u.id, &credit, win.0, win.1).await?, total, limit, true));
     }
     if features.iter().any(|f| f == "projects") {
         let by_project = by(&spans.iter().collect::<Vec<_>>(), |s| s.project.clone().unwrap_or_default());
         data["projects"] = json!(chunk(&by_project, total, limit, false));
     }
-    if let Some(list) = projects.as_deref().filter(|_| p.raw("features").is_some_and(|f| f.contains("projects"))) {
+    if let Some(list) = projects.as_deref().filter(|_| access.owner && p.raw("features").is_some_and(|f| f.contains("projects"))) {
         data["unique_total_seconds"] = json!(unique_seconds(&st, u.id, win, list, &hidden).await?);
     }
-    let today = Utc::now().with_timezone(&u.tz()).date_naive();
-    let streak = {
-        let c = st.pool.get().await?;
-        streak::current(&c, u.id, today).await?
-    };
-    data["streak"] = json!(streak);
+    if access.owner {
+        let today = Utc::now().with_timezone(&u.tz()).date_naive();
+        let streak = {
+            let c = st.pool.get().await?;
+            streak::current(&c, u.id, today).await?
+        };
+        data["streak"] = json!(streak);
 
-    let carved = carve(&spans.iter().collect::<Vec<_>>());
-    let mut cats: BTreeMap<&str, f64> = CATEGORIES.iter().map(|c| (*c, 0.0)).collect();
-    for (class, secs) in &carved {
-        *cats.entry(category(class)).or_default() += secs;
+        let carved = carve(&spans.iter().collect::<Vec<_>>());
+        let mut cats: BTreeMap<&str, f64> = CATEGORIES.iter().map(|c| (*c, 0.0)).collect();
+        for (class, secs) in &carved {
+            *cats.entry(category(class)).or_default() += secs;
+        }
+        let parallax = json!({
+            "focus_seconds": carved.iter().map(|(c, s)| (c.clone(), s.round() as i64)).collect::<BTreeMap<_, _>>(),
+            "categories": cats.into_iter().map(|(c, s)| (c, s.round() as i64)).collect::<BTreeMap<_, _>>(),
+            "agent_seconds": agent_seconds(&st, u.id, win, projects.as_deref(), &hidden).await?.round() as i64,
+        });
+        data["parallax"] = parallax;
     }
-    let parallax = json!({
-        "focus_seconds": carved.iter().map(|(c, s)| (c.clone(), s.round() as i64)).collect::<BTreeMap<_, _>>(),
-        "categories": cats.into_iter().map(|(c, s)| (c, s.round() as i64)).collect::<BTreeMap<_, _>>(),
-        "agent_seconds": agent_seconds(&st, u.id, win, projects.as_deref(), &hidden).await?.round() as i64,
-    });
-    data["parallax"] = parallax;
     Ok(Json(json!({ "data": data, "trust_factor": trust_json(&t.trust) })))
 }
 
@@ -558,6 +573,7 @@ async fn projects(
     let hidden = hidden_for(&st, &t, &access).await?;
     let since = lenient(&p, &["since", "start", "start_date"], ((now() - 30.0 * DAY) / DAY).floor() * DAY);
     let until = lenient(&p, &["until", "until_date", "end", "end_date"], now());
+    let (since, until) = public_window(&access, (since, until));
     let mut names = heartbeat_projects(&st, t.user.id, (since, until)).await?;
     names.extend(credited(&st, t.user.id, (since, until), None, &hidden, |_| true).await?.into_iter().filter_map(|s| s.project));
     names.retain(|n| !hidden.contains(n));
@@ -649,7 +665,8 @@ async fn project(
         return Err(err(StatusCode::BAD_REQUEST, "whats the name?"));
     }
     let hidden = hidden_for(&st, &t, &access).await?;
-    let rows = project_rows(&st, &t, &hidden, details_window(&p), Some(&[name])).await?;
+    let mut rows = project_rows(&st, &t, &hidden, public_window(&access, details_window(&p)), Some(&[name])).await?;
+    public_details(&access, &mut rows);
     rows.into_iter().next().map(Json).ok_or_else(|| err(StatusCode::NOT_FOUND, "found nuthin"))
 }
 
@@ -666,7 +683,9 @@ async fn projects_details(
     let hidden = hidden_for(&st, &t, &access).await?;
     let names: Vec<String> = p.get("projects").map(csv).unwrap_or_default().into_iter().map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).collect();
     let only = (!names.is_empty()).then_some(names.as_slice());
-    Ok(Json(json!({ "projects": project_rows(&st, &t, &hidden, details_window(&p), only).await? })))
+    let mut rows = project_rows(&st, &t, &hidden, public_window(&access, details_window(&p)), only).await?;
+    public_details(&access, &mut rows);
+    Ok(Json(json!({ "projects": rows })))
 }
 
 async fn heartbeat_spans(
@@ -680,8 +699,8 @@ async fn heartbeat_spans(
     let caller = authenticate(&st, &h, &ext, &p).await?;
     let (t, access) = open(&st, &caller, &ident, "heartbeats_spans").await?;
     // When someone was at work, to the second, is not for strangers, public profile or not.
-    if !(access.owner || access.program) {
-        return Err(err(StatusCode::FORBIDDEN, "spans are only shown to their owner and to programs"));
+    if !access.owner {
+        return Err(err(StatusCode::FORBIDDEN, "routine spans are owner-only; programs use submitted evidence packets"));
     }
     let start = strict(&p, "start_date")?.unwrap_or_else(|| years_ago(10));
     let end = strict(&p, "end_date")?.unwrap_or_else(next_midnight);
@@ -698,10 +717,11 @@ async fn heartbeat_spans(
     Ok(Json(json!({ "spans": list })))
 }
 
-/// Public to everyone, private profiles included, like Hackatime's.
+/// Trust follows the same public-profile boundary as other aggregates.
 async fn trust_factor(State(st): State<St>, h: HeaderMap, ext: Extensions, Path(ident): Path<String>) -> Res<Json<Value>> {
     limits::check(&st, Bucket::Api, &limits::ip_key(limits::client_ip(&ext, &h, &st.config.trusted_proxies)))?;
-    let t = find(&st, &ident).await?.ok_or_else(|| err(StatusCode::NOT_FOUND, "User not found"))?;
+    let caller = authenticate(&st, &h, &ext, &P(HashMap::new())).await?;
+    let (t, _) = open(&st, &caller, &ident, "trust_factor").await?;
     Ok(Json(trust_json(&t.trust)))
 }
 
@@ -757,16 +777,14 @@ async fn lookup(st: &St, h: &HeaderMap, ext: &Extensions, q: HashMap<String, Str
         return Err(err(StatusCode::UNAUTHORIZED, "Unauthorized"));
     };
     let sql = if column == "email" {
-        "SELECT id FROM users WHERE lower(email) = lower($1) ORDER BY id LIMIT 1"
+        "SELECT u.id FROM users u WHERE lower(u.email) = lower($1) AND EXISTS (SELECT 1 FROM evidence_packets p WHERE p.user_id=u.id AND p.program_id=$2 AND p.status='submitted' AND p.expires_at>now()) ORDER BY u.id LIMIT 1"
     } else {
-        "SELECT id FROM users WHERE slack_id = $1 ORDER BY id LIMIT 1"
+        "SELECT u.id FROM users u WHERE u.slack_id = $1 AND EXISTS (SELECT 1 FROM evidence_packets p WHERE p.user_id=u.id AND p.program_id=$2 AND p.status='submitted' AND p.expires_at>now()) ORDER BY u.id LIMIT 1"
     };
     let field = if column == "email" { "email" } else { "slack_uid" };
-    let found = st.pool.get().await?.query_opt(sql, &[&value]).await?;
+    let found = st.pool.get().await?.query_opt(sql, &[&value, &key.program_id]).await?;
     let Some(r) = found else {
-        let mut body = json!({ "error": "User not found" });
-        body[field] = json!(value);
-        return Ok((StatusCode::NOT_FOUND, Json(body)).into_response());
+        return Ok((StatusCode::NOT_FOUND, Json(json!({ "error": "User not found" }))).into_response());
     };
     let id: i64 = r.get(0);
     programs::audit_read(st, &key, id, endpoint).await?;
@@ -832,7 +850,15 @@ mod tests {
 
     #[test]
     fn classes_map_to_categories() {
-        for (c, cat) in [("typing", "ai coding"), ("reading", "ai coding"), ("editing", "coding"), ("terminal", "coding"), ("testing", "running tests"), ("bridge", "ai coding"), ("trip", "ai coding")] {
+        for (c, cat) in [
+            ("typing", "ai coding"),
+            ("reading", "ai coding"),
+            ("editing", "coding"),
+            ("terminal", "coding"),
+            ("testing", "running tests"),
+            ("bridge", "ai coding"),
+            ("trip", "ai coding"),
+        ] {
             assert_eq!(category(c), cat);
         }
     }

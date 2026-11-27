@@ -65,7 +65,8 @@ fn split(start: f64, end: f64) -> impl Iterator<Item = (f64, f64)> {
 /// Runs inside the upload transaction, which holds the device row lock.
 pub async fn recompute_device(tx: &Transaction<'_>, device_id: i64, user_id: i64, from: f64, to: f64) -> Result<()> {
     let tz = lock_user(tx, user_id).await?;
-    let cut = from - SETTLE;
+    let retained_from: f64 = tx.query_one("SELECT retained_from FROM users WHERE id = $1", &[&user_id]).await?.get(0);
+    let cut = (from - SETTLE).max(retained_from);
     // An agent turn that runs at the cut is rewritten from its start (below), and where it ends depends on every event
     // up to TURN_MAX after it.
     let ctx = cut - CONTEXT.max(TURN_MAX_SECS);
@@ -86,16 +87,14 @@ pub async fn recompute_device(tx: &Transaction<'_>, device_id: i64, user_id: i64
         .apply(&events)
         .into_iter()
         .filter(|c| c.end > cut)
-        .flat_map(|c| {
-            split(c.start.max(cut), c.end).map(move |(s, e)| Piece { start: s, end: e, project: c.project.clone(), class: c.class.as_str().into() })
-        })
+        .flat_map(|c| split(c.start.max(cut), c.end).map(move |(s, e)| Piece { start: s, end: e, project: c.project.clone(), class: c.class.as_str().into() }))
         .filter(|p| p.end > p.start)
         .collect();
 
     let turns: Vec<(Option<String>, (f64, f64))> = agent_turns(&events).into_iter().map(|(iv, project)| (project.map(str::to_string), iv)).collect();
     // A turn's agent time grows until it ends, which can be up to TURN_MAX after it started, so one that runs at the
     // cut is stored again from its start.
-    let agent_cut = turns.iter().filter(|(_, (s, e))| *s < cut && *e > cut).map(|(_, (s, _))| *s).fold(cut, f64::min);
+    let agent_cut = turns.iter().filter(|(_, (s, e))| *s < cut && *e > cut).map(|(_, (s, _))| *s).fold(cut, f64::min).max(retained_from);
     let mut runtime: HashMap<Option<String>, Vec<(f64, f64)>> = HashMap::new();
     for (project, iv) in turns {
         runtime.entry(project).or_default().push(iv);
@@ -104,18 +103,14 @@ pub async fn recompute_device(tx: &Transaction<'_>, device_id: i64, user_id: i64
         .into_iter()
         .flat_map(|(project, ivs)| union(ivs).into_iter().map(move |iv| (project.clone(), iv)))
         .filter(|(_, (_, e))| *e > agent_cut)
-        .flat_map(|(project, (s, e))| {
-            split(s.max(agent_cut), e).map(move |(s, e)| Piece { start: s, end: e, project: project.clone(), class: "agent".into() })
-        })
+        .flat_map(|(project, (s, e))| split(s.max(agent_cut), e).map(move |(s, e)| Piece { start: s, end: e, project: project.clone(), class: "agent".into() }))
         .filter(|p| p.end > p.start)
         .collect();
 
     let mut hi = to.max(cut);
     for (table, cut) in [("spans", cut), ("agent_spans", agent_cut)] {
-        let old: Option<f64> = tx
-            .query_one(&format!("SELECT max(end_ts) FROM {table} WHERE device_id = $1 AND end_ts > $2"), &[&device_id, &cut])
-            .await?
-            .get(0);
+        let old: Option<f64> =
+            tx.query_one(&format!("SELECT max(end_ts) FROM {table} WHERE device_id = $1 AND end_ts > $2"), &[&device_id, &cut]).await?.get(0);
         hi = hi.max(old.unwrap_or(cut));
         tx.execute(&format!("DELETE FROM {table} WHERE device_id = $1 AND start_ts >= $2"), &[&device_id, &cut]).await?;
         tx.execute(&format!("UPDATE {table} SET end_ts = $2 WHERE device_id = $1 AND end_ts > $2"), &[&device_id, &cut]).await?;
@@ -175,11 +170,7 @@ pub async fn rebuild_stale(pool: &deadpool_postgres::Pool) -> Result<usize> {
     let mut after = 0i64;
     let mut done = 0;
     loop {
-        let next = pool
-            .get()
-            .await?
-            .query_opt("SELECT id FROM users WHERE credit_revision < $1 AND id > $2 ORDER BY id LIMIT 1", &[&REVISION, &after])
-            .await?;
+        let next = pool.get().await?.query_opt("SELECT id FROM users WHERE credit_revision < $1 AND id > $2 ORDER BY id LIMIT 1", &[&REVISION, &after]).await?;
         let Some(row) = next else { return Ok(done) };
         after = row.get(0);
         match rebuild_user(pool, after).await {
@@ -234,9 +225,7 @@ async fn load(tx: &Transaction<'_>, table: &str, user_id: i64, lo: f64, hi: f64)
 /// Earlier groups win, then lower device ids, then projects in name order. Where stored spans start
 /// depends on how uploads cut them up, so it must not decide who gets a second.
 pub(crate) fn carve(mut pieces: Vec<(i64, Piece)>, rank: impl Fn(&Piece) -> usize) -> Vec<(i64, Piece)> {
-    pieces.sort_by(|a, b| {
-        rank(&a.1).cmp(&rank(&b.1)).then(a.0.cmp(&b.0)).then(a.1.project.cmp(&b.1.project)).then(a.1.start.total_cmp(&b.1.start))
-    });
+    pieces.sort_by(|a, b| rank(&a.1).cmp(&rank(&b.1)).then(a.0.cmp(&b.0)).then(a.1.project.cmp(&b.1.project)).then(a.1.start.total_cmp(&b.1.start)));
     let mut covered: Vec<(f64, f64)> = Vec::new();
     let mut out = Vec::new();
     for (device, p) in pieces {
@@ -418,7 +407,11 @@ mod tests {
         use parallax_core::event::INPUT_WINDOW_SECS;
         let v6 = parallax_core::credit::V6Params::default();
         let read = v6.read_expiry_secs + BRIDGE_MAX_SECS;
-        assert!(read <= CONTEXT, "a reply can be read {} s after it finished and bridged {BRIDGE_MAX_SECS} s on, the server loads {CONTEXT} s", v6.read_expiry_secs);
+        assert!(
+            read <= CONTEXT,
+            "a reply can be read {} s after it finished and bridged {BRIDGE_MAX_SECS} s on, the server loads {CONTEXT} s",
+            v6.read_expiry_secs
+        );
         assert!(2.0 * BRIDGE_MAX_SECS <= CONTEXT, "a gap's anchor reads input {BRIDGE_MAX_SECS} s before it, the server loads {CONTEXT} s");
         // Whatever a new event changes, a bridge can carry up to BRIDGE_MAX further back.
         for (name, secs) in [

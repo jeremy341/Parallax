@@ -50,6 +50,9 @@ impl Boards {
 pub struct Cache(Mutex<Option<(Instant, Arc<Boards>)>>);
 
 impl Cache {
+    pub async fn invalidate(&self) {
+        *self.0.lock().await = None;
+    }
     pub async fn get(&self, st: &St) -> Res<Arc<Boards>> {
         let mut slot = self.0.lock().await;
         if let Some((at, boards)) = &*slot {
@@ -80,8 +83,10 @@ async fn compute(st: &St) -> Res<Boards> {
     let mut qualifying: HashMap<i64, HashSet<chrono::NaiveDate>> = HashMap::new();
     for r in c
         .query(
-            "SELECT user_id, day FROM user_days WHERE user_id = ANY($1) AND day >= $2 AND class <> 'agent'
-             GROUP BY user_id, day HAVING sum(seconds) >= $3",
+            "SELECT d.user_id, d.day FROM user_days d WHERE d.user_id = ANY($1) AND d.day >= $2 AND d.class <> 'agent'
+             AND EXISTS(SELECT 1 FROM projects p WHERE p.user_id=d.user_id AND p.id=d.project AND NOT p.hidden)
+             AND NOT EXISTS(SELECT 1 FROM project_aliases a JOIN projects p ON p.user_id=a.user_id AND p.id=a.alias WHERE a.user_id=d.user_id AND a.canonical=d.project AND p.hidden)
+             GROUP BY d.user_id, d.day HAVING sum(d.seconds) >= $3",
             &[&ids, &from, &DAY_SECONDS],
         )
         .await?

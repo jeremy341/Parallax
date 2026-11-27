@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block head %}<div class="head"><div class="who"><div><h1>@{{ username }}</h1><p class="sub">Public profile</p></div></div></div>{% endblock %}
+{% block body %}
+<section><h2>Shared project totals</h2><p>Only projects this member explicitly made public appear here. Routine activity, precise schedules and review evidence stay private.</p>
+{% if projects.is_empty() %}<p class="muted">This member has not chosen any public projects with tracked time.</p>{% else %}
+<p class="big">{{ total }}</p><div class="card px"><ul>{% for p in projects %}<li><a href="{{ p.href.as_deref().unwrap_or("#") }}">{{ p.label }}</a> · {{ p.time }}</li>{% endfor %}</ul></div>
+{% endif %}</section>
+{% endblock %}

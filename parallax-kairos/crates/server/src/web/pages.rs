@@ -87,9 +87,7 @@ pub struct DayRow {
 
 pub async fn user_days(st: &St, user_id: i64, from: NaiveDate) -> Res<Vec<DayRow>> {
     let c = st.pool.get().await?;
-    let rows = c
-        .query("SELECT day, project, class, seconds FROM user_days WHERE user_id = $1 AND day >= $2", &[&user_id, &from])
-        .await?;
+    let rows = c.query("SELECT day, project, class, seconds FROM user_days WHERE user_id = $1 AND day >= $2", &[&user_id, &from]).await?;
     Ok(rows.iter().map(|r| DayRow { day: r.get(0), project: r.get(1), class: r.get(2), seconds: r.get(3) }).collect())
 }
 
@@ -118,10 +116,7 @@ async fn summary(st: &St, u: &User, today: NaiveDate, hidden: &HashSet<String>) 
         .iter()
         .map(|d| {
             let v = per_day.get(d).copied().unwrap_or(0.0);
-            DayBar {
-                title: format!("{} · {}", d.format("%a %b %-d"), human(v)),
-                pct: format!("{:.1}", if max > 0.0 { v / max * 100.0 } else { 0.0 }),
-            }
+            DayBar { title: format!("{} · {}", d.format("%a %b %-d"), human(v)), pct: format!("{:.1}", if max > 0.0 { v / max * 100.0 } else { 0.0 }) }
         })
         .collect();
     let tz = u.tz();
@@ -132,11 +127,7 @@ async fn summary(st: &St, u: &User, today: NaiveDate, hidden: &HashSet<String>) 
     Ok(Summary {
         days,
         first_label: dates.first().map(|d| d.format("%b %-d").to_string()).unwrap_or_default(),
-        projects: rows(
-            sorted(projects),
-            |_| None,
-            |p| (p != "Other" && p != "Private projects").then(|| project_path(&u.username, p)),
-        ),
+        projects: rows(sorted(projects), |_| None, |p| (p != "Other" && p != "Private projects").then(|| project_path(&u.username, p))),
         classes: rows(
             sorted(classes),
             |c| {
@@ -161,10 +152,7 @@ pub(crate) async fn total_since(st: &St, user_id: i64, from: Option<NaiveDate>) 
 }
 
 pub async fn favicon() -> Response {
-    let svg = format!(
-        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9' fill='#3a33a3' shape-rendering='crispEdges'>{}</svg>",
-        super::mark_rects()
-    );
+    let svg = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9' fill='#3a33a3' shape-rendering='crispEdges'>{}</svg>", super::mark_rects());
     ([(header::CONTENT_TYPE, "image/svg+xml"), (header::CACHE_CONTROL, "public, max-age=86400")], svg).into_response()
 }
 
@@ -357,7 +345,9 @@ pub async fn me(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Query(q):
         tools: Some(tools),
         devices,
         connected: match (q.connected.is_some(), q.hackatime.is_some()) {
-            (true, true) => Some("This computer is connected, and Hackatime is set up on it too. Parallax runs in the background from now on, so you can close the terminal."),
+            (true, true) => Some(
+                "This computer is connected, and Hackatime is set up on it too. Parallax runs in the background from now on, so you can close the terminal.",
+            ),
             (true, false) => Some("This computer is connected. Parallax runs in the background from now on, so you can close the terminal."),
             (false, true) => Some("Hackatime is set up on this computer."),
             (false, false) => None,
@@ -381,12 +371,38 @@ struct Profile {
     tools: Option<Vec<Row>>,
 }
 
+#[derive(Template)]
+#[template(path = "public_profile.html")]
+pub(crate) struct PublicProfile {
+    pub base: Base,
+    pub username: String,
+    pub total: String,
+    pub projects: Vec<Row>,
+}
+
+pub(crate) async fn public_profile(st: &St, ctx: &Ctx, u: &User, project: Option<&str>) -> Res<Response> {
+    let c = st.pool.get().await?;
+    let entries=c.query("SELECT d.project,sum(d.seconds) FROM user_days d WHERE d.user_id=$1 AND d.class<>'agent' AND ($2::text IS NULL OR d.project=$2) AND EXISTS(SELECT 1 FROM projects p WHERE p.user_id=d.user_id AND p.id=d.project AND NOT p.hidden) AND NOT EXISTS(SELECT 1 FROM project_aliases a JOIN projects p ON p.user_id=a.user_id AND p.id=a.alias WHERE a.user_id=d.user_id AND a.canonical=d.project AND p.hidden) GROUP BY d.project ORDER BY 2 DESC",&[&u.id,&project]).await?;
+    let total: f64 = entries.iter().map(|r| r.get::<_, f64>(1)).sum();
+    let projects = entries
+        .iter()
+        .map(|r| {
+            let name: String = r.get(0);
+            Row { label: name.clone(), href: Some(project_path(&u.username, &name)), color: None, pct: "0".into(), time: human(r.get(1)) }
+        })
+        .collect();
+    render(&PublicProfile { base: Base::new(st, ctx, &format!("@{} · Parallax", u.username)), username: u.username.clone(), total: human(total), projects })
+}
+
 pub async fn profile(State(st): State<St>, ctx: Ctx, Path(username): Path<String>) -> Res<Response> {
     let not_found = || err(StatusCode::NOT_FOUND, "no such user");
     let u = user_by_name(&st, &username).await?.ok_or_else(not_found)?;
     let own = ctx.session.as_ref().is_some_and(|s| s.user.id == u.id);
     if !u.is_public && !own {
         return Err(not_found());
+    }
+    if !own {
+        return public_profile(&st, &ctx, &u, None).await;
     }
     let hidden = if own { HashSet::new() } else { hidden_projects(&st, u.id).await? };
     let today = local_day(u.tz(), now());
@@ -399,26 +415,12 @@ pub async fn profile(State(st): State<St>, ctx: Ctx, Path(username): Path<String
         streak::current(&c, u.id, today).await?
     };
     let tools = if u.show_ai_tools || own { Some(tools(&st, u.id, today).await?) } else { None };
-    let since: String = st
-        .pool
-        .get()
-        .await?
-        .query_one("SELECT to_char(created_at, 'FMMon YYYY') FROM users WHERE id = $1", &[&u.id])
-        .await?
-        .get(0);
+    let since: String = st.pool.get().await?.query_one("SELECT to_char(created_at, 'FMMon YYYY') FROM users WHERE id = $1", &[&u.id]).await?.get(0);
     let name = u.display_name.clone().unwrap_or_else(|| u.username.clone());
-    let description = format!(
-        "{name} has tracked {} of focus time building with AI on Parallax. {} this week, {}.",
-        spoken(all),
-        spoken(week),
-        streak_label(streak)
-    );
+    let description =
+        format!("{name} has tracked {} of focus time building with AI on Parallax. {} this week, {}.", spoken(all), spoken(week), streak_label(streak));
     render(&Profile {
-        base: Base::new(&st, &ctx, &format!("{name} (@{}) · Parallax", u.username)).share(
-            &description,
-            &format!("/@{}", u.username),
-            "profile",
-        ),
+        base: Base::new(&st, &ctx, &format!("{name} (@{}) · Parallax", u.username)).share(&description, &format!("/@{}", u.username), "profile"),
         avatar: avatar(&u.username),
         name,
         username: u.username.clone(),
@@ -442,9 +444,6 @@ mod tests {
         assert_eq!(backend_note(None, None), None);
         assert_eq!(backend_note(Some("none"), Some("x11")).as_deref(), Some("can't tell which app you're using"));
         assert_eq!(backend_note(None, Some("none")).as_deref(), Some("can't see keyboard or mouse activity"));
-        assert_eq!(
-            backend_note(Some("none"), Some("none")).as_deref(),
-            Some("can't tell which app you're using · can't see keyboard or mouse activity")
-        );
+        assert_eq!(backend_note(Some("none"), Some("none")).as_deref(), Some("can't tell which app you're using · can't see keyboard or mouse activity"));
     }
 }

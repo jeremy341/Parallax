@@ -14,14 +14,83 @@ pub const TRUST: &[&str] = &["unscored", "trusted", "suspicious", "banned"];
 pub const TRUST_REASON_MAX: usize = 500;
 
 const RESERVED: &[&str] = &[
-    "about", "account", "accounts", "admin", "administrator", "api", "app", "auth", "billing", "blog", "callback",
-    "current", "dashboard", "delete", "device", "devices", "docs", "download", "downloads", "everyone", "explore", "export",
-    "faq", "favicon", "hackatime", "hackclub", "hack-club", "hcb", "health", "healthz", "help", "here", "home",
-    "install", "parallax", "leaderboard", "leaderboards", "login", "logout", "lookup_email", "lookup_slack_uid",
-    "me", "mock-auth", "moderator", "mod", "my", "new", "news", "null", "official", "og", "orpheus", "privacy",
-    "program", "programs", "projects", "review", "reviewer", "reviewers", "root", "security", "settings", "signin",
-    "signout", "signup", "staff", "static", "stats", "status", "support", "system", "team", "terms", "undefined",
-    "user", "users", "www",
+    "about",
+    "account",
+    "accounts",
+    "admin",
+    "administrator",
+    "api",
+    "app",
+    "auth",
+    "billing",
+    "blog",
+    "callback",
+    "current",
+    "dashboard",
+    "delete",
+    "device",
+    "devices",
+    "docs",
+    "download",
+    "downloads",
+    "everyone",
+    "explore",
+    "export",
+    "faq",
+    "favicon",
+    "hackatime",
+    "hackclub",
+    "hack-club",
+    "hcb",
+    "health",
+    "healthz",
+    "help",
+    "here",
+    "home",
+    "install",
+    "parallax",
+    "leaderboard",
+    "leaderboards",
+    "login",
+    "logout",
+    "lookup_email",
+    "lookup_slack_uid",
+    "me",
+    "mock-auth",
+    "moderator",
+    "mod",
+    "my",
+    "new",
+    "news",
+    "null",
+    "official",
+    "og",
+    "orpheus",
+    "privacy",
+    "program",
+    "programs",
+    "projects",
+    "review",
+    "reviewer",
+    "reviewers",
+    "root",
+    "security",
+    "settings",
+    "signin",
+    "signout",
+    "signup",
+    "staff",
+    "static",
+    "stats",
+    "status",
+    "support",
+    "system",
+    "team",
+    "terms",
+    "undefined",
+    "user",
+    "users",
+    "www",
 ];
 
 pub fn check_username(name: &str) -> std::result::Result<(), &'static str> {
@@ -95,8 +164,7 @@ pub async fn upsert(st: &St, id: &Identity) -> Res<i64> {
     let mut c = st.pool.get().await?;
     let update = "UPDATE users SET email = $2, slack_id = $3, verification_status = $4, ysws_eligible = $5
                   WHERE hca_sub = $1 RETURNING id";
-    let params: [&(dyn tokio_postgres::types::ToSql + Sync); 5] =
-        [&id.sub, &id.email, &id.slack_id, &id.verification_status, &id.ysws_eligible];
+    let params: [&(dyn tokio_postgres::types::ToSql + Sync); 5] = [&id.sub, &id.email, &id.slack_id, &id.verification_status, &id.ysws_eligible];
     if let Some(r) = c.query_opt(update, &params).await? {
         return Ok(r.get(0));
     }
@@ -156,16 +224,9 @@ pub async fn new_editor_key(st: &St, user_id: i64) -> Res<String> {
     let key = random_uuid()?;
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
-    tx.execute(
-        "UPDATE api_keys SET revoked_at = now() WHERE user_id = $1 AND kind = 'editor' AND revoked_at IS NULL",
-        &[&user_id],
-    )
-    .await?;
-    tx.execute(
-        "INSERT INTO api_keys (kind, user_id, token_hash, prefix) VALUES ('editor', $1, $2, $3)",
-        &[&user_id, &hash(&key), &key[..8].to_string()],
-    )
-    .await?;
+    tx.execute("UPDATE api_keys SET revoked_at = now() WHERE user_id = $1 AND kind = 'editor' AND revoked_at IS NULL", &[&user_id]).await?;
+    tx.execute("INSERT INTO api_keys (kind, user_id, token_hash, prefix) VALUES ('editor', $1, $2, $3)", &[&user_id, &hash(&key), &key[..8].to_string()])
+        .await?;
     tx.commit().await?;
     Ok(key)
 }
@@ -175,21 +236,12 @@ pub async fn editor_key_user(st: &St, key: &str) -> Res<Option<i64>> {
         return Ok(None);
     }
     let c = st.pool.get().await?;
-    let Some(r) = c
-        .query_opt(
-            "SELECT id, user_id FROM api_keys WHERE token_hash = $1 AND kind = 'editor' AND revoked_at IS NULL",
-            &[&hash(key)],
-        )
-        .await?
-    else {
+    let Some(r) = c.query_opt("SELECT id, user_id FROM api_keys WHERE token_hash = $1 AND kind = 'editor' AND revoked_at IS NULL", &[&hash(key)]).await? else {
         return Ok(None);
     };
     let (id, user_id): (i64, Option<i64>) = (r.get(0), r.get(1));
-    c.execute(
-        "UPDATE api_keys SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '5 minutes')",
-        &[&id],
-    )
-    .await?;
+    c.execute("UPDATE api_keys SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '5 minutes')", &[&id])
+        .await?;
     Ok(user_id)
 }
 
@@ -208,6 +260,7 @@ pub async fn delete(pool: &Pool, user_id: i64) -> Result<()> {
         &[&user_id],
     )
     .await?;
+    tx.execute("UPDATE audit_log SET detail = '{\"retained_security_event\":true}'::jsonb WHERE actor_id=$1 OR target_user_id=$1", &[&user_id]).await?;
     tx.execute("DELETE FROM users WHERE id = $1", &[&user_id]).await?;
     tx.commit().await?;
     Ok(())
@@ -256,10 +309,7 @@ pub async fn grant(pool: &Pool, actor: Option<i64>, username: &str, role: &str, 
     }
     let mut c = pool.get().await?;
     let tx = c.transaction().await?;
-    let Some(r) = tx
-        .query_opt("SELECT id, role FROM users WHERE username = $1 FOR UPDATE", &[&username.trim().to_lowercase()])
-        .await?
-    else {
+    let Some(r) = tx.query_opt("SELECT id, role FROM users WHERE username = $1 FOR UPDATE", &[&username.trim().to_lowercase()]).await? else {
         bail!("no user named {username}");
     };
     let (id, old): (i64, String) = (r.get(0), r.get(1));

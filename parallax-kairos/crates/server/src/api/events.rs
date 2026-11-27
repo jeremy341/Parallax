@@ -109,8 +109,7 @@ pub async fn upload(State(st): State<St>, h: HeaderMap, Json(up): Json<Upload>) 
         }
     }
     if let Err(b) = verify_chain(lines.iter().map(String::as_str), None) {
-        return Ok((StatusCode::BAD_REQUEST, Json(json!({ "error": "bad_hash", "index": b.line - 1, "reason": b.reason })))
-            .into_response());
+        return Ok((StatusCode::BAD_REQUEST, Json(json!({ "error": "bad_hash", "index": b.line - 1, "reason": b.reason }))).into_response());
     }
     let limit = now() + FUTURE_SECS;
     let mut rows = Vec::with_capacity(up.events.len());
@@ -232,11 +231,7 @@ pub async fn upload(State(st): State<St>, h: HeaderMap, Json(up): Json<Upload>) 
         .filter_map(|(v, r)| Some((v.get("from")?.as_str().and_then(project_id)?, r.project.clone()?, r.ts)))
         .filter(|(from, to, _)| from != to)
         .collect();
-    let have: i64 = if moves.is_empty() {
-        0
-    } else {
-        tx.query_one("SELECT count(*) FROM project_links WHERE user_id = $1", &[&dev.user_id]).await?.get(0)
-    };
+    let have: i64 = if moves.is_empty() { 0 } else { tx.query_one("SELECT count(*) FROM project_links WHERE user_id = $1", &[&dev.user_id]).await?.get(0) };
     // A device sending thousands of moves is broken or hostile, and every refresh reads all of a user's links.
     let moves = &moves[..moves.len().min((aliases::MAX_LINKS - have).max(0) as usize)];
     if !moves.is_empty() {
@@ -246,6 +241,7 @@ pub async fn upload(State(st): State<St>, h: HeaderMap, Json(up): Json<Upload>) 
             credit::rebuild_all(&tx, dev.user_id, tz).await?;
         }
     }
+    crate::retention::prune(&tx, dev.user_id).await?;
     tx.commit().await?;
     live::publish(&st, dev.user_id);
     Ok(Json(json!({ "accepted": n, "last_hash": new_head })).into_response())

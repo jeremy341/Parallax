@@ -1,6 +1,7 @@
 -- Private routine history and explicit, immutable project submissions.
 ALTER TABLE users ADD COLUMN retention_days INT NOT NULL DEFAULT 365 CHECK (retention_days IN (30, 90, 180, 365));
 ALTER TABLE users ADD COLUMN retained_from DOUBLE PRECISION NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN retention_checked_at TIMESTAMPTZ;
 
 CREATE TABLE evidence_packets (
     id TEXT PRIMARY KEY,
@@ -33,6 +34,7 @@ CREATE TABLE evidence_decisions (
     program_key_id BIGINT REFERENCES api_keys ON DELETE SET NULL,
     decision TEXT NOT NULL CHECK (decision IN ('accepted','rejected','needs_changes')),
     reason TEXT NOT NULL CHECK (char_length(reason) BETWEEN 1 AND 2000),
+    supported_seconds DOUBLE PRECISION CHECK (supported_seconds >= 0 AND supported_seconds < 'Infinity'::float8),
     at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX evidence_decision_packet ON evidence_decisions(packet_id, id DESC);
@@ -40,7 +42,7 @@ CREATE INDEX evidence_decision_packet ON evidence_decisions(packet_id, id DESC);
 -- An external DB record can contribute at most once across every program and packet.
 CREATE TABLE acceptance_records (
     external_record_id TEXT PRIMARY KEY CHECK (char_length(external_record_id) BETWEEN 1 AND 200),
-    packet_id TEXT NOT NULL REFERENCES evidence_packets ON DELETE CASCADE,
+    packet_id TEXT NOT NULL UNIQUE REFERENCES evidence_packets ON DELETE CASCADE,
     program_id BIGINT NOT NULL REFERENCES programs ON DELETE CASCADE,
     current_revision INT NOT NULL DEFAULT 1
 );
@@ -57,3 +59,8 @@ CREATE TABLE acceptance_revisions (
     at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (external_record_id, revision)
 );
+
+-- Prior false values did not record an explicit publication choice. Require fresh opt-in.
+ALTER TABLE projects ALTER COLUMN hidden SET DEFAULT TRUE;
+UPDATE projects SET hidden=TRUE;
+ALTER TABLE users ALTER COLUMN show_ai_tools SET DEFAULT FALSE;

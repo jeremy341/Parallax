@@ -1,14 +1,9 @@
 //! Versioned upload boundary. Validate sealed metadata; never rewrite a hashed event.
 use parallax_core::event::{Event, MAX_CHANGES, MAX_PATHS, MAX_PATH_LEN, VERSION};
+use parallax_core::privacy::is_file_id;
 use serde_json::Value;
 
 const COMMON: &[&str] = &["v", "ts", "project", "harness", "kind", "prev", "hash"];
-
-fn relative_path(s: &str) -> bool {
-    !s.is_empty() && s.len() <= MAX_PATH_LEN && !s.starts_with(['/', '\\'])
-        && !s.contains(':') && !s.chars().any(char::is_control)
-        && !s.split(['/', '\\']).any(|p| p == "..")
-}
 
 fn keys(v: &Value, allowed: &[&str]) -> bool {
     v.as_object().is_some_and(|m| m.keys().all(|k| allowed.contains(&k.as_str())))
@@ -47,9 +42,25 @@ pub fn validate(v: &Value) -> Result<(), &'static str> {
     if serde_json::from_value::<Event>(v.clone()).is_err() {
         return Err("invalid metadata type");
     }
+    for (field, variants) in [
+        ("via", &["commit", "amend", "cherry_pick", "revert", "rebase", "arrived", "unknown"][..]),
+        ("why", &["question", "plan", "permission", "unknown"][..]),
+        ("class", &["agent_terminal", "editor", "testing", "browser_unknown", "other", "terminal", "agent_app", "web_agent", "docs", "unknown"][..]),
+    ] {
+        if let Some(value) = v.get(field).filter(|v| !v.is_null()) {
+            if !value.as_str().is_some_and(|s| variants.contains(&s)) {
+                return Err("unsupported metadata value");
+            }
+        }
+    }
     for (k, value) in m {
         if let Some(s) = value.as_str() {
-            let max = match k.as_str() { "path" => MAX_PATH_LEN, "project" | "from" => 200, "session" => 256, _ => 128 };
+            let max = match k.as_str() {
+                "path" => MAX_PATH_LEN,
+                "project" | "from" => 200,
+                "session" => 256,
+                _ => 128,
+            };
             if s.len() > max || s.chars().any(char::is_control) {
                 return Err("invalid metadata string");
             }
@@ -66,26 +77,53 @@ pub fn validate(v: &Value) -> Result<(), &'static str> {
         }
     }
     if let Some(s) = v.get("path").and_then(Value::as_str) {
-        if !relative_path(s) { return Err("path must be repository-relative"); }
+        if !is_file_id(s) {
+            return Err("raw paths are unsupported; upgrade the agent and connect a new device chain");
+        }
     }
     if let Some(paths) = v.get("paths") {
         let paths = paths.as_array().ok_or("invalid paths")?;
-        if paths.len() > MAX_PATHS || paths.iter().any(|p| !p.as_str().is_some_and(relative_path)) {
-            return Err("invalid relative paths");
+        if paths.len() > MAX_PATHS || paths.iter().any(|p| !p.as_str().is_some_and(is_file_id)) {
+            return Err("raw paths are unsupported; upgrade the agent and connect a new device chain");
         }
     }
     if let Some(changes) = v.get("changes") {
         let changes = changes.as_array().ok_or("invalid changes")?;
-        if changes.len() > MAX_CHANGES || changes.iter().any(|c| !keys(c, &["path", "added", "removed"]) || !c.get("path").and_then(Value::as_str).is_some_and(relative_path)) {
+        if changes.len() > MAX_CHANGES
+            || changes.iter().any(|c| !keys(c, &["path", "added", "removed"]) || !c.get("path").and_then(Value::as_str).is_some_and(is_file_id))
+        {
             return Err("invalid change metadata");
         }
     }
     if let Some(shape) = v.get("shape").filter(|x| !x.is_null()) {
-        if !keys(shape, &["chars", "lines", "blank", "indented", "trailing", "markdown", "rules", "logish", "symbols", "digits", "typographic", "pictographs", "sentences", "capitalized", "ended", "casual", "marked"]) {
+        if !keys(
+            shape,
+            &[
+                "chars",
+                "lines",
+                "blank",
+                "indented",
+                "trailing",
+                "markdown",
+                "rules",
+                "logish",
+                "symbols",
+                "digits",
+                "typographic",
+                "pictographs",
+                "sentences",
+                "capitalized",
+                "ended",
+                "casual",
+                "marked",
+            ],
+        ) {
             return Err("invalid prompt shape");
         }
         if let Some(marked) = shape.get("marked").filter(|x| !x.is_null()) {
-            if !keys(marked, &["pastes", "words"]) { return Err("invalid paste metadata"); }
+            if !keys(marked, &["pastes", "words"]) {
+                return Err("invalid paste metadata");
+            }
         }
     }
     Ok(())
@@ -98,17 +136,26 @@ mod tests {
     use serde_json::json;
     #[test]
     fn schema_accepts_metadata_and_rejects_content_and_absolute_paths() {
-        let mut e = Event::new(100.0, Some("owner/repo".into()), Kind::Prompt { words: 4, pasted: false, model: None, session: "session".into(), shape: Some(Default::default()), version: None });
+        let mut e = Event::new(
+            100.0,
+            Some("owner/repo".into()),
+            Kind::Prompt { words: 4, pasted: false, model: None, session: "session".into(), shape: Some(Default::default()), version: None },
+        );
         e.seal(GENESIS);
         let v = serde_json::to_value(e).unwrap();
         assert_eq!(validate(&v), Ok(()));
         for extra in ["prompt", "source", "screenshot", "keystrokes", "window_title"] {
-            let mut x = v.clone(); x[extra] = json!("private content");
+            let mut x = v.clone();
+            x[extra] = json!("private content");
             assert_eq!(validate(&x), Err("unsupported metadata field"));
         }
-        let mut x = v.clone(); x["shape"]["text"] = json!("private content");
+        let mut x = v.clone();
+        x["shape"]["text"] = json!("private content");
         assert_eq!(validate(&x), Err("invalid prompt shape"));
-        for bad in ["/home/name/project/file.rs", "C:\\Users\\Name\\file.rs", "../private", "https://example.com/private"] { assert!(!relative_path(bad)); }
-        assert!(relative_path("src/main.rs"));
+        for bad in ["/home/name/project/file.rs", "C:\\Users\\Name\\file.rs", "../private", "https://example.com/private"] {
+            assert!(!is_file_id(bad));
+        }
+        assert!(!is_file_id("src/main.rs"));
+        assert!(is_file_id(&format!("file:v1:{}", "a".repeat(64))));
     }
 }

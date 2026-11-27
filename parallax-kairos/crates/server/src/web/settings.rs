@@ -14,9 +14,9 @@ use super::{Base, Ctx};
 use crate::accounts::{self, check_username};
 use crate::aliases::{self, canon_projects};
 use crate::auth::{clear_session, Session, SignedIn};
-use crate::{audit, credit, live};
 use crate::util::{clean, err, now, Res};
 use crate::St;
+use crate::{audit, credit, live};
 
 pub fn timezones() -> &'static [&'static str] {
     static TZ: OnceLock<Vec<&'static str>> = OnceLock::new();
@@ -213,6 +213,7 @@ pub async fn profile(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form
         credit::rebuild_all(&tx, s.user.id, tz).await?;
     }
     tx.commit().await?;
+    st.boards.invalidate().await;
     live::publish(&st, s.user.id);
     Ok(done("profile"))
 }
@@ -230,10 +231,7 @@ pub async fn browser_timezone(State(st): State<St>, SignedIn(s): SignedIn, Form(
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
     let old_tz = credit::lock_user(&tx, s.user.id).await?;
-    let taken = tx
-        .execute("UPDATE users SET timezone = $2, timezone_set = TRUE WHERE id = $1 AND NOT timezone_set", &[&s.user.id, &tz.name()])
-        .await?
-        == 1;
+    let taken = tx.execute("UPDATE users SET timezone = $2, timezone_set = TRUE WHERE id = $1 AND NOT timezone_set", &[&s.user.id, &tz.name()]).await? == 1;
     let changed = taken && old_tz != tz;
     if changed {
         credit::rebuild_all(&tx, s.user.id, tz).await?;
@@ -256,13 +254,21 @@ pub struct ProjectForm {
 
 pub async fn project(State(st): State<St>, SignedIn(s): SignedIn, Form(f): Form<ProjectForm>) -> Res<Response> {
     s.check_csrf(&f.csrf)?;
-    let c = st.pool.get().await?;
-    c.execute(
+    if f.hidden != "0" && f.hidden != "1" {
+        return Err(err(StatusCode::BAD_REQUEST, "choose public or private"));
+    }
+    let mut c = st.pool.get().await?;
+    let tx = c.transaction().await?;
+    tx.execute(
         "UPDATE projects SET hidden = $3 WHERE user_id = $1
             AND (id = $2 OR id IN (SELECT alias FROM project_aliases WHERE user_id = $1 AND canonical = $2))",
         &[&s.user.id, &f.project, &(f.hidden == "1")],
     )
     .await?;
+    crate::audit::log(&tx, Some(s.user.id), "privacy.project_visibility", Some(s.user.id), serde_json::json!({"project":f.project,"hidden":f.hidden=="1"}))
+        .await?;
+    tx.commit().await?;
+    st.boards.invalidate().await;
     if f.next.is_empty() {
         return Ok(done("project"));
     }
@@ -375,11 +381,7 @@ pub async fn rename_device(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn
 pub async fn revoke_device(State(st): State<St>, SignedIn(s): SignedIn, Form(f): Form<DeviceForm>) -> Res<Response> {
     s.check_csrf(&f.csrf)?;
     let c = st.pool.get().await?;
-    c.execute(
-        "UPDATE devices SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL",
-        &[&f.device_id, &s.user.id],
-    )
-    .await?;
+    c.execute("UPDATE devices SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL", &[&f.device_id, &s.user.id]).await?;
     Ok(done("revoked"))
 }
 
@@ -399,10 +401,11 @@ pub async fn delete(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form(
         return show(&st, &ctx, &s, StatusCode::BAD_REQUEST, None, Some(msg), None).await;
     }
     accounts::delete(&st.pool, s.user.id).await?;
+    st.boards.invalidate().await;
     let page = super::Message {
         base: Base::new(&st, &Ctx { nonce: ctx.nonce.clone(), session: None }, "Account deleted · Parallax"),
         heading: "Account deleted".into(),
-        text: "Your account and everything Parallax stored about it are gone. Uninstall the app with parallax uninstall.".into(),
+        text: "Your live account, activity and evidence have been deleted. Audit detail is scrubbed. Restricted moderation decisions and notes may remain for reviewed or banned accounts; backups expire under the operator's policy. Uninstall the app with parallax uninstall.".into(),
     };
     let mut res = super::render(&page)?;
     clear_session(&st, &mut res)?;

@@ -1,5 +1,6 @@
 //! Focus time is shown exactly as the read API computes it for a program's filter.
-//! Staff only, and every view is audited.
+//! Administrator investigations only; ordinary reviewers use consented evidence snapshots.
+//! Every access is audited separately from packet review.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
@@ -60,7 +61,7 @@ const DRAW_JOIN: f64 = 60.0;
 const MIN_WIDTH: f64 = 0.12;
 
 fn staff(s: &Session) -> Res<()> {
-    if s.user.is_staff() {
+    if s.user.is_admin() {
         Ok(())
     } else {
         Err(err(StatusCode::NOT_FOUND, "not found"))
@@ -186,7 +187,9 @@ async fn person(st: &St, username: &str) -> Res<Option<Person>> {
     let c = st.pool.get().await?;
     let r = c
         .query_opt(
-            &format!("SELECT {USER_COLUMNS}, u.slack_id, u.trust, to_char(u.created_at, 'FMMon FMDD, YYYY') AS created FROM users u WHERE u.username = lower($1)"),
+            &format!(
+                "SELECT {USER_COLUMNS}, u.slack_id, u.trust, to_char(u.created_at, 'FMMon FMDD, YYYY') AS created FROM users u WHERE u.username = lower($1)"
+            ),
             &[&username],
         )
         .await?;
@@ -842,13 +845,7 @@ fn per_hour(commits: i64, lines: i64, secs: f64) -> Option<(String, String)> {
     (secs >= 60.0).then(|| (format!("{:.1}", commits as f64 / hours), format!("{:.0}", lines as f64 / hours)))
 }
 
-pub async fn person_page(
-    State(st): State<St>,
-    ctx: Ctx,
-    SignedIn(s): SignedIn,
-    Path(username): Path<String>,
-    Query(q): Query<ReviewQ>,
-) -> Res<Response> {
+pub async fn person_page(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Path(username): Path<String>, Query(q): Query<ReviewQ>) -> Res<Response> {
     staff(&s)?;
     let p = person(&st, &username).await?.ok_or_else(|| err(StatusCode::NOT_FOUND, "no such user"))?;
     let (uid, tz) = (p.user.id, p.user.tz());
@@ -877,9 +874,7 @@ pub async fn person_page(
     let counted: Vec<&Span> = all.iter().copied().filter(|s| counts(s.project.as_deref(), f.only(), &empty)).collect();
     let official = total_secs(&union(counted.iter().map(|s| (s.start, s.end)).collect()));
     let everything = total_secs(&union(all.iter().map(|s| (s.start, s.end)).collect()));
-    let agent = total_secs(&union(
-        agents.iter().filter(|a| counts(a.project.as_deref(), f.only(), &empty)).map(|a| (a.start, a.end)).collect(),
-    ));
+    let agent = total_secs(&union(agents.iter().filter(|a| counts(a.project.as_deref(), f.only(), &empty)).map(|a| (a.start, a.end)).collect()));
     let signals = signals::detect(&signals::Inputs { tz, devices: &names, spans: &all, facts: &facts });
 
     let query = f.query(tz);
@@ -893,10 +888,14 @@ pub async fn person_page(
         },
         |_| None,
     );
-    let by_project = breakdown(by(&counted, |s| s.project.clone().unwrap_or_default()), |_| None, |name| {
-        let only = Filter { projects: vec![name.to_string()], ..f.clone() };
-        Some(format!("/review/@{}?{}", p.user.username, only.query(tz)))
-    });
+    let by_project = breakdown(
+        by(&counted, |s| s.project.clone().unwrap_or_default()),
+        |_| None,
+        |name| {
+            let only = Filter { projects: vec![name.to_string()], ..f.clone() };
+            Some(format!("/review/@{}?{}", p.user.username, only.query(tz)))
+        },
+    );
 
     let days = Timeline { tz, filter: &f, pieces: &pieces, counted: &counted, agents: &agents, commits: &extra.commits, names: &names }.days();
     let (trust_options, trust_locked) = if s.user.id == uid {
@@ -906,7 +905,8 @@ pub async fn person_page(
         let locked = options.is_empty().then_some("Only admins can lift a ban.");
         (options, locked)
     };
-    let range = if f.first == f.last { f.first.format("%b %-d, %Y").to_string() } else { format!("{} to {}", f.first.format("%b %-d"), f.last.format("%b %-d, %Y")) };
+    let range =
+        if f.first == f.last { f.first.format("%b %-d, %Y").to_string() } else { format!("{} to {}", f.first.format("%b %-d"), f.last.format("%b %-d, %Y")) };
 
     render(&Page {
         base: Base::new(&st, &ctx, &format!("Review @{} · Parallax", p.user.username)),
@@ -1151,13 +1151,7 @@ async fn check_repo(st: &St, token: &str, t: Target, tz: Tz, window: &github::Wi
     out
 }
 
-pub async fn github_page(
-    State(st): State<St>,
-    ctx: Ctx,
-    SignedIn(s): SignedIn,
-    Path(username): Path<String>,
-    Query(q): Query<ReviewQ>,
-) -> Res<Response> {
+pub async fn github_page(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Path(username): Path<String>, Query(q): Query<ReviewQ>) -> Res<Response> {
     staff(&s)?;
     let p = person(&st, &username).await?.ok_or_else(|| err(StatusCode::NOT_FOUND, "no such user"))?;
     let (uid, tz) = (p.user.id, p.user.tz());
@@ -1178,7 +1172,8 @@ pub async fn github_page(
         let window = github::Window::new(f.start, f.end);
         repos = stream::iter(targets.list.into_iter().map(|t| check_repo(&st, token, t, tz, &window))).buffered(GITHUB_PARALLEL).collect().await;
     }
-    let range = if f.first == f.last { f.first.format("%b %-d, %Y").to_string() } else { format!("{} to {}", f.first.format("%b %-d"), f.last.format("%b %-d, %Y")) };
+    let range =
+        if f.first == f.last { f.first.format("%b %-d, %Y").to_string() } else { format!("{} to {}", f.first.format("%b %-d"), f.last.format("%b %-d, %Y")) };
     render(&GithubPage {
         base: Base::new(&st, &ctx, &format!("GitHub check @{} · Parallax", p.user.username)),
         name: p.user.display_name.clone().unwrap_or_else(|| p.user.username.clone()),
@@ -1255,10 +1250,8 @@ pub async fn add_note(State(st): State<St>, SignedIn(s): SignedIn, Path(username
     let body = note_body(&f.body).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
-    let id: i64 = tx
-        .query_one("INSERT INTO review_notes (user_id, author_id, body) VALUES ($1, $2, $3) RETURNING id", &[&p.user.id, &s.user.id, &body])
-        .await?
-        .get(0);
+    let id: i64 =
+        tx.query_one("INSERT INTO review_notes (user_id, author_id, body) VALUES ($1, $2, $3) RETURNING id", &[&p.user.id, &s.user.id, &body]).await?.get(0);
     audit::log(&tx, Some(s.user.id), "review.note", Some(p.user.id), json!({ "note_id": id, "chars": body.chars().count() })).await?;
     tx.commit().await?;
     Ok(Redirect::to(&back(&p.user.username, &f.back, "notes")).into_response())
@@ -1411,7 +1404,10 @@ mod tests {
     #[test]
     fn the_query_string_round_trips() {
         let tz: Tz = "America/New_York".parse().unwrap();
-        for pairs in [vec![("from", "2026-11-01"), ("to", "2026-11-05"), ("projects", "a/b,c")], vec![("start_date", "2026-11-01T10:00:00Z"), ("end_date", "2026-11-02")]] {
+        for pairs in [
+            vec![("from", "2026-11-01"), ("to", "2026-11-05"), ("projects", "a/b,c")],
+            vec![("start_date", "2026-11-01T10:00:00Z"), ("end_date", "2026-11-02")],
+        ] {
             let f = Filter::parse(&q(&pairs), tz, NOW).unwrap();
             let uri: axum::http::Uri = format!("/review/@ada?{}", f.query(tz)).parse().unwrap();
             let again = Query::<ReviewQ>::try_from_uri(&uri).unwrap().0;

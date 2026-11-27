@@ -40,11 +40,13 @@ pub struct Entry {
 pub async fn top(c: &impl GenericClient, period: Period, limit: i64) -> Result<Vec<Entry>> {
     let rows = c
         .query(
-            "SELECT u.id, u.username, u.display_name, u.avatar_url, sum(d.seconds) AS secs
+            "SELECT u.id, u.username, sum(d.seconds) AS secs
              FROM user_days d JOIN users u ON u.id = d.user_id
              -- A zone name Postgres doesn't know would fail the whole query, so it falls back to UTC.
              LEFT JOIN pg_timezone_names z ON z.name = u.timezone
              WHERE u.is_public AND u.trust <> 'banned' AND d.class <> 'agent'
+               AND EXISTS(SELECT 1 FROM projects p WHERE p.user_id=d.user_id AND p.id=d.project AND NOT p.hidden)
+               AND NOT EXISTS(SELECT 1 FROM project_aliases a JOIN projects p ON p.user_id=a.user_id AND p.id=a.alias WHERE a.user_id=d.user_id AND a.canonical=d.project AND p.hidden)
                AND d.day > (now() AT TIME ZONE coalesce(z.name, 'UTC'))::date - $1::int
                AND d.day <= (now() AT TIME ZONE coalesce(z.name, 'UTC'))::date
              GROUP BY u.id HAVING sum(d.seconds) >= 60
@@ -55,13 +57,6 @@ pub async fn top(c: &impl GenericClient, period: Period, limit: i64) -> Result<V
     Ok(rows
         .iter()
         .enumerate()
-        .map(|(i, r)| Entry {
-            rank: i as u32 + 1,
-            user_id: r.get(0),
-            username: r.get(1),
-            display_name: r.get(2),
-            avatar_url: r.get(3),
-            seconds: r.get(4),
-        })
+        .map(|(i, r)| Entry { rank: i as u32 + 1, user_id: r.get(0), username: r.get(1), display_name: None, avatar_url: None, seconds: r.get(2) })
         .collect())
 }

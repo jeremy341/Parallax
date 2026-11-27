@@ -116,6 +116,9 @@ pub async fn page(State(st): State<St>, ctx: Ctx, Path((username, project)): Pat
     if moved != project {
         return Ok(Redirect::to(&project_path(&u.username, &moved)).into_response());
     }
+    if !own {
+        return super::pages::public_profile(&st, &ctx, &u, Some(&moved)).await;
+    }
     let repo = repo_col.or_else(|| repo_url(&project)).filter(|r| r.starts_with("https://"));
 
     let tz = u.tz();
@@ -168,10 +171,7 @@ pub async fn page(State(st): State<St>, ctx: Ctx, Path((username, project)): Pat
         .iter()
         .map(|d| {
             let v = per_day.get(d).map_or(0.0, |v| v.0);
-            DayBar {
-                title: format!("{} · {}", d.format("%a %b %-d"), human(v)),
-                pct: format!("{:.1}", if max > 0.0 { v / max * 100.0 } else { 0.0 }),
-            }
+            DayBar { title: format!("{} · {}", d.format("%a %b %-d"), human(v)), pct: format!("{:.1}", if max > 0.0 { v / max * 100.0 } else { 0.0 }) }
         })
         .collect();
 

@@ -46,6 +46,11 @@ impl Out {
 
 /// Each section: (key, query returning one json column, ordered).
 const SECTIONS: &[(&str, &str)] = &[
+    ("privacy", "SELECT jsonb_build_object('retention_days',retention_days,'retained_from',retained_from,'replay_context_days',2) FROM users WHERE id=$1"),
+    ("evidence_packets", "SELECT to_jsonb(p)-'reviewer_id'-'program_id' FROM evidence_packets p WHERE p.user_id=$1 ORDER BY p.created_at"),
+    ("evidence_decisions", "SELECT to_jsonb(d)-'program_key_id' FROM evidence_decisions d JOIN evidence_packets p ON p.id=d.packet_id WHERE p.user_id=$1 ORDER BY d.id"),
+    ("acceptance_records", "SELECT jsonb_build_object('external_record_id',a.external_record_id,'packet_id',a.packet_id,'program',g.slug,'current_revision',a.current_revision) FROM acceptance_records a JOIN evidence_packets p ON p.id=a.packet_id JOIN programs g ON g.id=a.program_id WHERE p.user_id=$1 ORDER BY a.external_record_id"),
+    ("acceptance_revisions", "SELECT to_jsonb(v)-'program_key_id' FROM acceptance_revisions v JOIN acceptance_records a USING(external_record_id) JOIN evidence_packets p ON p.id=a.packet_id WHERE p.user_id=$1 ORDER BY v.external_record_id,v.revision"),
     (
         "devices",
         "SELECT json_build_object('id', id, 'name', name, 'os', os, 'client_version', client_version, 'backends', backends,
@@ -107,12 +112,7 @@ async fn write(st: &St, user_id: i64, out: &mut Out) -> Result<()> {
         )
         .await?
         .get(0);
-    out.push(&format!(
-        "{{\"format\":\"parallax-export\",\"version\":1,\"exported_at\":{},\"profile\":{}",
-        json!(now()),
-        profile
-    ))
-    .await?;
+    out.push(&format!("{{\"format\":\"parallax-export\",\"version\":1,\"exported_at\":{},\"profile\":{}", json!(now()), profile)).await?;
     let params: [&(dyn ToSql + Sync); 1] = [&user_id];
     for (key, sql) in SECTIONS {
         out.push(&format!(",\"{key}\":[")).await?;
@@ -149,11 +149,7 @@ pub async fn export(State(st): State<St>, SignedIn(s): SignedIn) -> Res<Response
     let stream = futures_util::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|b| (Ok::<_, Infallible>(b), rx)) });
     let filename = format!("attachment; filename=\"parallax-{}.json\"", s.user.username);
     Ok((
-        [
-            (header::CONTENT_TYPE, "application/json".to_string()),
-            (header::CONTENT_DISPOSITION, filename),
-            (header::CACHE_CONTROL, "no-store".to_string()),
-        ],
+        [(header::CONTENT_TYPE, "application/json".to_string()), (header::CONTENT_DISPOSITION, filename), (header::CACHE_CONTROL, "no-store".to_string())],
         Body::from_stream(stream),
     )
         .into_response())

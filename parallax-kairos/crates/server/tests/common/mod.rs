@@ -78,15 +78,11 @@ impl TestApp {
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
-        let mut vars: HashMap<String, String> = [
-            ("DATABASE_URL", base.as_str()),
-            ("PUBLIC_URL", url.as_str()),
-            ("PARALLAX_AUTH", "mock"),
-            ("HCA_CLIENT_SECRET", "test-secret"),
-        ]
-        .iter()
-        .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect();
+        let mut vars: HashMap<String, String> =
+            [("DATABASE_URL", base.as_str()), ("PUBLIC_URL", url.as_str()), ("PARALLAX_AUTH", "mock"), ("HCA_CLIENT_SECRET", "test-secret")]
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
         for (k, v) in extra {
             vars.insert(k.to_string(), v.to_string());
         }
@@ -209,6 +205,18 @@ impl Browser<'_> {
         self.request(Method::POST, path, Some(form(pairs)), Some(&origin)).await
     }
 
+    pub async fn json(&mut self, path: &str, value: Value) -> Resp {
+        let mut b = Request::builder()
+            .method(Method::POST)
+            .uri(self.path(path))
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::ORIGIN, self.app.url.as_str());
+        if !self.jar.is_empty() {
+            b = b.header(header::COOKIE, self.cookie_header());
+        }
+        self.app.send(b.body(Body::from(value.to_string())).unwrap()).await
+    }
+
     pub async fn authorize(&mut self, name: &str, email: &str) -> String {
         let login = self.get("/auth/login?next=/me").await;
         assert_eq!(login.status, StatusCode::SEE_OTHER, "{}", login.body);
@@ -277,6 +285,7 @@ impl Default for Chain {
 impl Chain {
     pub fn push(&mut self, ts: f64, project: Option<&str>, kind: Kind) {
         let mut e = Event::new(ts, project.map(String::from), kind);
+        protect_fixture(&mut e);
         e.seal(&self.prev);
         self.prev = e.hash.clone();
         self.events.push(serde_json::to_value(&e).unwrap());
@@ -303,6 +312,7 @@ impl Chain {
     pub fn push_from(&mut self, ts: f64, project: Option<&str>, harness: &str, kind: Kind) {
         let mut e = Event::new(ts, project.map(String::from), kind);
         e.harness = Some(harness.to_string());
+        protect_fixture(&mut e);
         e.seal(&self.prev);
         self.prev = e.hash.clone();
         self.events.push(serde_json::to_value(&e).unwrap());
@@ -311,6 +321,21 @@ impl Chain {
     pub fn take(&mut self) -> Vec<Value> {
         std::mem::take(&mut self.events)
     }
+}
+
+// Normal device fixtures follow the real agent's pre-seal privacy boundary. Malformed
+// upload tests construct their own raw values and deliberately bypass this helper.
+fn fixture_ids() -> &'static parallax_core::privacy::FileIds {
+    static IDS: std::sync::OnceLock<parallax_core::privacy::FileIds> = std::sync::OnceLock::new();
+    IDS.get_or_init(|| {
+        parallax_core::privacy::FileIds::open(&std::env::temp_dir().join(format!("parallax-server-fixture-files-{}", std::process::id()))).unwrap()
+    })
+}
+pub fn file_id(path: &str) -> String {
+    fixture_ids().identify(path)
+}
+pub fn protect_fixture(event: &mut Event) {
+    fixture_ids().protect(event);
 }
 
 pub async fn upload(app: &TestApp, token: &str, events: Vec<Value>) -> Resp {

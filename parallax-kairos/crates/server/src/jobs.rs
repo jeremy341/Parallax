@@ -10,6 +10,8 @@ pub async fn cleanup(st: &St) -> anyhow::Result<()> {
     c.execute("DELETE FROM auth_flows WHERE expires_at < now()", &[]).await?;
     c.execute("DELETE FROM device_codes WHERE expires_at < now() - interval '1 hour'", &[]).await?;
     c.execute("DELETE FROM device_grants WHERE expires_at < now()", &[]).await?;
+    drop(c);
+    crate::retention::cleanup(st).await?;
     st.limits.cleanup();
     if let Some(m) = &st.mock {
         m.cleanup();

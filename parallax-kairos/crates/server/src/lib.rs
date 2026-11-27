@@ -1,5 +1,5 @@
-pub mod accounts;
 pub mod accounting;
+pub mod accounts;
 pub mod agent_work;
 pub mod aliases;
 pub mod api;
@@ -11,6 +11,7 @@ pub mod config;
 pub mod credit;
 pub mod db;
 pub mod downloads;
+pub mod evidence;
 pub mod github;
 pub mod jobs;
 pub mod leaderboard;
@@ -18,6 +19,7 @@ pub mod limits;
 pub mod live;
 pub mod metadata;
 pub mod programs;
+pub mod retention;
 pub mod security;
 pub mod signals;
 pub mod streak;
@@ -62,7 +64,16 @@ impl App {
             AuthMode::Mock => Some(auth::mock::Provider::new()?),
             AuthMode::Hca => None,
         };
-        Ok(Arc::new(App { config, pool, http, oidc: auth::oidc::Cache::default(), mock, limits: limits::Limiter::default(), live: live::Hub::default(), boards: web::leaderboards::Cache::default() }))
+        Ok(Arc::new(App {
+            config,
+            pool,
+            http,
+            oidc: auth::oidc::Cache::default(),
+            mock,
+            limits: limits::Limiter::default(),
+            live: live::Hub::default(),
+            boards: web::leaderboards::Cache::default(),
+        }))
     }
 }
 
@@ -71,16 +82,22 @@ const KB: usize = 1024;
 pub fn router(st: St) -> Router {
     let by_ip = |bucket| from_fn_with_state((st.clone(), bucket), limits::by_ip);
 
-    let auth_routes = Router::new()
-        .route("/auth/login", get(auth::login))
-        .route("/auth/callback", get(auth::callback))
-        .route_layer(by_ip(Bucket::Auth));
+    let auth_routes = Router::new().route("/auth/login", get(auth::login)).route("/auth/callback", get(auth::callback)).route_layer(by_ip(Bucket::Auth));
 
     let mut web = Router::new()
         .route("/", get(web::pages::landing))
         .route("/me", get(web::pages::me))
         .route("/me/live", get(live::stream))
         .route("/me/timezone", post(web::settings::browser_timezone))
+        .route("/api/app/privacy", get(retention::get).post(retention::set))
+        .route("/api/app/evidence", get(evidence::list))
+        .route("/api/app/evidence/preview", post(evidence::preview))
+        .route("/api/app/evidence/{id}", get(evidence::get))
+        .route("/api/app/evidence/{id}/submit", post(evidence::submit))
+        .route("/api/app/evidence/{id}/revoke", post(evidence::revoke))
+        .route("/api/app/evidence/{id}/decision", post(evidence::decision))
+        .route("/api/app/evidence/{id}/acceptance", post(evidence::acceptance))
+        .route("/api/app/acceptance", get(evidence::ledger))
         .route("/api/app/me", get(api::app::me))
         .route("/api/app/dashboard", get(api::app::dashboard))
         .route("/api/app/project", get(api::app::project))
@@ -117,11 +134,8 @@ pub fn router(st: St) -> Router {
         .route("/auth/logout-all", post(auth::logout_all))
         .merge(auth_routes);
     if st.mock.is_some() {
-        web = web.merge(
-            Router::new()
-                .route("/mock-auth/oauth/authorize", get(auth::mock::authorize).post(auth::mock::approve))
-                .route_layer(by_ip(Bucket::Auth)),
-        );
+        web =
+            web.merge(Router::new().route("/mock-auth/oauth/authorize", get(auth::mock::authorize).post(auth::mock::approve)).route_layer(by_ip(Bucket::Auth)));
     }
     let web = web
         .route_layer(by_ip(Bucket::Web))
@@ -130,6 +144,9 @@ pub fn router(st: St) -> Router {
         .layer(from_fn_with_state(st.clone(), security::same_origin));
 
     let mut api = Router::new()
+        .route("/api/v1/evidence/{id}", get(evidence::program_get))
+        .route("/api/v1/evidence/{id}/decision", post(evidence::program_decision))
+        .route("/api/v1/evidence/{id}/acceptance", post(evidence::program_acceptance))
         .route("/api/v1/device/start", post(api::device::start).layer(DefaultBodyLimit::max(4 * KB)))
         .route("/api/v1/device/poll", post(api::device::poll).layer(DefaultBodyLimit::max(4 * KB)))
         .route("/api/v1/device/exchange", post(api::device::exchange).layer(DefaultBodyLimit::max(4 * KB)))
@@ -164,11 +181,5 @@ pub fn router(st: St) -> Router {
         .route("/download/{version}/{target}/{file}", get(downloads::file))
         .route("/healthz", get(|| async { "ok" }));
 
-    Router::new()
-        .merge(web)
-        .merge(api)
-        .merge(public)
-        .layer(from_fn(security::headers))
-        .layer(from_fn(security::log))
-        .with_state(st)
+    Router::new().merge(web).merge(api).merge(public).layer(from_fn(security::headers)).layer(from_fn(security::log)).with_state(st)
 }
