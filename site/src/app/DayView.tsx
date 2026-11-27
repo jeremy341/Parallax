@@ -12,11 +12,14 @@ import { DataTable } from "./ui/DataTable";
 import { EmptyState } from "./ui/EmptyState";
 import { StatTile } from "./ui/StatTile";
 import { Widget } from "./ui/Widget";
+import { BucketSummary } from "./BucketSummary";
 
 export default function DayView({ data }: { data: Dashboard }) {
   const detail = data.today_detail;
   const agent = detail?.agent;
-  const seconds = useMemo(() => (agent === undefined ? undefined : splitSeconds(segments(data.today_spans, undefined, agent))), [data.today_spans, agent]);
+  const inferred = useMemo(() => (agent === undefined ? undefined : splitSeconds(segments(data.today_spans, undefined, agent))), [data.today_spans, agent]);
+  const buckets = data.today.buckets;
+  const seconds = buckets ? { solo: buckets.human_only_s, together: buckets.human_agent_s, agentOnly: buckets.agent_only_s } : inferred;
   const input = detail?.you;
   const projects = detail?.projects;
   const [solo, together, agentOnly] = STACK;
@@ -34,6 +37,8 @@ export default function DayView({ data }: { data: Dashboard }) {
         <StatTile label="Of which: agent running" value={seconds ? duration(seconds.together) : "Not reported"} colour={together.colour} />
         <StatTile label="Agent only (not counted)" value={seconds ? duration(seconds.agentOnly) : "Not reported"} colour={agentOnly.colour} />
       </div>
+
+      {buckets && <Widget title="What the recording can tell you" meta={`Observed ${duration(buckets.observed_s)} today.`}><BucketSummary buckets={buckets} /></Widget>}
 
       <Widget title="Today on one clock" meta="Point at or tap a bar to read that slice of time.">
         <DayGraph counted={data.today_spans} agent={agent} />

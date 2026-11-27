@@ -13,6 +13,7 @@ import { EmptyState } from "./ui/EmptyState";
 import { Icon } from "./ui/icons";
 import { StatTile } from "./ui/StatTile";
 import { Widget } from "./ui/Widget";
+import { BucketSummary } from "./BucketSummary";
 
 const isHttps = (url: unknown): url is string => typeof url === "string" && url.startsWith("https://");
 
@@ -49,6 +50,7 @@ export default function ProjectPage() {
                     </a>
                   )}
                   {p.hidden && <span>Hidden from your public profile</span>}
+                  <a className="underline underline-offset-4" href={`/app/evidence/?project=${encodeURIComponent(p.name)}`}>Preview evidence for this project</a>
                   <span>First seen {unixDate(p.first_seen)} · Last seen {unixDate(p.last_seen)}</span>
                 </div>
               </div>
@@ -58,6 +60,8 @@ export default function ProjectPage() {
                 <StatTile label="Last 7 days (counted)" value={duration(p.week_counted_s)} colour={COLOURS.counted} note={`Agent ran ${duration(p.week_agent_s)}`} />
                 <StatTile label="Commits" value={p.commit_count.toLocaleString("en-US")} />
               </div>
+
+              {p.buckets && <Widget title="Recorded time in this range"><BucketSummary buckets={p.buckets} /></Widget>}
 
               <Widget title="Last 30 days">
                 <TimeByDay days={p.days} />

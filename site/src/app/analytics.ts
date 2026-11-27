@@ -44,14 +44,17 @@ export function writeFilters(params: URLSearchParams, filters: Filters): void {
 
 export const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 export const fromIso = (s: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return new Date(NaN);
   const [y, m, d] = s.split("-").map(Number);
-  return new Date(y, m - 1, d);
+  const result = new Date(y, m - 1, d);
+  return result.getFullYear() === y && result.getMonth() === m - 1 && result.getDate() === d ? result : new Date(NaN);
 };
 export const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 
 /** Every date of the range, oldest first. `today` is the user's today (YYYY-MM-DD). Weeks start on Monday. */
 export function datesIn(range: RangeId, today: string, from?: string, to?: string): string[] {
   const end = fromIso(today);
+  if (!Number.isFinite(end.getTime())) return [];
   let first = end;
   let last = end;
   if (range === "yesterday") first = last = addDays(end, -1);
@@ -67,6 +70,9 @@ export function datesIn(range: RangeId, today: string, from?: string, to?: strin
     if (last > end) last = end;
     if (first < addDays(end, -364)) first = addDays(end, -364);
   }
+  if (!Number.isFinite(first.getTime()) || !Number.isFinite(last.getTime())) return [];
+  first = first < addDays(end, -364) ? addDays(end, -364) : first;
+  last = last > end ? end : last;
   const out: string[] = [];
   for (let d = first; d <= last; d = addDays(d, 1)) out.push(iso(d));
   return out;

@@ -4,6 +4,23 @@
 
 export type ClassId = "typing" | "reading" | "editing" | "testing" | "terminal" | "bridge" | "trip" | "other";
 
+/** Four exclusive portions of observed time. Untracked wall time is outside this total. */
+export interface Buckets {
+  human_only_s: number;
+  human_agent_s: number;
+  agent_only_s: number;
+  unknown_s: number;
+  observed_s: number;
+}
+
+export interface RecordedRange {
+  start_date: string;
+  end_date: string;
+  timezone: string;
+  project?: string | null;
+  device_id?: number | null;
+}
+
 export interface User {
   username: string;
   display_name: string | null;
@@ -23,6 +40,7 @@ export interface DayTotal {
   date: string; // YYYY-MM-DD in the user's timezone
   counted_s: number;
   agent_s: number;
+  buckets?: Buckets;
   together_s?: number; // counted while an agent turn ran. Not sent by the server: undefined means "not reported"
 }
 
@@ -85,6 +103,7 @@ export interface Entry {
   kind: ClassId;
   counted_s: number;
   agent_s: number;
+  buckets?: Buckets;
   /** The part of counted_s that passed while an agent turn ran: at most both counted_s and agent_s.
       Not sent by the server. undefined means "not reported", never zero. */
   together_s?: number;
@@ -92,6 +111,11 @@ export interface Entry {
 
 /** GET /api/app/dashboard */
 export interface Dashboard {
+  buckets?: Buckets;
+  range?: RecordedRange;
+  credit_rule?: string;
+  accounting_revision?: string;
+  coverage_policy?: string;
   history?: Entry[]; // up to a year. Not sent by the server yet: missing means "not reported"
   generated_at: number; // unix seconds
   today: DayTotal;
@@ -118,6 +142,8 @@ export interface Commit {
 
 /** GET /api/app/project?name=<project id, URL encoded>. 404 {"error": string} when there is none. */
 export interface Project {
+  buckets?: Buckets;
+  range?: RecordedRange;
   name: string;
   repo_url: string | null; // https only
   hidden: boolean;
