@@ -103,20 +103,13 @@ async fn shared_projection_matches_replay_after_upload_and_rejects_duplicate_inf
             .unwrap(),
         report
     );
-    db.execute("INSERT INTO project_aliases(user_id,alias,canonical) VALUES($1,'ada/site','ada/canonical')", &[&id]).await.unwrap();
-    let aliases = std::collections::BTreeMap::from([("ada/site".into(), "ada/canonical".into())]);
-    assert_eq!(
-        stored::load(&db, id, start, start + 300., Some("ada/canonical"), None)
-            .await
-            .unwrap(),
-        accounting::replay_with_aliases(
-            &devices,
-            &aliases,
-            (start, start + 300.),
-            Some("ada/canonical"),
-            None
-        )
-    );
+    let from = common::project_id("ada/site");
+    let canonical = common::project_id("ada/canonical");
+    db.execute("INSERT INTO project_aliases(user_id,alias,canonical) VALUES($1,$2,$3)", &[&id, &from, &canonical]).await.unwrap();
+    let aliases = std::collections::BTreeMap::from([(from, canonical.clone())]);
+    let merged = stored::load(&db, id, start, start + 300., Some(&canonical), None).await.unwrap();
+    assert!(merged.buckets.counted_s() > 0.0, "alias comparison must contain actual credited activity");
+    assert_eq!(merged, accounting::replay_with_aliases(&devices, &aliases, (start, start + 300.), Some(&canonical), None));
     db.execute("DELETE FROM project_aliases WHERE user_id=$1", &[&id])
         .await
         .unwrap();
