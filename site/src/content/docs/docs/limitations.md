@@ -16,13 +16,15 @@ These are known problems. Most were found while auditing the Kairos code that Pa
 | Joined gaps | Gaps of up to 3 minutes between two moments in the same project can be counted, subject to [conditions](/docs/counting-rule/#bridging). |
 | Reading with still hands | Presence ends 60 seconds after your last input, so reading a long reply without touching anything earns no reading time. |
 | Coding beside an agent | While an agent turn is open, hand coding in an editor counts only if a WakaTime plugin shows your edits. A turn with no reply stays open for up to 4 hours. |
-| One number | The report gives single totals. It has no lower and upper bound and no amount of unknown time. |
+| Interpretation | Live buckets explain overlap and unknown recorded coverage, but the underlying human estimate is still a heuristic, not a validated learning score. |
 
-## Product
+## Product and release evidence
 
-- There is no installer or hosted service.
-- The new dashboard pages have only shown sample data. Their date ranges, filters, activity calendar and hourly charts need a history that the server does not send yet.
-- The upload code is in the tracker, and the server code is in the repository again, but it has not been run and none is hosted. The default address, `parallax.example`, is a placeholder.
-- `parallax login` and `parallax update` need a server, so they do not work with the default address.
-- The renamed build has not been run from start to finish. macOS and Linux are untested.
-- The browser extension is not published.
+- The active Rust/PostgreSQL server and real dashboard code exist. Their tests and workflow results must be checked for the exact deployed commit.
+- A public hosted service, production identity configuration and a signed public release are separate owner-operated release gates. The default `parallax.example` remains a placeholder until configured.
+- CI builds and synthetic fixtures do not validate physical Windows/macOS/Linux capture, low-spec hardware, battery drain or participant accuracy.
+- The browser extension's source exists; a published store release is not established here.
+- The experimental `struggle.rs` bounds are not enabled as a validated productive-struggle verdict.
+- Real pilot consent, reviewer acceptance, confirmed database adoption and measured hosting cost remain external evidence. Do not read a working dashboard as a bounty award.
+
+See the repository's `plan.md` and `docs/release.md` for the complete verification gates.

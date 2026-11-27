@@ -1,18 +1,18 @@
 ---
 title: "Build from source"
-description: "There is no installer yet. Build both programs with Rust."
+description: "Build the tracker, server and dashboard from the active workspace."
 ---
 
-There is no installer and no download yet. You build two programs from source: `parallax`, the command line, and `parallaxd`, the background program.
+Build `parallax`, the command line, and `parallaxd`, the background program, from the active workspace. Installer code and CI packages exist; a production-signed public download is not established by this guide.
 
 ## Before you start
 
 - [Rust](https://rustup.rs/), installed with `rustup`.
 - Git.
-- Access to the repository. It is private at the moment, so cloning only works if you have been given access.
+- Access to the repository if its visibility requires it.
 
 :::note
-The build has been checked on Windows. Code for macOS and Linux is in the repository, but this copy has not been built or run there.
+Root CI builds Windows, macOS and Linux artifacts. Check the run for your exact commit; a configured workflow is not a completed run, and compilation does not replace physical capture/low-spec validation.
 :::
 
 ## Build
@@ -20,7 +20,7 @@ The build has been checked on Windows. Code for macOS and Linux is in the reposi
 ```sh
 git clone https://github.com/jeremy341/Parallax
 cd Parallax/parallax-kairos
-cargo build --release
+cargo build --locked --release -p parallax-cli -p parallax-agent
 ```
 
 The two programs are written to `target/release/`. On Windows they are `parallax.exe` and `parallaxd.exe`.
@@ -33,3 +33,7 @@ The two programs are written to `target/release/`. On Windows they are `parallax
 ```
 
 Neither command records or changes anything. Read [First look](/docs/first-look/) before you start the background program, and [Install and uninstall](/docs/install/) before you run `parallax install`.
+
+## Local service
+
+The repository's `docs/development.md` describes PostgreSQL setup and the Astro proxy. The Rust API listens on port 8787 while the browser uses port 4321; configure `PUBLIC_URL` to the browser's origin so sign-in and CSRF agree. Mock sign-in is only for isolated local accounts. Use the production HCA configuration before hosting for other people.

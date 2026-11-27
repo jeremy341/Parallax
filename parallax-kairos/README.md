@@ -2,21 +2,15 @@
 
 Parallax tracks your focus time while you build with AI: writing prompts, reading what the agent did, fixing code and testing your app.
 
-## Install
+## Build and connect
 
-Windows (PowerShell):
+Use the [root README](../README.md) and [development guide](../docs/development.md) for the active workspace, PostgreSQL service and dashboard. Build the desktop programs with:
 
-```
-irm https://parallax.example/install.ps1 | iex
-```
-
-macOS and Linux:
-
-```
-curl -fsSL https://parallax.example/install.sh | sh
+```sh
+cargo build --locked --release -p parallax-cli -p parallax-agent
 ```
 
-It installs for your user only, starts when you log in, and opens your browser to connect your account. Open a new terminal afterwards to use the `parallax` command.
+There is no verified public production origin or signed binary release recorded here. `parallax.example` in old defaults is a placeholder. Use `parallax login --server URL` with your tested service; inspect installation effects before `parallax install`. Root CI artifacts are test-signed and do not constitute a supported public release.
 
 ## Works with
 
@@ -26,7 +20,7 @@ After install, WakaTime editor plugins send their heartbeats to Parallax, and Pa
 
 ## Privacy
 
-Parallax sends times, counts, project names and which files in a project you worked on. Your code, prompts, the agent's replies, window titles and tab addresses stay on your computer, and Parallax doesn't take screenshots.
+Parallax sends validated timing/count metadata, project names and keyed opaque file identities in newly captured events. Your code, prompts, the agent's replies, window titles and tab addresses stay on your computer, and Parallax doesn't take screenshots.
 
 - `parallax exclude <folder>` keeps a folder out completely.
 - `parallax pause [30m|1h|2h|tomorrow]` pauses tracking, `parallax resume` starts it again.
@@ -34,7 +28,7 @@ Parallax sends times, counts, project names and which files in a project you wor
 
 ## For programs
 
-The read API follows Hackatime's public API, so if your program reads from Hackatime, you can switch to Parallax by changing the base URL.
+The read API retains compatibility where the privacy projection permits. A program key does not grant arbitrary private account/history access. Program review uses explicitly submitted scoped evidence; test your integration and agree the acceptance format before rollout. See the [pilot guide](../docs/pilot.md).
 
 ## License
 

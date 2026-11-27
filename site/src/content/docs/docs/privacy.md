@@ -1,43 +1,35 @@
 ---
 title: "Privacy"
-description: "What goes into the log, what never does, and where it goes."
+description: "Routine tracking, public sharing and review packets have separate boundaries."
 ---
 
-## In the log
+## Routine tracking
 
-- Times of events.
-- The class of the front window, not its title.
-- Project names.
-- Paths of saved, edited and committed files, relative to the project.
-- Line counts, commit ids and git's commit dates.
-- Word counts for prompts, answers and replies, plus counts describing how a prompt was laid out.
-- Model and agent names where the agent's log has them, and session ids.
-- Which seconds had input.
+The tracker records event times, coarse window class, presence/input masks, bounded counts, project/tool/session metadata and safe Git identifiers. It reads harness logs locally to derive metadata; it does not retain prompt/reply text, source contents, screenshots, keystroke characters, window titles or full browsing URLs as routine events.
 
-:::note
-Project names and file paths can reveal what you are working on. Treat the log as private.
-:::
+New events replace file paths with keyed opaque `file:v1:` IDs before sealing. The private per-install key stays local. These IDs still reveal repeated work on the same file. Project names, timing and repository metadata can identify what you are working on; treat logs as private. Older logs may contain raw relative paths and are not rewritten automatically.
 
-## Not in the log
+Connecting an account uploads validated event metadata to the configured service for history and totals. An unconnected/local-only installation retains its log locally. WakaTime heartbeats routed through Parallax may also continue to their previous destination, such as Hackatime; see [WakaTime and Hackatime](/docs/wakatime/).
 
-- Your code.
-- The text of your prompts or of the agent's replies.
-- Window titles and web addresses.
-- Screenshots or recordings.
+## Sharing and review
 
-The tracker reads agents' own log files to get its counts. It does not copy the text into its log.
+A public profile handle is separate from publishing your projects. New project history is private until you explicitly choose sharing. Routine event bodies, precise chronological activity and audit evidence are not public profile data.
 
-## Keeping a folder out
+A review packet is a frozen snapshot of a selected project and date range. Preview the fields and intended recipient before submitting. Only its owner and explicitly authorized reviewer/program can access it while the grant is live. Grants expire after 30 days and can be revoked sooner. A reviewer verdict does not automatically mean the project or hours reached the Unified Projects DB. Revocation cannot recall a copy someone already downloaded.
 
-[`parallax exclude`](/docs/exclude-and-pause/) leaves a folder out from then on. What was recorded before stays.
+## Your controls
 
-## Where it goes
+- [`parallax pause` and `parallax exclude`](/docs/exclude-and-pause/) affect future collection. Previously recorded events remain until removed through the relevant data controls.
+- Export your account data and inspect what is stored before sharing.
+- Choose a server history horizon of 30, 90, 180 or 365 days (default 365). The server may keep at most 48 additional hours immediately before the horizon for replay context: an N+2-day raw upper bound.
+- Local logs are retained separately until manually removed; a server retention change does not erase them.
+- Account deletion removes ordinary live activity and linked evidence. Previously moderated/banned accounts can leave the disclosed minimal HCA subject/trust/staff-note record for abuse prevention; ordinary deletion does not create that exception.
+- Operator backups expire under the service's stated policy, not instantly on live deletion. Ask the operator for the actual expiry before participating.
 
-There is no Parallax server. The log stays on your disk.
+To migrate older raw-path local logs without uploading that history, use `parallax login --from-now --server URL`. This retains the local log, revokes the prior device and starts a fresh upload boundary. If revocation fails, the account/cursor stays unchanged. Already uploaded data requires separate retention/deletion controls.
 
-- **Upload:** the upload code is still in the tracker. Its default server address is the placeholder `parallax.example`.
-- **WakaTime heartbeats:** if your editor plugins are pointed at Parallax, each heartbeat is passed on to where it went before, such as Hackatime. See [WakaTime and Hackatime](/docs/wakatime/).
+## What the tracker cannot know
 
-## On a shared computer
+Presence and a consistent event chain do not prove attention, honesty, learning or productive struggle. Quiet reading, off-device work and missing capabilities can remain uncertain. Reviewers should explain reductions or requests for clarification; uncertainty is not a fraud label.
 
-On macOS and Linux, the data folder is set so that only your account can open it. On Windows it sits inside your local application data folder.
+On shared computers, use separate OS accounts and protect the data folder, local key and account token. Do not paste a real capture log or credential into a public issue. The repository's `docs/data-map.md` gives the complete field/access/retention map for operators.

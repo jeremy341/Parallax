@@ -5,7 +5,7 @@ description: "Short answers."
 
 ## Can I install it?
 
-Not with an installer yet. You can [build it from source](/docs/build-from-source/).
+You can [build it from source](/docs/build-from-source/) and use the included installation command. Use a binary download only when its release, signature and operator are verified; the default example domain is not a service.
 
 ## Is it free?
 
@@ -25,7 +25,7 @@ No. In `credit_v8` an agent turn never adds time, and the report shows "Agent ru
 
 ## Where does my data go?
 
-There is no Parallax server, so the log stays on your disk. If your editor sends WakaTime heartbeats through Parallax, they are passed on to where they went before. See [Privacy](/docs/privacy/).
+The tracker keeps a local event log. Connecting an account uploads typed timing/project metadata to its configured central service. Review packets and public project sharing are separate choices. If your editor sends WakaTime heartbeats through Parallax, they are passed on to their earlier destination. See [Privacy](/docs/privacy/).
 
 ## Is this a Hack Club product?
 

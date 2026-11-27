@@ -14,7 +14,7 @@ cd Parallax
 docker compose -f deploy/compose.dev.yml up -d --wait
 export DATABASE_URL=postgres://parallax:parallax_local_only@127.0.0.1:55432/parallax
 export PARALLAX_AUTH=mock
-export PUBLIC_URL=http://localhost:8787
+export PUBLIC_URL=http://localhost:4321
 cd parallax-kairos
 cargo run --locked -p parallax-server -- migrate
 cargo run --locked -p parallax-server -- serve
@@ -28,7 +28,7 @@ Build the desktop client from the active workspace:
 cd parallax-kairos
 cargo build --locked --release -p parallax-cli -p parallax-agent
 ./target/release/parallax --version
-./target/release/parallax login --server http://localhost:8787
+./target/release/parallax login --server http://localhost:4321
 ```
 
 Read the [installation guide](site/src/content/docs/docs/install.md) before installing: installation can change startup, PATH and editor integration. There is no verified public production URL or supported binary release recorded here; `parallax.example` is a placeholder, not a download service.
