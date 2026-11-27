@@ -12,12 +12,12 @@ async fn busy_user(app: &TestApp, b: &mut Browser<'_>, name: &str, email: &str) 
     let t = now();
     let mut chain = Chain::default();
     chain.push(t - 4000.0, None, Kind::Backends { focus: "x11".into(), idle: "xprintidle".into() });
-    chain.prompt(t - 3900.0, Some("ada/site"), "claude-code");
-    chain.prompt(t - 3800.0, Some("ada/site"), "claude-code");
-    chain.prompt(t - 3700.0, Some("ada/secret"), "codex");
-    chain.reply(t - 3650.0, Some("ada/secret"), "codex");
-    chain.editing("ada/site", t - 3600.0, t - 2400.0);
-    chain.editing("ada/secret", t - 2300.0, t - 1800.0);
+    chain.prompt(t - 3900.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), "claude-code");
+    chain.prompt(t - 3800.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), "claude-code");
+    chain.prompt(t - 3700.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000011"), "codex");
+    chain.reply(t - 3650.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000011"), "codex");
+    chain.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000012", t - 3600.0, t - 2400.0);
+    chain.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000011", t - 2300.0, t - 1800.0);
     assert_eq!(upload(app, &token, chain.take()).await.status, StatusCode::OK);
     let uid = user_id(app, &name.split(' ').next().unwrap().to_lowercase()).await;
     uid
@@ -78,7 +78,7 @@ async fn the_dashboard_shows_devices_tools_and_time() {
     let page = b.get("/me").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
     assert!(!page.body.contains("Set up your first computer"));
-    for text in ["ada-laptop", "Linux", "v9.9.9", "Disconnect", "Online", "Claude Code", "Codex", "2 prompts", "ada/site", "ada/secret"] {
+    for text in ["ada-laptop", "Linux", "v9.9.9", "Disconnect", "Online", "Claude Code", "Codex", "2 prompts", "project:v1:0000000000000000000000000000000000000000000000000000000000000012", "project:v1:0000000000000000000000000000000000000000000000000000000000000011"] {
         assert!(page.body.contains(text), "missing {text:?}");
     }
     assert!(!page.body.contains("xprintidle") && !page.body.contains("can't tell"), "working backends show nothing");
@@ -101,23 +101,23 @@ async fn profiles_show_only_what_the_owner_allows() {
     assert_eq!(initially_private.status, StatusCode::OK);
     assert!(initially_private.body.contains("@ada"));
     assert!(initially_private.body.contains("not chosen any public projects"));
-    assert!(!initially_private.body.contains("ada/site") && !initially_private.body.contains("ada/secret"));
+    assert!(!initially_private.body.contains("project:v1:0000000000000000000000000000000000000000000000000000000000000012") && !initially_private.body.contains("project:v1:0000000000000000000000000000000000000000000000000000000000000011"));
 
     let settings = ada.get("/settings").await;
-    let shared = ada.post("/settings/projects", &[("csrf", &settings.csrf()), ("project", "ada/site"), ("hidden", "0")]).await;
+    let shared = ada.post("/settings/projects", &[("csrf", &settings.csrf()), ("project", "project:v1:0000000000000000000000000000000000000000000000000000000000000012"), ("hidden", "0")]).await;
     assert_eq!(shared.status, StatusCode::SEE_OTHER);
     let page = visitor.get("/@ada").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
-    for text in ["@ada", "Shared project totals", "ada/site"] {
+    for text in ["@ada", "Shared project totals", "project:v1:0000000000000000000000000000000000000000000000000000000000000012"] {
         assert!(page.body.contains(text), "missing {text:?}");
     }
-    for private_detail in ["ada/secret", "Private projects", "Member since", "Streak", "This week", "AI tools", "Claude Code", "Codex", "Ada Lovelace", "Ada has tracked", "Agents ran"] {
+    for private_detail in ["project:v1:0000000000000000000000000000000000000000000000000000000000000011", "Private projects", "Member since", "Streak", "This week", "AI tools", "Claude Code", "Codex", "Ada Lovelace", "Ada has tracked", "Agents ran"] {
         assert!(!page.body.contains(private_detail), "public profile exposed {private_detail:?}");
     }
     strict(&page);
 
     let own = ada.get("/@ada").await;
-    assert!(own.body.contains("ada/secret"));
+    assert!(own.body.contains("project:v1:0000000000000000000000000000000000000000000000000000000000000011"));
 
     app.exec("UPDATE users SET show_ai_tools = false").await;
     let page = visitor.get("/@ada").await;
@@ -141,11 +141,11 @@ async fn member(app: &TestApp, name: &str, public: bool, trust: &str, secs: f64)
         .unwrap()
         .get(0);
     // A public account alone does not publish project activity.
-    c.execute("INSERT INTO projects (user_id, id, hidden, first_seen, last_seen) VALUES ($1, 'o/p', false, 0, 0)", &[&id]).await.unwrap();
+    c.execute("INSERT INTO projects (user_id, id, hidden, first_seen, last_seen) VALUES ($1, 'project:v1:000000000000000000000000000000000000000000000000000000000000001e', false, 0, 0)", &[&id]).await.unwrap();
     let today = Utc::now().date_naive();
     for ago in 0..3u64 {
         let d = today.checked_sub_days(Days::new(ago)).unwrap();
-        c.execute("INSERT INTO user_days (user_id, day, project, class, seconds) VALUES ($1, $2, 'o/p', 'typing', $3)", &[&id, &d, &secs])
+        c.execute("INSERT INTO user_days (user_id, day, project, class, seconds) VALUES ($1, $2, 'project:v1:000000000000000000000000000000000000000000000000000000000000001e', 'typing', $3)", &[&id, &d, &secs])
             .await
             .unwrap();
     }
@@ -248,7 +248,7 @@ async fn the_browser_sets_the_timezone_once_and_settings_win() {
     let token = b.pair("laptop").await;
     let mut chain = Chain::default();
     let late = 1_773_014_400.0 - 1800.0;
-    chain.editing("ada/site", late, late + 1200.0);
+    chain.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000012", late, late + 1200.0);
     assert_eq!(upload(&app, &token, chain.take()).await.status, StatusCode::OK);
     let uid = user_id(&app, "ada").await;
     let day = "SELECT count(*) FROM user_days WHERE user_id = $1 AND day = '2026-03-09'";

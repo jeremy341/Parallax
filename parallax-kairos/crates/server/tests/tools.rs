@@ -29,15 +29,15 @@ async fn prompts_roll_up_per_tool_and_local_day_across_devices() {
     let desktop = b.pair("desktop").await;
 
     let mut a = Chain::default();
-    a.prompt(D + 3600.0, Some("ada/site"), "codex");
-    a.prompt(D + 86340.0, Some("ada/site"), "claude-code");
+    a.prompt(D + 3600.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), "codex");
+    a.prompt(D + 86340.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), "claude-code");
     assert_eq!(upload(&app, &laptop, a.take()).await.status, StatusCode::OK);
 
     let mut d = Chain::default();
-    d.prompt(D + 7200.0, Some("ada/site"), "claude-code");
-    d.prompt(D + 7300.0, Some("ada/site"), "Not A Tool");
+    d.prompt(D + 7200.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), "claude-code");
+    d.prompt(D + 7300.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), "Not A Tool");
     d.prompt(D + 7400.0, None, "x".repeat(40).as_str());
-    d.prompt(D + 86460.0, Some("ada/site"), "claude-code");
+    d.prompt(D + 86460.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), "claude-code");
     assert_eq!(upload(&app, &desktop, d.take()).await.status, StatusCode::OK);
 
     assert_eq!(
@@ -96,9 +96,9 @@ async fn rebuild_restores_spans_and_rollups_from_events() {
     let uid = user_id(&app, "ada").await;
     let laptop = b.pair("laptop").await;
     let mut a = Chain::default();
-    a.prompt(D + 3600.0, Some("ada/site"), "codex");
-    a.reply(D + 3700.0, Some("ada/site"), "codex");
-    a.editing("ada/site", D + 4000.0, D + 4600.0);
+    a.prompt(D + 3600.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), "codex");
+    a.reply(D + 3700.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), "codex");
+    a.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000012", D + 4000.0, D + 4600.0);
     assert_eq!(upload(&app, &laptop, a.take()).await.status, StatusCode::OK);
 
     let before = tools(&app, uid).await;
@@ -122,7 +122,7 @@ async fn users_stored_under_an_older_credit_revision_are_rebuilt_once() {
     let uid = user_id(&app, "ada").await;
     let laptop = b.pair("laptop").await;
     let mut a = Chain::default();
-    a.editing("ada/site", D + 4000.0, D + 4600.0);
+    a.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000012", D + 4000.0, D + 4600.0);
     assert_eq!(upload(&app, &laptop, a.take()).await.status, StatusCode::OK);
     let mut other = app.browser();
     other.sign_in("Bea Hacker", "bea@example.com").await;

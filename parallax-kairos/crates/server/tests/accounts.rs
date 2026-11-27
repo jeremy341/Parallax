@@ -19,7 +19,7 @@ async fn editor_key(b: &mut Browser<'_>) -> String {
 }
 
 async fn heartbeat(app: &TestApp, key: &str, time: f64) -> StatusCode {
-    post_heartbeat(app, key, json!({ "time": time, "entity": "/home/ada/acme/main.rs", "project": "acme", "language": "Rust" })).await
+    post_heartbeat(app, key, json!({ "time": time, "entity": common::file_id("/home/ada/acme/main.rs"), "project": common::project_id("acme"), "language": "Rust" })).await
 }
 
 async fn post_heartbeat(app: &TestApp, key: &str, body: Value) -> StatusCode {
@@ -38,14 +38,14 @@ async fn fill(app: &TestApp, b: &mut Browser<'_>) -> (String, String) {
     let token = b.pair("laptop").await;
     let mut chain = Chain::default();
     let t0 = 1_773_000_000.0;
-    chain.editing("acme/app", t0, t0 + 600.0);
+    chain.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000004", t0, t0 + 600.0);
     chain.push(
         t0 + 610.0,
-        Some("acme/app"),
+        Some("project:v1:0000000000000000000000000000000000000000000000000000000000000004"),
         Kind::Commit { sha: "abc1234".into(), files: 2, added: 10, removed: 1, authored: None, committed: None, via: None, changes: vec![], replaces: None },
     );
-    chain.push(t0 + 620.0, Some("acme/app"), Kind::AgentStart { session: "s1".into() });
-    chain.push(t0 + 900.0, Some("acme/app"), Kind::ReplyDone { session: "s1".into(), reply_words: 40, tools: 3, files_changed: 1, model: None });
+    chain.push(t0 + 620.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000004"), Kind::AgentStart { session: "s1".into() });
+    chain.push(t0 + 900.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000004"), Kind::ReplyDone { session: "s1".into(), reply_words: 40, tools: 3, files_changed: 1, model: None });
     let res = upload(app, &token, chain.take()).await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
     let key = editor_key(b).await;
@@ -78,9 +78,9 @@ async fn heartbeats_made_from_agent_logs_are_answered_and_not_kept() {
     b.sign_in("Ada Lovelace", "ada@example.com").await;
     let key = editor_key(&mut b).await;
     let agent =
-        json!({ "time": 1_773_000_000.0, "entity": "Claude 0505d47f", "type": "app", "category": "ai coding", "project": "acme", "ai_session": "0505d47f" });
+        json!({ "time": 1_773_000_000.0, "entity": common::file_id("Claude 0505d47f"), "type": "app", "category": "ai coding", "project": common::project_id("acme"), "ai_session": "0505d47f" });
     assert_eq!(post_heartbeat(&app, &key, agent).await, StatusCode::CREATED);
-    let beside = json!({ "time": 1_773_000_030.0, "entity": "/home/ada/acme/lib.rs", "type": "file", "category": "ai coding", "project": "acme" });
+    let beside = json!({ "time": 1_773_000_030.0, "entity": common::file_id("/home/ada/acme/lib.rs"), "type": "file", "category": "ai coding", "project": common::project_id("acme") });
     assert_eq!(post_heartbeat(&app, &key, beside).await, StatusCode::CREATED);
     assert_eq!(heartbeat(&app, &key, 1_773_000_060.0).await, StatusCode::CREATED);
     let uid = user_id(&app, "ada").await;
@@ -275,5 +275,23 @@ async fn grant_sets_roles_and_audits() {
     assert_eq!(rows[1].get::<_, Option<i64>>(2), Some(bea_id));
     assert_eq!(rows[1].get::<_, Value>(3)["to"], "reviewer");
     assert_eq!(app.count("SELECT count(*) FROM audit_log WHERE action = 'admin.view' AND actor_id = $1", ada_id).await, 1);
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn raw_project_file_branch_and_content_are_rejected_by_direct_heartbeat_ingress() {
+    let app = TestApp::new().await;
+    let mut owner = app.browser();
+    owner.sign_in("Ada Lovelace", "ada@example.com").await;
+    let key = editor_key(&mut owner).await;
+    let valid = json!({ "time":parallax_server::util::now()-60.0, "entity":common::file_id("private-file.rs"), "project":common::project_id("private-project"), "language":"Rust" });
+    for (field, value) in [("entity", "PRIVATE_FILE.rs"), ("project", "PRIVATE_PROJECT"), ("branch", "PRIVATE_BRANCH"), ("source", "PRIVATE_CONTENT")] {
+        let mut body = valid.clone();
+        body[field] = json!(value);
+        assert_eq!(post_heartbeat(&app, &key, body).await, StatusCode::BAD_REQUEST, "{field}");
+    }
+    let uid = user_id(&app, "ada").await;
+    assert_eq!(app.count("SELECT count(*) FROM heartbeats WHERE user_id=$1",uid).await,0);
+    assert_eq!(post_heartbeat(&app,&key,valid).await,StatusCode::CREATED);
     app.finish().await;
 }

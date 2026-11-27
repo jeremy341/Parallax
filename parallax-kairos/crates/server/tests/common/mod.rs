@@ -334,7 +334,14 @@ fn fixture_ids() -> &'static parallax_core::privacy::FileIds {
 pub fn file_id(path: &str) -> String {
     fixture_ids().identify(path)
 }
+mod project_fixtures;
+pub fn project_id(name: &str) -> String {
+    project_fixtures::PROJECT_IDS.iter().find(|(label, _)| *label == name)
+        .map(|(_, id)| (*id).to_string()).unwrap_or_else(|| fixture_ids().project_id(name))
+}
 pub fn protect_fixture(event: &mut Event) {
+    event.project = event.project.as_deref().map(project_id);
+    if let Kind::ProjectAlias { from } = &mut event.kind { *from = project_id(from); }
     fixture_ids().protect(event);
 }
 

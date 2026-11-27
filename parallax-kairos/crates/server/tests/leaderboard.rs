@@ -21,9 +21,9 @@ async fn day(app: &TestApp, user_id: i64, days_ago: u64, class: &str, seconds: f
     let d = today.checked_sub_days(Days::new(days_ago)).unwrap();
     let c = app.st.pool.get().await.unwrap();
     // This fixture deliberately publishes a project; recording defaults remain private.
-    c.execute("INSERT INTO projects (user_id, id, hidden, first_seen, last_seen) VALUES ($1, 'o/p', false, 0, 0) ON CONFLICT DO NOTHING", &[&user_id]).await.unwrap();
+    c.execute("INSERT INTO projects (user_id, id, hidden, first_seen, last_seen) VALUES ($1, 'project:v1:000000000000000000000000000000000000000000000000000000000000001e', false, 0, 0) ON CONFLICT DO NOTHING", &[&user_id]).await.unwrap();
     c.execute(
-        "INSERT INTO user_days (user_id, day, project, class, seconds) VALUES ($1, $2, 'o/p', $3, $4)",
+        "INSERT INTO user_days (user_id, day, project, class, seconds) VALUES ($1, $2, 'project:v1:000000000000000000000000000000000000000000000000000000000000001e', $3, $4)",
         &[&user_id, &d, &class, &seconds],
     )
     .await

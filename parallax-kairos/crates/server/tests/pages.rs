@@ -75,7 +75,7 @@ fn commit(sha: &str, via: Option<Via>, committed: Option<i64>, changes: Vec<File
 }
 
 fn edit(c: &mut Chain, ts: f64, harness: &str, path: &str, added: u32, removed: u32) {
-    c.push_from(ts, Some("ada/site"), harness, Kind::AgentEdit { session: "s1".into(), path: path.into(), added, removed });
+    c.push_from(ts, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), harness, Kind::AgentEdit { session: "s1".into(), path: path.into(), added, removed });
 }
 
 fn agent_run(c: &mut Chain, start: f64, end: f64, project: &str, harness: &str) {
@@ -95,52 +95,52 @@ fn beat(c: &mut Chain, ts: f64, at: f64, path: &str) {
         ai_lines: None,
         human_lines: None,
     };
-    c.push(ts, Some("ada/site"), kind);
+    c.push(ts, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), kind);
 }
 
 async fn june(app: &TestApp, ada: &mut Browser<'_>) {
     let laptop = ada.pair("ada-laptop").await;
     let mut c = Chain::default();
     c.push(local(0.0, 9.0, 0.0), None, Kind::Backends { focus: "x11".into(), idle: "xprintidle".into() });
-    agent_run(&mut c, local(0.0, 9.0, 30.0), local(0.0, 9.0, 50.0), "ada/site", "claude-code");
-    c.editing("ada/site", local(0.0, 10.0, 0.0), local(0.0, 11.0, 0.0));
+    agent_run(&mut c, local(0.0, 9.0, 30.0), local(0.0, 9.0, 50.0), "project:v1:0000000000000000000000000000000000000000000000000000000000000012", "claude-code");
+    c.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000012", local(0.0, 10.0, 0.0), local(0.0, 11.0, 0.0));
     edit(&mut c, local(0.0, 10.0, 30.0), "claude-code", "src/main.rs", 12, 3);
     edit(&mut c, local(0.0, 10.0, 40.0), "codex", "src/lib.rs", 4, 0);
     let hour = 3600;
     let at = local(0.0, 11.0, 5.0);
-    c.push(at, Some("ada/site"), commit(SHA_A, Some(Via::Commit), Some(at as i64), files(&[("src/main.rs", 30, 1), ("Cargo.lock", 10, 1)])));
-    c.push(at + 60.0, Some("ada/site"), commit(SHA_B, Some(Via::Commit), Some(at as i64 - 2 * hour), files(&[("src/lib.rs", 10, 1)])));
-    c.push(at + 120.0, Some("ada/site"), commit(&"c".repeat(40), Some(Via::Amend), Some(at as i64 + 120), files(&[("src/main.rs", 5, 5)])));
-    c.push(at + 180.0, Some("ada/site"), commit(&"d".repeat(40), Some(Via::Arrived), Some(at as i64 - 5 * 86_400), files(&[])));
-    c.push(at + 240.0, Some("ada/site"), commit(&"e".repeat(40), Some(Via::CherryPick), Some(at as i64 + 240), files(&[("a.rs", 2, 0)])));
-    c.push(at + 300.0, Some("ada/site"), commit(&"f".repeat(40), Some(Via::Revert), Some(at as i64 + 300), files(&[("b.rs", 0, 2)])));
-    c.push(at + 360.0, Some("ada/site"), commit(&"1".repeat(40), Some(Via::Rebase), Some(at as i64 + 360 - 2 * hour), files(&[])));
+    c.push(at, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), commit(SHA_A, Some(Via::Commit), Some(at as i64), files(&[("src/main.rs", 30, 1), ("Cargo.lock", 10, 1)])));
+    c.push(at + 60.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), commit(SHA_B, Some(Via::Commit), Some(at as i64 - 2 * hour), files(&[("src/lib.rs", 10, 1)])));
+    c.push(at + 120.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), commit(&"c".repeat(40), Some(Via::Amend), Some(at as i64 + 120), files(&[("src/main.rs", 5, 5)])));
+    c.push(at + 180.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), commit(&"d".repeat(40), Some(Via::Arrived), Some(at as i64 - 5 * 86_400), files(&[])));
+    c.push(at + 240.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), commit(&"e".repeat(40), Some(Via::CherryPick), Some(at as i64 + 240), files(&[("a.rs", 2, 0)])));
+    c.push(at + 300.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), commit(&"f".repeat(40), Some(Via::Revert), Some(at as i64 + 300), files(&[("b.rs", 0, 2)])));
+    c.push(at + 360.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), commit(&"1".repeat(40), Some(Via::Rebase), Some(at as i64 + 360 - 2 * hour), files(&[])));
     let many: Vec<(String, u32, u32)> = (0..55).map(|i| (format!("src/mod{i}.rs"), 3, 1)).collect();
     let many: Vec<(&str, u32, u32)> = many.iter().map(|(p, a, r)| (p.as_str(), *a, *r)).collect();
     let mut big = commit(&"2".repeat(40), Some(Via::Commit), None, files(&many));
     if let Kind::Commit { files, .. } = &mut big {
         *files = 75;
     }
-    c.push(at + 420.0, Some("ada/site"), big);
+    c.push(at + 420.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), big);
     let wide: Vec<(String, u32, u32)> = (0..51).map(|i| (format!("src/part{i}.rs"), 1, 0)).collect();
     let wide: Vec<(&str, u32, u32)> = wide.iter().map(|(p, a, r)| (p.as_str(), *a, *r)).collect();
-    c.push(at + 450.0, Some("ada/site"), commit(&"4".repeat(40), Some(Via::Commit), None, files(&wide)));
-    c.push(at + 480.0, Some("ada/gone"), commit(&"5".repeat(40), Some(Via::Commit), None, files(&[("lib.rs", 4, 0)])));
-    c.push(at + 490.0, Some("ada/site"), Kind::AgentEdit { session: "s9".into(), path: "src/z.rs".into(), added: 5, removed: 0 });
-    c.push(at + 495.0, Some("ada/site"), commit(&"8".repeat(40), Some(Via::Commit), None, files(&[("src/z.rs", 5, 0)])));
-    c.push_from(at + 500.0, Some("ada/site"), "claude-code", Kind::AgentCommit { session: "s1".into(), sha: None });
-    c.push(at + 505.0, Some("ada/site"), commit(&"3".repeat(40), Some(Via::Commit), None, files(&[("src/main.rs", 2, 2)])));
-    c.editing("ada/other", local(0.0, 14.0, 0.0), local(0.0, 14.0, 30.0));
-    agent_run(&mut c, local(0.0, 14.0, 40.0), local(0.0, 14.0, 55.0), "ada/other", "codex");
+    c.push(at + 450.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), commit(&"4".repeat(40), Some(Via::Commit), None, files(&wide)));
+    c.push(at + 480.0, Some("project:v1:000000000000000000000000000000000000000000000000000000000000000c"), commit(&"5".repeat(40), Some(Via::Commit), None, files(&[("lib.rs", 4, 0)])));
+    c.push(at + 490.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), Kind::AgentEdit { session: "s9".into(), path: "src/z.rs".into(), added: 5, removed: 0 });
+    c.push(at + 495.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), commit(&"8".repeat(40), Some(Via::Commit), None, files(&[("src/z.rs", 5, 0)])));
+    c.push_from(at + 500.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), "claude-code", Kind::AgentCommit { session: "s1".into(), sha: None });
+    c.push(at + 505.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), commit(&"3".repeat(40), Some(Via::Commit), None, files(&[("src/main.rs", 2, 2)])));
+    c.editing("project:v1:000000000000000000000000000000000000000000000000000000000000000f", local(0.0, 14.0, 0.0), local(0.0, 14.0, 30.0));
+    agent_run(&mut c, local(0.0, 14.0, 40.0), local(0.0, 14.0, 55.0), "project:v1:000000000000000000000000000000000000000000000000000000000000000f", "codex");
     c.push(local(0.0, 16.0, 0.0), None, Kind::Focus { class: Class::Editor });
     for i in 1..=10 {
         c.push(local(0.0, 16.0, i as f64), None, Kind::Present { input: None });
     }
-    c.editing("ada/site", local(1.0, 6.0, 0.0), local(1.0, 19.5, 0.0));
-    c.push_from(local(2.0, 12.0, 0.0), Some("ada/site"), "claude-code", Kind::AgentStart { session: "s2".into() });
+    c.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000012", local(1.0, 6.0, 0.0), local(1.0, 19.5, 0.0));
+    c.push_from(local(2.0, 12.0, 0.0), Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), "claude-code", Kind::AgentStart { session: "s2".into() });
     c.push_from(
         local(2.0, 12.0, 20.0),
-        Some("ada/site"),
+        Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"),
         "claude-code",
         Kind::ReplyDone { session: "s2".into(), reply_words: 40, tools: 3, files_changed: 1, model: None },
     );
@@ -152,7 +152,7 @@ async fn june(app: &TestApp, ada: &mut Browser<'_>) {
     let desktop = ada.pair("ada-desktop").await;
     let mut c = Chain::default();
     c.push(local(1.0, 8.0, 0.0), None, Kind::Backends { focus: "none".into(), idle: "none".into() });
-    c.editing("ada/site", local(1.0, 9.0, 0.0), local(1.0, 9.0, 20.0));
+    c.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000012", local(1.0, 9.0, 0.0), local(1.0, 9.0, 20.0));
     assert_eq!(upload(app, &desktop, c.take()).await.status, StatusCode::OK);
 }
 
@@ -163,33 +163,33 @@ async fn recent(app: &TestApp, ada: &mut Browser<'_>) {
     let base = (t / DAY).floor() * DAY;
     let day = |ago: f64, h: f64| base - ago * DAY + h * 3600.0;
     let mut c = Chain::default();
-    c.editing("ai-tracking", day(5.0, 10.0), day(5.0, 11.0));
-    c.push(day(4.0, 9.0), Some("example/parallax"), Kind::ProjectAlias { from: "ai-tracking".into() });
+    c.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000014", day(5.0, 10.0), day(5.0, 11.0));
+    c.push(day(4.0, 9.0), Some("project:v1:0000000000000000000000000000000000000000000000000000000000000019"), Kind::ProjectAlias { from: "project:v1:0000000000000000000000000000000000000000000000000000000000000014".into() });
     for (ago, mins) in [(4.0, 90.0), (3.0, 45.0), (2.0, 120.0), (1.0, 60.0)] {
-        c.editing("example/parallax", day(ago, 10.0), day(ago, 10.0) + mins * 60.0);
-        agent_run(&mut c, day(ago, 12.5), day(ago, 12.5) + 900.0, "example/parallax", if ago > 2.0 { "claude-code" } else { "codex" });
+        c.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000019", day(ago, 10.0), day(ago, 10.0) + mins * 60.0);
+        agent_run(&mut c, day(ago, 12.5), day(ago, 12.5) + 900.0, "project:v1:0000000000000000000000000000000000000000000000000000000000000019", if ago > 2.0 { "claude-code" } else { "codex" });
         let seen = day(ago, 13.0);
         c.push(
             seen,
-            Some("example/parallax"),
+            Some("project:v1:0000000000000000000000000000000000000000000000000000000000000019"),
             commit(&format!("{:x}{}", ago as u32 + 1, "a".repeat(39)), Some(Via::Commit), Some(seen as i64), files(&[("src/main.rs", 8, 2)])),
         );
         beat(&mut c, day(ago, 14.0), day(ago, 10.0) + 600.0, "src/main.rs");
         beat(&mut c, day(ago, 14.0) + 1.0, day(ago, 10.0) + 660.0, "src/lib.rs");
         match ago as u32 {
-            3 => c.editing("ada/other", day(ago, 16.0), day(ago, 16.25)),
+            3 => c.editing("project:v1:000000000000000000000000000000000000000000000000000000000000000f", day(ago, 16.0), day(ago, 16.25)),
             2 => {
-                c.editing("ada/site", day(ago, 15.0), day(ago, 15.5));
-                c.editing("ada/old", day(ago, 16.0), day(ago, 16.5));
+                c.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000012", day(ago, 15.0), day(ago, 15.5));
+                c.editing("project:v1:000000000000000000000000000000000000000000000000000000000000000e", day(ago, 16.0), day(ago, 16.5));
             }
             1 => {
-                c.editing("scratch", day(ago, 17.0), day(ago, 17.5));
+                c.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000020", day(ago, 17.0), day(ago, 17.5));
                 c.push(
                     day(ago, 17.6),
-                    Some("scratch"),
+                    Some("project:v1:0000000000000000000000000000000000000000000000000000000000000020"),
                     commit(&"6".repeat(40), Some(Via::Commit), Some(day(ago, 17.6) as i64), files(&[("a.txt", 3, 0), ("b.txt", 1, 1)])),
                 );
-                c.push(day(ago, 17.7), Some("scratch"), commit(&"7".repeat(40), Some(Via::Commit), Some(day(ago, 17.7) as i64), files(&[("a.txt", 1, 0)])));
+                c.push(day(ago, 17.7), Some("project:v1:0000000000000000000000000000000000000000000000000000000000000020"), commit(&"7".repeat(40), Some(Via::Commit), Some(day(ago, 17.7) as i64), files(&[("a.txt", 1, 0)])));
                 c.push(day(ago, 18.0), None, Kind::Focus { class: Class::Editor });
                 for i in 1..=10 {
                     c.push(day(ago, 18.0) + 60.0 * i as f64, None, Kind::Present { input: None });
@@ -199,9 +199,9 @@ async fn recent(app: &TestApp, ada: &mut Browser<'_>) {
         }
     }
     if t - base > 1600.0 {
-        c.prompt(base + 20.0, Some("ada/site"), "claude-code");
-        c.prompt(base + 30.0, Some("ada/site"), "cursor");
-        c.editing("ada/site", base + 60.0, base + 1500.0);
+        c.prompt(base + 20.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), "claude-code");
+        c.prompt(base + 30.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), "cursor");
+        c.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000012", base + 60.0, base + 1500.0);
     }
     assert_eq!(upload(app, &laptop, c.take()).await.status, StatusCode::OK);
 }
@@ -226,7 +226,7 @@ async fn others(app: &TestApp) {
         for ago in 0..4u64 {
             let d = today.checked_sub_days(Days::new(ago)).unwrap();
             for (class, secs) in [("typing", mins * 20.0), ("editing", mins * 40.0), ("agent", mins * 30.0)] {
-                c.execute("INSERT INTO user_days (user_id, day, project, class, seconds) VALUES ($1, $2, 'o/p', $3, $4)", &[&id, &d, &class, &secs])
+                c.execute("INSERT INTO user_days (user_id, day, project, class, seconds) VALUES ($1, $2, 'project:v1:000000000000000000000000000000000000000000000000000000000000001e', $3, $4)", &[&id, &d, &class, &secs])
                     .await
                     .unwrap();
             }
@@ -245,13 +245,13 @@ async fn bulk(app: &TestApp) {
     }
     for i in 0..320 {
         let start = local(1.0, 1.0, 0.0) + 120.0 * i as f64;
-        c.editing(if i % 2 == 0 { "bulk/r0" } else { "bulk/r1" }, start, start + 60.0);
+        c.editing(if i % 2 == 0 { "project:v1:0000000000000000000000000000000000000000000000000000000000000016" } else { "project:v1:0000000000000000000000000000000000000000000000000000000000000017" }, start, start + 60.0);
     }
-    c.editing("bulk/quiet", local(1.0, 14.0, 0.0), local(1.0, 19.5, 0.0));
+    c.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000015", local(1.0, 14.0, 0.0), local(1.0, 19.5, 0.0));
     assert_eq!(upload(app, &token, c.take()).await.status, StatusCode::OK);
     for day in 2..16 {
         let day = day as f64;
-        c.editing("bulk/r0", local(day, 10.0, 0.0), local(day, 10.0, 10.0));
+        c.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000016", local(day, 10.0, 0.0), local(day, 10.0, 10.0));
         assert_eq!(upload(app, &token, c.take()).await.status, StatusCode::OK);
     }
 }
@@ -377,7 +377,7 @@ async fn a_busy_server_renders_its_pages() {
     recent(&app, &mut ada).await;
     others(&app).await;
     bulk(&app).await;
-    app.exec("UPDATE projects SET hidden = (id = 'ada/other')").await;
+    app.exec("UPDATE projects SET hidden = (id = 'project:v1:000000000000000000000000000000000000000000000000000000000000000f')").await;
     app.exec("UPDATE devices SET last_seen_at = now() - interval '3 days' WHERE name = 'ada-desktop'").await;
     ada.pair("ada-old").await;
     app.exec("UPDATE devices SET client_version = NULL WHERE name = 'ada-old'").await;
@@ -397,16 +397,16 @@ async fn a_busy_server_renders_its_pages() {
     shots.ok("profile-own", &ada.get("/@ada").await);
     app.exec("UPDATE users SET show_ai_tools = false WHERE username = 'dan'").await;
     shots.ok("profile-plain", &visitor.get("/@dan").await);
-    shots.ok("project", &visitor.get("/@ada/p/example/parallax").await);
-    shots.ok("project-own", &ada.get("/@ada/p/example/parallax").await);
-    shots.ok("project-no-repo", &ada.get("/@ada/p/scratch").await);
-    shots.ok("project-hidden", &ada.get("/@ada/p/ada/other").await);
-    shots.page("project-hidden-visitor", StatusCode::NOT_FOUND, &visitor.get("/@ada/p/ada/other").await);
+    shots.ok("project", &visitor.get("/@ada/p/project%3Av1%3A0000000000000000000000000000000000000000000000000000000000000019").await);
+    shots.ok("project-own", &ada.get("/@ada/p/project%3Av1%3A0000000000000000000000000000000000000000000000000000000000000019").await);
+    shots.ok("project-no-repo", &ada.get("/@ada/p/project%3Av1%3A0000000000000000000000000000000000000000000000000000000000000020").await);
+    shots.ok("project-hidden", &ada.get("/@ada/p/project%3Av1%3A000000000000000000000000000000000000000000000000000000000000000f").await);
+    shots.page("project-hidden-visitor", StatusCode::NOT_FOUND, &visitor.get("/@ada/p/project%3Av1%3A000000000000000000000000000000000000000000000000000000000000000f").await);
     app.exec("UPDATE users SET show_ai_tools = false WHERE username = 'ada'").await;
     shots.ok("profile-no-tools", &visitor.get("/@ada").await);
-    shots.ok("project-no-tools", &visitor.get("/@ada/p/example/parallax").await);
+    shots.ok("project-no-tools", &visitor.get("/@ada/p/project%3Av1%3A0000000000000000000000000000000000000000000000000000000000000019").await);
     app.exec("UPDATE users SET is_public = false WHERE username = 'ada'").await;
-    shots.ok("project-own-private", &ada.get("/@ada/p/example/parallax").await);
+    shots.ok("project-own-private", &ada.get("/@ada/p/project%3Av1%3A0000000000000000000000000000000000000000000000000000000000000019").await);
     shots.page("profile-private", StatusCode::NOT_FOUND, &visitor.get("/@ada").await);
     shots.ok("extension-private-profile", &ada.get("/extension").await);
     app.exec("UPDATE users SET is_public = true, show_ai_tools = true WHERE username = 'ada'").await;
@@ -419,11 +419,11 @@ async fn a_busy_server_renders_its_pages() {
 
     let csrf = ada.csrf().await;
     shots.ok("settings-saved", &ada.get("/settings?done=profile").await);
-    shots.ok("settings-merged", &ada.post("/settings/projects/merge", &[("csrf", &csrf), ("from", "ada/old"), ("into", "ada/site")]).await);
+    shots.ok("settings-merged", &ada.post("/settings/projects/merge", &[("csrf", &csrf), ("from", "project:v1:000000000000000000000000000000000000000000000000000000000000000e"), ("into", "project:v1:0000000000000000000000000000000000000000000000000000000000000012")]).await);
     shots.page(
         "settings-merge-refused",
         StatusCode::BAD_REQUEST,
-        &ada.post("/settings/projects/merge", &[("csrf", &csrf), ("from", "ada/site"), ("into", "ada/site")]).await,
+        &ada.post("/settings/projects/merge", &[("csrf", &csrf), ("from", "project:v1:0000000000000000000000000000000000000000000000000000000000000012"), ("into", "project:v1:0000000000000000000000000000000000000000000000000000000000000012")]).await,
     );
     shots.ok("settings-new-key", &ada.post("/settings/key", &[("csrf", &csrf)]).await);
     assert_eq!(ada.post("/settings/devices/revoke", &[("csrf", &csrf), ("device_id", &old.to_string())]).await.status, StatusCode::SEE_OTHER);
@@ -435,7 +435,7 @@ async fn a_busy_server_renders_its_pages() {
     shots.ok("review-home-search", &rev.get("/review?q=b").await);
     shots.ok("review-home-search-dan", &rev.get("/review?q=dan").await);
     shots.ok("review", &rev.get(&format!("/review/@ada?{window}")).await);
-    shots.ok("review-filtered", &rev.get(&format!("/review/@ada?{window}&projects=ada/site")).await);
+    shots.ok("review-filtered", &rev.get(&format!("/review/@ada?{window}&projects=project:v1:0000000000000000000000000000000000000000000000000000000000000012")).await);
     shots.ok("review-program-window", &rev.get("/review/@ada?start_date=2026-06-02&end_date=2026-06-04").await);
     shots.ok("review-too-long", &rev.get("/review/@ada?from=2025-01-01&to=2026-06-04").await);
     shots.ok("review-recent", &rev.get("/review/@ada").await);
@@ -445,7 +445,7 @@ async fn a_busy_server_renders_its_pages() {
     shots.ok("review-private", &rev.get("/review/@cy").await);
     shots.ok("review-bulk", &rev.get("/review/@bulk?from=2026-06-02&to=2026-06-15").await);
     shots.ok("github", &rev.get(&format!("/review/@ada/github?{window}")).await);
-    shots.ok("github-filtered", &rev.get(&format!("/review/@ada/github?{window}&projects=ada/gone")).await);
+    shots.ok("github-filtered", &rev.get(&format!("/review/@ada/github?{window}&projects=project:v1:000000000000000000000000000000000000000000000000000000000000000c")).await);
     shots.ok("github-no-repos", &rev.get("/review/@dan/github").await);
     shots.ok("github-bulk", &rev.get("/review/@bulk/github?from=2026-06-02&to=2026-06-02").await);
     let rev_csrf = rev.csrf().await;

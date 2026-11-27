@@ -36,27 +36,29 @@ async fn seed(app: &TestApp) -> Browser<'_> {
     let laptop = ada.pair("ada-laptop").await;
     let mut c = Chain::default();
     c.push(local(0.0, 9.0, 0.0), None, Kind::Backends { focus: "x11".into(), idle: "xprintidle".into() });
-    c.editing("ada/site", local(0.0, 10.0, 0.0), local(0.0, 11.0, 0.0));
+    c.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000012", local(0.0, 10.0, 0.0), local(0.0, 11.0, 0.0));
     c.push(
         local(0.0, 11.0, 5.0),
-        Some("ada/site"),
+        Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"),
         Kind::Commit { sha: SHA.into(), files: 3, added: 40, removed: 2, authored: None, committed: None, via: None, changes: vec![], replaces: None },
     );
-    c.editing("ada/other", local(0.0, 14.0, 0.0), local(0.0, 14.0, 30.0));
+    c.editing("project:v1:000000000000000000000000000000000000000000000000000000000000000f", local(0.0, 14.0, 0.0), local(0.0, 14.0, 30.0));
     c.push(local(0.0, 16.0, 0.0), None, Kind::Focus { class: Class::Editor });
     for i in 1..=10 {
         c.push(local(0.0, 16.0, i as f64), None, Kind::Present { input: None });
     }
-    c.editing("ada/site", local(1.0, 23.0, 30.0), local(2.0, 0.0, 30.0));
+    c.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000012", local(1.0, 23.0, 30.0), local(2.0, 0.0, 30.0));
     assert_eq!(upload(app, &laptop, c.take()).await.status, StatusCode::OK);
 
     let desktop = ada.pair("ada-desktop").await;
     let mut c = Chain::default();
     c.push(local(1.0, 8.0, 0.0), None, Kind::Backends { focus: "none".into(), idle: "none".into() });
-    c.editing("ada/site", local(1.0, 9.0, 0.0), local(1.0, 9.0, 20.0));
+    c.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000012", local(1.0, 9.0, 0.0), local(1.0, 9.0, 20.0));
     assert_eq!(upload(app, &desktop, c.take()).await.status, StatusCode::OK);
 
-    app.exec("UPDATE projects SET hidden = true WHERE id = 'ada/other'").await;
+    app.exec("UPDATE projects SET hidden = true WHERE id = 'project:v1:000000000000000000000000000000000000000000000000000000000000000f'").await;
+    // Repository association is explicit owner metadata, separate from opaque capture.
+    app.exec("UPDATE projects SET repo_url=CASE id WHEN 'project:v1:0000000000000000000000000000000000000000000000000000000000000012' THEN 'https://github.com/ada/site' WHEN 'project:v1:000000000000000000000000000000000000000000000000000000000000000f' THEN 'https://github.com/ada/other' WHEN 'project:v1:000000000000000000000000000000000000000000000000000000000000000c' THEN 'https://github.com/ada/gone' ELSE repo_url END").await;
     ada
 }
 
@@ -159,10 +161,10 @@ async fn the_official_number_is_what_the_read_api_returns() {
     let mut seen = Vec::new();
     for q in [
         "from=2026-06-02&to=2026-06-04",
-        "from=2026-06-02&to=2026-06-04&projects=ada/site",
-        "from=2026-06-03&to=2026-06-03&projects=ada/site,ada/other",
-        "from=2026-06-02&to=2026-06-02&projects=ada/other",
-        "start_date=2026-06-01&end_date=2026-06-04&filter_by_project=ada/site",
+        "from=2026-06-02&to=2026-06-04&projects=project:v1:0000000000000000000000000000000000000000000000000000000000000012",
+        "from=2026-06-03&to=2026-06-03&projects=project:v1:0000000000000000000000000000000000000000000000000000000000000012,project:v1:000000000000000000000000000000000000000000000000000000000000000f",
+        "from=2026-06-02&to=2026-06-02&projects=project:v1:000000000000000000000000000000000000000000000000000000000000000f",
+        "start_date=2026-06-01&end_date=2026-06-04&filter_by_project=project:v1:0000000000000000000000000000000000000000000000000000000000000012",
         "start_date=2026-06-02T05:00:00Z&end_date=2026-06-03",
     ] {
         let page = rev.get(&format!("/review/@ada?{q}")).await;
@@ -171,7 +173,7 @@ async fn the_official_number_is_what_the_read_api_returns() {
         assert_eq!(total_seconds(&app, &path, &key).await, secs, "{q} via {path}");
         seen.push(secs);
     }
-    let raw = total_seconds(&app, "/api/v1/users/ada/stats?start_date=2026-06-01&end_date=2026-06-04&filter_by_project=ada/site", &key).await;
+    let raw = total_seconds(&app, "/api/v1/users/ada/stats?start_date=2026-06-01&end_date=2026-06-04&filter_by_project=project:v1:0000000000000000000000000000000000000000000000000000000000000012", &key).await;
     assert_eq!(raw, seen[4], "an owner's own parameters give the owner's number");
 
     assert!(seen[0] > seen[1] && seen[1] > seen[3], "{seen:?}");
@@ -194,12 +196,12 @@ async fn the_timeline_has_a_row_per_day_with_spans_commits_and_signals() {
     for text in [
         "<details id=\"d-2026-06-02\">",
         "Wed Jun 3",
-        "ada/other",
+        "project:v1:000000000000000000000000000000000000000000000000000000000000000f",
         "(not counted)",
         "<td>23:30:00</td>",
         "<td>24:00:00</td>",
         "<td>00:00:00</td>",
-        "title=\"abc1234 in ada",
+        "title=\"abc1234 in project:v1:0000000000000000000000000000000000000000000000000000000000000012",
         "<code>abc1234</code>",
         "+40",
         "ada-laptop",
@@ -222,9 +224,9 @@ async fn the_timeline_has_a_row_per_day_with_spans_commits_and_signals() {
     assert_eq!((*actor, *target), (Some(rev_id), Some(ada_id)));
     assert_eq!((detail["page"].as_str(), detail["from"].as_str(), detail["to"].as_str()), (Some("user"), Some("2026-06-02"), Some("2026-06-04")));
 
-    let filtered = rev.get("/review/@ada?from=2026-06-02&to=2026-06-04&projects=ada/other").await;
+    let filtered = rev.get("/review/@ada?from=2026-06-02&to=2026-06-04&projects=project:v1:000000000000000000000000000000000000000000000000000000000000000f").await;
     assert!(ok(&filtered).contains("outside the filter, not counted"));
-    assert_eq!(audit_rows(&app, "review.view").await.last().unwrap().2["projects"], serde_json::json!(["ada/other"]));
+    assert_eq!(audit_rows(&app, "review.view").await.last().unwrap().2["projects"], serde_json::json!(["project:v1:000000000000000000000000000000000000000000000000000000000000000f"]));
     app.finish().await;
 }
 
@@ -233,7 +235,7 @@ async fn public_pages_never_mention_review_or_signals() {
     let app = TestApp::new().await;
     let mut ada = seed(&app).await;
     let mut visitor = app.browser();
-    for path in ["/", "/me", "/@ada", "/@ada/p/ada/site", "/leaderboards", "/extension", "/settings"] {
+    for path in ["/", "/me", "/@ada", "/@ada/p/project%3Av1%3A0000000000000000000000000000000000000000000000000000000000000012", "/leaderboards", "/extension", "/settings"] {
         for (who, b) in [("ada", &mut ada), ("visitor", &mut visitor)] {
             let r = b.get(path).await;
             if r.status != StatusCode::OK {
@@ -380,7 +382,7 @@ async fn the_review_home_lists_the_weeks_busiest() {
     let (ada_id, bea_id) = (user_id(&app, "ada").await, user_id(&app, "bea").await);
     app.exec(&format!(
         "INSERT INTO user_days (user_id, day, project, class, seconds) VALUES
-           ({ada_id}, now()::date - 2, 'ada/site', 'editing', 3600), ({ada_id}, now()::date - 1, 'ada/site', 'agent', 1200),
+           ({ada_id}, now()::date - 2, 'project:v1:0000000000000000000000000000000000000000000000000000000000000012', 'editing', 3600), ({ada_id}, now()::date - 1, 'project:v1:0000000000000000000000000000000000000000000000000000000000000012', 'agent', 1200),
            ({bea_id}, now()::date - 1, 'bea/app', 'typing', 1800), ({bea_id}, now()::date - 30, 'bea/app', 'typing', 99999);
          UPDATE users SET is_public = false, trust = 'banned' WHERE id = {ada_id};"
     ))
@@ -423,7 +425,7 @@ async fn editor_heartbeats_from_a_device_show_as_editor_time_and_credit_nothing(
     app.exec("UPDATE users SET timezone = 'Asia/Kolkata' WHERE username = 'ada'").await;
     let laptop = ada.pair("ada-laptop").await;
     let mut c = Chain::default();
-    c.editing("ada/site", local(0.0, 10.0, 0.0), local(0.0, 10.0, 30.0));
+    c.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000012", local(0.0, 10.0, 0.0), local(0.0, 10.0, 30.0));
     assert_eq!(upload(&app, &laptop, c.take()).await.status, StatusCode::OK);
     let uid = user_id(&app, "ada").await;
     let credited = app.count("SELECT COALESCE(sum(seconds), 0)::int8 FROM user_days WHERE user_id = $1", uid).await;
@@ -432,15 +434,15 @@ async fn editor_heartbeats_from_a_device_show_as_editor_time_and_credit_nothing(
     // Hackatime counts every gap up to two minutes: four between the five and two for the gap before them.
     let t = local(0.0, 12.0, 0.0);
     for i in 0..5 {
-        c.push(t + 120.0 + 60.0 * i as f64, Some("ada/site"), beat(t + 60.0 * i as f64, Some("src/main.rs")));
+        c.push(t + 120.0 + 60.0 * i as f64, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), beat(t + 60.0 * i as f64, Some("src/main.rs")));
     }
     c.push(t + 3600.0, None, beat(t - 7200.0, None));
-    c.push(t + 3601.0, Some("ada/site"), beat(f64::MAX, Some("src/main.rs")));
-    c.push(t + 3602.0, Some("ada/site"), beat(-1.0, None));
+    c.push(t + 3601.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), beat(f64::MAX, Some("src/main.rs")));
+    c.push(t + 3602.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), beat(-1.0, None));
     assert_eq!(upload(&app, &laptop, c.take()).await.status, StatusCode::OK);
 
     assert_eq!(app.count("SELECT count(*) FROM heartbeats WHERE user_id = $1", uid).await, 6);
-    assert_eq!(app.count("SELECT count(*) FROM heartbeats WHERE user_id = $1 AND project = 'ada/site' AND editor = 'vscode'", uid).await, 5);
+    assert_eq!(app.count("SELECT count(*) FROM heartbeats WHERE user_id = $1 AND project = 'project:v1:0000000000000000000000000000000000000000000000000000000000000012' AND editor = 'vscode'", uid).await, 5);
     assert_eq!(app.count("SELECT count(*) FROM events WHERE kind = 'heartbeat' AND device_id IN (SELECT id FROM devices WHERE user_id = $1)", uid).await, 8);
     let after = app.count("SELECT COALESCE(sum(seconds), 0)::int8 FROM user_days WHERE user_id = $1", uid).await;
     assert_eq!(after, credited, "heartbeats are never credited");
@@ -514,10 +516,11 @@ async fn more_commits(app: &TestApp, ada: &mut Browser<'_>) {
         changes: vec![],
         replaces: None,
     };
-    c.push(local(0.0, 12.0, 0.0), Some("ada/site"), commit("bbbb222", 1, 10, 1));
-    c.push(local(0.0, 12.5, 0.0), Some("ada/site"), commit("cccc333", 2, 5, 5));
-    c.push(local(0.0, 13.0, 0.0), Some("ada/gone"), commit("dddd444", 1, 1, 1));
+    c.push(local(0.0, 12.0, 0.0), Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), commit("bbbb222", 1, 10, 1));
+    c.push(local(0.0, 12.5, 0.0), Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), commit("cccc333", 2, 5, 5));
+    c.push(local(0.0, 13.0, 0.0), Some("project:v1:000000000000000000000000000000000000000000000000000000000000000c"), commit("dddd444", 1, 1, 1));
     assert_eq!(upload(app, &token, c.take()).await.status, StatusCode::OK);
+    app.exec("UPDATE projects SET repo_url=CASE id WHEN 'project:v1:0000000000000000000000000000000000000000000000000000000000000012' THEN 'https://github.com/ada/site' WHEN 'project:v1:000000000000000000000000000000000000000000000000000000000000000f' THEN 'https://github.com/ada/other' WHEN 'project:v1:000000000000000000000000000000000000000000000000000000000000000c' THEN 'https://github.com/ada/gone' ELSE repo_url END").await;
 }
 
 #[tokio::test]

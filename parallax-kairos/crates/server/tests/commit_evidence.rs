@@ -48,7 +48,7 @@ fn canonical(v: &Value, out: &mut String) {
 /// Sealed the way the daemon seals its own, so values it would never write (wrong types, made-up `via`)
 /// still pass the hash check.
 fn raw_commit(events: &mut Vec<Value>, ts: f64, sha: &str, extra: Value) {
-    let mut body = json!({ "v": 1, "ts": ts, "project": "ada/site", "kind": "commit", "sha": sha, "files": 3, "added": 10, "removed": 2 });
+    let mut body = json!({ "v": 1, "ts": ts, "project": "project:v1:0000000000000000000000000000000000000000000000000000000000000012", "kind": "commit", "sha": sha, "files": 3, "added": 10, "removed": 2 });
     for (k, v) in extra.as_object().unwrap() {
         body[k] = v.clone();
     }
@@ -216,7 +216,7 @@ async fn the_review_page_tags_how_a_commit_arrived_and_lists_its_files() {
     assert!(section.contains("<span class=\"tag\">git date Jun 4, 2026 18:37</span>"), "in the person's timezone");
     assert!(section.contains("<span class=\"tag\">git date Jun 1, 2026 14:31</span>"));
     assert_eq!(section.matches("git date ").count(), 5, "an hour is the line, and a missing date shows nothing");
-    assert!(section.contains("Mon Jun 1 15:30 · ada/site"), "the time stays when the device saw the commit");
+    assert!(section.contains("Mon Jun 1 15:30 · project:v1:0000000000000000000000000000000000000000000000000000000000000012"), "the time stays when the device saw the commit");
 
     assert_eq!(section.matches("<details class=\"files\">").count(), 2, "only commits with a file list have one");
     assert_eq!(section.matches("<span class=\"path\">").count(), 52);
@@ -233,7 +233,7 @@ async fn the_commit_dates_signal_needs_a_local_commit_dated_away_while_recording
     let mut ada = person(&app, "Ada", "user").await;
     let laptop = ada.pair("ada-laptop").await;
     let mut c = Chain::default();
-    c.editing("ada/site", D + 9.0 * H, D + 10.0 * H);
+    c.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000012", D + 9.0 * H, D + 10.0 * H);
     let mut events = c.take();
     let t = D + 10.0 * H;
     let at = |mins: f64| t + mins * 60.0;
@@ -263,10 +263,10 @@ async fn the_commit_dates_signal_needs_a_local_commit_dated_away_while_recording
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
     let signal = page.body.split("id=\"sig-commit_dates\"").nth(1).expect("the signal is shown").split("</ul>").next().unwrap();
     assert!(signal.contains("notice"), "{signal}");
-    assert!(signal.contains("aaaaaaa in ada/site, seen 10:05, git date Jun 1, 2026 08:05"), "{signal}");
-    assert!(signal.contains("bbbbbbb in ada/site, seen 10:06, git date Jun 1, 2026 10:17"), "{signal}");
+    assert!(signal.contains("aaaaaaa in project:v1:0000000000000000000000000000000000000000000000000000000000000012, seen 10:05, git date Jun 1, 2026 08:05"), "{signal}");
+    assert!(signal.contains("bbbbbbb in project:v1:0000000000000000000000000000000000000000000000000000000000000012, seen 10:06, git date Jun 1, 2026 10:17"), "{signal}");
     assert!(signal.contains("href=\"#d-2026-06-01\""));
-    assert!(signal.contains("4444444 in ada/site, seen 10:11, git date Jun 1, 2026 07:11"), "--date moves only the author date: {signal}");
+    assert!(signal.contains("4444444 in project:v1:0000000000000000000000000000000000000000000000000000000000000012, seen 10:11, git date Jun 1, 2026 07:11"), "--date moves only the author date: {signal}");
     assert_eq!(signal.matches("<li>").count(), 3, "{signal}");
     for quiet in ["ccccccc", "1111111", "ddddddd", "eeeeeee", "2222222", "fffffff", "3333333", "5555555"] {
         assert!(!signal.contains(quiet), "{quiet} should not count: {signal}");
@@ -341,7 +341,7 @@ fn commit(chain: &mut Chain, ts: f64, c: char, via: Via, changes: &[(&str, u32, 
         changes,
         replaces: None,
     };
-    chain.push(ts, Some("ada/site"), kind);
+    chain.push(ts, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), kind);
 }
 
 fn item<'a>(section: &'a str, c: char) -> &'a str {
@@ -360,23 +360,23 @@ async fn the_review_page_shows_what_agent_edits_wrote_into_each_commit() {
     let t = D + 10.0 * H;
 
     let mut chain = Chain::default();
-    chain.push(t - 900.0, Some("ada/site"), Kind::Focus { class: Class::Editor });
-    edit(&mut chain, t - 600.0, "ada/site", "claude-code", "src/main.rs", 12, 3);
-    edit(&mut chain, t - 500.0, "ada/site", "codex", "src/lib.rs", 4, 0);
-    edit(&mut chain, t - 450.0, "ada/other", "codex", "src/main.rs", 50, 50);
+    chain.push(t - 900.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), Kind::Focus { class: Class::Editor });
+    edit(&mut chain, t - 600.0, "project:v1:0000000000000000000000000000000000000000000000000000000000000012", "claude-code", "src/main.rs", 12, 3);
+    edit(&mut chain, t - 500.0, "project:v1:0000000000000000000000000000000000000000000000000000000000000012", "codex", "src/lib.rs", 4, 0);
+    edit(&mut chain, t - 450.0, "project:v1:000000000000000000000000000000000000000000000000000000000000000f", "codex", "src/main.rs", 50, 50);
     commit(&mut chain, t, 'a', Via::Commit, &[("src/main.rs", 10, 3), ("src/lib.rs", 4, 1), ("Cargo.lock", 40, 2)]);
-    edit(&mut chain, t + 100.0, "ada/site", "claude-code", "src/main.rs", 5, 5);
-    chain.push_from(t + 195.0, Some("ada/site"), "claude-code", Kind::AgentCommit { session: "s1".into(), sha: None });
+    edit(&mut chain, t + 100.0, "project:v1:0000000000000000000000000000000000000000000000000000000000000012", "claude-code", "src/main.rs", 5, 5);
+    chain.push_from(t + 195.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), "claude-code", Kind::AgentCommit { session: "s1".into(), sha: None });
     commit(&mut chain, t + 200.0, 'b', Via::Commit, &[("src/main.rs", 5, 5)]);
-    edit(&mut chain, t + 220.0, "ada/site", "claude-code", "src/b.rs", 2, 0);
+    edit(&mut chain, t + 220.0, "project:v1:0000000000000000000000000000000000000000000000000000000000000012", "claude-code", "src/b.rs", 2, 0);
     commit(&mut chain, t + 240.0, 'c', Via::Amend, &[("src/main.rs", 5, 5), ("src/b.rs", 2, 0)]);
-    edit(&mut chain, t + 280.0, "ada/site", "codex", "src/x.rs", 9, 0);
-    chain.push_from(t + 290.0, Some("ada/site"), "codex", Kind::AgentCommit { session: "s2".into(), sha: Some(sha('d')[..9].to_string()) });
+    edit(&mut chain, t + 280.0, "project:v1:0000000000000000000000000000000000000000000000000000000000000012", "codex", "src/x.rs", 9, 0);
+    chain.push_from(t + 290.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), "codex", Kind::AgentCommit { session: "s2".into(), sha: Some(sha('d')[..9].to_string()) });
     commit(&mut chain, t + 300.0, 'd', Via::Arrived, &[("src/x.rs", 9, 0)]);
     assert_eq!(upload(&app, &laptop, chain.take()).await.status, StatusCode::OK);
 
     let mut other = Chain::default();
-    edit(&mut other, t - 300.0, "ada/site", "claude-code", "src/lib.rs", 0, 1);
+    edit(&mut other, t - 300.0, "project:v1:0000000000000000000000000000000000000000000000000000000000000012", "claude-code", "src/lib.rs", 0, 1);
     assert_eq!(upload(&app, &desktop, other.take()).await.status, StatusCode::OK);
 
     let mut rev = person(&app, "Rev", "admin").await;
@@ -420,7 +420,7 @@ async fn malformed_agent_events_are_refused_without_advancing_the_chain() {
         json!({"path":file_id("a"),"added":-40,"removed":1}),
         json!({"path":file_id("a"),"added":2.6,"removed":[1]}),
     ] {
-        let mut body = json!({"v":1,"ts":D+H,"project":"ada/site","kind":"agent_edit","session":"s"});
+        let mut body = json!({"v":1,"ts":D+H,"project":"project:v1:0000000000000000000000000000000000000000000000000000000000000012","kind":"agent_edit","session":"s"});
         for (k, v) in extra.as_object().unwrap() {
             body[k] = v.clone();
         }
@@ -432,7 +432,7 @@ async fn malformed_agent_events_are_refused_without_advancing_the_chain() {
     }
     assert_eq!(app.count("SELECT count(*) FROM events e JOIN devices d ON d.id=e.device_id WHERE d.user_id=$1", uid).await, 0);
     let mut good = Chain::default();
-    edit(&mut good, D + H, "ada/site", "codex", "a.rs", 3, 1);
+    edit(&mut good, D + H, "project:v1:0000000000000000000000000000000000000000000000000000000000000012", "codex", "a.rs", 3, 1);
     assert_eq!(upload(&app, &token, good.take()).await.status, StatusCode::OK);
     app.finish().await;
 }

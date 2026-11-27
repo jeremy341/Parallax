@@ -13,7 +13,7 @@ const SHA_B: &str = "bbbb2220000000000000000000000000000000aa";
 const ROUTES: [&str; 4] = [
     "/api/app/me",
     "/api/app/dashboard",
-    "/api/app/project?name=ada%2Fsite",
+    "/api/app/project?name=project%3Av1%3A0000000000000000000000000000000000000000000000000000000000000012",
     "/api/app/project",
 ];
 
@@ -56,20 +56,22 @@ async fn seed_ada(app: &TestApp, ada: &mut Browser<'_>) {
     let token = ada.pair("ada-laptop").await;
     let base = (now() / DAY).floor() * DAY - DAY;
     let mut c = Chain::default();
-    c.prompt(base + 36_000.0, Some("ada/site"), "claude-code");
+    c.prompt(base + 36_000.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), "claude-code");
     c.push_from(
         base + 36_000.0,
-        Some("ada/site"),
+        Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"),
         "claude-code",
         Kind::AgentStart {
             session: "s1".into(),
         },
     );
-    c.reply(base + 36_100.0, Some("ada/site"), "claude-code");
-    c.editing("ada/site", base + 39_600.0, base + 43_200.0);
-    c.push(base + 43_300.0, Some("ada/site"), commit(SHA_A, 3, 12, 4));
-    c.push(base + 43_400.0, Some("ada/site"), commit(SHA_B, 1, 1, 0));
+    c.reply(base + 36_100.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), "claude-code");
+    c.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000012", base + 39_600.0, base + 43_200.0);
+    c.push(base + 43_300.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), commit(SHA_A, 3, 12, 4));
+    c.push(base + 43_400.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), commit(SHA_B, 1, 1, 0));
     assert_eq!(upload(app, &token, c.take()).await.status, StatusCode::OK);
+    // Explicit owner-supplied repository metadata; opaque capture never infers a URL.
+    app.exec("UPDATE projects SET repo_url='https://github.com/ada/site' WHERE id='project:v1:0000000000000000000000000000000000000000000000000000000000000012'").await;
 }
 
 fn sum(list: &Value, key: &str) -> f64 {
@@ -144,7 +146,7 @@ async fn a_signed_in_user_gets_the_contract_shape() {
         (d["week"]["agent_s"].as_f64().unwrap() - sum(&Value::Array(last_week), "agent_s")).abs()
             < 1e-6
     );
-    assert_eq!(d["projects"][0]["name"], "ada/site");
+    assert_eq!(d["projects"][0]["name"], "project:v1:0000000000000000000000000000000000000000000000000000000000000012");
     assert!(d["classes"].as_array().unwrap().iter().all(|c| [
         "typing", "reading", "editing", "testing", "terminal", "bridge", "trip", "other"
     ]
@@ -154,11 +156,11 @@ async fn a_signed_in_user_gets_the_contract_shape() {
     assert_eq!(d["devices"].as_array().unwrap().len(), 1);
     assert_eq!(d["devices"][0]["online"], true);
 
-    let project = ada.get("/api/app/project?name=ada%2Fsite").await;
+    let project = ada.get("/api/app/project?name=project%3Av1%3A0000000000000000000000000000000000000000000000000000000000000012").await;
     assert_eq!(project.status, StatusCode::OK, "{}", project.body);
     assert_json_no_store(&project);
     let p = project.json();
-    assert_eq!(p["name"], "ada/site");
+    assert_eq!(p["name"], "project:v1:0000000000000000000000000000000000000000000000000000000000000012");
     assert_eq!(p["days"].as_array().unwrap().len(), 30);
     assert_eq!(p["days"][29]["date"], today.to_string());
     assert_eq!(p["commit_count"], 2);
@@ -175,7 +177,7 @@ async fn a_signed_in_user_gets_the_contract_shape() {
     assert!(p["languages"].is_array() && p["classes"].is_array());
 
     // A name with no slash needs no encoding either.
-    let plain = ada.get("/api/app/project?name=ada/site").await;
+    let plain = ada.get("/api/app/project?name=project:v1:0000000000000000000000000000000000000000000000000000000000000012").await;
     assert_eq!(plain.status, StatusCode::OK, "{}", plain.body);
     app.finish().await;
 }
@@ -189,7 +191,7 @@ async fn one_user_cannot_see_another_users_project() {
     let mut bob = app.browser();
     bob.sign_in("Bob Builder", "bob@example.com").await;
     for path in [
-        "/api/app/project?name=ada%2Fsite",
+        "/api/app/project?name=project%3Av1%3A0000000000000000000000000000000000000000000000000000000000000012",
         "/api/app/project?name=nope",
         "/api/app/project?name=",
         "/api/app/project",
@@ -208,7 +210,7 @@ async fn one_user_cannot_see_another_users_project() {
     assert_eq!(d["all_time_counted_s"], 0.0);
 
     assert_eq!(
-        ada.get("/api/app/project?name=ada%2Fsite").await.status,
+        ada.get("/api/app/project?name=project%3Av1%3A0000000000000000000000000000000000000000000000000000000000000012").await.status,
         StatusCode::OK
     );
     app.finish().await;
@@ -246,7 +248,7 @@ async fn real_history_range_and_project_totals_reconcile_without_invented_dimens
     assert_eq!(d["coverage_policy"], "present-lookback-60s-v1");
     let yesterday = Utc::now().date_naive().pred_opt().unwrap();
     let q = format!(
-        "/api/app/dashboard?start_date={yesterday}&end_date={yesterday}&project=ada%2Fsite"
+        "/api/app/dashboard?start_date={yesterday}&end_date={yesterday}&project=project%3Av1%3A0000000000000000000000000000000000000000000000000000000000000012"
     );
     let scoped = ada.get(&q).await.json();
     assert_eq!(scoped["days"].as_array().unwrap().len(), 1);
@@ -258,7 +260,7 @@ async fn real_history_range_and_project_totals_reconcile_without_invented_dimens
     );
     let project = ada
         .get(&format!(
-            "/api/app/project?name=ada%2Fsite&start_date={yesterday}&end_date={yesterday}"
+            "/api/app/project?name=project%3Av1%3A0000000000000000000000000000000000000000000000000000000000000012&start_date={yesterday}&end_date={yesterday}"
         ))
         .await
         .json();
@@ -294,7 +296,7 @@ async fn today_timeline_overlap_input_and_heartbeat_dimensions_come_from_real_ev
     let mut c = Chain::default();
     c.push(
         base,
-        Some("ada/site"),
+        Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"),
         Kind::Focus {
             class: Class::Editor,
         },
@@ -308,7 +310,7 @@ async fn today_timeline_overlap_input_and_heartbeat_dimensions_come_from_real_ev
     );
     c.push(
         base + 60.,
-        Some("ada/site"),
+        Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"),
         Kind::Heartbeat {
             at: base + 60.,
             editor: Some("VS Code".into()),
@@ -322,7 +324,7 @@ async fn today_timeline_overlap_input_and_heartbeat_dimensions_come_from_real_ev
     );
     c.push_from(
         base + 60.,
-        Some("ada/site"),
+        Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"),
         "claude-code",
         Kind::AgentStart {
             session: "s1".into(),
@@ -337,7 +339,7 @@ async fn today_timeline_overlap_input_and_heartbeat_dimensions_come_from_real_ev
     );
     c.push(
         base + 120.,
-        Some("ada/site"),
+        Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"),
         Kind::Heartbeat {
             at: base + 120.,
             editor: Some("VS Code".into()),
@@ -351,7 +353,7 @@ async fn today_timeline_overlap_input_and_heartbeat_dimensions_come_from_real_ev
     );
     c.push_from(
         base + 180.,
-        Some("ada/site"),
+        Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"),
         "claude-code",
         Kind::ReplyDone {
             session: "s1".into(),

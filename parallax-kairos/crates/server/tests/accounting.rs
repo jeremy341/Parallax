@@ -41,7 +41,7 @@ async fn shared_projection_matches_replay_after_upload_and_rejects_duplicate_inf
     let mut c = Chain::default();
     c.push(
         start,
-        Some("ada/site"),
+        Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"),
         Kind::Focus {
             class: Class::Editor,
         },
@@ -55,7 +55,7 @@ async fn shared_projection_matches_replay_after_upload_and_rejects_duplicate_inf
     );
     c.push_from(
         start + 60.,
-        Some("ada/site"),
+        Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"),
         "claude-code",
         Kind::AgentStart {
             session: "s".into(),
@@ -64,7 +64,7 @@ async fn shared_projection_matches_replay_after_upload_and_rejects_duplicate_inf
     c.push(start + 120., None, Kind::Present { input: None });
     c.push_from(
         start + 180.,
-        Some("ada/site"),
+        Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"),
         "claude-code",
         Kind::ReplyDone {
             session: "s".into(),

@@ -39,7 +39,7 @@ async fn an_upload_pushes_fresh_totals_to_open_dashboards() {
 
     let t = now();
     let mut chain = Chain::default();
-    chain.editing("ada/site", t - 1800.0, t - 300.0);
+    chain.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000012", t - 1800.0, t - 300.0);
     assert_eq!(upload(&app, &token, chain.take()).await.status, StatusCode::OK);
 
     let pushed = events.json(WAIT).await.expect("a snapshot after the upload");
@@ -63,7 +63,7 @@ async fn other_users_do_not_see_the_update() {
 
     let t = now();
     let mut chain = Chain::default();
-    chain.editing("ada/site", t - 1800.0, t - 300.0);
+    chain.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000012", t - 1800.0, t - 300.0);
     assert_eq!(upload(&app, &token, chain.take()).await.status, StatusCode::OK);
     assert!(bobs.next(Duration::from_millis(600)).await.is_none());
     app.finish().await;

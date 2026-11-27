@@ -15,8 +15,8 @@ async fn seed<'a>(app: &'a TestApp) -> (Browser<'a>, Browser<'a>, Browser<'a>, S
     let token = owner.pair("laptop").await;
     let t = now();
     let mut c = Chain::default();
-    c.editing("ada/work", t - 3600.0, t - 1800.0);
-    c.editing("ada/private", t - 1200.0, t - 600.0);
+    c.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000013", t - 3600.0, t - 1800.0);
+    c.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000010", t - 1200.0, t - 600.0);
     let r = upload(app, &token, c.take()).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     programs::create(&app.st.pool, None, "pilot", "Pilot", "test").await.unwrap();
@@ -28,7 +28,7 @@ async fn preview(owner: &mut Browser<'_>, t: f64) -> Value {
     let r = owner
         .json(
             "/api/app/evidence/preview",
-            json!({"csrf":csrf,"project":"ada/work","start":t-4000.0,"end":t-100.0,"reviewer_username":"rev","program_slug":"pilot"}),
+            json!({"csrf":csrf,"project":"project:v1:0000000000000000000000000000000000000000000000000000000000000013","start":t-4000.0,"end":t-100.0,"reviewer_username":"rev","program_slug":"pilot"}),
         )
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
@@ -50,7 +50,7 @@ async fn consent_snapshot_is_private_immutable_scoped_and_revocable() {
     let path = format!("/api/app/evidence/{id}");
     assert_eq!(p["status"], "draft");
     assert!(p["submitted_at"].is_null());
-    assert!(!p["snapshot"].to_string().contains("ada/private"));
+    assert!(!p["snapshot"].to_string().contains("project:v1:0000000000000000000000000000000000000000000000000000000000000010"));
     assert!(p["snapshot"]["counted_s"].as_f64().unwrap() > 0.0);
     assert_eq!(rev.get(&path).await.status, StatusCode::NOT_FOUND);
     assert_eq!(other.get(&path).await.status, StatusCode::NOT_FOUND);
@@ -168,18 +168,18 @@ async fn retention_removes_old_history_preserves_chain_and_rebuilds_retained_tim
     let uid = user_id(&app, "ada").await;
     let t = now();
     let mut c = Chain::default();
-    c.editing("ada/old", t - 60.0 * 86400.0, t - 60.0 * 86400.0 + 600.0);
-    c.editing("ada/work", t - 3600.0, t - 1800.0);
+    c.editing("project:v1:000000000000000000000000000000000000000000000000000000000000000e", t - 60.0 * 86400.0, t - 60.0 * 86400.0 + 600.0);
+    c.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000013", t - 3600.0, t - 1800.0);
     assert_eq!(upload(&app, &token, c.take()).await.status, StatusCode::OK);
     let csrf = owner.csrf().await;
     let r = owner.json("/api/app/privacy", json!({"csrf":csrf,"retention_days":30})).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(r.json()["replay_context_days"], 2);
-    assert_eq!(app.count("SELECT count(*) FROM spans WHERE user_id=$1 AND project='ada/old'", uid).await, 0);
+    assert_eq!(app.count("SELECT count(*) FROM spans WHERE user_id=$1 AND project='project:v1:000000000000000000000000000000000000000000000000000000000000000e'", uid).await, 0);
     let before = owner.get("/api/app/dashboard").await.json()["all_time_counted_s"].clone();
     parallax_server::credit::rebuild_user(&app.st.pool, uid).await.unwrap();
     assert_eq!(owner.get("/api/app/dashboard").await.json()["all_time_counted_s"], before);
-    c.editing("ada/work", t - 1200.0, t - 600.0);
+    c.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000013", t - 1200.0, t - 600.0);
     let r = upload(&app, &token, c.take()).await;
     assert_eq!(r.status, StatusCode::OK, "chain continues: {}", r.body);
     let rows = app
@@ -202,7 +202,7 @@ async fn content_and_raw_paths_are_rejected_before_any_persistence() {
     let token = owner.pair("laptop").await;
     let uid = user_id(&app, "ada").await;
     let mut c = Chain::default();
-    c.editing("ada/work", now() - 600.0, now() - 300.0);
+    c.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000013", now() - 600.0, now() - 300.0);
     let valid = c.take();
     for content in ["prompt_text", "source", "screenshot", "keys"] {
         let mut bad = valid.clone();
@@ -213,11 +213,16 @@ async fn content_and_raw_paths_are_rejected_before_any_persistence() {
     }
     let mut event = parallax_core::event::Event::new(
         now() - 10.0,
-        Some("ada/work".into()),
+        Some("project:v1:0000000000000000000000000000000000000000000000000000000000000013".into()),
         parallax_core::event::Kind::FileSave { count: 1, paths: vec!["src/private.rs".into()] },
     );
     event.seal(parallax_core::event::GENESIS);
     assert_eq!(upload(&app, &token, vec![serde_json::to_value(event).unwrap()]).await.status, StatusCode::BAD_REQUEST);
+    let mut named = parallax_core::event::Event::new(now() - 9.0, Some("RAW_PRIVATE_PROJECT/name".into()), parallax_core::event::Kind::Focus { class: parallax_core::event::Class::Editor });
+    named.seal(parallax_core::event::GENESIS);
+    let rejected = upload(&app, &token, vec![serde_json::to_value(named).unwrap()]).await;
+    assert_eq!(rejected.status, StatusCode::BAD_REQUEST);
+    assert_eq!(rejected.json()["error"], "invalid_metadata");
     assert_eq!(app.count("SELECT count(*) FROM events e JOIN devices d ON d.id=e.device_id WHERE d.user_id=$1", uid).await, 0);
     assert_eq!(upload(&app, &token, valid).await.status, StatusCode::OK);
     app.finish().await;
@@ -229,18 +234,18 @@ async fn public_profiles_require_project_opt_in_and_exclude_routine_chronology()
     let mut anon = app.browser();
     let page = anon.get("/@ada").await;
     assert_eq!(page.status, StatusCode::OK);
-    assert!(!page.body.contains("ada/work"));
-    assert!(!page.body.contains("ada/private"));
+    assert!(!page.body.contains("project:v1:0000000000000000000000000000000000000000000000000000000000000013"));
+    assert!(!page.body.contains("project:v1:0000000000000000000000000000000000000000000000000000000000000010"));
     assert_eq!(app.api(Method::GET, "/api/v1/users/ada/stats?total_seconds=true", None, Some(&key)).await.json()["total_seconds"], 0);
-    app.exec("UPDATE projects SET hidden=false WHERE id='ada/work'").await;
+    app.exec("UPDATE projects SET hidden=false WHERE id='project:v1:0000000000000000000000000000000000000000000000000000000000000013'").await;
     let page = anon.get("/@ada").await;
-    assert!(page.body.contains("ada/work"));
-    assert!(!page.body.contains("ada/private"));
+    assert!(page.body.contains("project:v1:0000000000000000000000000000000000000000000000000000000000000013"));
+    assert!(!page.body.contains("project:v1:0000000000000000000000000000000000000000000000000000000000000010"));
     assert!(!page.body.contains("This week"));
     let details = app.api(Method::GET, "/api/v1/users/ada/projects/details", None, Some(&key)).await.json();
     assert!(!details.to_string().contains("first_heartbeat"));
     assert!(!details.to_string().contains("total_heartbeats"));
-    assert!(owner.get("/api/app/dashboard").await.json()["projects"].to_string().contains("ada/private"));
+    assert!(owner.get("/api/app/dashboard").await.json()["projects"].to_string().contains("project:v1:0000000000000000000000000000000000000000000000000000000000000010"));
     app.finish().await;
 }
 #[tokio::test]

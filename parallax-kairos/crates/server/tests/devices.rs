@@ -186,7 +186,7 @@ async fn revoked_devices_get_401() {
     b.sign_in("Ada Lovelace", "ada@example.com").await;
     let token = b.pair("laptop").await;
     let mut chain = Chain::default();
-    chain.editing("acme/app", 1_773_000_000.0, 1_773_000_300.0);
+    chain.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000004", 1_773_000_000.0, 1_773_000_300.0);
     assert_eq!(upload(&app, &token, chain.take()).await.status, StatusCode::OK);
 
     let c = app.st.pool.get().await.unwrap();
@@ -195,7 +195,7 @@ async fn revoked_devices_get_401() {
     let res = b.post("/settings/devices/revoke", &[("csrf", &csrf), ("device_id", &id.to_string())]).await;
     assert_eq!(res.status, StatusCode::SEE_OTHER, "{}", res.body);
 
-    chain.editing("acme/app", 1_773_000_400.0, 1_773_000_500.0);
+    chain.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000004", 1_773_000_400.0, 1_773_000_500.0);
     assert_eq!(upload(&app, &token, chain.take()).await.status, StatusCode::UNAUTHORIZED);
     assert_eq!(app.api(Method::GET, "/api/v1/device/me", None, Some(&token)).await.status, StatusCode::UNAUTHORIZED);
 
@@ -236,7 +236,7 @@ async fn a_computer_that_signs_in_again_gets_its_device_back() {
     let first = b.pair("laptop").await;
     let id = me(&app, &first).await.json()["device_id"].clone();
     let mut chain = Chain::default();
-    chain.editing("acme/app", 1_773_000_000.0, 1_773_000_300.0);
+    chain.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000004", 1_773_000_000.0, 1_773_000_300.0);
     let events = chain.take();
     let (sent, last) = (events.len(), last_of(&events));
     assert_eq!(upload(&app, &first, events).await.status, StatusCode::OK);
@@ -256,7 +256,7 @@ async fn a_computer_that_signs_in_again_gets_its_device_back() {
     let name: String = c.query_one("SELECT name FROM devices WHERE user_id = $1", &[&ada]).await.unwrap().get(0);
     assert_eq!(name, "laptop", "the name it had, which its owner may have chosen");
 
-    chain.editing("acme/app", 1_773_000_400.0, 1_773_000_500.0);
+    chain.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000004", 1_773_000_400.0, 1_773_000_500.0);
     let events = chain.take();
     let last = last_of(&events);
     assert_eq!(upload(&app, &second, events).await.status, StatusCode::OK, "the log goes on from where it stopped");
@@ -294,20 +294,20 @@ async fn ingest_rejects_broken_chains_and_bad_times() {
     let token = b.pair("laptop").await;
 
     let mut chain = Chain::default();
-    chain.editing("acme/app", 1_773_000_000.0, 1_773_000_300.0);
+    chain.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000004", 1_773_000_000.0, 1_773_000_300.0);
     let first = upload(&app, &token, chain.take()).await;
     assert_eq!(first.status, StatusCode::OK, "{}", first.body);
     assert_eq!(first.json()["accepted"], 6);
     let head = first.json()["last_hash"].clone();
 
     let mut fork = Chain::default();
-    fork.editing("acme/app", 1_773_000_400.0, 1_773_000_460.0);
+    fork.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000004", 1_773_000_400.0, 1_773_000_460.0);
     let res = upload(&app, &token, fork.take()).await;
     assert_eq!(res.status, StatusCode::CONFLICT);
     assert_eq!(res.json()["error"], "chain_mismatch");
     assert_eq!(res.json()["last_hash"], head);
 
-    chain.editing("acme/app", 1_773_000_400.0, 1_773_000_520.0);
+    chain.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000004", 1_773_000_400.0, 1_773_000_520.0);
     let mut tampered = chain.events.clone();
     tampered[1]["ts"] = json!(1_773_000_401.0);
     let res = upload(&app, &token, tampered).await;
@@ -317,7 +317,7 @@ async fn ingest_rejects_broken_chains_and_bad_times() {
 
     let mut future = Chain::default();
     let later = parallax_server::util::now() + 86_400.0;
-    future.push(later, Some("acme/app"), Kind::Focus { class: Class::Editor });
+    future.push(later, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000004"), Kind::Focus { class: Class::Editor });
     let res = upload(&app, &token, future.take()).await;
     assert_eq!(res.status, StatusCode::BAD_REQUEST);
     assert_eq!(res.json()["error"], "bad_ts");
@@ -328,7 +328,7 @@ async fn ingest_rejects_broken_chains_and_bad_times() {
     let uid = user_id(&app, "ada").await;
     assert_eq!(app.count("SELECT count(*) FROM events e JOIN devices d ON d.id = e.device_id WHERE d.user_id = $1", uid).await, 9);
     assert_eq!(app.count("SELECT max(seq) FROM events e JOIN devices d ON d.id = e.device_id WHERE d.user_id = $1", uid).await, 9);
-    assert_eq!(app.count("SELECT count(*) FROM projects WHERE user_id = $1 AND repo_url = 'https://github.com/acme/app'", uid).await, 1);
+    assert_eq!(app.count("SELECT count(*) FROM projects WHERE user_id = $1 AND repo_url = 'https://github.com/acme/app'", uid).await, 0, "routine opaque capture must not infer repository names");
     let res = upload(&app, &token, Vec::new()).await;
     assert_eq!(res.json()["accepted"], 0);
     app.finish().await;
@@ -381,10 +381,10 @@ async fn overlapping_devices_count_once() {
     let t0 = 1_773_000_000.0;
 
     let mut a = Chain::default();
-    a.editing("acme/app", t0, t0 + 600.0);
+    a.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000004", t0, t0 + 600.0);
     assert_eq!(upload(&app, &laptop, a.take()).await.status, StatusCode::OK);
     let mut d = Chain::default();
-    d.editing("acme/app", t0 + 300.0, t0 + 900.0);
+    d.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000004", t0 + 300.0, t0 + 900.0);
     assert_eq!(upload(&app, &desktop, d.take()).await.status, StatusCode::OK);
 
     let uid = user_id(&app, "ada").await;
@@ -415,13 +415,13 @@ async fn days_follow_the_user_timezone() {
     let token = b.pair("laptop").await;
     let midnight_ist = 1_773_081_000.0;
     let mut chain = Chain::default();
-    chain.editing("acme/app", midnight_ist - 600.0, midnight_ist + 600.0);
+    chain.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000004", midnight_ist - 600.0, midnight_ist + 600.0);
     assert_eq!(upload(&app, &token, chain.take()).await.status, StatusCode::OK);
 
     let uid = user_id(&app, "ada").await;
     let utc = day_seconds(&app, uid).await;
     assert_eq!(utc.len(), 1, "{utc:?}");
-    assert_eq!((utc[0].0.as_str(), utc[0].1.as_str(), utc[0].2.as_str()), ("2026-03-09", "acme/app", "editing"));
+    assert_eq!((utc[0].0.as_str(), utc[0].1.as_str(), utc[0].2.as_str()), ("2026-03-09", "project:v1:0000000000000000000000000000000000000000000000000000000000000004", "editing"));
     assert!((utc[0].3 - 1200.0).abs() < 1e-6);
 
     let csrf = b.csrf().await;
@@ -433,7 +433,7 @@ async fn days_follow_the_user_timezone() {
     assert!((ist[0].3 - 600.0).abs() < 1e-6 && (ist[1].3 - 600.0).abs() < 1e-6, "{ist:?}");
 
     let mut more = Chain::default();
-    more.editing("acme/app", midnight_ist + 3600.0, midnight_ist + 3900.0);
+    more.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000004", midnight_ist + 3600.0, midnight_ist + 3900.0);
     let token2 = b.pair("desktop").await;
     assert_eq!(upload(&app, &token2, more.take()).await.status, StatusCode::OK);
     let ist = day_seconds(&app, uid).await;
@@ -449,19 +449,19 @@ async fn public_profile_hides_hidden_projects() {
     let token = b.pair("laptop").await;
     let now = parallax_server::util::now().floor() - 7200.0;
     let mut chain = Chain::default();
-    chain.editing("acme/secret-thing", now, now + 600.0);
-    chain.editing("acme/open", now + 600.0, now + 900.0);
+    chain.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000008", now, now + 600.0);
+    chain.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000007", now + 600.0, now + 900.0);
     assert_eq!(upload(&app, &token, chain.take()).await.status, StatusCode::OK);
 
     let csrf = b.csrf().await;
     b.post("/settings/profile", &[("csrf", &csrf), ("username", "ada"), ("timezone", "UTC"), ("is_public", "on")]).await;
-    b.post("/settings/projects", &[("csrf", &csrf), ("project", "acme/secret-thing"), ("hidden", "1")]).await;
-    b.post("/settings/projects", &[("csrf", &csrf), ("project", "acme/open"), ("hidden", "0")]).await;
+    b.post("/settings/projects", &[("csrf", &csrf), ("project", "project:v1:0000000000000000000000000000000000000000000000000000000000000008"), ("hidden", "1")]).await;
+    b.post("/settings/projects", &[("csrf", &csrf), ("project", "project:v1:0000000000000000000000000000000000000000000000000000000000000007"), ("hidden", "0")]).await;
 
     let mut visitor = app.browser();
     let page = visitor.get("/@ada").await;
     assert_eq!(page.status, StatusCode::OK);
-    assert!(page.body.contains("acme/open") && !page.body.contains("Private projects"));
+    assert!(page.body.contains("project:v1:0000000000000000000000000000000000000000000000000000000000000007") && !page.body.contains("Private projects"));
     assert!(!page.body.contains("secret-thing"));
     let stats = app.api(Method::GET, "/api/v1/users/ada/stats", None, None).await;
     assert_eq!(stats.status, StatusCode::OK, "{}", stats.body);
@@ -483,33 +483,33 @@ async fn a_device_reaches_far_behind_what_it_already_sent_only_a_few_times() {
     let focus = || Kind::Focus { class: Class::Editor };
 
     let mut chain = Chain::default();
-    chain.editing("acme/app", now - 600.0, now - 300.0);
+    chain.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000004", now - 600.0, now - 300.0);
     assert_eq!(upload(&app, &token, chain.take()).await.status, StatusCode::OK);
     for _ in 0..5 {
-        chain.push(now - 14.0 * 86_400.0, Some("acme/app"), focus());
+        chain.push(now - 14.0 * 86_400.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000004"), focus());
         assert_eq!(upload(&app, &token, chain.take()).await.status, StatusCode::OK, "a turn found two weeks late is ordinary");
     }
     for i in 0..3 {
-        chain.push(1.0 + f64::from(i), Some("acme/app"), focus());
+        chain.push(1.0 + f64::from(i), Some("project:v1:0000000000000000000000000000000000000000000000000000000000000004"), focus());
         let res = upload(&app, &token, chain.take()).await;
         assert_eq!(res.status, StatusCode::OK, "{}", res.body);
     }
     let before = app.count(events, uid).await;
-    chain.push(5.0, Some("acme/app"), focus());
+    chain.push(5.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000004"), focus());
     let res = upload(&app, &token, chain.events.clone()).await;
     assert_eq!(res.status, StatusCode::TOO_MANY_REQUESTS, "{}", res.body);
     assert_eq!(app.count(events, uid).await, before, "nothing of a refused upload is kept");
 
     let desktop = b.pair("desktop").await;
     let mut wide = Chain::default();
-    wide.push(1.0, Some("acme/app"), focus());
-    wide.editing("acme/app", now - 600.0, now - 300.0);
+    wide.push(1.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000004"), focus());
+    wide.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000004", now - 600.0, now - 300.0);
     assert_eq!(upload(&app, &desktop, wide.take()).await.status, StatusCode::OK, "each device has its own allowance");
     for i in 0..2 {
-        wide.push(2.0 + f64::from(i), Some("acme/app"), focus());
+        wide.push(2.0 + f64::from(i), Some("project:v1:0000000000000000000000000000000000000000000000000000000000000004"), focus());
         assert_eq!(upload(&app, &desktop, wide.take()).await.status, StatusCode::OK);
     }
-    wide.push(9.0, Some("acme/app"), focus());
+    wide.push(9.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000004"), focus());
     assert_eq!(upload(&app, &desktop, wide.take()).await.status, StatusCode::TOO_MANY_REQUESTS, "a first upload that spans decades counted too");
     app.finish().await;
 }

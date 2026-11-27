@@ -20,13 +20,13 @@ async fn editing_after(turn_ended: bool, at: f64) -> i64 {
     let uid = user_id(&app, "ada").await;
     let laptop = b.pair("laptop").await;
     let mut a = Chain::default();
-    a.prompt(D + 1000.0, Some("ada/site"), "gemini-cli");
+    a.prompt(D + 1000.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), "gemini-cli");
     if turn_ended {
-        a.push_from(D + 1010.0, Some("ada/site"), "gemini-cli", Kind::AgentStart { session: "s1".into() });
-        a.reply(D + 1120.0, Some("ada/site"), "gemini-cli");
+        a.push_from(D + 1010.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), "gemini-cli", Kind::AgentStart { session: "s1".into() });
+        a.reply(D + 1120.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), "gemini-cli");
     }
     assert_eq!(upload(&app, &laptop, a.take()).await.status, StatusCode::OK);
-    a.editing("ada/site", at, at + 600.0);
+    a.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000012", at, at + 600.0);
     assert_eq!(upload(&app, &laptop, a.take()).await.status, StatusCode::OK);
     let secs = app.count(EDITING_SECS, uid).await;
     app.finish().await;

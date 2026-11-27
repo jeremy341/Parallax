@@ -59,7 +59,7 @@ async fn beat(app: &TestApp, uid: i64, at: f64, project: &str, language: Option<
 async fn day(app: &TestApp, uid: i64, days_ago: i32, class: &str, secs: f64) {
     let c = app.st.pool.get().await.unwrap();
     c.execute(
-        "INSERT INTO user_days (user_id, day, project, class, seconds) VALUES ($1, now()::date - $2::int, 'o/p', $3, $4)",
+        "INSERT INTO user_days (user_id, day, project, class, seconds) VALUES ($1, now()::date - $2::int, 'project:v1:000000000000000000000000000000000000000000000000000000000000001e', $3, $4)",
         &[&uid, &days_ago, &class, &secs],
     )
     .await
@@ -103,22 +103,22 @@ async fn stats_have_hackatimes_shape() {
     app.exec("UPDATE users SET trust = 'trusted', display_name = 'Ada L' WHERE id = 1").await;
     let d1 = device(&app, ada, "laptop").await;
     let d2 = device(&app, ada, "desktop").await;
-    span(&app, ada, d1, 3600.0, 1800.0, Some("acme/app"), "editing").await;
-    span(&app, ada, d1, 10_000.0, 600.0, Some("acme/app"), "typing").await;
-    span(&app, ada, d2, 10_300.0, 600.0, Some("acme/app"), "reading").await;
-    span(&app, ada, d1, 20_000.0, 300.0, Some("acme/web"), "terminal").await;
-    span(&app, ada, d1, 30_000.0, 120.0, Some("acme/web"), "testing").await;
+    span(&app, ada, d1, 3600.0, 1800.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000004"), "editing").await;
+    span(&app, ada, d1, 10_000.0, 600.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000004"), "typing").await;
+    span(&app, ada, d2, 10_300.0, 600.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000004"), "reading").await;
+    span(&app, ada, d1, 20_000.0, 300.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000009"), "terminal").await;
+    span(&app, ada, d1, 30_000.0, 120.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000009"), "testing").await;
     span(&app, ada, d1, 40_000.0, 1000.0, None, "editing").await;
-    agent(&app, ada, d1, 5000.0, 500.0, Some("acme/app")).await;
+    agent(&app, ada, d1, 5000.0, 500.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000004")).await;
     agent(&app, ada, d1, 6000.0, 100.0, None).await;
     for (at, lang) in [(3600.0, "Rust"), (3660.0, "Rust"), (3720.0, "Rust"), (10_000.0, "Python"), (10_100.0, "Python")] {
-        beat(&app, ada, at, "acme/app", Some(lang), Some("coding")).await;
+        beat(&app, ada, at, "project:v1:0000000000000000000000000000000000000000000000000000000000000004", Some(lang), Some("coding")).await;
     }
     day(&app, ada, 0, "editing", 1000.0).await;
     day(&app, ada, 1, "editing", 1000.0).await;
     day(&app, ada, 2, "agent", 99_999.0).await;
 
-    let r = get(&app, &format!("/api/v1/users/ada/stats?{WINDOW}&features=languages,projects&filter_by_project=acme/app"), Some(&owner_key)).await;
+    let r = get(&app, &format!("/api/v1/users/ada/stats?{WINDOW}&features=languages,projects&filter_by_project=project:v1:0000000000000000000000000000000000000000000000000000000000000004"), Some(&owner_key)).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let v = r.json();
     let d = &v["data"];
@@ -151,7 +151,7 @@ async fn stats_have_hackatimes_shape() {
     assert_eq!(
         projects[0],
         json!({
-            "name": "acme/app", "total_seconds": 2700, "text": "45m", "hours": 0, "minutes": 45, "percent": 100.0, "digital": "00:45:00"
+            "name": "project:v1:0000000000000000000000000000000000000000000000000000000000000004", "total_seconds": 2700, "text": "45m", "hours": 0, "minutes": 45, "percent": 100.0, "digital": "00:45:00"
         })
     );
     assert!(projects[0].get("color").is_none());
@@ -174,7 +174,7 @@ async fn stats_have_hackatimes_shape() {
 }
 
 #[tokio::test]
-async fn identifiers_resolve_in_hackatimes_order() {
+async fn public_identifiers_resolve_without_disclosing_private_auth_ids() {
     let app = TestApp::new().await;
     for (id, name, slack, hca) in [
         (101, "alpha", Some("202"), "sub-alpha"),
@@ -195,10 +195,10 @@ async fn identifiers_resolve_in_hackatimes_order() {
         }
     };
     assert_eq!(who("202").await.1.as_deref(), Some("202"), "a numeric id beats a Slack id that looks the same");
-    assert_eq!(who("U202").await.1.as_deref(), Some("202"), "Slack id");
-    assert_eq!(who("dup").await.1.as_deref(), Some("505"), "Slack id beats Hack Club Auth subject");
-    assert_eq!(who("delta").await.1.as_deref(), Some("303"), "Hack Club Auth subject beats username");
-    assert_eq!(who("sub-delta").await.1.as_deref(), Some("404"));
+    assert_eq!(who("U202").await.0, StatusCode::NOT_FOUND, "Slack identity requires its consent-scoped lookup route");
+    assert_eq!(who("dup").await.0, StatusCode::NOT_FOUND, "private identities are not public aliases");
+    assert_eq!(who("delta").await.1.as_deref(), Some("404"), "only the public username resolves");
+    assert_eq!(who("sub-delta").await.0, StatusCode::NOT_FOUND);
     assert_eq!(who("ALPHA").await.1.as_deref(), Some("101"), "usernames match case-insensitively");
     assert_eq!(who("epsilon").await.1.as_deref(), Some("505"));
     let missing = get(&app, "/api/v1/users/nobody/stats", None).await;
@@ -219,7 +219,7 @@ async fn windows_are_end_exclusive_and_dates_parse_like_rails() {
     let u = user(&app, "edge").await;
     let owner_key = accounts::new_editor_key(&app.st, u).await.unwrap();
     let dev = device(&app, u, "laptop").await;
-    span(&app, u, dev, 100.0, 100.0, Some("o/p"), "editing").await;
+    span(&app, u, dev, 100.0, 100.0, Some("project:v1:000000000000000000000000000000000000000000000000000000000000001e"), "editing").await;
     let q = |extra: &str| format!("/api/v1/users/edge/stats?total_seconds=true&{extra}");
 
     assert_eq!(total(&get(&app, &q("start_date=2026-06-01"), Some(&owner_key)).await), 100);
@@ -448,7 +448,7 @@ async fn banned_users_are_readable_but_cannot_use_their_key() {
     let mal = user(&app, "mal").await;
     app.exec("UPDATE users SET trust = 'banned' WHERE username = 'mal'").await;
     let dev = device(&app, mal, "laptop").await;
-    span(&app, mal, dev, 0.0, 600.0, Some("o/p"), "editing").await;
+    span(&app, mal, dev, 0.0, 600.0, Some("project:v1:000000000000000000000000000000000000000000000000000000000000001e"), "editing").await;
     let key = accounts::new_editor_key(&app.st, mal).await.unwrap();
 
     let r = get(&app, &format!("/api/v1/users/mal/stats?{WINDOW}"), None).await;
@@ -489,20 +489,20 @@ async fn project_endpoints() {
     let app = TestApp::new().await;
     let u = user(&app, "pro").await;
     let dev = device(&app, u, "laptop").await;
-    span(&app, u, dev, 100.0, 600.0, Some("acme/app"), "editing").await;
-    span(&app, u, dev, 1000.0, 300.0, Some("acme/web"), "terminal").await;
-    span(&app, u, dev, 5000.0, 60.0, Some("acme/hush"), "editing").await;
+    span(&app, u, dev, 100.0, 600.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000004"), "editing").await;
+    span(&app, u, dev, 1000.0, 300.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000009"), "terminal").await;
+    span(&app, u, dev, 5000.0, 60.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000006"), "editing").await;
     for (at, lang) in [(100.0, "Rust"), (160.0, "Rust"), (220.0, "TypeScript")] {
-        beat(&app, u, at, "acme/app", Some(lang), Some("coding")).await;
+        beat(&app, u, at, "project:v1:0000000000000000000000000000000000000000000000000000000000000004", Some(lang), Some("coding")).await;
     }
-    beat(&app, u, 9000.0, "scratch", None, None).await;
-    app.exec("INSERT INTO projects (user_id, id, repo_url, first_seen, last_seen) VALUES (1, 'acme/app', 'https://github.com/acme/app', 0, 0)").await;
-    app.exec("INSERT INTO projects (user_id, id, hidden, first_seen, last_seen) VALUES (1, 'acme/hush', true, 0, 0)").await;
-    app.exec("UPDATE projects SET hidden=false WHERE id='acme/app'; INSERT INTO projects(user_id,id,hidden,first_seen,last_seen) VALUES(1,'acme/web',false,0,0),(1,'scratch',false,0,0)").await;
+    beat(&app, u, 9000.0, "project:v1:0000000000000000000000000000000000000000000000000000000000000020", None, None).await;
+    app.exec("INSERT INTO projects (user_id, id, repo_url, first_seen, last_seen) VALUES (1, 'project:v1:0000000000000000000000000000000000000000000000000000000000000004', 'https://github.com/acme/app', 0, 0)").await;
+    app.exec("INSERT INTO projects (user_id, id, hidden, first_seen, last_seen) VALUES (1, 'project:v1:0000000000000000000000000000000000000000000000000000000000000006', true, 0, 0)").await;
+    app.exec("UPDATE projects SET hidden=false WHERE id='project:v1:0000000000000000000000000000000000000000000000000000000000000004'; INSERT INTO projects(user_id,id,hidden,first_seen,last_seen) VALUES(1,'project:v1:0000000000000000000000000000000000000000000000000000000000000009',false,0,0),(1,'project:v1:0000000000000000000000000000000000000000000000000000000000000020',false,0,0)").await;
     let w = "start=2026-06-01&end=2026-06-03";
 
     let r = get(&app, &format!("/api/v1/users/pro/projects?{WINDOW}"), None).await;
-    assert_eq!(r.json(), json!({ "projects": ["acme/app", "acme/web", "scratch"] }), "names only, hidden left out, heartbeat-only projects included");
+    assert_eq!(r.json(), json!({ "projects": ["project:v1:0000000000000000000000000000000000000000000000000000000000000004", "project:v1:0000000000000000000000000000000000000000000000000000000000000009", "project:v1:0000000000000000000000000000000000000000000000000000000000000020"] }), "names only, hidden left out, heartbeat-only projects included");
     assert_eq!(get(&app, "/api/v1/users/pro/projects", None).await.json(), json!({ "projects": [] }), "the default window is the last 30 days");
     assert_eq!(get(&app, "/api/v1/users/pro/projects?since=2026-06-01&until=2026-06-03", None).await.json()["projects"].as_array().unwrap().len(), 3);
     assert_eq!(
@@ -514,35 +514,35 @@ async fn project_endpoints() {
     let r = get(&app, &format!("/api/v1/users/pro/projects/details?{w}"), None).await;
     let rows = r.json()["projects"].as_array().unwrap().clone();
     let names: Vec<_> = rows.iter().map(|p| p["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["acme/app", "acme/web", "scratch"], "most time first");
-    assert_eq!(rows[0], json!({"name":"acme/app","total_seconds":600,"repo_url":"https://github.com/acme/app","archived":false}));
+    assert_eq!(names, ["project:v1:0000000000000000000000000000000000000000000000000000000000000004", "project:v1:0000000000000000000000000000000000000000000000000000000000000009", "project:v1:0000000000000000000000000000000000000000000000000000000000000020"], "most time first");
+    assert_eq!(rows[0], json!({"name":"project:v1:0000000000000000000000000000000000000000000000000000000000000004","total_seconds":600,"repo_url":"https://github.com/acme/app","archived":false}));
     assert_eq!(rows[1]["repo_url"], Value::Null);
     assert_eq!(rows[2]["total_seconds"], 0);
     assert!(rows.iter().all(|r| r.get("first_heartbeat").is_none() && r.get("total_heartbeats").is_none() && r.get("languages").is_none()));
     let owner_key = accounts::new_editor_key(&app.st, u).await.unwrap();
-    let own = get(&app, &format!("/api/v1/users/pro/project/acme/app?{w}"), Some(&owner_key)).await.json();
+    let own = get(&app, &format!("/api/v1/users/pro/project/project:v1:0000000000000000000000000000000000000000000000000000000000000004?{w}"), Some(&owner_key)).await.json();
     assert_eq!(own["total_heartbeats"], 3);
     assert_eq!(own["first_heartbeat"], "2026-06-01T00:01:40Z");
 
-    let one = get(&app, &format!("/api/v1/users/pro/projects/details?{w}&projects=acme/web,%20scratch"), None).await.json();
+    let one = get(&app, &format!("/api/v1/users/pro/projects/details?{w}&projects=project:v1:0000000000000000000000000000000000000000000000000000000000000009,%20project:v1:0000000000000000000000000000000000000000000000000000000000000020"), None).await.json();
     assert_eq!(one["projects"].as_array().unwrap().len(), 2);
     assert_eq!(get(&app, &format!("/api/v1/users/pro/projects/details?{w}&projects=nope"), None).await.json(), json!({ "projects": [] }));
     assert_eq!(
-        get(&app, "/api/v1/users/pro/projects/details?projects=acme/app", None).await.json()["projects"][0]["total_seconds"],
+        get(&app, "/api/v1/users/pro/projects/details?projects=project:v1:0000000000000000000000000000000000000000000000000000000000000004", None).await.json()["projects"][0]["total_seconds"],
         600,
         "details default to the last year"
     );
 
-    for path in ["acme/app", "acme%2Fapp"] {
+    for path in ["project:v1:0000000000000000000000000000000000000000000000000000000000000004", "project%3Av1%3A0000000000000000000000000000000000000000000000000000000000000004"] {
         let r = get(&app, &format!("/api/v1/users/pro/project/{path}?{w}"), None).await;
         assert_eq!(r.status, StatusCode::OK, "{path}: {}", r.body);
         assert_eq!(r.json(), rows[0], "a single object, the same row");
     }
     let r = get(&app, &format!("/api/v1/users/pro/project/nope?{w}"), None).await;
     assert_eq!((r.status, r.json()), (StatusCode::NOT_FOUND, json!({ "error": "found nuthin" })));
-    assert_eq!(get(&app, &format!("/api/v1/users/pro/project/acme/hush?{w}"), None).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(get(&app, &format!("/api/v1/users/pro/project/project:v1:0000000000000000000000000000000000000000000000000000000000000006?{w}"), None).await.status, StatusCode::NOT_FOUND);
     let pk = program_key(&app, "stardance").await;
-    assert_eq!(get(&app, &format!("/api/v1/users/pro/project/acme/hush?{w}"), Some(&pk)).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(get(&app, &format!("/api/v1/users/pro/project/project:v1:0000000000000000000000000000000000000000000000000000000000000006?{w}"), Some(&pk)).await.status, StatusCode::NOT_FOUND);
     assert_eq!(get(&app, &format!("/api/v1/users/pro/projects?{WINDOW}"), Some(&pk)).await.json()["projects"].as_array().unwrap().len(), 3);
     app.finish().await;
 }
@@ -608,7 +608,7 @@ async fn leaderboards() {
     day(&app, eve, 0, "typing", 5000.0).await;
     day(&app, mal, 0, "typing", 5000.0).await;
 
-    app.exec("INSERT INTO projects(user_id,id,hidden,first_seen,last_seen) SELECT id,'o/p',false,0,0 FROM users").await;
+    app.exec("INSERT INTO projects(user_id,id,hidden,first_seen,last_seen) SELECT id,'project:v1:000000000000000000000000000000000000000000000000000000000000001e',false,0,0 FROM users").await;
     let daily = get(&app, "/api/v1/leaderboard", None).await;
     assert_eq!(daily.status, StatusCode::OK, "{}", daily.body);
     let v = daily.json();
@@ -734,7 +734,7 @@ async fn more_program_reads_at_once_than_pool_connections_all_finish() {
     let app = TestApp::new().await;
     let uid = user(&app, "ada").await;
     let dev = device(&app, uid, "laptop").await;
-    span(&app, uid, dev, 1_773_100_800.0, 1800.0, Some("ada/site"), "editing").await;
+    span(&app, uid, dev, 1_773_100_800.0, 1800.0, Some("project:v1:0000000000000000000000000000000000000000000000000000000000000012"), "editing").await;
     let key = program_key(&app, "stardance").await;
     let reads = (0..24).map(|i| {
         let path =
@@ -760,7 +760,7 @@ async fn projects_share_each_second_across_a_users_devices_as_the_days_do() {
     let w = "start_date=2026-03-08&end_date=2026-03-10";
     let mut ada = app.browser();
     ada.sign_in("Ada Lovelace", "ada@example.com").await;
-    for (name, project, from, to) in [("laptop", "acme/a", 0.0, 3600.0), ("desktop", "acme/b", 1800.0, 5400.0)] {
+    for (name, project, from, to) in [("laptop", "project:v1:0000000000000000000000000000000000000000000000000000000000000003", 0.0, 3600.0), ("desktop", "project:v1:0000000000000000000000000000000000000000000000000000000000000005", 1800.0, 5400.0)] {
         let token = ada.pair(name).await;
         let mut chain = Chain::default();
         chain.editing(project, t0 + from, t0 + to);
@@ -770,7 +770,7 @@ async fn projects_share_each_second_across_a_users_devices_as_the_days_do() {
     bea.sign_in("Bea Hacker", "bea@example.com").await;
     let token = bea.pair("laptop").await;
     let mut chain = Chain::default();
-    chain.editing("acme/a", t0, t0 + 3600.0);
+    chain.editing("project:v1:0000000000000000000000000000000000000000000000000000000000000003", t0, t0 + 3600.0);
     assert_eq!(upload(&app, &token, chain.take()).await.status, StatusCode::OK);
 
     app.exec("UPDATE projects SET hidden=false").await;
@@ -783,11 +783,11 @@ async fn projects_share_each_second_across_a_users_devices_as_the_days_do() {
     assert!(per_device > wall + 1000.0, "the devices overlap");
     let days = |rows: &[(String, String, String, f64)], project: &str| rows.iter().filter(|r| r.1 == project).map(|r| r.3).sum::<f64>();
     let held = day_seconds(&app, ada_id).await;
-    let (a, b) = (days(&held, "acme/a"), days(&held, "acme/b"));
+    let (a, b) = (days(&held, "project:v1:0000000000000000000000000000000000000000000000000000000000000003"), days(&held, "project:v1:0000000000000000000000000000000000000000000000000000000000000005"));
     assert_eq!(a + b, wall, "the days give each second to one project");
 
     let stats = |extra: &str| format!("/api/v1/users/ada/stats?{w}&total_seconds=true{extra}");
-    let (api_a, api_b) = (stat_total(&app, stats("&filter_by_project=acme/a")).await, stat_total(&app, stats("&filter_by_project=acme/b")).await);
+    let (api_a, api_b) = (stat_total(&app, stats("&filter_by_project=project:v1:0000000000000000000000000000000000000000000000000000000000000003")).await, stat_total(&app, stats("&filter_by_project=project:v1:0000000000000000000000000000000000000000000000000000000000000005")).await);
     assert_eq!((api_a, api_b), (a.round(), b.round()));
     assert_eq!(api_a + api_b, wall.round());
     assert_eq!(stat_total(&app, stats("")).await, wall.round());
@@ -799,15 +799,15 @@ async fn projects_share_each_second_across_a_users_devices_as_the_days_do() {
     let details: Vec<(String, f64)> =
         r["projects"].as_array().unwrap().iter().map(|p| (p["name"].as_str().unwrap().to_string(), p["total_seconds"].as_f64().unwrap())).collect();
     assert_eq!(details.iter().map(|d| d.1).sum::<f64>(), wall.round());
-    assert!(details.contains(&("acme/a".to_string(), a.round())) && details.contains(&("acme/b".to_string(), b.round())), "{details:?}");
+    assert!(details.contains(&("project:v1:0000000000000000000000000000000000000000000000000000000000000003".to_string(), a.round())) && details.contains(&("project:v1:0000000000000000000000000000000000000000000000000000000000000005".to_string(), b.round())), "{details:?}");
     let key = accounts::new_editor_key(&app.st, ada_id).await.unwrap();
     let r = get(&app, &format!("/api/v1/users/ada/heartbeats/spans?{w}"), Some(&key)).await.json();
     let spans: f64 = r["spans"].as_array().unwrap().iter().map(|s| s["duration"].as_f64().unwrap()).sum();
     assert_eq!(spans, wall.round());
 
     let held = day_seconds(&app, bea_id).await;
-    let alone = days(&held, "acme/a");
-    let r = get(&app, &format!("/api/v1/users/bea/stats?{w}&total_seconds=true&filter_by_project=acme/a"), None).await.json();
+    let alone = days(&held, "project:v1:0000000000000000000000000000000000000000000000000000000000000003");
+    let r = get(&app, &format!("/api/v1/users/bea/stats?{w}&total_seconds=true&filter_by_project=project:v1:0000000000000000000000000000000000000000000000000000000000000003"), None).await.json();
     assert_eq!(r["total_seconds"].as_f64().unwrap(), alone.round());
     let length: f64 = c.query_one("SELECT sum(end_ts - start_ts) FROM spans WHERE user_id = $1", &[&bea_id]).await.unwrap().get(0);
     assert_eq!(alone, length, "one device is credited whole");
