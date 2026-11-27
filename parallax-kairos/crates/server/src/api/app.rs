@@ -17,7 +17,6 @@ use tokio_postgres::IsolationLevel;
 
 use crate::accounting::{self, Data};
 use crate::aliases::{self, canon_commits, canon_projects};
-use crate::api::events::repo_url;
 use crate::auth::{MaybeSignedIn, Session};
 use crate::credit::{day_start, local_day};
 use crate::streak;
@@ -156,6 +155,7 @@ struct DashboardBody {
     streak_days: u32,
     days: Vec<DayTotal>,
     projects: Vec<ProjectTotal>,
+    project_labels: BTreeMap<String, String>,
     classes: Vec<ClassTotal>,
     languages: Vec<NamedTotal>,
     today_spans: Vec<TodaySpan>,
@@ -174,6 +174,7 @@ struct Commit {
 #[derive(Serialize)]
 struct ProjectBody {
     name: String,
+    display_name: Option<String>,
     repo_url: Option<String>,
     hidden: bool,
     first_seen: f64,
@@ -665,6 +666,7 @@ async fn dashboard_body(st: &St, s: Option<Session>, q: DashboardQ) -> Res<Dashb
     let all_time_counted_s = lifetime(&tx, u.id, tz, today, t, None).await?;
     let streak_days = streak::current(&tx, u.id, today).await?;
     let devices = devices(&tx, u.id).await?;
+    let project_labels = crate::project_settings::labels(&tx, u.id).await?;
     let history = history(&data, tz);
     let languages = language_totals(&history, range.display_first());
     let today_spans = today_segments
@@ -712,6 +714,7 @@ async fn dashboard_body(st: &St, s: Option<Session>, q: DashboardQ) -> Res<Dashb
         streak_days,
         days: days(&report.segments, tz, range.display_first(), range.last),
         projects: project_totals(&recent),
+        project_labels,
         classes: class_totals(&recent),
         languages,
         today_spans,
@@ -764,10 +767,10 @@ async fn project_body(st: &St, s: Option<Session>, q: ProjectQ) -> Res<ProjectBo
         )
         .await?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "no such project"))?;
-    let repo = row
-        .get::<_, Option<String>>(0)
-        .or_else(|| repo_url(&project))
-        .filter(|r| r.starts_with("https://"));
+    let repo = row.get::<_, Option<String>>(0).filter(|r| r.starts_with("https://"));
+    let display_name: Option<String> = tx.query_one(
+        "SELECT display_name FROM projects WHERE user_id=$1 AND id=$2", &[&u.id,&project]
+    ).await?.get(0);
     let data = accounting::load_data(
         &tx,
         u.id,
@@ -807,6 +810,7 @@ async fn project_body(st: &St, s: Option<Session>, q: ProjectQ) -> Res<ProjectBo
     range_body.available_from = report.range_start;
     let out = ProjectBody {
         name: project.clone(),
+        display_name,
         repo_url: repo,
         hidden: row.get(1),
         first_seen: row.get(2),

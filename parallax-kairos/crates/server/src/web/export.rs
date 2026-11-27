@@ -60,7 +60,7 @@ const SECTIONS: &[(&str, &str)] = &[
     ),
     (
         "projects",
-        "SELECT json_build_object('id', id, 'repo_url', repo_url, 'hidden', hidden, 'first_seen', first_seen, 'last_seen', last_seen)
+        "SELECT json_build_object('id', id, 'display_name', display_name, 'repo_url', repo_url, 'metadata_saved_at', metadata_saved_at, 'hidden', hidden, 'first_seen', first_seen, 'last_seen', last_seen)
          FROM projects WHERE user_id = $1 ORDER BY id",
     ),
     (

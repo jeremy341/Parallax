@@ -382,13 +382,14 @@ pub(crate) struct PublicProfile {
 
 pub(crate) async fn public_profile(st: &St, ctx: &Ctx, u: &User, project: Option<&str>) -> Res<Response> {
     let c = st.pool.get().await?;
+    let labels = crate::project_settings::labels(&c, u.id).await?;
     let entries=c.query("SELECT d.project,sum(d.seconds) FROM user_days d WHERE d.user_id=$1 AND d.class<>'agent' AND ($2::text IS NULL OR d.project=$2) AND EXISTS(SELECT 1 FROM projects p WHERE p.user_id=d.user_id AND p.id=d.project AND NOT p.hidden) AND NOT EXISTS(SELECT 1 FROM project_aliases a JOIN projects p ON p.user_id=a.user_id AND p.id=a.alias WHERE a.user_id=d.user_id AND a.canonical=d.project AND p.hidden) GROUP BY d.project ORDER BY 2 DESC",&[&u.id,&project]).await?;
     let total: f64 = entries.iter().map(|r| r.get::<_, f64>(1)).sum();
     let projects = entries
         .iter()
         .map(|r| {
             let name: String = r.get(0);
-            Row { label: name.clone(), href: Some(project_path(&u.username, &name)), color: None, pct: "0".into(), time: human(r.get(1)) }
+            Row { label: labels.get(&name).cloned().unwrap_or_else(|| name.clone()), href: Some(project_path(&u.username, &name)), color: None, pct: "0".into(), time: human(r.get(1)) }
         })
         .collect();
     render(&PublicProfile { base: Base::new(st, ctx, &format!("@{} · Parallax", u.username)), username: u.username.clone(), total: human(total), projects })

@@ -19,6 +19,7 @@ pub mod limits;
 pub mod live;
 pub mod metadata;
 pub mod programs;
+pub mod project_settings;
 pub mod retention;
 pub mod security;
 pub mod signals;
@@ -101,6 +102,7 @@ pub fn router(st: St) -> Router {
         .route("/api/app/me", get(api::app::me))
         .route("/api/app/dashboard", get(api::app::dashboard))
         .route("/api/app/project", get(api::app::project))
+        .route("/api/app/project-settings", get(project_settings::get).post(project_settings::update))
         .route("/leaderboards", get(web::leaderboards::page))
         .route("/extension", get(web::extension::page))
         .route("/@{username}", get(web::pages::profile))

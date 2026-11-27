@@ -163,6 +163,13 @@ pub async fn preview(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Json
         let project=names.first().ok_or_else(||err(StatusCode::BAD_REQUEST,"choose one project"))?.clone();
         let exists=tx.query_opt("SELECT 1 FROM projects WHERE user_id=$1 AND (id=$2 OR id IN (SELECT alias FROM project_aliases WHERE user_id=$1 AND canonical=$2)) LIMIT 1",&[&s.user.id,&project]).await?;
         if exists.is_none(){return Err(err(StatusCode::NOT_FOUND,"project not found"));}
+        // Only explicitly saved owner metadata is captured. This value is hashed
+        // with the snapshot and must not follow later project settings changes.
+        let metadata=tx.query_opt("SELECT display_name,repo_url FROM projects WHERE user_id=$1 AND id=$2 AND metadata_saved_at IS NOT NULL",&[&s.user.id,&project]).await?;
+        let project_metadata=json!({
+            "display_name":metadata.as_ref().and_then(|r|r.get::<_,Option<String>>("display_name")),
+            "repo_url":metadata.as_ref().and_then(|r|r.get::<_,Option<String>>("repo_url"))
+        });
         let reviewer_id=if let Some(name)=f.reviewer_username.as_deref().filter(|n|!n.trim().is_empty()) {
             let r=tx.query_opt("SELECT id FROM users WHERE username=lower($1) AND role IN ('reviewer','admin') AND id<>$2",&[&name.trim(),&s.user.id]).await?.ok_or_else(||err(StatusCode::BAD_REQUEST,"reviewer unavailable"))?;
             Some(r.get::<_,i64>(0))
@@ -176,7 +183,7 @@ pub async fn preview(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Json
         let claimed=report.buckets.counted_s();
         let rows=tx.query("SELECT c.sha,c.ts,c.files,c.verified FROM commits c LEFT JOIN project_aliases a ON a.user_id=c.user_id AND a.alias=c.project WHERE c.user_id=$1 AND COALESCE(a.canonical,c.project)=$2 AND c.ts>=$3 AND c.ts<$4 ORDER BY c.ts,c.sha LIMIT 1001",&[&s.user.id,&project,&f.start,&f.end]).await?;
         let commits:Vec<Value>=rows.iter().take(1000).map(|r|json!({"sha":r.get::<_,String>(0),"at":r.get::<_,f64>(1),"files":r.get::<_,i32>(2),"verified":r.get::<_,bool>(3)})).collect();
-        let snapshot=json!({"schema_version":1,"owner_username":s.user.username,"project":project,"start":f.start,"end":f.end,"generated_at":now(),
+        let snapshot=json!({"schema_version":1,"owner_username":s.user.username,"project":project,"project_metadata":project_metadata,"start":f.start,"end":f.end,"generated_at":now(),
             "accounting":report,"counted_s":claimed,"commits":commits,"commits_truncated":rows.len()>1000,
             "recipient":{"reviewer_username":f.reviewer_username,"program_slug":f.program_slug},
             "limitations":["Timing signals do not prove learning or truthful device input.","Agent-only and unknown intervals are excluded from the claim.","No prompt text, source content, paths or unrelated project activity is included.","A reviewer decision does not confirm a Unified Projects DB record."]});

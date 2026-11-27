@@ -16,6 +16,7 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (9, "device_grants", include_str!("../migrations/0009_device_grants.sql")),
     (10, "sign_in_repeat", include_str!("../migrations/0010_sign_in_repeat.sql")),
     (11, "consent", include_str!("../migrations/0011_consent.sql")),
+    (12, "project_labels", include_str!("../migrations/0012_project_labels.sql")),
     (13, "retention_checkpoints", include_str!("../migrations/0013_retention_checkpoints.sql")),
 ];
 const MIGRATION_LOCK: i64 = 0x6b61_6972_6f73;
