@@ -176,6 +176,38 @@ fn keep(dir: &Path, acct: &Account, resumed: bool) -> Result<()> {
     Ok(())
 }
 
+/// Explicit privacy migration for `parallax login --from-now`. Existing sealed files stay intact.
+/// Revoke the previous device before moving its cursor; a failed revocation leaves local state alone.
+pub fn start_from_now(dir: &Path) -> Result<()> {
+    let client = Client::builder()
+        .timeout(Duration::from_secs(10))
+        .user_agent(concat!("parallax/", env!("CARGO_PKG_VERSION")))
+        .build()?;
+    start_from_now_with(dir, &client)
+}
+
+fn start_from_now_with(dir: &Path, client: &Client) -> Result<()> {
+    if let Some(old) = account::load(dir) {
+        let response = client
+            .post(format!(
+                "{}/api/v1/device/logout",
+                old.server.trim_end_matches('/')
+            ))
+            .bearer_auth(&old.token)
+            .send()
+            .context("revoking the previous device before starting fresh")?;
+        if !response.status().is_success() && response.status() != StatusCode::UNAUTHORIZED {
+            bail!("the previous device could not be revoked ({}); local history and upload cursor were left unchanged",response.status());
+        }
+        account::remove(dir)?;
+    }
+    fs::create_dir_all(dir).context("creating local data directory")?;
+    upload::end(dir)
+        .save(dir)
+        .context("saving fresh upload cursor")?;
+    Ok(())
+}
+
 /// `parallax logout`: tells the server this computer gave its token up, so its device stops counting as connected.
 pub fn give_up(acct: &Account) {
     let Ok(client) = Client::builder().timeout(Duration::from_secs(10)).user_agent(concat!("parallax/", env!("CARGO_PKG_VERSION"))).build() else {
@@ -457,5 +489,105 @@ mod tests {
         let addr = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
         let client = Client::builder().no_proxy().timeout(Duration::from_secs(2)).build().unwrap();
         assert!(Pairing::begin_with(client, &format!("http://{addr}")).is_err());
+    }
+    #[test]
+    fn explicit_fresh_login_preserves_logs_skips_old_events_and_survives_pairing() {
+        use std::io::Write;
+        let dir = temp("privacy-fresh");
+        fs::create_dir_all(&dir).unwrap();
+        let mut old = Event::new(
+            1000.,
+            Some("project".into()),
+            Kind::FileSave {
+                count: 1,
+                paths: vec!["PRIVATE_LEGACY_FILENAME.env".into()],
+            },
+        );
+        old.seal(GENESIS);
+        let file = dir.join("events-2026-11-19.jsonl");
+        let original = serde_json::to_string(&old).unwrap() + "\n";
+        fs::write(&file, &original).unwrap();
+        let (server, seen) = fake_server_seen(vec![
+            (200, "{}".into()),
+            (
+                200,
+                json!({"token":"kd_new","username":"ada","resumed":false}).to_string(),
+            ),
+        ]);
+        account::save(
+            &dir,
+            &Account {
+                server: server.clone(),
+                token: "kd_old".into(),
+                username: "ada".into(),
+            },
+        )
+        .unwrap();
+        let client = Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(5))
+            .build()
+            .unwrap();
+        start_from_now_with(&dir, &client).unwrap();
+        assert!(account::load(&dir).is_none());
+        let skipped = State::load(&dir);
+        assert_eq!(skipped.last_hash, Some(old.hash.clone()));
+        Connect::with(client, &server)
+            .unwrap()
+            .finish("code", &dir)
+            .unwrap();
+        assert_eq!(
+            State::load(&dir),
+            skipped,
+            "pairing must not reset the explicit fresh cursor"
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), original);
+        let mut new = Event::new(
+            2000.,
+            Some("project".into()),
+            Kind::FileSave {
+                count: 1,
+                paths: vec!["PRIVATE_NEW_FILENAME.env".into()],
+            },
+        );
+        crate::privacy::FileIds::open(&dir)
+            .unwrap()
+            .protect(&mut new);
+        new.seal(&old.hash);
+        fs::OpenOptions::new()
+            .append(true)
+            .open(&file)
+            .unwrap()
+            .write_all((serde_json::to_string(&new).unwrap() + "\n").as_bytes())
+            .unwrap();
+        let batch = upload::next_batch(&dir, &State::load(&dir), 100).unwrap();
+        assert_eq!(batch.lines.len(), 1);
+        assert!(!batch.body().contains("PRIVATE_"));
+        assert!(batch.body().contains(&new.hash));
+        let requests: Vec<_> = seen.try_iter().collect();
+        assert!(requests[0].starts_with("POST /api/v1/device/logout"));
+        assert!(requests[0].contains("Bearer kd_old"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn failed_fresh_login_revocation_does_not_skip_or_remove_the_account() {
+        let (dir, cursor, _) = uploaded_some("privacy-revoke-fails");
+        let server = fake_server(vec![(503, "{}".into())]);
+        let old = Account {
+            server,
+            token: "old".into(),
+            username: "ada".into(),
+        };
+        account::save(&dir, &old).unwrap();
+        let client = Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(5))
+            .build()
+            .unwrap();
+        assert!(start_from_now_with(&dir, &client).is_err());
+        assert_eq!(account::load(&dir), Some(old));
+        assert_eq!(State::load(&dir), cursor);
+        fs::remove_dir_all(dir).unwrap();
     }
 }

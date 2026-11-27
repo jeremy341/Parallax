@@ -4,12 +4,14 @@ use std::path::{Path, PathBuf};
 
 use parallax_core::event::{log_files, Event, Kind, GENESIS};
 use parallax_core::upload::take_reanchor;
+use parallax_core::privacy::FileIds;
 use anyhow::{Context, Result};
 use chrono::Local;
 use serde_json::Value;
 
 pub struct Log {
     dir: PathBuf,
+    file_ids: FileIds,
     open: Option<(String, File)>,
     last_hash: String,
     last_focus: Option<Event>,
@@ -44,13 +46,14 @@ fn last_hash_in(path: &Path) -> Option<String> {
 impl Log {
     pub fn open(dir: &PathBuf) -> Result<Log> {
         fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+        let file_ids = FileIds::open(dir)?;
         let files = log_files(dir);
         if let Some(newest) = files.last() {
             drop_torn_tail(newest).with_context(|| format!("repairing {}", newest.display()))?;
         }
         let last_hash = files.iter().rev().find_map(|f| last_hash_in(f)).unwrap_or_else(|| GENESIS.to_string());
         let newest = files.last().and_then(|f| day_of(f));
-        Ok(Log { dir: dir.clone(), open: None, last_hash, last_focus: None, newest })
+        Ok(Log { dir: dir.clone(), file_ids, open: None, last_hash, last_focus: None, newest })
     }
 
     pub fn append(&mut self, e: Event) -> Result<Event> {
@@ -79,6 +82,7 @@ impl Log {
     }
 
     fn write(&mut self, mut e: Event) -> Result<Event> {
+        self.file_ids.protect(&mut e);
         e.seal(&self.last_hash);
         let mut line = serde_json::to_string(&e)?;
         line.push('\n');
@@ -180,5 +184,53 @@ mod tests {
         let c = log.append(present(3.0)).unwrap();
         assert_eq!((b.prev.as_str(), c.prev.as_str()), ("abc123", b.hash.as_str()));
         let _ = fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn new_log_and_upload_bytes_never_contain_file_paths() {
+        let dir = tmp("private-paths");
+        let secret = "CUSTOMER_SECRET/name.env";
+        let mut log = Log::open(&dir).unwrap();
+        let first = log
+            .append(Event::new(
+                1.,
+                Some("project".into()),
+                Kind::FileSave {
+                    count: 1,
+                    paths: vec![secret.into()],
+                },
+            ))
+            .unwrap();
+        drop(log);
+        let mut log = Log::open(&dir).unwrap();
+        let second = log
+            .append(Event::new(
+                2.,
+                Some("project".into()),
+                Kind::AgentEdit {
+                    session: "s".into(),
+                    path: secret.into(),
+                    added: 1,
+                    removed: 0,
+                },
+            ))
+            .unwrap();
+        drop(log);
+        let Kind::FileSave { paths, .. } = first.kind else {
+            panic!()
+        };
+        let Kind::AgentEdit { path, .. } = second.kind else {
+            panic!()
+        };
+        assert_eq!(paths[0], path);
+        assert!(parallax_core::privacy::is_file_id(&path));
+        for file in log_files(&dir) {
+            let text = fs::read_to_string(file).unwrap();
+            assert!(!text.contains("CUSTOMER_SECRET"));
+            assert!(!text.contains("name.env"));
+        }
+        assert!(sent(&dir)
+            .iter()
+            .all(|line| !line.contains("CUSTOMER_SECRET")));
+        fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -410,4 +410,44 @@ mod tests {
         assert!(matches!(sync(&dir, &account(&url), &Client::new(), 100), Err(Fail::Retry(_))));
         let _ = fs::remove_dir_all(&dir);
     }
+    #[test]
+    fn fresh_cursor_uploads_only_new_protected_events_to_the_new_device() {
+        let dir = tmp("privacy-fresh-upload");
+        let mut old = Event::new(
+            1000.,
+            Some("project".into()),
+            Kind::FileSave {
+                count: 1,
+                paths: vec!["OLD_PRIVATE_FILENAME.env".into()],
+            },
+        );
+        old.seal(GENESIS);
+        write_log(&dir, "2026-11-19", &[old.clone()]);
+        upload::end(&dir).save(&dir).unwrap();
+        let next = crate::log::Log::open(&dir)
+            .unwrap()
+            .append(Event::new(
+                2000.,
+                Some("project".into()),
+                Kind::FileSave {
+                    count: 1,
+                    paths: vec!["NEW_PRIVATE_FILENAME.env".into()],
+                },
+            ))
+            .unwrap();
+        let batch = upload::next_batch(&dir, &State::load(&dir), 100).unwrap();
+        assert_eq!(batch.lines.len(), 1);
+        assert!(!batch.body().contains("PRIVATE_FILENAME"));
+        let srv = Arc::new(Mutex::new(Srv::default()));
+        let acct = account(&stub(srv.clone()));
+        assert_eq!(sync(&dir, &acct, &Client::new(), 100).unwrap(), 1);
+        assert_eq!(srv.lock().unwrap().got, [next.hash]);
+        assert!(
+            fs::read_to_string(dir.join("events-2026-11-19.jsonl"))
+                .unwrap()
+                .contains("OLD_PRIVATE_FILENAME"),
+            "legacy sealed history must remain intact locally"
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
 }

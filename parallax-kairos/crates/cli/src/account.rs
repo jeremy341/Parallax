@@ -124,16 +124,22 @@ pub(crate) fn retry_hint(e: &anyhow::Error) -> String {
 pub fn login(args: &[String]) -> Result<()> {
     let mut server = pairing::default_server();
     let mut code = false;
+    let mut from_now = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--server" => server = it.next().context("--server needs a value")?.clone(),
             s if s.starts_with("--server=") => server = s["--server=".len()..].to_string(),
             "--code" => code = true,
-            other => bail!("unknown option {other:?}\nusage: parallax login [--code] [--server URL]"),
+            "--from-now" => from_now = true,
+            other => bail!("unknown option {other:?}\nusage: parallax login [--code] [--from-now] [--server URL]"),
         }
     }
     let data = paths::data_dir();
+    if from_now {
+        pairing::start_from_now(&data)?;
+        println!("Existing local events are preserved and will not upload to the new device. New uploads start after this sign-in.");
+    }
     if !code && browser_here() {
         let t = Trip { server: Some(&server), connect: true, hackatime: None, data: &data, open: &open_browser, wait: WAIT };
         match trip(&t) {

@@ -14,6 +14,7 @@ pub mod pairing;
 pub mod paths;
 pub mod pkce;
 pub mod project;
+pub mod privacy;
 pub mod shape;
 pub mod struggle;
 pub mod sources;
