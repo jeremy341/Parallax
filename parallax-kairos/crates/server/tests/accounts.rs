@@ -39,15 +39,13 @@ async fn fill(app: &TestApp, b: &mut Browser<'_>) -> (String, String) {
     let mut chain = Chain::default();
     let t0 = 1_773_000_000.0;
     chain.editing("acme/app", t0, t0 + 600.0);
-    chain.push(t0 + 610.0, Some("acme/app"), Kind::Commit { sha: "abc1234".into(), files: 2, added: 10, removed: 1, authored: None, committed: None, via: None, changes: vec![], replaces: None });
+    chain.push(
+        t0 + 610.0,
+        Some("acme/app"),
+        Kind::Commit { sha: "abc1234".into(), files: 2, added: 10, removed: 1, authored: None, committed: None, via: None, changes: vec![], replaces: None },
+    );
     chain.push(t0 + 620.0, Some("acme/app"), Kind::AgentStart { session: "s1".into() });
-    chain.push(t0 + 900.0, Some("acme/app"), Kind::ReplyDone {
-        session: "s1".into(),
-        reply_words: 40,
-        tools: 3,
-        files_changed: 1,
-        model: None,
-    });
+    chain.push(t0 + 900.0, Some("acme/app"), Kind::ReplyDone { session: "s1".into(), reply_words: 40, tools: 3, files_changed: 1, model: None });
     let res = upload(app, &token, chain.take()).await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
     let key = editor_key(b).await;
@@ -79,7 +77,8 @@ async fn heartbeats_made_from_agent_logs_are_answered_and_not_kept() {
     let mut b = app.browser();
     b.sign_in("Ada Lovelace", "ada@example.com").await;
     let key = editor_key(&mut b).await;
-    let agent = json!({ "time": 1_773_000_000.0, "entity": "Claude 0505d47f", "type": "app", "category": "ai coding", "project": "acme", "ai_session": "0505d47f" });
+    let agent =
+        json!({ "time": 1_773_000_000.0, "entity": "Claude 0505d47f", "type": "app", "category": "ai coding", "project": "acme", "ai_session": "0505d47f" });
     assert_eq!(post_heartbeat(&app, &key, agent).await, StatusCode::CREATED);
     let beside = json!({ "time": 1_773_000_030.0, "entity": "/home/ada/acme/lib.rs", "type": "file", "category": "ai coding", "project": "acme" });
     assert_eq!(post_heartbeat(&app, &key, beside).await, StatusCode::CREATED);
@@ -104,7 +103,8 @@ async fn export_has_everything_and_no_secrets() {
     assert_eq!(v["format"], "parallax-export");
     assert_eq!(v["profile"]["username"], "ada");
     assert_eq!(v["profile"]["email"], "ada@example.com");
-    for (section, min) in [("devices", 1), ("projects", 1), ("commits", 1), ("days", 1), ("spans", 1), ("agent_runtime", 1), ("heartbeats", 1), ("events", 14)] {
+    for (section, min) in [("devices", 1), ("projects", 1), ("commits", 1), ("days", 1), ("spans", 1), ("agent_runtime", 1), ("heartbeats", 1), ("events", 14)]
+    {
         let n = v[section].as_array().unwrap_or_else(|| panic!("{section} missing")).len();
         assert!(n >= min, "{section}: {n}");
     }
@@ -148,12 +148,9 @@ async fn deleting_an_account_removes_every_row() {
     }
     let events: i64 = c.query_one("SELECT count(*) FROM events WHERE device_id = $1", &[&device]).await.unwrap().get(0);
     assert_eq!(events, 0);
-    let audit = c
-        .query_one("SELECT target_user_id, detail FROM audit_log WHERE action = 'account.delete'", &[])
-        .await
-        .unwrap();
+    let audit = c.query_one("SELECT target_user_id, detail FROM audit_log WHERE action = 'account.delete'", &[]).await.unwrap();
     assert_eq!(audit.get::<_, Option<i64>>(0), None);
-    assert_eq!(audit.get::<_, Value>(1)["user_id"], uid);
+    assert_eq!(audit.get::<_, Value>(1), json!({"retained_security_event":true}));
 
     assert_eq!(b.get("/me").await.status, StatusCode::SEE_OTHER);
     assert_eq!(upload(&app, &token, Vec::new()).await.status, StatusCode::UNAUTHORIZED);
@@ -269,10 +266,7 @@ async fn grant_sets_roles_and_audits() {
     let roles: Vec<(String, String)> =
         c.query("SELECT username, role FROM users ORDER BY username", &[]).await.unwrap().iter().map(|r| (r.get(0), r.get(1))).collect();
     assert_eq!(roles, vec![("ada".into(), "admin".into()), ("bea".into(), "reviewer".into())]);
-    let rows = c
-        .query("SELECT actor_id, action, target_user_id, detail FROM audit_log WHERE action = 'role.change' ORDER BY id", &[])
-        .await
-        .unwrap();
+    let rows = c.query("SELECT actor_id, action, target_user_id, detail FROM audit_log WHERE action = 'role.change' ORDER BY id", &[]).await.unwrap();
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].get::<_, Option<i64>>(0), None);
     assert_eq!(rows[0].get::<_, Option<i64>>(2), Some(ada_id));

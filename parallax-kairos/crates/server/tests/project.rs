@@ -46,7 +46,8 @@ async fn a_project_page_shows_the_numbers_commits_and_links() {
     project_user(&app, &mut ada).await;
     let mut visitor = app.browser();
 
-    let page = visitor.get("/@ada/p/ada/site").await;
+    assert_eq!(visitor.get("/@ada/p/ada/site").await.status, StatusCode::NOT_FOUND);
+    let page = ada.get("/@ada/p/ada/site").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
     for text in [
         "ada/site",
@@ -69,18 +70,25 @@ async fn a_project_page_shows_the_numbers_commits_and_links() {
     ] {
         assert!(page.body.contains(text), "missing {text:?}");
     }
-    assert!(!page.body.contains("Only you can see"));
-    assert!(!page.body.contains("Hide this project"));
+    assert!(page.body.contains("Only you can see"));
+    assert!(page.body.contains("Show this project"));
     assert!(page.body.contains("<meta property=\"og:title\" content=\"ada/site by Ada · Parallax\">"));
     assert!(page.body.contains(&format!("<link rel=\"canonical\" href=\"{}/@ada/p/ada/site\">", app.url)));
     assert!(page.body.contains("<meta name=\"description\" content=\"Ada has spent"));
     strict(&page);
 
-    let encoded = visitor.get("/@ada/p/ada%2Fsite").await;
+    let encoded = ada.get("/@ada/p/ada%2Fsite").await;
     assert_eq!(encoded.status, StatusCode::OK);
     assert!(encoded.body.contains("Recent commits"));
 
-    assert!(visitor.get("/@ada").await.body.contains("href=\"/@ada/p/ada/site\""), "the profile links the project");
+    assert!(!visitor.get("/@ada").await.body.contains("ada/site"));
+    app.exec("UPDATE projects SET hidden=false").await;
+    assert!(visitor.get("/@ada").await.body.contains("href=\"/@ada/p/ada/site\""));
+    let public = visitor.get("/@ada/p/ada/site").await;
+    assert!(public.body.contains("Shared project totals"));
+    for private in ["Recent commits", "abc1234", "This week", "Claude Code"] {
+        assert!(!public.body.contains(private));
+    }
     assert!(ada.get("/me").await.body.contains("href=\"/@ada/p/ada/site\""), "the dashboard links the project");
     app.finish().await;
 }
@@ -131,18 +139,18 @@ async fn owners_can_hide_and_show_a_project_from_its_page() {
     project_user(&app, &mut ada).await;
     let mut visitor = app.browser();
 
+    let initial = ada.get("/@ada/p/ada/site").await;
+    assert!(initial.body.contains("Show this project"));
+    assert_eq!(visitor.get("/@ada/p/ada/site").await.status, StatusCode::NOT_FOUND);
+    assert_eq!(ada.post("/settings/projects", &[("csrf", &initial.csrf()), ("project", "ada/site"), ("hidden", "0")]).await.status, StatusCode::SEE_OTHER);
     let page = ada.get("/@ada/p/ada/site").await;
     assert!(page.body.contains("Hide this project") && page.body.contains("This page is public"));
-    let hide = ada
-        .post("/settings/projects", &[("csrf", &page.csrf()), ("project", "ada/site"), ("hidden", "1"), ("next", "/@ada/p/ada/site")])
-        .await;
+    let hide = ada.post("/settings/projects", &[("csrf", &page.csrf()), ("project", "ada/site"), ("hidden", "1"), ("next", "/@ada/p/ada/site")]).await;
     assert_eq!((hide.status, hide.location().as_str()), (StatusCode::SEE_OTHER, "/@ada/p/ada/site"));
     assert_eq!(visitor.get("/@ada/p/ada/site").await.status, StatusCode::NOT_FOUND);
     let page = ada.get("/@ada/p/ada/site").await;
     assert!(page.body.contains("Show this project"));
-    let show = ada
-        .post("/settings/projects", &[("csrf", &page.csrf()), ("project", "ada/site"), ("hidden", "0"), ("next", "/@ada/p/ada/site")])
-        .await;
+    let show = ada.post("/settings/projects", &[("csrf", &page.csrf()), ("project", "ada/site"), ("hidden", "0"), ("next", "/@ada/p/ada/site")]).await;
     assert_eq!(show.status, StatusCode::SEE_OTHER);
     assert_eq!(visitor.get("/@ada/p/ada/site").await.status, StatusCode::OK);
 
@@ -165,17 +173,13 @@ async fn project_ids_with_odd_characters_get_pages_too() {
     chain.editing("my folder", t - 2900.0, t - 2400.0);
     assert_eq!(upload(&app, &token, chain.take()).await.status, StatusCode::OK);
     let me = ada.get("/me").await;
-    assert!(
-        me.body.contains("href=\"/@ada/p/gitlab.com/ada/my-app\"") && me.body.contains("href=\"/@ada/p/my%20folder\""),
-        "{}",
-        me.body
-    );
+    assert!(me.body.contains("href=\"/@ada/p/gitlab.com/ada/my-app\"") && me.body.contains("href=\"/@ada/p/my%20folder\""), "{}", me.body);
     for path in ["/@ada/p/gitlab.com/ada/my-app", "/@ada/p/gitlab.com%2Fada%2Fmy-app", "/@ada/p/my%20folder"] {
-        assert_eq!(app.browser().get(path).await.status, StatusCode::OK, "{path}");
+        assert_eq!(ada.get(path).await.status, StatusCode::OK, "{path}");
     }
-    let page = app.browser().get("/@ada/p/my%20folder").await;
+    let page = ada.get("/@ada/p/my%20folder").await;
     assert!(page.body.contains("<h1>my folder</h1>") && !page.body.contains("github.com"));
-    let page = app.browser().get("/@ada/p/gitlab.com/ada/my-app").await;
+    let page = ada.get("/@ada/p/gitlab.com/ada/my-app").await;
     assert!(page.body.contains("href=\"https://gitlab.com/ada/my-app\""), "{}", page.body);
     assert!(!page.body.contains("/commit/"));
     app.finish().await;
@@ -246,7 +250,7 @@ async fn a_project_without_data_still_has_a_page() {
     ada.sign_in("Ada Lovelace", "ada@example.com").await;
     let uid = user_id(&app, "ada").await;
     app.exec(&format!("INSERT INTO projects (user_id, id, first_seen, last_seen) VALUES ({uid}, 'ada/empty', 1700000000, 1700000100)")).await;
-    let page = app.browser().get("/@ada/p/ada/empty").await;
+    let page = ada.get("/@ada/p/ada/empty").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
     for text in ["<div class=\"big\">0m</div>", "No commits yet", "Nothing here yet.", "The past year", "Nov 14, 2023"] {
         assert!(page.body.contains(text), "missing {text:?}");

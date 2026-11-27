@@ -37,7 +37,11 @@ async fn seed(app: &TestApp) -> Browser<'_> {
     let mut c = Chain::default();
     c.push(local(0.0, 9.0, 0.0), None, Kind::Backends { focus: "x11".into(), idle: "xprintidle".into() });
     c.editing("ada/site", local(0.0, 10.0, 0.0), local(0.0, 11.0, 0.0));
-    c.push(local(0.0, 11.0, 5.0), Some("ada/site"), Kind::Commit { sha: SHA.into(), files: 3, added: 40, removed: 2, authored: None, committed: None, via: None, changes: vec![], replaces: None });
+    c.push(
+        local(0.0, 11.0, 5.0),
+        Some("ada/site"),
+        Kind::Commit { sha: SHA.into(), files: 3, added: 40, removed: 2, authored: None, committed: None, via: None, changes: vec![], replaces: None },
+    );
     c.editing("ada/other", local(0.0, 14.0, 0.0), local(0.0, 14.0, 30.0));
     c.push(local(0.0, 16.0, 0.0), None, Kind::Focus { class: Class::Editor });
     for i in 1..=10 {
@@ -105,7 +109,7 @@ async fn trust_of(app: &TestApp, username: &str) -> String {
 }
 
 #[tokio::test]
-async fn review_pages_are_for_staff_only() {
+async fn investigations_require_an_administrator() {
     let app = TestApp::new().await;
     let mut ada = person(&app, "Ada", "user").await;
     let mut rev = person(&app, "Rev", "reviewer").await;
@@ -120,7 +124,12 @@ async fn review_pages_are_for_staff_only() {
     assert_eq!(ada.post("/review/@rev/notes", &[("csrf", &csrf), ("body", "x")]).await.status, StatusCode::NOT_FOUND);
     assert!(!ok(&ada.get("/me").await).contains("href=\"/review\""));
 
-    for b in [&mut rev, &mut boss] {
+    for path in ["/review", "/review/@ada", "/review/@ada/github"] {
+        assert_eq!(rev.get(path).await.status, StatusCode::NOT_FOUND);
+    }
+    assert!(!ok(&rev.get("/me").await).contains("href=\"/review\""));
+    assert!(ok(&rev.get("/me").await).contains("href=\"/app/evidence\""));
+    for b in [&mut boss] {
         ok(&b.get("/review").await);
         let page = b.get("/review/@ada").await;
         assert!(ok(&page).contains("@ada"));
@@ -144,8 +153,8 @@ async fn review_pages_are_for_staff_only() {
 async fn the_official_number_is_what_the_read_api_returns() {
     let app = TestApp::new().await;
     seed(&app).await;
-    let key = program_key(&app).await;
-    let mut rev = person(&app, "Rev", "reviewer").await;
+    let key = accounts::new_editor_key(&app.st, user_id(&app, "ada").await).await.unwrap();
+    let mut rev = person(&app, "Rev", "admin").await;
 
     let mut seen = Vec::new();
     for q in [
@@ -163,10 +172,10 @@ async fn the_official_number_is_what_the_read_api_returns() {
         seen.push(secs);
     }
     let raw = total_seconds(&app, "/api/v1/users/ada/stats?start_date=2026-06-01&end_date=2026-06-04&filter_by_project=ada/site", &key).await;
-    assert_eq!(raw, seen[4], "a program's own parameters give the program's number");
+    assert_eq!(raw, seen[4], "an owner's own parameters give the owner's number");
 
     assert!(seen[0] > seen[1] && seen[1] > seen[3], "{seen:?}");
-    assert!(seen.iter().all(|s| *s > 0), "the hidden project counts for staff as it does for programs: {seen:?}");
+    assert!(seen.iter().all(|s| *s > 0), "the hidden project counts for an administrator and its owner: {seen:?}");
     app.finish().await;
 }
 
@@ -174,7 +183,7 @@ async fn the_official_number_is_what_the_read_api_returns() {
 async fn the_timeline_has_a_row_per_day_with_spans_commits_and_signals() {
     let app = TestApp::new().await;
     seed(&app).await;
-    let mut rev = person(&app, "Rev", "reviewer").await;
+    let mut rev = person(&app, "Rev", "admin").await;
     let rev_id = user_id(&app, "rev").await;
     let ada_id = user_id(&app, "ada").await;
 
@@ -240,64 +249,41 @@ async fn public_pages_never_mention_review_or_signals() {
 }
 
 #[tokio::test]
-async fn trust_follows_roles_and_is_audited() {
+async fn trust_changes_require_admin_reason_csrf_and_are_audited() {
     let app = TestApp::new().await;
     let mut ada = person(&app, "Ada", "user").await;
     let mut rev = person(&app, "Rev", "reviewer").await;
     let mut boss = person(&app, "Boss", "admin").await;
-    let (rev_id, boss_id, ada_id) = (user_id(&app, "rev").await, user_id(&app, "boss").await, user_id(&app, "ada").await);
-
-    let page = rev.get("/review/@ada").await;
-    assert!(ok(&page).contains("<option>suspicious</option>") && !page.body.contains("<option>banned</option>"));
+    let rev_csrf = rev.csrf().await;
+    assert_eq!(rev.post("/review/@ada/trust", &trust_form(&rev_csrf, "trusted", "not assigned")).await.status, StatusCode::NOT_FOUND);
+    let page = boss.get("/review/@ada").await;
     let csrf = page.csrf();
-
-    let r = rev.post("/review/@ada/trust", &trust_form(&csrf, "suspicious", "Two devices at once")).await;
-    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
-    assert_eq!(r.location(), "/review/@ada?from=2026-06-02&to=2026-06-04#trust");
-    assert_eq!(trust_of(&app, "ada").await, "suspicious");
-
+    assert!(ok(&page).contains("<option>banned</option>"));
     for (token, level, reason, status) in [
         (csrf.as_str(), "trusted", "  ", StatusCode::BAD_REQUEST),
-        ("00", "trusted", "fine", StatusCode::FORBIDDEN),
-        (csrf.as_str(), "banned", "no", StatusCode::FORBIDDEN),
-        (csrf.as_str(), "royal", "no", StatusCode::BAD_REQUEST),
+        ("00", "trusted", "x", StatusCode::FORBIDDEN),
+        (csrf.as_str(), "royal", "x", StatusCode::BAD_REQUEST),
     ] {
-        let r = rev.post("/review/@ada/trust", &trust_form(token, level, reason)).await;
-        assert_eq!(r.status, status, "{level} {reason:?}: {}", r.body);
+        assert_eq!(boss.post("/review/@ada/trust", &trust_form(token, level, reason)).await.status, status);
     }
-    assert_eq!(trust_of(&app, "ada").await, "suspicious");
-
-    let boss_csrf = boss.get("/review/@ada").await.csrf();
-    let r = boss.post("/review/@ada/trust", &trust_form(&boss_csrf, "banned", "Confirmed with the team")).await;
-    assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
-    let locked = rev.get("/review/@ada").await;
-    assert!(ok(&locked).contains("Only admins can lift a ban.") && !locked.body.contains("name=\"reason\""));
-    assert_eq!(rev.post("/review/@ada/trust", &trust_form(&csrf, "trusted", "Looks fine")).await.status, StatusCode::FORBIDDEN);
-    assert_eq!(boss.post("/review/@ada/trust", &trust_form(&boss_csrf, "trusted", "Appeal accepted")).await.status, StatusCode::SEE_OTHER);
-    assert_eq!(trust_of(&app, "ada").await, "trusted");
-
-    let own = rev.get("/review/@rev").await;
-    assert!(ok(&own).contains("change your own trust") && !own.body.contains("name=\"reason\""));
-    assert_eq!(rev.post("/review/@rev/trust", &trust_form(&csrf, "trusted", "me")).await.status, StatusCode::BAD_REQUEST);
+    for (level, reason) in [("suspicious", "Two devices at once"), ("banned", "Confirmed with the team"), ("trusted", "Appeal accepted")] {
+        assert_eq!(boss.post("/review/@ada/trust", &trust_form(&csrf, level, reason)).await.status, StatusCode::SEE_OTHER);
+        assert_eq!(trust_of(&app, "ada").await, level);
+    }
+    assert_eq!(boss.post("/review/@boss/trust", &trust_form(&csrf, "trusted", "me")).await.status, StatusCode::BAD_REQUEST);
+    let own = boss.get("/review/@boss").await;
+    assert!(ok(&own).contains("change your own trust"));
     let ada_csrf = ada.csrf().await;
     assert_eq!(ada.post("/review/@ada/trust", &trust_form(&ada_csrf, "trusted", "me")).await.status, StatusCode::NOT_FOUND);
-
     let rows = audit_rows(&app, "trust.set").await;
-    let got: Vec<(Option<i64>, Option<i64>, &str, &str, &str)> = rows
-        .iter()
-        .map(|(a, t, d)| (*a, *t, d["from"].as_str().unwrap(), d["to"].as_str().unwrap(), d["reason"].as_str().unwrap()))
-        .collect();
-    assert_eq!(
-        got,
-        [
-            (Some(rev_id), Some(ada_id), "unscored", "suspicious", "Two devices at once"),
-            (Some(boss_id), Some(ada_id), "suspicious", "banned", "Confirmed with the team"),
-            (Some(boss_id), Some(ada_id), "banned", "trusted", "Appeal accepted"),
-        ]
-    );
-    let history = rev.get("/review/@ada").await;
+    assert_eq!(rows.len(), 3);
+    let boss_id = user_id(&app, "boss").await;
+    let ada_id = user_id(&app, "ada").await;
+    assert!(rows.iter().all(|(actor, target, _)| *actor == Some(boss_id) && *target == Some(ada_id)));
+    assert_eq!(rows[0].2["reason"], "Two devices at once");
+    let history = boss.get("/review/@ada").await;
     let h = ok(&history);
-    assert!(h.find("banned to trusted").unwrap() < h.find("unscored to suspicious").unwrap(), "newest first");
+    assert!(h.find("banned to trusted").unwrap() < h.find("unscored to suspicious").unwrap());
     app.finish().await;
 }
 
@@ -305,7 +291,7 @@ async fn trust_follows_roles_and_is_audited() {
 async fn notes_are_added_by_staff_and_listed_newest_first() {
     let app = TestApp::new().await;
     let mut ada = person(&app, "Ada", "user").await;
-    let mut rev = person(&app, "Rev", "reviewer").await;
+    let mut rev = person(&app, "Rev", "admin").await;
     let mut boss = person(&app, "Boss", "admin").await;
     let csrf = rev.get("/review/@ada").await.csrf();
 
@@ -365,7 +351,7 @@ async fn admins_manage_program_keys_in_the_browser() {
     assert_eq!(boss.post("/admin/programs/key", &[("csrf", &csrf), ("slug", "nope")]).await.status, StatusCode::BAD_REQUEST);
 
     let lookup = "/api/v1/users/lookup_email/ada@example.com";
-    assert_eq!(app.api(Method::GET, lookup, None, Some(&key)).await.status, StatusCode::OK);
+    assert_eq!(app.api(Method::GET, lookup, None, Some(&key)).await.status, StatusCode::NOT_FOUND, "a program key alone grants no identity lookup");
     let admin = boss.get("/admin").await;
     let prefix = &key[..11];
     assert!(ok(&admin).contains("Stardance") && admin.body.contains(prefix) && !admin.body.contains(&key));
@@ -390,7 +376,7 @@ async fn the_review_home_lists_the_weeks_busiest() {
     person(&app, "Ada", "user").await;
     person(&app, "Bea", "user").await;
     person(&app, "Cy", "user").await;
-    let mut rev = person(&app, "Rev", "reviewer").await;
+    let mut rev = person(&app, "Rev", "admin").await;
     let (ada_id, bea_id) = (user_id(&app, "ada").await, user_id(&app, "bea").await);
     app.exec(&format!(
         "INSERT INTO user_days (user_id, day, project, class, seconds) VALUES
@@ -459,7 +445,7 @@ async fn editor_heartbeats_from_a_device_show_as_editor_time_and_credit_nothing(
     let after = app.count("SELECT COALESCE(sum(seconds), 0)::int8 FROM user_days WHERE user_id = $1", uid).await;
     assert_eq!(after, credited, "heartbeats are never credited");
 
-    let mut rev = person(&app, "Rev", "reviewer").await;
+    let mut rev = person(&app, "Rev", "admin").await;
     let page = rev.get("/review/@ada?from=2026-06-02&to=2026-06-02").await;
     assert!(page.body.contains("Editor plugins sent 6 heartbeats, 6m counted the Hackatime way."), "{}", page.body);
     app.finish().await;
@@ -490,7 +476,10 @@ async fn fake_github() -> (String, Calls) {
         let mut repo = serde_json::Map::new();
         if v["name"] == "site" && !v["since"].is_null() {
             let nodes = json!([gh_commit(SHA, 40, 2, "ada"), gh_commit(UNSEEN, 7, 3, "grace")]);
-            repo.insert("defaultBranchRef".into(), json!({ "name": "main", "target": { "history": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": nodes } } }));
+            repo.insert(
+                "defaultBranchRef".into(),
+                json!({ "name": "main", "target": { "history": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": nodes } } }),
+            );
         }
         for i in 0.. {
             let Some(sha) = v.get(format!("s{i}")).and_then(Value::as_str) else { break };
@@ -514,7 +503,17 @@ async fn fake_github() -> (String, Calls) {
 async fn more_commits(app: &TestApp, ada: &mut Browser<'_>) {
     let token = ada.pair("ada-third").await;
     let mut c = Chain::default();
-    let commit = |sha: &str, files, added, removed| Kind::Commit { sha: sha.into(), files, added, removed, authored: None, committed: None, via: None, changes: vec![], replaces: None };
+    let commit = |sha: &str, files, added, removed| Kind::Commit {
+        sha: sha.into(),
+        files,
+        added,
+        removed,
+        authored: None,
+        committed: None,
+        via: None,
+        changes: vec![],
+        replaces: None,
+    };
     c.push(local(0.0, 12.0, 0.0), Some("ada/site"), commit("bbbb222", 1, 10, 1));
     c.push(local(0.0, 12.5, 0.0), Some("ada/site"), commit("cccc333", 2, 5, 5));
     c.push(local(0.0, 13.0, 0.0), Some("ada/gone"), commit("dddd444", 1, 1, 1));
@@ -527,7 +526,7 @@ async fn the_github_check_compares_what_devices_saw_with_the_repo() {
     let app = TestApp::with(&[("PARALLAX_GITHUB_API", &api), ("PARALLAX_GITHUB_TOKEN", TOKEN)]).await;
     let mut ada = seed(&app).await;
     more_commits(&app, &mut ada).await;
-    let mut rev = person(&app, "Rev", "reviewer").await;
+    let mut rev = person(&app, "Rev", "admin").await;
 
     let query = "from=2026-06-02&to=2026-06-04";
     let review = rev.get(&format!("/review/@ada?{query}")).await;
@@ -539,7 +538,10 @@ async fn the_github_check_compares_what_devices_saw_with_the_repo() {
     assert!(body.contains(">ada/site</a>") && body.contains(">ada/gone</a>"), "{body}");
     assert!(body.contains("1 on GitHub with matching sizes, 1 on GitHub with different sizes, 1 not on GitHub."), "{body}");
     let row = |short: &str| body.split("<li>").find(|l| l.contains(&format!("<code>{short}</code>"))).unwrap_or_else(|| panic!("no row for {short}: {body}"));
-    assert!(row("abc1234").contains("on GitHub, sizes match") && row("abc1234").contains("href=\"https://github.com/ada/site/commit/abc1234def5678abc1234def5678abc1234def56\""));
+    assert!(
+        row("abc1234").contains("on GitHub, sizes match")
+            && row("abc1234").contains("href=\"https://github.com/ada/site/commit/abc1234def5678abc1234def5678abc1234def56\"")
+    );
     let differ = row("bbbb222");
     assert!(differ.contains("on GitHub, sizes differ") && differ.contains("+10") && differ.contains("GitHub +12 -1"), "{differ}");
     assert!(row("cccc333").contains("not on GitHub") && !row("cccc333").contains("GitHub +"));
@@ -573,7 +575,7 @@ async fn a_rejected_github_token_makes_repos_unreadable_without_showing_it() {
     let (api, _) = fake_github().await;
     let app = TestApp::with(&[("PARALLAX_GITHUB_API", &api), ("PARALLAX_GITHUB_TOKEN", "ghp_wrongtoken")]).await;
     seed(&app).await;
-    let mut rev = person(&app, "Rev", "reviewer").await;
+    let mut rev = person(&app, "Rev", "admin").await;
     let page = rev.get("/review/@ada/github?from=2026-06-02&to=2026-06-04").await;
     let body = ok(&page);
     assert!(body.contains("Can't be read</span> GitHub rejected the token (401)."), "{body}");

@@ -138,7 +138,12 @@ async fn june(app: &TestApp, ada: &mut Browser<'_>) {
     }
     c.editing("ada/site", local(1.0, 6.0, 0.0), local(1.0, 19.5, 0.0));
     c.push_from(local(2.0, 12.0, 0.0), Some("ada/site"), "claude-code", Kind::AgentStart { session: "s2".into() });
-    c.push_from(local(2.0, 12.0, 20.0), Some("ada/site"), "claude-code", Kind::ReplyDone { session: "s2".into(), reply_words: 40, tools: 3, files_changed: 1, model: None });
+    c.push_from(
+        local(2.0, 12.0, 20.0),
+        Some("ada/site"),
+        "claude-code",
+        Kind::ReplyDone { session: "s2".into(), reply_words: 40, tools: 3, files_changed: 1, model: None },
+    );
     for i in 0..5 {
         beat(&mut c, local(1.0, 19.5, 1.0 + i as f64), local(1.0, 12.0, i as f64), "src/main.rs");
     }
@@ -164,7 +169,11 @@ async fn recent(app: &TestApp, ada: &mut Browser<'_>) {
         c.editing("example/parallax", day(ago, 10.0), day(ago, 10.0) + mins * 60.0);
         agent_run(&mut c, day(ago, 12.5), day(ago, 12.5) + 900.0, "example/parallax", if ago > 2.0 { "claude-code" } else { "codex" });
         let seen = day(ago, 13.0);
-        c.push(seen, Some("example/parallax"), commit(&format!("{:x}{}", ago as u32 + 1, "a".repeat(39)), Some(Via::Commit), Some(seen as i64), files(&[("src/main.rs", 8, 2)])));
+        c.push(
+            seen,
+            Some("example/parallax"),
+            commit(&format!("{:x}{}", ago as u32 + 1, "a".repeat(39)), Some(Via::Commit), Some(seen as i64), files(&[("src/main.rs", 8, 2)])),
+        );
         beat(&mut c, day(ago, 14.0), day(ago, 10.0) + 600.0, "src/main.rs");
         beat(&mut c, day(ago, 14.0) + 1.0, day(ago, 10.0) + 660.0, "src/lib.rs");
         match ago as u32 {
@@ -175,7 +184,11 @@ async fn recent(app: &TestApp, ada: &mut Browser<'_>) {
             }
             1 => {
                 c.editing("scratch", day(ago, 17.0), day(ago, 17.5));
-                c.push(day(ago, 17.6), Some("scratch"), commit(&"6".repeat(40), Some(Via::Commit), Some(day(ago, 17.6) as i64), files(&[("a.txt", 3, 0), ("b.txt", 1, 1)])));
+                c.push(
+                    day(ago, 17.6),
+                    Some("scratch"),
+                    commit(&"6".repeat(40), Some(Via::Commit), Some(day(ago, 17.6) as i64), files(&[("a.txt", 3, 0), ("b.txt", 1, 1)])),
+                );
                 c.push(day(ago, 17.7), Some("scratch"), commit(&"7".repeat(40), Some(Via::Commit), Some(day(ago, 17.7) as i64), files(&[("a.txt", 1, 0)])));
                 c.push(day(ago, 18.0), None, Kind::Focus { class: Class::Editor });
                 for i in 1..=10 {
@@ -213,7 +226,9 @@ async fn others(app: &TestApp) {
         for ago in 0..4u64 {
             let d = today.checked_sub_days(Days::new(ago)).unwrap();
             for (class, secs) in [("typing", mins * 20.0), ("editing", mins * 40.0), ("agent", mins * 30.0)] {
-                c.execute("INSERT INTO user_days (user_id, day, project, class, seconds) VALUES ($1, $2, 'o/p', $3, $4)", &[&id, &d, &class, &secs]).await.unwrap();
+                c.execute("INSERT INTO user_days (user_id, day, project, class, seconds) VALUES ($1, $2, 'o/p', $3, $4)", &[&id, &d, &class, &secs])
+                    .await
+                    .unwrap();
             }
         }
     }
@@ -261,7 +276,10 @@ async fn fake_github() -> String {
             let mut anonymous = gh_commit(&"9".repeat(40), 1, 1, "x");
             anonymous["author"] = Value::Null;
             let nodes = json!([gh_commit(SHA_A, 40, 2, "ada"), gh_commit(SHA_UNSEEN, 7, 3, "grace"), anonymous]);
-            repo.insert("defaultBranchRef".into(), json!({ "name": "main", "target": { "history": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": nodes } } }));
+            repo.insert(
+                "defaultBranchRef".into(),
+                json!({ "name": "main", "target": { "history": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": nodes } } }),
+            );
         }
         for i in 0.. {
             let Some(sha) = v.get(format!("s{i}")).and_then(Value::as_str) else { break };
@@ -309,7 +327,7 @@ async fn an_empty_server_renders_its_pages() {
     shots.page("forbidden", StatusCode::FORBIDDEN, &newbie.post("/settings/key", &[("csrf", "wrong")]).await);
     shots.page("settings-error", StatusCode::BAD_REQUEST, &newbie.post("/settings/profile", &[("csrf", &csrf), ("username", "x"), ("timezone", "UTC")]).await);
 
-    let mut rev = person(&app, "Rev", "reviewer").await;
+    let mut rev = person(&app, "Rev", "admin").await;
     shots.ok("review-home-empty", &rev.get("/review").await);
     shots.ok("review-home-no-match", &rev.get("/review?q=zzz").await);
     shots.ok("review-new-user", &rev.get("/review/@newbie").await);
@@ -359,7 +377,7 @@ async fn a_busy_server_renders_its_pages() {
     recent(&app, &mut ada).await;
     others(&app).await;
     bulk(&app).await;
-    app.exec("UPDATE projects SET hidden = true WHERE id = 'ada/other'").await;
+    app.exec("UPDATE projects SET hidden = (id = 'ada/other')").await;
     app.exec("UPDATE devices SET last_seen_at = now() - interval '3 days' WHERE name = 'ada-desktop'").await;
     ada.pair("ada-old").await;
     app.exec("UPDATE devices SET client_version = NULL WHERE name = 'ada-old'").await;
@@ -402,12 +420,16 @@ async fn a_busy_server_renders_its_pages() {
     let csrf = ada.csrf().await;
     shots.ok("settings-saved", &ada.get("/settings?done=profile").await);
     shots.ok("settings-merged", &ada.post("/settings/projects/merge", &[("csrf", &csrf), ("from", "ada/old"), ("into", "ada/site")]).await);
-    shots.page("settings-merge-refused", StatusCode::BAD_REQUEST, &ada.post("/settings/projects/merge", &[("csrf", &csrf), ("from", "ada/site"), ("into", "ada/site")]).await);
+    shots.page(
+        "settings-merge-refused",
+        StatusCode::BAD_REQUEST,
+        &ada.post("/settings/projects/merge", &[("csrf", &csrf), ("from", "ada/site"), ("into", "ada/site")]).await,
+    );
     shots.ok("settings-new-key", &ada.post("/settings/key", &[("csrf", &csrf)]).await);
     assert_eq!(ada.post("/settings/devices/revoke", &[("csrf", &csrf), ("device_id", &old.to_string())]).await.status, StatusCode::SEE_OTHER);
     shots.ok("settings", &ada.get("/settings").await);
 
-    let mut rev = person(&app, "Rev", "reviewer").await;
+    let mut rev = person(&app, "Rev", "admin").await;
     let window = "from=2026-06-02&to=2026-06-04";
     shots.ok("review-home", &rev.get("/review").await);
     shots.ok("review-home-search", &rev.get("/review?q=b").await);

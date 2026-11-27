@@ -91,10 +91,7 @@ fn diff(what: &str, a_name: &str, a: &[Row], b_name: &str, b: &[Row]) -> Option<
 async fn stored(app: &TestApp, user: i64, table: &str) -> BTreeMap<i64, Vec<Row>> {
     let class = if table == "spans" { "class" } else { "'agent'" };
     let c = app.st.pool.get().await.unwrap();
-    let rows = c
-        .query(&format!("SELECT device_id, start_ts, end_ts, project, {class} FROM {table} WHERE user_id = $1"), &[&user])
-        .await
-        .unwrap();
+    let rows = c.query(&format!("SELECT device_id, start_ts, end_ts, project, {class} FROM {table} WHERE user_id = $1"), &[&user]).await.unwrap();
     let mut out: BTreeMap<i64, Vec<Row>> = BTreeMap::new();
     for r in rows {
         out.entry(r.get(0)).or_default().push((r.get(1), r.get(2), r.get(3), r.get(4)));
@@ -119,14 +116,17 @@ fn reference(events: &[Event]) -> (Vec<Row>, Vec<Row>) {
     for (iv, p) in agent_turns(events) {
         by_project.entry(p.map(str::to_string)).or_default().push(iv);
     }
-    let agents = by_project
-        .into_iter()
-        .flat_map(|(p, ivs)| union(ivs).into_iter().map(move |iv| (iv.0, iv.1, p.clone(), "agent".to_string())))
-        .collect();
+    let agents = by_project.into_iter().flat_map(|(p, ivs)| union(ivs).into_iter().map(move |iv| (iv.0, iv.1, p.clone(), "agent".to_string()))).collect();
     (credits, coalesce(agents))
 }
 
-fn stored_vs_reference(with_agents: bool, stage: &str, spans: &BTreeMap<i64, Vec<Row>>, agents: &BTreeMap<i64, Vec<Row>>, devices: &[(i64, Vec<Event>)]) -> Result<(), String> {
+fn stored_vs_reference(
+    with_agents: bool,
+    stage: &str,
+    spans: &BTreeMap<i64, Vec<Row>>,
+    agents: &BTreeMap<i64, Vec<Row>>,
+    devices: &[(i64, Vec<Event>)],
+) -> Result<(), String> {
     for (n, (id, events)) in devices.iter().enumerate() {
         let (credits, runtime) = reference(events);
         let empty = Vec::new();
@@ -166,7 +166,25 @@ async fn case(app: &TestApp, events: &[Event], seed: u64, two: bool, with_agents
     let zone = rng.pick(&ZONES);
     let (user, tokens, ids) = account(app, zone, wanted).await;
     let devices: Vec<(i64, Vec<Event>)> = (0..wanted)
-        .map(|k| (ids[k], events.iter().filter(|e| (e.v as usize).saturating_sub(1).min(wanted - 1) == k).cloned().collect()))
+        .map(|k| {
+            (
+                ids[k],
+                events
+                    .iter()
+                    .filter(|e| (e.v as usize).saturating_sub(1).min(wanted - 1) == k)
+                    .cloned()
+                    .map(|mut e| {
+                        common::protect_fixture(&mut e);
+                        // The core generator also tests deliberately malformed local masks. Server
+                        // replay equivalence covers valid metadata; ingress rejection has separate tests.
+                        if let Kind::Present { input } = &mut e.kind {
+                            *input = input.as_deref().and_then(|s| u64::from_str_radix(s, 16).ok()).map(|m| format!("{:015x}", m & 0x0fff_ffff_ffff_ffff));
+                        }
+                        e
+                    })
+                    .collect(),
+            )
+        })
         .collect();
 
     let mut queue: Vec<(usize, Vec<Event>)> = Vec::new();
@@ -221,10 +239,7 @@ async fn matches_full_rebuild(app: &TestApp, user: i64, devices: &[(i64, Vec<Eve
         let c = app.st.pool.get().await.unwrap();
         let sum: f64 = c
             .query_one(
-                &format!(
-                    "SELECT COALESCE(sum(seconds), 0) FROM user_days WHERE user_id = $1 AND class {} 'agent'",
-                    if table == "spans" { "<>" } else { "=" }
-                ),
+                &format!("SELECT COALESCE(sum(seconds), 0) FROM user_days WHERE user_id = $1 AND class {} 'agent'", if table == "spans" { "<>" } else { "=" }),
                 &[&user],
             )
             .await

@@ -1,8 +1,8 @@
 mod common;
 
 use axum::http::StatusCode;
-use common::{upload, user_id, Browser, Chain, TestApp};
-use parallax_core::event::{Class, FileChange, Kind, Via, GENESIS, MAX_CHANGES, MAX_PATH_LEN};
+use common::{file_id, upload, user_id, Browser, Chain, TestApp};
+use parallax_core::event::{Class, FileChange, Kind, Via, GENESIS, MAX_CHANGES};
 use parallax_server::accounts;
 use serde_json::{json, Value};
 
@@ -81,15 +81,12 @@ type Stored = (String, Option<i64>, Option<i64>, Option<i64>, Option<String>, Op
 
 async fn stored(app: &TestApp, uid: i64) -> Vec<Stored> {
     let c = app.st.pool.get().await.unwrap();
-    c.query(
-        "SELECT sha, device_id, authored_at, committed_at, via, changes, received_at IS NOT NULL FROM commits WHERE user_id = $1 ORDER BY sha",
-        &[&uid],
-    )
-    .await
-    .unwrap()
-    .iter()
-    .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4), r.get(5), r.get(6)))
-    .collect()
+    c.query("SELECT sha, device_id, authored_at, committed_at, via, changes, received_at IS NOT NULL FROM commits WHERE user_id = $1 ORDER BY sha", &[&uid])
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4), r.get(5), r.get(6)))
+        .collect()
 }
 
 async fn device_id(app: &TestApp, uid: i64) -> i64 {
@@ -107,86 +104,46 @@ fn start(chain: &mut Chain) -> Vec<Value> {
 }
 
 #[tokio::test]
-async fn ingest_stores_the_device_dates_via_and_changes() {
+async fn ingest_stores_typed_metadata_and_rejects_malformed_or_raw_paths_atomically() {
     let app = TestApp::new().await;
     let mut ada = person(&app, "Ada", "user").await;
     let token = ada.pair("ada-laptop").await;
     let uid = user_id(&app, "ada").await;
-    let mut events = start(&mut Chain::default());
     let t = D + 2.0 * H;
-    let future = parallax_server::util::now() + 3.0 * DAY;
-
-    raw_commit(
-        &mut events,
-        t,
-        &sha('a'),
-        json!({
-            "authored": D as i64, "committed": D as i64 + 60, "via": "amend",
-            "changes": [{ "path": "src/main.rs", "added": 10, "removed": 2 }, { "path": "README.md", "added": 0, "removed": 0 }],
-        }),
-    );
-    let long = "p".repeat(MAX_PATH_LEN);
-    raw_commit(
-        &mut events,
-        t + 1.0,
-        &sha('b'),
-        json!({
-            "authored": future as i64, "committed": 1.5, "via": "bogus",
-            "changes": [
-                { "path": "a\u{7}b\u{1b}.rs\n", "added": 4_294_967_295u64, "removed": 1 },
-                { "path": "", "added": 1, "removed": 1 },
-                { "path": "\u{7}", "added": 1, "removed": 1 },
-                { "path": "p".repeat(MAX_PATH_LEN + 1), "added": 1, "removed": 1 },
-                { "path": 5, "added": 1, "removed": 1 },
-                { "path": "negative.rs", "added": -1, "removed": 0 },
-                { "path": "fractional.rs", "added": 1.5, "removed": 0 },
-                { "path": "no-counts.rs" },
-                "not an object",
-                { "path": long.clone(), "added": 7, "removed": 8 },
-                { "path": "ok.rs", "added": 1, "removed": 2 },
-            ],
-        }),
-    );
-    raw_commit(&mut events, t + 2.0, &sha('c'), json!({ "authored": "yesterday", "committed": 0, "via": 7, "changes": "everything" }));
-    let many: Vec<Value> = (0..MAX_CHANGES + 5).map(|i| json!({ "path": format!("f{i}.rs"), "added": i, "removed": 0 })).collect();
-    raw_commit(&mut events, t + 3.0, &sha('d'), json!({ "via": "unknown", "committed": D as i64, "changes": many }));
-    raw_commit(&mut events, t + 4.0, &sha('e'), json!({ "changes": [{ "path": "", "added": 1, "removed": 1 }] }));
-    raw_commit(&mut events, t + 5.0, &sha('f'), json!({ "authored": -5, "committed": future as i64 - 2 * DAY as i64, "via": "cherry_pick", "changes": [] }));
+    for extra in [
+        json!({"committed":1.5}),
+        json!({"via":"bogus"}),
+        json!({"authored":"yesterday"}),
+        json!({"changes":[{"path":"src/private.rs","added":1,"removed":0}]}),
+        json!({"changes":[{"path":file_id("a"),"added":-1,"removed":0}]}),
+        json!({"changes":[{"path":file_id("a"),"added":1,"removed":0,"source":"private"}]}),
+        json!({"changes":(0..MAX_CHANGES+1).map(|i|json!({"path":file_id(&i.to_string()),"added":1,"removed":0})).collect::<Vec<_>>()}),
+    ] {
+        let mut events = start(&mut Chain::default());
+        raw_commit(&mut events, t, &sha('a'), extra);
+        let r = upload(&app, &token, events).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+        assert_eq!(r.json()["error"], "invalid_metadata");
+        assert_eq!(app.count("SELECT count(*) FROM events e JOIN devices d ON d.id=e.device_id WHERE d.user_id=$1", uid).await, 0);
+    }
+    let mut events = start(&mut Chain::default());
+    let changes = json!([{"path":file_id("src/main.rs"),"added":10,"removed":2},{"path":file_id("README.md"),"added":0,"removed":0}]);
+    raw_commit(&mut events, t, &sha('a'), json!({"authored":D as i64,"committed":D as i64+60,"via":"amend","changes":changes}));
+    let many = (0..MAX_CHANGES).map(|i| json!({"path":file_id(&format!("f{i}.rs")),"added":i,"removed":0})).collect::<Vec<_>>();
+    raw_commit(&mut events, t + 1.0, &sha('d'), json!({"via":"unknown","committed":D as i64,"changes":many}));
+    raw_commit(&mut events, t + 2.0, &sha('f'), json!({"authored":-5,"committed":D as i64,"via":"cherry_pick","changes":[]}));
     let r = upload(&app, &token, events).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-
     let rows = stored(&app, uid).await;
-    assert_eq!(rows.len(), 6);
+    assert_eq!(rows.len(), 3);
     let dev = device_id(&app, uid).await;
-    assert!(rows.iter().all(|r| r.1 == Some(dev) && r.6), "every commit keeps its device and when it arrived");
-
+    assert!(rows.iter().all(|r| r.1 == Some(dev) && r.6));
     let a = row(&rows, 'a');
     assert_eq!((a.2, a.3, a.4.as_deref()), (Some(D as i64), Some(D as i64 + 60), Some("amend")));
-    assert_eq!(a.5, Some(json!([{ "path": "src/main.rs", "added": 10, "removed": 2 }, { "path": "README.md", "added": 0, "removed": 0 }])));
-
-    let b = row(&rows, 'b');
-    assert_eq!((b.2, b.3, b.4.as_deref()), (None, None, None), "a future date, a fraction and an unknown via are dropped");
-    assert_eq!(
-        b.5,
-        Some(json!([
-            { "path": "ab.rs", "added": i32::MAX, "removed": 1 },
-            { "path": long, "added": 7, "removed": 8 },
-            { "path": "ok.rs", "added": 1, "removed": 2 },
-        ]))
-    );
-
-    let c = row(&rows, 'c');
-    assert_eq!((c.2, c.3, c.4.clone(), c.5.clone()), (None, None, None, None), "wrong types are dropped");
-
-    let d = row(&rows, 'd');
-    assert_eq!((d.3, d.4.as_deref()), (Some(D as i64), Some("unknown")));
-    let kept = d.5.as_ref().unwrap().as_array().unwrap();
-    assert_eq!(kept.len(), MAX_CHANGES);
-    assert_eq!(kept[MAX_CHANGES - 1]["path"], format!("f{}.rs", MAX_CHANGES - 1));
-
-    assert_eq!(row(&rows, 'e').5, None, "no valid entry means no changes");
+    assert_eq!(a.5, Some(changes));
+    assert_eq!(row(&rows, 'd').5.as_ref().unwrap().as_array().unwrap().len(), MAX_CHANGES);
     let f = row(&rows, 'f');
-    assert_eq!((f.2, f.3, f.4.as_deref(), f.5.clone()), (None, Some(future as i64 - 2 * DAY as i64), Some("cherry_pick"), None));
+    assert_eq!((f.2, f.3, f.4.as_deref(), f.5.clone()), (None, Some(D as i64), Some("cherry_pick"), None));
     app.finish().await;
 }
 
@@ -220,7 +177,7 @@ async fn the_review_page_tags_how_a_commit_arrived_and_lists_its_files() {
     let token = ada.pair("ada-laptop").await;
     let mut events = start(&mut Chain::default());
     let t = D + 10.0 * H;
-    let file = |p: &str| json!({ "path": p, "added": 3, "removed": 1 });
+    let file = |p: &str| json!({ "path": file_id(p), "added": 3, "removed": 1 });
 
     let mut many = vec![file("src/<script>alert(1)</script>.js")];
     many.extend((0..59).map(|i| file(&format!("src/f{i}.rs"))));
@@ -228,19 +185,30 @@ async fn the_review_page_tags_how_a_commit_arrived_and_lists_its_files() {
     raw_commit(&mut events, t + 60.0, &sha('b'), json!({ "via": "commit", "committed": t as i64 + 1800 }));
     raw_commit(&mut events, t + 120.0, &sha('c'), json!({ "via": "rebase", "committed": t as i64 + 120 - 3601 }));
     raw_commit(&mut events, t + 180.0, &sha('d'), json!({ "via": "arrived", "committed": t as i64 - 5 * DAY as i64 }));
-    raw_commit(&mut events, t + 240.0, &sha('e'), json!({ "via": "cherry_pick", "committed": t as i64 + 240, "files": 2, "changes": [file("a.rs"), file("b.rs")] }));
+    raw_commit(
+        &mut events,
+        t + 240.0,
+        &sha('e'),
+        json!({ "via": "cherry_pick", "committed": t as i64 + 240, "files": 2, "changes": [file("a.rs"), file("b.rs")] }),
+    );
     raw_commit(&mut events, t + 300.0, &sha('f'), json!({ "via": "revert", "committed": t as i64 + 300 + 3601 }));
     raw_commit(&mut events, t + 360.0, &sha('1'), json!({ "via": "unknown", "committed": t as i64 - 5 * DAY as i64 }));
     raw_commit(&mut events, t + 420.0, &sha('2'), json!({}));
     assert_eq!(upload(&app, &token, events).await.status, StatusCode::OK);
 
-    let mut rev = person(&app, "Rev", "reviewer").await;
+    let mut rev = person(&app, "Rev", "admin").await;
     let page = rev.get("/review/@ada?from=2026-06-01&to=2026-06-01").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
     let body = &page.body;
     let section = body.split("<section id=\"commits\">").nth(1).unwrap().split("</section>").next().unwrap();
 
-    for text in ["<span class=\"tag\">amended</span>", "<span class=\"tag\">rebased</span>", "<span class=\"tag\">cherry-picked</span>", "<span class=\"tag\">reverted</span>", "<span class=\"tag\">made elsewhere</span>"] {
+    for text in [
+        "<span class=\"tag\">amended</span>",
+        "<span class=\"tag\">rebased</span>",
+        "<span class=\"tag\">cherry-picked</span>",
+        "<span class=\"tag\">reverted</span>",
+        "<span class=\"tag\">made elsewhere</span>",
+    ] {
         assert_eq!(section.matches(text).count(), 1, "{text}");
     }
     assert!(!section.contains(">commit</span>") && !section.contains(">unknown</span>"));
@@ -252,7 +220,7 @@ async fn the_review_page_tags_how_a_commit_arrived_and_lists_its_files() {
 
     assert_eq!(section.matches("<details class=\"files\">").count(), 2, "only commits with a file list have one");
     assert_eq!(section.matches("<span class=\"path\">").count(), 52);
-    assert!(section.contains("<span class=\"path\">src/&#60;script&#62;alert(1)&#60;/script&#62;.js</span>"), "{section}");
+    assert!(section.contains(&file_id("src/<script>alert(1)</script>.js")), "{section}");
     assert!(!body.contains("<script>alert"));
     assert!(section.contains("<p class=\"muted small\">20 more files</p>"), "70 files, 50 listed");
     assert_eq!(section.matches("more files").count(), 1);
@@ -290,7 +258,7 @@ async fn the_commit_dates_signal_needs_a_local_commit_dated_away_while_recording
     raw_commit(&mut events, D + 12.0 * H + 5.0, &sha('3'), json!({ "via": "commit", "committed": D as i64 - 5 * 86_400 }));
     assert_eq!(upload(&app, &desktop, events).await.status, StatusCode::OK);
 
-    let mut rev = person(&app, "Rev", "reviewer").await;
+    let mut rev = person(&app, "Rev", "admin").await;
     let page = rev.get("/review/@ada?from=2026-06-01&to=2026-06-01").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
     let signal = page.body.split("id=\"sig-commit_dates\"").nth(1).expect("the signal is shown").split("</ul>").next().unwrap();
@@ -336,7 +304,12 @@ async fn the_device_a_commit_was_made_on_replaces_a_pulled_sighting() {
     assert_eq!(upload(&app, &desktop, pulled).await.status, StatusCode::OK);
 
     let mut own = start(&mut Chain::default());
-    raw_commit(&mut own, made, &sha('a'), json!({ "via": "commit", "committed": made as i64 - 5, "changes": [{ "path": "x.rs", "added": 1, "removed": 0 }] }));
+    raw_commit(
+        &mut own,
+        made,
+        &sha('a'),
+        json!({ "via": "commit", "committed": made as i64 - 5, "changes": [{ "path": file_id("x.rs"), "added": 1, "removed": 0 }] }),
+    );
     raw_commit(&mut own, made + 1.0, &sha('b'), json!({ "via": "arrived", "committed": made as i64 }));
     assert_eq!(upload(&app, &laptop, own).await.status, StatusCode::OK);
 
@@ -357,7 +330,17 @@ fn edit(chain: &mut Chain, ts: f64, project: &str, harness: &str, path: &str, ad
 fn commit(chain: &mut Chain, ts: f64, c: char, via: Via, changes: &[(&str, u32, u32)]) {
     let changes: Vec<FileChange> = changes.iter().map(|&(p, a, r)| FileChange { path: p.into(), added: a, removed: r }).collect();
     let (added, removed) = changes.iter().fold((0, 0), |(a, r), f| (a + f.added, r + f.removed));
-    let kind = Kind::Commit { sha: sha(c), files: changes.len() as u32, added, removed, authored: None, committed: Some(ts as i64), via: Some(via), changes, replaces: None };
+    let kind = Kind::Commit {
+        sha: sha(c),
+        files: changes.len() as u32,
+        added,
+        removed,
+        authored: None,
+        committed: Some(ts as i64),
+        via: Some(via),
+        changes,
+        replaces: None,
+    };
     chain.push(ts, Some("ada/site"), kind);
 }
 
@@ -396,7 +379,7 @@ async fn the_review_page_shows_what_agent_edits_wrote_into_each_commit() {
     edit(&mut other, t - 300.0, "ada/site", "claude-code", "src/lib.rs", 0, 1);
     assert_eq!(upload(&app, &desktop, other.take()).await.status, StatusCode::OK);
 
-    let mut rev = person(&app, "Rev", "reviewer").await;
+    let mut rev = person(&app, "Rev", "admin").await;
     let page = rev.get("/review/@ada?from=2026-06-01&to=2026-06-01").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
     let section = page.body.split("<section id=\"commits\">").nth(1).unwrap().split("</section>").next().unwrap();
@@ -426,40 +409,30 @@ async fn the_review_page_shows_what_agent_edits_wrote_into_each_commit() {
 }
 
 #[tokio::test]
-async fn malformed_agent_events_count_nothing_and_break_nothing() {
+async fn malformed_agent_events_are_refused_without_advancing_the_chain() {
     let app = TestApp::new().await;
     let mut ada = person(&app, "Ada", "user").await;
     let token = ada.pair("ada-laptop").await;
-    let t = D + 10.0 * H;
-    let mut events = start(&mut Chain::default());
-    let agent_edit = |ts: f64, extra: Value| {
-        let mut body = json!({ "v": 1, "ts": ts, "project": "ada/site", "kind": "agent_edit", "session": "s" });
+    let uid = user_id(&app, "ada").await;
+    for extra in [
+        json!({"path":file_id("a"),"added":"12","removed":1}),
+        json!({"path":7,"added":3,"removed":0}),
+        json!({"path":file_id("a"),"added":-40,"removed":1}),
+        json!({"path":file_id("a"),"added":2.6,"removed":[1]}),
+    ] {
+        let mut body = json!({"v":1,"ts":D+H,"project":"ada/site","kind":"agent_edit","session":"s"});
         for (k, v) in extra.as_object().unwrap() {
             body[k] = v.clone();
         }
-        body
-    };
-    for (i, bad) in [
-        json!({ "path": "a.rs", "added": "12", "removed": 1 }),
-        json!({ "path": 7, "added": 3, "removed": 0 }),
-        json!({ "path": "a.rs", "added": -40, "removed": 1e30 }),
-        json!({ "path": "a.rs", "added": 2.6, "removed": [1] }),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        raw_event(&mut events, agent_edit(t - 100.0 + i as f64, bad));
+        let mut events = Vec::new();
+        raw_event(&mut events, body);
+        let r = upload(&app, &token, events).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+        assert_eq!(r.json()["error"], "invalid_metadata");
     }
-    raw_event(&mut events, json!({ "v": 1, "ts": t - 10.0, "project": "ada/site", "kind": "agent_commit", "session": "s", "sha": 5 }));
-    raw_event(&mut events, json!({ "v": 1, "ts": t - 9.0, "project": "ada/site", "kind": "agent_commit", "session": "s", "sha": "%" }));
-    raw_commit(&mut events, t, &sha('a'), json!({ "via": "commit", "files": 1, "added": 10, "removed": 9, "changes": [{ "path": "a.rs", "added": 10, "removed": 9 }] }));
-    assert_eq!(upload(&app, &token, events).await.status, StatusCode::OK);
-
-    let mut rev = person(&app, "Rev", "reviewer").await;
-    let page = rev.get("/review/@ada?from=2026-06-01&to=2026-06-01").await;
-    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
-    let section = page.body.split("<section id=\"commits\">").nth(1).unwrap().split("</section>").next().unwrap();
-    assert!(section.contains("<span class=\"ag\">agent edits +3 -9</span>"), "only numbers count, clamped to the commit: {section}");
-    assert!(!section.contains("made by"), "a sha that isn't one marks nothing, and isn't a quiet commit either");
+    assert_eq!(app.count("SELECT count(*) FROM events e JOIN devices d ON d.id=e.device_id WHERE d.user_id=$1", uid).await, 0);
+    let mut good = Chain::default();
+    edit(&mut good, D + H, "ada/site", "codex", "a.rs", 3, 1);
+    assert_eq!(upload(&app, &token, good.take()).await.status, StatusCode::OK);
     app.finish().await;
 }

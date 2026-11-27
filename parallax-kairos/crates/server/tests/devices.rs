@@ -3,9 +3,9 @@ mod common;
 use axum::http::{header, Method, StatusCode};
 use common::{day_seconds, query_of, upload, user_id, Chain, TestApp};
 use parallax_core::account;
+use parallax_core::event::{Class, Kind};
 use parallax_core::pairing::Pairing;
 use parallax_core::pkce;
-use parallax_core::event::{Class, Kind};
 use serde_json::json;
 
 #[tokio::test]
@@ -84,9 +84,7 @@ async fn connect_hands_a_one_time_code_to_the_computer_that_asked() {
         assert_eq!(q["state"], STATE);
         q["code"].clone()
     };
-    let exchange = |code: &str, verifier: &str| {
-        json!({ "code": code, "verifier": verifier, "name": "ada-laptop", "os": "macos" })
-    };
+    let exchange = |code: &str, verifier: &str| json!({ "code": code, "verifier": verifier, "name": "ada-laptop", "os": "macos" });
 
     let code = code_from(&b.get(&path).await);
     let wrong = app.api(Method::POST, "/api/v1/device/exchange", Some(exchange(&code, &pkce::verifier().unwrap())), None).await;
@@ -140,7 +138,8 @@ async fn connect_refuses_links_it_cannot_send_back_safely() {
         assert!(r.body.contains("That link doesn"), "{path}");
     }
     assert_eq!(app.count("SELECT count(*) FROM device_grants WHERE user_id <> $1", 0).await, 0);
-    let garbage = app.api(Method::POST, "/api/v1/device/exchange", Some(json!({ "code": "kg_x", "verifier": "short", "name": "x", "os": "linux" })), None).await;
+    let garbage =
+        app.api(Method::POST, "/api/v1/device/exchange", Some(json!({ "code": "kg_x", "verifier": "short", "name": "x", "os": "linux" })), None).await;
     assert_eq!(garbage.status, StatusCode::BAD_REQUEST);
     app.finish().await;
 }
@@ -457,11 +456,12 @@ async fn public_profile_hides_hidden_projects() {
     let csrf = b.csrf().await;
     b.post("/settings/profile", &[("csrf", &csrf), ("username", "ada"), ("timezone", "UTC"), ("is_public", "on")]).await;
     b.post("/settings/projects", &[("csrf", &csrf), ("project", "acme/secret-thing"), ("hidden", "1")]).await;
+    b.post("/settings/projects", &[("csrf", &csrf), ("project", "acme/open"), ("hidden", "0")]).await;
 
     let mut visitor = app.browser();
     let page = visitor.get("/@ada").await;
     assert_eq!(page.status, StatusCode::OK);
-    assert!(page.body.contains("acme/open") && page.body.contains("Private projects"));
+    assert!(page.body.contains("acme/open") && !page.body.contains("Private projects"));
     assert!(!page.body.contains("secret-thing"));
     let stats = app.api(Method::GET, "/api/v1/users/ada/stats", None, None).await;
     assert_eq!(stats.status, StatusCode::OK, "{}", stats.body);
