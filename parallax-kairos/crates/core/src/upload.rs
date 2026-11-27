@@ -1,5 +1,5 @@
 use std::fs::{self, File, OpenOptions};
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -34,6 +34,10 @@ pub fn state_path(dir: &Path) -> PathBuf {
 }
 
 impl State {
+    /// Compare append positions, not hashes. Used only for an owner's explicit privacy boundary.
+    pub fn at_least(self, floor: &State) -> State {
+        if (self.file.as_deref(), self.line) < (floor.file.as_deref(), floor.line) { floor.clone() } else { self }
+    }
     pub fn load(dir: &Path) -> State {
         fs::read_to_string(state_path(dir))
             .ok()
@@ -47,6 +51,29 @@ impl State {
         fs::write(&tmp, serde_json::to_string(self)?)?;
         fs::rename(&tmp, &path)
     }
+}
+
+/// A fresh sign-in must never resend the older preserved log, including after conflict recovery or
+/// a lost ordinary cursor. Malformed privacy state fails closed instead of falling back to genesis.
+pub fn privacy_floor(dir: &Path) -> std::io::Result<Option<State>> {
+    match fs::read(dir.join("upload-privacy-floor.json")) {
+        Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+pub fn set_privacy_floor(dir: &Path, floor: &State) -> std::io::Result<()> {
+    let path = dir.join("upload-privacy-floor.json");
+    let tmp = path.with_extension("json.tmp");
+    {
+        let mut file = File::create(&tmp)?;
+        file.write_all(&serde_json::to_vec(floor)?)?;
+        file.sync_all()?;
+    }
+    fs::rename(tmp, path)?;
+    #[cfg(unix)]
+    File::open(dir)?.sync_all()?;
+    Ok(())
 }
 
 fn scan(dir: &Path, from: &State, mut f: impl FnMut(&str, &str, usize) -> bool) {

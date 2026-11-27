@@ -57,7 +57,9 @@ fn post(client: &Client, acct: &Account, body: String) -> Result<Reply, Fail> {
 }
 
 fn sync(dir: &Path, acct: &Account, client: &Client, max: usize) -> Result<usize, Fail> {
-    let mut state = State::load(dir);
+    let floor = upload::privacy_floor(dir).map_err(|e| Fail::Refused(format!("reading privacy upload boundary: {e}")))?;
+    let clamp = |s: State| match &floor { Some(f) => s.at_least(f), None => s };
+    let mut state = clamp(State::load(dir));
     let mut sent = 0;
     let mut stuck = false;
     let save = |s: &State| s.save(dir).map_err(|e| Fail::Retry(format!("saving upload.json: {e}")));
@@ -81,7 +83,7 @@ fn sync(dir: &Path, acct: &Account, client: &Client, max: usize) -> Result<usize
                 match resume {
                     Some(at) if !stuck => {
                         stuck = true;
-                        state = at;
+                        state = clamp(at);
                         save(&state)?;
                     }
                     // The log doesn't continue from what the server has (a tail lost in a power cut after it was
@@ -176,6 +178,7 @@ mod tests {
         last: Option<String>,
         got: Vec<String>,
         posts: usize,
+        bodies: Vec<String>,
         force: Option<Option<String>>,
     }
 
@@ -235,6 +238,7 @@ mod tests {
                     continue;
                 }
                 srv.posts += 1;
+                srv.bodies.push(String::from_utf8_lossy(&body).into_owned());
                 let v: Value = serde_json::from_slice(&body).unwrap();
                 let events = v["events"].as_array().unwrap();
                 assert!(events.len() <= 5000);
@@ -411,7 +415,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
     #[test]
-    fn fresh_cursor_uploads_only_new_protected_events_to_the_new_device() {
+    fn fresh_cursor_never_resends_legacy_history_even_after_server_conflicts_or_cursor_loss() {
         let dir = tmp("privacy-fresh-upload");
         let mut old = Event::new(
             1000.,
@@ -423,7 +427,9 @@ mod tests {
         );
         old.seal(GENESIS);
         write_log(&dir, "2026-11-19", &[old.clone()]);
-        upload::end(&dir).save(&dir).unwrap();
+        let floor = upload::end(&dir);
+        upload::set_privacy_floor(&dir, &floor).unwrap();
+        floor.save(&dir).unwrap();
         let next = crate::log::Log::open(&dir)
             .unwrap()
             .append(Event::new(
@@ -438,10 +444,19 @@ mod tests {
         let batch = upload::next_batch(&dir, &State::load(&dir), 100).unwrap();
         assert_eq!(batch.lines.len(), 1);
         assert!(!batch.body().contains("PRIVATE_FILENAME"));
-        let srv = Arc::new(Mutex::new(Srv::default()));
+        let srv = Arc::new(Mutex::new(Srv { force: Some(None), ..Srv::default() }));
         let acct = account(&stub(srv.clone()));
         assert_eq!(sync(&dir, &acct, &Client::new(), 100).unwrap(), 1);
+        assert_eq!(srv.lock().unwrap().got, [next.hash.clone()]);
+        assert_eq!(srv.lock().unwrap().posts, 2);
+        State::default().save(&dir).unwrap();
+        assert_eq!(sync(&dir, &acct, &Client::new(), 100).unwrap(), 0);
         assert_eq!(srv.lock().unwrap().got, [next.hash]);
+        assert!(srv.lock().unwrap().bodies.iter().all(|body| !body.contains("PRIVATE_FILENAME")));
+        let posts = srv.lock().unwrap().posts;
+        fs::write(dir.join("upload-privacy-floor.json"), b"torn boundary").unwrap();
+        assert!(matches!(sync(&dir, &acct, &Client::new(), 100), Err(Fail::Refused(_))));
+        assert_eq!(srv.lock().unwrap().posts, posts, "broken privacy state must stop before any upload");
         assert!(
             fs::read_to_string(dir.join("events-2026-11-19.jsonl"))
                 .unwrap()

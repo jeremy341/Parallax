@@ -217,6 +217,7 @@ fn start_from_now_with(dir: &Path, client: &Client) -> Result<()> {
     }
     fs::create_dir_all(dir).context("creating local data directory")?;
     let cursor = upload::end(dir);
+    upload::set_privacy_floor(dir, &cursor).context("saving privacy upload boundary")?;
     cursor.save(dir).context("saving fresh upload cursor")?;
     // Keep the exact boundary through an interrupted or lengthy browser sign-in. Suppress the
     // old hash at exchange so the server creates a new device instead of reviving the old one.
@@ -576,6 +577,7 @@ mod tests {
             .unwrap();
         assert_eq!(State::load(&dir), skipped, "pairing must retain events recorded during sign-in");
         assert!(!dir.join("fresh-login.json").exists());
+        assert_eq!(upload::privacy_floor(&dir).unwrap(), Some(skipped.clone()));
         let batch = upload::next_batch(&dir, &State::load(&dir), 100).unwrap();
         assert_eq!(batch.lines.len(), 1);
         assert!(!batch.body().contains("PRIVATE_"));

@@ -72,6 +72,8 @@ impl FileIds {
             })();
             let _ = fs::remove_file(&temporary);
             created?;
+            #[cfg(unix)]
+            fs::File::open(dir)?.sync_all().context("persisting private file identity key")?;
         }
         let meta = fs::symlink_metadata(&path).context("reading private file identity key")?;
         if !meta.is_file() || meta.len() != 32 {
@@ -174,6 +176,8 @@ impl FileIds {
             })();
             let _ = fs::remove_file(temporary);
             created.context("saving private project label")?;
+            #[cfg(unix)]
+            fs::File::open(&dir)?.sync_all().context("persisting private project label")?;
         }
         let label = read_project_label(&path)?;
         if label != name {
