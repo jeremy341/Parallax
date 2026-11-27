@@ -145,9 +145,11 @@ try {
  }
  await page.goto(origin+"/app/evidence/");
  await page.getByRole("heading",{name:"Share evidence, on your terms"}).waitFor();
+ await page.waitForTimeout(1700);
  await page.screenshot({path:process.env.PARALLAX_SCREENSHOT_PATH??"test-results/evidence-mobile.png",fullPage:true});
  await page.setViewportSize({width:1440,height:1000});await page.goto(origin+"/app/");
  await page.getByRole("heading",{name:"Your day, seen twice"}).waitFor();
+ await page.waitForTimeout(1700);
  await page.screenshot({path:"test-results/dashboard-desktop.png",fullPage:true});
  assert.deepEqual(errors,[]);
  console.log("Browser smoke passed: live-contract dashboard views, explicit project naming/sharing, device rename, explicit retention, evidence preview/submit/revoke, accepted empty state, desktop/mobile overflow, no browser exceptions.");
