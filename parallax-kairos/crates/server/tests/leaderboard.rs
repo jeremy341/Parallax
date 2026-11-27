@@ -20,6 +20,8 @@ async fn day(app: &TestApp, user_id: i64, days_ago: u64, class: &str, seconds: f
     let today = Utc::now().date_naive();
     let d = today.checked_sub_days(Days::new(days_ago)).unwrap();
     let c = app.st.pool.get().await.unwrap();
+    // This fixture deliberately publishes a project; recording defaults remain private.
+    c.execute("INSERT INTO projects (user_id, id, hidden, first_seen, last_seen) VALUES ($1, 'o/p', false, 0, 0) ON CONFLICT DO NOTHING", &[&user_id]).await.unwrap();
     c.execute(
         "INSERT INTO user_days (user_id, day, project, class, seconds) VALUES ($1, $2, 'o/p', $3, $4)",
         &[&user_id, &d, &class, &seconds],
@@ -46,6 +48,8 @@ async fn leaderboards_rank_public_focus_time_only() {
     day(&app, odd, 0, "typing", 600.0).await;
 
     let c = app.st.pool.get().await.unwrap();
+    c.execute("INSERT INTO projects (user_id, id, hidden, first_seen, last_seen) VALUES ($1, 'secret', true, 0, 0)", &[&ada]).await.unwrap();
+    c.execute("INSERT INTO user_days (user_id, day, project, class, seconds) VALUES ($1, $2, 'secret', 'typing', 50000)", &[&ada, &Utc::now().date_naive()]).await.unwrap();
     let today = leaderboard::top(&c, Period::Today, 10).await.unwrap();
     let names: Vec<_> = today.iter().map(|e| (e.rank, e.username.as_str(), e.seconds)).collect();
     assert_eq!(names, vec![(1, "bob", 1800.0), (2, "ada", 1200.0), (3, "odd", 600.0)]);

@@ -34,6 +34,13 @@ async fn ada(app: &TestApp, b: &mut Browser<'_>) -> (String, i64) {
     (token, user_id(app, "ada").await)
 }
 
+// Explicit owner opt-in is separate from tracking. Alias tests which exercise
+// public aggregates publish every constituent id so hidden aliases stay protected.
+async fn share_projects(app: &TestApp, uid: i64) {
+    let c = app.st.pool.get().await.unwrap();
+    c.execute("UPDATE projects SET hidden = false WHERE user_id = $1", &[&uid]).await.unwrap();
+}
+
 async fn total(app: &TestApp, path: &str) -> i64 {
     let r = app.api(Method::GET, path, None, None).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
@@ -94,7 +101,7 @@ async fn a_later_rename_moves_everything_again() {
     };
     assert_eq!(
         aliases,
-        [("example/aitrack".to_string(), "example/parallax".to_string()), ("ai-tracking".to_string(), "example/parallax".to_string())]
+        [("ai-tracking".to_string(), "example/parallax".to_string()), ("example/aitrack".to_string(), "example/parallax".to_string())]
     );
     app.finish().await;
 }
@@ -130,6 +137,7 @@ async fn the_read_api_follows_aliases_both_ways() {
     chain.editing("example/parallax", t - 5800.0, t - 5200.0);
     assert_eq!(upload(&app, &token, chain.take()).await.status, StatusCode::OK);
 
+    share_projects(&app, uid).await;
     let all = total(&app, "/api/v1/users/ada/stats?total_seconds=true").await;
     assert!(all > 0);
     assert_eq!(total(&app, "/api/v1/users/ada/stats?total_seconds=true&filter_by_project=example%2Fparallax").await, all);
@@ -163,7 +171,7 @@ async fn a_commit_seen_under_both_ids_counts_once() {
     chain.push(t - 5700.0, Some("example/parallax"), commit(SHA_B, Some(Via::Commit)));
     assert_eq!(upload(&app, &token, chain.take()).await.status, StatusCode::OK);
 
-    let page = app.browser().get("/@ada/p/example/parallax").await;
+    let page = b.get("/@ada/p/example/parallax").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
     assert!(page.body.contains("<span>Commits</span><b>2</b>"), "{}", page.body);
     assert_eq!(page.body.matches("<code>abc1234</code>").count(), 1);
@@ -174,13 +182,14 @@ async fn a_commit_seen_under_both_ids_counts_once() {
 async fn a_project_page_for_an_alias_redirects_to_the_canonical_one() {
     let app = TestApp::new().await;
     let mut b = app.browser();
-    let (token, _) = ada(&app, &mut b).await;
+    let (token, uid) = ada(&app, &mut b).await;
     let t = now();
     let mut chain = Chain::default();
     chain.editing("ai-tracking", t - 7200.0, t - 6600.0);
     chain.push(t - 6500.0, Some("example/parallax"), alias("ai-tracking"));
     assert_eq!(upload(&app, &token, chain.take()).await.status, StatusCode::OK);
 
+    share_projects(&app, uid).await;
     let moved = app.browser().get("/@ada/p/ai-tracking").await;
     assert_eq!((moved.status, moved.location().as_str()), (StatusCode::SEE_OTHER, "/@ada/p/example/parallax"));
     let page = app.browser().get("/@ada/p/example/parallax").await;
@@ -213,7 +222,7 @@ async fn a_hidden_alias_hides_the_canonical_project() {
     let list = app.api(Method::GET, "/api/v1/users/ada/projects", None, None).await.json();
     assert_eq!(list["projects"], serde_json::json!([]));
     let profile = visitor.get("/@ada").await;
-    assert!(!profile.body.contains("public-name") && profile.body.contains("Private projects"), "{}", profile.body);
+    assert!(!profile.body.contains("public-name") && !profile.body.contains("secret") && profile.body.contains("not chosen any public projects"), "{}", profile.body);
     assert_eq!(b.get("/@ada/p/example/public-name").await.status, StatusCode::OK);
 
     let page = b.get("/settings").await;
@@ -254,6 +263,7 @@ async fn merging_and_unmerging_in_settings_moves_the_rollups_and_is_audited() {
     let after = by_project(&app, uid).await;
     assert_eq!(after.keys().collect::<Vec<_>>(), ["example/parallax"]);
     assert!((after["example/parallax"] - (before["ai-tracking"] + before["example/parallax"])).abs() < 1e-6);
+    share_projects(&app, uid).await;
     let api = total(&app, "/api/v1/users/ada/stats?total_seconds=true&filter_by_project=example%2Fparallax").await;
     assert!((api as f64 - after["example/parallax"]).abs() <= 1.0, "{api} vs {}", after["example/parallax"]);
     assert_eq!(app.count("SELECT count(*) FROM audit_log WHERE action = 'project.merge' AND actor_id = $1 AND target_user_id = $1 AND detail->>'from' = 'ai-tracking' AND detail->>'into' = 'example/parallax'", uid).await, 1);

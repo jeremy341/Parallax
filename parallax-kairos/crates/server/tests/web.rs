@@ -96,21 +96,24 @@ async fn profiles_show_only_what_the_owner_allows() {
     let app = TestApp::new().await;
     let mut ada = app.browser();
     busy_user(&app, &mut ada, "Ada Lovelace", "ada@example.com").await;
-    app.exec("UPDATE projects SET hidden = true WHERE id = 'ada/secret'").await;
     let mut visitor = app.browser();
+    let initially_private = visitor.get("/@ada").await;
+    assert_eq!(initially_private.status, StatusCode::OK);
+    assert!(initially_private.body.contains("@ada"));
+    assert!(initially_private.body.contains("not chosen any public projects"));
+    assert!(!initially_private.body.contains("ada/site") && !initially_private.body.contains("ada/secret"));
 
+    let settings = ada.get("/settings").await;
+    let shared = ada.post("/settings/projects", &[("csrf", &settings.csrf()), ("project", "ada/site"), ("hidden", "0")]).await;
+    assert_eq!(shared.status, StatusCode::SEE_OTHER);
     let page = visitor.get("/@ada").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
-    for text in ["Member since", "Streak", "This week", "ada/site", "Private projects", "AI tools", "Claude Code", "Codex"] {
+    for text in ["@ada", "Shared project totals", "ada/site"] {
         assert!(page.body.contains(text), "missing {text:?}");
     }
-    assert!(!page.body.contains("ada/secret"));
-    assert!(!page.body.contains("Your agents ran") && !page.body.contains("Agents ran"));
-    assert!(page.body.contains("<meta name=\"description\" content=\"Ada has tracked"));
-    assert!(page.body.contains("<meta property=\"og:title\" content=\"Ada (@ada) · Parallax\">"));
-    assert!(page.body.contains("<meta property=\"og:type\" content=\"profile\">"));
-    assert!(page.body.contains(&format!("<meta property=\"og:image\" content=\"{}/og.png\">", app.url)));
-    assert!(page.body.contains(&format!("<link rel=\"canonical\" href=\"{}/@ada\">", app.url)));
+    for private_detail in ["ada/secret", "Private projects", "Member since", "Streak", "This week", "AI tools", "Claude Code", "Codex", "Ada Lovelace", "Ada has tracked", "Agents ran"] {
+        assert!(!page.body.contains(private_detail), "public profile exposed {private_detail:?}");
+    }
     strict(&page);
 
     let own = ada.get("/@ada").await;
@@ -137,6 +140,8 @@ async fn member(app: &TestApp, name: &str, public: bool, trust: &str, secs: f64)
         .await
         .unwrap()
         .get(0);
+    // A public account alone does not publish project activity.
+    c.execute("INSERT INTO projects (user_id, id, hidden, first_seen, last_seen) VALUES ($1, 'o/p', false, 0, 0)", &[&id]).await.unwrap();
     let today = Utc::now().date_naive();
     for ago in 0..3u64 {
         let d = today.checked_sub_days(Days::new(ago)).unwrap();
@@ -157,10 +162,11 @@ async fn the_leaderboard_lists_public_people_and_is_cached() {
 
     let page = b.get("/leaderboards").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
-    assert!(page.body.contains("ADA Name") && page.body.contains("BOB Name"));
-    assert!(!page.body.contains("EVE Name") && !page.body.contains("MAL Name"));
+    assert!(page.body.contains("href=\"/@ada\"") && page.body.contains("href=\"/@bob\""));
+    for private_name in ["ADA Name", "BOB Name", "EVE Name", "MAL Name"] { assert!(!page.body.contains(private_name)); }
+    assert!(!page.body.contains("href=\"/@eve\"") && !page.body.contains("href=\"/@mal\""));
     assert!(page.body.contains("href=\"/@ada\"") && page.body.contains("3-day streak"));
-    assert!(page.body.find("ADA Name").unwrap() < page.body.find("BOB Name").unwrap());
+    assert!(page.body.find("href=\"/@ada\"").unwrap() < page.body.find("href=\"/@bob\"").unwrap());
     assert!(page.body.contains(">50m</b>") && page.body.contains(">30m</b>"));
     strict(&page);
 
@@ -169,7 +175,7 @@ async fn the_leaderboard_lists_public_people_and_is_cached() {
 
     member(&app, "cyd", true, "unscored", 6000.0).await;
     let cached = b.get("/leaderboards").await;
-    assert!(!cached.body.contains("CYD Name"));
+    assert!(!cached.body.contains("href=\"/@cyd\""));
     app.finish().await;
 }
 
