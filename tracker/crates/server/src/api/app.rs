@@ -290,8 +290,8 @@ async fn dashboard_body(st: &St, s: Option<Session>) -> Res<DashboardBody> {
             *classes.entry(r.class.clone()).or_default() += r.seconds;
         }
     }
-    let days: Vec<DayTotal> = last_30(today).into_iter().map(|d| day_total(d, &per_day)).collect();
-    let today_total = day_total(today, &per_day);
+    let mut days: Vec<DayTotal> = last_30(today).into_iter().map(|d| day_total(d, &per_day)).collect();
+    let mut today_total = day_total(today, &per_day);
 
     let week_rows = live::week(st, u.id, today).await?;
     let week = Totals { counted_s: week_rows.iter().map(|d| d.1).sum(), agent_s: week_rows.iter().map(|d| d.2).sum() };
@@ -316,6 +316,20 @@ async fn dashboard_body(st: &St, s: Option<Session>) -> Res<DashboardBody> {
     }
     today_spans.sort_by(|a, b| a.start_h.total_cmp(&b.start_h));
     let runs = load_agent_runs(st, u.id, day0, through).await?;
+    let agent_periods = today_agent_periods(day0, runs.into_iter().map(|run| (run.start, run.end)).collect());
+    // An upload can land between our aggregate read and interval reads. Use the
+    // same interval snapshot for the visible headlines wherever detail exists.
+    // Keep old materialized totals available if an older upload has no intervals.
+    if !today_spans.is_empty() {
+        today_total.counted_s = today_project_totals.values().sum();
+    }
+    if !agent_periods.is_empty() {
+        today_total.agent_s = agent_periods.iter().map(|period| (period.end_h - period.start_h) * 3600.0).sum();
+    }
+    if let Some(day) = days.last_mut() {
+        day.counted_s = today_total.counted_s;
+        day.agent_s = today_total.agent_s;
+    }
     let names: Vec<String> = today_project_totals.keys().filter(|name| !name.is_empty()).cloned().collect();
     let repo_rows: BTreeMap<String, (Option<String>, bool)> = if names.is_empty() {
         BTreeMap::new()
@@ -344,7 +358,7 @@ async fn dashboard_body(st: &St, s: Option<Session>) -> Res<DashboardBody> {
         day_start_ts: day0,
         day_end_ts: day1,
         timezone: tz.name(),
-        agent: today_agent_periods(day0, runs.into_iter().map(|run| (run.start, run.end)).collect()),
+        agent: agent_periods,
         projects: projects_today,
     };
 

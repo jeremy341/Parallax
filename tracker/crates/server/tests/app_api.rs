@@ -139,8 +139,8 @@ async fn todays_timeline_and_projects_use_elapsed_unioned_intervals_for_the_owne
     app.exec(&format!("UPDATE users SET timezone = '{zone}' WHERE username = 'ada'")).await;
     let t = now().floor() - 600.0;
     app.exec(&format!(
-        "INSERT INTO projects (user_id,id,repo_url,first_seen,last_seen,hidden)
-         SELECT id,'ada/parked','https://github.com/ada/parked',{t},{t},true FROM users WHERE username = 'ada';
+        "INSERT INTO projects (user_id,id,repo_url,private_repo_url,first_seen,last_seen,hidden,archived)
+         SELECT id,'ada/parked','https://github.com/ada/parked','https://forge.example.org/ada/parked',{t},{t},true,true FROM users WHERE username = 'ada';
          INSERT INTO spans (device_id,user_id,start_ts,end_ts,project,class,rule)
          SELECT id,user_id,{t},{t}+180,'ada/parked','editing','V9' FROM devices WHERE name = 'first'
          UNION ALL SELECT id,user_id,{t}+10,{t}+70,'ada/parked','editing','V9' FROM devices WHERE name = 'second'
@@ -157,13 +157,16 @@ async fn todays_timeline_and_projects_use_elapsed_unioned_intervals_for_the_owne
     let duration = |p: &Value| (p["end_h"].as_f64().unwrap() - p["start_h"].as_f64().unwrap()) * 3600.0;
     let human = d["today_spans"].as_array().unwrap().iter().map(duration).sum::<f64>();
     assert!((human - 240.0).abs() < 1e-6);
+    assert_eq!(d["today"]["counted_s"].as_f64(), Some(240.0));
+    assert!((d["today"]["agent_s"].as_f64().unwrap() - 110.0).abs() < 1e-6);
     let agent = detail["agent"].as_array().unwrap();
     assert_eq!(agent.len(), 1);
     assert!((duration(&agent[0]) - 110.0).abs() < 1e-6);
     assert_eq!(agent[0].as_object().unwrap().len(), 2, "no tool, project, or device metadata");
     let projects = detail["projects"].as_array().unwrap();
     assert_eq!(projects[0]["name"], "ada/parked", "archived history is retained");
-    assert_eq!(projects[0]["repo_url"], "https://github.com/ada/parked");
+    assert_eq!(projects[0]["repo_url"], "https://forge.example.org/ada/parked");
+    assert_eq!(projects[0]["repo_suggested"], false);
     assert_eq!(projects[0]["seconds"].as_f64(), Some(180.0));
     assert_eq!(projects[1]["name"], "");
     assert_eq!(projects[1]["seconds"].as_f64(), Some(60.0));
