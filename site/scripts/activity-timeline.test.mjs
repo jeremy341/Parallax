@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { activityClock, activityDomain, activityTicks, activityWindows, COUNTED_LANES, mergePeriods, secondsIn, SIGNAL_LANES } from "../src/app/activity.ts";
+import { activityClock, activityDomain, activityTicks, activityWindows, countedBreakdown, COUNTED_LANES, mergePeriods, secondsIn, SIGNAL_LANES } from "../src/app/activity.ts";
 
 const span = (start_h, end_h, kind) => ({ start_h, end_h, ...(kind ? { class: kind } : {}) });
 
@@ -67,4 +67,17 @@ test("the palette gives every category a different high-contrast mark", () => {
 test("segment timestamps retain seconds independently from compact axis ticks", () => {
   assert.equal(activityClock().label(9 + 17 / 3600, true), "09:00:17");
   assert.equal(activityClock().label(9 + 17 / 3600), "09:00");
+});
+
+test("credited shares use only timed credited categories, without an unobserved remainder", () => {
+  const d = countedBreakdown([span(9, 9.5, "editing"), span(9.25, 9.5, "editing"), span(12, 13, "testing")], 24);
+  assert.deepEqual(d.rows.map(({ id, seconds }) => ({ id, seconds })), [{ id: "editing", seconds: 1800 }, { id: "testing", seconds: 3600 }]);
+  assert.equal(d.seconds, 5400);
+  assert.equal(d.overlaps, false);
+  assert.deepEqual(countedBreakdown([], 24), { rows: [], seconds: 0, overlaps: false });
+});
+
+test("legacy spans that double-classify the same minute flag the category split as unreliable", () => {
+  assert.equal(countedBreakdown([span(9, 9.5, "editing"), span(9.25, 10, "typing")], 24).overlaps, true);
+  assert.equal(countedBreakdown([span(9, 9.5, "editing"), span(9.5, 10, "typing")], 24).overlaps, false);
 });

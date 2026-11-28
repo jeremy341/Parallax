@@ -46,7 +46,7 @@ function DashboardView({ data }: { data: Dashboard }) {
       <div>
         <h1 className="ui-page-title">Your day, seen twice</h1>
         <p className="mt-1 text-dim">
-          You and your agent, on the same clock.{streak > 0 && ` ${streak} ${streak === 1 ? "day" : "days"} in a row with counted time.`}
+          What counted toward your time, and how long your agent ran.{streak > 0 && ` ${streak} ${streak === 1 ? "day" : "days"} in a row with counted time.`}
         </p>
       </div>
       <DayView data={data} />

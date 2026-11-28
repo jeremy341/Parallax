@@ -96,6 +96,25 @@ export function activityWindows(spans: TodaySpan[], day: number, input?: Period[
   return { lanes, overlap: lanes.agent === undefined ? undefined : overlapPeriods(counted, lanes.agent) };
 }
 
+export interface CreditBreakdown {
+  rows: ((typeof COUNTED_LANES)[number] & { seconds: number })[];
+  seconds: number;
+  overlaps: boolean;
+}
+
+/** The API already carves overlapping devices into single-category counted periods. Do not chart a split
+ * from an older response that still assigns two categories to the same second. */
+export function countedBreakdown(spans: TodaySpan[], dayHours: number): CreditBreakdown {
+  const exact = (periods: Period[]) => periods.reduce((total, p) => total + (p.end_h - p.start_h) * 3600, 0);
+  const rows = COUNTED_LANES.flatMap((lane) => {
+    const seconds = exact(mergePeriods(spans.filter((p) => p.class === lane.id), 0, dayHours));
+    return seconds > 0 ? [{ ...lane, seconds }] : [];
+  });
+  const seconds = rows.reduce((total, row) => total + row.seconds, 0);
+  const union = exact(mergePeriods(spans, 0, dayHours));
+  return { rows, seconds, overlaps: seconds - union > 0.01 };
+}
+
 export function activityClock(detail?: TodayDetail) {
   const start = detail?.day_start_ts;
   const end = detail?.day_end_ts;

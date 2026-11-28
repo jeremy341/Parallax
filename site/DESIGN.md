@@ -64,9 +64,13 @@ All tokens are at the top of `src/styles/app.css`.
 
 A floating left sidebar (a scrolling row on phones) holds Today, Trends, Projects, Languages & tools, Habits and Computers.
 
-### Parallax activity (Today)
+### Counted time and exact timeline (Today)
 
-Today puts each credited activity in its own named, colored lane above agent runs, on one local clock. Terminal and
+Today opens on the counted total and a horizontal stacked bar of the credited categories. Category durations are
+visible below the bar; hovering, tapping or focusing a category shows what it includes. Agent runtime is separate
+and is never a share of the credited bar. The bar does not show gaps or unobserved time.
+
+"See when" opens the exact timeline. It puts each credited activity in its own named, colored lane above agent runs, on one local clock. Terminal and
 unclassified activity appear only if reported. When standalone input periods are available, they get a separate lane,
 not extra counted time. A pale vertical band marks the intersection of counted time and agent runtime.
 The chart opens around the recorded activity window, with a Full day toggle. Hover, tap, or use the arrow keys to

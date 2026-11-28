@@ -3,39 +3,40 @@ import { useMemo } from "react";
 import { fromIso, USUAL_WEEKS, usualDay } from "./analytics";
 import { projectHref } from "./api";
 import { ActivityTimeline } from "./ActivityTimeline";
-import { activityClock, activityWindows, secondsIn } from "./activity";
+import { AgentToday, CountedToday } from "./CountedToday";
+import { activityClock, activityWindows, countedBreakdown, secondsIn, SIGNAL_LANES } from "./activity";
 import { COLOURS, duration, shortDate } from "./format";
 import { BarList } from "./parts";
 import type { Dashboard } from "./types";
 import { EmptyState } from "./ui/EmptyState";
 import { Icon } from "./ui/icons";
-import { StatTile } from "./ui/StatTile";
 import { Widget } from "./ui/Widget";
 
 export default function DayView({ data }: { data: Dashboard }) {
   const detail = data.today_detail;
   const projects = detail?.projects;
-  const overlap = useMemo(
-    () => activityWindows(data.today_spans, activityClock(detail).hours, detail?.you, detail?.agent).overlap,
-    [data.today_spans, detail],
-  );
+  const { breakdown, overlap } = useMemo(() => {
+    const hours = activityClock(detail).hours;
+    return {
+      breakdown: countedBreakdown(data.today_spans, hours),
+      overlap: activityWindows(data.today_spans, hours, detail?.you, detail?.agent).overlap,
+    };
+  }, [data.today_spans, detail]);
 
   return (
     <div className="grid min-w-0 gap-3">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-[1.25fr_1fr_1fr]">
-        <StatTile label="Counted today" value={duration(data.today.counted_s)} colour={COLOURS.counted} main />
-        <StatTile label="Agent ran" value={duration(data.today.agent_s)} colour={COLOURS.agent} note="Not added to counted time." />
-        <StatTile
-          label="Counted during an agent run"
-          value={overlap === undefined ? "Not reported" : duration(secondsIn(overlap))}
-          colour="var(--ink)"
-          note="Already included in counted time."
-        />
+      <div className="counted-today-grid">
+        <CountedToday daily={data.today.counted_s} breakdown={breakdown} />
+        <AgentToday seconds={data.today.agent_s} overlap={overlap === undefined ? undefined : secondsIn(overlap)} colour={SIGNAL_LANES[1].colour} />
       </div>
 
-      <Widget title="Parallax activity" meta="Hover or tap a bar to inspect it. Use the arrow keys to move between segments.">
-        <ActivityTimeline spans={data.today_spans} detail={detail} agentTotal={data.today.agent_s} />
-      </Widget>
+      <details className="ui-widget counted-timeline-disclosure">
+        <summary>See when <Icon name="down" className="counted-timeline-chevron" /></summary>
+        <div className="counted-timeline-content">
+          <p className="ui-caption">Hover or tap a bar to inspect it. On the chart, use arrow keys to move between segments.</p>
+          <ActivityTimeline spans={data.today_spans} detail={detail} agentTotal={data.today.agent_s} />
+        </div>
+      </details>
 
       <Widget title="Projects today" meta={projects?.length ? "How your counted time was allocated today." : undefined}>
         {projects === undefined ? (
