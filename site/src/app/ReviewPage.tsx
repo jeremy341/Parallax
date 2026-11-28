@@ -166,8 +166,8 @@ function PersonReview({ person, filter, csrf }: { person: string; filter: string
     </PageHeader>
     <div className="review-stats">
       <StatTile label="Focus time" value={p.official} note={p.range} colour="var(--counted)" />
-      <StatTile label="Agent runtime" value={p.agent} colour="var(--agent)" />
-      <StatTile label="Input seen" value={p.input} colour="var(--you)" />
+      <StatTile label="Agent runtime" value={p.agent} colour="var(--cyan)" />
+      <StatTile label="Input seen" value={p.input} colour="var(--magenta)" />
       <StatTile label="Editor time" value={p.heartbeats?.[0] ?? "Not reported"} />
     </div>
     <ReviewFilter key={p.back} p={p} />
@@ -212,7 +212,7 @@ function ReviewFilter({ p }: { p: ReviewPerson }) {
     </form>
     <div className="mt-4 grid gap-2 border-t border-line pt-3">
       <p>A program asking for this window gets <strong>{p.official_secs.toLocaleString()} seconds</strong> of focus time ({p.official}).</p>
-      <div className="flex min-w-0 flex-wrap items-center gap-2"><code className="flex-1 font-mono text-xs break-all">{p.api_path}</code>
+      <div className="review-api-row"><code className="font-mono text-xs break-all">{p.api_path}</code>
         <Button onClick={async () => { try { await navigator.clipboard.writeText(p.api_path); setCopied(true); } catch { setCopied(false); } }}>{copied ? "Copied" : "Copy API path"}</Button>
       </div>
       <p className={caption}>{p.not_counted} was credited {p.filtered ? "outside the project filter" : "without a project"} and does not count here. Input seen counts minutes with mouse or keyboard input on any device.{p.heartbeats && ` The editor sent ${p.heartbeats[1]} heartbeats (${p.heartbeats[0]} by Hackatime's rule).`}</p>
@@ -258,7 +258,7 @@ function TimelineStrip({ d }: { d: ReviewDay }) {
 
 function Timeline({ p }: { p: ReviewPerson }) {
   function DayHead({ d }: { d: ReviewDay }) {
-    return <><span className="shrink-0 text-sm">{d.label}</span><TimelineStrip d={d} /><span className="ui-caption shrink-0 text-right tabular-nums">{d.total}</span></>;
+    return <><span className="shrink-0 whitespace-nowrap text-xs">{d.label}</span><TimelineStrip d={d} /><span className="ui-caption shrink-0 text-right tabular-nums">{d.total}</span></>;
   }
   return <div id="days"><Widget title="Day by day" meta={`Newest first in ${p.timezone}. Open a day to see its spans and agent runs; hover a strip for timing.`}>
     <div className="review-scale" aria-hidden="true"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
