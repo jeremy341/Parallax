@@ -1,7 +1,8 @@
 // The frame around every /app/ page: sidebar, sample-data banner, and the loading, signed-out and error states.
 import type { MouseEvent, ReactNode } from "react";
 import Logo from "../components/Logo";
-import { dashboardHref, here, isDemo, navHref, NAV, useLocation, useMe, type Load } from "./api";
+import { dashboardHref, isDemo, useLocation, useMe, type Load } from "./api";
+import { sidebarHref, sidebarSection, SIDEBAR } from "./dashboard-navigation";
 import { buttonClass } from "./ui/Button";
 import { Icon } from "./ui/icons";
 import { PageSkeleton } from "./ui/Skeleton";
@@ -58,11 +59,11 @@ export function Shell({ children, staffPage, account }: { children: ReactNode; s
               Parallax
             </a>
             <nav aria-label="Dashboard" className="ui-scroll flex flex-col gap-0.5 max-[901px]:flex-row max-[901px]:overflow-x-auto max-[901px]:pb-1">
-              {NAV.map(([id, label]) => {
-                const current = !staffPage && id === here(location);
+              {SIDEBAR.map(([id, label, icon]) => {
+                const current = !staffPage && id === sidebarSection(location);
                 return (
-                  <a key={id} ref={current ? showInRow : undefined} href={navHref(id, location)} onClick={navigateWithinApp} aria-current={current ? "page" : undefined} className="ui-nav-row">
-                    <Icon name={id} />
+                  <a key={id} ref={current ? showInRow : undefined} href={sidebarHref(id, location)} onClick={navigateWithinApp} aria-current={current ? "page" : undefined} className="ui-nav-row">
+                    <Icon name={icon} />
                     {label}
                   </a>
                 );

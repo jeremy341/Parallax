@@ -1,5 +1,7 @@
-// The dashboard: Today (one day seen twice) and the analytics pages, chosen in the sidebar with ?view=.
+// Today and Projects have their own sidebar entries. Four analytics views belong to Insights.
 import AnalyticsFrame from "./AnalyticsFrame";
+import InsightsNavigation from "./InsightsNavigation";
+import { isInsight } from "./dashboard-navigation";
 import { Gate, Shell } from "./Shell";
 import { here, useDashboard, useLocation } from "./api";
 import DayView from "./DayView";
@@ -24,9 +26,12 @@ function DashboardView({ data }: { data: Dashboard }) {
   if (view !== "today" && view !== "computers") {
     const [title, Page] = PAGES[view];
     return (
-      <AnalyticsFrame title={title} data={data}>
-        {(props) => <Page {...props} />}
-      </AnalyticsFrame>
+      <div className="grid min-w-0 gap-3">
+        {isInsight(view) && <InsightsNavigation current={view} location={location} />}
+        <AnalyticsFrame key={view} title={title} data={data}>
+          {(props) => <Page {...props} />}
+        </AnalyticsFrame>
+      </div>
     );
   }
   const streak = data.streak_days;

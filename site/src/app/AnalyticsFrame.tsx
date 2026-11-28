@@ -18,6 +18,12 @@ export interface ViewProps {
   filters: Filters;
 }
 
+function replaceAnalyticsUrl(url: URL) {
+  window.history.replaceState(null, "", url);
+  // Refresh the links without changing history or scrolling the page.
+  window.dispatchEvent(new Event("parallax:navigate"));
+}
+
 export default function AnalyticsFrame({ title, data, children }: { title: string; data: Dashboard; children: (props: ViewProps) => ReactNode }) {
   const params = new URLSearchParams(window.location.search);
   const [chosen, setChosen] = useState<RangeValue>(() => ({
@@ -36,14 +42,14 @@ export default function AnalyticsFrame({ title, data, children }: { title: strin
       if (value === undefined) url.searchParams.delete(name);
       else url.searchParams.set(name, value);
     }
-    window.history.replaceState(null, "", url);
+    replaceAnalyticsUrl(url);
   };
   const chooseFilter = (key: FilterKey, values: string[]) => {
     const next = { ...filters, [key]: values.length ? values : undefined };
     setFilters(next);
     const url = new URL(window.location.href);
     writeFilters(url.searchParams, next);
-    window.history.replaceState(null, "", url);
+    replaceAnalyticsUrl(url);
   };
 
   const history = data.history;
