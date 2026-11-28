@@ -15,7 +15,7 @@ export default function Hero({ children, githubIcon, variant, customWordmark }: 
   const standardMark = !variant && !customWordmark;
 
   return (
-    <header className="relative flex min-h-[max(100svh,720px)] flex-col overflow-hidden bg-black pb-[clamp(88px,12svh,112px)]">
+    <header className={`relative flex ${standardMark ? "min-h-[max(100svh,600px)]" : "min-h-[max(100svh,720px)]"} flex-col overflow-hidden bg-black pb-[clamp(88px,12svh,112px)]`}>
       <div className={`${wrap} relative z-[3] flex items-center justify-between gap-4 pt-[26px]`}>
         <a className="flex items-center gap-3 text-[23px] font-bold tracking-[-.025em]" href="/">
           <Logo className="w-9" />
@@ -37,17 +37,17 @@ export default function Hero({ children, githubIcon, variant, customWordmark }: 
         ) : variant === "side-notes" ? (
           <HeroSideReadings>{children}</HeroSideReadings>
         ) : standardMark ? (
-          <div className="w-[min(60vw,460px)] max-[981px]:w-[min(78vw,380px)]">{children}</div>
+          <div className="w-[min(86vw,690px,max(400px,calc(145svh_-_475px)))]">{children}</div>
         ) : (
           <div className="w-full max-w-[clamp(460px,62vw,868px)]">{children}</div>
         )}
         <h1 className={standardMark
-          ? "mt-9 text-[clamp(26px,3vw,38px)] leading-[1.15] font-medium tracking-[-.02em] text-balance"
+          ? "!mt-[clamp(38px,5.2svh,48px)] text-[clamp(26px,3vw,38px)] leading-[1.15] font-medium tracking-[-.02em] text-balance"
           : "mt-[clamp(24px,3vw,40px)] text-[clamp(26px,3.6vw,52px)] leading-[1.15] font-medium tracking-[-.025em] text-balance"}>
           <span className="hero-headline-first inline-block">Two views.</span>{" "}
           <strong className="hero-headline-second inline-block font-extrabold">One honest hour.</strong>
         </h1>
-        <div className="mt-6 flex flex-wrap justify-center gap-2.5">
+        <div className={`${standardMark ? "!mt-[clamp(28px,4.2svh,38px)]" : "mt-6"} flex flex-wrap justify-center gap-2.5`}>
           <a className={btn} href="/docs/install/">Install</a>
           <a className={btnQuiet} href="/auth/login?next=%2Fapp%2F">Sign in</a>
         </div>
