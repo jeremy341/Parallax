@@ -124,6 +124,7 @@ export interface Commit {
 /** GET /api/app/project?name=<project id, URL encoded>. 404 {"error": string} when there is none. */
 export interface Project {
   name: string;
+  repo_suggested?: boolean;
   repo_url: string | null; // https only
   hidden: boolean;
   archived?: boolean;

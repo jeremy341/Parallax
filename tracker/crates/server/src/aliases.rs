@@ -148,7 +148,7 @@ pub(crate) use canon_commits;
 
 macro_rules! canon_projects {
     () => {
-        "(SELECT p.id, p.repo_url, p.hidden, g.first_seen, g.last_seen, g.archived FROM projects p
+        "(SELECT p.id, p.repo_url, p.hidden, g.first_seen, g.last_seen, g.archived, p.private_repo_url FROM projects p
           JOIN (SELECT COALESCE(a.canonical, m.id) AS id, min(m.first_seen) AS first_seen, max(m.last_seen) AS last_seen, bool_or(m.archived) AS archived
                 FROM projects m LEFT JOIN project_aliases a ON a.user_id = m.user_id AND a.alias = m.id
                 WHERE m.user_id = $1 GROUP BY 1) g ON g.id = p.id

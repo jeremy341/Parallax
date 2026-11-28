@@ -13,7 +13,7 @@ import { EmptyState } from "./ui/EmptyState";
 import { Icon } from "./ui/icons";
 import { StatTile } from "./ui/StatTile";
 import { Widget } from "./ui/Widget";
-import { ArchiveAction, RepositoryLink, safeProjectLink } from "./project-management";
+import { ArchiveAction, RepositoryEditor, RepositoryLink, safeProjectLink } from "./project-management";
 import type { Project } from "./types";
 
 
@@ -110,6 +110,7 @@ export default function ProjectPage() {
 
 function ProjectHeader({ project: p, csrf, demo, location }: { project: Project; csrf?: string; demo: boolean; location: string }) {
   const [archived, setArchived] = useState(!!p.archived);
+  const [repo, setRepo] = useState({ url: p.repo_url, suggested: p.repo_suggested ?? true });
   const [message, setMessage] = useState("");
   const back = navHref("projects", location) + (archived ? "&project_status=archived" : "");
   return <div className="grid min-w-0 justify-items-start gap-2">
@@ -124,11 +125,15 @@ function ProjectHeader({ project: p, csrf, demo, location }: { project: Project;
       }} />}
     </div>
     <div className="ui-caption flex flex-wrap items-center gap-x-4 gap-y-1">
-      <RepositoryLink href={p.repo_url} name={p.name} />
+      <RepositoryLink href={repo.url} name={p.name} suggested={repo.suggested} />
       {archived && <span className="rounded-full bg-card-2 px-2 py-1 font-semibold">Archived</span>}
       {p.hidden && <span>Hidden from your public profile</span>}
       <span>First seen {unixDate(p.first_seen)} · Last seen {unixDate(p.last_seen)}</span>
     </div>
+    {!demo && csrf && <RepositoryEditor name={p.name} csrf={csrf} value={repo.url} suggested={repo.suggested} onChanged={(url, suggested) => {
+      setRepo({ url, suggested });
+      setMessage(url ? "Repository link saved privately." : "Repository link removed from your dashboard.");
+    }} />}
     {message && <p className="ui-caption" role="status">{message}</p>}
   </div>;
 }

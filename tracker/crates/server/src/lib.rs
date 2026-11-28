@@ -108,6 +108,7 @@ pub fn router(st: St) -> Router {
         .route("/api/app/project", get(api::app::project))
         .route("/api/app/projects", get(api::project_management::list))
         .route("/api/app/projects/archive", post(api::project_management::archive))
+        .route("/api/app/projects/repository", post(api::project_management::repository))
         .route("/api/app/prompts", get(api::app::prompts))
         .route("/api/app/review", get(web::review::home))
         .route("/api/app/review/@{username}", get(web::review::person_page))

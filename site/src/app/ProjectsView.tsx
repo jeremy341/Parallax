@@ -24,6 +24,7 @@ interface ProjectRow {
   agent_s?: number;
   language?: string;
   repo_url?: string | null;
+  repo_suggested?: boolean;
   archived?: boolean;
 }
 
@@ -220,7 +221,7 @@ function ProjectTable({ rows, csrf, onChanged }: { rows: ProjectRow[]; csrf?: st
               {r.name ? (
                 <div className="grid justify-items-start gap-1 py-1">
                   <a className="underline underline-offset-4 break-words" href={projectHref(r.name)} onClick={navigateWithinApp}>{r.name}</a>
-                  <RepositoryLink href={r.repo_url} name={r.name} />
+                  <RepositoryLink href={r.repo_url} name={r.name} suggested={r.repo_suggested} />
                 </div>
               ) : (
                 projectName(r.name)

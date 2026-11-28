@@ -24,6 +24,7 @@ pub(crate) fn safe_repo_url(value: Option<String>) -> Option<String> {
 struct ProjectEntry {
     name: String,
     repo_url: Option<String>,
+    repo_suggested: bool,
     archived: bool,
     counted_s: f64,
     agent_s: f64,
@@ -36,7 +37,7 @@ async fn catalog(st: &St, session: Option<Session>) -> Res<Vec<ProjectEntry>> {
     let first = today.checked_sub_days(Days::new(29)).unwrap_or(today);
     let c = st.pool.get().await?;
     let query = concat!(
-        "SELECT p.id, p.repo_url, p.archived, COALESCE(t.counted, 0), COALESCE(t.agent, 0)
+        "SELECT p.id, p.repo_url, p.archived, COALESCE(t.counted, 0), COALESCE(t.agent, 0), p.private_repo_url
          FROM ", canon_projects!(), " p
          LEFT JOIN (
              SELECT project, sum(seconds) FILTER (WHERE class <> 'agent') AS counted,
@@ -45,9 +46,10 @@ async fn catalog(st: &St, session: Option<Session>) -> Res<Vec<ProjectEntry>> {
          ) t ON t.project = p.id
          ORDER BY p.last_seen DESC, p.id"
     );
-    Ok(c.query(query, &[&user.id, &first, &today]).await?.iter().map(|r| ProjectEntry {
-        name: r.get(0), repo_url: safe_repo_url(r.get(1)), archived: r.get(2),
-        counted_s: r.get(3), agent_s: r.get(4),
+    Ok(c.query(query, &[&user.id, &first, &today]).await?.iter().map(|r| {
+        let (repo_url, repo_suggested) = shown_repo(r.get(1), r.get(5));
+        ProjectEntry { name: r.get(0), repo_url, repo_suggested, archived: r.get(2),
+            counted_s: r.get(3), agent_s: r.get(4) }
     }).collect())
 }
 
@@ -95,6 +97,61 @@ async fn set_archive(st: &St, session: Option<Session>, change: ArchiveRequest) 
 
 pub async fn archive(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Json(change): Json<ArchiveRequest>) -> Response {
     reply(set_archive(&st, s, change).await)
+}
+
+
+pub(crate) fn shown_repo(suggested: Option<String>, owner_override: Option<String>) -> (Option<String>, bool) {
+    match owner_override {
+        Some(url) => (safe_repo_url(Some(url)), false),
+        None => {
+            let url = safe_repo_url(suggested);
+            let suggested = url.is_some();
+            (url, suggested)
+        },
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RepoRequest {
+    name: String,
+    url: String,
+    csrf: String,
+}
+
+#[derive(Serialize)]
+struct RepoResult {
+    repo_url: Option<String>,
+    repo_suggested: bool,
+}
+
+async fn set_repository(st: &St, session: Option<Session>, change: RepoRequest) -> Res<RepoResult> {
+    let session = signed(session)?;
+    session.check_csrf(&change.csrf)?;
+    let missing = || err(StatusCode::NOT_FOUND, "no such project");
+    if change.name.is_empty() || change.name.len() > 2048 { return Err(missing()); }
+    let supplied = change.url.trim();
+    let repo_url = if supplied.is_empty() { None } else {
+        if supplied.len() > 2048 { return Err(err(StatusCode::BAD_REQUEST, "repository URL is too long")); }
+        Some(safe_repo_url(Some(supplied.to_owned())).ok_or_else(|| err(StatusCode::BAD_REQUEST, "use an HTTPS URL without credentials, a query, or a fragment"))?)
+    };
+    let id = session.user.id;
+    let mut c = st.pool.get().await?;
+    let tx = c.transaction().await?;
+    tx.query_one("SELECT id FROM users WHERE id = $1 FOR UPDATE", &[&id]).await?;
+    let map = aliases::map(&tx, id).await?;
+    let canonical = aliases::canonical(&map, &change.name);
+    // Keep the tracked/suggested URL intact. Publishing exports and program APIs do
+    // not read this private owner override; empty explicitly suppresses a suggestion.
+    let affected = tx.execute("UPDATE projects SET private_repo_url = $3 WHERE user_id = $1 AND id = $2",
+        &[&id, &canonical, &repo_url.as_deref().unwrap_or("")]).await?;
+    if affected == 0 { return Err(missing()); }
+    tx.commit().await?;
+    Ok(RepoResult { repo_url, repo_suggested: false })
+}
+
+pub async fn repository(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Json(change): Json<RepoRequest>) -> Response {
+    reply(set_repository(&st, s, change).await)
 }
 
 #[cfg(test)]

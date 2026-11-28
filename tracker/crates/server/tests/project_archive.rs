@@ -7,11 +7,14 @@ use parallax_server::util::now;
 use serde_json::{json, Value};
 
 async fn post(b: &Browser<'_>, name: &str, archived: bool, csrf: &str, origin: &str) -> Resp {
+    send_json(b, "/api/app/projects/archive", json!({"name": name, "archived": archived, "csrf": csrf}), origin).await
+}
+
+async fn send_json(b: &Browser<'_>, endpoint: &str, body: Value, origin: &str) -> Resp {
     let cookie = b.jar.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("; ");
-    let body = json!({"name": name, "archived": archived, "csrf": csrf}).to_string();
-    b.app.send(Request::post("/api/app/projects/archive")
+    b.app.send(Request::post(endpoint)
         .header(header::CONTENT_TYPE, "application/json").header(header::COOKIE, cookie)
-        .header(header::ORIGIN, origin).body(Body::from(body)).unwrap()).await
+        .header(header::ORIGIN, origin).body(Body::from(body.to_string())).unwrap()).await
 }
 
 fn row<'a>(rows: &'a Value, id: &str) -> &'a Value {
@@ -96,5 +99,45 @@ async fn old_alias_archives_the_group_and_restore_clears_it() {
     assert_eq!(owner.get("/api/app/project?name=old").await.json()["archived"], true);
     assert_eq!(post(&owner, "new", false, &csrf, &app.url).await.json(), json!({"name": "new", "archived": false}));
     assert_eq!(owner.get("/api/app/project?name=old").await.json()["archived"], false);
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn privately_set_a_repository_and_remove_it_without_exposing_it() {
+    let app = TestApp::new().await;
+    let mut owner = app.browser();
+    owner.sign_in("Ada", "ada@example.test").await;
+    let mut other = app.browser();
+    other.sign_in("Bea", "bea@example.test").await;
+    let mut anon = app.browser();
+    app.exec("UPDATE users SET is_public=true WHERE username='ada';
+        INSERT INTO projects(user_id, id, repo_url, first_seen, last_seen)
+        SELECT id, 'ada/repo', 'https://github.com/ada/repo', 1, 2 FROM users WHERE username='ada';").await;
+    let csrf = owner.get("/api/app/me").await.json()["csrf"].as_str().unwrap().to_owned();
+    let other_csrf = other.get("/api/app/me").await.json()["csrf"].as_str().unwrap().to_owned();
+    let endpoint = "/api/app/projects/repository";
+    let detail = "/api/app/project?name=ada%2Frepo";
+    let repo = "https://git.example.test/group/subgroup/actual-project";
+    let payload = |url: &str, csrf: &str| json!({"name": "ada/repo", "csrf": csrf, "url": url});
+    assert_eq!(owner.get(detail).await.json()["repo_suggested"], true);
+    assert_eq!(send_json(&other, endpoint, payload(repo, &other_csrf), &app.url).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(send_json(&owner, endpoint, payload(repo, "wrong"), &app.url).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(send_json(&owner, endpoint, payload(repo, &csrf), "https://elsewhere.example").await.status, StatusCode::FORBIDDEN);
+    assert_eq!(send_json(&owner, endpoint, payload("https://username:token@example.test/repo", &csrf), &app.url).await.status, StatusCode::BAD_REQUEST);
+    let r = send_json(&owner, endpoint, payload(repo, &csrf), &app.url).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(r.json(), json!({"repo_url": repo, "repo_suggested": false}));
+    let rows = owner.get("/api/app/projects").await.json();
+    assert_eq!(row(&rows, "ada/repo")["repo_url"], repo);
+    assert_eq!(owner.get(detail).await.json()["repo_url"], repo);
+    let public = anon.get("/@ada/p/ada/repo").await;
+    assert_eq!(public.status, StatusCode::OK);
+    assert!(!public.body.contains(repo));
+
+    let deleted = send_json(&owner, endpoint, payload("", &csrf), &app.url).await;
+    assert_eq!(deleted.status, StatusCode::OK);
+    assert_eq!(owner.get(detail).await.json()["repo_url"], Value::Null);
+    assert_eq!(row(&owner.get("/api/app/projects").await.json(), "ada/repo")["repo_url"], Value::Null);
     app.finish().await;
 }
