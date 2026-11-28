@@ -46,7 +46,7 @@ Dashboard sign-in alone does not install the tracker or import Hackatime hours. 
 4. Connects WakaTime editor heartbeats and adds the editor plugin where it is missing.
 5. Tries to connect a Parallax account.
 
-Parallax can run alongside Kairos. If Kairos already receives editor heartbeats, WakaTime sends a separate copy to Parallax and keeps Kairos as its primary destination.
+You can leave Kairos running. Starting in Parallax 0.1.19, if Kairos is already WakaTime’s primary destination, the installer adds Parallax as a second local destination without changing Kairos’s URL or key. Kairos uses port `24816`; Parallax uses `24826`. See [WakaTime and Hackatime](/docs/wakatime/) for what is forwarded and how to check the routes.
 
 ## Options
 
@@ -80,6 +80,6 @@ An already linked tracker keeps its account. Use [local mode](/docs/first-look/#
 parallax uninstall
 ```
 
-This stops Parallax, removes it from startup and from your `PATH`, removes the editor plugins that Parallax added, puts your earlier WakaTime setting back if it still points at Parallax, and deletes the programs.
+This stops Parallax, removes it from startup and from your `PATH`, removes the editor plugins that Parallax added, and deletes the programs. For WakaTime, it removes Parallax’s extra route if it still owns that entry, or restores the earlier destination if Parallax was still the primary route. It does not remove the primary Kairos route.
 
 **Your tracked data is kept.** Delete the [data folder](/docs/first-look/#where-the-log-lives) yourself if you want it gone.

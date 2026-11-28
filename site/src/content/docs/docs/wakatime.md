@@ -3,13 +3,20 @@ title: "WakaTime and Hackatime"
 description: "How editor heartbeats pass through Parallax."
 ---
 
-Editor heartbeats are enabled when you install Parallax. Many editors already send these heartbeats using a WakaTime-compatible plugin.
+Parallax 0.1.19 sets up editor heartbeats by default. A heartbeat is an activity signal from a WakaTime-compatible editor plugin. It is separate from account sync and does not come from your open browser tab.
 
 ## What happens
 
-If Kairos is already configured, Parallax adds a second destination in WakaTime. Your editor sends each tracker its own copy, and Kairos continues forwarding its copy as before.
+**If Kairos is already WakaTime’s primary destination**, Parallax leaves its URL and key alone and adds a separate route in WakaTime’s `[api_urls]` section:
 
-Otherwise, your editor sends heartbeats to Parallax, which records what it needs and passes them on to the previous destination. If another program is using Parallax's port (24826), Parallax pauses its local editor integration until the port is free.
+| Tracker | Local endpoint |
+| --- | --- |
+| Kairos (primary) | `http://127.0.0.1:24816/wakatime/v1` |
+| Parallax (extra) | `http://127.0.0.1:24826/wakatime/v1` |
+
+A WakaTime client that supports additional API URLs sends a copy to each tracker. Kairos keeps forwarding its copy as configured. Parallax uses its copy for tracking and does not relay that copy onward, so this setup does not add a second Parallax relay to Hackatime. Other editor routes can still affect what reaches Hackatime. The fan-out was checked with WakaTime CLI 2.28.4; a client that does not support `[api_urls]` may only send to the primary route. Parallax does not overwrite a conflicting entry it does not own.
+
+**Without Kairos as the primary destination**, Parallax can set itself as the primary route, record the heartbeats, and forward them to the previous destination. Parallax’s local route cannot receive heartbeats while its listener on port `24826` is unavailable.
 
 ## Control it
 
@@ -19,7 +26,7 @@ parallax wakatime on
 parallax wakatime off
 ```
 
-With no argument, it shows where your plugins point now. `off` removes the route to Parallax and restores the previous destination if Parallax was the primary route. [`parallax uninstall`](/docs/install/#uninstall) does the same.
+With no argument, it shows whether the current WakaTime configuration routes to Parallax. `on` sets up the integration; `off` removes the Parallax route if it still owns it, restoring the previous destination only if Parallax was the primary route. [`parallax uninstall`](/docs/install/#uninstall) uses the same cleanup. To skip setting up this integration during installation, pass `--keep-wakatime`.
 
 ## The extra copy
 
@@ -31,4 +38,4 @@ The tracker can also run its own copy of `wakatime-cli` with AI sync turned on, 
 parallax hackatime
 ```
 
-This sets up your WakaTime plugins to send to Hackatime, by signing in or by pasting your API key. Parallax is not part of Hackatime or Hack Club.
+This sets up your WakaTime plugins to send to Hackatime. If Kairos owns the primary route, configure Hackatime through Kairos or your editor instead; Parallax will not replace that route. Parallax is not an official Hack Club product.
