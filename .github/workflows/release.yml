@@ -216,8 +216,10 @@ jobs:
         with:
           name: parallax-dist-${{ needs.version.outputs.version }}
       - name: attach to the pinned GitHub release
+        working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -eu
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "Parallax $VERSION" --notes ""
