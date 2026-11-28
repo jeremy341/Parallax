@@ -96,10 +96,11 @@ pub fn router(st: St) -> Router {
             ["index.html", "docs/index.html", "app/index.html"]
                 .iter().all(|path| dist.join(path).is_file())
         });
+    let dashboard = if site.is_some() { get(web::pages::hosted_dashboard) } else { get(web::pages::me) };
 
     let mut web = Router::new()
         .route("/install", get(web::pages::install))
-        .route("/me", get(web::pages::me))
+        .route("/me", dashboard)
         .route("/me/live", get(live::stream))
         .route("/me/timezone", post(web::settings::browser_timezone))
         .route("/api/app/me", get(api::app::me))

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use askama::Template;
 use axum::extract::{Path, Query, State};
-use axum::http::{header, StatusCode};
+use axum::http::{header, StatusCode, Uri};
 use axum::response::{IntoResponse, Redirect, Response};
 use chrono::{Datelike, Days, NaiveDate};
 use parallax_core::union;
@@ -19,6 +19,13 @@ use crate::util::{err, human, now, short, urlenc, Res};
 use crate::St;
 
 const OG_PNG: &[u8] = include_bytes!("../../assets/og.png");
+
+pub(crate) async fn hosted_dashboard(uri: Uri) -> Redirect {
+    match uri.query().filter(|query| !query.is_empty()) {
+        Some(query) => Redirect::to(&format!("/app/?{query}")),
+        None => Redirect::to("/app/"),
+    }
+}
 
 pub struct Row {
     pub label: String,
@@ -570,9 +577,25 @@ pub async fn profile(State(st): State<St>, ctx: Ctx, Path(username): Path<String
 
 #[cfg(test)]
 mod tests {
+    use axum::http::{header, StatusCode, Uri};
+    use axum::response::IntoResponse;
     use chrono::NaiveDate;
 
     use super::{backend_note, picked, preset, range_label};
+
+    #[tokio::test]
+    async fn hosted_dashboard_opens_the_app_after_pairing() {
+        for (path, expected) in [
+            ("/me", "/app/"),
+            ("/me?", "/app/"),
+            ("/me?connected=1&hackatime=1", "/app/?connected=1&hackatime=1"),
+        ] {
+            let uri: Uri = path.parse().unwrap();
+            let response = super::hosted_dashboard(uri).await.into_response();
+            assert_eq!(response.status(), StatusCode::SEE_OTHER);
+            assert_eq!(response.headers()[header::LOCATION], expected);
+        }
+    }
 
     fn d(s: &str) -> NaiveDate {
         NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
