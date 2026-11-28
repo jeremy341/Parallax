@@ -3,7 +3,7 @@ title: "Known limitations"
 description: "What is wrong or missing today."
 ---
 
-These are known problems. Most were found while auditing the Kairos code that Parallax is built on.
+These are known problems. Most were found while auditing the upstream code that Parallax is built on.
 
 ## Counting
 

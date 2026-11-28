@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import Wave from "./Wave";
 import { day, hm } from "../lib/day";
-import { band, card, lead, wrap } from "./ui";
+import { band, wrap } from "./ui";
 
 const ideas = [
   ["Two views of the same hour", "What the machine saw and what the person did, kept side by side so you can see where they disagree.", "Partly built"],
@@ -11,39 +11,32 @@ const ideas = [
 
 // The idea behind the name: one real day seen twice (`children` is the chart island), then each part with an honest status.
 export default function Views({ children }: { children?: ReactNode }) {
-  const agentHours = Math.floor(day.views.agentSeconds / 3600);
   return (
-    <section id="views" className={`${band} !pt-[clamp(120px,11vw,176px)] bg-black`}>
+    <section id="views" className={`${band} !pt-[clamp(88px,9vw,136px)] bg-black`}>
       <Wave edge="top" fill="var(--coal)" />
       <div className={wrap}>
-        <div className="grid grid-cols-2 items-end gap-x-12 gap-y-5 max-[861px]:grid-cols-1">
-          <h2 className="text-[clamp(46px,7vw,100px)] leading-none font-bold tracking-[-.048em]">
-            One hour,
-            <br />
-            seen twice.
-          </h2>
-          <p className={`${lead} max-w-[30em]`}>Parallax is the shift you see when you look at one thing from two places. That is the idea we are building toward.</p>
+        <div className="grid grid-cols-[1.15fr_1fr] items-end gap-x-16 gap-y-6 max-[861px]:grid-cols-1">
+          <h2 className="text-[clamp(44px,5.5vw,76px)] leading-[1.04] font-bold tracking-[-.048em]">One day,<br />seen twice.</h2>
+          <p className="max-w-[29em] pb-1 text-[clamp(17px,1.5vw,20px)] leading-[1.6] text-dim">Parallax is the shift you see from two points of view. The agent’s running time and your activity tell different stories about the same day.</p>
         </div>
-        <div className={`${card} mx-auto mt-[72px] grid max-w-[960px] min-w-0 gap-5 !rounded-[22px] p-[clamp(20px,2.6vw,36px)] max-[861px]:mt-12`}>
-          <div>
-            <h3 className="text-[clamp(24px,2.4vw,32px)] leading-[1.15] font-bold tracking-[-.028em] text-balance">
-              Your agent ran {agentHours} hours. <span className="text-magenta">Did you?</span>
-            </h3>
-            <p className="mt-2 text-[14px] text-dim">One real day from our own log. That's running time, not hours of work.</p>
+        <div className="mt-12 grid min-w-0 gap-6 border-y border-line py-7 max-[481px]:mt-9">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-2">
+            <h3 className="text-[18px] font-semibold tracking-[-.015em]">A day from our own log</h3>
+            <p className="font-mono text-[12px] text-subtle">Elapsed time · {hm(day.spanSeconds)}</p>
           </div>
-          {/* holds the card's height while the chart loads */}
-          <div className="min-h-[388px] min-w-0 max-[481px]:min-h-[440px]">{children}</div>
-          <p className="border-t border-line pt-3.5 text-[13px] text-subtle">
-            “Active” means keyboard or mouse input. It doesn't prove anyone was watching. The current rule counted {hm(day.countedSeconds)}.
+          <div className="min-h-[384px] min-w-0 max-[481px]:min-h-[444px]">{children}</div>
+          <p className="max-w-[78em] border-t border-line pt-4 text-[13px] leading-relaxed text-subtle">
+            Running time is not hours of work. “Active” means keyboard or mouse input. It doesn't prove anyone was watching. The current rule counted {hm(day.countedSeconds)}.
           </p>
         </div>
 
-        <ul className="mt-4 grid grid-cols-3 gap-4 max-[861px]:grid-cols-1">
+        <h3 className="mt-10 text-[18px] font-semibold">What we’re building toward</h3>
+        <ul className="mt-5 border-t border-line">
           {ideas.map(([title, text, status]) => (
-            <li key={title} className="grid content-start justify-items-start gap-3 rounded-[18px] bg-card p-6 shadow-lift">
-              <span className="inline-block rounded-md bg-[rgba(255,255,255,.07)] px-2 py-1.5 font-mono text-[12px] leading-none text-dim">{status}</span>
-              <h3 className="text-[20px] font-bold tracking-[-.015em]">{title}</h3>
-              <p className="text-[15px] text-dim">{text}</p>
+            <li key={title} className="grid grid-cols-[1fr_1.4fr_104px] items-baseline gap-x-5 gap-y-2 border-b border-line py-6 max-[861px]:grid-cols-[1fr_auto] max-[481px]:gap-x-3">
+              <h4 className="text-[17px] font-semibold tracking-[-.015em]">{title}</h4>
+              <p className="text-[14px] leading-relaxed text-dim max-[861px]:col-span-2 max-[861px]:row-start-2">{text}</p>
+              <span className="justify-self-end font-mono text-[11px] text-dim max-[861px]:col-start-2 max-[861px]:row-start-1">{status}</span>
             </li>
           ))}
         </ul>

@@ -1,7 +1,7 @@
 // Invented sample data for the ?demo=1 view and for building the pages. Never shown without the "Sample data" banner.
 import { datesIn, fromIso, iso, perDay, total, totalsBy } from "./analytics";
 import { lengthSeconds, segments } from "./day";
-import type { ClassId, ClassTotal, Dashboard, DayTotal, Entry, Me, Period, Project, ProjectTotal, TodaySpan } from "./types";
+import type { ClassId, ClassTotal, Dashboard, DayTotal, Entry, Me, Period, Project, ProjectTotal, Prompts, TodaySpan } from "./types";
 
 const H = 3600;
 
@@ -230,5 +230,29 @@ export function sampleProject(name: string): Project {
       { short: "a1b2c3d", url: null, at: now - 3600, files: 4, added: 212, removed: 38 },
       { short: "9f8e7d6", url: null, at: now - 2 * 86400, files: 1, added: 14, removed: 2 },
     ],
+  };
+}
+
+/** Made-up prompt counts in the contract's shape. The range is the one asked for; a project scales the counts down. */
+export function samplePrompts(from: string, to: string, project: string | null): Prompts {
+  const dates = datesIn("custom", iso(new Date()), from || undefined, to || undefined);
+  const scale = project ? 0.6 : 1;
+  const per_day = dates.map((date, i) => ({ date, prompts: i % 6 === 5 ? 0 : Math.round((8 + ((i * 7) % 13)) * scale) }));
+  const all = per_day.reduce((sum, d) => sum + d.prompts, 0);
+  const tools = [
+    { id: "claude-code", name: "Claude Code", share: 0.55 },
+    { id: "codex", name: "Codex", share: 0.3 },
+    { id: "cursor", name: "Cursor", share: 0.15 },
+  ];
+  return {
+    generated_at: Math.floor(Date.now() / 1000),
+    from: dates[0] ?? from,
+    to: dates[dates.length - 1] ?? to,
+    project,
+    reported: true,
+    total_prompts: all,
+    avg_words: 14.6,
+    per_tool: tools.map((t) => ({ id: t.id, name: t.name, prompts: Math.round(all * t.share) })),
+    per_day,
   };
 }

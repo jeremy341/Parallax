@@ -15,7 +15,7 @@ There is no installer, no hosted service and no app window. The tracker is built
 
 1. A background program, `parallaxd`, notes what kind of window is in front, which seconds had keyboard or mouse input, and what your agents' own logs say about prompts and replies.
 2. It writes each of these as one line in a daily log file. Every line carries the hash of the one before it.
-3. The `parallax` command reads the log and applies the current counting rule, called `credit_v8`.
+3. The `parallax` command reads the log and applies the current counting rule, called `credit_v9`.
 
 ## What it does not do
 

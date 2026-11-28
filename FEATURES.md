@@ -2,12 +2,12 @@
 
 Written before the backend was removed, so nothing that existed is lost from the record. Status words:
 
-- **Working**: built and covered by tests in the copy at `parallax-kairos/`.
+- **Working**: built and covered by tests in the copy at `tracker/`.
 - **Partial**: built, but with known gaps (noted).
 - **Planned**: designed in the docs, not built.
 - **Removed**: the server, deleted from the working tree. Its committed code stays in git history, except the dashboard endpoint noted in section 5.
 
-Source paths are relative to `parallax-kairos/` unless noted.
+Source paths are relative to `tracker/` unless noted.
 
 Honesty note: the rows were written from the source tree, its file names, its README and its tests. Only the core test suite (185 tests) and the server's dashboard endpoint were run in this session. "Working" means the code exists and has tests or a clear implementation; it does not mean every row was exercised end to end.
 

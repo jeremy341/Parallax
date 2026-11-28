@@ -19,8 +19,8 @@ The build has been checked on Windows. Code for macOS and Linux is in the reposi
 
 ```sh
 git clone https://github.com/jeremy341/Parallax
-cd Parallax/parallax-kairos
-cargo build --release
+cd Parallax/tracker
+cargo build --locked --release -p parallax-cli -p parallax-agent
 ```
 
 The two programs are written to `target/release/`. On Windows they are `parallax.exe` and `parallaxd.exe`.

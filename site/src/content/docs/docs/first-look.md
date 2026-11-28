@@ -18,10 +18,10 @@ There is one file per day, named `events-YYYY-MM-DD.jsonl`. Set `PARALLAX_DIR` t
 ## Report a day
 
 ```sh
-parallax report --date 2026-11-25
+parallax report --date 2026-11-25 --rule v8
 ```
 
-This is the top of a real report from the author's log:
+This is the top of a historical V8 report from the author's log:
 
 ```text
 Parallax report for 2026-11-25 (rule credit_v8)
@@ -52,6 +52,15 @@ ok: 14633 events in 1 file(s), chain intact
 
 See [The event log](/docs/event-log/#the-hash-chain) for what this check can and cannot show.
 
-## Start recording
+## Start local tracking
 
-Running `parallaxd` starts the background program, which begins recording. This has not been tested end to end with the renamed build.
+Run `parallaxd --local` to track activity using the desktop backends. This mode skips account sync, editor integrations, the browser extension, historical agent-log imports, and automatic updates.
+
+From the tracker directory on Windows:
+
+```powershell
+Start-Process -FilePath .\target\release\parallaxd.exe -ArgumentList '--local' -WindowStyle Hidden
+.\target\release\parallax.exe status
+```
+
+Use `parallax pause 30m` and `parallax resume` to control tracking. Choose **Quit Parallax** from the tray menu to stop it.

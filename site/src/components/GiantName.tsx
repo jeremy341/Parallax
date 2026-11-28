@@ -32,6 +32,7 @@ export default function GiantName() {
 
   return (
     <div
+      id="closing-wordmark"
       data-split
       data-aligned={aligned}
       onPointerMove={move}

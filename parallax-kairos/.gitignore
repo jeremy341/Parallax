@@ -1,4 +1,0 @@
-/target
-*.bak-*
-deploy/parallax-server
-deploy/.env

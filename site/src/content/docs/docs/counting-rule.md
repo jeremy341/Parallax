@@ -1,15 +1,17 @@
 ---
 title: "The counting rule"
-description: "credit_v8: what is counted, its constants, and which of them are guesses."
+description: "credit_v9, what it counts, and which inputs are estimates."
 ---
 
-The current rule is `credit_v8`, in `crates/core/src/credit.rs`. Older rules are kept so that you can count the same day again and compare:
+The current rule is `credit_v9`, in `tracker/crates/core/src/credit.rs`. It can associate a prompt and its replies with the agent app window that was in front, even when that window shows several projects. It needs the agent log to identify where the prompt was typed and recent input in that app. Entries without that evidence use the existing attribution.
+
+Older rules are kept so that you can count the same day again and compare:
 
 ```sh
 parallax report --date 2026-11-25 --rule v7
 ```
 
-The rules you can pick are `v1`, `v3`, `v4`, `v5`, `v6`, `v7` and `v8`.
+The rules you can pick are `v1`, `v3`, `v4`, `v5`, `v6`, `v7`, `v8` and `v9`.
 
 ## From log to time
 
@@ -65,7 +67,7 @@ Both speeds are assumptions. They have not been measured, and people differ wide
 
 ## What counts today
 
-These are results from the scenario tests in `crates/core/tests/what_counts.rs`, which run made-up events through the real rule. Each starts with a 60-word prompt typed over two minutes unless it says otherwise; that prompt alone counts 103 seconds.
+These scenarios in `tracker/crates/core/tests/what_counts.rs` have no app attribution hints and use the V8 counting behavior. Each starts with a 60-word prompt typed over two minutes unless it says otherwise. That prompt alone counts 103 seconds.
 
 | Scenario | Counted |
 | --- | --- |

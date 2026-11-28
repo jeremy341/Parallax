@@ -1,7 +1,7 @@
 import Wave from "./Wave";
 import { band, h2, head, lead, wrap } from "./ui";
 
-// One entry per log reader in parallax-kairos/crates/core/src/sources.
+// One entry per log reader in tracker/crates/core/src/sources.
 const rows = [
   ["Claude Code", "Codex", "Cursor", "GitHub Copilot", "Copilot CLI", "Gemini CLI", "opencode"],
   ["Cline", "Qwen Code", "Hermes", "Pi", "Amp", "Antigravity", "T3 Code"],
@@ -21,7 +21,7 @@ export default function Tools() {
           {[0, 1, 2].map((copy) => (
             <ul key={copy} aria-hidden={copy > 0 || undefined} className={`flex gap-3.5 pr-3.5 motion-reduce:flex-wrap motion-reduce:justify-center motion-reduce:p-0 ${copy > 0 ? "motion-reduce:hidden" : ""}`}>
               {row.map((tool) => (
-                <li key={tool} className="rounded-xl bg-card px-[22px] py-3.5 text-[17px] font-semibold whitespace-nowrap shadow-[inset_0_0_0_1px_var(--line)]">{tool}</li>
+                <li key={tool} className="rounded-sm bg-card px-[22px] py-3.5 text-[17px] font-semibold whitespace-nowrap shadow-[inset_0_0_0_1px_var(--line)]">{tool}</li>
               ))}
             </ul>
           ))}

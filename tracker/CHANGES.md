@@ -1,0 +1,55 @@
+# Changes from upstream Kairos (500b7cf)
+
+## Renamed
+- Crates: `kairos-core` → `parallax-core`, `kairos-agent` → `parallax-agent`; library `parallax_core`.
+- Binary: `kairosd` → `parallaxd`. Other binaries and paths follow the same pattern.
+- Data and runtime paths: `kairos` → `parallax` (data dir, socket name, temp prefixes).
+- Service and bundle identifiers: `dev.obayy.kairos` → `dev.parallax.parallaxd`; D-Bus `dev.obayy.Kairos` → `dev.parallax.Parallaxd`; `/dev/obayy/Kairos` → `/dev/parallax/Parallaxd`.
+- GNOME extension UUID and Firefox extension ID → `parallax-focus@parallax.example`.
+- Domains: `kairos.hackclub.com` and `kairos.obayy.dev` → `parallax.example` (placeholder, not a real host).
+- Repository references → `OWNER/parallax` placeholder.
+- Test data project names `ObayM/…` and `obaym/…` → `example/…`.
+
+## Removed
+- Upstream brand mark in `crates/core/src/brand.rs` replaced with a placeholder cross.
+- Upstream tagline "Kairos is Greek for the right moment" replaced with "Parallax: one thing, seen from two angles" (the meaning of a parallax shift).
+- "Made for Hack Club" kept, at the owner's request. It states where the upstream code came from; it does not claim Hack Club endorses this version.
+- `.github/workflows/lab-nightly.yml`, which called the upstream repository's reusable workflow.
+- Git history of this copy. Upstream provenance is in `NOTICE.md`.
+
+## Kept on purpose (functional integrations, not branding)
+These still point at Hack Club services. Changing them changes behaviour, so each needs a decision:
+- Hack Club Auth sign-in: `HCA_URL`, `crates/server/src/auth/*`, `config.rs`, templates.
+- Hackatime relay and API: `crates/core/src/wakatime.rs`, `crates/cli/src/hackatime.rs`, `crates/cli/src/wakatime.rs`, `crates/agent/src/wakatime.rs`. Default URL `hackatime.hackclub.com`.
+- Test fixtures that name Hack Club Auth subjects.
+
+## Not changed (format compatibility)
+- The event log format and hash chain. By reading the hashing code, no hash input contains the name. Not yet verified by running an existing Kairos log file through the renamed build.
+
+## Not verified
+- Whether the renamed build runs end to end on Windows. See `build-rebrand.log` in the parent folder for the compile result.
+- Whether the placeholder domains and server defaults break any deploy path (deploy files were renamed, not rewritten).
+
+## Test edits forced by the rename
+- `crates/core/src/update.rs` `cleanup_removes_leftovers_only`: expected list re-sorted (`other.old` now sorts first).
+- `crates/agent/src/tray/icon.rs` `field_icon_is_white_on_brand_blue`: sample point moved to an empty cell of the placeholder mark.
+
+## New: struggle layer v1 (prototype)
+- `crates/core/src/struggle.rs` (registered in `lib.rs`). Reads the same events as Kairos and produces one claim per 60 s window: attended seconds (input in the Present mask), unknown seconds, an informational unattended-agent figure (E1), and an upper and lower bound.
+- Implemented: Tier 1 attended time from the mask; E2 rubber-stamp runs; P3 typed answers as candidates.
+- Not implemented (listed in each claim): E3 loops and P1 attempt-observation-revision (need command events), P2 novelty (needs a history ledger).
+- Placeholders, not validated: WINDOW_S, FOCUS_TAIL_S, AGENT_TAIL_S, READ_WPM (Kairos's constant), E2_MIN_RUN, P3_MIN_ANSWER_WORDS.
+- Kairos's own credit path is unchanged. The struggle module reads events and does not call `credit_v8`.
+- Tests: 7 in `struggle::tests`, covering mask decoding, invariants, E2 exclusion totals, P3 lower bound, determinism, and the subtract/intersect helpers.
+
+## Server: removed, then restored
+- The server crate was removed in commit c54b1b7 and restored from the commit before it on 2026-11-26. It compiles with its tests; neither the tests nor the server have been run (no database yet).
+- Added: `src/api/app.rs` (session JSON for the React pages: `/api/app/me`, `/dashboard`, `/project`) and `tests/app_api.rs`. `total_since` in `web/pages.rs` is now `pub(crate)`.
+- Not restored: the Dockerfile, `deploy/`, and the CI Postgres step. `cargo test --workspace` now includes server tests, which need `PARALLAX_TEST_DATABASE_URL`.
+
+## Kairos v0.1.27 feature sync
+
+Ported the upstream changes through `34d9f23b4401ff2c52c60ce65fefedfc76d28670`, keeping Parallax's identity, local mode, and additional agent readers. This includes V9 with V8 replay, terminal session attribution, desktop backend and file/Git tracking changes, agent reader updates, and opt-in token statistics for connected accounts.
+
+The server applies the commit-attribution and token migrations after Parallax's existing tool-word migration. Docker and Compose configuration support a local self-hosted server.
+

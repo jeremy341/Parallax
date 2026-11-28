@@ -5,9 +5,17 @@
 
 @custom-variant dark (&:is(.dark *));
 
+@font-face {
+  font-family: "Bricolage Grotesque";
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-standard-normal.woff2") format("woff2");
+}
+
 :root {
   color-scheme: dark;
-  /* two grounds that alternate down the page, joined by waves */
+  /* two grounds that alternate down the landing page */
   --black: #09090b;
   --coal: #18181e;
   /* surfaces */
@@ -154,18 +162,152 @@
   :focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
 }
 
-/* The drifting wave between two sections: a repeating mask, which utilities can't express. */
 @layer components {
-  .wave { position: absolute; left: 0; right: 0; height: 52px; pointer-events: none; z-index: 2; }
-  .wave > i {
-    position: absolute; left: 0; right: 0; bottom: 0; height: 36px; background: var(--fill);
-    --tile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='216' height='36' viewBox='0 0 216 36' preserveAspectRatio='none'%3E%3Cpath d='M0 18C36 -4 72 -4 108 18S180 40 216 18V36H0Z'/%3E%3C/svg%3E");
-    -webkit-mask: var(--tile) 0 100% / 216px 36px repeat-x;
-    mask: var(--tile) 0 100% / 216px 36px repeat-x;
-    animation: drift 9s linear infinite;
+  .hero-type-art { container-type: inline-size; }
+  .hero-type-word {
+    display: grid;
+    width: max-content;
+    margin-inline: auto;
+    color: var(--ink);
+    font-family: "Bricolage Grotesque", var(--sans);
+    font-size: clamp(2rem, 22cqi, 13rem);
+    font-weight: 800;
+    line-height: 1.04;
+    letter-spacing: -.045em;
+    text-transform: uppercase;
+    white-space: nowrap;
   }
-  /* a fainter second wave behind, slower and offset, so the edge reads on dark */
-  .wave > i:first-child { bottom: 12px; opacity: .38; animation-duration: 15s; animation-direction: reverse; }
-  @media (prefers-reduced-motion: reduce) { .wave > i { animation: none; } }
+  .hero-type-word > span {
+    grid-area: 1 / 1;
+    transform: translateX(var(--hero-type-rest));
+  }
+  .hero-type-upper { --hero-type-rest: -.016em; clip-path: inset(0 0 50%); color: var(--cyan); }
+  .hero-type-lower { --hero-type-rest: .016em; clip-path: inset(51% 0 0); color: var(--magenta); }
+
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .hero-type-word > span {
+      transform: translateX(calc(var(--hero-type-rest) + var(--hero-pointer-shift, 0px)));
+      transition: transform 260ms cubic-bezier(.23, 1, .32, 1);
+    }
+  }
+
+  .section-nav-marker {
+    position: absolute;
+    bottom: 10px;
+    left: -10px;
+    width: 20px;
+    height: 5px;
+    pointer-events: none;
+  }
+  .section-nav-marker::before,
+  .section-nav-marker::after {
+    content: "";
+    position: absolute;
+    width: 14px;
+    height: 2px;
+  }
+  .section-nav-marker::before {
+    top: 0;
+    left: 0;
+    background: var(--cyan);
+  }
+  .section-nav-marker::after {
+    bottom: 0;
+    right: 0;
+    background: var(--magenta);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .section-nav-marker {
+      transition: transform 220ms cubic-bezier(.23, 1, .32, 1);
+    }
+
+    .hero-mark-arrival {
+      animation: hero-mark-settle 520ms cubic-bezier(.23, 1, .32, 1) both;
+    }
+    .hero-mark-arrival-top { --hero-entry-x: -1.5px; }
+    .hero-mark-arrival-bottom { --hero-entry-x: 1.5px; }
+
+    .hero-headline-first,
+    .hero-headline-second {
+      animation: hero-headline-reveal 440ms cubic-bezier(.23, 1, .32, 1) both;
+    }
+    .hero-headline-first { --hero-entry-x: -14px; animation-delay: 160ms; }
+    .hero-headline-second { --hero-entry-x: 14px; animation-delay: 280ms; }
+  }
+
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .hero-mark-row {
+      transform: translateX(var(--hero-pointer-shift, 0px));
+      transition: transform 320ms cubic-bezier(.23, 1, .32, 1);
+    }
+  }
+
+  .section-wave {
+    --wave-period: clamp(236px, 24vw, 336px);
+    --wave-tint: var(--cyan);
+    --wave-tile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 336 52' preserveAspectRatio='none'%3E%3Cpath d='M0 24C32 24 41 5 73 5S125 41 160 41 204 20 231 20 274 33 298 33C316 33 320 24 336 24V52H0Z'/%3E%3C/svg%3E");
+    position: absolute;
+    inset-inline: 0;
+    height: 56px;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 2;
+  }
+  .section-wave[data-edge="bottom"] { bottom: -1px; }
+  .section-wave[data-edge="top"] {
+    top: -1px;
+    transform: scaleY(-1);
+    --wave-tint: var(--magenta);
+  }
+  .section-wave > span {
+    position: absolute;
+    inset-inline: calc(-1 * var(--wave-period));
+    bottom: 0;
+    height: 44px;
+    background: var(--wave-fill);
+    mask: var(--wave-tile) left bottom / var(--wave-period) 100% repeat-x;
+  }
+  .section-wave > span:first-child {
+    bottom: 10px;
+    height: 40px;
+    background: color-mix(in oklab, var(--wave-fill) 77%, var(--wave-tint));
+    mask-position: calc(var(--wave-period) * .38) bottom;
+    opacity: .45;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .section-wave > span { animation: wave-drift 15s linear -3s infinite; }
+    .section-wave > span:first-child {
+      animation-duration: 23s;
+      animation-delay: -8s;
+      animation-direction: reverse;
+    }
+  }
 }
-@keyframes drift { to { -webkit-mask-position: -216px 100%; mask-position: -216px 100%; } }
+
+@keyframes hero-mark-settle {
+  from { transform: translateX(var(--hero-entry-x)); }
+  to { transform: translateX(0); }
+}
+
+@keyframes hero-headline-reveal {
+  from { opacity: 0; transform: translateX(var(--hero-entry-x)); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes wave-drift {
+  to { transform: translateX(var(--wave-period)); }
+}
+
+
+/* Starlight's shared reset layer comes after Tailwind's margin utilities
+   on the marketing page. Keep these shared wrappers explicitly centered. */
+.landing-wrap,
+.landing-head {
+  margin-inline: auto;
+}
+
+.landing-head {
+  margin-block-end: clamp(40px, 5vw, 64px);
+}

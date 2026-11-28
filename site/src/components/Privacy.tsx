@@ -1,7 +1,7 @@
 import { inputHex } from "../lib/day";
 import { band, card, h2, wrap } from "./ui";
 
-// A real `present` line from the log, hashes shortened. Fields follow parallax-kairos/crates/core/src/event.rs.
+// A real `present` line from the log, hashes shortened. Fields follow tracker/crates/core/src/event.rs.
 const lines = [
   "{",
   '  "v": 1,',
@@ -33,7 +33,7 @@ export default function Privacy() {
             ))}
           </dl>
         </div>
-        <div className="min-w-0 rounded-3xl bg-[radial-gradient(120%_90%_at_30%_10%,#2c2c38,var(--coal)_70%)] p-[clamp(16px,4vw,44px)] shadow-[inset_0_0_0_1px_var(--line)]">
+        <div className="min-w-0 rounded-lg bg-[radial-gradient(120%_90%_at_30%_10%,#2c2c38,var(--coal)_70%)] p-[clamp(16px,4vw,44px)] shadow-[inset_0_0_0_1px_var(--line)]">
           <figure className={`${card} overflow-hidden !bg-black`}>
             <figcaption className="flex flex-wrap justify-between gap-x-3 gap-y-1 border-b border-line px-[18px] py-[13px] font-mono text-[12px] text-subtle">
               <span>events-2026-11-25.jsonl</span>

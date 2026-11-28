@@ -1,0 +1,5 @@
+/target
+*.bak-*
+deploy/parallax-server
+deploy/.env
+deploy/downloads/

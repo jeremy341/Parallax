@@ -1,0 +1,49 @@
+---
+import { Icon } from "@astrojs/starlight/components";
+import Base from "../layouts/Base.astro";
+import Nav from "./Nav";
+import Hero from "./Hero";
+import HeroMark from "./HeroMark";
+import HeroDisplayWordmark from "./HeroDisplayWordmark";
+import type { HeroVariant } from "./HeroArtwork";
+import Overview from "./Overview";
+import Views from "./Views";
+import Limits from "./Limits";
+import Features from "./Features";
+import Tools from "./Tools";
+import Privacy from "./Privacy";
+import Faq from "./Faq";
+import Closing from "./Closing";
+import GiantName from "./GiantName";
+import ViewsChart from "./graphs/ViewsChart";
+
+interface Props { heroVariant?: HeroVariant }
+const { heroVariant } = Astro.props;
+const customWordmark = Astro.slots.has("wordmark");
+const showMark = !customWordmark && (!heroVariant || heroVariant === "large" || heroVariant === "side-notes");
+---
+<Base>
+  <Nav client:load>
+    <Icon slot="githubIcon" name="github" size="18px" />
+  </Nav>
+  <Hero variant={heroVariant} customWordmark={customWordmark}>
+    <Icon slot="githubIcon" name="github" size="20px" />
+    {customWordmark && <slot name="wordmark" />}
+    {heroVariant === "bricolage" && <HeroDisplayWordmark client:load />}
+    {showMark && <HeroMark client:load />}
+  </Hero>
+  <main class="[--card-radius:var(--radius-lg)]">
+    <Overview client:visible />
+    <Views>
+      <ViewsChart client:only="react" />
+    </Views>
+    <Limits />
+    <Features />
+    <Tools />
+    <Privacy />
+    <Faq />
+  </main>
+  <Closing>
+    <GiantName client:visible />
+  </Closing>
+</Base>

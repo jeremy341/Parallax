@@ -20,10 +20,10 @@ export default function Features() {
         </div>
         <ul className="grid grid-cols-6 gap-4">
           {cards.map((c) => (
-            <li key={c.title} className={`flex flex-col gap-2.5 rounded-[18px] bg-coal p-6 shadow-[inset_0_0_0_1px_var(--line)] max-[901px]:col-span-6 ${c.wide ? "col-span-4" : "col-span-2"}`}>
+            <li key={c.title} className={`flex flex-col gap-2.5 rounded-lg bg-coal p-6 shadow-[inset_0_0_0_1px_var(--line)] max-[901px]:col-span-6 ${c.wide ? "col-span-4" : "col-span-2"}`}>
               <h3 className="text-[19px] font-bold tracking-[-.015em]">{c.title}</h3>
               <p className="text-[15px] text-dim">{c.text}</p>
-              <pre className="mt-auto overflow-x-auto rounded-[11px] bg-black px-4 py-3.5 shadow-[inset_0_0_0_1px_var(--line)] [scrollbar-width:thin]">
+              <pre className="mt-auto overflow-x-auto rounded-sm bg-black px-4 py-3.5 shadow-[inset_0_0_0_1px_var(--line)] [scrollbar-width:thin]">
                 <code className="font-mono text-[12.5px] leading-[1.9] text-ink">{c.lines.join("\n")}</code>
               </pre>
             </li>
@@ -32,7 +32,7 @@ export default function Features() {
         <p className="mt-14 mb-4 text-center text-[13px] font-bold tracking-[.12em] text-subtle uppercase">Also in the box</p>
         <ul className="mx-auto flex max-w-[760px] flex-wrap justify-center gap-2.5">
           {extra.map((item) => (
-            <li key={item} className="rounded-[9px] bg-coal px-3.5 py-2 text-[14px] shadow-[inset_0_0_0_1px_var(--line)]">{item}</li>
+            <li key={item} className="rounded-sm bg-coal px-3.5 py-2 text-[14px] shadow-[inset_0_0_0_1px_var(--line)]">{item}</li>
           ))}
         </ul>
       </div>

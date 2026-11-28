@@ -14,6 +14,8 @@ export interface ViewProps {
   /** The last 12 months with the filters applied, whatever the range. For the calendar. */
   lastYear: Entry[] | undefined;
   rangeLabel: string;
+  /** The filters as chosen in the frame. A missing key or an empty list means All. */
+  filters: Filters;
 }
 
 export default function AnalyticsFrame({ title, data, children }: { title: string; data: Dashboard; children: (props: ViewProps) => ReactNode }) {
@@ -85,7 +87,7 @@ export default function AnalyticsFrame({ title, data, children }: { title: strin
       ) : (
         <p className="text-dim">The server doesn't send history yet, so date ranges and filters aren't available.</p>
       )}
-      {children({ data, entries, dates, lastYear, rangeLabel })}
+      {children({ data, entries, dates, lastYear, rangeLabel, filters })}
     </div>
   );
 }

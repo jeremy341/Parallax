@@ -1,12 +1,11 @@
 import type { CSSProperties } from "react";
 
-// The drifting edge between two sections (styles in app.css). `fill` is the colour of the neighbouring section.
-// edge="bottom" carries the NEXT section's colour; edge="top" is flipped and carries the PREVIOUS one down.
+// The solid wave meets the neighboring section. The offset layer echoes its edge.
 export default function Wave({ fill, edge = "bottom" }: { fill: string; edge?: "top" | "bottom" }) {
   return (
-    <div className={`wave ${edge === "top" ? "-top-px -scale-y-100" : "-bottom-px"}`} style={{ "--fill": fill } as CSSProperties} aria-hidden="true">
-      <i />
-      <i />
+    <div className="section-wave" data-edge={edge} style={{ "--wave-fill": fill } as CSSProperties} aria-hidden="true">
+      <span />
+      <span />
     </div>
   );
 }

@@ -20,6 +20,7 @@ description: "Every parallax command."
 
 | Command | Does |
 | --- | --- |
+| `parallaxd --local` | Starts local tracking without account or editor integration setup |
 | `parallax exclude [PATH]` | Leaves a folder out. With no path, the current folder |
 | `parallax exclude --list` | Lists excluded folders |
 | `parallax exclude --remove PATH` | Records a folder again |

@@ -5,6 +5,7 @@ import { here, useDashboard } from "./api";
 import DayView from "./DayView";
 import HabitsView from "./HabitsView";
 import ProjectsView from "./ProjectsView";
+import PromptsView from "./PromptsView";
 import ToolsView from "./ToolsView";
 import TrendsView from "./TrendsView";
 import type { Dashboard } from "./types";
@@ -13,6 +14,7 @@ const PAGES = {
   trends: ["Trends", TrendsView],
   projects: ["Projects", ProjectsView],
   tools: ["Languages and tools", ToolsView],
+  prompts: ["Prompts", PromptsView],
   habits: ["Habits", HabitsView],
 } as const;
 

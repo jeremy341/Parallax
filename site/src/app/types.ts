@@ -132,3 +132,16 @@ export interface Project {
   languages: NamedTotal[]; // last 30 days
   commits: Commit[]; // newest first, at most 15
 }
+
+/** GET /api/app/prompts?from=&to=&project=. Prompt counts are not sent for every device; `reported` says whether any were. */
+export interface Prompts {
+  generated_at: number; // unix seconds
+  from: string; // YYYY-MM-DD
+  to: string; // YYYY-MM-DD
+  project: string | null;
+  reported: boolean; // false: the server sent no prompt counts for this range. Never show zeros then.
+  total_prompts: number | null;
+  avg_words: number | null; // null: no word counts were reported
+  per_tool: { id: string; name: string; prompts: number }[];
+  per_day: { date: string; prompts: number }[]; // zero-filled, oldest first
+}

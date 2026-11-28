@@ -1,0 +1,36 @@
+name: parallax
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: parallax
+      POSTGRES_DB: parallax
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U parallax -d parallax"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  app:
+    build:
+      context: ..
+      args:
+        PARALLAX_RELEASE_PUBKEY: ${PARALLAX_RELEASE_PUBKEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://parallax:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/parallax
+      PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL}
+      PARALLAX_AUTH: ${PARALLAX_AUTH:-hca}
+      HCA_CLIENT_ID: ${HCA_CLIENT_ID:-}
+      HCA_CLIENT_SECRET: ${HCA_CLIENT_SECRET:-}
+      PARALLAX_DOWNLOADS: /downloads
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - ${PARALLAX_DOWNLOADS_DIR:-./downloads}:/downloads:ro
+volumes:
+  db:

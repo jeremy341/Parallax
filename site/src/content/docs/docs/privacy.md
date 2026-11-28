@@ -6,7 +6,7 @@ description: "What goes into the log, what never does, and where it goes."
 ## In the log
 
 - Times of events.
-- The class of the front window, not its title.
+- The class of the front window and a recognized agent app when available.
 - Project names.
 - Paths of saved, edited and committed files, relative to the project.
 - Line counts, commit ids and git's commit dates.
@@ -33,10 +33,11 @@ The tracker reads agents' own log files to get its counts. It does not copy the 
 
 ## Where it goes
 
-There is no Parallax server. The log stays on your disk.
+Local mode keeps the log on your disk. Parallax has no hosted server configured by default.
 
 - **Upload:** the upload code is still in the tracker. Its default server address is the placeholder `parallax.example`.
 - **WakaTime heartbeats:** if your editor plugins are pointed at Parallax, each heartbeat is passed on to where it went before, such as Hackatime. See [WakaTime and Hackatime](/docs/wakatime/).
+- **Token stats:** if you connect an account, you can opt in to token totals in account settings. Supported readers report token counts and model names without prompt text. Sharing those totals on your public profile is a separate choice. Local mode skips token collection and upload.
 
 ## On a shared computer
 

@@ -70,47 +70,47 @@ export default function ViewsChart() {
   const label = `One real day. The agent was running for ${hm(views.agentSeconds)}, there was keyboard or mouse input during ${hm(views.youSeconds)}, and both happened at once for ${hm(views.bothSeconds)}.`;
 
   return (
-    <div className="grid min-w-0 gap-3.5">
-      <div data-plot className="flex h-[220px] min-w-0 flex-col gap-2.5" role="img" aria-label={label}>
-        {lined ? (
-          <div className="h-full">
-            <Chart keys={["agent", "you", "both"]} still={still} />
-          </div>
-        ) : (
-          (["agent", "you"] as const).map((key) => (
-            <div
-              key={key}
-              className="flex min-h-0 flex-1 flex-col"
-            >
-              <p className="text-[13px] leading-[18px] text-dim">{SERIES[key].name}</p>
-              <div className="min-h-0 flex-1">
-                <Chart keys={[key]} still={still} />
-              </div>
-            </div>
-          ))
-        )}
+    <div className="grid min-w-0 gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-[35em] text-[14px] text-dim">{lined ? "The overlap shows when both were recorded." : "Two recordings. The same time ruler."}</p>
+        <button data-align className={`${btn} !h-[40px] !px-4 !text-[13px] max-[481px]:w-full`} type="button" aria-pressed={lined} onClick={() => setLined(!lined)}>
+          {lined ? "Split apart" : "Line them up"}<span aria-hidden="true">{lined ? "↕" : "↔"}</span>
+        </button>
       </div>
-      <div className="relative h-4 text-[12px] text-subtle" aria-hidden="true">
-        {[0, 4, 8, 12, 16].map((h) => (
-          <span key={h} className={`absolute ${h === 0 ? "" : "-translate-x-1/2"}`} style={{ left: `${((h * 3600) / spanSeconds) * 100}%` }}>{`${h}h`}</span>
-        ))}
-      </div>
-
-      <dl className="mt-1 grid grid-cols-3 gap-3 max-[481px]:grid-cols-1 max-[481px]:gap-2">
+      <dl className="grid grid-cols-3 gap-5 max-[481px]:gap-3">
         {(Object.keys(SERIES) as Key[]).map((key) => (
-          <div key={key} className="max-[481px]:flex max-[481px]:items-center max-[481px]:justify-between">
-            <dt className="flex items-center gap-[7px] text-[13px] text-dim">
-              <i className="size-[9px] flex-none rounded-[3px]" style={{ background: SERIES[key].colour }} />
-              {SERIES[key].name}
-            </dt>
-            <dd className="mt-[3px] text-[22px] font-bold tracking-[-.02em] max-[481px]:mt-0 max-[481px]:text-[19px]">{hm(views[`${key}Seconds`])}</dd>
+          <div key={key} className="border-l-2 pl-3 max-[481px]:pl-2" style={{ borderColor: SERIES[key].colour }}>
+            <dt className="text-[12px] leading-[1.4] text-dim">{SERIES[key].name}</dt>
+            <dd className="mt-1 text-[clamp(18px,2.1vw,28px)] leading-tight font-semibold tracking-[-.035em]">{hm(views[`${key}Seconds`])}</dd>
           </div>
         ))}
       </dl>
-
-      <button data-align className={`${btn} mt-1 !h-[42px] justify-self-start max-[481px]:justify-self-stretch`} type="button" aria-pressed={lined} onClick={() => setLined(!lined)}>
-        {lined ? "Split apart" : "Line them up"}
-      </button>
+      <div className="min-w-0">
+        <div data-plot className="flex h-[210px] min-w-0 flex-col gap-4" role="img" aria-label={label}>
+          {lined ? (
+            <div className="h-full">
+              <Chart keys={["agent", "you", "both"]} still={still} />
+            </div>
+          ) : (
+            (["agent", "you"] as const).map((key) => (
+              <div
+                key={key}
+                className="flex min-h-0 flex-1 flex-col"
+              >
+                <p className="font-mono text-[10px] uppercase tracking-[.08em] leading-[18px]" style={{ color: SERIES[key].colour }}>{SERIES[key].name}</p>
+                <div className="min-h-0 flex-1">
+                  <Chart keys={[key]} still={still} />
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+        <div className="relative mt-3 h-4 border-t border-line pt-2 font-mono text-[11px] text-subtle" aria-hidden="true">
+          {[0, 4, 8, 12, 16].map((h) => (
+            <span key={h} className={`absolute ${h === 0 ? "" : "-translate-x-1/2"}`} style={{ left: `${((h * 3600) / spanSeconds) * 100}%` }}>{`${h}h`}</span>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

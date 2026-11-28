@@ -3,9 +3,29 @@ title: "Install and uninstall"
 description: "What parallax install changes on your computer."
 ---
 
-:::caution[Read this first]
-`parallax install` changes your computer, and it has not been tested end to end with the renamed build. You do not need it to try [`report` and `verify`](/docs/first-look/).
-:::
+## Download installers
+
+Check the [Parallax install page](https://parallax.dino.icu/install) first. If your system is not listed there, there is no verified download for it yet. Run the command below only once your system appears.
+
+### Windows PowerShell
+
+```powershell
+irm https://parallax.dino.icu/install.ps1 | iex
+```
+
+### macOS
+
+```sh
+curl -fsSL https://parallax.dino.icu/install.sh | sh
+```
+
+### Linux
+
+```sh
+curl -fsSL https://parallax.dino.icu/install.sh | sh
+```
+
+On first install, sign in with Hack Club and approve your computer in the browser. Once the tracker syncs, your activity appears in the [dashboard](/app/). If you skipped sign-in, run `parallax login --server https://parallax.dino.icu` to connect later.
 
 ## What install does
 
@@ -24,7 +44,7 @@ description: "What parallax install changes on your computer."
 | `--keep-wakatime` | Does not point your WakaTime plugins at Parallax |
 | `--server URL` | Uses another server |
 
-No server is hosted, so use `--no-login`. Add `--keep-wakatime` if you do not want your editor setup changed:
+If you build from source and want to keep this run local, use `--no-login`. Add `--keep-wakatime` to leave your editor setup alone:
 
 ```sh
 ./target/release/parallax install --no-login --keep-wakatime

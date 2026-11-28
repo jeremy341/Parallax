@@ -1,0 +1,224 @@
+name: release
+
+# Dry run is the safe default. Publishing requires manually dispatching this workflow
+# against an existing vX.Y.Z tag and setting dry_run to false.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Sign with a throwaway key and publish nothing
+        type: boolean
+        default: true
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  CARGO_TERM_COLOR: never
+  PARALLAX_PUBLIC_URL: ${{ vars.PARALLAX_PUBLIC_URL }}
+  PARALLAX_RELEASE_PUBKEY: ${{ vars.PARALLAX_RELEASE_PUBKEY }}
+defaults:
+  run:
+    working-directory: tracker
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.prepare.outputs.version }}
+      dry: ${{ steps.prepare.outputs.dry }}
+      pubkey: ${{ steps.prepare.outputs.pubkey }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - id: prepare
+        shell: bash
+        env:
+          DRY_INPUT: ${{ inputs.dry_run }}
+          CONFIGURED_PUBKEY: ${{ vars.PARALLAX_RELEASE_PUBKEY }}
+          SIGNING_SECRET: ${{ secrets.PARALLAX_SIGNING_KEY }}
+        run: |
+          set -eu
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "parallax-agent") | .version')
+          for p in parallax-cli parallax-core parallax-release; do
+            v=$(cargo metadata --no-deps --format-version 1 | jq -r --arg p "$p" '.packages[] | select(.name == $p) | .version')
+            [ "$v" = "$version" ] || { echo "$p is $v but parallax-agent is $version"; exit 1; }
+          done
+          if [ "$DRY_INPUT" = false ]; then
+            [ "$GITHUB_REF_TYPE" = tag ] || { echo "publication requires dispatching against a version tag"; exit 1; }
+            [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "tag $GITHUB_REF_NAME does not match workspace version $version"; exit 1; }
+            [ -n "$CONFIGURED_PUBKEY" ] || { echo "repository variable PARALLAX_RELEASE_PUBKEY is required"; exit 1; }
+            [ -n "$SIGNING_SECRET" ] || { echo "repository secret PARALLAX_SIGNING_KEY is required"; exit 1; }
+            pubkey=$CONFIGURED_PUBKEY
+            dry=false
+          else
+            dry_seed=$(printf 'parallax-dry-run-%s-%s' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" | sha256sum | cut -d ' ' -f 1 | xxd -r -p | base64 -w0)
+            pubkey=$(PARALLAX_SIGNING_KEY="$dry_seed" cargo run --locked -q -p parallax-release -- pubkey)
+            dry=true
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "dry=$dry" >> "$GITHUB_OUTPUT"
+          echo "pubkey=$pubkey" >> "$GITHUB_OUTPUT"
+
+  linux:
+    needs: version
+    runs-on: ubuntu-latest
+    env:
+      PARALLAX_RELEASE_PUBKEY: ${{ needs.version.outputs.pubkey }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl,aarch64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.14.1
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild@0.24.1
+      - name: build static Linux binaries
+        shell: bash
+        run: |
+          set -eu
+          for pair in x86_64:linux-x86_64 aarch64:linux-aarch64; do
+            triple="${pair%%:*}-unknown-linux-musl"
+            target="${pair#*:}"
+            cargo zigbuild --release --locked --target "$triple" -p parallax-cli -p parallax-agent
+            mkdir -p "dist/$target"
+            cp "target/$triple/release/parallax" "target/$triple/release/parallaxd" "dist/$target/"
+            file "dist/$target/parallaxd" | grep -Eq 'statically linked|static-pie linked'
+          done
+          test "$(dist/linux-x86_64/parallaxd --version)" = "parallaxd ${{ needs.version.outputs.version }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-linux
+          path: tracker/dist
+          if-no-files-found: error
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+      PARALLAX_RELEASE_PUBKEY: ${{ needs.version.outputs.pubkey }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: build Windows x64 binaries
+        shell: bash
+        run: |
+          set -eu
+          cargo build --release --locked --target x86_64-pc-windows-msvc -p parallax-cli -p parallax-agent
+          mkdir -p dist/windows-x86_64
+          cp target/x86_64-pc-windows-msvc/release/parallax.exe target/x86_64-pc-windows-msvc/release/parallaxd.exe dist/windows-x86_64/
+          test "$(dist/windows-x86_64/parallaxd.exe --version | tr -d '\r')" = "parallaxd ${{ needs.version.outputs.version }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-windows
+          path: tracker/dist
+          if-no-files-found: error
+
+  macos:
+    needs: version
+    runs-on: macos-latest
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '12.0'
+      PARALLAX_RELEASE_PUBKEY: ${{ needs.version.outputs.pubkey }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: build macOS x64 and arm64 binaries
+        shell: bash
+        run: |
+          set -eu
+          for pair in aarch64:macos-aarch64 x86_64:macos-x86_64; do
+            triple="${pair%%:*}-apple-darwin"
+            target="${pair#*:}"
+            cargo build --release --locked --target "$triple" -p parallax-cli -p parallax-agent
+            mkdir -p "dist/$target"
+            cp "target/$triple/release/parallax" "target/$triple/release/parallaxd" "dist/$target/"
+            otool -l "dist/$target/parallaxd" | grep -A4 LC_BUILD_VERSION | grep -q 'minos 12.0'
+          done
+          test "$(dist/macos-aarch64/parallaxd --version)" = "parallaxd ${{ needs.version.outputs.version }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos
+          path: tracker/dist
+          if-no-files-found: error
+
+  package:
+    needs: [version, linux, windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      DRY: ${{ needs.version.outputs.dry }}
+      PARALLAX_RELEASE_PUBKEY: ${{ needs.version.outputs.pubkey }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: tracker/dist
+          merge-multiple: true
+      - name: build release signer
+        run: cargo build --release --locked -p parallax-release
+      - name: sign and verify with throwaway key
+        if: needs.version.outputs.dry == 'true'
+        shell: bash
+        run: |
+          set -eu
+          dry_seed=$(printf 'parallax-dry-run-%s-%s' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" | sha256sum | cut -d ' ' -f 1 | xxd -r -p | base64 -w0)
+          export PARALLAX_SIGNING_KEY="$dry_seed"
+          test "$(find dist -mindepth 1 -maxdepth 1 -type d | wc -l)" = 5
+          chmod +x dist/*/parallax dist/*/parallaxd
+          target/release/parallax-release sign --dist dist --version "$VERSION"
+          target/release/parallax-release verify --dist dist --version "$VERSION" --pubkey "$PARALLAX_RELEASE_PUBKEY"
+      - name: sign and verify with configured release key
+        if: needs.version.outputs.dry == 'false'
+        env:
+          PARALLAX_SIGNING_KEY: ${{ secrets.PARALLAX_SIGNING_KEY }}
+        run: |
+          set -eu
+          test "$(find dist -mindepth 1 -maxdepth 1 -type d | wc -l)" = 5
+          chmod +x dist/*/parallax dist/*/parallaxd
+          target/release/parallax-release sign --dist dist --version "$VERSION"
+          target/release/parallax-release verify --dist dist --version "$VERSION" --pubkey "$PARALLAX_RELEASE_PUBKEY"
+      - name: archive release
+        run: tar -czf "parallax-dist-$VERSION.tar.gz" -C dist .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parallax-dist-${{ needs.version.outputs.version }}
+          path: tracker/parallax-dist-${{ needs.version.outputs.version }}.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: [version, package]
+    if: needs.version.outputs.dry == 'false' && github.event_name == 'workflow_dispatch' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: parallax-dist-${{ needs.version.outputs.version }}
+      - name: attach to the pinned GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "Parallax $VERSION" --notes ""
+          gh release upload "$GITHUB_REF_NAME" "parallax-dist-$VERSION.tar.gz" --clobber

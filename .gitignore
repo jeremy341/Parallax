@@ -37,3 +37,15 @@ site/.astro/
 
 # local screenshots: some show private project names
 screenshots/
+
+# Local upstream checkouts and deployment output (not product source)
+/upstream-reference/
+/kairos/
+/parallax-kairos/
+/runtime/
+
+# Local secrets (examples stay versioned)
+.env
+.env.*
+!.env.example
+!.env.sample

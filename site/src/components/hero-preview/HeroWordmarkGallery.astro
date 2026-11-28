@@ -1,0 +1,43 @@
+---
+import Base from "../../layouts/Base.astro";
+import SplitWordmark from "../SplitWordmark";
+import { heroWordmarks, wordmarkGroups } from "./wordmarks";
+---
+<Base title="ASCII & pixel hero options · Parallax">
+  <main id="what" class="mx-auto grid w-full max-w-[1400px] gap-10 px-6 pt-10 pb-16 sm:px-10 sm:pt-14">
+    <header class="grid gap-3 border-b border-line-2 pb-7">
+      <a href="/" class="w-fit text-sm text-dim underline underline-offset-4 hover:text-ink">Current homepage</a>
+      <h1 class="text-[clamp(34px,5vw,60px)] leading-none font-bold tracking-[-.04em]">ASCII &amp; pixel hero options</h1>
+      <p class="text-dim">Open any design to see it in the full hero and try the mouse movement.</p>
+    </header>
+
+    <div class="grid gap-10 lg:grid-cols-2">
+      {wordmarkGroups.map(({ name, variants }) => (
+        <section class="min-w-0" aria-label={name}>
+          <h2 class="mb-4 text-xl font-semibold">{name}</h2>
+          <ul class="grid border-t border-line">
+            {variants.map((variant) => {
+              const artwork = heroWordmarks[variant];
+              return (
+                <li class="border-b border-line">
+                  <a href={"/hero-preview/" + variant + "/"} class="grid min-h-40 gap-3 px-3 py-4 hover:bg-coal">
+                    <div class="grid min-h-20 place-items-center" aria-hidden="true">
+                      <div class="w-full max-w-[500px]"><SplitWordmark artwork={artwork} /></div>
+                    </div>
+                    <div class="flex items-start justify-between gap-4">
+                      <div>
+                        <h3 class="font-semibold">{artwork.name}</h3>
+                        <p class="text-sm text-dim">{artwork.description}</p>
+                      </div>
+                      <span class="text-dim" aria-hidden="true">↗</span>
+                    </div>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+    </div>
+  </main>
+</Base>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import type { Dashboard, Me, Project } from "./types";
-import { sampleDashboard, sampleMe, sampleProject } from "./sample";
+import type { Dashboard, Me, Project, Prompts } from "./types";
+import { sampleDashboard, sampleMe, sampleProject, samplePrompts } from "./sample";
 
 /** `?demo=1` shows sample data, clearly labelled. Without it, only the real server is used. */
 export const isDemo = () => typeof window !== "undefined" && new URLSearchParams(window.location.search).has("demo");
@@ -43,6 +43,12 @@ export const useMe = () => useLoad<Me>("/api/app/me", sampleMe);
 export const useDashboard = () => useLoad<Dashboard>("/api/app/dashboard", sampleDashboard);
 export const useProject = (name: string) => useLoad<Project>(`/api/app/project?name=${encodeURIComponent(name)}`, () => sampleProject(name));
 
+/** Prompts for a date range (YYYY-MM-DD, both ends inclusive). An empty `from`, `to` or `project` is left out. */
+export function usePrompts(from: string, to: string, project: string | null) {
+  const query = [from && `from=${from}`, to && `to=${to}`, project && `project=${encodeURIComponent(project)}`].filter(Boolean).join("&");
+  return useLoad<Prompts>(`/api/app/prompts${query ? `?${query}` : ""}`, () => samplePrompts(from, to, project));
+}
+
 /** Links inside the app keep the demo flag and which sample it shows. */
 const demo = () => (isDemo() ? `demo=${encodeURIComponent(new URLSearchParams(window.location.search).get("demo") || "1")}` : "");
 export const projectHref = (name: string) => `/app/project/?name=${encodeURIComponent(name)}${isDemo() ? `&${demo()}` : ""}`;
@@ -55,6 +61,7 @@ export const NAV = [
   ["trends", "Trends"],
   ["projects", "Projects"],
   ["tools", "Languages & tools"],
+  ["prompts", "Prompts"],
   ["habits", "Habits"],
   ["computers", "Computers"],
 ] as const;

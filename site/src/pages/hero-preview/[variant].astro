@@ -1,0 +1,25 @@
+---
+import Homepage from "../../components/Homepage.astro";
+import type { HeroVariant } from "../../components/HeroArtwork";
+import SplitWordmark from "../../components/SplitWordmark";
+import HeroWordmarkGallery from "../../components/hero-preview/HeroWordmarkGallery.astro";
+import { heroWordmarks, isHeroWordmarkVariant, type HeroWordmarkVariant } from "../../components/hero-preview/wordmarks";
+
+export function getStaticPaths() {
+  const earlierVariants = ["large", "side-notes", "ascii", "ascii-color", "bricolage"] satisfies HeroVariant[];
+  const variants = [...earlierVariants, "pixel-type", ...Object.keys(heroWordmarks)];
+  return import.meta.env.DEV ? variants.map((variant) => ({ params: { variant }, props: { variant } })) : [];
+}
+
+interface Props { variant: HeroVariant | HeroWordmarkVariant | "pixel-type" }
+const { variant } = Astro.props;
+---
+{variant === "pixel-type" ? (
+  <HeroWordmarkGallery />
+) : isHeroWordmarkVariant(variant) ? (
+  <Homepage>
+    <SplitWordmark slot="wordmark" artwork={heroWordmarks[variant]} client:load />
+  </Homepage>
+) : (
+  <Homepage heroVariant={variant} />
+)}

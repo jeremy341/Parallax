@@ -1,12 +1,21 @@
 import type { ReactNode } from "react";
+import { HeroSideReadings, HeroWordmark, type HeroVariant } from "./HeroArtwork";
 import Logo from "./Logo";
 import Wave from "./Wave";
 import { REPO, btn, btnQuiet, wrap } from "./ui";
 
-// `children` is the mark island, passed in from the page so that only the mark ships JavaScript here.
-export default function Hero({ children }: { children?: ReactNode }) {
+// The interactive artwork is passed in as an island by the homepage.
+export default function Hero({ children, githubIcon, variant, customWordmark }: {
+  children?: ReactNode;
+  githubIcon: ReactNode;
+  variant?: HeroVariant;
+  customWordmark: boolean;
+}) {
+  const ascii = variant === "ascii" || variant === "ascii-color";
+  const standardMark = !variant && !customWordmark;
+
   return (
-    <header className="relative flex min-h-[max(100svh,720px)] flex-col overflow-hidden bg-black pb-[112px]">
+    <header className="relative flex min-h-[max(100svh,720px)] flex-col overflow-hidden bg-black pb-[clamp(88px,12svh,112px)]">
       <div className={`${wrap} relative z-[3] flex items-center justify-between gap-4 pt-[26px]`}>
         <a className="flex items-center gap-3 text-[23px] font-bold tracking-[-.025em]" href="/">
           <Logo className="w-9" />
@@ -14,28 +23,34 @@ export default function Hero({ children }: { children?: ReactNode }) {
         </a>
         <div className="flex gap-2.5">
           <a className={btnQuiet} href="/docs/">Docs</a>
-          <a className={btnQuiet} href={REPO}>GitHub</a>
+          <a className={`${btnQuiet} w-[46px] !px-0`} href={REPO} aria-label="GitHub">
+            {githubIcon}
+          </a>
         </div>
       </div>
 
-      <div className={`${wrap} pointer-events-none relative z-[3] flex flex-1 flex-col justify-center pt-12 max-[981px]:flex-none max-[981px]:pt-14`}>
-        <div className="pointer-events-auto max-w-[50%] max-[981px]:max-w-none">
-          <h1 className="text-[clamp(42px,5.2vw,76px)] leading-[1.06] font-medium tracking-[-.04em] text-balance">
-            Two views. <strong className="block font-extrabold">One honest hour.</strong>
-          </h1>
-          <p className="mt-[22px] max-w-[30em] text-[clamp(18px,1.6vw,22px)] leading-normal text-dim">
-            A passive tracker for building with AI agents. It keeps its log on your computer.
-          </p>
-          <div className="mt-8 flex flex-wrap gap-3">
-            <a className={btn} href="/docs/counting-rule/">How it counts</a>
-            <a className={btnQuiet} href="#privacy">What gets logged</a>
-          </div>
+      <div className={`${wrap} relative z-[3] flex flex-1 flex-col items-center justify-center pt-10 pb-6 text-center`}>
+        {ascii ? (
+          <HeroWordmark colored={variant === "ascii-color"} />
+        ) : variant === "large" ? (
+          <div className="w-[min(86vw,700px,82svh)]">{children}</div>
+        ) : variant === "side-notes" ? (
+          <HeroSideReadings>{children}</HeroSideReadings>
+        ) : standardMark ? (
+          <div className="w-[min(60vw,460px)] max-[981px]:w-[min(78vw,380px)]">{children}</div>
+        ) : (
+          <div className="w-full max-w-[clamp(460px,62vw,868px)]">{children}</div>
+        )}
+        <h1 className={standardMark
+          ? "mt-9 text-[clamp(26px,3vw,38px)] leading-[1.15] font-medium tracking-[-.02em] text-balance"
+          : "mt-[clamp(24px,3vw,40px)] text-[clamp(26px,3.6vw,52px)] leading-[1.15] font-medium tracking-[-.025em] text-balance"}>
+          <span className="hero-headline-first inline-block">Two views.</span>{" "}
+          <strong className="hero-headline-second inline-block font-extrabold">One honest hour.</strong>
+        </h1>
+        <div className="mt-6 flex flex-wrap justify-center gap-2.5">
+          <a className={btn} href="/docs/install/">Install</a>
+          <a className={btnQuiet} href="/auth/login?next=%2Fapp%2F">Sign in</a>
         </div>
-      </div>
-
-      {/* beside the text on wide screens, running off the right edge; under it on narrow ones */}
-      <div className="pointer-events-none absolute top-1/2 right-[-7vw] z-[1] w-[54vw] -translate-y-1/2 max-[981px]:static max-[981px]:mt-14 max-[981px]:mr-[-12vw] max-[981px]:w-auto max-[981px]:translate-y-0 max-[981px]:pl-(--gut)">
-        {children}
       </div>
 
       <a className="absolute bottom-[26px] left-1/2 z-[3] flex -translate-x-1/2 gap-3.5 rounded-xl bg-card-2 px-[18px] py-3 font-medium whitespace-nowrap shadow-lift" href="#what">

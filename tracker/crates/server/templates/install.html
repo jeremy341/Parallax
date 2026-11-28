@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+
+{% block head %}
+<div class="head">
+  <div>
+    <h1>Install Parallax</h1>
+    <p class="sub">Set up tracking on this computer and connect it to your Hack Club account.</p>
+  </div>
+</div>
+{% endblock %}
+
+{% block body %}
+<section class="card px">
+  {% if let Some(r) = release %}
+    <h2>Release {{ r.version }}</h2>
+    {% if r.windows %}
+      <h3>Windows</h3>
+      <div class="cmd"><code>irm {{ base.public_url }}/install.ps1 | iex</code></div>
+    {% endif %}
+    {% if r.macos %}
+      <h3>macOS</h3>
+      <div class="cmd"><code>curl -fsSL {{ base.public_url }}/install.sh | sh</code></div>
+    {% endif %}
+    {% if r.linux %}
+      <h3>Linux</h3>
+      <div class="cmd"><code>curl -fsSL {{ base.public_url }}/install.sh | sh</code></div>
+    {% endif %}
+    <p>Run the command for your system. The installer opens your browser for Hack Club sign-in and device approval.</p>
+    <p>If you skipped sign-in, run <code>parallax login --server {{ base.public_url }}</code>.</p>
+  {% else %}
+    <h2>Downloads unavailable</h2>
+    <p>A verified release is not available on this server yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

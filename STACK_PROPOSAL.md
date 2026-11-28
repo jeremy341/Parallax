@@ -42,7 +42,7 @@ Status: **proposal, not accepted.** Needs a decision record and a Windows benchm
 
 - Whether the marketing site is public before the tool works.
 - Hosting provider for `site/`.
-- Whether Hack Club Auth and Hackatime stay in the server phase (see CHANGES.md in `parallax-kairos`).
+- Whether Hack Club Auth and Hackatime stay in the server phase (see CHANGES.md in `tracker`).
 
 ## Decision: landing and docs site (2026-11-25)
 - Chosen: Astro, static output, no client JavaScript, plain CSS design tokens (no Tailwind).
@@ -58,7 +58,7 @@ What this means:
 - Product pages (`/app/...`) use React islands, Tailwind v4 and the shadcn registry layout. Tailwind is imported only by `src/layouts/App.astro`, so its reset never touches public pages.
 - Charts are Bklit UI (React, d3), installed as source into `src/components/charts/` through the `@bklit` shadcn registry. Chart tokens (`--chart-*`) are set in `src/styles/app.css` to the Parallax palette: cyan is the machine's view, magenta is the person's view.
 - Both layers share one palette. Fonts are self-hosted from npm (`@fontsource/*`): Geist, Geist Mono, Archivo Black (hero word only).
-- Data: the product will read the Rust server's JSON API (`/api/v1/users/{username}/stats`, `.../spans`, `.../heartbeats/spans`, leaderboards, device auth). Kairos's server-rendered pages stay in `parallax-kairos` until the Astro app replaces them, then are removed.
+- Data: the product will read the Rust server's JSON API (`/api/v1/users/{username}/stats`, `.../spans`, `.../heartbeats/spans`, leaderboards, device auth). Kairos's server-rendered pages stay in `tracker` until the Astro app replaces them, then are removed.
 
 Costs we accepted:
 - The Kairos UI (profile, review, settings, admin, device flow) has to be rebuilt in the new app. Nothing here is built yet beyond one chart demo at `/app`.

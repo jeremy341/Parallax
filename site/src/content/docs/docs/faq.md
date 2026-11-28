@@ -21,7 +21,7 @@ No. It can show that input happened, that agents ran and that files changed. It 
 
 ## Can an agent running alone add time?
 
-No. In `credit_v8` an agent turn never adds time, and the report shows "Agent runtime" separately. Turns only limit what else is counted. But a mouse nudge counts as input, so the rule can count time when you were not paying attention. See [What counts today](/docs/counting-rule/#what-counts-today).
+No. In `credit_v9` an agent turn never adds time, and the report shows "Agent runtime" separately. A mouse nudge counts as input, so the rule can count time when you were not paying attention. See [What counts today](/docs/counting-rule/#what-counts-today).
 
 ## Where does my data go?
 

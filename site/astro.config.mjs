@@ -2,11 +2,31 @@ import { defineConfig } from "astro/config";
 import react from "@astrojs/react";
 import starlight from "@astrojs/starlight";
 import tailwindcss from "@tailwindcss/vite";
+import docsCsp from "./src/build/docs-csp.mjs";
 
 // Static output. The landing page (src/pages/index.astro) is React with Tailwind.
 // The docs under /docs/ are Starlight, themed in src/styles/docs.css.
 export default defineConfig({
   output: "static",
+  // Nest serves this static build beside the Axum server. Use hashes for
+  // Astro's generated hydration scripts, while backend pages keep the
+  // separate request-scoped nonce policy.
+  security: {
+    csp: {
+      directives: [
+        "default-src 'self'",
+        "connect-src 'self'",
+        "img-src 'self' data: https://avatars.githubusercontent.com",
+        "font-src 'self' data:",
+        "object-src 'none'",
+        "base-uri 'none'",
+        "form-action 'self'",
+      ],
+      styleDirective: {
+        resources: ["'self'", { resource: "'unsafe-inline'", kind: "attribute" }],
+      },
+    },
+  },
   integrations: [
     starlight({
       title: "Parallax Docs",
@@ -48,6 +68,7 @@ export default defineConfig({
       ],
     }),
     react(),
+    docsCsp(),
   ],
   // In development the Rust server runs on 8787. The browser only ever sees this origin, so the server's
   // PUBLIC_URL must be this dev server's address.

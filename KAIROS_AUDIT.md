@@ -1,8 +1,8 @@
 # Kairos audit
 
-Scope: the pristine copy in `kairos/` at 500b7cf (the handoff audited 07507fe, so findings here may differ from the handoff's). Nothing in `kairos/` was edited.
+Scope: the pristine copy in `upstream-reference/` at 500b7cf (the handoff audited 07507fe, so findings here may differ from the handoff's). Nothing in `upstream-reference/` was edited.
 
-Verification: `parallax-kairos/` core tests pass (185 ok, 0 failed). The CJK word-count bug was reproduced with a standalone rustc test (`scratchpad/cjk/`). Everything else below is from reading the code; nothing was run against real hours yet.
+Verification: `tracker/` core tests pass (185 ok, 0 failed). The CJK word-count bug was reproduced with a standalone rustc test (`scratchpad/cjk/`). Everything else below is from reading the code; nothing was run against real hours yet.
 
 ## 1. What Kairos does
 
@@ -62,5 +62,5 @@ In priority order, each one checkable.
 
 ## 6. Scenario tests
 
-`parallax-kairos/crates/core/tests/what_counts.rs` builds events the way the app writes them and pins what `credit_v8` counts in 15 scenarios. Items 4, 5, 6 and 11 above, the CJK fault and the paste cap are confirmed there.
+`tracker/crates/core/tests/what_counts.rs` builds events the way the app writes them and pins what `credit_v8` counts in 15 scenarios. Items 4, 5, 6 and 11 above, the CJK fault and the paste cap are confirmed there.
 

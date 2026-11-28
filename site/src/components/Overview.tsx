@@ -94,7 +94,7 @@ export default function Overview() {
                     aria-pressed={open}
                     aria-controls={`what-screen-${i}`}
                     onClick={() => { setAuto(false); setActive(i); }}
-                    className={`block w-full rounded-2xl px-5 py-4 text-left transition-colors duration-200 ${open ? "bg-card shadow-lift" : "bg-[rgba(255,255,255,.03)] hover:bg-[rgba(255,255,255,.06)]"}`}
+                    className={`block w-full rounded-lg px-5 py-4 text-left transition-colors duration-200 ${open ? "bg-card shadow-lift" : "bg-[rgba(255,255,255,.03)] hover:bg-[rgba(255,255,255,.06)]"}`}
                   >
                     <span className="flex items-baseline gap-3.5 text-[19px] font-bold tracking-[-.015em]">
                       <span className="font-mono text-[13px] font-normal text-subtle">{i + 1}</span>
@@ -114,13 +114,13 @@ export default function Overview() {
           </ol>
 
           <figure className="min-w-0">
-            <div className="overflow-hidden rounded-[22px] bg-black shadow-lift">
+            <div className="overflow-hidden rounded-lg bg-black shadow-lift">
               <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
                 <span className="flex items-center gap-2.5 font-bold">
                   <Logo className="h-3.5 w-[23px]" />
                   Your time
                 </span>
-                <span className="rounded-md bg-card-2 px-2.5 py-1 font-mono text-[12px] text-ink">Sample data</span>
+                <span className="rounded-sm bg-card-2 px-2.5 py-1 font-mono text-[12px] text-ink">Sample data</span>
               </div>
               <div className="min-h-[470px] p-[clamp(12px,2vw,22px)] [&>div]:h-full">{mounted && <Screen step={active} />}</div>
             </div>
