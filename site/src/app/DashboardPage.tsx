@@ -1,7 +1,7 @@
 // The dashboard: Today (one day seen twice) and the analytics pages, chosen in the sidebar with ?view=.
 import AnalyticsFrame from "./AnalyticsFrame";
 import { Gate, Shell } from "./Shell";
-import { here, useDashboard } from "./api";
+import { here, useDashboard, useLocation } from "./api";
 import DayView from "./DayView";
 import HabitsView from "./HabitsView";
 import ProjectsView from "./ProjectsView";
@@ -19,7 +19,8 @@ const PAGES = {
 } as const;
 
 function DashboardView({ data }: { data: Dashboard }) {
-  const view = here();
+  const location = useLocation();
+  const view = here(location);
   if (view !== "today" && view !== "computers") {
     const [title, Page] = PAGES[view];
     return (

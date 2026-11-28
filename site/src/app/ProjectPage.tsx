@@ -1,9 +1,8 @@
 // The page for one project: its totals, the last 30 days, how the time was counted, and recent commits.
 // Counted time and agent runtime are shown apart and are never added together.
 import { brandColour } from "./brand";
-import { useState } from "react";
 import { Gate, Shell } from "./Shell";
-import { dashboardHref, useProject } from "./api";
+import { dashboardHref, useLocation, useProject } from "./api";
 import { CLASSES, COLOURS, duration, unixDate } from "./format";
 import { BarList, type Row } from "./parts";
 import { TimeByDay } from "./StackedDays";
@@ -17,7 +16,8 @@ import { Widget } from "./ui/Widget";
 const isHttps = (url: unknown): url is string => typeof url === "string" && url.startsWith("https://");
 
 export default function ProjectPage() {
-  const [name] = useState(() => new URLSearchParams(window.location.search).get("name") ?? "");
+  const location = useLocation();
+  const name = new URL(location, "http://parallax.local").searchParams.get("name") ?? "";
   const load = useProject(name);
 
   return (
@@ -37,7 +37,7 @@ export default function ProjectPage() {
           return (
             <div className="grid min-w-0 gap-3">
               <div className="grid min-w-0 justify-items-start gap-2">
-                <a className={`${buttonClass("ghost", "sm")} -ml-2.5`} href={dashboardHref()}>
+                <a className={`${buttonClass("ghost", "sm")} -ml-2.5`} href={dashboardHref(location)}>
                   <Icon name="left" />
                   Dashboard
                 </a>

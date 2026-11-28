@@ -1,7 +1,7 @@
 // The frame around every /app/ page: sidebar, sample-data banner, and the loading, signed-out and error states.
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import Logo from "../components/Logo";
-import { dashboardHref, here, isDemo, navHref, NAV, useMe, type Load } from "./api";
+import { dashboardHref, here, isDemo, navHref, NAV, useLocation, useMe, type Load } from "./api";
 import { buttonClass } from "./ui/Button";
 import { Icon } from "./ui/icons";
 import { PageSkeleton } from "./ui/Skeleton";
@@ -13,10 +13,32 @@ const showInRow = (link: HTMLAnchorElement | null) => {
   if (link && row) row.scrollLeft = link.offsetLeft - row.offsetLeft - (row.clientWidth - link.offsetWidth) / 2;
 };
 
+function navigateWithinApp(event: MouseEvent<HTMLAnchorElement>) {
+  const link = event.currentTarget;
+  if (
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey ||
+    (link.target && link.target !== "_self") ||
+    link.hasAttribute("download")
+  ) return;
+  const destination = new URL(link.href, window.location.href);
+  if (destination.origin !== window.location.origin || !destination.pathname.startsWith("/app/")) return;
+  event.preventDefault();
+  if (destination.href === window.location.href) return;
+  window.history.pushState(null, "", destination);
+  window.scrollTo(0, 0);
+  window.dispatchEvent(new Event("parallax:navigate"));
+}
+
 export function Shell({ children, staffPage, account }: { children: ReactNode; staffPage?: "admin" | "review"; account?: ReturnType<typeof useMe> }) {
+  const location = useLocation();
   const me = useMe(account === undefined);
   const currentAccount = account ?? me;
-  const demo = isDemo();
+  const demo = isDemo(location);
   const user = currentAccount.state === "ready" ? currentAccount.data.user : null;
   // Sidebar links reflect the signed-in role; the destination still checks authorization.
   const admin = !demo && user?.role === "admin";
@@ -31,28 +53,28 @@ export function Shell({ children, staffPage, account }: { children: ReactNode; s
       <div className="flex min-h-[calc(100vh-41px)] max-[901px]:block">
         <aside className={`sticky top-0 ${demo ? "h-[calc(100dvh-41px)]" : "h-dvh"} w-[16rem] shrink-0 p-[10px] max-[901px]:static max-[901px]:h-auto max-[901px]:w-full`}>
           <div className="flex h-full flex-col gap-3 rounded-[22px] bg-coal p-[10px] shadow-(--shadow-raised) max-[901px]:gap-2">
-            <a className="flex h-10 items-center gap-2.5 rounded-[10px] px-2.5 text-[15px] font-bold" href={dashboardHref()}>
+            <a className="flex h-10 items-center gap-2.5 rounded-[10px] px-2.5 text-[15px] font-bold" href={dashboardHref(location)} onClick={navigateWithinApp}>
               <Logo className="h-4 w-[26px] shrink-0" />
               Parallax
             </a>
             <nav aria-label="Dashboard" className="ui-scroll flex flex-col gap-0.5 max-[901px]:flex-row max-[901px]:overflow-x-auto max-[901px]:pb-1">
               {NAV.map(([id, label]) => {
-                const current = !staffPage && id === here();
+                const current = !staffPage && id === here(location);
                 return (
-                  <a key={id} ref={current ? showInRow : undefined} href={navHref(id)} aria-current={current ? "page" : undefined} className="ui-nav-row">
+                  <a key={id} ref={current ? showInRow : undefined} href={navHref(id, location)} onClick={navigateWithinApp} aria-current={current ? "page" : undefined} className="ui-nav-row">
                     <Icon name={id} />
                     {label}
                   </a>
                 );
               })}
               {staff && (
-                <a className="ui-nav-row" ref={staffPage === "review" ? showInRow : undefined} aria-current={staffPage === "review" ? "page" : undefined} href="/app/review/">
+                <a className="ui-nav-row" ref={staffPage === "review" ? showInRow : undefined} aria-current={staffPage === "review" ? "page" : undefined} href="/app/review/" onClick={navigateWithinApp}>
                   <Icon name="review" />
                   Review
                 </a>
               )}
               {admin && (
-                <a className="ui-nav-row" ref={staffPage === "admin" ? showInRow : undefined} aria-current={staffPage === "admin" ? "page" : undefined} href="/app/admin/">
+                <a className="ui-nav-row" ref={staffPage === "admin" ? showInRow : undefined} aria-current={staffPage === "admin" ? "page" : undefined} href="/app/admin/" onClick={navigateWithinApp}>
                   <Icon name="admin" />
                   Admin
                 </a>

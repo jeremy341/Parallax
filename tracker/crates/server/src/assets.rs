@@ -18,6 +18,7 @@ const FILES: &[(&str, &[u8])] = &[
     ("fonts/geist-mono-latin.woff2", include_bytes!("../static/fonts/geist-mono-latin.woff2")),
     ("public.css", include_bytes!("../static/public.css")),
     ("parallax.css", include_bytes!("../static/parallax.css")),
+    ("staff.css", include_bytes!("../static/staff.css")),
     ("drip.js", include_bytes!("../static/drip.js")),
     ("dash.js", include_bytes!("../static/dash.js")),
     ("settings.js", include_bytes!("../static/settings.js")),

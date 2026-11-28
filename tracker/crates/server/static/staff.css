@@ -1,0 +1,106 @@
+/* Keep server-rendered staff pages visually inside the signed-in dashboard. */
+@font-face {
+  font-family: 'Plus Jakarta Sans Variable';
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('/static/fonts/plus-jakarta-sans-latin.woff2') format('woff2');
+}
+
+body.app-staff {
+  color-scheme: dark;
+  --dash-black: #09090b;
+  --dash-coal: #18181e;
+  --dash-card: #212129;
+  --dash-card-2: #2a2a34;
+  --dash-line: rgba(255,255,255,.09);
+  --dash-line-2: rgba(255,255,255,.18);
+  --dash-ink: #f4f4f5;
+  --dash-dim: #b0b0ba;
+  --dash-cyan: #3ecbf5;
+  --paper: var(--dash-black);
+  --card: var(--dash-card);
+  --line: var(--dash-line);
+  --tint: var(--dash-card-2);
+  --ink: var(--dash-ink);
+  --soft: var(--dash-dim);
+  --edge: var(--dash-line-2);
+  --btn: var(--dash-ink);
+  --btn-ink: var(--dash-black);
+  --admin-coal: var(--dash-coal);
+  --admin-cyan: var(--dash-cyan);
+  margin: 0;
+  background: var(--dash-black);
+  color: var(--dash-ink);
+  font: 450 14px/20px 'Plus Jakarta Sans Variable',system-ui,sans-serif;
+}
+
+.app-staff :is(button,input,select,textarea) { font: inherit; }
+.app-staff :focus-visible { outline: 2px solid var(--dash-ink); outline-offset: 2px; }
+.app-staff .top { background: transparent; color: inherit; border: 0; }
+.app-staff .top .sub { color: var(--dash-dim); }
+.app-staff .top:not(:has(.head)) { display: none; }
+.app-staff .app-staff-return { padding-block: 12px; }
+.app-staff main { padding-bottom: 20px; }
+.app-staff section { margin-top: 24px; scroll-margin-top: 12px; }
+.app-staff section h2 { margin-bottom: 10px; font: 550 15px/20px 'Plus Jakarta Sans Variable',system-ui,sans-serif; letter-spacing: 0; }
+.app-staff :is(.head,.admin-heading) h1 { font-size: 21px; line-height: 28px; font-weight: 650; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.app-staff .sub { font-size: 14px; line-height: 20px; }
+.app-staff .big { margin-top: 12px; font: 700 clamp(28px, 6vw, 40px)/1.1 'Plus Jakarta Sans Variable',system-ui,sans-serif; letter-spacing: -.03em; }
+.app-staff h1,
+.app-staff h2,
+.app-staff h3 { font-family: 'Plus Jakarta Sans Variable',system-ui,sans-serif; }
+
+/* Replace the old pixel frame around cards and controls with dashboard surfaces. */
+.app-staff .px {
+  --pxc: var(--dash-line);
+  margin: 0;
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px var(--dash-line);
+}
+.app-staff .card { background: var(--dash-card); padding: 14px 16px; }
+.app-staff .admin-metrics { border-color: var(--dash-line); border-radius: 14px; background: var(--dash-coal); }
+.app-staff .admin-metrics div { padding: 12px 14px; }
+.app-staff .admin-metrics dd { font-size: 20px; line-height: 26px; }
+.app-staff :is(input:not([type=hidden]),select,textarea) {
+  max-width: 100%;
+  border: 1px solid var(--dash-line-2);
+  border-radius: 9px;
+  background: var(--dash-card-2);
+  color: var(--dash-ink);
+}
+.app-staff :is(input,textarea)::placeholder { color: var(--dash-dim); opacity: 1; }
+.app-staff .btn { border-radius: 9px; box-shadow: none; transform: none; }
+.app-staff .btn.light { --pxc: var(--dash-card-2); background: var(--dash-card-2); color: var(--dash-ink); }
+.app-staff .btn:hover { filter: brightness(1.12); transform: none; }
+.app-staff .table { width: 100%; }
+.app-staff .card:has(> .table) { overflow-x: auto; }
+.app-staff .table th,
+.app-staff .table td { overflow-wrap: anywhere; }
+.app-staff .admin-sections { border-color: var(--dash-line); }
+.app-staff .admin-sections a { color: var(--dash-dim); }
+.app-staff .admin-sections a:hover { color: var(--dash-ink); }
+.app-staff .admin-heading p,
+.app-staff .admin-summary-note,
+.app-staff .muted { color: var(--dash-dim); }
+
+body.app-staff-embedded { min-height: 0; }
+.app-staff-embedded .app-staff-content { display: flow-root; }
+.app-staff-embedded .wrap { width: 100%; max-width: none; margin: 0; padding-inline: 0; }
+.app-staff-embedded main { padding-top: 0; }
+.app-staff-embedded .parallax-admin { padding-top: 0; }
+.app-staff-embedded .top .head { padding-top: 0; }
+
+@media (max-width: 700px) {
+  .app-staff .wrap { padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px)); }
+  .app-staff-embedded .wrap { padding-inline: 0; }
+  .app-staff .head { grid-template-columns: minmax(0, 1fr); gap: 12px; padding-bottom: 8px; }
+  .app-staff .hstats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .app-staff .hstats li { min-width: 0; padding: 10px; }
+  .app-staff .form.inline { align-items: stretch; flex-wrap: wrap; }
+  .app-staff .admin-sections { column-gap: 16px; }
+}
+
+@media (max-width: 420px) {
+  .app-staff .hstats { grid-template-columns: minmax(0, 1fr); }
+}

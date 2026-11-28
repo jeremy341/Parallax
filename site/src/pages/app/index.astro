@@ -1,7 +1,7 @@
 ---
 import Base from "../../layouts/Base.astro";
-import DashboardPage from "../../app/DashboardPage";
+import AppPage from "../../app/AppPage";
 ---
 <Base title="Dashboard · Parallax">
-  <DashboardPage client:only="react" />
+  <AppPage initialPage="dashboard" client:load />
 </Base>

@@ -40,12 +40,22 @@ pub(crate) fn is_staff_frame(headers: &axum::http::HeaderMap) -> bool {
 /// Astro emits a per-page hash CSP in its document, including its
 /// generated hydration scripts. The backend nonce does not apply.
 pub async fn astro_page(req: Request, next: Next) -> Response {
+    let path = req.uri().path();
+    let app_document = path == "/app" || path.starts_with("/app/");
+    let built_asset = path.starts_with("/_astro/");
     let mut res = next.run(req).await;
     if res.headers().get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| value.starts_with("text/html"))
     {
         res.extensions_mut().insert(AstroPage);
+    }
+    if app_document {
+        // Read the current HTML on each open so it never points at bundles from a previous deploy.
+        res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    } else if built_asset && (res.status().is_success() || res.status() == StatusCode::NOT_MODIFIED) {
+        // Astro's generated filenames include a content hash.
+        res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=31536000, immutable"));
     }
     res
 }
@@ -98,4 +108,30 @@ pub async fn same_origin(State(st): State<St>, req: Request, next: Next) -> Resp
         }
     }
     next.run(req).await
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::body::Body;
+    use axum::middleware::from_fn;
+    use axum::response::Html;
+    use axum::routing::get;
+    use axum::Router;
+    use tower::ServiceExt;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn app_documents_stay_fresh_and_versioned_assets_can_stay_cached() {
+        let routes = Router::new()
+            .route("/app/", get(|| async { Html("<title>Dashboard</title>") }))
+            .route("/_astro/app.ABCD.js", get(|| async { StatusCode::NOT_MODIFIED }))
+            .layer(from_fn(astro_page));
+        let doc = routes.clone().oneshot(Request::get("/app/?view=trends").body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(doc.headers()[header::CACHE_CONTROL], "no-store");
+        assert!(doc.extensions().get::<AstroPage>().is_some());
+
+        let asset = routes.oneshot(Request::get("/_astro/app.ABCD.js").body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(asset.headers()[header::CACHE_CONTROL], "public, max-age=31536000, immutable");
+    }
 }

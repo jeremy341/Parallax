@@ -1,9 +1,12 @@
-import { useEffect, useState } from "react";
+import { createContext, createElement, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Dashboard, Me, Project, Prompts } from "./types";
 import { sampleDashboard, sampleMe, sampleProject, samplePrompts } from "./sample";
 
 /** `?demo=1` shows sample data, clearly labelled. Without it, only the real server is used. */
-export const isDemo = () => typeof window !== "undefined" && new URLSearchParams(window.location.search).has("demo");
+export const isDemo = (location?: string) => {
+  if (location !== undefined) return new URL(location, "http://parallax.local").searchParams.has("demo");
+  return typeof window !== "undefined" && new URLSearchParams(window.location.search).has("demo");
+};
 
 export type Load<T> =
   | { state: "loading" }
@@ -51,10 +54,14 @@ export function usePrompts(from: string, to: string, project: string | null) {
 }
 
 /** Links inside the app keep the demo flag and which sample it shows. */
-const demo = () => (isDemo() ? `demo=${encodeURIComponent(new URLSearchParams(window.location.search).get("demo") || "1")}` : "");
-export const projectHref = (name: string) => `/app/project/?name=${encodeURIComponent(name)}${isDemo() ? `&${demo()}` : ""}`;
-export const dashboardHref = () => `/app/${isDemo() ? `?${demo()}` : ""}`;
-export const computersHref = () => `/app/computers/${isDemo() ? `?${demo()}` : ""}`;
+const demo = (location?: string) => {
+  if (!isDemo(location)) return "";
+  const search = location === undefined ? window.location.search : new URL(location, "http://parallax.local").search;
+  return `demo=${encodeURIComponent(new URLSearchParams(search).get("demo") || "1")}`;
+};
+export const projectHref = (name: string, location?: string) => `/app/project/?name=${encodeURIComponent(name)}${isDemo(location) ? `&${demo(location)}` : ""}`;
+export const dashboardHref = (location?: string) => `/app/${isDemo(location) ? `?${demo(location)}` : ""}`;
+export const computersHref = (location?: string) => `/app/computers/${isDemo(location) ? `?${demo(location)}` : ""}`;
 
 /** The sidebar. Today and the analytics pages are one page with ?view=; computers has its own address. */
 export const NAV = [
@@ -69,17 +76,44 @@ export const NAV = [
 export type NavId = (typeof NAV)[number][0];
 
 /** Which sidebar entry the current address belongs to. A project's own page counts as Projects. */
-export function here(): NavId {
-  if (typeof window === "undefined") return "today";
-  if (window.location.pathname.startsWith("/app/computers")) return "computers";
-  if (window.location.pathname.startsWith("/app/project")) return "projects";
-  const view = new URLSearchParams(window.location.search).get("view");
+export function here(location?: string): NavId {
+  if (location === undefined && typeof window === "undefined") return "today";
+  const current = location === undefined ? `${window.location.pathname}${window.location.search}` : location;
+  const url = new URL(current, "http://parallax.local");
+  if (url.pathname.startsWith("/app/computers")) return "computers";
+  if (url.pathname.startsWith("/app/project")) return "projects";
+  const view = url.searchParams.get("view");
   return NAV.find(([id]) => id === view)?.[0] ?? "today";
 }
 
-export function navHref(id: NavId): string {
-  if (id === "computers") return computersHref();
-  if (id === "today") return dashboardHref();
-  const base = dashboardHref();
+const subscribeToLocation = (callback: () => void) => {
+  window.addEventListener("popstate", callback);
+  window.addEventListener("parallax:navigate", callback);
+  return () => {
+    window.removeEventListener("popstate", callback);
+    window.removeEventListener("parallax:navigate", callback);
+  };
+};
+
+const LocationContext = createContext("/app/");
+
+export function LocationProvider({ location, children }: { location: string; children: ReactNode }) {
+  return createElement(LocationContext.Provider, { value: location }, children);
+}
+
+/** Re-render when a dashboard link or browser history changes the current URL. */
+export function useLocation(serverLocation = "/app/") {
+  const inheritedServerLocation = useContext(LocationContext);
+  return useSyncExternalStore(
+    subscribeToLocation,
+    () => `${window.location.pathname}${window.location.search}${window.location.hash}`,
+    () => serverLocation === "/app/" ? inheritedServerLocation : serverLocation,
+  );
+}
+
+export function navHref(id: NavId, location?: string): string {
+  if (id === "computers") return computersHref(location);
+  if (id === "today") return dashboardHref(location);
+  const base = dashboardHref(location);
   return `${base}${base.includes("?") ? "&" : "?"}view=${id}`;
 }
