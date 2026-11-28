@@ -18,6 +18,7 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (11, "tool_words", include_str!("../migrations/0011_tool_words.sql")),
     (12, "commit_not_before", include_str!("../migrations/0012_commit_not_before.sql")),
     (13, "tokens", include_str!("../migrations/0013_tokens.sql")),
+    (14, "project_archive", include_str!("../migrations/0014_project_archive.sql")),
 ];
 const MIGRATION_LOCK: i64 = 0x6b61_6972_6f73;
 

@@ -4,11 +4,15 @@ import { PieChart } from "@/components/charts/pie-chart";
 import type { PieData } from "@/components/charts/pie-context";
 import { PieSlice } from "@/components/charts/pie-slice";
 import { colourMap, MAX_SLICES, OTHER_COLOUR, total, totalsBy } from "./analytics";
-import { projectHref } from "./api";
+import { isDemo, projectHref, useLocation, useMe } from "./api";
+import { navigateWithinApp } from "./Shell";
 import type { ViewProps } from "./AnalyticsFrame";
 import { COLOURS, duration } from "./format";
 import { BarList } from "./parts";
 import type { Entry } from "./types";
+import { ArchiveAction, RepositoryLink, useProjectCatalog } from "./project-management";
+import { Button } from "./ui/Button";
+import { SegmentedControl } from "./ui/SegmentedControl";
 import { DataTable, SortHeader } from "./ui/DataTable";
 import { EmptyState } from "./ui/EmptyState";
 import { Widget } from "./ui/Widget";
@@ -19,20 +23,60 @@ interface ProjectRow {
   counted_s: number;
   agent_s?: number;
   language?: string;
+  repo_url?: string | null;
+  archived?: boolean;
 }
 
 const projectName = (name: string) => (name === "" ? "No project" : name);
 
 export default function ProjectsView({ data, entries }: ViewProps) {
-  if (entries === undefined) {
-    const rows: ProjectRow[] = data.projects.map((p) => ({ name: p.name, counted_s: p.seconds, agent_s: p.agent_s }));
-    return (
-      <Widget title="All projects" meta="Totals for the last 30 days.">
-        {rows.length ? <ProjectTable rows={rows} /> : <EmptyState title="No projects in the last 30 days" />}
-      </Widget>
-    );
+  const location = useLocation();
+  const demo = isDemo(location);
+  const { load, retry, setArchived } = useProjectCatalog(!demo);
+  const account = useMe(!demo);
+  const status = new URL(location, "http://parallax.local").searchParams.get("project_status") === "archived" ? "archived" : "active";
+  const [message, setMessage] = useState("");
+
+  const choose = (next: "active" | "archived") => {
+    const url = new URL(window.location.href);
+    if (next === "active") url.searchParams.delete("project_status");
+    else url.searchParams.set("project_status", next);
+    window.history.replaceState(null, "", url);
+    window.dispatchEvent(new Event("parallax:navigate"));
+    setMessage("");
+  };
+
+  if (demo && entries !== undefined) return <ProjectsHistory entries={entries} order={totalsBy(data.history ?? [], "project").map((t) => t.name)} />;
+  if (demo) {
+    const rows = data.projects.map((p) => ({ name: p.name, counted_s: p.seconds, agent_s: p.agent_s }));
+    return <Widget title="Sample projects">
+      {rows.length ? <ProjectTable rows={rows} /> : <EmptyState title="No sample projects" />}
+    </Widget>;
   }
-  return <ProjectsHistory entries={entries} order={totalsBy(data.history ?? [], "project").map((t) => t.name)} />;
+
+  const archived = status === "archived";
+  const rows: ProjectRow[] = load.state === "ready" ? load.data.filter(row => row.archived === archived) : [];
+  const unassigned = data.projects.find(p => p.name === "");
+  if (!archived && unassigned && load.state === "ready") rows.push({ name: "", counted_s: unassigned.seconds, agent_s: unassigned.agent_s });
+  const csrf = account.state === "ready" ? account.data.csrf : undefined;
+  return <Widget
+    title={archived ? "Archived projects" : "Active projects"}
+    meta="Time for the last 30 days. Archiving changes this list only. It doesn't stop tracking or change public visibility."
+    actions={<SegmentedControl label="Project status" value={status} options={[["active", "Active"], ["archived", "Archived"]]} onChange={choose} />}
+  >
+    <p className="ui-caption" role="status">{message}</p>
+    {load.state === "loading" ? <div className="ui-skeleton mt-2 h-24 rounded-xl" aria-label="Loading projects" aria-busy="true" /> :
+      load.state === "signed-out" ? <EmptyState title="Sign in to see your projects" /> :
+      load.state !== "ready" ? <div className="grid justify-items-start gap-2">
+        <p className="ui-caption" role="alert">Couldn't load the project list.</p><Button onClick={retry}>Try again</Button>
+      </div> :
+      rows.length ? <ProjectTable rows={rows} csrf={csrf} onChanged={(name, next) => {
+        if (!load.data.some(p => p.name === name)) retry();
+        else setArchived(name, next);
+        setMessage(next ? `${name} moved to Archived.` : `${name} restored to Active.`);
+      }} /> :
+      <EmptyState title={archived ? "No archived projects" : "No active projects"} text={archived ? "Projects you archive will appear here." : "Projects appear here when Parallax records them. You can also restore projects from Archived."} />}
+  </Widget>;
 }
 
 /** The language with the most counted time in a project. "" means not reported, so it is skipped. */
@@ -139,7 +183,7 @@ function ProjectsHistory({ entries, order }: { entries: Entry[]; order: string[]
 
 type SortKey = "counted_s" | "agent_s";
 
-function ProjectTable({ rows }: { rows: ProjectRow[] }) {
+function ProjectTable({ rows, csrf, onChanged }: { rows: ProjectRow[]; csrf?: string; onChanged?: (name: string, archived: boolean) => void }) {
   const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "counted_s", dir: "desc" });
 
   const pick = (key: SortKey) =>
@@ -166,6 +210,7 @@ function ProjectTable({ rows }: { rows: ProjectRow[] }) {
           {timeHead("counted_s", "Your counted time")}
           {timeHead("agent_s", "Agent ran")}
           <th scope="col">Main language</th>
+          {onChanged && <th scope="col">Actions</th>}
         </tr>
       </thead>
       <tbody>
@@ -173,9 +218,10 @@ function ProjectTable({ rows }: { rows: ProjectRow[] }) {
           <tr key={r.name}>
             <th scope="row">
               {r.name ? (
-                <a className="underline underline-offset-4" href={projectHref(r.name)}>
-                  {r.name}
-                </a>
+                <div className="grid justify-items-start gap-1 py-1">
+                  <a className="underline underline-offset-4 break-words" href={projectHref(r.name)} onClick={navigateWithinApp}>{r.name}</a>
+                  <RepositoryLink href={r.repo_url} name={r.name} />
+                </div>
               ) : (
                 projectName(r.name)
               )}
@@ -183,6 +229,7 @@ function ProjectTable({ rows }: { rows: ProjectRow[] }) {
             <td className="num">{duration(r.counted_s)}</td>
             <td className="num">{r.agent_s === undefined ? "Not reported" : duration(r.agent_s)}</td>
             <td>{r.language || "Not reported"}</td>
+            {onChanged && <td>{r.name && csrf && <ArchiveAction name={r.name} archived={!!r.archived} csrf={csrf} onChanged={onChanged} />}</td>}
           </tr>
         ))}
       </tbody>

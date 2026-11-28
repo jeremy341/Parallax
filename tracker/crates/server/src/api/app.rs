@@ -17,7 +17,7 @@ use parallax_core::union;
 use serde::{Deserialize, Serialize};
 
 use crate::aliases::{self, canon_commits, canon_projects};
-use crate::api::events::repo_url;
+use crate::api::project_management::safe_repo_url;
 use crate::api::stats::{languages, load_agent_runs, load_carved, load_spans};
 use crate::auth::{MaybeSignedIn, Session};
 use crate::credit::{day_start, local_day};
@@ -163,6 +163,7 @@ struct ProjectBody {
     name: String,
     repo_url: Option<String>,
     hidden: bool,
+    archived: bool,
     first_seen: f64,
     last_seen: f64,
     total_counted_s: f64,
@@ -216,7 +217,7 @@ fn named_from_map(m: BTreeMap<String, f64>) -> Vec<NamedTotal> {
     named(m.into_iter().collect())
 }
 
-fn signed(s: Option<Session>) -> Res<Session> {
+pub(super) fn signed(s: Option<Session>) -> Res<Session> {
     s.ok_or_else(|| err(StatusCode::UNAUTHORIZED, "sign in first"))
 }
 
@@ -236,7 +237,7 @@ fn avatar_svg(username: &str) -> String {
 }
 
 /// Every response, including errors, is JSON that is never cached.
-fn reply<T: Serialize>(r: Res<T>) -> Response {
+pub(super) fn reply<T: Serialize>(r: Res<T>) -> Response {
     let mut res = match r {
         Ok(body) => Json(body).into_response(),
         Err(e) => (e.status, Json(e.body)).into_response(),
@@ -398,11 +399,12 @@ async fn project_body(st: &St, s: Option<Session>, q: ProjectQ) -> Res<ProjectBo
     let map = aliases::map(&c, u.id).await?;
     let project = aliases::canonical(&map, &name).to_string();
     let row = c
-        .query_opt(&format!("SELECT repo_url, hidden, first_seen, last_seen FROM {} p WHERE p.id = $2", canon_projects!()), &[&u.id, &project])
+        .query_opt(&format!("SELECT repo_url, hidden, first_seen, last_seen, archived FROM {} p WHERE p.id = $2", canon_projects!()), &[&u.id, &project])
         .await?
         .ok_or_else(not_found)?;
     let (repo_col, hidden, first_seen, last_seen): (Option<String>, bool, f64, f64) = (row.get(0), row.get(1), row.get(2), row.get(3));
-    let repo = repo_col.or_else(|| repo_url(&project)).filter(|r| r.starts_with("https://"));
+    let repo = safe_repo_url(repo_col);
+    let archived: bool = row.get(4);
 
     let tz = u.tz();
     let today = local_day(tz, now());
@@ -471,6 +473,7 @@ async fn project_body(st: &St, s: Option<Session>, q: ProjectQ) -> Res<ProjectBo
         name: project,
         repo_url: repo,
         hidden,
+        archived,
         first_seen,
         last_seen,
         total_counted_s,

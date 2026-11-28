@@ -126,6 +126,7 @@ export interface Project {
   name: string;
   repo_url: string | null; // https only
   hidden: boolean;
+  archived?: boolean;
   first_seen: number; // unix seconds
   last_seen: number;
   total_counted_s: number;

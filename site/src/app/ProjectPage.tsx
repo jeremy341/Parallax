@@ -1,8 +1,9 @@
 // The page for one project: its totals, the last 30 days, how the time was counted, and recent commits.
 // Counted time and agent runtime are shown apart and are never added together.
+import { useState } from "react";
 import { brandColour } from "./brand";
-import { Gate, Shell } from "./Shell";
-import { dashboardHref, useLocation, useProject } from "./api";
+import { Gate, Shell, navigateWithinApp } from "./Shell";
+import { isDemo, navHref, useLocation, useMe, useProject } from "./api";
 import { CLASSES, COLOURS, duration, unixDate } from "./format";
 import { BarList, type Row } from "./parts";
 import { TimeByDay } from "./StackedDays";
@@ -12,19 +13,22 @@ import { EmptyState } from "./ui/EmptyState";
 import { Icon } from "./ui/icons";
 import { StatTile } from "./ui/StatTile";
 import { Widget } from "./ui/Widget";
+import { ArchiveAction, RepositoryLink, safeProjectLink } from "./project-management";
+import type { Project } from "./types";
 
-const isHttps = (url: unknown): url is string => typeof url === "string" && url.startsWith("https://");
 
 export default function ProjectPage() {
   const location = useLocation();
   const name = new URL(location, "http://parallax.local").searchParams.get("name") ?? "";
   const load = useProject(name);
+  const account = useMe();
+  const demo = isDemo(location);
+  const csrf = account.state === "ready" ? account.data.csrf : undefined;
 
   return (
-    <Shell>
+    <Shell account={account}>
       <Gate load={load}>
         {(p) => {
-          const repoUrl = isHttps(p.repo_url) ? p.repo_url : null;
           const classRows: Row[] = p.classes.map((c) => ({
             key: c.id,
             label: CLASSES[c.id].label,
@@ -36,22 +40,7 @@ export default function ProjectPage() {
 
           return (
             <div className="grid min-w-0 gap-3">
-              <div className="grid min-w-0 justify-items-start gap-2">
-                <a className={`${buttonClass("ghost", "sm")} -ml-2.5`} href={dashboardHref(location)}>
-                  <Icon name="left" />
-                  Dashboard
-                </a>
-                <h1 className="ui-page-title max-w-full">{p.name}</h1>
-                <div className="ui-caption flex flex-wrap items-center gap-x-4 gap-y-1">
-                  {repoUrl && (
-                    <a className="underline underline-offset-4 hover:text-ink" href={repoUrl} rel="noreferrer noopener" target="_blank">
-                      Repository
-                    </a>
-                  )}
-                  {p.hidden && <span>Hidden from your public profile</span>}
-                  <span>First seen {unixDate(p.first_seen)} · Last seen {unixDate(p.last_seen)}</span>
-                </div>
-              </div>
+              <ProjectHeader key={name + ":" + p.name} project={p} csrf={csrf} demo={demo} location={location} />
 
               <div className="grid gap-3 sm:grid-cols-3">
                 <StatTile label="All time (counted)" value={duration(p.total_counted_s)} colour={COLOURS.counted} />
@@ -88,7 +77,7 @@ export default function ProjectPage() {
                     </thead>
                     <tbody>
                       {p.commits.map((c) => {
-                        const hashUrl = isHttps(c.url) ? c.url : null;
+                        const hashUrl = safeProjectLink(c.url);
                         return (
                           <tr key={`${c.short}-${c.at}`}>
                             <th scope="row" className="font-mono text-[13px]">
@@ -117,4 +106,29 @@ export default function ProjectPage() {
       </Gate>
     </Shell>
   );
+}
+
+function ProjectHeader({ project: p, csrf, demo, location }: { project: Project; csrf?: string; demo: boolean; location: string }) {
+  const [archived, setArchived] = useState(!!p.archived);
+  const [message, setMessage] = useState("");
+  const back = navHref("projects", location) + (archived ? "&project_status=archived" : "");
+  return <div className="grid min-w-0 justify-items-start gap-2">
+    <a className={buttonClass("ghost", "sm") + " -ml-2.5"} href={back} onClick={navigateWithinApp}>
+      <Icon name="left" /> Projects
+    </a>
+    <div className="flex w-full flex-wrap items-start justify-between gap-2">
+      <h1 className="ui-page-title min-w-0 break-words">{p.name}</h1>
+      {!demo && csrf && <ArchiveAction name={p.name} archived={archived} csrf={csrf} onChanged={(_, next) => {
+        setArchived(next);
+        setMessage(next ? "Moved to Archived. Tracking and visibility are unchanged." : "Restored to Active.");
+      }} />}
+    </div>
+    <div className="ui-caption flex flex-wrap items-center gap-x-4 gap-y-1">
+      <RepositoryLink href={p.repo_url} name={p.name} />
+      {archived && <span className="rounded-full bg-card-2 px-2 py-1 font-semibold">Archived</span>}
+      {p.hidden && <span>Hidden from your public profile</span>}
+      <span>First seen {unixDate(p.first_seen)} · Last seen {unixDate(p.last_seen)}</span>
+    </div>
+    {message && <p className="ui-caption" role="status">{message}</p>}
+  </div>;
 }
