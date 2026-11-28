@@ -39,6 +39,12 @@ impl BrowserState {
         }
     }
 
+    pub fn clear(&self) {
+        if let Ok(mut tabs) = self.tabs.lock() {
+            tabs.clear();
+        }
+    }
+
     pub fn current(&self, app: &str) -> Option<Tab> {
         let family = family(app)?;
         let tabs = self.tabs.lock().ok()?;

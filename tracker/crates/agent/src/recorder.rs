@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
@@ -12,14 +13,18 @@ use crate::diag::diag;
 use crate::log::Log;
 use crate::platform::Backends;
 use crate::status::{self, Shared};
+use crate::tracking::Tracking;
 use crate::{now, Msg};
 
 const PRESENT_EVERY: Duration = Duration::from_secs(60);
 const STATUS_EVERY: Duration = Duration::from_secs(10);
+// Reuse the existing signed Pause/Resume event protocol so the server also breaks the active span.
+const INDEFINITE: f64 = 253_402_300_799.0; // UTC 9999-12-31; never used as a timer.
 
 pub struct Recorder {
     log: Log,
     status: Shared,
+    tracking: Arc<Tracking>,
     hooks: bool,
     active: bool,
     next_present: Option<Instant>,
@@ -112,9 +117,11 @@ fn describe(e: &Event) -> String {
 }
 
 impl Recorder {
-    pub fn open(dir: &Path, status: Shared, hooks: bool) -> Result<Recorder> {
+    pub fn open(dir: &Path, status: Shared, hooks: bool, tracking: Arc<Tracking>) -> Result<Recorder> {
         let log = Log::open(&dir.to_path_buf())?;
+        let paused_until = pending_pause(dir).filter(|u| *u != INDEFINITE);
         Ok(Recorder {
+            tracking,
             log,
             status,
             hooks,
@@ -122,7 +129,7 @@ impl Recorder {
             next_present: None,
             tracks_input: false,
             inputs: Vec::new(),
-            paused_until: pending_pause(dir),
+            paused_until,
             held_focus: None,
             today: Today::load(Local::now().date_naive()),
             next_status: Instant::now(),
@@ -145,12 +152,13 @@ impl Recorder {
         status::set(&self.status, |s| {
             s.today_secs = secs;
             s.paused_until = paused_until;
+            s.tracking_off = !self.tracking.active();
         });
         self.next_status = Instant::now() + STATUS_EVERY;
     }
 
     fn paused(&self) -> bool {
-        self.paused_until.is_some()
+        !self.tracking.active() || self.paused_until.is_some()
     }
 
     fn set_backends(&mut self, b: &Backends) {
@@ -158,7 +166,9 @@ impl Recorder {
             s.focus = b.focus;
             s.idle = b.idle;
         });
-        self.write(Event::new(now(), None, Kind::Backends { focus: b.focus.into(), idle: b.idle.into() }));
+        if self.tracking.active() {
+            self.write(Event::new(now(), None, Kind::Backends { focus: b.focus.into(), idle: b.idle.into() }));
+        }
     }
 
     fn start_presence(&mut self) {
@@ -167,7 +177,7 @@ impl Recorder {
 
     fn pause(&mut self, until: f64) {
         let at = now();
-        if until <= at {
+        if until <= at || !self.tracking.active() {
             return;
         }
         self.flush_pending_input(at);
@@ -178,7 +188,7 @@ impl Recorder {
     }
 
     fn resume(&mut self, explicit: bool) {
-        if !self.paused() {
+        if self.paused_until.is_none() || !self.tracking.active() {
             return;
         }
         self.paused_until = None;
@@ -193,8 +203,42 @@ impl Recorder {
         self.publish();
     }
 
+    fn set_tracking(&mut self, enabled: bool) -> bool {
+        let at = now();
+        let was_active = self.tracking.active();
+        if was_active && !enabled {
+            self.flush_pending_input(at);
+        }
+        match self.tracking.set(enabled, at) {
+            Ok(false) => {
+                status::set(&self.status, |s| s.tracking_error = false);
+                return true;
+            }
+            Err(e) => {
+                diag!("parallaxd: could not change tracking: {e}");
+                status::set(&self.status, |s| s.tracking_error = true);
+                return false;
+            }
+            Ok(true) => status::set(&self.status, |s| s.tracking_error = false),
+        }
+        debug_assert_ne!(enabled, was_active);
+        self.inputs.clear();
+        self.held_focus = None;
+        self.paused_until = None;
+        self.log.forget_focus();
+        if enabled {
+            self.write(Event::new(at, None, Kind::Resume {}));
+        } else {
+            self.write(Event::new(at, None, Kind::Pause { until: INDEFINITE }));
+        }
+        self.start_presence();
+        self.publish();
+        true
+    }
+
     fn handle(&mut self, msg: Msg) -> bool {
         match msg {
+            Msg::Event(e) | Msg::Hook(e) if !self.tracking.allows(e.ts) => {}
             Msg::Event(e) | Msg::Hook(e) if self.paused() => {
                 if matches!(e.kind, Kind::Focus { .. }) {
                     self.held_focus = Some(e);
@@ -214,7 +258,7 @@ impl Recorder {
             }
             Msg::InputReady => self.tracks_input = true,
             Msg::Input(t) => {
-                if self.tracks_input && !self.paused() {
+                if self.tracks_input && !self.paused() && self.tracking.allows(t) {
                     self.inputs.retain(|&s| s >= t - INPUT_WINDOW_SECS);
                     self.inputs.push(t);
                 }
@@ -232,13 +276,19 @@ impl Recorder {
                 self.next_present = None;
                 if self.active {
                     self.active = false;
-                    if !self.paused() {
+                    if self.paused_until.is_none() || !self.tracking.active() {
                         self.write(Event::new(now(), None, Kind::Idle {}));
                     }
                 }
             }
             Msg::Pause(until) => self.pause(until),
             Msg::Resume => self.resume(true),
+            Msg::SetTracking(enabled, reply) => {
+                let ok = self.set_tracking(enabled);
+                if let Some(reply) = reply {
+                    let _ = reply.send(ok);
+                }
+            }
             Msg::Quit => {
                 self.flush_pending_input(now());
                 return false;
@@ -289,11 +339,23 @@ impl Recorder {
     }
 
     pub fn run(mut self, backends: Backends, rx: Receiver<Msg>) -> Result<()> {
-        self.write(Event::new(
-            now(),
-            None,
-            Kind::Start { version: env!("CARGO_PKG_VERSION").into(), os: std::env::consts::OS.into() },
-        ));
+        if self.tracking.active() {
+            if pending_pause(self.log.dir()) == Some(INDEFINITE) {
+                // Recovery if On reached disk before its boundary reached the log.
+                let at = self.tracking.last_enabled_at().unwrap_or_else(now);
+                self.write(Event::new(at, None, Kind::Resume {}));
+            }
+            self.write(Event::new(
+                now(),
+                None,
+                Kind::Start { version: env!("CARGO_PKG_VERSION").into(), os: std::env::consts::OS.into() },
+            ));
+        } else if let Some(at) = self.tracking.off_since() {
+            if pending_pause(self.log.dir()) != Some(INDEFINITE) {
+                // Recovery if the preference reached disk immediately before a crash.
+                self.write(Event::new(at, None, Kind::Pause { until: INDEFINITE }));
+            }
+        }
         self.set_backends(&backends);
         loop {
             match rx.recv_timeout(self.next_wake()) {
@@ -379,7 +441,7 @@ mod tests {
 
     fn recorder(name: &str) -> (Recorder, TestDir) {
         let dir = std::env::temp_dir().join(format!("parallax-recorder-{}-{name}", std::process::id()));
-        let mut rec = Recorder::open(&dir, status::shared(), false).unwrap();
+        let mut rec = Recorder::open(&dir, status::shared(), false, Arc::new(Tracking::open(dir.clone()).unwrap())).unwrap();
         rec.today = Today { date: Local::now().date_naive(), events: Vec::new() };
         (rec, TestDir(dir))
     }
@@ -434,6 +496,27 @@ mod tests {
         rec.handle(Msg::Resume);
         rec.write_present(1000.0);
         assert_eq!(last_present_input(&rec).as_deref(), Some("000000000000000"));
+    }
+
+    #[test]
+    fn tracking_off_keeps_history_and_blocks_events_and_timed_resume() {
+        let (mut rec, dir) = recorder("tracking-off");
+        let event = |at, project: &str| Event::new(at, Some(project.into()), Kind::FileSave { count: 1, paths: vec![] });
+        rec.handle(Msg::Event(event(now() - 1.0, "before")));
+        assert!(rec.set_tracking(false));
+        let off = rec.tracking.off_since().unwrap();
+        rec.handle(Msg::Event(event(off, "during")));
+        rec.handle(Msg::Pause(now() + 10.0));
+        rec.handle(Msg::Resume);
+        rec.tick();
+        assert!(rec.status.read().unwrap().tracking_off);
+        assert!(rec.set_tracking(true));
+        // New events resume after a separate control boundary.
+        rec.handle(Msg::Event(event(rec.tracking.last_enabled_at().unwrap() + 1.0, "after")));
+        let all = log_files(&dir.0).iter().flat_map(|p| load_events(p).unwrap()).collect::<Vec<_>>();
+        assert_eq!(all.iter().filter_map(|e| e.project.as_deref()).collect::<Vec<_>>(), ["before", "after"]);
+        assert!(matches!(all[1].kind, Kind::Pause { until: INDEFINITE }));
+        assert!(matches!(all[2].kind, Kind::Resume {}));
     }
 
     #[test]

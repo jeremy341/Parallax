@@ -15,6 +15,7 @@ use serde_json::{Map, Value};
 use crate::exclusions::Excluded;
 use crate::sessions::Sessions;
 use crate::shadow::Shadow;
+use crate::tracking::Tracking;
 use crate::watch::Watch;
 use crate::Msg;
 
@@ -172,7 +173,7 @@ fn claude_dir(harness: &str, kind: &Kind) -> Option<PathBuf> {
 
 /// Also notes the folder each session runs in, and sets off the shadow when an agent finishes a turn, the moment an agent's
 /// WakaTime hook runs wakatime-cli.
-pub fn spawn(tx: Sender<Msg>, watch: Sender<Watch>, state_path: PathBuf, excluded: Arc<Excluded>, sessions: Arc<Sessions>, shadow: Arc<Shadow>) {
+pub fn spawn(tx: Sender<Msg>, watch: Sender<Watch>, state_path: PathBuf, excluded: Arc<Excluded>, sessions: Arc<Sessions>, shadow: Arc<Shadow>, tracking: Arc<Tracking>) {
     thread::spawn(move || {
         let mut srcs = sources::all();
         let saved: Value = fs::read_to_string(&state_path)
@@ -189,6 +190,10 @@ pub fn spawn(tx: Sender<Msg>, watch: Sender<Watch>, state_path: PathBuf, exclude
         let mut saved_at = Instant::now() - SAVE_EVERY;
         let mut sessions_saved = Instant::now();
         loop {
+            if !tracking.active() {
+                thread::sleep(EVERY);
+                continue;
+            }
             let mut state = Map::new();
             let mut reported = false;
             for s in &mut srcs {
@@ -197,7 +202,7 @@ pub fn spawn(tx: Sender<Msg>, watch: Sender<Watch>, state_path: PathBuf, exclude
                 // Read after the poll: anything it found was written before this, so a folder
                 // excluded in the meantime is already on the list.
                 let ex = excluded.current();
-                for f in found {
+                for f in found.into_iter().filter(|f| tracking.allows(f.ts)) {
                     if let (Some(session), Some(cwd)) = (f.kind.session(), f.cwd.as_deref()) {
                         sessions.note(session, cwd);
                     }

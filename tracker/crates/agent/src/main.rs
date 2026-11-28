@@ -22,6 +22,7 @@ mod shadow;
 mod status;
 mod tokens;
 mod tray;
+mod tracking;
 mod update;
 mod upload;
 mod wakatime;
@@ -59,6 +60,7 @@ pub enum Msg {
     Idled,
     Pause(f64),
     Resume,
+    SetTracking(bool, Option<mpsc::SyncSender<bool>>),
     Quit,
     Backends(Backends),
 }
@@ -92,6 +94,8 @@ fn run(replace: Option<u32>, local_only: bool) -> Result<()> {
         let _ = std::env::set_current_dir(&dir);
     }
     let status = status::shared();
+    let tracking = Arc::new(tracking::Tracking::open(dir.clone())?);
+    status::set(&status, |s| s.tracking_off = !tracking.active());
     if !local_only {
         update::begin(&dir);
         if let Some(acct) = account::load(&dir) {
@@ -113,28 +117,28 @@ fn run(replace: Option<u32>, local_only: bool) -> Result<()> {
 
     let (wtx, wrx) = mpsc::channel();
     let (gtx, grx) = mpsc::channel();
-    git::spawn(grx, gtx.clone(), tx.clone(), dir.clone(), excluded.clone());
-    watch::spawn(wrx, wtx.clone(), tx.clone(), dir.clone(), gtx, excluded.clone());
+    git::spawn(grx, gtx.clone(), tx.clone(), dir.clone(), excluded.clone(), tracking.clone());
+    watch::spawn(wrx, wtx.clone(), tx.clone(), dir.clone(), gtx, excluded.clone(), tracking.clone());
     let sessions = Arc::new(Sessions::load(dir.join("sessions.json")));
     let shadow = Arc::new(Shadow::new()?);
     let bound = Arc::new(AtomicBool::new(false));
     let relay = (!local_only).then(|| {
-        logs::spawn(tx.clone(), wtx.clone(), dir.join("sources.json"), excluded.clone(), sessions.clone(), shadow.clone());
+        logs::spawn(tx.clone(), wtx.clone(), dir.join("sources.json"), excluded.clone(), sessions.clone(), shadow.clone(), tracking.clone());
         upload::spawn(dir.clone(), status.clone());
-        tokens::spawn(dir.clone(), excluded.clone());
+        tokens::spawn(dir.clone(), excluded.clone(), tracking.clone());
         update::spawn(dir.clone(), status.clone());
         wakatime::keep(dir.clone(), bound.clone());
-        shadow::spawn(shadow.clone(), dir.clone(), bound.clone(), tx.clone());
+        shadow::spawn(shadow.clone(), dir.clone(), bound.clone(), tx.clone(), tracking.clone());
         Arc::new(relay::spawn(dir.clone()))
     });
     let (ftx, frx) = mpsc::channel();
-    focus::spawn(frx, tx.clone(), wtx, browser.clone(), excluded.clone());
+    focus::spawn(frx, tx.clone(), wtx, browser.clone(), excluded.clone(), tracking.clone());
     let backends = platform::spawn(Sinks { foreground: ftx, events: tx.clone() });
     let waka = api::Wakatime { shadow, sessions, bound };
     api::spawn(api::Ctx::new(paths::API_PORT, dir.clone(), status.clone(), browser, excluded, tx.clone(), relay, waka), paths::API_PORT);
     diag!("parallaxd: started, log dir {}", dir.display());
 
-    let recorder = Recorder::open(&dir, status.clone(), hooks)?;
+    let recorder = Recorder::open(&dir, status.clone(), hooks, tracking.clone())?;
     thread::Builder::new().name("recorder".into()).spawn(move || {
         let code = match recorder.run(backends, rx) {
             Ok(()) => 0,

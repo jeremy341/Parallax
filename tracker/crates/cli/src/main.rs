@@ -19,7 +19,7 @@ use parallax_core::{analyze, find_session_files, parse_file, Options, Report};
 use anyhow::{bail, Context, Result};
 use chrono::Local;
 
-const USAGE: &str = "usage: parallax analyze [--days N] [--json] [--think-secs S] [DIR...]\n       parallax report [--date YYYY-MM-DD] [--rule v1|v3|v4|v5|v6|v7|v8|v9] [--json [--spans [--tune KEY=VALUE]...]]\n       parallax verify [--date YYYY-MM-DD]\n       parallax install [--no-login] [--keep-wakatime] [--server URL]\n       parallax uninstall\n       parallax wakatime [on|off]\n       parallax hackatime\n       parallax exclude [PATH | --list | --remove PATH]\n       parallax login [--server URL]\n       parallax logout\n       parallax status\n       parallax pause [30m|1h|2h|tomorrow]\n       parallax resume\n       parallax update [--check]\n       parallax doctor\n       parallax hook\n       parallax hooks print";
+const USAGE: &str = "usage: parallax analyze [--days N] [--json] [--think-secs S] [DIR...]\n       parallax report [--date YYYY-MM-DD] [--rule v1|v3|v4|v5|v6|v7|v8|v9] [--json [--spans [--tune KEY=VALUE]...]]\n       parallax verify [--date YYYY-MM-DD]\n       parallax install [--no-login] [--keep-wakatime] [--server URL]\n       parallax uninstall\n       parallax wakatime [on|off]\n       parallax hackatime\n       parallax exclude [PATH | --list | --remove PATH]\n       parallax login [--server URL]\n       parallax logout\n       parallax status\n       parallax tracking on|off\n       parallax pause [30m|1h|2h|tomorrow]\n       parallax resume\n       parallax update [--check]\n       parallax doctor\n       parallax hook\n       parallax hooks print";
 
 struct Args {
     opts: Options,
@@ -95,6 +95,11 @@ fn print_text(r: &Report, days: usize) {
     }
 }
 
+fn hook_tracking_on() -> bool {
+    parallax_core::tracking::TrackingState::load(&parallax_core::paths::data_dir())
+        .is_ok_and(|s| s.off_since().is_none())
+}
+
 fn run() -> Result<ExitCode> {
     let raw: Vec<String> = std::env::args().skip(1).collect();
     match raw.first().map(String::as_str) {
@@ -103,6 +108,9 @@ fn run() -> Result<ExitCode> {
             return Ok(ExitCode::SUCCESS);
         }
         Some("amp-event") => {
+            if !hook_tracking_on() {
+                return Ok(ExitCode::SUCCESS);
+            }
             let mut message = String::new();
             let _ = std::io::Read::read_to_string(&mut std::io::Read::take(std::io::stdin(), 16 * 1024 * 1024), &mut message);
             parallax_core::sources::amp::record(&message);
@@ -110,7 +118,9 @@ fn run() -> Result<ExitCode> {
         }
         #[cfg(unix)]
         Some("hook") => {
-            hook::run();
+            if hook_tracking_on() {
+                hook::run();
+            }
             return Ok(ExitCode::SUCCESS);
         }
         #[cfg(unix)]
@@ -153,6 +163,10 @@ fn run() -> Result<ExitCode> {
         }
         Some("status") => {
             daemon::print_status()?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        Some("tracking") => {
+            daemon::tracking(&raw[1..])?;
             return Ok(ExitCode::SUCCESS);
         }
         Some("pause") => {

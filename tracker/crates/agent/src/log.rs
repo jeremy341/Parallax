@@ -53,6 +53,14 @@ impl Log {
         Ok(Log { dir: dir.clone(), open: None, last_hash, last_focus: None, newest })
     }
 
+    pub fn dir(&self) -> &std::path::Path {
+        &self.dir
+    }
+
+    pub fn forget_focus(&mut self) {
+        self.last_focus = None;
+    }
+
     pub fn append(&mut self, e: Event) -> Result<Event> {
         if let Some(hash) = take_reanchor(&self.dir) {
             self.last_hash = hash;

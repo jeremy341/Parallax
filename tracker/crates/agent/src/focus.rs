@@ -9,6 +9,7 @@ use crate::browser::BrowserState;
 use crate::classify::{agent_app, is_opencode_desktop, runs_children};
 use crate::exclusions::Excluded;
 use crate::platform::{self, Foreground};
+use crate::tracking::Tracking;
 use crate::watch::Watch;
 use crate::{now, Msg};
 
@@ -17,14 +18,15 @@ const RECHECK: Duration = Duration::from_secs(15);
 // and OpenCode desktop changes project when another tab opens.
 const RECHECK_HOST: Duration = Duration::from_secs(3);
 
-pub fn spawn(reports: Receiver<Option<Foreground>>, events: Sender<Msg>, watch: Sender<Watch>, browser: Arc<BrowserState>, excluded: Arc<Excluded>) {
-    thread::spawn(move || run(&reports, &events, &watch, &browser, &excluded));
+pub fn spawn(reports: Receiver<Option<Foreground>>, events: Sender<Msg>, watch: Sender<Watch>, browser: Arc<BrowserState>, excluded: Arc<Excluded>, tracking: Arc<Tracking>) {
+    thread::spawn(move || run(&reports, &events, &watch, &browser, &excluded, &tracking));
 }
 
-fn run(reports: &Receiver<Option<Foreground>>, events: &Sender<Msg>, watch: &Sender<Watch>, browser: &BrowserState, excluded: &Excluded) {
+fn run(reports: &Receiver<Option<Foreground>>, events: &Sender<Msg>, watch: &Sender<Watch>, browser: &BrowserState, excluded: &Excluded, tracking: &Tracking) {
     let mut current: Option<Foreground> = None;
     let mut last: Option<(Class, Option<String>, Option<App>)> = None;
     let mut recheck = RECHECK;
+    let mut epoch = tracking.epoch();
     loop {
         match reports.recv_timeout(recheck) {
             Ok(report) => {
@@ -35,6 +37,16 @@ fn run(reports: &Receiver<Option<Foreground>>, events: &Sender<Msg>, watch: &Sen
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
+        }
+        let next_epoch = tracking.epoch();
+        if next_epoch != epoch {
+            last = None; // Send fresh focus even if the foreground application did not change.
+            browser.clear();
+            epoch = next_epoch;
+        }
+        if !tracking.active() {
+            recheck = RECHECK_HOST;
+            continue;
         }
         recheck = RECHECK;
         let state = match &current {

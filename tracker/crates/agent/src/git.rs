@@ -1009,10 +1009,14 @@ fn plain(p: PathBuf) -> PathBuf {
     p
 }
 
-pub fn spawn(rx: Receiver<Cmd>, tx_self: Sender<Cmd>, out: Sender<Msg>, dir: PathBuf, excluded: Arc<Excluded>) {
+pub fn spawn(rx: Receiver<Cmd>, tx_self: Sender<Cmd>, out: Sender<Msg>, dir: PathBuf, excluded: Arc<Excluded>, tracking: Arc<crate::tracking::Tracking>) {
     let _ = thread::Builder::new().name("git".into()).spawn(move || {
         let mut engine = Engine::new(Git::default(), dir.join(STATE_FILE), excluded);
+        let gate = tracking.clone();
         let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+            if !gate.active() {
+                return;
+            }
             if let Ok(ev) = res {
                 if !matches!(ev.kind, EventKind::Access(_)) {
                     let _ = tx_self.send(Cmd::Fs(ev.paths));
@@ -1030,9 +1034,29 @@ pub fn spawn(rx: Receiver<Cmd>, tx_self: Sender<Cmd>, out: Sender<Msg>, dir: Pat
                 }
             }
         };
-        watch(engine.restore(Instant::now(), now()), &mut watcher);
+        let mut restored = false;
+        let mut epoch = tracking.epoch();
         loop {
-            match rx.recv_timeout(TICK) {
+            let cmd = rx.recv_timeout(TICK);
+            if matches!(cmd, Err(RecvTimeoutError::Disconnected)) {
+                return;
+            }
+            let next_epoch = tracking.epoch();
+            if next_epoch != epoch {
+                // A paused interval must not be reported as a newly observed worktree diff.
+                for repo in engine.repos.values_mut() {
+                    repo.diff_pending = false;
+                }
+                epoch = next_epoch;
+            }
+            if !tracking.active() {
+                continue;
+            }
+            if !restored {
+                watch(engine.restore(Instant::now(), now()), &mut watcher);
+                restored = true;
+            }
+            match cmd {
                 Ok(Cmd::Root(root, id)) => watch(engine.register(plain(root), id, Instant::now(), now()), &mut watcher),
                 Ok(Cmd::Activity(root)) => engine.activity(&plain(root)),
                 Ok(Cmd::Fs(paths)) => engine.touched(&paths, Instant::now()),
@@ -1040,7 +1064,14 @@ pub fn spawn(rx: Receiver<Cmd>, tx_self: Sender<Cmd>, out: Sender<Msg>, dir: Pat
                 Err(RecvTimeoutError::Disconnected) => return,
             }
             for e in engine.tick(Instant::now(), now()) {
-                let _ = out.send(Msg::Event(e));
+                if let Kind::Commit { committed: Some(at), .. } = &e.kind {
+                    if !tracking.allows_second(*at) {
+                        continue;
+                    }
+                }
+                if tracking.epoch() == epoch && tracking.allows(e.ts) {
+                    let _ = out.send(Msg::Event(e));
+                }
             }
             for path in std::mem::take(&mut engine.unwatch) {
                 if let Some(w) = watcher.as_mut() {

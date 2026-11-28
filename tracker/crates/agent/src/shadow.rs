@@ -101,7 +101,7 @@ struct LastRun<'a> {
     error: Option<String>,
 }
 
-pub fn spawn(shadow: Arc<Shadow>, data: PathBuf, bound: Arc<AtomicBool>, tx: Sender<Msg>) {
+pub fn spawn(shadow: Arc<Shadow>, data: PathBuf, bound: Arc<AtomicBool>, tx: Sender<Msg>, tracking: Arc<crate::tracking::Tracking>) {
     let _ = thread::Builder::new().name("hackatime-ai".into()).spawn(move || {
         // Long enough for the API to be listening, so the first setup recorded says where heartbeats really go.
         thread::sleep(Duration::from_secs(5));
@@ -112,6 +112,10 @@ pub fn spawn(shadow: Arc<Shadow>, data: PathBuf, bound: Arc<AtomicBool>, tx: Sen
         let mut cli = None;
         let (mut install_at, mut install_failures) = (Instant::now(), 0);
         loop {
+            if !tracking.active() {
+                thread::sleep(SETTLE);
+                continue;
+            }
             // In this thread, so a newer wakatime-cli never goes in while the shadow is running the old one.
             if Instant::now() >= install_at {
                 match wakatime_cli::install_shadow_in(&dir) {
@@ -142,7 +146,7 @@ pub fn spawn(shadow: Arc<Shadow>, data: PathBuf, bound: Arc<AtomicBool>, tx: Sen
                 setup = Some((seen, Instant::now()));
             }
             let runs = shadow.wait(SETUP_EVERY);
-            if runs.is_empty() || !bound.load(Ordering::Relaxed) {
+            if runs.is_empty() || !tracking.active() || !bound.load(Ordering::Relaxed) {
                 continue;
             }
             let Some(cli) = cli.as_deref() else {

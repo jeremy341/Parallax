@@ -16,6 +16,7 @@ pub mod project;
 pub mod shape;
 pub mod struggle;
 pub mod sources;
+pub mod tracking;
 pub mod tokens;
 pub mod update;
 pub mod upload;

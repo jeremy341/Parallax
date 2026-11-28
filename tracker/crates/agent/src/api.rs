@@ -228,7 +228,7 @@ fn handle_request(ctx: &Ctx, mut request: Request) {
             let mut body = Vec::new();
             let limit = route.max_body();
             let read = match route {
-                Route::Tab | Route::Pause | Route::Resume | Route::Heartbeats | Route::Shadow => {
+                Route::Tab | Route::Pause | Route::Resume | Route::Tracking | Route::Heartbeats | Route::Shadow => {
                     request.as_reader().take(limit as u64 + 1).read_to_end(&mut body).map(|_| ())
                 }
                 _ => Ok(()),
@@ -265,6 +265,7 @@ enum Route {
     Tab,
     Pause,
     Resume,
+    Tracking,
     Heartbeats,
     Shadow,
     Today,
@@ -356,12 +357,13 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
         "/v1/browser/tab" => (Route::Tab, "POST"),
         "/v1/pause" => (Route::Pause, "POST"),
         "/v1/resume" => (Route::Resume, "POST"),
+        "/v1/tracking" => (Route::Tracking, "POST"),
         "/wakatime/v1/users/current/heartbeats" | "/wakatime/v1/users/current/heartbeats.bulk" => (Route::Heartbeats, "POST"),
         "/wakatime/v1/users/current/statusbar/today" => (Route::Today, "GET"),
         "/shadow/v1/users/current/heartbeats" | "/shadow/v1/users/current/heartbeats.bulk" => (Route::Shadow, "POST"),
         _ => return Err(fail(404, "not found")),
     };
-    if ctx.local_only && (req.origin.is_some() || !matches!(route, Route::Status | Route::Pause | Route::Resume)) {
+    if ctx.local_only && (req.origin.is_some() || !matches!(route, Route::Status | Route::Pause | Route::Resume | Route::Tracking)) {
         return Err(Resp::error(404, "not found in local mode"));
     }
     if req.method == "OPTIONS" {
@@ -377,7 +379,7 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
     }
     match route {
         Route::Tab if ext.is_none() => return Err(fail(403, "extension origin required")),
-        Route::Pause | Route::Resume if req.origin.is_some() || req.client != Some("cli") => {
+        Route::Pause | Route::Resume | Route::Tracking if req.origin.is_some() || req.client != Some("cli") => {
             return Err(fail(403, "this call is for the parallax CLI"));
         }
         Route::Heartbeats | Route::Today | Route::Shadow if req.origin.is_some() => return Err(fail(403, "this call is for WakaTime plugins")),
@@ -418,6 +420,7 @@ fn dispatch(ctx: &Ctx, req: &Req, route: Route, body: &[u8]) -> Resp {
         Route::Tab => tab(ctx, body),
         Route::Pause => pause(ctx, body),
         Route::Resume => resume(ctx, body),
+        Route::Tracking => set_tracking(ctx, body),
         Route::Heartbeats => heartbeats(ctx, body, req, Via::Relay),
         Route::Shadow => heartbeats(ctx, body, req, Via::Shadow),
         Route::Today => Resp::json(200, &wakatime::today(ctx.status.read().map(|s| s.today_secs).unwrap_or(0.0))),
@@ -495,6 +498,9 @@ fn tab(ctx: &Ctx, body: &[u8]) -> Resp {
         Ok(r) => r,
         Err(resp) => return resp,
     };
+    if tracking_off(ctx) {
+        return Resp::json(200, &serde_json::json!({}));
+    }
     let tab = match resolve(ctx, &report) {
         Ok(t) => t,
         Err(message) => return Resp::error(400, message),
@@ -524,7 +530,14 @@ struct PauseReq {
     until: Option<String>,
 }
 
+fn tracking_off(ctx: &Ctx) -> bool {
+    ctx.status.read().map_or(true, |s| s.tracking_off)
+}
+
 fn pause(ctx: &Ctx, body: &[u8]) -> Resp {
+    if tracking_off(ctx) {
+        return Resp::error(409, "tracking is off; run parallax tracking on first");
+    }
     let req: PauseReq = match parse(body) {
         Ok(r) => r,
         Err(resp) => return resp,
@@ -547,6 +560,9 @@ fn pause(ctx: &Ctx, body: &[u8]) -> Resp {
 }
 
 fn resume(ctx: &Ctx, body: &[u8]) -> Resp {
+    if tracking_off(ctx) {
+        return Resp::error(409, "tracking is off; run parallax tracking on first");
+    }
     if !body.is_empty() && !matches!(serde_json::from_slice::<serde_json::Value>(body), Ok(v) if v.as_object().is_some_and(|o| o.is_empty())) {
         return Resp::error(400, "resume takes no fields");
     }
@@ -557,6 +573,28 @@ fn resume(ctx: &Ctx, body: &[u8]) -> Resp {
     Resp::json(200, &serde_json::json!({}))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TrackingReq {
+    enabled: bool,
+}
+
+fn set_tracking(ctx: &Ctx, body: &[u8]) -> Resp {
+    let req: TrackingReq = match parse(body) {
+        Ok(req) => req,
+        Err(resp) => return resp,
+    };
+    let (reply, done) = std::sync::mpsc::sync_channel(1);
+    if ctx.msgs.send(Msg::SetTracking(req.enabled, Some(reply))).is_err() {
+        return Resp::error(503, "recorder is not running");
+    }
+    match done.recv_timeout(Duration::from_secs(2)) {
+        Ok(true) => Resp::json(200, &serde_json::json!({ "enabled": req.enabled })),
+        Ok(false) => Resp::error(500, "could not save the tracking setting; it was not changed"),
+        Err(_) => Resp::error(503, "recorder did not confirm; check parallax status"),
+    }
+}
+
 /// Answered even while tracking is paused and the recorder drops them: a plugin keeps heartbeats it got no
 /// answer for and sends them again later. Relayed ones are passed on, and wakatime-cli just ran, so the shadow
 /// runs too.
@@ -565,17 +603,23 @@ fn heartbeats(ctx: &Ctx, body: &[u8], req: &Req, via: Via) -> Resp {
         Ok(v) => v,
         Err(resp) => return resp,
     };
-    let session = |s: &str| ctx.sessions.cwd(s);
-    let (events, responses) = wakatime::heartbeats(&beats, req.user_agent, via, project_of, session, &ctx.excluded.current());
-    for e in events {
-        if ctx.msgs.send(Msg::Event(e)).is_err() {
-            return Resp::error(503, "recorder is not running");
+    let on = !tracking_off(ctx);
+    let session = |s: &str| if on { ctx.sessions.cwd(s) } else { None };
+    let project = |p: &std::path::Path| if on { project_of(p) } else { None };
+    let (events, responses) = wakatime::heartbeats(&beats, req.user_agent, via, project, session, &ctx.excluded.current());
+    if on {
+        for e in events {
+            if ctx.msgs.send(Msg::Event(e)).is_err() {
+                return Resp::error(503, "recorder is not running");
+            }
         }
     }
     if via == Via::Shadow {
         return Resp::json(202, &serde_json::json!({ "responses": responses }));
     }
-    ctx.shadow.nudge(None);
+    if on {
+        ctx.shadow.nudge(None);
+    }
     let path = req.path.split('?').next().unwrap_or_default();
     (ctx.pass_on)(Entry {
         bulk: path.ends_with(".bulk"),
@@ -674,6 +718,64 @@ mod tests {
 
     fn post<'a>(path: &'a str, origin: Option<&'a str>, client: Option<&'a str>) -> Req<'a> {
         Req { origin, client, content_type: Some("application/json"), ..req("POST", path) }
+    }
+
+    #[test]
+    fn tracking_toggle_is_cli_only_and_requires_the_recorder_to_confirm() {
+        let (ctx, rx) = ctx();
+        let body = br#"{"enabled":false}"#;
+        for call in [
+            post("/v1/tracking", None, None),
+            post("/v1/tracking", Some(EXT), Some("cli")),
+            post("/v1/tracking", Some("https://web.example"), Some("cli")),
+        ] {
+            assert_eq!(handle(&ctx, &call, body).status, 403);
+        }
+        let cli = post("/v1/tracking", None, Some("cli"));
+        assert_eq!(handle(&ctx, &cli, br#"{"enabled":"off"}"#).status, 400);
+        assert_eq!(handle(&ctx, &cli, br#"{"enabled":false,"ignored":true}"#).status, 400);
+        let store = ctx.status.clone();
+        let recorder = thread::spawn(move || {
+            let Msg::SetTracking(false, Some(reply)) = rx.recv().unwrap() else { panic!("expected Off") };
+            status::set(&store, |s| s.tracking_off = true);
+            reply.send(true).unwrap();
+            let Msg::SetTracking(true, Some(reply)) = rx.recv().unwrap() else { panic!("expected On") };
+            reply.send(false).unwrap();
+        });
+        assert_eq!(json_of(&handle(&ctx, &cli, body))["enabled"], false);
+        assert_eq!(json_of(&handle(&ctx, &req("GET", "/v1/status"), b""))["tracking_off"], true);
+        assert_eq!(handle(&ctx, &post("/v1/resume", None, Some("cli")), b"{}").status, 409);
+        assert_eq!(handle(&ctx, &cli, br#"{"enabled":true}"#).status, 500);
+        recorder.join().unwrap();
+    }
+
+    #[test]
+    fn turning_parallax_off_still_passes_editor_requests_on_unchanged() {
+        let (mut ctx, rx) = ctx();
+        let (pass, upstream) = mpsc::channel();
+        Arc::get_mut(&mut ctx).unwrap().pass_on = Box::new(move |entry| pass.send(entry).unwrap());
+        status::set(&ctx.status, |s| s.tracking_off = true);
+        let authorization = format!("Bearer {KEY}");
+        let path = "/wakatime/v1/users/current/heartbeats.bulk";
+        let r = Req {
+            authorization: Some(&authorization),
+            user_agent: Some("wakatime fixture"),
+            machine_name: Some("fixture"),
+            timezone: Some("UTC"),
+            ..post(path, None, None)
+        };
+        let body = br#"[{"time":1730000000,"entity":"/fixture/editor.rs","type":"file"}]"#;
+        let resp = handle(&ctx, &r, body);
+        assert_eq!(resp.status, 202);
+        assert_eq!(json_of(&resp)["responses"][0][1], 201);
+        let forwarded = upstream.try_recv().unwrap();
+        assert!(forwarded.bulk);
+        assert_eq!(forwarded.body, body);
+        assert_eq!(forwarded.user_agent.as_deref(), Some("wakatime fixture"));
+        assert_eq!(forwarded.machine_name.as_deref(), Some("fixture"));
+        assert_eq!(forwarded.timezone.as_deref(), Some("UTC"));
+        assert!(rx.try_recv().is_err(), "no Parallax copy while Off");
+        assert!(!ctx.shadow.nudged(), "no Parallax shadow scan while Off");
     }
 
     #[test]

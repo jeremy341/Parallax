@@ -69,6 +69,7 @@ impl Controller {
                 None => diag!("parallaxd: could not work out when to end the pause"),
             },
             Action::Resume => self.send(Msg::Resume),
+            Action::Tracking(enabled) => self.send(Msg::SetTracking(enabled, None)),
             Action::Quit => self.send(Msg::Quit),
         }
     }

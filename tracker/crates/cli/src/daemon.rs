@@ -51,6 +51,8 @@ struct Live {
     #[serde(default)]
     today_secs: f64,
     paused_until: Option<f64>,
+    #[serde(default)]
+    tracking_off: bool,
     extension_seen_secs_ago: Option<u64>,
     upload_error: Option<String>,
     update: Option<String>,
@@ -97,10 +99,14 @@ pub fn print_status() -> Result<()> {
         Some(s) => {
             println!("parallaxd  running {}", s.version);
             println!("today    {} of focus time", focus_time(s.today_secs));
-            if let Some(until) = s.paused_until {
+            if s.tracking_off {
+                println!("tracking off on this computer");
+            } else if let Some(until) = s.paused_until {
                 println!("paused   until {}", clock(until));
             }
-            println!("watching focus {}, presence {}", s.focus, s.idle);
+            if !s.tracking_off {
+                println!("watching focus {}, presence {}", s.focus, s.idle);
+            }
             if s.local_only {
                 println!("mode     local");
                 return Ok(());
@@ -118,6 +124,9 @@ pub fn print_status() -> Result<()> {
         }
         None => {
             println!("parallaxd  not running");
+            if parallax_core::tracking::TrackingState::load(&paths::data_dir()).is_ok_and(|s| s.off_since().is_some()) {
+                println!("tracking off on this computer");
+            }
             println!("today    {} of focus time (from the local log)", focus_time(offline_today_secs()));
         }
     }
@@ -137,6 +146,22 @@ fn parse_duration(arg: &str) -> Result<Value> {
         _ => return Err(bad()),
     };
     Ok(json!({ "minutes": minutes }))
+}
+
+pub fn tracking(args: &[String]) -> Result<()> {
+    let enabled = match args {
+        [state] if state == "on" => true,
+        [state] if state == "off" => false,
+        _ => bail!("usage: parallax tracking on|off"),
+    };
+    let reply = checked(post("/v1/tracking", &json!({ "enabled": enabled }))?)?;
+    anyhow::ensure!(reply["enabled"].as_bool() == Some(enabled), "the daemon did not confirm the change");
+    if enabled {
+        println!("Parallax tracking is on for this computer");
+    } else {
+        println!("Parallax tracking is off for this computer until you turn it back on");
+    }
+    Ok(())
 }
 
 pub fn pause(args: &[String]) -> Result<()> {

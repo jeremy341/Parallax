@@ -9,6 +9,7 @@ pub enum Action {
     SignIn,
     Pause(Pause),
     Resume,
+    Tracking(bool),
     Extension,
     Quit,
 }
@@ -23,6 +24,8 @@ impl Action {
             Action::Pause(Pause::Hour) => "pause-1h",
             Action::Pause(Pause::Tomorrow) => "pause-tomorrow",
             Action::Resume => "resume",
+            Action::Tracking(true) => "tracking-on",
+            Action::Tracking(false) => "tracking-off",
             Action::Extension => "extension",
             Action::Quit => "quit",
         }
@@ -36,6 +39,8 @@ impl Action {
             "pause-1h" => Action::Pause(Pause::Hour),
             "pause-tomorrow" => Action::Pause(Pause::Tomorrow),
             "resume" => Action::Resume,
+            "tracking-on" => Action::Tracking(true),
+            "tracking-off" => Action::Tracking(false),
             "extension" => Action::Extension,
             "quit" => Action::Quit,
             _ => return None,
@@ -55,11 +60,15 @@ pub fn menu_model(s: &Status, now: f64) -> Vec<Item> {
 }
 
 pub fn tooltip(s: &Status) -> String {
-    format!("Parallax: {} today", duration(s.today_secs))
+    if s.tracking_off {
+        "Parallax: tracking off".into()
+    } else {
+        format!("Parallax: {} today", duration(s.today_secs))
+    }
 }
 
 pub fn is_paused(s: &Status, now: f64) -> bool {
-    s.paused_until.is_some_and(|u| u > now)
+    s.tracking_off || s.paused_until.is_some_and(|u| u > now)
 }
 
 fn model_in<Tz: TimeZone>(s: &Status, now: f64, tz: &Tz) -> Vec<Item> {
@@ -76,11 +85,19 @@ fn model_in<Tz: TimeZone>(s: &Status, now: f64, tz: &Tz) -> Vec<Item> {
         }
         items.push(Item::Separator);
     }
-    items.push(Item::Entry(Action::Pause(Pause::HalfHour), "Pause for 30 minutes".into()));
-    items.push(Item::Entry(Action::Pause(Pause::Hour), "Pause for 1 hour".into()));
-    items.push(Item::Entry(Action::Pause(Pause::Tomorrow), "Pause until tomorrow".into()));
-    if paused {
-        items.push(Item::Entry(Action::Resume, "Resume tracking".into()));
+    if s.tracking_error {
+        items.push(Item::Label("Couldn't save the tracking setting".into()));
+    }
+    if s.tracking_off {
+        items.push(Item::Entry(Action::Tracking(true), "Turn tracking on".into()));
+    } else {
+        items.push(Item::Entry(Action::Tracking(false), "Turn tracking off".into()));
+        items.push(Item::Entry(Action::Pause(Pause::HalfHour), "Pause for 30 minutes".into()));
+        items.push(Item::Entry(Action::Pause(Pause::Hour), "Pause for 1 hour".into()));
+        items.push(Item::Entry(Action::Pause(Pause::Tomorrow), "Pause until tomorrow".into()));
+        if paused {
+            items.push(Item::Entry(Action::Resume, "Resume tracking".into()));
+        }
     }
     items.push(Item::Separator);
     if !s.local_only {
@@ -92,6 +109,9 @@ fn model_in<Tz: TimeZone>(s: &Status, now: f64, tz: &Tz) -> Vec<Item> {
 }
 
 fn status_line<Tz: TimeZone>(s: &Status, now: f64, tz: &Tz) -> String {
+    if s.tracking_off {
+        return "Tracking off".into();
+    }
     if let Signin::Waiting { code } = &s.signin {
         return format!("Signing in… enter code {code}");
     }
@@ -187,6 +207,7 @@ mod tests {
                 "Today: 2 h 14 m",
                 "Tracking",
                 "Open dashboard",
+                "Turn tracking off",
                 "Pause for 30 minutes",
                 "Pause for 1 hour",
                 "Pause until tomorrow",
@@ -292,11 +313,24 @@ mod tests {
     }
 
     #[test]
+    fn off_is_distinct_from_a_timed_pause_and_can_be_turned_on() {
+        let s = Status { tracking_off: true, ..signed_in() };
+        let items = model(&s);
+        assert!(is_paused(&s, NOW));
+        assert_eq!(labels(&items)[1], "Tracking off");
+        assert_eq!(tooltip(&s), "Parallax: tracking off");
+        assert!(has(&items, Action::Tracking(true)));
+        assert!(!has(&items, Action::Resume));
+        assert!(!has(&items, Action::Pause(Pause::Hour)));
+        assert_eq!(Action::from_id(Action::Tracking(true).id()), Some(Action::Tracking(true)));
+    }
+
+    #[test]
     fn action_ids_round_trip() {
         let mut items = model(&Status { paused_until: Some(NOW + 60.0), ..Status::default() });
         items.extend(model(&signed_in()));
         let actions: Vec<_> = items.iter().filter_map(|i| if let Item::Entry(a, _) = i { Some(*a) } else { None }).collect();
-        assert_eq!(actions.len(), 14);
+        assert_eq!(actions.len(), 16);
         for a in actions {
             assert_eq!(Action::from_id(a.id()), Some(a));
         }

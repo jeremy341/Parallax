@@ -16,6 +16,7 @@ use crate::diag::diag;
 use crate::exclusions::Excluded;
 use crate::git;
 use crate::project_ids::ProjectIds;
+use crate::tracking::Tracking;
 use crate::{now, Msg};
 
 const IGNORED_DIRS: &[&str] = &[".git", "target", "node_modules", ".venv", "venv", "site-packages", "__pycache__", ".next"];
@@ -26,7 +27,7 @@ const JUST_WRITTEN: Duration = Duration::from_secs(10);
 
 pub enum Watch {
     Root(PathBuf, String),
-    Fs(notify::Event),
+    Fs(notify::Event, u64),
 }
 
 fn ignored(path: &Path) -> bool {
@@ -411,11 +412,16 @@ pub fn spawn(
     own_dir: PathBuf,
     git: Sender<git::Cmd>,
     excluded: Arc<Excluded>,
+    tracking: Arc<Tracking>,
 ) {
     thread::spawn(move || {
+        let gate = tracking.clone();
         let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+            let epoch = gate.epoch();
             if let Ok(ev) = res {
-                let _ = tx_self.send(Watch::Fs(ev));
+                if gate.active() {
+                    let _ = tx_self.send(Watch::Fs(ev, epoch));
+                }
             }
         });
         let Ok(watcher) = watcher else {
@@ -429,8 +435,21 @@ pub fn spawn(
         let mut pending: HashMap<PathBuf, (String, Saves)> = HashMap::new();
         let mut first: Option<Instant> = None;
         let mut last = Instant::now();
+        let mut epoch = tracking.epoch();
         loop {
             let msg = rx.recv_timeout(Duration::from_millis(500));
+            if matches!(msg, Err(RecvTimeoutError::Disconnected)) {
+                return;
+            }
+            let next_epoch = tracking.epoch();
+            if next_epoch != epoch {
+                pending.clear();
+                first = None;
+                epoch = next_epoch;
+            }
+            if !tracking.active() {
+                continue;
+            }
             let latest = excluded.current();
             if !Arc::ptr_eq(&latest, &ex) {
                 ex = latest;
@@ -446,7 +465,8 @@ pub fn spawn(
                         st.add_root(root, id, &ex, &mut ids, &out, &git);
                     }
                 }
-                Ok(Watch::Fs(ev)) => {
+                Ok(Watch::Fs(_, at)) if at != epoch => continue,
+                Ok(Watch::Fs(ev, _)) => {
                     let counts = matches!(
                         ev.kind,
                         EventKind::Create(_)
@@ -485,8 +505,10 @@ pub fn spawn(
             if due {
                 for (root, (id, saves)) in pending.drain() {
                     if let Some(kind) = saves.kind(&root) {
-                        let _ = out.send(Msg::Event(Event::new(now(), Some(id), kind)));
-                        let _ = git.send(git::Cmd::Activity(root));
+                        if tracking.epoch() == epoch && tracking.active() {
+                            let _ = out.send(Msg::Event(Event::new(now(), Some(id), kind)));
+                            let _ = git.send(git::Cmd::Activity(root));
+                        }
                     }
                 }
                 first = None;

@@ -19,6 +19,8 @@ pub struct Status {
     pub idle: &'static str,
     pub today_secs: f64,
     pub paused_until: Option<f64>,
+    pub tracking_off: bool,
+    pub tracking_error: bool,
     pub username: Option<String>,
     pub server: Option<String>,
     pub last_upload: Option<f64>,

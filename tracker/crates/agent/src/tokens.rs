@@ -178,6 +178,7 @@ fn who(acct: &Account) -> String {
 type Make = Box<dyn Fn() -> Vec<Box<dyn Reader>> + Send>;
 
 struct Tokens {
+    tracking: Option<Arc<crate::tracking::Tracking>>,
     dir: PathBuf,
     excluded: Arc<Excluded>,
     make: Make,
@@ -196,7 +197,7 @@ impl Tokens {
             Some(s) => (Some(s.account), s.hours.iter().map(|r| (r.key(), r.counts())).collect()),
             None => (None, HashMap::new()),
         };
-        Tokens { dir, excluded, make, readers: None, totals: Totals::default(), sent, sent_for, projects: Lookups::new() }
+        Tokens { tracking: None, dir, excluded, make, readers: None, totals: Totals::default(), sent, sent_for, projects: Lookups::new() }
     }
 
     fn save(&mut self, now: f64) {
@@ -243,6 +244,9 @@ impl Tokens {
         // Read after the readers, so a folder excluded while they ran is on the list.
         let ex = self.excluded.current();
         for u in uses.into_iter().filter(|u| u.ts >= since) {
+            if self.tracking.as_ref().is_some_and(|tracking| !tracking.allows(u.ts)) {
+                continue;
+            }
             let Some(project) = self.project(&ex, u.cwd.as_deref()) else { continue };
             let key = Key {
                 hour: (u.ts as i64).div_euclid(3600) * 3600,
@@ -313,19 +317,23 @@ fn answer(req: RequestBuilder) -> Result<bool, Fail> {
 }
 
 /// Counts the harnesses logged for each reply, sent by the hour to the server while the person has token stats on.
-pub fn spawn(dir: PathBuf, excluded: Arc<Excluded>) {
+pub fn spawn(dir: PathBuf, excluded: Arc<Excluded>, tracking: Arc<crate::tracking::Tracking>) {
     thread::spawn(move || {
         let client = match Client::builder().timeout(Duration::from_secs(30)).user_agent(concat!("parallaxd/", env!("CARGO_PKG_VERSION"))).build() {
             Ok(c) => c,
             Err(e) => return diag!("parallaxd: token stats disabled: {e}"),
         };
         let mut state = Tokens::new(dir.clone(), excluded, Box::new(tokens::all));
+        state.tracking = Some(tracking.clone());
         let mut halted: Option<Account> = None;
         let mut told: Option<String> = None;
         let mut wait = FIRST;
         loop {
             thread::sleep(wait);
             wait = EVERY;
+            if !tracking.active() {
+                continue;
+            }
             let Some(acct) = account::load(&dir) else { continue };
             if halted.as_ref() == Some(&acct) {
                 continue;
