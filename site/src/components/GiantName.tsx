@@ -1,51 +1,85 @@
-import { useEffect, useState, type CSSProperties, type PointerEvent } from "react";
+import { useId, useRef, type PointerEvent } from "react";
 import Logo from "./Logo";
 
-const layer =
-  "font-sans text-[112px] font-extrabold tracking-[-.045em] transition-[transform,opacity] duration-[450ms] ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none";
+const timeline = [
+  { y: 9, color: "var(--magenta)", spans: [[-6, 52], [51, 106], [168, 45], [227, 90], [339, 61], [412, 88]] },
+  { y: 26, color: "var(--counted)", spans: [[12, 73], [104, 33], [145, 86], [257, 55], [323, 82], [434, 60]] },
+  { y: 43, color: "var(--cyan)", spans: [[-5, 40], [44, 41], [95, 99], [213, 49], [278, 87], [380, 43], [433, 71]] },
+  { y: 60, color: "var(--magenta)", spans: [[4, 89], [111, 100], [225, 35], [274, 49], [338, 98], [453, 48]] },
+  { y: 77, color: "var(--counted)", spans: [[-4, 47], [60, 57], [131, 35], [186, 92], [292, 51], [360, 34], [408, 99]] },
+];
 
-// The name as large as the page is wide, split into the two views. It snaps together when the pointer reaches
-// its middle, or on a click or tap. Under reduced motion it is shown lined up.
 export default function GiantName() {
-  const [p, setP] = useState(1); // how far apart the two views sit, -1 to 1
-  const [aligned, setAligned] = useState(false);
-  const [follows, setFollows] = useState(false);
+  const id = useId();
+  const points = useRef<DOMPoint[]>([]);
+  const trail = useRef<SVGPolylineElement>(null);
+  const tip = useRef<SVGCircleElement>(null);
 
-  useEffect(() => {
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    setFollows(!still && window.matchMedia("(hover: hover) and (pointer: fine)").matches);
-  }, []);
+  const move = (event: PointerEvent<SVGSVGElement>) => {
+    if (event.pointerType === "touch" || !window.matchMedia("(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)").matches) return;
 
-  const move = (e: PointerEvent<HTMLDivElement>) => {
-    if (!follows) return;
-    const box = e.currentTarget.getBoundingClientRect();
-    const next = Math.max(-1, Math.min(1, ((e.clientX - box.left) / box.width - 0.5) * 2));
-    setP(next);
-    setAligned(Math.abs(next) < 0.16);
+    const svg = event.currentTarget;
+    const screen = svg.getScreenCTM();
+    if (!screen) return;
+
+    const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(screen.inverse());
+    const previous = points.current.at(-1);
+    if (previous) {
+      const distance = Math.hypot(point.x - previous.x, point.y - previous.y);
+      if (distance < 7) return;
+      if (distance > 65) points.current = [];
+    }
+    points.current.push(point);
+    if (points.current.length > 6) points.current.shift();
+
+    trail.current?.setAttribute("points", points.current.map(({ x, y }) => `${x},${y}`).join(" "));
+    tip.current?.setAttribute("cx", String(point.x));
+    tip.current?.setAttribute("cy", String(point.y));
+    svg.setAttribute("data-revealing", "");
   };
-  const leave = () => {
-    if (!follows) return;
-    setP(1);
-    setAligned(false);
+
+  const leave = (event: PointerEvent<SVGSVGElement>) => {
+    points.current = [];
+    event.currentTarget.removeAttribute("data-revealing");
   };
-  const shift = (direction: 1 | -1) => (aligned ? "none" : `translateX(calc(var(--p) * ${direction * 6}px))`);
 
   return (
-    <div
-      id="closing-wordmark"
-      data-split
-      data-aligned={aligned}
-      onPointerMove={move}
-      onPointerLeave={leave}
-      onClick={() => setAligned((on) => !on)}
-      style={{ "--p": p } as CSSProperties}
-      className="flex cursor-pointer items-center gap-[3vw] select-none [-webkit-tap-highlight-color:transparent] motion-reduce:[--p:0]!"
-    >
+    <div id="closing-wordmark" className="flex items-center gap-[3vw] select-none">
       <Logo className="w-[20%] flex-none" />
-      <svg className="isolate min-w-0 flex-1 overflow-visible" viewBox="-10 0 520 112" role="img" aria-label="Parallax">
-        <text data-layer="a" className={`${layer} fill-cyan`} style={{ transform: shift(-1) }} x="0" y="86" textLength="500" lengthAdjust="spacingAndGlyphs">Parallax</text>
-        <text data-layer="y" className={`${layer} fill-magenta mix-blend-screen`} style={{ transform: shift(1) }} x="0" y="86" textLength="500" lengthAdjust="spacingAndGlyphs">Parallax</text>
-        <text data-layer="w" className={`${layer} fill-ink motion-reduce:opacity-100 ${aligned ? "opacity-100" : "opacity-0"}`} x="0" y="86" textLength="500" lengthAdjust="spacingAndGlyphs">Parallax</text>
+      <svg
+        className="footer-wordmark isolate min-w-0 flex-1 overflow-visible"
+        viewBox="-10 0 520 112"
+        role="img"
+        aria-label="Parallax"
+        onPointerMove={move}
+        onPointerLeave={leave}
+        onPointerCancel={leave}
+      >
+        <defs>
+          <clipPath id={`${id}-letters`}>
+            <use href={`#${id}-text`} />
+          </clipPath>
+          <filter id={`${id}-soften`} filterUnits="userSpaceOnUse" x="-10" y="0" width="520" height="112">
+            <feGaussianBlur stdDeviation="7" />
+          </filter>
+          <mask id={`${id}-trail`} maskUnits="userSpaceOnUse" x="-10" y="0" width="520" height="112">
+            <g filter={`url(#${id}-soften)`}>
+              <polyline ref={trail} fill="none" stroke="white" strokeWidth="30" strokeLinecap="round" strokeLinejoin="round" />
+              <circle ref={tip} r="27" fill="white" />
+            </g>
+          </mask>
+        </defs>
+        <text id={`${id}-text`} className="fill-ink font-sans text-[112px] font-extrabold tracking-[-.045em]" x="0" y="86" textLength="500" lengthAdjust="spacingAndGlyphs">Parallax</text>
+        <g className="footer-wordmark-reveal" aria-hidden="true" clipPath={`url(#${id}-letters)`}>
+          <g mask={`url(#${id}-trail)`}>
+            <rect x="-10" width="520" height="112" fill="var(--card)" />
+            {timeline.map(({ y, color, spans }) => (
+              <g key={y} fill={color}>
+                {spans.map(([x, width]) => <rect key={x} x={x} y={y} width={width} height="12" rx="2" />)}
+              </g>
+            ))}
+          </g>
+        </g>
       </svg>
     </div>
   );

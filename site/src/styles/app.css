@@ -152,7 +152,58 @@
 }
 
 @keyframes nudge { 50% { transform: translateY(4px); } }
-@keyframes slide { to { transform: translateX(-33.3333%); } }
+@keyframes slide { to { transform: translateX(calc(-100% / 3)); } }
+
+.tools-carousel {
+  --tools-gap: clamp(24px, 3vw, 44px);
+  --tools-fade: clamp(28px, 8vw, 112px);
+  container-type: inline-size;
+  overflow: hidden;
+  mask-image: linear-gradient(to right, transparent, #000 var(--tools-fade), #000 calc(100% - var(--tools-fade)), transparent);
+}
+
+.tools-track {
+  display: flex;
+  width: max-content;
+}
+
+@media (hover: hover) {
+  .tools-carousel:hover .tools-track {
+    animation-play-state: paused;
+  }
+}
+
+.tools-list {
+  display: flex;
+  /* Two copies must still cover the viewport at the end of each cycle. */
+  min-width: 50cqi;
+  justify-content: space-around;
+  gap: var(--tools-gap);
+  padding-inline: calc(var(--tools-gap) / 2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tools-carousel {
+    mask-image: none;
+  }
+
+  .tools-track {
+    width: auto;
+    animation: none;
+  }
+
+  .tools-list {
+    flex: 1;
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: center;
+    padding-inline: 20px;
+  }
+
+  .tools-list[aria-hidden="true"] {
+    display: none;
+  }
+}
 @keyframes fill { to { width: 100%; } }
 
 @layer base {
@@ -283,6 +334,22 @@
       animation-delay: -8s;
       animation-direction: reverse;
     }
+  }
+}
+
+.footer-wordmark-reveal {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .footer-wordmark-reveal {
+    transition: opacity 420ms ease-out;
+  }
+
+  .footer-wordmark[data-revealing] .footer-wordmark-reveal {
+    opacity: 1;
+    transition-duration: 100ms;
   }
 }
 
