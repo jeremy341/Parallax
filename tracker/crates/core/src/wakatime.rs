@@ -13,8 +13,8 @@ const STATE: &str = "wakatime.json";
 const LOCK: &str = "wakatime.lock";
 const SECTION: &str = "settings";
 const FANOUT_SECTION: &str = "api_urls";
-// An all-paths matcher with a distinct INI key so it can coexist with the user's own catch-all rule.
-const FANOUT_PATTERN: &str = "^(?P<parallax>).*";
+// Verified with WakaTime CLI v2.28.4. This leaves an existing `.*` rule available for the user's other destinations.
+const FANOUT_PATTERN: &str = "(?i)^.*$";
 // Early Parallax builds inherited Kairos's port. The saved Parallax key proves ownership of an old config.
 const KAIROS_PORT: u16 = 24816;
 
