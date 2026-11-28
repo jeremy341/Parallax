@@ -33,7 +33,7 @@ export default function DayView({ data }: { data: Dashboard }) {
         />
       </div>
 
-      <Widget title="Parallax activity" meta="Compare the lanes on one clock. Hover, tap, or use the arrow keys to inspect 15 minutes.">
+      <Widget title="Parallax activity" meta="Hover or tap a bar to inspect it. Use the arrow keys to move between segments.">
         <ActivityTimeline spans={data.today_spans} detail={detail} agentTotal={data.today.agent_s} />
       </Widget>
 
@@ -72,21 +72,9 @@ function Usual({ data }: { data: Dashboard }) {
   const weekday = fromIso(data.today.date).toLocaleDateString("en-US", { weekday: "long" });
   const title = `Compared with a usual ${weekday}`;
   const history = data.history;
-  if (history === undefined) {
-    return (
-      <Widget title={title}>
-        <EmptyState title="Not reported" text="The server doesn't send history yet, so there is nothing to compare today with." />
-      </Widget>
-    );
-  }
+  if (history === undefined) return null;
   const { weeks, average_s, since } = usualDay(history, data.today.date);
-  if (weeks === 0 || average_s === 0) {
-    return (
-      <Widget title={title}>
-        <EmptyState title="Not enough history yet" text={`There is no earlier counted time on a ${weekday} to compare with.`} />
-      </Widget>
-    );
-  }
+  if (weeks === 0 || average_s === 0) return null;
   const today = data.today.counted_s;
   // Whole minutes, as the two figures are shown, so that the difference matches what is written beside it.
   const diff = Math.floor(today / 60) - Math.floor(average_s / 60);

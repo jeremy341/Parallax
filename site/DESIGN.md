@@ -66,11 +66,12 @@ A floating left sidebar (a scrolling row on phones) holds Today, Trends, Project
 
 ### Parallax activity (Today)
 
-Today puts prompt activity estimates, counted editing, testing and other counted activities above agent runs on one local clock.
-When standalone input periods are available they get a separate lane, not extra counted time. A pale vertical band marks
-the intersection of counted time and agent runtime. The same interval can appear across lanes without adding to the total.
-Read details by hovering, tapping, or using the arrow keys; the readout moves in 15-minute slices while the bars retain their actual timestamps.
-Actual draft start/end and unsupported activity are not inferred. An older server without agent intervals shows “Not reported” rather than treating aggregate runtime as simultaneous.
+Today puts each credited activity in its own named, colored lane above agent runs, on one local clock. Terminal and
+unclassified activity appear only if reported. When standalone input periods are available, they get a separate lane,
+not extra counted time. A pale vertical band marks the intersection of counted time and agent runtime.
+The chart opens around the recorded activity window, with a Full day toggle. Hover, tap, or use the arrow keys to
+inspect each segment's exact start, end, duration and whether it counts. Prompt typing and reading remain estimates,
+not exact measurements of drafting or attention. Older servers without agent intervals show "Not reported."
 
 ### The three-category summaries
 

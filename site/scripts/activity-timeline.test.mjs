@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { activityClock, activityWindows, mergePeriods, secondsIn } from "../src/app/activity.ts";
+import { activityClock, activityDomain, activityTicks, activityWindows, COUNTED_LANES, mergePeriods, secondsIn, SIGNAL_LANES } from "../src/app/activity.ts";
 
 const span = (start_h, end_h, kind) => ({ start_h, end_h, ...(kind ? { class: kind } : {}) });
 
@@ -15,7 +15,8 @@ test("lane duration and overlap use union rather than summed parallel work", () 
   assert.equal(secondsIn(overlap), 5400);
   assert.equal(secondsIn(lanes.agent), 7200);
   assert.equal(secondsIn(lanes.agent, 2, 2.25), 900);
-  assert.deepEqual(lanes.other, [span(4, 4.5)]);
+  assert.deepEqual(lanes.bridge, [span(4, 4.5)]);
+  assert.deepEqual(lanes.other, []);
 });
 
 test("an unknown agent timeline is not treated as reported zero", () => {
@@ -39,4 +40,31 @@ test("repeated wall times keep distinct offsets and spring clock skips nonexiste
   const spring = berlin("2026-03-28T23:00Z", "2026-03-29T22:00Z");
   assert.equal(spring.hours, 23);
   assert.equal(spring.label(2), "03:00");
+});
+
+test("the default domain pads observed activity, supports short or edge cases, and can be expanded", () => {
+  assert.deepEqual(activityDomain([span(8, 17.95)], 24), [7.5, 18.5]);
+  assert.deepEqual(activityDomain([span(8, 17.95)], 24, true), [0, 24]);
+  assert.deepEqual(activityDomain([span(0.1, 0.2)], 23), [0, 2]);
+  assert.deepEqual(activityDomain([span(24.8, 24.9)], 25), [23, 25]);
+  assert.deepEqual(activityDomain([], 25), [0, 25]);
+  assert.deepEqual(activityDomain([span(NaN, 8), span(31, 33)], 25), [0, 25]);
+  assert.deepEqual(activityTicks(7.5, 18.5), [7.5, 10, 12, 14, 16, 18.5]);
+});
+
+test("the palette gives every category a different high-contrast mark", () => {
+  const tokens = { "var(--dim)": "#b0b0ba" };
+  const colour = (hex) => {
+    const rgb = hex.slice(1).match(/../g).map((v) => parseInt(v, 16) / 255);
+    return rgb.map((v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  };
+  const palette = [...COUNTED_LANES, ...SIGNAL_LANES].map((lane) => tokens[lane.colour] ?? lane.colour);
+  assert.equal(new Set(palette).size, palette.length);
+  for (const hex of palette) assert.ok((colour(hex) + 0.05) / (colour("#414147") + 0.05) >= 4, hex);
+});
+
+test("segment timestamps retain seconds independently from compact axis ticks", () => {
+  assert.equal(activityClock().label(9 + 17 / 3600, true), "09:00:17");
+  assert.equal(activityClock().label(9 + 17 / 3600), "09:00");
 });

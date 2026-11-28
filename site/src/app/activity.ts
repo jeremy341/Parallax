@@ -1,17 +1,57 @@
 // All x-coordinates are elapsed hours since the account's local day started.
-import type { Period, TodayDetail, TodaySpan } from "./types";
+import type { ClassId, Period, TodayDetail, TodaySpan } from "./types";
 
-export const ACTIVITY_LANES = [
-  { id: "prompt", label: "Prompt activity", description: "Estimated time from prompt submissions; not time spent drafting.", colour: "var(--magenta)" },
-  { id: "edit", label: "Editing", description: "Counted editor activity.", colour: "var(--magenta)" },
-  { id: "test", label: "Testing", description: "Counted activity in a recognized testing window.", colour: "var(--counted)" },
-  { id: "other", label: "Other counted", description: "Reading replies, terminal use, joined gaps, and other counted time.", colour: "var(--counted)" },
-  { id: "input", label: "Input", description: "Keyboard or mouse input, not extra counted time.", colour: "var(--magenta)" },
-  { id: "agent", label: "Agent runs", description: "Agent runtime, not added to counted time.", colour: "var(--cyan)" },
+export const COUNTED_LANES = [
+  { id: "typing", label: "Typing prompts", description: "Estimated from prompt submissions and input, not time spent drafting.", colour: "#ffdd65" },
+  { id: "reading", label: "Reading replies", description: "Estimated reading time, limited by recorded input.", colour: "#70e7ba" },
+  { id: "bridge", label: "Bridging time", description: "A short gap the counting rule joined, not a directly observed action.", colour: "#c5ed78" },
+  { id: "trip", label: "Trips", description: "A short visit to another window inside a joined gap.", colour: "#cbaeff" },
+  { id: "editing", label: "Editing", description: "Editor activity that met the counting rule.", colour: "#ff81b3" },
+  { id: "testing", label: "Testing", description: "Activity in a recognized testing window.", colour: "#90caff" },
+  { id: "terminal", label: "Terminal", description: "Activity in a terminal window.", colour: "#ff9d6e", optional: true },
+  { id: "other", label: "Unclassified", description: "Counted time for which the server supplied no specific category.", colour: "#ece9dc", optional: true },
+] as const satisfies readonly { id: ClassId; label: string; description: string; colour: string; optional?: boolean }[];
+
+export const SIGNAL_LANES = [
+  { id: "input", label: "Input", description: "Keyboard or mouse input, not extra counted time.", colour: "var(--dim)" },
+  { id: "agent", label: "Agent runs", description: "Agent runtime, not added to counted time.", colour: "#43dccf" },
 ] as const;
 
-type LaneId = (typeof ACTIVITY_LANES)[number]["id"];
-export type Windows = Record<LaneId, Period[] | undefined>;
+type SignalId = (typeof SIGNAL_LANES)[number]["id"];
+export type Windows = Record<ClassId, Period[]> & Record<SignalId, Period[] | undefined>;
+export const INSPECTION_HOURS = 0.25;
+
+export function activityDomain(periods: readonly Period[], hours: number, fullDay = false): [number, number] {
+  if (fullDay || periods.length === 0) return [0, hours];
+  let first = hours, last = 0;
+  for (const period of periods) {
+    if (!Number.isFinite(period.start_h) || !Number.isFinite(period.end_h) || period.end_h <= period.start_h) continue;
+    first = Math.min(first, Math.max(0, period.start_h));
+    last = Math.max(last, Math.min(hours, period.end_h));
+  }
+  if (first >= last) return [0, hours];
+  const padding = Math.min(0.75, Math.max(INSPECTION_HOURS, (last - first) * 0.04));
+  const start = Math.min(first - padding, (first + last) / 2 - 1);
+  const end = Math.max(last + padding, (first + last) / 2 + 1);
+  let lo = Math.max(0, Math.floor(start / INSPECTION_HOURS) * INSPECTION_HOURS);
+  let hi = Math.min(hours, Math.ceil(end / INSPECTION_HOURS) * INSPECTION_HOURS);
+  if (hi - lo < 2) {
+    lo = Math.max(0, Math.min(lo, hi - 2));
+    hi = Math.min(hours, Math.max(hi, lo + 2));
+  }
+  return [lo, hi];
+}
+
+export function activityTicks(start: number, end: number): number[] {
+  const width = end - start;
+  const interval = [0.25, 0.5, 1, 2, 3, 4, 6].find((step) => width / step <= 6) ?? 6;
+  const ticks = [start];
+  for (let tick = Math.ceil(start / interval) * interval; tick < end; tick += interval) {
+    if (tick - start >= width / 8 && end - tick >= width / 8) ticks.push(tick);
+  }
+  ticks.push(end);
+  return ticks;
+}
 
 export function mergePeriods(list: readonly Period[], start = 0, end = Infinity): Period[] {
   const sorted = list
@@ -46,12 +86,9 @@ export function secondsIn(periods: readonly Period[], start = 0, end = Infinity)
 }
 
 export function activityWindows(spans: TodaySpan[], day: number, input?: Period[], agent?: Period[]) {
-  const list = (filter: (span: TodaySpan) => boolean) => mergePeriods(spans.filter(filter), 0, day);
+  const perClass = Object.fromEntries(COUNTED_LANES.map(({ id }) => [id, mergePeriods(spans.filter((span) => span.class === id), 0, day)])) as Record<ClassId, Period[]>;
   const lanes: Windows = {
-    prompt: list((p) => p.class === "typing"),
-    edit: list((p) => p.class === "editing"),
-    test: list((p) => p.class === "testing"),
-    other: list((p) => p.class !== "typing" && p.class !== "editing" && p.class !== "testing"),
+    ...perClass,
     input: input === undefined ? undefined : mergePeriods(input, 0, day),
     agent: agent === undefined ? undefined : mergePeriods(agent, 0, day),
   };
@@ -65,23 +102,25 @@ export function activityClock(detail?: TodayDetail) {
   const elapsed = start !== undefined && end !== undefined ? (end - start) / 3600 : 24;
   const hours = Number.isFinite(elapsed) && elapsed >= 22 && elapsed <= 26 ? elapsed : 24;
   let wall: Intl.DateTimeFormat | undefined;
-  let zoned: Intl.DateTimeFormat | undefined;
+  let exact: Intl.DateTimeFormat | undefined;
   if (start !== undefined && Number.isFinite(start) && detail?.timezone) {
     try {
       const base = { timeZone: detail.timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" } as const;
       wall = new Intl.DateTimeFormat("en-GB", base);
-      if (hours !== 24) zoned = new Intl.DateTimeFormat("en-GB", { ...base, timeZoneName: "shortOffset" });
-    } catch { /* Older browsers may not recognize every IANA timezone; display elapsed hours instead. */ }
+      exact = new Intl.DateTimeFormat("en-GB", { ...base, second: "2-digit", ...(hours !== 24 ? { timeZoneName: "shortOffset" } : {}) });
+    } catch { /* Some older browsers don't know all IANA timezone names. */ }
   }
-  const label = (hour: number, distinguish = false) => {
+  const label = (hour: number, precise = false) => {
     if (wall && start !== undefined) {
-      const t = Math.round((start + hour * 3600) / 60) * 60_000;
-      const time = wall.format(t);
-      if (hour === hours && time === "00:00") return "24:00";
-      return (distinguish ? zoned : undefined)?.format(t) ?? time;
+      const step = precise ? 1 : 60;
+      const t = Math.round((start + hour * 3600) / step) * step * 1000;
+      const time = (precise ? exact ?? wall : wall).format(t);
+      if (hour === hours && /^00:00/.test(time)) return time.replace(/^00/, "24");
+      return time;
     }
-    const min = Math.round(hour * 60);
-    return `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+    const seconds = precise ? Math.round(hour * 3600) : Math.round(hour * 60) * 60;
+    const two = (n: number) => String(n).padStart(2, "0");
+    return `${two(Math.floor(seconds / 3600))}:${two(Math.floor(seconds / 60) % 60)}${precise ? ":" + two(seconds % 60) : ""}`;
   };
   return { hours, label, timezone: wall ? detail?.timezone : undefined };
 }
