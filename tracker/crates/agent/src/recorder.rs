@@ -137,6 +137,10 @@ impl Recorder {
     }
 
     fn write(&mut self, e: Event) {
+        // All recorder output passes here. While Off, only a control boundary may be written.
+        if !self.tracking.active() && !matches!(&e.kind, Kind::Pause { until } if *until == INDEFINITE) {
+            return;
+        }
         match self.log.append(e) {
             Ok(written) => {
                 diag!("parallaxd: {}", describe(&written));
@@ -276,7 +280,7 @@ impl Recorder {
                 self.next_present = None;
                 if self.active {
                     self.active = false;
-                    if self.paused_until.is_none() || !self.tracking.active() {
+                    if !self.paused() {
                         self.write(Event::new(now(), None, Kind::Idle {}));
                     }
                 }
@@ -506,6 +510,12 @@ mod tests {
         assert!(rec.set_tracking(false));
         let off = rec.tracking.off_since().unwrap();
         rec.handle(Msg::Event(event(off, "during")));
+        rec.handle(Msg::PresenceReady);
+        rec.handle(Msg::InputReady);
+        rec.handle(Msg::Input(off));
+        rec.handle(Msg::Idled);
+        rec.handle(Msg::Backends(Backends::NONE));
+        assert_eq!(rec.today.events.len(), 2, "Off writes its boundary, not activity");
         rec.handle(Msg::Pause(now() + 10.0));
         rec.handle(Msg::Resume);
         rec.tick();
