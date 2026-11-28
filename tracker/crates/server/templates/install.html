@@ -27,7 +27,7 @@
       <h3>Linux</h3>
       <div class="cmd"><code>curl -fsSL {{ base.public_url }}/install.sh | sh</code></div>
     {% endif %}
-    <p>Run the command for your system. The installer opens your browser for Hack Club sign-in and device approval. Parallax can run alongside Kairos and leaves your editor heartbeat settings alone.</p>
+    <p>Run the command for your system. The installer opens your browser for Hack Club sign-in and device approval. If you use Kairos, both trackers can receive editor heartbeats.</p>
     <p>If you skipped sign-in, run <code>parallax login --server {{ base.public_url }}</code>.</p>
   {% else %}
     <h2>Downloads unavailable</h2>

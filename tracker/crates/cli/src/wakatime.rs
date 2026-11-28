@@ -75,7 +75,7 @@ fn say(points: Points, passed_on_to: Option<&str>, path: &Path) -> String {
             format!("WakaTime editor plugins now send to Parallax{passed_on} ({}). parallax wakatime off puts your earlier settings back.", path.display())
         }
         Points::Elsewhere(url) => format!(
-            "WakaTime editor plugins send their heartbeats to {} ({}). Run parallax wakatime on to send them to Parallax.",
+            "WakaTime editor plugins send their heartbeats to {} ({}). Run parallax wakatime on to connect editor heartbeats.",
             url.as_deref().unwrap_or("WakaTime"),
             path.display()
         ),

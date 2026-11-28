@@ -10,7 +10,7 @@ use anyhow::{bail, Context, Result};
 
 use crate::account;
 
-const INSTALL_USAGE: &str = "usage: parallax install [--no-login] [--server URL]";
+const INSTALL_USAGE: &str = "usage: parallax install [--no-login] [--keep-wakatime] [--server URL]";
 const UNINSTALL_USAGE: &str = "usage: parallax uninstall";
 // Deleting tracked data is done on request for now, so --purge uninstalls and keeps it. Flip this (and the usage) to give it back.
 const PURGE: bool = false;
@@ -873,12 +873,13 @@ fn remove_desktop_integration() {}
 
 pub fn install(args: &[String]) -> Result<()> {
     let mut sign_in = true;
+    let mut editor_heartbeats = true;
     let mut server = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--no-login" => sign_in = false,
-            "--keep-wakatime" => {} // Kept for scripts that already pass this option.
+            "--keep-wakatime" => editor_heartbeats = false,
             "--server" => server = Some(it.next().context("--server needs a value")?.clone()),
             s if s.starts_with("--server=") => server = Some(s["--server=".len()..].to_string()),
             other => bail!("unknown option {other:?}\n{INSTALL_USAGE}"),
@@ -907,6 +908,13 @@ pub fn install(args: &[String]) -> Result<()> {
     }
     #[cfg(windows)]
     crate::pwsh::add_all();
+
+    if editor_heartbeats {
+        match crate::wakatime::take() {
+            Ok(_) => crate::editors::add_missing(),
+            Err(e) => println!("Could not connect WakaTime editor heartbeats ({e:#}). Run parallax wakatime on to try again."),
+        }
+    }
 
     if let Some(a) = saved::load(&paths::data_dir()) {
         println!("Already signed in as {}.", a.username);

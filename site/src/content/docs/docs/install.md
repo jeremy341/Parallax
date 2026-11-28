@@ -43,15 +43,17 @@ Dashboard sign-in alone does not install the tracker or import Hackatime hours. 
 1. Copies `parallax` and `parallaxd` into a folder for your user. Both files must be next to each other.
 2. Starts `parallaxd` now, and sets it to start when you log in.
 3. Adds the folder to your `PATH`. On Windows it also sets up your PowerShell profiles.
-4. Tries to connect a Parallax account.
+4. Connects WakaTime editor heartbeats and adds the editor plugin where it is missing.
+5. Tries to connect a Parallax account.
 
-Parallax can run alongside Kairos. It has its own background service, local data, and connection to the dashboard. The installer leaves WakaTime editor settings and plugins alone.
+Parallax can run alongside Kairos. If Kairos already receives editor heartbeats, WakaTime sends a separate copy to Parallax and keeps Kairos as its primary destination.
 
 ## Options
 
 | Option | Effect |
 | --- | --- |
 | `--no-login` | Installs without prompting to connect an account |
+| `--keep-wakatime` | Skips setting up the editor heartbeat integration |
 | `--server URL` | Uses another server |
 
 If you build from source and want to install without prompting for sign-in, use:

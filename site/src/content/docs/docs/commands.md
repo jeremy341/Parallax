@@ -33,7 +33,7 @@ description: "Read logs, control the tracker, and connect an account."
 
 | Command | Does |
 | --- | --- |
-| `parallax install [--no-login] [--server URL]` | See [Install and uninstall](/docs/install/) first |
+| `parallax install [--no-login] [--keep-wakatime] [--server URL]` | See [Install and uninstall](/docs/install/) first |
 | `parallax uninstall` | Removes Parallax and keeps your data |
 | `parallax wakatime [on\|off]` | Shows, takes or releases the WakaTime setting |
 | `parallax hackatime` | Sets up Hackatime for WakaTime plugins |
