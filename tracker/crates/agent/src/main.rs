@@ -94,8 +94,14 @@ fn run(replace: Option<u32>, local_only: bool) -> Result<()> {
         let _ = std::env::set_current_dir(&dir);
     }
     let status = status::shared();
-    let tracking = Arc::new(tracking::Tracking::open(dir.clone())?);
-    status::set(&status, |s| s.tracking_off = !tracking.active());
+    let tracking = Arc::new(tracking::Tracking::open(dir.clone()));
+    if let Some(e) = tracking.load_error() {
+        diag!("parallaxd: tracking disabled because the local tracking setting could not be read: {e}");
+    }
+    status::set(&status, |s| {
+        s.tracking_off = !tracking.active();
+        s.tracking_error = tracking.load_error().is_some();
+    });
     if !local_only {
         update::begin(&dir);
         if let Some(acct) = account::load(&dir) {
@@ -124,6 +130,7 @@ fn run(replace: Option<u32>, local_only: bool) -> Result<()> {
     let bound = Arc::new(AtomicBool::new(false));
     let relay = (!local_only).then(|| {
         logs::spawn(tx.clone(), wtx.clone(), dir.join("sources.json"), excluded.clone(), sessions.clone(), shadow.clone(), tracking.clone());
+        // Signed events recorded before Off remain eligible to sync; collection gates are separate.
         upload::spawn(dir.clone(), status.clone());
         tokens::spawn(dir.clone(), excluded.clone(), tracking.clone());
         update::spawn(dir.clone(), status.clone());

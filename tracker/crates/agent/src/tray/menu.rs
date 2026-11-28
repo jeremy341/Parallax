@@ -86,7 +86,7 @@ fn model_in<Tz: TimeZone>(s: &Status, now: f64, tz: &Tz) -> Vec<Item> {
         items.push(Item::Separator);
     }
     if s.tracking_error {
-        items.push(Item::Label("Couldn't save the tracking setting".into()));
+        items.push(Item::Label("Couldn't read or save the tracking setting".into()));
     }
     if s.tracking_off {
         items.push(Item::Entry(Action::Tracking(true), "Turn tracking on".into()));

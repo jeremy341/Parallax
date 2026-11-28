@@ -246,7 +246,7 @@ mod tests {
         let (wtx, wrx) = mpsc::channel();
         let (otx, orx) = mpsc::channel();
         let own = root.with_extension("data");
-        spawn(wrx, wtx.clone(), otx, own.clone(), mpsc::channel().0, Arc::new(Excluded::new(own.clone())));
+        spawn(wrx, wtx.clone(), otx, own.clone(), mpsc::channel().0, Arc::new(Excluded::new(own.clone())), Arc::new(Tracking::open(own.clone())));
         wtx.send(Watch::Root(root.clone(), "o/r".into())).unwrap();
         std::thread::sleep(Duration::from_millis(700));
         fs::write(root.join("src/a.rs"), "x").unwrap();
@@ -279,7 +279,7 @@ mod tests {
         let (wtx, wrx) = mpsc::channel();
         let (otx, orx) = mpsc::channel();
         let own = root.with_extension("data");
-        spawn(wrx, wtx.clone(), otx, own.clone(), mpsc::channel().0, Arc::new(Excluded::new(own.clone())));
+        spawn(wrx, wtx.clone(), otx, own.clone(), mpsc::channel().0, Arc::new(Excluded::new(own.clone())), Arc::new(Tracking::open(own.clone())));
         wtx.send(Watch::Root(root.clone(), "o/r".into())).unwrap();
         std::thread::sleep(Duration::from_millis(700));
         let mut perms = fs::metadata(&old).unwrap().permissions();
@@ -311,7 +311,7 @@ mod tests {
         let (wtx, wrx) = mpsc::channel();
         let (otx, orx) = mpsc::channel();
         let (gtx, grx) = mpsc::channel();
-        spawn(wrx, wtx.clone(), otx, data.clone(), gtx, Arc::new(Excluded::new(data.clone())));
+        spawn(wrx, wtx.clone(), otx, data.clone(), gtx, Arc::new(Excluded::new(data.clone())), Arc::new(Tracking::open(data.clone())));
         wtx.send(Watch::Root(a.clone(), "o/a".into())).unwrap();
         wtx.send(Watch::Root(ab.clone(), "o/ab".into())).unwrap();
         std::thread::sleep(Duration::from_millis(700));
@@ -347,7 +347,7 @@ mod tests {
         let root = base.join("game");
         let (wtx, wrx) = mpsc::channel();
         let (otx, orx) = mpsc::channel();
-        spawn(wrx, wtx.clone(), otx, base.join("data"), mpsc::channel().0, Arc::new(Excluded::new(base.join("data"))));
+        spawn(wrx, wtx.clone(), otx, base.join("data"), mpsc::channel().0, Arc::new(Excluded::new(base.join("data"))), Arc::new(Tracking::open(base.join("data"))));
         wtx.send(Watch::Root(root.clone(), "game".into())).unwrap();
         wtx.send(Watch::Root(root.clone(), "ada/game".into())).unwrap();
         wtx.send(Watch::Root(root.clone(), "ada/game".into())).unwrap();
@@ -380,7 +380,7 @@ mod tests {
         let (wtx, wrx) = mpsc::channel();
         let (otx, orx) = mpsc::channel();
         let (gtx, grx) = mpsc::channel();
-        spawn(wrx, wtx.clone(), otx, base.join("data"), gtx, Arc::new(Excluded::new(base.join("data"))));
+        spawn(wrx, wtx.clone(), otx, base.join("data"), gtx, Arc::new(Excluded::new(base.join("data"))), Arc::new(Tracking::open(base.join("data"))));
         wtx.send(Watch::Root(outer.clone(), "oasis".into())).unwrap();
         std::thread::sleep(Duration::from_millis(700));
         fs::write(inner.join("src/a.rs"), "x").unwrap();

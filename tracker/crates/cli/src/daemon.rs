@@ -53,6 +53,8 @@ struct Live {
     paused_until: Option<f64>,
     #[serde(default)]
     tracking_off: bool,
+    #[serde(default)]
+    tracking_error: bool,
     extension_seen_secs_ago: Option<u64>,
     upload_error: Option<String>,
     update: Option<String>,
@@ -104,6 +106,9 @@ pub fn print_status() -> Result<()> {
             } else if let Some(until) = s.paused_until {
                 println!("paused   until {}", clock(until));
             }
+            if s.tracking_error {
+                println!("tracking could not read or save the local setting");
+            }
             if !s.tracking_off {
                 println!("watching focus {}, presence {}", s.focus, s.idle);
             }
@@ -124,8 +129,10 @@ pub fn print_status() -> Result<()> {
         }
         None => {
             println!("parallaxd  not running");
-            if parallax_core::tracking::TrackingState::load(&paths::data_dir()).is_ok_and(|s| s.off_since().is_some()) {
-                println!("tracking off on this computer");
+            match parallax_core::tracking::TrackingState::load(&paths::data_dir()) {
+                Ok(s) if s.off_since().is_some() => println!("tracking off on this computer"),
+                Err(_) => println!("tracking could not read the local setting"),
+                _ => {}
             }
             println!("today    {} of focus time (from the local log)", focus_time(offline_today_secs()));
         }

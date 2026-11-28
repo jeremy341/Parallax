@@ -8,6 +8,7 @@ const FILE: &str = "tracking.json";
 
 /// Device-local preference, independent of account, temporary pause, and upstream editor routing.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct TrackingState {
     off_since: Option<f64>,
     gaps: Vec<(f64, f64)>,
@@ -16,7 +17,20 @@ pub struct TrackingState {
 impl TrackingState {
     pub fn load(dir: &Path) -> io::Result<Self> {
         match fs::read(dir.join(FILE)) {
-            Ok(data) => serde_json::from_slice(&data).map_err(io::Error::from),
+            Ok(data) => {
+                let invalid = || io::Error::new(io::ErrorKind::InvalidData, "invalid tracking preference");
+                let data: serde_json::Value = serde_json::from_slice(&data)?;
+                if data.get("off_since").is_none() {
+                    return Err(invalid());
+                }
+                let state: Self = serde_json::from_value(data)?;
+                if state.off_since.is_some_and(|at| at < 0.0)
+                    || state.gaps.iter().any(|&(start, end)| start < 0.0 || start > end)
+                {
+                    return Err(invalid());
+                }
+                Ok(state)
+            }
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(e),
         }

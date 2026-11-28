@@ -441,7 +441,7 @@ mod tests {
 
     fn recorder(name: &str) -> (Recorder, TestDir) {
         let dir = std::env::temp_dir().join(format!("parallax-recorder-{}-{name}", std::process::id()));
-        let mut rec = Recorder::open(&dir, status::shared(), false, Arc::new(Tracking::open(dir.clone()).unwrap())).unwrap();
+        let mut rec = Recorder::open(&dir, status::shared(), false, Arc::new(Tracking::open(dir.clone()))).unwrap();
         rec.today = Today { date: Local::now().date_naive(), events: Vec::new() };
         (rec, TestDir(dir))
     }

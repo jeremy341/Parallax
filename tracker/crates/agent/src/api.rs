@@ -590,7 +590,7 @@ fn set_tracking(ctx: &Ctx, body: &[u8]) -> Resp {
     }
     match done.recv_timeout(Duration::from_secs(2)) {
         Ok(true) => Resp::json(200, &serde_json::json!({ "enabled": req.enabled })),
-        Ok(false) => Resp::error(500, "could not save the tracking setting; it was not changed"),
+        Ok(false) => Resp::error(500, "could not read or save the tracking setting; it was not changed"),
         Err(_) => Resp::error(503, "recorder did not confirm; check parallax status"),
     }
 }
