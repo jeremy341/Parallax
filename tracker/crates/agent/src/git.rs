@@ -1108,7 +1108,7 @@ mod tests {
     }
 
     fn git_env(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> String {
-        let mut cmd = Command::new("git");
+        let mut cmd = crate::fixture_command("git");
         scrub(&mut cmd, std::env::vars_os().map(|(k, _)| k));
         let out = cmd
             .current_dir(dir)

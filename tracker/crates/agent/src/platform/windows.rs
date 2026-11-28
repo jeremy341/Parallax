@@ -518,7 +518,7 @@ mod tests {
         assert_eq!(snap.cmdline(me), std::env::args().collect::<Vec<_>>());
 
         let dir = temp("child");
-        let mut child = Command::new("cmd.exe")
+        let mut child = crate::fixture_command("cmd.exe")
             .args(["/d", "/c", "pause"])
             .current_dir(&dir)
             .stdin(Stdio::piped())

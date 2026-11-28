@@ -70,7 +70,11 @@ fn hostname() -> String {
         .ok()
         .or_else(|| fs::read_to_string("/etc/hostname").ok())
         .or_else(|| {
-            let out = Command::new("hostname").output().ok()?;
+            let mut cmd = Command::new("hostname");
+            cmd.stdin(std::process::Stdio::null());
+            #[cfg(windows)]
+            std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
+            let out = cmd.output().ok()?;
             String::from_utf8(out.stdout).ok()
         })
         .map(|h| h.trim().to_string())

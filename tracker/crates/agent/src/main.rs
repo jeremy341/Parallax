@@ -65,6 +65,16 @@ pub enum Msg {
     Backends(Backends),
 }
 
+#[cfg(test)]
+fn fixture_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    let mut cmd = std::process::Command::new(program);
+    cmd.stdin(std::process::Stdio::null());
+    // This test binary normally has the GUI subsystem; a console program otherwise creates a window.
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
+    cmd
+}
+
 pub fn now() -> f64 {
     let d = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
     (d.as_secs_f64() * 1000.0).round() / 1000.0

@@ -208,7 +208,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("parallax-watch-gitignore-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("sub")).unwrap();
-        let git = |args: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(&root).args(args).output().unwrap().status.success(), "git {args:?}");
+        let git = |args: &[&str]| assert!(crate::fixture_command("git").arg("-C").arg(&root).args(args).output().unwrap().status.success(), "git {args:?}");
         git(&["init", "-q"]);
         fs::write(root.join(".gitignore"), "dist/\n*.log\n").unwrap();
         fs::write(root.join("sub/.gitignore"), "gen.txt\n").unwrap();
@@ -374,7 +374,7 @@ mod tests {
         fs::create_dir_all(base.join("data")).unwrap();
         let base = base.canonicalize().unwrap();
         let (outer, inner) = (base.join("oasis"), base.join("oasis/phone"));
-        let run = |args: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(&inner).args(args).output().unwrap().status.success(), "git {args:?}");
+        let run = |args: &[&str]| assert!(crate::fixture_command("git").arg("-C").arg(&inner).args(args).output().unwrap().status.success(), "git {args:?}");
         run(&["init", "-q"]);
         run(&["remote", "add", "origin", "https://github.com/ada/phone.git"]);
         let (wtx, wrx) = mpsc::channel();

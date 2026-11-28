@@ -1092,14 +1092,14 @@ mod tests {
     #[test]
     fn a_local_port_resolves_to_the_project_of_its_listener() {
         use std::io::{BufRead, BufReader};
-        use std::process::{Command, Stdio};
+        use std::process::Stdio;
 
         let repo = std::env::temp_dir().join(format!("parallax-api-port-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&repo);
         std::fs::create_dir_all(repo.join(".git")).unwrap();
         std::fs::write(repo.join(".git/config"), "[remote \"origin\"]\n\turl = git@github.com:octo/widget.git\n").unwrap();
 
-        let mut child = Command::new(std::env::current_exe().unwrap())
+        let mut child = crate::fixture_command(std::env::current_exe().unwrap())
             .args(["--exact", "api::tests::port_listener_helper", "--nocapture"])
             .env("PARALLAX_PORT_HELPER", "1")
             .current_dir(&repo)

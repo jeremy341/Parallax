@@ -51,8 +51,7 @@ fn wakatime_cli_line() -> String {
     let Some(cli) = wakatime_cli::find() else {
         return "not found (Hackatime's editor plugins add it, or parallax hackatime)".into();
     };
-    let out = std::process::Command::new(&cli).arg("--version").stdin(std::process::Stdio::null()).output();
-    let version = out.ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).filter(|v| !v.is_empty());
+    let version = parallax_core::update::binary_version(&cli).ok().filter(|v| !v.is_empty());
     format!("{} ({})", version.as_deref().unwrap_or("unknown version"), cli.display())
 }
 
