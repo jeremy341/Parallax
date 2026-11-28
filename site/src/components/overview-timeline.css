@@ -1,0 +1,332 @@
+.overview-timeline {
+  --mark-width: min(49%, 246px);
+  --ruler: #5a5a63;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 365px;
+  container-type: inline-size;
+}
+
+.overview-timeline > .morph-explore,
+.overview-timeline > .morph-chart { grid-area: 1 / 1; }
+
+.overview-timeline .morph-explore {
+  position: relative;
+  width: var(--mark-width);
+  aspect-ratio: 52 / 32;
+  color: var(--dim);
+  cursor: pointer;
+  opacity: var(--mark-ui, 1);
+}
+
+.overview-timeline .morph-explore > span {
+  position: absolute;
+  inset: 100% -24px auto;
+  display: grid;
+  grid-auto-flow: column;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: .875rem;
+}
+
+.overview-timeline .morph-explore > span > span { color: var(--cyan); }
+.overview-timeline .morph-explore:hover,
+.overview-timeline button:hover { color: var(--ink); }
+.overview-timeline .morph-explore:focus-visible { opacity: 1; }
+
+.overview-timeline :is(button, input):focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 4px;
+}
+
+.overview-timeline .morph-blocks {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: var(--mark-width);
+  aspect-ratio: 52 / 32;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+
+.overview-timeline [data-kind="human"] { --track-color: var(--magenta); }
+.overview-timeline [data-kind="assisted"] { --track-color: var(--counted); }
+.overview-timeline [data-kind="agent"] { --track-color: var(--cyan); }
+
+.overview-timeline [data-block] {
+  position: absolute;
+  z-index: 1;
+  width: calc(24 / 52 * 100%);
+  height: calc(13 / 32 * 100%);
+  inset: 0 auto auto calc(14 / 52 * 100%);
+  background: var(--track-color);
+  transform-origin: top left;
+}
+
+.overview-timeline [data-block="human"] { top: calc(19 / 32 * 100%); }
+
+.overview-timeline [data-block="guide"] {
+  --track-color: var(--ink);
+  z-index: 2;
+  left: 0;
+  width: calc(12 / 52 * 100%);
+}
+
+.overview-timeline [data-block="rail"] {
+  --track-color: color-mix(in oklab, #676769, var(--ruler) var(--chart-reveal, 0%));
+  top: calc(19 / 32 * 100%);
+  left: calc(40 / 52 * 100%);
+  width: calc(12 / 52 * 100%);
+}
+
+.overview-timeline [data-block][data-active] {
+  background: color-mix(in oklab, var(--track-color), var(--ink) calc(var(--chart-reveal, 0%) * .2));
+}
+
+.overview-timeline .morph-chart {
+  --label-width: 136px;
+  --row-height: 37px;
+  width: 100%;
+  padding-inline: clamp(13px, 3cqw, 24px);
+  border: 1px solid var(--line);
+  border-radius: var(--card-radius, 18px);
+  background: var(--black);
+  clip-path: var(--chart-clip);
+  opacity: var(--chart-ui, 0);
+  visibility: hidden;
+}
+
+.overview-timeline[data-revealing] .morph-chart { visibility: visible; }
+
+.overview-timeline :is(.morph-heading, .morph-plot, .morph-reading) {
+  opacity: var(--chart-detail, 0);
+}
+
+.overview-timeline .morph-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 60px;
+  border-bottom: 1px solid var(--line-2);
+}
+
+.overview-timeline .morph-heading h3 {
+  font-size: clamp(1.125rem, 4cqw, 1.5rem);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -.04em;
+}
+
+.overview-timeline .morph-heading > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: end;
+  column-gap: 12px;
+}
+
+.overview-timeline .morph-heading p,
+.overview-timeline :is(.morph-axis, .morph-reading time) {
+  color: var(--dim);
+  font: .6875rem / 1.4 var(--mono);
+  white-space: nowrap;
+}
+
+.overview-timeline .morph-heading button {
+  min-height: 44px;
+  color: var(--dim);
+  font-size: .75rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.overview-timeline .morph-plot {
+  position: relative;
+  margin-top: 9px;
+}
+
+.overview-timeline :is(.morph-row, .morph-axis) {
+  display: grid;
+  grid-template-columns: var(--label-width) minmax(0, 1fr);
+  align-items: center;
+}
+
+.overview-timeline .morph-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: .75rem;
+  font-weight: 700;
+}
+
+.overview-timeline :is(.morph-label, .morph-reading) i {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  background: var(--track-color);
+}
+
+.overview-timeline [data-kind="assisted"] i { rotate: 45deg; }
+.overview-timeline [data-kind="agent"] i { border-radius: 50%; }
+
+.overview-timeline .morph-track {
+  position: relative;
+  height: var(--row-height);
+  border-bottom: 1px solid var(--line-2);
+}
+
+.overview-timeline .morph-row:first-child .morph-track { border-top: 1px solid var(--line-2); }
+
+.overview-timeline .morph-segment {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  height: 21px;
+  translate: 0 -50%;
+  background: var(--track-color);
+}
+
+.overview-timeline [data-kind="assisted"] .morph-segment {
+  clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+}
+
+.overview-timeline .morph-segment[data-active] {
+  background: color-mix(in oklab, var(--track-color), var(--ink) 20%);
+}
+
+.overview-timeline [data-target] { visibility: hidden; }
+
+.overview-timeline .morph-grid {
+  position: absolute;
+  inset: 0 0 auto var(--label-width);
+  display: flex;
+  justify-content: space-between;
+  height: calc(3 * var(--row-height));
+  pointer-events: none;
+}
+
+.overview-timeline .morph-grid i { border-left: 1px solid var(--line-2); }
+
+.overview-timeline .morph-axis { height: 62px; }
+.overview-timeline .morph-ruler { position: relative; height: 100%; }
+
+.overview-timeline .morph-baseline {
+  position: absolute;
+  inset: 19px 0 auto;
+  height: 1px;
+}
+
+.overview-timeline .morph-ruler span:not(.morph-baseline) {
+  position: absolute;
+  top: 37px;
+  translate: -50% 0;
+}
+
+.overview-timeline .morph-ruler span:nth-child(2) { translate: 0 0; }
+.overview-timeline .morph-ruler span:last-child { translate: -100% 0; }
+
+.overview-timeline .morph-scrub {
+  position: absolute;
+  z-index: 2;
+  inset: 0 0 auto var(--label-width);
+  height: calc(3 * var(--row-height) + 20px);
+}
+
+.overview-timeline .morph-scrub input {
+  appearance: none;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+
+.overview-timeline input::-webkit-slider-thumb { appearance: none; width: 0; height: 0; }
+.overview-timeline input::-moz-range-thumb { width: 0; height: 0; border: 0; }
+
+.overview-timeline :is(.morph-guide, .morph-handle) {
+  position: absolute;
+  translate: -50% 0;
+  pointer-events: none;
+}
+
+.overview-timeline .morph-guide { inset-block: 0; width: 1px; }
+.overview-timeline .morph-handle { bottom: -4px; width: 7px; height: 12px; background: var(--ink); }
+
+.overview-timeline .morph-reading {
+  display: flex;
+  align-items: start;
+  gap: 9px;
+  min-height: 66px;
+  padding-block: 10px;
+  border-top: 1px solid var(--line-2);
+}
+
+.overview-timeline .morph-reading time {
+  padding: 4px 7px;
+  color: var(--black);
+  background: var(--ink);
+}
+
+.overview-timeline .morph-reading ul {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 12px;
+  color: var(--dim);
+  font-size: .75rem;
+  line-height: 1.55;
+}
+
+.overview-timeline .morph-reading i { margin-inline-end: 6px; vertical-align: .08em; }
+.overview-timeline .morph-reading strong { color: var(--ink); }
+
+@container (max-width: 500px) {
+  .overview-timeline .morph-chart { --label-width: 0px; --row-height: 43px; }
+  .overview-timeline .morph-heading > div { display: grid; justify-items: end; }
+  .overview-timeline .morph-heading p { font-size: .625rem; }
+  .overview-timeline .morph-row { display: block; padding-top: 2px; }
+  .overview-timeline .morph-label {
+    position: relative;
+    z-index: 3;
+    width: max-content;
+    min-height: 19px;
+    padding-inline-end: 7px;
+    background: var(--black);
+    pointer-events: none;
+  }
+  .overview-timeline .morph-track { height: 22px; }
+  .overview-timeline .morph-row:first-child .morph-track { border-top: 0; }
+  .overview-timeline .morph-segment { height: 12px; }
+  .overview-timeline .morph-grid { display: none; }
+  .overview-timeline .morph-axis { height: 48px; }
+  .overview-timeline .morph-axis label { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .overview-timeline .morph-ruler { grid-column: 2; }
+  .overview-timeline .morph-baseline { top: 12px; }
+  .overview-timeline .morph-ruler span:not(.morph-baseline) { top: 26px; }
+  .overview-timeline .morph-scrub { height: calc(3 * var(--row-height) + 13px); }
+  .overview-timeline .morph-reading ul { display: grid; }
+}
+
+.overview-timeline .morph-preview {
+  position: absolute;
+  inset-block: 0;
+  border-left: 1px dashed var(--dim);
+  pointer-events: none;
+}
+
+.overview-timeline .morph-preview span {
+  position: absolute;
+  top: 0;
+  translate: -50% 0;
+  padding: 2px 5px;
+  border: 1px solid var(--line-2);
+  background: var(--black);
+  color: var(--ink);
+  font: .625rem / 1.4 var(--mono);
+}
