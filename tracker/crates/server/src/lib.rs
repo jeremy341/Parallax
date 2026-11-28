@@ -104,6 +104,7 @@ pub fn router(st: St) -> Router {
         .route("/me/live", get(live::stream))
         .route("/me/timezone", post(web::settings::browser_timezone))
         .route("/api/app/me", get(api::app::me))
+        .route("/api/app/settings", get(web::settings::data))
         .route("/api/app/dashboard", get(api::app::dashboard))
         .route("/api/app/project", get(api::app::project))
         .route("/api/app/projects", get(api::project_management::list))

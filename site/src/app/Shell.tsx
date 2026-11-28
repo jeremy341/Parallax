@@ -61,7 +61,7 @@ export function Shell({ children, staffPage, profilePage, settingsPage, account 
             </a>
             <nav aria-label="Dashboard" className="ui-scroll flex flex-col gap-0.5 max-[901px]:flex-row max-[901px]:overflow-x-auto max-[901px]:pb-1">
               {SIDEBAR.map(([id, label, icon]) => {
-                const current = !staffPage && id === sidebarSection(location);
+                const current = !staffPage && !settingsPage && id === sidebarSection(location);
                 return (
                   <a key={id} ref={current ? showInRow : undefined} href={sidebarHref(id, location)} onClick={navigateWithinApp} aria-current={current ? "page" : undefined} className="ui-nav-row">
                     <Icon name={icon} />

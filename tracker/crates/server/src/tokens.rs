@@ -318,6 +318,7 @@ fn model_rows(rows: &[&DayRow], priced: &Priced) -> Vec<TRow> {
         .collect()
 }
 
+#[derive(serde::Serialize)]
 pub struct Settings {
     pub on: bool,
     pub public: bool,

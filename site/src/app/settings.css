@@ -1,0 +1,15 @@
+/* Settings extends the dashboard components with lists and form layout. */
+.settings-anchor { scroll-margin-top: 14px; }
+.settings-links { display: flex; flex-wrap: wrap; gap: 2px 6px; padding-block-end: 4px; }
+.settings-divider, .settings-list > li + li { border-block-start: 1px solid var(--line); }
+.settings-item { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); align-items: start; gap: 12px; }
+.settings-merge { max-width: min(200px, 100%); }
+.settings-device-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; min-width: 0; }
+.settings-rename { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; }
+.settings-rename > p { grid-column: 1/-1; }
+.settings-code { max-width: 100%; overflow-x: auto; padding: 12px; border-radius: var(--r-card); background: var(--card-2); font-size: 12px; }
+@media (max-width: 700px) {
+  .settings-item { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .settings-device-actions { align-items: center; }
+  .settings-rename { min-width: 0; }
+}

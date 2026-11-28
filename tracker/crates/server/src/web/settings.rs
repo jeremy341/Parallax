@@ -2,18 +2,18 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use askama::Template;
-use axum::extract::{Query, State};
-use axum::http::StatusCode;
+use axum::extract::{FromRequestParts, Query, State};
+use axum::http::{header, request::Parts, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::{Form, Json};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::pages::{ago, os_name};
 use super::{Base, Ctx};
 use crate::accounts::{self, check_username};
 use crate::aliases::{self, canon_projects};
-use crate::auth::{clear_session, Session, SignedIn};
+use crate::auth::{clear_session, MaybeSignedIn, Session, SignedIn};
 use crate::{audit, credit, live, tokens};
 use crate::util::{clean, err, now, Res};
 use crate::St;
@@ -27,6 +27,7 @@ pub fn timezones() -> &'static [&'static str] {
     })
 }
 
+#[derive(Serialize)]
 pub struct Profile {
     pub username: String,
     pub display_name: String,
@@ -39,6 +40,7 @@ pub struct Profile {
     pub verification_status: Option<String>,
 }
 
+#[derive(Serialize)]
 pub struct ProjectRow {
     pub id: String,
     pub hidden: bool,
@@ -46,6 +48,7 @@ pub struct ProjectRow {
     pub merged: Vec<String>,
 }
 
+#[derive(Serialize)]
 pub struct DeviceRow {
     pub id: i64,
     pub name: String,
@@ -55,15 +58,17 @@ pub struct DeviceRow {
     pub revoked: bool,
 }
 
+#[derive(Serialize)]
 pub struct KeyInfo {
     pub prefix: String,
     pub created: String,
     pub last_used: String,
 }
 
-#[derive(Template)]
+#[derive(Template, Serialize)]
 #[template(path = "settings.html")]
 struct SettingsPage {
+    #[serde(skip)]
     base: Base,
     profile: Profile,
     timezones: &'static [&'static str],
@@ -71,8 +76,11 @@ struct SettingsPage {
     merge_targets: Vec<String>,
     devices: Vec<DeviceRow>,
     key: Option<KeyInfo>,
+    #[serde(skip)]
     new_key: Option<String>,
+    #[serde(skip)]
     notice: Option<String>,
+    #[serde(skip)]
     error: Option<String>,
     self_delete: bool,
     tokens: tokens::Settings,
@@ -95,7 +103,7 @@ pub struct NoticeQ {
     done: Option<String>,
 }
 
-async fn show(st: &St, ctx: &Ctx, s: &Session, status: StatusCode, notice: Option<String>, error: Option<String>, new_key: Option<String>) -> Res<Response> {
+async fn settings_page(st: &St, ctx: &Ctx, s: &Session, notice: Option<String>, error: Option<String>, new_key: Option<String>) -> Res<SettingsPage> {
     let c = st.pool.get().await?;
     let u = c
         .query_one(
@@ -157,7 +165,7 @@ async fn show(st: &St, ctx: &Ctx, s: &Session, status: StatusCode, notice: Optio
         .map(|r| KeyInfo { prefix: r.get(0), created: r.get(1), last_used: r.get(2) });
     let token_settings = tokens::settings(&c, s.user.id).await?;
     let token_data = tokens::any(&c, s.user.id, None).await?;
-    let page = SettingsPage {
+    Ok(SettingsPage {
         base: Base::new(st, ctx, "Settings · Parallax"),
         profile,
         timezones: timezones(),
@@ -171,7 +179,11 @@ async fn show(st: &St, ctx: &Ctx, s: &Session, status: StatusCode, notice: Optio
         self_delete: st.config.self_delete,
         tokens: token_settings,
         token_data,
-    };
+    })
+}
+
+async fn show(st: &St, ctx: &Ctx, s: &Session, status: StatusCode, notice: Option<String>, error: Option<String>, new_key: Option<String>) -> Res<Response> {
+    let page = settings_page(st, ctx, s, notice, error, new_key).await?;
     let mut response = super::render_workspace(&page)?;
     *response.status_mut() = status;
     Ok(response)
@@ -182,8 +194,61 @@ pub async fn page(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Query(q
     show(&st, &ctx, &s, StatusCode::OK, notice, None, None).await
 }
 
-fn done(what: &str) -> Response {
-    Redirect::to(&format!("/settings?done={what}")).into_response()
+fn private_json<T: Serialize>(status: StatusCode, data: T) -> Response {
+    let mut res = (status, Json(data)).into_response();
+    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res.headers_mut().append(header::VARY, HeaderValue::from_static("Accept"));
+    res
+}
+
+/// The same settings snapshot as the signed-in legacy page, without the HTML base,
+/// notices or any one-time editor key. Only the current session can read it.
+pub async fn data(State(st): State<St>, ctx: Ctx, MaybeSignedIn(s): MaybeSignedIn) -> Response {
+    let Some(s) = s else {
+        return private_json(StatusCode::UNAUTHORIZED, json!({ "error": "Sign in first." }));
+    };
+    match settings_page(&st, &ctx, &s, None, None, None).await {
+        Ok(page) => private_json(StatusCode::OK, page),
+        Err(e) => private_json(e.status, e.body),
+    }
+}
+
+pub struct SettingsOutput(bool);
+
+impl FromRequestParts<St> for SettingsOutput {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _: &St) -> Result<Self, Self::Rejection> {
+        Ok(Self(parts.headers.get(header::ACCEPT).and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.split(',').any(|mime| mime.trim() == "application/json"))))
+    }
+}
+
+fn notice_text(what: &str) -> &str {
+    NOTICES.iter().find(|n| n.0 == what).map_or("Saved.", |n| n.1)
+}
+
+impl SettingsOutput {
+    fn done(&self, what: &str, anchor: &str) -> Response {
+        if self.0 {
+            private_json(StatusCode::OK, json!({ "message": notice_text(what) }))
+        } else {
+            Redirect::to(&format!("/settings?done={what}{anchor}")).into_response()
+        }
+    }
+
+    async fn detail(&self, st: &St, ctx: &Ctx, s: &Session, status: StatusCode, text: String) -> Res<Response> {
+        if self.0 {
+            let field = if status.is_success() { "message" } else { "error" };
+            return Ok(private_json(status, json!({ (field): text })));
+        }
+        let (notice, error) = if status.is_success() { (Some(text), None) } else { (None, Some(text)) };
+        show(st, ctx, s, status, notice, error, None).await
+    }
+
+    fn missing(&self) -> Response {
+        private_json(StatusCode::NOT_FOUND, json!({ "error": "This item no longer belongs to your settings." }))
+    }
 }
 
 #[derive(Deserialize)]
@@ -198,9 +263,9 @@ pub struct ProfileForm {
     timezone: String,
 }
 
-pub async fn profile(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form(f): Form<ProfileForm>) -> Res<Response> {
+pub async fn profile(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, output: SettingsOutput, Form(f): Form<ProfileForm>) -> Res<Response> {
     s.check_csrf(&f.csrf)?;
-    let bad = |msg: String| show(&st, &ctx, &s, StatusCode::BAD_REQUEST, None, Some(msg), None);
+    let bad = |msg: String| output.detail(&st, &ctx, &s, StatusCode::BAD_REQUEST, msg);
     let username = f.username.trim().to_lowercase();
     if let Err(msg) = check_username(&username) {
         return bad(msg.into()).await;
@@ -235,7 +300,7 @@ pub async fn profile(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form
     }
     tx.commit().await?;
     live::publish(&st, s.user.id);
-    Ok(done("profile"))
+    Ok(output.done("profile", ""))
 }
 
 #[derive(Deserialize)]
@@ -247,7 +312,7 @@ pub struct TokensForm {
 }
 
 /// Turning token stats off also takes them off public pages, so turning them on again starts private.
-pub async fn tokens(State(st): State<St>, SignedIn(s): SignedIn, Form(f): Form<TokensForm>) -> Res<Response> {
+pub async fn tokens(State(st): State<St>, SignedIn(s): SignedIn, output: SettingsOutput, Form(f): Form<TokensForm>) -> Res<Response> {
     s.check_csrf(&f.csrf)?;
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
@@ -265,7 +330,7 @@ pub async fn tokens(State(st): State<St>, SignedIn(s): SignedIn, Form(f): Form<T
         }
     };
     tx.commit().await?;
-    Ok(Redirect::to(&format!("/settings?done={what}#tokens")).into_response())
+    Ok(output.done(what, "#tokens"))
 }
 
 #[derive(Deserialize)]
@@ -305,17 +370,18 @@ pub struct ProjectForm {
     next: String,
 }
 
-pub async fn project(State(st): State<St>, SignedIn(s): SignedIn, Form(f): Form<ProjectForm>) -> Res<Response> {
+pub async fn project(State(st): State<St>, SignedIn(s): SignedIn, output: SettingsOutput, Form(f): Form<ProjectForm>) -> Res<Response> {
     s.check_csrf(&f.csrf)?;
     let c = st.pool.get().await?;
-    c.execute(
+    let affected = c.execute(
         "UPDATE projects SET hidden = $3 WHERE user_id = $1
             AND (id = $2 OR id IN (SELECT alias FROM project_aliases WHERE user_id = $1 AND canonical = $2))",
         &[&s.user.id, &f.project, &(f.hidden == "1")],
     )
     .await?;
-    if f.next.is_empty() {
-        return Ok(done("project"));
+    if output.0 && affected == 0 { return Ok(output.missing()); }
+    if output.0 || f.next.is_empty() {
+        return Ok(output.done("project", ""));
     }
     Ok(Redirect::to(&crate::auth::safe_next(Some(&f.next))).into_response())
 }
@@ -327,9 +393,9 @@ pub struct MergeForm {
     into: String,
 }
 
-pub async fn merge(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form(f): Form<MergeForm>) -> Res<Response> {
+pub async fn merge(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, output: SettingsOutput, Form(f): Form<MergeForm>) -> Res<Response> {
     s.check_csrf(&f.csrf)?;
-    let bad = |msg: &str| show(&st, &ctx, &s, StatusCode::BAD_REQUEST, None, Some(msg.into()), None);
+    let bad = |msg: &str| output.detail(&st, &ctx, &s, StatusCode::BAD_REQUEST, msg.into());
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
     let tz = credit::lock_user(&tx, s.user.id).await?;
@@ -363,7 +429,7 @@ pub async fn merge(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form(f
     drop(c);
     live::publish(&st, s.user.id);
     let notice = format!("Merged. Time from {} now counts toward {}.", f.from, f.into);
-    show(&st, &ctx, &s, StatusCode::OK, Some(notice), None, None).await
+    output.detail(&st, &ctx, &s, StatusCode::OK, notice).await
 }
 
 #[derive(Deserialize)]
@@ -372,7 +438,7 @@ pub struct UnmergeForm {
     alias: String,
 }
 
-pub async fn unmerge(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form(f): Form<UnmergeForm>) -> Res<Response> {
+pub async fn unmerge(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, output: SettingsOutput, Form(f): Form<UnmergeForm>) -> Res<Response> {
     s.check_csrf(&f.csrf)?;
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
@@ -381,7 +447,7 @@ pub async fn unmerge(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form
     let Some(into) = map.get(&f.alias).cloned() else {
         drop(tx);
         drop(c);
-        return show(&st, &ctx, &s, StatusCode::BAD_REQUEST, None, Some("That project isn't merged into another one.".into()), None).await;
+        return output.detail(&st, &ctx, &s, StatusCode::BAD_REQUEST, "That project isn't merged into another one.".into()).await;
     };
     aliases::link(&tx, s.user.id, &[(f.alias.clone(), into.clone(), now())], "split").await?;
     aliases::refresh(&tx, s.user.id).await?;
@@ -390,7 +456,7 @@ pub async fn unmerge(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form
     tx.commit().await?;
     drop(c);
     live::publish(&st, s.user.id);
-    show(&st, &ctx, &s, StatusCode::OK, Some(format!("Unmerged. {} is its own project again.", f.alias)), None, None).await
+    output.detail(&st, &ctx, &s, StatusCode::OK, format!("Unmerged. {} is its own project again.", f.alias)).await
 }
 
 #[derive(Deserialize)]
@@ -398,9 +464,10 @@ pub struct CsrfOnly {
     csrf: String,
 }
 
-pub async fn key(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form(f): Form<CsrfOnly>) -> Res<Response> {
+pub async fn key(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, output: SettingsOutput, Form(f): Form<CsrfOnly>) -> Res<Response> {
     s.check_csrf(&f.csrf)?;
     let key = accounts::new_editor_key(&st, s.user.id).await?;
+    if output.0 { return Ok(private_json(StatusCode::OK, json!({ "editor_key": key }))); }
     show(&st, &ctx, &s, StatusCode::OK, None, None, Some(key)).await
 }
 
@@ -412,15 +479,16 @@ pub struct DeviceForm {
     name: String,
 }
 
-pub async fn rename_device(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form(f): Form<DeviceForm>) -> Res<Response> {
+pub async fn rename_device(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, output: SettingsOutput, Form(f): Form<DeviceForm>) -> Res<Response> {
     s.check_csrf(&f.csrf)?;
     let name = clean(&f.name, 64);
     if name.is_empty() {
-        return show(&st, &ctx, &s, StatusCode::BAD_REQUEST, None, Some("Give the device a name.".into()), None).await;
+        return output.detail(&st, &ctx, &s, StatusCode::BAD_REQUEST, "Give the device a name.".into()).await;
     }
     let c = st.pool.get().await?;
-    c.execute("UPDATE devices SET name = $3 WHERE id = $1 AND user_id = $2", &[&f.device_id, &s.user.id, &name]).await?;
-    Ok(done("device"))
+    let affected = c.execute("UPDATE devices SET name = $3 WHERE id = $1 AND user_id = $2", &[&f.device_id, &s.user.id, &name]).await?;
+    if output.0 && affected == 0 { return Ok(output.missing()); }
+    Ok(output.done("device", ""))
 }
 
 async fn revoke(st: &St, user_id: i64, device_id: i64) -> Res<bool> {
@@ -433,10 +501,11 @@ async fn revoke(st: &St, user_id: i64, device_id: i64) -> Res<bool> {
     Ok(affected != 0)
 }
 
-pub async fn revoke_device(State(st): State<St>, SignedIn(s): SignedIn, Form(f): Form<DeviceForm>) -> Res<Response> {
+pub async fn revoke_device(State(st): State<St>, SignedIn(s): SignedIn, output: SettingsOutput, Form(f): Form<DeviceForm>) -> Res<Response> {
     s.check_csrf(&f.csrf)?;
-    revoke(&st, s.user.id, f.device_id).await?;
-    Ok(done("revoked"))
+    let matched = revoke(&st, s.user.id, f.device_id).await?;
+    if output.0 && !matched { return Ok(output.missing()); }
+    Ok(output.done("revoked", ""))
 }
 
 pub async fn unlink_device(State(st): State<St>, SignedIn(s): SignedIn, Form(f): Form<DeviceForm>) -> Res<StatusCode> {
