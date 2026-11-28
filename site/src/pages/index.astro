@@ -2,3 +2,31 @@
 import Homepage from "../components/Homepage.astro";
 ---
 <Homepage />
+
+<script>
+  import Lenis from "lenis";
+
+  const motion = window.matchMedia("(prefers-reduced-motion: no-preference)");
+  let scroll: Lenis | undefined;
+
+  function syncScroll() {
+    if (motion.matches) {
+      scroll ??= new Lenis({ autoRaf: true, anchors: false, syncTouch: false });
+    } else {
+      scroll?.destroy();
+      scroll = undefined;
+    }
+  }
+
+  function stopWheelInertia() {
+    if (scroll?.isScrolling !== "smooth") return;
+    scroll.stop();
+    scroll.start();
+  }
+
+  syncScroll();
+  window.addEventListener("hashchange", stopWheelInertia);
+  window.addEventListener("keydown", stopWheelInertia);
+  window.addEventListener("focusin", stopWheelInertia);
+  motion.addEventListener("change", syncScroll);
+</script>

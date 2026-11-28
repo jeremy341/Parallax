@@ -59,6 +59,7 @@ export interface ProjectTotal extends NamedTotal {
 export interface TodayDetail {
   you?: Period[]; // when there was keyboard or mouse input
   agent?: Period[]; // when an agent turn was running
+  idle?: Period[]; // explicitly observed idle intervals
   projects?: ProjectTotal[]; // today only; `seconds` is counted time
 }
 

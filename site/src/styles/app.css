@@ -100,8 +100,6 @@
   --font-mono: var(--mono);
   --shadow-lift: 0 0 0 1px var(--line), 0 30px 60px -28px rgba(0, 0, 0, .8);
   --animate-nudge: nudge 1.8s ease-in-out infinite;
-  --animate-slide: slide 48s linear infinite;
-  --animate-fill: fill 7s linear forwards;
 
   /* chart colours (from the Bklit install) */
   --color-chart-line-primary: var(--chart-line-primary);
@@ -152,11 +150,13 @@
 }
 
 @keyframes nudge { 50% { transform: translateY(4px); } }
-@keyframes slide { to { transform: translateX(-33.3333%); } }
-@keyframes fill { to { width: 100%; } }
 
 @layer base {
   html { scroll-behavior: smooth; scroll-padding-top: 88px; }
+  html.lenis { scroll-behavior: auto; }
+  @media (prefers-reduced-motion: reduce) {
+    html:has([data-marketing]) { scroll-behavior: auto; }
+  }
   body { background: var(--black); color: var(--ink); font: 400 16px/1.55 var(--sans); -webkit-font-smoothing: antialiased; overflow-x: clip; }
   button { cursor: pointer; }
   :focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }

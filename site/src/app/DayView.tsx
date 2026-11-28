@@ -2,8 +2,8 @@
 import { useMemo } from "react";
 import { fromIso, USUAL_WEEKS, usualDay } from "./analytics";
 import { projectHref } from "./api";
-import { DayGraph, splitSeconds } from "./DayGraph";
-import { lengthSeconds, segments } from "./day";
+import { DayGraph } from "./DayGraph";
+import { lengthSeconds, segments, splitSeconds } from "./day";
 import { COLOURS, duration, shortDate } from "./format";
 import { BarList } from "./parts";
 import { STACK } from "./stack";
@@ -35,8 +35,8 @@ export default function DayView({ data }: { data: Dashboard }) {
         <StatTile label="Agent only (not counted)" value={seconds ? duration(seconds.agentOnly) : "Not reported"} colour={agentOnly.colour} />
       </div>
 
-      <Widget title="Today on one clock" meta="Point at or tap a bar to read that slice of time.">
-        <DayGraph counted={data.today_spans} agent={agent} />
+      <Widget title="Today on one clock" meta="Point at, focus or tap an interval to read its times.">
+        <DayGraph counted={data.today_spans} agent={agent} idle={detail?.idle} />
         {input !== undefined && (
           <p className="ui-caption mt-2 !text-subtle">
             You had input for {duration(lengthSeconds(input))}. Input is not the same as counted time, and does not show you were watching.

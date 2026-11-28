@@ -14,10 +14,10 @@ const showInRow = (link: HTMLAnchorElement | null) => {
 };
 
 export function Shell({ children, staffPage, account }: { children: ReactNode; staffPage?: "admin" | "review"; account?: ReturnType<typeof useMe> }) {
-  const me = useMe(account === undefined);
-  const currentAccount = account ?? me;
   const demo = isDemo();
-  const user = currentAccount.state === "ready" ? currentAccount.data.user : null;
+  const me = useMe(account === undefined && !demo);
+  const currentAccount = account ?? me;
+  const user = !demo && currentAccount.state === "ready" ? currentAccount.data.user : null;
   // Sidebar links reflect the signed-in role; the destination still checks authorization.
   const admin = !demo && user?.role === "admin";
   const staff = admin || (!demo && user?.role === "reviewer");
@@ -25,7 +25,7 @@ export function Shell({ children, staffPage, account }: { children: ReactNode; s
     <div className="app-ui min-h-screen bg-black text-ink">
       {demo && (
         <p className="border-b border-line bg-card-2 px-4 py-2 text-center font-semibold">
-          Sample data. Nothing on this page was tracked.
+          Public demo · Sample data. All activity is made up.
         </p>
       )}
       <div className="flex min-h-[calc(100vh-41px)] max-[901px]:block">

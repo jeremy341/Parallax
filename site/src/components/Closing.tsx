@@ -7,7 +7,7 @@ export default function Closing({ children }: { children?: ReactNode }) {
   return (
     <footer className={`${band} !pt-[clamp(120px,11vw,168px)] !pb-8 bg-coal`}>
       <Wave edge="top" fill="var(--black)" />
-      <div className={wrap}>
+      <div className={`${wrap} grid gap-[clamp(44px,6vw,88px)]`}>
         <div className="grid justify-items-center gap-[18px] text-center">
           <h2 className="text-[clamp(32px,4.4vw,56px)] leading-[1.12] font-medium tracking-[-.035em] text-balance">
             Two views. <strong className="font-extrabold">One honest hour.</strong>

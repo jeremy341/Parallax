@@ -32,7 +32,7 @@ const showMark = !customWordmark && (!heroVariant || heroVariant === "large" || 
     {heroVariant === "bricolage" && <HeroDisplayWordmark client:load />}
     {showMark && <HeroMark client:load />}
   </Hero>
-  <main class="[--card-radius:var(--radius-lg)]">
+  <main data-marketing class="[--card-radius:var(--radius-lg)]">
     <Overview client:visible />
     <Views>
       <ViewsChart client:only="react" />

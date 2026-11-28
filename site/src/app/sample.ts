@@ -35,6 +35,8 @@ const SITE = "sample/website";
 // Today, as spans. Counted time is not a part of input: there is a joined gap with no input (09:24 to 09:26),
 // and input where nothing was counted (11:36 to 11:45 and 13:06 to 13:24). The agent also runs on its own.
 const period = (start_h: number, end_h: number): Period => ({ start_h, end_h });
+// These intervals are explicitly observed idle in the sample. Other gaps have unknown coverage.
+const SAMPLE_IDLE = [period(11.75, 12), period(15.3, 16.5)];
 const YOU = [period(8.0, 8.55), period(8.62, 9.4), period(9.44, 9.6), period(10.15, 11.5), period(11.6, 11.75), period(13.1, 13.4), period(14.0, 14.35), period(16.5, 17.95)];
 const AGENT: (Period & { project: string })[] = [
   { ...period(8.55, 9.05), project: GAME },
@@ -156,10 +158,12 @@ function emptyDashboard(): Dashboard {
   };
 }
 
-export function sampleDashboard(): Dashboard {
-  const variant = new URLSearchParams(window.location.search).get("demo");
+export function sampleDashboard(
+  variant = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("demo"),
+  today = iso(new Date()),
+): Dashboard {
   if (variant === "empty") return emptyDashboard();
-  const full = fullDashboard();
+  const full = fullDashboard(today);
   if (variant !== "today-only") return full;
   return {
     ...full,
@@ -172,8 +176,7 @@ export function sampleDashboard(): Dashboard {
   };
 }
 
-function fullDashboard(): Dashboard {
-  const today = iso(new Date());
+function fullDashboard(today: string): Dashboard {
   const entries = history(today);
   const month = new Set(datesIn("30", today));
   const recent = entries.filter((e) => month.has(e.date));
@@ -197,7 +200,7 @@ function fullDashboard(): Dashboard {
     languages: totalsBy(recent, "language").filter((t) => t.name && t.counted_s > 0).map((t) => ({ name: t.name, seconds: t.counted_s })),
     history: entries,
     today_spans: COUNTED,
-    today_detail: { you: YOU, agent: AGENT, projects: todayProjects() },
+    today_detail: { you: YOU, agent: AGENT, idle: SAMPLE_IDLE, projects: todayProjects() },
     devices: [
       { id: 1, name: "Sample laptop", os: "windows", version: "0.1.19", online: true, last_seen_s_ago: 40, events: 18432, focus_backend: "GetForegroundWindow", idle_backend: "GetLastInputInfo" },
       { id: 2, name: "Old desktop", os: "linux", version: "", online: false, last_seen_s_ago: 3 * 86400, events: 912, focus_backend: "none", idle_backend: null },

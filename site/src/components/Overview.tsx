@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { DayGraph } from "../app/DayGraph";
 import { DeviceList } from "../app/pieces";
 import { sampleDashboard } from "../app/sample";
 import { BarList, DaysChart, Figure, Panel } from "../app/parts";
 import { CLASSES, duration } from "../app/format";
 import Logo from "./Logo";
-import { band, h2, head, lead, wrap } from "./ui";
+import { band, btn, h2, head, lead, wrap } from "./ui";
 
 const steps = [
   ["Build like you always do", "The tracker is made to run in the background and work out the project itself. There is no timer to start."],
@@ -15,7 +15,7 @@ const steps = [
 
 // The same components the dashboard page uses, filled with the made-up sample data.
 function Screen({ step }: { step: number }) {
-  const data = useMemo(sampleDashboard, []);
+  const data = useMemo(() => sampleDashboard(null, "2026-11-28"), []);
   const screens = [
     <div className="grid gap-4">
       <Panel title="Your computers" note="Once a computer is connected, it reports on its own.">
@@ -27,7 +27,7 @@ function Screen({ step }: { step: number }) {
     </div>,
     <div className="grid gap-4">
       <Panel title="Today, seen twice" note="What counted and when your agent ran, on one clock.">
-        <DayGraph counted={data.today_spans} agent={data.today_detail?.agent} height={150} />
+        <DayGraph counted={data.today_spans} agent={data.today_detail?.agent} idle={data.today_detail?.idle} />
       </Panel>
       <Panel title="How the time was counted" note="Last 30 days.">
         <BarList
@@ -46,7 +46,7 @@ function Screen({ step }: { step: number }) {
       </Panel>
     </div>,
   ];
-  // All three share one grid cell, so the screen keeps the height of the tallest and nothing below it jumps.
+  // Keep the screen height steady when switching between the three views.
   return (
     <div className="grid">
       {screens.map((screen, i) => (
@@ -58,25 +58,11 @@ function Screen({ step }: { step: number }) {
   );
 }
 
-// "What it is": three steps beside the product, as Orchard does it. The steps advance while on screen until the
-// reader picks one. No autoplay with reduced motion.
 export default function Overview() {
-  const root = useRef<HTMLElement>(null);
-  const [active, setActive] = useState(0);
-  const [auto, setAuto] = useState(false);
-  const [onScreen, setOnScreen] = useState(false);
-  const [mounted, setMounted] = useState(false); // the screen needs the browser: charts measure themselves
-
-  useEffect(() => {
-    setMounted(true);
-    setAuto(!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-    const watcher = new IntersectionObserver(([entry]) => setOnScreen(entry.isIntersecting), { threshold: 0.35 });
-    if (root.current) watcher.observe(root.current);
-    return () => watcher.disconnect();
-  }, []);
+  const [active, setActive] = useState(1);
 
   return (
-    <section ref={root} id="what" className={`${band} bg-coal`}>
+    <section id="what" className={`${band} bg-coal`}>
       <div className={wrap}>
         <div className={head}>
           <h2 className={h2}>What is Parallax?</h2>
@@ -93,20 +79,15 @@ export default function Overview() {
                     type="button"
                     aria-pressed={open}
                     aria-controls={`what-screen-${i}`}
-                    onClick={() => { setAuto(false); setActive(i); }}
-                    className={`block w-full rounded-lg px-5 py-4 text-left transition-colors duration-200 ${open ? "bg-card shadow-lift" : "bg-[rgba(255,255,255,.03)] hover:bg-[rgba(255,255,255,.06)]"}`}
+                    onClick={() => setActive(i)}
+                    className={`block w-full rounded-lg px-5 py-4 text-left transition-colors duration-200 motion-reduce:transition-none ${open ? "bg-card shadow-lift" : "bg-[rgba(255,255,255,.03)] hover:bg-[rgba(255,255,255,.06)]"}`}
                   >
                     <span className="flex items-baseline gap-3.5 text-[19px] font-bold tracking-[-.015em]">
                       <span className="font-mono text-[13px] font-normal text-subtle">{i + 1}</span>
                       {title}
                     </span>
                     <span className="mt-1.5 block pl-[22px] text-dim">{text}</span>
-                    <span className="mt-4 ml-[22px] block h-0.5 bg-line">
-                      <span
-                        className={`block h-full w-0 bg-cyan ${open && auto && onScreen ? "animate-fill" : ""} ${open && !auto ? "!w-full" : ""}`}
-                        onAnimationEnd={() => setActive((i + 1) % steps.length)}
-                      />
-                    </span>
+                    <span aria-hidden="true" className={`mt-4 ml-[22px] block h-0.5 ${open ? "bg-cyan" : "bg-line"}`} />
                   </button>
                 </li>
               );
@@ -122,19 +103,20 @@ export default function Overview() {
                 </span>
                 <span className="rounded-sm bg-card-2 px-2.5 py-1 font-mono text-[12px] text-ink">Sample data</span>
               </div>
-              <div className="min-h-[470px] p-[clamp(12px,2vw,22px)] [&>div]:h-full">{mounted && <Screen step={active} />}</div>
+              <div className="p-[clamp(12px,2vw,22px)]"><Screen step={active} /></div>
             </div>
             <figcaption className="mt-3 text-center text-[13px] text-subtle">
-              Parts of our dashboard with made-up numbers. It has not run on real tracking yet.
+              This preview uses made-up activity.
             </figcaption>
           </figure>
         </div>
 
-        <p className="mt-10 text-center">
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-4 text-center">
+          <a className={btn} href="/app/?demo=1">Try the public demo <span aria-hidden="true">→</span></a>
           <a className="font-semibold underline underline-offset-[5px]" href="/docs/counting-rule/">
             Read exactly how time is counted <span aria-hidden="true">→</span>
           </a>
-        </p>
+        </div>
       </div>
     </section>
   );
