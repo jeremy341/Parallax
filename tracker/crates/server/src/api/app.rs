@@ -12,12 +12,13 @@ use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use chrono::{Days, NaiveDate};
+use chrono_tz::Tz;
 use parallax_core::union;
 use serde::{Deserialize, Serialize};
 
 use crate::aliases::{self, canon_commits, canon_projects};
 use crate::api::events::repo_url;
-use crate::api::stats::{languages, load_spans};
+use crate::api::stats::{languages, load_agent_runs, load_carved, load_spans};
 use crate::auth::{MaybeSignedIn, Session};
 use crate::credit::{day_start, local_day};
 use crate::live;
@@ -78,6 +79,47 @@ struct TodaySpan {
 }
 
 #[derive(Serialize)]
+struct TodayPeriod {
+    start_h: f64,
+    end_h: f64,
+}
+
+#[derive(Serialize)]
+struct TodayProject {
+    name: String,
+    seconds: f64,
+    linkable: bool,
+    repo_url: Option<String>,
+}
+
+#[derive(Serialize)]
+struct TodayDetail {
+    day_start_ts: f64,
+    day_end_ts: f64,
+    timezone: &'static str,
+    agent: Vec<TodayPeriod>,
+    projects: Vec<TodayProject>,
+}
+
+fn local_day_bounds(tz: Tz, day: NaiveDate) -> (f64, f64) {
+    (day_start(tz, day), day.succ_opt().map_or_else(|| day_start(tz, day) + 86_400.0, |next| day_start(tz, next)))
+}
+
+fn today_agent_periods(day_start_ts: f64, runs: Vec<(f64, f64)>) -> Vec<TodayPeriod> {
+    union(runs)
+        .into_iter()
+        .map(|(start, end)| TodayPeriod { start_h: (start - day_start_ts) / 3600.0, end_h: (end - day_start_ts) / 3600.0 })
+        .collect()
+}
+
+fn https_repository(raw: &str) -> Option<String> {
+    let parsed = reqwest::Url::parse(raw).ok()?;
+    (parsed.scheme() == "https" && parsed.host_str().is_some() && parsed.username().is_empty()
+        && parsed.password().is_none() && parsed.path() != "/")
+        .then(|| parsed.into())
+}
+
+#[derive(Serialize)]
 struct Device {
     id: i64,
     name: String,
@@ -102,6 +144,7 @@ struct DashboardBody {
     classes: Vec<ClassTotal>,
     languages: Vec<NamedTotal>,
     today_spans: Vec<TodaySpan>,
+    today_detail: TodayDetail,
     devices: Vec<Device>,
 }
 
@@ -260,14 +303,43 @@ async fn dashboard_body(st: &St, s: Option<Session>) -> Res<DashboardBody> {
     let credited = union(spans.iter().map(|sp| (sp.start, sp.end)).collect());
     let langs = languages(st, u.id, &credited, lo, hi).await?;
 
-    let day0 = day_start(tz, today);
-    let mut today_spans: Vec<TodaySpan> = load_spans(st, u.id, day0, t + 60.0)
-        .await?
-        .into_iter()
-        .filter(|sp| sp.class != "agent")
-        .map(|sp| TodaySpan { start_h: (sp.start - day0) / 3600.0, end_h: (sp.end - day0) / 3600.0, class: class_id(&sp.class) })
-        .collect();
+    let (day0, day1) = local_day_bounds(tz, today);
+    let through = (t + 60.0).min(day1);
+    let mut today_spans = Vec::new();
+    let mut today_project_totals = BTreeMap::new();
+    for sp in load_carved(st, u.id, day0, through).await?.into_iter().filter(|sp| sp.class != "agent") {
+        *today_project_totals.entry(sp.project.unwrap_or_default()).or_insert(0.0) += sp.end - sp.start;
+        today_spans.push(TodaySpan { start_h: (sp.start - day0) / 3600.0, end_h: (sp.end - day0) / 3600.0, class: class_id(&sp.class) });
+    }
     today_spans.sort_by(|a, b| a.start_h.total_cmp(&b.start_h));
+    let runs = load_agent_runs(st, u.id, day0, through).await?;
+    let names: Vec<String> = today_project_totals.keys().filter(|name| !name.is_empty()).cloned().collect();
+    let repo_rows: BTreeMap<String, Option<String>> = if names.is_empty() {
+        BTreeMap::new()
+    } else {
+        let c = st.pool.get().await?;
+        c.query(&format!("SELECT p.id, p.repo_url FROM {} p WHERE p.id = ANY($2)", canon_projects!()), &[&u.id, &names])
+            .await?
+            .into_iter()
+            .map(|row| (row.get(0), row.get::<_, Option<String>>(1).as_deref().and_then(https_repository)))
+            .collect()
+    };
+    let projects_today = named_from_map(today_project_totals)
+        .into_iter()
+        .map(|p| TodayProject {
+            linkable: repo_rows.contains_key(&p.name),
+            repo_url: repo_rows.get(&p.name).and_then(Clone::clone),
+            name: p.name,
+            seconds: p.seconds,
+        })
+        .collect();
+    let today_detail = TodayDetail {
+        day_start_ts: day0,
+        day_end_ts: day1,
+        timezone: tz.name(),
+        agent: today_agent_periods(day0, runs.into_iter().map(|run| (run.start, run.end)).collect()),
+        projects: projects_today,
+    };
 
     let devices = {
         let c = st.pool.get().await?;
@@ -307,6 +379,7 @@ async fn dashboard_body(st: &St, s: Option<Session>) -> Res<DashboardBody> {
         classes: class_totals(&classes),
         languages: named(langs),
         today_spans,
+        today_detail,
         devices,
     })
 }
@@ -534,4 +607,40 @@ async fn prompts_body(st: &St, s: Option<Session>, q: PromptsQ) -> Res<PromptsBo
 
 pub async fn prompts(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Query(q): Query<PromptsQ>) -> Response {
     reply(prompts_body(&st, s, q).await)
+}
+
+
+#[cfg(test)]
+mod today_graph_tests {
+    use super::*;
+
+    #[test]
+    fn timeline_day_includes_both_repeated_hours_and_excludes_skipped_hours() {
+        let tz = chrono_tz::Europe::Berlin;
+        let duration = |month, day| {
+            let (start, end) = local_day_bounds(tz, NaiveDate::from_ymd_opt(2026, month, day).unwrap());
+            end - start
+        };
+        assert_eq!(duration(3, 29), 23.0 * 3600.0);
+        assert_eq!(duration(10, 25), 25.0 * 3600.0);
+        assert_eq!(duration(11, 28), 24.0 * 3600.0);
+    }
+
+    #[test]
+    fn repository_shortcuts_require_a_real_https_host_and_path_without_credentials() {
+        assert_eq!(https_repository("https://github.com/a/b").as_deref(), Some("https://github.com/a/b"));
+        for url in ["http://github.com/a/b", "https://github.com", "https://secret@github.com/a/b", "javascript:alert(1)", "not a link"] {
+            assert!(https_repository(url).is_none());
+        }
+    }
+
+    #[test]
+    fn agent_runtime_merges_overlapping_devices_without_exposing_metadata() {
+        let day0 = 1000.0;
+        let periods = today_agent_periods(day0, vec![(day0 + 60.0, day0 + 90.0), (day0 + 15.0, day0 + 75.0)]);
+        assert_eq!(periods.len(), 1);
+        assert_eq!(periods[0].start_h * 3600.0, 15.0);
+        assert_eq!(periods[0].end_h * 3600.0, 90.0);
+        assert!(today_agent_periods(day0, Vec::new()).is_empty());
+    }
 }

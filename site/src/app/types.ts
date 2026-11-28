@@ -44,7 +44,7 @@ export interface TodaySpan {
   project?: string; // not sent by the server yet
 }
 
-/** A stretch of today, in hours since local midnight. */
+/** A stretch of today, in elapsed hours since the account’s day started. */
 export interface Period {
   start_h: number;
   end_h: number;
@@ -52,11 +52,16 @@ export interface Period {
 
 /** A project seen twice. `agent_s` is undefined when it is not reported, which is not the same as zero. */
 export interface ProjectTotal extends NamedTotal {
+  linkable?: boolean; // whether a project detail exists, when known
+  repo_url?: string | null; // stored HTTPS repository metadata, never synthesized from a name
   agent_s?: number;
 }
 
-/** The other side of today. Not sent by the server yet: a missing field means "not reported", never "none". */
+/** A missing field means "not reported", never "none". */
 export interface TodayDetail {
+  day_start_ts?: number; // unix seconds at the start of the account's local day
+  day_end_ts?: number; // unix seconds at the start of the next local day; DST days need not be 24h
+  timezone?: string; // IANA timezone for clock labels
   you?: Period[]; // when there was keyboard or mouse input
   agent?: Period[]; // when an agent turn was running
   projects?: ProjectTotal[]; // today only; `seconds` is counted time
@@ -100,7 +105,7 @@ export interface Dashboard {
   streak_days: number;
   days: DayTotal[]; // exactly 30 entries, oldest first, today last; days with nothing are zeros
   projects: ProjectTotal[]; // last 30 days, counted, largest first; name "" means no project
-  today_detail?: TodayDetail; // not sent by the server yet
+  today_detail?: TodayDetail; // optional for older servers
   classes: ClassTotal[]; // last 30 days, counted, largest first
   languages: NamedTotal[]; // last 30 days, largest first; empty when no editor plugin reported any
   today_spans: TodaySpan[]; // sorted by start_h

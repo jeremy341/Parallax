@@ -94,6 +94,10 @@ async fn a_signed_in_user_gets_the_contract_shape() {
     assert!(d["classes"].as_array().unwrap().iter().all(|c| ["typing", "reading", "editing", "testing", "terminal", "bridge", "trip", "other"].contains(&c["id"].as_str().unwrap())));
     assert!(d["languages"].is_array());
     assert!(d["today_spans"].is_array());
+    let detail = &d["today_detail"];
+    assert_eq!(detail["timezone"], "UTC");
+    assert_eq!(detail["day_end_ts"].as_f64().unwrap() - detail["day_start_ts"].as_f64().unwrap(), DAY);
+    assert!(detail["agent"].as_array().unwrap().is_empty(), "yesterday's agent runs are not shown today");
     assert_eq!(d["devices"].as_array().unwrap().len(), 1);
     assert_eq!(d["devices"][0]["online"], true);
 
@@ -117,6 +121,59 @@ async fn a_signed_in_user_gets_the_contract_shape() {
     // A name with no slash needs no encoding either.
     let plain = ada.get("/api/app/project?name=ada/site").await;
     assert_eq!(plain.status, StatusCode::OK, "{}", plain.body);
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn todays_timeline_and_projects_use_elapsed_unioned_intervals_for_the_owner() {
+    let app = TestApp::new().await;
+    let mut ada = app.browser();
+    ada.sign_in("Ada Lovelace", "ada@example.com").await;
+    ada.pair("first").await;
+    ada.pair("second").await;
+
+    // A timezone which is always near noon at test time avoids a race with the new day.
+    let utc = (now() / 3600.0).floor() as i32 % 24;
+    let offset = (12 - utc + 12).rem_euclid(24) - 12;
+    let zone = if offset <= 0 { format!("Etc/GMT+{}", -offset) } else { format!("Etc/GMT-{offset}") };
+    app.exec(&format!("UPDATE users SET timezone = '{zone}' WHERE username = 'ada'")).await;
+    let t = now().floor() - 600.0;
+    app.exec(&format!(
+        "INSERT INTO projects (user_id,id,repo_url,first_seen,last_seen,hidden)
+         SELECT id,'ada/parked','https://github.com/ada/parked',{t},{t},true FROM users WHERE username = 'ada';
+         INSERT INTO spans (device_id,user_id,start_ts,end_ts,project,class,rule)
+         SELECT id,user_id,{t},{t}+180,'ada/parked','editing','V9' FROM devices WHERE name = 'first'
+         UNION ALL SELECT id,user_id,{t}+10,{t}+70,'ada/parked','editing','V9' FROM devices WHERE name = 'second'
+         UNION ALL SELECT id,user_id,{t}+180,{t}+240,NULL,'terminal','V9' FROM devices WHERE name = 'first';
+         INSERT INTO agent_spans (device_id,user_id,start_ts,end_ts,project)
+         SELECT id,user_id,{t}+90,{t}+150,'ada/parked' FROM devices WHERE name = 'first'
+         UNION ALL SELECT id,user_id,{t}+120,{t}+200,'ada/parked' FROM devices WHERE name = 'second';"
+    )).await;
+    let r = ada.get("/api/app/dashboard").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_json_no_store(&r);
+    let d = r.json();
+    let detail = &d["today_detail"];
+    let duration = |p: &Value| (p["end_h"].as_f64().unwrap() - p["start_h"].as_f64().unwrap()) * 3600.0;
+    let human = d["today_spans"].as_array().unwrap().iter().map(duration).sum::<f64>();
+    assert!((human - 240.0).abs() < 1e-6);
+    let agent = detail["agent"].as_array().unwrap();
+    assert_eq!(agent.len(), 1);
+    assert!((duration(&agent[0]) - 110.0).abs() < 1e-6);
+    assert_eq!(agent[0].as_object().unwrap().len(), 2, "no tool, project, or device metadata");
+    let projects = detail["projects"].as_array().unwrap();
+    assert_eq!(projects[0]["name"], "ada/parked", "archived history is retained");
+    assert_eq!(projects[0]["repo_url"], "https://github.com/ada/parked");
+    assert_eq!(projects[0]["seconds"].as_f64(), Some(180.0));
+    assert_eq!(projects[1]["name"], "");
+    assert_eq!(projects[1]["seconds"].as_f64(), Some(60.0));
+    assert_eq!(projects[1]["linkable"], false);
+
+    let mut bob = app.browser();
+    bob.sign_in("Bob Builder", "bob@example.com").await;
+    let bob = bob.get("/api/app/dashboard?user=ada").await.json();
+    assert!(bob["today_detail"]["projects"].as_array().unwrap().is_empty());
+    assert!(bob["today_detail"]["agent"].as_array().unwrap().is_empty());
     app.finish().await;
 }
 

@@ -1,5 +1,5 @@
 // One day on one clock: a stacked bar per slice of time, in the three categories (see stack.tsx).
-// Used by Today and, in a short form, by the landing page's sample screen, so it styles with utilities only.
+// Used by the landing page's sample screen, so it styles with utilities only.
 import { useEffect, useMemo, useState } from "react";
 import { Bar } from "@/components/charts/bar";
 import { BarChart } from "@/components/charts/bar-chart";

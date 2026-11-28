@@ -1,83 +1,68 @@
-// "Today" for the signed-in dashboard: four figures, the day in three categories, and the projects.
+// "Today" for the signed-in dashboard: activity aligned on one clock, with counted time separate from agent runtime.
 import { useMemo } from "react";
 import { fromIso, USUAL_WEEKS, usualDay } from "./analytics";
 import { projectHref } from "./api";
-import { DayGraph, splitSeconds } from "./DayGraph";
-import { lengthSeconds, segments } from "./day";
+import { ActivityTimeline } from "./ActivityTimeline";
+import { activityClock, activityWindows, secondsIn } from "./activity";
 import { COLOURS, duration, shortDate } from "./format";
 import { BarList } from "./parts";
-import { STACK } from "./stack";
 import type { Dashboard } from "./types";
-import { DataTable } from "./ui/DataTable";
 import { EmptyState } from "./ui/EmptyState";
+import { Icon } from "./ui/icons";
 import { StatTile } from "./ui/StatTile";
 import { Widget } from "./ui/Widget";
 
 export default function DayView({ data }: { data: Dashboard }) {
   const detail = data.today_detail;
-  const agent = detail?.agent;
-  const seconds = useMemo(() => (agent === undefined ? undefined : splitSeconds(segments(data.today_spans, undefined, agent))), [data.today_spans, agent]);
-  const input = detail?.you;
   const projects = detail?.projects;
-  const [solo, together, agentOnly] = STACK;
+  const overlap = useMemo(
+    () => activityWindows(data.today_spans, activityClock(detail).hours, detail?.you, detail?.agent).overlap,
+    [data.today_spans, detail],
+  );
 
   return (
     <div className="grid min-w-0 gap-3">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-[1.25fr_1fr_1fr]">
+        <StatTile label="Counted today" value={duration(data.today.counted_s)} colour={COLOURS.counted} main />
+        <StatTile label="Agent ran" value={duration(data.today.agent_s)} colour={COLOURS.agent} note="Not added to counted time." />
         <StatTile
-          label="Counted"
-          value={duration(data.today.counted_s)}
-          colour={COLOURS.counted}
-          note={seconds ? undefined : `Agent ran ${duration(data.today.agent_s)}. Not added.`}
+          label="Counted during an agent run"
+          value={overlap === undefined ? "Not reported" : duration(secondsIn(overlap))}
+          colour="var(--ink)"
+          note="Already included in counted time."
         />
-        <StatTile label="Of which: you, no agent" value={seconds ? duration(seconds.solo) : "Not reported"} colour={solo.colour} />
-        <StatTile label="Of which: agent running" value={seconds ? duration(seconds.together) : "Not reported"} colour={together.colour} />
-        <StatTile label="Agent only (not counted)" value={seconds ? duration(seconds.agentOnly) : "Not reported"} colour={agentOnly.colour} />
       </div>
 
-      <Widget title="Today on one clock" meta="Point at or tap a bar to read that slice of time.">
-        <DayGraph counted={data.today_spans} agent={agent} />
-        {input !== undefined && (
-          <p className="ui-caption mt-2 !text-subtle">
-            You had input for {duration(lengthSeconds(input))}. Input is not the same as counted time, and does not show you were watching.
-          </p>
+      <Widget title="Parallax activity" meta="Compare the lanes on one clock. Hover, tap, or use the arrow keys to inspect 15 minutes.">
+        <ActivityTimeline spans={data.today_spans} detail={detail} agentTotal={data.today.agent_s} />
+      </Widget>
+
+      <Widget title="Projects today" meta={projects?.length ? "How your counted time was allocated today." : undefined}>
+        {projects === undefined ? (
+          <EmptyState title="Project breakdown unavailable" text="This server version does not report today's project details." />
+        ) : projects.length === 0 ? (
+          <EmptyState title="No projects counted today" />
+        ) : (
+          <ul className="activity-projects" aria-label="Projects ranked by counted time">
+            {projects.map((p) => (
+              <li key={p.name} className="activity-project">
+                <div className="activity-project-info">
+                  {p.name && p.linkable !== false ? (
+                    <a href={projectHref(p.name)} className="truncate underline-offset-4 hover:underline focus-visible:underline" title={p.name}>{p.name}</a>
+                  ) : (
+                    <span className="truncate text-dim" title={p.name || undefined}>{p.name || "Unassigned"}</span>
+                  )}
+                  {p.repo_url && <a href={p.repo_url} className="activity-project-repo" target="_blank" rel="noopener noreferrer" aria-label={`Open suggested repository for ${p.name} in a new tab`} title="Suggested repository"><Icon name="external" /></a>}
+                </div>
+                <b className="activity-project-time">{duration(p.seconds)}</b>
+                <span className="activity-project-track" aria-hidden="true"><i style={{ width: `${Math.min(100, (p.seconds / Math.max(1, data.today.counted_s)) * 100)}%` }} /></span>
+              </li>
+            ))}
+          </ul>
         )}
       </Widget>
 
       <Usual data={data} />
-
-      <Widget title="Projects today">
-        {projects === undefined ? (
-          <EmptyState title="Not reported" text="The server doesn't send time per project for today yet." />
-        ) : projects.length === 0 ? (
-          <EmptyState title="No projects counted today" />
-        ) : (
-          <DataTable caption="Projects today, with counted time and agent runtime">
-            <thead>
-              <tr>
-                <th scope="col">Project</th>
-                <th scope="col" className="num">Your counted time</th>
-                <th scope="col" className="num">Agent ran</th>
-              </tr>
-            </thead>
-            <tbody>
-              {projects.map((p) => (
-                <tr key={p.name}>
-                  <th scope="row">
-                    {p.name ? (
-                      <a href={projectHref(p.name)} className="underline underline-offset-4">{p.name}</a>
-                    ) : (
-                      "No project"
-                    )}
-                  </th>
-                  <td className="num">{duration(p.seconds)}</td>
-                  <td className="num">{p.agent_s === undefined ? "Not reported" : duration(p.agent_s)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </DataTable>
-        )}
-      </Widget>
     </div>
   );
 }

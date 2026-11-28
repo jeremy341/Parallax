@@ -51,8 +51,7 @@ Do not add the effect to headings, buttons, lists, progress bars or section edge
 - **Grounds:** `--black` and `--coal` alternate down the page. `Wave.tsx` joins them and takes the neighbour's colour.
 - **Surfaces:** `--card`, `--card-2`, hairline `--line`, one soft shadow.
 - **Colour:** white is the action, and in the two-views chart it means both. Cyan is the agent, magenta is you (input), and amber
-  (`--counted`) is time the rule counted. Outside donuts and the ranked list of kinds, kinds of counted time share amber. The one exception to
-  amber is the dashboard's three-category time graph, described under "The dashboard".
+  (`--counted`) is time the rule counted. Outside donuts and the ranked list of kinds, kinds of counted time share amber. The signed-in activity timeline uses pink and cyan to distinguish human and agent signals.
 - **Charts:** Bklit components with plain totals, and a hover reading on each. Step curves for binned data. No hatching, no
   decorative pixel grids and no ASCII-style art. A calendar of days is allowed, because every square is a real value.
 - **Type:** Plus Jakarta Sans for everything, Geist Mono for data and commands.
@@ -65,9 +64,17 @@ All tokens are at the top of `src/styles/app.css`.
 
 A floating left sidebar (a scrolling row on phones) holds Today, Trends, Projects, Languages & tools, Habits and Computers.
 
-### The three-category time graph
+### Parallax activity (Today)
 
-One stacked Bklit bar chart, used by Today and by "Day by day" / "Week by week". Bottom to top:
+Today puts prompt activity estimates, counted editing, testing and other counted activities above agent runs on one local clock.
+When standalone input periods are available they get a separate lane, not extra counted time. A pale vertical band marks
+the intersection of counted time and agent runtime. The same interval can appear across lanes without adding to the total.
+Read details by hovering, tapping, or using the arrow keys; the readout moves in 15-minute slices while the bars retain their actual timestamps.
+Actual draft start/end and unsupported activity are not inferred. An older server without agent intervals shows “Not reported” rather than treating aggregate runtime as simultaneous.
+
+### The three-category summaries
+
+The stacked Bklit bars still appear in the landing page sample and in “Day by day” / “Week by week”. Bottom to top:
 
 | Category | Meaning | Colour | Counts? |
 |---|---|---|---|
@@ -81,9 +88,8 @@ One stacked Bklit bar chart, used by Today and by "Day by day" / "Week by week".
 - White here only means the two happened at the same time. Never call it "worked with the agent".
 - The legend is grouped "Counts" and "Doesn't count", with totals. Pressing an item shows only that category.
 - Input that was not counted is not a category. Today may mention it in a note under the graph, when reported.
-- If the split is not reported, Today shows one amber "Counted" series, and the day charts show counted time and agent
-  runtime side by side. Both say why. `together_s` is not sent by the server yet.
-- Today's bars are 15 minutes (30 under 640px). The landing page's sample screen uses a shorter version (`DayGraph`).
+- If the split is not reported, the day charts show counted time and agent runtime side by side. `together_s` is not sent
+  for historic daily totals yet. The landing page sample uses `DayGraph` without changing its presentation.
 
 ### Pages
 
