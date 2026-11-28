@@ -24,8 +24,8 @@ These numbers come from [the website's export script](/docs/site/), not from the
 
 | Idea | State |
 | --- | --- |
-| Show both views side by side | Partly built: the log holds both |
-| Report a lower and an upper bound | Early prototype in `crates/core/src/struggle.rs`, with known faults. Nothing in the app uses it |
+| Show both views side by side | The [dashboard](/app/) shows counted time and agent runtime separately. If a breakdown is not available, it is marked **Not reported** |
+| Report a lower and an upper bound | Early prototype in `tracker/crates/core/src/struggle.rs`, with known faults. Nothing in the app uses it |
 | Report unknown time as its own amount | Not working. The same prototype calculates a figure, but it can report none for hours with no signal |
 
 The prototype's constants are placeholders and have not been validated. Both bounds start from seconds with keyboard

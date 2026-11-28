@@ -14,19 +14,21 @@
       <meta property="og:title" content="{{ base.title }}">
       <meta property="og:description" content="{{ base.description }}">
       <meta property="og:url" content="{{ base.canonical }}">
-      <meta property="og:image" content="{{ base.public_url }}/og.png">
+      <meta property="og:image" content="{{ base.public_url }}/parallax-og.png">
       <meta name="twitter:card" content="summary_large_image">
     {% endif %}
     <link rel="stylesheet" href="{{ base.fonts_css }}">
     <link rel="stylesheet" href="{{ base.parallax_css }}">
-    <link rel="icon" href="/favicon.svg">
+    <link rel="icon" type="image/svg+xml" href="/parallax-icon.svg">
   </head>
   <body>
     {% include "banner.html" %}
+    {% block sidebar %}{% endblock %}
     <header class="top">
       <div class="wrap">
+        {% block top_navigation %}
         <nav class="nav" aria-label="Main">
-          <a class="brand" href="/"><svg viewBox="0 0 9 9" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true">{{ base.mark|safe }}</svg>parallax</a>
+          <a class="brand" href="/"><img src="/parallax-icon.svg" alt="" width="28" height="28">parallax</a>
           <div class="links">
             {% block nav %}
               {% if let Some(u) = base.user %}
@@ -45,6 +47,7 @@
             {% endblock %}
           </div>
         </nav>
+        {% endblock %}
         {% block head %}{% endblock %}
       </div>
     </header>

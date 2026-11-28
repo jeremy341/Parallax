@@ -14,7 +14,6 @@ use axum::http::request::Parts;
 use axum::http::{header, HeaderValue};
 use axum::middleware::Next;
 use axum::response::{Html, IntoResponse, Response};
-use parallax_core::brand::MARK;
 
 use crate::assets::url;
 use crate::auth::{self, Current, Session, User};
@@ -33,7 +32,6 @@ pub struct Base {
     pub host: String,
     pub user: Option<User>,
     pub csrf: String,
-    pub mark: String,
     pub fonts_css: &'static str,
     pub parallax_css: &'static str,
     pub landing_css: &'static str,
@@ -41,20 +39,6 @@ pub struct Base {
     pub drip_js: &'static str,
     pub dash_js: &'static str,
     pub settings_js: &'static str,
-}
-
-pub fn mark_rects() -> String {
-    let mut r = String::new();
-    for (y, row) in MARK.iter().enumerate() {
-        for (x, c) in row.chars().enumerate() {
-            match c {
-                '#' => r.push_str(&format!("<rect x='{x}' y='{y}' width='1' height='1'/>")),
-                'o' => r.push_str(&format!("<rect x='{x}' y='{y}' width='1' height='1' opacity='.42'/>")),
-                _ => {}
-            }
-        }
-    }
-    r
 }
 
 impl Base {
@@ -70,7 +54,6 @@ impl Base {
             host: st.config.host().to_string(),
             user: ctx.session.as_ref().map(|s| s.user.clone()),
             csrf: ctx.session.as_ref().map(Session::csrf).unwrap_or_default(),
-            mark: mark_rects(),
             fonts_css: url("fonts.css"),
             parallax_css: url("parallax.css"),
             landing_css: url("landing.css"),

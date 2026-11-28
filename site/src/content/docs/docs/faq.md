@@ -5,7 +5,7 @@ description: "Short answers."
 
 ## Can I install it?
 
-Not with an installer yet. You can [build it from source](/docs/build-from-source/).
+The [install guide](/docs/install/) has one-line commands for Windows, macOS, and Linux. The scripts are hosted, but a command can finish only once a verified download is available for your computer. For current availability check the [hosted install page](https://parallax.dino.icu/install), or [build from source](/docs/build-from-source/).
 
 ## Is it free?
 
@@ -23,9 +23,17 @@ No. It can show that input happened, that agents ran and that files changed. It 
 
 No. In `credit_v9` an agent turn never adds time, and the report shows "Agent runtime" separately. A mouse nudge counts as input, so the rule can count time when you were not paying attention. See [What counts today](/docs/counting-rule/#what-counts-today).
 
+## Why is my dashboard empty?
+
+Signing in on the website does not link your computer or import your Hackatime hours. Link and approve the computer with the same Hack Club account, leave the tracker running, and check the [dashboard](/app/) again after activity has synced. See [Connect your computer](/docs/install/#connect-your-computer).
+
 ## Where does my data go?
 
-There is no Parallax server, so the log stays on your disk. If your editor sends WakaTime heartbeats through Parallax, they are passed on to where they went before. See [Privacy](/docs/privacy/).
+In local mode it stays on your computer. If you link your tracker, it uploads activity events to the Parallax server so they can appear in your dashboard. WakaTime forwarding is separate. See [Privacy](/docs/privacy/).
+
+## Who appears on the leaderboard?
+
+The [public leaderboard](/leaderboards) ranks focus time for public profiles, not time an agent ran by itself. You can change your profile visibility in [Settings](/settings).
 
 ## Is this a Hack Club product?
 

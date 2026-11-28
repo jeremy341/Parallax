@@ -52,6 +52,10 @@ ok: 14633 events in 1 file(s), chain intact
 
 See [The event log](/docs/event-log/#the-hash-chain) for what this check can and cannot show.
 
+## See your data online
+
+For the [dashboard](/app/), connect and approve your computer using [the install guide](/docs/install/#connect-your-computer). A dashboard sign-in by itself does not send activity from your computer.
+
 ## Start local tracking
 
 Run `parallaxd --local` to track activity using the desktop backends. This mode skips account sync, editor integrations, the browser extension, historical agent-log imports, and automatic updates.

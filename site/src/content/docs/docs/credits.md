@@ -9,7 +9,7 @@ Parallax is licensed AGPL-3.0. The licence text is in `tracker/LICENSE`.
 
 ## Kairos
 
-The tracker is built on Kairos, also AGPL-3.0, from its commit `500b7cf`. `tracker/CHANGES.md` and `tracker/NOTICE.md` record what was renamed, removed and added.
+The tracker is built on [Kairos](https://github.com/hackclub/kairos), also AGPL-3.0. `tracker/NOTICE.md` records the original source revision and later upstream sync; `tracker/CHANGES.md` describes the Parallax changes.
 
 ## These docs
 

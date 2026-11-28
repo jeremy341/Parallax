@@ -1,11 +1,11 @@
 ---
 title: "Install and uninstall"
-description: "What parallax install changes on your computer."
+description: "One-line setup, Hack Club sign-in, and what installing changes on your computer."
 ---
 
 ## Download installers
 
-Check the [Parallax install page](https://parallax.dino.icu/install) first. If your system is not listed there, there is no verified download for it yet. Run the command below only once your system appears.
+The one-line setup scripts are hosted. Each script still needs a published, signed release for your computer before it can install the tracker. Check the [hosted install page](https://parallax.dino.icu/install) for the current release and available systems. If it says **Downloads unavailable**, or your system is not listed, [build from source](/docs/build-from-source/) instead.
 
 ### Windows PowerShell
 
@@ -25,7 +25,18 @@ curl -fsSL https://parallax.dino.icu/install.sh | sh
 curl -fsSL https://parallax.dino.icu/install.sh | sh
 ```
 
-On first install, sign in with Hack Club and approve your computer in the browser. Once the tracker syncs, your activity appears in the [dashboard](/app/). If you skipped sign-in, run `parallax login --server https://parallax.dino.icu` to connect later.
+## Connect your computer
+
+1. Install and run the tracker on the computer you want to track.
+2. Sign in with Hack Club and approve that computer when the browser opens. If you skipped sign-in or built from source, run:
+
+   ```sh
+   parallax login --server https://parallax.dino.icu
+   ```
+
+3. Open the [dashboard](/app/) with the same Hack Club account. Once the tracker has synced, the dashboard shows your counted time and agent runtime separately. Check **Computers** if you want to see which devices are linked.
+
+Dashboard sign-in alone does not install the tracker or import Hackatime hours. To track without linking an account, use [local mode](/docs/first-look/#start-local-tracking).
 
 ## What install does
 
@@ -44,14 +55,14 @@ On first install, sign in with Hack Club and approve your computer in the browse
 | `--keep-wakatime` | Does not point your WakaTime plugins at Parallax |
 | `--server URL` | Uses another server |
 
-If you build from source and want to keep this run local, use `--no-login`. Add `--keep-wakatime` to leave your editor setup alone:
+If you build from source and want to install without prompting for sign-in or repointing WakaTime, use:
 
 ```sh
 ./target/release/parallax install --no-login --keep-wakatime
 ```
 
 :::note
-These two options do not skip step 5. If Hackatime is not set up on your computer, the installer can still open a browser or ask for your Hackatime key.
+These options do not disconnect a previously linked account or skip step 5. If Hackatime is not set up, the installer can still open a browser or ask for a Hackatime key. Use [local mode](/docs/first-look/#start-local-tracking) if you want to skip account sync and integration setup for this run.
 :::
 
 ## Install folder

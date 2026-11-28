@@ -17,6 +17,9 @@ export function Shell({ children }: { children: ReactNode }) {
   const me = useMe();
   const demo = isDemo();
   const user = me.state === "ready" ? me.data.user : null;
+  // Sidebar links reflect the signed-in role; the destination still checks authorization.
+  const admin = !demo && user?.role === "admin";
+  const staff = admin || (!demo && user?.role === "reviewer");
   return (
     <div className="app-ui min-h-screen bg-black text-ink">
       {demo && (
@@ -41,6 +44,18 @@ export function Shell({ children }: { children: ReactNode }) {
                   </a>
                 );
               })}
+              {staff && (
+                <a className="ui-nav-row" href="/review">
+                  <Icon name="review" />
+                  Review
+                </a>
+              )}
+              {admin && (
+                <a className="ui-nav-row" href="/admin">
+                  <Icon name="admin" />
+                  Admin
+                </a>
+              )}
             </nav>
             <div className="mt-auto grid gap-0.5 max-[901px]:hidden">
               <a className="ui-nav-row" href="/docs/">

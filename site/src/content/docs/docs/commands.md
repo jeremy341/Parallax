@@ -1,6 +1,6 @@
 ---
 title: "Commands"
-description: "Every parallax command."
+description: "Read logs, control the tracker, and connect an account."
 ---
 
 `parallax --help` prints the usage text. The tables below also include a few commands that the usage text leaves out.
@@ -39,14 +39,14 @@ description: "Every parallax command."
 | `parallax hackatime` | Sets up Hackatime for WakaTime plugins |
 | `parallax --version` | Prints the version |
 
-## Need a server
+## Account and updates
 
-These need a Parallax server, and there is none today.
+The hosted server is `https://parallax.dino.icu`. For a source build, pass its URL explicitly when linking a computer. Updates require a verified release for the computer’s platform; see [Install and uninstall](/docs/install/).
 
 | Command | Does |
 | --- | --- |
-| `parallax login [--server URL]` | Connects an account |
-| `parallax logout` | Disconnects |
+| `parallax login --server https://parallax.dino.icu` | Opens Hack Club sign-in and links this computer after approval |
+| `parallax logout` | Disconnects this computer from Parallax sync |
 | `parallax update [--check]` | Checks for and installs a release |
 
 ## macOS and Linux only
@@ -62,4 +62,4 @@ These need a Parallax server, and there is none today.
 | --- | --- |
 | `PARALLAX_DIR` | The data folder |
 | `PARALLAX_SOCK` | The socket path |
-| `PARALLAX_SERVER` | The server address |
+| `PARALLAX_SERVER` | Overrides the default server address |

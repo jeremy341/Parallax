@@ -9,11 +9,13 @@ The website uses React with Tailwind CSS, built to static pages by Astro. The ch
 
 ```sh
 cd site
-npm install
+npm ci
 npm run dev
 ```
 
 `npm run build` writes the finished site to `site/dist`. Search in these docs only works in a build, not in the development server.
+
+The hosted site serves the landing page and docs alongside the [dashboard](/app/). The dashboard uses signed-in, same-origin API requests to the Rust server. The server also handles [the install page](https://parallax.dino.icu/install), [leaderboards](/leaderboards), and role-gated review and admin tools. To run the dashboard without an account or tracker data, open `/app/?demo=1` for labeled sample data.
 
 ## Where the numbers come from
 

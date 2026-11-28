@@ -57,6 +57,27 @@ async fn health_and_install_are_available_before_a_signed_release_is_published()
 }
 
 #[tokio::test]
+async fn public_pages_use_the_new_parallax_brand_assets() {
+    let app = TestApp::new().await;
+    let mut browser = app.browser();
+    let page = browser.get("/leaderboards").await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains(r#"<link rel="icon" type="image/svg+xml" href="/parallax-icon.svg">"#));
+    assert!(page.body.contains(r#"<img src="/parallax-icon.svg" alt="" width="28" height="28">"#));
+
+    let icon = browser.get("/parallax-icon.svg").await;
+    assert_eq!(icon.status, StatusCode::OK);
+    assert_eq!(icon.headers[header::CONTENT_TYPE], "image/svg+xml");
+    assert!(icon.body.contains(r#"<title id="t">Parallax</title>"#));
+    assert_eq!(icon.body, browser.get("/favicon.svg").await.body);
+
+    let share = browser.get("/parallax-og.png").await;
+    assert_eq!(share.status, StatusCode::OK);
+    assert_eq!(share.headers[header::CONTENT_TYPE], "image/png");
+    app.finish().await;
+}
+
+#[tokio::test]
 async fn the_dashboard_walks_a_new_user_through_setup() {
     let app = TestApp::new().await;
     let mut b = app.browser();
@@ -123,7 +144,7 @@ async fn profiles_show_only_what_the_owner_allows() {
     assert!(page.body.contains("<meta name=\"description\" content=\"Ada has tracked"));
     assert!(page.body.contains("<meta property=\"og:title\" content=\"Ada (@ada) · Parallax\">"));
     assert!(page.body.contains("<meta property=\"og:type\" content=\"profile\">"));
-    assert!(page.body.contains(&format!("<meta property=\"og:image\" content=\"{}/og.png\">", app.url)));
+    assert!(page.body.contains(&format!("<meta property=\"og:image\" content=\"{}/parallax-og.png\">", app.url)));
     assert!(page.body.contains(&format!("<link rel=\"canonical\" href=\"{}/@ada\">", app.url)));
     strict(&page);
 

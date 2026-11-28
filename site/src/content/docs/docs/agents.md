@@ -3,7 +3,7 @@ title: "Supported agents"
 description: "The agent logs that the tracker has a reader for."
 ---
 
-The tracker reads each agent's own log files. These have a reader in `crates/core/src/sources/`:
+The tracker reads each agent's own log files. These have a reader in `tracker/crates/core/src/sources/`:
 
 | Agent or extension | Agent edits traced |
 | --- | --- |

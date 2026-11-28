@@ -100,6 +100,11 @@ site-search dialog { background: var(--px-card); border: 1px solid var(--px-line
 .px-social a:hover { background: var(--px-fill); color: var(--px-ink); opacity: 1; }
 .sl-markdown-content :is(h2) { font-size: 1.25rem; font-weight: 650; letter-spacing: -.01em; }
 .sl-markdown-content :is(h3) { font-size: 1.05rem; font-weight: 650; }
+/* Keep permalinks at an icon size instead of letting them scale with headings. */
+.sl-markdown-content .sl-heading-wrapper {
+  --sl-anchor-icon-size: 0.875rem;
+  --sl-anchor-icon-gap: 0.35rem;
+}
 .sl-markdown-content a:not(.not-content a) { color: var(--px-ink); text-underline-offset: 4px; text-decoration-color: rgba(143, 220, 248, .55); }
 .sl-markdown-content a:not(.not-content a):hover { color: #8fdcf8; }
 .sl-markdown-content :not(pre) > code { border-radius: 6px; padding: .1rem .35rem; }

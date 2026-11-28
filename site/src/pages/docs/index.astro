@@ -3,15 +3,15 @@
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
 import { Icon } from "@astrojs/starlight/components";
 
-const text = "What the tracker records, how it turns that into time, and how to build it yourself.";
+const text = "How to install and connect Parallax, what it records, and how it counts your time.";
 const starts = [
   { icon: "information", title: "What is Parallax", text: "A passive tracker for building with AI agents.", href: "/docs/what-is-parallax/" },
-  { icon: "laptop", title: "Build from source", text: "There is no installer yet. Build both programs with Rust.", href: "/docs/build-from-source/" },
+  { icon: "laptop", title: "Install Parallax", text: "One-line setup for Windows, macOS, and Linux.", href: "/docs/install/" },
   { icon: "list-format", title: "How it counts", text: "The rule, its constants, and which of them are guesses.", href: "/docs/counting-rule/" },
   { icon: "approve-check", title: "What it records", text: "What goes into the log, and what never does.", href: "/docs/privacy/" },
 ] as const;
 const sections = [
-  { icon: "rocket", title: "Get started", links: [["First look", "first-look"], ["Known limitations", "limitations"], ["FAQ", "faq"]] },
+  { icon: "rocket", title: "Get started", links: [["First look", "first-look"], ["Build from source", "build-from-source"], ["Known limitations", "limitations"], ["FAQ", "faq"]] },
   { icon: "list-format", title: "How it counts", links: [["The counting rule", "counting-rule"], ["Two views", "two-views"], ["The event log", "event-log"], ["Privacy", "privacy"]] },
   { icon: "setting", title: "The tracker", links: [["Commands", "commands"], ["Install and uninstall", "install"], ["Exclude and pause", "exclude-and-pause"], ["Supported agents", "agents"], ["WakaTime and Hackatime", "wakatime"]] },
   { icon: "puzzle", title: "Project", links: [["Repository layout", "repository"], ["The website", "site"], ["Credits and licence", "credits"]] },

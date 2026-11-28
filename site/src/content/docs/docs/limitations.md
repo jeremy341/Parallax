@@ -20,9 +20,7 @@ These are known problems. Most were found while auditing the upstream code that 
 
 ## Product
 
-- There is no installer or hosted service.
-- The new dashboard pages have only shown sample data. Their date ranges, filters, activity calendar and hourly charts need a history that the server does not send yet.
-- The upload code is in the tracker, and the server code is in the repository again, but it has not been run and none is hosted. The default address, `parallax.example`, is a placeholder.
-- `parallax login` and `parallax update` need a server, so they do not work with the default address.
-- The renamed build has not been run from start to finish. macOS and Linux are untested.
-- The browser extension is not published.
+- The website and setup scripts are hosted. A native installer still needs a signed release for the relevant platform. See [current availability](https://parallax.dino.icu/install).
+- The [dashboard](/app/) reads your linked account’s synced activity. Some charts need fields or history the server does not yet send; the app marks these **Not reported**, not zero. The [demo](/app/?demo=1) is labeled sample data.
+- A source build without a configured public URL falls back to a placeholder. To link it to the hosted service, run `parallax login --server https://parallax.dino.icu`.
+- The tracker has backends for Windows, macOS, and Linux. Build success and package availability do not establish that all tracking backends work in every environment. The browser extension is not published.

@@ -33,11 +33,11 @@ The tracker reads agents' own log files to get its counts. It does not copy the 
 
 ## Where it goes
 
-Local mode keeps the log on your disk. Parallax has no hosted server configured by default.
-
-- **Upload:** the upload code is still in the tracker. Its default server address is the placeholder `parallax.example`.
+- **Local mode:** [tracking in local mode](/docs/first-look/#start-local-tracking) keeps your log on your computer and skips account sync.
+- **Linked computers:** if you connect your tracker to an account, it sends batches of recorded events to the Parallax server you linked, normally `https://parallax.dino.icu`. The [dashboard](/app/) uses this data to show your activity. Keep in mind that project names, relative file paths, and activity times can be sensitive even without code or prompt text.
+- **Visibility:** sharing a profile is separate from signing in or linking a computer. The [leaderboard](/leaderboards) includes only public profiles. Use [Settings](/settings) to control profile visibility and manage linked computers.
 - **WakaTime heartbeats:** if your editor plugins are pointed at Parallax, each heartbeat is passed on to where it went before, such as Hackatime. See [WakaTime and Hackatime](/docs/wakatime/).
-- **Token stats:** if you connect an account, you can opt in to token totals in account settings. Supported readers report token counts and model names without prompt text. Sharing those totals on your public profile is a separate choice. Local mode skips token collection and upload.
+- **Token stats:** if you connect an account, you can opt in to token totals in [Settings](/settings). Supported readers report token counts and model names without prompt text. Sharing those totals on your public profile is a separate choice. Local mode skips token collection and upload.
 
 ## On a shared computer
 

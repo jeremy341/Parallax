@@ -11,15 +11,15 @@ description: "Where things are."
 | `tracker/crates/release` | Signing release builds |
 | `tracker/crates/sim` | Simulated users for testing the rules |
 | `tracker/crates/server` | The web server, which uses PostgreSQL |
-| `tracker/deploy` | Docker Compose configuration for a self-hosted server |
+| `tracker/deploy` | Docker Compose setup for self-hosting and a Nest deployment runbook under `tracker/deploy/nest` |
 | `tracker/extension` | The browser extension, not published |
 | `tracker/packaging` | Install scripts and the GNOME Shell extension |
-| `site` | This website and these docs |
+| `site/` | The Astro landing page, docs, and signed-in dashboard |
 | `upstream-reference` | An untouched copy of the upstream code. Do not edit it |
-| `FEATURES.md` | A list of every feature, including the removed server |
+| `FEATURES.md` | A feature inventory and upstream comparison |
 | `KAIROS_AUDIT.md` | Problems found in the upstream code |
 
-The upstream web server has been restored here (see `tracker/crates/server`).
+The active Rust workspace is `tracker/`. The server in `tracker/crates/server` handles Hack Club sign-in, device pairing, activity uploads, the dashboard API, profiles, the leaderboard, and role-gated administration. `upstream-reference/` is kept for comparison, not built as part of Parallax.
 
 ## Tests
 

@@ -31,7 +31,7 @@ export default defineConfig({
     starlight({
       title: "Parallax Docs",
       description: "What the Parallax tracker records, how it turns that into time, and how to build it.",
-      favicon: "/favicon.svg",
+      favicon: "/parallax-icon.svg",
       customCss: ["./src/styles/docs.css"],
       credits: false,
       lastUpdated: false,

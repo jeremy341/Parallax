@@ -1,4 +1,4 @@
-{% extends "base.html" %}
+{% extends "staff_base.html" %}
 
 {% macro users_table(list) %}
   <table class="table">
@@ -42,15 +42,7 @@
   </table>
 {% endmacro %}
 
-{% block nav %}
-  <a href="/app/">Dashboard</a>
-  <a href="/review">Review</a>
-  <a href="/admin" aria-current="page">Admin</a>
-  <form method="post" action="/auth/logout">
-    <input type="hidden" name="csrf" value="{{ base.csrf }}">
-    <button class="btn light">Sign out</button>
-  </form>
-{% endblock %}
+{% block admin_selected %} aria-current="page"{% endblock %}
 
 {% block head %}{% endblock %}
 

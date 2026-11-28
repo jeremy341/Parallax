@@ -259,10 +259,9 @@ pub(crate) async fn total_since(st: &St, user_id: i64, from: Option<NaiveDate>) 
 }
 
 pub async fn favicon() -> Response {
-    let svg = format!(
-        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9' fill='#3a33a3' shape-rendering='crispEdges'>{}</svg>",
-        super::mark_rects()
-    );
+    // Keep /favicon.svg for clients that request it directly. Pages reference
+    // /parallax-icon.svg instead, so cached pre-rebrand icons are bypassed.
+    let svg = include_str!("../../static/parallax-icon.svg");
     ([(header::CONTENT_TYPE, "image/svg+xml"), (header::CACHE_CONTROL, "public, max-age=86400")], svg).into_response()
 }
 

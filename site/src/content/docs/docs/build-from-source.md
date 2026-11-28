@@ -1,19 +1,17 @@
 ---
 title: "Build from source"
-description: "There is no installer yet. Build both programs with Rust."
+description: "Build the Parallax command-line tool and background tracker with Rust."
 ---
 
-There is no installer and no download yet. You build two programs from source: `parallax`, the command line, and `parallaxd`, the background program.
+Build from source if you want to edit Parallax, use it locally, or try it before a verified download is available for your computer. For the hosted one-line installer, see [Install and uninstall](/docs/install/).
 
 ## Before you start
 
 - [Rust](https://rustup.rs/), installed with `rustup`.
 - Git.
-- Access to the repository. It is private at the moment, so cloning only works if you have been given access.
+- Access to the [Parallax repository](https://github.com/jeremy341/Parallax).
 
-:::note
-The build has been checked on Windows. Code for macOS and Linux is in the repository, but this copy has not been built or run there.
-:::
+The tracker has Windows, macOS, and Linux backends. Building a binary does not verify its tracking behavior on that platform.
 
 ## Build
 
@@ -32,4 +30,4 @@ The two programs are written to `target/release/`. On Windows they are `parallax
 ./target/release/parallax --help
 ```
 
-Neither command records or changes anything. Read [First look](/docs/first-look/) before you start the background program, and [Install and uninstall](/docs/install/) before you run `parallax install`.
+Neither command starts tracking. Read [First look](/docs/first-look/) to start in local mode. To sync a source-built tracker with the hosted dashboard, use the explicit server URL in [Install and uninstall](/docs/install/).

@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+
+{% block sidebar %}
+  <aside class="app-staff-sidebar" aria-label="Parallax workspace">
+    <div class="app-staff-shell">
+      <a class="brand" href="/app/"><img src="/parallax-icon.svg" alt="" width="20" height="20">Parallax</a>
+      <nav class="app-staff-nav" aria-label="Workspace navigation">
+        <a href="/app/">Dashboard</a>
+        <a href="/app/computers/">Computers</a>
+        {% if let Some(user) = base.user %}
+          {% if user.is_staff() %}<a href="/review"{% block review_selected %}{% endblock %}>Review</a>{% endif %}
+          {% if user.is_admin() %}<a href="/admin"{% block admin_selected %}{% endblock %}>Admin</a>{% endif %}
+        {% endif %}
+        <a href="/settings">Settings</a>
+      </nav>
+      <div class="app-staff-links">
+        <a href="/docs/">Docs</a>
+        <form method="post" action="/auth/logout">
+          <input type="hidden" name="csrf" value="{{ base.csrf }}">
+          <button class="btn light" type="submit">Sign out</button>
+        </form>
+      </div>
+    </div>
+  </aside>
+{% endblock %}
+
+{% block top_navigation %}{% endblock %}
