@@ -27,6 +27,7 @@ pub(crate) async fn hosted_dashboard(uri: Uri) -> Redirect {
     }
 }
 
+#[derive(serde::Serialize)]
 pub struct Row {
     pub label: String,
     pub href: Option<String>,

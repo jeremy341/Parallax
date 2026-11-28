@@ -5,6 +5,7 @@ import DashboardPage from "./DashboardPage";
 import ComputersPage from "./ComputersPage";
 import ProjectPage from "./ProjectPage";
 import StaffPage from "./StaffPage";
+import ReviewPage from "./ReviewPage";
 
 type AppRoute = "dashboard" | "computers" | "project" | "review" | "admin";
 
@@ -31,7 +32,7 @@ export default function AppPage({ initialPage }: { initialPage: AppRoute }) {
   switch (routeFor(location)) {
     case "computers": page = <ComputersPage />; break;
     case "project": page = <ProjectPage />; break;
-    case "review": page = <StaffPage key="review" section="review" />; break;
+    case "review": page = <ReviewPage />; break;
     case "admin": page = <StaffPage key="admin" section="admin" />; break;
     default: page = <DashboardPage />;
   }

@@ -580,3 +580,54 @@ async fn a_rejected_github_token_makes_repos_unreadable_without_showing_it() {
     assert!(!body.contains("ghp_wrongtoken") && !body.contains("Bad credentials"));
     app.finish().await;
 }
+
+#[tokio::test]
+async fn native_review_uses_the_same_roles_evidence_csrf_and_audit_log() {
+    let app = TestApp::new().await;
+    let mut ada = seed(&app).await;
+    let mut reviewer = person(&app, "ReviewHelper", "reviewer").await;
+    let mut admin = person(&app, "ReviewAdmin", "admin").await;
+    let mut anonymous = app.browser();
+    let base = "/api/app/review/@ada";
+    let evidence_path = format!("{base}?from=2026-06-02&to=2026-06-04&projects=ada/site");
+    let no_session = anonymous.get(&evidence_path).await;
+    assert_eq!(no_session.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(no_session.headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(ada.get(&evidence_path).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(ada.post(&format!("{base}/notes"), &[("csrf", "invalid"), ("body", "Ordinary account must not write")]).await.status, StatusCode::NOT_FOUND);
+
+    let queue = reviewer.get("/api/app/review?q=ada").await;
+    assert_eq!(queue.headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(queue.headers[header::X_FRAME_OPTIONS], "DENY");
+    assert_eq!(queue.json()["users"][0]["username"], "ada");
+    assert!(queue.json()["users"][0].get("id").is_none());
+
+    let html = reviewer.get("/review/@ada?from=2026-06-02&to=2026-06-04&projects=ada/site").await;
+    let response = reviewer.get(&evidence_path).await;
+    assert_eq!(response.headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(response.headers[header::CONTENT_TYPE], "application/json");
+    let review = response.json();
+    assert_eq!(review["official_secs"], official(&html));
+    assert_eq!(review["commits"][0]["short"], &SHA[..7]);
+    assert_eq!(review["devices"].as_array().unwrap().len(), 2);
+    assert!(review["days"].as_array().unwrap().iter().any(|d| !d["rows"].as_array().unwrap().is_empty()));
+    assert!(review.get("base").is_none());
+
+    let csrf = reviewer.get("/api/app/me").await.json()["csrf"].as_str().unwrap().to_owned();
+    let notes_path = format!("{base}/notes");
+    let trust_path = format!("{base}/trust");
+    assert_eq!(reviewer.post(&notes_path, &[("csrf", "invalid"), ("body", "Not saved")]).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(reviewer.request(Method::POST, &notes_path, Some(format!("csrf={csrf}&body=Not+saved")), Some("https://elsewhere.example")).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(reviewer.post(&notes_path, &[("csrf", &csrf), ("body", "Native evidence <literal>")]).await.json()["saved"], true);
+    assert_eq!(reviewer.post(&trust_path, &trust_form(&csrf, "banned", "A reviewer cannot ban")).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(reviewer.post(&trust_path, &trust_form(&csrf, "trusted", "Checked native evidence")).await.json()["saved"], true);
+    let refreshed = admin.get(&evidence_path).await.json();
+    assert_eq!(refreshed["notes"][0]["body"], "Native evidence <literal>");
+    assert_eq!(refreshed["trust"], "trusted");
+    assert_eq!(audit_rows(&app, "review.note").await.len(), 1);
+
+    let check = reviewer.get(&format!("{base}/github?from=2026-06-02&to=2026-06-04")).await;
+    assert_eq!(check.status, StatusCode::OK);
+    assert_eq!(check.headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(check.json()["username"], "ada");
+}

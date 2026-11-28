@@ -5,15 +5,15 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
 
 use askama::Template;
-use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::extract::{FromRequestParts, Path, Query, State};
+use axum::http::{header, request::Parts, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
-use axum::Form;
+use axum::{Form, Json};
 use chrono::{DateTime, Days, NaiveDate};
 use chrono_tz::Tz;
 use futures_util::{stream, StreamExt, TryStreamExt};
 use parallax_core::{total_secs, union, Interval};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::admin::{search, SearchQ, UserRow};
@@ -65,6 +65,49 @@ fn staff(s: &Session) -> Res<()> {
     } else {
         Err(err(StatusCode::NOT_FOUND, "not found"))
     }
+}
+
+/// The legacy HTML and native app share the same role checks and handlers.
+pub struct ReviewAccess {
+    session: Session,
+    json: bool,
+}
+
+impl FromRequestParts<St> for ReviewAccess {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, st: &St) -> Result<Self, Self::Rejection> {
+        let json = parts.uri.path().starts_with("/api/app/review");
+        let SignedIn(session) = SignedIn::from_request_parts(parts, st).await.map_err(|response| {
+            if json {
+                private_json(StatusCode::UNAUTHORIZED, &json!({"error": "Sign in to review."}))
+            } else {
+                response
+            }
+        })?;
+        staff(&session).map_err(|e| {
+            if json {
+                private_json(StatusCode::NOT_FOUND, &json!({"error": "Not found."}))
+            } else {
+                e.into_response()
+            }
+        })?;
+        Ok(Self { session, json })
+    }
+}
+
+fn private_json(status: StatusCode, data: &impl Serialize) -> Response {
+    let mut response = (status, Json(data)).into_response();
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+fn review_response(json: bool, page: &(impl Template + Serialize)) -> Res<Response> {
+    if json { Ok(private_json(StatusCode::OK, page)) } else { render_staff(page) }
+}
+
+fn saved(json: bool, to: &str) -> Response {
+    if json { private_json(StatusCode::OK, &json!({"saved": true})) } else { Redirect::to(to).into_response() }
 }
 
 #[derive(Deserialize, Default)]
@@ -193,6 +236,7 @@ async fn person(st: &St, username: &str) -> Res<Option<Person>> {
     Ok(r.map(|r| Person { user: User::from_row(&r), slack_id: r.get("slack_id"), trust: r.get("trust"), created: r.get("created") }))
 }
 
+#[derive(Serialize)]
 pub struct Seg {
     pub left: String,
     pub width: String,
@@ -200,6 +244,7 @@ pub struct Seg {
     pub title: String,
 }
 
+#[derive(Serialize)]
 pub struct SpanRow {
     pub start: String,
     pub end: String,
@@ -212,6 +257,7 @@ pub struct SpanRow {
     pub counted: bool,
 }
 
+#[derive(Serialize)]
 pub struct AgentRow {
     pub start: String,
     pub end: String,
@@ -220,11 +266,13 @@ pub struct AgentRow {
     pub device: String,
 }
 
+#[derive(Serialize)]
 pub struct Tick {
     pub left: String,
     pub title: String,
 }
 
+#[derive(Serialize)]
 pub struct Day {
     pub id: String,
     pub label: String,
@@ -241,7 +289,9 @@ pub struct Day {
     pub agents: Vec<AgentRow>,
 }
 
+#[derive(Serialize)]
 pub struct CommitRow {
+    #[serde(skip)]
     pub ts: f64,
     pub when: String,
     pub project: String,
@@ -258,6 +308,7 @@ pub struct CommitRow {
     pub made_by: Option<String>,
 }
 
+#[derive(Serialize)]
 pub struct FileRow {
     pub path: String,
     pub added: i64,
@@ -290,6 +341,7 @@ fn tool_list(ids: &[String]) -> String {
     ids.iter().map(|t| tool_name(t)).collect::<Vec<_>>().join(", ")
 }
 
+#[derive(Serialize)]
 pub struct DeviceInfo {
     pub name: String,
     pub os: String,
@@ -305,12 +357,14 @@ pub struct DeviceInfo {
     pub revoked: Option<String>,
 }
 
+#[derive(Serialize)]
 pub struct NoteRow {
     pub author: String,
     pub at: String,
     pub body: String,
 }
 
+#[derive(Serialize)]
 pub struct TrustRow {
     pub at: String,
     pub actor: String,
@@ -319,9 +373,10 @@ pub struct TrustRow {
     pub reason: String,
 }
 
-#[derive(Template)]
+#[derive(Template, Serialize)]
 #[template(path = "review.html")]
 struct Page {
+    #[serde(skip)]
     base: Base,
     name: String,
     username: String,
@@ -845,11 +900,10 @@ fn per_hour(commits: i64, lines: i64, secs: f64) -> Option<(String, String)> {
 pub async fn person_page(
     State(st): State<St>,
     ctx: Ctx, headers: axum::http::HeaderMap,
-    SignedIn(s): SignedIn,
+    ReviewAccess { session: s, json }: ReviewAccess,
     Path(username): Path<String>,
     Query(q): Query<ReviewQ>,
 ) -> Res<Response> {
-    staff(&s)?;
     let p = person(&st, &username).await?.ok_or_else(|| err(StatusCode::NOT_FOUND, "no such user"))?;
     let (uid, tz) = (p.user.id, p.user.tz());
     let mut f = Filter::parse(&q, tz, now()).map_err(|e| err(StatusCode::BAD_REQUEST, &e))?;
@@ -908,7 +962,7 @@ pub async fn person_page(
     };
     let range = if f.first == f.last { f.first.format("%b %-d, %Y").to_string() } else { format!("{} to {}", f.first.format("%b %-d"), f.last.format("%b %-d, %Y")) };
 
-    render_staff(&Page {
+    review_response(json, &Page {
         base: Base::new(&st, &ctx, &format!("Review @{} · Parallax", p.user.username)).staff(&headers),
         name: p.user.display_name.clone().unwrap_or_else(|| p.user.username.clone()),
         username: p.user.username.clone(),
@@ -955,6 +1009,7 @@ pub async fn person_page(
     })
 }
 
+#[derive(Serialize)]
 pub struct CheckRow {
     pub short: String,
     pub url: String,
@@ -967,6 +1022,7 @@ pub struct CheckRow {
     pub github: Option<(i64, i64)>,
 }
 
+#[derive(Serialize)]
 pub struct UnseenRow {
     pub short: String,
     pub url: String,
@@ -976,7 +1032,7 @@ pub struct UnseenRow {
     pub removed: i64,
 }
 
-#[derive(Default)]
+#[derive(Default, Serialize)]
 pub struct RepoCheck {
     pub name: String,
     pub url: String,
@@ -989,9 +1045,10 @@ pub struct RepoCheck {
     pub history_more: bool,
 }
 
-#[derive(Template)]
+#[derive(Template, Serialize)]
 #[template(path = "review_github.html")]
 struct GithubPage {
+    #[serde(skip)]
     base: Base,
     name: String,
     username: String,
@@ -1154,11 +1211,10 @@ async fn check_repo(st: &St, token: &str, t: Target, tz: Tz, window: &github::Wi
 pub async fn github_page(
     State(st): State<St>,
     ctx: Ctx, headers: axum::http::HeaderMap,
-    SignedIn(s): SignedIn,
+    ReviewAccess { session: s, json }: ReviewAccess,
     Path(username): Path<String>,
     Query(q): Query<ReviewQ>,
 ) -> Res<Response> {
-    staff(&s)?;
     let p = person(&st, &username).await?.ok_or_else(|| err(StatusCode::NOT_FOUND, "no such user"))?;
     let (uid, tz) = (p.user.id, p.user.tz());
     let mut f = Filter::parse(&q, tz, now()).map_err(|e| err(StatusCode::BAD_REQUEST, &e))?;
@@ -1179,7 +1235,7 @@ pub async fn github_page(
         repos = stream::iter(targets.list.into_iter().map(|t| check_repo(&st, token, t, tz, &window))).buffered(GITHUB_PARALLEL).collect().await;
     }
     let range = if f.first == f.last { f.first.format("%b %-d, %Y").to_string() } else { format!("{} to {}", f.first.format("%b %-d"), f.last.format("%b %-d, %Y")) };
-    render_staff(&GithubPage {
+    review_response(json, &GithubPage {
         base: Base::new(&st, &ctx, &format!("GitHub check @{} · Parallax", p.user.username)).staff(&headers),
         name: p.user.display_name.clone().unwrap_or_else(|| p.user.username.clone()),
         username: p.user.username.clone(),
@@ -1217,15 +1273,14 @@ pub struct TrustForm {
     back: String,
 }
 
-pub async fn set_trust(State(st): State<St>, SignedIn(s): SignedIn, Path(username): Path<String>, Form(f): Form<TrustForm>) -> Res<Response> {
-    staff(&s)?;
+pub async fn set_trust(State(st): State<St>, ReviewAccess { session: s, json }: ReviewAccess, Path(username): Path<String>, Form(f): Form<TrustForm>) -> Res<Response> {
     s.check_csrf(&f.csrf)?;
     let p = person(&st, &username).await?.ok_or_else(|| err(StatusCode::NOT_FOUND, "no such user"))?;
     if !may_set_trust(&s.user.role, &p.trust, &f.trust) {
         return Err(err(StatusCode::FORBIDDEN, "only admins can ban someone or lift a ban"));
     }
     accounts::set_trust(&st.pool, &s.user, p.user.id, &f.trust, &f.reason).await.map_err(refused_or_internal)?;
-    Ok(Redirect::to(&back(&p.user.username, &f.back, "trust")).into_response())
+    Ok(saved(json, &back(&p.user.username, &f.back, "trust")))
 }
 
 #[derive(Deserialize)]
@@ -1248,8 +1303,7 @@ fn note_body(raw: &str) -> Result<String, &'static str> {
     Ok(body.to_string())
 }
 
-pub async fn add_note(State(st): State<St>, SignedIn(s): SignedIn, Path(username): Path<String>, Form(f): Form<NoteForm>) -> Res<Response> {
-    staff(&s)?;
+pub async fn add_note(State(st): State<St>, ReviewAccess { session: s, json }: ReviewAccess, Path(username): Path<String>, Form(f): Form<NoteForm>) -> Res<Response> {
     s.check_csrf(&f.csrf)?;
     let p = person(&st, &username).await?.ok_or_else(|| err(StatusCode::NOT_FOUND, "no such user"))?;
     let body = note_body(&f.body).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
@@ -1261,9 +1315,10 @@ pub async fn add_note(State(st): State<St>, SignedIn(s): SignedIn, Path(username
         .get(0);
     audit::log(&tx, Some(s.user.id), "review.note", Some(p.user.id), json!({ "note_id": id, "chars": body.chars().count() })).await?;
     tx.commit().await?;
-    Ok(Redirect::to(&back(&p.user.username, &f.back, "notes")).into_response())
+    Ok(saved(json, &back(&p.user.username, &f.back, "notes")))
 }
 
+#[derive(Serialize)]
 pub struct TopRow {
     pub username: String,
     pub name: Option<String>,
@@ -1276,9 +1331,10 @@ pub struct TopRow {
     pub signals: usize,
 }
 
-#[derive(Template)]
+#[derive(Template, Serialize)]
 #[template(path = "review_home.html")]
 struct Home {
+    #[serde(skip)]
     base: Base,
     q: String,
     users: Vec<UserRow>,
@@ -1286,8 +1342,7 @@ struct Home {
     days: u64,
 }
 
-pub async fn home(State(st): State<St>, ctx: Ctx, headers: axum::http::HeaderMap, SignedIn(s): SignedIn, Query(sq): Query<SearchQ>) -> Res<Response> {
-    staff(&s)?;
+pub async fn home(State(st): State<St>, ctx: Ctx, headers: axum::http::HeaderMap, ReviewAccess { session: s, json }: ReviewAccess, Query(sq): Query<SearchQ>) -> Res<Response> {
     let q = clean(sq.q.as_deref().unwrap_or(""), 64);
     let (zones, days, utc) = todays(now());
     let (users, rows) = {
@@ -1338,7 +1393,7 @@ pub async fn home(State(st): State<St>, ctx: Ctx, headers: axum::http::HeaderMap
     .buffered(HOME_PARALLEL)
     .try_collect()
     .await?;
-    render_staff(&Home { base: Base::new(&st, &ctx, "Review · Parallax").staff(&headers), q, users, top, days: HOME_DAYS })
+    review_response(json, &Home { base: Base::new(&st, &ctx, "Review · Parallax").staff(&headers), q, users, top, days: HOME_DAYS })
 }
 
 #[cfg(test)]

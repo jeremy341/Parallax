@@ -15,7 +15,9 @@ use crate::programs::{self, ProgramInfo};
 use crate::util::{clean, err, refused_or_internal, Res};
 use crate::St;
 
+#[derive(serde::Serialize)]
 pub struct UserRow {
+    #[serde(skip)]
     pub id: i64,
     pub username: String,
     pub display_name: Option<String>,

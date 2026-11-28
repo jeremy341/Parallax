@@ -13,7 +13,7 @@ const showInRow = (link: HTMLAnchorElement | null) => {
   if (link && row) row.scrollLeft = link.offsetLeft - row.offsetLeft - (row.clientWidth - link.offsetWidth) / 2;
 };
 
-function navigateWithinApp(event: MouseEvent<HTMLAnchorElement>) {
+export function navigateWithinApp(event: MouseEvent<HTMLAnchorElement>) {
   const link = event.currentTarget;
   if (
     event.defaultPrevented ||

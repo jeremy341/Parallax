@@ -28,7 +28,8 @@ const MAX_EVIDENCE: usize = 12;
 const BACKENDS_LOOKBACK: f64 = 92.0 * 86_400.0;
 const MAX_ROWS: i64 = 50_000;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Level {
     Notice,
     Info,
@@ -43,11 +44,18 @@ impl Level {
     }
 }
 
+#[derive(serde::Serialize)]
 pub struct Evidence {
+    #[serde(serialize_with = "serialize_day")]
     pub day: Option<NaiveDate>,
     pub text: String,
 }
 
+fn serialize_day<S: serde::Serializer>(day: &Option<NaiveDate>, serializer: S) -> Result<S::Ok, S::Error> {
+    serde::Serialize::serialize(&day.map(|date| date.to_string()), serializer)
+}
+
+#[derive(serde::Serialize)]
 pub struct Signal {
     pub id: &'static str,
     pub level: Level,

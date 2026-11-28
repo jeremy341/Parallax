@@ -1,0 +1,48 @@
+/* Review is built out of the dashboard parts; only evidence-specific layout lives here. */
+.review-stack { display: grid; min-width: 0; gap: 12px; }
+.review-stack :is([id], :target) { scroll-margin-top: 12px; }
+.review-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.review-form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.review-form label { display: grid; gap: 4px; color: var(--ink); font-weight: 550; }
+.review-control {
+  min-width: 0;
+  min-height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card-2);
+  color: var(--ink);
+  padding: 6px 10px;
+  font: inherit;
+  color-scheme: dark;
+}
+.review-control::placeholder { color: var(--dim); }
+.review-control:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.review-divided > * + * { border-block-start: 1px solid var(--line); }
+.review-day {
+  display: grid;
+  min-height: 42px;
+  align-items: center;
+  grid-template-columns: 82px minmax(0, 1fr) 72px;
+  gap: 12px;
+  padding-inline: 8px;
+  list-style: none;
+}
+.review-day::-webkit-details-marker { display: none; }
+summary.review-day > :first-child::before { content: "+"; width: 13px; display: inline-block; color: var(--dim); }
+details[open] > summary.review-day > :first-child::before { content: "−"; }
+div.review-day > :first-child { padding-inline-start: 13px; }
+.review-scale { display: flex; justify-content: space-between; margin-inline: 102px 92px; color: var(--dim); font: 10px var(--font-mono), monospace; }
+.review-strip { position: relative; display: block; height: 14px; background: var(--card-2); border-radius: 4px; overflow: hidden; }
+.review-strip i { position: absolute; height: 9px; inset-block-start: 0; }
+.review-strip [data-kind="outside"] { background: var(--line); height: 100%; }
+.review-strip [data-kind="uncredited"] { background: var(--dim); opacity: .45; }
+.review-strip [data-kind="agent"], .review-strip [data-kind="filtered-agent"] { background: var(--agent); height: 4px; inset-block-start: auto; bottom: 0; }
+.review-strip [data-kind="filtered-agent"] { opacity: .4; }
+.review-strip [data-kind="commit"] { width: 2px; height: 100%; background: var(--ink); }
+@media (max-width: 680px) {
+  .review-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .review-control { min-height: 40px; }
+  .review-form label { flex: 1 1 44%; }
+  .review-day { grid-template-columns: 75px minmax(0, 1fr) 52px; gap: 5px; padding-inline: 0; }
+  .review-scale { margin-inline: 80px 57px; }
+}
