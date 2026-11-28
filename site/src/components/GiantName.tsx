@@ -39,7 +39,7 @@ export default function GiantName() {
       onPointerLeave={leave}
       onClick={() => setAligned((on) => !on)}
       style={{ "--p": p } as CSSProperties}
-      className="mt-[clamp(72px,10vw,150px)] mb-[clamp(40px,5vw,72px)] flex cursor-pointer items-center gap-[3vw] select-none [-webkit-tap-highlight-color:transparent] motion-reduce:[--p:0]!"
+      className="flex cursor-pointer items-center gap-[3vw] select-none [-webkit-tap-highlight-color:transparent] motion-reduce:[--p:0]!"
     >
       <Logo className="w-[20%] flex-none" />
       <svg className="isolate min-w-0 flex-1 overflow-visible" viewBox="-10 0 520 112" role="img" aria-label="Parallax">
