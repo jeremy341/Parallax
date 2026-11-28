@@ -1,0 +1,74 @@
+# Run Parallax on Nest
+
+Parallax uses `https://parallax.dino.icu` as its public origin. The Nest reverse proxy forwards that domain to port `18787` on the container. Port 8787 serves another application on this container.
+
+## Server and sign-in
+
+1. Run `sh tracker/deploy/nest/provision.sh` on the Nest container as root. This prepares the `parallax` PostgreSQL database and service account, the protected `/etc/parallax/server.env`, and `parallax.service`.
+2. Register a Hack Club Auth app at [Developer Apps](https://auth.hackclub.com/developer/apps). Register `https://parallax.dino.icu/auth/callback` and allow `openid profile email slack_id verification_status`. Put the Client ID and Client Secret in `/etc/parallax/server.env` as `HCA_CLIENT_ID` and `HCA_CLIENT_SECRET`. Systemd reads that file before switching to the unprivileged service user.
+3. Build the Linux server binary and install it to `/srv/parallax/parallax-server` with mode `0755`. Enable and start `parallax.service` after the credentials are in place. `curl --fail http://127.0.0.1:18787/healthz` checks server and database readiness.
+4. In the Nest [Domains dashboard](https://dashboard.hackclub.app), point `parallax.dino.icu` at `18787`. Verify `https://parallax.dino.icu/healthz` and open `/auth/login` to check the Hack Club Auth flow.
+
+The CLI links a device after browser approval. The daemon then sends activity events to `POST /api/v1/events` on this Parallax server using the device token. Hack Club Auth supplies identity. It does not receive tracker events.
+
+## Installer release
+
+Set these GitHub Actions settings before publishing a release:
+
+| Setting | Value |
+| --- | --- |
+| Variable `PARALLAX_PUBLIC_URL` | `https://parallax.dino.icu` |
+| Variable `PARALLAX_RELEASE_PUBKEY` | The public Ed25519 release verification key |
+| Secret `PARALLAX_SIGNING_KEY` | The matching private release signing seed |
+
+Run the **release** workflow as a dry run first. To publish, dispatch it with publishing enabled at the tag that matches the tracker version. The updater uses the public key compiled into the official binaries. Build the server with the same public key in `PARALLAX_RELEASE_PUBKEY` so its install page can recognize the signed manifest.
+
+Verify the release archive with `parallax-release verify --dist <extracted-release> --pubkey <public-key> --version <version>`. Then place its contents in `/srv/parallax/downloads/<version>/` and set `/srv/parallax/downloads/LATEST` to that version. The site's [install page](https://parallax.dino.icu/install) shows commands for the platforms with complete packages in the verified manifest.
+
+
+## Automatic deploy from GitHub `main`
+
+This is separate from the version-tag release workflow for signed desktop
+installers. `nest-build.yml` runs on `main`, builds the Linux server with the
+existing Bookworm Docker target, and builds the Astro homepage, docs, and
+dashboard. It uploads the exact commit as a private GitHub Actions artifact.
+It does not deploy from pull requests or publish desktop installers.
+
+Before enabling the timer, merge the intended production source (including
+`tracker/`, `site/`, and this workflow), get the initial service running
+with real OAuth credentials, and verify its health. Set the GitHub repository
+variable `PARALLAX_RELEASE_PUBKEY` to the desktop release verification key
+if serving signed installers. Do not put OAuth credentials in GitHub.
+
+Create a fine-grained GitHub access token limited to this repository with
+**Actions: read** and **Contents: read** only. Store it only on Nest in
+`/etc/parallax/github-actions.token`, owned by root and mode 0600. Use an
+editor or secure no-echo input, not a command-line argument or chat. No
+Nest SSH key, deploy-write credential, or OAuth secret is used by Actions.
+
+From a reviewed copy of these three files on Nest, install the helper and
+units without automatically activating them:
+
+```sh
+install -d -o root -g root -m 0755 /usr/local/lib/parallax
+install -o root -g root -m 0644 deploy_from_main.py /usr/local/lib/parallax/deploy_from_main.py
+install -o root -g root -m 0644 parallax-deploy.service parallax-deploy.timer /etc/systemd/system/
+systemctl daemon-reload
+```
+
+When a verified `main` build has passed and the current service is healthy:
+
+```sh
+systemctl start parallax-deploy.service
+journalctl -u parallax-deploy.service -n 30 --no-pager
+systemctl enable --now parallax-deploy.timer
+```
+
+The helper looks only at the current `main` SHA and its successful
+`nest-build.yml` run, verifies the artifact digest and contents, then switches
+the binary and bundled site together. It leaves OAuth, downloads, and the
+unrelated port 8787 untouched. On a failed local health check it restores the
+previous launcher and stops retrying that same artifact. A new workflow run
+produces a new artifact. Binary rollback does not reverse database schema
+migrations: maintain a backup and verify migration compatibility before rollout.
+Disable future deploys with `systemctl disable --now parallax-deploy.timer`.

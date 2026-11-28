@@ -1,0 +1,11 @@
+[Unit]
+Description=Check for a verified Parallax main build
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+RandomizedDelaySec=30s
+Unit=parallax-deploy.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,58 @@
+name: Build Nest deployment
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nest-build-main
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      PARALLAX_RELEASE_PUBKEY: ${{ vars.PARALLAX_RELEASE_PUBKEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - name: Verify Nest deployment helper
+        run: python3 -m unittest discover -s tracker/deploy/nest -p 'test_deploy_from_main.py'
+      - name: Build the Astro site
+        working-directory: site
+        run: |
+          npm ci
+          npm run build
+      - name: Build Debian-compatible server and stage the matching site
+        run: |
+          set -eu
+          bundle="$RUNNER_TEMP/parallax-nest"
+          docker build --platform linux/amd64 --target server-binary \
+            --build-arg PARALLAX_RELEASE_PUBKEY --output "type=local,dest=$bundle" tracker
+          test -s "$bundle/parallax-server"
+          mkdir "$bundle/site"
+          cp -a site/dist/. "$bundle/site/"
+          for entry in index.html docs/index.html app/index.html; do
+            test -s "$bundle/site/$entry"
+            grep -qi 'http-equiv="content-security-policy"' "$bundle/site/$entry"
+          done
+          printf '%s\n' "$GITHUB_SHA" > "$bundle/commit"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parallax-nest-${{ github.sha }}
+          path: ${{ runner.temp }}/parallax-nest/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 6
