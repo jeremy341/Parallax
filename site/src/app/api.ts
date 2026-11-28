@@ -15,29 +15,45 @@ export type Load<T> =
   | { state: "missing" }
   | { state: "error"; message: string };
 
-async function get<T>(path: string): Promise<Load<T>> {
+const REQUEST_TIMEOUT_MS = 12_000;
+
+async function get<T>(path: string, signal: AbortSignal): Promise<Load<T>> {
   try {
-    const res = await fetch(path, { headers: { accept: "application/json" }, credentials: "same-origin" });
+    const res = await fetch(path, { headers: { accept: "application/json" }, credentials: "same-origin", signal });
     if (res.status === 401) return { state: "signed-out" };
     if (res.status === 404) return { state: "missing" };
-    if (res.status >= 502 && res.status <= 504) return { state: "error", message: "The server is not running." };
+    if (res.status >= 502 && res.status <= 504) return { state: "error", message: "The server is temporarily unavailable. Try reloading the page." };
     if (!res.ok) return { state: "error", message: `The server answered ${res.status}.` };
-    if (!res.headers.get("content-type")?.includes("json")) return { state: "error", message: "The server is not running." };
+    if (!res.headers.get("content-type")?.includes("json")) return { state: "error", message: "The server is temporarily unavailable. Try reloading the page." };
     return { state: "ready", data: (await res.json()) as T };
   } catch {
-    return { state: "error", message: "The server is not running." };
+    return { state: "error", message: "The server is temporarily unavailable. Try reloading the page." };
   }
 }
 
 function useLoad<T>(path: string, sample: () => T, enabled = true): Load<T> {
   const [load, setLoad] = useState<Load<T>>({ state: "loading" });
   useEffect(() => {
-    let live = true;
     if (!enabled) return;
-    if (isDemo()) setLoad({ state: "ready", data: sample() });
-    else get<T>(path).then((next) => live && setLoad(next));
+    if (isDemo()) {
+      setLoad({ state: "ready", data: sample() });
+      return;
+    }
+    const controller = new AbortController();
+    let active = true;
+    setLoad({ state: "loading" });
+    const timeout = window.setTimeout(() => {
+      setLoad({ state: "error", message: "The server took too long to respond. Try reloading the page." });
+      controller.abort();
+    }, REQUEST_TIMEOUT_MS);
+    void get<T>(path, controller.signal).then((next) => {
+      window.clearTimeout(timeout);
+      if (active && !controller.signal.aborted) setLoad(next);
+    });
     return () => {
-      live = false;
+      active = false;
+      window.clearTimeout(timeout);
+      controller.abort();
     };
   }, [path, enabled]);
   return load;

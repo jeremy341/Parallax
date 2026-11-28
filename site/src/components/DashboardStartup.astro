@@ -1,0 +1,36 @@
+<aside hidden data-dashboard-startup role="alert" class="mx-auto my-4 max-w-xl rounded-xl border border-line bg-coal p-4 text-ink">
+  <h2 class="font-semibold">The dashboard couldn’t start</h2>
+  <p class="mt-1 text-dim">Reload to try again. If that doesn’t work, try opening this link in your regular browser.</p>
+  <a class="mt-2 inline-block font-semibold underline underline-offset-4" href="">Reload dashboard</a>
+</aside>
+<noscript>
+  <p class="mx-auto my-4 max-w-xl rounded-xl border border-line bg-coal p-4 text-ink">
+    The Parallax dashboard needs JavaScript to load your activity. You can still browse the <a class="underline" href="/docs/">docs</a> and <a class="underline" href="/">homepage</a>.
+  </p>
+</noscript>
+<script>
+  const notice = document.querySelector<HTMLElement>("[data-dashboard-startup]");
+  if (notice) {
+    const pending = "astro-island[ssr][component-export='default'][component-url*='/AppPage.']";
+    const timer = window.setTimeout(() => {
+      if (document.querySelector(pending)) notice.hidden = false;
+    }, 12_000);
+
+    document.addEventListener("astro:hydration-error", (event) => {
+      if (event.target instanceof Element && event.target.matches(pending)) notice.hidden = false;
+    });
+
+    // Astro's hydrate event is dispatched on the island, not bubbled.
+    const ready = () => {
+      window.clearTimeout(timer);
+      notice.hidden = true;
+    };
+    const watch = () => {
+      const island = document.querySelector(pending);
+      if (!island) ready();
+      else island.addEventListener("astro:hydrate", ready, { once: true });
+    };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", watch, { once: true });
+    else watch();
+  }
+</script>
