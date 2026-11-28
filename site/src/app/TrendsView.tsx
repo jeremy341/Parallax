@@ -14,8 +14,10 @@ import { EmptyState } from "./ui/EmptyState";
 import { SegmentedControl } from "./ui/SegmentedControl";
 import { StatTile } from "./ui/StatTile";
 import { Widget } from "./ui/Widget";
+import SourcesComparison from "./SourcesComparison";
 
 export default function TrendsView({ data, entries, dates }: ViewProps) {
+  const comparison = <SourcesComparison daily={data.days} dates={dates} />;
   if (entries === undefined) {
     return (
       <div className="grid min-w-0 gap-3">
@@ -25,10 +27,16 @@ export default function TrendsView({ data, entries, dates }: ViewProps) {
         <Widget title="Weeks by project">
           <EmptyState title="Not reported" text="The server doesn't send time per project by week yet." />
         </Widget>
+        {comparison}
       </div>
     );
   }
-  return <History entries={entries} dates={dates} order={totalsBy(data.history ?? [], "project").map((t) => t.name)} />;
+  return (
+    <div className="grid min-w-0 gap-3">
+      <History entries={entries} dates={dates} order={totalsBy(data.history ?? [], "project").map((t) => t.name)} />
+      {comparison}
+    </div>
+  );
 }
 
 /** One row per week. Each row takes the date of the week's first day in the range. */
