@@ -3,7 +3,7 @@ title: "The website"
 description: "How this site is built and where its numbers come from."
 ---
 
-The website uses React with Tailwind CSS, built to static pages by Astro. The charts are [Bklit UI](https://bklit.com/). These docs use [Starlight](https://starlight.astro.build/).
+The website uses React with Tailwind CSS, built to static pages by Astro. Some charts use components from [Bklit UI](https://bklit.com/); the dashboard’s credited-time breakdown and interval timeline use the Parallax UI. These docs use [Starlight](https://starlight.astro.build/).
 
 ## Run it
 

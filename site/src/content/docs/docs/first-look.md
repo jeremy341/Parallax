@@ -56,6 +56,11 @@ See [The event log](/docs/event-log/#the-hash-chain) for what this check can and
 
 For the [dashboard](/app/), connect and approve your computer using [the install guide](/docs/install/#connect-your-computer). A dashboard sign-in by itself does not send activity from your computer.
 
+- **Today** shows the total credited by the counting rule and breaks it down by activity and project. Choose **See when** to inspect individual intervals. Agent runtime can overlap your credited time, so it is shown separately, not added. Unobserved time is not a measured total.
+- **Insights** includes trends, habits, languages and tools, and prompts. **Compare trackers** accepts supported exports in your browser. Comparison totals are not added to Parallax time, streaks, or leaderboards.
+- **Projects** lets you archive a project and restore it later without deleting its tracked time or changing its public visibility. You can set a private Git repository link on the project page; links inferred by the tracker are marked as suggested.
+
+
 ## Start local tracking
 
 Run `parallaxd --local` to track activity using the desktop backends. This mode skips account sync, editor integrations, the browser extension, historical agent-log imports, and automatic updates.
