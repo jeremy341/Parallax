@@ -20,6 +20,7 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (13, "tokens", include_str!("../migrations/0013_tokens.sql")),
     (14, "project_archive", include_str!("../migrations/0014_project_archive.sql")),
     (15, "private_repo_url", include_str!("../migrations/0015_private_repo_url.sql")),
+    (16, "hide_projects", include_str!("../migrations/0016_hide_projects.sql")),
 ];
 const MIGRATION_LOCK: i64 = 0x6b61_6972_6f73;
 

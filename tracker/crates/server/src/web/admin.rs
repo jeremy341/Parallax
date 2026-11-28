@@ -7,7 +7,7 @@ use deadpool_postgres::GenericClient;
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{render_staff, Base, Ctx};
+use super::{render_workspace, Base, Ctx};
 use crate::accounts::{self, ROLES};
 use crate::audit;
 use crate::auth::{Session, SignedIn};
@@ -119,7 +119,7 @@ pub struct SearchQ {
     pub q: Option<String>,
 }
 
-pub async fn page(State(st): State<St>, ctx: Ctx, headers: axum::http::HeaderMap, SignedIn(s): SignedIn, Query(sq): Query<SearchQ>) -> Res<Response> {
+pub async fn page(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Query(sq): Query<SearchQ>) -> Res<Response> {
     admin(&s)?;
     let q = clean(sq.q.as_deref().unwrap_or(""), 64);
     let (users, staff, audit, overview) = {
@@ -152,7 +152,7 @@ pub async fn page(State(st): State<St>, ctx: Ctx, headers: axum::http::HeaderMap
             k.last_used_at.iter_mut().chain(k.revoked_at.iter_mut()).for_each(to_minute);
         }
     }
-    render_staff(&AdminPage { base: Base::new(&st, &ctx, "Admin · Parallax").staff(&headers), q, users, staff, audit, roles: ROLES, me: s.user.id, program_count: programs.len(), programs, overview })
+    render_workspace(&AdminPage { base: Base::new(&st, &ctx, "Admin · Parallax"), q, users, staff, audit, roles: ROLES, me: s.user.id, program_count: programs.len(), programs, overview })
 }
 
 fn to_minute(stamp: &mut String) {
@@ -204,12 +204,12 @@ pub struct KeyForm {
 }
 
 /// The key is shown on this response only, so the page is never cached.
-pub async fn create_key(State(st): State<St>, ctx: Ctx, headers: axum::http::HeaderMap, SignedIn(s): SignedIn, Form(f): Form<KeyForm>) -> Res<Response> {
+pub async fn create_key(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form(f): Form<KeyForm>) -> Res<Response> {
     admin(&s)?;
     s.check_csrf(&f.csrf)?;
     let slug = f.slug.trim();
     let (key, prefix) = programs::new_key(&st.pool, Some(s.user.id), slug, Some(&f.name), "admin").await.map_err(refused_or_internal)?;
-    render_staff(&KeyPage { base: Base::new(&st, &ctx, "New program key · Parallax").staff(&headers), program: slug.to_string(), prefix, key })
+    render_workspace(&KeyPage { base: Base::new(&st, &ctx, "New program key · Parallax"), program: slug.to_string(), prefix, key })
 }
 
 #[derive(Deserialize)]

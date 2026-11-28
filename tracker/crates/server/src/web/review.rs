@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 
 use super::admin::{search, SearchQ, UserRow};
 use super::pages::{ago, kind, os_name, tool_name, Row};
-use super::{render_staff, Base, Ctx};
+use super::{render_workspace, Base, Ctx};
 use crate::accounts::{self, may_set_trust, TRUST, TRUST_REASON_MAX};
 use crate::agent_work;
 use crate::aliases::{self, canon_commits, canon_projects};
@@ -103,7 +103,7 @@ fn private_json(status: StatusCode, data: &impl Serialize) -> Response {
 }
 
 fn review_response(json: bool, page: &(impl Template + Serialize)) -> Res<Response> {
-    if json { Ok(private_json(StatusCode::OK, page)) } else { render_staff(page) }
+    if json { Ok(private_json(StatusCode::OK, page)) } else { render_workspace(page) }
 }
 
 fn saved(json: bool, to: &str) -> Response {
@@ -899,7 +899,7 @@ fn per_hour(commits: i64, lines: i64, secs: f64) -> Option<(String, String)> {
 
 pub async fn person_page(
     State(st): State<St>,
-    ctx: Ctx, headers: axum::http::HeaderMap,
+    ctx: Ctx,
     ReviewAccess { session: s, json }: ReviewAccess,
     Path(username): Path<String>,
     Query(q): Query<ReviewQ>,
@@ -963,7 +963,7 @@ pub async fn person_page(
     let range = if f.first == f.last { f.first.format("%b %-d, %Y").to_string() } else { format!("{} to {}", f.first.format("%b %-d"), f.last.format("%b %-d, %Y")) };
 
     review_response(json, &Page {
-        base: Base::new(&st, &ctx, &format!("Review @{} · Parallax", p.user.username)).staff(&headers),
+        base: Base::new(&st, &ctx, &format!("Review @{} · Parallax", p.user.username)),
         name: p.user.display_name.clone().unwrap_or_else(|| p.user.username.clone()),
         username: p.user.username.clone(),
         slack_id: p.slack_id,
@@ -1210,7 +1210,7 @@ async fn check_repo(st: &St, token: &str, t: Target, tz: Tz, window: &github::Wi
 
 pub async fn github_page(
     State(st): State<St>,
-    ctx: Ctx, headers: axum::http::HeaderMap,
+    ctx: Ctx,
     ReviewAccess { session: s, json }: ReviewAccess,
     Path(username): Path<String>,
     Query(q): Query<ReviewQ>,
@@ -1236,7 +1236,7 @@ pub async fn github_page(
     }
     let range = if f.first == f.last { f.first.format("%b %-d, %Y").to_string() } else { format!("{} to {}", f.first.format("%b %-d"), f.last.format("%b %-d, %Y")) };
     review_response(json, &GithubPage {
-        base: Base::new(&st, &ctx, &format!("GitHub check @{} · Parallax", p.user.username)).staff(&headers),
+        base: Base::new(&st, &ctx, &format!("GitHub check @{} · Parallax", p.user.username)),
         name: p.user.display_name.clone().unwrap_or_else(|| p.user.username.clone()),
         username: p.user.username.clone(),
         range,
@@ -1342,7 +1342,7 @@ struct Home {
     days: u64,
 }
 
-pub async fn home(State(st): State<St>, ctx: Ctx, headers: axum::http::HeaderMap, ReviewAccess { session: s, json }: ReviewAccess, Query(sq): Query<SearchQ>) -> Res<Response> {
+pub async fn home(State(st): State<St>, ctx: Ctx, ReviewAccess { session: s, json }: ReviewAccess, Query(sq): Query<SearchQ>) -> Res<Response> {
     let q = clean(sq.q.as_deref().unwrap_or(""), 64);
     let (zones, days, utc) = todays(now());
     let (users, rows) = {
@@ -1393,7 +1393,7 @@ pub async fn home(State(st): State<St>, ctx: Ctx, headers: axum::http::HeaderMap
     .buffered(HOME_PARALLEL)
     .try_collect()
     .await?;
-    review_response(json, &Home { base: Base::new(&st, &ctx, "Review · Parallax").staff(&headers), q, users, top, days: HOME_DAYS })
+    review_response(json, &Home { base: Base::new(&st, &ctx, "Review · Parallax"), q, users, top, days: HOME_DAYS })
 }
 
 #[cfg(test)]

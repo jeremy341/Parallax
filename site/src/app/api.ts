@@ -78,6 +78,8 @@ const demo = (location?: string) => {
 export const projectHref = (name: string, location?: string) => `/app/project/?name=${encodeURIComponent(name)}${isDemo(location) ? `&${demo(location)}` : ""}`;
 export const dashboardHref = (location?: string) => `/app/${isDemo(location) ? `?${demo(location)}` : ""}`;
 export const computersHref = (location?: string) => `/app/computers/${isDemo(location) ? `?${demo(location)}` : ""}`;
+export const profileHref = (location?: string) => `/app/profile/${isDemo(location) ? `?${demo(location)}` : ""}`;
+export const settingsHref = (location?: string) => `/app/settings/${isDemo(location) ? `?${demo(location)}` : ""}`;
 
 /** The sidebar. Today and the analytics pages are one page with ?view=; computers has its own address. */
 export const NAV = [

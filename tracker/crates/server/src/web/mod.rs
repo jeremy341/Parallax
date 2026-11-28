@@ -23,7 +23,7 @@ use crate::St;
 
 pub struct Base {
     pub title: String,
-    pub staff_frame: bool,
+    pub workspace_frame: bool,
     pub description: String,
     pub canonical: String,
     pub og_type: &'static str,
@@ -45,7 +45,7 @@ impl Base {
     pub fn new(st: &St, ctx: &Ctx, title: &str) -> Base {
         Base {
             title: title.to_string(),
-            staff_frame: false,
+            workspace_frame: ctx.workspace_frame,
             description: String::new(),
             canonical: String::new(),
             og_type: "website",
@@ -66,11 +66,6 @@ impl Base {
 }
 
 impl Base {
-    pub fn staff(mut self, headers: &axum::http::HeaderMap) -> Self {
-        self.staff_frame = crate::security::is_staff_frame(headers);
-        self
-    }
-
     pub fn share(mut self, description: &str, path: &str, og_type: &'static str) -> Base {
         self.description = description.to_string();
         self.canonical = format!("{}{path}", self.public_url);
@@ -101,6 +96,7 @@ pub fn avatar(username: &str) -> String {
 }
 
 pub struct Ctx {
+    workspace_frame: bool,
     pub nonce: String,
     pub session: Option<Session>,
 }
@@ -110,6 +106,7 @@ impl FromRequestParts<St> for Ctx {
 
     async fn from_request_parts(parts: &mut Parts, _: &St) -> Result<Self, Self::Rejection> {
         Ok(Ctx {
+            workspace_frame: crate::security::is_workspace_frame(&parts.headers),
             nonce: parts.extensions.get::<Nonce>().map(|n| n.0.clone()).unwrap_or_default(),
             session: parts.extensions.get::<Current>().and_then(|c| c.0.clone()),
         })
@@ -120,10 +117,10 @@ pub fn render(t: &impl Template) -> Res<Response> {
     Ok(Html(t.render()?).into_response())
 }
 
-/// Authorized staff HTML is private and may only be framed by the same origin.
-pub fn render_staff(t: &impl Template) -> Res<Response> {
+/// Authorized workspace HTML is private and may only be framed by the same origin.
+pub fn render_workspace(t: &impl Template) -> Res<Response> {
     let mut res = render(t)?;
-    res.extensions_mut().insert(crate::security::StaffDocument);
+    res.extensions_mut().insert(crate::security::WorkspaceDocument);
     res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     res.headers_mut().append(header::VARY, HeaderValue::from_static("Sec-Fetch-Dest, Sec-Fetch-Site"));
     Ok(res)
@@ -172,7 +169,7 @@ pub async fn layer(State(st): State<St>, mut req: Request, next: Next) -> Respon
             s if s >= 500 && text == "internal" => "The server hit an error. Try again in a minute.".to_string(),
             _ => text,
         };
-        let page = Message { base: Base::new(&st, &Ctx { nonce, session }, heading), heading: heading.into(), text };
+        let page = Message { base: Base::new(&st, &Ctx { nonce, session, workspace_frame: false }, heading), heading: heading.into(), text };
         if let Ok(html) = page.render() {
             let mut out = (status, Html(html)).into_response();
             if let Some(r) = retry {

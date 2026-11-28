@@ -3,6 +3,7 @@ import type { MouseEvent, ReactNode } from "react";
 import Logo from "../components/Logo";
 import { dashboardHref, isDemo, useLocation, useMe, type Load } from "./api";
 import { sidebarHref, sidebarSection, SIDEBAR } from "./dashboard-navigation";
+import { profileHref, settingsHref } from "./api";
 import { buttonClass } from "./ui/Button";
 import { Icon } from "./ui/icons";
 import { PageSkeleton } from "./ui/Skeleton";
@@ -35,7 +36,7 @@ export function navigateWithinApp(event: MouseEvent<HTMLAnchorElement>) {
   window.dispatchEvent(new Event("parallax:navigate"));
 }
 
-export function Shell({ children, staffPage, account }: { children: ReactNode; staffPage?: "admin" | "review"; account?: ReturnType<typeof useMe> }) {
+export function Shell({ children, staffPage, profilePage, settingsPage, account }: { children: ReactNode; staffPage?: "admin" | "review"; profilePage?: boolean; settingsPage?: boolean; account?: ReturnType<typeof useMe> }) {
   const location = useLocation();
   const me = useMe(account === undefined);
   const currentAccount = account ?? me;
@@ -68,6 +69,10 @@ export function Shell({ children, staffPage, account }: { children: ReactNode; s
                   </a>
                 );
               })}
+              <a className="ui-nav-row" ref={settingsPage ? showInRow : undefined} aria-current={settingsPage ? "page" : undefined} href={settingsHref(location)} onClick={navigateWithinApp}>
+                <Icon name="settings" />
+                Settings
+              </a>
               {staff && (
                 <a className="ui-nav-row" ref={staffPage === "review" ? showInRow : undefined} aria-current={staffPage === "review" ? "page" : undefined} href="/app/review/" onClick={navigateWithinApp}>
                   <Icon name="review" />
@@ -81,12 +86,17 @@ export function Shell({ children, staffPage, account }: { children: ReactNode; s
                 </a>
               )}
             </nav>
-            <div className="mt-auto grid gap-0.5 max-[901px]:hidden">
-              <a className="ui-nav-row" href="/docs/">
+            <div className={`mt-auto grid gap-0.5${user ? "" : " max-[901px]:hidden"}`}>
+              <a className="ui-nav-row max-[901px]:hidden" href="/docs/">
                 <Icon name="docs" />
                 Docs
               </a>
-              {user && <span className="ui-label truncate px-2.5 py-2">{user.display_name ?? user.username}</span>}
+              {user && (
+                <a className="ui-nav-row justify-between" href={profileHref(location)} onClick={navigateWithinApp} aria-current={profilePage ? "page" : undefined}>
+                  <span className="truncate">{user.display_name ?? user.username}</span>
+                  <Icon name="right" className="text-dim" />
+                </a>
+              )}
             </div>
           </div>
         </aside>

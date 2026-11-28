@@ -10,9 +10,9 @@
     <link rel="stylesheet" href="{{ base.staff_css }}">
     <link rel="icon" type="image/svg+xml" href="/parallax-icon.svg">
   </head>
-  <body class="app-staff{% if base.staff_frame %} app-staff-embedded{% endif %}">
-    <div class="app-staff-content" data-staff-content>
-      {% if !base.staff_frame %}
+  <body class="app-staff{% if base.workspace_frame %} app-staff-embedded{% endif %}">
+    <div class="app-staff-content" data-workspace-content data-staff-content>
+      {% if !base.workspace_frame %}
         {% include "banner.html" %}
         <div class="wrap app-staff-return">
           <a href="{% block workspace %}/app/{% endblock %}">Open in dashboard</a>

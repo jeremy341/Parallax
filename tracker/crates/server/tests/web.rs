@@ -1,8 +1,9 @@
 mod common;
 
-use axum::http::{header, StatusCode};
+use axum::body::Body;
+use axum::http::{header, Request, StatusCode};
 use chrono::{Days, Utc};
-use common::{upload, user_id, Browser, Chain, Resp, TestApp};
+use common::{form, upload, user_id, Browser, Chain, Resp, TestApp};
 use parallax_core::event::Kind;
 use parallax_server::util::now;
 
@@ -137,6 +138,71 @@ async fn the_dashboard_shows_devices_tools_and_time() {
     let revoke = b.post("/settings/devices/revoke", &[("csrf", &page.csrf()), ("device_id", "1")]).await;
     assert_eq!(revoke.status, StatusCode::SEE_OTHER);
     assert!(b.get("/me").await.body.contains("Set up your first computer"));
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn settings_can_only_embed_authorized_same_origin_documents() {
+    let app = TestApp::new().await;
+    let mut owner = app.browser();
+    owner.sign_in("Ada Lovelace", "ada@example.com").await;
+    let cookie = format!("parallax_session={}", owner.jar["parallax_session"]);
+    let request = |site: &str, signed_in: bool| {
+        let mut req = Request::get("/settings").header("sec-fetch-dest", "iframe").header("sec-fetch-site", site);
+        if signed_in {
+            req = req.header(header::COOKIE, &cookie);
+        }
+        req.body(Body::empty()).unwrap()
+    };
+    let embedded = app.send(request("same-origin", true)).await;
+    assert_eq!(embedded.status, StatusCode::OK);
+    assert_eq!(embedded.headers[header::X_FRAME_OPTIONS], "SAMEORIGIN");
+    assert_eq!(embedded.headers[header::CACHE_CONTROL], "no-store");
+    assert!(csp(&embedded).contains("frame-ancestors 'self'"));
+    assert!(embedded.body.contains("data-workspace-content"));
+    assert!(!embedded.body.contains("Open in dashboard"));
+    strict(&embedded);
+
+    let cross_site = app.send(request("cross-site", true)).await;
+    assert_eq!(cross_site.headers[header::X_FRAME_OPTIONS], "DENY");
+    let signed_out = app.send(request("same-origin", false)).await;
+    assert_eq!(signed_out.status, StatusCode::SEE_OTHER);
+    assert_eq!(signed_out.headers[header::X_FRAME_OPTIONS], "DENY");
+    app.finish().await;
+}
+
+async fn unlink_from_computers(browser: &Browser<'_>, csrf: &str, id: &str) -> StatusCode {
+    let req = Request::post("/api/app/devices/unlink")
+        .header(header::ORIGIN, &browser.app.url)
+        .header(header::COOKIE, format!("parallax_session={}", browser.jar["parallax_session"]))
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(form(&[("csrf", csrf), ("device_id", id)])))
+        .unwrap();
+    browser.app.send(req).await.status
+}
+
+#[tokio::test]
+async fn computers_can_unlink_only_owned_devices_and_keep_past_activity() {
+    let app = TestApp::new().await;
+    let mut owner = app.browser();
+    busy_user(&app, &mut owner, "Ada Lovelace", "ada@example.com").await;
+    let devices = owner.get("/api/app/dashboard").await.json();
+    let id = devices["devices"][0]["id"].as_i64().unwrap().to_string();
+    let before = owner.get("/settings/export").await.json();
+    assert!(!before["events"].as_array().unwrap().is_empty());
+    let mut other = app.browser();
+    other.sign_in("Bea Lo", "bea@example.com").await;
+    let other_csrf = other.csrf().await;
+    assert_eq!(unlink_from_computers(&other, &other_csrf, &id).await, StatusCode::NOT_FOUND);
+    assert_eq!(unlink_from_computers(&owner, "invalid", &id).await, StatusCode::FORBIDDEN);
+
+    let csrf = owner.csrf().await;
+    for _ in 0..2 {
+        assert_eq!(unlink_from_computers(&owner, &csrf, &id).await, StatusCode::NO_CONTENT);
+    }
+    assert!(owner.get("/api/app/dashboard").await.json()["devices"].as_array().unwrap().is_empty());
+    let after = owner.get("/settings/export").await.json();
+    assert_eq!(after["events"], before["events"]);
     app.finish().await;
 }
 

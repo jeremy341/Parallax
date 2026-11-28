@@ -172,14 +172,22 @@ pub async fn upload(State(st): State<St>, h: HeaderMap, Json(up): Json<Upload>) 
             e.1 = e.1.max(r.ts);
         }
     }
-    for (p, (first, last)) in &seen {
-        tx.execute(
-            "INSERT INTO projects (user_id, id, repo_url, first_seen, last_seen) VALUES ($1, $2, $3, $4, $5)
-             ON CONFLICT (user_id, id) DO UPDATE SET first_seen = LEAST(projects.first_seen, EXCLUDED.first_seen),
-                last_seen = GREATEST(projects.last_seen, EXCLUDED.last_seen)",
-            &[&dev.user_id, p, &repo_url(p), first, last],
-        )
-        .await?;
+    if !seen.is_empty() {
+        // Serialize this default with profile saves so a racing upload sees the preference before or after the save.
+        let hide_new_projects: bool = tx
+            .query_one("SELECT hide_projects FROM users WHERE id = $1 FOR NO KEY UPDATE", &[&dev.user_id])
+            .await?
+            .get(0);
+        for (p, (first, last)) in &seen {
+            tx.execute(
+                "INSERT INTO projects (user_id, id, repo_url, hidden, first_seen, last_seen)
+                 VALUES ($1, $2, $3, $4, $5, $6)
+                 ON CONFLICT (user_id, id) DO UPDATE SET first_seen = LEAST(projects.first_seen, EXCLUDED.first_seen),
+                    last_seen = GREATEST(projects.last_seen, EXCLUDED.last_seen)",
+                &[&dev.user_id, p, &repo_url(p), &hide_new_projects, first, last],
+            )
+            .await?;
+        }
     }
     // First seen wins, except the device that made a commit replaces a sighting pulled onto another device that uploaded first.
     let date_limit = now() + GIT_DATE_SLACK;

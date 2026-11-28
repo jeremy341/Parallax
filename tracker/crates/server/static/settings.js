@@ -1,3 +1,10 @@
+document.addEventListener('submit', (event) => {
+  const name = event.target.dataset?.unlinkName;
+  if (name && !window.confirm(`Unlink ${name}? It will stop uploading. Your existing activity stays.`)) {
+    event.preventDefault();
+  }
+});
+
 (() => {
   const select = document.getElementById('timezone');
   if (!select) return;

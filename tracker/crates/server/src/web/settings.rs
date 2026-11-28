@@ -32,6 +32,7 @@ pub struct Profile {
     pub display_name: String,
     pub is_public: bool,
     pub show_ai_tools: bool,
+    pub hide_projects: bool,
     pub timezone: String,
     pub email: Option<String>,
     pub slack_id: Option<String>,
@@ -98,7 +99,7 @@ async fn show(st: &St, ctx: &Ctx, s: &Session, status: StatusCode, notice: Optio
     let c = st.pool.get().await?;
     let u = c
         .query_one(
-            "SELECT username, display_name, is_public, show_ai_tools, timezone, email, slack_id, verification_status FROM users WHERE id = $1",
+            "SELECT username, display_name, is_public, show_ai_tools, timezone, email, slack_id, verification_status, hide_projects FROM users WHERE id = $1",
             &[&s.user.id],
         )
         .await?;
@@ -111,6 +112,7 @@ async fn show(st: &St, ctx: &Ctx, s: &Session, status: StatusCode, notice: Optio
         email: u.get(5),
         slack_id: u.get(6),
         verification_status: u.get(7),
+        hide_projects: u.get(8),
     };
     let mut merged: HashMap<String, Vec<String>> = HashMap::new();
     for (alias, canonical) in aliases::map(&c, s.user.id).await? {
@@ -170,7 +172,9 @@ async fn show(st: &St, ctx: &Ctx, s: &Session, status: StatusCode, notice: Optio
         tokens: token_settings,
         token_data,
     };
-    Ok((status, axum::response::Html(page.render()?)).into_response())
+    let mut response = super::render_workspace(&page)?;
+    *response.status_mut() = status;
+    Ok(response)
 }
 
 pub async fn page(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Query(q): Query<NoticeQ>) -> Res<Response> {
@@ -190,6 +194,7 @@ pub struct ProfileForm {
     display_name: String,
     is_public: Option<String>,
     show_ai_tools: Option<String>,
+    hide_projects: Option<String>,
     timezone: String,
 }
 
@@ -213,12 +218,18 @@ pub async fn profile(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form
         drop(c);
         return bad("That username is taken.".into()).await;
     }
+    let was_hiding: bool = tx.query_one("SELECT hide_projects FROM users WHERE id = $1", &[&s.user.id]).await?.get(0);
     tx.execute(
-        "UPDATE users SET username = $2, display_name = $3, is_public = $4, show_ai_tools = $5, timezone = $6, timezone_set = TRUE
+        "UPDATE users SET username = $2, display_name = $3, is_public = $4, show_ai_tools = $5, timezone = $6, timezone_set = TRUE,
+            hide_projects = $7
          WHERE id = $1",
-        &[&s.user.id, &username, &display, &f.is_public.is_some(), &f.show_ai_tools.is_some(), &tz.name()],
+        &[&s.user.id, &username, &display, &f.is_public.is_some(), &f.show_ai_tools.is_some(), &tz.name(), &f.hide_projects.is_some()],
     )
     .await?;
+    // Enabling this preference hides all existing projects once. Per-project choices remain independent afterward.
+    if f.hide_projects.is_some() && !was_hiding {
+        tx.execute("UPDATE projects SET hidden = TRUE WHERE user_id = $1", &[&s.user.id]).await?;
+    }
     if old_tz != tz {
         credit::rebuild_all(&tx, s.user.id, tz).await?;
     }
@@ -412,15 +423,25 @@ pub async fn rename_device(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn
     Ok(done("device"))
 }
 
-pub async fn revoke_device(State(st): State<St>, SignedIn(s): SignedIn, Form(f): Form<DeviceForm>) -> Res<Response> {
-    s.check_csrf(&f.csrf)?;
+async fn revoke(st: &St, user_id: i64, device_id: i64) -> Res<bool> {
     let c = st.pool.get().await?;
-    c.execute(
-        "UPDATE devices SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL",
-        &[&f.device_id, &s.user.id],
+    let affected = c.execute(
+        "UPDATE devices SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1 AND user_id = $2",
+        &[&device_id, &user_id],
     )
     .await?;
+    Ok(affected != 0)
+}
+
+pub async fn revoke_device(State(st): State<St>, SignedIn(s): SignedIn, Form(f): Form<DeviceForm>) -> Res<Response> {
+    s.check_csrf(&f.csrf)?;
+    revoke(&st, s.user.id, f.device_id).await?;
     Ok(done("revoked"))
+}
+
+pub async fn unlink_device(State(st): State<St>, SignedIn(s): SignedIn, Form(f): Form<DeviceForm>) -> Res<StatusCode> {
+    s.check_csrf(&f.csrf)?;
+    Ok(if revoke(&st, s.user.id, f.device_id).await? { StatusCode::NO_CONTENT } else { StatusCode::NOT_FOUND })
 }
 
 #[derive(Deserialize)]
@@ -440,7 +461,7 @@ pub async fn delete(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form(
     }
     accounts::delete(&st.pool, s.user.id).await?;
     let page = super::Message {
-        base: Base::new(&st, &Ctx { nonce: ctx.nonce.clone(), session: None }, "Account deleted · Parallax"),
+        base: Base::new(&st, &Ctx { nonce: ctx.nonce.clone(), session: None, workspace_frame: false }, "Account deleted · Parallax"),
         heading: "Account deleted".into(),
         text: "Your account and everything Parallax stored about it are gone. Uninstall the app with parallax uninstall.".into(),
     };

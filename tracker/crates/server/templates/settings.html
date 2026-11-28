@@ -1,6 +1,6 @@
-{% extends "public_base.html" %}
+{% extends "staff_base.html" %}
 
-{% block settings_selected %} aria-current="page"{% endblock %}
+{% block workspace %}/me{% endblock %}
 
 {% block head %}
   <div class="head">
@@ -40,6 +40,7 @@ api_key = {{ k }}</pre>
       <p class="muted small" id="tznote" hidden>Detected <b id="tzdetected"></b> from your browser. Save to use it.</p>
       <label class="check"><input type="checkbox" name="is_public"{% if profile.is_public %} checked{% endif %}> Public profile at <code>/@{{ profile.username }}</code></label>
       <label class="check"><input type="checkbox" name="show_ai_tools"{% if profile.show_ai_tools %} checked{% endif %}> Show which AI tools I use on my profile</label>
+      <label class="check"><input type="checkbox" name="hide_projects"{% if profile.hide_projects %} checked{% endif %}> Hide all my projects on my profile</label>
       <button class="btn px">Save</button>
     </form>
     <p class="muted small">
@@ -67,7 +68,7 @@ api_key = {{ k }}</pre>
             <li>
               <span class="n">
                 {%- if let Some(u) = p.repo_url -%}
-                  <a href="{{ u }}" rel="noopener noreferrer nofollow">{{ p.id }}</a>
+                  <a href="{{ u }}" target="_blank" rel="noopener noreferrer nofollow">{{ p.id }}</a>
                 {%- else -%}
                   {{ p.id }}
                 {%- endif -%}
@@ -161,7 +162,7 @@ api_key = {{ k }}</pre>
     </div>
   </section>
   <section id="devices">
-    <h2>Devices</h2>
+    <h2>Computers</h2>
     <div class="card px">
       {% if devices.is_empty() %}
         <p class="muted">No devices yet. Run <code>parallax login</code> on your computer.</p>
@@ -180,10 +181,10 @@ api_key = {{ k }}</pre>
                   <input type="hidden" name="device_id" value="{{ d.id }}">
                   <input type="text" name="name" value="{{ d.name }}" maxlength="64" aria-label="Device name"><button class="btn light px">Rename</button>
                 </form>
-                <form method="post" action="/settings/devices/revoke">
+                <form method="post" action="/settings/devices/revoke" data-unlink-name="{{ d.name }}">
                   <input type="hidden" name="csrf" value="{{ base.csrf }}">
                   <input type="hidden" name="device_id" value="{{ d.id }}">
-                  <button class="btn light px">Disconnect</button>
+                  <button class="btn light px">Unlink</button>
                 </form>
               {% endif %}
             </li>
@@ -196,10 +197,16 @@ api_key = {{ k }}</pre>
     <h2>Sessions</h2>
     <div class="card px">
       <p class="muted">Sign out of Parallax in every browser, including this one.</p>
-      <form method="post" action="/auth/logout-all">
-        <input type="hidden" name="csrf" value="{{ base.csrf }}">
-        <button class="btn px">Sign out everywhere</button>
-      </form>
+      <div class="inline">
+        <form method="post" action="/auth/logout" target="_top">
+          <input type="hidden" name="csrf" value="{{ base.csrf }}">
+          <button class="btn light px">Sign out here</button>
+        </form>
+        <form method="post" action="/auth/logout-all" target="_top">
+          <input type="hidden" name="csrf" value="{{ base.csrf }}">
+          <button class="btn px">Sign out everywhere</button>
+        </form>
+      </div>
     </div>
   </section>
   <section id="export">
@@ -212,7 +219,7 @@ api_key = {{ k }}</pre>
   {% if self_delete %}
   <section id="delete">
     <h2>Delete account</h2>
-    <form class="card px form" method="post" action="/settings/delete">
+    <form class="card px form" method="post" action="/settings/delete" target="_top">
       <input type="hidden" name="csrf" value="{{ base.csrf }}">
       <p>This deletes your account, devices, events and all tracked time right away. It can't be undone.</p>
       <label>Type <b>{{ profile.username }}</b> to confirm<input type="text" name="confirm" required autocomplete="off"></label><button class="btn danger px">Delete my account</button>

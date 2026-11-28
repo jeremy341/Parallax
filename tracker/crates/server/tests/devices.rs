@@ -472,6 +472,114 @@ async fn public_profile_hides_hidden_projects() {
 }
 
 #[tokio::test]
+async fn account_hide_projects_defaults_new_projects_without_overriding_individual_choices() {
+    let app = TestApp::new().await;
+    let mut b = app.browser();
+    b.sign_in("Ada Lovelace", "ada@example.com").await;
+    let token = b.pair("laptop").await;
+    let uid = user_id(&app, "ada").await;
+    let now = parallax_server::util::now().floor() - 7200.0;
+    let mut chain = Chain::default();
+    chain.editing("acme/shown", now, now + 300.0);
+    chain.editing("acme/kept-hidden", now + 300.0, now + 600.0);
+    assert_eq!(upload(&app, &token, chain.take()).await.status, StatusCode::OK);
+
+    let settings = b.get("/settings").await;
+    assert!(settings.body.contains("name=\"hide_projects\""));
+    assert!(!settings.body.contains("name=\"hide_projects\" checked"));
+    let csrf = settings.csrf();
+    let enabled = b
+        .post(
+            "/settings/profile",
+            &[("csrf", &csrf), ("username", "ada"), ("timezone", "UTC"), ("is_public", "on"), ("hide_projects", "on")],
+        )
+        .await;
+    assert_eq!(enabled.status, StatusCode::SEE_OTHER, "{}", enabled.body);
+
+    let c = app.st.pool.get().await.unwrap();
+    let pref: bool = c.query_one("SELECT hide_projects FROM users WHERE id = $1", &[&uid]).await.unwrap().get(0);
+    assert!(pref);
+    let initial: Vec<(String, bool)> = c
+        .query("SELECT id, hidden FROM projects WHERE user_id = $1 ORDER BY id", &[&uid])
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| (r.get(0), r.get(1)))
+        .collect();
+    assert_eq!(initial, vec![("acme/kept-hidden".into(), true), ("acme/shown".into(), true)]);
+    drop(c);
+
+    // A per-project choice made after enabling the account preference stays independent.
+    let csrf = b.csrf().await;
+    let shown = b
+        .post("/settings/projects", &[("csrf", &csrf), ("project", "acme/shown"), ("hidden", "0")])
+        .await;
+    assert_eq!(shown.status, StatusCode::SEE_OTHER);
+    let csrf = b.csrf().await;
+    let saved = b
+        .post(
+            "/settings/profile",
+            &[("csrf", &csrf), ("username", "ada"), ("timezone", "UTC"), ("is_public", "on"), ("hide_projects", "on")],
+        )
+        .await;
+    assert_eq!(saved.status, StatusCode::SEE_OTHER, "{}", saved.body);
+
+    chain.editing("acme/default-hidden", now + 600.0, now + 900.0);
+    assert_eq!(upload(&app, &token, chain.take()).await.status, StatusCode::OK);
+    let c = app.st.pool.get().await.unwrap();
+    let hidden: Vec<(String, bool)> = c
+        .query("SELECT id, hidden FROM projects WHERE user_id = $1 ORDER BY id", &[&uid])
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| (r.get(0), r.get(1)))
+        .collect();
+    assert_eq!(
+        hidden,
+        vec![
+            ("acme/default-hidden".into(), true),
+            ("acme/kept-hidden".into(), true),
+            ("acme/shown".into(), false)
+        ]
+    );
+    drop(c);
+
+    // Turning the default off does not bulk-unhide projects; new projects become visible again.
+    let csrf = b.csrf().await;
+    let disabled = b
+        .post("/settings/profile", &[("csrf", &csrf), ("username", "ada"), ("timezone", "UTC"), ("is_public", "on")])
+        .await;
+    assert_eq!(disabled.status, StatusCode::SEE_OTHER, "{}", disabled.body);
+    chain.editing("acme/default-visible", now + 900.0, now + 1200.0);
+    assert_eq!(upload(&app, &token, chain.take()).await.status, StatusCode::OK);
+
+    let c = app.st.pool.get().await.unwrap();
+    let hidden: Vec<(String, bool)> = c
+        .query("SELECT id, hidden FROM projects WHERE user_id = $1 ORDER BY id", &[&uid])
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| (r.get(0), r.get(1)))
+        .collect();
+    assert_eq!(
+        hidden,
+        vec![
+            ("acme/default-hidden".into(), true),
+            ("acme/default-visible".into(), false),
+            ("acme/kept-hidden".into(), true),
+            ("acme/shown".into(), false)
+        ]
+    );
+    drop(c);
+
+    let mut visitor = app.browser();
+    let profile = visitor.get("/@ada").await;
+    assert!(profile.body.contains("acme/shown") && profile.body.contains("acme/default-visible"));
+    assert!(!profile.body.contains("acme/default-hidden") && !profile.body.contains("acme/kept-hidden"));
+    app.finish().await;
+}
+
+#[tokio::test]
 async fn a_device_reaches_far_behind_what_it_already_sent_only_a_few_times() {
     let app = TestApp::new().await;
     let mut b = app.browser();
