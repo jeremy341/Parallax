@@ -21,6 +21,17 @@ parallax exclude --remove ./client-work
 
 Time spent in a folder while it was excluded stays unrecorded after you remove it from the list.
 
+## Turn tracking off or on
+
+In desktop Parallax 0.1.20 or later, choose **Turn tracking off** from the Parallax tray menu, where available. Choose **Turn tracking on** to start collecting again. You can also run:
+
+```sh
+parallax tracking off
+parallax tracking on
+```
+
+Off applies to this computer and stays off after a restart. Parallax does not collect new activity or fill in time from that interval after you turn it back on. Previous activity is kept and may still sync. Your other tracker and existing editor heartbeat forwarding continue as before. Use a timed pause if you want tracking to resume automatically.
+
 ## Pause
 
 ```sh
