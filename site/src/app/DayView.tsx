@@ -52,7 +52,7 @@ export default function DayView({ data }: { data: Dashboard }) {
                   ) : (
                     <span className="truncate text-dim" title={p.name || undefined}>{p.name || "Unassigned"}</span>
                   )}
-                  {p.repo_url && <a href={p.repo_url} className="activity-project-repo" target="_blank" rel="noopener noreferrer" aria-label={`Open suggested repository for ${p.name} in a new tab`} title="Suggested repository"><Icon name="external" /></a>}
+                  {p.repo_url && <a href={p.repo_url} className="activity-project-repo" target="_blank" rel="noopener noreferrer" aria-label={`Open ${p.repo_suggested === false ? "repository" : "suggested repository"} for ${p.name} in a new tab`} title={p.repo_suggested === false ? "Repository" : "Suggested repository"}><Icon name="external" /></a>}
                 </div>
                 <b className="activity-project-time">{duration(p.seconds)}</b>
                 <span className="activity-project-track" aria-hidden="true"><i style={{ width: `${Math.min(100, (p.seconds / Math.max(1, data.today.counted_s)) * 100)}%` }} /></span>

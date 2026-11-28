@@ -90,6 +90,7 @@ struct TodayProject {
     seconds: f64,
     linkable: bool,
     repo_url: Option<String>,
+    repo_suggested: bool,
 }
 
 #[derive(Serialize)]
@@ -316,21 +317,25 @@ async fn dashboard_body(st: &St, s: Option<Session>) -> Res<DashboardBody> {
     today_spans.sort_by(|a, b| a.start_h.total_cmp(&b.start_h));
     let runs = load_agent_runs(st, u.id, day0, through).await?;
     let names: Vec<String> = today_project_totals.keys().filter(|name| !name.is_empty()).cloned().collect();
-    let repo_rows: BTreeMap<String, Option<String>> = if names.is_empty() {
+    let repo_rows: BTreeMap<String, (Option<String>, bool)> = if names.is_empty() {
         BTreeMap::new()
     } else {
         let c = st.pool.get().await?;
-        c.query(&format!("SELECT p.id, p.repo_url FROM {} p WHERE p.id = ANY($2)", canon_projects!()), &[&u.id, &names])
+        c.query(&format!("SELECT p.id, p.repo_url, p.private_repo_url FROM {} p WHERE p.id = ANY($2)", canon_projects!()), &[&u.id, &names])
             .await?
             .into_iter()
-            .map(|row| (row.get(0), row.get::<_, Option<String>>(1).as_deref().and_then(https_repository)))
+            .map(|row| {
+                let suggested = row.get::<_, Option<String>>(1).as_deref().and_then(https_repository);
+                (row.get(0), shown_repo(suggested, row.get(2)))
+            })
             .collect()
     };
     let projects_today = named_from_map(today_project_totals)
         .into_iter()
         .map(|p| TodayProject {
             linkable: repo_rows.contains_key(&p.name),
-            repo_url: repo_rows.get(&p.name).and_then(Clone::clone),
+            repo_url: repo_rows.get(&p.name).and_then(|(url, _)| url.clone()),
+            repo_suggested: repo_rows.get(&p.name).is_some_and(|(_, suggested)| *suggested),
             name: p.name,
             seconds: p.seconds,
         })

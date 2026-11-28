@@ -53,7 +53,8 @@ export interface Period {
 /** A project seen twice. `agent_s` is undefined when it is not reported, which is not the same as zero. */
 export interface ProjectTotal extends NamedTotal {
   linkable?: boolean; // whether a project detail exists, when known
-  repo_url?: string | null; // stored HTTPS repository metadata, never synthesized from a name
+  repo_url?: string | null; // HTTPS repository metadata, never synthesized in the UI
+  repo_suggested?: boolean; // false when the owner set the private destination
   agent_s?: number;
 }
 
