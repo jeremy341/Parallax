@@ -1,0 +1,20 @@
+import assert from "node:assert/strict";
+import { readFileSync, statSync } from "node:fs";
+
+const dist = new URL("../dist/", import.meta.url);
+for (const route of ["", "computers/", "project/", "review/", "admin/"]) {
+  const path = `app/${route}index.html`;
+  const html = readFileSync(new URL(path, dist), "utf8");
+  // A failed or delayed browser script must never hide the entire dashboard.
+  assert.match(html, /<nav\b[^>]*aria-label="Dashboard"/, `${path} needs a server-rendered sidebar`);
+  assert.match(html, /data-dashboard-startup/, `${path} needs a startup failure notice`);
+  assert.doesNotMatch(html, /<astro-island\b[^>]*client="only"/, `${path} can't depend on client-only rendering`);
+
+  // Catch missing entry chunks or CSS before uploading a deployable artifact.
+  const assets = new Set(html.match(/\/_astro\/[\w.-]+\.(?:css|js)(?=")/g));
+  assert(assets.size > 0, `${path} has no generated assets`);
+  for (const asset of assets) {
+    assert(statSync(new URL(asset.slice(1), dist)).size > 0, `${path} refers to an empty asset: ${asset}`);
+  }
+}
+console.log("Verified five dashboard shells and their generated entry assets.");

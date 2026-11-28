@@ -35,6 +35,7 @@ jobs:
         run: |
           npm ci
           npm run build
+          node scripts/check-app-shell.mjs
       - name: Build Debian-compatible server and stage the matching site
         run: |
           set -eu
