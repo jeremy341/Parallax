@@ -24,7 +24,7 @@ Use the command line to read your tracking log locally, or link your computer to
 
 ## Where the code comes from
 
-The tracker is built on [Kairos](/docs/credits/). Both are licensed AGPL-3.0.
+Parallax is open source under AGPL-3.0. See [credits and licence](/docs/credits/) for source and attribution.
 
 ## Next
 

@@ -7,16 +7,16 @@ Parallax 0.1.19 sets up editor heartbeats by default. A heartbeat is an activity
 
 ## What happens
 
-**If Kairos is already WakaTime’s primary destination**, Parallax leaves its URL and key alone and adds a separate route in WakaTime’s `[api_urls]` section:
+**If WakaTime already sends to a local tracker on port `24816`**, Parallax leaves the primary URL and key alone and adds a separate route in WakaTime’s `[api_urls]` section:
 
 | Tracker | Local endpoint |
 | --- | --- |
-| Kairos (primary) | `http://127.0.0.1:24816/wakatime/v1` |
+| Existing local tracker (primary) | `http://127.0.0.1:24816/wakatime/v1` |
 | Parallax (extra) | `http://127.0.0.1:24826/wakatime/v1` |
 
-A WakaTime client that supports additional API URLs sends a copy to each tracker. Kairos keeps forwarding its copy as configured. Parallax uses its copy for tracking and does not relay that copy onward, so this setup does not add a second Parallax relay to Hackatime. Other editor routes can still affect what reaches Hackatime. The fan-out was checked with WakaTime CLI 2.28.4; a client that does not support `[api_urls]` may only send to the primary route. Parallax does not overwrite a conflicting entry it does not own.
+A WakaTime client that supports additional API URLs sends a copy to each tracker. The existing tracker keeps forwarding its copy as configured. Parallax uses its copy for tracking and does not relay that copy onward, so this setup does not add a second Parallax relay to Hackatime. Other editor routes can still affect what reaches Hackatime. The fan-out was checked with WakaTime CLI 2.28.4; a client that does not support `[api_urls]` may only send to the primary route. Parallax does not overwrite a conflicting entry it does not own.
 
-**Without Kairos as the primary destination**, Parallax can set itself as the primary route, record the heartbeats, and forward them to the previous destination. Parallax’s local route cannot receive heartbeats while its listener on port `24826` is unavailable.
+**Without an existing primary local tracker on port `24816`**, Parallax can set itself as the primary route, record the heartbeats, and forward them to the previous destination. Parallax’s local route cannot receive heartbeats while its listener on port `24826` is unavailable.
 
 ## Control it
 
@@ -38,4 +38,4 @@ The tracker can also run its own copy of `wakatime-cli` with AI sync turned on, 
 parallax hackatime
 ```
 
-This sets up your WakaTime plugins to send to Hackatime. If Kairos owns the primary route, configure Hackatime through Kairos or your editor instead; Parallax will not replace that route. Parallax is not an official Hack Club product.
+This sets up your WakaTime plugins to send to Hackatime. If the existing local tracker owns the primary route, configure Hackatime there or in your editor instead; Parallax will not replace that route. Parallax is not an official Hack Club product.

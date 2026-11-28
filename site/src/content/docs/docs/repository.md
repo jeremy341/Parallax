@@ -17,7 +17,6 @@ description: "Where things are."
 | `site/` | The Astro landing page, docs, and signed-in dashboard |
 | `upstream-reference` | An untouched copy of the upstream code. Do not edit it |
 | `FEATURES.md` | A feature inventory and upstream comparison |
-| `KAIROS_AUDIT.md` | Problems found in the upstream code |
 
 The active Rust workspace is `tracker/`. The server in `tracker/crates/server` handles Hack Club sign-in, device pairing, activity uploads, the dashboard API, profiles, the leaderboard, and role-gated administration. `upstream-reference/` is kept for comparison, not built as part of Parallax.
 

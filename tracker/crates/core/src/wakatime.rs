@@ -140,7 +140,7 @@ pub fn connect_hackatime(data: &Path, path: &Path, key: &str) -> Result<()> {
     let _lock = lock(data)?;
     let text = read(path)?.unwrap_or_default();
     let saved = state(data).filter(|s| s.config == path);
-    ensure!(!belongs_to_kairos(&text, saved.as_ref()), "WakaTime is configured for Kairos. Change its Hackatime settings in Kairos.");
+    ensure!(!belongs_to_kairos(&text, saved.as_ref()), "WakaTime already uses another local tracker on port 24816. Change the Hackatime settings in that tracker.");
     if let Some(mut s) = saved.filter(|s| !s.fanout) {
         s.api_url = Some(HACKATIME_API_URL.to_string());
         s.api_key = Some(key.to_string());
@@ -674,7 +674,8 @@ mod tests {
         assert_eq!(get_in(&text, FANOUT_SECTION, FANOUT_PATTERN), Some(format!("http://127.0.0.1:24826/wakatime/v1|{}", saved.key)));
         assert_eq!(points(&cfg).unwrap(), Points::Parallax);
         assert!(upstream(&data).is_none(), "the editor already sent its own copy to Kairos");
-        assert!(connect_hackatime(&data, &cfg, "new-key").is_err());
+        let error = connect_hackatime(&data, &cfg, "new-key").unwrap_err();
+        assert_eq!(error.to_string(), "WakaTime already uses another local tracker on port 24816. Change the Hackatime settings in that tracker.");
         assert_eq!(repoint(&data, 1.0).unwrap(), None);
         assert_eq!(fs::read_to_string(&cfg).unwrap(), text);
         assert_eq!(release(&data).unwrap(), Released::Restored(cfg.clone()));

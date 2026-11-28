@@ -19,7 +19,7 @@ export default function Closing({ children }: { children?: ReactNode }) {
         </div>
         {children}
         <div className="flex flex-wrap justify-between gap-x-5 gap-y-2 border-t border-line pt-[22px] text-[13px] text-subtle">
-          <span>AGPL-3.0. Built on Kairos. Not an official Hack Club product.</span>
+          <span>AGPL-3.0. Not an official Hack Club product.</span>
           <span>
             <a className="underline" href="/docs/">Docs</a> · <a className="underline" href={REPO}>GitHub</a> · <a className="underline" href="/docs/credits/">Licence</a>
           </span>

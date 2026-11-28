@@ -15,4 +15,4 @@ Start-Process -FilePath .\target\release\parallaxd.exe -ArgumentList '--local' -
 
 Work in a project, then run `.\target\release\parallax.exe report` or `.\target\release\parallax.exe verify` from `tracker/`. Use `pause 30m` and `resume` with the same executable to control tracking. To stop the daemon, choose **Quit Parallax** from its tray menu.
 
-`tracker/` contains the active Rust workspace. `upstream-reference/` is the pinned Kairos source snapshot. See the [tracker README](tracker/README.md) for setup and [the notice](tracker/NOTICE.md) for upstream attribution.
+`tracker/` contains the active Rust workspace. `upstream-reference/` is the pinned upstream source snapshot. See the [tracker README](tracker/README.md) for setup and [the notice](tracker/NOTICE.md) for upstream attribution.

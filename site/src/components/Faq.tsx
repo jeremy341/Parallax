@@ -1,12 +1,12 @@
 import { REPO, band, h2, wrap } from "./ui";
 
 const items = [
-  ["Can I install it?", "Not with an installer yet. You can build it from source with Rust. This copy has been compiled on Windows, but it has not been run end to end."],
+  ["Can I install it?", "See the install guide for Windows, macOS, and Linux commands and current signed-release availability. You can also build from source with Rust."],
   ["Is it free?", "Yes. It is licensed AGPL-3.0."],
   ["Does it use AI to judge my work?", "No. There is no model in the tracker. It records events and applies a written rule."],
   ["Does it know I was really working?", "No. It can show that input happened, that agents ran and that files changed. It cannot tell whether the time was well spent."],
   ["Can an agent running alone add time?", "No. In the current rule an agent turn never adds time. Time comes from your input and the window in front of you, plus short gaps joined between them. A mouse nudge counts as input, though, so it does not prove you were paying attention."],
-  ["Where did the code come from?", "The tracker is built on Kairos, which is also AGPL-3.0. Parallax is not an official Hack Club product."],
+  ["Is Parallax an official Hack Club product?", "No. Parallax is an independent project."],
 ];
 
 export default function Faq() {
