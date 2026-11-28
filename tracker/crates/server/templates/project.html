@@ -1,13 +1,5 @@
-{% extends "base.html" %}
+{% extends "public_base.html" %}
 {% import "macros.html" as m %}
-
-{% block nav %}
-  {% if base.user.is_some() %}
-    <a href="/me">Dashboard</a><a href="/leaderboards">Leaderboards</a>
-  {% else %}
-    <a href="/leaderboards">Leaderboards</a><a class="btn light px" href="/">Get Parallax</a>
-  {% endif %}
-{% endblock %}
 
 {% block head %}
   <div class="head">

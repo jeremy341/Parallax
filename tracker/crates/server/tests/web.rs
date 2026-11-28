@@ -65,6 +65,20 @@ async fn public_pages_use_the_new_parallax_brand_assets() {
     assert!(page.body.contains(r#"<link rel="icon" type="image/svg+xml" href="/parallax-icon.svg">"#));
     assert!(page.body.contains(r#"<img src="/parallax-icon.svg" alt="" width="28" height="28">"#));
 
+    assert!(page.body.contains(r#"<body class="parallax-public">"#));
+    assert!(page.body.contains(r#"href="/leaderboards" aria-current="page""#));
+    assert!(!page.body.contains(r#"class="drip""#));
+    let css_path = parallax_server::assets::url("public.css");
+    assert!(page.body.contains(css_path));
+    let css = browser.get(css_path).await;
+    assert_eq!(css.status, StatusCode::OK);
+    for font in ["fonts/plus-jakarta-sans-latin.woff2", "fonts/bricolage-grotesque-latin.woff2", "fonts/geist-mono-latin.woff2"] {
+        let path = parallax_server::assets::url(font);
+        assert_ne!(path, "/static/missing");
+        assert!(css.body.contains(path));
+        assert_eq!(browser.get(path).await.status, StatusCode::OK);
+    }
+
     let icon = browser.get("/parallax-icon.svg").await;
     assert_eq!(icon.status, StatusCode::OK);
     assert_eq!(icon.headers[header::CONTENT_TYPE], "image/svg+xml");

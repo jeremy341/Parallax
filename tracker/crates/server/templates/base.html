@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <meta name="theme-color" content="#3a33a3">
+    {% block theme_color %}<meta name="theme-color" content="#3a33a3">{% endblock %}
     <title>{{ base.title }}</title>
     {% block meta %}{% endblock %}
     {% if !base.description.is_empty() %}
@@ -19,9 +19,10 @@
     {% endif %}
     <link rel="stylesheet" href="{{ base.fonts_css }}">
     <link rel="stylesheet" href="{{ base.parallax_css }}">
+    {% block extra_css %}{% endblock %}
     <link rel="icon" type="image/svg+xml" href="/parallax-icon.svg">
   </head>
-  <body>
+  <body{% block body_class %}{% endblock %}>
     {% include "banner.html" %}
     {% block sidebar %}{% endblock %}
     <header class="top">
@@ -51,12 +52,12 @@
         {% block head %}{% endblock %}
       </div>
     </header>
-    <canvas class="drip" aria-hidden="true"></canvas>
-    <main class="wrap">
+    {% block decoration %}<canvas class="drip" aria-hidden="true"></canvas>{% endblock %}
+    <main id="main-content" class="wrap" tabindex="-1">
       {% block body %}{% endblock %}
     </main>
     <footer class="wrap foot"><span>Parallax: one thing, seen from two angles</span><span>AGPL-3.0 · Made for Hack Club</span></footer>
-    <script src="{{ base.drip_js }}" nonce="{{ base.nonce }}"></script>
+    {% block decoration_script %}<script src="{{ base.drip_js }}" nonce="{{ base.nonce }}"></script>{% endblock %}
     {% block scripts %}{% endblock %}
   </body>
 </html>

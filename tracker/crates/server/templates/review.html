@@ -1,5 +1,5 @@
 {% extends "staff_base.html" %}
-{% block review_selected %} aria-current="page"{% endblock %}
+{% block workspace %}/app/review/{% endblock %}
 {% import "macros.html" as m %}
 
 {% macro strip(d) %}
@@ -205,7 +205,7 @@
         {% for c in commits %}
           <li>
             {% if let Some(u) = c.url %}
-              <a href="{{ u }}" rel="noopener noreferrer nofollow"><code>{{ c.short }}</code></a>
+              <a href="{{ u }}" target="_blank" rel="noopener noreferrer nofollow"><code>{{ c.short }}</code></a>
             {%- else %}
               <code>{{ c.short }}</code>
             {%- endif -%}

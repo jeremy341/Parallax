@@ -1,4 +1,5 @@
 {% extends "staff_base.html" %}
+{% block workspace %}/app/admin/{% endblock %}
 
 {% macro users_table(list) %}
   <table class="table">
@@ -15,7 +16,7 @@
       {% for u in list %}
         <tr>
           <td>
-            <a href="/@{{ u.username }}">{{ u.username }}</a>
+            <a href="/@{{ u.username }}" target="_top">{{ u.username }}</a>
             {%- if let Some(d) = u.display_name %} <span class="muted">{{ d }}</span>{% endif %}
           </td>
           <td>{{ u.slack_id.as_deref().unwrap_or("") }}</td>
@@ -42,7 +43,6 @@
   </table>
 {% endmacro %}
 
-{% block admin_selected %} aria-current="page"{% endblock %}
 
 {% block head %}{% endblock %}
 

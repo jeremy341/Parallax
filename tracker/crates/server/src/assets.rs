@@ -12,12 +12,14 @@ const FILES: &[(&str, &[u8])] = &[
     ("fonts/funnel-sans.woff2", include_bytes!("../static/fonts/funnel-sans.woff2")),
     ("fonts/plex-mono-400.woff2", include_bytes!("../static/fonts/plex-mono-400.woff2")),
     ("fonts/plex-mono-500.woff2", include_bytes!("../static/fonts/plex-mono-500.woff2")),
+    ("fonts/bricolage-grotesque-latin.woff2", include_bytes!("../static/fonts/bricolage-grotesque-latin.woff2")),
+    ("fonts/plus-jakarta-sans-latin.woff2", include_bytes!("../static/fonts/plus-jakarta-sans-latin.woff2")),
     ("fonts.css", include_bytes!("../static/fonts.css")),
+    ("fonts/geist-mono-latin.woff2", include_bytes!("../static/fonts/geist-mono-latin.woff2")),
+    ("public.css", include_bytes!("../static/public.css")),
     ("parallax.css", include_bytes!("../static/parallax.css")),
-    ("landing.css", include_bytes!("../static/landing.css")),
     ("drip.js", include_bytes!("../static/drip.js")),
     ("dash.js", include_bytes!("../static/dash.js")),
-    ("landing.js", include_bytes!("../static/landing.js")),
     ("settings.js", include_bytes!("../static/settings.js")),
 ];
 

@@ -26,20 +26,21 @@ async function get<T>(path: string): Promise<Load<T>> {
   }
 }
 
-function useLoad<T>(path: string, sample: () => T): Load<T> {
+function useLoad<T>(path: string, sample: () => T, enabled = true): Load<T> {
   const [load, setLoad] = useState<Load<T>>({ state: "loading" });
   useEffect(() => {
     let live = true;
+    if (!enabled) return;
     if (isDemo()) setLoad({ state: "ready", data: sample() });
     else get<T>(path).then((next) => live && setLoad(next));
     return () => {
       live = false;
     };
-  }, [path]);
+  }, [path, enabled]);
   return load;
 }
 
-export const useMe = () => useLoad<Me>("/api/app/me", sampleMe);
+export const useMe = (enabled = true) => useLoad<Me>("/api/app/me", sampleMe, enabled);
 export const useDashboard = () => useLoad<Dashboard>("/api/app/dashboard", sampleDashboard);
 export const useProject = (name: string) => useLoad<Project>(`/api/app/project?name=${encodeURIComponent(name)}`, () => sampleProject(name));
 

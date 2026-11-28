@@ -84,7 +84,7 @@
             last = x;
           }
         }
-        if (first >= 0) addSvg('rect', { x: first, y, width: last - first + 1, height: 1, fill: '#1d1633' });
+        if (first >= 0) addSvg('rect', { x: first, y, width: last - first + 1, height: 1, fill: '#18181e' });
       }
 
       [['00', 12, 4.3], ['06', 19.8, 12.3], ['12', 12, 20.3], ['18', 4.2, 12.3]].forEach(([text, x, y]) => {
@@ -94,7 +94,7 @@
           'text-anchor': 'middle',
           'dominant-baseline': 'middle',
           'font-size': '.95',
-          fill: '#6f66a0',
+          fill: '#555562',
         }).textContent = text;
       });
 
@@ -114,7 +114,7 @@
               y: y + 0.39,
               width: 0.22,
               height: 0.22,
-              fill: hour > now ? '#2e2758' : '#4a4180',
+              fill: hour > now ? '#25252c' : '#496372',
             });
           }
         }

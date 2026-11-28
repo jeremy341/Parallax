@@ -13,10 +13,11 @@ const showInRow = (link: HTMLAnchorElement | null) => {
   if (link && row) row.scrollLeft = link.offsetLeft - row.offsetLeft - (row.clientWidth - link.offsetWidth) / 2;
 };
 
-export function Shell({ children }: { children: ReactNode }) {
-  const me = useMe();
+export function Shell({ children, staffPage, account }: { children: ReactNode; staffPage?: "admin" | "review"; account?: ReturnType<typeof useMe> }) {
+  const me = useMe(account === undefined);
+  const currentAccount = account ?? me;
   const demo = isDemo();
-  const user = me.state === "ready" ? me.data.user : null;
+  const user = currentAccount.state === "ready" ? currentAccount.data.user : null;
   // Sidebar links reflect the signed-in role; the destination still checks authorization.
   const admin = !demo && user?.role === "admin";
   const staff = admin || (!demo && user?.role === "reviewer");
@@ -36,7 +37,7 @@ export function Shell({ children }: { children: ReactNode }) {
             </a>
             <nav aria-label="Dashboard" className="ui-scroll flex flex-col gap-0.5 max-[901px]:flex-row max-[901px]:overflow-x-auto max-[901px]:pb-1">
               {NAV.map(([id, label]) => {
-                const current = id === here();
+                const current = !staffPage && id === here();
                 return (
                   <a key={id} ref={current ? showInRow : undefined} href={navHref(id)} aria-current={current ? "page" : undefined} className="ui-nav-row">
                     <Icon name={id} />
@@ -45,13 +46,13 @@ export function Shell({ children }: { children: ReactNode }) {
                 );
               })}
               {staff && (
-                <a className="ui-nav-row" href="/review">
+                <a className="ui-nav-row" ref={staffPage === "review" ? showInRow : undefined} aria-current={staffPage === "review" ? "page" : undefined} href="/app/review/">
                   <Icon name="review" />
                   Review
                 </a>
               )}
               {admin && (
-                <a className="ui-nav-row" href="/admin">
+                <a className="ui-nav-row" ref={staffPage === "admin" ? showInRow : undefined} aria-current={staffPage === "admin" ? "page" : undefined} href="/app/admin/">
                   <Icon name="admin" />
                   Admin
                 </a>

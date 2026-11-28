@@ -23,19 +23,18 @@ use crate::St;
 
 pub struct Base {
     pub title: String,
+    pub staff_frame: bool,
     pub description: String,
     pub canonical: String,
     pub og_type: &'static str,
     pub nonce: String,
     pub test_mode: bool,
     pub public_url: String,
-    pub host: String,
     pub user: Option<User>,
     pub csrf: String,
     pub fonts_css: &'static str,
     pub parallax_css: &'static str,
-    pub landing_css: &'static str,
-    pub landing_js: &'static str,
+    pub public_css: &'static str,
     pub drip_js: &'static str,
     pub dash_js: &'static str,
     pub settings_js: &'static str,
@@ -45,19 +44,18 @@ impl Base {
     pub fn new(st: &St, ctx: &Ctx, title: &str) -> Base {
         Base {
             title: title.to_string(),
+            staff_frame: false,
             description: String::new(),
             canonical: String::new(),
             og_type: "website",
             nonce: ctx.nonce.clone(),
             test_mode: st.config.test_mode(),
             public_url: st.config.public_url.clone(),
-            host: st.config.host().to_string(),
             user: ctx.session.as_ref().map(|s| s.user.clone()),
             csrf: ctx.session.as_ref().map(Session::csrf).unwrap_or_default(),
             fonts_css: url("fonts.css"),
             parallax_css: url("parallax.css"),
-            landing_css: url("landing.css"),
-            landing_js: url("landing.js"),
+            public_css: url("public.css"),
             drip_js: url("drip.js"),
             dash_js: url("dash.js"),
             settings_js: url("settings.js"),
@@ -66,6 +64,11 @@ impl Base {
 }
 
 impl Base {
+    pub fn staff(mut self, headers: &axum::http::HeaderMap) -> Self {
+        self.staff_frame = crate::security::is_staff_frame(headers);
+        self
+    }
+
     pub fn share(mut self, description: &str, path: &str, og_type: &'static str) -> Base {
         self.description = description.to_string();
         self.canonical = format!("{}{path}", self.public_url);
@@ -113,6 +116,15 @@ impl FromRequestParts<St> for Ctx {
 
 pub fn render(t: &impl Template) -> Res<Response> {
     Ok(Html(t.render()?).into_response())
+}
+
+/// Authorized staff HTML is private and may only be framed by the same origin.
+pub fn render_staff(t: &impl Template) -> Res<Response> {
+    let mut res = render(t)?;
+    res.extensions_mut().insert(crate::security::StaffDocument);
+    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res.headers_mut().append(header::VARY, HeaderValue::from_static("Sec-Fetch-Dest, Sec-Fetch-Site"));
+    Ok(res)
 }
 
 #[derive(Template)]

@@ -1,5 +1,5 @@
 {% extends "staff_base.html" %}
-{% block review_selected %} aria-current="page"{% endblock %}
+{% block workspace %}/app/review/{% endblock %}
 
 {% block head %}
   <div class="head">
@@ -34,7 +34,7 @@
   </section>
   {% for r in repos %}
     <section>
-      <h2><a href="{{ r.url }}" rel="noopener noreferrer nofollow">{{ r.name }}</a></h2>
+      <h2><a href="{{ r.url }}" target="_blank" rel="noopener noreferrer nofollow">{{ r.name }}</a></h2>
       {% if let Some(e) = r.error %}
         <p class="empty px"><span class="flag">Can't be read</span> {{ e }}.</p>
       {% else %}
@@ -45,7 +45,7 @@
           <ul class="commits card px">
             {% for c in r.rows %}
               <li>
-                <a href="{{ c.url }}" rel="noopener noreferrer nofollow"><code>{{ c.short }}</code></a><span class="when">{{ c.when }} · {{ c.project }} {% if c.missing %}<span class="flag">{{ c.label }}</span>{% else %}<span class="tag">{{ c.label }}</span>{% endif -%}
+                <a href="{{ c.url }}" target="_blank" rel="noopener noreferrer nofollow"><code>{{ c.short }}</code></a><span class="when">{{ c.when }} · {{ c.project }} {% if c.missing %}<span class="flag">{{ c.label }}</span>{% else %}<span class="tag">{{ c.label }}</span>{% endif -%}
                 </span><span class="diff">Parallax <b class="add">+{{ c.added }}</b> <b class="del">-{{ c.removed }}</b>
                   {%- if let Some((a, d)) = c.github %}<span class="ag">GitHub +{{ a }} -{{ d }}</span>{% endif -%}
                 </span>
@@ -59,7 +59,7 @@
         {% else %}
           <ul class="commits card px">
             {% for c in r.unseen %}
-              <li><a href="{{ c.url }}" rel="noopener noreferrer nofollow"><code>{{ c.short }}</code></a><span class="when">Date git claims: {{ c.date }}{% if let Some(w) = c.who %} · {{ w }}{% endif %}</span><span class="diff"><b class="add">+{{ c.added }}</b> <b class="del">-{{ c.removed }}</b></span></li>
+              <li><a href="{{ c.url }}" target="_blank" rel="noopener noreferrer nofollow"><code>{{ c.short }}</code></a><span class="when">Date git claims: {{ c.date }}{% if let Some(w) = c.who %} · {{ w }}{% endif %}</span><span class="diff"><b class="add">+{{ c.added }}</b> <b class="del">-{{ c.removed }}</b></span></li>
             {% endfor %}
           </ul>
         {% endif %}

@@ -279,7 +279,13 @@ pub async fn landing(State(st): State<St>, ctx: Ctx) -> Res<Response> {
     if ctx.session.is_some() {
         return Ok(Redirect::to("/me").into_response());
     }
-    render(&Landing { base: Base::new(&st, &ctx, "Parallax") })
+    render(&Landing {
+        base: Base::new(&st, &ctx, "Parallax").share(
+            "A passive time tracker for building with AI agents.",
+            "/",
+            "website",
+        ),
+    })
 }
 
 #[derive(Template)]

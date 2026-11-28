@@ -74,6 +74,6 @@ export default defineConfig({
   // PUBLIC_URL must be this dev server's address.
   vite: {
     plugins: [tailwindcss()],
-    server: { proxy: Object.fromEntries(["/api", "/auth", "/mock-auth", "/device"].map((path) => [path, "http://127.0.0.1:8787"])) },
+    server: { proxy: Object.fromEntries(["/api", "/auth", "/mock-auth", "/device", "/admin", "/review"].map((path) => [path, "http://127.0.0.1:8787"])) },
   },
 });

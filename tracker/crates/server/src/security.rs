@@ -14,16 +14,28 @@ pub struct Nonce(pub String);
 const PERMISSIONS: &str = "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=(), interest-cohort=()";
 
 // Inline styles stay allowed (the landing page and the bars use them): they can't run script and askama escapes every value.
-fn csp(nonce: &str) -> String {
+fn csp(nonce: &str, staff_frame: bool) -> String {
+    let ancestors = if staff_frame { "'self'" } else { "'none'" };
     format!(
         "default-src 'self'; script-src 'self' 'nonce-{nonce}'; style-src 'self'; style-src-attr 'unsafe-inline'; \
          img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; \
-         form-action 'self'; frame-ancestors 'none'"
+         form-action 'self'; frame-ancestors {ancestors}"
     )
 }
 
 #[derive(Clone)]
 struct AstroPage;
+
+/// Only staff handlers may mark their own successfully rendered, authorized HTML.
+#[derive(Clone)]
+pub(crate) struct StaffDocument;
+
+/// Fetch metadata is a layout hint, not authorization. Requiring the browser's
+/// same-origin frame hint limits the exception even within staff routes.
+pub(crate) fn is_staff_frame(headers: &axum::http::HeaderMap) -> bool {
+    headers.get("sec-fetch-dest").is_some_and(|value| value == "iframe")
+        && headers.get("sec-fetch-site").is_some_and(|value| value == "same-origin")
+}
 
 /// Astro emits a per-page hash CSP in its document, including its
 /// generated hydration scripts. The backend nonce does not apply.
@@ -44,17 +56,19 @@ pub async fn headers(mut req: Request, next: Next) -> Response {
         Err(e) => return crate::util::AppError::from(e).into_response(),
     };
     req.extensions_mut().insert(Nonce(nonce.clone()));
+    let frame_request = is_staff_frame(req.headers());
     let mut res = next.run(req).await;
+    let staff_frame = frame_request && res.status().is_success() && res.extensions().get::<StaffDocument>().is_some();
     let astro = res.extensions().get::<AstroPage>().is_some();
     let h = res.headers_mut();
     if !astro {
-        if let Ok(v) = HeaderValue::from_str(&csp(&nonce)) {
+        if let Ok(v) = HeaderValue::from_str(&csp(&nonce, staff_frame)) {
             h.insert(header::CONTENT_SECURITY_POLICY, v);
         }
     }
     h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     h.insert(header::REFERRER_POLICY, HeaderValue::from_static("same-origin"));
-    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static(if staff_frame { "SAMEORIGIN" } else { "DENY" }));
     h.insert("permissions-policy", HeaderValue::from_static(PERMISSIONS));
     h.insert("cross-origin-opener-policy", HeaderValue::from_static("same-origin"));
     res
