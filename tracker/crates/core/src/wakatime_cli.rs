@@ -128,6 +128,22 @@ pub fn install_in(dir: &Path) -> Result<PathBuf> {
     Ok(dest)
 }
 
+/// Gets or updates the official wakatime-cli in Parallax's private shadow folder. It never searches the user's
+/// WakaTime resources or PATH, and tracks only the binary it placed there.
+pub fn install_shadow_in(dir: &Path) -> Result<PathBuf> {
+    let platform = platform().context("wakatime-cli has no build for this computer")?;
+    install_shadow_with(dir, platform, sum(platform), &|| download(platform))
+}
+
+fn install_shadow_with(dir: &Path, platform: &str, sum: &str, get: &dyn Fn() -> Result<Vec<u8>>) -> Result<PathBuf> {
+    let dest = dir.join(file_name(platform));
+    let _ = install_with(dir, dir, None, platform, sum, get)?;
+    if !dest.is_file() {
+        bail!("could not place wakatime-cli in the private shadow folder");
+    }
+    Ok(dest)
+}
+
 fn newer(a: &str, b: &str) -> bool {
     let v = |s: &str| semver::Version::parse(s.trim_start_matches('v')).ok();
     matches!((v(a), v(b)), (Some(a), Some(b)) if a > b)
@@ -458,6 +474,38 @@ mod tests {
 
         let (done, gets) = install_from(&d, &zip, &sum, None);
         assert_eq!((done.unwrap(), gets), (None, 0), "its own, already the version it gets");
+    }
+
+    #[test]
+    fn shadow_cli_is_kept_and_updated_only_in_its_private_folder() {
+        let d = Dir::new("shadow");
+        let dir = d.0.join("hackatime-ai");
+        let original = b"Parallax shadow CLI v2.0.0";
+        let updated = b"Parallax shadow CLI v2.28.4";
+        let (first_zip, first_sum) = release(original);
+        let gets = std::cell::Cell::new(0);
+        let first = || -> Result<Vec<u8>> {
+            gets.set(gets.get() + 1);
+            Ok(first_zip.clone())
+        };
+
+        let dest = install_shadow_with(&dir, "linux-amd64", &first_sum, &first).unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), original);
+        assert_eq!(placed(&dir).unwrap().path, dest);
+        assert_eq!(gets.get(), 1);
+        record(&dir, &Placed { path: dir.join(file_name("linux-amd64")), version: "v2.0.0".into(), sha256: sha256_hex(original) }).unwrap();
+
+        let (updated_zip, updated_sum) = release(updated);
+        let second = || -> Result<Vec<u8>> {
+            gets.set(gets.get() + 1);
+            Ok(updated_zip.clone())
+        };
+        let dest = install_shadow_with(&dir, "linux-amd64", &updated_sum, &second).unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), updated);
+        assert_eq!(placed(&dir).unwrap().sha256, sha256_hex(updated));
+        assert_eq!(gets.get(), 2);
+        assert!(dir.join(LOCK).is_file());
+        assert_eq!(files(&d.0), ["hackatime-ai"]);
     }
 
     #[test]

@@ -109,16 +109,19 @@ pub fn spawn(shadow: Arc<Shadow>, data: PathBuf, bound: Arc<AtomicBool>, tx: Sen
         let mut versions = Versions::default();
         let mut setup = None;
         let mut failed = None;
+        let mut cli = None;
         let (mut install_at, mut install_failures) = (Instant::now(), 0);
         loop {
             // In this thread, so a newer wakatime-cli never goes in while the shadow is running the old one.
             if Instant::now() >= install_at {
-                match wakatime_cli::install(&data) {
-                    Ok(placed) => {
+                match wakatime_cli::install_shadow_in(&dir) {
+                    Ok(private_cli) => {
                         install_failures = 0;
-                        if let Some(cli) = placed {
-                            diag!("parallaxd: put wakatime-cli {} at {}", wakatime_cli::VERSION, cli.display());
+                        install_at = Instant::now() + SETUP_EVERY;
+                        if cli.as_ref() != Some(&private_cli) || !private_cli.is_file() {
+                            diag!("parallaxd: put private wakatime-cli {} at {}", wakatime_cli::VERSION, private_cli.display());
                         }
+                        cli = Some(private_cli);
                     }
                     Err(e) => {
                         install_failures += 1;
@@ -127,7 +130,6 @@ pub fn spawn(shadow: Arc<Shadow>, data: PathBuf, bound: Arc<AtomicBool>, tx: Sen
                     }
                 }
             }
-            let cli = wakatime_cli::find();
             let bound_now = bound.load(Ordering::Relaxed);
             let seen = Kind::WakatimeSetup {
                 relay: bound_now && relaying(&data),
@@ -143,11 +145,11 @@ pub fn spawn(shadow: Arc<Shadow>, data: PathBuf, bound: Arc<AtomicBool>, tx: Sen
             if runs.is_empty() || !bound.load(Ordering::Relaxed) {
                 continue;
             }
-            let Some(cli) = wakatime_cli::find() else {
+            let Some(cli) = cli.as_deref() else {
                 continue;
             };
             let started = Instant::now();
-            let result = runs.iter().try_for_each(|claude| run(&dir, &cli, &url(), shadow.key(), claude.as_deref()));
+            let result = runs.iter().try_for_each(|claude| run(&dir, cli, &url(), shadow.key(), claude.as_deref()));
             let error = result.err().map(|e| format!("{e:#}"));
             if error != failed {
                 match &error {
@@ -157,7 +159,7 @@ pub fn spawn(shadow: Arc<Shadow>, data: PathBuf, bound: Arc<AtomicBool>, tx: Sen
                 }
                 failed = error.clone();
             }
-            let last = LastRun { at: now(), secs: started.elapsed().as_secs_f64(), cli: &cli, error };
+            let last = LastRun { at: now(), secs: started.elapsed().as_secs_f64(), cli, error };
             if let Ok(text) = serde_json::to_string(&last) {
                 let _ = fs::write(dir.join(wakatime::SHADOW_LAST_RUN), text);
             }

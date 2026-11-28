@@ -1,6 +1,6 @@
 // Nothing here ever carries a URL, title or page content.
 
-export const BASE = 'http://127.0.0.1:24816';
+export const BASE = 'http://127.0.0.1:24826';
 export const HOST_PERMISSION = `${BASE}/*`;
 const TIMEOUT_MS = 3000;
 

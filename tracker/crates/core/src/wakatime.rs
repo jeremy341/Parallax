@@ -3,7 +3,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::account::{self, write_private, DEFAULT_SERVER};
@@ -12,6 +12,8 @@ use crate::paths::API_PORT;
 const STATE: &str = "wakatime.json";
 const LOCK: &str = "wakatime.lock";
 const SECTION: &str = "settings";
+// Early Parallax builds inherited Kairos's port. The saved Parallax key proves ownership of an old config.
+const KAIROS_PORT: u16 = 24816;
 
 pub fn api_url() -> String {
     format!("http://127.0.0.1:{API_PORT}/wakatime/v1")
@@ -73,11 +75,26 @@ fn authority(url: &str) -> Option<&str> {
     Some(rest[..end].rsplit_once('@').map_or(&rest[..end], |(_, host)| host))
 }
 
-fn is_parallax(url: &str) -> bool {
+fn uses_loopback_port(url: &str, port: u16) -> bool {
     let Some(host) = authority(url) else {
         return false;
     };
-    ["127.0.0.1", "localhost", "[::1]", "0.0.0.0"].iter().any(|name| host.eq_ignore_ascii_case(&format!("{name}:{API_PORT}")))
+    ["127.0.0.1", "localhost", "[::1]", "0.0.0.0"].iter().any(|name| host.eq_ignore_ascii_case(&format!("{name}:{port}")))
+}
+
+fn is_parallax(url: &str) -> bool {
+    uses_loopback_port(url, API_PORT)
+}
+
+fn is_kairos_port(url: &str) -> bool {
+    uses_loopback_port(url, KAIROS_PORT)
+}
+
+fn guard_kairos(text: &str, saved: Option<&State>) -> Result<()> {
+    let uses_kairos_port = get(text, "api_url").as_deref().is_some_and(is_kairos_port);
+    let ours = saved.is_some_and(|s| get(text, "api_key").as_deref() == Some(s.key.as_str()));
+    ensure!(!uses_kairos_port || ours, "WakaTime is configured for Kairos. Parallax leaves its editor settings alone.");
+    Ok(())
 }
 
 /// The Parallax server takes heartbeats straight from an editor key too, so passing them on to it would store each one twice.
@@ -95,7 +112,7 @@ pub fn upstream(data: &Path) -> Option<Upstream> {
     let s = state(data)?;
     let key = s.api_key?;
     let url = normalize(s.api_url.as_deref().unwrap_or(DEFAULT_API_URL)).to_string();
-    (authority(&url).is_some() && !is_parallax(&url) && !is_parallax_server(data, &url)).then_some(Upstream { url, key })
+    (authority(&url).is_some() && !is_parallax(&url) && !is_kairos_port(&url) && !is_parallax_server(data, &url)).then_some(Upstream { url, key })
 }
 
 /// Where Hackatime's setup points wakatime-cli.
@@ -116,12 +133,14 @@ pub fn on_hackatime(data: &Path, path: &Path) -> bool {
 /// else the config at `path` gets it.
 pub fn connect_hackatime(data: &Path, path: &Path, key: &str) -> Result<()> {
     let _lock = lock(data)?;
-    if let Some(mut s) = state(data).filter(|s| s.config == path) {
+    let text = read(path)?.unwrap_or_default();
+    let saved = state(data).filter(|s| s.config == path);
+    guard_kairos(&text, saved.as_ref())?;
+    if let Some(mut s) = saved {
         s.api_url = Some(HACKATIME_API_URL.to_string());
         s.api_key = Some(key.to_string());
         return save_state(data, &s);
     }
-    let text = read(path)?.unwrap_or_default();
     write(path, &set(&set(&text, "api_url", Some(HACKATIME_API_URL)), "api_key", Some(key)))
 }
 
@@ -320,11 +339,12 @@ fn take_locked(data: &Path, path: &Path) -> Result<()> {
     let text = read(path)?;
     let current = text.as_deref().unwrap_or("");
     let saved = state(data).filter(|s| s.config == path);
+    guard_kairos(current, saved.as_ref())?;
     if let Some(other) = state(data).filter(|s| s.config != path) {
         release_locked(data).with_context(|| format!("putting back {}", other.config.display()))?;
     }
     let s = match saved {
-        Some(s) if get(current, "api_url").as_deref() == Some(api_url().as_str()) => s,
+        Some(s) if get(current, "api_url").as_deref().is_some_and(|url| is_parallax(url) || is_kairos_port(url)) => s,
         saved => State {
             key: match saved {
                 Some(s) => s.key,
@@ -358,6 +378,12 @@ pub fn repoint(data: &Path, now: f64) -> Result<Option<State>> {
         return Ok(None);
     };
     let (url, key) = (get(&text, "api_url"), get(&text, "api_key"));
+    if url.as_deref().is_some_and(is_kairos_port) {
+        if key.as_deref() == Some(s.key.as_str()) {
+            write(&s.config, &set(&text, "api_url", Some(&api_url())))?;
+        }
+        return Ok(None);
+    }
     let ours = url.as_deref().is_some_and(is_parallax);
     if (ours && key.as_deref() == Some(s.key.as_str())) || (url.is_none() && key.is_none()) {
         return Ok(None);
@@ -450,7 +476,9 @@ fn release_locked(data: &Path) -> Result<Released> {
         return Ok(Released::NotTaken);
     };
     let text = read(&s.config)?.unwrap_or_default();
-    let released = if get(&text, "api_url").as_deref() != Some(api_url().as_str()) {
+    let ours = get(&text, "api_url").as_deref().is_some_and(|url| is_parallax(url) || is_kairos_port(url))
+        && get(&text, "api_key").as_deref() == Some(s.key.as_str());
+    let released = if !ours {
         Released::Untouched(s.config.clone())
     } else {
         let back = set(&set(&text, "api_url", s.api_url.as_deref()), "api_key", s.api_key.as_deref());
@@ -573,6 +601,45 @@ fn is_empty(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kairos_keeps_its_editor_config() {
+        let home = Home::new("kairos");
+        let data = home.0.join("data");
+        let cfg = home.0.join(".wakatime.cfg");
+        let kairos = "[settings]\napi_url = http://127.0.0.1:24816/wakatime/v1\napi_key = kairos-key\n";
+        fs::write(&cfg, kairos).unwrap();
+        assert!(take(&data, &cfg).is_err());
+        assert!(connect_hackatime(&data, &cfg, "new-key").is_err());
+        assert_eq!(fs::read_to_string(&cfg).unwrap(), kairos);
+        assert!(state(&data).is_none());
+
+        fs::write(&cfg, "[settings]\napi_key = original\n").unwrap();
+        take(&data, &cfg).unwrap();
+        fs::write(&cfg, kairos).unwrap();
+        assert_eq!(repoint(&data, 1.0).unwrap(), None);
+        assert_eq!(release(&data).unwrap(), Released::Untouched(cfg.clone()));
+        assert_eq!(fs::read_to_string(&cfg).unwrap(), kairos);
+    }
+
+    #[test]
+    fn an_owned_old_relay_moves_to_the_new_port_and_restores_its_upstream() {
+        let home = Home::new("legacy-relay");
+        let data = home.0.join("data");
+        let cfg = home.0.join(".wakatime.cfg");
+        let original = "[settings]\napi_url = https://api.wakatime.com/api/v1\napi_key = original\n";
+        fs::write(&cfg, original).unwrap();
+        take(&data, &cfg).unwrap();
+        let old_url = "http://127.0.0.1:24816/wakatime/v1";
+        assert_ne!(api_url(), old_url);
+        let old_config = set(&fs::read_to_string(&cfg).unwrap(), "api_url", Some(old_url));
+        fs::write(&cfg, old_config).unwrap();
+
+        repoint(&data, 1.0).unwrap();
+        assert_eq!(points(&cfg).unwrap(), Points::Parallax);
+        assert_eq!(release(&data).unwrap(), Released::Restored(cfg.clone()));
+        assert_eq!(fs::read_to_string(&cfg).unwrap(), original);
+    }
 
     #[test]
     fn a_shadow_home_follows_the_persons_config_and_starts_reading_logs_now() {

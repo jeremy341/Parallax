@@ -1,5 +1,4 @@
 use std::fs;
-use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
@@ -11,7 +10,7 @@ use anyhow::{bail, Context, Result};
 
 use crate::account;
 
-const INSTALL_USAGE: &str = "usage: parallax install [--no-login] [--keep-wakatime] [--server URL]";
+const INSTALL_USAGE: &str = "usage: parallax install [--no-login] [--server URL]";
 const UNINSTALL_USAGE: &str = "usage: parallax uninstall";
 // Deleting tracked data is done on request for now, so --purge uninstalls and keeps it. Flip this (and the usage) to give it back.
 const PURGE: bool = false;
@@ -874,13 +873,12 @@ fn remove_desktop_integration() {}
 
 pub fn install(args: &[String]) -> Result<()> {
     let mut sign_in = true;
-    let mut take_wakatime = true;
     let mut server = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--no-login" => sign_in = false,
-            "--keep-wakatime" => take_wakatime = false,
+            "--keep-wakatime" => {} // Kept for scripts that already pass this option.
             "--server" => server = Some(it.next().context("--server needs a value")?.clone()),
             s if s.starts_with("--server=") => server = Some(s["--server=".len()..].to_string()),
             other => bail!("unknown option {other:?}\n{INSTALL_USAGE}"),
@@ -910,75 +908,18 @@ pub fn install(args: &[String]) -> Result<()> {
     #[cfg(windows)]
     crate::pwsh::add_all();
 
-    let data = paths::data_dir();
-    let config = parallax_core::wakatime::config_path();
-    let browser = account::browser_here();
-    let needs_hackatime = config.as_deref().is_some_and(|c| !parallax_core::wakatime::on_hackatime(&data, c));
-    // With nobody at a terminal (a script, CI) there is no one to answer the browser, and the wait would only stall.
-    let asked = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
-    let oauth = crate::hackatime::Oauth::new().filter(|_| browser && needs_hackatime && asked);
-    let pasted = oauth.is_none() && crate::hackatime::offer();
-    if take_wakatime {
-        match crate::wakatime::take() {
-            Ok(_) => crate::editors::add_missing(),
-            Err(e) => println!("Could not point WakaTime editor plugins at Parallax ({e:#})."),
-        }
-    } else if pasted || oauth.is_some() {
-        crate::editors::add_missing();
-    }
-    // No editor plugin may ever bring wakatime-cli, and parallaxd tries again by itself if this fails.
-    let _ = parallax_core::wakatime_cli::install(&data);
-
-    let parallax = dir.join(exe("parallax"));
-    let signed_in = saved::load(&data);
-    if let Some(a) = &signed_in {
+    if let Some(a) = saved::load(&paths::data_dir()) {
         println!("Already signed in as {}.", a.username);
-    }
-    let connect = signed_in.is_none() && sign_in;
-    let hackatime = oauth.as_ref().zip(config.as_deref());
-    if !(connect || hackatime.is_some()) {
-        if signed_in.is_none() {
-            println!("Run {} login when you are ready to connect your account.", parallax.display());
-        }
-        return Ok(());
-    }
-    let server = server.unwrap_or_else(parallax_core::pairing::default_server);
-    let end_on = signed_in.as_ref().map(|a| a.server.as_str()).or(sign_in.then_some(server.as_str()));
-    let t = account::Trip { server: end_on, connect, hackatime, data: &data, open: &account::open_browser, wait: account::WAIT };
-    let done = if browser {
-        match account::trip(&t) {
-            Ok(d) => Some(d),
-            Err(e) if e.is::<account::NoBrowser>() => None,
-            Err(e) => {
-                println!("{}", account::retry_hint(&e));
-                return Ok(());
-            }
-        }
     } else {
-        None
-    };
-    let hackatime_later = |why: &str| println!("Hackatime wasn't set up ({why}). Run {} hackatime whenever you want to set it up.", parallax.display());
-    match done {
-        Some(d) => {
-            match d.hackatime {
-                Some(Ok(())) => crate::hackatime::set_up(),
-                Some(Err(e)) => hackatime_later(&format!("{e:#}")),
-                None => {}
+        let parallax = dir.join(exe("parallax"));
+        if sign_in {
+            let args = server.map(|url| vec!["--server".to_string(), url]).unwrap_or_default();
+            match account::login(&args) {
+                Ok(()) => println!("All set, Parallax is tracking in the background."),
+                Err(e) => println!("Could not finish signing in ({e:#}).\nRun {} login to try again.", parallax.display()),
             }
-            if connect {
-                println!("All set, Parallax is tracking in the background.");
-            }
-        }
-        None => {
-            if hackatime.is_some() {
-                hackatime_later("no browser could be opened");
-            }
-            if connect {
-                match account::with_code(&server, &data) {
-                    Ok(_) => println!("All set, Parallax is tracking in the background."),
-                    Err(e) => println!("Could not finish signing in ({e:#}).\nRun {} login to try again.", parallax.display()),
-                }
-            }
+        } else {
+            println!("Run {} login when you are ready to connect your account.", parallax.display());
         }
     }
     Ok(())

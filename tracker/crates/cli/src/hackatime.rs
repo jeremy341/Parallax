@@ -1,5 +1,4 @@
-//! Official hours come from Hackatime, so `parallax install` sets it up for people who haven't, the way Hackatime's own setup
-//! does: their API key in the WakaTime config, wakatime-cli, and the editor plugin (offered next by `editors`).
+//! Optional Hackatime setup for people who explicitly run `parallax hackatime`.
 
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::Path;
@@ -59,7 +58,7 @@ pub fn command(args: &[String]) -> Result<()> {
 }
 
 /// Sets up Hackatime when WakaTime plugins on this computer don't send to it yet. True when it did.
-pub fn offer() -> bool {
+fn offer() -> bool {
     let data = paths::data_dir();
     let Some(config) = wakatime::config_path() else {
         return false;
@@ -87,7 +86,7 @@ pub fn offer() -> bool {
 }
 
 /// Tells the person and adds wakatime-cli once their key is in place.
-pub fn set_up() {
+fn set_up() {
     println!("Hackatime is set up.");
     if let Err(e) = wakatime_cli::install(&paths::data_dir()) {
         println!("Could not add wakatime-cli ({e:#}). Hackatime's editor plugin gets it when your editor starts.");

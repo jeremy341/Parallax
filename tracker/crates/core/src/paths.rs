@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 pub const SYSTEMD_UNIT: &str = "parallaxd.service";
 pub const LAUNCHD_LABEL: &str = "dev.parallax.parallaxd";
-pub const API_PORT: u16 = 24816;
+pub const API_PORT: u16 = 24826;
 
 /// Local on Windows, so roaming profiles never sync it.
 pub fn data_dir() -> PathBuf {

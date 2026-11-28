@@ -27,7 +27,7 @@ test('tab reports carry only the kind and what that kind needs', async () => {
     { browser: 'chrome', kind: 'local', port: 3000 },
   ]);
   for (const c of calls) {
-    assert.equal(c.url, 'http://127.0.0.1:24816/v1/browser/tab');
+    assert.equal(c.url, 'http://127.0.0.1:24826/v1/browser/tab');
     assert.equal(c.init.method, 'POST');
     assert.equal(c.init.headers['Content-Type'], 'application/json');
   }

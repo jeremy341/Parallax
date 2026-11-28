@@ -43,26 +43,25 @@ Dashboard sign-in alone does not install the tracker or import Hackatime hours. 
 1. Copies `parallax` and `parallaxd` into a folder for your user. Both files must be next to each other.
 2. Starts `parallaxd` now, and sets it to start when you log in.
 3. Adds the folder to your `PATH`. On Windows it also sets up your PowerShell profiles.
-4. Points your WakaTime editor plugins at Parallax, and adds editor plugins that are missing.
-5. If your plugins do not send to Hackatime yet, offers to set up Hackatime.
-6. Tries to connect a Parallax account.
+4. Tries to connect a Parallax account.
+
+Parallax can run alongside Kairos. It has its own background service, local data, and connection to the dashboard. The installer leaves WakaTime editor settings and plugins alone.
 
 ## Options
 
 | Option | Effect |
 | --- | --- |
-| `--no-login` | Skips step 6 |
-| `--keep-wakatime` | Does not point your WakaTime plugins at Parallax |
+| `--no-login` | Installs without prompting to connect an account |
 | `--server URL` | Uses another server |
 
-If you build from source and want to install without prompting for sign-in or repointing WakaTime, use:
+If you build from source and want to install without prompting for sign-in, use:
 
 ```sh
-./target/release/parallax install --no-login --keep-wakatime
+./target/release/parallax install --no-login
 ```
 
 :::note
-These options do not disconnect a previously linked account or skip step 5. If Hackatime is not set up, the installer can still open a browser or ask for a Hackatime key. Use [local mode](/docs/first-look/#start-local-tracking) if you want to skip account sync and integration setup for this run.
+An already linked tracker keeps its account. Use [local mode](/docs/first-look/#start-local-tracking) to run without syncing.
 :::
 
 ## Install folder
