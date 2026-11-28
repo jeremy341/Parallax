@@ -1,46 +1,67 @@
 #!/usr/bin/env python3
-"""Renders src/icons/icon-<size>.png from the 9x9 pixel mark in crates/server/src/pages.rs.
-
-White mark on the Parallax field colour, drawn with whole-pixel blocks so the edges stay crisp.
-'#' cells are solid white, 'o' cells are white at the same 42% the website draws them.
-"""
-import re
+"""Render Parallax extension PNGs and the Windows executable resource from the site icon."""
+import argparse
 import struct
 import zlib
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
-ROOT = Path(__file__).resolve().parent.parent
-FIELD = (0x3A, 0x33, 0xA3)
+TRACKER = Path(__file__).resolve().parents[2]
+CANONICAL = TRACKER / "crates/server/static/parallax-icon.svg"
+EXTENSION_ICONS = Path(__file__).resolve().parents[1] / "src/icons"
+WINDOWS_ICON = TRACKER / "packaging/parallax-icon.res"
 SIZES = (16, 32, 48, 128)
-SOFT = 0.42
+WINDOWS_SIZES = (16, 24, 32, 48, 64, 256)
 
 
-def read_mark():
-    source = (ROOT.parent / "crates/server/src/pages.rs").read_text()
-    found = re.search(r"const MARK: \[&str; 9\] = \[(.*?)\];", source)
-    if not found:
-        raise SystemExit("MARK not found in crates/server/src/pages.rs")
-    rows = re.findall(r'"([.o#]{9})"', found.group(1))
-    if len(rows) != 9:
-        raise SystemExit("MARK should have 9 rows of 9 cells")
-    return rows
+def read_icon():
+    svg = ET.parse(CANONICAL).getroot()
+    if svg.get("viewBox") != "0 0 64 64":
+        raise ValueError("the Parallax icon must use its 64-unit canvas")
+    shapes = []
+    for rect in svg.findall("{http://www.w3.org/2000/svg}rect"):
+        cx, cy = (float(rect.get(axis, "0")) for axis in ("x", "y"))
+        w, h, r = (float(rect.get(axis, "0")) for axis in ("width", "height", "rx"))
+        color = bytes.fromhex(rect.attrib["fill"].lstrip("#"))
+        alpha = float(rect.get("fill-opacity", "1"))
+        shapes.append((cx, cy, w, h, r, color, alpha))
+    if len(shapes) != 5:
+        raise ValueError("expected the background and four rectangles in the Parallax icon")
+    return shapes
 
 
-def blend(alpha):
-    return tuple(round(f + (255 - f) * alpha) for f in FIELD)
+def sample(shapes, x, y):
+    pixel = None
+    for cx, cy, w, h, radius, color, alpha in shapes:
+        if not (cx <= x < cx + w and cy <= y < cy + h):
+            continue
+        if radius:
+            dx = x - min(max(x, cx + radius), cx + w - radius)
+            dy = y - min(max(y, cy + radius), cy + h - radius)
+            if dx * dx + dy * dy > radius * radius:
+                continue
+        pixel = color if alpha == 1 else bytes(round(a * (1 - alpha) + b * alpha) for a, b in zip(pixel, color))
+    return pixel
 
 
-def render(mark, size):
-    scale = max(1, (size * 3 // 4) // 9)
-    offset = (size - 9 * scale) // 2
-    colours = {"#": blend(1.0), "o": blend(SOFT), ".": FIELD}
+def render(shapes, size):
     rows = []
+    offsets = (0.25, 0.75)
     for y in range(size):
-        row = bytearray([0])
+        row = bytearray([0])  # PNG filter: none.
         for x in range(size):
-            mx, my = (x - offset) // scale, (y - offset) // scale
-            inside = x >= offset and y >= offset and 0 <= mx < 9 and 0 <= my < 9
-            row += bytes(colours[mark[my][mx]] if inside else FIELD)
+            subpixels = [
+                pixel
+                for dy in offsets
+                for dx in offsets
+                if (pixel := sample(shapes, (x + dx) * 64 / size, (y + dy) * 64 / size)) is not None
+            ]
+            if not subpixels:
+                row.extend((0, 0, 0, 0))
+                continue
+            count = len(subpixels)
+            row.extend(round(sum(p[channel] for p in subpixels) / count) for channel in range(3))
+            row.append(round(count * 255 / 4))
         rows.append(bytes(row))
     return rows
 
@@ -50,16 +71,40 @@ def png(rows, size):
         body = kind + data
         return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
 
-    header = struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)
+    header = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(b"".join(rows), 9)) + chunk(b"IEND", b"")
 
 
+def windows_resource(images):
+    # Microsoft .res file header then individual RT_ICON entries and the RT_GROUP_ICON index.
+    def resource(kind, key, body):
+        language, flags = (0x0409, 0x1010) if kind else (0, 0)
+        header = struct.pack("<IIHHHHIHHII", len(body), 32, 0xFFFF, kind, 0xFFFF, key, 0, flags, language, 0, 0)
+        return header + body + b"\0" * (-len(body) % 4)
+
+    group = bytearray(struct.pack("<HHH", 0, 1, len(images)))
+    data = bytearray(resource(0, 0, b""))
+    for key, (size, image) in enumerate(images, 1):
+        data.extend(resource(3, key, image))
+        group.extend(struct.pack("<BBBBHHIH", size % 256, size % 256, 0, 0, 1, 32, len(image), key))
+    data.extend(resource(14, 1, group))
+    return bytes(data)
+
+
 def main():
-    mark = read_mark()
-    out = ROOT / "src" / "icons"
-    out.mkdir(parents=True, exist_ok=True)
-    for size in SIZES:
-        (out / f"icon-{size}.png").write_bytes(png(render(mark, size), size))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--check", action="store_true", help="only check that checked-in assets match")
+    args = parser.parse_args()
+    shapes = read_icon()
+    images = {size: png(render(shapes, size), size) for size in sorted(set(SIZES + WINDOWS_SIZES))}
+    outputs = {EXTENSION_ICONS / f"icon-{size}.png": images[size] for size in SIZES}
+    outputs[WINDOWS_ICON] = windows_resource([(size, images[size]) for size in WINDOWS_SIZES])
+    for path, data in outputs.items():
+        if args.check:
+            if not path.is_file() or path.read_bytes() != data:
+                raise SystemExit(f"outdated icon: {path}")
+        else:
+            path.write_bytes(data)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 [package]
+build = "../../packaging/windows-icon.rs"
 name = "parallax-cli"
 version.workspace = true
 edition = "2021"

@@ -1,14 +1,9 @@
-use parallax_core::brand::MARK;
+use parallax_core::brand::{IconRect, ICON_RECTS, ICON_SIZE};
 
 #[cfg(any(test, not(target_os = "macos")))]
-const FIELD: [u8; 3] = [0x3a, 0x33, 0xa3];
-#[cfg(any(test, not(target_os = "macos")))]
-const PAUSED_FIELD: [u8; 3] = [0x8a, 0x87, 0x99];
-#[cfg(any(test, not(target_os = "macos")))]
-const WHITE: [u8; 3] = [0xff, 0xff, 0xff];
-const RING_ALPHA: u32 = 107;
-/// Template images are tinted by the system, so a paused mark is just fainter.
-#[cfg(any(test, target_os = "macos"))]
+use parallax_core::brand::{ICON_BACKGROUND, ICON_CORNER_RADIUS};
+
+/// macOS tints its menu bar template automatically; a paused mark is fainter.
 const PAUSED_FADE: u32 = 45;
 
 pub struct Image {
@@ -16,51 +11,65 @@ pub struct Image {
     pub rgba: Vec<u8>,
 }
 
-fn coverage(x: u32, y: u32, size: u32) -> u32 {
-    let margin = size / 16;
-    let span = size.saturating_sub(2 * margin);
-    let inner = |v: u32| v.checked_sub(margin).filter(|v| *v < span);
-    let (Some(x), Some(y)) = (inner(x), inner(y)) else { return 0 };
-    let cell = MARK.get((y * 9 / span) as usize).and_then(|row| row.as_bytes().get((x * 9 / span) as usize));
-    match cell {
-        Some(b'#') => 255,
-        Some(b'o') => RING_ALPHA,
-        _ => 0,
+fn coord(n: u32, size: u32) -> f32 {
+    (n as f32 + 0.5) * ICON_SIZE as f32 / size as f32
+}
+
+fn ink_at(x: f32, y: f32) -> Option<&'static IconRect> {
+    ICON_RECTS.iter().find(|r| {
+        (r.x as f32..(r.x + r.width) as f32).contains(&x)
+            && (r.y as f32..(r.y + r.height) as f32).contains(&y)
+    })
+}
+
+fn raster(size: u32, sample: impl Fn(f32, f32) -> [u8; 4]) -> Image {
+    let mut rgba = Vec::with_capacity((size * size * 4) as usize);
+    for y in 0..size {
+        for x in 0..size {
+            rgba.extend(sample(coord(x, size), coord(y, size)));
+        }
     }
+    Image { size, rgba }
 }
 
 #[cfg(any(test, not(target_os = "macos")))]
-fn mix(from: u8, to: u8, alpha: u32) -> u8 {
+fn blend(from: u8, to: u8, alpha: u32) -> u8 {
     ((from as u32 * (255 - alpha) + to as u32 * alpha + 127) / 255) as u8
 }
 
 #[cfg(any(test, not(target_os = "macos")))]
 pub fn on_field(paused: bool, size: u32) -> Image {
-    let field = if paused { PAUSED_FIELD } else { FIELD };
-    let mut rgba = Vec::with_capacity((size * size * 4) as usize);
-    for y in 0..size {
-        for x in 0..size {
-            let a = coverage(x, y, size);
-            rgba.extend(field.iter().zip(WHITE).map(|(f, w)| mix(*f, w, a)));
-            rgba.push(255);
+    let radius = ICON_CORNER_RADIUS as f32;
+    raster(size, |x, y| {
+        let nearest = |v: f32| v.clamp(radius, ICON_SIZE as f32 - radius);
+        let dx = x - nearest(x);
+        let dy = y - nearest(y);
+        if dx * dx + dy * dy > radius * radius {
+            return [0; 4];
         }
-    }
-    Image { size, rgba }
+        let mut pixel = [
+            ICON_BACKGROUND[0],
+            ICON_BACKGROUND[1],
+            ICON_BACKGROUND[2],
+            255,
+        ];
+        if let Some(mark) = ink_at(x, y) {
+            let alpha = mark.alpha as u32 * if paused { PAUSED_FADE } else { 100 } / 100;
+            for (channel, color) in pixel.iter_mut().zip(mark.rgb) {
+                *channel = blend(*channel, color, alpha);
+            }
+        }
+        pixel
+    })
 }
 
 #[cfg(any(test, target_os = "macos"))]
 pub fn template(paused: bool, size: u32) -> Image {
-    let mut rgba = Vec::with_capacity((size * size * 4) as usize);
-    for y in 0..size {
-        for x in 0..size {
-            let mut a = coverage(x, y, size);
-            if paused {
-                a = a * PAUSED_FADE / 100;
-            }
-            rgba.extend([0, 0, 0, a as u8]);
-        }
-    }
-    Image { size, rgba }
+    raster(size, |x, y| {
+        let alpha = ink_at(x, y).map_or(0, |mark| mark.alpha as u32);
+        let alpha = alpha * if paused { PAUSED_FADE } else { 100 } / 100;
+        [0, 0, 0, alpha as u8]
+    })
 }
 
 #[cfg(test)]
@@ -69,57 +78,51 @@ mod tests {
 
     fn px(img: &Image, x: u32, y: u32) -> [u8; 4] {
         let i = ((y * img.size + x) * 4) as usize;
-        [img.rgba[i], img.rgba[i + 1], img.rgba[i + 2], img.rgba[i + 3]]
+        [
+            img.rgba[i],
+            img.rgba[i + 1],
+            img.rgba[i + 2],
+            img.rgba[i + 3],
+        ]
+    }
+
+    #[test]
+    fn field_icon_uses_the_current_parallax_mark() {
+        let img = on_field(false, 64);
+        assert_eq!(px(&img, 0, 0), [0, 0, 0, 0]);
+        assert_eq!(px(&img, 30, 9), [0x09, 0x09, 0x0b, 255]);
+        assert_eq!(px(&img, 10, 22), [0xf4, 0xf4, 0xf5, 255]);
+        assert_eq!(px(&img, 30, 22), [0x3e, 0xcb, 0xf5, 255]);
+        assert_eq!(px(&img, 30, 41), [0xff, 0x4f, 0x9f, 255]);
+        assert_eq!(px(&img, 50, 41), [103, 103, 105, 255]);
+        assert_eq!(px(&img, 30, 31), [0x09, 0x09, 0x0b, 255]);
+    }
+
+    #[test]
+    fn paused_field_is_dimmed() {
+        let active = px(&on_field(false, 32), 15, 11);
+        let paused = px(&on_field(true, 32), 15, 11);
+        assert!(paused[1] < active[1]);
+        assert_eq!(paused[3], 255);
+    }
+
+    #[test]
+    fn template_has_the_same_geometry_with_alpha_only() {
+        let img = template(false, 64);
+        assert!(img.rgba.chunks(4).all(|p| p[..3] == [0, 0, 0]));
+        assert_eq!(px(&img, 0, 0)[3], 0);
+        assert_eq!(px(&img, 30, 22)[3], 255);
+        assert_eq!(px(&img, 30, 41)[3], 255);
+        assert_eq!(px(&img, 50, 41)[3], 102);
+        assert_eq!(px(&img, 30, 31)[3], 0);
+        assert_eq!(px(&template(true, 64), 30, 22)[3], 114);
     }
 
     #[test]
     fn buffers_match_their_size() {
-        for size in [16, 32, 64] {
+        for size in [0, 1, 2, 9, 15, 16, 32, 64] {
             assert_eq!(on_field(false, size).rgba.len(), (size * size * 4) as usize);
             assert_eq!(template(true, size).rgba.len(), (size * size * 4) as usize);
-        }
-    }
-
-    #[test]
-    fn field_icon_is_white_on_brand_blue() {
-        let img = on_field(false, 32);
-        assert_eq!(px(&img, 0, 0), [0x3a, 0x33, 0xa3, 255]);
-        assert_eq!(px(&img, 31, 31), [0x3a, 0x33, 0xa3, 255]);
-        // Margin 2, span 28. Row 0 of the mark is "...o##...": ring at column 3, solid at 4.
-        let solid = px(&img, 2 + 4 * 28 / 9 + 1, 2 + 1);
-        assert_eq!(solid, [255, 255, 255, 255]);
-        let ring = px(&img, 2 + 3 * 28 / 9 + 1, 2 + 1);
-        assert!(ring[0] > 0x3a && ring[0] < 255, "ring should be a blend, got {ring:?}");
-        assert_eq!(px(&img, 6, 22), [0x3a, 0x33, 0xa3, 255]);
-    }
-
-    #[test]
-    fn paused_field_is_grey() {
-        assert_eq!(px(&on_field(true, 32), 0, 0), [0x8a, 0x87, 0x99, 255]);
-    }
-
-    #[test]
-    fn template_is_black_with_alpha_only() {
-        let img = template(false, 64);
-        assert!(img.rgba.chunks(4).all(|p| p[..3] == [0, 0, 0]));
-        assert_eq!(px(&img, 0, 0)[3], 0);
-        assert!(img.rgba.chunks(4).any(|p| p[3] == 255));
-        assert!(img.rgba.chunks(4).any(|p| p[3] == 107));
-    }
-
-    #[test]
-    fn paused_template_is_fainter() {
-        let loud = template(false, 64);
-        let quiet = template(true, 64);
-        let max = |i: &Image| i.rgba.chunks(4).map(|p| p[3]).max().unwrap();
-        assert_eq!(max(&loud), 255);
-        assert!(max(&quiet) < 255 && max(&quiet) > 0);
-    }
-
-    #[test]
-    fn tiny_sizes_do_not_panic() {
-        for size in [0, 1, 2, 9, 15] {
-            assert_eq!(on_field(false, size).rgba.len(), (size * size * 4) as usize);
         }
     }
 }

@@ -235,6 +235,7 @@ mod gen {
             ("DisplayVersion", Str(version.into())),
             ("Publisher", Str("Parallax".into())),
             ("InstallLocation", Str(dir.display().to_string())),
+            ("DisplayIcon", Str(format!("\"{}\",0", dir.join("parallaxd.exe").display()))),
             ("UninstallString", Str(format!("\"{}\" uninstall", dir.join("parallax.exe").display()))),
             ("NoModify", Dword(1)),
             ("NoRepair", Dword(1)),
@@ -1030,6 +1031,7 @@ mod tests {
         assert_eq!(get("DisplayVersion"), &RegValue::Str("1.2.3".into()));
         assert_eq!(get("Publisher"), &RegValue::Str("Parallax".into()));
         assert_eq!(get("InstallLocation"), &RegValue::Str(dir.display().to_string()));
+        assert_eq!(get("DisplayIcon"), &RegValue::Str(format!("\"{}\",0", dir.join("parallaxd.exe").display())));
         assert_eq!(get("UninstallString"), &RegValue::Str(format!("\"{}\" uninstall", dir.join("parallax.exe").display())));
         assert_eq!(get("NoModify"), &RegValue::Dword(1));
         assert_eq!(get("NoRepair"), &RegValue::Dword(1));
