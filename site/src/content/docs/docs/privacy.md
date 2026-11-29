@@ -35,11 +35,11 @@ This switch is **off by default**. To opt in, open the Parallax browser extensio
 
 On supported documentation sites, the extension labels the active tab as `docs`. It does not send the URL, hostname, title, or page contents. A docs label does not award time by itself: V10 still needs observed input and project association. Localhost testing is separate. This option is not screen recording or general browsing telemetry.
 
-## Active Markdown editor evidence
+## Optional Markdown reading
 
-This is off by default. For a tracker build that includes the pane endpoint, install the [Parallax Active Editor VS Code extension](https://github.com/jeremy341/Parallax/tree/feat/observed-time-evidence-v10/tracker/vscode-extension) from source and enable **Parallax Active Editor: Enabled**. This is not a Marketplace release.
+Open [Dashboard Settings → Time tracking](/app/settings/#tracking) and turn on **Estimate quiet Markdown reading**. It defaults to off, is account-wide, and requires a linked device running a compatible tracker. No new editor extension is needed. Allow up to about 30 seconds for devices to pick up changes. If a device cannot refresh the setting, it stops collecting this evidence; changing the option does not erase earlier activity.
 
-The extension reports only keyboard- or mouse-caused selection changes in the active local Markdown text editor, plus an anonymous clear on a pane switch or window blur. The request goes to the local tracker. It never includes selections, file text, mouse coordinates, keystrokes, other filenames, or a browser URL. The tracker applies exclusions and keeps only the project-relative Markdown path and the event time, which can sync as ordinary tracking metadata if the device is linked. Pinned tabs, other panes, rendered previews, remote files, and editor windows without this integration do not provide Markdown reading evidence. VS Code does not expose reliable focus for every sidebar widget; these signals support a capped estimate and do not prove attention.
+The native foreground observer looks only for a Markdown filename in the identified editor window and project. It keeps a project-scoped fingerprint only when it matches one recent, already-recorded agent edit. It keeps neither the raw title nor the filename from the window. Fingerprints are not anonymous and can sync as normal tracking metadata. It does not capture text, screens, selections, keys, or mouse coordinates. The estimate needs input before and after the gap and skips ambiguous names, missing window metadata, and projects with relevant exclusions. An editor that does not expose which document is active cannot supply this evidence, and a title does not show every split-pane or sidebar focus change.
 
 ## Keeping a folder out
 

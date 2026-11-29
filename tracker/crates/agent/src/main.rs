@@ -16,6 +16,7 @@ mod platform;
 mod ports;
 mod project_ids;
 mod recorder;
+mod reading_pref;
 mod relay;
 mod sessions;
 mod shadow;
@@ -148,8 +149,10 @@ fn run(replace: Option<u32>, local_only: bool) -> Result<()> {
         shadow::spawn(shadow.clone(), dir.clone(), bound.clone(), tx.clone(), tracking.clone());
         Arc::new(relay::spawn(dir.clone()))
     });
+    let reading = Arc::new(reading_pref::ReadingPref::default());
+    if !local_only { reading_pref::ReadingPref::spawn(dir.clone(), reading.clone()); }
     let (ftx, frx) = mpsc::channel();
-    focus::spawn(frx, tx.clone(), wtx, browser.clone(), excluded.clone(), tracking.clone());
+    focus::spawn(frx, tx.clone(), wtx, browser.clone(), excluded.clone(), tracking.clone(), reading);
     let backends = platform::spawn(Sinks { foreground: ftx, events: tx.clone() });
     let waka = api::Wakatime { shadow, sessions, bound };
     api::spawn(api::Ctx::new(paths::API_PORT, dir.clone(), status.clone(), browser, excluded, tx.clone(), relay, waka), paths::API_PORT);

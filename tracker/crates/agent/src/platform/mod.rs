@@ -21,7 +21,7 @@ mod windows;
 pub use linux::{classify, process_cwd, spawn};
 #[cfg(target_os = "macos")]
 #[allow(unused_imports)]
-pub use macos::{classify, process_cwd, spawn};
+pub use macos::{classify, document_title, process_cwd, spawn};
 #[cfg(windows)]
 #[allow(unused_imports)]
 pub use windows::{classify, process_cwd, spawn};
@@ -141,4 +141,12 @@ mod tests {
     fn an_input_found_on_the_first_reading_is_reported_with_its_own_time() {
         assert_eq!(InputWatch::default().observe(100.0, 30.0), Some(70.0));
     }
+}
+
+/// This is transient and only called by the opt-in focus observer.
+pub fn editor_document_title(fg: &Foreground) -> Option<std::borrow::Cow<'_, str>> {
+    #[cfg(target_os = "macos")]
+    return document_title(fg.pid, fg.window).map(std::borrow::Cow::Owned);
+    #[cfg(not(target_os = "macos"))]
+    return (!fg.title.is_empty()).then(|| std::borrow::Cow::Borrowed(fg.title.as_str()));
 }

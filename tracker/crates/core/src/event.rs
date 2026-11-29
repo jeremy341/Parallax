@@ -134,8 +134,8 @@ pub enum Kind {
     },
     /// A completed reply became available in an agent UI. No text, ID, or runtime is recorded.
     ReadingOffer {},
-    /// User interacted in a Markdown text pane; None clears attribution without naming another file.
-    EditorPane { path: Option<String> },
+    /// Focused editor document fingerprint, with no stored title or basename. None breaks continuity.
+    EditorDocument { key: Option<String> },
     /// The event's `ts` is when the person answered, `asked` when the agent asked. `shown_words` is how much the agent put in front of the person
     /// and `answer_words` how much they typed back (0 for a choice), counts only like `reply_words`.
     Answered {
@@ -293,7 +293,7 @@ impl Kind {
             Kind::AgentStart { .. } => "agent_start",
             Kind::ReplyDone { .. } => "reply_done",
             Kind::ReadingOffer {} => "reading_offer",
-            Kind::EditorPane { .. } => "editor_pane",
+            Kind::EditorDocument { .. } => "editor_document",
             Kind::Answered { .. } => "answered",
             Kind::Focus { .. } => "focus",
             Kind::Present { .. } => "present",

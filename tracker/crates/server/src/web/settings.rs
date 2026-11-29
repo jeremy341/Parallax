@@ -85,6 +85,7 @@ struct SettingsPage {
     self_delete: bool,
     tokens: tokens::Settings,
     token_data: bool,
+    markdown_reading: bool,
 }
 
 const NOTICES: &[(&str, &str)] = &[
@@ -92,6 +93,7 @@ const NOTICES: &[(&str, &str)] = &[
     ("project", "Project visibility saved."),
     ("device", "Device updated."),
     ("revoked", "Device disconnected. It can't upload anymore."),
+    ("reading_saved", "Markdown reading preference saved."),
     ("tokens_on", "Token stats are on. Your devices start sending them within a few minutes."),
     ("tokens_saved", "Token stats saved."),
     ("tokens_off", "Token stats are off."),
@@ -179,6 +181,7 @@ async fn settings_page(st: &St, ctx: &Ctx, s: &Session, notice: Option<String>, 
         self_delete: st.config.self_delete,
         tokens: token_settings,
         token_data,
+        markdown_reading: c.query_one("SELECT markdown_reading FROM users WHERE id = $1", &[&s.user.id]).await?.get(0),
     })
 }
 
@@ -301,6 +304,21 @@ pub async fn profile(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, outp
     tx.commit().await?;
     live::publish(&st, s.user.id);
     Ok(output.done("profile", ""))
+}
+
+#[derive(Deserialize)]
+pub struct MarkdownReadingForm {
+    csrf: String,
+    enabled: Option<String>,
+}
+
+pub async fn markdown_reading(
+    State(st): State<St>, SignedIn(s): SignedIn, output: SettingsOutput, Form(form): Form<MarkdownReadingForm>,
+) -> Res<Response> {
+    s.check_csrf(&form.csrf)?;
+    let enabled = form.enabled.as_deref() == Some("1");
+    st.pool.get().await?.execute("UPDATE users SET markdown_reading = $2 WHERE id = $1", &[&s.user.id, &enabled]).await?;
+    Ok(output.done("reading_saved", "#tracking"))
 }
 
 #[derive(Deserialize)]

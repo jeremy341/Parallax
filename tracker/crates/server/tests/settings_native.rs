@@ -152,3 +152,27 @@ async fn tracking_comparison_replays_only_the_signed_in_accounts_day() {
     json(owner.get(&invalid).await, StatusCode::BAD_REQUEST);
     app.finish().await;
 }
+
+#[tokio::test]
+async fn dashboard_markdown_reading_preference_is_private_opt_in_and_device_scoped() {
+    let app = TestApp::new().await;
+    let mut owner = app.browser();
+    let mut other = app.browser();
+    owner.sign_in("Markdown Reader", "markdown@example.test").await;
+    other.sign_in("Other Demo", "other@example.test").await;
+    let token = owner.pair("Markdown notebook").await;
+    let other_token = other.pair("Other notebook").await;
+    let csrf = owner.get("/api/app/me").await.json()["csrf"].as_str().unwrap().to_string();
+    let prefs = "/api/v1/device/tracking-preferences";
+    let form = "/settings/markdown-reading";
+    assert_eq!(app.api(Method::GET, prefs, None, None).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(app.api(Method::GET, prefs, None, Some(&token)).await.json()["markdown_reading"], false);
+    assert_eq!(native(&owner, form, &[("csrf", "invalid"), ("enabled", "1")], &app.url).await.status, StatusCode::FORBIDDEN);
+    json(native(&owner, form, &[("csrf", &csrf), ("enabled", "1")], &app.url).await, StatusCode::OK);
+    assert_eq!(owner.get("/api/app/settings").await.json()["markdown_reading"], true);
+    assert_eq!(app.api(Method::GET, prefs, None, Some(&token)).await.json()["markdown_reading"], true);
+    assert_eq!(app.api(Method::GET, prefs, None, Some(&other_token)).await.json()["markdown_reading"], false);
+    json(native(&owner, form, &[("csrf", &csrf)], &app.url).await, StatusCode::OK);
+    assert_eq!(app.api(Method::GET, prefs, None, Some(&token)).await.json()["markdown_reading"], false);
+    app.finish().await;
+}

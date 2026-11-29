@@ -77,6 +77,27 @@ impl Today {
     }
 }
 
+/// Avoid storing even a filename fingerprint unless it can be tied to one known agent edit.
+fn corroborated_document(events: &[Event], candidate: &Event) -> bool {
+    let (Some(project), Kind::EditorDocument { key: Some(key) }) = (candidate.project.as_deref(), &candidate.kind) else {
+        return false;
+    };
+    let mut matching_path: Option<&str> = None;
+    for event in events.iter().rev() {
+        if event.project.as_deref() != Some(project) || event.ts > candidate.ts || candidate.ts - event.ts > 600.0 {
+            continue;
+        }
+        let Kind::AgentEdit { path, .. } = &event.kind else { continue };
+        let Some(name) = path.rsplit(['/', '\\']).next() else { continue };
+        if !parallax_core::credit::markdown_document_key(project, name).is_some_and(|matched| matched == *key) {
+            continue;
+        }
+        if matching_path.is_some_and(|known| known != path) { return false; }
+        matching_path = Some(path);
+    }
+    matching_path.is_some()
+}
+
 /// A pause that was still on when parallaxd last stopped. It holds across a restart: the server leaves out everything
 /// until it ends, so recording again would only send what the person asked not to.
 fn pending_pause(dir: &Path) -> Option<f64> {
@@ -248,7 +269,13 @@ impl Recorder {
                     self.held_focus = Some(e);
                 }
             }
-            Msg::Event(e) => self.write(e),
+            Msg::Event(mut e) => {
+                if matches!(&e.kind, Kind::EditorDocument { key: Some(_) }) && !corroborated_document(&self.today.events, &e) {
+                    e.project = None;
+                    e.kind = Kind::EditorDocument { key: None };
+                }
+                self.write(e);
+            }
             Msg::Hook(e) => {
                 if self.hooks {
                     self.write(e)

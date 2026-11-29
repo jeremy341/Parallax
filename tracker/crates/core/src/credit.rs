@@ -83,7 +83,7 @@ impl CreditClass {
 
 /// Bump it whenever the live rule (`Rule::CURRENT`), `agent_turns` or the server's span and day building would store something different (a test
 /// pins the output): a server rebuilds every user stored under an older revision when it starts.
-pub const REVISION: i32 = 13;
+pub const REVISION: i32 = 14;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rule {
@@ -362,8 +362,9 @@ pub fn credit_v10_with_project_reading_review(events: &[Event]) -> (Vec<Credit>,
 const READING_GAP_CAP_SECS: f64 = 60.0;
 const READING_GAP_HORIZON_SECS: f64 = 600.0;
 const DOCUMENT_RECENCY_SECS: f64 = 600.0;
-// Input masks round to seconds and pane reports arrive over loopback.
-const PANE_ANCHOR_TOLERANCE_SECS: f64 = 3.0;
+// A title identifies a document, not attention. Require a fresh transition near the first input.
+const NATIVE_DOC_FRESH_SECS: f64 = 30.0;
+const NATIVE_DOC_CAP_SECS: f64 = 30.0;
 
 fn markdown_path(path: &str) -> Option<String> {
     let key = path.replace('\\', "/");
@@ -387,32 +388,38 @@ fn reading_cap(words: usize) -> f64 {
     }
 }
 
-struct PaneMark<'a> {
+/// The basename is never sent or stored by the native focus observer. This is a
+/// correlation key, not anonymization; someone with the project could guess a name.
+pub fn markdown_document_key(project: &str, basename: &str) -> Option<String> {
+    if basename.is_empty() || basename.len() > 255 || basename.contains(['/', '\\', ':'])
+        || basename.chars().any(char::is_control) || markdown_path(basename).is_none() {
+        return None;
+    }
+    let mut h = blake3::Hasher::new();
+    h.update(project.as_bytes());
+    h.update(&[0]);
+    h.update(basename.to_lowercase().as_bytes());
+    Some(h.finalize().to_hex().to_string())
+}
+
+struct DocumentMark<'a> {
     at: f64,
     project: Option<&'a str>,
-    path: Option<String>,
     evidence: Option<ReadingEvidence>,
 }
 
-fn pane_reading<'a>(
-    panes: &[PaneMark<'a>], expected_project: Option<&str>, start: f64, end: f64,
+fn window_reading<'a>(
+    docs: &[DocumentMark<'a>], project: Option<&str>, start: f64, end: f64,
 ) -> Option<(&'a str, ReadingEvidence)> {
-    if end - start <= 2.0 * PANE_ANCHOR_TOLERANCE_SECS { return None; }
-    let near = PANE_ANCHOR_TOLERANCE_SECS;
-    let first = panes.partition_point(|p| p.at <= start + near).checked_sub(1)?;
-    let left = &panes[first];
-    let path = left.path.as_deref()?;
-    let evidence = left.evidence?;
-    let project = left.project?;
-    if expected_project.is_some_and(|expected| expected != project) || left.at < start - near {
+    if end - start < 5.0 { return None; }
+    let first = docs.partition_point(|p| p.at <= start + 1.0).checked_sub(1)?;
+    let doc = &docs[first];
+    let matched = doc.project?;
+    if project != Some(matched) || doc.at < start - NATIVE_DOC_FRESH_SECS
+        || docs.get(first + 1).is_some_and(|next| next.at <= end) {
         return None;
     }
-    let mut confirmed = false;
-    for p in panes.iter().skip(first + 1).take_while(|p| p.at <= end + near) {
-        if p.project != Some(project) || p.path.as_deref() != Some(path) { return None; }
-        confirmed |= p.at >= end - near;
-    }
-    confirmed.then_some((project, evidence))
+    Some((matched, doc.evidence?))
 }
 
 fn bounded_reading_v10(
@@ -426,17 +433,22 @@ fn bounded_reading_v10(
     }
     let mut replies: HashMap<&str, Vec<ReadingEvidence>> = HashMap::new();
     let mut decisions: HashMap<&str, Vec<(ReadingEvidence, f64)>> = HashMap::new();
-    let mut panes = Vec::new();
-    let mut edits: HashMap<(&str, String), ReadingEvidence> = HashMap::new();
+    let mut docs = Vec::new();
+    let mut edits: HashMap<(&str, String), HashMap<String, ReadingEvidence>> = HashMap::new();
     let mut starts: HashMap<&str, Vec<f64>> = HashMap::new();
     for (id, e) in events.iter().enumerate() {
         let project = e.project.as_deref();
-        if let Kind::EditorPane { path } = &e.kind {
-            let path = path.as_deref().and_then(markdown_path);
-            let edit = project.zip(path.as_ref()).and_then(|(project, path)| edits.get(&(project, path.clone())))
-                .filter(|edit| e.ts >= edit.at && e.ts - edit.at <= DOCUMENT_RECENCY_SECS)
-                .map(|edit| ReadingEvidence { at: e.ts, ..*edit });
-            panes.push(PaneMark { at: e.ts, project, path, evidence: edit });
+        if let Kind::EditorDocument { key } = &e.kind {
+            let evidence = project.zip(key.as_ref())
+                .and_then(|(project, key)| edits.get(&(project, key.clone())))
+                .and_then(|files| {
+                    // If several edited files might match this basename, decline to infer.
+                    let mut recent = files.values().filter(|edit| e.ts >= edit.at && e.ts - edit.at <= DOCUMENT_RECENCY_SECS);
+                    let first = recent.next()?;
+                    if recent.next().is_some() { return None; }
+                    Some(ReadingEvidence { at: e.ts, ..*first })
+                });
+            docs.push(DocumentMark { at: e.ts, project, evidence });
             continue;
         }
         let Some(project) = project else { continue };
@@ -453,7 +465,9 @@ fn bounded_reading_v10(
             Kind::AgentStart { .. } | Kind::Prompt { .. } => starts.entry(project).or_default().push(e.ts),
             Kind::AgentEdit { path, .. } => {
                 if let Some(path) = markdown_path(path) {
-                    edits.insert((project, path), ReadingEvidence { id, at: e.ts, cap: 45.0 });
+                    if let Some(key) = path.rsplit('/').next().and_then(|name| markdown_document_key(project, name)) {
+                        edits.entry((project, key)).or_default().insert(path, ReadingEvidence { id, at: e.ts, cap: NATIVE_DOC_CAP_SECS });
+                    }
                 }
             }
             _ => {}
@@ -488,8 +502,7 @@ fn bounded_reading_v10(
             continue;
         }
         let selection = if class == Class::Editor {
-            // An editor can identify the project even when the OS window title cannot.
-            pane_reading(&panes, focus_project, start, end).filter(|(_, item)| item.at >= entered)
+            window_reading(&docs, focus_project, start, end).filter(|(_, item)| item.at >= entered)
         } else if matches!(class, Class::AgentApp | Class::AgentTerminal | Class::WebAgent) {
             let Some(project) = focus_project else { continue };
             // Use evidence that preceded the second anchor. A recorded answer can corroborate

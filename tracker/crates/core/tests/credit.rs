@@ -669,7 +669,7 @@ fn stored_credit_is_pinned_to_the_revision() {
     let events = pinned_v9_events();
     let out = format!("{:?}{:?}", Rule::V9.apply(&events), agent_turns(&events));
     assert_eq!(blake3::hash(out.as_bytes()).to_hex().to_string(), "07cf41417da66853b139b0cbfd098f7d8307fe141d76ef77314e2774c30eaafa", "{out}");
-    assert_eq!(REVISION, 13);
+    assert_eq!(REVISION, 14);
 }
 
 fn secs_in(credits: &[Credit], class: CreditClass, lo: f64, hi: f64) -> f64 {

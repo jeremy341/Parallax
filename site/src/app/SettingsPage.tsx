@@ -103,7 +103,7 @@ function Settings({ data, csrf, refresh, refreshError }: Actions & { data: Setti
       <p>The change may have saved, but the page couldn't reload your settings.</p><Button onClick={refresh}>Refresh settings</Button>
     </div>}
     <ProfileSettings data={data} {...actions} />
-    <TrackingSettings key={data.profile.timezone} timezone={data.profile.timezone} />
+    <TrackingSettings key={data.profile.timezone} timezone={data.profile.timezone} data={data} {...actions} />
     <ProjectSettings data={data} {...actions} />
     <TokenSettings data={data} {...actions} />
     <EditorSettings data={data} {...actions} />
@@ -143,7 +143,7 @@ function comparisonDuration(seconds: number | null) {
   return total < 60 ? `${total}s` : total < 3600 ? rest : `${Math.floor(total / 3600)}h ${rest}`;
 }
 
-function TrackingSettings({ timezone }: { timezone: string }) {
+function TrackingSettings({ timezone, data, csrf, refresh }: Actions & { timezone: string; data: SettingsData }) {
   const today = dateInTimezone(timezone);
   const [date, setDate] = useState(today);
   const [rule, setRule] = useState<ComparisonRule>("v10");
@@ -175,6 +175,13 @@ function TrackingSettings({ timezone }: { timezone: string }) {
   }
 
   return <Section id="tracking" title="Time tracking" meta="V10 counts observed input plus temporary estimates for reading or thinking. Agent runtime is separate.">
+    <SettingsForm action="/settings/markdown-reading" csrf={csrf} refresh={refresh} className={plain + " mb-4"}>
+      {pending => <>
+        <Check key={String(data.markdown_reading)} name="enabled" value="1" defaultChecked={data.markdown_reading === true} disabled={pending}>Estimate quiet Markdown reading</Check>
+        <p className={caption}>Off by default. Works without a new editor extension on linked computers that can identify the foreground Markdown document. Switching off stops new evidence after the preference syncs; it does not erase old activity.</p>
+        <div className={buttonRow}><Submit pending={pending}>Save reading preference</Submit></div>
+      </>}
+    </SettingsForm>
     <form onSubmit={compare} className={plain} aria-busy={pending}>
       <p className={caption}>Replay one day of synced activity with a different counting rule. This preview does not change your saved totals, public stats, or submitted hours.</p>
       <div className="grid gap-3 sm:grid-cols-2">

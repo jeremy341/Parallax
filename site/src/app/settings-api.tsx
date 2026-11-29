@@ -19,6 +19,7 @@ export interface SettingsData {
   self_delete: boolean;
   tokens: { on: boolean; public: boolean };
   token_data: boolean;
+  markdown_reading?: boolean;
 }
 
 export function useSettingsData(enabled: boolean) {

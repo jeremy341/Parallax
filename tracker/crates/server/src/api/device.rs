@@ -29,6 +29,13 @@ pub async fn auth(st: &St, h: &HeaderMap) -> Res<Device> {
     Ok(Device { id: r.get(0), user_id: r.get(1), token_hash })
 }
 
+pub async fn tracking_preferences(State(st): State<St>, h: HeaderMap) -> Res<Response> {
+    let d = auth(&st, &h).await?;
+    let reading: bool = st.pool.get().await?
+        .query_one("SELECT markdown_reading FROM users WHERE id = $1", &[&d.user_id]).await?.get(0);
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(json!({ "markdown_reading": reading }))).into_response())
+}
+
 pub fn client_version(h: &HeaderMap) -> Option<String> {
     let ua = h.get(header::USER_AGENT)?.to_str().ok()?;
     let v = ua.split_whitespace().find_map(|t| t.strip_prefix("parallaxd/").or_else(|| t.strip_prefix("parallax/")))?;

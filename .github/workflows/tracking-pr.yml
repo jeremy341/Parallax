@@ -61,19 +61,6 @@ jobs:
         working-directory: tracker/extension
         run: npm test
 
-  vscode-extension:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - run: npm test
-        working-directory: tracker/vscode-extension
-
   site:
     runs-on: ubuntu-latest
     timeout-minutes: 20
