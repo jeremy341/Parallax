@@ -115,7 +115,7 @@ pub struct RangeReviewDecision {
 }
 
 pub fn validate_review(submission_revision: &str, submitted: &[SourceRange], review: &RangeReviewDecision) -> Result<(), &'static str> {
-    if review.submission_revision != submission_revision { return Err("stale submission revision"); }
+    if submission_revision.is_empty() || review.submission_revision != submission_revision { return Err("stale submission revision"); }
     if review.accepted.iter().any(|r| r.end_ms <= r.start_ms) { return Err("invalid accepted range"); }
     if !subtract(&review.accepted, submitted).is_empty() { return Err("accepted range outside submission"); }
     Ok(())

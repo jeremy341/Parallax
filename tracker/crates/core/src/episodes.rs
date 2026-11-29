@@ -13,7 +13,7 @@ pub struct EvidenceMarker {
     pub project: Option<String>,
     pub session: Option<String>,
     pub kind: EpisodeKind,
-    pub interpretation: &'static str,
+    pub interpretation: String,
 }
 
 /// Reconstructs only event types already permitted by the local log.
@@ -33,7 +33,7 @@ pub fn markers(events: &[Event]) -> Vec<EvidenceMarker> {
             project: event.project.clone(),
             session,
             kind,
-            interpretation,
+            interpretation: interpretation.to_string(),
         });
     }
     out.sort_by(|a, b| a.at.total_cmp(&b.at).then(a.project.cmp(&b.project)).then(a.session.cmp(&b.session)));

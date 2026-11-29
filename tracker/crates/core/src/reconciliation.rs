@@ -12,7 +12,7 @@ pub struct HeartbeatComparison {
     pub projected_heartbeat_seconds: f64,
     pub difference_seconds: f64,
     pub heartbeat_count: usize,
-    pub warning: &'static str,
+    pub warning: String,
 }
 
 /// The diagnostic counts capped nonnegative gaps in unique heartbeat times.
@@ -35,7 +35,7 @@ pub fn compare_heartbeat_projection(
         projected_heartbeat_seconds: projected,
         difference_seconds: projected - human_seconds,
         heartbeat_count: times.len(),
-        warning: "Local capped-gap projection only; not an observed Hackatime server total.",
+        warning: "Local capped-gap projection only; not an observed Hackatime server total.".into(),
     }
 }
 
