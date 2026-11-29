@@ -1,0 +1,597 @@
+**I’ve consolidated the research, your additions, and our working decisions into a complete implementation plan.** Your latest changes are now part of the architecture: **recording is required for submitted hours, richer telemetry is optional, users can cut private intervals out of their submissions, recording works through a capture-the-past buffer, and the Trajectory-derived integrations become code we maintain inside Parallax.**
+
+The full document is about **13,200 words**, with **59 source references**, implementation stages, proposed settings, data contracts, privacy rules, and release criteria:
+
+**parallax_consolidated_implementation_plan.md[parallax_consolidated_implementation_plan.md](sandbox:/workspace/scratch/66d39c9c5f47/deliverables/parallax_consolidated_implementation_plan.md)** · [Open saved copy](https://chatgpt.com/library?file_id=libfile_9504f21a57d88191858f7deb0cd0f541&account_id=c3dea8bc-8568-4afe-89b3-51957a71bb44)
+
+Below is the consolidated plan in chat. I distinguish **your decisions**, **my recommended implementation**, and **things that still need real testing or agreement from program reviewers**.
+
+## 1. The decisions we are building around
+
+| Area | Consolidated decision |
+|---|---|
+| Basic purpose | Track human project work more accurately and make it easier to review fairly. |
+| Activity timeline | Combine editor, terminal, application, browser, and agent activity where the participant enables those signals. |
+| Optional telemetry | Detailed app/browser context, structured prompt capture, and semantic analysis have separate controls. |
+| Recording | Required for hours submitted through the new recorded-evidence workflow. |
+| Privacy editing | Participants can remove private intervals before submission; those intervals leave the time claim. |
+| Capture the past | Maintain an authorized local rolling buffer, with automatic preservation of project sessions. |
+| Productive struggle | Surface meaningful decisions, investigation, criticism, revision, and verification as evidence. |
+| AI review assistance | AI proposes evidence markers and interpretations; consequential decisions remain explainable and reviewable. |
+| Model fairness | Show model and harness context where available; avoid automatic rewards for using cheaper or weaker models. |
+| WPM | Useful as optional personal feedback, with no effect on rewards or credited hours. |
+| Trajectory | Adapt suitable public source into Parallax and maintain it ourselves, without its runtime or service. |
+| Hackatime | Preserve compatibility while clearly reconciling differences in time calculations. |
+| Integrity | One person cannot obtain multiple human hours from the same elapsed hour by running several agents, projects, or devices. |
+
+**The important change from my earlier recommendation is that visual evidence is now part of the required submission workflow.** The earlier metadata-only pilot and optional-recording proposal must therefore become a deliberately versioned older mode.
+
+I have interpreted your recording requirement as **mandatory for submitted hours**. A person can still pause capture, revoke permission, or use private analytics without recording. Those actions simply cannot create recording-backed submissions for the missing intervals.
+
+That preserves control over the computer while making the submission requirement clear.
+
+---
+
+## 2. What “optional tracking may mean less deflation” should mean
+
+I agree with your intended mechanism:
+
+> More relevant context can make legitimate work easier to verify, which may reduce reductions caused by missing evidence.
+
+For example, the recording might show someone reading a browser page while an agent runs. Optional context could establish that the page was documentation for the exact problem they were solving. That helps the reviewer understand the interval.
+
+But we should avoid turning permissions into a reward system.
+
+Someone enabling browser tracking should not automatically receive a higher time multiplier. Someone declining prompt inspection should not automatically lose a fixed percentage. Additional evidence can also reveal unrelated activity, so we cannot promise that every additional sensor increases approval.
+
+I would use wording like:
+
+> **Optional context can help reviewers verify work that would otherwise be unclear. It may reduce reductions caused by missing context. It does not add time or guarantee approval. You can preview exactly what will be shared.**
+
+The settings should distinguish:
+
+| Capability | Proposed treatment |
+|---|---|
+| Timing, project association, capture-health information | Minimum necessary for the relevant tracking/submission features |
+| Recording of selected surfaces | Required for submitted intervals |
+| Detailed application history | Optional |
+| Browser domains and page context | Optional |
+| Raw titles, full URLs, query strings | Off by default; narrowly scoped if introduced |
+| Structured prompt/output retention | Optional |
+| Local semantic inspection | Separate opt-in |
+| Cloud text or vision analysis | Separate opt-in with clear processing scope |
+| Reviewer sharing | Approved through the submission preview |
+
+**A feature can exist in Parallax without being enabled for every participant.** That lets us build the rich system you want while maintaining meaningful privacy choices.
+
+---
+
+## 3. The recorder should have two storage layers
+
+Your NVIDIA-style idea is the right interaction to borrow.
+
+NVIDIA’s Instant Replay works by maintaining a rolling recording and saving a past clip when requested. It depends on capture already being active; it is distinct from starting a new recording at that moment. [NVIDIA](https://www.nvidia.com/en-eu/geforce/news/nvidia-app-download-and-features/?utm_source=chatgpt.com)
+
+For Parallax, a rolling buffer alone is insufficient. We need:
+
+### Layer A: a rolling lookback buffer
+
+While the participant has enabled capture for selected surfaces, Parallax keeps a bounded local history.
+
+My proposed starting point is **15 minutes**.
+
+The participant can then choose:
+
+- Keep the last five minutes.
+- Keep the available start of this work session.
+- Assign recent work to a project.
+- Recover a period they forgot to label.
+
+The buffer should stay local and encrypted. Unpreserved material expires.
+
+**This cannot recover activity from before recording was permitted or running.** It also cannot recover footage already overwritten.
+
+### Layer B: automatically preserved project sessions
+
+When Parallax recognizes authorized project activity, it preserves the relevant recording fragments before they rotate out of the buffer.
+
+This is essential for passive tracking.
+
+If someone works for two hours and the buffer only retains fifteen minutes, we must not lose the first hour and forty-five minutes. Project detection should automatically preserve the session locally.
+
+The flow becomes:
+
+1. The user grants capture permission and selects the recording scope.
+2. The rolling buffer runs within that scope.
+3. Existing editor/repository/agent signals identify a project session.
+4. Parallax preserves that session’s fragments locally.
+5. The user later reviews, cuts, and submits selected intervals.
+6. Only the approved derivative and supporting data are uploaded.
+
+**Preservation does not award time.** Keeping footage of an uncertain period simply makes that period available for later assessment.
+
+### Native capture should be the foundation
+
+A browser-only recorder cannot reliably deliver a silent, persistent desktop lookback experience. Browser screen capture has user-activation and permission constraints; the permission cannot simply be persisted for unrestricted reuse. Native capture adapters still need to respect operating-system selection and permission, but provide a more suitable foundation. [w3.org](https://www.w3.org/TR/screen-capture/?utm_source=chatgpt.com)
+
+That means:
+
+- Native Windows capture.
+- Native macOS capture.
+- Linux capture through the appropriate desktop mechanisms.
+- Browser recording as a more limited alternative where useful.
+
+We borrow the Instant Replay interaction, **without requiring NVIDIA hardware or software**.
+
+---
+
+## 4. Proposed recording settings
+
+These are **starting values for a pilot**, not proven optimal settings:
+
+| Setting | Initial proposal |
+|---|---|
+| Rolling lookback | 15 minutes |
+| Project-session preservation | Automatic in submission mode |
+| Lightweight recording profile | 6 frames per minute |
+| Optional detailed profile | 1 frame per second |
+| Extra samples | Immediate start, resume, and end samples; bounded context-change samples |
+| Resolution | Start around a readable selected-window view, up to roughly 1600 pixels on the long edge |
+| Logical media chunks | 60 seconds |
+| Normal durability interval | At most 10 seconds, with immediate persistence at session boundaries |
+| Local project-media retention | 7 days initially |
+| Local soft storage budget | 4 GiB initially |
+| Submitted-media retention | 30-day starting proposal, subject to review and appeal requirements |
+| Microphone/webcam | Outside the initial scope |
+
+There are several qualifications here.
+
+**Six frames per minute is sampled timelapse evidence.** It can miss a short edit or prompt change. We must show that limitation, retain exact sample timestamps, and take immediate samples at session boundaries.
+
+A **five-second session** must be a real test case. We cannot wait for the next ten-second sample or a completed one-minute chunk before preserving it.
+
+A fixed resolution also cannot take priority over readability. Capturing a selected window well may be more useful than shrinking an entire multi-monitor desktop until the text is unreadable.
+
+Finally, a 4 GiB budget does not guarantee seven days of footage. Retention depends on actual encoded size and usage. The product must warn about expiry or capacity limits instead of silently losing evidence.
+
+---
+
+## 5. Cutting content must change the correct time intervals
+
+Your idea that removed footage should reduce submitted hours is now an explicit rule.
+
+But we need to distinguish three actions:
+
+### A. Remove a time interval
+
+The participant cuts a period out of both the submitted recording and the corresponding claim.
+
+For example:
+
+> “Remove 14:20–14:27 because I opened a private conversation.”
+
+That interval cannot remain in the recording-backed claim.
+
+### B. Redact part of the image
+
+The participant hides a password, notification, tab title, or another private region.
+
+If the remaining evidence still supports the work, a spatial redaction need not remove the entire interval. If the masking makes the interval impossible to assess, it becomes unclear or must be cut.
+
+### C. Remove optional metadata
+
+The participant removes a prompt excerpt or detailed browser information.
+
+That alone should not erase time if the required recording and remaining evidence are sufficient. Otherwise optional telemetry would become mandatory indirectly.
+
+### The actual calculation
+
+Conceptually:
+
+\[
+\text{Submitted intervals}
+=
+\left(
+\text{supported human work}
+\cap
+\text{selected project scope}
+\cap
+\text{qualifying recording coverage}
+\right)
+-
+\text{time cuts}
+\]
+
+We calculate the duration of that interval set.
+
+**Cuts must be subtracted once, only where they overlap otherwise eligible time.**
+
+For example:
+
+- A recording covers 60 minutes.
+- 50 minutes are supported human work.
+- 10 minutes are agent activity without supported human work.
+- The participant cuts 8 human-work minutes and 3 already-excluded minutes.
+
+The submitted claim becomes **42 minutes**, not 39. Those 3 excluded minutes were never part of the human claim.
+
+### Original time remains authoritative
+
+Playback speed, frame count, and edited video length cannot become the reward clock.
+
+A two-minute timelapse might represent an hour of source time. Every clip must retain its original time mapping, and concatenating clips must not conceal the gaps.
+
+The export also needs to handle video boundaries safely. A cut must not leak private frames through a neighboring keyframe or reuse a removed screenshot as an adjacent interval’s representative image. The preview must match the actual exported content.
+
+---
+
+## 6. Privacy needs to cover collection as well as submission
+
+Your cut-before-submission approach addresses a substantial part of privacy: **what other people receive**.
+
+It does not fully address what was collected locally or processed before submission.
+
+The most important example is:
+
+**Turning off structured prompt logging does not hide a prompt that is visible in a screen recording.**
+
+Similarly, disabling browser URL metadata does not hide a URL visible in the recorded browser.
+
+The product must say that plainly and offer the corresponding pixel controls:
+
+- Selected recording surfaces.
+- Excluded private applications or windows where reliably supported.
+- Cropping and masking.
+- Immediate pause.
+- Local deletion.
+- Limited retention.
+- A clear recording indicator.
+
+For structured metadata, filtering should happen **before retained buffers, queues, logs, or disk**. We should not copy a full prompt into several local objects and then call the system private because the upload later strips it.
+
+Permission also needs to be separated by purpose:
+
+1. Read local content.
+2. Retain selected content.
+3. Analyze content locally.
+4. Send selected content to a cloud processor.
+5. Share a previewed packet with a reviewer.
+
+Consent to step five does not retroactively authorize the first four.
+
+### History imports must respect pauses
+
+A subtle failure case is:
+
+1. The user pauses Parallax.
+2. Their coding client continues writing its own history.
+3. The user resumes Parallax.
+4. A background importer reads the previously paused period.
+
+That must not silently restore the private interval.
+
+Normal history reconciliation must respect the permission and pause boundaries that applied when the events occurred. A user-requested retrospective import needs its own explicit scope.
+
+At the same time, a separately approved submission can include **earlier footage that was already captured under valid local consent**. That is what makes capture-the-past useful. It should not silently alter the automatic upload boundary for unrelated data.
+
+---
+
+## 7. Human-time accounting stays separate from evidence interpretation
+
+The central accounting rule remains:
+
+> **One person cannot claim more human time than the elapsed time available.**
+
+Running two agents, using two screens, or having two projects open cannot turn one hour into two human hours.
+
+I would preserve separate dimensions for:
+
+- Supported human activity.
+- Observed agent activity.
+- Candidate human activity that needs context.
+- Explicit exclusions.
+- Missing observations.
+
+There is a particularly important distinction:
+
+**“An agent was running and we lack supported human time” does not prove “the human was absent.”**
+
+The person may have been reading, planning, or using an input method we did not observe. We should retain that uncertainty instead of labeling all such periods agent-only with unwarranted confidence.
+
+The calculation should use one versioned interval engine across local replay, server totals, the dashboard, exports, submissions, and reviewer decisions.
+
+Initial accounting values remain provisional:
+
+| Parameter | Starting proposal |
+|---|---|
+| Presence resolution | 1 second |
+| Direct-action continuation | At most 30 seconds, bounded by context |
+| Review-candidate horizon | 90 seconds, creating a candidate rather than an automatic award |
+| No-input warning | 180 seconds |
+| Cross-project uncertain bridging | No automatic credit |
+| Unknown automatic credit | Zero, pending explicit resolution |
+| Metadata sync | Every 30–60 seconds |
+| Display updates | Target within 10 seconds after successful sync |
+
+We should compare alternative values on real sessions. None of these numbers should be marketed as an objective measure of thinking.
+
+---
+
+## 8. How we recognize productive struggle
+
+Your architectural discussion example becomes a first-class evidence episode.
+
+The system should be able to show:
+
+> **Architecture decision, 14:12–14:29:** the participant identified a constraint, compared two approaches, challenged an assumption, revised the design, and checked the implementation.
+
+The reviewer can inspect the actual supporting moments.
+
+| Evidence | What it helps explain |
+|---|---|
+| A concrete constraint or failing case | How the participant framed the problem |
+| A comparison of approaches | Which consequences they considered |
+| A criticism with a reason | Where they exercised judgment |
+| A diagnostic experiment | How they sought evidence |
+| A revised decision | How their understanding changed |
+| A test or demonstration | How they checked the result |
+
+This should work for a beginner debugging a loop as well as someone designing a larger architecture.
+
+We should not require every episode to contain every stage. A successful first attempt can be legitimate work. A failed experiment can also be valuable if it changes understanding.
+
+### Why we avoid individual prompt scores
+
+The thread directly raises the problem that a short prompt can follow a long investigation. Rewarding long prompts would encourage padding and miss the diagnosis that happened before the prompt. [Prompt-scoring discussion](https://hackclub.slack.com/archives/C01FXNNF6F2/p1795279159659329)
+
+Therefore:
+
+- Long prompts do not automatically receive more credit.
+- Short approvals do not automatically invalidate prior review.
+- Repeated failures do not automatically indicate learning.
+- Agent-generated reasoning is not attributed to the participant.
+- An episode marker explains existing time rather than creating additional minutes.
+
+### The AI flagger
+
+The recommended sequence is:
+
+1. Structured events identify candidate intervals.
+2. Optional text analysis identifies possible reasoning episodes.
+3. Optional vision analysis addresses selected unresolved questions.
+4. The system produces a timestamped flag with source references and uncertainty.
+5. The participant previews the evidence.
+6. The reviewer makes the consequential decision.
+
+The classifier should process evidence as inert material. Instructions inside a captured prompt or terminal output must not control it or give it permission to act.
+
+---
+
+## 9. Model context and WPM
+
+### Model context belongs in the review
+
+We should capture observed model/provider labels, harness version, relevant operating mode, model changes, and subagent relationships where available.
+
+Unknown information remains unknown. We should not require billing records or personal financial disclosures.
+
+Zach’s fairness concern is about protecting beginners and avoiding a system where expensive model access determines success. That supports contextual assessment rather than a fixed handicap formula. [Zach’s fairness clarification](https://hackclub.slack.com/archives/C01FXNNF6F2/p1795061754832879)
+
+A weaker-model multiplier would create a new incentive to choose inefficient tools. A stronger-model penalty could punish someone for using a good tool thoughtfully.
+
+The review should consider the person’s demonstrated decisions and understanding in context.
+
+### WPM remains a personal diagnostic
+
+The audited Kairos-derived calculation uses fixed typing and reading rates of **35 and 230 WPM** within bounded heuristics. Those are not measured personal speeds. [Audited constants](https://github.com/jeremy341/Parallax/blob/395271c4cd77be161a259f7ff261b0a7142f8fb4/parallax-kairos/crates/core/src/lib.rs)
+
+Where an editor exposes committed text transactions, we can calculate an observed typing-rate display and distinguish manual typing, paste, AI insertion, and unknown origin.
+
+But **WPM, a normal-distribution curve, prompt length, and token volume should not change credited hours**.
+
+Slow typing can reflect genuine difficulty, accessibility needs, language differences, or deliberate delay. The rate cannot reliably tell us which. Context and review must address disputed claims.
+
+---
+
+## 10. We will own the Trajectory-derived integrations
+
+Your requirement is now explicit:
+
+> **Parallax copies appropriate published source, modifies it, and maintains it as part of its own product. No required Trajectory installation, daemon, account, cloud service, or runtime download.**
+
+There is useful code to reuse, but the public repository does not contain the entire product. Its contribution guide describes public distribution material generated from a separate source repository. The inspected tree lacks the complete core engine and viewer implementation. [Public source scope](https://github.com/datadog-labs/trajectory/blob/54c54ddec94c0bef7e515762cf0e0a14d7fc6fe4/CONTRIBUTING.md)
+
+### What we can adapt
+
+| Published component | What we would use |
+|---|---|
+| OpenCode plugin | Session, prompt, tool, permission, model, and lifecycle mappings |
+| OpenCode bounded queue/state helpers | Queue limits, retries, stable deliveries, loss reporting, bounded retained state |
+| Kilo plugin | Its client-specific mappings, sharing appropriate common helpers |
+| Pi helpers | Session/run identity, lifecycle handling, model information, subagent evidence |
+| Claude/Codex hook manifests | Templates for Parallax-native hooks |
+
+A simple rename is insufficient. The existing code contains Trajectory-specific server addresses, headers, configuration discovery, and process startup. The queue itself expects a Trajectory-home header. We must replace those dependencies with a Parallax-owned transport and receipt protocol. [Inspected queue](https://github.com/datadog-labs/trajectory/blob/54c54ddec94c0bef7e515762cf0e0a14d7fc6fe4/plugin/trajectory-opencode/src/capture-queue.ts)
+
+### What we build ourselves
+
+- The authenticated local collector.
+- Durable storage and synchronization.
+- Event normalization.
+- Missing native-history parsers.
+- Consent and content filtering.
+- Human-time accounting.
+- Recording alignment.
+- Episode markers.
+- The reviewer interface.
+- Installation, updates, and maintenance.
+
+We retain attribution, relevant license/notice files, and a record of which upstream revision each copied file came from. We do not assume that proprietary UI assets or absent source become available because the public repository has an open-source license.
+
+**A release test must run Parallax successfully on a machine where Trajectory has never been installed.**
+
+---
+
+## 11. The overall architecture
+
+```mermaid
+flowchart TD
+    A["Desktop, editor and browser signals"] --> C["Local event journal"]
+    B["Parallax-owned agent adapters"] --> C
+    R["Native recorder"] --> M["Local buffer and project archive"]
+    C --> L["Versioned human-time ledger"]
+    C --> E["Evidence episode index"]
+    M --> E
+    L --> U["Timeline and submission editor"]
+    E --> U
+    U --> P["Previewed submission packet"]
+    P --> S["Server and private media storage"]
+    S --> V["Reviewer decision"]
+    L --> H["Hackatime reconciliation"]
+```
+
+The existing stack remains the foundation:
+
+- Rust tracker and accounting core.
+- Native recording adapters.
+- Axum and PostgreSQL.
+- Existing Astro/React interface.
+- Private object storage for approved media.
+
+We should extend the current code rather than introduce a competing timer, rewrite the frontend, or rebuild already completed account and consent machinery.
+
+The main records are observations, permissions, clock mappings, derived intervals, capture fragments, edit manifests, evidence episodes, immutable submissions, reviewer decisions, and external acceptance records.
+
+**Tracked time, submitted time, accepted time, and externally confirmed time remain separate.**
+
+---
+
+## 12. Hackatime integration stays—but totals need reconciliation
+
+We keep the Kairos-like integration direction.
+
+However, forwarding editor heartbeats is different from importing Parallax’s exact human-time intervals. The audited Hackatime implementation derives duration from capped gaps between heartbeats, which can produce a different result from an interval union. [Hackatime calculation](https://github.com/hackclub/hackatime/blob/f4e27107e9e24bb309fb21d5fea01af8d220f9a6/app/models/concerns/heartbeatable.rb)
+
+The near-term plan is:
+
+- Relay real, authorized observations where appropriate.
+- Keep agent-origin observations distinguishable.
+- Expose Parallax’s own versioned canonical totals.
+- Show the remote result and explain differences.
+- Handle duplicate and partially accepted batches correctly.
+- Avoid fabricated timestamps intended to force a desired total.
+
+Exact interval ingestion would need a documented agreement with the destination.
+
+The program acceptance ledger also needs to reference **exact accepted ranges**, rather than only storing a disconnected aggregate. A reviewer reduction, appeal, or correction must remain tied to a particular submission revision.
+
+---
+
+## 13. What already exists, and what we still need to build
+
+The research found substantial existing work: accounting, privacy identities, consent and evidence packets, reviewer grants, activity views, acceptance records, retention controls, and operations tooling.
+
+But there is an important branch issue.
+
+Fresh checks show PRs #2–#7 merged into a chain of branches. The final integration work is **not all on main**. PR7 targeted the operations branch. That makes branch reconciliation the first implementation task. [PR7](https://github.com/jeremy341/Parallax/pull/7)
+
+The recorded integration and native-build CI runs report success. Those results are useful, but they do not establish that the new recorder works on physical computers or that the system has been accepted by a program. [Integration CI](https://github.com/jeremy341/Parallax/actions/runs/46065796282) · [Native-build CI](https://github.com/jeremy341/Parallax/actions/runs/46064778795)
+
+### Implementation sequence
+
+| Stage | Work | Completion evidence |
+|---|---|---|
+| **W0 — Baseline** | Reconcile the integrated branch and verify the combined product | One reproducible release-candidate commit |
+| **W1 — Policy/schema** | Introduce recording-required submissions, permissions, media/cut manifests, exact review ranges | Old and new packets retain correct semantics |
+| **W2 — Recorder** | Native capture, rolling buffer, project preservation, storage controls | Short and long physical sessions survive expected lifecycle events |
+| **W3 — Better observations** | Scoped browser/editor/test signals and capability reporting | Correct events with optional fields genuinely disabled |
+| **W4 — Accounting** | Apply recording coverage, cuts, overlap, uncertainty, and versioning | Local/server/UI/export totals agree |
+| **W5 — Owned adapters** | Port selected source and implement missing normalization | Works without Trajectory; evidence correctly attributed |
+| **W6 — Submission/review** | Timeline editing, preview, private upload, reviewer range decisions | One independently reviewable recording-backed packet |
+| **W7 — Integration** | Hackatime reconciliation and program-record linkage | Documented destination totals and correction behavior |
+| **W8 — Release validation** | Platforms, low-spec performance, privacy, deletion, restore, costs | Measured release evidence |
+| **W9 — Pilot/adoption** | Real participants, reviewers, and confirmed program records | Externally confirmed acceptance |
+
+Some recorder, sensor, and adapter work can proceed in parallel after the policy contract exists.
+
+---
+
+## 14. Hosting and review costs are real design constraints
+
+Zach’s budget target remains **$500/month at 15,488 monthly active users and 109,759 tracked hours/month**. [Bounty announcement](https://hackclub.slack.com/archives/C01FXNNF6F2/p1795045121671029)
+
+Mandatory recording changes the budget substantially.
+
+For illustration, if every tracked hour were submitted and retained for thirty days:
+
+| Assumption | Approximate retained media | Storage-only comparison |
+|---|---:|---:|
+| 6 frames/minute, average 100 kB/frame | 3.95 TB | $59/month |
+| 6 frames/minute, average 150 kB/frame | 5.93 TB | $89/month |
+| 6 frames/minute, average 200 kB/frame | 7.90 TB | $119/month |
+| Continuous video at 1 Mbit/s | 49.39 TB | $741/month |
+
+These are arithmetic scenarios, not measured encoding results. The storage comparison uses the checked R2 Standard rate of $0.015/GB-month; operations, processing, databases, backups, and other services are additional. [Cloudflare R2 docs](https://developers.cloudflare.com/r2/pricing/?ref=filebase.com\&utm_source=chatgpt.com)
+
+This supports:
+
+- Readable sampled timelapses.
+- Efficient media chunks.
+- Local editing before upload.
+- Explicit retention.
+- Bounded optional AI analysis.
+
+It does **not** support uploading only a couple of highlights and calling the full hour covered. Reviewers may initially inspect highlights, but the approved evidence for all claimed intervals needs to remain available under the policy.
+
+Likewise, one vision-model analysis per minute would mean about **6.6 million image analyses per month** at that workload. Continuous cloud vision should not be required for the timer to operate.
+
+---
+
+## 15. What must be validated before we call this successful
+
+The plan includes deterministic tests, physical-device tests, and a real reviewer pilot.
+
+The most important cases are:
+
+- Five-second and five-minute work sessions.
+- Two-hour sessions that outlive the rolling buffer.
+- Quiet reading and planning.
+- Testing while an agent runs.
+- Unattended agent execution.
+- Relevant tutorials versus unrelated videos.
+- Background music and multiple monitors.
+- Overlapping cuts and already-excluded time.
+- Pause → native client keeps logging → resume → history import.
+- Permission loss, sleep, crashes, disk pressure, and offline operation.
+- Redactions leaking through thumbnails, OCR, summaries, or encoded boundaries.
+- Repeated imports and uploads.
+- Reviewer access expiry and deletion after restore.
+
+For field evaluation, measure timing overcount and undercount, unknown coverage, incorrect exclusions, reviewer effort, appeals, readability, resource use, and willingness to keep using the product.
+
+We must also preserve all eleven bounty requirements, including **public-by-default profile presence**, public corresponding source, passive operation, three operating systems, and usefulness without rewards. Public profiles do not imply public recordings or private activity histories.
+
+The adoption counters remain **1,000 weighted projects** and **10,000 externally accepted hours**, tracked independently until the organizers clarify their relationship. We should not invent a conversion between them. [Projects clarification](https://hackclub.slack.com/archives/C01FXNNF6F2/p1795045523264749) · [Hours clarification](https://hackclub.slack.com/archives/C01FXNNF6F2/p1795045778156379)
+
+---
+
+## 16. What this planning work completed
+
+The consolidated document brings together:
+
+- The seven Parallax specifications and prior architecture report.
+- The complete bounty-thread text reread across three research agents.
+- The preceding vision discussion and closely related proposal threads.
+- Pinned Parallax, Kairos, Hackatime, and Trajectory source findings.
+- Fresh branch and CI status checks.
+- Your required-recording and optional-enrichment decisions.
+- The two-layer capture-the-past design.
+- Exact cut and review accounting.
+- A concrete Trajectory source-ownership plan.
+- Proposed defaults, cost scenarios, validation gates, and implementation order.
+
+This is **a completed plan**, not a claim that the new features have been implemented. No Slack messages were sent, and no repository merge or deployment was performed.
+
+**The first build milestone should be one physical, consented session that goes all the way through the system:** project work is captured and preserved, the participant removes a private interval, the claim recalculates correctly, the preview matches the uploaded evidence, and an independent reviewer can reproduce the remaining time and explain their decision.
+
+That gives us a concrete test of the architecture you want before expanding the sensor list or making the AI interpretation more elaborate.
