@@ -33,14 +33,14 @@ V10 can estimate the quiet gap between two observed inputs in the same continuou
 | --- | --- |
 | Completed agent reply | 20, 40 or 60 seconds, depending on whether existing metadata puts the reply at up to 40, up to 150, or over 150 words. Length raises a ceiling; it does not award time. |
 | T3 Code completed reply without length metadata | 40 seconds |
-| Agent-edited Markdown with a matching editor activity signal | 45 seconds. No file text or length is read. The matching file signal must be within 30 seconds of the first input anchor; a stale pinned tab or a known file switch cannot support the gap. No pointer coordinates are collected. |
+| Agent-edited Markdown with matching active text-pane evidence | 45 seconds. The opt-in VS Code extension has to report the same Markdown pane near both input anchors, with no reported switch or blur between them. WakaTime heartbeats alone, a stale pinned tab, or a rendered preview are not sufficient. |
 | Answered agent question or plan | 60 seconds of possible reasoning between the question and response |
 
 A single evidence item supports at most twice its per-gap cap. Nearby duplicate reply signals share a budget. Gaps over 10 minutes get no automatic estimate. Excess time in a supported gap is shown in Settings as **Reading or thinking to review** and as a timestamped signal in the existing staff review view. The signal respects the review’s date and project filters. It is not a fraud finding, penalty, or accepted-hours decision. Tracking pauses and changes in foreground context break eligibility.
 
 A future user-authorized, local recording may help a reviewer see what was displayed during a flagged interval. It still cannot establish attention on its own. This release does not activate or upload any recording.
 
-File activity is not a full tab-open or tab-close log. A file created by an agent, a background Markdown tab, and an always-open sidebar do not by themselves count. T3 Code supplies a metadata-only completed-reply signal on supported local database layouts; supported Claude provider logs already supply replies. An open panel does not prove which message is visible.
+This is not continuous attention detection or a tab history. See [Active Markdown editor evidence](/docs/privacy/#active-markdown-editor-evidence) for setup. A file created by an agent, a background Markdown tab, and an always-open sidebar do not by themselves count. T3 Code supplies a metadata-only completed-reply signal on supported local database layouts; supported Claude provider logs already supply replies. An open panel does not prove which message is visible.
 
 ### Why we changed the legacy rule
 

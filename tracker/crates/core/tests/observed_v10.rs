@@ -101,24 +101,24 @@ fn edit(at: f64, file: &str) -> Event {
     Event::new(at, Some("app".into()), Kind::AgentEdit { session: "s".into(), path: file.into(), added: 10, removed: 0 })
 }
 
-fn file_activity(at: f64, file: &str) -> Event {
-    Event::new(at, Some("app".into()), Kind::Heartbeat {
-        at, editor: None, language: None, category: None, path: Some(file.into()), write: false, ai_lines: None, human_lines: None,
-    })
+fn pane(at: f64, file: Option<&str>) -> Event {
+    Event::new(at, file.map(|_| "app".into()), Kind::EditorPane { path: file.map(str::to_string) })
 }
 
 #[test]
-fn quiet_markdown_needs_matching_file_activity_and_review_does_not_credit_excess() {
+fn markdown_needs_same_pane_interaction_on_both_sides_and_caps_credit() {
     let mut events = vec![focus(0.0, Class::Editor, "app"), edit(1.0, "docs/installation.md"),
         input_window(60.0, &[4.0]), input_window(120.0, &[100.0])];
     assert_eq!(seconds(&events), 2.0, "creation and an open editor alone are not evidence");
-    events.push(file_activity(8.0, "docs/installation.md"));
+    events.push(pane(5.0, Some("docs/installation.md")));
+    assert_eq!(seconds(&events), 2.0, "one-sided interaction is not evidence");
+    events.push(pane(100.0, Some("docs/installation.md")));
     let (spans, flags) = credit_v10_with_reading_review(&events);
-    assert_eq!(spans.iter().find(|s| s.class == CreditClass::Reading).map(|s| (s.start, s.end)), Some((8.0, 53.0)));
-    assert_eq!(flags, vec![(53.0, 100.0)]);
+    assert_eq!(spans.iter().find(|s| s.class == CreditClass::Reading).map(|s| (s.start, s.end)), Some((5.0, 50.0)));
+    assert_eq!(flags, vec![(50.0, 100.0)]);
     assert_eq!(seconds(&events), 47.0);
-    events.push(file_activity(20.0, "other.rs"));
-    assert_eq!(seconds(&events), 2.0, "known file switch invalidates the estimate");
+    events.push(pane(20.0, None));
+    assert_eq!(seconds(&events), 2.0, "switching panes or losing focus inside the gap invalidates it");
 }
 
 #[test]
@@ -162,18 +162,39 @@ fn a_recorded_answer_corroborates_quiet_thinking_without_scrolling() {
 }
 
 #[test]
-fn pinned_markdown_does_not_credit_later_input_gaps() {
+fn pinned_markdown_does_not_credit_later_gaps_or_a_different_pane() {
     let mut events = vec![
         focus(0.0, Class::Editor, "app"),
         edit(1.0, "docs/guide.md"),
-        file_activity(2.0, "docs/guide.md"),
+        pane(2.0, Some("docs/guide.md")),
+        Event::new(80.0, Some("app".into()), Kind::Heartbeat {
+            at: 80.0, editor: None, language: None, category: None, path: Some("docs/guide.md".into()),
+            write: false, ai_lines: None, human_lines: None,
+        }),
         input_window(120.0, &[80.0]),
         input_window(180.0, &[140.0]),
     ];
-    assert_eq!(seconds(&events), 2.0, "an old file report never renews itself");
+    assert_eq!(seconds(&events), 2.0, "an old pane report and a heartbeat do not renew evidence");
+    events.push(pane(82.0, Some("docs/guide.md")));
+    events.push(pane(140.0, Some("docs/other.md")));
+    assert_eq!(seconds(&events), 2.0, "another pane cannot end this reading gap");
     assert!(credit_v10_with_reading_review(&events).1.is_empty());
-    events.push(file_activity(82.0, "docs/guide.md"));
-    assert_eq!(seconds(&events), 47.0, "a fresh matching report supports a bounded quiet gap");
-    events.push(file_activity(105.0, "src/main.rs"));
-    assert_eq!(seconds(&events), 2.0, "another file report breaks the Markdown inference");
+    events.pop();
+    events.push(pane(140.0, Some("docs/guide.md")));
+    assert_eq!(seconds(&events), 47.0);
+    events.push(Event::new(110.0, None, Kind::Pause { until: 130.0 }));
+    assert_eq!(seconds(&events), 2.0);
+}
+
+#[test]
+fn matching_panes_can_identify_project_when_editor_window_has_no_project() {
+    let mut events = vec![
+        Event::new(0.0, None, Kind::Focus { class: Class::Editor, app: None }),
+        edit(1.0, "docs/guide.md"), pane(5.0, Some("docs/guide.md")), pane(22.0, Some("docs/guide.md")),
+        input_window(60.0, &[4.0, 22.0]),
+    ];
+    let spans = credit_v10(&events);
+    assert!(spans.iter().any(|s| s.class == CreditClass::Reading && s.project.as_deref() == Some("app")));
+    events[0].project = Some("wrong-project".into());
+    assert_eq!(seconds(&events), 2.0, "not when the OS names a different project");
 }

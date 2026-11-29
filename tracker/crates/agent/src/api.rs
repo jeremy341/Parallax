@@ -263,6 +263,8 @@ struct Req<'a> {
 enum Route {
     Status,
     Tab,
+    EditorPane,
+    EditorPaneProbe,
     Pause,
     Resume,
     Tracking,
@@ -355,6 +357,8 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
     let (route, method) = match path {
         "/v1/status" => (Route::Status, "GET"),
         "/v1/browser/tab" => (Route::Tab, "POST"),
+        "/v1/editor/pane" if req.method == "GET" => (Route::EditorPaneProbe, "GET"),
+        "/v1/editor/pane" => (Route::EditorPane, "POST"),
         "/v1/pause" => (Route::Pause, "POST"),
         "/v1/resume" => (Route::Resume, "POST"),
         "/v1/tracking" => (Route::Tracking, "POST"),
@@ -363,7 +367,7 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
         "/shadow/v1/users/current/heartbeats" | "/shadow/v1/users/current/heartbeats.bulk" => (Route::Shadow, "POST"),
         _ => return Err(fail(404, "not found")),
     };
-    if ctx.local_only && (req.origin.is_some() || !matches!(route, Route::Status | Route::Pause | Route::Resume | Route::Tracking)) {
+    if ctx.local_only && (req.origin.is_some() || !matches!(route, Route::Status | Route::Pause | Route::Resume | Route::Tracking | Route::EditorPane | Route::EditorPaneProbe)) {
         return Err(Resp::error(404, "not found in local mode"));
     }
     if req.method == "OPTIONS" {
@@ -378,6 +382,9 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
         return Err(resp);
     }
     match route {
+        Route::EditorPane | Route::EditorPaneProbe if req.origin.is_some() || req.client != Some("vscode") => {
+            return Err(fail(403, "this call is for the local VS Code extension"));
+        }
         Route::Tab if ext.is_none() => return Err(fail(403, "extension origin required")),
         Route::Pause | Route::Resume | Route::Tracking if req.origin.is_some() || req.client != Some("cli") => {
             return Err(fail(403, "this call is for the parallax CLI"));
@@ -418,6 +425,8 @@ fn dispatch(ctx: &Ctx, req: &Req, route: Route, body: &[u8]) -> Resp {
         Route::Preflight => Resp { status: 204, body: String::new(), cors: None, allow: None },
         Route::Status => status(ctx, req.origin.and_then(extension_origin).is_some()),
         Route::Tab => tab(ctx, body),
+        Route::EditorPaneProbe => Resp::json(200, &serde_json::json!({"pane_protocol": 1, "enabled": pane_enabled(ctx)})),
+        Route::EditorPane => editor_pane(ctx, body),
         Route::Pause => pause(ctx, body),
         Route::Resume => resume(ctx, body),
         Route::Tracking => set_tracking(ctx, body),
@@ -598,6 +607,46 @@ fn set_tracking(ctx: &Ctx, body: &[u8]) -> Resp {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PaneReq {
+    path: Option<String>,
+}
+
+fn pane_enabled(ctx: &Ctx) -> bool {
+    ctx.status.read().is_ok_and(|s| !s.tracking_off && s.paused_until.is_none())
+}
+
+fn editor_pane(ctx: &Ctx, body: &[u8]) -> Resp {
+    use parallax_core::event::{Event, Kind, MAX_PATH_LEN};
+    use std::path::Path;
+    if !pane_enabled(ctx) { return Resp::json(200, &serde_json::json!({})); }
+    let req: PaneReq = match parse(body) {
+        Ok(req) => req,
+        Err(_) => return Resp::error(400, "expected only a Markdown path or null"),
+    };
+    let markdown = |p: &Path| {
+        let name = p.file_name().and_then(|x| x.to_str()).unwrap_or_default().to_ascii_lowercase();
+        name == "readme" || name.rsplit_once('.').is_some_and(|(_, ext)| matches!(ext, "md" | "mdx" | "markdown"))
+    };
+    let found = req.path.as_deref().and_then(|raw| {
+        let original = Path::new(raw);
+        if raw.len() > MAX_PATH_LEN * 4 || !original.is_absolute() || !markdown(original) || ctx.excluded.covers(original) {
+            return None;
+        }
+        let real = original.canonicalize().ok()?;
+        if !real.is_file() || !markdown(&real) || ctx.excluded.covers(&real) { return None; }
+        let project = project_of(&real)?;
+        let relative = real.strip_prefix(&project.root).ok()?.to_str()?.replace('\\', "/");
+        (!relative.is_empty() && relative.len() <= MAX_PATH_LEN).then_some((project.id, relative))
+    });
+    let (project, path) = found.map_or((None, None), |(p, path)| (Some(p), Some(path)));
+    if ctx.msgs.send(Msg::Event(Event::new(now(), project, Kind::EditorPane { path }))).is_err() {
+        return Resp::error(503, "recorder is not running");
+    }
+    Resp::json(200, &serde_json::json!({}))
+}
+
 /// Answered even while tracking is paused and the recorder drops them: a plugin keeps heartbeats it got no
 /// answer for and sends them again later. Relayed ones are passed on, and wakatime-cli just ran, so the shadow
 /// runs too.
@@ -721,6 +770,62 @@ mod tests {
 
     fn post<'a>(path: &'a str, origin: Option<&'a str>, client: Option<&'a str>) -> Req<'a> {
         Req { origin, client, content_type: Some("application/json"), ..req("POST", path) }
+    }
+
+    #[test]
+    fn editor_pane_is_native_only_and_records_only_project_relative_markdown() {
+        let (ctx, rx) = ctx();
+        let route = "/v1/editor/pane";
+        assert_eq!(handle(&ctx, &post(route, None, None), b"{}").status, 403);
+        assert_eq!(handle(&ctx, &post(route, Some("chrome-extension://other"), Some("vscode")), b"{}").status, 403);
+        let probe = Req { client: Some("vscode"), ..req("GET", route) };
+        assert_eq!(json_of(&handle(&ctx, &probe, b""))["pane_protocol"], 1);
+        assert_eq!(handle(&ctx, &post(route, None, Some("vscode")), br#"{"path":null,"text":"private"}"#).status, 400);
+        assert!(rx.try_recv().is_err());
+
+        let tmp = std::env::temp_dir().join(format!("parallax-pane-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".git")).unwrap();
+        let path = tmp.join("sample.md");
+        std::fs::write(&path, "secret text").unwrap();
+        let body = serde_json::json!({"path": path}).to_string();
+        let native = post(route, None, Some("vscode"));
+        assert_eq!(handle(&ctx, &native, body.as_bytes()).status, 200);
+        let Msg::Event(event) = rx.try_recv().unwrap() else { panic!("expected pane event") };
+        assert!(event.project.is_some());
+        assert_eq!(event.kind, parallax_core::event::Kind::EditorPane { path: Some("sample.md".into()) });
+        let retained = serde_json::to_string(&event).unwrap();
+        assert!(!retained.contains("secret text") && !retained.contains(&path.to_string_lossy().to_string()));
+        assert_eq!(handle(&ctx, &native, br#"{"path":null}"#).status, 200);
+        let Msg::Event(clear) = rx.try_recv().unwrap() else { panic!("expected clear event") };
+        assert!(clear.project.is_none());
+        assert_eq!(clear.kind, parallax_core::event::Kind::EditorPane { path: None });
+        std::fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    #[test]
+    fn markdown_pane_honors_exclusions_and_pause_before_retaining_a_path() {
+        let dir = std::env::temp_dir().join(format!("parallax-pane-excluded-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let secret = dir.join("secret");
+        std::fs::create_dir_all(secret.join(".git")).unwrap();
+        let file = secret.join("excluded.md");
+        std::fs::write(&file, "private").unwrap();
+        parallax_core::exclude::add(&dir, &secret).unwrap();
+        let (ctx, rx) = ctx_with(PORT, Arc::new(Excluded::new(dir.clone())));
+        let route = "/v1/editor/pane";
+        let request = post(route, None, Some("vscode"));
+        let body = serde_json::json!({"path": file}).to_string();
+        assert_eq!(handle(&ctx, &request, body.as_bytes()).status, 200);
+        let Msg::Event(clear) = rx.try_recv().unwrap() else { panic!("expected anonymous clear") };
+        assert!(clear.project.is_none());
+        assert_eq!(clear.kind, Kind::EditorPane { path: None });
+        status::set(&ctx.status, |s| s.paused_until = Some(now() + 60.0));
+        let probe = Req { client: Some("vscode"), ..req("GET", route) };
+        assert_eq!(json_of(&handle(&ctx, &probe, b""))["enabled"], false);
+        assert_eq!(handle(&ctx, &request, body.as_bytes()).status, 200);
+        assert!(rx.try_recv().is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

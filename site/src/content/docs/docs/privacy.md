@@ -35,6 +35,12 @@ This switch is **off by default**. To opt in, open the Parallax browser extensio
 
 On supported documentation sites, the extension labels the active tab as `docs`. It does not send the URL, hostname, title, or page contents. A docs label does not award time by itself: V10 still needs observed input and project association. Localhost testing is separate. This option is not screen recording or general browsing telemetry.
 
+## Active Markdown editor evidence
+
+This is off by default. For a tracker build that includes the pane endpoint, install the [Parallax Active Editor VS Code extension](https://github.com/jeremy341/Parallax/tree/feat/observed-time-evidence-v10/tracker/vscode-extension) from source and enable **Parallax Active Editor: Enabled**. This is not a Marketplace release.
+
+The extension reports only keyboard- or mouse-caused selection changes in the active local Markdown text editor, plus an anonymous clear on a pane switch or window blur. The request goes to the local tracker. It never includes selections, file text, mouse coordinates, keystrokes, other filenames, or a browser URL. The tracker applies exclusions and keeps only the project-relative Markdown path and the event time, which can sync as ordinary tracking metadata if the device is linked. Pinned tabs, other panes, rendered previews, remote files, and editor windows without this integration do not provide Markdown reading evidence. VS Code does not expose reliable focus for every sidebar widget; these signals support a capped estimate and do not prove attention.
+
 ## Keeping a folder out
 
 [`parallax exclude`](/docs/exclude-and-pause/) leaves a folder out from then on. What was recorded before stays.

@@ -83,7 +83,7 @@ impl CreditClass {
 
 /// Bump it whenever the live rule (`Rule::CURRENT`), `agent_turns` or the server's span and day building would store something different (a test
 /// pins the output): a server rebuilds every user stored under an older revision when it starts.
-pub const REVISION: i32 = 12;
+pub const REVISION: i32 = 13;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rule {
@@ -362,8 +362,8 @@ pub fn credit_v10_with_project_reading_review(events: &[Event]) -> (Vec<Credit>,
 const READING_GAP_CAP_SECS: f64 = 60.0;
 const READING_GAP_HORIZON_SECS: f64 = 600.0;
 const DOCUMENT_RECENCY_SECS: f64 = 600.0;
-// A still-open tab is not fresh evidence for a later gap.
-const MARKDOWN_ANCHOR_SECS: f64 = 30.0;
+// Input masks round to seconds and pane reports arrive over loopback.
+const PANE_ANCHOR_TOLERANCE_SECS: f64 = 3.0;
 
 fn markdown_path(path: &str) -> Option<String> {
     let key = path.replace('\\', "/");
@@ -387,6 +387,34 @@ fn reading_cap(words: usize) -> f64 {
     }
 }
 
+struct PaneMark<'a> {
+    at: f64,
+    project: Option<&'a str>,
+    path: Option<String>,
+    evidence: Option<ReadingEvidence>,
+}
+
+fn pane_reading<'a>(
+    panes: &[PaneMark<'a>], expected_project: Option<&str>, start: f64, end: f64,
+) -> Option<(&'a str, ReadingEvidence)> {
+    if end - start <= 2.0 * PANE_ANCHOR_TOLERANCE_SECS { return None; }
+    let near = PANE_ANCHOR_TOLERANCE_SECS;
+    let first = panes.partition_point(|p| p.at <= start + near).checked_sub(1)?;
+    let left = &panes[first];
+    let path = left.path.as_deref()?;
+    let evidence = left.evidence?;
+    let project = left.project?;
+    if expected_project.is_some_and(|expected| expected != project) || left.at < start - near {
+        return None;
+    }
+    let mut confirmed = false;
+    for p in panes.iter().skip(first + 1).take_while(|p| p.at <= end + near) {
+        if p.project != Some(project) || p.path.as_deref() != Some(path) { return None; }
+        confirmed |= p.at >= end - near;
+    }
+    confirmed.then_some((project, evidence))
+}
+
 fn bounded_reading_v10(
     events: &[&Event],
     focus: &[(f64, Class, Option<&str>)],
@@ -398,12 +426,20 @@ fn bounded_reading_v10(
     }
     let mut replies: HashMap<&str, Vec<ReadingEvidence>> = HashMap::new();
     let mut decisions: HashMap<&str, Vec<(ReadingEvidence, f64)>> = HashMap::new();
-    let mut documents: HashMap<&str, Vec<ReadingEvidence>> = HashMap::new();
-    let mut editor_activity: HashMap<&str, Vec<f64>> = HashMap::new();
+    let mut panes = Vec::new();
     let mut edits: HashMap<(&str, String), ReadingEvidence> = HashMap::new();
     let mut starts: HashMap<&str, Vec<f64>> = HashMap::new();
     for (id, e) in events.iter().enumerate() {
-        let Some(project) = e.project.as_deref() else { continue };
+        let project = e.project.as_deref();
+        if let Kind::EditorPane { path } = &e.kind {
+            let path = path.as_deref().and_then(markdown_path);
+            let edit = project.zip(path.as_ref()).and_then(|(project, path)| edits.get(&(project, path.clone())))
+                .filter(|edit| e.ts >= edit.at && e.ts - edit.at <= DOCUMENT_RECENCY_SECS)
+                .map(|edit| ReadingEvidence { at: e.ts, ..*edit });
+            panes.push(PaneMark { at: e.ts, project, path, evidence: edit });
+            continue;
+        }
+        let Some(project) = project else { continue };
         match &e.kind {
             Kind::ReplyDone { reply_words, .. } if *reply_words > 0 => {
                 replies.entry(project).or_default().push(ReadingEvidence { id, at: e.ts, cap: reading_cap(*reply_words) });
@@ -418,17 +454,6 @@ fn bounded_reading_v10(
             Kind::AgentEdit { path, .. } => {
                 if let Some(path) = markdown_path(path) {
                     edits.insert((project, path), ReadingEvidence { id, at: e.ts, cap: 45.0 });
-                }
-            }
-            Kind::Heartbeat { at, path: Some(path), write, ai_lines, .. }
-                if (e.ts - *at).abs() <= HEARTBEAT_LAG_SECS && !ai_lines.is_some_and(|n| n > 0) =>
-            {
-                editor_activity.entry(project).or_default().push(*at);
-                if *write { continue; }
-                if let Some(edit) = markdown_path(path).and_then(|key| edits.get(&(project, key))) {
-                    if *at >= edit.at && *at - edit.at <= DOCUMENT_RECENCY_SECS {
-                        documents.entry(project).or_default().push(ReadingEvidence { at: *at, ..*edit });
-                    }
                 }
             }
             _ => {}
@@ -446,13 +471,6 @@ fn bounded_reading_v10(
             }
         }
     }
-    // Heartbeats can arrive buffered and carry a separate observed time.
-    for times in editor_activity.values_mut() {
-        times.sort_by(f64::total_cmp);
-    }
-    for items in documents.values_mut() {
-        items.sort_by(|a, b| a.at.total_cmp(&b.at));
-    }
     let mut budgets: HashMap<usize, f64> = HashMap::new();
     let (mut credited, mut review) = (Vec::new(), Vec::new());
     for pair in input.windows(2) {
@@ -462,46 +480,37 @@ fn bounded_reading_v10(
         }
         // Require both input anchors in one continuous, project-linked foreground window.
         let Some(i) = focus.partition_point(|f| f.0 < start).checked_sub(1) else { continue };
-        let (entered, class, Some(project)) = focus[i] else { continue };
+        let (entered, class, focus_project) = focus[i];
         if focus.get(i + 1).is_some_and(|f| f.0 <= end)
             || pauses.get(pauses.partition_point(|p| p.1 <= (start - 1.0).max(left)))
                 .is_some_and(|p| p.0 < (end + 1.0).min(right))
         {
             continue;
         }
-        let reply_surface = matches!(class, Class::AgentApp | Class::AgentTerminal | Class::WebAgent);
-        let items = if reply_surface { replies.get(project) } else if class == Class::Editor { documents.get(project) } else { None };
-        // Use evidence that preceded the second anchor. A recorded answer can corroborate
-        // quiet reasoning about an agent question without measuring what the person thought.
-        let plausible = |item: ReadingEvidence| {
-            item.at >= entered && start - item.at <= DOCUMENT_RECENCY_SECS
-                && item.at <= start + READING_GAP_HORIZON_SECS
-        };
-        let decision = if reply_surface {
-            decisions.get(project).and_then(|xs| {
+        let selection = if class == Class::Editor {
+            // An editor can identify the project even when the OS window title cannot.
+            pane_reading(&panes, focus_project, start, end).filter(|(_, item)| item.at >= entered)
+        } else if matches!(class, Class::AgentApp | Class::AgentTerminal | Class::WebAgent) {
+            let Some(project) = focus_project else { continue };
+            // Use evidence that preceded the second anchor. A recorded answer can corroborate
+            // quiet reasoning about an agent question without measuring thoughts.
+            let plausible = |item: ReadingEvidence| {
+                item.at >= entered && start - item.at <= DOCUMENT_RECENCY_SECS
+                    && item.at <= start + READING_GAP_HORIZON_SECS
+            };
+            let decision = decisions.get(project).and_then(|xs| {
                 let i = xs.partition_point(|&(_, answered)| answered < end - 2.0);
                 xs.get(i).filter(|(item, answered)| *answered <= end + 2.0 && item.at < end)
                     .map(|(item, _)| *item).filter(|&item| plausible(item))
-            })
-        } else { None };
-        let recent = items.and_then(|xs| xs.partition_point(|e| e.at < end).checked_sub(1).map(|j| xs[j]))
-            .filter(|&item| plausible(item));
-        let item = match (decision, recent) {
-            (Some(decision), _) => decision,
-            (None, Some(item)) if !reply_surface || !starts.get(project)
+            });
+            let recent = replies.get(project)
+                .and_then(|xs| xs.partition_point(|e| e.at < end).checked_sub(1).map(|j| xs[j]))
+                .filter(|&item| plausible(item));
+            decision.or_else(|| recent.filter(|item| !starts.get(project)
                 .and_then(|xs| xs.get(xs.partition_point(|&t| t <= item.at)))
-                .is_some_and(|&t| t < end) => item,
-            _ => continue,
-        };
-        // An old heartbeat can't support a new quiet gap, even if the tab stayed open.
-        // Require a fresh editor report near the initial input, not pointer coordinates.
-        if !reply_surface && ((item.at - start).abs() > MARKDOWN_ANCHOR_SECS
-            || editor_activity.get(project)
-                .and_then(|xs| xs.get(xs.partition_point(|&at| at <= item.at)))
-                .is_some_and(|&at| at <= end))
-        {
-            continue;
-        }
+                .is_some_and(|&t| t < end))).map(|item| (project, item))
+        } else { None };
+        let Some((project, item)) = selection else { continue };
         let lo = start.max(item.at);
         let remaining = budgets.entry(item.id).or_insert(item.cap * 2.0);
         let hi = if end - start <= READING_GAP_HORIZON_SECS {
