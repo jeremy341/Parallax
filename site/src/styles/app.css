@@ -1,4 +1,8 @@
 /* The site's one stylesheet: Tailwind, the design tokens, and the few things utilities can't express. */
+/* Layer order is set here, first, so it is the same in dev and in the production build. The homepage also pulls in
+   Starlight component styles; without this, whichever stylesheet loads first decides whether Starlight's body
+   reset (pure black background, its own font stack) beats the site's own base styles. Starlight ranks lowest. */
+@layer starlight, theme, base, components, utilities;
 @import "@fontsource-variable/plus-jakarta-sans/wght.css";
 @import "@fontsource/geist-mono/400.css";
 @import "tailwindcss";
