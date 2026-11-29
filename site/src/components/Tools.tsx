@@ -10,21 +10,27 @@ const rows = [
 // Two rows drifting in opposite directions. Under reduced motion they stand still and wrap.
 export default function Tools() {
   return (
-    <section id="tools" className={`${band} !py-[clamp(112px,10vw,152px)] overflow-hidden bg-coal`}>
+    <section id="tools" className={`${band} group/tools !py-[clamp(112px,10vw,152px)] overflow-hidden bg-coal`}>
       <Wave edge="top" fill="var(--black)" />
       <div className={`${wrap} ${head} !mb-10`}>
         <h2 className={h2}>Reads the agents you already use</h2>
         <p className={lead}>The code has a log reader for each of these. Not every one has been tried with this build.</p>
+        <label className="mt-5 inline-flex cursor-pointer items-center gap-2 text-sm text-dim motion-reduce:hidden">
+          <input type="checkbox" className="size-4 accent-cyan" />
+          Pause carousel
+        </label>
       </div>
       {rows.map((row, r) => (
-        <div key={row[0]} className={`mt-3.5 flex w-max animate-slide hover:[animation-play-state:paused] motion-reduce:w-auto motion-reduce:animate-none motion-reduce:justify-center motion-reduce:px-5 ${r === 1 ? "[animation-direction:reverse]" : ""}`}>
-          {[0, 1, 2].map((copy) => (
-            <ul key={copy} aria-hidden={copy > 0 || undefined} className={`flex gap-3.5 pr-3.5 motion-reduce:flex-wrap motion-reduce:justify-center motion-reduce:p-0 ${copy > 0 ? "motion-reduce:hidden" : ""}`}>
-              {row.map((tool) => (
-                <li key={tool} className="rounded-sm bg-card px-[22px] py-3.5 text-[17px] font-semibold whitespace-nowrap shadow-[inset_0_0_0_1px_var(--line)]">{tool}</li>
-              ))}
-            </ul>
-          ))}
+        <div key={row[0]} className="tools-carousel mt-3.5">
+          <div className={`tools-track animate-slide group-has-checked/tools:[animation-play-state:paused] ${r === 1 ? "[animation-direction:reverse]" : ""}`}>
+            {[0, 1, 2].map((copy) => (
+              <ul key={copy} aria-hidden={copy > 0 || undefined} className="tools-list">
+                {row.map((tool) => (
+                  <li key={tool} className="rounded-sm bg-card px-[22px] py-3.5 text-[17px] font-semibold whitespace-nowrap shadow-[inset_0_0_0_1px_var(--line)]">{tool}</li>
+                ))}
+              </ul>
+            ))}
+          </div>
         </div>
       ))}
       <Wave fill="var(--black)" />
