@@ -51,7 +51,9 @@ pub fn subtract(base: &[SourceRange], cuts: &[SourceRange]) -> Vec<SourceRange> 
     let mut out = Vec::new();
     for range in base {
         let mut pos = range.start_ms;
-        for cut in cuts.iter().filter(|c| c.end_ms > pos && c.start_ms < range.end_ms) {
+        for cut in &cuts {
+            if cut.end_ms <= pos { continue; }
+            if cut.start_ms >= range.end_ms { break; }
             if cut.start_ms > pos {
                 out.push(SourceRange { start_ms: pos, end_ms: cut.start_ms.min(range.end_ms) });
             }

@@ -332,7 +332,10 @@ pub fn credit_v10(events: &[Event]) -> Vec<Credit> {
         }
     }
     let seconds = union(seconds);
-    let observed = presence_credits(&focus, &seconds, class_v10);
+    let observed: Vec<Credit> = presence_credits(&focus, &seconds, class_v10)
+        .into_iter()
+        .filter(|c| c.class != CreditClass::Docs || c.project.is_some())
+        .collect();
     without(resolve(vec![observed]), &pause_windows_v10(&ev))
 }
 
