@@ -20,6 +20,7 @@ The tracker reads each agent's own log files. These have a reader in `tracker/cr
 | Roo Code | No |
 | Kilo (extension and CLI) | No |
 | Pi | Yes |
+| Oh My Pi (`omp`) | Partial: compatible top-level tool results |
 | Hermes Agent | Yes |
 | Amp | Yes |
 | Junie | Yes |
@@ -28,7 +29,9 @@ The tracker reads each agent's own log files. These have a reader in `tracker/cr
 
 The "Yes" and "No" answers come from the code: a reader that turns the agent's file changes into edit events is "Yes". They have not been checked against a live log from every agent. Junie's reader was checked against a sample log, which records the path of each changed file. Warp's table keeps only the prompts, and its conversation record counts changed files without naming them. The Command Code reader reads prompts only, because the sample it was built from has no assistant or tool records to check.
 
-There is also a file for T3 Code that helps tell which messages came from a person.
+[Oh My Pi](https://github.com/can1357/oh-my-pi/blob/main/docs/session.md) has its own harness identity. The reader uses local JSONL under `~/.omp/agent/sessions` or the Linux XDG sessions directory. To point Parallax at a custom store, set `PARALLAX_OMP_SESSION_DIR` to the sessions directory in the tracker’s environment. It projects prompts, replies, and recognized tool results into the same metadata as Pi. It does not read nested subagent journals, archived sessions, or remote stores.
+
+The tracker recognizes T3 Code’s desktop window and uses its local V2 database to resolve matching projects and distinguish directly entered Claude prompts. It can also emit a content-free marker when a completed assistant reply is available in a local T3 project. This complements provider logs rather than duplicating agent runtime. Missing, remote-only, or unsupported databases do not provide these signals.
 
 "Agent edits traced" means the agent's log says which files it changed, so the tracker can separate the agent's edits from yours.
 

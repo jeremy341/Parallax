@@ -49,7 +49,7 @@ fn parse(args: &[String], allow_json: bool) -> Result<Opts> {
             "--spans" if allow_json => o.spans = true,
             "--rule" if allow_json => {
                 let v = inline.or_else(|| it.next().cloned()).context("--rule needs a value")?;
-                o.rule = Rule::parse(&v).context("--rule must be v1, v3, v4, v5, v6, v7, v8 or v9")?;
+                o.rule = Rule::parse(&v).context("--rule must be v1, v3, v4, v5, v6, v7, v8, v9 or v10")?;
             }
             "--tune" if allow_json => {
                 let v = inline.or_else(|| it.next().cloned()).context("--tune needs key=value")?;
@@ -60,7 +60,7 @@ fn parse(args: &[String], allow_json: bool) -> Result<Opts> {
                 let v = inline.or_else(|| it.next().cloned()).context("--date needs a value")?;
                 o.date = Some(NaiveDate::parse_from_str(&v, "%Y-%m-%d").context("--date must be YYYY-MM-DD")?);
             }
-            other => bail!("unknown argument {other:?}\nusage: parallax report [--date YYYY-MM-DD] [--rule v1|v3|v4|v5|v6|v7|v8|v9] [--json [--spans [--tune KEY=VALUE]...]] | parallax verify [--date YYYY-MM-DD]"),
+            other => bail!("unknown argument {other:?}\nusage: parallax report [--date YYYY-MM-DD] [--rule v1|v3|v4|v5|v6|v7|v8|v9|v10] [--json [--spans [--tune KEY=VALUE]...]] | parallax verify [--date YYYY-MM-DD]"),
         }
     }
     if tuned && !(o.spans && matches!(o.rule, Rule::V6 | Rule::V7 | Rule::V8 | Rule::V9)) {
@@ -71,6 +71,7 @@ fn parse(args: &[String], allow_json: bool) -> Result<Opts> {
 
 #[derive(Serialize, Default, Clone, Copy)]
 struct ClassSecs {
+    interaction: f64,
     typing: f64,
     reading_thinking: f64,
     editing: f64,
@@ -85,6 +86,7 @@ struct ClassSecs {
 impl ClassSecs {
     fn add(&mut self, class: CreditClass, secs: f64) {
         match class {
+            CreditClass::Interaction => self.interaction += secs,
             CreditClass::Typing => self.typing += secs,
             CreditClass::Reading => self.reading_thinking += secs,
             CreditClass::Editing => self.editing += secs,
@@ -130,7 +132,8 @@ fn summarize(date: String, events: &[Event], rule: Rule) -> Summary {
         .into_iter()
         .map(|(project, by_class)| ProjectSecs {
             project,
-            active_secs: by_class.typing
+            active_secs: by_class.interaction
+                + by_class.typing
                 + by_class.reading_thinking
                 + by_class.editing
                 + by_class.terminal
@@ -207,7 +210,8 @@ pub fn report(args: &[String]) -> Result<()> {
         return Ok(());
     }
     println!("Parallax report for {} (rule {})", s.date, s.rule);
-    println!("Human active time  {}", dur(s.active_secs));
+    println!("Observed/rule time {}", dur(s.active_secs));
+    println!("  interaction      {}", dur(s.by_class.interaction));
     println!("  typing           {}", dur(s.by_class.typing));
     println!("  reading/thinking {}", dur(s.by_class.reading_thinking));
     println!("  editing          {}", dur(s.by_class.editing));
@@ -223,14 +227,15 @@ pub fn report(args: &[String]) -> Result<()> {
     println!("Agent runtime      {}", dur(s.agent_runtime_secs));
     println!("\nBy project (hours)");
     println!(
-        "  {:>6} {:>6} {:>7} {:>7} {:>8} {:>7} {:>5} {:>9} {:>8} {:>5}  project",
-        "total", "typing", "reading", "editing", "terminal", "testing", "docs", "web_agent", "bridging", "trips"
+        "  {:>6} {:>6} {:>6} {:>7} {:>7} {:>8} {:>7} {:>5} {:>9} {:>8} {:>5}  project",
+        "total", "input", "typing", "reading", "editing", "terminal", "testing", "docs", "web_agent", "bridging", "trips"
     );
     for p in &s.by_project {
         let c = &p.by_class;
         println!(
-            "  {:>6} {:>6} {:>7} {:>7} {:>8} {:>7} {:>5} {:>9} {:>8} {:>5}  {}",
+            "  {:>6} {:>6} {:>6} {:>7} {:>7} {:>8} {:>7} {:>5} {:>9} {:>8} {:>5}  {}",
             hours(p.active_secs),
+            hours(c.interaction),
             hours(c.typing),
             hours(c.reading_thinking),
             hours(c.editing),
@@ -307,8 +312,9 @@ mod tests {
         assert!(parse(&args(&["--tune", "think_secs=x", "--spans", "--rule", "v6"]), true).is_err());
         assert!(parse(&args(&["--tune", "type_wpm=0", "--spans", "--rule", "v6"]), true).is_err());
         assert!(parse(&args(&["--tune", "think_secs=90", "--rule", "v6"]), true).is_err());
-        assert_eq!(parse(&args(&["--tune", "think_secs=90", "--spans"]), true).unwrap().tune.think_secs, 90.0, "v7 is the default rule");
-        let o = parse(&args(&["--tune", "answer_window_secs=900", "--tune", "read_expiry_secs=3600", "--spans"]), true).unwrap();
+        assert!(parse(&args(&["--tune", "think_secs=90", "--spans"]), true).is_err(), "V10 has no unobserved speed knobs");
+        assert_eq!(parse(&args(&["--tune", "think_secs=90", "--spans", "--rule", "v9"]), true).unwrap().tune.think_secs, 90.0);
+        let o = parse(&args(&["--tune", "answer_window_secs=900", "--tune", "read_expiry_secs=3600", "--spans", "--rule", "v9"]), true).unwrap();
         assert_eq!((o.tune.answer_window_secs, o.tune.read_expiry_secs), (900.0, 3600.0));
         assert!(parse(&args(&["--tune", "think_secs=90", "--spans", "--rule", "v5"]), true).is_err());
         assert!(parse(&args(&["--tune", "think_secs=90"]), false).is_err());

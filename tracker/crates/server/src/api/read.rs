@@ -26,7 +26,7 @@ const HEARTBEAT_TIMEOUT: f64 = 120.0;
 const MAX_TIME: f64 = 253_402_300_799.0;
 const DAY: f64 = 86_400.0;
 // The order credit uses when it carves overlapping devices, so per-class seconds add up to the total.
-const CLASS_ORDER: &[&str] = &["typing", "editing", "terminal", "testing", "reading", "bridge", "trip"];
+const CLASS_ORDER: &[&str] = &["interaction", "editing", "terminal", "testing", "docs", "typing", "reading", "bridge", "trip"];
 
 pub fn router() -> Router<St> {
     Router::new()
@@ -203,14 +203,15 @@ fn trust_json(trust: &str) -> Value {
 pub fn category(class: &str) -> &'static str {
     match class {
         // Bridging time and trips sit almost all between prompts and replies.
-        "typing" | "reading" | "bridge" | "trip" => "ai coding",
+        "interaction" | "typing" | "reading" | "bridge" | "trip" => "ai coding",
+        "docs" => "researching",
         "terminal" | "editing" => "coding",
         "testing" => "running tests",
         _ => "coding",
     }
 }
 
-// `researching` stays for Hackatime clients that filter by it, though no class maps to it.
+// Documentation work maps to researching when it has supported, project-associated evidence.
 const CATEGORIES: &[&str] = &["ai coding", "coding", "running tests", "researching"];
 
 /// Ruby's `Time.zone.parse` for UTC, limited to ISO 8601 dates and times (offsets and `Z` honoured).
@@ -832,7 +833,7 @@ mod tests {
 
     #[test]
     fn classes_map_to_categories() {
-        for (c, cat) in [("typing", "ai coding"), ("reading", "ai coding"), ("editing", "coding"), ("terminal", "coding"), ("testing", "running tests"), ("bridge", "ai coding"), ("trip", "ai coding")] {
+        for (c, cat) in [("interaction", "ai coding"), ("docs", "researching"), ("typing", "ai coding"), ("reading", "ai coding"), ("editing", "coding"), ("terminal", "coding"), ("testing", "running tests"), ("bridge", "ai coding"), ("trip", "ai coding")] {
             assert_eq!(category(c), cat);
         }
     }

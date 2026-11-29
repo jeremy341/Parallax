@@ -21,6 +21,9 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (14, "project_archive", include_str!("../migrations/0014_project_archive.sql")),
     (15, "private_repo_url", include_str!("../migrations/0015_private_repo_url.sql")),
     (16, "hide_projects", include_str!("../migrations/0016_hide_projects.sql")),
+    (17, "reading_review_gaps", include_str!("../migrations/0017_reading_review_gaps.sql")),
+    (18, "markdown_reading", include_str!("../migrations/0018_markdown_reading.sql")),
+    (19, "v10_prospective_cutover", include_str!("../migrations/0019_v10_prospective_cutover.sql")),
 ];
 const MIGRATION_LOCK: i64 = 0x6b61_6972_6f73;
 

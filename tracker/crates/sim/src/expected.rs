@@ -8,7 +8,7 @@ use chrono_tz::Tz;
 use parallax_core::credit::Rule;
 use parallax_core::event::Event;
 
-const PRIORITY: &[&str] = &["typing", "editing", "terminal", "testing", "reading", "bridge", "trip"];
+const PRIORITY: &[&str] = &["interaction", "editing", "terminal", "testing", "docs", "typing", "reading", "bridge", "trip"];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Piece {

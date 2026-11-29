@@ -50,6 +50,75 @@ pub fn titled_folder<'a>(title: &str, projects: &'a [(String, PathBuf)]) -> Opti
     found
 }
 
+
+const READING_OFFERS: &str = "
+    SELECT m.message_id,
+           (julianday(m.updated_at) - 2440587.5) * 86400.0,
+           p.workspace_root
+    FROM (
+        SELECT message_id, thread_id, role, streaming, updated_at
+        FROM orchestration_v2_projection_messages ORDER BY rowid DESC LIMIT 512
+    ) m
+    JOIN orchestration_v2_projection_threads t ON t.thread_id = m.thread_id
+    JOIN projection_projects p ON p.project_id = t.project_id
+    WHERE m.role = 'assistant' AND m.streaming = 0
+      AND t.deleted_at IS NULL AND p.deleted_at IS NULL
+    ORDER BY m.updated_at, m.message_id";
+
+const READING_OFFER_WINDOW: f64 = 300.0;
+
+/// V2 desktop reply visibility. Provider logs still own prompt/run metrics. This
+/// source projects only a completed-reply marker and project folder, never text.
+pub struct ReadingOffers {
+    dbs: Vec<PathBuf>,
+    since: f64,
+    seen: std::collections::HashMap<String, f64>,
+}
+
+fn unix_now() -> f64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64()
+}
+
+impl ReadingOffers {
+    pub fn new(dbs: Vec<PathBuf>) -> Self {
+        Self { dbs, since: unix_now(), seen: Default::default() }
+    }
+
+    fn recent(&mut self, now: f64) -> Vec<super::Found> {
+        let since = self.since.max(now - READING_OFFER_WINDOW);
+        self.seen.retain(|_, at| *at >= since);
+        let mut out = Vec::new();
+        for db in &self.dbs {
+            let Ok(conn) = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX) else { continue };
+            if conn.busy_timeout(Duration::from_millis(250)).is_err() { continue; }
+            let Ok(mut query) = conn.prepare(READING_OFFERS) else { continue };
+            let Ok(rows) = query.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?, r.get::<_, String>(2)?))) else { continue };
+            for (id, at, folder) in rows.flatten() {
+                let id = blake3::hash(id.as_bytes()).to_hex().to_string();
+                if at < since || at > now || folder.is_empty() || self.seen.contains_key(&id) { continue; }
+                self.seen.insert(id, at);
+                out.push(super::Found { ts: at, cwd: Some(PathBuf::from(folder)), kind: crate::event::Kind::ReadingOffer {} });
+            }
+        }
+        out.sort_by(|a, b| a.ts.total_cmp(&b.ts));
+        out
+    }
+}
+
+impl super::Source for ReadingOffers {
+    fn name(&self) -> &'static str { "t3-code" }
+    fn poll(&mut self) -> Vec<super::Found> { self.recent(unix_now()) }
+    fn state(&self) -> serde_json::Value {
+        serde_json::json!({ "since": self.since, "seen": self.seen })
+    }
+    fn restore(&mut self, state: &serde_json::Value) {
+        let now = unix_now();
+        self.since = state.get("since").and_then(serde_json::Value::as_f64)
+            .filter(|t| t.is_finite() && *t <= now).unwrap_or(now).max(now - READING_OFFER_WINDOW);
+        self.seen = state.get("seen").cloned().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+    }
+}
+
 const ITEMS: &str = "
     SELECT (julianday(json_extract(i.payload_json, '$.startedAt')) - 2440587.5) * 86400.0,
            json_extract(m.payload_json, '$.createdBy'),
@@ -331,5 +400,42 @@ pub(crate) mod tests {
         let s = store("empty");
         s.thread("p1", "s1");
         assert_eq!(s.typed("s1", None, 11), Some(false));
+    }
+}
+
+// A schema fixture, not a physical-device integration test.
+#[cfg(test)]
+mod reading_offer_tests {
+    use super::*;
+
+    #[test]
+    fn only_new_completed_project_replies_emit_content_free_offers() {
+        let path = std::env::temp_dir().join(format!("parallax-t3-offers-{}.sqlite", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch("
+            CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, workspace_root TEXT, deleted_at TEXT);
+            CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT, deleted_at TEXT);
+            CREATE TABLE orchestration_v2_projection_messages (
+                message_id TEXT PRIMARY KEY, thread_id TEXT, role TEXT, streaming INTEGER, updated_at TEXT, payload_json TEXT
+            );
+            INSERT INTO projection_projects VALUES ('p','/work/parallax',NULL);
+            INSERT INTO orchestration_v2_projection_threads VALUES ('t','p',NULL);
+            INSERT INTO orchestration_v2_projection_messages VALUES
+                ('old','t','assistant',0,'2026-01-01T00:00:01.000Z','OLD SECRET'),
+                ('one','t','assistant',0,'2026-01-01T00:00:10.000Z','SECRET SHOULD NOT LEAVE SQLITE'),
+                ('draft','t','assistant',1,'2026-01-01T00:00:11.000Z','STREAMING'),
+                ('user','t','user',0,'2026-01-01T00:00:12.000Z','USER TEXT');
+        ").unwrap();
+        let start = 1_767_225_600.0;
+        let mut reader = ReadingOffers::new(vec![path.clone()]);
+        reader.since = start + 5.0;
+        let out = reader.recent(start + 30.0);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].cwd.as_deref(), Some(Path::new("/work/parallax")));
+        assert!(matches!(out[0].kind, crate::event::Kind::ReadingOffer {}));
+        assert!(reader.recent(start + 40.0).is_empty());
+        drop(conn);
+        std::fs::remove_file(path).unwrap();
     }
 }

@@ -41,7 +41,7 @@ async fn seed(app: &TestApp) -> Browser<'_> {
     c.editing("ada/other", local(0.0, 14.0, 0.0), local(0.0, 14.0, 30.0));
     c.push(local(0.0, 16.0, 0.0), None, Kind::Focus { class: Class::Editor, app: None });
     for i in 1..=10 {
-        c.push(local(0.0, 16.0, i as f64), None, Kind::Present { input: None });
+        c.push(local(0.0, 16.0, i as f64), None, Kind::Present { input: Some("fffffffffffffff".into()) });
     }
     c.editing("ada/site", local(1.0, 23.0, 30.0), local(2.0, 0.0, 30.0));
     assert_eq!(upload(app, &laptop, c.take()).await.status, StatusCode::OK);
@@ -431,7 +431,7 @@ fn beat(at: f64, path: Option<&str>) -> Kind {
 }
 
 #[tokio::test]
-async fn editor_heartbeats_from_a_device_show_as_editor_time_and_credit_nothing() {
+async fn timely_manual_heartbeats_credit_only_capped_editor_time() {
     let app = TestApp::new().await;
     let mut ada = person(&app, "Ada", "user").await;
     app.exec("UPDATE users SET timezone = 'Asia/Kolkata' WHERE username = 'ada'").await;
@@ -457,7 +457,7 @@ async fn editor_heartbeats_from_a_device_show_as_editor_time_and_credit_nothing(
     assert_eq!(app.count("SELECT count(*) FROM heartbeats WHERE user_id = $1 AND project = 'ada/site' AND editor = 'vscode'", uid).await, 5);
     assert_eq!(app.count("SELECT count(*) FROM events WHERE kind = 'heartbeat' AND device_id IN (SELECT id FROM devices WHERE user_id = $1)", uid).await, 8);
     let after = app.count("SELECT COALESCE(sum(seconds), 0)::int8 FROM user_days WHERE user_id = $1", uid).await;
-    assert_eq!(after, credited, "heartbeats are never credited");
+    assert_eq!(after, credited + 240, "only four gaps between the five timely manual heartbeats earn credit");
 
     let mut rev = person(&app, "Rev", "reviewer").await;
     let page = rev.get("/review/@ada?from=2026-06-02&to=2026-06-02").await;

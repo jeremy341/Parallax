@@ -482,6 +482,7 @@ impl Browser {
 #[serde(rename_all = "snake_case")]
 enum TabKind {
     Local,
+    Docs,
     Other,
 }
 
@@ -518,6 +519,8 @@ fn resolve(ctx: &Ctx, r: &TabReport) -> Result<Tab, &'static str> {
             None => tab(Class::Other, None),
         }),
         (TabKind::Local, _) => Err("kind local needs a port"),
+        (TabKind::Docs, None) => Ok(tab(Class::Docs, None)),
+        (TabKind::Docs, Some(_)) => Err("a port is only for kind local"),
         (TabKind::Other, Some(_)) => Err("a port is only for kind local"),
         (TabKind::Other, None) => Ok(tab(Class::Other, None)),
     }
@@ -911,7 +914,7 @@ mod tests {
         assert_eq!(bad(r#"{"browser":"chrome"}"#), 400);
         assert_eq!(bad(r#"{"browser":"safari","kind":"other"}"#), 400);
         assert_eq!(bad(r#"{"browser":"chrome","kind":"banking"}"#), 400);
-        for gone in ["docs", "web_agent", "site"] {
+        for gone in ["web_agent", "site"] {
             assert_eq!(bad(&format!(r#"{{"browser":"chrome","kind":"{gone}"}}"#)), 400, "{gone}");
         }
         assert_eq!(bad(r#"{"browser":"chrome","kind":"other","url":"https://x.com"}"#), 400);
@@ -922,6 +925,9 @@ mod tests {
         assert_eq!(bad(r#"{"browser":"chrome","kind":"local","port":70000}"#), 400);
         assert_eq!(bad(r#"{"browser":"chrome","kind":"local","port":3000,"host":"a.com"}"#), 400);
         assert_eq!(ctx.browser.current("chrome"), None);
+        assert_eq!(bad(r#"{"browser":"chrome","kind":"docs"}"#), 200);
+        assert_eq!(ctx.browser.current("chrome").map(|tab| tab.class), Some(Class::Docs));
+        assert_eq!(bad(r#"{"browser":"chrome","kind":"docs","port":3000}"#), 400);
     }
 
     #[test]

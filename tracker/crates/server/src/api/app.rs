@@ -13,6 +13,8 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use chrono::{Days, NaiveDate};
 use chrono_tz::Tz;
+use parallax_core::credit::{credit_v10_with_reading_review, Rule};
+use parallax_core::event::{Event, Kind};
 use parallax_core::union;
 use serde::{Deserialize, Serialize};
 
@@ -99,6 +101,8 @@ struct TodayDetail {
     day_end_ts: f64,
     timezone: &'static str,
     agent: Vec<TodayPeriod>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    you: Option<Vec<TodayPeriod>>,
     projects: Vec<TodayProject>,
 }
 
@@ -186,6 +190,8 @@ pub struct ProjectQ {
 /// Anything outside the contract's class list is shown as "other", as `kind()` does for the HTML pages.
 fn class_id(class: &str) -> &'static str {
     match class {
+        "interaction" => "interaction",
+        "docs" => "docs",
         "typing" => "typing",
         "reading" => "reading",
         "editing" => "editing",
@@ -266,6 +272,162 @@ async fn me_body(s: Option<Session>) -> Res<MeBody> {
 
 pub async fn me(MaybeSignedIn(s): MaybeSignedIn) -> Response {
     reply(me_body(s).await)
+}
+
+#[derive(Deserialize)]
+pub struct TrackingComparisonQ {
+    date: String,
+    rule: String,
+}
+
+#[derive(Serialize)]
+struct TrackingComparison {
+    date: String,
+    timezone: String,
+    rule: &'static str,
+    counted_s: Option<f64>,
+    current_s: Option<f64>,
+    reading_review_s: f64,
+}
+
+fn tracking_comparison_totals(
+    devices: &BTreeMap<i64, Vec<Event>>,
+    rule: Rule,
+    start: f64,
+    end: f64,
+) -> (Option<f64>, f64) {
+    let mut intervals = Vec::new();
+    let mut flagged = Vec::new();
+    for events in devices.values() {
+        let spans = if rule == Rule::V10 {
+            let (spans, flags) = credit_v10_with_reading_review(events);
+            flagged.extend(flags);
+            spans
+        } else {
+            rule.apply(events)
+        };
+        intervals.extend(spans.into_iter().map(|s| (s.start, s.end)));
+    }
+    let clipped_seconds = |spans: Vec<(f64, f64)>| {
+        union(spans.into_iter().map(|(lo, hi)| (lo.max(start), hi.min(end)))
+            .filter(|(lo, hi)| hi > lo).collect())
+            .into_iter().map(|(lo, hi)| hi - lo).sum::<f64>()
+    };
+    let total = clipped_seconds(intervals);
+    let review_s = clipped_seconds(flagged);
+    // Presence windows are stamped at their end and may cross midnight.
+    // A zero with events is distinct from a day with no replayable data.
+    let reported = total > 0.0 || devices.values().flatten().any(|e| {
+        (start <= e.ts && e.ts < end)
+            || (end <= e.ts && e.ts < end + 60.0 && matches!(&e.kind, Kind::Present { .. }))
+    });
+    (reported.then_some(total), review_s)
+}
+
+async fn tracking_comparison_body(
+    st: &St,
+    s: Option<Session>,
+    q: TrackingComparisonQ,
+) -> Res<TrackingComparison> {
+    let s = signed(s)?;
+    let u = &s.user;
+    let tz = u.tz();
+    let day = NaiveDate::parse_from_str(&q.date, "%Y-%m-%d")
+        .map_err(|_| err(StatusCode::BAD_REQUEST, "Choose a date as YYYY-MM-DD."))?;
+    if day < NaiveDate::from_ymd_opt(1970, 1, 1).expect("valid epoch")
+        || day > local_day(tz, now())
+    {
+        return Err(err(StatusCode::BAD_REQUEST, "Choose a day from 1970 through today."));
+    }
+    let rule = match q.rule.as_str() {
+        "v8" => Rule::V8,
+        "v9" => Rule::V9,
+        "v10" => Rule::V10,
+        _ => return Err(err(StatusCode::BAD_REQUEST, "Choose V8, V9, or V10.")),
+    };
+    crate::limits::check(st, crate::limits::Bucket::TrackingComparison, &u.id.to_string())?;
+
+    let (start, end) = local_day_bounds(tz, day);
+    // A day plus rule context. Seed focus and the latest pause/resume state
+    // even when that state precedes the window; tracking off can be indefinite.
+    let from = start - 28.0 * 3600.0;
+    let to = end + 3600.0;
+    const MAX_EVENTS: i64 = 25_000;
+    let limit = MAX_EVENTS + 1;
+    let c = st.pool.get().await?;
+    let rows = c.query(
+        "WITH selected AS MATERIALIZED (
+         SELECT d.id, a.seq, a.body
+         FROM devices d
+         CROSS JOIN LATERAL (
+             (SELECT seq, body FROM events WHERE device_id = d.id AND ts >= $2 AND ts < $3
+              ORDER BY ts, seq LIMIT $4)
+             UNION ALL
+             (SELECT seq, body FROM events WHERE device_id = d.id AND ts < $2 AND kind = 'focus'
+              ORDER BY ts DESC, seq DESC LIMIT 1)
+             UNION ALL
+             (SELECT seq, body FROM events WHERE device_id = d.id AND ts < $2 AND (kind = 'start' OR
+              (kind = 'backends' AND COALESCE(body->>'focus', '') IN ('', 'none'))) ORDER BY ts DESC, seq DESC LIMIT 1)
+             UNION ALL
+             (SELECT e.seq, e.body FROM events e WHERE e.device_id = d.id AND e.ts < $2 AND e.kind = 'pause'
+              AND CASE WHEN jsonb_typeof(e.body->'until') = 'number' THEN (e.body->>'until')::numeric END > $2::float8::numeric
+              AND NOT EXISTS (SELECT 1 FROM events r WHERE r.device_id = e.device_id AND r.kind = 'resume'
+                              AND r.ts < $2 AND (r.ts, r.seq) > (e.ts, e.seq))
+              ORDER BY (e.body->>'until')::numeric DESC LIMIT 1)
+             UNION ALL
+             (SELECT h.seq, h.body FROM events h WHERE h.device_id = d.id AND h.ts < $2 AND h.kind = 'heartbeat'
+               AND h.project IS NOT NULL AND COALESCE(h.body->>'path', '') <> ''
+               AND CASE WHEN jsonb_typeof(h.body->'at') = 'number'
+                        THEN abs(h.ts::numeric - (h.body->>'at')::numeric) <= 600 ELSE false END
+               AND (COALESCE((h.body->'ai_lines') > '0'::jsonb AND jsonb_typeof(h.body->'ai_lines') = 'number', false) = false
+                    OR COALESCE((h.body->'human_lines') > '0'::jsonb AND jsonb_typeof(h.body->'human_lines') = 'number', false))
+               ORDER BY (h.body->>'at')::numeric DESC, h.seq DESC LIMIT 1)
+         ) a
+         WHERE d.user_id = $1
+         ORDER BY d.id, a.seq LIMIT $4
+         )
+         SELECT id, CASE WHEN sum(octet_length(body::text)) OVER () <= 8388608 THEN body ELSE NULL END
+         FROM selected ORDER BY id, seq",
+        &[&u.id, &from, &to, &limit],
+    ).await?;
+    if rows.len() > MAX_EVENTS as usize {
+        return Err(err(StatusCode::UNPROCESSABLE_ENTITY, "Too many events to compare this day online. Try the local report command."));
+    }
+    let mut devices: BTreeMap<i64, Vec<Event>> = BTreeMap::new();
+    for row in rows {
+        let Some(body) = row.get::<_, Option<serde_json::Value>>(1) else {
+            return Err(err(StatusCode::UNPROCESSABLE_ENTITY, "Too much data to compare this day online. Try the local report command."));
+        };
+        if let Ok(event) = serde_json::from_value(body) {
+            devices.entry(row.get(0)).or_default().push(event);
+        }
+    }
+    drop(c);
+    // Rule replay is CPU work. Keep it off the async request executor.
+    let (counted_s, current_s, reading_review_s) = tokio::task::spawn_blocking(move || {
+        let (current, review) = tracking_comparison_totals(&devices, Rule::V10, start, end);
+        let counted = if rule == Rule::V10 { current } else {
+            tracking_comparison_totals(&devices, rule, start, end).0
+        };
+        (counted, current, review)
+    }).await.map_err(anyhow::Error::from)?;
+
+    Ok(TrackingComparison {
+        date: day.to_string(),
+        timezone: tz.name().to_string(),
+        rule: match rule { Rule::V8 => "v8", Rule::V9 => "v9", _ => "v10" },
+        counted_s,
+        current_s,
+        reading_review_s,
+    })
+}
+
+pub async fn tracking_comparison(
+    State(st): State<St>,
+    MaybeSignedIn(s): MaybeSignedIn,
+    Query(q): Query<TrackingComparisonQ>,
+) -> Response {
+    reply(tracking_comparison_body(&st, s, q).await)
 }
 
 async fn dashboard_body(st: &St, s: Option<Session>) -> Res<DashboardBody> {
@@ -359,6 +521,8 @@ async fn dashboard_body(st: &St, s: Option<Session>) -> Res<DashboardBody> {
         day_end_ts: day1,
         timezone: tz.name(),
         agent: agent_periods,
+        you: crate::signals::user_observed_input(st, u.id, day0, day1).await?
+            .map(|intervals| today_agent_periods(day0, intervals)),
         projects: projects_today,
     };
 

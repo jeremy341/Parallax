@@ -1,8 +1,8 @@
 // The JSON contract between the Rust server (crates/server/src/api/app.rs) and the pages under /app/.
 // Every route is same-origin and uses the browser session cookie. All durations are seconds.
-// "Counted" time is what the current rule (credit_v8) counted. Agent runtime is separate and never added to it.
+// "Counted" time is what the current rule (credit_v10) counted. Agent runtime is separate and never added to it.
 
-export type ClassId = "typing" | "reading" | "editing" | "testing" | "terminal" | "bridge" | "trip" | "other";
+export type ClassId = "interaction" | "docs" | "typing" | "reading" | "editing" | "testing" | "terminal" | "bridge" | "trip" | "other";
 
 export interface User {
   username: string;

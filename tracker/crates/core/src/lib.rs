@@ -1,6 +1,10 @@
 pub mod account;
 pub mod brand;
 pub mod credit;
+pub mod evidence;
+pub mod episodes;
+pub mod reconciliation;
+pub mod privacy;
 pub mod event;
 pub mod exclude;
 #[cfg(target_os = "linux")]

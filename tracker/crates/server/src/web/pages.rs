@@ -68,8 +68,10 @@ pub struct Picker {
 
 pub fn kind(class: &str) -> (&'static str, &'static str) {
     match class {
-        "typing" => ("Typing prompts", "#ffd166"),
-        "reading" => ("Reading replies", "#6ee7c8"),
+        "interaction" => ("Observed interaction", "#ffd166"),
+        "docs" => ("Documentation", "#a6e6ff"),
+        "typing" => ("Legacy typing estimate", "#ffd166"),
+        "reading" => ("Legacy reading estimate", "#6ee7c8"),
         "editing" => ("Editing", "#ff8fab"),
         "testing" => ("Testing", "#8fd3ff"),
         "terminal" => ("Terminal", "#c3c8f5"),
@@ -335,6 +337,7 @@ pub fn tool_name(id: &str) -> String {
         "opencode" => "opencode",
         "qwen-code" => "Qwen Code",
         "pi" => "Pi",
+        "omp" => "Oh My Pi",
         "hermes" => "Hermes",
         "amp" => "Amp",
         other => return other.to_string(),

@@ -1,99 +1,85 @@
 ---
 title: "The counting rule"
-description: "credit_v9, what it counts, and which inputs are estimates."
+description: "V10 counts observed work and bounded reading or thinking estimates. Compare older rules without changing your totals."
 ---
 
-The current rule is `credit_v9`, in `tracker/crates/core/src/credit.rs`. It can associate a prompt and its replies with the agent app window that was in front, even when that window shows several projects. It needs the agent log to identify where the prompt was typed and recent input in that app. Entries without that evidence use the existing attribution.
+## Will my time still count?
 
-Older rules are kept so that you can count the same day again and compare:
+Yes. V10 gives up to one second of credit for each second with recorded keyboard or mouse input in a recognized foreground work window. If you edit for 60 seconds with input recorded in every second while an agent runs, that is **60 seconds of human time**, not zero and not 120. If the only signals in an otherwise quiet minute are two pointer movements in separate seconds, V10 counts **two seconds**. Agent output and waiting do not add human time. Quiet work can also earn a limited estimate when there is evidence of what you were reading or deciding. Other quiet work and some accessibility workflows may still be undercounted.
+
+## What the dashboard calls counted work time
+
+**Counted work time** is the main Today total. The breakdown distinguishes observed work, short work pauses, and capped reading or thinking estimates. Open **See what counted** to inspect a segment and its reason. The separate input row shows raw observed keyboard or mouse seconds, not extra time; the agent lane shows recognized agent runtime, also not credited.
+
+A harness adapter is not required to count your own input in a recognized editor or terminal, or another foreground surface that is explicitly associated with your project. An unknown harness may not report agent start, completion, or usage. Unrelated browser activity and windows without a reliable work context are not silently assigned to a project.
+
+## Manual coding uses the Hackatime heartbeat rule
+
+For timely, project-linked manual editor heartbeats, the first contributes zero. Each subsequent heartbeat contributes the elapsed time since the prior eligible editor heartbeat on that device, capped at **120 seconds**, following the [Hackatime default calculation](https://github.com/hackclub/hackatime/blob/main/ARCHITECTURE.md#3-heartbeat-ingestion-and-duration-semantics). AI-only heartbeats do not earn manual time. Native editor input can still count without a heartbeat, but overlap is never credited twice and pauses are respected. Overall Parallax and Hackatime totals can still differ.
+
+## Compare V10 with earlier rules
+
+When an existing account switches to V10, work before the server's cutover keeps its previously counted totals. V10 applies from the cutover onward. If an offline device syncs older events afterward, those events are preserved for comparisons but do not add or change previously counted time before the cutover.
+
+Open [Settings → Time tracking](/app/settings/#tracking), pick a day and choose **V10**, **V9**, or **V8**. A legacy preview is shown next to V10 for the same day and account timezone. This replays retained, synced events. Unsynced local events are not included. The comparison does not change your dashboard totals, public stats, or submitted hours and is not a copy of a historical report.
+
+## Current policy: `credit_v10`
+
+Parallax V10 starts with manual editor heartbeat evidence and **observed, foreground project interaction** using the one-bit-per-second keyboard-or-mouse presence masks collected by the local tracker. These masks show whether *any* input happened in that second; they **do not identify actual words typed**, the input device, attention, or productive struggle.
+
+- A second with a valid input bit and a recognized foreground editor, terminal, testing window, agent app or documentation window can count **at most once**.
+- An agent running, generating text, editing files or sending a reply never creates human time by itself.
+- A screenshot, heartbeat, prompt word count, model label or window title does not create additional seconds.
+- Unknown windows and absent/malformed input masks do not create automatic counted seconds. This can **undercount** keyboard-free reading, planning, thinking, accessibility workflows and unsupported sensors. Missing evidence is not proof of inactivity.
+- Windows and project attribution use existing focus information and editor heartbeats where available; parallel devices are de-duplicated by the server.
+- Pausing or switching tracking off excludes that interval. A tracking-off pause is not lifted by the previous 25-hour context cap.
+- V10 does not fill general idle gaps or turn prompt length into typing time. It can credit up to **30 seconds** between two input bursts of at least two consecutive seconds each, only with continuous input coverage and the same project and foreground context. Pause or focus changes break the estimate. Longer quiet work requires separate, capped evidence.
+
+The new `interaction` class means a second of keyboard-or-pointer activity while an agent-facing window was in front. It is **not** a measured WPM or a claim that the person was continuously thinking. The dashboard separately labels **estimated reading or thinking**. Neither category is a universal definition of productive effort.
+
+## Temporary reading and thinking pilot
+
+V10 can estimate the quiet gap between two observed inputs in the same continuous, project-linked foreground context. Both inputs can be ordinary actions when you start and finish; there is no need to scroll while reading.
+
+| Supporting evidence | Maximum estimate per gap |
+| --- | --- |
+| Completed agent reply | 20, 40 or 60 seconds, depending on whether existing metadata puts the reply at up to 40, up to 150, or over 150 words. Length raises a ceiling; it does not award time. |
+| T3 Code completed reply without length metadata | 40 seconds |
+| Agent-edited Markdown with matching native foreground evidence | 30 seconds. Enable the dashboard preference. The tracker must see a fresh, unambiguous document change near the first input anchor and no reported change before the second. It does not identify an internal split pane when the app leaves its title unchanged. |
+| Answered agent question or plan | 60 seconds of possible reasoning between the question and response |
+
+A single evidence item supports at most twice its per-gap cap. Nearby duplicate reply signals share a budget. Gaps over 10 minutes get no automatic estimate. Excess time in a supported gap is shown in Settings as **Reading or thinking to review** and as a timestamped signal in the existing staff review view. The signal respects the review’s date and project filters. It is not a fraud finding, penalty, or accepted-hours decision. Tracking pauses and changes in foreground context break eligibility.
+
+A future user-authorized, local recording may help a reviewer see what was displayed during a flagged interval. It still cannot establish attention on its own. This release does not activate or upload any recording.
+
+This is not continuous attention detection or a tab history. See [Optional Markdown reading](/docs/privacy/#optional-markdown-reading) for setup. A file created by an agent, a background Markdown tab, and an always-open sidebar do not by themselves count. T3 Code supplies a metadata-only completed-reply signal on supported local database layouts; supported Claude provider logs already supply replies. An open panel does not prove which message is visible.
+
+### Why we changed the legacy rule
+
+`credit_v9` estimates time from prompt word counts assuming **35 WPM typing**, **230 WPM reading**, two minutes of thinking allowance and other heuristic budgets. It rejects prompts under three whitespace-delimited words, limits long/pasted prompt typing credit, and joins some three-minute gaps. Those assumptions cannot distinguish honest slow work, CJK text without spaces, idle mouse nudges or serious silent research. They are preserved **only for historical reproduction and side-by-side comparison**, not inside V10.
+
+Legacy calculations remain selectable:
 
 ```sh
-parallax report --date 2026-11-25 --rule v7
+parallax report --date 2026-11-25 --rule v9
+parallax report --date 2026-11-25 --rule v8
+parallax report --date 2026-11-25 --rule v10 --json --spans
 ```
 
-The rules you can pick are `v1`, `v3`, `v4`, `v5`, `v6`, `v7`, `v8` and `v9`.
-
-## From log to time
-
-1. **The window in front.** The tracker notes its class and the project. The window's title is not written to the log.
-   The classes are `editor`, `terminal`, `agent_terminal`, `agent_app`, `web_agent`, `testing`, `docs`,
-   `browser_unknown` and `other`.
-2. **Which seconds had input.** One line a minute, one bit per second. Keyboard and mouse both count, so it means
-   someone was there, not that they were typing.
-3. **Counts from your agents' own logs.** When a prompt was sent, how many words it had and how it was laid out, and
-   when the reply finished. The text is not copied.
-4. **The rule.** It turns those notes into time, as described below.
-
-## What the report calls each kind of time
-
-| Name in the report | Roughly |
-| --- | --- |
-| typing | Time estimated for writing prompts and typed answers |
-| reading/thinking | Time estimated for reading what the agent showed you |
-| editing | Time with evidence that you edited files yourself |
-| terminal, testing, docs, web agent | Time in those kinds of window |
-| bridging time | Short gaps joined between two moments in one project |
-| trips | Short visits to another window inside a joined gap |
-
-## Typing and reading are estimates
-
-The rule does not time you while you type or read. It works out a budget from word counts.
-
-- **Typing:** the words in a prompt divided by an assumed 35 words a minute. Prompts under 3 words get none.
-- **Reading:** the words the agent showed divided by an assumed 230 words a minute.
+Other available historical rules are `v1`, `v3`, `v4`, `v5`, `v6` and `v7`. Some legacy versions support `--tune KEY=VALUE`; tuning those old assumptions does not turn them into observed data.
 
 :::caution
-Both speeds are assumptions. They have not been measured, and people differ widely.
+V10 is a **new policy**, not proof that the number is objectively accurate. It may report **less** than V9, especially for silent work with no corroborating evidence. If you use a program that accepts hours, check the program's evidence policy; Parallax's automatically counted seconds are not independently accepted hours. Keep both versions visible during calibration rather than silently rewriting old reports.
 :::
 
-## Constants
+## Review flags without recording
 
-| Constant | Value | Used for |
-| --- | --- | --- |
-| `TYPE_WPM` | 35 | Typing budget |
-| `READ_WPM` | 230 | Reading budget |
-| `MIN_PROMPT_WORDS` | 3 | Shortest prompt that earns typing time |
-| `PASTE_TYPED_WORDS_CAP` | 60 words | Most typed words credited for a pasted prompt |
-| `THINK_SECS` | 120 s | Thinking allowance |
-| `ANSWER_THINK_SECS` | 30 s | Extra time for answering a question from the agent |
-| `ANSWER_MAX_SECS` | 600 s | Most time for one answer |
-| `PRESENT_SECS` | 60 s | Length of one input record |
-| `BRIDGE_MAX_SECS` | 180 s | Longest gap that can be joined |
-| `TRIP_MAX_SECS` | 30 s | Longest trip away inside a joined gap |
-| `BRIDGE_ANCHOR_SECS` | 5 s | Activity needed on each side of a joined gap |
-| `BRIDGE_WAIT_SECS` | 30 s | While an agent runs, how far past your last input a gap counts |
-| `TURN_MAX_SECS` | 4 h | How long a turn with no reply stays open. Turns never add time |
-| `PAUSE_MAX_SECS` | 25 h | Longest pause |
+Reviewers can see timed notices for near-continuous input (at least 20 consecutive samples with input in at least 95% of each sample's seconds), missing input coverage, overlapping devices, and supported quiet gaps outside the automatic estimate. A flag preserves context and never changes credit or trust on its own. Missing signals are not proof of inactivity. No recording is required for these notices.
 
-## What counts today
+## Other important distinctions
 
-These scenarios in `tracker/crates/core/tests/what_counts.rs` have no app attribution hints and use the V8 counting behavior. Each starts with a 60-word prompt typed over two minutes unless it says otherwise. That prompt alone counts 103 seconds.
+The presence signal combines keyboard and mouse activity, so it cannot calculate measured personal WPM. Direct editor transaction rates would require an explicit, privacy-preserving integration and should be **diagnostic only**, never a time multiplier.
 
-| Scenario | Counted |
-| --- | --- |
-| Walk away while the agent works for an hour | 103 s: only the prompt |
-| The agent never replies; you return 3 hours later for a minute | 103 s |
-| A 2000-word reply; you only nudge the mouse every 30 s for 20 minutes | 775 s |
-| The same, with a non-work window in front | 103 s |
-| Read the reply for 5 minutes without touching anything | 103 s |
-| Read for 10 minutes, one scroll every 50 s | 693 s |
-| Read for 10 minutes, one scroll every 70 s | 153 s |
-| No agent: terminal work, a silent 170 s gap, more work (no prompt) | 410 s, including the whole gap |
-| The same gap while an agent turn is open | 270 s |
-| 12 minutes typing a 400-word prompt that is marked as pasted | 103 s |
-| 10 minutes of hand coding, no agent (no prompt) | 600 s |
-| The same while an agent turn is open, with no editor plugin | 5 s |
+Hackatime uses heartbeat-derived duration, not the same interval union. Forwarding original editor heartbeats preserves compatibility but does not guarantee its totals match Parallax's canonical time. No artificial heartbeat timestamps are added to make totals agree.
 
-An agent turn never creates time. It only limits bridging and editor time.
-
-## Bridging
-
-A gap of at most 3 minutes between two moments credited to the same project can be joined. The rule asks for at least 5 seconds of activity in that project's windows both before and after. While an agent turn is running in the project, the gap only counts up to 30 seconds after your last input.
-
-## Try other values
-
-With `--json --spans`, you can override constants to see how the result changes:
-
-```sh
-parallax report --date 2026-11-25 --json --spans --tune KEY=VALUE
-```
+Read [Known limitations](/docs/limitations/) and [Privacy](/docs/privacy/).

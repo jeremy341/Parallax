@@ -11,12 +11,13 @@ function segmentDuration(period: Period) {
   return seconds <= 0 ? "Under 1s" : [Math.floor(seconds / 3600) ? Math.floor(seconds / 3600) + "h" : "", Math.floor(seconds / 60) % 60 ? Math.floor(seconds / 60) % 60 + "m" : "", seconds % 60 ? seconds % 60 + "s" : ""].filter(Boolean).join(" ");
 }
 
-export function ActivityTimeline({ spans, detail, agentTotal }: { spans: TodaySpan[]; detail?: TodayDetail; agentTotal: number }) {
+export function ActivityTimeline({ spans, detail, agentTotal, countedTotal }: { spans: TodaySpan[]; detail?: TodayDetail; agentTotal: number; countedTotal: number }) {
   const { hours, label, timezone } = useMemo(() => activityClock(detail), [detail]);
-  const { lanes, overlap } = useMemo(() => activityWindows(spans, hours, detail?.you, detail?.agent), [spans, hours, detail]);
+  const { lanes, overlap } = useMemo(() => activityWindows(spans, hours, detail?.you, detail?.agent,
+    Math.abs(secondsIn(spans, 0, hours) - countedTotal) <= 1), [spans, hours, detail, countedTotal]);
   const plotLanes = useMemo(() => [
     ...COUNTED_LANES.filter((lane) => !("optional" in lane) || lanes[lane.id].length > 0).map((lane) => ({ ...lane, counted: true })),
-    ...SIGNAL_LANES.filter((lane) => lane.id !== "input" || detail?.you !== undefined).map((lane) => ({ ...lane, counted: false })),
+    ...SIGNAL_LANES.filter((lane) => lane.id === "agent" || (lane.id === "input" ? detail?.you !== undefined : !!lanes.outside?.length)).map((lane) => ({ ...lane, counted: false })),
   ], [lanes, detail?.you]);
   const segments = useMemo(() => plotLanes.flatMap((lane, row) => (lanes[lane.id] ?? []).map((period) => ({ key: lane.id + ":" + period.start_h, lane, row, period })))
     .sort((a, b) => a.period.start_h - b.period.start_h || a.row - b.row), [lanes, plotLanes]);
@@ -37,6 +38,7 @@ export function ActivityTimeline({ spans, detail, agentTotal }: { spans: TodaySp
   const exactStart = selected ? label(selected.period.start_h, true) : "";
   const exactEnd = selected ? label(selected.period.end_h, true) : "";
   const exactDuration = selected ? segmentDuration(selected.period) : "";
+  const status = selected?.lane.id === "input" ? "Evidence only" : selected?.lane.counted ? "Counted" : "Not counted";
   const cursor = hoverHour === undefined ? selected?.period.start_h : hoverHour < start || hoverHour > end ? selected?.period.start_h : hoverHour;
 
   const ticks = activityTicks(start, end);
@@ -95,7 +97,7 @@ export function ActivityTimeline({ spans, detail, agentTotal }: { spans: TodaySp
           aria-valuemin={selected ? 1 : undefined}
           aria-valuemax={selected ? segments.length : undefined}
           aria-valuenow={selected ? selectedIndex + 1 : undefined}
-          aria-valuetext={selected ? `${selected.lane.label}, ${exactStart} to ${exactEnd}, ${exactDuration}, ${selected.lane.counted ? "counted" : "not counted"}` : undefined}
+          aria-valuetext={selected ? `${selected.lane.label}, ${exactStart} to ${exactEnd}, ${exactDuration}, ${status}` : undefined}
           onKeyDown={key}
           onMouseMove={move}
           onMouseLeave={() => setHoverHour(undefined)}
@@ -123,7 +125,7 @@ export function ActivityTimeline({ spans, detail, agentTotal }: { spans: TodaySp
             <strong><i aria-hidden="true" style={{ background: selected.lane.colour }} />{selected.lane.label}</strong>
             <span className="activity-timeline-segment-time">{exactStart}–{exactEnd} · {exactDuration}</span>
           </div>
-          <p className="ui-caption activity-timeline-reason"><b>{selected.lane.counted ? "Counted." : "Not counted."}</b> {selected.lane.description}</p>
+          <p className="ui-caption activity-timeline-reason"><b>{status + "."}</b> {selected.lane.description}</p>
           <div className="activity-timeline-controls" aria-label="Browse activity segments" role="group">
             <Button size="sm" variant="ghost" aria-label="Previous segment" disabled={selectedIndex === 0} onClick={() => selectIndex(selectedIndex - 1)}><Icon name="left" /></Button>
             <Button size="sm" variant="ghost" aria-label="Next segment" disabled={selectedIndex === segments.length - 1} onClick={() => selectIndex(selectedIndex + 1)}><Icon name="right" /></Button>
@@ -132,7 +134,7 @@ export function ActivityTimeline({ spans, detail, agentTotal }: { spans: TodaySp
       ) : <p className="activity-timeline-reading ui-caption">No timed activity reported for today.</p>}
       <figcaption className="ui-caption">
         {overlap?.length ? <>Shaded bands show counted time overlapping an agent run. </> : null}
-        Input and agent runs aren’t added to Counted today. Typing prompts is an estimate, not exact drafting time.
+        The input row is evidence, not additional credit. Where full timed details exist, the outside row shows input that did not count. Agent runtime is separate. Select a segment to see whether it counted and why.
         {overlap === undefined && <> Agent runtime ({duration(agentTotal)} today) has no timestamps in this report, so overlap is unknown.</>}
         {timezone && <> Times use your account timezone ({timezone}).</>}
       </figcaption>

@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use anyhow::Result;
 use chrono::{DateTime, Days, NaiveDate, TimeZone};
 use chrono_tz::Tz;
-use parallax_core::credit::{agent_turns, Rule, PAUSE_MAX_SECS, REVISION, TURN_MAX_SECS};
+use parallax_core::credit::{agent_turns, credit_v10_with_project_reading_review, Rule, REVISION, TURN_MAX_SECS};
 use parallax_core::event::Event;
 use parallax_core::union;
 use serde_json::Value;
@@ -28,7 +28,9 @@ const AGENT_CONTEXT: f64 = 24.0 * 3600.0;
 /// Stored spans are split to at most this length so range queries can bound start_ts.
 pub const MAX_SPAN: f64 = 6.0 * 3600.0;
 
-pub const PRIORITY: &[&str] = &["typing", "editing", "terminal", "testing", "reading", "bridge", "trip"];
+const LEGACY_PRIORITY: &[&str] = &["typing", "editing", "terminal", "testing", "reading", "bridge", "trip"];
+
+pub const PRIORITY: &[&str] = &["interaction", "editing", "terminal", "testing", "docs", "typing", "reading", "bridge", "trip"];
 
 pub fn local_day(tz: Tz, t: f64) -> NaiveDate {
     DateTime::from_timestamp(t.floor() as i64, 0).map_or(NaiveDate::MIN, |d| d.with_timezone(&tz).date_naive())
@@ -61,6 +63,7 @@ pub(crate) struct Piece {
     pub(crate) end: f64,
     pub(crate) project: Option<String>,
     pub(crate) class: String,
+    pub(crate) legacy: bool,
 }
 
 fn split(start: f64, end: f64) -> impl Iterator<Item = (f64, f64)> {
@@ -72,37 +75,74 @@ fn split(start: f64, end: f64) -> impl Iterator<Item = (f64, f64)> {
 /// Runs inside the upload transaction, which holds the device row lock.
 pub async fn recompute_device(tx: &Transaction<'_>, device_id: i64, user_id: i64, from: f64, to: f64) -> Result<()> {
     let tz = lock_user(tx, user_id).await?;
-    let cut = from - SETTLE;
+    let effective_from = v10_effective_from(tx, user_id).await?;
+    // Historical uploads are retained for comparison, but cannot revise published
+    // credit before the cutover. Clamp the usual incremental lookback as well.
+    if effective_from.is_some_and(|at| to < at) {
+        return Ok(());
+    }
+    let floor = effective_from.unwrap_or(f64::NEG_INFINITY);
+    let cut = (from - SETTLE).max(floor);
     // An agent turn that runs at the cut is rewritten from its start (below), and where it ends depends on every event
     // up to TURN_MAX after it.
     let ctx = cut - CONTEXT.max(TURN_MAX_SECS);
     let rows = tx
         .query(
             "(SELECT seq, body FROM events WHERE device_id = $1 AND ts < $2 AND kind = 'focus' ORDER BY ts DESC, seq DESC LIMIT 1)
-             UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $4 AND ts < $2 AND kind IN ('pause', 'resume'))
+             UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts < $2 AND (kind = 'start' OR
+                         (kind = 'backends' AND COALESCE(body->>'focus', '') IN ('', 'none'))) ORDER BY ts DESC, seq DESC LIMIT 1)
+             UNION ALL (SELECT e.seq, e.body FROM events e WHERE e.device_id = $1 AND e.ts < $2 AND e.kind = 'pause'
+                         AND CASE WHEN jsonb_typeof(e.body->'until') = 'number' THEN (e.body->>'until')::numeric END > $2::float8::numeric
+                         AND NOT EXISTS (SELECT 1 FROM events r WHERE r.device_id = e.device_id AND r.kind = 'resume'
+                                         AND r.ts < $2 AND (r.ts, r.seq) > (e.ts, e.seq))
+                         ORDER BY (e.body->>'until')::numeric DESC LIMIT 1)
+             UNION ALL (SELECT h.seq, h.body FROM events h WHERE h.device_id = $1 AND h.ts < $2 AND h.kind = 'heartbeat'
+                         AND h.project IS NOT NULL AND COALESCE(h.body->>'path', '') <> ''
+                         AND CASE WHEN jsonb_typeof(h.body->'at') = 'number'
+                                  THEN abs(h.ts::numeric - (h.body->>'at')::numeric) <= 600 ELSE false END
+                         AND (COALESCE((h.body->'ai_lines') > '0'::jsonb AND jsonb_typeof(h.body->'ai_lines') = 'number', false) = false
+                              OR COALESCE((h.body->'human_lines') > '0'::jsonb AND jsonb_typeof(h.body->'human_lines') = 'number', false))
+                         ORDER BY (h.body->>'at')::numeric DESC, h.seq DESC LIMIT 1)
              UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $3 AND ts < $2 AND kind IN ('agent_start', 'prompt', 'reply_done'))
              UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $2)",
-            &[&device_id, &ctx, &(ctx - AGENT_CONTEXT), &(ctx - PAUSE_MAX_SECS)],
+            &[&device_id, &ctx, &(ctx - AGENT_CONTEXT)],
         )
         .await?;
     let mut rows: Vec<(i64, Value)> = rows.iter().map(|r| (r.get(0), r.get(1))).collect();
     rows.sort_by_key(|r| r.0);
     let events: Vec<Event> = rows.into_iter().filter_map(|(_, b)| serde_json::from_value(b).ok()).collect();
 
-    let credits: Vec<Piece> = RULE
-        .apply(&events)
-        .into_iter()
+    let (computed, review) = credit_v10_with_project_reading_review(&events);
+    let credits: Vec<Piece> = computed.into_iter()
         .filter(|c| c.end > cut)
         .flat_map(|c| {
-            split(c.start.max(cut), c.end).map(move |(s, e)| Piece { start: s, end: e, project: c.project.clone(), class: c.class.as_str().into() })
+            split(c.start.max(cut), c.end).map(move |(s, e)| Piece { start: s, end: e, project: c.project.clone(), class: c.class.as_str().into(), legacy: false })
         })
         .filter(|p| p.end > p.start)
         .collect();
 
+    // A temporary review signal is stored separately and cannot affect counted spans or trust.
+    tx.execute("DELETE FROM reading_review_gaps WHERE device_id = $1 AND start_ts >= $2", &[&device_id, &cut]).await?;
+    tx.execute("UPDATE reading_review_gaps SET end_ts = $2 WHERE device_id = $1 AND end_ts > $2", &[&device_id, &cut]).await?;
+    let flags: Vec<Piece> = review.into_iter().filter(|flag| flag.end > cut)
+        .flat_map(|flag| {
+            split(flag.start.max(cut), flag.end).map(move |(start, end)| Piece {
+                start, end, project: Some(flag.project.clone()), class: String::new(), legacy: false,
+            })
+        }).filter(|p| p.end > p.start).collect();
+    let starts: Vec<f64> = flags.iter().map(|p| p.start).collect();
+    let ends: Vec<f64> = flags.iter().map(|p| p.end).collect();
+    let projects: Vec<Option<&str>> = flags.iter().map(|p| p.project.as_deref()).collect();
+    tx.execute(
+        "INSERT INTO reading_review_gaps (device_id, user_id, start_ts, end_ts, project)
+         SELECT $1, $2, s, e, p FROM UNNEST($3::float8[], $4::float8[], $5::text[]) AS t(s, e, p)",
+        &[&device_id, &user_id, &starts, &ends, &projects],
+    ).await?;
+
     let turns: Vec<(Option<String>, (f64, f64))> = agent_turns(&events).into_iter().map(|(iv, project)| (project.map(str::to_string), iv)).collect();
     // A turn's agent time grows until it ends, which can be up to TURN_MAX after it started, so one that runs at the
     // cut is stored again from its start.
-    let agent_cut = turns.iter().filter(|(_, (s, e))| *s < cut && *e > cut).map(|(_, (s, _))| *s).fold(cut, f64::min);
+    let agent_cut = turns.iter().filter(|(_, (s, e))| *s < cut && *e > cut).map(|(_, (s, _))| *s).fold(cut, f64::min).max(floor);
     let mut runtime: HashMap<Option<String>, Vec<(f64, f64)>> = HashMap::new();
     for (project, iv) in turns {
         runtime.entry(project).or_default().push(iv);
@@ -112,7 +152,7 @@ pub async fn recompute_device(tx: &Transaction<'_>, device_id: i64, user_id: i64
         .flat_map(|(project, ivs)| union(ivs).into_iter().map(move |iv| (project.clone(), iv)))
         .filter(|(_, (_, e))| *e > agent_cut)
         .flat_map(|(project, (s, e))| {
-            split(s.max(agent_cut), e).map(move |(s, e)| Piece { start: s, end: e, project: project.clone(), class: "agent".into() })
+            split(s.max(agent_cut), e).map(move |(s, e)| Piece { start: s, end: e, project: project.clone(), class: "agent".into(), legacy: false })
         })
         .filter(|p| p.end > p.start)
         .collect();
@@ -157,6 +197,11 @@ pub async fn lock_user(tx: &Transaction<'_>, user_id: i64) -> Result<Tz> {
     Ok(tz.parse().unwrap_or(chrono_tz::UTC))
 }
 
+/// Persisted at migration for existing accounts; new accounts have no legacy period.
+async fn v10_effective_from(tx: &Transaction<'_>, user_id: i64) -> Result<Option<f64>> {
+    Ok(tx.query_one("SELECT v10_effective_from FROM users WHERE id = $1", &[&user_id]).await?.get(0))
+}
+
 pub async fn rebuild_user(pool: &deadpool_postgres::Pool, user_id: i64) -> Result<()> {
     let mut c = pool.get().await?;
     let tx = c.transaction().await?;
@@ -171,7 +216,11 @@ pub async fn rebuild_user(pool: &deadpool_postgres::Pool, user_id: i64) -> Resul
     for r in &devices {
         recompute_device(&tx, r.get(0), user_id, r.get(1), r.get(2)).await?;
     }
-    rebuild_all(&tx, user_id, tz).await?;
+    // The per-device pass refreshes the affected days at and after the cutover.
+    // For upgraded accounts, leave pre-cutover materialized days intact.
+    if v10_effective_from(&tx, user_id).await?.is_none() {
+        rebuild_all(&tx, user_id, tz).await?;
+    }
     tx.execute("UPDATE users SET credit_revision = $2 WHERE id = $1", &[&user_id, &REVISION]).await?;
     tx.commit().await?;
     Ok(())
@@ -217,11 +266,11 @@ pub async fn rebuild_all(tx: &Transaction<'_>, user_id: i64, tz: Tz) -> Result<(
 }
 
 async fn load(tx: &Transaction<'_>, table: &str, user_id: i64, lo: f64, hi: f64) -> Result<Vec<(i64, Piece)>> {
-    let class = if table == "spans" { "s.class" } else { "'agent'" };
+    let (class, rule) = if table == "spans" { ("s.class", "s.rule") } else { ("'agent'", "NULL::text") };
     let rows = tx
         .query(
             &format!(
-                "SELECT s.device_id, s.start_ts, s.end_ts, COALESCE(a.canonical, s.project), {class} FROM {table} s
+                "SELECT s.device_id, s.start_ts, s.end_ts, COALESCE(a.canonical, s.project), {class}, {rule} FROM {table} s
                  LEFT JOIN project_aliases a ON a.user_id = s.user_id AND a.alias = s.project
                  WHERE s.user_id = $1 AND s.start_ts >= $2 AND s.start_ts < $3 AND s.end_ts > $4"
             ),
@@ -231,7 +280,7 @@ async fn load(tx: &Transaction<'_>, table: &str, user_id: i64, lo: f64, hi: f64)
     Ok(rows
         .iter()
         .map(|r| {
-            let p = Piece { start: r.get::<_, f64>(1).max(lo), end: r.get::<_, f64>(2).min(hi), project: r.get(3), class: r.get(4) };
+            let p = Piece { start: r.get::<_, f64>(1).max(lo), end: r.get::<_, f64>(2).min(hi), project: r.get(3), class: r.get(4), legacy: r.get::<_, Option<&str>>(5).is_some_and(legacy_rule) };
             (r.get(0), p)
         })
         .filter(|(_, p)| p.end > p.start)
@@ -282,8 +331,15 @@ fn add_by_day(out: &mut BTreeMap<(NaiveDate, String, String), f64>, tz: Tz, p: &
     }
 }
 
+pub(crate) fn legacy_rule(rule: &str) -> bool {
+    matches!(rule, "credit_v1" | "credit_v3" | "credit_v4" | "credit_v5" | "credit_v6" | "credit_v7" | "credit_v8" | "credit_v9")
+}
+
 pub(crate) fn credit_rank(p: &Piece) -> usize {
-    PRIORITY.iter().position(|c| *c == p.class).unwrap_or(PRIORITY.len())
+    // Keep the V9 project winner for overlapping historical device spans.
+    // Favor legacy spans if a stored span straddles the cut before it settles.
+    let (priority, offset) = if p.legacy { (LEGACY_PRIORITY, 0) } else { (PRIORITY, LEGACY_PRIORITY.len() + 1) };
+    offset + priority.iter().position(|c| *c == p.class).unwrap_or(priority.len())
 }
 
 pub async fn rebuild_days(tx: &Transaction<'_>, user_id: i64, tz: Tz, first: NaiveDate, last: NaiveDate) -> Result<()> {
@@ -383,8 +439,18 @@ async fn rebuild_tools(tx: &Transaction<'_>, user_id: i64, tz: Tz, first: NaiveD
 mod tests {
     use super::*;
 
+    #[test]
+    fn historical_typing_keeps_its_project_priority() {
+        let edit = Piece { legacy: true, ..p(1.0, 4.0, "editing") };
+        let typing = Piece { legacy: true, ..p(1.0, 4.0, "typing") };
+        let result = carve(vec![(1, edit.clone()), (2, typing.clone())], credit_rank);
+        assert_eq!(result[0].0, 2);
+        let result = carve(vec![(1, Piece { legacy: false, ..edit }), (2, Piece { legacy: false, ..typing })], credit_rank);
+        assert_eq!(result[0].0, 1);
+    }
+
     fn p(s: f64, e: f64, class: &str) -> Piece {
-        Piece { start: s, end: e, project: None, class: class.into() }
+        Piece { start: s, end: e, project: None, class: class.into(), legacy: false }
     }
 
     #[test]
@@ -399,7 +465,7 @@ mod tests {
     #[test]
     fn a_tie_between_devices_does_not_depend_on_where_spans_were_cut() {
         let rank = |p: &Piece| PRIORITY.iter().position(|c| *c == p.class).unwrap_or(9);
-        let on = |s: f64, e: f64, project: &str| Piece { start: s, end: e, project: Some(project.into()), class: "editing".into() };
+        let on = |s: f64, e: f64, project: &str| Piece { start: s, end: e, project: Some(project.into()), class: "editing".into(), legacy: false };
         let whole = vec![(1, on(100.0, 400.0, "b")), (2, on(0.0, 300.0, "a"))];
         let cut = vec![(1, on(100.0, 250.0, "b")), (1, on(250.0, 400.0, "b")), (2, on(0.0, 120.0, "a")), (2, on(120.0, 300.0, "a"))];
         let per_project = |out: Vec<(i64, Piece)>| {

@@ -50,6 +50,9 @@ pub const TYPED_HERE_SECS: f64 = 5.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CreditClass {
+    /// Direct keyboard-or-pointer interaction in an agent or explicitly project-linked window.
+    /// The presence backend cannot determine which input device caused it.
+    Interaction,
     Typing,
     Reading,
     Editing,
@@ -64,6 +67,7 @@ pub enum CreditClass {
 impl CreditClass {
     pub fn as_str(self) -> &'static str {
         match self {
+            CreditClass::Interaction => "interaction",
             CreditClass::Typing => "typing",
             CreditClass::Reading => "reading",
             CreditClass::Editing => "editing",
@@ -79,7 +83,7 @@ impl CreditClass {
 
 /// Bump it whenever the live rule (`Rule::CURRENT`), `agent_turns` or the server's span and day building would store something different (a test
 /// pins the output): a server rebuilds every user stored under an older revision when it starts.
-pub const REVISION: i32 = 9;
+pub const REVISION: i32 = 15;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rule {
@@ -91,10 +95,11 @@ pub enum Rule {
     V7,
     V8,
     V9,
+    V10,
 }
 
 impl Rule {
-    pub const CURRENT: Rule = Rule::V9;
+    pub const CURRENT: Rule = Rule::V10;
 
     pub fn name(self) -> &'static str {
         match self {
@@ -106,6 +111,7 @@ impl Rule {
             Rule::V7 => "credit_v7",
             Rule::V8 => "credit_v8",
             Rule::V9 => "credit_v9",
+            Rule::V10 => "credit_v10",
         }
     }
 
@@ -119,6 +125,7 @@ impl Rule {
             "v7" => Some(Rule::V7),
             "v8" => Some(Rule::V8),
             "v9" => Some(Rule::V9),
+            "v10" => Some(Rule::V10),
             _ => None,
         }
     }
@@ -133,6 +140,7 @@ impl Rule {
             Rule::V7 => credit_v7(events),
             Rule::V8 => credit_v8(events),
             Rule::V9 => credit_v9(events),
+            Rule::V10 => credit_v10(events),
         }
     }
 }
@@ -293,6 +301,358 @@ pub fn credit_v9(events: &[Event]) -> Vec<Credit> {
 
 pub fn credit_v9_with(events: &[Event], params: &V6Params) -> Vec<Credit> {
     credit_with(events, params, true, true, true)
+}
+
+/// Observation-first rule: a present bit supports at most its own second of human
+/// interaction in a foreground work window. The source does not distinguish typing,
+/// pointer movement or touch, and it cannot establish silent thought or reading.
+/// Prompt length, agent runtime, assumed WPM and gap bridging add no time.
+/// V1-V9 stay independently replayable for comparison and historical audit.
+pub fn credit_v10(events: &[Event]) -> Vec<Credit> {
+    credit_v10_with_project_reading_review(events).0
+}
+
+#[derive(Debug, Clone)]
+pub struct ReadingGap {
+    pub start: f64,
+    pub end: f64,
+    pub project: String,
+}
+
+/// Returns counted spans and uncredited reading-gap tails, without any text or paths.
+/// A tail means the evidence needs review, not that the participant acted dishonestly.
+pub fn credit_v10_with_reading_review(events: &[Event]) -> (Vec<Credit>, Vec<Interval>) {
+    let (credited, flags) = credit_v10_with_project_reading_review(events);
+    (credited, union(flags.into_iter().map(|f| (f.start, f.end)).collect()))
+}
+
+pub fn credit_v10_with_project_reading_review(events: &[Event]) -> (Vec<Credit>, Vec<ReadingGap>) {
+    let mut ev: Vec<&Event> = events.iter().filter(|e| e.ts.is_finite()).collect();
+    ev.sort_by(|a, b| a.ts.total_cmp(&b.ts));
+    let context: Vec<_> = ev.iter().filter_map(|e| match &e.kind {
+        Kind::Focus { class, .. } => Some((e.ts, *class, e.project.as_deref())),
+        Kind::Start { .. } => Some((e.ts, Class::Unknown, None)),
+        Kind::Backends { focus, .. } if focus.is_empty() || focus == "none" => Some((e.ts, Class::Unknown, None)),
+        _ => None,
+    }).collect();
+    let focus = refocus(
+        &context,
+        &editor_marks(ev.iter().map(|e| (e.ts, e.project.as_deref(), &e.kind))),
+    );
+    let (seconds, coverage) = observed_input(&ev);
+    let observed: Vec<Credit> = presence_credits(&focus, &seconds, class_v10)
+        .into_iter()
+        .filter(|c| c.class != CreditClass::Docs || c.project.is_some())
+        .collect();
+    // No adapter is required for direct seconds in a known local project.
+    // Generic foreground activity still needs a real project association.
+    let generic: Vec<_> = focus.iter().map(|(t, class, project)| {
+        let class = if matches!(class, Class::Other | Class::BrowserUnknown) && project.is_some() { Class::AgentApp } else { Class::Unknown };
+        (*t, class, *project)
+    }).collect();
+    let generic = presence_credits(&generic, &seconds, class_v10);
+    let pauses = pause_windows_v10(&ev);
+    let (reading, review) = bounded_reading_v10(&ev, &focus, &seconds, &coverage, &pauses);
+    let manual = manual_heartbeat_credit(&ev);
+    let idle_boundaries: Vec<_> = ev.iter().filter(|e| matches!(e.kind, Kind::Idle {})).map(|e| e.ts).collect();
+    let short_gaps = short_work_gaps(&focus, &seconds, &coverage, &pauses, &idle_boundaries);
+    (without(resolve(vec![observed, manual, generic, reading, short_gaps]), &pauses), review)
+}
+
+/// Observed input is bounded by the last idle or daemon start and by the 60-bit mask.
+fn observed_input(events: &[&Event]) -> (Vec<Interval>, Vec<Interval>) {
+    let mut boundary = f64::MIN;
+    let mut seconds = Vec::new();
+    let mut coverage = Vec::new();
+    for event in events {
+        match &event.kind {
+            Kind::Idle {} | Kind::Start { .. } => boundary = event.ts,
+            Kind::Present { input: Some(mask) } => {
+                let Some(bits) = crate::event::decode_input_mask(mask) else { continue };
+                let start = event.ts - PRESENT_SECS;
+                if event.ts > boundary { coverage.push((start.max(boundary), event.ts)); }
+                for i in 0..60 {
+                    if bits >> i & 1 != 0 {
+                        let at = start + f64::from(i);
+                        let lo = at.max(boundary);
+                        let hi = (at + 1.0).min(event.ts);
+                        if hi > lo { seconds.push((lo, hi)); }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    (union(seconds), union(coverage))
+}
+
+/// Hackatime's default capped-gap calculation, confined to normalized manual editor
+/// heartbeats. No first-heartbeat bonus, AI heartbeats, or unmapped paths.
+fn manual_heartbeat_credit(ev: &[&Event]) -> Vec<Credit> {
+    let mut beats: Vec<_> = ev.iter().filter_map(|e| {
+        let Kind::Heartbeat { at, path: Some(path), ai_lines, human_lines, .. } = &e.kind else { return None };
+        if !at.is_finite() || (*at - e.ts).abs() > HEARTBEAT_LAG_SECS || path.is_empty()
+            || (ai_lines.is_some_and(|n| n > 0) && !human_lines.is_some_and(|n| n > 0))
+        {
+            return None;
+        }
+        Some((*at, e.project.as_deref()?))
+    }).collect();
+    beats.sort_by(|a, b| a.0.total_cmp(&b.0));
+    beats.windows(2).filter_map(|pair| {
+        let (before, _) = pair[0];
+        let (end, project) = pair[1];
+        (end > before).then(|| Credit {
+            start: before.max(end - 120.0), end,
+            project: Some(project.into()), class: CreditClass::Editing,
+        })
+    }).collect()
+}
+
+/// Fill only short, observed-context pauses between two real input bursts.
+fn short_work_gaps(
+    focus: &[(f64, Class, Option<&str>)], input: &[Interval], coverage: &[Interval], pauses: &[Interval], idle_boundaries: &[f64],
+) -> Vec<Credit> {
+    let mut out = Vec::new();
+    for pair in input.windows(2) {
+        let ((left, start), (end, right)) = (pair[0], pair[1]);
+        if end <= start || end - start > 30.0 || start - left < 2.0 || right - end < 2.0 {
+            continue;
+        }
+        let leading = start - 2.0;
+        let trailing = end + 2.0;
+        let Some(i) = focus.partition_point(|f| f.0 <= leading).checked_sub(1) else { continue };
+        let (_, class, Some(project)) = focus[i] else { continue };
+        if class_v10(class).is_none() && !matches!(class, Class::Other | Class::BrowserUnknown) {
+            continue;
+        }
+        if focus.get(i + 1).is_some_and(|f| f.0 < trailing)
+            || idle_boundaries.get(idle_boundaries.partition_point(|t| *t < leading)).is_some_and(|t| *t < trailing)
+            || pauses.get(pauses.partition_point(|p| p.1 <= leading)).is_some_and(|p| p.0 < trailing)
+            || !coverage.get(coverage.partition_point(|iv| iv.1 <= leading))
+                .is_some_and(|&(lo, hi)| lo <= leading && hi >= trailing)
+        {
+            continue;
+        }
+        out.push(Credit { start, end, project: Some(project.into()), class: CreditClass::Bridge });
+    }
+    out
+}
+
+const READING_GAP_CAP_SECS: f64 = 60.0;
+const READING_GAP_HORIZON_SECS: f64 = 600.0;
+const DOCUMENT_RECENCY_SECS: f64 = 600.0;
+// A title identifies a document, not attention. Require a fresh transition near the first input.
+const NATIVE_DOC_FRESH_SECS: f64 = 30.0;
+const NATIVE_DOC_CAP_SECS: f64 = 30.0;
+
+fn markdown_path(path: &str) -> Option<String> {
+    let key = path.replace('\\', "/");
+    let leaf = key.rsplit('/').next()?.to_ascii_lowercase();
+    (leaf == "readme" || leaf.rsplit_once('.').is_some_and(|(_, ext)| matches!(ext, "md" | "mdx" | "markdown")))
+        .then_some(key)
+}
+
+#[derive(Clone, Copy)]
+struct ReadingEvidence {
+    id: usize,
+    at: f64,
+    cap: f64,
+}
+
+fn reading_cap(words: usize) -> f64 {
+    match words {
+        0..=40 => 20.0,
+        41..=150 => 40.0,
+        _ => READING_GAP_CAP_SECS,
+    }
+}
+
+/// The basename is never sent or stored by the native focus observer. This is a
+/// correlation key, not anonymization; someone with the project could guess a name.
+pub fn markdown_document_key(project: &str, basename: &str) -> Option<String> {
+    if basename.is_empty() || basename.len() > 255 || basename.contains(['/', '\\', ':'])
+        || basename.chars().any(char::is_control) || markdown_path(basename).is_none() {
+        return None;
+    }
+    let mut h = blake3::Hasher::new();
+    h.update(project.as_bytes());
+    h.update(&[0]);
+    h.update(basename.to_lowercase().as_bytes());
+    Some(h.finalize().to_hex().to_string())
+}
+
+struct DocumentMark<'a> {
+    at: f64,
+    project: Option<&'a str>,
+    evidence: Option<ReadingEvidence>,
+}
+
+fn window_reading<'a>(
+    docs: &[DocumentMark<'a>], project: Option<&str>, start: f64, end: f64,
+) -> Option<(&'a str, ReadingEvidence)> {
+    if end - start < 5.0 { return None; }
+    let first = docs.partition_point(|p| p.at <= start + 1.0).checked_sub(1)?;
+    let doc = &docs[first];
+    let matched = doc.project?;
+    if project != Some(matched) || doc.at < start - NATIVE_DOC_FRESH_SECS
+        || docs.get(first + 1).is_some_and(|next| next.at <= end) {
+        return None;
+    }
+    Some((matched, doc.evidence?))
+}
+
+fn bounded_reading_v10(
+    events: &[&Event],
+    focus: &[(f64, Class, Option<&str>)],
+    input: &[Interval],
+    coverage: &[Interval],
+    pauses: &[Interval],
+) -> (Vec<Credit>, Vec<ReadingGap>) {
+    if input.len() < 2 {
+        return (Vec::new(), Vec::new());
+    }
+    let mut replies: HashMap<&str, Vec<ReadingEvidence>> = HashMap::new();
+    let mut decisions: HashMap<&str, Vec<(ReadingEvidence, f64)>> = HashMap::new();
+    let mut docs = Vec::new();
+    let mut edits: HashMap<(&str, String), HashMap<String, ReadingEvidence>> = HashMap::new();
+    let mut starts: HashMap<&str, Vec<f64>> = HashMap::new();
+    for (id, e) in events.iter().enumerate() {
+        let project = e.project.as_deref();
+        if let Kind::EditorDocument { key } = &e.kind {
+            let evidence = project.zip(key.as_ref())
+                .and_then(|(project, key)| edits.get(&(project, key.clone())))
+                .and_then(|files| {
+                    // If several edited files might match this basename, decline to infer.
+                    let mut recent = files.values().filter(|edit| e.ts >= edit.at && e.ts - edit.at <= DOCUMENT_RECENCY_SECS);
+                    let first = recent.next()?;
+                    if recent.next().is_some() { return None; }
+                    Some(ReadingEvidence { at: e.ts, ..*first })
+                });
+            docs.push(DocumentMark { at: e.ts, project, evidence });
+            continue;
+        }
+        let Some(project) = project else { continue };
+        match &e.kind {
+            Kind::ReplyDone { reply_words, .. } if *reply_words > 0 => {
+                replies.entry(project).or_default().push(ReadingEvidence { id, at: e.ts, cap: reading_cap(*reply_words) });
+            }
+            Kind::ReadingOffer {} => {
+                replies.entry(project).or_default().push(ReadingEvidence { id, at: e.ts, cap: 40.0 });
+            }
+            Kind::Answered { asked, .. } if asked.is_finite() && *asked < e.ts => {
+                decisions.entry(project).or_default().push((ReadingEvidence { id, at: *asked, cap: READING_GAP_CAP_SECS }, e.ts));
+            }
+            Kind::AgentStart { .. } | Kind::Prompt { .. } => starts.entry(project).or_default().push(e.ts),
+            Kind::AgentEdit { path, .. } => {
+                if let Some(path) = markdown_path(path) {
+                    if let Some(key) = path.rsplit('/').next().and_then(|name| markdown_document_key(project, name)) {
+                        edits.entry((project, key)).or_default().insert(path, ReadingEvidence { id, at: e.ts, cap: NATIVE_DOC_CAP_SECS });
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    // A provider completion and the app showing it are often the same item.
+    // Close reply signals share a budget instead of multiplying inferred time.
+    for items in replies.values_mut() {
+        let mut group: Option<ReadingEvidence> = None;
+        for item in items {
+            if let Some(prior) = group.filter(|p| item.at - p.at <= 30.0) {
+                item.id = prior.id;
+            } else {
+                group = Some(*item);
+            }
+        }
+    }
+    let mut budgets: HashMap<usize, f64> = HashMap::new();
+    let (mut credited, mut review) = (Vec::new(), Vec::new());
+    for pair in input.windows(2) {
+        let ((left, start), (end, right)) = (pair[0], pair[1]);
+        if end <= start {
+            continue;
+        }
+        // Require both input anchors in one continuous, project-linked foreground window.
+        let Some(i) = focus.partition_point(|f| f.0 < start).checked_sub(1) else { continue };
+        let (entered, class, focus_project) = focus[i];
+        if focus.get(i + 1).is_some_and(|f| f.0 <= end)
+            || pauses.get(pauses.partition_point(|p| p.1 <= (start - 1.0).max(left)))
+                .is_some_and(|p| p.0 < (end + 1.0).min(right))
+        {
+            continue;
+        }
+        let selection = if class == Class::Editor {
+            window_reading(&docs, focus_project, start, end).filter(|(_, item)| item.at >= entered)
+        } else if matches!(class, Class::AgentApp | Class::AgentTerminal | Class::WebAgent) {
+            let Some(project) = focus_project else { continue };
+            // Use evidence that preceded the second anchor. A recorded answer can corroborate
+            // quiet reasoning about an agent question without measuring thoughts.
+            let plausible = |item: ReadingEvidence| {
+                item.at >= entered && start - item.at <= DOCUMENT_RECENCY_SECS
+                    && item.at <= start + READING_GAP_HORIZON_SECS
+            };
+            let decision = decisions.get(project).and_then(|xs| {
+                let i = xs.partition_point(|&(_, answered)| answered < end - 2.0);
+                xs.get(i).filter(|(item, answered)| *answered <= end + 2.0 && item.at < end)
+                    .map(|(item, _)| *item).filter(|&item| plausible(item))
+            });
+            let recent = replies.get(project)
+                .and_then(|xs| xs.partition_point(|e| e.at < end).checked_sub(1).map(|j| xs[j]))
+                .filter(|&item| plausible(item));
+            decision.or_else(|| recent.filter(|item| !starts.get(project)
+                .and_then(|xs| xs.get(xs.partition_point(|&t| t <= item.at)))
+                .is_some_and(|&t| t < end))).map(|item| (project, item))
+        } else { None };
+        let Some((project, item)) = selection else { continue };
+        let lo = start.max(item.at);
+        let remaining = budgets.entry(item.id).or_insert(item.cap * 2.0);
+        // Allow one second of rounding at each boundary, but never bridge a missing mask window.
+        let measured = coverage.get(coverage.partition_point(|iv| iv.1 <= lo))
+            .is_some_and(|&(from, until)| from <= lo + 1.0 && until >= end - 1.0);
+        let hi = if measured && end - start <= READING_GAP_HORIZON_SECS {
+            end.min(lo + item.cap.min(*remaining))
+        } else {
+            lo
+        };
+        if hi > lo {
+            *remaining -= hi - lo;
+            credited.push(Credit { start: lo, end: hi, project: Some(project.to_string()), class: CreditClass::Reading });
+        }
+        if end > hi {
+            review.push(ReadingGap { start: hi, end: end.min(hi + READING_GAP_HORIZON_SECS), project: project.to_string() });
+        }
+    }
+    (credited, review)
+}
+
+fn class_v10(class: Class) -> Option<CreditClass> {
+    match class {
+        Class::Editor => Some(CreditClass::Editing),
+        Class::AgentTerminal | Class::AgentApp | Class::WebAgent => Some(CreditClass::Interaction),
+        Class::Terminal => Some(CreditClass::Terminal),
+        Class::Testing => Some(CreditClass::Testing),
+        Class::Docs => Some(CreditClass::Docs),
+        Class::BrowserUnknown | Class::Other | Class::Unknown => None,
+    }
+}
+
+/// Unlike the legacy 25-hour context cap, tracking-off is an indefinite pause:
+/// it ends only at its explicit resume. Timed pauses still end at their deadline.
+fn pause_windows_v10(ev: &[&Event]) -> Vec<Interval> {
+    let mut out = Vec::new();
+    for (i, e) in ev.iter().enumerate() {
+        let Kind::Pause { until } = &e.kind else { continue };
+        let resumed = ev[i + 1..]
+            .iter()
+            .find(|r| matches!(r.kind, Kind::Resume {}))
+            .map_or(f64::MAX, |r| r.ts);
+        let end = until.min(resumed);
+        if end > e.ts {
+            out.push((e.ts, end));
+        }
+    }
+    union(out)
 }
 
 fn credit_with(events: &[Event], params: &V6Params, v7: bool, v8: bool, v9: bool) -> Vec<Credit> {

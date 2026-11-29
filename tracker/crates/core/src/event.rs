@@ -132,6 +132,10 @@ pub enum Kind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         model: Option<String>,
     },
+    /// A completed reply became available in an agent UI. No text, ID, or runtime is recorded.
+    ReadingOffer {},
+    /// Focused editor document fingerprint, with no stored title or basename. None breaks continuity.
+    EditorDocument { key: Option<String> },
     /// The event's `ts` is when the person answered, `asked` when the agent asked. `shown_words` is how much the agent put in front of the person
     /// and `answer_words` how much they typed back (0 for a choice), counts only like `reply_words`.
     Answered {
@@ -267,6 +271,12 @@ pub enum Kind {
 
 pub const INPUT_WINDOW_SECS: f64 = 60.0;
 
+/// Strict shape of the observed-input protocol, not the older tolerant replay parser.
+pub fn decode_input_mask(mask: &str) -> Option<u64> {
+    (mask.len() == 15 && mask.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| u64::from_str_radix(mask, 16).ok()).flatten()
+}
+
 /// Which of the 60 seconds before `ts` had input, from the unix seconds of the inputs.
 pub fn input_bits(ts: f64, inputs: &[f64]) -> String {
     let start = ts - INPUT_WINDOW_SECS;
@@ -288,6 +298,8 @@ impl Kind {
             Kind::Prompt { .. } => "prompt",
             Kind::AgentStart { .. } => "agent_start",
             Kind::ReplyDone { .. } => "reply_done",
+            Kind::ReadingOffer {} => "reading_offer",
+            Kind::EditorDocument { .. } => "editor_document",
             Kind::Answered { .. } => "answered",
             Kind::Focus { .. } => "focus",
             Kind::Present { .. } => "present",

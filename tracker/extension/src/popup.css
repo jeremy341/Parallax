@@ -74,6 +74,8 @@ p { margin: 0 0 8px; }
 }
 
 .note { color: var(--soft); }
+.opt-in { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0 8px; font-weight: 600; }
+.opt-in input { margin-top: 4px; }
 
 button {
   display: block;

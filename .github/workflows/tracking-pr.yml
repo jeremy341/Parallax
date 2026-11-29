@@ -1,0 +1,82 @@
+name: Tracking and privacy PR validation
+on:
+  pull_request:
+    paths:
+      - 'tracker/**'
+      - 'site/**'
+      - '.github/workflows/tracking-pr.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: parallax
+          POSTGRES_PASSWORD: parallax_test
+          POSTGRES_DB: parallax
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U parallax -d parallax"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PARALLAX_TEST_DATABASE_URL: postgresql://parallax:parallax_test@127.0.0.1:5432/parallax
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tracker
+      - name: Format in CI workspace (not a committed formatting assertion)
+        working-directory: tracker
+        run: cargo fmt --all
+      - name: Rust workspace tests
+        working-directory: tracker
+        run: cargo test --locked --workspace
+
+  extension:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Browser extension tests
+        working-directory: tracker/extension
+        run: npm test
+
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - name: Owned OpenCode metadata adapter tests
+        run: node --experimental-strip-types --test tracker/adapters/opencode/test/*.test.ts
+      - name: Astro site build
+        working-directory: site
+        run: |
+          npm ci
+          npm run build

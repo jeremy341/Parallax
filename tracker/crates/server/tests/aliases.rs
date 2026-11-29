@@ -83,7 +83,7 @@ async fn a_later_rename_moves_everything_again() {
     assert_eq!(upload(&app, &token, chain.take()).await.status, StatusCode::OK);
     let all = by_project(&app, uid).await;
     assert_eq!(all.keys().collect::<Vec<_>>(), ["example/parallax"]);
-    let aliases: Vec<(String, String)> = {
+    let mut aliases: Vec<(String, String)> = {
         let c = app.st.pool.get().await.unwrap();
         c.query("SELECT alias, canonical FROM project_aliases WHERE user_id = $1 ORDER BY alias", &[&uid])
             .await
@@ -92,9 +92,10 @@ async fn a_later_rename_moves_everything_again() {
             .map(|r| (r.get(0), r.get(1)))
             .collect()
     };
+    aliases.sort();
     assert_eq!(
         aliases,
-        [("example/aitrack".to_string(), "example/parallax".to_string()), ("ai-tracking".to_string(), "example/parallax".to_string())]
+        [("ai-tracking".to_string(), "example/parallax".to_string()), ("example/aitrack".to_string(), "example/parallax".to_string())]
     );
     app.finish().await;
 }

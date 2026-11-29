@@ -4,6 +4,12 @@ import { classify } from './classify.js';
 
 const ext = globalThis.browser ?? globalThis.chrome;
 const REPORT_ALARM = 'report';
+const CONTEXT_KEY = 'optionalBrowserContext';
+
+async function contextEnabled() {
+  const saved = await ext.storage.local.get(CONTEXT_KEY);
+  return saved?.[CONTEXT_KEY] === true;
+}
 
 const family = detectBrowser({
   brands: globalThis.navigator?.userAgentData?.brands,
@@ -16,7 +22,7 @@ async function reportActiveTab() {
   if (!win?.focused) return;
   const [tab] = await ext.tabs.query({ active: true, windowId: win.id });
   if (!tab?.url) return;
-  const result = tab.incognito ? { kind: 'other' } : classify(tab.url);
+  const result = tab.incognito ? { kind: 'other' } : classify(tab.url, { context: await contextEnabled() });
   await sendTab({ browser: family, ...result });
 }
 
@@ -47,6 +53,9 @@ async function ensureAlarm(name, periodInMinutes) {
   if (!(await ext.alarms.get(name))) ext.alarms.create(name, { periodInMinutes });
 }
 
+ext.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && Object.hasOwn(changes, CONTEXT_KEY)) report();
+});
 ext.tabs.onActivated.addListener(report);
 ext.tabs.onUpdated.addListener((_id, change, tab) => {
   if (tab.active && (change.url || change.status === 'complete')) report();

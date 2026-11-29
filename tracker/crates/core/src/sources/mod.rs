@@ -53,6 +53,7 @@ pub fn all() -> Vec<Box<dyn Source>> {
     vec![
         Box::new(claude::Claude::new(claude::default_roots())),
         Box::new(codex::Codex::new(codex::default_roots())),
+        Box::new(t3code::ReadingOffers::new(t3code::default_dbs())),
         Box::new(opencode::OpenCode::new(opencode::default_db())),
         Box::new(opencode::OpenCode::named("kilo_cli", "kilo", opencode::kilo_db())),
         Box::new(antigravity::Antigravity::new(antigravity::default_roots())),
@@ -65,6 +66,7 @@ pub fn all() -> Vec<Box<dyn Source>> {
         Box::new(gemini::Gemini::new(gemini::default_root())),
         Box::new(qwen::Qwen::new(qwen::default_roots())),
         Box::new(pi::Pi::new(pi::default_roots())),
+        Box::new(pi::Pi::omp(pi::omp_roots())),
         Box::new(hermes::Hermes::new(hermes::default_roots())),
         Box::new(junie::Junie::new(junie::default_root())),
         Box::new(warp::Warp::new(warp::default_db())),

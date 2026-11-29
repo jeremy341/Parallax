@@ -22,6 +22,8 @@ pub const DATED_AHEAD: f64 = 600.0;
 /// `present` fires once a minute while there is input; each one stands for the minute before it.
 pub const PRESENT_EVERY: f64 = 60.0;
 const PRESENT_GAP: f64 = 90.0;
+const DENSE_WINDOWS: usize = 20;
+const MISSING_WINDOWS: usize = 5;
 // Less than a minute from a blind device or a late upload is a daemon start, not a pattern.
 const MIN_SECS: f64 = 60.0;
 const MAX_EVIDENCE: usize = 12;
@@ -72,6 +74,14 @@ pub struct Presence {
     pub end: f64,
 }
 
+#[derive(Clone, Copy)]
+struct InputSample {
+    device: i64,
+    at: f64,
+    present: bool,
+    mask: Option<u64>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Backends {
     pub device_id: i64,
@@ -106,6 +116,11 @@ pub struct DatedCommit {
 #[derive(Default)]
 pub struct Facts {
     pub presence: Vec<Presence>,
+    dense_input: Vec<Presence>,
+    missing_input: Vec<Presence>,
+    input: Vec<Interval>,
+    input_reported: bool,
+    input_truncated: bool,
     pub backends: Vec<Backends>,
     pub late: Vec<LateBatch>,
     pub commits: HashMap<String, i64>,
@@ -128,13 +143,81 @@ impl Inputs<'_> {
 
 pub fn detect(i: &Inputs) -> Vec<Signal> {
     let mut out: Vec<Signal> =
-        [long_day(i), unbroken_input(i), overlap(i), no_output(i), commit_dates(i), blind_device(i), late_upload(i)].into_iter().flatten().collect();
+        [long_day(i), unbroken_input(i), input_quality(i, true), input_quality(i, false), overlap(i), no_output(i), commit_dates(i), blind_device(i), late_upload(i)].into_iter().flatten().collect();
     out.sort_by_key(|s| s.level);
     out
 }
 
-pub fn input_seen(presence: &[Presence], (start, end): (f64, f64)) -> f64 {
-    total_secs(&union(presence.iter().map(|p| (p.start.max(start), p.end.min(end))).filter(|(s, e)| e > s).collect()))
+pub fn input_seen(facts: &Facts, (start, end): Interval) -> Option<f64> {
+    (facts.input_reported && !facts.input_truncated).then(|| total_secs(&clip(&facts.input, start, end)))
+}
+
+fn sample_runs(samples: &[InputSample], min: usize, matches: impl Fn(&InputSample) -> bool) -> Vec<Presence> {
+    let mut out = Vec::new();
+    let mut active: Option<(i64, f64, f64, usize)> = None;
+    let finish = |active: Option<(i64, f64, f64, usize)>, out: &mut Vec<Presence>| {
+        if let Some((device_id, first, end, _)) = active.filter(|a| a.3 >= min) {
+            out.push(Presence { device_id, start: first - PRESENT_EVERY, end });
+        }
+    };
+    for sample in samples {
+        if !matches(sample) {
+            finish(active.take(), &mut out);
+            continue;
+        }
+        match active.as_mut() {
+            Some((device, _, last, n)) if *device == sample.device && (45.0..=PRESENT_GAP).contains(&(sample.at - *last)) => {
+                *last = sample.at;
+                *n += 1;
+            }
+            Some((device, _, last, _)) if *device == sample.device && sample.at == *last => {}
+            _ => {
+                finish(active.take(), &mut out);
+                active = Some((sample.device, sample.at, sample.at, 1));
+            }
+        }
+    }
+    finish(active, &mut out);
+    out
+}
+
+fn measured_input(samples: &[InputSample]) -> Vec<Interval> {
+    let mut result = Vec::new();
+    let mut boundary = f64::MIN;
+    let mut device = None;
+    for s in samples {
+        if device != Some(s.device) { device = Some(s.device); boundary = f64::MIN; }
+        if !s.present { boundary = s.at; continue; }
+        let Some(mut bits) = s.mask else { continue };
+        let base = s.at - PRESENT_EVERY;
+        while bits != 0 {
+            let first = bits.trailing_zeros();
+            let len = (bits >> first).trailing_ones();
+            let lo = (base + f64::from(first)).max(boundary);
+            let hi = base + f64::from(first + len);
+            if hi > lo { result.push((lo, hi)); }
+            let used = ((1u64 << len) - 1) << first;
+            bits &= !used;
+        }
+    }
+    union(result)
+}
+
+fn input_quality(i: &Inputs, dense: bool) -> Option<Signal> {
+    let (id, title, details, spans) = if dense {
+        ("dense_input", "Near-continuous input",
+         "At least 20 consecutive samples report input in 95% or more of their seconds. This can be normal (for example, sustained mouse use or assistive input), and does not change credit.",
+         &i.facts.dense_input)
+    } else {
+        ("missing_input", "Input coverage unavailable",
+         "At least five consecutive presence samples lack a usable input mask. That is missing evidence, not inactivity or fraud, and does not create V10 credit.",
+         &i.facts.missing_input)
+    };
+    let evidence = spans.iter().map(|p| Evidence {
+        day: Some(local_day(i.tz, p.start)),
+        text: format!("{} on {} ({})", span_text(i.tz, p.start, p.end), i.device(p.device_id), human(p.end - p.start)),
+    }).collect();
+    signal(id, Level::Info, title, details, evidence)
 }
 
 fn signal(id: &'static str, level: Level, title: &'static str, explanation: &'static str, mut evidence: Vec<Evidence>) -> Option<Signal> {
@@ -203,14 +286,14 @@ fn unbroken_input(i: &Inputs) -> Option<Signal> {
         .into_iter()
         .map(|p| Evidence {
             day: Some(local_day(i.tz, p.start)),
-            text: format!("{} on {}, {} with input every minute", span_text(i.tz, p.start, p.end), i.device(p.device_id), human(p.end - p.start)),
+            text: format!("{} on {}, {} with recurring input", span_text(i.tz, p.start, p.end), i.device(p.device_id), human(p.end - p.start)),
         })
         .collect();
     signal(
         "unbroken_input",
         Level::Notice,
         "Input without a break for 4 hours or more",
-        "A device saw keyboard or mouse input in every minute for 4 hours or more. Most people pause for a minute now and then, so a long unbroken run is worth a look.",
+        "A device sent consecutive input-bearing samples for four hours or more. Samples up to 90 seconds apart can still form one run. This is context to review, not a penalty.",
         evidence,
     )
 }
@@ -431,15 +514,30 @@ fn commit_dates(i: &Inputs) -> Option<Signal> {
     )
 }
 
-const PRESENCE_RUNS: &str = "
-    SELECT device_id, min(ts), max(ts) FROM (
-        SELECT device_id, ts, kind, sum(brk) OVER (PARTITION BY device_id ORDER BY ts, seq) AS run FROM (
-            SELECT device_id, seq, ts, kind,
-                   CASE WHEN kind = 'present' AND lag(kind) OVER w = 'present' AND ts - lag(ts) OVER w <= $4 THEN 0 ELSE 1 END AS brk
-            FROM events WHERE device_id = ANY($1) AND kind IN ('present', 'idle') AND ts >= $2 AND ts < $3
-            WINDOW w AS (PARTITION BY device_id ORDER BY ts, seq)
-        ) a
-    ) b WHERE kind = 'present' GROUP BY device_id, run ORDER BY 2 LIMIT $5";
+const INPUT_SAMPLES: &str = "
+    SELECT device_id, ts, kind, CASE WHEN kind = 'present' THEN left(body->>'input', 16) ELSE NULL END
+    FROM events WHERE device_id = ANY($1) AND kind IN ('present', 'idle', 'start', 'pause', 'resume')
+      AND ts >= $2 AND ts < $3 ORDER BY device_id, ts, seq LIMIT $4";
+
+fn decode_sample(row: &tokio_postgres::Row) -> InputSample {
+    InputSample {
+        device: row.get(0), at: row.get(1), present: row.get::<_, &str>(2) == "present",
+        mask: row.get::<_, Option<&str>>(3).and_then(parallax_core::event::decode_input_mask),
+    }
+}
+
+/// Exact, bounded evidence for the signed-in account's own dashboard.
+pub async fn user_observed_input(st: &St, user_id: i64, start: f64, end: f64) -> Res<Option<Vec<Interval>>> {
+    let c = st.pool.get().await?;
+    let ids: Vec<i64> = c.query("SELECT id FROM devices WHERE user_id = $1", &[&user_id]).await?.iter().map(|r| r.get(0)).collect();
+    let rows = c.query(INPUT_SAMPLES, &[&ids, &start, &(end + PRESENT_EVERY), &(MAX_ROWS + 1)]).await?;
+    if rows.len() > MAX_ROWS as usize { return Ok(None); }
+    let samples: Vec<_> = rows.iter().map(decode_sample).collect();
+    if !samples.iter().any(|s| s.present && s.mask.is_some()) { return Ok(None); }
+    let intervals = clip(&measured_input(&samples), start, end);
+    // Do not turn a very fragmented day into thousands of DOM elements.
+    Ok((intervals.len() <= 12_000).then_some(intervals))
+}
 
 const BACKENDS: &str = "
     SELECT device_id, ts, COALESCE(body->>'focus', ''), COALESCE(body->>'idle', '') FROM events
@@ -474,8 +572,8 @@ const DATED: &str = concat!("
 
 pub async fn load(st: &St, user_id: i64, devices: &[i64], (start, end): (f64, f64)) -> Res<Facts> {
     let c = st.pool.get().await?;
-    let (presence, backends, late, saves, commits, dated) = tokio::try_join!(
-        async { c.query(PRESENCE_RUNS, &[&devices, &start, &(end + PRESENT_EVERY), &PRESENT_GAP, &MAX_ROWS]).await },
+    let (input_rows, backends, late, saves, commits, dated) = tokio::try_join!(
+        async { c.query(INPUT_SAMPLES, &[&devices, &start, &(end + PRESENT_EVERY), &(MAX_ROWS + 1)]).await },
         async { c.query(BACKENDS, &[&devices, &start, &end, &(start - BACKENDS_LOOKBACK), &MAX_ROWS]).await },
         async { c.query(LATE, &[&devices, &start, &end, &LATE_UPLOAD, &MAX_ROWS]).await },
         async { c.query(SAVES, &[&devices, &start, &end, &user_id]).await },
@@ -484,11 +582,18 @@ pub async fn load(st: &St, user_id: i64, devices: &[i64], (start, end): (f64, f6
             c.query(DATED, &[&user_id, &start, &end, &DATED_BEHIND, &DATED_AHEAD, &MAX_ROWS]).await
         },
     )?;
+    let input_truncated = input_rows.len() > MAX_ROWS as usize;
+    let samples: Vec<_> = if input_truncated { Vec::new() } else {
+        input_rows.iter().map(decode_sample).collect()
+    };
+    let input_reported = samples.iter().any(|s| s.present && s.mask.is_some());
     Ok(Facts {
-        presence: presence
-            .iter()
-            .map(|r| Presence { device_id: r.get(0), start: r.get::<_, f64>(1) - PRESENT_EVERY, end: r.get(2) })
-            .collect(),
+        presence: sample_runs(&samples, 2, |s| s.present && s.mask.is_some_and(|m| m != 0)),
+        dense_input: sample_runs(&samples, DENSE_WINDOWS, |s| s.present && s.mask.is_some_and(|m| m.count_ones() >= 57)),
+        missing_input: sample_runs(&samples, MISSING_WINDOWS, |s| s.present && s.mask.is_none()),
+        input: measured_input(&samples),
+        input_truncated,
+        input_reported,
         backends: backends.iter().map(|r| Backends { device_id: r.get(0), ts: r.get(1), focus: r.get(2), idle: r.get(3) }).collect(),
         late: late.iter().map(|r| LateBatch { device_id: r.get(0), received: r.get(1), first: r.get(2), last: r.get(3) }).collect(),
         saves: saves.iter().map(|r| (r.get(0), r.get(1))).collect(),
@@ -576,7 +681,7 @@ mod tests {
         facts.presence = vec![Presence { device_id: 1, start: D + H, end: D + 5.0 * H }];
         let s = run(&[], &facts);
         assert_eq!(ids(&s), ["unbroken_input"]);
-        assert_eq!(s[0].evidence[0].text, "01:00 to 05:00 on laptop, 4 hr with input every minute");
+        assert_eq!(s[0].evidence[0].text, "01:00 to 05:00 on laptop, 4 hr with recurring input");
 
         facts.presence = vec![
             Presence { device_id: 1, start: D + H, end: D + 3.0 * H },
@@ -669,12 +774,26 @@ mod tests {
     }
 
     #[test]
-    fn input_seen_counts_each_minute_once() {
-        let p = [
-            Presence { device_id: 1, start: D, end: D + 600.0 },
-            Presence { device_id: 2, start: D + 300.0, end: D + 900.0 },
+    fn observed_input_is_exact_and_unions_devices() {
+        let samples = [
+            InputSample { device: 1, at: D + 60.0, present: true, mask: Some(0b111) },
+            InputSample { device: 2, at: D + 60.0, present: true, mask: Some(0b110) },
         ];
-        assert_eq!(input_seen(&p, (D, D + 86_400.0)), 900.0);
-        assert_eq!(input_seen(&p, (D + 600.0, D + 700.0)), 100.0);
+        let facts = Facts { input: measured_input(&samples), input_reported: true, ..Facts::default() };
+        assert_eq!(input_seen(&facts, (D, D + 60.0)), Some(3.0));
+        assert_eq!(input_seen(&Facts::default(), (D, D + 60.0)), None);
+    }
+
+    #[test]
+    fn density_and_missing_coverage_are_separate_review_signals() {
+        let samples: Vec<_> = (1..=20).map(|m| InputSample {
+            device: 1, at: D + f64::from(m) * 60.0, present: true, mask: Some((1u64 << 60)-1),
+        }).collect();
+        let facts = Facts { dense_input: sample_runs(&samples, DENSE_WINDOWS, |s| s.mask.is_some_and(|m| m.count_ones() >= 57)), ..Facts::default() };
+        assert_eq!(ids(&run(&[], &facts)), ["dense_input"]);
+        let missing: Vec<_> = samples.iter().take(5).map(|s| InputSample { mask: None, ..*s }).collect();
+        let facts = Facts { missing_input: sample_runs(&missing, MISSING_WINDOWS, |s| s.present && s.mask.is_none()), ..Facts::default() };
+        assert_eq!(ids(&run(&[], &facts)), ["missing_input"]);
+        assert!(sample_runs(&samples[..19], DENSE_WINDOWS, |s| s.mask.is_some()).is_empty());
     }
 }
