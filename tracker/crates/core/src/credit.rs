@@ -50,6 +50,9 @@ pub const TYPED_HERE_SECS: f64 = 5.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CreditClass {
+    /// A directly observed keyboard-or-pointer interaction in a recognized agent work window.
+    /// The presence backend cannot determine which input device caused it.
+    Interaction,
     Typing,
     Reading,
     Editing,
@@ -64,6 +67,7 @@ pub enum CreditClass {
 impl CreditClass {
     pub fn as_str(self) -> &'static str {
         match self {
+            CreditClass::Interaction => "interaction",
             CreditClass::Typing => "typing",
             CreditClass::Reading => "reading",
             CreditClass::Editing => "editing",
@@ -79,7 +83,7 @@ impl CreditClass {
 
 /// Bump it whenever the live rule (`Rule::CURRENT`), `agent_turns` or the server's span and day building would store something different (a test
 /// pins the output): a server rebuilds every user stored under an older revision when it starts.
-pub const REVISION: i32 = 9;
+pub const REVISION: i32 = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rule {
@@ -91,10 +95,11 @@ pub enum Rule {
     V7,
     V8,
     V9,
+    V10,
 }
 
 impl Rule {
-    pub const CURRENT: Rule = Rule::V9;
+    pub const CURRENT: Rule = Rule::V10;
 
     pub fn name(self) -> &'static str {
         match self {
@@ -106,6 +111,7 @@ impl Rule {
             Rule::V7 => "credit_v7",
             Rule::V8 => "credit_v8",
             Rule::V9 => "credit_v9",
+            Rule::V10 => "credit_v10",
         }
     }
 
@@ -119,6 +125,7 @@ impl Rule {
             "v7" => Some(Rule::V7),
             "v8" => Some(Rule::V8),
             "v9" => Some(Rule::V9),
+            "v10" => Some(Rule::V10),
             _ => None,
         }
     }
@@ -133,6 +140,7 @@ impl Rule {
             Rule::V7 => credit_v7(events),
             Rule::V8 => credit_v8(events),
             Rule::V9 => credit_v9(events),
+            Rule::V10 => credit_v10(events),
         }
     }
 }
@@ -293,6 +301,68 @@ pub fn credit_v9(events: &[Event]) -> Vec<Credit> {
 
 pub fn credit_v9_with(events: &[Event], params: &V6Params) -> Vec<Credit> {
     credit_with(events, params, true, true, true)
+}
+
+/// Observation-first rule: a present bit supports at most its own second of human
+/// interaction in a foreground work window. The source does not distinguish typing,
+/// pointer movement or touch, and it cannot establish silent thought or reading.
+/// Prompt length, agent runtime, assumed WPM and gap bridging add no time.
+/// V1-V9 stay independently replayable for comparison and historical audit.
+pub fn credit_v10(events: &[Event]) -> Vec<Credit> {
+    let mut ev: Vec<&Event> = events.iter().filter(|e| e.ts.is_finite()).collect();
+    ev.sort_by(|a, b| a.ts.total_cmp(&b.ts));
+    let focus = refocus(
+        &focuses(&ev),
+        &editor_marks(ev.iter().map(|e| (e.ts, e.project.as_deref(), &e.kind))),
+    );
+    let mut seconds = Vec::new();
+    for (lo, hi, bits) in presents(&ev) {
+        // An absent or malformed input mask means unmeasured, NOT 60 seconds
+        // of typing. Only bits for the 60 seconds before the event are valid.
+        let Some(bits) = bits else { continue };
+        let start = hi - PRESENT_SECS;
+        for i in 0..PRESENT_SECS as u32 {
+            if bits >> i & 1 == 1 {
+                let s = (start + f64::from(i)).max(lo);
+                let e = (start + f64::from(i) + 1.0).min(hi);
+                if e > s {
+                    seconds.push((s, e));
+                }
+            }
+        }
+    }
+    let seconds = union(seconds);
+    let observed = presence_credits(&focus, &seconds, class_v10);
+    without(resolve(vec![observed]), &pause_windows_v10(&ev))
+}
+
+fn class_v10(class: Class) -> Option<CreditClass> {
+    match class {
+        Class::Editor => Some(CreditClass::Editing),
+        Class::AgentTerminal | Class::AgentApp | Class::WebAgent => Some(CreditClass::Interaction),
+        Class::Terminal => Some(CreditClass::Terminal),
+        Class::Testing => Some(CreditClass::Testing),
+        Class::Docs => Some(CreditClass::Docs),
+        Class::BrowserUnknown | Class::Other | Class::Unknown => None,
+    }
+}
+
+/// Unlike the legacy 25-hour context cap, tracking-off is an indefinite pause:
+/// it ends only at its explicit resume. Timed pauses still end at their deadline.
+fn pause_windows_v10(ev: &[&Event]) -> Vec<Interval> {
+    let mut out = Vec::new();
+    for (i, e) in ev.iter().enumerate() {
+        let Kind::Pause { until } = &e.kind else { continue };
+        let resumed = ev[i + 1..]
+            .iter()
+            .find(|r| matches!(r.kind, Kind::Resume {}))
+            .map_or(f64::MAX, |r| r.ts);
+        let end = until.min(resumed);
+        if end > e.ts {
+            out.push((e.ts, end));
+        }
+    }
+    union(out)
 }
 
 fn credit_with(events: &[Event], params: &V6Params, v7: bool, v8: bool, v9: bool) -> Vec<Credit> {

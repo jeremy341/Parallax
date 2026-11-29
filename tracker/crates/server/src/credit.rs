@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use anyhow::Result;
 use chrono::{DateTime, Days, NaiveDate, TimeZone};
 use chrono_tz::Tz;
-use parallax_core::credit::{agent_turns, Rule, PAUSE_MAX_SECS, REVISION, TURN_MAX_SECS};
+use parallax_core::credit::{agent_turns, Rule, REVISION, TURN_MAX_SECS};
 use parallax_core::event::Event;
 use parallax_core::union;
 use serde_json::Value;
@@ -28,7 +28,7 @@ const AGENT_CONTEXT: f64 = 24.0 * 3600.0;
 /// Stored spans are split to at most this length so range queries can bound start_ts.
 pub const MAX_SPAN: f64 = 6.0 * 3600.0;
 
-pub const PRIORITY: &[&str] = &["typing", "editing", "terminal", "testing", "reading", "bridge", "trip"];
+pub const PRIORITY: &[&str] = &["interaction", "editing", "terminal", "testing", "docs", "typing", "reading", "bridge", "trip"];
 
 pub fn local_day(tz: Tz, t: f64) -> NaiveDate {
     DateTime::from_timestamp(t.floor() as i64, 0).map_or(NaiveDate::MIN, |d| d.with_timezone(&tz).date_naive())
@@ -79,10 +79,10 @@ pub async fn recompute_device(tx: &Transaction<'_>, device_id: i64, user_id: i64
     let rows = tx
         .query(
             "(SELECT seq, body FROM events WHERE device_id = $1 AND ts < $2 AND kind = 'focus' ORDER BY ts DESC, seq DESC LIMIT 1)
-             UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $4 AND ts < $2 AND kind IN ('pause', 'resume'))
+             UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts < $2 AND kind IN ('pause', 'resume') ORDER BY ts DESC, seq DESC LIMIT 1)
              UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $3 AND ts < $2 AND kind IN ('agent_start', 'prompt', 'reply_done'))
              UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $2)",
-            &[&device_id, &ctx, &(ctx - AGENT_CONTEXT), &(ctx - PAUSE_MAX_SECS)],
+            &[&device_id, &ctx, &(ctx - AGENT_CONTEXT)],
         )
         .await?;
     let mut rows: Vec<(i64, Value)> = rows.iter().map(|r| (r.get(0), r.get(1))).collect();

@@ -667,8 +667,9 @@ fn pinned_v9_events() -> Vec<Event> {
 #[test]
 fn stored_credit_is_pinned_to_the_revision() {
     let events = pinned_v9_events();
-    let out = format!("{:?}{:?}", Rule::CURRENT.apply(&events), agent_turns(&events));
-    assert_eq!((REVISION, blake3::hash(out.as_bytes()).to_hex().to_string()), (9, "07cf41417da66853b139b0cbfd098f7d8307fe141d76ef77314e2774c30eaafa".to_string()), "{out}");
+    let out = format!("{:?}{:?}", Rule::V9.apply(&events), agent_turns(&events));
+    assert_eq!(blake3::hash(out.as_bytes()).to_hex().to_string(), "07cf41417da66853b139b0cbfd098f7d8307fe141d76ef77314e2774c30eaafa", "{out}");
+    assert_eq!(REVISION, 10);
 }
 
 fn secs_in(credits: &[Credit], class: CreditClass, lo: f64, hi: f64) -> f64 {
@@ -684,7 +685,7 @@ fn reply_of(ts: f64, session: &str, project: Option<&str>, reply_words: usize) -
 }
 
 #[test]
-fn v9_is_the_live_rule() {
+fn v10_is_live_and_v9_remains_replayable() {
     assert_eq!(Rule::parse("v6"), Some(Rule::V6));
     assert_eq!(Rule::parse("credit_v6"), Some(Rule::V6));
     assert_eq!(Rule::V6.name(), "credit_v6");
@@ -694,7 +695,9 @@ fn v9_is_the_live_rule() {
     assert_eq!(Rule::V8.name(), "credit_v8");
     assert_eq!(Rule::parse("v9"), Some(Rule::V9));
     assert_eq!(Rule::V9.name(), "credit_v9");
-    assert_eq!(Rule::CURRENT, Rule::V9);
+    assert_eq!(Rule::parse("v10"), Some(Rule::V10));
+    assert_eq!(Rule::V10.name(), "credit_v10");
+    assert_eq!(Rule::CURRENT, Rule::V10);
     let events = vec![focus(0.0, Class::Editor, Some("o/r")), present(60.0), present(120.0)];
     assert_eq!(Rule::V6.apply(&events), credit_v6(&events));
     assert_eq!(credit_v6_with(&events, &V6Params::default()), credit_v6(&events));
@@ -703,6 +706,7 @@ fn v9_is_the_live_rule() {
     assert_eq!(Rule::V8.apply(&events), credit_v8(&events));
     assert_eq!(credit_v8_with(&events, &V6Params::default()), credit_v8(&events));
     assert_eq!(Rule::V9.apply(&events), credit_v9(&events));
+    assert_eq!(Rule::V10.apply(&events), parallax_core::credit::credit_v10(&events));
     assert_eq!(credit_v9_with(&events, &V6Params::default()), credit_v9(&events));
 }
 

@@ -2,8 +2,10 @@
 import type { ClassId, Period, TodayDetail, TodaySpan } from "./types";
 
 export const COUNTED_LANES = [
-  { id: "typing", label: "Typing prompts", description: "Estimated from prompt submissions and input, not time spent drafting.", colour: "#ffdd65" },
-  { id: "reading", label: "Reading replies", description: "Estimated reading time, limited by recorded input.", colour: "#70e7ba" },
+  { id: "interaction", label: "Observed interaction", description: "One-second keyboard or pointer activity in a foreground agent window. Not a typing-speed or attention measurement.", colour: "#ffdd65" },
+  { id: "docs", label: "Documentation", description: "Observed interaction in a recognized documentation window. Does not prove reading continuously.", colour: "#a6e6ff", optional: true },
+  { id: "typing", label: "Legacy typing estimate", description: "Only in older rules: a prompt word-count estimate, not observed drafting duration.", colour: "#fbd17d", optional: true },
+  { id: "reading", label: "Legacy reading estimate", description: "Only in older rules: an assumed reading-speed budget, not observed thinking time.", colour: "#70e7ba" },
   { id: "bridge", label: "Bridging time", description: "A short gap the counting rule joined, not a directly observed action.", colour: "#c5ed78" },
   { id: "trip", label: "Trips", description: "A short visit to another window inside a joined gap.", colour: "#cbaeff" },
   { id: "editing", label: "Editing", description: "Editor activity that met the counting rule.", colour: "#ff81b3" },

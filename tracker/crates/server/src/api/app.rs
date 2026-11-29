@@ -186,6 +186,8 @@ pub struct ProjectQ {
 /// Anything outside the contract's class list is shown as "other", as `kind()` does for the HTML pages.
 fn class_id(class: &str) -> &'static str {
     match class {
+        "interaction" => "interaction",
+        "docs" => "docs",
         "typing" => "typing",
         "reading" => "reading",
         "editing" => "editing",
