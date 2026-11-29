@@ -12,7 +12,8 @@ description: "What goes into the log, what never does, and where it goes."
 - Line counts, commit ids and git's commit dates.
 - Word counts for prompts, answers and replies, plus counts describing how a prompt was laid out.
 - Model and agent names where the agent's log has them, and session ids.
-- Which seconds had input.
+- Which seconds had input (keyboard and mouse together, not actual keys).
+- With the optional extension documentation context enabled, only a coarse `docs` class. The URL, title and page text stay in the browser.
 
 :::note
 Project names and file paths can reveal what you are working on. Treat the log as private.

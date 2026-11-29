@@ -12,7 +12,9 @@ function isLocalHost(hostname) {
   );
 }
 
-export function classify(rawUrl) {
+const DOCS_HOSTS = new Set(['docs.rs', 'doc.rust-lang.org', 'developer.mozilla.org', 'learn.microsoft.com', 'docs.python.org', 'developer.apple.com', 'docs.github.com']);
+
+export function classify(rawUrl, { context = false } = {}) {
   let url;
   try {
     url = new URL(rawUrl);
@@ -20,7 +22,9 @@ export function classify(rawUrl) {
     return { kind: 'other' };
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return { kind: 'other' };
-  if (!isLocalHost(url.hostname.toLowerCase())) return { kind: 'other' };
+  if (!isLocalHost(url.hostname.toLowerCase())) {
+    return context && DOCS_HOSTS.has(url.hostname.toLowerCase()) ? { kind: 'docs' } : { kind: 'other' };
+  }
   const port = url.port ? Number(url.port) : DEFAULT_PORT[url.protocol];
   return { kind: 'local', port };
 }

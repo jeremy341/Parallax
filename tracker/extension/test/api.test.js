@@ -21,10 +21,12 @@ test('tab reports carry only the kind and what that kind needs', async () => {
   const calls = stub({});
   await sendTab({ browser: 'firefox', kind: 'other', port: 3000, host: 'https://secret.example/path' });
   await sendTab({ browser: 'chrome', kind: 'local', port: 3000, host: 'x.com' });
+  await sendTab({ browser: 'firefox', kind: 'docs', url: 'https://docs.rs/private?token=secret' });
   const bodies = calls.map((c) => JSON.parse(c.init.body));
   assert.deepEqual(bodies, [
     { browser: 'firefox', kind: 'other' },
     { browser: 'chrome', kind: 'local', port: 3000 },
+    { browser: 'firefox', kind: 'docs' },
   ]);
   for (const c of calls) {
     assert.equal(c.url, 'http://127.0.0.1:24826/v1/browser/tab');

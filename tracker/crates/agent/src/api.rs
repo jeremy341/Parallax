@@ -482,6 +482,7 @@ impl Browser {
 #[serde(rename_all = "snake_case")]
 enum TabKind {
     Local,
+    Docs,
     Other,
 }
 
@@ -518,6 +519,8 @@ fn resolve(ctx: &Ctx, r: &TabReport) -> Result<Tab, &'static str> {
             None => tab(Class::Other, None),
         }),
         (TabKind::Local, _) => Err("kind local needs a port"),
+        (TabKind::Docs, None) => Ok(tab(Class::Docs, None)),
+        (TabKind::Docs, Some(_)) => Err("a port is only for kind local"),
         (TabKind::Other, Some(_)) => Err("a port is only for kind local"),
         (TabKind::Other, None) => Ok(tab(Class::Other, None)),
     }

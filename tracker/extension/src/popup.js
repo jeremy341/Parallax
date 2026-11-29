@@ -61,4 +61,13 @@ $('grant').addEventListener('click', async () => {
   refresh();
 });
 
+const context = $('browser-context');
+ext.storage.local.get('optionalBrowserContext').then(value => {
+  context.checked = value?.optionalBrowserContext === true;
+}).catch(() => { context.checked = false; });
+context.addEventListener('change', async () => {
+  try { await ext.storage.local.set({ optionalBrowserContext: context.checked }); }
+  catch { context.checked = false; }
+});
+
 refresh();
