@@ -57,6 +57,8 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: site/package-lock.json
+      - name: Owned OpenCode metadata adapter tests
+        run: node --experimental-strip-types --test tracker/adapters/opencode/test/*.test.ts
       - name: Astro site build
         working-directory: site
         run: |
