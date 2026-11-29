@@ -20,7 +20,7 @@ function days(scale: number): DayTotal[] {
 const sum = (list: DayTotal[], key: "counted_s" | "agent_s") => list.reduce((total, d) => total + d[key], 0);
 
 function classes(total: number): ClassTotal[] {
-  const share: [ClassTotal["id"], number][] = [["editing", 0.31], ["typing", 0.24], ["reading", 0.19], ["terminal", 0.12], ["testing", 0.09], ["bridge", 0.05]];
+  const share: [ClassTotal["id"], number][] = [["editing", 0.42], ["interaction", 0.24], ["reading", 0.04], ["terminal", 0.13], ["testing", 0.10], ["docs", 0.07]];
   return share.map(([id, part]) => ({ id, seconds: Math.round(total * part) }));
 }
 
@@ -32,8 +32,8 @@ export const sampleMe = (): Me => ({
 const GAME = "sample/game-port";
 const SITE = "sample/website";
 
-// Today, as spans. Counted time is not a part of input: there is a joined gap with no input (09:24 to 09:26),
-// and input where nothing was counted (11:36 to 11:45 and 13:06 to 13:24). The agent also runs on its own.
+// Today, as spans. Counted work includes a brief estimated reading interval and
+// excludes some unclassified input. The agent also runs on its own.
 const period = (start_h: number, end_h: number): Period => ({ start_h, end_h });
 const YOU = [period(8.0, 8.55), period(8.62, 9.4), period(9.44, 9.6), period(10.15, 11.5), period(11.6, 11.75), period(13.1, 13.4), period(14.0, 14.35), period(16.5, 17.95)];
 const AGENT: (Period & { project: string })[] = [
@@ -46,9 +46,9 @@ const AGENT: (Period & { project: string })[] = [
 ];
 const counted = (start_h: number, end_h: number, kind: ClassId, project: string): TodaySpan => ({ start_h, end_h, class: kind, project });
 const COUNTED = [
-  counted(8.1, 8.55, "typing", GAME),
-  counted(8.62, 9.4, "reading", GAME),
-  counted(9.4, 9.44, "bridge", GAME),
+  counted(8.1, 8.55, "interaction", GAME),
+  counted(8.62, 9.4, "interaction", GAME),
+  counted(9.4, 9.41, "reading", GAME),
   counted(9.44, 9.6, "terminal", GAME),
   counted(10.2, 11.5, "editing", GAME),
   counted(14.0, 14.3, "testing", SITE),
@@ -67,7 +67,7 @@ const LOOK: Record<string, { language: string; editor: string }[]> = {
   "sample/robot-firmware": [{ language: "C++", editor: "Neovim" }, { language: "Python", editor: "Neovim" }],
   "": [{ language: "", editor: "" }],
 };
-const KINDS: ClassId[] = ["editing", "typing", "reading", "terminal", "editing", "testing", "reading", "bridge"];
+const KINDS: ClassId[] = ["editing", "interaction", "docs", "terminal", "editing", "testing", "interaction", "terminal"];
 
 /** Splits a span at the hour marks. Rounding the two ends, not the length, keeps the pieces adding up exactly. */
 function byHour(span: Period): { hour: number; seconds: number }[] {

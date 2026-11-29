@@ -137,7 +137,7 @@ function ReviewQueue() {
       </Widget>}
       <Widget title={`Most focus time in the last ${data.days} days`} meta="Signals are context for reviewers, not changes to credit or trust.">
         {data.top.length ? <DataTable caption="Accounts with the most focus time">
-          <TableHead labels={["Account", "Focus time", "Agent runtime", "Trust", "Signals"]} />
+          <TableHead labels={["Account", "Counted work time", "Agent runtime", "Trust", "Signals"]} />
           <tbody>{data.top.map(p => <tr key={p.username}><td><PersonLink handle={p.username} name={p.name} href={localReviewHref(p.username, p.href)} />{!p.public && <span className="ui-caption block">Private profile</span>}</td><td className="num">{p.focus}</td><td className="num">{p.agent}</td><td>{p.trust}</td><td className="num">{p.signals || "None"}</td></tr>)}</tbody>
         </DataTable> : <EmptyState title="No recent focus time" text="Search for someone to review a different date range." />}
       </Widget>
@@ -165,7 +165,7 @@ function PersonReview({ person, filter, csrf }: { person: string; filter: string
       @{p.username} · {p.role} · {p.trust} · joined {p.created} · {p.timezone}{p.slack_id && " · Slack " + p.slack_id}{!p.public && " · Private profile"}
     </PageHeader>
     <div className="review-stats">
-      <StatTile label="Focus time" value={p.official} note={p.range} colour="var(--counted)" />
+      <StatTile label="Counted work time" value={p.official} note={p.range} colour="var(--counted)" />
       <StatTile label="Agent runtime" value={p.agent} colour="var(--cyan)" />
       <StatTile label="Input seen" value={p.input} colour="var(--magenta)" />
       <StatTile label="Editor time" value={p.heartbeats?.[0] ?? "Not reported"} />
@@ -215,7 +215,7 @@ function ReviewFilter({ p }: { p: ReviewPerson }) {
       <div className="review-api-row"><code className="font-mono text-xs break-all">{p.api_path}</code>
         <Button onClick={async () => { try { await navigator.clipboard.writeText(p.api_path); setCopied(true); } catch { setCopied(false); } }}>{copied ? "Copied" : "Copy API path"}</Button>
       </div>
-      <p className={caption}>{p.not_counted} was credited {p.filtered ? "outside the project filter" : "without a project"} and does not count here. Input seen counts minutes with mouse or keyboard input on any device.{p.heartbeats && ` The editor sent ${p.heartbeats[1]} heartbeats (${p.heartbeats[0]} by Hackatime's rule).`}</p>
+      <p className={caption}>{p.not_counted} was credited {p.filtered ? "outside the project filter" : "without a project"} and does not count here. Input seen counts seconds with a valid keyboard or mouse signal on any device, not extra credited time.{p.heartbeats && ` The editor sent ${p.heartbeats[1]} heartbeats (${p.heartbeats[0]} by Hackatime's rule).`}</p>
       {p.program && <p className={caption}>This window uses the program API’s timestamps.</p>}
       {p.cut && <p className={caption}>Showing the latest {p.max_days} days, the maximum for one review.</p>}
     </div>

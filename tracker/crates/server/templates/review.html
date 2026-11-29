@@ -26,7 +26,7 @@
         {%- if !public %} · private profile{% endif %}
       </p>
       <div class="big">{{ official }}</div>
-      <p class="sub">Focus time, {{ range }}{% if filtered %} · {{ projects_value }}{% endif %}</p>
+      <p class="sub">Counted work time, {{ range }}{% if filtered %} · {{ projects_value }}{% endif %}</p>
     </div>
     <ul class="hstats">
       <li class="px"><span>Agents ran</span><b>{{ agent }}</b></li>
@@ -50,14 +50,14 @@
       {%- if cut %} Windows stop at {{ max_days }} days, so this shows the latest {{ max_days }}.{% endif %}
     </p>
     <div class="card px official">
-      <p>A program asking for this window gets <b>{{ official_secs }} second{% if official_secs != 1 %}s{% endif %}</b> of focus time ({{ official }}) from:</p>
+      <p>A program asking for this window gets <b>{{ official_secs }} second{% if official_secs != 1 %}s{% endif %}</b> of counted work time ({{ official }}) from:</p>
       <div class="cmd"><code>{{ api_path }}</code><button type="button" class="copy" hidden>Copy</button></div>
       <p class="muted small">
         {% if filtered %}
           Another {{ not_counted }} was credited to other projects or to no project.
         {%- else %}
           Another {{ not_counted }} was credited with no project, which doesn't count.
-        {%- endif %} Input seen is every minute with keyboard or mouse input on any device.
+        {%- endif %} Input seen is the number of observed keyboard or mouse seconds across devices; it is not additional credit.
         {%- if let Some((t, n)) = heartbeats %} Editor plugins sent {{ n }} heartbeat{% if *n != 1 %}s{% endif %}, {{ t }} counted the Hackatime way.{% endif %}
       </p>
     </div>

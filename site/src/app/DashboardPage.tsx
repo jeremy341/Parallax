@@ -44,14 +44,14 @@ function DashboardView({ data }: { data: Dashboard }) {
         </p>
       )}
       <div>
-        <h1 className="ui-page-title">Your day, seen twice</h1>
+        <h1 className="ui-page-title">Work time today</h1>
         <p className="mt-1 text-dim">
           What counted toward your time, and how long your agent ran.{streak > 0 && ` ${streak} ${streak === 1 ? "day" : "days"} in a row with counted time.`}
         </p>
       </div>
       <DayView data={data} />
       <p className="ui-caption !text-subtle">
-        Counted time comes from your input and the window in front of you, plus short joined gaps. It does not show that you were paying attention.{" "}
+        Counted work time includes manual editor activity, observed input, and separately labeled estimates for short work pauses or quiet reading. Agent runtime and unsupported gaps are not added.{" "}
         <a className="underline underline-offset-4 hover:text-ink" href="/docs/limitations/">Limitations</a>
       </p>
     </div>

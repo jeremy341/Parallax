@@ -10,9 +10,8 @@ const HOUR: f64 = 3600.0;
 
 const EDITING_SECS: &str = "SELECT COALESCE(sum(end_ts - start_ts), 0)::bigint FROM spans WHERE user_id = $1 AND class = 'editing'";
 
-// A turn whose reply_done never came gates editor time until TURN_MAX after its start. The turn goes up in one batch
-// and the editing hours later, past the settle window, so only what the recompute reads from before it says whether
-// the turn still runs.
+// In V10 agent runtime, including a missing end, does not gate confirmed editor input.
+// Upload the turn and editing in separate batches to exercise the incremental context.
 async fn editing_after(turn_ended: bool, at: f64) -> i64 {
     let app = TestApp::new().await;
     let mut b = app.browser();
@@ -34,12 +33,12 @@ async fn editing_after(turn_ended: bool, at: f64) -> i64 {
 }
 
 #[tokio::test]
-async fn a_turn_that_never_ended_gates_editor_time_until_turn_max() {
-    assert_eq!(editing_after(false, D + 1000.0 + TURN_MAX_SECS - HOUR).await, 0);
+async fn an_unfinished_turn_does_not_suppress_observed_editing() {
+    assert_eq!(editing_after(false, D + 1000.0 + TURN_MAX_SECS - HOUR).await, 600);
     assert_eq!(editing_after(false, D + 1000.0 + TURN_MAX_SECS + HOUR).await, 600);
 }
 
 #[tokio::test]
-async fn a_turn_that_ended_does_not() {
+async fn a_finished_turn_does_not_suppress_observed_editing() {
     assert_eq!(editing_after(true, D + 1000.0 + TURN_MAX_SECS - HOUR).await, 600);
 }

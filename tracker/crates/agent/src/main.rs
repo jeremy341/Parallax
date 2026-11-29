@@ -132,6 +132,7 @@ fn run(replace: Option<u32>, local_only: bool) -> Result<()> {
     }
     let hooks = !local_only && std::env::var_os("PARALLAX_HOOKS").is_some();
 
+    let recorder = Recorder::open(&dir, status.clone(), hooks, tracking.clone())?;
     let (wtx, wrx) = mpsc::channel();
     let (gtx, grx) = mpsc::channel();
     git::spawn(grx, gtx.clone(), tx.clone(), dir.clone(), excluded.clone(), tracking.clone());
@@ -158,7 +159,6 @@ fn run(replace: Option<u32>, local_only: bool) -> Result<()> {
     api::spawn(api::Ctx::new(paths::API_PORT, dir.clone(), status.clone(), browser, excluded, tx.clone(), relay, waka), paths::API_PORT);
     diag!("parallaxd: started, log dir {}", dir.display());
 
-    let recorder = Recorder::open(&dir, status.clone(), hooks, tracking.clone())?;
     thread::Builder::new().name("recorder".into()).spawn(move || {
         let code = match recorder.run(backends, rx) {
             Ok(()) => 0,

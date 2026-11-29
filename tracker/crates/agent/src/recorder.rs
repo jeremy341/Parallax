@@ -23,6 +23,7 @@ const INDEFINITE: f64 = 253_402_300_799.0; // UTC 9999-12-31; never used as a ti
 
 pub struct Recorder {
     log: Log,
+    opened_at: f64,
     status: Shared,
     tracking: Arc<Tracking>,
     hooks: bool,
@@ -144,6 +145,7 @@ impl Recorder {
         Ok(Recorder {
             tracking,
             log,
+            opened_at: now(),
             status,
             hooks,
             active: false,
@@ -295,6 +297,7 @@ impl Recorder {
                 }
             }
             Msg::PresenceLost => {
+                self.flush_pending_input(now());
                 self.active = false;
                 self.tracks_input = false;
                 self.next_present = None;
@@ -307,8 +310,10 @@ impl Recorder {
                 self.next_present = None;
                 if self.active {
                     self.active = false;
+                    let at = now();
+                    self.flush_pending_input(at);
                     if !self.paused() {
-                        self.write(Event::new(now(), None, Kind::Idle {}));
+                        self.write(Event::new(at, None, Kind::Idle {}));
                     }
                 }
             }
@@ -330,14 +335,20 @@ impl Recorder {
     }
 
     fn write_present(&mut self, ts: f64) {
+        let ts = ts.floor(); // Stable absolute-second buckets across periodic and final samples.
         let input = self.tracks_input.then(|| input_bits(ts, &self.inputs));
         self.write(Event::new(ts, None, Kind::Present { input }));
     }
 
     fn flush_pending_input(&mut self, at: f64) {
-        let window = (at - INPUT_WINDOW_SECS)..at;
-        if !self.paused() && self.tracks_input && self.inputs.iter().any(|t| window.contains(t)) {
-            self.write_present(at);
+        if !self.paused() && self.tracks_input {
+            // Idle notification can arrive after a minute of silence. Anchor the final
+            // bitmap to the actual last input instead of filling or losing the idle gap.
+            let completed = at.floor();
+            if let Some(last) = self.inputs.iter().copied().filter(|t| t.is_finite() && *t < completed)
+                .max_by(f64::total_cmp) {
+                self.write_present(last.floor() + 1.0);
+            }
         }
         self.inputs.clear();
     }
@@ -377,7 +388,7 @@ impl Recorder {
                 self.write(Event::new(at, None, Kind::Resume {}));
             }
             self.write(Event::new(
-                now(),
+                self.opened_at,
                 None,
                 Kind::Start { version: env!("CARGO_PKG_VERSION").into(), os: std::env::consts::OS.into() },
             ));
@@ -496,6 +507,21 @@ mod tests {
         assert_eq!(last_present_input(&rec).as_deref(), Some("800000000000003"));
         rec.write_present(1001.0);
         assert_eq!(last_present_input(&rec).as_deref(), Some("c00000000000001"));
+    }
+
+    #[test]
+    fn idling_keeps_the_last_second_instead_of_backfilling_silence() {
+        let (mut rec, _dir) = recorder("idle-flush");
+        rec.handle(Msg::PresenceReady);
+        rec.handle(Msg::InputReady);
+        let t = now().floor() - 80.0;
+        rec.handle(Msg::Input(t + 0.25));
+        rec.handle(Msg::Idled);
+        let events = &rec.today.events;
+        let present = events.iter().find(|e| matches!(&e.kind, Kind::Present { .. })).unwrap();
+        assert_eq!(present.ts, t + 1.0);
+        assert!(matches!(&present.kind, Kind::Present { input: Some(mask) } if parallax_core::event::decode_input_mask(mask).is_some_and(|bits| bits.count_ones() == 1)));
+        assert!(matches!(events.last().unwrap().kind, Kind::Idle {}));
     }
 
     #[test]

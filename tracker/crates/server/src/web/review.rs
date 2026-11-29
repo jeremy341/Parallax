@@ -923,7 +923,7 @@ async fn reading_gap_signal(st: &St, uid: i64, tz: Tz, f: &Filter) -> Res<Option
         id: "reading-pilot",
         level: signals::Level::Info,
         title: "Reading or thinking needs review · temporary pilot",
-        explanation: "Metadata suggested a quiet work interval, but automatic credit was capped. This flag does not imply fraud, change trust, or indicate that a screen recording exists.",
+        explanation: "Metadata suggested a quiet work interval, but automatic credit was capped or input coverage was missing. This flag does not imply fraud, change trust, or indicate that a screen recording exists.",
         evidence,
         more: rows.len().saturating_sub(20),
     }))
@@ -1019,7 +1019,7 @@ pub async fn person_page(
         official: short(official),
         official_secs: official.round() as i64,
         agent: short(agent),
-        input: short(signals::input_seen(&facts.presence, (f.start, f.end))),
+        input: signals::input_seen(&facts, (f.start, f.end)).map_or_else(|| "Not reported".into(), short),
         heartbeats: (extra.heartbeats > 0).then(|| (short(extra.heartbeat_secs), extra.heartbeats)),
         not_counted: short(everything - official),
         filtered: !f.projects.is_empty(),

@@ -176,3 +176,28 @@ async fn dashboard_markdown_reading_preference_is_private_opt_in_and_device_scop
     assert_eq!(app.api(Method::GET, prefs, None, Some(&token)).await.json()["markdown_reading"], false);
     app.finish().await;
 }
+
+#[tokio::test]
+async fn dashboard_shows_observed_input_separately_from_counted_work() {
+    use common::{upload, Chain};
+    use parallax_core::event::{input_bits, Class, Kind};
+    let app = TestApp::new().await;
+    let mut owner = app.browser();
+    let mut other = app.browser();
+    owner.sign_in("Input Tester", "input@example.test").await;
+    other.sign_in("Other Account", "other@example.test").await;
+    let token = owner.pair("Tracker").await;
+    let day = chrono::Utc::now().date_naive();
+    let day0 = day.and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp() as f64;
+    let mut events = Chain::default();
+    events.push(day0, None, Kind::Focus { class: Class::BrowserUnknown, app: None });
+    events.push(day0 + 8.0, Some("repo"), Kind::Focus { class: Class::Editor, app: None });
+    events.push(day0 + 20.0, None, Kind::Present { input: Some(input_bits(day0 + 20.0, &[day0 + 5.0, day0 + 10.0])) });
+    assert_eq!(upload(&app, &token, events.take()).await.status, StatusCode::OK);
+    let owner_today = json(owner.get("/api/app/dashboard").await, StatusCode::OK);
+    assert_eq!(owner_today["today"]["counted_s"].as_f64(), Some(1.0));
+    assert_eq!(owner_today["today_detail"]["you"].as_array().unwrap().len(), 2);
+    let other_today = json(other.get("/api/app/dashboard").await, StatusCode::OK);
+    assert!(other_today["today_detail"].get("you").is_none());
+    app.finish().await;
+}

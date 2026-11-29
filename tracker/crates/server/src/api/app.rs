@@ -101,6 +101,8 @@ struct TodayDetail {
     day_end_ts: f64,
     timezone: &'static str,
     agent: Vec<TodayPeriod>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    you: Option<Vec<TodayPeriod>>,
     projects: Vec<TodayProject>,
 }
 
@@ -364,8 +366,22 @@ async fn tracking_comparison_body(
              (SELECT seq, body FROM events WHERE device_id = d.id AND ts < $2 AND kind = 'focus'
               ORDER BY ts DESC, seq DESC LIMIT 1)
              UNION ALL
-             (SELECT seq, body FROM events WHERE device_id = d.id AND ts < $2 AND kind IN ('pause', 'resume')
-              ORDER BY ts DESC, seq DESC LIMIT 1)
+             (SELECT seq, body FROM events WHERE device_id = d.id AND ts < $2 AND (kind = 'start' OR
+              (kind = 'backends' AND COALESCE(body->>'focus', '') IN ('', 'none'))) ORDER BY ts DESC, seq DESC LIMIT 1)
+             UNION ALL
+             (SELECT e.seq, e.body FROM events e WHERE e.device_id = d.id AND e.ts < $2 AND e.kind = 'pause'
+              AND CASE WHEN jsonb_typeof(e.body->'until') = 'number' THEN (e.body->>'until')::numeric END > $2::float8::numeric
+              AND NOT EXISTS (SELECT 1 FROM events r WHERE r.device_id = e.device_id AND r.kind = 'resume'
+                              AND r.ts < $2 AND (r.ts, r.seq) > (e.ts, e.seq))
+              ORDER BY (e.body->>'until')::numeric DESC LIMIT 1)
+             UNION ALL
+             (SELECT h.seq, h.body FROM events h WHERE h.device_id = d.id AND h.ts < $2 AND h.kind = 'heartbeat'
+               AND h.project IS NOT NULL AND COALESCE(h.body->>'path', '') <> ''
+               AND CASE WHEN jsonb_typeof(h.body->'at') = 'number'
+                        THEN abs(h.ts::numeric - (h.body->>'at')::numeric) <= 600 ELSE false END
+               AND (COALESCE((h.body->'ai_lines') > '0'::jsonb AND jsonb_typeof(h.body->'ai_lines') = 'number', false) = false
+                    OR COALESCE((h.body->'human_lines') > '0'::jsonb AND jsonb_typeof(h.body->'human_lines') = 'number', false))
+               ORDER BY (h.body->>'at')::numeric DESC, h.seq DESC LIMIT 1)
          ) a
          WHERE d.user_id = $1
          ORDER BY d.id, a.seq LIMIT $4
@@ -505,6 +521,8 @@ async fn dashboard_body(st: &St, s: Option<Session>) -> Res<DashboardBody> {
         day_end_ts: day1,
         timezone: tz.name(),
         agent: agent_periods,
+        you: crate::signals::user_observed_input(st, u.id, day0, day1).await?
+            .map(|intervals| today_agent_periods(day0, intervals)),
         projects: projects_today,
     };
 

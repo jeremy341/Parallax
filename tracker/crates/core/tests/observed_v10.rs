@@ -191,3 +191,111 @@ fn native_document_does_not_guess_project_or_credit_without_input() {
     events.pop();
     assert_eq!(seconds(&events), 0.0);
 }
+
+#[test]
+fn the_same_observed_terminal_work_counts_with_or_without_a_named_harness() {
+    let base = vec![focus(0.0, Class::Terminal, "repo"), input_window(60.0, &[4.0, 7.0, 8.0])];
+    let mut unknown_harness = base.clone();
+    let mut reply = Event::new(8.0, Some("repo".into()), Kind::ReplyDone {
+        session: "other".into(), reply_words: 1000, tools: 0, files_changed: 0, model: None,
+    });
+    reply.harness = Some("unrecognized-fixture-harness".into());
+    unknown_harness.push(reply);
+    assert_eq!(seconds(&base), 3.0);
+    assert_eq!(credit_v10(&base), credit_v10(&unknown_harness));
+}
+
+#[test]
+fn restart_and_focus_backend_loss_invalidate_stale_foreground() {
+    let mut e = vec![focus(0.0, Class::Editor, "previous"),
+        Event::new(10.0, None, Kind::Start { version: "test".into(), os: "linux".into() }),
+        input_window(60.0, &[5.0, 15.0, 30.0, 50.0]),
+        focus(25.0, Class::Terminal, "current"),
+        Event::new(40.0, None, Kind::Backends { focus: "none".into(), idle: "input".into() })];
+    assert_eq!(seconds(&e), 1.0);
+    assert!(credit_v10(&e).iter().all(|c| c.project.as_deref() == Some("current")));
+    e.push(focus(45.0, Class::Editor, "recovered"));
+    assert_eq!(seconds(&e), 2.0);
+}
+
+#[test]
+fn a_missing_mask_breaks_reading_evidence_without_changing_direct_input() {
+    let mut e = vec![focus(0.0, Class::AgentApp, "app"), input_window(60.0, &[4.0]),
+        Event::new(10.0, Some("app".into()), Kind::ReadingOffer {}),
+        Event::new(120.0, None, Kind::Present { input: Some("f".into()) }),
+        input_window(180.0, &[150.0])];
+    assert_eq!(seconds(&e), 2.0);
+    assert_eq!(credit_v10_with_reading_review(&e).1, vec![(10.0, 150.0)]);
+    e.push(input_window(120.0, &[]));
+    assert_eq!(seconds(&e), 42.0);
+}
+
+#[test]
+fn metadata_rule_comparison_distinguishes_active_work_from_agent_waiting() {
+    // Twenty observed edit-seconds within a full minute: the legacy presence
+    // rule sees the whole foreground minute, while V10 uses actual bits only.
+    let inputs: Vec<_> = (0..20).map(f64::from).collect();
+    let sample = vec![focus(0.0, Class::Editor, "app"), input_window(60.0, &inputs)];
+    assert_eq!(seconds(&sample), 20.0);
+    let legacy: f64 = Rule::V9.apply(&sample).iter().map(|c| c.end - c.start).sum();
+    assert!(legacy >= 20.0, "legacy comparison remains replayable");
+    let idle = vec![focus(0.0, Class::AgentApp, "app"),
+        Event::new(0.0, Some("app".into()), Kind::AgentStart { session: "a".into() }),
+        input_window(60.0, &[]),
+        Event::new(60.0, Some("app".into()), Kind::ReplyDone { session: "a".into(), reply_words: 600, tools: 2, files_changed: 1, model: None })];
+    assert_eq!(seconds(&idle), 0.0);
+    assert!(!parallax_core::credit::agent_turns(&idle).is_empty());
+}
+
+#[test]
+fn generic_foreground_only_counts_if_linked_to_the_project() {
+    let work = vec![focus(0.0, Class::Other, "repo"), input_window(60.0, &[2.0, 4.0])];
+    assert_eq!(seconds(&work), 2.0);
+    let unknown = vec![Event::new(0.0, None, Kind::Focus { class: Class::BrowserUnknown, app: None }), input_window(60.0, &[2.0, 4.0])];
+    assert_eq!(seconds(&unknown), 0.0);
+}
+
+#[test]
+fn short_thinking_inside_active_work_counts_but_idle_or_switches_do_not() {
+    let mut e = vec![focus(0.0, Class::Editor, "repo"), input_window(60.0, &[2.0, 3.0, 11.0, 12.0])];
+    assert_eq!(seconds(&e), 11.0);
+    assert!(credit_v10(&e).iter().any(|span| span.start == 4.0 && span.end == 11.0 && span.class == CreditClass::Bridge));
+    e.push(focus(7.0, Class::Terminal, "repo"));
+    assert_eq!(seconds(&e), 4.0, "a different work surface cannot bridge");
+    let idle = vec![focus(0.0, Class::AgentApp, "repo"), input_window(60.0, &[2.0, 13.0])];
+    assert_eq!(seconds(&idle), 2.0, "separate nudges are not work bursts");
+    let longer = vec![focus(0.0, Class::Editor, "repo"), input_window(60.0, &[2.0, 3.0, 35.0, 36.0])];
+    assert_eq!(seconds(&longer), 4.0, "a thirty-one-second gap isn't joined automatically");
+}
+
+fn heartbeat(at: f64, ai_lines: Option<i64>, human_lines: Option<i64>) -> Event {
+    Event::new(at, Some("repo".into()), Kind::Heartbeat {
+        at, editor: Some("editor".into()), language: None, category: None, path: Some("src/main.rs".into()),
+        write: false, ai_lines, human_lines,
+    })
+}
+
+#[test]
+fn manual_heartbeats_copy_the_120_second_cap_without_doubling_native_input() {
+    let mut e = vec![focus(0.0, Class::Editor, "repo"), heartbeat(10.0, None, None)];
+    assert_eq!(seconds(&e), 0.0, "first heartbeat has no duration");
+    e.push(heartbeat(55.0, None, None));
+    assert_eq!(seconds(&e), 45.0);
+    e.push(heartbeat(355.0, None, None));
+    assert_eq!(seconds(&e), 165.0, "the five-minute gap contributes only 120 seconds");
+    e.push(input_window(360.0, &[340.0, 341.0, 342.0]));
+    assert_eq!(seconds(&e), 165.0, "native input overlapping a heartbeat is not added again");
+}
+
+#[test]
+fn agent_only_or_stale_editor_heartbeats_do_not_earn_manual_credit() {
+    let mut e = vec![heartbeat(10.0, None, None), heartbeat(110.0, Some(20), Some(0))];
+    assert_eq!(seconds(&e), 0.0);
+    let mut stale = heartbeat(120.0, None, None);
+    stale.ts = 10_000.0;
+    e.push(stale);
+    assert_eq!(seconds(&e), 0.0);
+    e.push(heartbeat(130.0, Some(20), Some(1)));
+    e.push(Event::new(110.0, None, Kind::Pause { until: 125.0 }));
+    assert_eq!(seconds(&e), 105.0, "manual evidence still respects pause");
+}

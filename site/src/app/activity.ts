@@ -2,13 +2,13 @@
 import type { ClassId, Period, TodayDetail, TodaySpan } from "./types";
 
 export const COUNTED_LANES = [
-  { id: "interaction", label: "Observed interaction", description: "One-second keyboard or pointer activity in a foreground agent window. Not a typing-speed or attention measurement.", colour: "#ffdd65" },
+  { id: "interaction", label: "Observed interaction", description: "Observed keyboard or pointer input in an agent window or another foreground surface linked to the project. Not a typing-speed or attention measurement.", colour: "#ffdd65" },
   { id: "docs", label: "Documentation", description: "Observed interaction in a recognized documentation window. Does not prove reading continuously.", colour: "#a6e6ff", optional: true },
   { id: "typing", label: "Legacy typing estimate", description: "Only in older rules: a prompt word-count estimate, not observed drafting duration.", colour: "#fbd17d", optional: true },
   { id: "reading", label: "Estimated reading or thinking", description: "An inferred interval, not measured attention. V10 requires a corroborated agent reply, Markdown file, or answered question and caps the estimate; old rules used reading-speed budgets.", colour: "#70e7ba" },
-  { id: "bridge", label: "Bridging time", description: "A short gap the counting rule joined, not a directly observed action.", colour: "#c5ed78" },
+  { id: "bridge", label: "Short work pauses", description: "V10 includes up to 30 seconds between two observed bursts in the same project and foreground context. This is distinct from direct input; old rules can join longer gaps.", colour: "#c5ed78" },
   { id: "trip", label: "Trips", description: "A short visit to another window inside a joined gap.", colour: "#cbaeff" },
-  { id: "editing", label: "Editing", description: "Editor activity that met the counting rule.", colour: "#ff81b3" },
+  { id: "editing", label: "Editing", description: "Manual editor activity uses Hackatime-style heartbeat gaps capped at 120 seconds, or observed editor input where no heartbeat covers it. The signals are not added twice.", colour: "#ff81b3" },
   { id: "testing", label: "Testing", description: "Activity in a recognized testing window.", colour: "#90caff" },
   { id: "terminal", label: "Terminal", description: "Activity in a terminal window.", colour: "#ff9d6e", optional: true },
   { id: "other", label: "Unclassified", description: "Counted time for which the server supplied no specific category.", colour: "#ece9dc", optional: true },
@@ -17,6 +17,7 @@ export const COUNTED_LANES = [
 export const SIGNAL_LANES = [
   { id: "input", label: "Input", description: "Keyboard or mouse input, not extra counted time.", colour: "var(--dim)" },
   { id: "agent", label: "Agent runs", description: "Agent runtime, not added to counted time.", colour: "#43dccf" },
+  { id: "outside", label: "Input outside counted work", description: "Observed input outside the counted intervals. The available evidence did not place these seconds in counted work.", colour: "#d4a967" },
 ] as const;
 
 type SignalId = (typeof SIGNAL_LANES)[number]["id"];
@@ -87,14 +88,32 @@ export function secondsIn(periods: readonly Period[], start = 0, end = Infinity)
   return Math.round(periods.reduce((s, p) => s + Math.max(0, Math.min(end, p.end_h) - Math.max(start, p.start_h)), 0) * 3600);
 }
 
-export function activityWindows(spans: TodaySpan[], day: number, input?: Period[], agent?: Period[]) {
+function subtractPeriods(source: Period[], removed: Period[]): Period[] {
+  const remainder: Period[] = [];
+  let i = 0;
+  for (const item of source) {
+    let start = item.start_h;
+    while (i < removed.length && removed[i].end_h <= start) i++;
+    for (let j = i; j < removed.length && removed[j].start_h < item.end_h; j++) {
+      if (removed[j].start_h > start) remainder.push({ start_h: start, end_h: removed[j].start_h });
+      start = Math.max(start, removed[j].end_h);
+      if (start >= item.end_h) break;
+    }
+    if (start < item.end_h) remainder.push({ start_h: start, end_h: item.end_h });
+  }
+  return remainder;
+}
+
+export function activityWindows(spans: TodaySpan[], day: number, input?: Period[], agent?: Period[], complete = false) {
   const perClass = Object.fromEntries(COUNTED_LANES.map(({ id }) => [id, mergePeriods(spans.filter((span) => span.class === id), 0, day)])) as Record<ClassId, Period[]>;
+  const counted = mergePeriods(spans, 0, day);
+  const measured = input === undefined ? undefined : mergePeriods(input, 0, day);
   const lanes: Windows = {
     ...perClass,
-    input: input === undefined ? undefined : mergePeriods(input, 0, day),
+    input: measured,
     agent: agent === undefined ? undefined : mergePeriods(agent, 0, day),
+    outside: complete && measured !== undefined ? subtractPeriods(measured, counted) : undefined,
   };
-  const counted = mergePeriods(spans, 0, day);
   return { lanes, overlap: lanes.agent === undefined ? undefined : overlapPeriods(counted, lanes.agent) };
 }
 

@@ -31,10 +31,10 @@ export default function DayView({ data }: { data: Dashboard }) {
       </div>
 
       <details className="ui-widget counted-timeline-disclosure">
-        <summary>See when <Icon name="down" className="counted-timeline-chevron" /></summary>
+        <summary>See what counted <Icon name="down" className="counted-timeline-chevron" /></summary>
         <div className="counted-timeline-content">
           <p className="ui-caption">Hover or tap a bar to inspect it. On the chart, use arrow keys to move between segments.</p>
-          <ActivityTimeline spans={data.today_spans} detail={detail} agentTotal={data.today.agent_s} />
+          <ActivityTimeline spans={data.today_spans} detail={detail} agentTotal={data.today.agent_s} countedTotal={data.today.counted_s} />
         </div>
       </details>
 

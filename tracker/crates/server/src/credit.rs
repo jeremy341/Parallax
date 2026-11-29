@@ -79,7 +79,20 @@ pub async fn recompute_device(tx: &Transaction<'_>, device_id: i64, user_id: i64
     let rows = tx
         .query(
             "(SELECT seq, body FROM events WHERE device_id = $1 AND ts < $2 AND kind = 'focus' ORDER BY ts DESC, seq DESC LIMIT 1)
-             UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts < $2 AND kind IN ('pause', 'resume') ORDER BY ts DESC, seq DESC LIMIT 1)
+             UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts < $2 AND (kind = 'start' OR
+                         (kind = 'backends' AND COALESCE(body->>'focus', '') IN ('', 'none'))) ORDER BY ts DESC, seq DESC LIMIT 1)
+             UNION ALL (SELECT e.seq, e.body FROM events e WHERE e.device_id = $1 AND e.ts < $2 AND e.kind = 'pause'
+                         AND CASE WHEN jsonb_typeof(e.body->'until') = 'number' THEN (e.body->>'until')::numeric END > $2::float8::numeric
+                         AND NOT EXISTS (SELECT 1 FROM events r WHERE r.device_id = e.device_id AND r.kind = 'resume'
+                                         AND r.ts < $2 AND (r.ts, r.seq) > (e.ts, e.seq))
+                         ORDER BY (e.body->>'until')::numeric DESC LIMIT 1)
+             UNION ALL (SELECT h.seq, h.body FROM events h WHERE h.device_id = $1 AND h.ts < $2 AND h.kind = 'heartbeat'
+                         AND h.project IS NOT NULL AND COALESCE(h.body->>'path', '') <> ''
+                         AND CASE WHEN jsonb_typeof(h.body->'at') = 'number'
+                                  THEN abs(h.ts::numeric - (h.body->>'at')::numeric) <= 600 ELSE false END
+                         AND (COALESCE((h.body->'ai_lines') > '0'::jsonb AND jsonb_typeof(h.body->'ai_lines') = 'number', false) = false
+                              OR COALESCE((h.body->'human_lines') > '0'::jsonb AND jsonb_typeof(h.body->'human_lines') = 'number', false))
+                         ORDER BY (h.body->>'at')::numeric DESC, h.seq DESC LIMIT 1)
              UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $3 AND ts < $2 AND kind IN ('agent_start', 'prompt', 'reply_done'))
              UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $2)",
             &[&device_id, &ctx, &(ctx - AGENT_CONTEXT)],

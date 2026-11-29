@@ -23,7 +23,7 @@ export function CountedToday({ daily, breakdown }: { daily: number; breakdown: C
   const hasEstimates = rows.some((row) => row.id === "typing" || row.id === "reading");
   const toggle = (id: string) => setPressed((active) => active === id ? null : id);
   return (
-    <Widget title="Counted today" className="counted-today-card">
+    <Widget title="Counted work time" className="counted-today-card">
       <div className="counted-today-amount" title={daily > 0 ? secondsLabel(daily) : undefined}>{duration(daily)}</div>
       {available ? (
         <div className="counted-today-breakdown">
@@ -65,7 +65,7 @@ export function CountedToday({ daily, breakdown }: { daily: number; breakdown: C
             {selected ? (
               <span><b>{selected.label} · {secondsLabel(selected.seconds)}</b> <span>{selected.description}</span></span>
             ) : (
-              <span>{hasEstimates ? "Prompt typing and reading time are estimates." : "The bar shows how counted time was split."}</span>
+              <span>{hasEstimates ? "Reading, thinking, and legacy typing estimates are labeled separately." : "The bar shows how counted time was split."}</span>
             )}
           </div>
           {Math.abs(difference) > 1 && (

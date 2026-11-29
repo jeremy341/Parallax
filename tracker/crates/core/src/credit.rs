@@ -50,7 +50,7 @@ pub const TYPED_HERE_SECS: f64 = 5.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CreditClass {
-    /// A directly observed keyboard-or-pointer interaction in a recognized agent work window.
+    /// Direct keyboard-or-pointer interaction in an agent or explicitly project-linked window.
     /// The presence backend cannot determine which input device caused it.
     Interaction,
     Typing,
@@ -83,7 +83,7 @@ impl CreditClass {
 
 /// Bump it whenever the live rule (`Rule::CURRENT`), `agent_turns` or the server's span and day building would store something different (a test
 /// pins the output): a server rebuilds every user stored under an older revision when it starts.
-pub const REVISION: i32 = 14;
+pub const REVISION: i32 = 15;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rule {
@@ -329,34 +329,114 @@ pub fn credit_v10_with_reading_review(events: &[Event]) -> (Vec<Credit>, Vec<Int
 pub fn credit_v10_with_project_reading_review(events: &[Event]) -> (Vec<Credit>, Vec<ReadingGap>) {
     let mut ev: Vec<&Event> = events.iter().filter(|e| e.ts.is_finite()).collect();
     ev.sort_by(|a, b| a.ts.total_cmp(&b.ts));
+    let context: Vec<_> = ev.iter().filter_map(|e| match &e.kind {
+        Kind::Focus { class, .. } => Some((e.ts, *class, e.project.as_deref())),
+        Kind::Start { .. } => Some((e.ts, Class::Unknown, None)),
+        Kind::Backends { focus, .. } if focus.is_empty() || focus == "none" => Some((e.ts, Class::Unknown, None)),
+        _ => None,
+    }).collect();
     let focus = refocus(
-        &focuses(&ev),
+        &context,
         &editor_marks(ev.iter().map(|e| (e.ts, e.project.as_deref(), &e.kind))),
     );
-    let mut seconds = Vec::new();
-    for (lo, hi, bits) in presents(&ev) {
-        // An absent or malformed input mask means unmeasured, NOT 60 seconds
-        // of typing. Only bits for the 60 seconds before the event are valid.
-        let Some(bits) = bits else { continue };
-        let start = hi - PRESENT_SECS;
-        for i in 0..PRESENT_SECS as u32 {
-            if bits >> i & 1 == 1 {
-                let s = (start + f64::from(i)).max(lo);
-                let e = (start + f64::from(i) + 1.0).min(hi);
-                if e > s {
-                    seconds.push((s, e));
-                }
-            }
-        }
-    }
-    let seconds = union(seconds);
+    let (seconds, coverage) = observed_input(&ev);
     let observed: Vec<Credit> = presence_credits(&focus, &seconds, class_v10)
         .into_iter()
         .filter(|c| c.class != CreditClass::Docs || c.project.is_some())
         .collect();
+    // No adapter is required for direct seconds in a known local project.
+    // Generic foreground activity still needs a real project association.
+    let generic: Vec<_> = focus.iter().map(|(t, class, project)| {
+        let class = if matches!(class, Class::Other | Class::BrowserUnknown) && project.is_some() { Class::AgentApp } else { Class::Unknown };
+        (*t, class, *project)
+    }).collect();
+    let generic = presence_credits(&generic, &seconds, class_v10);
     let pauses = pause_windows_v10(&ev);
-    let (reading, review) = bounded_reading_v10(&ev, &focus, &seconds, &pauses);
-    (without(resolve(vec![observed, reading]), &pauses), review)
+    let (reading, review) = bounded_reading_v10(&ev, &focus, &seconds, &coverage, &pauses);
+    let manual = manual_heartbeat_credit(&ev);
+    let idle_boundaries: Vec<_> = ev.iter().filter(|e| matches!(e.kind, Kind::Idle {})).map(|e| e.ts).collect();
+    let short_gaps = short_work_gaps(&focus, &seconds, &coverage, &pauses, &idle_boundaries);
+    (without(resolve(vec![observed, manual, generic, reading, short_gaps]), &pauses), review)
+}
+
+/// Observed input is bounded by the last idle or daemon start and by the 60-bit mask.
+fn observed_input(events: &[&Event]) -> (Vec<Interval>, Vec<Interval>) {
+    let mut boundary = f64::MIN;
+    let mut seconds = Vec::new();
+    let mut coverage = Vec::new();
+    for event in events {
+        match &event.kind {
+            Kind::Idle {} | Kind::Start { .. } => boundary = event.ts,
+            Kind::Present { input: Some(mask) } => {
+                let Some(bits) = crate::event::decode_input_mask(mask) else { continue };
+                let start = event.ts - PRESENT_SECS;
+                if event.ts > boundary { coverage.push((start.max(boundary), event.ts)); }
+                for i in 0..60 {
+                    if bits >> i & 1 != 0 {
+                        let at = start + f64::from(i);
+                        let lo = at.max(boundary);
+                        let hi = (at + 1.0).min(event.ts);
+                        if hi > lo { seconds.push((lo, hi)); }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    (union(seconds), union(coverage))
+}
+
+/// Hackatime's default capped-gap calculation, confined to normalized manual editor
+/// heartbeats. No first-heartbeat bonus, AI heartbeats, or unmapped paths.
+fn manual_heartbeat_credit(ev: &[&Event]) -> Vec<Credit> {
+    let mut beats: Vec<_> = ev.iter().filter_map(|e| {
+        let Kind::Heartbeat { at, path: Some(path), ai_lines, human_lines, .. } = &e.kind else { return None };
+        if !at.is_finite() || (*at - e.ts).abs() > HEARTBEAT_LAG_SECS || path.is_empty()
+            || (ai_lines.is_some_and(|n| n > 0) && !human_lines.is_some_and(|n| n > 0))
+        {
+            return None;
+        }
+        Some((*at, e.project.as_deref()?))
+    }).collect();
+    beats.sort_by(|a, b| a.0.total_cmp(&b.0));
+    beats.windows(2).filter_map(|pair| {
+        let (before, _) = pair[0];
+        let (end, project) = pair[1];
+        (end > before).then(|| Credit {
+            start: before.max(end - 120.0), end,
+            project: Some(project.into()), class: CreditClass::Editing,
+        })
+    }).collect()
+}
+
+/// Fill only short, observed-context pauses between two real input bursts.
+fn short_work_gaps(
+    focus: &[(f64, Class, Option<&str>)], input: &[Interval], coverage: &[Interval], pauses: &[Interval], idle_boundaries: &[f64],
+) -> Vec<Credit> {
+    let mut out = Vec::new();
+    for pair in input.windows(2) {
+        let ((left, start), (end, right)) = (pair[0], pair[1]);
+        if end <= start || end - start > 30.0 || start - left < 2.0 || right - end < 2.0 {
+            continue;
+        }
+        let leading = start - 2.0;
+        let trailing = end + 2.0;
+        let Some(i) = focus.partition_point(|f| f.0 <= leading).checked_sub(1) else { continue };
+        let (_, class, Some(project)) = focus[i] else { continue };
+        if class_v10(class).is_none() && !matches!(class, Class::Other | Class::BrowserUnknown) {
+            continue;
+        }
+        if focus.get(i + 1).is_some_and(|f| f.0 < trailing)
+            || idle_boundaries.get(idle_boundaries.partition_point(|t| *t < leading)).is_some_and(|t| *t < trailing)
+            || pauses.get(pauses.partition_point(|p| p.1 <= leading)).is_some_and(|p| p.0 < trailing)
+            || !coverage.get(coverage.partition_point(|iv| iv.1 <= leading))
+                .is_some_and(|&(lo, hi)| lo <= leading && hi >= trailing)
+        {
+            continue;
+        }
+        out.push(Credit { start, end, project: Some(project.into()), class: CreditClass::Bridge });
+    }
+    out
 }
 
 const READING_GAP_CAP_SECS: f64 = 60.0;
@@ -426,6 +506,7 @@ fn bounded_reading_v10(
     events: &[&Event],
     focus: &[(f64, Class, Option<&str>)],
     input: &[Interval],
+    coverage: &[Interval],
     pauses: &[Interval],
 ) -> (Vec<Credit>, Vec<ReadingGap>) {
     if input.len() < 2 {
@@ -526,7 +607,10 @@ fn bounded_reading_v10(
         let Some((project, item)) = selection else { continue };
         let lo = start.max(item.at);
         let remaining = budgets.entry(item.id).or_insert(item.cap * 2.0);
-        let hi = if end - start <= READING_GAP_HORIZON_SECS {
+        // Allow one second of rounding at each boundary, but never bridge a missing mask window.
+        let measured = coverage.get(coverage.partition_point(|iv| iv.1 <= lo))
+            .is_some_and(|&(from, until)| from <= lo + 1.0 && until >= end - 1.0);
+        let hi = if measured && end - start <= READING_GAP_HORIZON_SECS {
             end.min(lo + item.cap.min(*remaining))
         } else {
             lo
