@@ -53,7 +53,8 @@ impl Tape {
 
     pub fn touch(&mut self, a: f64, b: f64) {
         if b >= a {
-            self.activity.push((a, b));
+            let a = ms(a);
+            self.activity.push((a, ms(b).max(a + 0.001)));
         }
     }
 
@@ -94,17 +95,33 @@ impl Tape {
     fn presence(&mut self) {
         let mut iv = std::mem::take(&mut self.activity);
         iv.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut merged: Vec<(f64, f64)> = Vec::new();
-        for (a, b) in iv {
-            match merged.last_mut() {
+        // The idle timer groups nearby touches, but only actual touch ranges set
+        // input bits. Idle grace and time spent waiting for agents stay unmarked.
+        let mut sessions: Vec<(f64, f64)> = Vec::new();
+        for &(a, b) in &iv {
+            match sessions.last_mut() {
                 Some(l) if a - l.1 < IDLE_AFTER => l.1 = l.1.max(b),
-                _ => merged.push((a, b)),
+                _ => sessions.push((a, b)),
             }
         }
-        for (a, b) in merged {
+        let mut first = 0;
+        for (a, b) in sessions {
             let mut t = a + PRESENT_EVERY;
             while t < b + IDLE_AFTER {
-                self.at(t, None, Kind::Present { input: None });
+                let start = t - PRESENT_EVERY;
+                while iv.get(first).is_some_and(|&(_, hi)| hi <= start) {
+                    first += 1;
+                }
+                let mut bits = 0_u64;
+                for &(lo, hi) in iv[first..].iter().take_while(|&&(lo, _)| lo < t) {
+                    for i in 0..60 {
+                        let second = start + f64::from(i);
+                        if lo < second + 1.0 && hi > second {
+                            bits |= 1 << i;
+                        }
+                    }
+                }
+                self.at(t, None, Kind::Present { input: Some(format!("{bits:015x}")) });
                 t += PRESENT_EVERY;
             }
             self.at(b + IDLE_AFTER, None, Kind::Idle {});
@@ -183,6 +200,18 @@ mod tests {
                 (1260.0, "idle")
             ]
         );
+    }
+
+    #[test]
+    fn masks_distinguish_input_from_the_idle_timer() {
+        let mut t = Tape::new();
+        t.touch(1000.0, 1010.0);
+        t.touch(1040.0, 1070.0);
+        let masks: Vec<_> = t.finish().into_iter().filter_map(|e| match e.kind {
+            Kind::Present { input } => input.and_then(|mask| parallax_core::event::decode_input_mask(&mask)),
+            _ => None,
+        }).collect();
+        assert_eq!(masks, [((1 << 20) - 1) << 40 | ((1 << 10) - 1), (1 << 10) - 1]);
     }
 
     #[test]

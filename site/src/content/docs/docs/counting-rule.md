@@ -19,6 +19,8 @@ For timely, project-linked manual editor heartbeats, the first contributes zero.
 
 ## Compare V10 with earlier rules
 
+When an existing account switches to V10, work before the server's cutover keeps its previously counted totals. V10 applies from the cutover onward. If an offline device syncs older events afterward, those events are preserved for comparisons but do not add or change previously counted time before the cutover.
+
 Open [Settings → Time tracking](/app/settings/#tracking), pick a day and choose **V10**, **V9**, or **V8**. A legacy preview is shown next to V10 for the same day and account timezone. This replays retained, synced events. Unsynced local events are not included. The comparison does not change your dashboard totals, public stats, or submitted hours and is not a copy of a historical report.
 
 ## Current policy: `credit_v10`

@@ -75,10 +75,14 @@ pub fn range(q: &RangeQ, u: &User) -> (f64, f64) {
 }
 
 pub async fn load_spans(st: &St, user_id: i64, start: f64, end: f64) -> Res<Vec<Span>> {
+    Ok(load_stored_spans(st, user_id, start, end).await?.into_iter().map(|(span, _)| span).collect())
+}
+
+async fn load_stored_spans(st: &St, user_id: i64, start: f64, end: f64) -> Res<Vec<(Span, bool)>> {
     let c = st.pool.get().await?;
     let rows = c
         .query(
-            "SELECT s.start_ts, s.end_ts, COALESCE(a.canonical, s.project), s.class, s.device_id FROM spans s
+            "SELECT s.start_ts, s.end_ts, COALESCE(a.canonical, s.project), s.class, s.device_id, s.rule FROM spans s
              LEFT JOIN project_aliases a ON a.user_id = s.user_id AND a.alias = s.project
              WHERE s.user_id = $1 AND s.start_ts >= $2 AND s.start_ts < $3 AND s.end_ts > $4 ORDER BY s.start_ts",
             &[&user_id, &(start - MAX_SPAN), &end, &start],
@@ -86,23 +90,26 @@ pub async fn load_spans(st: &St, user_id: i64, start: f64, end: f64) -> Res<Vec<
         .await?;
     Ok(rows
         .iter()
-        .map(|r| Span {
-            start: r.get::<_, f64>(0).max(start),
-            end: r.get::<_, f64>(1).min(end),
-            project: r.get(2),
-            class: r.get(3),
-            device_id: r.get(4),
-        })
+        .map(|r| (
+            Span {
+                start: r.get::<_, f64>(0).max(start),
+                end: r.get::<_, f64>(1).min(end),
+                project: r.get(2),
+                class: r.get(3),
+                device_id: r.get(4),
+            },
+            credit::legacy_rule(r.get(5)),
+        ))
         .collect())
 }
 
 /// Each second goes to one project across all of the user's devices, as `user_days` has it.
 pub async fn load_carved(st: &St, user_id: i64, start: f64, end: f64) -> Res<Vec<Span>> {
-    let pieces = load_spans(st, user_id, start, end)
+    let pieces = load_stored_spans(st, user_id, start, end)
         .await?
         .into_iter()
-        .filter(|s| s.end > s.start)
-        .map(|s| (s.device_id, credit::Piece { start: s.start, end: s.end, project: s.project, class: s.class }))
+        .filter(|(s, _)| s.end > s.start)
+        .map(|(s, legacy)| (s.device_id, credit::Piece { start: s.start, end: s.end, project: s.project, class: s.class, legacy }))
         .collect();
     Ok(credit::carve(pieces, credit::credit_rank)
         .into_iter()

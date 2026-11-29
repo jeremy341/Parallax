@@ -60,6 +60,16 @@ pub fn reading_secs(rng: &mut Rng, reply_words: u64) -> f64 {
     reply_words as f64 / 230.0 * 60.0 * rng.range(0.7, 1.4) + rng.range(5.0, 45.0)
 }
 
+// Reading is mostly quiet; model the occasional navigation, not input for
+// every second the simulator allocates to reading.
+fn read_with_navigation(tape: &mut Tape, start: f64, end: f64) {
+    let mut at = start;
+    while at < end {
+        tape.touch(at, (at + 2.0).min(end));
+        at += 45.0;
+    }
+}
+
 fn edit_noise(tape: &mut Tape, rng: &mut Rng, project: &str, a: f64, b: f64) {
     let mut t = a + rng.range(10.0, 40.0);
     while t < b {
@@ -118,7 +128,7 @@ pub fn chat_loop(tape: &mut Tape, rng: &mut Rng, chat: &Chat, from: f64, to: f64
             }
         }
         let read = reading_secs(rng, reply);
-        tape.touch(r, r + read);
+        read_with_navigation(tape, r, r + read);
         t = r + read;
         n += 1;
         if chat.tests_every > 0 && n % chat.tests_every == 0 {
@@ -162,7 +172,7 @@ pub fn multi_agent(tape: &mut Tape, rng: &mut Rng, threads: &[Chat], from: f64, 
         tape.focus(t, chat.focus, Some(&chat.project));
         if ths[i].reply > 0 {
             let read = reading_secs(rng, ths[i].reply);
-            tape.touch(t, t + read);
+            read_with_navigation(tape, t, t + read);
             t += read;
         }
         let (p, r, reply) = turn(tape, rng, &chat, t, false);
@@ -184,7 +194,7 @@ pub fn editor_and_docs(tape: &mut Tape, rng: &mut Rng, chat: &Chat, from: f64, t
             tape.focus(t, Class::Editor, Some(&chat.project));
             let (_, r, reply) = turn(tape, rng, chat, t, false);
             let read = reading_secs(rng, reply);
-            tape.touch(r, r + read);
+            read_with_navigation(tape, r, r + read);
             t = r + read;
         } else if x < 0.62 {
             let d = rng.range(120.0, 420.0);
