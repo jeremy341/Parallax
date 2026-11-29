@@ -83,7 +83,7 @@ impl CreditClass {
 
 /// Bump it whenever the live rule (`Rule::CURRENT`), `agent_turns` or the server's span and day building would store something different (a test
 /// pins the output): a server rebuilds every user stored under an older revision when it starts.
-pub const REVISION: i32 = 11;
+pub const REVISION: i32 = 12;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rule {
@@ -362,6 +362,8 @@ pub fn credit_v10_with_project_reading_review(events: &[Event]) -> (Vec<Credit>,
 const READING_GAP_CAP_SECS: f64 = 60.0;
 const READING_GAP_HORIZON_SECS: f64 = 600.0;
 const DOCUMENT_RECENCY_SECS: f64 = 600.0;
+// A still-open tab is not fresh evidence for a later gap.
+const MARKDOWN_ANCHOR_SECS: f64 = 30.0;
 
 fn markdown_path(path: &str) -> Option<String> {
     let key = path.replace('\\', "/");
@@ -491,10 +493,12 @@ fn bounded_reading_v10(
                 .is_some_and(|&t| t < end) => item,
             _ => continue,
         };
-        // A later heartbeat in another file invalidates the stale display assumption.
-        if !reply_surface && editor_activity.get(project)
-            .and_then(|xs| xs.get(xs.partition_point(|&at| at <= item.at)))
-            .is_some_and(|&at| at <= end)
+        // An old heartbeat can't support a new quiet gap, even if the tab stayed open.
+        // Require a fresh editor report near the initial input, not pointer coordinates.
+        if !reply_surface && ((item.at - start).abs() > MARKDOWN_ANCHOR_SECS
+            || editor_activity.get(project)
+                .and_then(|xs| xs.get(xs.partition_point(|&at| at <= item.at)))
+                .is_some_and(|&at| at <= end))
         {
             continue;
         }

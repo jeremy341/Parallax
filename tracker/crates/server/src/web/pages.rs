@@ -337,6 +337,7 @@ pub fn tool_name(id: &str) -> String {
         "opencode" => "opencode",
         "qwen-code" => "Qwen Code",
         "pi" => "Pi",
+        "omp" => "Oh My Pi",
         "hermes" => "Hermes",
         "amp" => "Amp",
         other => return other.to_string(),

@@ -160,3 +160,20 @@ fn a_recorded_answer_corroborates_quiet_thinking_without_scrolling() {
     assert_eq!(seconds(&events), 47.0);
     assert!(credit_v10_with_reading_review(&events).1.is_empty());
 }
+
+#[test]
+fn pinned_markdown_does_not_credit_later_input_gaps() {
+    let mut events = vec![
+        focus(0.0, Class::Editor, "app"),
+        edit(1.0, "docs/guide.md"),
+        file_activity(2.0, "docs/guide.md"),
+        input_window(120.0, &[80.0]),
+        input_window(180.0, &[140.0]),
+    ];
+    assert_eq!(seconds(&events), 2.0, "an old file report never renews itself");
+    assert!(credit_v10_with_reading_review(&events).1.is_empty());
+    events.push(file_activity(82.0, "docs/guide.md"));
+    assert_eq!(seconds(&events), 47.0, "a fresh matching report supports a bounded quiet gap");
+    events.push(file_activity(105.0, "src/main.rs"));
+    assert_eq!(seconds(&events), 2.0, "another file report breaks the Markdown inference");
+}

@@ -33,7 +33,7 @@ V10 can estimate the quiet gap between two observed inputs in the same continuou
 | --- | --- |
 | Completed agent reply | 20, 40 or 60 seconds, depending on whether existing metadata puts the reply at up to 40, up to 150, or over 150 words. Length raises a ceiling; it does not award time. |
 | T3 Code completed reply without length metadata | 40 seconds |
-| Agent-edited Markdown with a matching editor activity signal | 45 seconds. No file text or length is read. A known switch to another file prevents credit for that gap. |
+| Agent-edited Markdown with a matching editor activity signal | 45 seconds. No file text or length is read. The matching file signal must be within 30 seconds of the first input anchor; a stale pinned tab or a known file switch cannot support the gap. No pointer coordinates are collected. |
 | Answered agent question or plan | 60 seconds of possible reasoning between the question and response |
 
 A single evidence item supports at most twice its per-gap cap. Nearby duplicate reply signals share a budget. Gaps over 10 minutes get no automatic estimate. Excess time in a supported gap is shown in Settings as **Reading or thinking to review** and as a timestamped signal in the existing staff review view. The signal respects the review’s date and project filters. It is not a fraud finding, penalty, or accepted-hours decision. Tracking pauses and changes in foreground context break eligibility.

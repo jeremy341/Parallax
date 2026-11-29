@@ -28,6 +28,23 @@ pub fn default_roots() -> Vec<PathBuf> {
         .collect()
 }
 
+// Oh My Pi uses Pi-shaped JSONL but a separate storage tree and harness identity.
+pub fn omp_roots() -> Vec<PathBuf> {
+    // Don't inherit PI_CODING_AGENT_DIR: it is also used by upstream Pi.
+    if let Some(path) = std::env::var_os("PARALLAX_OMP_SESSION_DIR").filter(|v| !v.is_empty()).map(PathBuf::from) {
+        return vec![path];
+    }
+    let mut roots: Vec<_> = dirs::home_dir().map(|h| h.join(".omp").join("agent").join("sessions")).into_iter().collect();
+    if cfg!(target_os = "linux") {
+        if let Some(data) = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute()) {
+            roots.push(data.join("omp").join("sessions"));
+        }
+    }
+    roots.sort();
+    roots.dedup();
+    roots
+}
+
 #[derive(Default)]
 struct Turn {
     known: bool,
@@ -309,19 +326,36 @@ fn feed(t: &mut Turn, e: &Value, out: &mut Vec<Found>) {
 }
 
 pub struct Pi {
+    harness: &'static str,
     tail: Tail,
     turns: HashMap<PathBuf, Turn>,
 }
 
 impl Pi {
     pub fn new(roots: Vec<PathBuf>) -> Pi {
-        Pi { tail: Tail::new(roots, "jsonl", |_| false), turns: HashMap::new() }
+        Pi { harness: "pi", tail: Tail::new(roots, "jsonl", |_| false), turns: HashMap::new() }
+    }
+
+    pub fn omp(roots: Vec<PathBuf>) -> Pi {
+        // Root files or one bucket deep only; never scan nested subagent/artifact journals.
+        let tail = Tail::with(roots, |root, files| {
+            for entry in walkdir::WalkDir::new(root).max_depth(2).into_iter().filter_map(Result::ok) {
+                let path = entry.path();
+                if entry.file_type().is_file() && path.extension().and_then(|e| e.to_str()) == Some("jsonl")
+                    && !entry.file_name().to_string_lossy().starts_with('.')
+                    && !path.parent().and_then(Path::file_name).is_some_and(|name| name.to_string_lossy().starts_with('.'))
+                {
+                    files.push(path.to_path_buf());
+                }
+            }
+        });
+        Pi { harness: "omp", tail, turns: HashMap::new() }
     }
 }
 
 impl Source for Pi {
     fn name(&self) -> &'static str {
-        "pi"
+        self.harness
     }
 
     fn poll(&mut self) -> Vec<Found> {
@@ -587,6 +621,29 @@ mod tests {
             Kind::Prompt { session, model, .. } => assert_eq!((session.as_str(), model.as_deref()), ("019a9b2c-4d5e-7f60-8a1b-2c3d4e5f6a7b", None)),
             k => panic!("{k:?}"),
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn omp_tail_labels_top_level_sessions_and_ignores_subagent_artifacts() {
+        let dir = std::env::temp_dir().join(format!("parallax-omp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let bucket = dir.join("project");
+        std::fs::create_dir_all(bucket.join("artifacts/subagents")).unwrap();
+        let stale = bucket.join("stale.jsonl");
+        std::fs::write(stale, format!("{HEADER}\n{USER}\n")).unwrap();
+        let mut source = Pi::omp(vec![dir.clone()]);
+        assert_eq!(source.name(), "omp");
+        assert_eq!(source.harness(), "omp");
+        assert!(source.poll().is_empty(), "existing history is not imported");
+        let fresh = bucket.join("fresh.jsonl");
+        let body = format!("{HEADER}\n{USER}\n{EDIT}\n{EDITED}\n{DONE}\n");
+        std::fs::write(&fresh, &body).unwrap();
+        std::fs::write(bucket.join("artifacts/subagents/child.jsonl"), &body).unwrap();
+        let found = source.poll();
+        assert_eq!(names(&found), ["prompt", "agent_start", "agent_edit", "reply_done"]);
+        assert!(found.iter().all(|row| row.cwd.as_deref() == Some(Path::new("/home/u/proj"))));
+        assert!(source.poll().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

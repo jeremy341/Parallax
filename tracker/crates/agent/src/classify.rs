@@ -37,7 +37,7 @@ const AGENT_APPS: &[&str] = &[
     // On a Mac the Antigravity IDE's program is `Electron`, so only its bundle id `com.google.antigravity-ide` names it.
     "com.google.antigravity",
 ];
-const AGENT_CLIS: &[&str] = &["claude", "codex", "opencode", "agy", "gemini", "qwen", "kilo", "copilot", "pi", "hermes", "amp"];
+const AGENT_CLIS: &[&str] = &["claude", "codex", "opencode", "agy", "gemini", "qwen", "kilo", "copilot", "pi", "omp", "hermes", "amp"];
 const EDITORS: &[&str] = &[
     "code", "code-oss", "vscode", "codium", "vscodium", "cursor", "windsurf", "zed", "zeditor",
     "zed-editor", "dev.zed.zed", "nvim", "neovide", "vim", "gvim", "nano", "helix", "hx", "emacs",
@@ -130,7 +130,7 @@ pub fn is_agent_title(title: &str) -> bool {
     // Pi titles its terminal "π - <folder>"; "pi" and "amp" are inside too many words to look for.
     title.starts_with(|c: char| c == '✳' || ('\u{2800}'..='\u{28ff}').contains(&c))
         || title.starts_with("π - ")
-        || AGENT_CLIS.iter().filter(|n| !matches!(**n, "pi" | "amp")).any(|n| lower.contains(n))
+        || AGENT_CLIS.iter().filter(|n| !matches!(**n, "pi" | "omp" | "amp")).any(|n| lower.contains(n))
 }
 
 /// An editor by its executable or window class alone (a JetBrains IDE started through java needs its command line too).
@@ -263,6 +263,7 @@ fn is_agent_cli<P: Procs>(p: &P, pid: u32) -> bool {
                 || a.contains("/@openai/codex")
                 || a.contains("/opencode-ai/")
                 || a.contains("/@earendil-works/pi-coding-agent/")
+                || a.contains("/@oh-my-pi/pi-coding-agent/")
                 || a.contains("/@qwen-code/qwen-code/")
                 || a.ends_with("/ui-tui/dist/entry.js")
                 || a.ends_with("/hermes_cli/tui_dist/entry.js")
@@ -606,7 +607,7 @@ mod tests {
 
     #[test]
     fn every_agent_cli_with_a_reader_counts() {
-        for cli in ["claude", "codex.exe", "opencode", "agy", "agy.exe", "gemini", "qwen", "kilo", "copilot", "pi", "pi.exe", "hermes.exe", "amp", "amp.exe"] {
+        for cli in ["claude", "codex.exe", "opencode", "agy", "agy.exe", "gemini", "qwen", "kilo", "copilot", "pi", "pi.exe", "omp", "omp.exe", "hermes.exe", "amp", "amp.exe"] {
             let f = Fake::new(&[(10, 1, "kitty"), (12, 10, "bash"), (13, 12, cli)]);
             assert_eq!(class_of(&f, 10, ""), Class::AgentTerminal, "{cli}");
         }

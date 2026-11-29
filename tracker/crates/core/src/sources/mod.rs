@@ -66,6 +66,7 @@ pub fn all() -> Vec<Box<dyn Source>> {
         Box::new(gemini::Gemini::new(gemini::default_root())),
         Box::new(qwen::Qwen::new(qwen::default_roots())),
         Box::new(pi::Pi::new(pi::default_roots())),
+        Box::new(pi::Pi::omp(pi::omp_roots())),
         Box::new(hermes::Hermes::new(hermes::default_roots())),
         Box::new(junie::Junie::new(junie::default_root())),
         Box::new(warp::Warp::new(warp::default_db())),
