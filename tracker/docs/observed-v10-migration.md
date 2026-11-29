@@ -1,0 +1,26 @@
+# V10 tracking migration and limits
+
+- `credit_v10` is observation-first. No fixed 35/230 WPM budget, minimum prompt word count, 180-second bridge, agent-runtime bonus or model-cost multiplier.
+- The local input bit means keyboard OR pointer activity. It is not a typing sensor, a WPM estimate, proof of attentive work, or evidence of learning.
+- Unobserved reading, thought, offscreen project work, missing masks and uncertain project attribution may be **undercounted**. A zero credit is not a finding of inactivity or dishonesty.
+- The metadata-only V10 claim is not eligible under the later screen-recording-required submission policy. The new `evidence` module is pure interval math, **not a functional video editor or a complete reviewer service**.
+- V9 and earlier remain reproducible: `parallax report --rule v9`, `--rule v8`. Existing stored historical outcomes should be compared rather than treated as silently verified by V10.
+- `privacy::OptionalSignals` is a prospective permission contract. Coarse browser docs context is the only newly activated opt-in here; raw URLs/titles/prompts are never reported by that extension.
+- `episodes::markers` supplies content-free candidate markers, not an AI/trajectory analysis or productive-struggle score.
+- `reconciliation::compare_heartbeat_projection` is a **local simulation** of a capped-gap duration formula. It does not fetch or represent the real remote Hackatime accepted total. We do not create fake heartbeats.
+- Future PRs must supply locally verifiable prompt provenance, optional adapter event streams, canonical cross-device claim review, media continuity and real accepted-range persistence. Tests must show pause/resume does not backfill disallowed native history.
+
+## Key test scenarios
+
+- CJK versus English prompt counts, pasted and short messages.
+- Single-second pointer activity versus long reply.
+- Manual editor input while agent runs.
+- Missing/invalid input mask and unverified silent reading.
+- No automatic 3-minute bridging.
+- Explicit pause covering more than 25 hours.
+- Duplicate/multi-device intervals and source-time privacy cuts.
+- Event-origin uncertainty and reviewer revision binding.
+- Extension OFF by default, docs category only after opt-in, never full URLs.
+- Hackatime heartbeat-gap discrepancy and deduplicated remote observations.
+
+**Important:** The repo requires physical validation on Windows/macOS/Linux and an independently accepted bounty program packet; CI build success cannot establish those.

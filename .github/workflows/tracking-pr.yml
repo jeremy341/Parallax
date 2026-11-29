@@ -1,0 +1,64 @@
+name: Tracking and privacy PR validation
+on:
+  pull_request:
+    paths:
+      - 'tracker/**'
+      - 'site/**'
+      - '.github/workflows/tracking-pr.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tracker
+      - name: Validate formatting
+        working-directory: tracker
+        run: cargo fmt --all -- --check
+      - name: Rust workspace tests
+        working-directory: tracker
+        run: cargo test --locked --workspace
+
+  extension:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Browser extension tests
+        working-directory: tracker/extension
+        run: npm test
+
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - name: Astro site build
+        working-directory: site
+        run: |
+          npm ci
+          npm run build
