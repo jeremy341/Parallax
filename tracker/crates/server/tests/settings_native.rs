@@ -110,3 +110,45 @@ async fn native_snapshot_respects_conditional_self_delete_and_real_form_clears_t
     json(ava.get("/api/app/settings").await, StatusCode::UNAUTHORIZED);
     app.finish().await;
 }
+
+#[tokio::test]
+async fn tracking_comparison_replays_only_the_signed_in_accounts_day() {
+    use parallax_core::event::{input_bits, Class, Kind};
+    use common::{upload, Chain};
+
+    let app = TestApp::new().await;
+    let mut anonymous = app.browser();
+    let mut owner = app.browser();
+    let mut other = app.browser();
+    owner.sign_in("Owner Demo", "owner@example.test").await;
+    other.sign_in("Other Demo", "other@example.test").await;
+    let token = owner.pair("Tracking notebook").await;
+    let date = chrono::Utc::now().date_naive().pred_opt().unwrap();
+    let noon = date.and_hms_opt(12, 0, 0).unwrap().and_utc().timestamp() as f64;
+    let mut events = Chain::default();
+    events.push(noon, Some("private-project"), Kind::Focus { class: Class::AgentApp, app: None });
+    events.push(noon + 10.0, Some("private-project"), Kind::ReadingOffer {});
+    events.push(noon + 60.0, None, Kind::Present { input: Some(input_bits(noon + 60.0, &[noon + 4.0])) });
+    events.push(noon + 120.0, None, Kind::Present { input: Some(input_bits(noon + 120.0, &[noon + 100.0])) });
+    assert_eq!(upload(&app, &token, events.take()).await.status, StatusCode::OK);
+    let path = format!("/api/app/settings/tracking-comparison?date={date}&rule=v9");
+    json(anonymous.get(&path).await, StatusCode::UNAUTHORIZED);
+    let owner_result = json(owner.get(&path).await, StatusCode::OK);
+    assert_eq!(owner_result["rule"], "v9");
+    assert_eq!(owner_result["current_s"].as_f64(), Some(42.0));
+    assert_eq!(owner_result["reading_review_s"].as_f64(), Some(50.0));
+    assert!(!owner_result.to_string().contains("private-project"));
+    let other_result = json(other.get(&path).await, StatusCode::OK);
+    assert!(other_result["counted_s"].is_null());
+    assert!(other_result["current_s"].is_null());
+    let review = format!("/api/app/review/@owner?from={date}&to={date}");
+    json(other.get(&review).await, StatusCode::NOT_FOUND);
+    app.exec("UPDATE users SET role = 'reviewer' WHERE username = 'other'").await;
+    let visible = json(other.get(&review).await, StatusCode::OK);
+    assert!(visible["signals"].as_array().unwrap().iter().any(|s| s["id"] == "reading-pilot"));
+    let filtered = json(other.get(&format!("{review}&projects=unrelated-project")).await, StatusCode::OK);
+    assert!(!filtered["signals"].as_array().unwrap().iter().any(|s| s["id"] == "reading-pilot"));
+    let invalid = path.replace("v9", "v2");
+    json(owner.get(&invalid).await, StatusCode::BAD_REQUEST);
+    app.finish().await;
+}

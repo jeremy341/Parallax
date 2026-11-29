@@ -1,8 +1,30 @@
 # Parallax
 
-Parallax is a local project time tracker. It uses foreground activity and input to estimate focus time, with agent runtime reported separately when agent integrations are enabled.
+[Official website](https://parallax.dino.icu/) · [Documentation](https://parallax.dino.icu/docs/) · [Install](https://parallax.dino.icu/install)
 
-## Windows quick start
+Parallax is a local-first project time tracker. It counts observed input in work windows and reports agent runtime separately. The draft V10 rule also includes a temporary, capped estimate for reading and thinking from evidence such as completed replies, agent-edited Markdown, and answered questions. Review flags never award time or imply fraud. Screen recording is not part of the current pilot.
+
+See [how time is counted](site/src/content/docs/docs/counting-rule.md) and [privacy and browser context](site/src/content/docs/docs/privacy.md). In dashboard **Settings → Time tracking**, preview V8, V9, or V10 for a synced day without changing stored totals.
+
+## Install
+
+Check the [official install page](https://parallax.dino.icu/install) for release availability. The commands are hosted, but installing requires a published release for your platform. If the site shows **Downloads unavailable**, use the source build below.
+
+**Windows (PowerShell)**
+
+```powershell
+irm https://parallax.dino.icu/install.ps1 | iex
+```
+
+**macOS and Linux**
+
+```sh
+curl -fsSL https://parallax.dino.icu/install.sh | sh
+```
+
+See the [installation docs](https://parallax.dino.icu/docs/install/) for account linking, installer behavior, and uninstalling.
+
+## Build from source on Windows
 
 From the repository root, build and start the tracker in local mode:
 

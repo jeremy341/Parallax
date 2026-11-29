@@ -13,6 +13,7 @@ description: "What goes into the log, what never does, and where it goes."
 - Word counts for prompts, answers and replies, plus counts describing how a prompt was laid out.
 - Model and agent names where the agent's log has them, and session ids.
 - Which seconds had input (keyboard and mouse together, not actual keys).
+- For supported T3 Code installs, a completed reply marker with a project and time, not message text, titles, IDs, or file content. The reader opens the local database read-only. Reading estimates can use already-recorded relative file paths; no new tab history is collected.
 - With the optional extension documentation context enabled, only a coarse `docs` class. The URL, title and page text stay in the browser.
 
 :::note
@@ -27,6 +28,12 @@ Project names and file paths can reveal what you are working on. Treat the log a
 - Screenshots or recordings.
 
 The tracker reads agents' own log files to get its counts. It does not copy the text into its log.
+
+## Optional documentation context
+
+This switch is **off by default**. To opt in, open the Parallax browser extension popup and check **Include documentation-tab context**. Uncheck it to stop future documentation classification. The choice is local to that browser profile; [dashboard Settings → Time tracking](/app/settings/#tracking) explains where to find it but cannot switch it on remotely.
+
+On supported documentation sites, the extension labels the active tab as `docs`. It does not send the URL, hostname, title, or page contents. A docs label does not award time by itself: V10 still needs observed input and project association. Localhost testing is separate. This option is not screen recording or general browsing telemetry.
 
 ## Keeping a folder out
 

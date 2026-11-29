@@ -1,7 +1,7 @@
-//! V10 only counts observed foreground input seconds. V9 remains a replayable
+//! V10 counts observed foreground input plus bounded reading evidence. V9 remains a replayable
 //! historical estimate, not the baseline of these assertions.
-use parallax_core::credit::{credit_v10, CreditClass, Rule};
-use parallax_core::event::{input_bits, Class, Event, Kind};
+use parallax_core::credit::{credit_v10, credit_v10_with_reading_review, CreditClass, Rule};
+use parallax_core::event::{input_bits, Ask, Class, Event, Kind};
 
 fn focus(t: f64, class: Class, project: &str) -> Event {
     Event::new(t, Some(project.into()), Kind::Focus { class, app: None })
@@ -95,4 +95,68 @@ fn five_second_and_switching_project_sessions_retain_correct_boundaries() {
     let by = |p: &str| c.iter().filter(|x| x.project.as_deref() == Some(p)).map(|x| x.end - x.start).sum::<f64>();
     assert_eq!(by("a"), 30.0);
     assert_eq!(by("b"), 30.0);
+}
+
+fn edit(at: f64, file: &str) -> Event {
+    Event::new(at, Some("app".into()), Kind::AgentEdit { session: "s".into(), path: file.into(), added: 10, removed: 0 })
+}
+
+fn file_activity(at: f64, file: &str) -> Event {
+    Event::new(at, Some("app".into()), Kind::Heartbeat {
+        at, editor: None, language: None, category: None, path: Some(file.into()), write: false, ai_lines: None, human_lines: None,
+    })
+}
+
+#[test]
+fn quiet_markdown_needs_matching_file_activity_and_review_does_not_credit_excess() {
+    let mut events = vec![focus(0.0, Class::Editor, "app"), edit(1.0, "docs/installation.md"),
+        input_window(60.0, &[4.0]), input_window(120.0, &[100.0])];
+    assert_eq!(seconds(&events), 2.0, "creation and an open editor alone are not evidence");
+    events.push(file_activity(8.0, "docs/installation.md"));
+    let (spans, flags) = credit_v10_with_reading_review(&events);
+    assert_eq!(spans.iter().find(|s| s.class == CreditClass::Reading).map(|s| (s.start, s.end)), Some((8.0, 53.0)));
+    assert_eq!(flags, vec![(53.0, 100.0)]);
+    assert_eq!(seconds(&events), 47.0);
+    events.push(file_activity(20.0, "other.rs"));
+    assert_eq!(seconds(&events), 2.0, "known file switch invalidates the estimate");
+}
+
+#[test]
+fn reading_caps_vary_by_reply_length_not_time_per_word() {
+    let sample = |words| vec![
+        focus(0.0, Class::AgentApp, "app"), input_window(60.0, &[4.0]),
+        Event::new(10.0, Some("app".into()), Kind::ReplyDone { session: "s".into(), reply_words: words, tools: 0, files_changed: 0, model: None }),
+        input_window(120.0, &[100.0]),
+    ];
+    let short = sample(5);
+    let long = sample(400);
+    assert_eq!(seconds(&short), 22.0);
+    assert_eq!(seconds(&long), 62.0);
+    assert_eq!(credit_v10_with_reading_review(&short).1, vec![(30.0, 100.0)]);
+    assert_eq!(credit_v10_with_reading_review(&long).1, vec![(70.0, 100.0)]);
+    let mut switched = long.clone();
+    switched.push(focus(40.0, Class::Editor, "app"));
+    assert_eq!(seconds(&switched), 2.0);
+    let mut paused = long;
+    paused.push(Event::new(45.0, None, Kind::Pause { until: 80.0 }));
+    assert_eq!(seconds(&paused), 2.0);
+}
+
+#[test]
+fn a_reading_offer_has_no_runtime_and_duplicates_share_one_budget() {
+    let events = vec![focus(0.0, Class::AgentApp, "app"), input_window(60.0, &[4.0]),
+        Event::new(10.0, Some("app".into()), Kind::ReadingOffer {}),
+        Event::new(12.0, Some("app".into()), Kind::ReadingOffer {}),
+        input_window(120.0, &[80.0]), input_window(180.0, &[140.0]), input_window(240.0, &[200.0])];
+    assert_eq!(seconds(&events), 84.0);
+    assert!(parallax_core::credit::agent_turns(&events).is_empty());
+}
+
+#[test]
+fn a_recorded_answer_corroborates_quiet_thinking_without_scrolling() {
+    let events = vec![focus(0.0, Class::AgentApp, "app"), input_window(60.0, &[4.0]),
+        Event::new(60.0, Some("app".into()), Kind::Answered { session: "s".into(), asked: 15.0, why: Ask::Plan, shown_words: 10, answer_words: 0 }),
+        input_window(120.0, &[60.0])];
+    assert_eq!(seconds(&events), 47.0);
+    assert!(credit_v10_with_reading_review(&events).1.is_empty());
 }

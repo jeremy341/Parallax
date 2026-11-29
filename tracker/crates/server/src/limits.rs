@@ -25,6 +25,7 @@ pub enum Bucket {
     Program,
     Export,
     Rewind,
+    TrackingComparison,
 }
 
 impl Bucket {
@@ -40,6 +41,7 @@ impl Bucket {
             Bucket::Api => (0.5, 60.0),
             Bucket::Program => (0.05, 400.0),
             Bucket::Export => (600.0, 3.0),
+            Bucket::TrackingComparison => (10.0, 6.0),
             Bucket::Rewind => (6.0 * 3600.0, 3.0),
         }
     }

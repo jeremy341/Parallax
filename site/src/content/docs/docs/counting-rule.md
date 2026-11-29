@@ -1,11 +1,19 @@
 ---
 title: "The counting rule"
-description: "credit_v10 counts observed foreground interactions; the older Kairos-derived rules remain replayable."
+description: "V10 counts observed work and bounded reading or thinking estimates. Compare older rules without changing your totals."
 ---
+
+## Will my time still count?
+
+Yes. V10 gives up to one second of credit for each second with recorded keyboard or mouse input in a recognized foreground work window. If you edit for 60 seconds with input recorded in every second while an agent runs, that is **60 seconds of human time**, not zero and not 120. If the only signals in an otherwise quiet minute are two pointer movements in separate seconds, V10 counts **two seconds**. Agent output and waiting do not add human time. Quiet work can also earn a limited estimate when there is evidence of what you were reading or deciding. Other quiet work and some accessibility workflows may still be undercounted.
+
+## Compare V10 with earlier rules
+
+Open [Settings → Time tracking](/app/settings/#tracking), pick a day and choose **V10**, **V9**, or **V8**. A legacy preview is shown next to V10 for the same day and account timezone. This replays retained, synced events. Unsynced local events are not included. The comparison does not change your dashboard totals, public stats, or submitted hours and is not a copy of a historical report.
 
 ## Current policy: `credit_v10`
 
-Parallax V10 counts **observed, foreground project interaction** using the one-bit-per-second keyboard-or-mouse presence masks collected by the local tracker. These masks show whether *any* input happened in that second; they **do not identify actual words typed**, the input device, attention, or productive struggle.
+Parallax V10 starts with **observed, foreground project interaction** using the one-bit-per-second keyboard-or-mouse presence masks collected by the local tracker. These masks show whether *any* input happened in that second; they **do not identify actual words typed**, the input device, attention, or productive struggle.
 
 - A second with a valid input bit and a recognized foreground editor, terminal, testing window, agent app or documentation window can count **at most once**.
 - An agent running, generating text, editing files or sending a reply never creates human time by itself.
@@ -13,9 +21,26 @@ Parallax V10 counts **observed, foreground project interaction** using the one-b
 - Unknown windows and absent/malformed input masks do not create automatic counted seconds. This can **undercount** keyboard-free reading, planning, thinking, accessibility workflows and unsupported sensors. Missing evidence is not proof of inactivity.
 - Windows and project attribution use existing focus information and editor heartbeats where available; parallel devices are de-duplicated by the server.
 - Pausing or switching tracking off excludes that interval. A tracking-off pause is not lifted by the previous 25-hour context cap.
-- V10 does **not** bridge silent gaps or award typing/reading time based on words.
+- V10 does not fill general idle gaps or turn prompt length into typing time. Reading and thinking use a separate, capped estimate.
 
-The new `interaction` class means a second of keyboard-or-pointer activity while an agent-facing window was in front. It is **not** a measured WPM or a claim that the person was continuously thinking. Quiet work needs additional evidence and review; the first V10 total is intentionally conservative, not a universal definition of productive effort.
+The new `interaction` class means a second of keyboard-or-pointer activity while an agent-facing window was in front. It is **not** a measured WPM or a claim that the person was continuously thinking. The dashboard separately labels **estimated reading or thinking**. Neither category is a universal definition of productive effort.
+
+## Temporary reading and thinking pilot
+
+V10 can estimate the quiet gap between two observed inputs in the same continuous, project-linked foreground context. Both inputs can be ordinary actions when you start and finish; there is no need to scroll while reading.
+
+| Supporting evidence | Maximum estimate per gap |
+| --- | --- |
+| Completed agent reply | 20, 40 or 60 seconds, depending on whether existing metadata puts the reply at up to 40, up to 150, or over 150 words. Length raises a ceiling; it does not award time. |
+| T3 Code completed reply without length metadata | 40 seconds |
+| Agent-edited Markdown with a matching editor activity signal | 45 seconds. No file text or length is read. A known switch to another file prevents credit for that gap. |
+| Answered agent question or plan | 60 seconds of possible reasoning between the question and response |
+
+A single evidence item supports at most twice its per-gap cap. Nearby duplicate reply signals share a budget. Gaps over 10 minutes get no automatic estimate. Excess time in a supported gap is shown in Settings as **Reading or thinking to review** and as a timestamped signal in the existing staff review view. The signal respects the review’s date and project filters. It is not a fraud finding, penalty, or accepted-hours decision. Tracking pauses and changes in foreground context break eligibility.
+
+A future user-authorized, local recording may help a reviewer see what was displayed during a flagged interval. It still cannot establish attention on its own. This release does not activate or upload any recording.
+
+File activity is not a full tab-open or tab-close log. A file created by an agent, a background Markdown tab, and an always-open sidebar do not by themselves count. T3 Code supplies a metadata-only completed-reply signal on supported local database layouts; supported Claude provider logs already supply replies. An open panel does not prove which message is visible.
 
 ### Why we changed the legacy rule
 
@@ -32,7 +57,7 @@ parallax report --date 2026-11-25 --rule v10 --json --spans
 Other available historical rules are `v1`, `v3`, `v4`, `v5`, `v6` and `v7`. Some legacy versions support `--tune KEY=VALUE`; tuning those old assumptions does not turn them into observed data.
 
 :::caution
-V10 is a **new policy**, not proof that the number is objectively accurate. It may report **less** than V9, especially for silent reading. If you use a program that accepts hours, check the program's evidence policy; Parallax's automatically counted seconds are not independently accepted hours. Keep both versions visible during calibration rather than silently rewriting old reports.
+V10 is a **new policy**, not proof that the number is objectively accurate. It may report **less** than V9, especially for silent work with no corroborating evidence. If you use a program that accepts hours, check the program's evidence policy; Parallax's automatically counted seconds are not independently accepted hours. Keep both versions visible during calibration rather than silently rewriting old reports.
 :::
 
 ## Other important distinctions

@@ -20,7 +20,7 @@ Use the command line to read your tracking log locally, or link your computer to
 
 - It does not use an AI model to judge your work.
 - It cannot tell whether you were thinking, learning, or paying attention.
-- It does not yet quantify quiet reading or unknown time as a validated range. V10 only counts observed foreground interaction, without claiming unobserved work did not happen.
+- V10 separates observed foreground input from capped reading or thinking estimates. It still cannot infer unobserved work reliably.
 
 ## Where the code comes from
 

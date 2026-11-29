@@ -897,6 +897,38 @@ fn per_hour(commits: i64, lines: i64, secs: f64) -> Option<(String, String)> {
     (secs >= 60.0).then(|| (format!("{:.1}", commits as f64 / hours), format!("{:.0}", lines as f64 / hours)))
 }
 
+async fn reading_gap_signal(st: &St, uid: i64, tz: Tz, f: &Filter) -> Res<Option<Signal>> {
+    let c = st.pool.get().await?;
+    let lower = f.start - crate::credit::MAX_SPAN;
+    let only = f.only().map(|names| names.to_vec());
+    let rows = c.query(
+        "SELECT greatest(g.start_ts, $2), least(g.end_ts, $3), COALESCE(a.canonical, g.project)
+         FROM reading_review_gaps g
+         LEFT JOIN project_aliases a ON a.user_id = g.user_id AND a.alias = g.project
+         WHERE g.user_id = $1 AND g.start_ts >= $4 AND g.start_ts < $3 AND g.end_ts > $2
+           AND ($5::text[] IS NULL OR COALESCE(a.canonical, g.project) = ANY($5))
+         ORDER BY g.start_ts, g.end_ts LIMIT 21",
+        &[&uid, &f.start, &f.end, &lower, &only],
+    ).await?;
+    if rows.is_empty() { return Ok(None); }
+    let evidence = rows.iter().take(20).map(|r| {
+        let (start, end, project): (f64, f64, String) = (r.get(0), r.get(1), r.get(2));
+        signals::Evidence {
+            day: Some(local_day(tz, start)),
+            text: format!("{} to {} · {project} · {} outside the automatic estimate",
+                at(tz, start, "%H:%M:%S"), at(tz, end, "%Y-%m-%d %H:%M:%S"), short(end - start)),
+        }
+    }).collect();
+    Ok(Some(Signal {
+        id: "reading-pilot",
+        level: signals::Level::Info,
+        title: "Reading or thinking needs review · temporary pilot",
+        explanation: "Metadata suggested a quiet work interval, but automatic credit was capped. This flag does not imply fraud, change trust, or indicate that a screen recording exists.",
+        evidence,
+        more: rows.len().saturating_sub(20),
+    }))
+}
+
 pub async fn person_page(
     State(st): State<St>,
     ctx: Ctx,
@@ -919,11 +951,12 @@ pub async fn person_page(
     let devices = load_devices(&st, uid, tz).await?;
     let names: HashMap<i64, String> = devices.iter().map(|(id, d)| (*id, d.name.clone())).collect();
     let ids: Vec<i64> = devices.iter().map(|(id, _)| *id).collect();
-    let (pieces, agents, facts, extra) = tokio::try_join!(
+    let (pieces, agents, facts, extra, reading_signal) = tokio::try_join!(
         load_pieces(&st, uid, f.start, f.end),
         load_agent_runs(&st, uid, f.start, f.end),
         signals::load(&st, uid, &ids, (f.start, f.end)),
         extras(&st, uid, tz, &f),
+        reading_gap_signal(&st, uid, tz, &f),
     )?;
 
     let empty = HashSet::new();
@@ -934,7 +967,8 @@ pub async fn person_page(
     let agent = total_secs(&union(
         agents.iter().filter(|a| counts(a.project.as_deref(), f.only(), &empty)).map(|a| (a.start, a.end)).collect(),
     ));
-    let signals = signals::detect(&signals::Inputs { tz, devices: &names, spans: &all, facts: &facts });
+    let mut signals = signals::detect(&signals::Inputs { tz, devices: &names, spans: &all, facts: &facts });
+    if let Some(flag) = reading_signal { signals.insert(0, flag); }
 
     let query = f.query(tz);
     let mut classes = carve(&counted);

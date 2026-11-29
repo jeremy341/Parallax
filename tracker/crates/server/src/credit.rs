@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use anyhow::Result;
 use chrono::{DateTime, Days, NaiveDate, TimeZone};
 use chrono_tz::Tz;
-use parallax_core::credit::{agent_turns, Rule, REVISION, TURN_MAX_SECS};
+use parallax_core::credit::{agent_turns, credit_v10_with_project_reading_review, Rule, REVISION, TURN_MAX_SECS};
 use parallax_core::event::Event;
 use parallax_core::union;
 use serde_json::Value;
@@ -89,15 +89,32 @@ pub async fn recompute_device(tx: &Transaction<'_>, device_id: i64, user_id: i64
     rows.sort_by_key(|r| r.0);
     let events: Vec<Event> = rows.into_iter().filter_map(|(_, b)| serde_json::from_value(b).ok()).collect();
 
-    let credits: Vec<Piece> = RULE
-        .apply(&events)
-        .into_iter()
+    let (computed, review) = credit_v10_with_project_reading_review(&events);
+    let credits: Vec<Piece> = computed.into_iter()
         .filter(|c| c.end > cut)
         .flat_map(|c| {
             split(c.start.max(cut), c.end).map(move |(s, e)| Piece { start: s, end: e, project: c.project.clone(), class: c.class.as_str().into() })
         })
         .filter(|p| p.end > p.start)
         .collect();
+
+    // A temporary review signal is stored separately and cannot affect counted spans or trust.
+    tx.execute("DELETE FROM reading_review_gaps WHERE device_id = $1 AND start_ts >= $2", &[&device_id, &cut]).await?;
+    tx.execute("UPDATE reading_review_gaps SET end_ts = $2 WHERE device_id = $1 AND end_ts > $2", &[&device_id, &cut]).await?;
+    let flags: Vec<Piece> = review.into_iter().filter(|flag| flag.end > cut)
+        .flat_map(|flag| {
+            split(flag.start.max(cut), flag.end).map(move |(start, end)| Piece {
+                start, end, project: Some(flag.project.clone()), class: String::new(),
+            })
+        }).filter(|p| p.end > p.start).collect();
+    let starts: Vec<f64> = flags.iter().map(|p| p.start).collect();
+    let ends: Vec<f64> = flags.iter().map(|p| p.end).collect();
+    let projects: Vec<Option<&str>> = flags.iter().map(|p| p.project.as_deref()).collect();
+    tx.execute(
+        "INSERT INTO reading_review_gaps (device_id, user_id, start_ts, end_ts, project)
+         SELECT $1, $2, s, e, p FROM UNNEST($3::float8[], $4::float8[], $5::text[]) AS t(s, e, p)",
+        &[&device_id, &user_id, &starts, &ends, &projects],
+    ).await?;
 
     let turns: Vec<(Option<String>, (f64, f64))> = agent_turns(&events).into_iter().map(|(iv, project)| (project.map(str::to_string), iv)).collect();
     // A turn's agent time grows until it ends, which can be up to TURN_MAX after it started, so one that runs at the

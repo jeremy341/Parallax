@@ -83,7 +83,7 @@ impl CreditClass {
 
 /// Bump it whenever the live rule (`Rule::CURRENT`), `agent_turns` or the server's span and day building would store something different (a test
 /// pins the output): a server rebuilds every user stored under an older revision when it starts.
-pub const REVISION: i32 = 10;
+pub const REVISION: i32 = 11;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rule {
@@ -309,6 +309,24 @@ pub fn credit_v9_with(events: &[Event], params: &V6Params) -> Vec<Credit> {
 /// Prompt length, agent runtime, assumed WPM and gap bridging add no time.
 /// V1-V9 stay independently replayable for comparison and historical audit.
 pub fn credit_v10(events: &[Event]) -> Vec<Credit> {
+    credit_v10_with_project_reading_review(events).0
+}
+
+#[derive(Debug, Clone)]
+pub struct ReadingGap {
+    pub start: f64,
+    pub end: f64,
+    pub project: String,
+}
+
+/// Returns counted spans and uncredited reading-gap tails, without any text or paths.
+/// A tail means the evidence needs review, not that the participant acted dishonestly.
+pub fn credit_v10_with_reading_review(events: &[Event]) -> (Vec<Credit>, Vec<Interval>) {
+    let (credited, flags) = credit_v10_with_project_reading_review(events);
+    (credited, union(flags.into_iter().map(|f| (f.start, f.end)).collect()))
+}
+
+pub fn credit_v10_with_project_reading_review(events: &[Event]) -> (Vec<Credit>, Vec<ReadingGap>) {
     let mut ev: Vec<&Event> = events.iter().filter(|e| e.ts.is_finite()).collect();
     ev.sort_by(|a, b| a.ts.total_cmp(&b.ts));
     let focus = refocus(
@@ -336,7 +354,166 @@ pub fn credit_v10(events: &[Event]) -> Vec<Credit> {
         .into_iter()
         .filter(|c| c.class != CreditClass::Docs || c.project.is_some())
         .collect();
-    without(resolve(vec![observed]), &pause_windows_v10(&ev))
+    let pauses = pause_windows_v10(&ev);
+    let (reading, review) = bounded_reading_v10(&ev, &focus, &seconds, &pauses);
+    (without(resolve(vec![observed, reading]), &pauses), review)
+}
+
+const READING_GAP_CAP_SECS: f64 = 60.0;
+const READING_GAP_HORIZON_SECS: f64 = 600.0;
+const DOCUMENT_RECENCY_SECS: f64 = 600.0;
+
+fn markdown_path(path: &str) -> Option<String> {
+    let key = path.replace('\\', "/");
+    let leaf = key.rsplit('/').next()?.to_ascii_lowercase();
+    (leaf == "readme" || leaf.rsplit_once('.').is_some_and(|(_, ext)| matches!(ext, "md" | "mdx" | "markdown")))
+        .then_some(key)
+}
+
+#[derive(Clone, Copy)]
+struct ReadingEvidence {
+    id: usize,
+    at: f64,
+    cap: f64,
+}
+
+fn reading_cap(words: usize) -> f64 {
+    match words {
+        0..=40 => 20.0,
+        41..=150 => 40.0,
+        _ => READING_GAP_CAP_SECS,
+    }
+}
+
+fn bounded_reading_v10(
+    events: &[&Event],
+    focus: &[(f64, Class, Option<&str>)],
+    input: &[Interval],
+    pauses: &[Interval],
+) -> (Vec<Credit>, Vec<ReadingGap>) {
+    if input.len() < 2 {
+        return (Vec::new(), Vec::new());
+    }
+    let mut replies: HashMap<&str, Vec<ReadingEvidence>> = HashMap::new();
+    let mut decisions: HashMap<&str, Vec<(ReadingEvidence, f64)>> = HashMap::new();
+    let mut documents: HashMap<&str, Vec<ReadingEvidence>> = HashMap::new();
+    let mut editor_activity: HashMap<&str, Vec<f64>> = HashMap::new();
+    let mut edits: HashMap<(&str, String), ReadingEvidence> = HashMap::new();
+    let mut starts: HashMap<&str, Vec<f64>> = HashMap::new();
+    for (id, e) in events.iter().enumerate() {
+        let Some(project) = e.project.as_deref() else { continue };
+        match &e.kind {
+            Kind::ReplyDone { reply_words, .. } if *reply_words > 0 => {
+                replies.entry(project).or_default().push(ReadingEvidence { id, at: e.ts, cap: reading_cap(*reply_words) });
+            }
+            Kind::ReadingOffer {} => {
+                replies.entry(project).or_default().push(ReadingEvidence { id, at: e.ts, cap: 40.0 });
+            }
+            Kind::Answered { asked, .. } if asked.is_finite() && *asked < e.ts => {
+                decisions.entry(project).or_default().push((ReadingEvidence { id, at: *asked, cap: READING_GAP_CAP_SECS }, e.ts));
+            }
+            Kind::AgentStart { .. } | Kind::Prompt { .. } => starts.entry(project).or_default().push(e.ts),
+            Kind::AgentEdit { path, .. } => {
+                if let Some(path) = markdown_path(path) {
+                    edits.insert((project, path), ReadingEvidence { id, at: e.ts, cap: 45.0 });
+                }
+            }
+            Kind::Heartbeat { at, path: Some(path), write, ai_lines, .. }
+                if (e.ts - *at).abs() <= HEARTBEAT_LAG_SECS && !ai_lines.is_some_and(|n| n > 0) =>
+            {
+                editor_activity.entry(project).or_default().push(*at);
+                if *write { continue; }
+                if let Some(edit) = markdown_path(path).and_then(|key| edits.get(&(project, key))) {
+                    if *at >= edit.at && *at - edit.at <= DOCUMENT_RECENCY_SECS {
+                        documents.entry(project).or_default().push(ReadingEvidence { at: *at, ..*edit });
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    // A provider completion and the app showing it are often the same item.
+    // Close reply signals share a budget instead of multiplying inferred time.
+    for items in replies.values_mut() {
+        let mut group: Option<ReadingEvidence> = None;
+        for item in items {
+            if let Some(prior) = group.filter(|p| item.at - p.at <= 30.0) {
+                item.id = prior.id;
+            } else {
+                group = Some(*item);
+            }
+        }
+    }
+    // Heartbeats can arrive buffered and carry a separate observed time.
+    for times in editor_activity.values_mut() {
+        times.sort_by(f64::total_cmp);
+    }
+    for items in documents.values_mut() {
+        items.sort_by(|a, b| a.at.total_cmp(&b.at));
+    }
+    let mut budgets: HashMap<usize, f64> = HashMap::new();
+    let (mut credited, mut review) = (Vec::new(), Vec::new());
+    for pair in input.windows(2) {
+        let ((left, start), (end, right)) = (pair[0], pair[1]);
+        if end <= start {
+            continue;
+        }
+        // Require both input anchors in one continuous, project-linked foreground window.
+        let Some(i) = focus.partition_point(|f| f.0 < start).checked_sub(1) else { continue };
+        let (entered, class, Some(project)) = focus[i] else { continue };
+        if focus.get(i + 1).is_some_and(|f| f.0 <= end)
+            || pauses.get(pauses.partition_point(|p| p.1 <= (start - 1.0).max(left)))
+                .is_some_and(|p| p.0 < (end + 1.0).min(right))
+        {
+            continue;
+        }
+        let reply_surface = matches!(class, Class::AgentApp | Class::AgentTerminal | Class::WebAgent);
+        let items = if reply_surface { replies.get(project) } else if class == Class::Editor { documents.get(project) } else { None };
+        // Use evidence that preceded the second anchor. A recorded answer can corroborate
+        // quiet reasoning about an agent question without measuring what the person thought.
+        let plausible = |item: ReadingEvidence| {
+            item.at >= entered && start - item.at <= DOCUMENT_RECENCY_SECS
+                && item.at <= start + READING_GAP_HORIZON_SECS
+        };
+        let decision = if reply_surface {
+            decisions.get(project).and_then(|xs| {
+                let i = xs.partition_point(|&(_, answered)| answered < end - 2.0);
+                xs.get(i).filter(|(item, answered)| *answered <= end + 2.0 && item.at < end)
+                    .map(|(item, _)| *item).filter(|&item| plausible(item))
+            })
+        } else { None };
+        let recent = items.and_then(|xs| xs.partition_point(|e| e.at < end).checked_sub(1).map(|j| xs[j]))
+            .filter(|&item| plausible(item));
+        let item = match (decision, recent) {
+            (Some(decision), _) => decision,
+            (None, Some(item)) if !reply_surface || !starts.get(project)
+                .and_then(|xs| xs.get(xs.partition_point(|&t| t <= item.at)))
+                .is_some_and(|&t| t < end) => item,
+            _ => continue,
+        };
+        // A later heartbeat in another file invalidates the stale display assumption.
+        if !reply_surface && editor_activity.get(project)
+            .and_then(|xs| xs.get(xs.partition_point(|&at| at <= item.at)))
+            .is_some_and(|&at| at <= end)
+        {
+            continue;
+        }
+        let lo = start.max(item.at);
+        let remaining = budgets.entry(item.id).or_insert(item.cap * 2.0);
+        let hi = if end - start <= READING_GAP_HORIZON_SECS {
+            end.min(lo + item.cap.min(*remaining))
+        } else {
+            lo
+        };
+        if hi > lo {
+            *remaining -= hi - lo;
+            credited.push(Credit { start: lo, end: hi, project: Some(project.to_string()), class: CreditClass::Reading });
+        }
+        if end > hi {
+            review.push(ReadingGap { start: hi, end: end.min(hi + READING_GAP_HORIZON_SECS), project: project.to_string() });
+        }
+    }
+    (credited, review)
 }
 
 fn class_v10(class: Class) -> Option<CreditClass> {

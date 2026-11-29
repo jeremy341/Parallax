@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
 import { Gate, Shell } from "./Shell";
 import { isDemo, useLocation, useMe } from "./api";
 import { RepositoryLink } from "./project-management";
@@ -12,7 +12,7 @@ import "./settings.css";
 interface Actions { csrf: string; refresh: () => void }
 
 const sections = [
-  ["profile", "Profile"], ["projects", "Projects"], ["tokens", "Token stats"], ["editor", "Editor key"],
+  ["profile", "Profile"], ["tracking", "Time tracking"], ["projects", "Projects"], ["tokens", "Token stats"], ["editor", "Editor key"],
   ["devices", "Computers"], ["sessions", "Sessions"], ["export", "Your data"], ["delete", "Delete account"],
 ] as const;
 
@@ -103,12 +103,115 @@ function Settings({ data, csrf, refresh, refreshError }: Actions & { data: Setti
       <p>The change may have saved, but the page couldn't reload your settings.</p><Button onClick={refresh}>Refresh settings</Button>
     </div>}
     <ProfileSettings data={data} {...actions} />
+    <TrackingSettings key={data.profile.timezone} timezone={data.profile.timezone} />
     <ProjectSettings data={data} {...actions} />
     <TokenSettings data={data} {...actions} />
     <EditorSettings data={data} {...actions} />
     <ComputerSettings data={data} {...actions} />
     <AccountSettings data={data} {...actions} />
   </>;
+}
+
+
+type ComparisonRule = "v8" | "v9" | "v10";
+type TrackingComparison = {
+  date: string;
+  timezone: string;
+  rule: ComparisonRule;
+  counted_s: number | null;
+  current_s: number | null;
+  reading_review_s: number;
+};
+
+const trackingRules: Record<ComparisonRule, string> = {
+  v10: "V10 · Current rule",
+  v9: "V9 · Legacy estimate",
+  v8: "V8 · Legacy estimate",
+};
+
+function dateInTimezone(timezone: string) {
+  const parts = new Intl.DateTimeFormat("en", {
+    timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(new Date());
+  return ["year", "month", "day"].map(key => parts.find(p => p.type === key)?.value).join("-");
+}
+
+function comparisonDuration(seconds: number | null) {
+  if (seconds === null) return "No replayable activity reported";
+  const total = Math.round(seconds);
+  const rest = `${Math.floor(total / 60) % 60}m ${total % 60}s`;
+  return total < 60 ? `${total}s` : total < 3600 ? rest : `${Math.floor(total / 3600)}h ${rest}`;
+}
+
+function TrackingSettings({ timezone }: { timezone: string }) {
+  const today = dateInTimezone(timezone);
+  const [date, setDate] = useState(today);
+  const [rule, setRule] = useState<ComparisonRule>("v10");
+  const [result, setResult] = useState<TrackingComparison | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+
+  async function compare(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+    setPending(true);
+    setResult(null);
+    setError("");
+    try {
+      const query = new URLSearchParams({ date, rule });
+      const response = await fetch(`/api/app/settings/tracking-comparison?${query}`, {
+        credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" },
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data) {
+        throw new Error(typeof data?.error === "string" ? data.error : "Couldn't compare right now. Try again.");
+      }
+      setResult(data as TrackingComparison);
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Couldn't compare right now. Try again.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return <Section id="tracking" title="Time tracking" meta="V10 counts observed input plus temporary estimates for reading or thinking. Agent runtime is separate.">
+    <form onSubmit={compare} className={plain} aria-busy={pending}>
+      <p className={caption}>Replay one day of synced activity with a different counting rule. This preview does not change your saved totals, public stats, or submitted hours.</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label={`Day (${timezone})`} id="tracking-comparison-day">
+          <input id="tracking-comparison-day" className={control} type="date" required value={date}
+            min="1970-01-01" max={today} disabled={pending}
+            onChange={e => { setDate(e.target.value); setResult(null); setError(""); }} />
+        </Field>
+        <Field label="Counting rule for comparison" id="tracking-comparison-rule">
+          <select id="tracking-comparison-rule" className={control} value={rule} disabled={pending}
+            onChange={e => { setRule(e.target.value as ComparisonRule); setResult(null); setError(""); }}>
+            <option value="v10">{trackingRules.v10}</option>
+            <option value="v9">{trackingRules.v9}</option>
+            <option value="v8">{trackingRules.v8}</option>
+          </select>
+        </Field>
+      </div>
+      <div className={buttonRow}>
+        <Button type="submit" disabled={pending || !date}>{pending ? "Comparing…" : "Compare day"}</Button>
+        <a className="underline underline-offset-4" href="/docs/counting-rule/">How time is counted</a>
+      </div>
+      {error && <p role="alert" className={caption}>{error}</p>}
+      <div role="status" aria-atomic="true">
+        {result && <><dl className="grid gap-2 sm:grid-cols-2">
+          <div><dt className={caption}>{trackingRules[result.rule]}</dt><dd className="ui-label">{comparisonDuration(result.counted_s)}</dd></div>
+          {result.rule !== "v10" && <div><dt className={caption}>{trackingRules.v10}</dt><dd className="ui-label">{comparisonDuration(result.current_s)}</dd></div>}
+        </dl>
+          {result.reading_review_s > 0 && <p className={caption + " mt-2"}><strong>Reading or thinking to review (temporary pilot):</strong> {comparisonDuration(result.reading_review_s)} fell outside the automatic estimate on at least one device. This is an evidence flag, not a fraud finding or a penalty.</p>}
+        </>}
+      </div>
+    </form>
+    <div className="settings-divider mt-3 grid gap-2 pt-3">
+      <h3 className="ui-label">Optional browser context</h3>
+      <p className={caption}>Open the Parallax extension in each browser and turn on <strong>Include documentation-tab context</strong> if you want it. It is off by default and only shares a coarse documentation label from supported sites, not URLs, titles, or page content.</p>
+      <a className="underline underline-offset-4" href="/docs/privacy/#optional-documentation-context">Browser context and privacy</a>
+    </div>
+  </Section>;
 }
 
 function verification(profile: SettingsProfile) {
