@@ -15,9 +15,9 @@
 .parallax-public {
   color-scheme: dark;
   --paper: #09090b;
-  --card: #18181e;
-  --line: #36363f;
-  --tint: #24242d;
+  --card: #212129;
+  --line: rgba(255,255,255,.09);
+  --tint: #2a2a34;
   --ink: #f4f4f5;
   --soft: #b0b0ba;
   --night: #111116;

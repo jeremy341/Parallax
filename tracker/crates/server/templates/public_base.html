@@ -7,27 +7,24 @@
 {% block decoration_script %}{% endblock %}
 
 {% block top_navigation %}
-  <a class="site-skip" href="#main-content">Skip to content</a>
-  <nav class="nav public-nav" aria-label="Main">
-    <a class="brand" href="/"><img src="/parallax-icon.svg" alt="" width="28" height="28">Parallax</a>
-    <div class="links">
-      {% block nav %}
-        <a href="/leaderboards"{% block board_selected %}{% endblock %}>Leaderboards</a>
-        {% if let Some(u) = base.user %}
-          <a href="/me"{% block dashboard_selected %}{% endblock %}>Dashboard</a>
-          {% if u.is_public %}<a href="/@{{ u.username }}">Profile</a>{% endif %}
-          <a href="/settings"{% block settings_selected %}{% endblock %}>Settings</a>
-          {% if u.is_staff() %}<a href="/review">Review</a>{% endif %}
-          {% if u.is_admin() %}<a href="/admin">Admin</a>{% endif %}
-          <form method="post" action="/auth/logout">
-            <input type="hidden" name="csrf" value="{{ base.csrf }}">
-            <button class="btn light">Sign out</button>
-          </form>
-        {% else %}
-          <a href="/install"{% block install_selected %}{% endblock %}>Install</a>
-          <a class="btn light" href="/auth/login">Sign in</a>
-        {% endif %}
-      {% endblock %}
-    </div>
-  </nav>
+  <a class="shell-brand" href="/"><img src="/parallax-icon.svg" alt="" width="32" height="32"><span>Parallax<small>See your work clearly</small></span></a>
+  {% block nav %}
+    <nav class="shell-nav" aria-label="Main">
+      <span class="shell-label">Explore</span>
+      <a href="/leaderboards"{% block board_selected %}{% endblock %}>Leaderboards</a>
+      {% if let Some(u) = base.user %}
+        <a href="/me"{% block dashboard_selected %}{% endblock %}>Dashboard</a>
+        {% if u.is_public %}<a href="/@{{ u.username }}">Profile</a>{% endif %}
+        <span class="shell-label">Account</span>
+        <a href="/settings"{% block settings_selected %}{% endblock %}>Settings</a>
+        {% if u.is_staff() %}<a href="/review">Review</a>{% endif %}
+        {% if u.is_admin() %}<a href="/admin">Admin</a>{% endif %}
+        <form method="post" action="/auth/logout"><input type="hidden" name="csrf" value="{{ base.csrf }}"><button type="submit">Sign out</button></form>
+      {% else %}
+        <a href="/install"{% block install_selected %}{% endblock %}>Install</a>
+        <span class="shell-label">Account</span>
+        <a href="/auth/login">Sign in</a>
+      {% endif %}
+    </nav>
+  {% endblock %}
 {% endblock %}
