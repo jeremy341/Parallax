@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { activityClock, activityDomain, activityTicks, activityWindows, countedBreakdown, COUNTED_LANES, mergePeriods, secondsIn, SIGNAL_LANES } from "../src/app/activity.ts";
+import { activityClock, activityDomain, activityTicks, activityWindows, countedBreakdown, COUNTED_LANES, mergePeriods, secondsIn, SIGNAL_LANES, timelineRows } from "../src/app/activity.ts";
 
 const span = (start_h, end_h, kind) => ({ start_h, end_h, ...(kind ? { class: kind } : {}) });
 
@@ -80,4 +80,20 @@ test("credited shares use only timed credited categories, without an unobserved 
 test("legacy spans that double-classify the same minute flag the category split as unreliable", () => {
   assert.equal(countedBreakdown([span(9, 9.5, "editing"), span(9.25, 10, "typing")], 24).overlaps, true);
   assert.equal(countedBreakdown([span(9, 9.5, "editing"), span(9.5, 10, "typing")], 24).overlaps, false);
+});
+
+test("compact lanes classify human activity by evidence, not by concurrent runtime", () => {
+  const { lanes } = activityWindows(
+    [span(9, 10, "editing"), span(10, 10.1, "reading"), span(10.2, 10.3, "interaction"), span(10.5, 11, "docs")],
+    24, [span(6, 6.01), span(9, 11)], [span(9.5, 10.4)], true,
+  );
+  const summary = timelineRows(lanes);
+  assert.deepEqual(summary.map(({ row, kind }) => [row, kind.id, kind.counted]), [
+    ["human", "editing", true], ["agent", "agent", false], ["assisted", "reading", true],
+    ["assisted", "interaction", true], ["human", "docs", true],
+  ]);
+  assert.equal(summary[0].period.end_h, 10);
+  assert.equal(timelineRows(lanes, true).filter((entry) => entry.row === "input" || entry.row === "outside").every(({ kind }) => !kind.counted), true);
+  assert.equal(timelineRows(lanes, true)[0].period.start_h, 6);
+  assert.ok(activityDomain(summary.map(({ period }) => period), 24)[0] > 6);
 });

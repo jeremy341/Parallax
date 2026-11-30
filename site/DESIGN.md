@@ -70,12 +70,12 @@ Today opens on the counted total and a horizontal stacked bar of the credited ca
 visible below the bar; hovering, tapping or focusing a category shows what it includes. Agent runtime is separate
 and is never a share of the credited bar. The bar does not show gaps or unobserved time.
 
-"See when" opens the exact timeline. It puts each credited activity in its own named, colored lane above agent runs, on one local clock. Terminal and
-unclassified activity appear only if reported. When standalone input periods are available, they get a separate lane,
-not extra counted time. A pale vertical band marks the intersection of counted time and agent runtime.
-The chart opens around the recorded activity window, with a Full day toggle. Hover, tap, or use the arrow keys to
-inspect each segment's exact start, end, duration and whether it counts. Prompt typing and reading remain estimates,
-not exact measurements of drafting or attention. Older servers without agent intervals show "Not reported."
+The activity timeline groups precise intervals on one local clock: pink Human work, amber AI-assisted human work, and
+cyan Agent runtime. AI-assisted segments use agent-linked credit classes, not overlap with agent runtime. Only the
+server's credited time contributes to the total; agent runtime can overlap either work lane and never adds to it.
+The timeline opens around counted work and agent runs; Full day includes the edges. Select by hover, tap or keyboard
+to see exact times, duration, a counting explanation, and the known runtime overlap. Raw input and uncredited input
+are under Show tracking evidence, and missing timestamps are indicated rather than rendered as zero work.
 
 ### The three-category summaries
 
