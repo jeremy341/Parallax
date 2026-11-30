@@ -1,6 +1,7 @@
 //! Sends the sealed log as parallaxd recorded it. Nothing on the way should add to it or change it.
 
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::Sender;
 use std::thread;
 use std::time::Duration;
 
@@ -28,6 +29,7 @@ enum Fail {
     /// proxy that answered for the server goes away.
     Refused(String),
     Rejected,
+    UpdateRequired { min_version: Option<String>, latest_version: Option<String> },
 }
 
 enum Reply {
@@ -51,6 +53,17 @@ fn post(client: &Client, acct: &Account, body: String) -> Result<Reply, Fail> {
             Ok(Reply::Mismatch(v["last_hash"].as_str().map(str::to_string)))
         }
         StatusCode::UNAUTHORIZED => Err(Fail::Rejected),
+        StatusCode::UPGRADE_REQUIRED => {
+            let body: Value = res.json().map_err(|e| Fail::Retry(format!("unreadable 426 body: {e}")))?;
+            if body["error"].as_str() == Some("update_required") {
+                Err(Fail::UpdateRequired {
+                    min_version: body["min_version"].as_str().map(str::to_string),
+                    latest_version: body["latest_version"].as_str().map(str::to_string),
+                })
+            } else {
+                Err(Fail::Refused(format!("server answered 426: {body}")))
+            }
+        }
         s if s.is_server_error() || s == StatusCode::TOO_MANY_REQUESTS || s == StatusCode::REQUEST_TIMEOUT => {
             Err(Fail::Retry(format!("server answered {s}")))
         }
@@ -101,7 +114,20 @@ fn sync(dir: &Path, acct: &Account, client: &Client, max: usize) -> Result<usize
     }
 }
 
-pub fn spawn(dir: PathBuf, status: Shared) {
+fn request_update(status: &Shared, updates: &Sender<()>, min_version: Option<String>, latest_version: Option<String>) {
+    status::set(status, |s| {
+        s.update_required = true;
+        s.update_min_version = min_version;
+        s.update_latest_version = latest_version;
+        s.upload_error = None;
+        s.token_rejected = false;
+    });
+    if updates.send(()).is_err() {
+        diag!("parallaxd: update required, but the automatic updater is unavailable; run parallax update");
+    }
+}
+
+pub fn spawn(dir: PathBuf, status: Shared, updates: Sender<()>) {
     thread::spawn(move || {
         let client = match Client::builder()
             .timeout(Duration::from_secs(30))
@@ -157,6 +183,12 @@ pub fn spawn(dir: PathBuf, status: Shared) {
                     });
                     halted = Some(acct);
                 }
+                Err(Fail::UpdateRequired { min_version, latest_version }) => {
+                    diag!("parallaxd: server requires an agent update (minimum {}, latest {})", min_version.as_deref().unwrap_or("unknown"), latest_version.as_deref().unwrap_or("unknown"));
+                    request_update(&status, &updates, min_version, latest_version);
+                    // sync did not advance upload.json, so this batch stays queued for the updated daemon.
+                    halted = Some(acct);
+                }
             }
         }
     });
@@ -179,6 +211,7 @@ mod tests {
         got: Vec<String>,
         posts: usize,
         force: Option<Option<String>>,
+        update_required: bool,
     }
 
     fn read_request(s: &mut TcpStream) -> Option<(String, Vec<u8>)> {
@@ -240,6 +273,15 @@ mod tests {
                 let v: Value = serde_json::from_slice(&body).unwrap();
                 let events = v["events"].as_array().unwrap();
                 assert!(events.len() <= 5000);
+                if srv.update_required {
+                    reply(&mut s, 426, &serde_json::json!({
+                        "error": "update_required",
+                        "min_version": "0.1.18",
+                        "latest_version": "0.1.20",
+                        "update_command": "parallax update"
+                    }));
+                    continue;
+                }
                 let mismatch = match srv.force.take() {
                     Some(f) => Some(f),
                     None if srv.last.is_some() && events[0]["prev"].as_str() != srv.last.as_deref() => {
@@ -410,6 +452,36 @@ mod tests {
         let url = format!("http://{}", dead.local_addr().unwrap());
         drop(dead);
         assert!(matches!(sync(&dir, &account(&url), &Client::new(), 100), Err(Fail::Retry(_))));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn required_update_keeps_events_queued_and_wakes_the_updater() {
+        let dir = tmp("required-update");
+        let events = chain(3);
+        write_log(&dir, "2026-11-19", &events);
+        let srv = Arc::new(Mutex::new(Srv { update_required: true, ..Srv::default() }));
+        let acct = account(&stub(srv.clone()));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let status = status::shared();
+
+        let failure = sync(&dir, &acct, &Client::new(), 100).unwrap_err();
+        let Fail::UpdateRequired { min_version, latest_version } = failure else { panic!("unexpected result: {failure:?}") };
+        assert_eq!(min_version.as_deref(), Some("0.1.18"));
+        assert_eq!(latest_version.as_deref(), Some("0.1.20"));
+        request_update(&status, &tx, min_version, latest_version);
+
+        assert!(rx.recv_timeout(Duration::from_secs(1)).is_ok(), "the required update should wake the updater immediately");
+        let state = State::load(&dir);
+        assert_eq!(state.last_hash, None, "a rejected batch must not advance the local upload checkpoint");
+        assert_eq!(upload::pending(&dir, &state), events.len(), "events stay queued until the updated daemon uploads them");
+        let status = status.read().unwrap();
+        assert!(status.update_required);
+        assert_eq!(status.update_min_version.as_deref(), Some("0.1.18"));
+        assert_eq!(status.update_latest_version.as_deref(), Some("0.1.20"));
+        assert!(!status.token_rejected);
+        assert_eq!(status.upload_error, None);
+        assert!(srv.lock().unwrap().got.is_empty(), "the server did not accept events");
         let _ = fs::remove_dir_all(&dir);
     }
 }

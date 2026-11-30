@@ -73,6 +73,8 @@ export interface Device {
   name: string;
   os: string; // as the tracker sends it, e.g. "windows"
   version: string; // "" when unknown
+  needs_update?: boolean; // true when below the server's configured agent minimum
+  min_version?: string | null; // null when the server has no minimum
   online: boolean; // seen in the last 10 minutes
   last_seen_s_ago: number | null; // null: never seen
   events: number;

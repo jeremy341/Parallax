@@ -58,10 +58,32 @@ struct Live {
     extension_seen_secs_ago: Option<u64>,
     upload_error: Option<String>,
     update: Option<String>,
+    #[serde(default)]
+    update_required: bool,
+    #[serde(default)]
+    update_min_version: Option<String>,
+    #[serde(default)]
+    update_latest_version: Option<String>,
 }
 
 fn live() -> Option<Live> {
     client().ok()?.get(url("/v1/status")).send().ok()?.error_for_status().ok()?.json().ok()
+}
+
+fn update_notice(s: Live) -> Option<String> {
+    if !s.update_required {
+        return None;
+    }
+    let versions = match (s.update_min_version, s.update_latest_version) {
+        (Some(minimum), Some(latest)) => format!(" (server minimum {minimum}, latest {latest})"),
+        (Some(minimum), None) => format!(" (server minimum {minimum})"),
+        _ => String::new(),
+    };
+    Some(format!("Update required{versions}. When automatic updates are enabled, parallaxd downloads and verifies a signed release, restarts, then resumes queued uploads; run parallax update if it is not updating."))
+}
+
+pub(crate) fn update_required_notice() -> Option<String> {
+    update_notice(live()?)
 }
 
 pub fn focus_time(secs: f64) -> String {
@@ -122,6 +144,13 @@ pub fn print_status() -> Result<()> {
             }
             if let Some(e) = s.upload_error {
                 println!("upload   {e}");
+            }
+            if s.update_required {
+                let minimum = s.update_min_version.as_deref().unwrap_or("unknown");
+                let latest = s.update_latest_version.as_deref().unwrap_or("unknown");
+                println!("update   required by server (minimum {minimum}, latest {latest})");
+                println!("         when automatic updates are enabled, parallaxd installs a signed release and resumes queued uploads after restart");
+                println!("         run parallax update if the daemon is not updating");
             }
             if let Some(u) = s.update {
                 println!("update   {u}");
@@ -220,8 +249,15 @@ mod tests {
     #[test]
     fn status_json_from_the_daemon_parses() {
         let text = r#"{"version":"0.1.0","focus":"hyprland","idle":"none","today_secs":61.5,"paused_until":null,
-            "username":null,"server":null,"last_upload":null,"upload_error":null,"update":null,"extension_seen_secs_ago":4}"#;
+            "username":null,"server":null,"last_upload":null,"upload_error":null,"update":null,"extension_seen_secs_ago":4,
+            "update_required":true,"update_min_version":"0.1.1","update_latest_version":"0.1.2"}"#;
         let s: Live = serde_json::from_str(text).unwrap();
         assert_eq!((s.version.as_str(), s.extension_seen_secs_ago), ("0.1.0", Some(4)));
+        assert!(s.update_required);
+        assert_eq!(s.update_min_version.as_deref(), Some("0.1.1"));
+        assert_eq!(s.update_latest_version.as_deref(), Some("0.1.2"));
+        let notice = update_notice(s).unwrap();
+        assert!(notice.contains("server minimum 0.1.1, latest 0.1.2"));
+        assert!(notice.contains("queued uploads"));
     }
 }

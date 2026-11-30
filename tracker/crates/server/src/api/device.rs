@@ -16,6 +16,7 @@ pub struct Device {
     pub id: i64,
     pub user_id: i64,
     pub token_hash: String,
+    pub client_version: Option<String>,
 }
 
 pub async fn auth(st: &St, h: &HeaderMap) -> Res<Device> {
@@ -23,10 +24,10 @@ pub async fn auth(st: &St, h: &HeaderMap) -> Res<Device> {
     let token_hash = hash(&tok);
     let c = st.pool.get().await?;
     let r = c
-        .query_opt("SELECT id, user_id FROM devices WHERE token_hash = $1 AND revoked_at IS NULL", &[&token_hash])
+        .query_opt("SELECT id, user_id, client_version FROM devices WHERE token_hash = $1 AND revoked_at IS NULL", &[&token_hash])
         .await?
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "unknown or revoked device token"))?;
-    Ok(Device { id: r.get(0), user_id: r.get(1), token_hash })
+    Ok(Device { id: r.get(0), user_id: r.get(1), client_version: r.get(2), token_hash })
 }
 
 pub async fn tracking_preferences(State(st): State<St>, h: HeaderMap) -> Res<Response> {

@@ -130,6 +130,8 @@ struct Device {
     name: String,
     os: String,
     version: String,
+    needs_update: bool,
+    min_version: Option<String>,
     online: bool,
     last_seen_s_ago: Option<f64>,
     events: i64,
@@ -538,11 +540,17 @@ async fn dashboard_body(st: &St, s: Option<Session>) -> Res<DashboardBody> {
         .iter()
         .map(|r| {
             let age: Option<f64> = r.get(7);
+            let version = r.get::<_, Option<String>>(3).unwrap_or_default();
             Device {
                 id: r.get(0),
                 name: r.get(1),
                 os: r.get(2),
-                version: r.get::<_, Option<String>>(3).unwrap_or_default(),
+                needs_update: crate::agent_version::needs_update(
+                    (!version.is_empty()).then_some(version.as_str()),
+                    st.config.min_agent_version.as_deref(),
+                ),
+                min_version: st.config.min_agent_version.clone(),
+                version,
                 online: age.is_some_and(|a| a < 600.0),
                 last_seen_s_ago: age,
                 events: r.get(4),
