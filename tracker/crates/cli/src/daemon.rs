@@ -21,10 +21,22 @@ fn url(path: &str) -> String {
     format!("http://127.0.0.1:{API_PORT}{path}")
 }
 
+fn local_api_secret() -> Result<String> {
+    let path = parallax_core::paths::data_dir().join("local-api.secret");
+    let secret = std::fs::read_to_string(&path)
+        .with_context(|| format!("reading {}", path.display()))?
+        .trim()
+        .to_string();
+    anyhow::ensure!(!secret.is_empty(), "local API secret is empty: {}", path.display());
+    Ok(secret)
+}
+
 fn post(path: &str, body: &Value) -> Result<Response> {
+    let secret = local_api_secret()?;
     client()?
         .post(url(path))
         .header("X-Parallax-Client", "cli")
+        .header("X-Parallax-Secret", secret)
         .json(body)
         .send()
         .map_err(|_| anyhow::anyhow!("{NOT_RUNNING}, start it and try again"))
@@ -67,7 +79,17 @@ struct Live {
 }
 
 fn live() -> Option<Live> {
-    client().ok()?.get(url("/v1/status")).send().ok()?.error_for_status().ok()?.json().ok()
+    let secret = local_api_secret().ok()?;
+    client()
+        .ok()?
+        .get(url("/v1/status"))
+        .header("X-Parallax-Secret", secret)
+        .send()
+        .ok()?
+        .error_for_status()
+        .ok()?
+        .json()
+        .ok()
 }
 
 fn update_notice(s: Live) -> Option<String> {

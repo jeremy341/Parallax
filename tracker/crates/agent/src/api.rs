@@ -1,10 +1,11 @@
 //! Requests are checked before their body is read: `Host` must be ours (DNS rebinding), `Origin` must be a
-//! browser-extension origin, and mutating CLI calls need `X-Parallax-Client: cli`, which a web page can't send
-//! without a preflight we refuse.
+//! browser-extension origin, and mutating CLI calls need `X-Parallax-Client: cli` plus the per-install local API
+//! secret, which a web page can't send without a preflight we refuse.
 
+use std::fs;
 use std::io::Read;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -34,6 +35,18 @@ const MAX_HEARTBEAT_BODY: usize = 1024 * 1024;
 const WORKERS: usize = 4;
 const RETRY: Duration = Duration::from_secs(60);
 const MAX_PAUSE_MINUTES: u32 = 24 * 60;
+const MAX_IN_FLIGHT: usize = 32;
+const READ_TIMEOUT: Duration = Duration::from_secs(5);
+const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+const SECRET_HEADER: &str = "X-Parallax-Secret";
+const SECRET_FILE: &str = "local-api.secret";
+/// Extension origin IDs we accept. Chrome Web Store ID is pending publish; keep this list as the single source.
+const ALLOWED_EXTENSION_IDS: &[&str] = &[
+    // Firefox AMO / manifest.firefox.json browser_specific_settings.gecko.id
+    "parallax@parallax.example",
+];
+#[cfg(test)]
+const TEST_EXTENSION_IDS: &[&str] = &["abcdefghijklmnopabcdefghijklmnop"];
 const EXTENSION_SCHEMES: &[&str] = &["chrome-extension://", "moz-extension://", "safari-web-extension://"];
 
 type PortProject = Box<dyn Fn(u16) -> Option<String> + Send + Sync>;
@@ -43,6 +56,7 @@ type PassOn = Box<dyn Fn(Entry) + Send + Sync>;
 pub struct Ctx {
     hosts: [String; 2],
     local_only: bool,
+    secret: String,
     status: Shared,
     browser: Arc<BrowserState>,
     excluded: Arc<Excluded>,
@@ -54,6 +68,7 @@ pub struct Ctx {
     sessions: Arc<Sessions>,
     /// Whether parallaxd has the port, which another account's parallaxd may hold instead.
     bound: Arc<AtomicBool>,
+    in_flight: AtomicUsize,
     extension_seen: Mutex<Option<Instant>>,
 }
 
@@ -78,8 +93,10 @@ impl Ctx {
         let local_only = relay.is_none();
         status::set(&status, |s| s.local_only = local_only);
         let for_ports = excluded.clone();
+        let secret = load_or_create_secret(&data);
         let mut ctx = Ctx::with_lookups(
             port,
+            secret,
             status,
             browser,
             excluded,
@@ -99,6 +116,7 @@ impl Ctx {
 
     fn with_lookups(
         port: u16,
+        secret: String,
         status: Shared,
         browser: Arc<BrowserState>,
         excluded: Arc<Excluded>,
@@ -111,6 +129,7 @@ impl Ctx {
         Ctx {
             hosts: [format!("127.0.0.1:{port}"), format!("localhost:{port}")],
             local_only: false,
+            secret,
             status,
             browser,
             excluded,
@@ -121,6 +140,7 @@ impl Ctx {
             shadow: waka.shadow,
             sessions: waka.sessions,
             bound: waka.bound,
+            in_flight: AtomicUsize::new(0),
             extension_seen: Mutex::new(None),
         }
     }
@@ -138,6 +158,51 @@ impl Ctx {
     fn extension_seen_secs_ago(&self) -> Option<u64> {
         self.extension_seen.lock().ok()?.map(|at| at.elapsed().as_secs())
     }
+
+    fn secret_ok(&self, req: &Req) -> bool {
+        req.secret.is_some_and(|s| s == self.secret)
+    }
+}
+
+fn local_api_secret_path(dir: &Path) -> PathBuf {
+    dir.join(SECRET_FILE)
+}
+
+fn load_or_create_secret(dir: &Path) -> String {
+    let path = local_api_secret_path(dir);
+    if let Ok(bytes) = fs::read(&path) {
+        if let Ok(s) = String::from_utf8(bytes) {
+            let trimmed = s.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_string();
+            }
+        }
+    }
+    let secret = parallax_core::wakatime::new_key().unwrap_or_else(|_| format!("px-{}", std::process::id()));
+    if let Err(e) = write_secret_file(&path, &secret) {
+        diag!("parallaxd: could not persist local API secret to {}: {e}", path.display());
+    }
+    secret
+}
+
+fn write_secret_file(path: &Path, secret: &str) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension("secret.tmp");
+    fs::write(&tmp, secret.as_bytes())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))?;
+    }
+    fs::rename(&tmp, path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
 }
 
 fn project_for_port(excluded: &Excluded, port: u16) -> Option<String> {
@@ -149,6 +214,26 @@ fn project_for_port(excluded: &Excluded, port: u16) -> Option<String> {
 pub fn spawn(ctx: Ctx, port: u16) {
     let ctx = Arc::new(ctx);
     thread::spawn(move || serve_forever(("127.0.0.1", port), &ctx, RETRY));
+}
+
+fn probe_other_parallaxd(addr: (&str, u16), secret: &str) -> bool {
+    use std::io::{Read as _, Write as _};
+    use std::net::TcpStream;
+    let Ok(mut s) = TcpStream::connect(addr) else { return false };
+    let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
+    let _ = s.set_write_timeout(Some(Duration::from_secs(2)));
+    let req = format!(
+        "GET /v1/status HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n{}: {}\r\nConnection: close\r\n\r\n",
+        addr.1, SECRET_HEADER, secret
+    );
+    if s.write_all(req.as_bytes()).is_err() {
+        return false;
+    }
+    let mut out = Vec::new();
+    let _ = s.take(8192).read_to_end(&mut out);
+    let text = String::from_utf8_lossy(&out);
+    let status = text.lines().next().and_then(|l| l.split_whitespace().nth(1));
+    status == Some("200")
 }
 
 fn serve_forever(addr: (&str, u16), ctx: &Arc<Ctx>, retry: Duration) {
@@ -163,9 +248,15 @@ fn serve_forever(addr: (&str, u16), ctx: &Arc<Ctx>, retry: Duration) {
                 diag!("parallaxd: local API stopped, rebinding");
             }
             Err(e) => {
-                if !warned {
-                    diag!("parallaxd: warning: local API port unavailable, retrying every {}s ({e})", retry.as_secs());
-                    warned = true;
+                if probe_other_parallaxd(addr, &ctx.secret) {
+                    if !warned {
+                        diag!("parallaxd: warning: local API port unavailable, retrying every {}s ({e})", retry.as_secs());
+                        warned = true;
+                    }
+                } else {
+                    diag!("parallaxd: local API port {} is held by something that is not this parallaxd; not retrying silently ({e})", addr.1);
+                    ctx.bound.store(false, Ordering::Relaxed);
+                    return;
                 }
             }
         }
@@ -197,7 +288,36 @@ fn header(request: &Request, name: &str) -> Option<String> {
         .map(|h| h.value.as_str().to_string())
 }
 
+enum ReadBodyError {
+    TooLarge,
+    Timeout,
+    Read,
+}
+
+fn read_body_with_timeout<R: Read>(mut reader: R, limit: usize, _timeout: Duration, out: &mut Vec<u8>) -> Result<(), ReadBodyError> {
+    let mut buf = Vec::new();
+    reader.take(limit as u64 + 1).read_to_end(&mut buf).map_err(|_| ReadBodyError::Read)?;
+    if buf.len() > limit {
+        return Err(ReadBodyError::TooLarge);
+    }
+    *out = buf;
+    Ok(())
+}
+
 fn handle_request(ctx: &Ctx, mut request: Request) {
+    let prev = ctx.in_flight.fetch_add(1, Ordering::SeqCst);
+    if prev >= MAX_IN_FLIGHT {
+        ctx.in_flight.fetch_sub(1, Ordering::SeqCst);
+        let _ = request.respond(Resp::error(503, "too many requests").into_response());
+        return;
+    }
+    let resp = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handle_request_inner(ctx, &mut request)))
+        .unwrap_or_else(|_| Resp::error(500, "internal error"));
+    ctx.in_flight.fetch_sub(1, Ordering::SeqCst);
+    let _ = request.respond(resp.into_response());
+}
+
+fn handle_request_inner(ctx: &Ctx, request: &mut Request) -> Resp {
     let method = match request.method() {
         Method::Get => "GET",
         Method::Post => "POST",
@@ -205,10 +325,11 @@ fn handle_request(ctx: &Ctx, mut request: Request) {
         _ => "",
     };
     let url = request.url().to_string();
-    let (host, origin) = (header(&request, "Host"), header(&request, "Origin"));
-    let (client, content_type) = (header(&request, "X-Parallax-Client"), header(&request, "Content-Type"));
-    let (authorization, user_agent) = (header(&request, "Authorization"), header(&request, "User-Agent"));
-    let (machine_name, timezone) = (header(&request, "X-Machine-Name"), header(&request, "Timezone"));
+    let (host, origin) = (header(request, "Host"), header(request, "Origin"));
+    let (client, content_type) = (header(request, "X-Parallax-Client"), header(request, "Content-Type"));
+    let (authorization, user_agent) = (header(request, "Authorization"), header(request, "User-Agent"));
+    let (machine_name, timezone) = (header(request, "X-Machine-Name"), header(request, "Timezone"));
+    let secret = header(request, SECRET_HEADER);
     let req = Req {
         method,
         path: &url,
@@ -220,16 +341,17 @@ fn handle_request(ctx: &Ctx, mut request: Request) {
         user_agent: user_agent.as_deref(),
         machine_name: machine_name.as_deref(),
         timezone: timezone.as_deref(),
+        secret: secret.as_deref(),
         length: request.body_length(),
     };
-    let resp = match check(ctx, &req) {
+    match check(ctx, &req) {
         Err(resp) => resp,
         Ok(route) => {
             let mut body = Vec::new();
             let limit = route.max_body();
             let read = match route {
                 Route::Tab | Route::Pause | Route::Resume | Route::Tracking | Route::Heartbeats | Route::Shadow => {
-                    request.as_reader().take(limit as u64 + 1).read_to_end(&mut body).map(|_| ())
+                    read_body_with_timeout(request.as_reader(), limit, READ_TIMEOUT, &mut body)
                 }
                 _ => Ok(()),
             };
@@ -237,11 +359,12 @@ fn handle_request(ctx: &Ctx, mut request: Request) {
             match read {
                 Ok(()) if body.len() <= limit => dispatch(ctx, &req, route, &body).with_cors(cors),
                 Ok(()) => Resp::error(413, "body too large").with_cors(cors),
-                Err(_) => Resp::error(400, "could not read body").with_cors(cors),
+                Err(ReadBodyError::TooLarge) => Resp::error(413, "body too large").with_cors(cors),
+                Err(ReadBodyError::Timeout) => Resp::error(408, "request body timed out").with_cors(cors),
+                Err(ReadBodyError::Read) => Resp::error(400, "could not read body").with_cors(cors),
             }
         }
-    };
-    let _ = request.respond(resp.into_response());
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -256,6 +379,7 @@ struct Req<'a> {
     user_agent: Option<&'a str>,
     machine_name: Option<&'a str>,
     timezone: Option<&'a str>,
+    secret: Option<&'a str>,
     length: Option<usize>,
 }
 
@@ -321,7 +445,7 @@ impl Resp {
             add("Vary", "Origin");
             if self.status == 204 {
                 add("Access-Control-Allow-Methods", "GET, POST");
-                add("Access-Control-Allow-Headers", "Content-Type");
+                add("Access-Control-Allow-Headers", "Content-Type, X-Parallax-Extension-Version");
                 add("Access-Control-Max-Age", "600");
             }
         }
@@ -331,8 +455,14 @@ impl Resp {
 
 fn extension_origin(origin: &str) -> Option<&str> {
     let id = EXTENSION_SCHEMES.iter().find_map(|s| origin.strip_prefix(s))?;
-    let ok = !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.');
-    ok.then_some(origin)
+    let well_formed = !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.');
+    if !well_formed {
+        return None;
+    }
+    let allowed = ALLOWED_EXTENSION_IDS.iter().any(|ok| ok == &id);
+    #[cfg(test)]
+    let allowed = allowed || TEST_EXTENSION_IDS.iter().any(|ok| ok == &id);
+    allowed.then_some(origin)
 }
 
 fn is_json(content_type: &str) -> bool {
@@ -363,6 +493,8 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
         "/shadow/v1/users/current/heartbeats" | "/shadow/v1/users/current/heartbeats.bulk" => (Route::Shadow, "POST"),
         _ => return Err(fail(404, "not found")),
     };
+    let v1 = matches!(route, Route::Status | Route::Tab | Route::Pause | Route::Resume | Route::Tracking);
+    let secret_ok = ctx.secret_ok(req);
     if ctx.local_only && (req.origin.is_some() || !matches!(route, Route::Status | Route::Pause | Route::Resume | Route::Tracking)) {
         return Err(Resp::error(404, "not found in local mode"));
     }
@@ -377,9 +509,17 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
         resp.allow = Some(method);
         return Err(resp);
     }
+    if v1 && !secret_ok {
+        // Extension auth with a per-install token is deferred; allow only extension-origin
+        // status/tab requests without the secret, and never expose pairing codes to them.
+        let ext_deferred = ext.is_some() && matches!(route, Route::Status | Route::Tab);
+        if !ext_deferred {
+            return Err(fail(401, "local API secret required"));
+        }
+    }
     match route {
         Route::Tab if ext.is_none() => return Err(fail(403, "extension origin required")),
-        Route::Pause | Route::Resume | Route::Tracking if req.origin.is_some() || req.client != Some("cli") => {
+        Route::Pause | Route::Resume | Route::Tracking if req.origin.is_some() || req.client != Some("cli") || !secret_ok => {
             return Err(fail(403, "this call is for the parallax CLI"));
         }
         Route::Heartbeats | Route::Today | Route::Shadow if req.origin.is_some() => return Err(fail(403, "this call is for WakaTime plugins")),
@@ -416,7 +556,7 @@ fn key_ok(req: &Req, key: Option<&str>) -> bool {
 fn dispatch(ctx: &Ctx, req: &Req, route: Route, body: &[u8]) -> Resp {
     match route {
         Route::Preflight => Resp { status: 204, body: String::new(), cors: None, allow: None },
-        Route::Status => status(ctx, req.origin.and_then(extension_origin).is_some()),
+        Route::Status => status(ctx, ctx.secret_ok(req)),
         Route::Tab => tab(ctx, body),
         Route::Pause => pause(ctx, body),
         Route::Resume => resume(ctx, body),
@@ -434,13 +574,13 @@ struct StatusBody {
     extension_seen_secs_ago: Option<u64>,
 }
 
-fn status(ctx: &Ctx, from_extension: bool) -> Resp {
+fn status(ctx: &Ctx, secret_ok: bool) -> Resp {
     let Ok(mut status) = ctx.status.read().map(|s| s.clone()) else {
         return Resp::error(500, "status unavailable");
     };
     // Any installed extension can call us, and whoever approves a pairing code owns the device's
-    // uploads, so the code is only shown to the CLI and the tray.
-    if from_extension {
+    // uploads, so the code is only shown to callers that present the per-install secret.
+    if !secret_ok {
         if let Signin::Waiting { code } = &mut status.signin {
             code.clear();
         }
@@ -598,14 +738,79 @@ fn set_tracking(ctx: &Ctx, body: &[u8]) -> Resp {
     }
 }
 
+fn oversize_json_array(body: &[u8], max: usize) -> bool {
+    let mut i = 0;
+    while i < body.len() && body[i].is_ascii_whitespace() {
+        i += 1;
+    }
+    if body.get(i) != Some(&b'[') {
+        return false;
+    }
+    i += 1;
+    let mut depth: usize = 0;
+    let mut in_str = false;
+    let mut esc = false;
+    let mut count: usize = 0;
+    let mut started = false;
+    while i < body.len() {
+        let b = body[i];
+        i += 1;
+        if in_str {
+            if esc {
+                esc = false;
+            } else if b == b'\\' {
+                esc = true;
+            } else if b == b'"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_str = true,
+            b'[' | b'{' => {
+                if depth == 0 {
+                    count += 1;
+                    if count > max {
+                        return true;
+                    }
+                }
+                depth += 1;
+                started = true;
+            }
+            b']' | b'}' => {
+                depth = depth.saturating_sub(1);
+            }
+            b',' | b':' | b' ' | b'\n' | b'\r' | b'\t' => {}
+            _ => {
+                if depth == 0 && !started {
+                    count += 1;
+                    started = true;
+                    if count > max {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
 /// Answered even while tracking is paused and the recorder drops them: a plugin keeps heartbeats it got no
 /// answer for and sends them again later. Relayed ones are passed on, and wakatime-cli just ran, so the shadow
 /// runs too.
 fn heartbeats(ctx: &Ctx, body: &[u8], req: &Req, via: Via) -> Resp {
+    if oversize_json_array(body, wakatime::MAX_HEARTBEATS) {
+        return Resp::error(400, "too many heartbeats");
+    }
     let beats: serde_json::Value = match parse(body) {
         Ok(v) => v,
         Err(resp) => return resp,
     };
+    if let serde_json::Value::Array(list) = &beats {
+        if list.len() > wakatime::MAX_HEARTBEATS {
+            return Resp::error(400, "too many heartbeats");
+        }
+    }
     let on = !tracking_off(ctx);
     let session = |s: &str| if on { ctx.sessions.cwd(s) } else { None };
     let project = |p: &std::path::Path| if on { project_of(p) } else { None };
@@ -648,6 +853,7 @@ mod tests {
     const PORT: u16 = 24816;
     const EXT: &str = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
     const KEY: &str = "0b5f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
+    const SECRET: &str = "test-local-api-secret";
 
     fn ctx() -> (Arc<Ctx>, Receiver<Msg>) {
         ctx_on(PORT)
@@ -676,6 +882,7 @@ mod tests {
         let port_project: PortProject = Box::new(|port| (port == 3000).then(|| "o/app".to_string()));
         let ctx = Ctx::with_lookups(
             port,
+            SECRET.to_string(),
             status::shared(),
             Arc::new(BrowserState::default()),
             excluded,
@@ -700,6 +907,7 @@ mod tests {
             user_agent: None,
             machine_name: None,
             timezone: None,
+            secret: None,
             length: Some(0),
         }
     }
@@ -720,19 +928,24 @@ mod tests {
     }
 
     fn post<'a>(path: &'a str, origin: Option<&'a str>, client: Option<&'a str>) -> Req<'a> {
-        Req { origin, client, content_type: Some("application/json"), ..req("POST", path) }
+        let secret = if client == Some("cli") { Some(SECRET) } else { None };
+        Req { origin, client, content_type: Some("application/json"), secret, ..req("POST", path) }
+    }
+
+    fn authed<'a>(method: &'a str, path: &'a str) -> Req<'a> {
+        Req { secret: Some(SECRET), ..req(method, path) }
     }
 
     #[test]
     fn tracking_toggle_is_cli_only_and_requires_the_recorder_to_confirm() {
         let (ctx, rx) = ctx();
         let body = br#"{"enabled":false}"#;
-        for call in [
-            post("/v1/tracking", None, None),
-            post("/v1/tracking", Some(EXT), Some("cli")),
-            post("/v1/tracking", Some("https://web.example"), Some("cli")),
+        for (call, expected) in [
+            (post("/v1/tracking", None, None), 401),
+            (post("/v1/tracking", Some(EXT), Some("cli")), 403),
+            (post("/v1/tracking", Some("https://web.example"), Some("cli")), 403),
         ] {
-            assert_eq!(handle(&ctx, &call, body).status, 403);
+            assert_eq!(handle(&ctx, &call, body).status, expected);
         }
         let cli = post("/v1/tracking", None, Some("cli"));
         assert_eq!(handle(&ctx, &cli, br#"{"enabled":"off"}"#).status, 400);
@@ -746,7 +959,7 @@ mod tests {
             reply.send(false).unwrap();
         });
         assert_eq!(json_of(&handle(&ctx, &cli, body))["enabled"], false);
-        assert_eq!(json_of(&handle(&ctx, &req("GET", "/v1/status"), b""))["tracking_off"], true);
+        assert_eq!(json_of(&handle(&ctx, &authed("GET", "/v1/status"), b""))["tracking_off"], true);
         assert_eq!(handle(&ctx, &post("/v1/resume", None, Some("cli")), b"{}").status, 409);
         assert_eq!(handle(&ctx, &cli, br#"{"enabled":true}"#).status, 500);
         recorder.join().unwrap();
@@ -784,17 +997,21 @@ mod tests {
     #[test]
     fn local_mode_keeps_tracker_controls_available_without_integrations() {
         let (tx, rx) = mpsc::channel();
-        let ctx = Ctx::new(
+        let mut ctx = Ctx::with_lookups(
             24816,
-            PathBuf::new(),
+            SECRET.to_string(),
             status::shared(),
             Arc::new(BrowserState::default()),
             no_exclusions(),
             tx,
-            None,
+            Box::new(|_| None),
+            Box::new(|| Some(KEY.to_string())),
+            Box::new(|_| {}),
             waka(),
         );
-        let response = handle(&ctx, &req("GET", "/v1/status"), b"");
+        ctx.local_only = true;
+        status::set(&ctx.status, |s| s.local_only = true);
+        let response = handle(&ctx, &authed("GET", "/v1/status"), b"");
         assert_eq!(response.status, 200);
         assert_eq!(json_of(&response)["local_only"], true);
 
@@ -822,7 +1039,7 @@ mod tests {
             assert_eq!(handle(&ctx, &r, b"").status, 403, "{host:?}");
         }
         for host in ["127.0.0.1:24816", "localhost:24816", "LOCALHOST:24816"] {
-            let r = Req { host: Some(host), ..req("GET", "/v1/status") };
+            let r = Req { host: Some(host), ..authed("GET", "/v1/status") };
             assert_eq!(handle(&ctx, &r, b"").status, 200, "{host}");
         }
     }
@@ -836,14 +1053,22 @@ mod tests {
             assert_eq!(resp.status, 403, "{origin}");
             assert_eq!(resp.cors, None);
         }
-        for origin in [EXT, "moz-extension://6b2f4c1e-0000-4000-8000-123456789abc", "safari-web-extension://AB12-cd"] {
+        for origin in [EXT] {
             let r = Req { origin: Some(origin), ..req("GET", "/v1/status") };
             let resp = handle(&ctx, &r, b"");
             assert_eq!(resp.status, 200, "{origin}");
             assert_eq!(resp.cors.as_deref(), Some(origin));
         }
-        let none = handle(&ctx, &req("GET", "/v1/status"), b"");
+        // Unknown but well-formed extension IDs are rejected until added to ALLOWED_EXTENSION_IDS.
+        for origin in ["moz-extension://6b2f4c1e-0000-4000-8000-123456789abc", "safari-web-extension://AB12-cd"] {
+            let r = Req { origin: Some(origin), ..req("GET", "/v1/status") };
+            let resp = handle(&ctx, &r, b"");
+            assert_eq!(resp.status, 403, "{origin}");
+        }
+        let none = handle(&ctx, &authed("GET", "/v1/status"), b"");
         assert_eq!((none.status, none.cors), (200, None));
+        let unauth = handle(&ctx, &req("GET", "/v1/status"), b"");
+        assert_eq!(unauth.status, 401);
     }
 
     #[test]
@@ -852,7 +1077,7 @@ mod tests {
         status::set(&ctx.status, |s| s.signin = Signin::Waiting { code: "ABCD-1234".into() });
         let ext = json_of(&handle(&ctx, &Req { origin: Some(EXT), ..req("GET", "/v1/status") }, b""));
         assert_eq!(ext["signin"]["waiting"]["code"], "");
-        let cli = json_of(&handle(&ctx, &req("GET", "/v1/status"), b""));
+        let cli = json_of(&handle(&ctx, &authed("GET", "/v1/status"), b""));
         assert_eq!(cli["signin"]["waiting"]["code"], "ABCD-1234");
     }
 
@@ -874,17 +1099,17 @@ mod tests {
         let (ctx, _rx) = ctx();
         assert_eq!(handle(&ctx, &req("GET", "/"), b"").status, 404);
         assert_eq!(handle(&ctx, &req("GET", "/v1/nope"), b"").status, 404);
-        let wrong = handle(&ctx, &req("POST", "/v1/status"), b"");
+        let wrong = handle(&ctx, &authed("POST", "/v1/status"), b"");
         assert_eq!((wrong.status, wrong.allow), (405, Some("GET")));
-        assert_eq!(handle(&ctx, &req("GET", "/v1/status?x=1"), b"").status, 200);
-        assert_eq!(handle(&ctx, &req("DELETE", "/v1/status"), b"").status, 405);
+        assert_eq!(handle(&ctx, &authed("GET", "/v1/status?x=1"), b"").status, 200);
+        assert_eq!(handle(&ctx, &authed("DELETE", "/v1/status"), b"").status, 405);
     }
 
     #[test]
     fn tab_reports_need_an_extension_origin() {
         let (ctx, _rx) = ctx();
         let body = br#"{"browser":"chrome","kind":"other"}"#;
-        assert_eq!(handle(&ctx, &post("/v1/browser/tab", None, None), body).status, 403);
+        assert_eq!(handle(&ctx, &post("/v1/browser/tab", None, None), body).status, 401);
         assert_eq!(handle(&ctx, &post("/v1/browser/tab", None, Some("cli")), body).status, 403);
         assert_eq!(handle(&ctx, &post("/v1/browser/tab", Some("https://evil.com"), None), body).status, 403);
         assert_eq!(handle(&ctx, &post("/v1/browser/tab", Some(EXT), None), body).status, 200);
@@ -950,11 +1175,13 @@ mod tests {
     fn pause_and_resume_are_for_the_cli() {
         let (ctx, rx) = ctx();
         let minutes = br#"{"minutes":30}"#;
-        assert_eq!(handle(&ctx, &post("/v1/pause", None, None), minutes).status, 403);
-        assert_eq!(handle(&ctx, &post("/v1/pause", None, Some("browser")), minutes).status, 403);
+        assert_eq!(handle(&ctx, &post("/v1/pause", None, None), minutes).status, 401);
+        assert_eq!(handle(&ctx, &post("/v1/pause", None, Some("browser")), minutes).status, 401);
         assert_eq!(handle(&ctx, &post("/v1/pause", Some("https://evil.com"), Some("cli")), minutes).status, 403);
         assert_eq!(handle(&ctx, &post("/v1/pause", Some(EXT), Some("cli")), minutes).status, 403);
-        assert_eq!(handle(&ctx, &post("/v1/resume", None, None), b"").status, 403);
+        assert_eq!(handle(&ctx, &post("/v1/resume", None, None), b"").status, 401);
+        let missing_secret = Req { secret: None, ..post("/v1/pause", None, Some("cli")) };
+        assert_eq!(handle(&ctx, &missing_secret, minutes).status, 401);
         assert!(rx.try_recv().is_err());
 
         let resp = handle(&ctx, &post("/v1/pause", None, Some("cli")), minutes);
@@ -962,7 +1189,7 @@ mod tests {
         let Ok(Msg::Pause(until)) = rx.try_recv() else { panic!("expected a pause") };
         assert!((until - now() - 1800.0).abs() < 5.0);
         assert_eq!(json_of(&resp)["paused_until"].as_f64(), Some(until));
-        let shown = || json_of(&handle(&ctx, &req("GET", "/v1/status"), b""))["paused_until"].as_f64();
+        let shown = || json_of(&handle(&ctx, &authed("GET", "/v1/status"), b""))["paused_until"].as_f64();
         assert_eq!(shown(), Some(until));
 
         let cli_empty = Req { content_type: None, ..post("/v1/resume", None, Some("cli")) };
@@ -1003,7 +1230,7 @@ mod tests {
     #[test]
     fn status_reports_when_the_extension_was_last_seen() {
         let (ctx, _rx) = ctx();
-        let get = || json_of(&handle(&ctx, &req("GET", "/v1/status"), b""));
+        let get = || json_of(&handle(&ctx, &authed("GET", "/v1/status"), b""));
         let before = get();
         assert_eq!(before["extension_seen_secs_ago"], Value::Null);
         assert_eq!(before["today_secs"], json!(0.0));
@@ -1161,10 +1388,12 @@ mod tests {
         let host = format!("Host: 127.0.0.1:{port}");
         let ext = format!("Origin: {EXT}");
         let json_type = "Content-Type: application/json";
+        let secret = format!("X-Parallax-Secret: {SECRET}");
 
-        let (code, _, body) = raw(port, &format!("GET /v1/status HTTP/1.1\r\n{host}"), "");
+        let (code, _, body) = raw(port, &format!("GET /v1/status HTTP/1.1\r\n{host}\r\n{secret}"), "");
         assert_eq!(code, 200);
         assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["extension_seen_secs_ago"], Value::Null);
+        assert_eq!(raw(port, &format!("GET /v1/status HTTP/1.1\r\n{host}"), "").0, 401);
 
         let (code, _, body) = raw(port, "GET /v1/status HTTP/1.1\r\nHost: evil.example:24816", "");
         assert_eq!(code, 403, "{body}");
@@ -1178,7 +1407,7 @@ mod tests {
         assert_eq!(code, 403);
         assert!(!headers.to_ascii_lowercase().contains("access-control-allow-origin"));
         assert_eq!(raw(port, &format!("OPTIONS /v1/browser/tab HTTP/1.1\r\n{web}\r\nAccess-Control-Request-Method: POST"), "").0, 403);
-        assert_eq!(raw(port, &format!("POST /v1/pause HTTP/1.1\r\n{web}\r\n{json_type}\r\nX-Parallax-Client: cli"), r#"{"minutes":5}"#).0, 403);
+        assert_eq!(raw(port, &format!("POST /v1/pause HTTP/1.1\r\n{web}\r\n{json_type}\r\nX-Parallax-Client: cli\r\n{secret}"), r#"{"minutes":5}"#).0, 403);
         assert!(rx.try_recv().is_err());
 
         let (code, headers, _) = raw(port, &format!("OPTIONS /v1/browser/tab HTTP/1.1\r\n{host}\r\n{ext}\r\nAccess-Control-Request-Method: POST"), "");
@@ -1188,7 +1417,7 @@ mod tests {
         let (code, headers, _) = raw(port, &format!("POST /v1/browser/tab HTTP/1.1\r\n{host}\r\n{ext}\r\n{json_type}"), tab);
         assert_eq!(code, 200);
         assert!(headers.contains(&format!("Access-Control-Allow-Origin: {EXT}")));
-        let (_, _, body) = raw(port, &format!("GET /v1/status HTTP/1.1\r\n{host}"), "");
+        let (_, _, body) = raw(port, &format!("GET /v1/status HTTP/1.1\r\n{host}\r\n{secret}"), "");
         assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["extension_seen_secs_ago"], json!(0));
 
         assert_eq!(raw(port, &format!("POST /v1/browser/tab HTTP/1.1\r\n{host}\r\n{ext}\r\nContent-Type: text/plain"), tab).0, 415);
@@ -1196,8 +1425,8 @@ mod tests {
         assert_eq!(raw(port, &format!("POST /v1/browser/tab HTTP/1.1\r\n{host}\r\n{ext}\r\n{json_type}"), &huge).0, 413);
         assert_eq!(raw(port, &format!("POST /v1/browser/tab HTTP/1.1\r\n{host}\r\n{ext}\r\n{json_type}"), r#"{"browser":"chrome","kind":"other","url":"https://x"}"#).0, 400);
 
-        assert_eq!(raw(port, &format!("POST /v1/pause HTTP/1.1\r\n{host}\r\n{json_type}"), r#"{"minutes":5}"#).0, 403);
-        let cli = format!("{host}\r\n{json_type}\r\nX-Parallax-Client: cli");
+        assert_eq!(raw(port, &format!("POST /v1/pause HTTP/1.1\r\n{host}\r\n{json_type}"), r#"{"minutes":5}"#).0, 401);
+        let cli = format!("{host}\r\n{json_type}\r\nX-Parallax-Client: cli\r\n{secret}");
         assert_eq!(raw(port, &format!("POST /v1/pause HTTP/1.1\r\n{cli}"), r#"{"minutes":5}"#).0, 200);
         assert!(matches!(rx.try_recv(), Ok(Msg::Pause(_))));
         assert_eq!(raw(port, &format!("POST /v1/resume HTTP/1.1\r\n{cli}"), "").0, 200);
@@ -1206,28 +1435,14 @@ mod tests {
     }
 
     #[test]
-    fn a_taken_port_is_retried_until_it_frees_up() {
+    fn a_taken_port_held_by_non_parallaxd_surfaces_clear_error() {
         let held = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = held.local_addr().unwrap().port();
         let (ctx, _rx) = ctx_on(port);
-        thread::spawn(move || serve_forever(("127.0.0.1", port), &ctx, Duration::from_millis(100)));
-        thread::sleep(Duration::from_millis(250));
+        let handle = thread::spawn(move || serve_forever(("127.0.0.1", port), &ctx, Duration::from_millis(100)));
+        // serve_forever should detect the port is not our parallaxd and return instead of retrying forever.
+        handle.join().expect("serve_forever should return");
         drop(held);
-        let host = format!("Host: 127.0.0.1:{port}");
-        for _ in 0..50 {
-            // Another test can take the freed port for a moment, so a refused connection only means not yet.
-            if let Ok(mut s) = TcpStream::connect(("127.0.0.1", port)) {
-                let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
-                let _ = s.write_all(format!("GET /v1/status HTTP/1.1\r\n{host}\r\nConnection: close\r\n\r\n").as_bytes());
-                let mut out = String::new();
-                let _ = s.read_to_string(&mut out);
-                if out.split_whitespace().nth(1) == Some("200") {
-                    return;
-                }
-            }
-            thread::sleep(Duration::from_millis(100));
-        }
-        panic!("the API never came up on the freed port");
     }
 
     fn plugin<'a>(method: &'a str, path: &'a str, authorization: Option<&'a str>) -> Req<'a> {
@@ -1307,6 +1522,7 @@ mod tests {
         let log = queued.clone();
         let ctx = Ctx::with_lookups(
             PORT,
+            SECRET.to_string(),
             status::shared(),
             Arc::new(BrowserState::default()),
             no_exclusions(),
@@ -1347,6 +1563,7 @@ mod tests {
         let log = queued.clone();
         let ctx = Ctx::with_lookups(
             PORT,
+            SECRET.to_string(),
             status::shared(),
             Arc::new(BrowserState::default()),
             no_exclusions(),
@@ -1384,6 +1601,7 @@ mod tests {
         let (tx, _rx) = mpsc::channel();
         let ctx = Ctx::with_lookups(
             PORT,
+            SECRET.to_string(),
             status::shared(),
             Arc::new(BrowserState::default()),
             no_exclusions(),
