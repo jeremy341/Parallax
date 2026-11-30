@@ -80,21 +80,6 @@ input {
   min-height: 80px;
 }
 
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  text-decoration: none;
-  font: 800 28px/1 'Plus Jakarta Sans Variable',sans-serif;
-  letter-spacing: -.03em;
-}
-
-.brand img {
-  width: 28px;
-  height: 28px;
-  display: block;
-}
-
 .links {
   display: flex;
   align-items: center;
@@ -1270,32 +1255,6 @@ p code {
   height: 44px;
 }
 
-.board .nm {
-  min-width: 0;
-}
-
-.board .nm a {
-  display: block;
-  font: 700 19px/1.25 'Plus Jakarta Sans Variable',sans-serif;
-  text-decoration: none;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.board .nm a:hover {
-  text-decoration: underline;
-  text-underline-offset: 4px;
-}
-
-.board .nm em {
-  display: block;
-  font-style: normal;
-  font-size: 14px;
-  color: var(--soft);
-  overflow-wrap: anywhere;
-}
-
 .board .t {
   font: 700 20px/1 'Plus Jakarta Sans Variable',sans-serif;
   font-variant-numeric: tabular-nums;
@@ -1646,9 +1605,6 @@ p code {
     font-size: 17px;
   }
 
-  .board .nm a {
-    font-size: 17px;
-  }
 }
 
 @media (prefers-reduced-motion:reduce) {

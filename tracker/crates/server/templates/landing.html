@@ -5,7 +5,7 @@
     <div class="fallback-copy">
       <p class="landing-kicker">A clearer view of building</p>
       <h1>Time for you.<br>Time for your agents.</h1>
-      <p>Parallax keeps the time you spend building with AI separate from the time your agents run. Get a useful picture of your work without watching the clock.</p>
+      <p>Parallax keeps the time you spend building with AI separate from the time your agents run. Get a useful picture of your work without watching the clock. Works with Claude Code, Codex, Cursor, and more.</p>
       <div class="fallback-actions">
         {% if base.user.is_some() %}<a class="btn" href="/me">Open dashboard</a>{% else %}<a class="btn" href="/install">Install Parallax</a>{% endif %}
         <a class="btn light" href="{% if base.user.is_some() %}/leaderboards{% else %}/auth/login{% endif %}">{% if base.user.is_some() %}Explore leaderboards{% else %}Sign in{% endif %}</a>
@@ -13,8 +13,8 @@
     </div>
     <div class="fallback-visual" aria-hidden="true">
       <div class="fallback-visual-head"><span>Two views</span><span>One project</span></div>
-      <div class="fallback-signal"><span class="signal-mark" aria-hidden="true">01</span><div><b>Your focus time</b><small>Prompting, reading, editing, testing</small></div><span class="signal-line" aria-hidden="true"></span></div>
-      <div class="fallback-signal agent"><span class="signal-mark" aria-hidden="true">02</span><div><b>Agent runtime</b><small>Shown alongside, never added to your time</small></div><span class="signal-line" aria-hidden="true"></span></div>
+      <div class="fallback-view"><span class="view-mark" aria-hidden="true">01</span><div><b>Your focus time</b><small>Prompting, reading, editing, testing</small></div><span class="view-line" aria-hidden="true"></span></div>
+      <div class="fallback-view agent"><span class="view-mark" aria-hidden="true">02</span><div><b>Agent runtime</b><small>Shown alongside, never added to your time</small></div><span class="view-line" aria-hidden="true"></span></div>
       <p>Built for the parts of making software that happen between the commits.</p>
     </div>
   </section>
@@ -32,7 +32,7 @@
     <article>
       <span class="detail-number" aria-hidden="true">03</span>
       <h2>Keep your work private</h2>
-      <p>Parallax never uploads your code, prompt text, screenshots, window titles, or page URLs. You choose whether to show a public profile, and you can pause tracking any time.</p>
+      <p>Parallax never uploads your code, prompt text, screenshots, window titles, or page URLs. You choose whether to show a public profile, and you can pause tracking any time from the tray or menu bar.</p>
     </article>
   </section>
 {% endblock %}
