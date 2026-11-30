@@ -249,7 +249,7 @@ pub fn config_path() -> Option<PathBuf> {
     Some(if !legacy.exists() && xdg.exists() { xdg } else { legacy })
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct State {
     pub key: String,
     pub config: PathBuf,
@@ -263,22 +263,36 @@ pub struct State {
     pub repointed: Option<f64>,
 }
 
+impl std::fmt::Debug for State {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("State")
+            .field("key", &"<redacted>")
+            .field("config", &self.config)
+            .field("existed", &self.existed)
+            .field("api_url", &self.api_url)
+            .field("api_key", &self.api_key.as_ref().map(|_| "<redacted>"))
+            .field("fanout", &self.fanout)
+            .field("repointed", &self.repointed)
+            .finish()
+    }
+}
+
 pub fn state(data: &Path) -> Option<State> {
     serde_json::from_str(&fs::read_to_string(data.join(STATE)).ok()?).ok()
 }
 
 fn save_state(data: &Path, s: &State) -> Result<()> {
-    fs::create_dir_all(data).with_context(|| format!("creating {}", data.display()))?;
+    crate::paths::ensure_data_dir_at(data)?;
     let target = data.join(STATE);
-    let tmp = target.with_extension("json.tmp");
-    write_private(&tmp, serde_json::to_string_pretty(s)?.as_bytes()).with_context(|| format!("writing {}", tmp.display()))?;
-    fs::rename(&tmp, &target).with_context(|| format!("writing {}", target.display()))
+    let bytes = serde_json::to_string_pretty(s)?.into_bytes();
+    crate::account::atomic_write_private(&target, &bytes)
+        .with_context(|| format!("writing {}", target.display()))
 }
 
 /// parallaxd re-points the config while `parallax install` or `uninstall` may be taking it or giving it back, so each of
 /// them holds this for the whole read, save and write.
 fn lock(data: &Path) -> Result<File> {
-    fs::create_dir_all(data).with_context(|| format!("creating {}", data.display()))?;
+    crate::paths::ensure_data_dir_at(data)?;
     let path = data.join(LOCK);
     let file = OpenOptions::new()
         .create(true)
@@ -286,6 +300,11 @@ fn lock(data: &Path) -> Result<File> {
         .write(true)
         .open(&path)
         .with_context(|| format!("opening {}", path.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+    }
     file.lock().with_context(|| format!("locking {}", path.display()))?;
     Ok(file)
 }
@@ -298,17 +317,10 @@ fn read(path: &Path) -> Result<Option<String>> {
     }
 }
 
-/// Replaces the config the way an editor would see it change: all at once, keeping its permissions.
+/// Replaces the config atomically with owner-only permissions (it holds credentials).
 fn write(path: &Path, text: &str) -> Result<()> {
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    }
-    let tmp = path.with_extension("cfg.parallax-tmp");
-    write_private(&tmp, text.as_bytes()).with_context(|| format!("writing {}", tmp.display()))?;
-    if let Ok(meta) = fs::metadata(path) {
-        let _ = fs::set_permissions(&tmp, meta.permissions());
-    }
-    fs::rename(&tmp, path).with_context(|| format!("writing {}", path.display()))
+    crate::account::atomic_write_private(path, text.as_bytes())
+        .with_context(|| format!("writing {}", path.display()))
 }
 
 /// wakatime-cli refuses api keys that are not UUIDs.
@@ -1096,5 +1108,22 @@ mod tests {
         assert!(on_hackatime(&data, &cfg), "straight from the config when Parallax doesn't hold it");
         let direct = fs::read_to_string(&cfg).unwrap();
         assert_eq!((get(&direct, "api_url").as_deref(), get(&direct, "api_key").as_deref(), get(&direct, "exclude").as_deref()), (Some(HACKATIME_API_URL), Some(key), Some("x")));
+    }
+
+    #[test]
+    fn debug_redacts_state_keys() {
+        let s = State {
+            key: "live-secret-key".into(),
+            config: PathBuf::from("/tmp/.wakatime.cfg"),
+            existed: true,
+            api_url: Some("https://example.test".into()),
+            api_key: Some("another-secret".into()),
+            fanout: false,
+            repointed: None,
+        };
+        let dbg = format!("{s:?}");
+        assert!(!dbg.contains("live-secret-key"), "{dbg}");
+        assert!(!dbg.contains("another-secret"), "{dbg}");
+        assert!(dbg.contains("<redacted>"), "{dbg}");
     }
 }

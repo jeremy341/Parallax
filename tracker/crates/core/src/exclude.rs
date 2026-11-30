@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf, Prefix};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::account::write_private;
+
 
 const FILE: &str = "exclusions.json";
 pub const MAX_ROOTS: usize = 256;
@@ -114,11 +114,11 @@ pub fn load(data: &Path) -> Result<Exclusions> {
 }
 
 fn save(data: &Path, ex: &Exclusions) -> Result<()> {
-    fs::create_dir_all(data).with_context(|| format!("creating {}", data.display()))?;
+    crate::paths::ensure_data_dir_at(data)?;
     let target = data.join(FILE);
-    let tmp = target.with_extension("json.tmp");
-    write_private(&tmp, serde_json::to_string_pretty(ex)?.as_bytes()).with_context(|| format!("writing {}", tmp.display()))?;
-    fs::rename(&tmp, &target).with_context(|| format!("writing {}", target.display()))
+    let bytes = serde_json::to_string_pretty(ex)?.into_bytes();
+    crate::account::atomic_write_private(&target, &bytes)
+        .with_context(|| format!("writing {}", target.display()))
 }
 
 // Excluding the home folder or a drive would turn Parallax off without saying so.
