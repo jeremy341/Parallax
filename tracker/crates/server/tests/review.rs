@@ -144,6 +144,8 @@ async fn review_pages_are_for_staff_only() {
 async fn the_official_number_is_what_the_read_api_returns() {
     let app = TestApp::new().await;
     seed(&app).await;
+    // This parity case covers public project data. Hidden-project visibility is checked separately.
+    app.exec("UPDATE projects SET hidden = false WHERE user_id = (SELECT id FROM users WHERE username = 'ada')").await;
     let key = program_key(&app).await;
     let mut rev = person(&app, "Rev", "reviewer").await;
 
