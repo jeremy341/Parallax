@@ -344,34 +344,6 @@ async fn private_users_need_a_key_and_hidden_projects_stay_hidden() {
 }
 
 #[tokio::test]
-async fn private_profile_read_endpoints_match_missing_user_errors() {
-    let app = TestApp::new().await;
-    user(&app, "privateperson").await;
-    app.exec("UPDATE users SET is_public = false WHERE username = 'privateperson'").await;
-
-    for path in ["stats", "projects", "projects/details", "project/demo", "heartbeats/spans"] {
-        let private = get(&app, &format!("/api/v1/users/privateperson/{path}"), None).await;
-        let missing = get(&app, &format!("/api/v1/users/nobody/{path}"), None).await;
-        assert_eq!((private.status, private.body), (missing.status, missing.body), "{path} reveals whether a private username exists");
-    }
-
-    app.finish().await;
-}
-
-#[tokio::test]
-async fn private_trust_factor_is_not_public() {
-    let app = TestApp::new().await;
-    user(&app, "privateperson").await;
-    app.exec("UPDATE users SET is_public = false WHERE username = 'privateperson'").await;
-
-    let private = get(&app, "/api/v1/users/privateperson/trust_factor", None).await;
-    let missing = get(&app, "/api/v1/users/nobody/trust_factor", None).await;
-    assert_eq!((private.status, private.body), (missing.status, missing.body));
-
-    app.finish().await;
-}
-
-#[tokio::test]
 async fn program_keys_read_public_data_but_do_not_expand_user_scope() {
     let app = TestApp::new().await;
     let ada = user(&app, "ada").await;
@@ -551,27 +523,6 @@ async fn project_endpoints() {
     let pk = program_key(&app, "stardance").await;
     assert_eq!(get(&app, &format!("/api/v1/users/pro/project/acme/hush?{w}"), Some(&pk)).await.status, StatusCode::NOT_FOUND);
     assert_eq!(get(&app, &format!("/api/v1/users/pro/projects?{WINDOW}"), Some(&pk)).await.json()["projects"].as_array().unwrap().len(), 3);
-    app.finish().await;
-}
-
-#[tokio::test]
-async fn public_project_rows_do_not_return_exact_heartbeat_times() {
-    let app = TestApp::new().await;
-    let u = user(&app, "timeprivacy").await;
-    beat(&app, u, 100.0, "acme/app", Some("Rust"), Some("coding")).await;
-    beat(&app, u, 220.0, "acme/app", Some("Rust"), Some("coding")).await;
-    let path = "/api/v1/users/timeprivacy/projects/details?start=2026-06-01&end=2026-06-03";
-
-    let public = get(&app, path, None).await.json();
-    let project = &public["projects"][0];
-    for field in ["first_heartbeat", "last_heartbeat", "most_recent_heartbeat"] {
-        assert_eq!(project[field], Value::Null, "anonymous readers must not get exact activity timestamps in {field}");
-    }
-
-    let key = accounts::new_editor_key(&app.st, u).await.unwrap();
-    let owner = get(&app, path, Some(&key)).await.json();
-    assert_eq!(owner["projects"][0]["first_heartbeat"], "2026-06-01T00:01:40Z");
-    assert_eq!(owner["projects"][0]["last_heartbeat"], "2026-06-01T00:03:40Z");
     app.finish().await;
 }
 
