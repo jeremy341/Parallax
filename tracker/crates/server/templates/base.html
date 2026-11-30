@@ -26,13 +26,21 @@
   <body{% block body_class %}{% endblock %}>
     <a class="site-skip" href="#main-content">Skip to content</a>
     {% block sidebar %}{% endblock %}
-    <aside class="shell-sidebar" aria-label="Parallax navigation">
-      {% block top_navigation %}
-        <a class="shell-brand" href="/"><img src="/parallax-icon.svg" alt="" width="32" height="32"><span>Parallax<small>See your work clearly</small></span></a>
-        {% block nav %}{% endblock %}
-      {% endblock %}
+    <input class="shell-toggle" type="checkbox" id="shell-nav-toggle" aria-controls="site-navigation">
+    <aside class="shell-sidebar" id="site-navigation" aria-label="Parallax navigation">
+      <div class="shell-sidebar-inner">
+        {% block top_navigation %}
+          <a class="shell-brand" href="/"><img src="/parallax-icon.svg" alt="" width="28" height="28"><span>Parallax<small>YOUR WORK, IN FOCUS</small></span></a>
+          {% block nav %}{% endblock %}
+        {% endblock %}
+      </div>
     </aside>
+    <label class="shell-scrim" for="shell-nav-toggle" aria-hidden="true"></label>
     <div class="shell-content">
+      <div class="shell-mobile-bar">
+        <a class="shell-mobile-brand" href="/"><img src="/parallax-icon.svg" alt="" width="28" height="28"><span>Parallax<small>YOUR WORK, IN FOCUS</small></span></a>
+        <label class="shell-menu-button" for="shell-nav-toggle"><span class="shell-menu-open">Menu</span><span class="shell-menu-close">Close</span><span class="shell-menu-mark" aria-hidden="true">☰</span></label>
+      </div>
       {% include "banner.html" %}
       <header class="top"><div class="wrap">{% block head %}{% endblock %}</div></header>
       {% block decoration %}{% endblock %}

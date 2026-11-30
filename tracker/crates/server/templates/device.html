@@ -1,29 +1,35 @@
 {% extends "public_base.html" %}
 
 {% block body %}
-  <div class="solo">
-    <div class="card px">
+  <div class="solo device-page">
+    <section class="card px device-card" aria-live="polite">
       {% if let Some(name) = done %}
+        <p class="device-state success" role="status"><span aria-hidden="true">✓</span>Connected</p>
         <h1>Computer connected</h1>
         <p>{{ name }} is connected. You can close this tab.</p>
-        <form action="/me"><button class="btn px">Open your dashboard</button></form>
+        <a class="btn" href="/me">Open your dashboard</a>
       {% else if let Some((name, os)) = device %}
+        <p class="device-state"><span aria-hidden="true">01</span>Confirm your computer</p>
         <h1>Connect this computer?</h1>
         {% if let Some(u) = base.user %}
           <p>Signed in as <b>{{ u.username }}</b>. Check that this code matches the one in your terminal.</p>
         {% endif %}
-        <div class="code">{{ code }}</div>
+        <label class="device-code-label" for="device-code">Confirmation code</label>
+        <input class="device-code" id="device-code" name="code" type="text" value="{{ code }}" readonly autocomplete="off" spellcheck="false" aria-describedby="device-code-help">
+        <p class="muted small" id="device-code-help">Compare this code with the one shown on the computer you are connecting.</p>
         <p class="muted">{{ name }} · {{ os }}</p>
         <form method="post" action="/device/approve">
-          <input type="hidden" name="code" value="{{ code }}">
           <input type="hidden" name="csrf" value="{{ base.csrf }}">
-          <button class="btn px">Connect</button>
+          <input type="hidden" name="code" value="{{ code }}">
+          <button class="btn px">Connect this computer</button>
         </form>
-        <p class="muted">Only connect a computer you're sitting at. Parallax sends times, counts, project names and which project files you worked on. It never sends your code, prompts, window titles or URLs.</p>
+        <p class="device-privacy">Only connect a computer you are sitting at. Parallax sends times, activity counts, project names, and which project files you worked on. It never sends your code, prompts, screenshots, window titles, or URLs.</p>
       {% else %}
+        <p class="device-state error" role="alert"><span aria-hidden="true">!</span>Code expired or already used</p>
         <h1>That code doesn't work anymore</h1>
-        <p>It was already used or it's too old. Run <code>parallax login</code> again to get a new one.</p>
+        <p>The code was already used or has expired. Run <code>parallax login</code> again to get a new one.</p>
+        <a class="btn light" href="/install">Install or update Parallax</a>
       {% endif %}
-    </div>
+    </section>
   </div>
 {% endblock %}
