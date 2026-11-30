@@ -1,6 +1,6 @@
 import { fetchStatus, sendTab } from './api.js';
 import { detectBrowser } from './browser.js';
-import { classify } from './classify.js';
+import { classify, isReportableTab } from './classify.js';
 import { updateToolbarBadge } from './update.js';
 
 const ext = globalThis.browser ?? globalThis.chrome;
@@ -35,8 +35,8 @@ async function reportActiveTab() {
   const win = await ext.windows.getLastFocused();
   if (!win?.focused) return;
   const [tab] = await ext.tabs.query({ active: true, windowId: win.id });
-  if (!tab?.url) return;
-  const result = tab.incognito ? { kind: 'other' } : classify(tab.url, { context: await contextEnabled() });
+  if (!isReportableTab(tab)) return;
+  const result = classify(tab.url, { context: await contextEnabled() });
   await sendTab({ browser: family, ...result });
 }
 
