@@ -82,12 +82,12 @@ pub fn now() -> f64 {
 }
 
 fn run(replace: Option<u32>, local_only: bool) -> Result<()> {
-    let dir = paths::data_dir();
-    let private = paths::make_private(&dir);
+    let dir = paths::ensure_data_dir().map_err(|e| {
+        eprintln!("parallaxd: refusing to start: {e:#}");
+        e
+    })?;
+    parallax_core::account::remove_stale_tmp(&dir);
     diag::init(&dir);
-    if let Err(e) = private {
-        diag!("parallaxd: warning: could not make {} private to you: {e}", dir.display());
-    }
     let wait = match replace {
         Some(pid) => {
             diag!("parallaxd: taking over from {pid}");
@@ -115,11 +115,17 @@ fn run(replace: Option<u32>, local_only: bool) -> Result<()> {
     });
     if !local_only {
         update::begin(&dir);
-        if let Some(acct) = account::load(&dir) {
-            status::set(&status, |s| {
-                s.username = Some(acct.username);
-                s.server = Some(acct.server);
-            });
+        match account::load_checked(&dir) {
+            Ok(Some(acct)) => {
+                status::set(&status, |s| {
+                    s.username = Some(acct.username);
+                    s.server = Some(acct.server);
+                });
+            }
+            Ok(None) => {}
+            Err(e) => {
+                diag!("parallaxd: account unreadable: {e:#}");
+            }
         }
     }
     let browser = Arc::new(BrowserState::default());

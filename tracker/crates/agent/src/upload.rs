@@ -54,20 +54,24 @@ fn post(client: &Client, acct: &Account, body: String) -> Result<Reply, Fail> {
         }
         StatusCode::UNAUTHORIZED => Err(Fail::Rejected),
         StatusCode::UPGRADE_REQUIRED => {
-            let body: Value = res.json().map_err(|e| Fail::Retry(format!("unreadable 426 body: {e}")))?;
+            let body: Value =
+                res.json().map_err(|e| Fail::Retry(format!("unreadable 426 response: {e}")))?;
             if body["error"].as_str() == Some("update_required") {
                 Err(Fail::UpdateRequired {
                     min_version: body["min_version"].as_str().map(str::to_string),
                     latest_version: body["latest_version"].as_str().map(str::to_string),
                 })
             } else {
-                Err(Fail::Refused(format!("server answered 426: {body}")))
+                Err(Fail::Refused("server answered 426".into()))
             }
         }
-        s if s.is_server_error() || s == StatusCode::TOO_MANY_REQUESTS || s == StatusCode::REQUEST_TIMEOUT => {
+        s if s.is_server_error()
+            || s == StatusCode::TOO_MANY_REQUESTS
+            || s == StatusCode::REQUEST_TIMEOUT =>
+        {
             Err(Fail::Retry(format!("server answered {s}")))
         }
-        s => Err(Fail::Refused(format!("server answered {s}: {}", res.text().unwrap_or_default().chars().take(300).collect::<String>()))),
+        s => Err(Fail::Refused(format!("server answered {s}"))),
     }
 }
 
@@ -143,7 +147,16 @@ pub fn spawn(dir: PathBuf, status: Shared, updates: Sender<()>) {
         loop {
             thread::sleep(wait);
             wait = EVERY;
-            let acct = account::load(&dir);
+            let acct = match account::load_checked(&dir) {
+                Ok(a) => a,
+                Err(e) => {
+                    diag!("parallaxd: upload: account unreadable: {e:#}");
+                    status::set(&status, |s| {
+                        s.upload_error = Some("account file unreadable or corrupt".into());
+                    });
+                    continue;
+                }
+            };
             status::set(&status, |s| {
                 s.username = acct.as_ref().map(|a| a.username.clone());
                 s.server = acct.as_ref().map(|a| a.server.clone());

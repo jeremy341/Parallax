@@ -14,8 +14,34 @@ use crate::install;
 
 const WARNINGS: usize = 12;
 
+fn redact(text: impl Display) -> String {
+    let mut out = text.to_string();
+    if let Some(home) = dirs::home_dir() {
+        let home = home.display().to_string();
+        if !home.is_empty() {
+            out = out.replace(&home, "[HOME]");
+            let alt = home.replace('\\', "/");
+            if alt != home {
+                out = out.replace(&alt, "[HOME]");
+            }
+        }
+    }
+    if let Some(user) = std::env::var_os("USERNAME")
+        .or_else(|| std::env::var_os("USER"))
+        .map(|s| s.to_string_lossy().to_string())
+        .filter(|s| !s.is_empty())
+    {
+        out = out.replace(&user, "[user]");
+    }
+    out
+}
+
+fn sanitize_err(e: impl Display) -> String {
+    redact(e).chars().take(200).collect()
+}
+
 fn row(label: &str, value: impl Display) {
-    println!("{label:<16}{value}");
+    println!("{label:<16}{}", redact(value));
 }
 
 fn os_version() -> String {
@@ -140,7 +166,7 @@ pub fn doctor() -> Result<()> {
         match &daemon {
             Some(d) if d.is_file() => match update::binary_version(d) {
                 Ok(v) => format!("{v} ({})", d.display()),
-                Err(e) => format!("installed at {} but does not run: {e:#}", d.display()),
+                Err(e) => format!("installed at {} but does not run: {}", d.display(), sanitize_err(format!("{e:#}"))),
             },
             Some(d) => format!("not installed (expected at {})", d.display()),
             None => "not installed".into(),
@@ -150,7 +176,7 @@ pub fn doctor() -> Result<()> {
         "latest release",
         match update::Client::new(&server).and_then(|c| c.latest()) {
             Ok(r) => format!("{} (signature ok)", r.version),
-            Err(e) => format!("could not check ({e:#})"),
+            Err(e) => format!("could not check ({})", sanitize_err(format!("{e:#}"))),
         },
     );
     row(
@@ -168,7 +194,7 @@ pub fn doctor() -> Result<()> {
         row("install folder", folder(d));
     }
     row("autostart", install::autostart());
-    row("wakatime", crate::wakatime::describe().unwrap_or_else(|e| format!("unknown ({e:#})")));
+    row("wakatime", crate::wakatime::describe().unwrap_or_else(|e| format!("unknown ({})", sanitize_err(format!("{e:#}")))));
     row(
         "hackatime",
         match wakatime::config_path() {
@@ -182,7 +208,7 @@ pub fn doctor() -> Result<()> {
         "excluded",
         match exclude::load(&data) {
             Ok(ex) => format!("{} folder{}", ex.roots.len(), if ex.roots.len() == 1 { "" } else { "s" }),
-            Err(e) => format!("unreadable ({e:#})"),
+            Err(e) => format!("unreadable ({})", sanitize_err(format!("{e:#}"))),
         },
     );
     let api = Client::builder()
@@ -210,14 +236,15 @@ pub fn doctor() -> Result<()> {
         match http.get(format!("{server}/healthz")).send() {
             Ok(r) if r.status().is_success() => format!("{server} (reachable)"),
             Ok(r) => format!("{server} (answered {})", r.status()),
-            Err(e) => format!("{server} (not reachable: {e})"),
+            Err(e) => format!("{server} (not reachable: {})", sanitize_err(e)),
         },
     );
     row(
         "account",
-        match account::load(&data) {
-            Some(a) => format!("signed in as {} on {}", a.username, a.server),
-            None => "not signed in, run parallax login".into(),
+        match account::load_checked(&data) {
+            Ok(Some(a)) => format!("signed in as {} on {}", a.username, a.server),
+            Ok(None) => "not signed in, run parallax login".into(),
+            Err(e) => format!("unreadable or corrupt ({})", sanitize_err(format!("{e:#}"))),
         },
     );
     row("upload backlog", format!("{} events not uploaded yet", upload::pending(&data, &State::load(&data))));
@@ -228,7 +255,7 @@ pub fn doctor() -> Result<()> {
     } else {
         println!("\nRecent warnings from parallaxd:");
         for w in warnings {
-            println!("  {w}");
+            println!("  {}", redact(&w));
         }
     }
     Ok(())
