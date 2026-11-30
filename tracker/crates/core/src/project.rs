@@ -95,7 +95,9 @@ pub fn origin_url(config: &str) -> Option<String> {
 }
 
 pub fn normalize_remote(url: &str) -> Option<String> {
-    let url = url.trim();
+    // Git remotes can carry credentials in authority userinfo or query parameters. Only the
+    // repository path is useful for local grouping; never preserve a query or fragment.
+    let url = url.trim().split(['?', '#']).next()?.trim();
     let path = match url.split_once("://") {
         Some((_, rest)) => rest.split_once('/').map(|(_, p)| p)?,
         None => match url.split_once(':') {
@@ -126,5 +128,16 @@ mod tests {
         assert!(!in_home(Path::new("/home/ada/.local/share/tool"), home));
         assert!(!in_home(Path::new("/opt/homebrew"), home));
         assert!(!in_home(Path::new("/home/adam/game"), home));
+    }
+
+    #[test]
+    fn remote_identity_drops_credentials_queries_and_fragments() {
+        for remote in [
+            "https://alice:password@github.com/owner/private-repo.git?token=secret#fragment",
+            "ssh://git:secret@gitlab.example/owner/private-repo.git?access_token=private",
+            "git@github.com:owner/private-repo.git?token=secret",
+        ] {
+            assert_eq!(normalize_remote(remote).as_deref(), Some("owner/private-repo"), "{remote}");
+        }
     }
 }

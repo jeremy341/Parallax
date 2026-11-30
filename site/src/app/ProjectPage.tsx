@@ -4,7 +4,7 @@ import { useState } from "react";
 import { brandColour } from "./brand";
 import { Gate, Shell, navigateWithinApp } from "./Shell";
 import { isDemo, navHref, useLocation, useMe, useProject } from "./api";
-import { CLASSES, COLOURS, duration, unixDate } from "./format";
+import { countedClassDisplay, COLOURS, duration, unixDate } from "./format";
 import { BarList, type Row } from "./parts";
 import { TimeByDay } from "./StackedDays";
 import { buttonClass } from "./ui/Button";
@@ -32,10 +32,8 @@ export default function ProjectPage() {
         {(p) => {
           const classRows: Row[] = p.classes.map((c) => ({
             key: c.id,
-            label: CLASSES[c.id].label,
             seconds: c.seconds,
-            color: CLASSES[c.id].color,
-            note: CLASSES[c.id].note,
+            ...countedClassDisplay(c.id),
           }));
           const languageRows: Row[] = p.languages.map((l) => ({ key: l.name, label: l.name, seconds: l.seconds, color: brandColour("language", l.name) }));
 

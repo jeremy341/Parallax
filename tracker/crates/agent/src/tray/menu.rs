@@ -10,7 +10,6 @@ pub enum Action {
     Pause(Pause),
     Resume,
     Tracking(bool),
-    Extension,
     Quit,
 }
 
@@ -26,7 +25,6 @@ impl Action {
             Action::Resume => "resume",
             Action::Tracking(true) => "tracking-on",
             Action::Tracking(false) => "tracking-off",
-            Action::Extension => "extension",
             Action::Quit => "quit",
         }
     }
@@ -41,7 +39,6 @@ impl Action {
             "resume" => Action::Resume,
             "tracking-on" => Action::Tracking(true),
             "tracking-off" => Action::Tracking(false),
-            "extension" => Action::Extension,
             "quit" => Action::Quit,
             _ => return None,
         })
@@ -65,7 +62,7 @@ pub fn tooltip(s: &Status) -> String {
     } else if s.tracking_off {
         "Parallax: tracking off".into()
     } else {
-        format!("Parallax: {} today", duration(s.today_secs))
+        format!("Parallax: {} today on this device", duration(s.today_secs))
     }
 }
 
@@ -76,7 +73,7 @@ pub fn is_paused(s: &Status, now: f64) -> bool {
 fn model_in<Tz: TimeZone>(s: &Status, now: f64, tz: &Tz) -> Vec<Item> {
     let paused = is_paused(s, now);
     let mut items = vec![
-        Item::Label(format!("Today: {}", duration(s.today_secs))),
+        Item::Label(format!("Today on this device: {}", duration(s.today_secs))),
         Item::Label(status_line(s, now, tz)),
         Item::Separator,
     ];
@@ -102,10 +99,6 @@ fn model_in<Tz: TimeZone>(s: &Status, now: f64, tz: &Tz) -> Vec<Item> {
         }
     }
     items.push(Item::Separator);
-    if !s.local_only {
-        items.push(Item::Entry(Action::Extension, "Get the browser extension".into()));
-        items.push(Item::Separator);
-    }
     items.push(Item::Entry(Action::Quit, "Quit Parallax".into()));
     items
 }
@@ -209,14 +202,13 @@ mod tests {
         assert_eq!(
             labels(&items),
             [
-                "Today: 2 h 14 m",
+                "Today on this device: 2 h 14 m",
                 "Tracking",
                 "Open dashboard",
                 "Turn tracking off",
                 "Pause for 30 minutes",
                 "Pause for 1 hour",
                 "Pause until tomorrow",
-                "Get the browser extension",
                 "Quit Parallax",
             ]
         );
@@ -225,9 +217,22 @@ mod tests {
     }
 
     #[test]
+    fn menus_do_not_have_adjacent_separators() {
+        for status in [
+            signed_in(),
+            Status { local_only: true, ..signed_in() },
+            Status::default(),
+            Status { tracking_off: true, ..signed_in() },
+        ] {
+            let items = model(&status);
+            assert!(items.windows(2).all(|pair| pair[0] != Item::Separator || pair[1] != Item::Separator));
+        }
+    }
+
+    #[test]
     fn not_signed_in_offers_sign_in() {
         let items = model(&Status::default());
-        assert_eq!(labels(&items)[..2], ["Today: 0 m", "Not signed in"]);
+        assert_eq!(labels(&items)[..2], ["Today on this device: 0 m", "Not signed in"]);
         assert!(has(&items, Action::SignIn));
         assert!(!has(&items, Action::Resume));
         assert!(!has(&model(&signed_in()), Action::SignIn));
@@ -321,7 +326,7 @@ mod tests {
         assert_eq!(duration(59.0 * 60.0), "59 m");
         assert_eq!(duration(3600.0), "1 h 0 m");
         assert_eq!(duration(-5.0), "0 m");
-        assert_eq!(tooltip(&signed_in()), "Parallax: 2 h 14 m today");
+        assert_eq!(tooltip(&signed_in()), "Parallax: 2 h 14 m today on this device");
     }
 
     #[test]
@@ -342,10 +347,11 @@ mod tests {
         let mut items = model(&Status { paused_until: Some(NOW + 60.0), ..Status::default() });
         items.extend(model(&signed_in()));
         let actions: Vec<_> = items.iter().filter_map(|i| if let Item::Entry(a, _) = i { Some(*a) } else { None }).collect();
-        assert_eq!(actions.len(), 16);
+        assert_eq!(actions.len(), 14);
         for a in actions {
             assert_eq!(Action::from_id(a.id()), Some(a));
         }
+        assert_eq!(Action::from_id("extension"), None);
         assert_eq!(Action::from_id("nope"), None);
     }
 }
