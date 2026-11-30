@@ -10,17 +10,6 @@ use parallax_core::{last_turn, paths, project::project_of, prompt_shape, prompt_
 use serde_json::Value;
 
 const MAX_INPUT: u64 = 16 * 1024 * 1024;
-const MAX_TRANSCRIPT: usize = 16 * 1024 * 1024;
-
-fn read_bounded(mut reader: impl Read, limit: usize) -> Option<String> {
-    let mut bytes = Vec::new();
-    reader.take(limit as u64 + 1).read_to_end(&mut bytes).ok()?;
-    (bytes.len() <= limit).then(|| String::from_utf8_lossy(&bytes).into_owned())
-}
-
-fn read_transcript(path: &str) -> Option<String> {
-    read_bounded(fs::File::open(path).ok()?, MAX_TRANSCRIPT)
-}
 
 pub fn run() {
     std::panic::set_hook(Box::new(|_| {}));
@@ -80,7 +69,7 @@ fn handle() -> Option<()> {
         }
         "Stop" => {
             disarm(&session);
-            let content = read_transcript(str_of("transcript_path")?)?;
+            let content = crate::hook_io::read_transcript(str_of("transcript_path")?)?;
             let t = last_turn(&content);
             Kind::ReplyDone {
                 session,
@@ -146,14 +135,3 @@ pub fn print_snippet() {
     println!("{}", serde_json::to_string_pretty(&snippet).unwrap_or_default());
 }
 
-#[cfg(test)]
-mod tests {
-    use super::read_bounded;
-    use std::io::Cursor;
-
-    #[test]
-    fn transcript_reader_stops_after_the_configured_limit() {
-        assert_eq!(read_bounded(Cursor::new(b"1234"), 4).as_deref(), Some("1234"));
-        assert_eq!(read_bounded(Cursor::new(b"12345"), 4), None);
-    }
-}
