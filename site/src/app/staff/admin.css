@@ -349,7 +349,7 @@
 }
 .staff-action-list :is(a, button):hover { background: var(--coal); }
 
-.staff-program-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.staff-program-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .staff-program-card { display: grid; min-width: 0; align-content: start; gap: 16px; padding: 20px; }
 .staff-program-heading { display: flex; min-width: 0; align-items: start; justify-content: space-between; gap: 12px; }
 .staff-program-heading h3 { margin: 0 0 4px; color: var(--ink); font-size: 17px; line-height: 1.35; }
@@ -445,9 +445,6 @@
   border: 0;
 }
 
-@media (max-width: 900px) {
-  .staff-program-grid { grid-template-columns: minmax(0, 1fr); }
-}
 @media (max-width: 680px) {
   .staff-admin { gap: 20px; }
   .staff-admin-heading { display: grid; align-items: start; gap: 8px; }
