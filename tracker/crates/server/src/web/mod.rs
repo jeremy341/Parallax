@@ -137,14 +137,25 @@ pub struct Message {
 }
 
 pub async fn layer(State(st): State<St>, mut req: Request, next: Next) -> Response {
+    let private_api = req.uri().path().starts_with("/api/app/");
     let (session, refresh) = match auth::load(&st, req.headers()).await {
         Ok(Some((s, r))) => (Some(s), r),
         Ok(None) => (None, false),
-        Err(e) => return e.into_response(),
+        Err(e) => {
+            let mut res = e.into_response();
+            if private_api {
+                res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            }
+            return res;
+        }
     };
+    let private_response = session.is_some() || private_api;
     req.extensions_mut().insert(Current(session.clone()));
     let nonce = req.extensions().get::<Nonce>().map(|n| n.0.clone()).unwrap_or_default();
     let mut res = next.run(req).await;
+    if private_response {
+        res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
 
     let name = auth::session_cookie(&st.config);
     let touched = res.headers().get_all(header::SET_COOKIE).iter().any(|v| v.to_str().is_ok_and(|v| v.starts_with(name)));
@@ -176,6 +187,9 @@ pub async fn layer(State(st): State<St>, mut req: Request, next: Next) -> Respon
             let mut out = (status, Html(html)).into_response();
             if let Some(r) = retry {
                 out.headers_mut().insert(header::RETRY_AFTER, r);
+            }
+            if private_response {
+                out.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
             }
             return out;
         }

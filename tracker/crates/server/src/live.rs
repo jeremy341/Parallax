@@ -297,4 +297,13 @@ mod tests {
         assert!(c.try_recv().is_err());
         assert!(hub.begin(9).is_none());
     }
+
+    #[test]
+    fn one_snapshot_refresh_runs_at_a_time_per_user() {
+        let hub = Hub::default();
+        hub.join(7).expect("the user has a live stream");
+
+        let workers = (0..100).filter(|_| hub.begin(7).is_some()).count();
+        assert_eq!(workers, 1, "uploads should coalesce while a snapshot refresh is running");
+    }
 }
