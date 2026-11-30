@@ -16,6 +16,7 @@ use crate::util::{bearer, err, now, Res};
 use crate::St;
 
 const HEARTBEAT_SPAN: f64 = 120.0;
+const MAX_WINDOW: f64 = 366.0 * 86_400.0;
 
 #[derive(Deserialize, Default)]
 pub struct RangeQ {
@@ -71,7 +72,11 @@ pub fn range(q: &RangeQ, u: &User) -> (f64, f64) {
         .and_then(parse)
         .and_then(|d| d.succ_opt())
         .map_or(now() + 86400.0, |d| day_start(tz, d));
-    (start, end)
+    clamp_window((start, end))
+}
+
+pub(crate) fn clamp_window((start, end): (f64, f64)) -> (f64, f64) {
+    if end - start > MAX_WINDOW { (end - MAX_WINDOW, end) } else { (start, end) }
 }
 
 pub async fn load_spans(st: &St, user_id: i64, start: f64, end: f64) -> Res<Vec<Span>> {
@@ -290,4 +295,19 @@ pub async fn spans(
         .await?;
     let counts: serde_json::Map<String, Value> = rows.iter().map(|r| (r.get::<_, String>(0), json!(r.get::<_, i64>(1)))).collect();
     Ok(Json(json!({ "rule": RULE.name(), "spans": list, "event_counts": counts })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn public_span_windows_are_capped_at_366_days() {
+        let end = 2_000_000_000.0;
+        let (start, end) = clamp_window((0.0, end));
+        assert_eq!(end - start, MAX_WINDOW);
+
+        let recent = (end - 30.0 * 86_400.0, end);
+        assert_eq!(clamp_window(recent), recent);
+    }
 }

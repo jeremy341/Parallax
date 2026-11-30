@@ -235,14 +235,8 @@ async fn stats_have_hackatimes_shape() {
     assert_eq!(sum, 3120);
 
     let default = get(&app, "/api/v1/users/ada/stats", None).await.json();
-    assert_eq!(
-        default["data"]["total_seconds"], 3120,
-        "default window is ten years back to the end of today"
-    );
-    assert!(default["data"]["end"]
-        .as_str()
-        .unwrap()
-        .ends_with("T23:59:59Z"));
+    assert_eq!(default["data"]["total_seconds"], 3120, "the default historical window is capped at 366 days");
+    assert!(default["data"]["end"].as_str().unwrap().ends_with("T23:59:59Z"));
     app.finish().await;
 }
 

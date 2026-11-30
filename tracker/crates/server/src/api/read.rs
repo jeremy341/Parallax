@@ -13,7 +13,7 @@ use parallax_core::{total_secs, union, Interval};
 use serde_json::{json, Value};
 
 use crate::aliases;
-use crate::api::stats::{by, hidden_projects, languages, load_carved, Span};
+use crate::api::stats::{by, clamp_window, hidden_projects, languages, load_carved, Span};
 use crate::auth::{User, USER_COLUMNS};
 use crate::credit::MAX_SPAN;
 use crate::leaderboard::{self, Period};
@@ -25,6 +25,8 @@ use crate::{accounts, streak, St};
 const HEARTBEAT_TIMEOUT: f64 = 120.0;
 const MAX_TIME: f64 = 253_402_300_799.0;
 const DAY: f64 = 86_400.0;
+const MAX_PROJECT_FILTER_VALUES: usize = 50;
+const MAX_PROJECT_FILTER_LEN: usize = 200;
 // The order credit uses when it carves overlapping devices, so per-class seconds add up to the total.
 const CLASS_ORDER: &[&str] = &[
     "interaction",
@@ -138,9 +140,9 @@ pub enum Caller {
 }
 
 async fn authenticate(st: &St, h: &HeaderMap, ext: &Extensions, p: &P) -> Res<Caller> {
-    let key = bearer(h)
-        .or_else(|| p.get("api_key").map(String::from))
-        .filter(|k| !k.is_empty());
+    let ip_key = limits::check_ip(st, Bucket::ApiLookup, ext, h)?;
+    let key = bearer(h).or_else(|| p.get("api_key").map(String::from)).filter(|k| !k.is_empty());
+    let supplied_key = key.is_some();
     let caller = match key {
         None => Caller::Anonymous,
         Some(k) if k.starts_with(programs::KEY_PREFIX) => programs::key_by_token(st, &k)
@@ -151,13 +153,13 @@ async fn authenticate(st: &St, h: &HeaderMap, ext: &Extensions, p: &P) -> Res<Ca
             _ => Caller::Anonymous,
         },
     };
+    if supplied_key && matches!(&caller, Caller::Anonymous) {
+        limits::check(st, Bucket::FailedAuth, &ip_key)?;
+    }
     match &caller {
         Caller::Program(k) => limits::check(st, Bucket::Program, &k.id.to_string())?,
-        _ => limits::check(
-            st,
-            Bucket::Api,
-            &limits::ip_key(limits::client_ip(ext, h, &st.config.trusted_proxies)),
-        )?,
+        Caller::User(user_id) => limits::check(st, Bucket::ApiKey, &user_id.to_string())?,
+        Caller::Anonymous => limits::check(st, Bucket::Api, &ip_key)?,
     }
     Ok(caller)
 }
@@ -464,33 +466,44 @@ fn to_i(s: &str) -> i64 {
     }
 }
 
-async fn canonical_filter(
-    st: &St,
-    user_id: i64,
-    list: Option<Vec<String>>,
-) -> Res<Option<Vec<String>>> {
-    match list {
+fn bounded_project_list(list: Option<Vec<String>>) -> Res<Option<Vec<String>>> {
+    let Some(list) = list else { return Ok(None) };
+    let mut seen = HashSet::with_capacity(list.len().min(MAX_PROJECT_FILTER_VALUES));
+    let mut values = Vec::with_capacity(list.len().min(MAX_PROJECT_FILTER_VALUES));
+    for value in list {
+        if value.len() > MAX_PROJECT_FILTER_LEN {
+            return Err(err(StatusCode::BAD_REQUEST, "project filter value is too long"));
+        }
+        if seen.insert(value.clone()) {
+            if seen.len() > MAX_PROJECT_FILTER_VALUES {
+                return Err(err(StatusCode::BAD_REQUEST, "too many project filter values"));
+            }
+            values.push(value);
+        }
+    }
+    Ok(Some(values))
+}
+
+async fn canonical_filter(st: &St, user_id: i64, list: Option<Vec<String>>) -> Res<Option<HashSet<String>>> {
+    match bounded_project_list(list)? {
         None => Ok(None),
-        Some(l) => Ok(Some(
-            aliases::canonical_list(&st.pool.get().await?, user_id, &l).await?,
-        )),
+        Some(l) => Ok(Some(aliases::canonical_list(&st.pool.get().await?, user_id, &l).await?.into_iter().collect())),
     }
 }
 
-pub(crate) fn counts(
-    project: Option<&str>,
-    projects: Option<&[String]>,
-    hidden: &HashSet<String>,
-) -> bool {
-    project
-        .is_some_and(|p| !hidden.contains(p) && projects.is_none_or(|l| l.iter().any(|x| x == p)))
+pub(crate) fn counts(project: Option<&str>, projects: Option<&[String]>, hidden: &HashSet<String>) -> bool {
+    project.is_some_and(|p| !hidden.contains(p) && projects.is_none_or(|l| l.iter().any(|name| name == p)))
+}
+
+fn counts_set(project: Option<&str>, projects: Option<&HashSet<String>>, hidden: &HashSet<String>) -> bool {
+    project.is_some_and(|p| !hidden.contains(p) && projects.is_none_or(|names| names.contains(p)))
 }
 
 async fn credited(
     st: &St,
     user_id: i64,
     (start, end): (f64, f64),
-    projects: Option<&[String]>,
+    projects: Option<&HashSet<String>>,
     hidden: &HashSet<String>,
     keep: impl Fn(&str) -> bool,
 ) -> Res<Vec<Span>> {
@@ -498,7 +511,7 @@ async fn credited(
         .await?
         .into_iter()
         .filter(|s| s.end > s.start && keep(&s.class))
-        .filter(|s| counts(s.project.as_deref(), projects, hidden))
+        .filter(|s| counts_set(s.project.as_deref(), projects, hidden))
         .collect())
 }
 
@@ -531,13 +544,7 @@ pub(crate) fn carve(spans: &[&Span]) -> Vec<(String, f64)> {
     out
 }
 
-async fn agent_seconds(
-    st: &St,
-    user_id: i64,
-    (start, end): (f64, f64),
-    projects: Option<&[String]>,
-    hidden: &HashSet<String>,
-) -> Res<f64> {
+async fn agent_seconds(st: &St, user_id: i64, (start, end): (f64, f64), projects: Option<&HashSet<String>>, hidden: &HashSet<String>) -> Res<f64> {
     let c = st.pool.get().await?;
     let rows = c
         .query(
@@ -549,7 +556,7 @@ async fn agent_seconds(
         .await?;
     let iv = rows
         .iter()
-        .filter(|r| counts(r.get(2), projects, hidden))
+        .filter(|r| counts_set(r.get(2), projects, hidden))
         .map(|r| (r.get::<_, f64>(0).max(start), r.get::<_, f64>(1).min(end)))
         .filter(|(s, e)| e > s)
         .collect();
@@ -557,18 +564,8 @@ async fn agent_seconds(
 }
 
 /// Only gaps of at most two minutes between coding heartbeats count; a longer one contributes nothing.
-async fn unique_seconds(
-    st: &St,
-    user_id: i64,
-    (start, end): (f64, f64),
-    projects: &[String],
-    hidden: &HashSet<String>,
-) -> Res<i64> {
-    let names: Vec<String> = projects
-        .iter()
-        .filter(|p| !hidden.contains(*p))
-        .cloned()
-        .collect();
+async fn unique_seconds(st: &St, user_id: i64, (start, end): (f64, f64), projects: &HashSet<String>, hidden: &HashSet<String>) -> Res<i64> {
+    let names: Vec<String> = projects.iter().filter(|p| !hidden.contains(*p)).cloned().collect();
     let c = st.pool.get().await?;
     let rows = c
         .query(
@@ -617,34 +614,19 @@ async fn stats(
     if p.is_true("total_seconds") {
         // Only this branch reads filter_by_category, and not in strict (test_param) mode. Parallax credit is
         // already clipped to the window, so boundary_aware has nothing left to change.
-        let cats = if test {
-            None
+        let cats = if test { None } else { p.get("filter_by_category").map(csv) };
+        let win = clamp_window(if test {
+            (start.unwrap_or_else(|| years_ago(10)).floor(), end.map_or(next_midnight() - 1.0, f64::floor))
         } else {
-            p.get("filter_by_category").map(csv)
-        };
-        let win = if test {
-            (
-                start.unwrap_or_else(|| years_ago(10)).floor(),
-                end.map_or(next_midnight() - 1.0, f64::floor),
-            )
-        } else {
-            (
-                start.unwrap_or_else(|| years_ago(10)),
-                end.unwrap_or_else(next_midnight),
-            )
-        };
-        let keep = |class: &str| {
-            not_ai(class)
-                && cats
-                    .as_ref()
-                    .is_none_or(|c| c.iter().any(|x| x == category(class)))
-        };
-        let spans = credited(&st, u.id, win, projects.as_deref(), &hidden_for_count, keep).await?;
+            (start.unwrap_or_else(|| years_ago(10)), end.unwrap_or_else(next_midnight))
+        });
+        let keep = |class: &str| not_ai(class) && cats.as_ref().is_none_or(|c| c.iter().any(|x| x == category(class)));
+        let spans = credited(&st, u.id, win, projects.as_ref(), &hidden_for_count, keep).await?;
         return Ok(Json(json!({ "total_seconds": total_secs(&intervals(&spans)).round() as i64 })));
     }
 
-    let win = (start.unwrap_or_else(|| years_ago(10)).floor(), end.map_or(next_midnight() - 1.0, f64::floor));
-    let spans = credited(&st, u.id, win, projects.as_deref(), &hidden_for_count, not_ai).await?;
+    let win = clamp_window((start.unwrap_or_else(|| years_ago(10)).floor(), end.map_or(next_midnight() - 1.0, f64::floor)));
+    let spans = credited(&st, u.id, win, projects.as_ref(), &hidden_for_count, not_ai).await?;
     let credit = intervals(&spans);
     let total = total_secs(&credit).round() as i64;
 
@@ -682,10 +664,7 @@ async fn stats(
         });
         data["projects"] = json!(chunk(&by_project, total, limit, false));
     }
-    if let Some(list) = projects
-        .as_deref()
-        .filter(|_| p.raw("features").is_some_and(|f| f.contains("projects")))
-    {
+    if let Some(list) = projects.as_ref().filter(|_| p.raw("features").is_some_and(|f| f.contains("projects"))) {
         data["unique_total_seconds"] = json!(unique_seconds(&st, u.id, win, list, &hidden).await?);
     }
     let today = Utc::now().with_timezone(&u.tz()).date_naive();
@@ -703,7 +682,7 @@ async fn stats(
     let parallax = json!({
         "focus_seconds": carved.iter().map(|(c, s)| (c.clone(), s.round() as i64)).collect::<BTreeMap<_, _>>(),
         "categories": cats.into_iter().map(|(c, s)| (c, s.round() as i64)).collect::<BTreeMap<_, _>>(),
-        "agent_seconds": agent_seconds(&st, u.id, win, projects.as_deref(), &hidden_for_count).await?.round() as i64,
+        "agent_seconds": agent_seconds(&st, u.id, win, projects.as_ref(), &hidden_for_count).await?.round() as i64,
     });
     data["parallax"] = parallax;
     Ok(Json(
@@ -740,12 +719,10 @@ async fn projects(
     let caller = authenticate(&st, &h, &ext, &p).await?;
     let (t, access) = open(&st, &caller, &ident, "projects").await?;
     let hidden = hidden_for(&st, &t, &access).await?;
-    let since = lenient(
-        &p,
-        &["since", "start", "start_date"],
-        ((now() - 30.0 * DAY) / DAY).floor() * DAY,
-    );
-    let until = lenient(&p, &["until", "until_date", "end", "end_date"], now());
+    let (since, until) = clamp_window((
+        lenient(&p, &["since", "start", "start_date"], ((now() - 30.0 * DAY) / DAY).floor() * DAY),
+        lenient(&p, &["until", "until_date", "end", "end_date"], now()),
+    ));
     let mut names = heartbeat_projects(&st, t.user.id, (since, until)).await?;
     names.extend(
         credited(&st, t.user.id, (since, until), None, &hidden, |_| true)
@@ -765,7 +742,7 @@ async fn project_rows(
     only: Option<&[String]>,
 ) -> Res<Vec<Value>> {
     let only = canonical_filter(st, t.user.id, only.map(<[String]>::to_vec)).await?;
-    let only = only.as_deref();
+    let only = only.as_ref();
     let spans = credited(st, t.user.id, win, only, hidden, |_| true).await?;
     let seconds: HashMap<String, f64> = by(&spans.iter().collect::<Vec<_>>(), |s| {
         s.project.clone().unwrap_or_default()
@@ -782,7 +759,7 @@ async fn project_rows(
     }
 
     let c = st.pool.get().await?;
-    let only_names: Option<Vec<String>> = only.map(<[String]>::to_vec);
+    let only_names: Option<Vec<String>> = only.map(|names| names.iter().cloned().collect());
     let beats = c
         .query(
             "SELECT COALESCE(a.canonical, h.project), count(*), min(h.time), max(h.time),
@@ -864,10 +841,7 @@ async fn project_rows(
 }
 
 fn details_window(p: &P) -> (f64, f64) {
-    (
-        lenient(p, &["start", "start_date"], years_ago(1)),
-        lenient(p, &["end", "end_date"], now()),
-    )
+    clamp_window((lenient(p, &["start", "start_date"], years_ago(1)), lenient(p, &["end", "end_date"], now())))
 }
 
 async fn project(
@@ -902,14 +876,11 @@ async fn projects_details(
     let caller = authenticate(&st, &h, &ext, &p).await?;
     let (t, access) = open(&st, &caller, &ident, "projects_details").await?;
     let hidden = hidden_for(&st, &t, &access).await?;
-    let names: Vec<String> = p
+    let names = p
         .get("projects")
         .map(csv)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|n| n.trim().to_string())
-        .filter(|n| !n.is_empty())
-        .collect();
+        .map(|values| values.into_iter().map(|value| value.trim().to_string()).filter(|value| !value.is_empty()).collect());
+    let names = bounded_project_list(names)?.unwrap_or_default();
     let only = (!names.is_empty()).then_some(names.as_slice());
     Ok(Json(
         json!({ "projects": project_rows(&st, &t, &hidden, details_window(&p), only).await? }),
@@ -933,23 +904,11 @@ async fn heartbeat_spans(
             "spans are only shown to their owner",
         ));
     }
-    let start = strict(&p, "start_date")?.unwrap_or_else(|| years_ago(10));
-    let end = strict(&p, "end_date")?.unwrap_or_else(next_midnight);
-    let projects = p
-        .get("project")
-        .map(|s| vec![s.to_string()])
-        .or_else(|| p.get("filter_by_project").map(csv));
+    let (start, end) = clamp_window((strict(&p, "start_date")?.unwrap_or_else(|| years_ago(10)), strict(&p, "end_date")?.unwrap_or_else(next_midnight)));
+    let projects = p.get("project").map(|s| vec![s.to_string()]).or_else(|| p.get("filter_by_project").map(csv));
     let projects = canonical_filter(&st, t.user.id, projects).await?;
     let hidden = hidden_for(&st, &t, &access).await?;
-    let spans = credited(
-        &st,
-        t.user.id,
-        (start, end),
-        projects.as_deref(),
-        &hidden,
-        |_| true,
-    )
-    .await?;
+    let spans = credited(&st, t.user.id, (start, end), projects.as_ref(), &hidden, |_| true).await?;
     let list: Vec<Value> = intervals(&spans)
         .into_iter()
         .map(|(s, e)| (s, e, (e - s).round() as i64))
@@ -1103,6 +1062,26 @@ mod tests {
         assert_eq!(to_i("-3"), -3);
         assert_eq!(csv("a,b,,"), vec!["a", "b"]);
         assert!(csv(",").is_empty());
+    }
+
+    #[test]
+    fn project_filters_deduplicate_and_reject_large_inputs() {
+        let duplicates = vec!["same/project".to_string(); 80];
+        assert_eq!(bounded_project_list(Some(duplicates)).unwrap().unwrap(), vec!["same/project".to_string()]);
+
+        let too_many = (0..=MAX_PROJECT_FILTER_VALUES).map(|i| format!("org/project-{i}")).collect();
+        assert_eq!(bounded_project_list(Some(too_many)).unwrap_err().status, StatusCode::BAD_REQUEST);
+
+        let too_long = vec!["x".repeat(MAX_PROJECT_FILTER_LEN + 1)];
+        assert_eq!(bounded_project_list(Some(too_long)).unwrap_err().status, StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
+    fn project_filter_match_uses_set_membership() {
+        let projects = HashSet::from(["org/a".to_string(), "org/b".to_string()]);
+        let hidden = HashSet::new();
+        assert!(counts_set(Some("org/b"), Some(&projects), &hidden));
+        assert!(!counts_set(Some("org/c"), Some(&projects), &hidden));
     }
 
     #[test]

@@ -102,24 +102,9 @@ impl Config {
             }
             _ => None,
         };
-        let trusted_proxies = match var("PARALLAX_TRUSTED_PROXY") {
-            None => Vec::new(),
-            Some(v) => v
-                .split(',')
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .flat_map(|s| match s {
-                    "1" | "loopback" => vec![Cidr::parse("127.0.0.0/8"), Cidr::parse("::1/128")],
-                    s => vec![Cidr::parse(s)],
-                })
-                .collect::<Result<_>>()
-                .context(
-                    "PARALLAX_TRUSTED_PROXY must be 1, loopback, or a comma list of IPs/CIDRs",
-                )?,
-        };
-        let downloads = var("PARALLAX_DOWNLOADS")
-            .filter(|d| !d.is_empty())
-            .map(std::path::PathBuf::from);
+        let trusted_proxies = parse_trusted_proxies(var("PARALLAX_TRUSTED_PROXY").as_deref())
+            .context("PARALLAX_TRUSTED_PROXY must be 1, loopback, or a comma list of narrow IPs/CIDRs")?;
+        let downloads = var("PARALLAX_DOWNLOADS").filter(|d| !d.is_empty()).map(std::path::PathBuf::from);
         if downloads.as_ref().is_some_and(|d| !d.is_absolute()) {
             bail!("PARALLAX_DOWNLOADS must be an absolute path");
         }
@@ -241,6 +226,29 @@ fn bind_is_loopback(bind: &str) -> bool {
 pub struct Cidr {
     addr: IpAddr,
     bits: u8,
+}
+
+fn parse_trusted_proxies(value: Option<&str>) -> Result<Vec<Cidr>> {
+    let Some(value) = value else { return Ok(Vec::new()) };
+    let mut proxies = Vec::new();
+    for entry in value.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        let cidrs = match entry {
+            // The shorthand names one loopback address, not every address in 127/8.
+            "1" | "loopback" => vec![Cidr::parse("127.0.0.1/32")?, Cidr::parse("::1/128")?],
+            entry => vec![Cidr::parse(entry)?],
+        };
+        for cidr in cidrs {
+            let sufficiently_narrow = match cidr.addr {
+                IpAddr::V4(ip) => cidr.bits >= 16 || (ip.is_loopback() && cidr.bits >= 8),
+                IpAddr::V6(_) => cidr.bits >= 48,
+            };
+            if !sufficiently_narrow {
+                bail!("trusted proxy range {entry:?} is too broad; use IPv4 /16 or narrower, or IPv6 /48 or narrower");
+            }
+            proxies.push(cidr);
+        }
+    }
+    Ok(proxies)
 }
 
 impl Cidr {
@@ -460,5 +468,22 @@ mod tests {
             .unwrap()
             .contains("::1".parse().unwrap()));
         assert!(Cidr::parse("1.2.3.4/33").is_err());
+    }
+
+    #[test]
+    fn trusted_proxy_ranges_are_narrow_and_loopback_shorthand_is_exact() {
+        let db = ("DATABASE_URL", "postgres://x@localhost/x");
+        let mock = ("PARALLAX_AUTH", "mock");
+        for range in ["0.0.0.0/0", "::/0", "10.0.0.0/8", "2001:db8::/32"] {
+            assert!(cfg(&[db, mock, ("PARALLAX_TRUSTED_PROXY", range)]).is_err(), "{range}");
+        }
+
+        let shorthand = cfg(&[db, mock, ("PARALLAX_TRUSTED_PROXY", "loopback")]).unwrap();
+        assert!(shorthand.trusted_proxies.iter().any(|c| c.contains("127.0.0.1".parse().unwrap())));
+        assert!(!shorthand.trusted_proxies.iter().any(|c| c.contains("127.0.0.2".parse().unwrap())));
+        assert!(shorthand.trusted_proxies.iter().any(|c| c.contains("::1".parse().unwrap())));
+
+        let explicit = cfg(&[db, mock, ("PARALLAX_TRUSTED_PROXY", "127.0.0.0/8")]).unwrap();
+        assert!(explicit.trusted_proxies.iter().any(|c| c.contains("127.0.0.2".parse().unwrap())));
     }
 }
