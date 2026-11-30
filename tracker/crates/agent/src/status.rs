@@ -27,6 +27,9 @@ pub struct Status {
     pub upload_error: Option<String>,
     pub token_rejected: bool,
     pub update: Option<String>,
+    pub update_required: bool,
+    pub update_min_version: Option<String>,
+    pub update_latest_version: Option<String>,
     pub signin: Signin,
 }
 
