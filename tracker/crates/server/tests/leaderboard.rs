@@ -1,9 +1,10 @@
 mod common;
 
 use chrono::{Days, Utc};
-use common::TestApp;
+use common::{user_id, TestApp};
 use parallax_server::leaderboard::{self, Period};
 use parallax_server::streak;
+use axum::http::StatusCode;
 
 async fn user(app: &TestApp, name: &str, public: bool, trust: &str, tz: &str) -> i64 {
     let c = app.st.pool.get().await.unwrap();
@@ -84,5 +85,26 @@ async fn a_zone_name_postgres_may_not_know_still_gets_its_own_today() {
     let top = leaderboard::top(&c, Period::Today, 10).await.unwrap();
     assert_eq!(top.iter().map(|e| (e.username.as_str(), e.seconds)).collect::<Vec<_>>(), [("ind", 900.0)]);
     drop(c);
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn making_a_profile_private_removes_it_from_the_cached_public_board() {
+    let app = TestApp::new().await;
+    let mut owner = app.browser();
+    owner.sign_in("Ada", "ada@example.test").await;
+    let ada = user_id(&app, "ada").await;
+    day(&app, ada, 0, "editing", 900.0).await;
+
+    let mut visitor = app.browser();
+    let before = visitor.get("/leaderboards").await;
+    assert!(before.body.contains("/@ada"), "the public profile should be cached on the board");
+
+    let csrf = owner.csrf().await;
+    let saved = owner.post("/settings/profile", &[("csrf", &csrf), ("username", "ada"), ("timezone", "UTC")]).await;
+    assert_eq!(saved.status, StatusCode::SEE_OTHER, "{}", saved.body);
+
+    let after = visitor.get("/leaderboards").await;
+    assert!(!after.body.contains("/@ada"), "the private profile remained in the board cache");
     app.finish().await;
 }
