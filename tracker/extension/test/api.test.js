@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 
-import { sendTab } from '../src/api.js';
+import { fetchStatus, sendTab } from '../src/api.js';
+import { EXTENSION_VERSION } from '../src/version.js';
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -32,7 +33,18 @@ test('tab reports carry only the kind and what that kind needs', async () => {
     assert.equal(c.url, 'http://127.0.0.1:24826/v1/browser/tab');
     assert.equal(c.init.method, 'POST');
     assert.equal(c.init.headers['Content-Type'], 'application/json');
+    assert.equal(c.init.headers['X-Parallax-Extension-Version'], EXTENSION_VERSION);
   }
+});
+
+test('status checks send the extension version without page data', async () => {
+  const calls = stub({ today_secs: 0 });
+  await fetchStatus();
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'http://127.0.0.1:24826/v1/status');
+  assert.equal(calls[0].init.headers['X-Parallax-Extension-Version'], EXTENSION_VERSION);
+  assert.equal(calls[0].init.body, undefined);
 });
 
 test('error replies reject', async () => {
