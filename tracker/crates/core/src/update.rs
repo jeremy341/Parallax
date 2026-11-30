@@ -452,6 +452,18 @@ pub fn cleanup(install_dir: &Path) {
     }
 }
 
+/// Finalize a trial only after the running daemon for that exact version has stayed up.
+/// The caller holds the update lock.
+pub fn confirm_trial(install_dir: &Path, running: &str) -> io::Result<bool> {
+    let Some(t) = trial(install_dir) else { return Ok(false) };
+    if t.version != running {
+        return Ok(false);
+    }
+    fs::remove_file(trial_path(install_dir))?;
+    cleanup(install_dir);
+    Ok(true)
+}
+
 pub type Fetch<'a> = dyn FnMut(&str) -> Result<Box<dyn Read>> + 'a;
 
 /// On any error the installed files stay as they were. The caller holds the update lock.
@@ -914,6 +926,9 @@ mod tests {
         assert_eq!(files(&bin), ["parallax", "parallax.old", "parallax.old-trial.json", "parallaxd", "parallaxd.old"]);
         assert_eq!(previous_daemon(&bin, "linux-x86_64"), Some(bin.join("parallaxd.old")));
         cleanup(&bin);
+        assert!(previous_daemon(&bin, "linux-x86_64").is_some());
+        assert!(!confirm_trial(&bin, "1.0.0").unwrap());
+        assert!(confirm_trial(&bin, "2.0.0").unwrap());
         assert_eq!(files(&bin), ["parallax", "parallaxd"]);
         assert_eq!(previous_daemon(&bin, "linux-x86_64"), None);
         let _ = fs::remove_dir_all(&dir);
@@ -949,7 +964,7 @@ mod tests {
 
         install(&r, "linux-x86_64", &bin, &mut serve(files)).unwrap();
         assert!(!begin(&bin, &data, "2.0.0"));
-        cleanup(&bin);
+        assert!(confirm_trial(&bin, "2.0.0").unwrap());
         for _ in 0..5 {
             assert!(!begin(&bin, &data, "2.0.0"));
         }
