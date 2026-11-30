@@ -412,6 +412,22 @@ fn take_fanout(data: &Path, path: &Path, text: &str, saved: Option<State>) -> Re
 /// their own `api_url` and `api_key`, and a plugin's api key command writes just the key. A new key becomes what heartbeats
 /// are passed on with, along with the url written next to it. Without one, where they went before stays: a saved key is
 /// never sent to a url it wasn't written with. `None` when nothing changed, Parallax holds no config, or it was emptied.
+fn is_canonical_wakatime_config(path: &Path) -> bool {
+    let Some(expected) = config_path() else { return false };
+    if path == expected {
+        return true;
+    }
+    match (fs::canonicalize(path), fs::canonicalize(&expected)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => path.file_name() == expected.file_name() && path == expected,
+    }
+}
+
+fn ensure_canonical_wakatime_config(path: &Path) -> Result<()> {
+    anyhow::ensure!(is_canonical_wakatime_config(path), "refusing to write WakaTime config outside the canonical path: {}", path.display());
+    Ok(())
+}
+
 pub fn repoint(data: &Path, now: f64) -> Result<Option<State>> {
     if state(data).is_none() {
         return Ok(None);
@@ -423,6 +439,7 @@ pub fn repoint(data: &Path, now: f64) -> Result<Option<State>> {
     if s.fanout {
         return Ok(None);
     }
+    ensure_canonical_wakatime_config(&s.config)?;
     let Some(text) = read(&s.config)? else {
         return Ok(None);
     };
@@ -527,6 +544,7 @@ fn release_locked(data: &Path) -> Result<Released> {
     let Some(s) = state(data) else {
         return Ok(Released::NotTaken);
     };
+    ensure_canonical_wakatime_config(&s.config)?;
     let text = read(&s.config)?.unwrap_or_default();
     if s.fanout {
         let released = if get_in(&text, FANOUT_SECTION, FANOUT_PATTERN).as_deref() == Some(fanout_value(&s.key).as_str()) {
@@ -753,9 +771,8 @@ mod tests {
 
     #[test]
     fn a_parked_config_goes_back_to_where_it_sent_and_is_taken_again() {
-        let dir = std::env::temp_dir().join(format!("parallax-park-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let home = Home::new("park");
+        let dir = home.0.clone();
         let cfg = dir.join(".wakatime.cfg");
         let before = "[settings]\napi_url = https://hackatime.hackclub.com/api/hackatime/v1\napi_key = theirs\n";
         fs::write(&cfg, before).unwrap();
@@ -786,7 +803,6 @@ mod tests {
         park(&dir).unwrap();
         take(&dir, &cfg).unwrap();
         assert!(!parked(&dir), "turning it on again clears it too");
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -830,14 +846,33 @@ mod tests {
         assert_eq!(set("[Settings]\r\napi_key = a\r\n", "api_key", Some("b")), "[Settings]\r\napi_key = b\r\n", "keeps CRLF");
     }
 
-    struct Home(PathBuf);
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    struct EnvGuard {
+        _lock: std::sync::MutexGuard<'static, ()>,
+        prev: Option<std::ffi::OsString>,
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            match self.prev.take() {
+                Some(v) => std::env::set_var("WAKATIME_HOME", v),
+                None => std::env::remove_var("WAKATIME_HOME"),
+            }
+        }
+    }
+
+    struct Home(PathBuf, #[allow(dead_code)] EnvGuard);
 
     impl Home {
         fn new(tag: &str) -> Home {
+            let lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let prev = std::env::var_os("WAKATIME_HOME");
             let dir = std::env::temp_dir().join(format!("parallax-wakatime-{tag}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).unwrap();
-            Home(dir)
+            std::env::set_var("WAKATIME_HOME", &dir);
+            Home(dir, EnvGuard { _lock: lock, prev })
         }
     }
 
@@ -1016,6 +1051,28 @@ mod tests {
         assert_eq!(host("https://user:secret@h.example:8443/api/v1"), "h.example:8443");
         assert_eq!(host("http://h.example"), "h.example");
         assert_eq!(host("not a url"), "");
+    }
+
+    #[test]
+    fn release_and_repoint_refuse_non_canonical_config_path() {
+        let home = Home::new("canonical");
+        let data = home.0.join("data");
+        fs::create_dir_all(&data).unwrap();
+        let canonical = home.0.join(".wakatime.cfg");
+        let other = home.0.join("other.cfg");
+        fs::write(&other, "[settings]\napi_key = 11111111-2222-4333-8444-555555555555\n").unwrap();
+        let state = serde_json::json!({
+            "key": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+            "config": other.display().to_string(),
+            "existed": true,
+            "api_url": "https://hackatime.hackclub.com/api/hackatime/v1",
+            "api_key": "11111111-2222-4333-8444-555555555555",
+            "fanout": false
+        });
+        fs::write(data.join("wakatime.json"), state.to_string()).unwrap();
+        assert!(release(&data).is_err());
+        assert!(repoint(&data, 1.0).is_err());
+        assert!(!canonical.exists(), "canonical config was not touched");
     }
 
     #[test]

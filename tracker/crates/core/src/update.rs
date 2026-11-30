@@ -418,13 +418,35 @@ fn restore(dest: &Path, old: &Path) -> io::Result<Option<PathBuf>> {
     }
 }
 
+fn is_parallax_backup_name(name: &str) -> bool {
+    let Some((stem, rest)) = [("parallax", name.strip_prefix("parallax.old")), ("parallaxd", name.strip_prefix("parallaxd.old"))]
+        .into_iter()
+        .find_map(|(stem, rest)| rest.map(|r| (stem, r)))
+    else {
+        return false;
+    };
+    let _ = stem;
+    matches!(rest, "" | ".exe")
+        || rest
+            .strip_prefix('-')
+            .and_then(|s| s.strip_suffix(".exe"))
+            .is_some_and(|mid| {
+                let digits = mid.strip_prefix("bad-").unwrap_or(mid);
+                !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+            })
+}
+
 /// Removes what an update leaves behind, the previous binaries included, so nothing can be put back after it. Call it
-/// while holding the update lock.
+/// while holding the update lock. Only exact Parallax-owned backup names are removed; the trial file and backups stay while a trial is pending.
 pub fn cleanup(install_dir: &Path) {
     let _ = fs::remove_dir_all(staging_dir(install_dir));
+    if trial(install_dir).is_some() {
+        return;
+    }
     for e in fs::read_dir(install_dir).into_iter().flatten().flatten() {
-        let name = e.file_name().to_string_lossy().into_owned();
-        if name.starts_with("parallax.old") || name.starts_with("parallaxd.old") {
+        let name = e.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if name == "parallax.old-trial.json" || is_parallax_backup_name(name) {
             let _ = fs::remove_file(e.path());
         }
     }
@@ -1025,17 +1047,50 @@ mod tests {
     fn cleanup_removes_leftovers_only() {
         let dir = temp("cleanup");
         let bin = dir.join("bin");
-        for f in ["parallax", "parallaxd", "parallax.old", "parallaxd.old.exe", "parallaxd.old-12.exe", "parallax.old-trial.json", "other.old"] {
+        for f in [
+            "parallax",
+            "parallaxd",
+            "parallax.old",
+            "parallaxd.old.exe",
+            "parallaxd.old-12.exe",
+            "parallax.old-bad-7.exe",
+            "parallax.old-trial.json",
+            "other.old",
+            "parallax.old-notmine",
+            "parallax.old-12",
+        ] {
             fs::write(bin.join(f), b"x").unwrap();
         }
         fs::create_dir_all(staging_dir(&bin).join("x")).unwrap();
         cleanup(&bin);
-        let mut left: Vec<_> = fs::read_dir(&bin).unwrap().map(|e| e.unwrap().file_name()).collect();
+        let mut left: Vec<_> = fs::read_dir(&bin)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
         left.sort();
-        assert_eq!(left, ["other.old", "parallax", "parallaxd"]);
+        assert_eq!(left, ["other.old", "parallax", "parallax.old-12", "parallax.old-notmine", "parallaxd"]);
         assert!(!staging_dir(&bin).exists());
         assert_eq!(old_name(Path::new("a/parallaxd.exe")), Path::new("a/parallaxd.old.exe"));
         assert_eq!(old_name(Path::new("a/parallaxd")), Path::new("a/parallaxd.old"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cleanup_keeps_trial_and_backups_while_pending() {
+        let dir = temp("cleanup-pending");
+        let bin = dir.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let trial = serde_json::json!({ "version": "1.2.3", "starts": 1, "backups": [["parallax", "parallax.old"]] });
+        fs::write(bin.join("parallax.old-trial.json"), trial.to_string()).unwrap();
+        for f in ["parallax", "parallaxd", "parallax.old", "parallaxd.old"] {
+            fs::write(bin.join(f), b"x").unwrap();
+        }
+        fs::create_dir_all(staging_dir(&bin).join("x")).unwrap();
+        cleanup(&bin);
+        let mut left: Vec<_> = fs::read_dir(&bin).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, ["parallax", "parallax.old", "parallax.old-trial.json", "parallaxd", "parallaxd.old"]);
+        assert!(!staging_dir(&bin).exists());
         let _ = fs::remove_dir_all(&dir);
     }
 
