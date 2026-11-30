@@ -74,8 +74,9 @@ The activity timeline groups precise intervals on one local clock: pink Human wo
 cyan Agent runtime. AI-assisted segments use agent-linked credit classes, not overlap with agent runtime. Only the
 server's credited time contributes to the total; agent runtime can overlap either work lane and never adds to it.
 The timeline opens around counted work and agent runs; Full day includes the edges. Select by hover, tap or keyboard
-to see exact times, duration, a counting explanation, and the known runtime overlap. Raw input and uncredited input
-are under Show tracking evidence, and missing timestamps are indicated rather than rendered as zero work.
+to see a minute-level range, actual reported duration and known overlap. Nearby intervals in the same lane may share
+one bar at the current zoom without filling gaps in the totals. Show tracking evidence restores individual segments,
+exact timestamps, raw input and uncredited input. Missing timestamps are indicated rather than rendered as zero work.
 
 ### The three-category summaries
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { activityClock, activityDomain, activityTicks, activityWindows, countedBreakdown, COUNTED_LANES, mergePeriods, secondsIn, SIGNAL_LANES, timelineRows } from "../src/app/activity.ts";
+import { activityClock, activityDomain, activityTicks, activityWindows, countedBreakdown, COUNTED_LANES, mergePeriods, secondsIn, SIGNAL_LANES, timelineBlocks, timelineRows } from "../src/app/activity.ts";
 
 const span = (start_h, end_h, kind) => ({ start_h, end_h, ...(kind ? { class: kind } : {}) });
 
@@ -96,4 +96,30 @@ test("compact lanes classify human activity by evidence, not by concurrent runti
   assert.equal(timelineRows(lanes, true).filter((entry) => entry.row === "input" || entry.row === "outside").every(({ kind }) => !kind.counted), true);
   assert.equal(timelineRows(lanes, true)[0].period.start_h, 6);
   assert.ok(activityDomain(summary.map(({ period }) => period), 24)[0] > 6);
+});
+
+test("nearby bars share one outline but gaps and overlapping records never add time", () => {
+  const { lanes } = activityWindows([
+    span(9, 9.1, "editing"), span(9.05, 9.15, "testing"), span(9.2, 9.3, "editing"),
+    span(9.4, 9.5, "editing"), span(9.12, 9.2, "interaction"),
+  ], 24);
+  const rows = timelineRows(lanes);
+  const blocks = timelineBlocks(rows, 9, 10, 100);
+  assert.deepEqual(blocks.map(b => [b.row, b.members.length, b.seconds]), [
+    ["human", 3, 900], ["assisted", 1, 288], ["human", 1, 360],
+  ]);
+  assert.deepEqual(blocks[0].period, span(9, 9.3));
+  assert.deepEqual(blocks[0].reported, [span(9, 9.15), span(9.2, 9.3)]);
+  const exact = timelineBlocks(rows, 9, 10, 100, true);
+  assert.equal(exact.length, 5);
+  assert.ok(exact.every(block => block.members.length === 1));
+  assert.equal(timelineBlocks(rows, 9, 10, 1000).filter(b => b.row === "human").length, 3);
+});
+
+test("zoom does not join long breaks on narrow screens, and clips reported time", () => {
+  const { lanes } = activityWindows([span(8, 9, "editing"), span(9.1, 10, "editing")], 24);
+  const rows = timelineRows(lanes);
+  assert.equal(timelineBlocks(rows, 0, 24, 80).length, 2);
+  assert.equal(timelineBlocks(rows, 8.5, 9.5, 80)[0].seconds, 1800);
+  assert.equal(timelineBlocks(rows, 8.5, 9.5, 80, true)[0].seconds, 3600);
 });
