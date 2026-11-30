@@ -76,7 +76,11 @@ function SharePanel({ title, totals, label, order, brand }: { title: string; tot
   return (
     <Widget title={title}>
       <div className="flex flex-wrap items-center gap-6">
-        <div className="flex-none">
+        <div
+          className="flex-none"
+          role="img"
+          aria-label={`${title} share of counted time: ${slices.map((s) => `${s.label}, ${duration(s.seconds)}, ${percentText(s.percent)}`).join("; ")}.`}
+        >
           <PieChart size={SIZE} innerRadius={HOLE} data={data} padAngle={0.025}>
             {data.map((_, i) => (
               <PieSlice key={i} index={i} />
@@ -114,22 +118,42 @@ function SharePanel({ title, totals, label, order, brand }: { title: string; tot
   );
 }
 
-export default function ToolsView({ data, entries }: ViewProps) {
+export default function ToolsView({ data, entries, filters }: ViewProps) {
   if (!entries) {
-    // The server sends no history: only the 30-day language list is available.
+    // The dashboard summary still includes 30-day language, project, and activity-class totals.
+    const selectedLanguages = filters.language?.length
+      ? data.languages.filter((language) => filters.language!.includes(language.name))
+      : data.languages;
+    const projectTotals: Total[] = data.projects.map((project) => ({ name: project.name, counted_s: project.seconds, agent_s: 0 }));
+    const languageTotals: Total[] = data.languages.map((language) => ({ name: language.name, counted_s: language.seconds, agent_s: 0 }));
     return (
-      <div className="grid min-w-0 gap-3 lg:grid-cols-2">
-        <Widget title="Languages" meta="Last 30 days.">
+      <div className="grid min-w-0 gap-3">
+        <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+          <TopTile title="Top project" totals={projectTotals} label={unnamed} />
+          <TopTile title="Top language" totals={languageTotals} label={unnamed} brand="language" />
+          <StatTile label="Languages reported" value={String(data.languages.filter((language) => language.name !== "").length)} note="In the last 30 days" />
+          <StatTile label="Counted work types" value={String(data.classes.length)} note="In the last 30 days" />
+        </div>
+        <div className="grid min-w-0 gap-3 lg:grid-cols-2">
+          <Widget title="Languages" meta="Last 30 days, across all projects. Use the language filter to narrow this list.">
           <BarList
-            rows={data.languages.map((l) => ({ key: l.name, label: unnamed(l.name), seconds: l.seconds, color: brandColour("language", l.name) }))}
-            empty="No editor plugin reported a language."
+            rows={selectedLanguages.map((l) => ({ key: l.name, label: unnamed(l.name), seconds: l.seconds, color: brandColour("language", l.name) }))}
+            empty={filters.language?.length ? "No language in this selection has time in the last 30 days." : "No editor plugin reported a language in the last 30 days."}
           />
-        </Widget>
-        {["Editors", "Operating systems", "Kinds of counted time"].map((title) => (
-          <Widget key={title} title={title}>
-            <EmptyState title="Not reported" text="The server doesn't send this yet." />
           </Widget>
-        ))}
+          <Widget title="Kinds of counted time" meta="Last 30 days, across all projects.">
+          <BarList
+            rows={data.classes.map((item) => ({ key: item.id, label: CLASSES[item.id]?.label ?? item.id, seconds: item.seconds, color: CLASSES[item.id]?.color ?? COLOURS.counted }))}
+            empty="No counted time by work type in the last 30 days."
+          />
+          </Widget>
+          <Widget title="Editors">
+            <EmptyState title="Editor totals need more detail" text="This view will show counted time by editor when the activity timeline includes editor names." />
+          </Widget>
+          <Widget title="Operating systems">
+            <EmptyState title="System totals need more detail" text="This view will show counted time by system when activity can be matched to the device in use." />
+          </Widget>
+        </div>
       </div>
     );
   }
