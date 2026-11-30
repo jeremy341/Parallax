@@ -4,14 +4,14 @@ Scope: Reviewed `tracker/crates/server/src/security.rs`, `limits.rs`, `lib.rs`, 
 
 ## Summary: counts by severity; one-paragraph verdict in plain language for a non-expert.
 
-Counts in this work-in-progress draft: **Critical 0, High 0, Medium 3, Low 1, Info 0**. The server has useful protections already: it pins external URLs to `PUBLIC_URL`, checks origins on cookie-authenticated mutations, serves embedded assets by exact hashed name, limits SSE to three streams per user, and logs route patterns without query strings. I found response caching gaps for authenticated data and unbounded concurrent SSE refresh jobs; I have started fixes and added regression checks, but they are not verified yet. The Nest deployment documents a reverse proxy without configuring its trusted peer range, so production per-client rate limiting is unconfirmed. The application also does not currently set HSTS for HTTPS deployments.
+Counts in this audit draft: **Critical 0, High 0, Medium 3, Low 1, Info 0**. The server has useful protections already: it pins external URLs to `PUBLIC_URL`, checks origins on cookie-authenticated mutations, serves embedded assets by exact hashed name, limits SSE to three streams per user, and logs route patterns without query strings. I found response caching gaps for authenticated data and unbounded concurrent SSE refresh jobs; the SSE issue is fixed and its regression is verified. The cache and HSTS fixes are committed but await the full server test run. The Nest deployment documents a reverse proxy without configuring its trusted peer range, so production per-client rate limiting is unconfirmed.
 
 ## Findings table
 
 | ID | Severity | Type | Confidence | Status | Title |
 |---|---|---|---|---|---|
 | 15-01 | Medium | privacy | High | OPEN | Authenticated HTML and device API responses can be cached |
-| 15-02 | Medium | security | High | OPEN | Live updates can spawn overlapping database refresh jobs |
+| 15-02 | Medium | security | High | FIXED | Live updates can spawn overlapping database refresh jobs |
 | 15-03 | Medium | security | Medium | Nest proxy address is not configured as trusted for client rate limits |
 | 15-04 | Low | security | High | HTTPS responses lack application HSTS |
 
@@ -27,7 +27,7 @@ Impact: A misconfigured shared cache between users could serve one user’s pers
 
 How I proved it: Source inspection showed the listed handler responses had no cache directive. Regression assertions were added in `tests/web.rs` (`the_dashboard_walks_a_new_user_through_setup`), `tests/devices.rs` (`a_computer_that_signs_in_again_gets_their_device_back` helper), and `tests/tokens.rs` (`devices_send_token_hours_only_while_the_person_has_them_on`). The Cargo test command has not completed yet because the shared audit target directory is contended.
 
-Fix: In progress in this branch: apply `no-store` to all `/api/*` responses, all `/api/app/*` responses (including errors), and responses rendered with a valid web session. Commit hash will be recorded after the checkpoint commit.
+Fix: Commit `d114003` applies `no-store` to all `/api/*` responses, all `/api/app/*` responses (including errors), and responses rendered with a valid web session. Integration assertions are committed; the full server suite is currently running, so this finding remains OPEN until they pass.
 
 Regression test: `the_dashboard_walks_a_new_user_through_setup`, `a_computer_that_signs_in_again_gets_their_device_back`, and `devices_send_token_hours_only_while_the_person_has_them_on`.
 
@@ -39,11 +39,11 @@ Where: `tracker/crates/server/src/live.rs:151` (`Hub::begin`) and `:194-218` (`p
 
 Impact: A signed-in user with an open dashboard can send a burst of uploads from one or more devices and cause many redundant database reads at once. The three-stream per-user cap does not bound these background jobs, so this can consume shared pool capacity and slow other users.
 
-How I proved it: Source flow confirms one spawn per publish and no in-flight guard. Added the unit regression `live::tests::one_snapshot_refresh_runs_at_a_time_per_user`; it has not yet been run because Cargo was waiting on the shared target lock.
+How I proved it: Before the fix, `cargo test --offline -p parallax-server --lib one_snapshot_refresh_runs_at_a_time_per_user` failed with `left: 100, right: 1`. After the fix, `cargo test --offline -p parallax-server --lib live::tests` passed all four live unit tests.
 
-Fix: Pending. Coalesce refresh work to one in-flight task per user and at most one follow-up pass when uploads arrive during that refresh; preserve latest-state delivery and remove idle channels after the worker completes. Commit hash will be added when implemented.
+Fix: Commit `be117ae` coalesces refresh work to one in-flight task per user and at most one follow-up pass when uploads arrive during that refresh. It skips an intermediate snapshot if newer data arrived and removes idle channels after the worker completes.
 
-Regression test: `live::tests::one_snapshot_refresh_runs_at_a_time_per_user`.
+Regression test: `live::tests::one_snapshot_refresh_runs_at_a_time_per_user`; `live::tests::hub_caps_streams_and_coalesces_snapshots` also checks latest-state delivery.
 
 ### 15-03 — Nest proxy address is not configured as trusted for client rate limits
 
@@ -69,7 +69,7 @@ Impact: If the outer proxy does not add HSTS, browsers can be downgraded to HTTP
 
 How I proved it: The middleware source had no HSTS directive. Added `hsts_is_present_for_https_public_origins_only`; it is not verified yet due to Cargo lock contention.
 
-Fix: In progress in this branch: emit `Strict-Transport-Security: max-age=31536000` only when configured `PUBLIC_URL` is HTTPS, without `includeSubDomains` or `preload`. Commit hash will be recorded after checkpoint commit.
+Fix: Commit `d114003` emits `Strict-Transport-Security: max-age=31536000` only when configured `PUBLIC_URL` is HTTPS, without `includeSubDomains` or `preload`. The HTTPS and local-HTTP assertions are committed; the full server suite is currently running, so this finding remains OPEN until they pass.
 
 Regression test: `hsts_is_present_for_https_public_origins_only`.
 
@@ -89,6 +89,6 @@ Regression test: `hsts_is_present_for_https_public_origins_only`.
 ## Not verified
 
 - No live-site, Hack Club, GitHub API, or other third-party requests were made.
-- Targeted tests and the full server suite have not yet completed; the first Cargo attempt was stopped by me while waiting for the shared build lock, then the user requested waiting for that lock. Regression status remains unverified.
+- The focused live unit suite passed 4/4. The full server test suite is still running; its final result is not yet verified.
 - Actual Nest proxy source CIDR, ingress restriction of port `18787`, and any HSTS added by the outer proxy.
 - Request timeout behavior at the Nest edge, production source maps in the built Astro artifact, and bandwidth impact from the lack of compression middleware.
