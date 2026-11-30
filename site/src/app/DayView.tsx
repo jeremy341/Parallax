@@ -24,7 +24,7 @@ export default function DayView({ data }: { data: Dashboard }) {
   }, [data.today_spans, detail]);
 
   return (
-    <div className="grid min-w-0 gap-3">
+    <div className="grid min-w-0 gap-5">
       <div className="counted-today-grid">
         <CountedToday daily={data.today.counted_s} breakdown={breakdown} />
         <AgentToday seconds={data.today.agent_s} overlap={overlap === undefined ? undefined : secondsIn(overlap)} colour={SIGNAL_LANES[1].colour} />

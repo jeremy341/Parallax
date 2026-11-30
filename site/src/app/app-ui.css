@@ -42,20 +42,20 @@
   }
 
   /* surfaces and type */
-  .ui-widget { display: flex; flex-direction: column; gap: 16px; min-width: 0; padding: 16px; border-radius: var(--r-widget); background: var(--card); box-shadow: var(--shadow-raised); }
+  .ui-widget { display: flex; flex-direction: column; gap: 20px; min-width: 0; padding: clamp(18px, 2vw, 24px); border: 1px solid var(--line); border-radius: 18px; background: var(--card); }
   .ui-widget-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; }
-  .ui-widget-title { font-size: 15px; line-height: 20px; font-weight: 550; }
+  .ui-widget-title { font-size: 16px; line-height: 22px; font-weight: 700; letter-spacing: -.02em; }
   .ui-page-title { font-size: 17px; line-height: 22px; font-weight: 700; letter-spacing: -.012em; overflow-wrap: anywhere; }
   .ui-caption { font-size: 12px; line-height: 16px; color: var(--dim); }
   .ui-label { font-weight: 550; }
-  .ui-tile { min-width: 0; padding: 14px 16px; border-radius: var(--r-card); background: var(--card); box-shadow: var(--shadow-raised); }
-  .ui-tile-value { margin-top: 4px; font-size: 24px; line-height: 30px; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-  .ui-empty { padding: 20px 16px; border-radius: var(--r-card); background: var(--f-control); text-align: center; }
+  .ui-tile { min-width: 0; padding: 20px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); }
+  .ui-tile-value { margin-top: 10px; font-size: 24px; line-height: 30px; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .ui-empty { padding: 32px 20px; border: 1px dashed var(--line-2); border-radius: 14px; background: color-mix(in srgb, var(--black) 35%, var(--card)); text-align: center; }
 
   /* buttons */
   .ui-btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: var(--h); padding: 0 12px;
-    border-radius: var(--r); font-size: 14px; font-weight: 550; white-space: nowrap; user-select: none;
+    border: 1px solid transparent; border-radius: var(--r); font-size: 14px; font-weight: 600; white-space: nowrap; user-select: none;
     transition: background-color .12s ease, color .12s ease, scale .12s ease;
   }
   .ui-btn:active:not(:disabled) { scale: .96; }
@@ -72,7 +72,7 @@
   /* controls: select trigger, date capsule, date inputs */
   .ui-control {
     display: inline-flex; align-items: center; gap: 8px; min-width: 0; height: var(--h); padding: 0 10px 0 12px;
-    border-radius: var(--r); background: var(--f-control); color: var(--ink); font-size: 14px; font-weight: 550;
+    border: 1px solid var(--line); border-radius: var(--r); background: var(--f-control); color: var(--ink); font-size: 14px; font-weight: 550;
     transition: background-color .12s ease, box-shadow .12s ease;
   }
   .ui-control:hover:not(:disabled), .ui-control[data-state="open"] { background: var(--f-hover); }
@@ -114,14 +114,15 @@
   .ui-segment[aria-pressed="true"] { background: var(--f-selected); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
 
   /* tables */
-  .ui-table-wrap { overflow-x: auto; }
+  .ui-table-wrap { overflow: auto; max-height: 36rem; border: 1px solid var(--line); border-radius: 12px; }
   .ui-table { width: 100%; border-collapse: collapse; font-size: 14px; }
-  .ui-table th, .ui-table td { padding: 8px; text-align: left; vertical-align: middle; overflow-wrap: break-word; }
-  .ui-table thead th { height: var(--h-head); font-size: 12px; line-height: 16px; font-weight: 550; color: var(--dim); border-bottom: 1px solid var(--line); }
+  .ui-table th, .ui-table td { padding: 10px 12px; text-align: left; vertical-align: middle; overflow-wrap: break-word; }
+  .ui-table thead th { position: sticky; top: 0; z-index: 1; background: var(--card-2); height: var(--h-head); font-size: 12px; line-height: 16px; font-weight: 550; color: var(--dim); border-bottom: 1px solid var(--line); }
   .ui-table tbody th, .ui-table tbody td { height: var(--h-row); font-weight: 450; border-bottom: 1px solid var(--line); }
   .ui-table tbody th { font-weight: 550; overflow-wrap: anywhere; min-width: 96px; }
   .ui-table-dense tbody th, .ui-table-dense tbody td { height: var(--h-row-dense); padding-top: 6px; padding-bottom: 6px; }
   .ui-table tbody tr:last-child > * { border-bottom: 0; }
+  .ui-table tbody tr:nth-child(even) { background: rgb(255 255 255 / .025); }
   .ui-table tbody tr:hover { background: var(--f-row); }
   .ui-table .num { text-align: right; font-variant-numeric: tabular-nums; }
   .ui-sort { display: inline-flex; min-height: var(--h-sm); align-items: center; justify-content: flex-end; gap: 4px; border-radius: var(--r-sm); font-weight: 550; color: var(--dim); text-align: right; }
