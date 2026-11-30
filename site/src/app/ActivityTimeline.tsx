@@ -1,5 +1,5 @@
-import { useId, useMemo, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { activityClock, activityDomain, activityTicks, activityWindows, overlapPeriods, secondsIn, SIGNAL_LANES, TIMELINE_LANES, timelineRows } from "./activity";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { activityClock, activityDomain, activityTicks, activityWindows, overlapPeriods, secondsIn, SIGNAL_LANES, TIMELINE_LANES, timelineBlocks, timelineRows } from "./activity";
 import { duration } from "./format";
 import type { Period, TodayDetail, TodaySpan } from "./types";
 import { Button } from "./ui/Button";
@@ -21,13 +21,25 @@ const rangeOptions = [["active", "Active hours"], ["day", "Full day"]] as const;
 export function ActivityTimeline({ spans, detail, agentTotal, countedTotal }: { spans: TodaySpan[]; detail?: TodayDetail; agentTotal: number; countedTotal: number }) {
   const readingId = useId();
   const evidenceId = useId();
+  const plot = useRef<HTMLDivElement>(null);
+  const [plotPixels, setPlotPixels] = useState(0);
+  useEffect(() => {
+    const node = plot.current;
+    if (!node) return;
+    const syncWidth = () => setPlotPixels(node.clientWidth);
+    syncWidth();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(syncWidth);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
   const { hours, label, timezone } = useMemo(() => activityClock(detail), [detail]);
   const { lanes } = useMemo(() => activityWindows(spans, hours, detail?.you, detail?.agent,
     Math.abs(secondsIn(spans, 0, hours) - countedTotal) <= 1), [spans, hours, detail, countedTotal]);
 
   const [range, setRange] = useState<"active" | "day">("active");
   const [evidence, setEvidence] = useState(false);
-  const [choice, setChoice] = useState<{ key: string; hour: number }>();
+  const [choice, setChoice] = useState<{ key: string; row: ReturnType<typeof timelineRows>[number]["row"]; hour: number }>();
   const summary = useMemo(() => timelineRows(lanes), [lanes]);
   // Evidence-only input does not determine the default zoom.
   const [zoomStart, zoomEnd] = useMemo(() => activityDomain(summary.map(({ period }) => period), hours), [summary, hours]);
@@ -41,13 +53,8 @@ export function ActivityTimeline({ spans, detail, agentTotal, countedTotal }: { 
     ...(evidence ? [SIGNAL_LANES[0], SIGNAL_LANES[2]] : []),
   ];
   const allSegments = useMemo(() => evidence ? timelineRows(lanes, true) : summary, [evidence, lanes, summary]);
-  const segments = useMemo(() => allSegments.flatMap((entry) => {
-    const visibleStart = Math.max(start, entry.period.start_h);
-    const visibleEnd = Math.min(end, entry.period.end_h);
-    return visibleEnd > visibleStart
-      ? [{ ...entry, key: entry.kind.id + ":" + entry.period.start_h, visibleStart, visibleEnd }]
-      : [];
-  }), [allSegments, end, start]);
+  const segments = useMemo(() => timelineBlocks(allSegments, start, end, plotPixels, evidence),
+    [allSegments, end, start, plotPixels, evidence]);
   const byRow = useMemo(() => {
     const rows = new Map<(typeof segments)[number]["row"], typeof segments>();
     for (const segment of segments) {
@@ -57,8 +64,10 @@ export function ActivityTimeline({ spans, detail, agentTotal, countedTotal }: { 
     }
     return rows;
   }, [segments]);
-  const firstCounted = segments.findIndex(({ kind }) => kind.counted);
-  const chosenIndex = segments.findIndex(({ key }) => key === choice?.key);
+  const firstCounted = segments.findIndex(({ members }) => members[0].kind.counted);
+  const exactChoice = segments.findIndex(({ key }) => key === choice?.key);
+  const chosenIndex = exactChoice >= 0 ? exactChoice : segments.findIndex(({ row, visibleStart, visibleEnd }) =>
+    choice && row === choice.row && visibleStart <= choice.hour && choice.hour < visibleEnd);
   const selectedIndex = chosenIndex < 0 ? Math.max(0, firstCounted) : chosenIndex;
   const selected = segments[selectedIndex];
   const cursorHour = selected
@@ -66,13 +75,20 @@ export function ActivityTimeline({ spans, detail, agentTotal, countedTotal }: { 
       : (selected.visibleStart + selected.visibleEnd) / 2
     : undefined;
   const percent = (hour: number) => ((hour - start) / width * 100) + "%";
-  const exactStart = selected ? label(selected.period.start_h, true) : "";
-  const exactEnd = selected ? label(selected.period.end_h, true) : "";
-  const exactDuration = selected ? segmentDuration(selected.period) : "";
-  const status = selected?.kind.id === "input" ? "Evidence only" : selected?.kind.counted ? "Counted" : "Not counted";
-  const concurrent = selected?.kind.counted && lanes.agent
-    ? secondsIn(overlapPeriods([selected.period], lanes.agent))
+  const from = selected ? label(selected.period.start_h, evidence) : "";
+  const to = selected ? label(selected.period.end_h, evidence) : "";
+  const kind = selected?.members[0].kind;
+  const mixed = !!selected?.members.some(member => member.kind.id !== kind?.id);
+  const labelForSelection = mixed ? TIMELINE_LANES.find(lane => lane.id === selected?.row)?.label : kind?.label;
+  const reportedDuration = selected ? (evidence ? segmentDuration(selected.period) : duration(selected.seconds || Number.EPSILON)) : "";
+  const status = kind?.id === "input" ? "Evidence only" : kind?.counted ? "Counted" : "Not counted";
+  const concurrent = selected && kind?.counted && lanes.agent
+    ? secondsIn(overlapPeriods(selected.reported, lanes.agent))
     : 0;
+  const joined = (selected?.members.length ?? 0) > 1;
+  const reason = joined
+    ? "Nearby segments are displayed together. Gaps and overlaps do not add time."
+    : kind?.description;
   const evidenceOutside = evidence && !showFull && allSegments.some(({ row, period }) =>
     (row === "input" || row === "outside") && (period.start_h < start || period.end_h > end));
   const missingCountedTime = countedTotal > secondsIn(spans, 0, hours) + 1;
@@ -97,12 +113,12 @@ export function ActivityTimeline({ spans, detail, agentTotal, countedTotal }: { 
         const d = distance(candidate);
         return d <= tolerance && (!near || d < distance(near)) ? candidate : near;
       }, undefined);
-    if (match) setChoice({ key: match.key, hour });
+    if (match) setChoice({ key: match.key, row: match.row, hour });
   }
 
   function selectIndex(index: number) {
     const next = segments[Math.max(0, Math.min(index, segments.length - 1))];
-    if (next) setChoice({ key: next.key, hour: (next.visibleStart + next.visibleEnd) / 2 });
+    if (next) setChoice({ key: next.key, row: next.row, hour: (next.visibleStart + next.visibleEnd) / 2 });
   }
 
   function inspectKey(event: KeyboardEvent<HTMLDivElement>) {
@@ -136,15 +152,16 @@ export function ActivityTimeline({ spans, detail, agentTotal, countedTotal }: { 
           ))}
         </div>
         <div
+          ref={plot}
           className="activity-timeline-plot"
           role={selected ? "slider" : undefined}
           tabIndex={selected ? 0 : undefined}
-          aria-label={selected ? "Inspect recorded activity segments" : undefined}
+          aria-label={selected ? (evidence ? "Inspect recorded activity segments" : "Inspect activity blocks") : undefined}
           aria-describedby={selected ? readingId : undefined}
           aria-valuemin={selected ? 1 : undefined}
           aria-valuemax={selected ? segments.length : undefined}
           aria-valuenow={selected ? selectedIndex + 1 : undefined}
-          aria-valuetext={selected ? selected.kind.label + ", " + exactStart + " to " + exactEnd + ", " + exactDuration + ", " + status : undefined}
+          aria-valuetext={selected ? labelForSelection + ", " + from + " to " + to + ", " + reportedDuration + ", " + status : undefined}
           onKeyDown={inspectKey}
           onPointerMove={(event) => { if (event.pointerType === "mouse") inspectPointer(event); }}
           onPointerUp={inspectPointer}
@@ -153,7 +170,7 @@ export function ActivityTimeline({ spans, detail, agentTotal, countedTotal }: { 
           {chartRows.map((row) => (
             <div className="activity-timeline-row" key={row.id} data-activity={row.id} aria-hidden="true">
               {byRow.get(row.id)?.map((segment) => (
-                <i className="activity-timeline-interval" key={segment.key} data-selected={selected?.key === segment.key || undefined}
+                <i className="activity-timeline-interval" key={segment.key} data-selected={selected?.key === segment.key || undefined} data-segments={segment.members.length}
                   style={{ left: percent(segment.visibleStart), width: ((segment.visibleEnd - segment.visibleStart) / width * 100) + "%" }} />
               ))}
             </div>
@@ -168,15 +185,15 @@ export function ActivityTimeline({ spans, detail, agentTotal, countedTotal }: { 
       {selected ? (
         <div className="activity-timeline-reading" id={readingId}>
           <div className="activity-timeline-reading-head">
-            <span className="activity-timeline-segment-time">{exactStart}–{exactEnd}</span>
-            <strong>{selected.kind.label}</strong>
-            <span className="activity-timeline-status" data-counted={selected.kind.counted || undefined}>{exactDuration} · {status}</span>
-            {concurrent > 0 && <span className="activity-timeline-concurrent">Agent also ran for {segmentDuration({ start_h: 0, end_h: concurrent / 3600 })}</span>}
+            <span className="activity-timeline-segment-time">{from}–{to}</span>
+            <strong>{labelForSelection}</strong>
+            <span className="activity-timeline-status" data-counted={kind?.counted || undefined}>{reportedDuration} · {status}</span>
+            {concurrent > 0 && <span className="activity-timeline-concurrent">Agent also ran for {evidence ? segmentDuration({ start_h: 0, end_h: concurrent / 3600 }) : duration(concurrent)}</span>}
           </div>
-          <p className="ui-caption activity-timeline-reason">{selected.kind.description}</p>
-          <div className="activity-timeline-controls" aria-label="Browse activity segments" role="group">
-            <Button size="sm" variant="ghost" aria-label="Previous segment" disabled={selectedIndex === 0} onClick={() => selectIndex(selectedIndex - 1)}><Icon name="left" /></Button>
-            <Button size="sm" variant="ghost" aria-label="Next segment" disabled={selectedIndex === segments.length - 1} onClick={() => selectIndex(selectedIndex + 1)}><Icon name="right" /></Button>
+          <p className="ui-caption activity-timeline-reason">{reason}</p>
+          <div className="activity-timeline-controls" aria-label={evidence ? "Browse activity segments" : "Browse activity blocks"} role="group">
+            <Button size="sm" variant="ghost" aria-label={evidence ? "Previous segment" : "Previous block"} disabled={selectedIndex === 0} onClick={() => selectIndex(selectedIndex - 1)}><Icon name="left" /></Button>
+            <Button size="sm" variant="ghost" aria-label={evidence ? "Next segment" : "Next block"} disabled={selectedIndex === segments.length - 1} onClick={() => selectIndex(selectedIndex + 1)}><Icon name="right" /></Button>
           </div>
         </div>
       ) : <p className="activity-timeline-reading ui-caption">No timed activity reported in this view.</p>}
@@ -185,6 +202,7 @@ export function ActivityTimeline({ spans, detail, agentTotal, countedTotal }: { 
           <Icon name="right" /> {evidence ? "Hide tracking evidence" : "Show tracking evidence"}
         </button>
         <div id={evidenceId} hidden={!evidence} className="ui-caption activity-timeline-evidence-note">
+          Individual segments and exact times are shown here.{" "}
           {lanes.input === undefined ? "Input periods are not reported." : "Input is evidence, not extra credit."}{" "}
           {lanes.outside === undefined ? "Input outside counted work needs complete timed credit data." : "The outside lane shows observed input that did not count."}{" "}
           {evidenceOutside && "Switch to Full day to see evidence outside active hours."}
