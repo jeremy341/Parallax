@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Gate, Shell, navigateWithinApp } from "./Shell";
 import { isDemo, useLocation, useMe, type Load } from "./api";
 import { Button, buttonClass } from "./ui/Button";
-import { DataTable } from "./ui/DataTable";
+import { DataTable as BaseTable } from "./ui/DataTable";
 import { EmptyState } from "./ui/EmptyState";
 import { StatTile } from "./ui/StatTile";
 import { Widget } from "./ui/Widget";
@@ -80,8 +80,14 @@ export default function ReviewPage() {
       <Gate load={account}>{({ user, csrf }) => {
         const allowed = !isDemo(location) && (user.role === "reviewer" || user.role === "admin");
         if (!allowed) return <div className="ui-widget mx-auto mt-16 max-w-[480px] text-center"><EmptyState title="Nothing here" text="This page is only available to authorized staff." /></div>;
-        if (person) return github ? <GitHubReview key={person} person={person} filter={filter} /> : <PersonReview key={person} person={person} filter={filter} csrf={csrf} />;
-        return <ReviewQueue />;
+        return (
+          <div className="review-area">
+            <AuditNotice />
+            {person
+              ? github ? <GitHubReview key={person} person={person} filter={filter} /> : <PersonReview key={person} person={person} filter={filter} csrf={csrf} />
+              : <ReviewQueue />}
+          </div>
+        );
       }}</Gate>
     </Shell>
   );
@@ -105,12 +111,30 @@ function PageHeader({ title, children, back }: { title: string; children: ReactN
   </header>;
 }
 
+function AuditNotice() {
+  return (
+    <aside className="review-audit-notice" role="note" aria-label="Staff audit notice">
+      <span className="review-audit-mark" aria-hidden="true">!</span>
+      <div><strong>Staff access is audited.</strong><p>Views and changes on Review are recorded for accountability.</p></div>
+    </aside>
+  );
+}
+
 function TableHead({ labels }: { labels: string[] }) {
   return <thead><tr>{labels.map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>;
 }
 
-function StatusChip({ children }: { children: ReactNode }) {
-  return <span className="review-status">{children}</span>;
+function ReviewTable({ caption, dense, children }: { caption: string; dense?: boolean; children: ReactNode }) {
+  return (
+    <div className="review-table-region" role="region" aria-label={caption + ", scroll horizontally to see all columns"} tabIndex={0}>
+      <p className="review-table-hint" aria-hidden="true">Scroll horizontally to see all columns.</p>
+      <BaseTable caption={caption} dense={dense}>{children}</BaseTable>
+    </div>
+  );
+}
+
+function StatusChip({ children, context }: { children: ReactNode; context?: string }) {
+  return <span className="review-status">{context && <span className="sr-only">{context}: </span>}{children}</span>;
 }
 
 function PersonLink({ handle, name, href }: { handle: string; name?: string | null; href: string }) {
@@ -123,7 +147,7 @@ function ReviewQueue() {
   const load = useReview<ReviewHome>(endpoint + (query ? "?q=" + encodeURIComponent(query) : ""));
   function submit(event: FormEvent) { event.preventDefault(); setQuery(input.trim()); }
   return <div className="review-stack">
-    <PageHeader title="Review">Find an account and review how its time was counted. Staff views and actions are audited.</PageHeader>
+    <PageHeader title="Review">Find an account and review how its time was counted.</PageHeader>
     <Widget title="Find someone" meta="Search by username prefix, Slack ID, Hack Club Auth ID, or email.">
       <form onSubmit={submit} className="review-form" role="search" aria-label="Find someone">
         <label className="sr-only" htmlFor="review-search">Search accounts</label>
@@ -134,16 +158,16 @@ function ReviewQueue() {
     </Widget>
     <ReviewState load={load}>{data => <>
       {query && <Widget title="Search results">
-        {data.users.length ? <DataTable caption="Account search results">
+        {data.users.length ? <ReviewTable caption="Account search results">
           <TableHead labels={["Account", "Slack ID", "Trust", "Joined", "Role"]} />
-          <tbody>{data.users.map(p => <tr key={p.username}><td><PersonLink handle={p.username} name={p.display_name} href={reviewHref(p.username)} /></td><td className="font-mono">{p.slack_id || "—"}</td><td><StatusChip>{p.trust}</StatusChip></td><td>{p.created}</td><td><StatusChip>{p.role}</StatusChip></td></tr>)}</tbody>
-        </DataTable> : <EmptyState title="No accounts match" text="Try a shorter username prefix or an exact ID or email." />}
+          <tbody>{data.users.map(p => <tr key={p.username}><td><PersonLink handle={p.username} name={p.display_name} href={reviewHref(p.username)} /></td><td className="font-mono">{p.slack_id || "—"}</td><td><StatusChip context="Trust level">{p.trust}</StatusChip></td><td>{p.created}</td><td><StatusChip context="Role">{p.role}</StatusChip></td></tr>)}</tbody>
+        </ReviewTable> : <EmptyState title="No accounts match" text="Try a shorter username prefix or an exact ID or email." />}
       </Widget>}
       <Widget title={`Most focus time in the last ${data.days} days`} meta="Signals are context for reviewers, not changes to credit or trust.">
-        {data.top.length ? <DataTable caption="Accounts with the most focus time">
+        {data.top.length ? <ReviewTable caption="Accounts with the most focus time">
           <TableHead labels={["Account", "Counted work time", "Agent runtime", "Trust", "Signals"]} />
-          <tbody>{data.top.map(p => <tr key={p.username}><td><PersonLink handle={p.username} name={p.name} href={localReviewHref(p.username, p.href)} />{!p.public && <span className="ui-caption block">Private profile</span>}</td><td className="num">{p.focus}</td><td className="num">{p.agent}</td><td><StatusChip>{p.trust}</StatusChip></td><td className="num"><StatusChip>{p.signals || "None"}</StatusChip></td></tr>)}</tbody>
-        </DataTable> : <EmptyState title="No recent focus time" text="Search for someone to review a different date range." />}
+          <tbody>{data.top.map(p => <tr key={p.username}><td><PersonLink handle={p.username} name={p.name} href={localReviewHref(p.username, p.href)} />{!p.public && <span className="ui-caption block">Private profile</span>}</td><td className="num">{p.focus}</td><td className="num">{p.agent}</td><td><StatusChip context="Trust level">{p.trust}</StatusChip></td><td className="num"><StatusChip context="Signal count">{p.signals || "None"}</StatusChip></td></tr>)}</tbody>
+        </ReviewTable> : <EmptyState title="No recent focus time" text="Search for someone to review a different date range." />}
       </Widget>
     </>}</ReviewState>
   </div>;
@@ -253,7 +277,7 @@ function SignalList({ p }: { p: ReviewPerson }) {
   return <div id="signals"><Widget title="Signals" meta="Patterns across all projects. Signals do not change credit or trust.">
     {p.signals.length ? <ul className="review-divided">
       {p.signals.map(s => <li key={s.id} className="grid gap-2 py-3" id={"sig-" + s.id}>
-        <h3 className="ui-label">{s.title} <StatusChip>{s.level}</StatusChip></h3>
+        <h3 className="ui-label">{s.title} <StatusChip context="Signal level">{s.level}</StatusChip></h3>
         <p className={caption}>{s.explanation}</p>
         <ul className="grid gap-1 text-sm">{s.evidence.map((e, i) => <li key={i}>{e.day && <><a href={"#d-" + e.day} className={linkStyle}>{e.day}</a>{" · "}</>}{e.text}</li>)}
           {s.more > 0 && <li className={caption}>{s.more} more</li>}
@@ -293,15 +317,15 @@ function Timeline({ p }: { p: ReviewPerson }) {
       {p.days.map(d => d.rows.length || d.agents.length ?
         <details id={d.id} key={d.id}>
           <summary className="review-day cursor-pointer rounded-lg hover:bg-card-2"><DayHead d={d} /></summary>
-          {d.rows.length > 0 && <DataTable dense caption={`Credited spans for ${d.label}`}>
+          {d.rows.length > 0 && <ReviewTable dense caption={`Credited spans for ${d.label}`}>
             <TableHead labels={["Start", "End", "Length", "Kind", "Project", "Rule", "Device"]} />
             <tbody>{d.rows.map((r, i) => <tr key={i}><td>{r.start}</td><td>{r.end}</td><td>{r.length}</td><td>{r.class}</td><td>{r.project}{!r.counted && " (not counted)"}</td><td><code>{r.rule}</code></td><td>{r.device}</td></tr>)}</tbody>
-          </DataTable>}
+          </ReviewTable>}
           {d.more > 0 && <p className={caption + " my-2"}>{d.more} more spans aren't listed.</p>}
-          {d.agents.length > 0 && <div className="py-3"><h3 className="ui-label mb-1">Agents ran</h3><DataTable dense caption={`Agent runs for ${d.label}`}>
+          {d.agents.length > 0 && <div className="py-3"><h3 className="ui-label mb-1">Agents ran</h3><ReviewTable dense caption={`Agent runs for ${d.label}`}>
             <TableHead labels={["Start", "End", "Length", "Project", "Device"]} />
             <tbody>{d.agents.map((r, i) => <tr key={i}><td>{r.start}</td><td>{r.end}</td><td>{r.length}</td><td>{r.project}</td><td>{r.device}</td></tr>)}</tbody>
-          </DataTable></div>}
+          </ReviewTable></div>}
         </details> : <div id={d.id} key={d.id} className="review-day"><DayHead d={d} /></div>)}
     </div>
     <p className={caption + " mt-3"}>Strips show focus by kind, credited time not counted here, agent runs in cyan, and commits as vertical marks. A shaded region falls outside the selected window.</p>
@@ -340,7 +364,7 @@ function Commits({ p }: { p: ReviewPerson }) {
 
 function Devices({ p }: { p: ReviewPerson }) {
   return <div id="devices"><Widget title="Devices" meta={`Times use ${p.timezone}. Some devices cannot report focus or keyboard and mouse input.`}>
-    {p.devices.length ? <DataTable caption="Review devices">
+    {p.devices.length ? <ReviewTable caption="Review devices">
       <TableHead labels={["Device", "Focus / input", "Events", "Last seen"]} />
       <tbody>{p.devices.map((d, i) => <tr key={i}>
         <td><span className="ui-label">{d.name}</span><span className="ui-caption block">{d.os} · {d.version ? "v" + d.version : "Version unknown"}</span></td>
@@ -348,7 +372,7 @@ function Devices({ p }: { p: ReviewPerson }) {
         <td>{d.events.toLocaleString()}<span className="ui-caption block">{d.events > 0 ? d.first + " to " + d.last : "No events yet"}</span></td>
         <td>{d.revoked ? "Disconnected " + d.revoked : d.seen}</td>
       </tr>)}</tbody>
-    </DataTable> : <EmptyState title="No devices on this account" />}
+    </ReviewTable> : <EmptyState title="No devices on this account" />}
   </Widget></div>;
 }
 
@@ -397,8 +421,15 @@ function ReviewActions({ p, path, csrf, refresh }: { p: ReviewPerson; path: stri
           <Button variant="primary" type="submit" disabled={pending !== null}>{pending === "trust" ? "Saving…" : "Update trust"}</Button>
         </form>}
       <Status form="trust" />
-      {p.trust_history.length ? <ul className="review-divided mt-3">{p.trust_history.map((h, i) =>
-        <li key={i} className="py-3"><p className={caption}>{h.actor} · {h.at} UTC</p><p>{h.from} to {h.to} · {h.reason}</p></li>)}</ul> :
+      {p.trust_history.length ? <ol className="review-trust-history mt-3" aria-label="Trust history">{p.trust_history.map((h, i) =>
+        <li key={i}>
+          <span className="review-trust-marker" aria-hidden="true" />
+          <div className="review-trust-entry">
+            <p className="review-trust-change"><span className="sr-only">Trust changed from </span><strong>{h.from}</strong><span aria-hidden="true"> → </span><span className="sr-only"> to </span><strong>{h.to}</strong></p>
+            <p className={caption}><strong>{h.actor}</strong> · <time>{h.at} UTC</time></p>
+            <p className="review-trust-reason">Reason: {h.reason}</p>
+          </div>
+        </li>)}</ol> :
         <p className={caption + " mt-3"}>No trust changes yet.</p>}
     </Widget></div>
     <div id="notes"><Widget title="Notes" meta="Only reviewers and admins can read notes. Notes can't be edited or deleted.">
@@ -432,15 +463,15 @@ function GitHubReview({ person, filter }: { person: string; filter: string }) {
       {p.repos.map(r => <Widget title={r.name} key={r.name} actions={<External href={r.url}>Open repository</External>}>
         {r.error ? <EmptyState title="Couldn't read this repository" text={r.error} /> : <>
           <p className={caption + " mb-3"}>{r.matched} matched · {r.differ} different size · {r.missing} not found on GitHub</p>
-          {r.rows.length ? <DataTable caption="Commits seen by Parallax">
+          {r.rows.length ? <ReviewTable caption="Commits seen by Parallax">
             <TableHead labels={["Commit", "When", "Project", "Result", "Parallax", "GitHub"]} />
             <tbody>{r.rows.map((c, i) => <tr key={i}><td><External href={c.url}><code>{c.short}</code></External></td><td>{c.when}</td><td>{c.project}</td><td>{c.label}</td><td><Diff add={c.added} remove={c.removed} /></td><td>{c.github ? <Diff add={c.github[0]} remove={c.github[1]} /> : "—"}</td></tr>)}</tbody>
-          </DataTable> : <EmptyState title="No device commits in this window" />}
+          </ReviewTable> : <EmptyState title="No device commits in this window" />}
           <h3 className="ui-label mt-5 mb-2">On GitHub but not seen by Parallax</h3>
-          {r.unseen.length ? <DataTable caption="Extra GitHub commits">
+          {r.unseen.length ? <ReviewTable caption="Extra GitHub commits">
             <TableHead labels={["Commit", "Git date", "Committer", "Changed lines"]} />
             <tbody>{r.unseen.map((c, i) => <tr key={i}><td><External href={c.url}><code>{c.short}</code></External></td><td>{c.date}</td><td>{c.who || "—"}</td><td><Diff add={c.added} remove={c.removed} /></td></tr>)}</tbody>
-          </DataTable> : <EmptyState title="No extra default-branch commits in this window" />}
+          </ReviewTable> : <EmptyState title="No extra default-branch commits in this window" />}
           <p className={caption + " mt-3"}>Git dates are set by committers and can fall outside the time work was actually done.{r.history_more && ` Only the newest ${p.max_history} commits were checked.`}</p>
         </>}
       </Widget>)}
