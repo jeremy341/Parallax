@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{bail, Context, Result};
 use parallax_core::{paths, update};
@@ -27,6 +27,8 @@ pub fn spawn(dir: PathBuf, status: Shared, requests: Receiver<()>) {
         return;
     };
     let _ = thread::Builder::new().name("updater".into()).spawn(move || {
+        let started = Instant::now();
+        let mut trial_checked = false;
         // Clear leftover staging, but keep trial/rollback state until the update has proven stable.
         if let Ok(Some(_lock)) = update::lock(&dir) {
             let _ = std::fs::remove_dir_all(update::staging_dir(&install_dir));
@@ -49,6 +51,14 @@ pub fn spawn(dir: PathBuf, status: Shared, requests: Receiver<()>) {
                 }
             };
             let required = signaled || status.read().map_or(false, |s| s.update_required);
+            if !trial_checked && started.elapsed() >= FIRST {
+                if let Ok(Some(_lock)) = update::lock(&dir) {
+                    match update::confirm_trial(&install_dir, env!("CARGO_PKG_VERSION")) {
+                        Ok(_) => trial_checked = true,
+                        Err(e) => diag!("parallaxd: could not finalize update trial: {e}"),
+                    }
+                }
+            }
             match check(&dir, &install_dir, target, &status, required) {
                 Ok(Some(version)) => restart(&dir, &install_dir, target, &format!("updated to {version}")),
                 Ok(None) => failures = 0,

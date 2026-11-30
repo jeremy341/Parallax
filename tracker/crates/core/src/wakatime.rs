@@ -926,6 +926,8 @@ mod tests {
         take(&data, &moved).unwrap();
         assert_eq!(fs::read_to_string(&cfg).unwrap(), hackatime, "the config it took before is given back first");
         assert_eq!(state(&data).unwrap().config, moved);
+        // The replacement is now the editor's canonical config. Home's guard restores the environment.
+        std::env::set_var("WAKATIME_HOME", moved.parent().unwrap());
         assert_eq!(release(&data).unwrap(), Released::Restored(moved.clone()));
         assert!(!moved.exists());
     }
