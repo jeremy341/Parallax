@@ -27,6 +27,8 @@ pub struct Config {
     pub github_token: Option<String>,
     pub github_api: String,
     pub self_delete: bool,
+    pub min_agent_version: Option<String>,
+    pub latest_agent_version: String,
 }
 
 impl Config {
@@ -117,6 +119,20 @@ impl Config {
             Some("1") => true,
             Some(other) => bail!("PARALLAX_SELF_DELETE must be 0 or 1, not {other:?}"),
         };
+        let latest_agent_version = var("PARALLAX_LATEST_AGENT_VERSION").unwrap_or_else(|| env!("CARGO_PKG_VERSION").into());
+        let latest = parallax_core::update::release_version(&latest_agent_version)
+            .context("PARALLAX_LATEST_AGENT_VERSION must be a valid semver release")?;
+        let min_agent_version = match var("PARALLAX_MIN_AGENT_VERSION") {
+            Some(version) => {
+                let minimum = parallax_core::update::release_version(&version)
+                    .context("PARALLAX_MIN_AGENT_VERSION must be a valid semver release")?;
+                if minimum > latest {
+                    bail!("PARALLAX_MIN_AGENT_VERSION must not be newer than PARALLAX_LATEST_AGENT_VERSION ({latest})");
+                }
+                Some(minimum.to_string())
+            }
+            None => None,
+        };
         Ok(Config {
             database_url,
             public_url,
@@ -133,6 +149,8 @@ impl Config {
             github_token,
             github_api,
             self_delete,
+            min_agent_version,
+            latest_agent_version: latest.to_string(),
         })
     }
 
@@ -288,6 +306,29 @@ mod tests {
         assert!(cfg(&[db, mock, ("PARALLAX_FIREFOX_EXTENSION_URL", "http://addons.mozilla.org/x")]).is_err());
         assert!(cfg(&[db, mock, ("PARALLAX_FIREFOX_EXTENSION_URL", "javascript:alert(1)")]).is_err());
         assert!(cfg(&[db, mock, ("PARALLAX_CHROME_EXTENSION_URL", "https://user:pw@example.com/")]).is_err());
+    }
+
+    #[test]
+    fn agent_versions_are_semver_validated_and_default_to_the_workspace_release() {
+        let db = ("DATABASE_URL", "postgres://x@localhost/x");
+        let mock = ("PARALLAX_AUTH", "mock");
+        let c = cfg(&[db, mock]).unwrap();
+        assert_eq!(c.min_agent_version, None);
+        assert_eq!(c.latest_agent_version, env!("CARGO_PKG_VERSION"));
+
+        let c = cfg(&[
+            db,
+            mock,
+            ("PARALLAX_MIN_AGENT_VERSION", "0.1.19"),
+            ("PARALLAX_LATEST_AGENT_VERSION", "0.1.20"),
+        ])
+        .unwrap();
+        assert_eq!(c.min_agent_version.as_deref(), Some("0.1.19"));
+        assert_eq!(c.latest_agent_version, "0.1.20");
+        assert!(cfg(&[db, mock, ("PARALLAX_MIN_AGENT_VERSION", "v0.1.19")]).is_err());
+        assert!(cfg(&[db, mock, ("PARALLAX_MIN_AGENT_VERSION", "0.1")]).is_err());
+        assert!(cfg(&[db, mock, ("PARALLAX_LATEST_AGENT_VERSION", "not-semver")]).is_err());
+        assert!(cfg(&[db, mock, ("PARALLAX_MIN_AGENT_VERSION", "0.1.21")]).is_err());
     }
 
     #[test]

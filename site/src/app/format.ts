@@ -35,6 +35,8 @@ export const COLOURS = { you: "var(--magenta)", agent: "var(--cyan)", counted: "
     particular stretch was counted: the server sends no per-stretch evidence. */
 const kind = (label: string, note: string) => ({ label, note, color: COLOURS.counted });
 export const CLASSES: Record<ClassId, { label: string; color: string; note: string }> = {
+  interaction: kind("Observed interaction", "Observed keyboard or pointer input in an agent window or another foreground surface linked to the project."),
+  docs: kind("Documentation", "Observed interaction in a recognized documentation window."),
   typing: kind("Writing prompts", "Estimated from the prompt's word count at an assumed 35 words a minute, limited by your input."),
   reading: kind("Reading replies", "Estimated for what the agent showed you, at an assumed 230 words a minute, while input continued."),
   editing: kind("Editing", "There was evidence that you edited files yourself."),

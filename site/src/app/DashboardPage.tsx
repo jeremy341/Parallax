@@ -5,6 +5,9 @@ import { isInsight } from "./dashboard-navigation";
 import { Gate, Shell } from "./Shell";
 import { here, useDashboard, useLocation } from "./api";
 import DayView from "./DayView";
+import { duration } from "./format";
+import { usualDay } from "./analytics";
+import { usualDayFromDays } from "./today/usual-day";
 import HabitsView from "./HabitsView";
 import ProjectsView from "./ProjectsView";
 import PromptsView from "./PromptsView";
@@ -26,7 +29,7 @@ function DashboardView({ data }: { data: Dashboard }) {
   if (view !== "today" && view !== "computers") {
     const [title, Page] = PAGES[view];
     return (
-      <div className="grid min-w-0 gap-3">
+      <div className="grid min-w-0 gap-5">
         {isInsight(view) && <InsightsNavigation current={view} location={location} />}
         <AnalyticsFrame key={view} title={title} data={data}>
           {(props) => <Page {...props} />}
@@ -36,19 +39,32 @@ function DashboardView({ data }: { data: Dashboard }) {
   }
   const streak = data.streak_days;
   const connection = new URLSearchParams(window.location.search);
+  const history = data.history;
+  const usual = history === undefined ? usualDayFromDays(data.days, data.today.date) : usualDay(history, data.today.date);
+  const usualMinutes = usual && usual.weeks > 0 ? Math.floor(usual.average_s / 60) : 0;
+  const difference = Math.floor(data.today.counted_s / 60) - usualMinutes;
   return (
-    <div className="grid min-w-0 gap-3">
+    <div className="grid min-w-0 gap-5">
       {connection.get("connected") === "1" && (
         <p role="status" className="rounded-(--r-card) bg-coal px-4 py-3 text-sm text-dim">
           This computer is connected{connection.get("hackatime") === "1" ? " and Hackatime is set up" : ""}. Parallax tracks in the background.
         </p>
       )}
-      <div>
-        <h1 className="ui-page-title">Work time today</h1>
-        <p className="mt-1 text-dim">
-          What counted toward your time, and how long your agent ran.{streak > 0 && ` ${streak} ${streak === 1 ? "day" : "days"} in a row with counted time.`}
-        </p>
-      </div>
+      <header className="today-page-heading">
+        <div className="min-w-0">
+          <p className="today-page-kicker">Today</p>
+          <h1 className="ui-page-title today-page-title">{duration(data.today.counted_s)} counted today</h1>
+          <p className="mt-1 text-dim">Your counted work time and agent runtime, shown separately.</p>
+        </div>
+        <div className="today-page-highlights" aria-label="Today at a glance">
+          {streak > 0 && <span className="today-highlight today-highlight-streak"><span aria-hidden="true">↗</span>{streak} {streak === 1 ? "day" : "days"} in a row</span>}
+          {usual.weeks > 0 && (
+            <span className="today-highlight">
+              {difference === 0 ? "About your usual day so far" : `${duration(Math.abs(difference) * 60)} ${difference > 0 ? "more" : "less"} than usual so far`}
+            </span>
+          )}
+        </div>
+      </header>
       <DayView data={data} />
       <p className="ui-caption !text-subtle">
         Counted work time includes manual editor activity, observed input, and separately labeled estimates for short work pauses or quiet reading. Agent runtime and unsupported gaps are not added.{" "}

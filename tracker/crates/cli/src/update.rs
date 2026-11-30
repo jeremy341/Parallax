@@ -24,10 +24,18 @@ pub fn update(args: &[String]) -> Result<()> {
         .map(|v| v.to_string())
         .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
     let data = paths::data_dir();
+    let update_required = check_only.then(crate::daemon::update_required_notice).flatten();
+    if let Some(notice) = &update_required {
+        println!("{notice}");
+    }
     let client = release::Client::new(&release::server_for(&data))?;
     let latest = client.latest().with_context(|| format!("could not check {} for updates", client.server()))?;
     let Some(version) = latest.newer_than(&installed)?.map(|v| v.to_string()) else {
-        println!("Parallax {installed} is up to date.");
+        if update_required.is_some() {
+            println!("No newer signed release is available from this server; the update requirement remains active.");
+        } else {
+            println!("Parallax {installed} is up to date.");
+        }
         return Ok(());
     };
     if check_only {

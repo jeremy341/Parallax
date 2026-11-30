@@ -73,6 +73,8 @@ export interface Device {
   name: string;
   os: string; // as the tracker sends it, e.g. "windows"
   version: string; // "" when unknown
+  needs_update?: boolean; // true when below the server's configured agent minimum
+  min_version?: string | null; // null when the server has no minimum
   online: boolean; // seen in the last 10 minutes
   last_seen_s_ago: number | null; // null: never seen
   events: number;
@@ -98,7 +100,7 @@ export interface Entry {
 
 /** GET /api/app/dashboard */
 export interface Dashboard {
-  history?: Entry[]; // up to a year. Not sent by the server yet: missing means "not reported"
+  history?: Entry[]; // up to 365 local days; optional for older servers
   generated_at: number; // unix seconds
   today: DayTotal;
   week: { counted_s: number; agent_s: number }; // the last 7 days including today

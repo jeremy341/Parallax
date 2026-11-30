@@ -60,7 +60,9 @@ pub fn menu_model(s: &Status, now: f64) -> Vec<Item> {
 }
 
 pub fn tooltip(s: &Status) -> String {
-    if s.tracking_off {
+    if s.update_required {
+        "Parallax: Update required".into()
+    } else if s.tracking_off {
         "Parallax: tracking off".into()
     } else {
         format!("Parallax: {} today", duration(s.today_secs))
@@ -109,6 +111,9 @@ fn model_in<Tz: TimeZone>(s: &Status, now: f64, tz: &Tz) -> Vec<Item> {
 }
 
 fn status_line<Tz: TimeZone>(s: &Status, now: f64, tz: &Tz) -> String {
+    if s.update_required {
+        return "Update required".into();
+    }
     if s.tracking_off {
         return "Tracking off".into();
     }
@@ -236,6 +241,13 @@ mod tests {
         assert!(has(&items, Action::SignIn));
         let failed = Status { signin: Signin::Failed { reason: "code expired".into() }, ..s };
         assert_eq!(labels(&model(&failed))[1], "Can't sign in: code expired");
+    }
+
+    #[test]
+    fn required_agent_update_has_its_own_tray_state() {
+        let s = Status { update_required: true, upload_error: Some("other failure".into()), ..signed_in() };
+        assert_eq!(labels(&model(&s))[1], "Update required");
+        assert_eq!(tooltip(&s), "Parallax: Update required");
     }
 
     #[test]

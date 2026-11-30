@@ -90,6 +90,11 @@ fn daemon_line(status: &Value) -> String {
         Some(s) => parts.push(format!("browser extension seen {s}s ago")),
         None => parts.push("browser extension not seen".into()),
     }
+    if status["update_required"].as_bool() == Some(true) {
+        let minimum = status["update_min_version"].as_str().unwrap_or("unknown");
+        let latest = status["update_latest_version"].as_str().unwrap_or("unknown");
+        parts.push(format!("Update required (server minimum {minimum}, latest {latest}); when automatic updates are enabled, parallaxd installs a signed release and resumes queued uploads after restart"));
+    }
     if let Some(e) = text("upload_error") {
         parts.push(format!("upload error: {e}"));
     }
@@ -244,6 +249,15 @@ mod tests {
             "running 1.2.3, focus hyprland, idle ext-idle-notify, today 1h 23m, browser extension seen 4s ago, update: installing 1.3.0"
         );
         assert_eq!(daemon_line(&serde_json::json!({})), "running ?, browser extension not seen");
+    }
+
+    #[test]
+    fn required_update_is_explicit_in_doctor_status() {
+        let status = serde_json::json!({
+            "version": "0.1.17", "extension_seen_secs_ago": 3,
+            "update_required": true, "update_min_version": "0.1.18", "update_latest_version": "0.1.20"
+        });
+        assert_eq!(daemon_line(&status), "running 0.1.17, browser extension seen 3s ago, Update required (server minimum 0.1.18, latest 0.1.20); when automatic updates are enabled, parallaxd installs a signed release and resumes queued uploads after restart");
     }
 
     #[test]

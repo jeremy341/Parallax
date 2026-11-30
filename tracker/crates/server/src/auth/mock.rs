@@ -63,6 +63,10 @@ fn provider(st: &St) -> Res<&Provider> {
     st.mock.as_ref().ok_or_else(|| err(StatusCode::NOT_FOUND, "not found"))
 }
 
+fn mock_subject(seed: &str) -> String {
+    format!("ident!mock{}", hash(seed))
+}
+
 pub async fn discovery(State(st): State<St>) -> Json<Value> {
     let i = &st.config.issuer;
     Json(json!({
@@ -210,7 +214,7 @@ pub async fn approve(State(st): State<St>, Form(f): Form<ApproveForm>) -> Res<Re
         _ => "needs_submission",
     };
     let seed = if email.is_empty() { name.to_lowercase() } else { email.clone() };
-    let sub = format!("ident!mock{}", &hash(&seed)[..10]);
+    let sub = mock_subject(&seed);
     let (given, family) = name.split_once(' ').unwrap_or((name.as_str(), ""));
     let scopes: Vec<&str> = f.q.scope.split(' ').collect();
     let mut claims = json!({ "sub": sub });
@@ -311,6 +315,22 @@ pub async fn token(State(st): State<St>, h: HeaderMap, Form(f): Form<TokenForm>)
         "scope": "openid profile email slack_id verification_status",
     }))
     .into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mock_subject;
+
+    #[test]
+    fn mock_identity_uses_the_full_digest() {
+        let prefix = "ident!mock";
+        for seed in ["ada@example.test", "bea@example.test"] {
+            let subject = mock_subject(seed);
+            assert!(subject.starts_with(prefix));
+            assert_eq!(subject.len() - prefix.len(), 64);
+        }
+        assert_ne!(mock_subject("ada@example.test"), mock_subject("bea@example.test"));
+    }
 }
 
 pub async fn userinfo(State(st): State<St>, h: HeaderMap) -> Res<Response> {
