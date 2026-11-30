@@ -69,8 +69,7 @@ fn handle() -> Option<()> {
         }
         "Stop" => {
             disarm(&session);
-            let content = crate::hook_io::read_transcript(str_of("transcript_path")?)?;
-            let t = last_turn(&content);
+            let t = crate::hook_io::read_reply_stats(str_of("transcript_path")?)?;
             Kind::ReplyDone {
                 session,
                 reply_words: t.reply_words,
