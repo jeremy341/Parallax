@@ -32,7 +32,7 @@ fn automatic_worker_check_installs_without_interactive_input() {
     std::fs::create_dir_all(&data_dir).unwrap();
 
     let status = super::status::shared();
-    let installed = super::check(&data_dir, &install_dir, "windows-x86_64", &status).unwrap();
+    let installed = super::check(&data_dir, &install_dir, "windows-x86_64", &status, false).unwrap();
     assert_eq!(installed.as_deref(), Some("9.9.2"));
     assert_eq!(
         update::installed_version(&install_dir.join("parallaxd.exe"))
