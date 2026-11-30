@@ -1,10 +1,24 @@
-import { sendTab } from './api.js';
+import { fetchStatus, sendTab } from './api.js';
 import { detectBrowser } from './browser.js';
 import { classify } from './classify.js';
+import { updateToolbarBadge } from './update.js';
 
 const ext = globalThis.browser ?? globalThis.chrome;
 const REPORT_ALARM = 'report';
 const CONTEXT_KEY = 'optionalBrowserContext';
+const BADGE_CHECK_INTERVAL_MS = 60_000;
+let lastBadgeCheck = 0;
+
+async function refreshUpdateBadge() {
+  const action = ext.action ?? ext.browserAction;
+  if (!action?.setBadgeText || Date.now() - lastBadgeCheck < BADGE_CHECK_INTERVAL_MS) return;
+  lastBadgeCheck = Date.now();
+  try {
+    await updateToolbarBadge(action, await fetchStatus());
+  } catch {
+    // Keep the last known badge if the local agent is unavailable.
+  }
+}
 
 async function contextEnabled() {
   const saved = await ext.storage.local.get(CONTEXT_KEY);
@@ -43,6 +57,7 @@ async function report() {
       } catch {
         // The app is not running or the tab went away. The next event retries.
       }
+      await refreshUpdateBadge();
     } while (queued);
   } finally {
     running = false;

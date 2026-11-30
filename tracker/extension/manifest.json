@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Parallax",
-  "version": "0.1.0",
+  "version": "0.1.20",
   "description": "Tells Parallax when you test your app on localhost, so it counts as focus time. Page addresses never leave your browser.",
   "icons": {
     "16": "icons/icon-16.png",
