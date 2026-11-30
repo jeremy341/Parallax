@@ -302,6 +302,8 @@ pub async fn profile(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, outp
         credit::rebuild_all(&tx, s.user.id, tz).await?;
     }
     tx.commit().await?;
+    drop(c);
+    st.boards.invalidate().await;
     live::publish(&st, s.user.id);
     Ok(output.done("profile", ""))
 }
@@ -547,6 +549,7 @@ pub async fn delete(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form(
         return show(&st, &ctx, &s, StatusCode::BAD_REQUEST, None, Some(msg), None).await;
     }
     accounts::delete(&st.pool, s.user.id).await?;
+    st.boards.invalidate().await;
     st.live.revoke_user(s.user.id);
     let page = super::Message {
         base: Base::new(&st, &Ctx { nonce: ctx.nonce.clone(), session: None, workspace_frame: false }, "Account deleted · Parallax"),
