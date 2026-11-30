@@ -275,7 +275,7 @@ function ReviewFilter({ p }: { p: ReviewPerson }) {
 
 function SignalList({ p }: { p: ReviewPerson }) {
   return <div id="signals"><Widget title="Signals" meta="Patterns across all projects. Signals do not change credit or trust.">
-    {p.signals.length ? <ul className="review-divided">
+    {p.signals.length ? <ul className="review-divided review-signal-list">
       {p.signals.map(s => <li key={s.id} className="grid gap-2 py-3" id={"sig-" + s.id}>
         <h3 className="ui-label">{s.title} <StatusChip context="Signal level">{s.level}</StatusChip></h3>
         <p className={caption}>{s.explanation}</p>

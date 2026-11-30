@@ -91,7 +91,7 @@ function readPrograms(root: Element): AdminProgram[] {
     const heading = card.querySelector("h3");
     const slug = text(heading?.querySelector("code") ?? null);
     const name = heading?.firstChild?.textContent?.trim() || text(heading).replace(slug, "").trim();
-    const createdAt = text(card.querySelector("p.small"));
+    const createdAt = text(card.querySelector("p.small")).replace(/^Created\s+/, "").replace(/\s+UTC$/, "");
     const keys = Array.from(card.querySelectorAll("table tbody tr")).map((row) => {
       const cells = Array.from(row.querySelectorAll(":scope > td"));
       const action = text(cells[4] ?? null);
