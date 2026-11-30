@@ -162,7 +162,7 @@ async fn stats_have_hackatimes_shape() {
 }
 
 #[tokio::test]
-async fn identifiers_resolve_in_hackatimes_order() {
+async fn identifiers_resolve_only_by_username_or_numeric_id() {
     let app = TestApp::new().await;
     for (id, name, slack, hca) in [
         (101, "alpha", Some("202"), "sub-alpha"),
@@ -182,11 +182,11 @@ async fn identifiers_resolve_in_hackatimes_order() {
             (r.status, r.json()["data"]["user_id"].as_str().map(String::from))
         }
     };
-    assert_eq!(who("202").await.1.as_deref(), Some("202"), "a numeric id beats a Slack id that looks the same");
-    assert_eq!(who("U202").await.1.as_deref(), Some("202"), "Slack id");
-    assert_eq!(who("dup").await.1.as_deref(), Some("505"), "Slack id beats Hack Club Auth subject");
-    assert_eq!(who("delta").await.1.as_deref(), Some("303"), "Hack Club Auth subject beats username");
-    assert_eq!(who("sub-delta").await.1.as_deref(), Some("404"));
+    assert_eq!(who("202").await.1.as_deref(), Some("202"), "numeric ids resolve");
+    assert_eq!(who("U202").await, (StatusCode::NOT_FOUND, None), "Slack ids do not resolve");
+    assert_eq!(who("dup").await, (StatusCode::NOT_FOUND, None), "Slack and HCA subjects do not resolve");
+    assert_eq!(who("delta").await.1.as_deref(), Some("404"), "a username wins over an equal HCA subject");
+    assert_eq!(who("sub-delta").await, (StatusCode::NOT_FOUND, None), "HCA subjects do not resolve");
     assert_eq!(who("ALPHA").await.1.as_deref(), Some("101"), "usernames match case-insensitively");
     assert_eq!(who("epsilon").await.1.as_deref(), Some("505"));
     let missing = get(&app, "/api/v1/users/nobody/stats", None).await;
@@ -303,7 +303,7 @@ async fn filters_and_flags() {
 }
 
 #[tokio::test]
-async fn private_users_need_a_key_and_hidden_projects_stay_hidden() {
+async fn private_users_need_a_key_and_hidden_project_time_is_kept_private() {
     let app = TestApp::new().await;
     let ada = user(&app, "ada").await;
     let bob = user(&app, "bob").await;
@@ -315,11 +315,11 @@ async fn private_users_need_a_key_and_hidden_projects_stay_hidden() {
     let url = format!("/api/v1/users/ada/stats?{WINDOW}&total_seconds=true");
 
     let anon = get(&app, &url, None).await;
-    assert_eq!((anon.status, anon.json()), (StatusCode::FORBIDDEN, json!({ "error": "user has disabled public stats" })));
+    assert_eq!((anon.status, anon.json()), (StatusCode::NOT_FOUND, json!({ "error": "User not found" })));
     for path in ["projects", "projects/details", "heartbeats/spans", "project/open"] {
-        assert_eq!(get(&app, &format!("/api/v1/users/ada/{path}"), None).await.status, StatusCode::FORBIDDEN, "{path}");
+        assert_eq!(get(&app, &format!("/api/v1/users/ada/{path}"), None).await.status, StatusCode::NOT_FOUND, "{path}");
     }
-    assert_eq!(get(&app, "/api/v1/users/ada/trust_factor", None).await.status, StatusCode::OK, "trust_factor is open to everyone");
+    assert_eq!(get(&app, "/api/v1/users/ada/trust_factor", None).await.status, StatusCode::NOT_FOUND);
 
     let own = accounts::new_editor_key(&app.st, ada).await.unwrap();
     let theirs = accounts::new_editor_key(&app.st, bob).await.unwrap();
@@ -334,12 +334,34 @@ async fn private_users_need_a_key_and_hidden_projects_stay_hidden() {
     assert_eq!(get(&app, &url, Some("not-a-key")).await.status, StatusCode::FORBIDDEN);
 
     app.exec("UPDATE users SET is_public = true WHERE username = 'ada'").await;
-    assert_eq!(total(&get(&app, &url, None).await), 600, "anonymous readers do not see hidden projects");
+    assert_eq!(total(&get(&app, &url, None).await), 900, "hidden-project seconds remain in public totals");
     assert_eq!(total(&get(&app, &url, Some(&own)).await), 900);
     let proj = get(&app, "/api/v1/users/ada/projects/details?start=2026-06-01&end=2026-06-03", None).await.json();
     assert_eq!(proj["projects"].as_array().unwrap().len(), 1);
     assert_eq!(get(&app, "/api/v1/users/ada/project/secret?start=2026-06-01&end=2026-06-03", None).await.status, StatusCode::NOT_FOUND);
-    assert!(!get(&app, &format!("/api/v1/users/ada/stats?{WINDOW}&features=projects"), None).await.body.contains("secret"));
+    let public_projects = get(&app, &format!("/api/v1/users/ada/stats?{WINDOW}&features=projects"), None).await;
+    assert!(!public_projects.body.contains("secret"));
+    assert_eq!(public_projects.json()["data"]["projects"][0]["name"], "Private projects");
+    assert_eq!(public_projects.json()["data"]["projects"][0]["total_seconds"], 300);
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn private_and_missing_accounts_have_identical_public_read_responses() {
+    let app = TestApp::new().await;
+    user(&app, "ada").await;
+    app.exec("UPDATE users SET is_public = false WHERE username = 'ada'").await;
+    for (private, missing) in [
+        ("/api/v1/users/ada/stats?features=", "/api/v1/users/nobody/stats?features="),
+        ("/api/v1/users/ada/heartbeats/spans", "/api/v1/users/nobody/heartbeats/spans"),
+        ("/api/v1/users/ada/trust_factor", "/api/v1/users/nobody/trust_factor"),
+        ("/api/v1/users/ada/spans", "/api/v1/users/nobody/spans"),
+    ] {
+        let hidden = get(&app, private, None).await;
+        let absent = get(&app, missing, None).await;
+        assert_eq!((hidden.status, hidden.body), (absent.status, absent.body), "{private} vs {missing}");
+        assert_eq!(hidden.status, StatusCode::NOT_FOUND);
+    }
     app.finish().await;
 }
 
@@ -357,13 +379,13 @@ async fn program_keys_read_public_data_but_do_not_expand_user_scope() {
     let url = format!("/api/v1/users/ada/stats?{WINDOW}&total_seconds=true");
 
     let private = get(&app, &url, Some(&key)).await;
-    assert_eq!(private.status, StatusCode::FORBIDDEN, "a program key alone is not a participant grant");
+    assert_eq!(private.status, StatusCode::NOT_FOUND, "a program key alone is not a participant grant");
     let basic = base64::engine::general_purpose::STANDARD.encode(&key);
     let r = app.send(Request::builder().uri(&url).header(header::AUTHORIZATION, format!("Basic {basic}")).body(Body::empty()).unwrap()).await;
-    assert_eq!(r.status, StatusCode::FORBIDDEN);
-    assert_eq!(get(&app, &format!("{url}&api_key={key}"), None).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    assert_eq!(get(&app, &format!("{url}&api_key={key}"), None).await.status, StatusCode::NOT_FOUND);
     for path in ["projects", "projects/details?start=2026-06-01&end=2026-06-03", "heartbeats/spans", "project/secret?start=2026-06-01&end=2026-06-03"] {
-        assert_eq!(get(&app, &format!("/api/v1/users/ada/{path}"), Some(&key)).await.status, StatusCode::FORBIDDEN, "{path}");
+        assert_eq!(get(&app, &format!("/api/v1/users/ada/{path}"), Some(&key)).await.status, StatusCode::NOT_FOUND, "{path}");
     }
     let my = get(&app, "/api/v1/users/my/stats", Some(&key)).await;
     assert_eq!(my.status, StatusCode::NOT_FOUND, "a program has no `my`");
@@ -375,7 +397,7 @@ async fn program_keys_read_public_data_but_do_not_expand_user_scope() {
     assert!(used.is_some(), "last_used_at is updated");
 
     app.exec("UPDATE users SET is_public = true WHERE username = 'ada'").await;
-    assert_eq!(total(&get(&app, &url, Some(&key)).await), 600, "public program reads obey hidden-project settings");
+    assert_eq!(total(&get(&app, &url, Some(&key)).await), 900, "public program reads keep hidden time in totals");
     let public_projects = get(&app, &format!("/api/v1/users/ada/projects?{WINDOW}"), Some(&key)).await;
     assert_eq!(public_projects.status, StatusCode::OK);
     assert!(!public_projects.body.contains("secret"));
@@ -430,7 +452,7 @@ async fn program_reads_are_audited_at_most_once_per_hour() {
 }
 
 #[tokio::test]
-async fn banned_users_are_readable_but_cannot_use_their_key() {
+async fn banned_users_are_hidden_from_public_reads_and_cannot_use_their_key() {
     let app = TestApp::new().await;
     let mal = user(&app, "mal").await;
     app.exec("UPDATE users SET trust = 'banned' WHERE username = 'mal'").await;
@@ -439,15 +461,14 @@ async fn banned_users_are_readable_but_cannot_use_their_key() {
     let key = accounts::new_editor_key(&app.st, mal).await.unwrap();
 
     let r = get(&app, &format!("/api/v1/users/mal/stats?{WINDOW}"), None).await;
-    assert_eq!(r.status, StatusCode::OK, "Hackatime still serves a red user's public stats");
-    assert_eq!(r.json()["trust_factor"], json!({ "trust_level": "red", "trust_value": 1 }));
-    assert_eq!(get(&app, "/api/v1/users/mal/trust_factor", None).await.json(), json!({ "trust_level": "red", "trust_value": 1 }));
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    assert_eq!(get(&app, "/api/v1/users/mal/trust_factor", None).await.status, StatusCode::NOT_FOUND);
     assert_eq!(get(&app, "/api/v1/users/my/stats", Some(&key)).await.status, StatusCode::NOT_FOUND, "the key is refused, so `my` finds nobody");
 
     app.exec("UPDATE users SET is_public = false WHERE username = 'mal'").await;
-    assert_eq!(get(&app, "/api/v1/users/mal/stats", Some(&key)).await.status, StatusCode::FORBIDDEN, "and it is not the owner's key either");
+    assert_eq!(get(&app, "/api/v1/users/mal/stats", Some(&key)).await.status, StatusCode::NOT_FOUND, "and it is not the owner's key either");
     let pk = program_key(&app, "stardance").await;
-    assert_eq!(get(&app, "/api/v1/users/mal/stats", Some(&pk)).await.status, StatusCode::FORBIDDEN, "a program key cannot override a private profile");
+    assert_eq!(get(&app, "/api/v1/users/mal/stats", Some(&pk)).await.status, StatusCode::NOT_FOUND, "a program key cannot override a private profile");
     app.finish().await;
 }
 
@@ -458,12 +479,13 @@ async fn trust_factor_masks_suspicion() {
         user(&app, name).await;
         app.exec(&format!("UPDATE users SET trust = '{trust}' WHERE username = '{name}'")).await;
     }
-    for (name, level, value) in [("t1", "green", 2), ("t2", "blue", 0), ("t3", "blue", 0), ("t4", "red", 1)] {
+    for (name, level, value) in [("t1", "green", 2), ("t2", "blue", 0), ("t3", "blue", 0)] {
         let r = get(&app, &format!("/api/v1/users/{name}/trust_factor"), None).await;
         assert_eq!(r.json(), json!({ "trust_level": level, "trust_value": value }), "{name}");
         let s = get(&app, &format!("/api/v1/users/{name}/stats?features="), None).await.json();
         assert_eq!(s["trust_factor"], json!({ "trust_level": level, "trust_value": value }));
     }
+    assert_eq!(get(&app, "/api/v1/users/t4/trust_factor", None).await.status, StatusCode::NOT_FOUND, "banned accounts are hidden");
     let r = get(&app, "/api/v1/users/2/trust_factor", None).await;
     assert_eq!(r.json()["trust_level"], "blue", "numeric ids work");
     let r = get(&app, "/api/v1/users/nobody/trust_factor", None).await;
@@ -598,9 +620,36 @@ async fn leaderboards() {
     let weekly = get(&app, "/api/v1/leaderboard/weekly", None).await.json();
     assert_eq!(weekly["period"], "last_7_days");
     assert!(weekly["date_range"].as_str().unwrap().contains(" - "));
+    let today = chrono::Utc::now().date_naive();
+    assert_eq!(weekly["start_date"], today.checked_sub_days(chrono::Days::new(6)).unwrap().to_string());
     let rows: Vec<_> = weekly["entries"].as_array().unwrap().iter().map(|e| (e["rank"].as_i64().unwrap(), e["user"]["handle"].as_str().unwrap(), e["total_seconds"].as_i64().unwrap())).collect();
     assert_eq!(rows, [(1, "ada", 4200), (2, "bob", 1800)]);
     assert_eq!(get(&app, "/api/v1/leaderboard/weekly?limit=1", None).await.json()["entries"].as_array().unwrap().len(), 1);
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn public_leaderboard_caps_limit_at_two_hundred() {
+    let app = TestApp::new().await;
+    let c = app.st.pool.get().await.unwrap();
+    let today = chrono::Utc::now().date_naive();
+    for i in 0..205 {
+        let name = format!("person{i}");
+        let id: i64 = c
+            .query_one("INSERT INTO users (hca_sub, username) VALUES ($1, $2) RETURNING id", &[&format!("sub-{name}"), &name])
+            .await
+            .unwrap()
+            .get(0);
+        c.execute(
+            "INSERT INTO user_days (user_id, day, project, class, seconds) VALUES ($1, $2, 'o/p', 'typing', 60)",
+            &[&id, &today],
+        )
+        .await
+        .unwrap();
+    }
+    drop(c);
+    let rows = get(&app, "/api/v1/leaderboard?limit=5000", None).await.json();
+    assert_eq!(rows["entries"].as_array().unwrap().len(), 200);
     app.finish().await;
 }
 

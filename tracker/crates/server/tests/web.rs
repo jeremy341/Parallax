@@ -129,6 +129,7 @@ async fn the_dashboard_walks_a_new_user_through_setup() {
     b.sign_in("Ada Lovelace", "ada@example.com").await;
     let page = b.get("/me").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert!(page.body.contains("<div class=\"big\">28m</div>"), "public profile total includes hidden project time");
     assert_eq!(page.headers[header::CACHE_CONTROL], "no-store");
     for text in [
         "Set up your first computer",
@@ -261,6 +262,11 @@ async fn profiles_show_only_what_the_owner_allows() {
 
     let own = ada.get("/@ada").await;
     assert!(own.body.contains("ada/secret"));
+
+    app.exec("UPDATE users SET trust = 'banned' WHERE username = 'ada'").await;
+    assert_eq!(visitor.get("/@ada").await.status, StatusCode::NOT_FOUND);
+    assert_eq!(ada.get("/@ada").await.status, StatusCode::NOT_FOUND, "banned account data is hidden even from its public route when signed in");
+    app.exec("UPDATE users SET trust = 'unscored' WHERE username = 'ada'").await;
 
     app.exec("UPDATE users SET show_ai_tools = false").await;
     let page = visitor.get("/@ada").await;

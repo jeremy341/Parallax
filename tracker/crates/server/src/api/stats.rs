@@ -36,7 +36,7 @@ pub struct Span {
 pub async fn user_by_name(st: &St, username: &str) -> Res<Option<User>> {
     let c = st.pool.get().await?;
     let r = c
-        .query_opt(&format!("SELECT {USER_COLUMNS} FROM users u WHERE u.username = $1"), &[&username.to_lowercase()])
+        .query_opt(&format!("SELECT {USER_COLUMNS} FROM users u WHERE u.username = $1 AND u.trust <> 'banned'"), &[&username.to_lowercase()])
         .await?;
     Ok(r.as_ref().map(User::from_row))
 }
@@ -229,19 +229,29 @@ pub fn by<K: Ord + Clone>(spans: &[&Span], key: impl Fn(&Span) -> K) -> Vec<(K, 
     out
 }
 
-/// Project time only (Other is left out, as programs count it), hidden projects removed for
-/// anyone but the owner.
+/// Project time only (Other is left out, as programs count it). Public summaries include hidden
+/// project time while folding its names into one private row.
 pub async fn summarize(st: &St, u: &User, start: f64, end: f64, filter: &[String], hidden: &HashSet<String>) -> Res<Summary> {
     let all = load_carved(st, u.id, start, end).await?;
     let spans: Vec<&Span> = all
         .iter()
-        .filter(|s| s.project.as_ref().is_some_and(|p| !hidden.contains(p)))
-        .filter(|s| filter.is_empty() || s.project.as_ref().is_some_and(|p| filter.contains(p)))
+        .filter(|s| s.project.is_some())
+        .filter(|s| {
+            filter.is_empty() || s.project.as_ref().is_some_and(|p| !hidden.contains(p) && filter.contains(p))
+        })
         .collect();
     let credited = union(spans.iter().map(|s| (s.start, s.end)).collect());
+    let mut project_intervals: BTreeMap<String, Vec<Interval>> = BTreeMap::new();
+    for s in &spans {
+        let name = s.project.as_deref().unwrap_or_default();
+        let label = if hidden.contains(name) { "Private projects" } else { name };
+        project_intervals.entry(label.to_string()).or_default().push((s.start, s.end));
+    }
+    let mut projects: Vec<(String, f64)> = project_intervals.into_iter().map(|(name, intervals)| (name, total_secs(&union(intervals)))).collect();
+    projects.sort_by(|a, b| b.1.total_cmp(&a.1));
     Ok(Summary {
         total: total_secs(&credited),
-        projects: by(&spans, |s| s.project.clone().unwrap_or_default()),
+        projects,
         classes: by(&spans, |s| s.class.clone()),
         languages: languages(st, u.id, &credited, start, end).await?,
     })
