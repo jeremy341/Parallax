@@ -140,8 +140,8 @@ pub struct Hub {
 struct Chan {
     tx: broadcast::Sender<Arc<str>>,
     streams: usize,
-    ticket: u64,
-    sent: u64,
+    refreshing: bool,
+    dirty: bool,
 }
 
 impl Hub {
@@ -151,7 +151,7 @@ impl Hub {
 
     fn join(&self, user_id: i64) -> Option<broadcast::Receiver<Arc<str>>> {
         let mut m = self.lock();
-        let c = m.entry(user_id).or_insert_with(|| Chan { tx: broadcast::channel(4).0, streams: 0, ticket: 0, sent: 0 });
+        let c = m.entry(user_id).or_insert_with(|| Chan { tx: broadcast::channel(4).0, streams: 0, refreshing: false, dirty: false });
         if c.streams >= MAX_STREAMS {
             return None;
         }
@@ -163,7 +163,7 @@ impl Hub {
         let mut m = self.lock();
         if let Some(c) = m.get_mut(&user_id) {
             c.streams = c.streams.saturating_sub(1);
-            if c.streams == 0 {
+            if c.streams == 0 && !c.refreshing {
                 m.remove(&user_id);
             }
         }
@@ -173,39 +173,70 @@ impl Hub {
         self.lock().get(&user_id).map_or(0, |c| c.streams)
     }
 
-    fn begin(&self, user_id: i64) -> Option<u64> {
+    /// Starts one refresh per user; uploads during it request one follow-up pass.
+    fn begin(&self, user_id: i64) -> bool {
         let mut m = self.lock();
-        let c = m.get_mut(&user_id)?;
-        c.ticket += 1;
-        Some(c.ticket)
+        let Some(c) = m.get_mut(&user_id) else { return false };
+        if c.streams == 0 {
+            return false;
+        }
+        if c.refreshing {
+            c.dirty = true;
+            return false;
+        }
+        c.refreshing = true;
+        true
     }
 
-    /// Sends the snapshot unless a newer one has already gone out.
-    fn finish(&self, user_id: i64, ticket: u64, msg: Arc<str>) {
+    /// Discards stale work when an upload arrived mid-refresh and asks the worker to read again.
+    fn finish(&self, user_id: i64, msg: Option<Arc<str>>) -> bool {
         let mut m = self.lock();
-        if let Some(c) = m.get_mut(&user_id).filter(|c| c.sent < ticket) {
-            c.sent = ticket;
-            let _ = c.tx.send(msg);
+        let Some(c) = m.get_mut(&user_id) else { return false };
+        if c.dirty && c.streams > 0 {
+            c.dirty = false;
+            return true;
         }
+        if c.streams > 0 {
+            if let Some(msg) = msg {
+                let _ = c.tx.send(msg);
+            }
+        }
+        c.refreshing = false;
+        c.dirty = false;
+        let remove = c.streams == 0;
+        if remove {
+            m.remove(&user_id);
+        }
+        false
     }
 }
 
 /// Call after the upload's transaction has committed.
 pub fn publish(st: &St, user_id: i64) {
-    let Some(ticket) = st.live.begin(user_id) else { return };
+    if !st.live.begin(user_id) {
+        return;
+    }
     let st = st.clone();
     tokio::spawn(async move {
-        let sent = async {
-            let c = st.pool.get().await?;
-            let row = c.query_one(&format!("SELECT {USER_COLUMNS} FROM users u WHERE u.id = $1"), &[&user_id]).await?;
-            drop(c);
-            let snap = snapshot(&st, &User::from_row(&row)).await.map_err(|e| anyhow::anyhow!("{}", e.body))?;
-            anyhow::Ok(serde_json::to_string(&snap)?)
-        }
-        .await;
-        match sent {
-            Ok(json) => st.live.finish(user_id, ticket, json.into()),
-            Err(e) => tracing::warn!(error = format!("{e:#}"), "live snapshot failed"),
+        loop {
+            let sent = async {
+                let c = st.pool.get().await?;
+                let row = c.query_one(&format!("SELECT {USER_COLUMNS} FROM users u WHERE u.id = $1"), &[&user_id]).await?;
+                drop(c);
+                let snap = snapshot(&st, &User::from_row(&row)).await.map_err(|e| anyhow::anyhow!("{}", e.body))?;
+                anyhow::Ok(serde_json::to_string(&snap)?)
+            }
+            .await;
+            let msg = match sent {
+                Ok(json) => Some(Arc::<str>::from(json)),
+                Err(e) => {
+                    tracing::warn!(error = format!("{e:#}"), "live snapshot failed");
+                    None
+                }
+            };
+            if !st.live.finish(user_id, msg) {
+                break;
+            }
         }
     });
 }
@@ -281,7 +312,7 @@ mod tests {
     }
 
     #[test]
-    fn hub_caps_streams_and_orders_snapshots() {
+    fn hub_caps_streams_and_coalesces_snapshots() {
         let hub = Hub::default();
         let _a = hub.join(1).unwrap();
         let _b = hub.join(1).unwrap();
@@ -290,12 +321,13 @@ mod tests {
         assert!(hub.join(2).is_some());
         hub.leave(1);
         assert!(hub.join(1).is_some());
-        let (t1, t2) = (hub.begin(1).unwrap(), hub.begin(1).unwrap());
-        hub.finish(1, t2, "new".into());
-        hub.finish(1, t1, "old".into());
-        assert_eq!(&*c.try_recv().unwrap(), "new");
+        assert!(hub.begin(1));
+        assert!(!hub.begin(1));
+        assert!(hub.finish(1, Some(Arc::from("stale"))));
+        assert!(!hub.finish(1, Some(Arc::from("latest"))));
+        assert_eq!(&*c.try_recv().unwrap(), "latest");
         assert!(c.try_recv().is_err());
-        assert!(hub.begin(9).is_none());
+        assert!(!hub.begin(9));
     }
 
     #[test]
@@ -303,7 +335,7 @@ mod tests {
         let hub = Hub::default();
         hub.join(7).expect("the user has a live stream");
 
-        let workers = (0..100).filter(|_| hub.begin(7).is_some()).count();
+        let workers = (0..100).filter(|_| hub.begin(7)).count();
         assert_eq!(workers, 1, "uploads should coalesce while a snapshot refresh is running");
     }
 }
