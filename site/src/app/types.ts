@@ -98,7 +98,7 @@ export interface Entry {
 
 /** GET /api/app/dashboard */
 export interface Dashboard {
-  history?: Entry[]; // up to a year. Not sent by the server yet: missing means "not reported"
+  history?: Entry[]; // up to 365 local days; optional for older servers
   generated_at: number; // unix seconds
   today: DayTotal;
   week: { counted_s: number; agent_s: number }; // the last 7 days including today
