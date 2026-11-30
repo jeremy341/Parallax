@@ -26,7 +26,7 @@ const PAGES = {
 function DashboardView({ data }: { data: Dashboard }) {
   const location = useLocation();
   const view = here(location);
-  if (view !== "today" && view !== "computers") {
+  if (view !== "today" && view !== "computers" && view !== "leaderboard") {
     const [title, Page] = PAGES[view];
     return (
       <div className="grid min-w-0 gap-5">

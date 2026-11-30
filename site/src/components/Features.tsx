@@ -7,7 +7,7 @@ const cards = [
   { title: "Pause it", text: "Stop tracking for a while, then pick it back up.", lines: ["$ parallax pause 1h", "$ parallax resume"] },
   { title: "Find what's wrong", text: "Ask it what it can and cannot see on this computer.", lines: ["$ parallax doctor", "$ parallax status"] },
 ];
-const extra = ["WakaTime heartbeats passed on", "Git commits as evidence", "Browser extension (unpublished)", "GNOME Shell extension", "Tray icon", "AGPL-3.0"];
+const extra = ["WakaTime heartbeats passed on", "Git commits as evidence", "GNOME Shell extension", "Tray icon", "AGPL-3.0"];
 
 // A bento of things the code does today, each with a small piece of the real command line.
 export default function Features() {

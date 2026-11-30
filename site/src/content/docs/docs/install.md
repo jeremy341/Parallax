@@ -5,7 +5,7 @@ description: "One-line setup, Hack Club sign-in, and what installing changes on 
 
 ## Download installers
 
-The one-line setup scripts are hosted. Each script still needs a published, signed release for your computer before it can install the tracker. Check the [hosted install page](https://parallax.dino.icu/install) for the current release and available systems. If it says **Downloads unavailable**, or your system is not listed, [build from source](/docs/build-from-source/) instead.
+The one-line setup scripts are hosted. Each script still needs a published, signed release for your computer before it can install the tracker. The download status above shows which systems have a signed release. If yours is unavailable, [build from source](/docs/build-from-source/) instead.
 
 ### Windows PowerShell
 

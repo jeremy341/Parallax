@@ -7,7 +7,7 @@
       <h1>Time for you.<br>Time for your agents.</h1>
       <p>Parallax keeps the time you spend building with AI separate from the time your agents run. Get a useful picture of your work without watching the clock. Works with Claude Code, Codex, Cursor, and more.</p>
       <div class="fallback-actions">
-        {% if base.user.is_some() %}<a class="btn" href="/me">Open dashboard</a>{% else %}<a class="btn" href="/install">Install Parallax</a>{% endif %}
+        {% if base.user.is_some() %}<a class="btn" href="/me">Open dashboard</a>{% else %}<a class="btn" href="/docs/install/">Install Parallax</a>{% endif %}
         <a class="btn light" href="{% if base.user.is_some() %}/leaderboards{% else %}/auth/login{% endif %}">{% if base.user.is_some() %}Explore leaderboards{% else %}Sign in{% endif %}</a>
       </div>
     </div>
