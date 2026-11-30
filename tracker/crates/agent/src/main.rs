@@ -143,9 +143,10 @@ fn run(replace: Option<u32>, local_only: bool) -> Result<()> {
     let relay = (!local_only).then(|| {
         logs::spawn(tx.clone(), wtx.clone(), dir.join("sources.json"), excluded.clone(), sessions.clone(), shadow.clone(), tracking.clone());
         // Signed events recorded before Off remain eligible to sync; collection gates are separate.
-        upload::spawn(dir.clone(), status.clone());
+        let (request_update, update_requests) = update::request_channel();
+        upload::spawn(dir.clone(), status.clone(), request_update);
         tokens::spawn(dir.clone(), excluded.clone(), tracking.clone());
-        update::spawn(dir.clone(), status.clone());
+        update::spawn(dir.clone(), status.clone(), update_requests);
         wakatime::keep(dir.clone(), bound.clone());
         shadow::spawn(shadow.clone(), dir.clone(), bound.clone(), tx.clone(), tracking.clone());
         Arc::new(relay::spawn(dir.clone()))
