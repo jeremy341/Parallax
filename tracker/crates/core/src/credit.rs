@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::Serialize;
 
@@ -29,6 +29,8 @@ pub const TURN_MAX_SECS: f64 = 4.0 * 3600.0;
 pub const HEARTBEAT_LAG_SECS: f64 = 600.0;
 /// credit_v7 ends a pause at most this long after it began (parallaxd pauses until tomorrow at the latest).
 pub const PAUSE_MAX_SECS: f64 = 25.0 * 3600.0;
+/// A device stream can credit at most one workday of manual heartbeat time per UTC day.
+const MANUAL_HEARTBEAT_DAY_CAP_SECS: f64 = 8.0 * 3600.0;
 /// credit_v8 puts an editor window in front in the project of the nearest editor heartbeat at most this far from it, of
 /// those sent while that window was in front.
 pub const EDITOR_PROJECT_SECS: f64 = 120.0;
@@ -327,8 +329,8 @@ pub fn credit_v10_with_reading_review(events: &[Event]) -> (Vec<Credit>, Vec<Int
 }
 
 pub fn credit_v10_with_project_reading_review(events: &[Event]) -> (Vec<Credit>, Vec<ReadingGap>) {
-    let mut ev: Vec<&Event> = events.iter().filter(|e| e.ts.is_finite()).collect();
-    ev.sort_by(|a, b| a.ts.total_cmp(&b.ts));
+    let sequence: Vec<&Event> = events.iter().filter(|e| e.ts.is_finite()).collect();
+    let ev = sort_v10_events(&sequence);
     let context: Vec<_> = ev.iter().filter_map(|e| match &e.kind {
         Kind::Focus { class, .. } => Some((e.ts, *class, e.project.as_deref())),
         Kind::Start { .. } => Some((e.ts, Class::Unknown, None)),
@@ -339,7 +341,7 @@ pub fn credit_v10_with_project_reading_review(events: &[Event]) -> (Vec<Credit>,
         &context,
         &editor_marks(ev.iter().map(|e| (e.ts, e.project.as_deref(), &e.kind))),
     );
-    let (seconds, coverage) = observed_input(&ev);
+    let (seconds, coverage) = observed_input(&sequence);
     let observed: Vec<Credit> = presence_credits(&focus, &seconds, class_v10)
         .into_iter()
         .filter(|c| c.class != CreditClass::Docs || c.project.is_some())
@@ -351,17 +353,38 @@ pub fn credit_v10_with_project_reading_review(events: &[Event]) -> (Vec<Credit>,
         (*t, class, *project)
     }).collect();
     let generic = presence_credits(&generic, &seconds, class_v10);
-    let pauses = pause_windows_v10(&ev);
+    let pauses = pause_windows_v10(&sequence);
     let (reading, review) = bounded_reading_v10(&ev, &focus, &seconds, &coverage, &pauses);
-    let manual = manual_heartbeat_credit(&ev);
+    let manual = manual_heartbeat_credit(&ev, &seconds, &focus);
     let idle_boundaries: Vec<_> = ev.iter().filter(|e| matches!(e.kind, Kind::Idle {})).map(|e| e.ts).collect();
     let short_gaps = short_work_gaps(&focus, &seconds, &coverage, &pauses, &idle_boundaries);
     (without(resolve(vec![observed, manual, generic, reading, short_gaps]), &pauses), review)
 }
 
+fn sort_v10_events<'a>(events: &[&'a Event]) -> Vec<&'a Event> {
+    let mut ordered: Vec<_> = events.iter().copied().map(|event| {
+        let priority = match event.kind {
+            Kind::Start { .. } | Kind::Idle {} | Kind::Backends { .. } => 0,
+            Kind::Focus { .. } => 1,
+            Kind::Heartbeat { .. } | Kind::EditorDocument { .. } => 2,
+            Kind::Present { .. } => 3,
+            Kind::Pause { .. } | Kind::Resume {} => 4,
+            _ => 5,
+        };
+        let key = format!("{:?}\0{}", event.kind, event.project.as_deref().unwrap_or(""));
+        (event, priority, key)
+    }).collect();
+    ordered.sort_by(|a, b| a.0.ts.total_cmp(&b.0.ts).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    ordered.into_iter().map(|(event, _, _)| event).collect()
+}
+
 /// Observed input is bounded by the last idle or daemon start and by the 60-bit mask.
 fn observed_input(events: &[&Event]) -> (Vec<Interval>, Vec<Interval>) {
     let mut boundary = f64::MIN;
+    let same_time_boundaries: HashSet<u64> = events.iter()
+        .filter(|e| matches!(e.kind, Kind::Idle {} | Kind::Start { .. }))
+        .map(|e| if e.ts == 0.0 { 0.0f64.to_bits() } else { e.ts.to_bits() })
+        .collect();
     let mut seconds = Vec::new();
     let mut coverage = Vec::new();
     for event in events {
@@ -370,6 +393,11 @@ fn observed_input(events: &[&Event]) -> (Vec<Interval>, Vec<Interval>) {
             Kind::Present { input: Some(mask) } => {
                 let Some(bits) = crate::event::decode_input_mask(mask) else { continue };
                 let start = event.ts - PRESENT_SECS;
+                if !start.is_finite() { continue; }
+                let key = if event.ts == 0.0 { 0.0f64.to_bits() } else { event.ts.to_bits() };
+                let boundary = if same_time_boundaries.contains(&key) { event.ts }
+                    else if boundary > event.ts { start }
+                    else { boundary };
                 if event.ts > boundary { coverage.push((start.max(boundary), event.ts)); }
                 for i in 0..60 {
                     if bits >> i & 1 != 0 {
@@ -386,9 +414,12 @@ fn observed_input(events: &[&Event]) -> (Vec<Interval>, Vec<Interval>) {
     (union(seconds), union(coverage))
 }
 
-/// Hackatime's default capped-gap calculation, confined to normalized manual editor
-/// heartbeats. No first-heartbeat bonus, AI heartbeats, or unmapped paths.
-fn manual_heartbeat_credit(ev: &[&Event]) -> Vec<Credit> {
+/// Hackatime's default capped-gap calculation, bounded by observed input in a foreground
+/// editor. The input is already counted by the direct-input rule; heartbeats can only preserve
+/// its editor/project attribution. Each call handles one device stream.
+fn manual_heartbeat_credit<'a>(
+    ev: &[&'a Event], input: &[Interval], focus: &[(f64, Class, Option<&'a str>)],
+) -> Vec<Credit> {
     let mut beats: Vec<_> = ev.iter().filter_map(|e| {
         let Kind::Heartbeat { at, path: Some(path), ai_lines, human_lines, .. } = &e.kind else { return None };
         if !at.is_finite() || (*at - e.ts).abs() > HEARTBEAT_LAG_SECS || path.is_empty()
@@ -398,15 +429,54 @@ fn manual_heartbeat_credit(ev: &[&Event]) -> Vec<Credit> {
         }
         Some((*at, e.project.as_deref()?))
     }).collect();
-    beats.sort_by(|a, b| a.0.total_cmp(&b.0));
-    beats.windows(2).filter_map(|pair| {
+    beats.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(b.1)));
+
+    let editor_input: Vec<Credit> = presence_credits(focus, input, class_v10)
+        .into_iter()
+        .filter(|c| c.class == CreditClass::Editing && c.project.is_some())
+        .collect();
+    let mut used_by_day = HashMap::new();
+    let mut out = Vec::new();
+    for pair in beats.windows(2) {
         let (before, _) = pair[0];
         let (end, project) = pair[1];
-        (end > before).then(|| Credit {
-            start: before.max(end - 120.0), end,
-            project: Some(project.into()), class: CreditClass::Editing,
-        })
-    }).collect()
+        let start = before.max(end - 120.0);
+        if !start.is_finite() || !end.is_finite() || end <= start {
+            continue;
+        }
+        let first = editor_input.partition_point(|c| c.end <= start);
+        for observed in editor_input[first..].iter().take_while(|c| c.start < end) {
+            if observed.project.as_deref() != Some(project) {
+                continue;
+            }
+            let lo = start.max(observed.start);
+            let hi = end.min(observed.end);
+            cap_manual_heartbeat_interval(lo, hi, project, &mut used_by_day, &mut out);
+        }
+    }
+    out
+}
+
+fn cap_manual_heartbeat_interval(
+    mut start: f64, end: f64, project: &str, used_by_day: &mut HashMap<i64, f64>, out: &mut Vec<Credit>,
+) {
+    while start.is_finite() && end.is_finite() && end > start {
+        let day = (start.floor() / 86_400.0).floor() as i64;
+        let next_day = day.saturating_add(1);
+        let boundary = next_day as f64 * 86_400.0;
+        let part_end = if boundary.is_finite() && boundary > start { end.min(boundary) } else { end };
+        let used = used_by_day.entry(day).or_default();
+        let allowance = (MANUAL_HEARTBEAT_DAY_CAP_SECS - *used).max(0.0);
+        let credited_end = part_end.min(start + allowance);
+        if credited_end > start {
+            *used += credited_end - start;
+            out.push(Credit { start, end: credited_end, project: Some(project.into()), class: CreditClass::Editing });
+        }
+        if part_end <= start {
+            break;
+        }
+        start = part_end;
+    }
 }
 
 /// Fill only short, observed-context pauses between two real input bursts.
@@ -643,11 +713,18 @@ fn pause_windows_v10(ev: &[&Event]) -> Vec<Interval> {
     let mut out = Vec::new();
     for (i, e) in ev.iter().enumerate() {
         let Kind::Pause { until } = &e.kind else { continue };
-        let resumed = ev[i + 1..]
-            .iter()
-            .find(|r| matches!(r.kind, Kind::Resume {}))
-            .map_or(f64::MAX, |r| r.ts);
-        let end = until.min(resumed);
+        if until.is_nan() || *until <= e.ts {
+            continue;
+        }
+        let max_end = e.ts + PAUSE_MAX_SECS;
+        if !max_end.is_finite() {
+            continue;
+        }
+        let deadline = until.min(max_end);
+        let resumed = ev.iter().find(|r| r.ts == e.ts && matches!(r.kind, Kind::Resume {}))
+            .or_else(|| ev[i + 1..].iter().find(|r| matches!(r.kind, Kind::Resume {})))
+            .map(|r| r.ts);
+        let end = resumed.map_or(deadline, |resume| deadline.min(resume));
         if end > e.ts {
             out.push((e.ts, end));
         }
@@ -1577,4 +1654,32 @@ fn resolve(groups: Vec<Vec<Credit>>) -> Vec<Credit> {
 
 pub fn total_credit_secs(credits: &[Credit]) -> f64 {
     credits.iter().fold(0.0, |acc, c| acc + (c.end - c.start))
+}
+
+#[cfg(test)]
+mod manual_heartbeat_tests {
+    use super::*;
+
+    #[test]
+    fn manual_heartbeat_credit_is_capped_per_device_and_utc_day() {
+        let events: Vec<_> = (0..5_000)
+            .map(|i| {
+                let at = f64::from(i) * 20.0;
+                Event::new(at, Some("repo".into()), Kind::Heartbeat {
+                    at, editor: Some("editor".into()), language: None, category: None,
+                    path: Some("src/main.rs".into()), write: false, ai_lines: None, human_lines: None,
+                })
+            })
+            .collect();
+        let refs: Vec<_> = events.iter().collect();
+        let input = [(0.0, 100_000.0)];
+        let focus = [(0.0, Class::Editor, Some("repo"))];
+        let credits = manual_heartbeat_credit(&refs, &input, &focus);
+        let on_first_day = total_secs(&union(credits.iter().filter(|c| c.start < 86_400.0 && c.end > 0.0)
+            .map(|c| (c.start.max(0.0), c.end.min(86_400.0))).collect()));
+        let on_second_day = total_secs(&union(credits.iter().filter(|c| c.start < 100_000.0 && c.end > 86_400.0)
+            .map(|c| (c.start.max(86_400.0), c.end.min(100_000.0))).collect()));
+        assert_eq!(on_first_day, MANUAL_HEARTBEAT_DAY_CAP_SECS);
+        assert_eq!(on_second_day, 4_999.0 * 20.0 - 86_400.0);
+    }
 }
