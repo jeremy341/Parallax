@@ -130,6 +130,8 @@ async fn a_program_key_cannot_read_an_unenrolled_private_users_data_over_local_h
     )
     .await
     .unwrap();
+    let is_public: bool = c.query_one("SELECT is_public FROM users WHERE id = $1", &[&ada_id]).await.unwrap().get(0);
+    assert!(!is_public, "fixture must exercise a private target");
     c.execute(
         "INSERT INTO projects (user_id, id, first_seen, last_seen, hidden) VALUES ($1, 'ada/private-project', $2, $2, true)",
         &[&ada_id, &stamp],
@@ -157,6 +159,7 @@ async fn a_program_key_cannot_read_an_unenrolled_private_users_data_over_local_h
         .await
         .unwrap()
         .0;
+    assert!(programs::key_by_token(&app.st, &program_key).await.unwrap().is_some());
     let bea_key = accounts::new_editor_key(&app.st, user_id(&app, "bea").await)
         .await
         .unwrap();
@@ -192,6 +195,10 @@ async fn a_program_key_cannot_read_an_unenrolled_private_users_data_over_local_h
         "/api/v1/users/lookup_email/ada.private%40example.test",
         "/api/v1/users/lookup_slack_uid/SLACK_ADA",
     ] {
+        let direct = app
+            .api(axum::http::Method::GET, path, None, Some(&program_key))
+            .await;
+        assert_eq!(direct.status.as_u16(), 403, "direct {path}: {}", direct.body);
         let (status, body) = local_get(&app, path, None, Some(&program_key)).await;
         assert_eq!(status, 403, "{path}: {body}");
         assert!(

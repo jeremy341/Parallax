@@ -687,7 +687,7 @@ async fn heartbeat_spans(
     let (t, access) = open(&st, &caller, &ident, "heartbeats_spans").await?;
     // When someone was at work, to the second, is not for strangers, public profile or not.
     if !(access.owner || access.program) {
-        return Err(err(StatusCode::FORBIDDEN, "spans are only shown to their owner and to programs"));
+        return Err(err(StatusCode::FORBIDDEN, "spans are only shown to their owner"));
     }
     let start = strict(&p, "start_date")?.unwrap_or_else(|| years_ago(10));
     let end = strict(&p, "end_date")?.unwrap_or_else(next_midnight);
