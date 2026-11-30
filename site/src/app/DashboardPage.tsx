@@ -26,7 +26,7 @@ function DashboardView({ data }: { data: Dashboard }) {
   if (view !== "today" && view !== "computers") {
     const [title, Page] = PAGES[view];
     return (
-      <div className="grid min-w-0 gap-3">
+      <div className="grid min-w-0 gap-5">
         {isInsight(view) && <InsightsNavigation current={view} location={location} />}
         <AnalyticsFrame key={view} title={title} data={data}>
           {(props) => <Page {...props} />}
@@ -37,14 +37,14 @@ function DashboardView({ data }: { data: Dashboard }) {
   const streak = data.streak_days;
   const connection = new URLSearchParams(window.location.search);
   return (
-    <div className="grid min-w-0 gap-3">
+    <div className="grid min-w-0 gap-5">
       {connection.get("connected") === "1" && (
         <p role="status" className="rounded-(--r-card) bg-coal px-4 py-3 text-sm text-dim">
           This computer is connected{connection.get("hackatime") === "1" ? " and Hackatime is set up" : ""}. Parallax tracks in the background.
         </p>
       )}
       <div>
-        <h1 className="ui-page-title">Work time today</h1>
+        <h1 className="ui-page-title !text-2xl !leading-tight !tracking-[-.04em] sm:!text-[32px]">Work time today</h1>
         <p className="mt-1 text-dim">
           What counted toward your time, and how long your agent ran.{streak > 0 && ` ${streak} ${streak === 1 ? "day" : "days"} in a row with counted time.`}
         </p>

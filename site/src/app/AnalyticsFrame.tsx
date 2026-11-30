@@ -64,8 +64,10 @@ export default function AnalyticsFrame({ title, data, children }: { title: strin
   };
 
   return (
-    <div className="grid min-w-0 gap-3">
-      <h1 className="ui-page-title">{title}</h1>
+    <div className="grid min-w-0 gap-5">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <h1 className="ui-page-title !text-2xl !leading-tight !tracking-[-.04em] sm:!text-[32px]">{title}</h1>
+      </header>
       {history ? (
         <div className="flex flex-wrap items-center gap-2 max-sm:grid max-sm:grid-cols-2" role="group" aria-label="Date range and filters">
           <div className="min-w-0 max-sm:col-span-2">

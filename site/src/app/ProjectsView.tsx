@@ -16,6 +16,7 @@ import { SegmentedControl } from "./ui/SegmentedControl";
 import { DataTable, SortHeader } from "./ui/DataTable";
 import { EmptyState } from "./ui/EmptyState";
 import { Widget } from "./ui/Widget";
+import { StatTile } from "./ui/StatTile";
 
 /** One project's row. `agent_s` undefined is "not reported", and `language` undefined is "not reported" too. */
 interface ProjectRow {
@@ -60,7 +61,9 @@ export default function ProjectsView({ data, entries }: ViewProps) {
   const unassigned = data.projects.find(p => p.name === "");
   if (!archived && unassigned && load.state === "ready") rows.push({ name: "", counted_s: unassigned.seconds, agent_s: unassigned.agent_s });
   const csrf = account.state === "ready" ? account.data.csrf : undefined;
-  return <Widget
+  return <div className="grid min-w-0 gap-5">
+    {load.state === "ready" && <ProjectStats rows={rows} label={archived ? "Archived projects" : "Active projects"} />}
+    <Widget
     title={archived ? "Archived projects" : "Active projects"}
     meta="Time for the last 30 days. Archiving changes this list only. It doesn't stop tracking or change public visibility."
     actions={<SegmentedControl label="Project status" value={status} options={[["active", "Active"], ["archived", "Archived"]]} onChange={choose} />}
@@ -77,7 +80,19 @@ export default function ProjectsView({ data, entries }: ViewProps) {
         setMessage(next ? `${name} moved to Archived.` : `${name} restored to Active.`);
       }} /> :
       <EmptyState title={archived ? "No archived projects" : "No active projects"} text={archived ? "Projects you archive will appear here." : "Projects appear here when Parallax records them. You can also restore projects from Archived."} />}
-  </Widget>;
+    </Widget>
+  </div>;
+}
+
+function ProjectStats({ rows, label }: { rows: ProjectRow[]; label: string }) {
+  const counted = rows.reduce((sum, row) => sum + row.counted_s, 0);
+  const agentReported = rows.length > 0 && rows.every((row) => row.agent_s !== undefined);
+  const agent = rows.reduce((sum, row) => sum + (row.agent_s ?? 0), 0);
+  return <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+    <StatTile label={label} value={rows.filter((row) => row.name !== "").length.toLocaleString("en-US")} />
+    <StatTile label="Counted time" value={duration(counted)} colour={COLOURS.counted} note="For the projects shown" />
+    <StatTile label="Agent runtime" value={agentReported ? duration(agent) : "Not reported"} colour={COLOURS.agent} note="Shown separately from counted time" />
+  </div>;
 }
 
 /** The language with the most counted time in a project. "" means not reported, so it is skipped. */
@@ -130,7 +145,8 @@ function ProjectsHistory({ entries, order }: { entries: Entry[]; order: string[]
     .map((r) => ({ key: r.name, label: projectName(r.name), seconds: r.agent_s ?? 0, color: COLOURS.agent }));
 
   return (
-    <div className="grid min-w-0 gap-3">
+    <div className="grid min-w-0 gap-5">
+      <ProjectStats rows={rows} label="Projects in range" />
       <Widget title="Share of your counted time" meta="Past six projects, the smaller ones are put together as Other.">
         {counted.length === 0 ? (
           <EmptyState title="No counted time in this range" />

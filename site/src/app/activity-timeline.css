@@ -24,8 +24,8 @@
   .activity-timeline-plot {
     position: relative;
     isolation: isolate;
-    border-radius: var(--r-sm);
-    background: var(--f-control);
+    border-radius: 12px;
+    background: var(--black);
     box-shadow: inset 0 0 0 1px var(--line);
     cursor: crosshair;
     touch-action: pan-y;
@@ -37,7 +37,7 @@
     bottom: 0;
     pointer-events: none;
   }
-  .activity-timeline-rule { width: 1px; background: var(--line); }
+  .activity-timeline-rule { width: 1px; background: rgb(255 255 255 / .07); }
   .activity-timeline-overlap { background: color-mix(in srgb, var(--ink) 11%, transparent); min-width: 1px; }
   .activity-timeline-selection {
     width: 1px;
@@ -55,8 +55,8 @@
     position: absolute;
     top: 50%;
     transform: translateY(-50%);
-    height: 10px;
-    border-radius: 2px;
+    height: 12px;
+    border-radius: 999px;
     min-width: 1px;
   }
   .activity-timeline-interval[data-selected] {
