@@ -50,6 +50,10 @@ impl Boards {
 pub struct Cache(Mutex<Option<(Instant, Arc<Boards>)>>);
 
 impl Cache {
+    pub async fn invalidate(&self) {
+        *self.0.lock().await = None;
+    }
+
     pub async fn get(&self, st: &St) -> Res<Arc<Boards>> {
         let mut slot = self.0.lock().await;
         if let Some((at, boards)) = &*slot {
