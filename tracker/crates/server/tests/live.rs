@@ -18,6 +18,28 @@ async fn the_stream_needs_a_session() {
 }
 
 #[tokio::test]
+async fn logout_stops_an_open_stream_before_the_next_update() {
+    let app = TestApp::new().await;
+    let mut b = app.browser();
+    b.sign_in("Ada Lovelace", "ada@example.com").await;
+    let token = b.pair("laptop").await;
+
+    let mut events = Events::new(b.open("/me/live").await);
+    assert!(events.next(WAIT).await.is_some(), "a signed-in stream starts with a snapshot");
+
+    let csrf = b.csrf().await;
+    assert_eq!(b.post("/auth/logout", &[("csrf", &csrf)]).await.status, StatusCode::SEE_OTHER);
+
+    let t = now();
+    let mut chain = Chain::default();
+    chain.editing("ada/site", t - 300.0, t);
+    assert_eq!(upload(&app, &token, chain.take()).await.status, StatusCode::OK);
+    assert!(events.next(WAIT).await.is_none(), "a revoked session must not receive later snapshots");
+
+    app.finish().await;
+}
+
+#[tokio::test]
 async fn an_upload_pushes_fresh_totals_to_open_dashboards() {
     let app = TestApp::new().await;
     let mut b = app.browser();

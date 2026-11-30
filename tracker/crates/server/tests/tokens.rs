@@ -40,7 +40,9 @@ async fn devices_send_token_hours_only_while_the_person_has_them_on() {
     let h = hour_ago(2);
 
     assert_eq!(app.api(Method::GET, "/api/v1/tokens", None, None).await.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(app.api(Method::GET, "/api/v1/tokens", None, Some(&laptop)).await.json(), json!({ "on": false }));
+    let state = app.api(Method::GET, "/api/v1/tokens", None, Some(&laptop)).await;
+    assert_eq!(state.headers["cache-control"], "no-store");
+    assert_eq!(state.json(), json!({ "on": false }));
     assert_eq!(send(&app, &laptop, vec![row(h, "m", None, (1, 1, 1, 1))]).await, (StatusCode::OK, json!({ "on": false })));
     assert!(stored(&app, uid).await.is_empty());
 

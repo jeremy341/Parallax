@@ -58,6 +58,19 @@ async fn health_and_install_are_available_before_a_signed_release_is_published()
 }
 
 #[tokio::test]
+async fn hsts_is_present_for_https_public_origins_only() {
+    let https = TestApp::with(&[("PUBLIC_URL", "https://parallax.example"), ("PARALLAX_ALLOW_MOCK_AUTH", "1")]).await;
+    let health = https.browser().get("/healthz").await;
+    assert_eq!(health.headers["strict-transport-security"], "max-age=31536000");
+    https.finish().await;
+
+    let local = TestApp::new().await;
+    let health = local.browser().get("/healthz").await;
+    assert!(!health.headers.contains_key("strict-transport-security"));
+    local.finish().await;
+}
+
+#[tokio::test]
 async fn public_pages_use_the_new_parallax_brand_assets() {
     let app = TestApp::new().await;
     let mut browser = app.browser();
@@ -99,6 +112,7 @@ async fn the_dashboard_walks_a_new_user_through_setup() {
     b.sign_in("Ada Lovelace", "ada@example.com").await;
     let page = b.get("/me").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert_eq!(page.headers[header::CACHE_CONTROL], "no-store");
     for text in [
         "Set up your first computer",
         "irm ",
