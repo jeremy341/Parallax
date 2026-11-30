@@ -5,7 +5,7 @@ export const HOST_PERMISSION = `${BASE}/*`;
 const TIMEOUT_MS = 3000;
 
 async function request(path, init) {
-  const res = await fetch(`${BASE}${path}`, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
+  const res = await fetch(`${BASE}${path}`, { ...init, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (!res.ok) throw new Error(`parallax api ${res.status}`);
   return res.json();
 }
