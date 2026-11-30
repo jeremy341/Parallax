@@ -129,9 +129,51 @@
   th[aria-sort="ascending"] .ui-sort, th[aria-sort="descending"] .ui-sort { color: var(--ink); }
 
   /* navigation */
-  .ui-nav-row { display: flex; flex: none; align-items: center; gap: 10px; height: var(--h-nav); padding: 0 10px; border-radius: var(--r); font-size: 14px; font-weight: 550; color: var(--dim); white-space: nowrap; }
+  .ui-nav-row { display: flex; flex: none; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; border-radius: var(--r); font-size: 15px; font-weight: 550; color: var(--dim); white-space: nowrap; }
+  .ui-nav-row svg { width: 19px; height: 19px; }
   .ui-nav-row:hover { background: var(--f-hover); color: var(--ink); }
   .ui-nav-row[aria-current="page"] { background: var(--f-selected); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+
+  /* The workspace frame uses the same grounds, type and logo colours as the homepage. */
+  .app-shell { font-family: var(--sans); }
+  .app-demo-banner { padding: 9px 20px; border-bottom: 1px solid var(--line); background: var(--card-2); text-align: center; font-weight: 600; }
+  .app-shell-layout { display: flex; min-height: 100vh; }
+  .app-sidebar { position: sticky; top: 0; width: 17.5rem; height: 100dvh; flex: none; background: var(--coal); border-right: 1px solid var(--line); }
+  .app-sidebar-inner { display: flex; flex-direction: column; height: 100%; min-height: 0; padding: 20px 16px 16px; }
+  .app-brand { display: flex; align-items: center; gap: 12px; padding: 8px 10px 26px; font-family: "Bricolage Grotesque", var(--sans); font-size: 21px; font-weight: 700; letter-spacing: -.03em; }
+  .app-brand small { display: block; margin-top: 3px; color: var(--subtle); font-family: var(--sans); font-size: 9px; line-height: 12px; font-weight: 700; letter-spacing: .11em; }
+  .app-sidebar-nav { display: grid; align-content: start; gap: 24px; overflow-y: auto; min-height: 0; }
+  .app-nav-group { display: grid; gap: 3px; }
+  .app-nav-heading { padding: 0 12px 6px; color: var(--subtle); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+  .app-account { display: flex; align-items: center; gap: 11px; margin-top: auto; padding: 14px 10px 4px; border-top: 1px solid var(--line); color: var(--dim); }
+  .app-account:hover, .app-account[aria-current="page"] { color: var(--ink); }
+  .app-account-avatar { display: grid; width: 38px; height: 38px; flex: none; place-items: center; border-radius: 12px; background: var(--card-2); color: var(--ink); font-weight: 700; }
+  .app-account-name { display: grid; flex: 1; min-width: 0; }
+  .app-account-name strong { overflow: hidden; color: var(--ink); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+  .app-account-name small { color: var(--subtle); font-size: 12px; }
+  .app-main-column { flex: 1; min-width: 0; }
+  .app-shell-header { position: sticky; top: 0; z-index: 20; border-bottom: 1px solid var(--line); background: var(--black); }
+  .app-shell-header-inner { display: flex; align-items: center; gap: 14px; min-height: 76px; max-width: 1280px; margin: auto; padding: 12px clamp(20px, 3vw, 40px); }
+  .app-header-title { display: grid; gap: 2px; min-width: 0; }
+  .app-header-title span { color: var(--subtle); font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; }
+  .app-header-title strong { font-family: "Bricolage Grotesque", var(--sans); font-size: 20px; line-height: 24px; }
+  .app-header-action { margin-left: auto; padding: 9px 12px; border: 1px solid var(--line); border-radius: var(--r); color: var(--dim); font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .app-header-action:hover { background: var(--f-hover); color: var(--ink); }
+  .app-content { padding: 32px clamp(20px, 3vw, 40px) 48px; }
+  .app-content-inner { width: 100%; max-width: 1200px; margin: 0 auto; }
+  .app-menu-button { display: none; }
+  .app-drawer { position: fixed; inset: 0 auto 0 0; width: min(18rem, 88vw); max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; background: var(--coal); color: var(--ink); }
+  .app-drawer::backdrop { background: rgb(0 0 0 / .65); }
+  .app-drawer-close { position: absolute; top: 20px; right: 14px; z-index: 1; width: 40px; height: 40px; border-radius: var(--r); color: var(--dim); font-size: 26px; }
+  .app-drawer-close:hover { background: var(--f-hover); color: var(--ink); }
+  @media (max-width: 901px) {
+    .app-sidebar { display: none; }
+    .app-menu-button { display: grid; width: 44px; height: 44px; flex: none; place-items: center; border: 1px solid var(--line); border-radius: var(--r); font-size: 20px; }
+    .app-menu-button:hover { background: var(--f-hover); }
+    .app-shell-header-inner { min-height: 68px; }
+    .app-content { padding-top: 24px; }
+  }
+  @media (max-width: 420px) { .app-header-action { font-size: 0; } .app-header-action span { font-size: 16px; } }
 
   /* loading */
   .ui-skeleton { border-radius: var(--r-card); background: var(--f-control); animation: ui-pulse 1.4s ease-in-out infinite; }

@@ -1,19 +1,13 @@
 // The frame around every /app/ page: sidebar, sample-data banner, and the loading, signed-out and error states.
-import type { MouseEvent, ReactNode } from "react";
+import { useRef, type MouseEvent, type ReactNode } from "react";
 import Logo from "../components/Logo";
-import { dashboardHref, isDemo, useLocation, useMe, type Load } from "./api";
+import { dashboardHref, here, isDemo, useLocation, useMe, type Load } from "./api";
 import { sidebarHref, sidebarSection, SIDEBAR } from "./dashboard-navigation";
 import { profileHref, settingsHref } from "./api";
 import { buttonClass } from "./ui/Button";
 import { Icon } from "./ui/icons";
 import { PageSkeleton } from "./ui/Skeleton";
 import "./app-ui.css";
-
-/** On a phone the sidebar is a scrolling row: bring the current entry into it without moving the page. */
-const showInRow = (link: HTMLAnchorElement | null) => {
-  const row = link?.parentElement;
-  if (link && row) row.scrollLeft = link.offsetLeft - row.offsetLeft - (row.clientWidth - link.offsetWidth) / 2;
-};
 
 export function navigateWithinApp(event: MouseEvent<HTMLAnchorElement>) {
   const link = event.currentTarget;
@@ -45,64 +39,70 @@ export function Shell({ children, staffPage, profilePage, settingsPage, account 
   // Sidebar links reflect the signed-in role; the destination still checks authorization.
   const admin = !demo && user?.role === "admin";
   const staff = admin || (!demo && user?.role === "reviewer");
+  const drawer = useRef<HTMLDialogElement>(null);
+  const viewTitles = { today: "Today", trends: "Trends", habits: "Habits", tools: "Languages & tools", prompts: "Prompts", projects: "Projects", computers: "Computers" };
+  const title = staffPage === "admin" ? "Admin" : staffPage === "review" ? "Review" : settingsPage ? "Settings" : profilePage ? "Your profile" : viewTitles[here(location)];
+  const follow = (event: MouseEvent<HTMLAnchorElement>) => {
+    navigateWithinApp(event);
+    if (!event.defaultPrevented || event.button === 0) drawer.current?.close();
+  };
+  const sidebar = (
+    <div className="app-sidebar-inner">
+      <a className="app-brand" href={dashboardHref(location)} onClick={follow}>
+        <Logo className="h-5 w-8 shrink-0" />
+        <span>Parallax<small>YOUR WORK, IN FOCUS</small></span>
+      </a>
+      <nav aria-label="Dashboard" className="app-sidebar-nav ui-scroll">
+        <div className="app-nav-group">
+          <p className="app-nav-heading">Workspace</p>
+          {SIDEBAR.map(([id, label, icon]) => {
+            const current = !staffPage && !settingsPage && !profilePage && id === sidebarSection(location);
+            return <a key={id} href={sidebarHref(id, location)} onClick={follow} aria-current={current ? "page" : undefined} className="ui-nav-row">
+              <Icon name={icon} />{label}
+            </a>;
+          })}
+        </div>
+        <div className="app-nav-group">
+          <p className="app-nav-heading">Account</p>
+          <a className="ui-nav-row" aria-current={settingsPage ? "page" : undefined} href={settingsHref(location)} onClick={follow}>
+            <Icon name="settings" />Settings
+          </a>
+          <a className="ui-nav-row" href="/docs/"><Icon name="docs" />Docs</a>
+        </div>
+        {staff && <div className="app-nav-group">
+          <p className="app-nav-heading">Staff</p>
+          <a className="ui-nav-row" aria-current={staffPage === "review" ? "page" : undefined} href="/app/review/" onClick={follow}><Icon name="review" />Review</a>
+          {admin && <a className="ui-nav-row" aria-current={staffPage === "admin" ? "page" : undefined} href="/app/admin/" onClick={follow}><Icon name="admin" />Admin</a>}
+        </div>}
+      </nav>
+      {user && <a className="app-account" href={profileHref(location)} onClick={follow} aria-current={profilePage ? "page" : undefined}>
+        <span className="app-account-avatar" aria-hidden="true">{(user.display_name || user.username).slice(0, 1).toUpperCase()}</span>
+        <span className="app-account-name"><strong>{user.display_name ?? user.username}</strong><small>View profile</small></span>
+        <Icon name="right" />
+      </a>}
+    </div>
+  );
   return (
-    <div className="app-ui min-h-screen bg-black text-ink">
-      {demo && (
-        <p className="border-b border-line bg-card-2 px-4 py-2 text-center font-semibold">
-          Sample data. Nothing on this page was tracked.
-        </p>
-      )}
-      <div className="flex min-h-[calc(100vh-41px)] max-[901px]:block">
-        <aside className={`sticky top-0 ${demo ? "h-[calc(100dvh-41px)]" : "h-dvh"} w-[16rem] shrink-0 p-[10px] max-[901px]:static max-[901px]:h-auto max-[901px]:w-full`}>
-          <div className="flex h-full flex-col gap-3 rounded-[22px] bg-coal p-[10px] shadow-(--shadow-raised) max-[901px]:gap-2">
-            <a className="flex h-10 items-center gap-2.5 rounded-[10px] px-2.5 text-[15px] font-bold" href={dashboardHref(location)} onClick={navigateWithinApp}>
-              <Logo className="h-4 w-[26px] shrink-0" />
-              Parallax
-            </a>
-            <nav aria-label="Dashboard" className="ui-scroll flex flex-col gap-0.5 max-[901px]:flex-row max-[901px]:overflow-x-auto max-[901px]:pb-1">
-              {SIDEBAR.map(([id, label, icon]) => {
-                const current = !staffPage && !settingsPage && id === sidebarSection(location);
-                return (
-                  <a key={id} ref={current ? showInRow : undefined} href={sidebarHref(id, location)} onClick={navigateWithinApp} aria-current={current ? "page" : undefined} className="ui-nav-row">
-                    <Icon name={icon} />
-                    {label}
-                  </a>
-                );
-              })}
-              <a className="ui-nav-row" ref={settingsPage ? showInRow : undefined} aria-current={settingsPage ? "page" : undefined} href={settingsHref(location)} onClick={navigateWithinApp}>
-                <Icon name="settings" />
-                Settings
-              </a>
-              {staff && (
-                <a className="ui-nav-row" ref={staffPage === "review" ? showInRow : undefined} aria-current={staffPage === "review" ? "page" : undefined} href="/app/review/" onClick={navigateWithinApp}>
-                  <Icon name="review" />
-                  Review
-                </a>
-              )}
-              {admin && (
-                <a className="ui-nav-row" ref={staffPage === "admin" ? showInRow : undefined} aria-current={staffPage === "admin" ? "page" : undefined} href="/app/admin/" onClick={navigateWithinApp}>
-                  <Icon name="admin" />
-                  Admin
-                </a>
-              )}
-            </nav>
-            <div className={`mt-auto grid gap-0.5${user ? "" : " max-[901px]:hidden"}`}>
-              <a className="ui-nav-row max-[901px]:hidden" href="/docs/">
-                <Icon name="docs" />
-                Docs
-              </a>
-              {user && (
-                <a className="ui-nav-row justify-between" href={profileHref(location)} onClick={navigateWithinApp} aria-current={profilePage ? "page" : undefined}>
-                  <span className="truncate">{user.display_name ?? user.username}</span>
-                  <Icon name="right" className="text-dim" />
-                </a>
-              )}
+    <div className="app-ui app-shell min-h-screen bg-black text-ink">
+      {demo && <p className="app-demo-banner">Sample data. Nothing on this page was tracked.</p>}
+      <div className="app-shell-layout">
+        <aside className="app-sidebar">{sidebar}</aside>
+        <dialog ref={drawer} className="app-drawer" aria-label="Dashboard navigation">
+          <button className="app-drawer-close" type="button" aria-label="Close navigation" onClick={() => drawer.current?.close()}>×</button>
+          {sidebar}
+        </dialog>
+        <div className="app-main-column">
+          <header className="app-shell-header">
+            <div className="app-shell-header-inner">
+              <button className="app-menu-button" type="button" aria-label="Open navigation" aria-haspopup="dialog" onClick={() => drawer.current?.showModal()}>
+                <span aria-hidden="true">☰</span>
+              </button>
+              <div className="app-header-title"><span>Workspace</span><strong>{title}</strong></div>
+              <a className="app-header-action" href="/docs/">Documentation <span aria-hidden="true">↗</span></a>
             </div>
-          </div>
-        </aside>
-        <main id="what" className="min-w-0 flex-1 px-[clamp(12px,2.4vw,32px)] pt-[22px] pb-10 max-[901px]:pt-1">
-          <div className="mx-auto w-full max-w-[1160px]">{children}</div>
-        </main>
+          </header>
+          <main id="what" className="app-content"><div className="app-content-inner">{children}</div></main>
+        </div>
       </div>
     </div>
   );
