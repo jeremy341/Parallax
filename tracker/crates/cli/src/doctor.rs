@@ -211,14 +211,16 @@ pub fn doctor() -> Result<()> {
             Err(e) => format!("unreadable ({})", sanitize_err(format!("{e:#}"))),
         },
     );
-    let api = Client::builder()
+    let secret = std::fs::read_to_string(paths::data_dir().join("local-api.secret")).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let mut req = Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(3))
         .build()?
-        .get(format!("http://127.0.0.1:{}/v1/status", paths::API_PORT))
-        .send()
-        .and_then(|r| r.error_for_status())
-        .and_then(|r| r.json::<Value>());
+        .get(format!("http://127.0.0.1:{}/v1/status", paths::API_PORT));
+    if let Some(secret) = secret {
+        req = req.header("X-Parallax-Secret", secret);
+    }
+    let api = req.send().and_then(|r| r.error_for_status()).and_then(|r| r.json::<Value>());
     row(
         "background app",
         match (api, install::daemon_pid(), install::daemon_running()) {
