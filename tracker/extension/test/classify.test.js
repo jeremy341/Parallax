@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { classify } from '../src/classify.js';
+import { classify, isReportableTab } from '../src/classify.js';
+
+test('private and incognito tabs are not reported', () => {
+  assert.equal(isReportableTab({ url: 'https://docs.rs/private', incognito: true }), false);
+  assert.equal(isReportableTab({ url: 'https://docs.rs/private', incognito: false }), true);
+  assert.equal(isReportableTab({ url: 'https://docs.rs/private' }), true);
+  assert.equal(isReportableTab(undefined), false);
+  assert.equal(isReportableTab({ incognito: false }), false);
+});
 
 test('local addresses report their port', () => {
   assert.deepEqual(classify('http://localhost:3000/app'), { kind: 'local', port: 3000 });
@@ -17,7 +25,7 @@ test('local addresses report their port', () => {
 
 test('file pages and browser pages have no port to look up and count as other', () => {
   assert.deepEqual(classify('file:///home/me/site/index.html'), { kind: 'other' });
-  for (const url of ['chrome://extensions', 'about:blank', 'moz-extension://x/popup.html', 'data:text/html,hi', 'view-source:http://localhost:3000', 'ftp://localhost/']) {
+  for (const url of ['chrome://extensions', 'about:blank', 'moz-extension://x/popup.html', 'data:text/html,hi', 'blob:https://docs.rs/id', 'view-source:http://localhost:3000', 'ftp://localhost/']) {
     assert.deepEqual(classify(url), { kind: 'other' }, url);
   }
 });
@@ -38,8 +46,32 @@ test('every other website is other, whatever it is', () => {
 });
 
 test('results never contain the url', () => {
-  for (const url of ['https://example.com/secret?token=abc', 'http://localhost:3000/secret?token=abc']) {
+  for (const url of [
+    'https://example.com/secret?token=abc',
+    'http://localhost:3000/secret?token=abc',
+    'http://user:password@localhost:3000/private?token=secret',
+  ]) {
     assert.ok(!JSON.stringify(classify(url)).includes('secret'), url);
+    assert.ok(!JSON.stringify(classify(url)).includes('password'), url);
+  }
+});
+
+test('credentials do not affect the host classification or leave the classifier', () => {
+  const url = 'https://user:password@docs.rs/private?token=secret';
+  assert.deepEqual(classify(url, { context: true }), { kind: 'docs' });
+  assert.doesNotMatch(JSON.stringify(classify(url, { context: true })), /user|password|private|secret/);
+});
+
+test('IDN and homograph hosts do not match approved documentation hosts', () => {
+  const greekOmicron = `https://d\u03bfcs.rs/`;
+  for (const url of [greekOmicron, 'https://docs.rs.evil.example/', 'https://docs-rs.example/']) {
+    assert.deepEqual(classify(url, { context: true }), { kind: 'other' }, url);
+  }
+});
+
+test('invalid and out-of-range ports fail closed', () => {
+  for (const url of ['http://localhost:65536/', 'http://localhost:not-a-port/']) {
+    assert.deepEqual(classify(url), { kind: 'other' }, url);
   }
 });
 
