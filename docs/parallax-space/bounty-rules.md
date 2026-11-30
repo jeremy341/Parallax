@@ -40,13 +40,10 @@ This is the source of truth for what Zach Latta said. The rules below summarize 
 
 [Zach Latta’s posts, word for word](archive/bounty/02-zach-latta-verbatim.md)
 
-[Full #zrl-land announcement thread](archive/bounty/03-zrl-land-announcement-thread.md)
+[Original #zrl-land announcement thread in Slack](https://hackclub.slack.com/archives/C01FXNNF6F2/p1795045121671029)
 
-[Full #bounty cross-post thread](archive/bounty/04-bounty-cross-post-thread.md)
+[Original #bounty cross-post thread in Slack](https://hackclub.slack.com/archives/C07MUPSKYUS/p1795045228133379)
 
-[Related public discussions and builder updates](archive/bounty/05-related-public-discussions.md)
-
-[Bounty brief and rule summary](archive/bounty/01-ai-tracker-bounty-brief.md)
 
 # Reading the rules
 
