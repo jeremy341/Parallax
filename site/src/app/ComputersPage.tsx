@@ -69,17 +69,16 @@ function Computers({ devices, csrf, demo }: { devices: Device[]; csrf: string; d
         <li key={d.id} className="min-w-0 rounded-(--r-card) bg-(--f-control) p-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <p className="ui-label break-words">{d.name}</p>
-            {!demo && (
-              <button
-                type="button"
-                className={buttonClass("quiet", "sm")}
-                aria-label={`${pending.has(d.id) ? "Unlinking" : "Unlink"} ${d.name}`}
-                disabled={pending.has(d.id)}
-                onClick={() => void unlink(d)}
-              >
-                {pending.has(d.id) ? "Unlinking…" : "Unlink"}
-              </button>
-            )}
+            <button
+              type="button"
+              className={buttonClass("quiet", "sm")}
+              aria-label={`${pending.has(d.id) ? "Unlinking" : "Unlink"} ${d.name}`}
+              disabled={demo || pending.has(d.id)}
+              title={demo ? "Not available with sample data" : undefined}
+              onClick={() => void unlink(d)}
+            >
+              {pending.has(d.id) ? "Unlinking…" : "Unlink"}
+            </button>
           </div>
           <dl className="mt-2 grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4 gap-y-1">
             <dt className="text-dim">System</dt>
