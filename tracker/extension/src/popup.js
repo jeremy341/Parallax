@@ -2,6 +2,8 @@ import { HOST_PERMISSION, fetchStatus } from './api.js';
 import { dashboardUrl, focusTime, pausedNote } from './format.js';
 import { getUpdateNotice, updateToolbarBadge } from './update.js';
 
+const STATUS_REFRESH_MS = 15_000;
+
 const ext = globalThis.browser ?? globalThis.chrome;
 const action = ext.action ?? ext.browserAction;
 const $ = (id) => document.getElementById(id);
@@ -34,7 +36,7 @@ function render(state, status) {
     today.hidden = false;
     today.textContent = focusTime(status.today_secs);
     const caption = document.createElement('small');
-    caption.textContent = 'focus time today';
+    caption.textContent = 'focus time today on this device';
     today.append(caption);
   }
   show('note', ok ? pausedNote(status.paused_until) : null);
@@ -58,14 +60,19 @@ function render(state, status) {
   link.textContent = notice.action;
 }
 
+let refreshing = false;
 async function refresh() {
-  if (!(await hasAccess())) return render('blocked');
+  if (refreshing) return;
+  refreshing = true;
   try {
+    if (!(await hasAccess())) return render('blocked');
     const status = await fetchStatus();
     await updateToolbarBadge(action, status);
     render('connected', status);
   } catch {
     render('offline');
+  } finally {
+    refreshing = false;
   }
 }
 
@@ -86,4 +93,6 @@ context.addEventListener('change', async () => {
   catch { context.checked = false; }
 });
 
-refresh();
+void refresh();
+const refreshTimer = setInterval(refresh, STATUS_REFRESH_MS);
+window.addEventListener('pagehide', () => clearInterval(refreshTimer), { once: true });

@@ -263,7 +263,7 @@ pub fn verify(args: &[String]) -> Result<bool> {
         None => log_files(&dir),
     };
     if files.is_empty() {
-        println!("no event logs in {}", dir.display());
+        println!("{}", no_logs_message());
         return Ok(true);
     }
     let mut anchor: Option<String> = (o.date.is_none()).then(|| GENESIS.to_string());
@@ -284,6 +284,10 @@ pub fn verify(args: &[String]) -> Result<bool> {
     }
     println!("ok: {total} events in {} file(s), chain intact", files.len());
     Ok(true)
+}
+
+fn no_logs_message() -> &'static str {
+    "No Parallax event logs found. Run parallax doctor to check tracker setup."
 }
 
 #[cfg(test)]
@@ -318,5 +322,10 @@ mod tests {
         assert_eq!((o.tune.answer_window_secs, o.tune.read_expiry_secs), (900.0, 3600.0));
         assert!(parse(&args(&["--tune", "think_secs=90", "--spans", "--rule", "v5"]), true).is_err());
         assert!(parse(&args(&["--tune", "think_secs=90"]), false).is_err());
+    }
+
+    #[test]
+    fn no_logs_message_does_not_disclose_the_data_directory() {
+        assert_eq!(no_logs_message(), "No Parallax event logs found. Run parallax doctor to check tracker setup.");
     }
 }

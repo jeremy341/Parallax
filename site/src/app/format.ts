@@ -46,3 +46,8 @@ export const CLASSES: Record<ClassId, { label: string; color: string; note: stri
   trip: kind("Short trips", "A short visit to another window inside a joined gap."),
   other: kind("Other", "Counted by the rule."),
 };
+
+/** API responses can contain kinds added by a newer server than the client. */
+export function countedClassDisplay(id: string) {
+  return Object.hasOwn(CLASSES, id) ? CLASSES[id as ClassId] : CLASSES.other;
+}

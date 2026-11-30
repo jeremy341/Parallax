@@ -18,8 +18,6 @@ Before closing the checkpoint, verify both copies match. If either side cannot b
 
 - [Full consolidated implementation plan (.md)](archive/plan-2026-11-28/01-consolidated-implementation-plan.md) · All decisions, architecture, pilot values, validation criteria and 59 source references.
 
-- [Plan discussion summary (.txt)](archive/plan-2026-11-28/02-plan-discussion-summary.txt) · The original chat summary attachment, including the rationale behind the decisions.
-
 [Open the original GPT conversation](https://chatgpt.com/share/e/6b0c33e2-5c3c-83eb-90b5-07309602186f)
 
 # Working specifications

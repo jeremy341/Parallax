@@ -15,10 +15,10 @@ description: "Where things are."
 | `tracker/extension` | The browser extension, not published |
 | `tracker/packaging` | Install scripts and the GNOME Shell extension |
 | `site/` | The Astro landing page, docs, and signed-in dashboard |
-| `upstream-reference` | An untouched copy of the upstream code. Do not edit it |
-| `FEATURES.md` | A feature inventory and upstream comparison |
+| `tracker/NOTICE.md` | Upstream attribution |
+| `docs/parallax-space/` | Current project scope, implementation specs, and release checklist |
 
-The active Rust workspace is `tracker/`. The server in `tracker/crates/server` handles Hack Club sign-in, device pairing, activity uploads, the dashboard API, profiles, the leaderboard, and role-gated administration. `upstream-reference/` is kept for comparison, not built as part of Parallax.
+The active Rust workspace is `tracker/`. The server in `tracker/crates/server` handles Hack Club sign-in, device pairing, activity uploads, the dashboard API, profiles, the leaderboard, and role-gated administration.
 
 ## Tests
 

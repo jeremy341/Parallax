@@ -4,7 +4,7 @@
 
 Use this checklist to track Parallax’s ten v2 workstreams. **8 partial · 2 planned · 0 complete** as of 29 November 2026. **Partial** means some deliverables are in place but the phase’s completion gate is still open. **Planned** means the implementation or field pilot still needs to start. Check a phase only when its linked page’s **Done when** gate is met.
 
-[Implementation documents](implementation.md) · [Zach’s requirements and original posts](bounty-rules.md) · [Previous tasks and verification](archive/README.md)
+[Implementation documents](implementation.md) · [Zach’s requirements and original posts](bounty-rules.md)
 
 **Next:** reconcile the baseline in W0 and settle the policy contract in W1. W2 capture, W3 signals, and W5 adapters can then proceed in parallel. W4 and W6 combine those into the first real recorded session with a private cut and independent review; W7–W9 cover external reconciliation, release validation and adoption.
 

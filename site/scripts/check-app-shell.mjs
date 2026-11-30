@@ -10,7 +10,7 @@ for (const route of ["", "computers/", "project/", "profile/", "settings/", "rev
   const sidebar = html.match(/<nav\b[^>]*aria-label="Dashboard"[^>]*>([\s\S]*?)<\/nav>/)?.[1] ?? "";
   const labels = [...sidebar.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/g)]
     .map(([, link]) => link.replace(/<[^>]+>/g, "").trim());
-  assert.deepEqual(labels, ["Today", "Insights", "Projects", "Computers", "Settings"], `${path} must show only the five public sidebar entries`);
+  assert.deepEqual(labels, ["Today", "Insights", "Projects", "Computers", "Settings", "Docs"], `${path} must show exactly the public sidebar entries`);
   assert.match(html, /data-dashboard-startup/, `${path} needs a startup failure notice`);
   assert.doesNotMatch(html, /<astro-island\b[^>]*client="only"/, `${path} can't depend on client-only rendering`);
 
