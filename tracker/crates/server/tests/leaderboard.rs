@@ -89,22 +89,23 @@ async fn a_zone_name_postgres_may_not_know_still_gets_its_own_today() {
 }
 
 #[tokio::test]
-async fn making_a_profile_private_removes_it_from_the_cached_public_board() {
+async fn making_a_profile_private_removes_it_from_the_cached_dashboard_board() {
     let app = TestApp::new().await;
     let mut owner = app.browser();
     owner.sign_in("Ada", "ada@example.test").await;
     let ada = user_id(&app, "ada").await;
     day(&app, ada, 0, "editing", 900.0).await;
 
-    let mut visitor = app.browser();
-    let before = visitor.get("/leaderboards").await;
-    assert!(before.body.contains("/@ada"), "the public profile should be cached on the board");
+    let mut viewer = app.browser();
+    viewer.sign_in("Viewer", "viewer@example.test").await;
+    let before = viewer.get("/api/app/leaderboard").await;
+    assert!(before.body.contains(r#""username":"ada""#), "the public profile should be cached on the board");
 
     let csrf = owner.csrf().await;
     let saved = owner.post("/settings/profile", &[("csrf", &csrf), ("username", "ada"), ("timezone", "UTC")]).await;
     assert_eq!(saved.status, StatusCode::SEE_OTHER, "{}", saved.body);
 
-    let after = visitor.get("/leaderboards").await;
-    assert!(!after.body.contains("/@ada"), "the private profile remained in the board cache");
+    let after = viewer.get("/api/app/leaderboard").await;
+    assert!(!after.body.contains(r#""username":"ada""#), "the private profile remained in the board cache");
     app.finish().await;
 }

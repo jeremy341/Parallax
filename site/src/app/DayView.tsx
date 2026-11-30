@@ -35,13 +35,13 @@ export default function DayView({ data }: { data: Dashboard }) {
         ) : (
           <Widget title="Nothing counted yet today" className="today-empty-widget">
             <p>Install Parallax, then start a project to begin counting activity.</p>
-            <a className="today-empty-link" href="/install">Get started with Parallax <span aria-hidden="true">→</span></a>
+            <a className="today-empty-link" href="/docs/install/">Get started with Parallax <span aria-hidden="true">→</span></a>
           </Widget>
         )}
         {hasTodayActivity && <AgentToday seconds={data.today.agent_s} overlap={overlap === undefined ? undefined : secondsIn(overlap)} colour={SIGNAL_LANES[1].colour} />}
       </div>
 
-      <Widget title="Today on one clock" meta="Select a segment to see what counted and why. Agent runtime stays separate.">
+      <Widget title="Activity timeline" meta="One clock for your work and your agents." className="today-timeline-widget">
         <ActivityTimeline spans={data.today_spans} detail={detail} agentTotal={data.today.agent_s} countedTotal={data.today.counted_s} />
       </Widget>
 

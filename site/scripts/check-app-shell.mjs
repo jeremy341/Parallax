@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync, statSync } from "node:fs";
 
 const dist = new URL("../dist/", import.meta.url);
-for (const route of ["", "computers/", "project/", "profile/", "settings/", "review/", "admin/"]) {
+for (const route of ["", "computers/", "project/", "profile/", "settings/", "review/", "admin/", "leaderboard/"]) {
   const path = `app/${route}index.html`;
   const html = readFileSync(new URL(path, dist), "utf8");
   // A failed or delayed browser script must never hide the entire dashboard.
@@ -10,7 +10,7 @@ for (const route of ["", "computers/", "project/", "profile/", "settings/", "rev
   const sidebar = html.match(/<nav\b[^>]*aria-label="Dashboard"[^>]*>([\s\S]*?)<\/nav>/)?.[1] ?? "";
   const labels = [...sidebar.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/g)]
     .map(([, link]) => link.replace(/<[^>]+>/g, "").trim());
-  assert.deepEqual(labels, ["Today", "Insights", "Projects", "Computers", "Settings", "Docs"], `${path} must show exactly the public sidebar entries`);
+  assert.deepEqual(labels, ["Today", "Insights", "Projects", "Computers", "Leaderboard", "Settings", "Docs"], `${path} must show exactly the public sidebar entries`);
   assert.match(html, /data-dashboard-startup/, `${path} needs a startup failure notice`);
   assert.doesNotMatch(html, /<astro-island\b[^>]*client="only"/, `${path} can't depend on client-only rendering`);
 
@@ -21,4 +21,4 @@ for (const route of ["", "computers/", "project/", "profile/", "settings/", "rev
     assert(statSync(new URL(asset.slice(1), dist)).size > 0, `${path} refers to an empty asset: ${asset}`);
   }
 }
-console.log("Verified seven dashboard shells and their generated entry assets.");
+console.log("Verified eight dashboard shells and their generated entry assets.");

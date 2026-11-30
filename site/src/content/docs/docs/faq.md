@@ -5,7 +5,7 @@ description: "Short answers."
 
 ## Can I install it?
 
-The [install guide](/docs/install/) has one-line commands for Windows, macOS, and Linux. The scripts are hosted, but a command can finish only once a verified download is available for your computer. For current availability check the [hosted install page](https://parallax.dino.icu/install), or [build from source](/docs/build-from-source/).
+The [install guide](/docs/install/) has one-line commands for Windows, macOS, and Linux. The scripts are hosted, but a command can finish only once a verified download is available for your computer. The install guide shows current availability. If your system is unavailable, [build from source](/docs/build-from-source/).
 
 ## Is it free?
 
@@ -33,7 +33,7 @@ In local mode it stays on your computer. If you link your tracker, it uploads ac
 
 ## Who appears on the leaderboard?
 
-The [public leaderboard](/leaderboards) ranks focus time for public profiles, not time an agent ran by itself. You can change your profile visibility in [Settings](/settings).
+The [dashboard leaderboard](/app/leaderboard/) ranks counted work time for public profiles. It requires sign-in and never adds agent runtime. You can change your profile visibility in [Settings](/app/settings/).
 
 ## Is this a Hack Club product?
 

@@ -76,7 +76,7 @@ jobs:
       - name: Owned OpenCode metadata adapter tests
         run: node --experimental-strip-types --test tracker/adapters/opencode/test/*.test.ts
       - name: Counted-time display regression tests
-        run: node --experimental-strip-types --test site/tests/counted-class-display.test.mjs
+        run: node --experimental-strip-types --test site/tests/counted-class-display.test.mjs site/scripts/activity-timeline.test.mjs
       - name: Astro site build
         working-directory: site
         run: |

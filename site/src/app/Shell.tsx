@@ -40,7 +40,7 @@ export function Shell({ children, staffPage, profilePage, settingsPage, account 
   const admin = !demo && user?.role === "admin";
   const staff = admin || (!demo && user?.role === "reviewer");
   const drawer = useRef<HTMLDialogElement>(null);
-  const viewTitles = { today: "Today", trends: "Trends", habits: "Habits", tools: "Languages & tools", prompts: "Prompts", projects: "Projects", computers: "Computers" };
+  const viewTitles = { today: "Today", trends: "Trends", habits: "Habits", tools: "Languages & tools", prompts: "Prompts", projects: "Projects", computers: "Computers", leaderboard: "Leaderboard" };
   const title = staffPage === "admin" ? "Admin" : staffPage === "review" ? "Review" : settingsPage ? "Settings" : profilePage ? "Your profile" : viewTitles[here(location)];
   const follow = (event: MouseEvent<HTMLAnchorElement>) => {
     navigateWithinApp(event);

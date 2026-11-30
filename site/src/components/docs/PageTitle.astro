@@ -20,9 +20,30 @@ const action = "flex cursor-pointer items-center gap-1.5 border-0 bg-transparent
       <a class={action} href={markdown}>View as Markdown</a>
     </div>
   )}
+  {id === "docs/install" && (
+    <p data-install-status role="status" class="mt-4 rounded-[10px] border border-(--px-line) px-3 py-2 text-sm text-(--px-dim)">
+      Official download status will appear here when available.
+    </p>
+  )}
 </div>
 
 <script>
+  const status = document.querySelector<HTMLElement>("[data-install-status]");
+  if (status) {
+    fetch("/api/install-status", { signal: AbortSignal.timeout(6000) })
+      .then(async (response) => {
+        if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) throw Error("Status unavailable");
+        const release: { version: string; windows: boolean; macos: boolean; linux: boolean } | null = await response.json();
+        if (!release) {
+          status.textContent = "Signed downloads are currently unavailable. You can still build from source.";
+          return;
+        }
+        const platforms = [release.windows && "Windows", release.macos && "macOS", release.linux && "Linux"].filter(Boolean);
+        if (!platforms.length) throw Error("Status unavailable");
+        status.textContent = "Signed release " + release.version + " available for " + platforms.join(", ") + ".";
+      })
+      .catch(() => { status.textContent = "Could not check signed downloads. Setup commands and source-build instructions are below."; });
+  }
   const button = document.querySelector<HTMLButtonElement>("[data-copy-markdown]");
   button?.addEventListener("click", async () => {
     try {

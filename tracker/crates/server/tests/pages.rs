@@ -19,8 +19,6 @@ const DAY: f64 = 86_400.0;
 const SHA_A: &str = "abc1234def5678abc1234def5678abc1234def56";
 const SHA_B: &str = "bbbb2220000000000000000000000000000000aa";
 const SHA_UNSEEN: &str = "eeee5550000000000000000000000000000000bb";
-const CHROME: &str = "https://chromewebstore.google.com/detail/parallax/abcdef";
-const FIREFOX: &str = "https://addons.mozilla.org/firefox/addon/parallax/";
 const TOKEN: &str = "ghp_testtoken";
 
 /// With PARALLAX_SNAPSHOT_DIR set, keeps each body as `<name>.html` so two builds can be compared page by page.
@@ -288,8 +286,6 @@ async fn an_empty_server_renders_its_pages() {
     let mut visitor = app.browser();
 
     shots.ok("landing", &visitor.get("/").await);
-    shots.ok("leaderboards-empty", &visitor.get("/leaderboards").await);
-    shots.ok("extension-soon", &visitor.get("/extension").await);
     shots.page("not-found-signed-out", StatusCode::NOT_FOUND, &visitor.get("/@nobody").await);
     let login = visitor.get("/auth/login?next=/me").await;
     shots.ok("mock-authorize", &visitor.get(&login.location()).await);
@@ -302,7 +298,6 @@ async fn an_empty_server_renders_its_pages() {
     app.exec("INSERT INTO projects (user_id, id, first_seen, last_seen) SELECT id, 'solo', 1, 2 FROM users WHERE username = 'newbie'").await;
     shots.ok("settings-one-project", &newbie.get("/settings").await);
     shots.ok("profile-new", &newbie.get("/@newbie").await);
-    shots.ok("leaderboards-empty-signed-in", &newbie.get("/leaderboards").await);
     shots.ok("device-expired", &newbie.get("/device?code=NOPE").await);
     shots.page("not-found-signed-in", StatusCode::NOT_FOUND, &newbie.get("/@nobody").await);
     let csrf = newbie.csrf().await;
@@ -322,22 +317,10 @@ async fn an_empty_server_renders_its_pages() {
 }
 
 #[tokio::test]
-async fn the_extension_page_with_one_store() {
-    let shots = Shots::new();
-    let app = TestApp::with(&[("PARALLAX_FIREFOX_EXTENSION_URL", FIREFOX)]).await;
-    shots.ok("extension-firefox-only", &app.browser().get("/extension").await);
-    app.finish().await;
-    let app = TestApp::with(&[("PARALLAX_CHROME_EXTENSION_URL", CHROME)]).await;
-    shots.ok("extension-chrome-only", &app.browser().get("/extension").await);
-    app.finish().await;
-}
-
-#[tokio::test]
 async fn a_live_server_has_no_test_banner() {
     let app = TestApp::with(&[("PARALLAX_AUTH", "hca"), ("HCA_CLIENT_ID", "parallax-live")]).await;
     let shots = Shots::new();
     shots.ok("landing-live", &app.browser().get("/").await);
-    shots.ok("leaderboards-live", &app.browser().get("/leaderboards").await);
     app.finish().await;
 }
 
@@ -345,8 +328,6 @@ async fn a_live_server_has_no_test_banner() {
 async fn a_busy_server_renders_its_pages() {
     let github = fake_github().await;
     let app = TestApp::with(&[
-        ("PARALLAX_CHROME_EXTENSION_URL", CHROME),
-        ("PARALLAX_FIREFOX_EXTENSION_URL", FIREFOX),
         ("PARALLAX_GITHUB_API", &github),
         ("PARALLAX_GITHUB_TOKEN", TOKEN),
     ])
@@ -380,10 +361,6 @@ async fn a_busy_server_renders_its_pages() {
     assert!(bad.body.contains(r#"aria-current="true">Last 30 days"#), "{}", bad.body);
     app.exec("UPDATE users SET timezone_set = true WHERE username = 'ada'").await;
     shots.ok("me-timezone-set", &ada.get("/me").await);
-    shots.ok("extension", &ada.get("/extension").await);
-    shots.ok("leaderboards-today", &visitor.get("/leaderboards").await);
-    shots.ok("leaderboards-week", &visitor.get("/leaderboards?period=week").await);
-    shots.ok("leaderboards-signed-in", &ada.get("/leaderboards").await);
 
     shots.ok("profile", &visitor.get("/@ada").await);
     shots.ok("profile-own", &ada.get("/@ada").await);
@@ -400,7 +377,6 @@ async fn a_busy_server_renders_its_pages() {
     app.exec("UPDATE users SET is_public = false WHERE username = 'ada'").await;
     shots.ok("project-own-private", &ada.get("/@ada/p/example/parallax").await);
     shots.page("profile-private", StatusCode::NOT_FOUND, &visitor.get("/@ada").await);
-    shots.ok("extension-private-profile", &ada.get("/extension").await);
     app.exec("UPDATE users SET is_public = true, show_ai_tools = true WHERE username = 'ada'").await;
 
     let started = app.api(Method::POST, "/api/v1/device/start", Some(json!({ "name": "ada-new", "os": "macos" })), None).await.json();
