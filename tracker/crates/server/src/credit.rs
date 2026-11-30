@@ -2,6 +2,8 @@
 //! serialize there and each sees the other's committed spans.
 
 use std::collections::{BTreeMap, HashMap};
+use std::cmp::Ordering;
+use std::ops::Bound::{Excluded, Unbounded};
 
 use anyhow::Result;
 use chrono::{DateTime, Days, NaiveDate, TimeZone};
@@ -289,33 +291,86 @@ async fn load(tx: &Transaction<'_>, table: &str, user_id: i64, lo: f64, hi: f64)
 
 /// Earlier groups win, then lower device ids, then projects in name order. Where stored spans start
 /// depends on how uploads cut them up, so it must not decide who gets a second.
+#[derive(Clone, Copy, Debug)]
+struct TimeKey(f64);
+
+impl PartialEq for TimeKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.total_cmp(&other.0) == Ordering::Equal
+    }
+}
+
+impl Eq for TimeKey {}
+
+impl PartialOrd for TimeKey {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for TimeKey {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.0.total_cmp(&other.0)
+    }
+}
+
 pub(crate) fn carve(mut pieces: Vec<(i64, Piece)>, rank: impl Fn(&Piece) -> usize) -> Vec<(i64, Piece)> {
     pieces.sort_by(|a, b| {
         rank(&a.1).cmp(&rank(&b.1)).then(a.0.cmp(&b.0)).then(a.1.project.cmp(&b.1.project)).then(a.1.start.total_cmp(&b.1.start))
     });
-    let mut covered: Vec<(f64, f64)> = Vec::new();
+    let mut covered: BTreeMap<TimeKey, f64> = BTreeMap::new();
     let mut out = Vec::new();
     for (device, p) in pieces {
+        if p.end <= p.start {
+            continue;
+        }
+        let start_key = TimeKey(p.start);
         let mut cur = p.start;
-        let first = covered.partition_point(|iv| iv.1 <= p.start);
+        if let Some((_, &end)) = covered.range(..=start_key).next_back() {
+            if end > p.start {
+                cur = end;
+            }
+        }
         let mut gaps = Vec::new();
-        for &(s, e) in &covered[first..] {
+        for (&key, &end) in covered.range((Excluded(start_key), Unbounded)) {
+            let s = key.0;
             if s >= p.end {
                 break;
             }
             if s > cur {
                 gaps.push((cur, s));
             }
-            cur = cur.max(e);
+            cur = cur.max(end);
         }
         if cur < p.end {
             gaps.push((cur, p.end));
         }
         for (s, e) in gaps {
-            let at = covered.partition_point(|iv| iv.0 < s);
-            covered.insert(at, (s, e));
             out.push((device, Piece { start: s, end: e, ..p.clone() }));
         }
+
+        // Keep the covered set coalesced. Each newly covered piece then visits only
+        // the intervals it joins, instead of rescanning every adjacent interval.
+        let mut merged_start = p.start;
+        let mut merged_end = p.end;
+        if let Some((&key, &end)) = covered.range(..=start_key).next_back() {
+            if end >= p.start {
+                merged_start = key.0;
+                merged_end = merged_end.max(end);
+            }
+        }
+        let mut remove = Vec::new();
+        for (&key, &end) in covered.range(TimeKey(merged_start)..) {
+            if key.0 > merged_end {
+                break;
+            }
+            merged_end = merged_end.max(end);
+            remove.push(key);
+        }
+        for key in remove {
+            covered.remove(&key);
+        }
+        covered.insert(TimeKey(merged_start), merged_end);
     }
     out
 }
@@ -530,5 +585,23 @@ mod tests {
         let parts: Vec<_> = split(0.0, 13.0 * 3600.0).collect();
         assert_eq!(parts.len(), 3);
         assert_eq!(parts.last().unwrap().1, 13.0 * 3600.0);
+    }
+
+    #[test]
+    fn repeated_covering_spans_over_disjoint_intervals() {
+        const N: usize = 3_500;
+        let mut pieces = Vec::with_capacity(N * 2);
+        for i in 0..N {
+            let start = (i * 2) as f64;
+            pieces.push((1, p(start, start + 1.0, "interaction")));
+        }
+        for _ in 0..N {
+            pieces.push((2, p(0.0, (N * 2) as f64, "reading")));
+        }
+        let started = std::time::Instant::now();
+        let out = carve(pieces, |p| if p.class == "interaction" { 0 } else { 1 });
+        println!("adversarial carve fixture: {:?}", started.elapsed());
+        assert_eq!(out.len(), N * 2);
+        assert_eq!(out.iter().map(|(_, p)| p.end - p.start).sum::<f64>(), (N * 2) as f64);
     }
 }
