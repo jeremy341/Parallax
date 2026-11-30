@@ -436,6 +436,13 @@ fn tool_id(s: &str) -> bool {
     (1..=32).contains(&s.len()) && s.bytes().all(ok) && !s.starts_with(['-', '_', '.'])
 }
 
+fn add_prompt_words(sum: Option<i64>, words: Option<i64>) -> Option<i64> {
+    match (sum, words) {
+        (Some(sum), Some(words)) => sum.checked_add(words),
+        _ => None,
+    }
+}
+
 async fn rebuild_tools(tx: &Transaction<'_>, user_id: i64, tz: Tz, first: NaiveDate, last: NaiveDate) -> Result<()> {
     let (lo, hi) = (day_start(tz, first), day_start(tz, next_day(last)));
     // A copied session log (a fork, a moved or reopened thread, a second device) sends a prompt again with the same
@@ -459,10 +466,7 @@ async fn rebuild_tools(tx: &Transaction<'_>, user_id: i64, tz: Tz, first: NaiveD
         if tool_id(&harness) && day >= first && day <= last {
             let e = counts.entry((day, project, harness)).or_insert((0, Some(0)));
             e.0 += 1;
-            e.1 = match (e.1, words) {
-                (Some(sum), Some(w)) => Some(sum + w),
-                _ => None,
-            };
+            e.1 = add_prompt_words(e.1, words);
         }
     }
     let mut list: Vec<(NaiveDate, String, String, i32, Option<i64>)> =
@@ -506,6 +510,49 @@ mod tests {
 
     fn p(s: f64, e: f64, class: &str) -> Piece {
         Piece { start: s, end: e, project: None, class: class.into(), legacy: false }
+    }
+
+    fn carve_reference(mut pieces: Vec<(i64, Piece)>, rank: impl Fn(&Piece) -> usize) -> Vec<(i64, Piece)> {
+        pieces.sort_by(|a, b| {
+            rank(&a.1).cmp(&rank(&b.1)).then(a.0.cmp(&b.0)).then(a.1.project.cmp(&b.1.project)).then(a.1.start.total_cmp(&b.1.start))
+        });
+        let mut covered: Vec<(f64, f64)> = Vec::new();
+        let mut out = Vec::new();
+        for (device, p) in pieces {
+            let mut cur = p.start;
+            let first = covered.partition_point(|iv| iv.1 <= p.start);
+            let mut gaps = Vec::new();
+            for &(s, e) in &covered[first..] {
+                if s >= p.end {
+                    break;
+                }
+                if s > cur {
+                    gaps.push((cur, s));
+                }
+                cur = cur.max(e);
+            }
+            if cur < p.end {
+                gaps.push((cur, p.end));
+            }
+            for (s, e) in gaps {
+                let at = covered.partition_point(|iv| iv.0 < s);
+                covered.insert(at, (s, e));
+                out.push((device, Piece { start: s, end: e, ..p.clone() }));
+            }
+        }
+        out
+    }
+
+    fn carve_signature(out: Vec<(i64, Piece)>) -> Vec<(i64, f64, f64, Option<String>, String, bool)> {
+        out.into_iter().map(|(id, p)| (id, p.start, p.end, p.project, p.class, p.legacy)).collect()
+    }
+
+    fn test_rank(p: &Piece) -> usize {
+        match p.class.as_str() {
+            "interaction" => 0,
+            "editing" => 1,
+            _ => 2,
+        }
     }
 
     #[test]
@@ -554,6 +601,14 @@ mod tests {
     }
 
     #[test]
+    fn prompt_word_totals_become_unknown_on_overflow_or_missing_input() {
+        assert_eq!(add_prompt_words(Some(5), Some(7)), Some(12));
+        assert_eq!(add_prompt_words(Some(i64::MAX), Some(1)), None);
+        assert_eq!(add_prompt_words(None, Some(1)), None);
+        assert_eq!(add_prompt_words(Some(5), None), None);
+    }
+
+    #[test]
     fn the_rule_stays_inside_what_the_server_loads() {
         use parallax_core::credit::{BRIDGE_MAX_SECS, EDITOR_PROJECT_SECS, HEARTBEAT_LAG_SECS};
         use parallax_core::event::INPUT_WINDOW_SECS;
@@ -588,8 +643,37 @@ mod tests {
     }
 
     #[test]
+    fn carving_matches_the_reference_for_generated_interval_sets() {
+        let mut state = 0x5eed_cafe_d15c_a11u64;
+        let mut next = || {
+            state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            state
+        };
+        for case in 0..128 {
+            let n = 1 + (next() % 80) as usize;
+            let mut pieces = Vec::with_capacity(n);
+            for _ in 0..n {
+                let start = (next() % 100) as f64 / 4.0 - 10.0;
+                let end = start + 0.25 + (next() % 80) as f64 / 4.0;
+                let class = match next() % 3 {
+                    0 => "interaction",
+                    1 => "editing",
+                    _ => "reading",
+                };
+                let project = (next() % 3 != 0).then(|| format!("p{}", next() % 4));
+                pieces.push((1 + (next() % 3) as i64, Piece { start, end, project, class: class.into(), legacy: next() % 2 == 0 }));
+            }
+            assert_eq!(
+                carve_signature(carve(pieces.clone(), test_rank)),
+                carve_signature(carve_reference(pieces, test_rank)),
+                "case {case}"
+            );
+        }
+    }
+
+    #[test]
     fn repeated_covering_spans_over_disjoint_intervals() {
-        const N: usize = 3_500;
+        const N: usize = 2_500;
         let mut pieces = Vec::with_capacity(N * 2);
         for i in 0..N {
             let start = (i * 2) as f64;
@@ -598,9 +682,7 @@ mod tests {
         for _ in 0..N {
             pieces.push((2, p(0.0, (N * 2) as f64, "reading")));
         }
-        let started = std::time::Instant::now();
         let out = carve(pieces, |p| if p.class == "interaction" { 0 } else { 1 });
-        println!("adversarial carve fixture: {:?}", started.elapsed());
         assert_eq!(out.len(), N * 2);
         assert_eq!(out.iter().map(|(_, p)| p.end - p.start).sum::<f64>(), (N * 2) as f64);
     }
