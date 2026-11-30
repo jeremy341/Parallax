@@ -344,7 +344,7 @@ async fn private_users_need_a_key_and_hidden_projects_stay_hidden() {
 }
 
 #[tokio::test]
-async fn program_keys_read_everyone_until_revoked() {
+async fn program_keys_read_public_data_but_do_not_expand_user_scope() {
     let app = TestApp::new().await;
     let ada = user(&app, "ada").await;
     app.exec("UPDATE users SET is_public = false WHERE username = 'ada'").await;
@@ -356,13 +356,14 @@ async fn program_keys_read_everyone_until_revoked() {
     assert!(key.starts_with("kp_"));
     let url = format!("/api/v1/users/ada/stats?{WINDOW}&total_seconds=true");
 
-    assert_eq!(total(&get(&app, &url, Some(&key)).await), 900, "participants join programs knowingly: private and hidden are readable");
+    let private = get(&app, &url, Some(&key)).await;
+    assert_eq!(private.status, StatusCode::FORBIDDEN, "a program key alone is not a participant grant");
     let basic = base64::engine::general_purpose::STANDARD.encode(&key);
     let r = app.send(Request::builder().uri(&url).header(header::AUTHORIZATION, format!("Basic {basic}")).body(Body::empty()).unwrap()).await;
-    assert_eq!(total(&r), 900);
-    assert_eq!(total(&get(&app, &format!("{url}&api_key={key}"), None).await), 900);
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    assert_eq!(get(&app, &format!("{url}&api_key={key}"), None).await.status, StatusCode::FORBIDDEN);
     for path in ["projects", "projects/details?start=2026-06-01&end=2026-06-03", "heartbeats/spans", "project/secret?start=2026-06-01&end=2026-06-03"] {
-        assert_eq!(get(&app, &format!("/api/v1/users/ada/{path}"), Some(&key)).await.status, StatusCode::OK, "{path}");
+        assert_eq!(get(&app, &format!("/api/v1/users/ada/{path}"), Some(&key)).await.status, StatusCode::FORBIDDEN, "{path}");
     }
     let my = get(&app, "/api/v1/users/my/stats", Some(&key)).await;
     assert_eq!(my.status, StatusCode::NOT_FOUND, "a program has no `my`");
@@ -373,6 +374,13 @@ async fn program_keys_read_everyone_until_revoked() {
     };
     assert!(used.is_some(), "last_used_at is updated");
 
+    app.exec("UPDATE users SET is_public = true WHERE username = 'ada'").await;
+    assert_eq!(total(&get(&app, &url, Some(&key)).await), 600, "public program reads obey hidden-project settings");
+    let public_projects = get(&app, &format!("/api/v1/users/ada/projects?{WINDOW}"), Some(&key)).await;
+    assert_eq!(public_projects.status, StatusCode::OK);
+    assert!(!public_projects.body.contains("secret"));
+    assert_eq!(get(&app, "/api/v1/users/ada/heartbeats/spans", Some(&key)).await.status, StatusCode::FORBIDDEN, "exact spans remain owner-only");
+
     let stored = {
         let c = app.st.pool.get().await.unwrap();
         c.query("SELECT token_hash FROM api_keys WHERE kind = 'program'", &[]).await.unwrap()
@@ -381,9 +389,8 @@ async fn program_keys_read_everyone_until_revoked() {
 
     programs::revoke(&app.st.pool, None, &key[..11], "test").await.unwrap();
     let r = get(&app, &url, Some(&key)).await;
-    assert_eq!((r.status, r.json()), (StatusCode::FORBIDDEN, json!({ "error": "user has disabled public stats" })));
-    app.exec("UPDATE users SET is_public = true WHERE username = 'ada'").await;
-    assert_eq!(total(&get(&app, &url, Some(&key)).await), 600, "a revoked key is just an anonymous caller");
+    assert_eq!(total(&r), 600, "a revoked key is just an anonymous caller");
+    assert_eq!(total(&get(&app, &url, None).await), 600);
     app.finish().await;
 }
 
@@ -416,11 +423,9 @@ async fn program_reads_are_audited_at_most_once_per_hour() {
     assert_eq!(get(&app, "/api/v1/users/ada/stats", Some(&key)).await.status, StatusCode::OK);
     assert_eq!(audit_rows(&app, "program.read").await.len(), 5, "an hour later the same read is logged again");
 
-    assert_eq!(get(&app, "/api/v1/users/lookup_slack_uid/U0ADA", Some(&key)).await.status, StatusCode::OK);
-    assert_eq!(get(&app, "/api/v1/users/lookup_slack_uid/U0ADA", Some(&key)).await.status, StatusCode::OK);
-    let rows = audit_rows(&app, "program.read").await;
-    assert_eq!(rows.len(), 6);
-    assert_eq!(rows[5].2["endpoint"], "lookup_slack_uid");
+    assert_eq!(get(&app, "/api/v1/users/lookup_slack_uid/U0ADA", Some(&key)).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(get(&app, "/api/v1/users/lookup_slack_uid/U0ADA", Some(&key)).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(audit_rows(&app, "program.read").await.len(), 5, "blocked identity lookups do not resolve or log a target");
     app.finish().await;
 }
 
@@ -442,7 +447,7 @@ async fn banned_users_are_readable_but_cannot_use_their_key() {
     app.exec("UPDATE users SET is_public = false WHERE username = 'mal'").await;
     assert_eq!(get(&app, "/api/v1/users/mal/stats", Some(&key)).await.status, StatusCode::FORBIDDEN, "and it is not the owner's key either");
     let pk = program_key(&app, "stardance").await;
-    assert_eq!(get(&app, "/api/v1/users/mal/stats", Some(&pk)).await.status, StatusCode::OK);
+    assert_eq!(get(&app, "/api/v1/users/mal/stats", Some(&pk)).await.status, StatusCode::FORBIDDEN, "a program key cannot override a private profile");
     app.finish().await;
 }
 
@@ -516,8 +521,8 @@ async fn project_endpoints() {
     assert_eq!((r.status, r.json()), (StatusCode::NOT_FOUND, json!({ "error": "found nuthin" })));
     assert_eq!(get(&app, &format!("/api/v1/users/pro/project/acme/hush?{w}"), None).await.status, StatusCode::NOT_FOUND);
     let pk = program_key(&app, "stardance").await;
-    assert_eq!(get(&app, &format!("/api/v1/users/pro/project/acme/hush?{w}"), Some(&pk)).await.status, StatusCode::OK);
-    assert_eq!(get(&app, &format!("/api/v1/users/pro/projects?{WINDOW}"), Some(&pk)).await.json()["projects"].as_array().unwrap().len(), 4);
+    assert_eq!(get(&app, &format!("/api/v1/users/pro/project/acme/hush?{w}"), Some(&pk)).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(get(&app, &format!("/api/v1/users/pro/projects?{WINDOW}"), Some(&pk)).await.json()["projects"].as_array().unwrap().len(), 3);
     app.finish().await;
 }
 
@@ -541,7 +546,7 @@ async fn heartbeat_spans() {
     let other = accounts::new_editor_key(&app.st, user(&app, "other").await).await.unwrap();
     assert_eq!(get(&app, &path(""), Some(&other)).await.status, StatusCode::FORBIDDEN, "nor to another participant");
     let program = program_key(&app, "stardance").await;
-    assert_eq!(get(&app, &path(""), Some(&program)).await.status, StatusCode::OK);
+    assert_eq!(get(&app, &path(""), Some(&program)).await.status, StatusCode::FORBIDDEN, "program keys do not authorize exact activity spans");
 
     let r = get(&app, &path(""), key).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
@@ -600,22 +605,24 @@ async fn leaderboards() {
 }
 
 #[tokio::test]
-async fn lookups_need_a_program_key() {
+async fn program_keys_cannot_resolve_identifiers_without_user_grants() {
     let app = TestApp::new().await;
     let ada = user(&app, "ada").await;
     app.exec("UPDATE users SET email = 'Ada@Example.com', slack_id = 'U0ADA' WHERE username = 'ada'").await;
     let key = program_key(&app, "stardance").await;
     let editor = accounts::new_editor_key(&app.st, ada).await.unwrap();
 
-    let r = get(&app, "/api/v1/users/lookup_slack_uid/U0ADA", Some(&key)).await;
-    assert_eq!((r.status, r.json()), (StatusCode::OK, json!({ "user_id": ada, "slack_uid": "U0ADA" })));
-    let r = get(&app, "/api/v1/users/lookup_email/ada@example.com", Some(&key)).await;
-    assert_eq!((r.status, r.json()), (StatusCode::OK, json!({ "user_id": ada, "email": "ada@example.com" })));
-    assert_eq!(get(&app, "/api/v1/users/lookup_email/ada%40example.com", Some(&key)).await.status, StatusCode::OK);
-    let r = get(&app, "/api/v1/users/lookup_slack_uid/U0NOPE", Some(&key)).await;
-    assert_eq!((r.status, r.json()), (StatusCode::NOT_FOUND, json!({ "error": "User not found", "slack_uid": "U0NOPE" })));
-    let r = get(&app, "/api/v1/users/lookup_email/who@example.com", Some(&key)).await;
-    assert_eq!((r.status, r.json()), (StatusCode::NOT_FOUND, json!({ "error": "User not found", "email": "who@example.com" })));
+    for path in [
+        "/api/v1/users/lookup_slack_uid/U0ADA",
+        "/api/v1/users/lookup_email/ada@example.com",
+        "/api/v1/users/lookup_email/ada%40example.com",
+        "/api/v1/users/lookup_slack_uid/U0NOPE",
+        "/api/v1/users/lookup_email/who@example.com",
+    ] {
+        let r = get(&app, path, Some(&key)).await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{path}: {}", r.body);
+        assert!(!r.body.contains("U0ADA") && !r.body.contains("ada@example.com"), "{path}: {}", r.body);
+    }
 
     for path in ["lookup_slack_uid/U0ADA", "lookup_email/ada@example.com"] {
         for k in [None, Some(editor.as_str()), Some("kp_wrong")] {
@@ -695,7 +702,7 @@ async fn more_program_reads_at_once_than_pool_connections_all_finish() {
     });
     let all = futures_util::future::join_all(reads);
     let statuses = tokio::time::timeout(std::time::Duration::from_secs(30), all).await.expect("concurrent reads finished");
-    assert!(statuses.iter().all(|s| s.is_success() || *s == StatusCode::NOT_FOUND), "{statuses:?}");
+    assert!(statuses.iter().all(|s| s.is_success() || matches!(*s, StatusCode::NOT_FOUND | StatusCode::FORBIDDEN)), "{statuses:?}");
     app.finish().await;
 }
 
