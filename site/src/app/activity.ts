@@ -190,3 +190,34 @@ export function timelineRows(windows: Windows, evidence = false) {
     ) : []),
   ].sort((a, b) => a.period.start_h - b.period.start_h || a.period.end_h - b.period.end_h);
 }
+
+type TimelineEntry = ReturnType<typeof timelineRows>[number];
+
+export function timelineBlocks(entries: TimelineEntry[], start: number, end: number, plotPixels: number, exact = false) {
+  // Only bridge gaps that read as a few pixels at this zoom, with a hard time
+  // cap even on narrow screens. This affects drawing and inspection, not credit.
+  const gap = plotPixels > 0 ? Math.min(5 / 60, 6 * (end - start) / plotPixels) : 0;
+  const blocks: { row: TimelineEntry["row"]; key: string; members: TimelineEntry[];
+    visibleStart: number; visibleEnd: number }[] = [];
+  const lastByRow = new Map<TimelineEntry["row"], (typeof blocks)[number]>();
+  for (const entry of entries) {
+    const visibleStart = Math.max(start, entry.period.start_h);
+    const visibleEnd = Math.min(end, entry.period.end_h);
+    if (!(visibleEnd > visibleStart)) continue;
+    const previous = lastByRow.get(entry.row);
+    if (!exact && previous && visibleStart - previous.visibleEnd <= gap + 1e-10) {
+      previous.visibleEnd = Math.max(previous.visibleEnd, visibleEnd);
+      previous.members.push(entry);
+    } else {
+      const block = { row: entry.row, key: entry.kind.id + ":" + entry.period.start_h,
+        members: [entry], visibleStart, visibleEnd };
+      lastByRow.set(entry.row, block);
+      blocks.push(block);
+    }
+  }
+  return blocks.map(block => {
+    const period = exact ? block.members[0].period : { start_h: block.visibleStart, end_h: block.visibleEnd };
+    const reported = mergePeriods(block.members.map(member => member.period), period.start_h, period.end_h);
+    return { ...block, period, reported, seconds: secondsIn(reported) };
+  });
+}
