@@ -10,7 +10,7 @@ Separate personal analytics from the planned Parallax v2 recorded-evidence submi
 
 # What is in place
 
-- [x] Keep V8/V9 replay and Settings comparisons. Existing dashboard totals before the cutover remain on their prior terms; late old uploads remain available for comparison, not automatic credit.
+- [x] Keep V8/V9 replay and Settings comparisons. Existing dashboard totals before the cutover remain on their prior terms; late old uploads remain available for comparison, not automatic credit. Minimum-agent enforcement gates future uploads only: it does not rewrite accepted event rows or V10 totals. V10 continues to count observed work once across overlaps and keeps agent runtime separate, as documented in [W4](w4-accounting-coverage-and-time-cuts.md).
 
 - [x] [PR #10](https://github.com/jeremy341/Parallax/pull/10) adds interval and exact-review-range validation foundations; optional browser and Markdown context are scoped opt-ins, not recording consent.
 

@@ -6,6 +6,8 @@
 
 Validate the release that users would actually install, including a low-spec Windows laptop, macOS and Linux. Measure the recorder and deterministic marker processing separately from the metadata tracker. No model training, inference service or model API budget is part of Parallax.
 
+The server can enforce a minimum agent version with `PARALLAX_MIN_AGENT_VERSION` (unset means no version floor). `PARALLAX_LATEST_AGENT_VERSION` can identify the latest signed agent release in the update-required response; when unset it uses the workspace release version. A below-minimum event upload receives HTTP 426 before event or credit writes. The daemon keeps recording to its local queue; when self-updates are enabled, its signed-release updater verifies the update before restarting and resuming uploads. Historical accounting remains governed by [W1](w1-policy-consent-and-data-contracts.md) and [W4](w4-accounting-coverage-and-time-cuts.md).
+
 [Back to the phase checklist](../checklist.md) · [Implementation documents](../implementation.md)
 
 # What is in place

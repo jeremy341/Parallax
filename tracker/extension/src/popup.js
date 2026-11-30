@@ -1,7 +1,9 @@
 import { HOST_PERMISSION, fetchStatus } from './api.js';
 import { dashboardUrl, focusTime, pausedNote } from './format.js';
+import { getUpdateNotice, updateToolbarBadge } from './update.js';
 
 const ext = globalThis.browser ?? globalThis.chrome;
+const action = ext.action ?? ext.browserAction;
 const $ = (id) => document.getElementById(id);
 
 function show(id, text) {
@@ -42,12 +44,26 @@ function render(state, status) {
   }
   $('grant').hidden = state !== 'blocked';
   $('dashboard').href = dashboardUrl(status?.server);
+
+  const notice = getUpdateNotice(status);
+  const banner = $('update-banner');
+  banner.hidden = !notice;
+  if (!notice) return;
+  banner.dataset.kind = notice.kind;
+  banner.setAttribute('role', notice.kind === 'required' ? 'alert' : 'status');
+  $('update-title').textContent = notice.title;
+  $('update-description').textContent = notice.description;
+  const link = $('update-link');
+  link.href = notice.url;
+  link.textContent = notice.action;
 }
 
 async function refresh() {
   if (!(await hasAccess())) return render('blocked');
   try {
-    render('connected', await fetchStatus());
+    const status = await fetchStatus();
+    await updateToolbarBadge(action, status);
+    render('connected', status);
   } catch {
     render('offline');
   }

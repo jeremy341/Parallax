@@ -1,11 +1,15 @@
 {% extends "public_base.html" %}
 
 {% block body %}
-  <div class="solo">
-    <div class="card px">
+  <div class="solo message-page">
+    <section class="card px message-card">
+      <p class="landing-kicker">Parallax</p>
       <h1>{{ heading }}</h1>
       <p>{{ text }}</p>
-      <form action="{% if base.user.is_some() %}/me{% else %}/{% endif %}"><button class="btn px">{% if base.user.is_some() %}Open your dashboard{% else %}Go home{% endif %}</button></form>
-    </div>
+      <div class="message-actions">
+        <a class="btn" href="/">Go home</a>
+        {% if base.user.is_some() %}<a class="btn light" href="/me">Open your dashboard</a>{% else %}<a class="btn light" href="/auth/login">Sign in</a>{% endif %}
+      </div>
+    </section>
   </div>
 {% endblock %}

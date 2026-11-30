@@ -262,7 +262,9 @@ async fn sign_in(st: &St, h: &HeaderMap, user_id: i64, next: &str) -> Res<Respon
     let token = random_token("ks_")?;
     let c = st.pool.get().await?;
     if let Some(old) = cookie(h, session_cookie(&st.config)) {
-        c.execute("DELETE FROM web_sessions WHERE token_hash = $1", &[&hash(&old)]).await?;
+        if let Some(row) = c.query_opt("DELETE FROM web_sessions WHERE token_hash = $1 RETURNING user_id", &[&hash(&old)]).await? {
+            st.live.revoke_user(row.get(0));
+        }
     }
     c.execute(
         "INSERT INTO web_sessions (token_hash, user_id, expires_at) VALUES ($1, $2, now() + make_interval(days => $3))",
@@ -289,6 +291,7 @@ pub async fn logout(State(st): State<St>, SignedIn(s): SignedIn, Form(f): Form<C
     s.check_csrf(&f.csrf)?;
     let c = st.pool.get().await?;
     c.execute("DELETE FROM web_sessions WHERE token_hash = $1", &[&hash(&s.token)]).await?;
+    st.live.revoke_user(s.user.id);
     let mut res = Redirect::to("/").into_response();
     clear_session(&st, &mut res)?;
     Ok(res)
@@ -298,6 +301,7 @@ pub async fn logout_all(State(st): State<St>, SignedIn(s): SignedIn, Form(f): Fo
     s.check_csrf(&f.csrf)?;
     let c = st.pool.get().await?;
     c.execute("DELETE FROM web_sessions WHERE user_id = $1", &[&s.user.id]).await?;
+    st.live.revoke_user(s.user.id);
     let mut res = Redirect::to("/").into_response();
     clear_session(&st, &mut res)?;
     Ok(res)

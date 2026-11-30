@@ -1,4 +1,5 @@
 pub mod accounts;
+pub mod agent_version;
 pub mod agent_work;
 pub mod aliases;
 pub mod api;
@@ -191,6 +192,7 @@ pub fn router(st: St) -> Router {
                 .layer(DefaultBodyLimit::max(16 * KB)),
         );
     }
+    let api = api.layer(from_fn(security::no_store));
 
     let public = Router::new()
         .route("/healthz", get(health))
@@ -229,7 +231,7 @@ pub fn router(st: St) -> Router {
     }
 
     router
-        .layer(from_fn(security::headers))
+        .layer(from_fn_with_state(st.clone(), security::headers))
         .layer(from_fn(security::log))
         .with_state(st)
 }
