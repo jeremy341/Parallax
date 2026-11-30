@@ -22,7 +22,8 @@ pub(crate) fn read_reply_stats(path: &str) -> Option<LastTurn> {
 
 #[cfg(test)]
 mod tests {
-    use super::read_bounded;
+    use super::{read_bounded, reply_stats_from};
+    use parallax_core::LastTurn;
     use std::io::Cursor;
 
     #[test]
