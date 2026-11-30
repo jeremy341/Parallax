@@ -1,6 +1,6 @@
 //! Uploads from paired devices. What lands here becomes the credited hours Hack Club programs read.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
@@ -20,6 +20,8 @@ use crate::util::{err, hash, now, Res};
 use crate::St;
 
 const MAX_BATCH: usize = 5000;
+const MAX_PROJECTS_PER_BATCH: usize = 1000;
+const MAX_REPLY_WORDS: u64 = 100_000;
 const FUTURE_SECS: f64 = 300.0;
 const MAX_EVENT_BYTES: usize = 256 * 1024;
 const GIT_DATE_SLACK: f64 = 86_400.0;
@@ -36,8 +38,51 @@ struct Row {
     project: Option<String>,
 }
 
+struct CommitRow {
+    project: String,
+    sha: String,
+    ts: f64,
+    files: i32,
+    added: i32,
+    removed: i32,
+    authored_at: Option<i64>,
+    committed_at: Option<i64>,
+    via: Option<String>,
+    changes: Option<Value>,
+    not_before: Option<f64>,
+}
+
 fn bad(error: &str, index: usize) -> Response {
     (StatusCode::BAD_REQUEST, Json(json!({ "error": error, "index": index }))).into_response()
+}
+
+pub(crate) fn heartbeat_entity_hash(project: Option<&str>, path: Option<&str>) -> String {
+    hash(&format!("{}\0{}", project.unwrap_or_default(), path.unwrap_or_default()))
+}
+
+fn client_fields_error(v: &Value, ts: f64, limit: f64) -> Option<&'static str> {
+    let kind = v.get("kind").and_then(Value::as_str)?;
+    match kind {
+        "heartbeat" => {
+            let at = v.get("at").and_then(Value::as_f64).filter(|t| t.is_finite() && *t > 0.0 && *t <= limit);
+            at.is_none().then_some("bad_heartbeat_ts")
+        }
+        "pause" => {
+            let until = v.get("until").and_then(Value::as_f64).filter(|t| t.is_finite());
+            until.filter(|t| *t > ts && *t <= ts + parallax_core::credit::PAUSE_MAX_SECS).is_none().then_some("bad_pause_until")
+        }
+        "answered" => {
+            let asked = v.get("asked").and_then(Value::as_f64).filter(|t| t.is_finite());
+            asked.filter(|t| *t > 0.0 && *t < ts).is_none().then_some("bad_asked")
+        }
+        "reply_done" => v
+            .get("reply_words")
+            .and_then(Value::as_u64)
+            .filter(|words| *words <= MAX_REPLY_WORDS)
+            .is_none()
+            .then_some("bad_count"),
+        _ => None,
+    }
 }
 
 fn project_id(s: &str) -> Option<String> {
@@ -122,12 +167,23 @@ pub async fn upload(State(st): State<St>, h: HeaderMap, Json(up): Json<Upload>) 
     }
     let limit = now() + FUTURE_SECS;
     let mut rows = Vec::with_capacity(up.events.len());
+    let mut distinct_projects = HashSet::new();
     for (i, v) in up.events.iter().enumerate() {
         let Some(ts) = v.get("ts").and_then(Value::as_f64).filter(|t| t.is_finite() && *t > 0.0 && *t <= limit) else {
             return Ok(bad("bad_ts", i));
         };
+        if let Some(error) = client_fields_error(v, ts, limit) {
+            return Ok(bad(error, i));
+        }
         let kind: String = v.get("kind").and_then(Value::as_str).unwrap_or("").chars().take(32).collect();
-        rows.push(Row { ts, kind, project: v.get("project").and_then(Value::as_str).and_then(project_id) });
+        let project = v.get("project").and_then(Value::as_str).and_then(project_id);
+        if let Some(project) = project.as_ref() {
+            distinct_projects.insert(project.clone());
+            if distinct_projects.len() > MAX_PROJECTS_PER_BATCH {
+                return Ok(bad("too_many_projects", i));
+            }
+        }
+        rows.push(Row { ts, kind, project });
     }
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
@@ -148,8 +204,19 @@ pub async fn upload(State(st): State<St>, h: HeaderMap, Json(up): Json<Upload>) 
         limits::check(&st, Bucket::Rewind, &dev.id.to_string())?;
     }
 
-    let n = rows.len() as i64;
-    let seqs: Vec<i64> = (count + 1..=count + n).collect();
+    let Ok(n) = i64::try_from(rows.len()) else {
+        return Ok(bad("seq_overflow", 0));
+    };
+    let Some(first_seq) = count.checked_add(1) else {
+        return Ok(bad("seq_overflow", 0));
+    };
+    let Some(last_seq) = count.checked_add(n) else {
+        return Ok(bad("seq_overflow", 0));
+    };
+    if count < 0 || first_seq <= 0 {
+        return Ok(bad("seq_overflow", 0));
+    }
+    let seqs: Vec<i64> = (first_seq..=last_seq).collect();
     let ts: Vec<f64> = rows.iter().map(|r| r.ts).collect();
     let kinds: Vec<&str> = rows.iter().map(|r| r.kind.as_str()).collect();
     let projects: Vec<Option<&str>> = rows.iter().map(|r| r.project.as_deref()).collect();
@@ -188,19 +255,24 @@ pub async fn upload(State(st): State<St>, h: HeaderMap, Json(up): Json<Upload>) 
             .query_one("SELECT hide_projects FROM users WHERE id = $1 FOR NO KEY UPDATE", &[&dev.user_id])
             .await?
             .get(0);
-        for (p, (first, last)) in &seen {
-            tx.execute(
-                "INSERT INTO projects (user_id, id, repo_url, hidden, first_seen, last_seen)
-                 VALUES ($1, $2, $3, $4, $5, $6)
-                 ON CONFLICT (user_id, id) DO UPDATE SET first_seen = LEAST(projects.first_seen, EXCLUDED.first_seen),
-                    last_seen = GREATEST(projects.last_seen, EXCLUDED.last_seen)",
-                &[&dev.user_id, p, &repo_url(p), &hide_new_projects, first, last],
-            )
-            .await?;
-        }
+        let project_ids: Vec<&str> = seen.keys().copied().collect();
+        let project_urls: Vec<Option<String>> = project_ids.iter().map(|p| repo_url(p)).collect();
+        let first_seen: Vec<f64> = project_ids.iter().map(|p| seen.get(*p).unwrap().0).collect();
+        let last_seen: Vec<f64> = project_ids.iter().map(|p| seen.get(*p).unwrap().1).collect();
+        tx.execute(
+            "INSERT INTO projects (user_id, id, repo_url, hidden, first_seen, last_seen)
+             SELECT $1, id, repo_url, $6, first_seen, last_seen
+             FROM UNNEST($2::text[], $3::text[], $4::float8[], $5::float8[]) AS x(id, repo_url, first_seen, last_seen)
+             ON CONFLICT (user_id, id) DO UPDATE SET first_seen = LEAST(projects.first_seen, EXCLUDED.first_seen),
+                last_seen = GREATEST(projects.last_seen, EXCLUDED.last_seen)",
+            &[&dev.user_id, &project_ids, &project_urls, &first_seen, &last_seen, &hide_new_projects],
+        )
+        .await?;
     }
     // First seen wins, except the device that made a commit replaces a sighting pulled onto another device that uploaded first.
     let date_limit = now() + GIT_DATE_SLACK;
+    let mut commits = Vec::<CommitRow>::new();
+    let mut commit_indices = HashMap::<(String, String), usize>::new();
     for (v, r) in up.events.iter().zip(&rows) {
         if r.kind != "commit" {
             continue;
@@ -212,29 +284,52 @@ pub async fn upload(State(st): State<St>, h: HeaderMap, Json(up): Json<Upload>) 
         }
         let num = |k: &str| v.get(k).and_then(Value::as_u64).map_or(0, |x| x.min(i32::MAX as u64) as i32);
         let via = v.get("via").and_then(Value::as_str).filter(|x| VIA.contains(x));
+        let row = CommitRow {
+            project: project.to_string(),
+            sha,
+            ts: r.ts,
+            files: num("files"),
+            added: num("added"),
+            removed: num("removed"),
+            authored_at: git_date(v, "authored", date_limit),
+            committed_at: git_date(v, "committed", date_limit),
+            via: via.map(str::to_string),
+            changes: clean_changes(v),
+            not_before: v.get("not_before").and_then(Value::as_f64).filter(|t| t.is_finite() && *t > 0.0 && *t <= r.ts),
+        };
+        let key = (row.project.clone(), row.sha.clone());
+        if let Some(index) = commit_indices.get(&key).copied() {
+            if commits[index].via.as_deref() == Some("arrived") && row.via.as_deref().is_some_and(|v| v != "arrived") {
+                commits[index] = row;
+            }
+        } else {
+            commit_indices.insert(key, commits.len());
+            commits.push(row);
+        }
+    }
+    if !commits.is_empty() {
+        let projects: Vec<&str> = commits.iter().map(|r| r.project.as_str()).collect();
+        let shas: Vec<&str> = commits.iter().map(|r| r.sha.as_str()).collect();
+        let times: Vec<f64> = commits.iter().map(|r| r.ts).collect();
+        let files: Vec<i32> = commits.iter().map(|r| r.files).collect();
+        let added: Vec<i32> = commits.iter().map(|r| r.added).collect();
+        let removed: Vec<i32> = commits.iter().map(|r| r.removed).collect();
+        let authored_at: Vec<Option<i64>> = commits.iter().map(|r| r.authored_at).collect();
+        let committed_at: Vec<Option<i64>> = commits.iter().map(|r| r.committed_at).collect();
+        let via: Vec<Option<&str>> = commits.iter().map(|r| r.via.as_deref()).collect();
+        let changes: Vec<Option<Value>> = commits.iter().map(|r| r.changes.clone()).collect();
+        let not_before: Vec<Option<f64>> = commits.iter().map(|r| r.not_before).collect();
         tx.execute(
             "INSERT INTO commits (user_id, project, sha, ts, files, added, removed, device_id, authored_at, committed_at, via, changes, not_before)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+             SELECT $1, project, sha, ts, files, added, removed, $2, authored_at, committed_at, via, changes, not_before
+             FROM UNNEST($3::text[], $4::text[], $5::float8[], $6::int4[], $7::int4[], $8::int4[], $9::bigint[], $10::bigint[], $11::text[], $12::jsonb[], $13::float8[])
+             AS x(project, sha, ts, files, added, removed, authored_at, committed_at, via, changes, not_before)
              ON CONFLICT (user_id, project, sha) DO UPDATE SET ts = EXCLUDED.ts, files = EXCLUDED.files, added = EXCLUDED.added,
                 removed = EXCLUDED.removed, device_id = EXCLUDED.device_id, authored_at = EXCLUDED.authored_at,
                 committed_at = EXCLUDED.committed_at, via = EXCLUDED.via, changes = EXCLUDED.changes, not_before = EXCLUDED.not_before,
                 received_at = now()
              WHERE commits.via = 'arrived' AND EXCLUDED.via IS NOT NULL AND EXCLUDED.via <> 'arrived'",
-            &[
-                &dev.user_id,
-                &project,
-                &sha,
-                &r.ts,
-                &num("files"),
-                &num("added"),
-                &num("removed"),
-                &dev.id,
-                &git_date(v, "authored", date_limit),
-                &git_date(v, "committed", date_limit),
-                &via,
-                &clean_changes(v),
-                &v.get("not_before").and_then(Value::as_f64).filter(|t| *t > 0.0 && *t <= r.ts),
-            ],
+            &[&dev.user_id, &dev.id, &projects, &shas, &times, &files, &added, &removed, &authored_at, &committed_at, &via, &changes, &not_before],
         )
         .await?;
     }
@@ -280,7 +375,7 @@ async fn store_heartbeats(tx: &impl GenericClient, user_id: i64, events: &[Value
             continue;
         };
         time.push(at);
-        entity.push(hash(&format!("{}\0{}", r.project.as_deref().unwrap_or(""), text(v, "path").unwrap_or_default())));
+        entity.push(heartbeat_entity_hash(r.project.as_deref(), text(v, "path").as_deref()));
         project.push(r.project.clone());
         language.push(text(v, "language"));
         editor.push(text(v, "editor"));

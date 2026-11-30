@@ -6,8 +6,11 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::util::{bearer, err, hash, Res};
+use crate::util::{bearer, err, hash, now, Res};
 use crate::St;
+
+const MAX_HEARTBEATS: usize = 1000;
+const FUTURE_SECS: f64 = 300.0;
 
 #[derive(Deserialize)]
 pub struct KeyQ {
@@ -24,29 +27,66 @@ fn s(v: &Value, k: &str) -> Option<String> {
     v.get(k).and_then(Value::as_str).filter(|x| !x.is_empty()).map(|x| x.chars().take(200).collect())
 }
 
+fn has_control(v: &Value) -> bool {
+    match v {
+        Value::String(s) => s.chars().any(char::is_control),
+        Value::Array(a) => a.iter().any(has_control),
+        Value::Object(m) => m.iter().any(|(k, v)| k.chars().any(char::is_control) || has_control(v)),
+        _ => false,
+    }
+}
+
 async fn store(st: &St, uid: i64, ua: Option<&str>, beats: &[Value]) -> Res<Vec<(Value, u16)>> {
-    let c = st.pool.get().await?;
+    let mut c = st.pool.get().await?;
+    let tx = c.transaction().await?;
     let ed = ua.and_then(parallax_core::wakatime::editor);
     let mut out = Vec::with_capacity(beats.len());
+    let mut times = Vec::new();
+    let mut entity_hashes = Vec::new();
+    let mut projects = Vec::new();
+    let mut languages = Vec::new();
+    let mut editors = Vec::new();
+    let mut branches = Vec::new();
+    let mut categories = Vec::new();
+    let mut writes = Vec::new();
+    let limit = now() + FUTURE_SECS;
     for b in beats {
-        let Some(time) = b.get("time").and_then(Value::as_f64).filter(|t| t.is_finite() && *t > 0.0) else {
+        let Some(time) = b.get("time").and_then(Value::as_f64).filter(|t| t.is_finite() && *t > 0.0 && *t <= limit) else {
             out.push((json!({ "error": "missing time" }), 400));
             continue;
         };
+        if has_control(b) {
+            out.push((json!({ "error": "bad text" }), 400));
+            continue;
+        }
         if parallax_core::wakatime::from_agent(b) {
             out.push((json!({ "data": { "id": format!("{uid}-{time}"), "time": time } }), 201));
             continue;
         }
-        let entity_hash = hash(&s(b, "entity").unwrap_or_default());
+        let project = s(b, "project");
+        let entity = s(b, "entity");
+        let entity_hash = crate::api::events::heartbeat_entity_hash(project.as_deref(), entity.as_deref());
         let is_write = b.get("is_write").and_then(Value::as_bool).unwrap_or(false);
-        c.execute(
-            "INSERT INTO heartbeats (user_id, time, entity_hash, project, language, editor, branch, category, is_write)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING",
-            &[&uid, &time, &entity_hash, &s(b, "project"), &s(b, "language"), &ed, &s(b, "branch"), &s(b, "category"), &is_write],
-        )
-        .await?;
+        times.push(time);
+        entity_hashes.push(entity_hash);
+        projects.push(project);
+        languages.push(s(b, "language"));
+        editors.push(ed.clone());
+        branches.push(s(b, "branch"));
+        categories.push(s(b, "category"));
+        writes.push(is_write);
         out.push((json!({ "data": { "id": format!("{uid}-{time}"), "time": time } }), 201));
     }
+    if !times.is_empty() {
+        tx.execute(
+            "INSERT INTO heartbeats (user_id, time, entity_hash, project, language, editor, branch, category, is_write)
+             SELECT $1, * FROM UNNEST($2::float8[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::bool[])
+             ON CONFLICT DO NOTHING",
+            &[&uid, &times, &entity_hashes, &projects, &languages, &editors, &branches, &categories, &writes],
+        )
+        .await?;
+    }
+    tx.commit().await?;
     Ok(out)
 }
 
@@ -58,7 +98,7 @@ pub async fn one(State(st): State<St>, h: HeaderMap, Query(q): Query<KeyQ>, body
     let uid = user_id(&st, &h, &q).await?;
     let v = parse(&body)?;
     let beats = match v {
-        Value::Array(a) => a,
+        Value::Array(_) => return Ok((StatusCode::BAD_REQUEST, Json(json!({ "error": "expected one heartbeat object" }))).into_response()),
         v => vec![v],
     };
     let ua = h.get(header::USER_AGENT).and_then(|v| v.to_str().ok());
@@ -71,6 +111,9 @@ pub async fn bulk(State(st): State<St>, h: HeaderMap, Query(q): Query<KeyQ>, bod
     let uid = user_id(&st, &h, &q).await?;
     let v = parse(&body)?;
     let beats = match v {
+        Value::Array(a) if a.len() > MAX_HEARTBEATS => {
+            return Ok((StatusCode::PAYLOAD_TOO_LARGE, Json(json!({ "error": "too many heartbeats" }))).into_response());
+        }
         Value::Array(a) => a,
         v => vec![v],
     };
