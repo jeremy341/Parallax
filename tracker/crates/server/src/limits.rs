@@ -18,6 +18,7 @@ pub enum Bucket {
     Web,
     Auth,
     DeviceStart,
+    DevicePollIp,
     DevicePoll,
     Events,
     Heartbeats,
@@ -35,6 +36,8 @@ impl Bucket {
             Bucket::Web => (0.1, 300.0),
             Bucket::Auth => (0.5, 160.0),
             Bucket::DeviceStart => (1.0, 100.0),
+            // Device sign-in polls every three seconds; allow several hundred people behind one NAT.
+            Bucket::DevicePollIp => (0.01, 1_800.0),
             Bucket::DevicePoll => (1.0, 30.0),
             Bucket::Events => (0.5, 60.0),
             Bucket::Heartbeats => (0.1, 200.0),
