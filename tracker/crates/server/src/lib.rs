@@ -166,10 +166,10 @@ pub fn router(st: St) -> Router {
         );
     }
     let web = web
-        .route_layer(by_ip(Bucket::Web))
         .layer(DefaultBodyLimit::max(16 * KB))
         .layer(from_fn_with_state(st.clone(), web::layer))
-        .layer(from_fn_with_state(st.clone(), security::same_origin));
+        .layer(from_fn_with_state(st.clone(), security::same_origin))
+        .layer(by_ip(Bucket::Web));
 
     let mut api = Router::new()
         .route("/api/v1/device/start", post(api::device::start).layer(DefaultBodyLimit::max(4 * KB)))
@@ -197,7 +197,7 @@ pub fn router(st: St) -> Router {
                 .layer(DefaultBodyLimit::max(16 * KB)),
         );
     }
-    let api = api.layer(from_fn(security::no_store));
+    let api = api.layer(from_fn(security::no_store)).layer(by_ip(Bucket::ApiRouter));
 
     let public = Router::new()
         .route("/healthz", get(health))
@@ -209,7 +209,8 @@ pub fn router(st: St) -> Router {
         .route("/install.ps1", get(downloads::install_ps1))
         .route("/install.sh", get(downloads::install_sh))
         .route("/download/latest/{file}", get(downloads::latest))
-        .route("/download/{version}/{target}/{file}", get(downloads::file));
+        .route("/download/{version}/{target}/{file}", get(downloads::file))
+        .layer(by_ip(Bucket::Public));
 
     let mut router = Router::new()
         .merge(web)
@@ -228,10 +229,10 @@ pub fn router(st: St) -> Router {
         router = router.merge(
             Router::new()
                 .route("/", get(web::pages::landing))
-                .route_layer(by_ip(Bucket::Web))
                 .layer(DefaultBodyLimit::max(16 * KB))
                 .layer(from_fn_with_state(st.clone(), web::layer))
-                .layer(from_fn_with_state(st.clone(), security::same_origin)),
+                .layer(from_fn_with_state(st.clone(), security::same_origin))
+                .layer(by_ip(Bucket::Web)),
         );
     }
 

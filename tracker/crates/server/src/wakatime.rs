@@ -1,6 +1,6 @@
 use axum::body::Bytes;
 use axum::extract::{Query, State};
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{header, Extensions, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Deserialize;
@@ -17,10 +17,15 @@ pub struct KeyQ {
     api_key: Option<String>,
 }
 
-async fn user_id(st: &St, h: &HeaderMap, q: &KeyQ) -> Res<i64> {
+async fn user_id(st: &St, h: &HeaderMap, ext: &Extensions, q: &KeyQ) -> Res<i64> {
+    let ip_key = crate::limits::check_ip(st, crate::limits::Bucket::ApiLookup, ext, h)?;
     let key = bearer(h).or_else(|| q.api_key.clone()).ok_or_else(|| err(StatusCode::UNAUTHORIZED, "missing api key"))?;
-    crate::limits::check(st, crate::limits::Bucket::Heartbeats, &hash(&key))?;
-    crate::accounts::editor_key_user(st, &key).await?.ok_or_else(|| err(StatusCode::UNAUTHORIZED, "unknown api key"))
+    let Some(user_id) = crate::accounts::editor_key_user(st, &key).await? else {
+        crate::limits::check(st, crate::limits::Bucket::FailedAuth, &ip_key)?;
+        return Err(err(StatusCode::UNAUTHORIZED, "unknown api key"));
+    };
+    crate::limits::check(st, crate::limits::Bucket::Heartbeats, &user_id.to_string())?;
+    Ok(user_id)
 }
 
 fn s(v: &Value, k: &str) -> Option<String> {
@@ -94,8 +99,8 @@ fn parse(body: &Bytes) -> Res<Value> {
     serde_json::from_slice(body).map_err(|_| err(StatusCode::BAD_REQUEST, "invalid json"))
 }
 
-pub async fn one(State(st): State<St>, h: HeaderMap, Query(q): Query<KeyQ>, body: Bytes) -> Res<Response> {
-    let uid = user_id(&st, &h, &q).await?;
+pub async fn one(State(st): State<St>, h: HeaderMap, ext: Extensions, Query(q): Query<KeyQ>, body: Bytes) -> Res<Response> {
+    let uid = user_id(&st, &h, &ext, &q).await?;
     let v = parse(&body)?;
     let beats = match v {
         Value::Array(_) => return Ok((StatusCode::BAD_REQUEST, Json(json!({ "error": "expected one heartbeat object" }))).into_response()),
@@ -107,8 +112,8 @@ pub async fn one(State(st): State<St>, h: HeaderMap, Query(q): Query<KeyQ>, body
     Ok((StatusCode::from_u16(code).unwrap_or(StatusCode::CREATED), Json(body)).into_response())
 }
 
-pub async fn bulk(State(st): State<St>, h: HeaderMap, Query(q): Query<KeyQ>, body: Bytes) -> Res<Response> {
-    let uid = user_id(&st, &h, &q).await?;
+pub async fn bulk(State(st): State<St>, h: HeaderMap, ext: Extensions, Query(q): Query<KeyQ>, body: Bytes) -> Res<Response> {
+    let uid = user_id(&st, &h, &ext, &q).await?;
     let v = parse(&body)?;
     let beats = match v {
         Value::Array(a) if a.len() > MAX_HEARTBEATS => {
