@@ -1,20 +1,21 @@
 # Server HTTP authorization and IDOR
 
-Scope: Route registration in `tracker/crates/server/src/lib.rs` and `tracker/crates/server/src/api/*`, `src/web/*`, plus auth, device, token, Wakatime, program-key and public-read handlers those routes call. Reviewed session identity, device/editor/program credentials, object-level owner filters for devices, projects, aliases, archive flags, tokens, exports, review targets and sessions, staff role boundaries, and explicit form-to-column updates. The local regression tests use two mock users and a program key. I did not test a deployed service or third-party integration.
+Scope: Route registration in `tracker/crates/server/src/lib.rs` and `tracker/crates/server/src/api/*`, `src/web/*`, plus auth, device, token, Wakatime, program-key and public-read handlers those routes call. Reviewed session identity, device/editor/program credentials, object-level owner filters for devices, projects, aliases, archive flags, tokens, exports, review targets and sessions, staff role boundaries, and explicit form-to-column updates. I checked the browser extension's request shape only to assess the page-address promise. The local regression tests use two mock users and a program key. I did not test a deployed service or third-party integration.
 
 ## Summary
 
-Counts by severity: **High 1 (OPEN), Medium 0, Low 0, Info 0.** A program API key currently acts as a global grant to private profiles, hidden projects and exact activity spans, and can resolve any user's email or Slack ID to an account ID. The code has no program-to-user enrollment or consent record, so the key cannot establish that the target joined its program. Most browser mutations do derive the target owner from the signed-in session, device APIs derive the owner from the bearer token, and staff routes distinguish reviewer from admin. The local regression covering the program-key leak is written but its Cargo run is queued behind the shared target lock.
+Counts by severity: **High 1 (FIXED), Medium 1 (NEEDS-DECISION), Low 0, Info 0.** A program API key used to grant global access to private profiles, hidden projects, exact activity spans and email/Slack lookups. That bypass is now closed until a participant-level program grant exists. Browser mutations and device APIs are account-scoped, and regular users cannot reach staff review routes. One policy gap remains: reviewer-role sessions can inspect any participant history; W6 requires scoped, expiring reviewer access, but the current routes are global. The report records that distinction as a decision item rather than changing internal staff review behavior without a role policy.
 
 ## Findings table
 
 | ID | Severity | Type | Confidence | Status | Title |
 | --- | --- | --- | --- | --- | --- |
-| 02-01 | High | security, privacy | High | OPEN | Program keys bypass per-user privacy and can resolve private identifiers |
+| 02-01 | High | security, privacy | High | FIXED | Program keys bypassed per-user privacy and could resolve private identifiers |
+| 02-02 | Medium | privacy | Medium | NEEDS-DECISION | Reviewer role has global access to participant histories |
 
 ### Route-by-route authorization matrix
 
-“Signed-in” means the session cookie is loaded by the web middleware. Mutating web routes also require same-origin and a CSRF token unless noted. “Program key” means a valid `kp_` credential; the current behavior and gap are detailed under 02-01.
+“Signed-in” means the session cookie is loaded by the web middleware. Mutating web routes also require same-origin and a CSRF token unless noted. Axum GET routes also accept HEAD; the read API CORS middleware answers OPTIONS preflight. “Program key” means a valid `kp_` credential; 02-01 documents its corrected public-only scope. “Reviewer” and “admin” can inspect global staff review pages; 02-02 records the unimplemented W6 scoping requirement.
 
 | Method | Route | Who may call it | Object and role boundary |
 | --- | --- | --- | --- |
@@ -34,8 +35,8 @@ Counts by severity: **High 1 (OPEN), Medium 0, Low 0, Info 0.** A program API ke
 | GET | `/api/app/prompts` | Signed-in | Prompt totals are queried by current session user ID. |
 | POST | `/api/app/devices/unlink` | Signed-in | Device update requires both submitted device ID and current session user ID; CSRF and same-origin. |
 | GET | `/api/app/review` | Reviewer or admin | Staff check; audit-logged. Search/home covers users globally. |
-| GET | `/api/app/review/@{username}` | Reviewer or admin | Staff check; target is selected by username, with no reviewer-to-user assignment check. |
-| GET | `/api/app/review/@{username}/github` | Reviewer or admin | Staff check; target selected by username; GitHub check uses configured server token. |
+| GET | `/api/app/review/@{username}` | Reviewer or admin | Staff check; target is selected by username, with no reviewer-to-user assignment check (02-02). |
+| GET | `/api/app/review/@{username}/github` | Reviewer or admin | Staff check; target selected by username; GitHub check uses configured server token (02-02). |
 | POST | `/api/app/review/@{username}/trust` | Reviewer or admin | Staff check and CSRF. Reviewer may set non-banned trust levels; only admin may ban/unban; self-change is refused. |
 | POST | `/api/app/review/@{username}/notes` | Reviewer or admin | Staff check and CSRF; note target comes from username path; writes target user ID and author session ID. |
 | GET | `/leaderboards` | Anonymous | Public aggregate leaderboard. |
@@ -63,8 +64,8 @@ Counts by severity: **High 1 (OPEN), Medium 0, Low 0, Info 0.** A program API ke
 | POST | `/admin/programs/key` | Admin | Explicit admin-only check and CSRF; new key shown once with no-store. |
 | POST | `/admin/programs/revoke` | Admin | Explicit admin-only check and CSRF; revokes a unique key prefix. |
 | GET | `/review` | Reviewer or admin | Same staff check as `/api/app/review`; view audit-logged. |
-| GET | `/review/@{username}` | Reviewer or admin | Same global target selection as app review route. |
-| GET | `/review/@{username}/github` | Reviewer or admin | Same global target selection as app review route. |
+| GET | `/review/@{username}` | Reviewer or admin | Same global target selection as app review route (02-02). |
+| GET | `/review/@{username}/github` | Reviewer or admin | Same global target selection as app review route (02-02). |
 | POST | `/review/@{username}/trust` | Reviewer or admin | Same trust transition policy as app review route; CSRF. |
 | POST | `/review/@{username}/notes` | Reviewer or admin | Same staff and target checks as app review route; CSRF. |
 | GET | `/auth/login` | Anonymous or signed-in | OIDC flow binds state to flow cookie; `next` is constrained to a local path. |
@@ -91,13 +92,13 @@ Counts by severity: **High 1 (OPEN), Medium 0, Low 0, Info 0.** A program API ke
 | POST | `/api/hackatime/v1/users/current/heartbeats.bulk` | Editor key | User ID comes from key, not request body/path. |
 | POST | `/api/v1/users/current/heartbeats` | Editor key | User ID comes from key, not request body/path. |
 | POST | `/api/v1/users/current/heartbeats.bulk` | Editor key | User ID comes from key, not request body/path. |
-| GET | `/api/v1/users/lookup_slack_uid/{id}` | Program key | **02-01:** resolves any account's Slack ID; no per-program user grant check. |
-| GET | `/api/v1/users/lookup_email/{email}` | Program key | **02-01:** resolves any account's email; no per-program user grant check. |
-| GET | `/api/v1/users/{username}/stats` | Anonymous for public profile; own editor key; program key | **02-01:** program key bypasses `is_public` for any target. |
-| GET | `/api/v1/users/{username}/projects` | Anonymous for public profile; own editor key; program key | Public hidden-project filter is applied to anonymous/owner? **02-01:** program key currently sees hidden projects. |
-| GET | `/api/v1/users/{username}/projects/details` | Anonymous for public profile; own editor key; program key | Same target gate; **02-01:** program key currently bypasses private and hidden-project settings. |
-| GET | `/api/v1/users/{username}/project/{*name}` | Anonymous for public profile; own editor key; program key | Same target gate; **02-01:** program key currently bypasses private and hidden-project settings. |
-| GET | `/api/v1/users/{username}/heartbeats/spans` | Owner editor key or program key | Public callers refused exact spans; **02-01:** any program key is treated as an authorized program. |
+| GET | `/api/v1/users/lookup_slack_uid/{id}` | No successful caller until per-user identity grants exist | Invalid/non-program key gets 401; a valid program key gets 403 without resolving the identifier (02-01). |
+| GET | `/api/v1/users/lookup_email/{email}` | No successful caller until per-user identity grants exist | Invalid/non-program key gets 401; a valid program key gets 403 without resolving the identifier (02-01). |
+| GET | `/api/v1/users/{username}/stats` | Anonymous, own editor key, or program key for public profile only | Program-key reads are audited; private profiles return 403 and public profile rules apply (02-01). |
+| GET | `/api/v1/users/{username}/projects` | Anonymous, own editor key, or program key for public profile only | Hidden project names are removed for non-owners, including program keys (02-01). |
+| GET | `/api/v1/users/{username}/projects/details` | Anonymous, own editor key, or program key for public profile only | Private targets are denied; hidden projects are filtered (02-01). |
+| GET | `/api/v1/users/{username}/project/{*name}` | Anonymous, own editor key, or program key for public profile only | Private targets and hidden projects return 403/404; hidden aliases use the same owner-scoped map (02-01). |
+| GET | `/api/v1/users/{username}/heartbeats/spans` | Owner editor key only | Exact spans are denied to anonymous and program callers, even when the profile is public (02-01). |
 | GET | `/api/v1/users/{username}/trust_factor` | Anonymous | Public response intentionally exposes only masked trust level/value. |
 | GET | `/api/v1/leaderboard` | Anonymous | Public aggregate; optional credentials only affect rate-limit identity. |
 | GET | `/api/v1/leaderboard/daily` | Anonymous | Public aggregate; optional credentials only affect rate-limit identity. |
@@ -116,31 +117,41 @@ Counts by severity: **High 1 (OPEN), Medium 0, Low 0, Info 0.** A program API ke
 
 ## Details
 
-### 02-01 — Program keys bypass per-user privacy and can resolve private identifiers
+### 02-01 — Program keys bypassed per-user privacy and could resolve private identifiers
 
-- **What:** Any live program key is accepted as sufficient authorization for any user. It can read a private user's stats, hidden project names/details and exact heartbeat spans, and use email or Slack ID lookup to obtain an account ID. Program keys are scoped to a program row, but there is no program-to-user participation, enrollment or consent relation in the schema.
-- **Where:** `tracker/crates/server/src/api/read.rs:147-177` creates `Access { owner: false, program: true }` for every valid `Caller::Program`; `:157-160` says only a program the user joined should see hidden projects. `:681-689` permits exact spans when `access.program`. `:700-775` lets any program caller resolve email/Slack identifiers and only audits the read. `tracker/crates/server/src/programs.rs:175-195` records access but does not authorize it. `tracker/crates/server/migrations/0001_init.sql:45-68` defines programs and keys without a participant/grant table.
+- **What:** Before the fix, any live program key was treated as a sufficient grant for any user. It could read a private user's stats, hidden project names/details and exact heartbeat spans, and use email or Slack ID lookup to obtain an account ID. Program keys are scoped to a program row, but there is no program-to-user participation, enrollment or consent relation in the schema.
+- **Where:** Before the fix, `tracker/crates/server/src/api/read.rs:163-183` set `Access { owner: false, program: true }` for every valid `Caller::Program`; `:157-160` documents that only a program the user joined should see hidden projects. `:678-695` allowed exact spans to owners or program callers. The old `:760-797` identity lookup resolved email/Slack for any program key. `tracker/crates/server/src/programs.rs:175-195` only records reads. `tracker/crates/server/migrations/0001_init.sql:45-68` defines programs and keys without a participant/grant table. Current denial logic is in `api/read.rs:171-179` and `:760-767`.
 - **Impact:** A key issued for one program can access another user's private project names and time-of-day activity, and can confirm email/Slack identifiers. This harms participants whose profiles or projects they marked private/hidden, including teenagers whose activity histories reveal work schedules and repositories.
-- **How I proved it:** The route gate has no user-program relationship to query; existing `tracker/crates/server/tests/read_api.rs` explicitly expects a program key to read a `users.is_public = false` target and its hidden project. A local loopback HTTP regression using two mock users and a program key is added in `tracker/crates/server/tests/authorization_idor.rs`; its Cargo run is waiting for the mandated shared `C:\ptarget-audit` lock, so runtime result is pending at this checkpoint. No remote service was contacted.
-- **Fix:** Pending. Default-deny program-key access to private users, hidden projects, precise spans and identity lookups until there is an explicit per-user grant. Public aggregate reads can continue under the same visibility rules as anonymous callers. Commit hash: pending.
-- **Regression test:** `a_program_key_cannot_read_an_unenrolled_private_users_data_over_local_http` (added; not yet run).
+- **How I proved it:** Before the fix, `cargo test -p parallax-server --test authorization_idor a_program_key_cannot_read_an_unenrolled_private_users_data_over_local_http -- --nocapture` failed locally with HTTP 200 and a response containing the private user's `300` seconds and hidden project name. After the fix, `cargo test -p parallax-server --test authorization_idor -- --nocapture` passed 2/2 against the loopback listener, including the expanded cross-user ownership checks. No remote service was contacted.
+- **Fix:** Commit `ea92a61` makes program-key reads follow public-profile visibility, filters hidden projects, denies exact spans, and returns 403 for identity lookups without resolving whether the identifier exists. Public aggregate reads remain available when the user made the profile public.
+- **Regression test:** `a_program_key_cannot_read_an_unenrolled_private_users_data_over_local_http`; `session_forms_cannot_change_another_users_devices_projects_or_role_over_local_http`.
+
+### 02-02 — Reviewer role has global access to participant histories
+
+- **What:** `reviewer` and `admin` roles can access review routes for any username. The staff check is role-only; there is no reviewer-to-user assignment or consent grant. Admin's global access is expected for internal oversight, but the same route allows a reviewer-role account to inspect every user's private event history.
+- **Where:** `tracker/crates/server/src/web/review.rs:62-94` checks only `is_staff()` in `ReviewAccess`; `:932-945` and `:1245-1260` select the target by path username and proceed to load its review data. Trust and note writes also accept the username target at `:1310-1344`. W6 says scoped and expiring reviewer access is still open and requires reviewers not to see unrelated private history.
+- **Impact:** A reviewer-role account can inspect unrelated users' device names, exact activity spans, commit metadata, project names and review notes. The role is admin-granted, so this is a broad privileged-data boundary rather than an unauthenticated IDOR.
+- **How I proved it:** `ReviewAccess` has no target-authorization branch after the role check. Existing `tracker/crates/server/tests/review.rs::review_pages_are_for_staff_only` confirms normal users are denied while reviewer/admin sessions can open arbitrary username paths; `native_review_uses_the_same_roles_evidence_csrf_and_audit_log` exercises reviewer reads and mutations.
+- **Fix:** Needs a product decision about the current `reviewer` role's audience. Proposal: keep global internal investigation explicitly admin-only; create participant-approved, expiring reviewer grants scoped to an immutable approved packet, and require those grants on independent reviewer routes. This changes the current reviewer workflow, so I did not guess or silently restrict it.
+- **Regression test:** Existing `review_pages_are_for_staff_only`; add assigned/unassigned packet cases when the grant model is approved.
 
 ## Privacy-promise check
 
 | Promise / decision relevant to HTTP authorization | Status | Evidence |
 | --- | --- | --- |
-| Project hiding is privacy for the public; only the owner and programs the user joined can see hidden projects. | BROKEN | `api/read.rs:157-160` states the boundary, but `open` grants `program: true` to every valid program key without checking that the user joined it. |
-| W6 reviewers receive only the participant-approved derivative and cannot see unrelated private history. | BROKEN / gate still open | W6 is marked Partial and says scoped/expiring reviewer access remains to be implemented. Current `/review/@{username}` handlers accept any username for any reviewer/admin (`web/review.rs:62-94, 932-945`) and load private history. This is noted for a product/access-scope decision; no assignment model exists in this audit scope. |
-| Personal settings, device lists, exports and browser sessions are account-scoped. | HELD in reviewed handlers | Queries/writes use `session.user.id` or a credential-derived device/user ID; cross-user local tests are present in `authorization_idor.rs`, pending execution. |
-| Page addresses never leave the browser. | Not exercised by these authorization routes | No page-address field or endpoint was found in the reviewed route inputs. Capture/adapter flows are out of scope. |
+| Project hiding is privacy for the public; only the owner and programs the user joined can see hidden projects. | HELD after fix | `api/read.rs:171-179` gives program keys public-profile scope only; `hidden_for` filters hidden names for those callers. The loopback test confirms private data is refused. |
+| W6 reviewers receive only the participant-approved derivative and cannot see unrelated private history. | BROKEN / gate still open | W6 is Partial and scoped/expiring reviewer access remains unimplemented. Current `/review/@{username}` handlers accept any username for any reviewer/admin (`web/review.rs:62-94, 932-945`) and load private history; see 02-02. |
+| Personal settings, devices, projects, aliases, token uploads, exports and browser sessions are account-scoped. | HELD | The expanded loopback test verifies cross-user device/project/alias/token/session attempts and that settings/export responses include only the current user. |
+| Page addresses never leave the browser. | HELD for the first-party extension transport | `tracker/extension/src/api.js:1-20` sends only browser family, coarse kind and optional local port to `http://127.0.0.1:24826`; `classify.js:1,17-30` returns only kind/port. No server route is the extension's destination. The server event API is separately device-token authenticated. |
 
 ## Out of area
 
-- W6's broader reviewer assignment/consent model needs a product decision and likely a separate access-grant mechanism. Current reviewer and admin role gates are enforced, but reviewer access is global across usernames.
+- W6's broader reviewer assignment/consent model needs a product decision and likely a separate access-grant mechanism (02-02). Current reviewer and admin role gates are enforced, but reviewer access is global across usernames.
 - Capture/adapters, retention/deletion beyond the account-scoped export/delete routes, and outbound data flows were not audited here.
 
 ## Not verified
 
-- The new local integration tests have not completed because Cargo is queued on the shared target directory lock. No claim of a passing regression or full server test suite is made yet.
+- A full `cargo test -p parallax-server` attempt showed the private-profile regression returning 200 in the shared target. After forcing a source rebuild, the program-key regression passed 1/1; the full crate suite has not yet completed successfully.
 - I did not launch a standalone server binary; the regression uses `TestApp`, which starts a local loopback Axum listener with mock auth.
+- I did not run the browser extension test suite; the page-address check above is source inspection only.
 - HCA production OIDC, deployed proxy behavior, external program-key consumers and live data were not tested.
