@@ -4,7 +4,7 @@
 
 This is the source of truth for what Zach Latta said. The rules below summarize the announcement; use the original posts for exact wording. Recording required for submissions is a **Parallax product decision**, not a bounty rule.
 
-[Read Zach’s original posts word for word](archive/zach-posts.md)
+[Read Zach’s original posts word for word](archive/bounty/02-zach-latta-verbatim.md)
 
 > [!NOTE]
 >

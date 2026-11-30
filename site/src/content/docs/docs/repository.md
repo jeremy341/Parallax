@@ -18,7 +18,7 @@ description: "Where things are."
 | `tracker/NOTICE.md` | Upstream attribution |
 | `docs/parallax-space/` | Current project scope, implementation specs, and release checklist |
 
-The active Rust workspace is `tracker/`. The server in `tracker/crates/server` handles Hack Club sign-in, device pairing, activity uploads, the dashboard API, profiles, the leaderboard, and role-gated administration. `upstream-reference/` is kept for comparison, not built as part of Parallax.
+The active Rust workspace is `tracker/`. The server in `tracker/crates/server` handles Hack Club sign-in, device pairing, activity uploads, the dashboard API, profiles, the leaderboard, and role-gated administration.
 
 ## Tests
 
