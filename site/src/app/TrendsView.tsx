@@ -3,7 +3,7 @@ import { Area, AreaChart } from "@/components/charts/area-chart";
 import { Grid } from "@/components/charts/grid";
 import { ChartTooltip } from "@/components/charts/tooltip";
 import { Tip } from "../components/graphs/Tip";
-import { CATEGORY, addTogether, fromIso, perDay, total, totalsBy, weekStart } from "./analytics";
+import { CATEGORY, addTogether, dailyTotalsInRange, fromIso, perDay, total, totalsBy, weekStart } from "./analytics";
 import type { ViewProps } from "./AnalyticsFrame";
 import { CLASSES, COLOURS, duration, shortDate } from "./format";
 import { BarList } from "./parts";
@@ -16,16 +16,27 @@ import { StatTile } from "./ui/StatTile";
 import { Widget } from "./ui/Widget";
 import SourcesComparison from "./SourcesComparison";
 
-export default function TrendsView({ data, entries, dates }: ViewProps) {
+export default function TrendsView({ data, entries, dates, rangeLabel }: ViewProps) {
   const comparison = <SourcesComparison daily={data.days} dates={dates} />;
   if (entries === undefined) {
+    const recentDays = dailyTotalsInRange(data.days, dates);
+    const coverage = recentDays.length < dates.length
+      ? `Only the most recent 30 days of daily totals are available; ${recentDays.length} of ${dates.length} selected dates are shown.`
+      : `Daily totals for ${rangeLabel.toLowerCase()}.`;
     return (
       <div className="grid min-w-0 gap-3">
-        <Widget title="Day by day" meta="Only the last 30 days of daily totals are sent.">
-          <TimeByDay days={data.days} />
+        <Widget title="Day by day" meta={`${coverage} Project and language filters need detailed activity.`}>
+          {recentDays.length ? <TimeByDay days={recentDays} /> : <EmptyState title="No daily totals in this range" text="Choose dates within the most recent 30 days to see this chart." />}
         </Widget>
-        <Widget title="Weeks by project">
-          <EmptyState title="Not reported" text="The server doesn't send time per project by week yet." />
+        <Widget title="Weeks by project" meta="Weekly totals use the recent daily summaries. The project split needs a detailed activity timeline.">
+          {recentDays.length ? (
+            <>
+              <TimeByDay days={byWeek(recentDays)} weekly />
+              <p className="ui-caption mt-3">Counted time and agent runtime are grouped by week. The project breakdown will appear when activity can be matched to each day and project.</p>
+            </>
+          ) : (
+            <EmptyState title="No weekly totals in this range" text="Choose dates within the most recent 30 days to see the available weekly totals." />
+          )}
         </Widget>
         {comparison}
       </div>

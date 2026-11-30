@@ -125,9 +125,13 @@ function Plot({ width, step, columns, seconds }: { width: number; step: number; 
   );
 }
 
-export function WeekHourGrid({ entries }: { entries: Entry[] }) {
+export function WeekHourGrid({ entries }: { entries: Entry[] | undefined }) {
   const box = useRef<HTMLDivElement>(null);
   const { width } = useElementSize(box, 100);
+
+  if (entries === undefined) {
+    return <EmptyState title="Hourly rhythm needs more detail" text="Daily totals show how much time you spent, but not when during the day. A detailed activity timeline will fill in this view." />;
+  }
 
   const hourly = weekdayHours(entries);
   let best = { row: 0, hour: 0, seconds: 0 };
