@@ -4,7 +4,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use parallax_core::{paths, update};
 
 use crate::diag::diag;
@@ -27,9 +27,9 @@ pub fn spawn(dir: PathBuf, status: Shared, requests: Receiver<()>) {
         return;
     };
     let _ = thread::Builder::new().name("updater".into()).spawn(move || {
-        // This parallaxd has stayed up, so the version before it is no longer needed.
+        // Clear leftover staging, but keep trial/rollback state until the update has proven stable.
         if let Ok(Some(_lock)) = update::lock(&dir) {
-            update::cleanup(&install_dir);
+            let _ = std::fs::remove_dir_all(update::staging_dir(&install_dir));
         }
         let mut failures = 0;
         let mut requests = Some(requests);
@@ -65,17 +65,33 @@ pub fn spawn(dir: PathBuf, status: Shared, requests: Receiver<()>) {
 fn check(dir: &Path, install_dir: &Path, target: &str, status: &Shared, required: bool) -> Result<Option<String>> {
     let client = update::Client::new(&update::server_for(dir))?;
     let release = client.latest()?;
+    if let Err(e) = update::check_replay(dir, &release.version) {
+        diag!("parallaxd: ignoring release {}: {e:#}", release.version);
+        return Ok(None);
+    }
     let Some(version) = release.newer_than(env!("CARGO_PKG_VERSION"))?.map(|v| v.to_string()) else {
+        update::record_accepted(dir, &release.version)?;
         return Ok(None);
     };
     let skipped = update::skipped(dir).is_some_and(|v| v == release.version);
-    if should_skip(skipped, required) {
+    if skipped {
+        if required {
+            status::set(status, |s| {
+                s.update = Some(format!(
+                    "update {version} is required but was rolled back after repeated failures; manual intervention needed"
+                ))
+            });
+            diag!("parallaxd: required update {version} is skipped after rollback; not retrying");
+        }
         return Ok(None);
     }
     let Some(_lock) = update::lock(dir)? else { bail!("another update is running") };
     let daemon = install_dir.join(&update::binaries(target)[1]);
-    if update::installed_version(&daemon).is_some_and(|v| v == release.version) {
+    let installed = update::installed_version(&daemon)
+        .with_context(|| format!("installed version cannot be determined for {}", daemon.display()))?;
+    if installed == release.version {
         diag!("parallaxd: {version} is already installed");
+        update::record_accepted(dir, &release.version)?;
         return Ok(Some(version));
     }
     status::set(status, |s| s.update = Some(format!("installing {version}")));
@@ -84,11 +100,12 @@ fn check(dir: &Path, install_dir: &Path, target: &str, status: &Shared, required
         status::set(status, |s| s.update = None);
         return Err(e);
     }
+    update::record_accepted(dir, &release.version)?;
     Ok(Some(version))
 }
 
-fn should_skip(skipped: bool, required: bool) -> bool {
-    skipped && !required
+fn should_skip(skipped: bool, _required: bool) -> bool {
+    skipped
 }
 
 /// Called by a starting parallaxd once it holds the instance lock. If the update that installed it keeps starting without
@@ -126,6 +143,9 @@ pub fn watch() {
             diag!("parallaxd: could not start it ({e}), it runs from the next start");
         }
         return;
+    }
+    if let Ok(Some(_lock)) = update::lock(&dir) {
+        update::cleanup(&install_dir);
     }
 }
 
@@ -236,9 +256,9 @@ mod tests {
     }
 
     #[test]
-    fn a_required_update_bypasses_a_skipped_release() {
+    fn a_required_update_does_not_override_a_rollback_skip() {
         assert!(should_skip(true, false));
-        assert!(!should_skip(true, true));
+        assert!(should_skip(true, true));
         assert!(!should_skip(false, false));
         assert!(!should_skip(false, true));
     }

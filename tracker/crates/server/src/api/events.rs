@@ -141,7 +141,7 @@ pub async fn upload(State(st): State<St>, h: HeaderMap, Json(up): Json<Upload>) 
     let dev = device::auth(&st, &h).await?;
     limits::check(&st, Bucket::Events, &dev.token_hash)?;
     let version = device::client_version(&h).or(dev.client_version.as_deref().map(str::to_string));
-    if crate::agent_version::needs_update(version.as_deref(), st.config.min_agent_version.as_deref()) {
+    if crate::agent_version::needs_update(dev.client_version.as_deref(), st.config.min_agent_version.as_deref()) {
         // This guard is before every event, project, heartbeat, and credit write. It leaves already-accepted rows
         // and their materialized totals unchanged; W1 keeps historical dashboard totals on their original terms.
         return Ok((StatusCode::UPGRADE_REQUIRED, Json(json!({

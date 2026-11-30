@@ -15,8 +15,12 @@ const TEXT: &str = "text/plain; charset=utf-8";
 const SHORT: &str = "public, max-age=60";
 const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 
+const RELEASE_PUBKEY_PLACEHOLDER: &str = "__PARALLAX_RELEASE_PUBKEY__";
+
 fn script(text: &str, public_url: &str) -> String {
+    let key = parallax_core::update::RELEASE_PUBKEY.unwrap_or("");
     text.replace(SERVER_PLACEHOLDER, public_url)
+        .replace(RELEASE_PUBKEY_PLACEHOLDER, key)
 }
 
 pub async fn install_ps1(State(app): State<St>) -> impl IntoResponse {
@@ -106,10 +110,14 @@ fn install_release(root: &FsPath, keys: &[VerifyingKey]) -> Option<InstallReleas
 
 async fn available_installers(app: &St) -> Option<InstallRelease> {
     let dir = app.config.downloads.clone()?;
-    let keys = trusted_keys();
-    if keys.is_empty() {
-        return None;
-    }
+    let keys = match trusted_keys() {
+        Ok(keys) if !keys.is_empty() => keys,
+        Ok(_) => return None,
+        Err(e) => {
+            tracing::warn!("downloads: {e:#}");
+            return None;
+        }
+    };
     tokio::task::spawn_blocking(move || install_release(&dir, &keys)).await.ok().flatten()
 }
 
@@ -228,6 +236,7 @@ mod tests {
             assert!(text.contains(SERVER_PLACEHOLDER));
             let s = script(text, "https://example.test");
             assert!(!s.contains(SERVER_PLACEHOLDER));
+            assert!(!s.contains(RELEASE_PUBKEY_PLACEHOLDER));
             assert!(s.contains("https://example.test"));
         }
     }
@@ -246,6 +255,7 @@ mod tests {
         let manifest = Manifest {
             version: "1.2.0".into(),
             published_at: "2026-11-28T00:00:00Z".into(),
+            expires_at: None,
             targets: BTreeMap::from([("linux-x86_64".into(), Target { files })]),
         }.to_bytes();
         std::fs::write(dir.join("LATEST"), "1.2.0\n").unwrap();
