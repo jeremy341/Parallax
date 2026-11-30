@@ -243,3 +243,7 @@ mod tests {
         assert!(!should_skip(false, true));
     }
 }
+
+#[cfg(test)]
+#[path = "update_rehearsal_tests.rs"]
+mod rehearsal_tests;
