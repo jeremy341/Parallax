@@ -60,7 +60,7 @@ pub async fn astro_page(req: Request, next: Next) -> Response {
     res
 }
 
-pub async fn headers(mut req: Request, next: Next) -> Response {
+pub async fn headers(State(st): State<St>, mut req: Request, next: Next) -> Response {
     let nonce = match random_bytes::<16>() {
         Ok(b) => b64url(&b),
         Err(e) => return crate::util::AppError::from(e).into_response(),
@@ -81,6 +81,16 @@ pub async fn headers(mut req: Request, next: Next) -> Response {
     h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static(if workspace_frame { "SAMEORIGIN" } else { "DENY" }));
     h.insert("permissions-policy", HeaderValue::from_static(PERMISSIONS));
     h.insert("cross-origin-opener-policy", HeaderValue::from_static("same-origin"));
+    if st.config.https() {
+        h.insert("strict-transport-security", HeaderValue::from_static("max-age=31536000"));
+    }
+    res
+}
+
+/// API responses can contain per-user data or one-time credentials. Never let a cache retain them.
+pub async fn no_store(req: Request, next: Next) -> Response {
+    let mut res = next.run(req).await;
+    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     res
 }
 

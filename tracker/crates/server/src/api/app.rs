@@ -22,7 +22,7 @@ use crate::aliases::{self, canon_commits, canon_projects};
 use crate::api::project_management::shown_repo;
 use crate::api::stats::{languages, load_agent_runs, load_carved, load_spans};
 use crate::auth::{MaybeSignedIn, Session};
-use crate::credit::{day_start, local_day};
+use crate::credit::{day_start, local_day, MAX_SPAN};
 use crate::live;
 use crate::streak;
 use crate::util::{err, now, Res};
@@ -31,6 +31,7 @@ use crate::web::pages::{tool_name, total_since, user_days};
 use crate::St;
 
 const COMMITS: i64 = 15;
+const DASHBOARD_HISTORY_ROW_BUDGET: i64 = 20_000;
 
 #[derive(Serialize)]
 struct UserBody {
@@ -51,6 +52,19 @@ struct MeBody {
 #[derive(Serialize)]
 struct DayTotal {
     date: String,
+    counted_s: f64,
+    agent_s: f64,
+}
+
+#[derive(Serialize)]
+struct HistoryEntry {
+    date: String,
+    hour: i32,
+    project: String,
+    language: String,
+    editor: String,
+    os: String,
+    kind: String,
     counted_s: f64,
     agent_s: f64,
 }
@@ -130,6 +144,8 @@ struct Device {
     name: String,
     os: String,
     version: String,
+    needs_update: bool,
+    min_version: Option<String>,
     online: bool,
     last_seen_s_ago: Option<f64>,
     events: i64,
@@ -140,6 +156,7 @@ struct Device {
 #[derive(Serialize)]
 struct DashboardBody {
     generated_at: f64,
+    history: Vec<HistoryEntry>,
     today: DayTotal,
     week: Totals,
     all_time_counted_s: f64,
@@ -212,6 +229,143 @@ fn class_totals(m: &BTreeMap<String, f64>) -> Vec<ClassTotal> {
     let mut out: Vec<ClassTotal> = merged.into_iter().filter(|r| r.1 > 0.0).map(|(id, seconds)| ClassTotal { id, seconds }).collect();
     out.sort_by(|a, b| b.seconds.total_cmp(&a.seconds));
     out
+}
+
+/// Aggregate the stored intervals used to rebuild `user_days` into local hours.
+/// The latest 30 days stay complete for exact dashboard-total parity; the remaining
+/// row budget is used for the newest older entries.
+async fn dashboard_history(
+    st: &St,
+    user_id: i64,
+    tz: Tz,
+    first: NaiveDate,
+    recent_first: NaiveDate,
+    through: f64,
+) -> Res<Vec<HistoryEntry>> {
+    let start = day_start(tz, first);
+    let zone = tz.name().to_string();
+    let c = st.pool.get().await?;
+    let rows = c.query(
+        r#"
+        WITH RECURSIVE raw AS (
+            SELECT 0::int AS stream, s.device_id,
+                   COALESCE(a.canonical, s.project, '')::text AS project,
+                   s.class::text AS class,
+                   CASE WHEN s.rule IN ('credit_v1', 'credit_v3', 'credit_v4', 'credit_v5', 'credit_v6', 'credit_v7', 'credit_v8', 'credit_v9') THEN
+                       CASE s.class
+                           WHEN 'typing' THEN 0 WHEN 'editing' THEN 1 WHEN 'terminal' THEN 2 WHEN 'testing' THEN 3
+                           WHEN 'reading' THEN 4 WHEN 'bridge' THEN 5 WHEN 'trip' THEN 6 ELSE 7
+                       END
+                   ELSE 8 + CASE s.class
+                           WHEN 'interaction' THEN 0 WHEN 'editing' THEN 1 WHEN 'terminal' THEN 2 WHEN 'testing' THEN 3
+                           WHEN 'docs' THEN 4 WHEN 'typing' THEN 5 WHEN 'reading' THEN 6 WHEN 'bridge' THEN 7
+                           WHEN 'trip' THEN 8 ELSE 9
+                       END
+                   END::int AS priority,
+                   GREATEST(s.start_ts, $2::float8) AS start_ts,
+                   LEAST(s.end_ts, $3::float8) AS end_ts
+            FROM spans s
+            LEFT JOIN project_aliases a ON a.user_id = s.user_id AND a.alias = s.project
+            WHERE s.user_id = $1 AND s.start_ts >= $2::float8 - $5::float8
+              AND s.start_ts < $3::float8 AND s.end_ts > $2::float8
+
+            UNION ALL
+
+            SELECT 1::int AS stream, s.device_id,
+                   COALESCE(a.canonical, s.project, '')::text AS project,
+                   'other'::text AS class, 0::int AS priority,
+                   GREATEST(s.start_ts, $2::float8) AS start_ts,
+                   LEAST(s.end_ts, $3::float8) AS end_ts
+            FROM agent_spans s
+            LEFT JOIN project_aliases a ON a.user_id = s.user_id AND a.alias = s.project
+            WHERE s.user_id = $1 AND s.start_ts >= $2::float8 - $5::float8
+              AND s.start_ts < $3::float8 AND s.end_ts > $2::float8
+        ),
+        split(stream, device_id, project, class, priority, source_end, segment_start, segment_end) AS (
+            SELECT r.stream, r.device_id, r.project, r.class, r.priority, r.end_ts, r.start_ts,
+                   LEAST(r.end_ts,
+                       EXTRACT(EPOCH FROM date_trunc('hour', to_timestamp(r.start_ts), $4::text) + interval '1 hour')::float8)
+            FROM raw r
+            WHERE r.end_ts > r.start_ts
+
+            UNION ALL
+
+            SELECT s.stream, s.device_id, s.project, s.class, s.priority, s.source_end, s.segment_end,
+                   LEAST(s.source_end,
+                       EXTRACT(EPOCH FROM date_trunc('hour', to_timestamp(s.segment_end), $4::text) + interval '1 hour')::float8)
+            FROM split s
+            WHERE s.segment_end < s.source_end
+        ),
+        hourly AS (
+            SELECT s.*,
+                   (to_timestamp(s.segment_start) AT TIME ZONE $4::text)::date AS local_date,
+                   EXTRACT(HOUR FROM to_timestamp(s.segment_start) AT TIME ZONE $4::text)::int AS local_hour
+            FROM split s
+            WHERE s.segment_end > s.segment_start
+        ),
+        occupied AS (
+            SELECT h.*,
+                   COALESCE(
+                       range_agg(numrange(h.segment_start::numeric, h.segment_end::numeric, '[)')) OVER (
+                           PARTITION BY h.stream, h.local_date, h.local_hour
+                           ORDER BY h.priority, h.device_id, h.project COLLATE "C", h.segment_start, h.segment_end
+                           ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+                       ),
+                       '{}'::nummultirange
+                   ) AS covered
+            FROM hourly h
+        ),
+        carved AS (
+            SELECT o.stream, o.local_date, o.local_hour, o.project,
+                   CASE WHEN o.stream = 1 THEN 'other'
+                        WHEN o.class IN ('interaction', 'docs', 'typing', 'reading', 'editing', 'testing', 'terminal', 'bridge', 'trip')
+                            THEN o.class
+                        ELSE 'other'
+                   END AS kind,
+                   upper(piece.seconds) - lower(piece.seconds) AS seconds
+            FROM occupied o
+            CROSS JOIN LATERAL unnest(
+                nummultirange(numrange(o.segment_start::numeric, o.segment_end::numeric, '[)')) - o.covered
+            ) AS piece(seconds)
+        ),
+        grouped AS (
+            SELECT local_date, local_hour, project, kind,
+                   COALESCE(sum(seconds) FILTER (WHERE stream = 0), 0)::float8 AS counted_s,
+                   COALESCE(sum(seconds) FILTER (WHERE stream = 1), 0)::float8 AS agent_s
+            FROM carved
+            GROUP BY local_date, local_hour, project, kind
+        ),
+        recent AS (
+            SELECT * FROM grouped WHERE local_date >= $7::date
+        ),
+        older AS (
+            SELECT g.* FROM grouped g
+            WHERE g.local_date < $7::date
+            ORDER BY g.local_date DESC, g.local_hour DESC, g.project COLLATE "C", g.kind
+            LIMIT GREATEST($6::bigint - (SELECT count(*) FROM recent), 0::bigint)
+        ),
+        capped AS (
+            SELECT * FROM recent
+            UNION ALL
+            SELECT * FROM older
+        )
+        SELECT local_date, local_hour, project, kind, counted_s, agent_s
+        FROM capped
+        ORDER BY local_date, local_hour, project COLLATE "C", kind
+        "#,
+        &[&user_id, &start, &through, &zone, &MAX_SPAN, &DASHBOARD_HISTORY_ROW_BUDGET, &recent_first],
+    ).await?;
+    Ok(rows.iter().map(|r| HistoryEntry {
+        date: r.get::<_, NaiveDate>(0).to_string(),
+        hour: r.get(1),
+        project: r.get(2),
+        language: String::new(),
+        editor: String::new(),
+        os: String::new(),
+        kind: r.get(3),
+        counted_s: r.get(4),
+        agent_s: r.get(5),
+    }).collect())
 }
 
 /// Largest first, zeros dropped.
@@ -437,6 +591,9 @@ async fn dashboard_body(st: &St, s: Option<Session>) -> Res<DashboardBody> {
     let t = now();
     let today = local_day(tz, t);
     let first = today.checked_sub_days(Days::new(29)).unwrap_or(today);
+    let history_first = today.checked_sub_days(Days::new(364)).unwrap_or(today);
+    let history_through = (t + 60.0).min(local_day_bounds(tz, today).1);
+    let history = dashboard_history(st, u.id, tz, history_first, first, history_through).await?;
 
     let rows = user_days(st, u.id, first).await?;
     let mut per_day: BTreeMap<NaiveDate, (f64, f64)> = BTreeMap::new();
@@ -538,11 +695,17 @@ async fn dashboard_body(st: &St, s: Option<Session>) -> Res<DashboardBody> {
         .iter()
         .map(|r| {
             let age: Option<f64> = r.get(7);
+            let version = r.get::<_, Option<String>>(3).unwrap_or_default();
             Device {
                 id: r.get(0),
                 name: r.get(1),
                 os: r.get(2),
-                version: r.get::<_, Option<String>>(3).unwrap_or_default(),
+                needs_update: crate::agent_version::needs_update(
+                    (!version.is_empty()).then_some(version.as_str()),
+                    st.config.min_agent_version.as_deref(),
+                ),
+                min_version: st.config.min_agent_version.clone(),
+                version,
                 online: age.is_some_and(|a| a < 600.0),
                 last_seen_s_ago: age,
                 events: r.get(4),
@@ -555,6 +718,7 @@ async fn dashboard_body(st: &St, s: Option<Session>) -> Res<DashboardBody> {
 
     Ok(DashboardBody {
         generated_at: t,
+        history,
         today: today_total,
         week,
         all_time_counted_s,

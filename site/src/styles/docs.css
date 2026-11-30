@@ -1,6 +1,7 @@
 /* The docs theme: Starlight with Tailwind, laid out in the manner of Orchard's docs, in the site's dark palette.
    Only the docs load this file. The landing page uses app.css. */
 @layer base, starlight, theme, components, utilities;
+@import "./tokens.css";
 @import "@astrojs/starlight-tailwind";
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities);
@@ -8,28 +9,28 @@
 @import "@fontsource/geist-mono/400.css";
 
 @theme {
-  --font-sans: "Plus Jakarta Sans Variable", system-ui, sans-serif;
-  --font-mono: "Geist Mono", ui-monospace, Consolas, monospace;
+  --font-sans: var(--sans);
+  --font-mono: var(--mono);
 }
 
 :root,
 :root[data-theme="light"] {
   color-scheme: dark;
-  --sl-font: "Plus Jakarta Sans Variable", system-ui, sans-serif;
-  --sl-font-mono: "Geist Mono", ui-monospace, Consolas, monospace;
+  --sl-font: var(--sans);
+  --sl-font-mono: var(--mono);
 
-  /* the same values as the landing page's tokens */
-  --px-black: #09090b;
-  --px-panel: #131318;
-  --px-card: #1b1b21;
-  --px-raised: #26262f;
-  --px-line: rgba(255, 255, 255, .08);
+  /* Map Starlight's surfaces to the same palette as the app. */
+  --px-black: var(--black);
+  --px-panel: var(--coal);
+  --px-card: var(--card);
+  --px-raised: var(--card-2);
+  --px-line: var(--line);
   --px-fill: rgba(255, 255, 255, .06);
-  --px-ink: #f4f4f5;
-  --px-dim: #a9a9b3;
-  --px-cyan: #3ecbf5;
-  --px-magenta: #ff4f9f;
-  --px-r: 12px;
+  --px-ink: var(--ink);
+  --px-dim: var(--dim);
+  --px-cyan: var(--cyan);
+  --px-magenta: var(--magenta);
+  --px-r: var(--radius-control);
 
   --sl-color-white: var(--px-ink);
   --sl-color-gray-1: #e4e4e7;
@@ -71,7 +72,7 @@ header.header { border-bottom: 0; background: var(--px-black); }
   header.header { inset-inline: var(--sl-sidebar-width) 0; width: auto; padding-inline-start: 1rem; }
   .sidebar-pane {
     inset-block: 10px; inset-inline-start: 10px; width: calc(var(--sl-sidebar-width) - 20px); height: auto;
-    border-radius: 16px; box-shadow: 0 0 0 1px var(--px-line);
+    border-radius: var(--radius-card); box-shadow: 0 0 0 1px var(--px-line);
   }
 }
 .sidebar-content { padding-top: .75rem; gap: 0; }
@@ -90,7 +91,7 @@ header.header { border-bottom: 0; background: var(--px-black); }
 site-search button[data-open-modal] { height: 2rem; border: 0; border-radius: var(--px-r); background: var(--px-fill); color: var(--px-dim); font-size: .875rem; }
 site-search button[data-open-modal]:hover { background: var(--px-raised); color: var(--px-ink); }
 @media (min-width: 50rem) { site-search button[data-open-modal] { width: 11rem; } }
-site-search dialog { background: var(--px-card); border: 1px solid var(--px-line); border-radius: 16px; }
+site-search dialog { background: var(--px-card); border: 1px solid var(--px-line); border-radius: var(--radius-card); }
 
 /* article */
 .content-panel { border: 0; }
@@ -123,12 +124,12 @@ site-search dialog { background: var(--px-card); border: 1px solid var(--px-line
 /* "On this page" */
 @media (min-width: 72rem) { .right-sidebar { border-inline-start: 0; } }
 .right-sidebar h2 { font-size: .875rem; font-weight: 650; }
-starlight-toc a { border-radius: 10px; padding-block: .3rem; color: var(--px-dim); }
+starlight-toc a { border-radius: var(--radius-control); padding-block: .3rem; color: var(--px-dim); }
 starlight-toc a:hover { color: var(--px-ink); }
 starlight-toc a[aria-current="true"] { background: var(--px-raised); color: var(--px-ink); }
 
 /* previous and next cards */
-.pagination-links a { border: 0; border-radius: 16px; background: var(--px-card); box-shadow: 0 0 0 1px var(--px-line); }
+.pagination-links a { border: 0; border-radius: var(--radius-card); background: var(--px-card); box-shadow: 0 0 0 1px var(--px-line); }
 .pagination-links a:hover { background: var(--px-raised); }
 
 /* the docs home fills the pane */

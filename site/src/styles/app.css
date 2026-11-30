@@ -1,8 +1,6 @@
-/* The site's one stylesheet: Tailwind, the design tokens, and the few things utilities can't express. */
-/* Layer order is set here, first, so it is the same in dev and in the production build. The homepage also pulls in
-   Starlight component styles; without this, whichever stylesheet loads first decides whether Starlight's body
-   reset (pure black background, its own font stack) beats the site's own base styles. Starlight ranks lowest. */
 @layer starlight, theme, base, components, utilities;
+/* Keep Starlight below the site styles regardless of stylesheet load order. */
+@import "./tokens.css";
 @import "@fontsource-variable/plus-jakarta-sans/wght.css";
 @import "@fontsource/geist-mono/400.css";
 @import "tailwindcss";
@@ -19,26 +17,6 @@
 
 :root {
   color-scheme: dark;
-  /* two grounds that alternate down the landing page */
-  --black: #09090b;
-  --coal: #18181e;
-  /* surfaces */
-  --card: #212129;
-  --card-2: #2a2a34;
-  --line: rgba(255, 255, 255, .09);
-  --line-2: rgba(255, 255, 255, .18);
-  /* text */
-  --ink: #f4f4f5;
-  --dim: #b0b0ba;
-  --subtle: #96969f;
-  /* the logo's two colours */
-  --cyan: #3ecbf5;
-  --magenta: #ff4f9f;
-  /* the signed-in pages: time the rule counted */
-  --counted: #ffc857;
-
-  --sans: "Plus Jakarta Sans Variable", system-ui, sans-serif;
-  --mono: "Geist Mono", ui-monospace, Consolas, monospace;
   --gut: clamp(20px, 5vw, 80px);
 
   /* names the Bklit charts expect, all drawn from the tokens above */

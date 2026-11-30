@@ -1,12 +1,36 @@
 mod common;
 
-use axum::http::{header, Method, StatusCode};
-use common::{day_seconds, query_of, upload, user_id, Chain, TestApp};
+use axum::body::Body;
+use axum::http::{header, Method, Request, StatusCode};
+use common::{day_seconds, query_of, upload, user_id, Chain, Resp, TestApp};
 use parallax_core::account;
 use parallax_core::pairing::Pairing;
 use parallax_core::pkce;
 use parallax_core::event::{Class, Kind};
 use serde_json::json;
+
+async fn upload_as(app: &TestApp, token: &str, version: &str, events: Vec<serde_json::Value>) -> Resp {
+    let body = json!({ "events": events }).to_string();
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/events")
+        .header(header::USER_AGENT, format!("parallaxd/{version}"))
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body))
+        .unwrap();
+    app.send(request).await
+}
+
+async fn accounting_snapshot(app: &TestApp) -> (i64, i64, i64, f64) {
+    let c = app.st.pool.get().await.unwrap();
+    let r = c.query_one(
+        "SELECT (SELECT count(*) FROM events), (SELECT count(*) FROM spans),
+                (SELECT count(*) FROM user_days), COALESCE((SELECT sum(seconds) FROM user_days), 0)::float8",
+        &[],
+    ).await.unwrap();
+    (r.get(0), r.get(1), r.get(2), r.get(3))
+}
 
 #[tokio::test]
 async fn pairing_approve_poll_once() {
@@ -181,6 +205,26 @@ async fn expired_codes_cannot_be_approved_or_polled() {
 }
 
 #[tokio::test]
+async fn unknown_poll_tokens_do_not_add_entries_to_the_per_token_limiter() {
+    let app = TestApp::new().await;
+    let before = app.st.limits.len();
+    for i in 0..128 {
+        let poll = app
+            .api(
+                Method::POST,
+                "/api/v1/device/poll",
+                Some(json!({ "poll_token": format!("kp_{i:032x}") })),
+                None,
+            )
+            .await;
+        assert_eq!(poll.status, StatusCode::GONE, "{}", poll.body);
+    }
+    let after = app.st.limits.len();
+    app.finish().await;
+    assert!(after <= before + 1, "unknown tokens allocated rate-limit keys: {before} -> {after}");
+}
+
+#[tokio::test]
 async fn revoked_devices_get_401() {
     let app = TestApp::new().await;
     let mut b = app.browser();
@@ -211,7 +255,9 @@ async fn revoked_devices_get_401() {
 }
 
 async fn me(app: &TestApp, token: &str) -> common::Resp {
-    app.api(Method::GET, "/api/v1/device/me", None, Some(token)).await
+    let response = app.api(Method::GET, "/api/v1/device/me", None, Some(token)).await;
+    assert_eq!(response.headers["cache-control"], "no-store");
+    response
 }
 
 /// Signs a computer in with a code, as `parallaxd` does. `last` is the last event it uploaded.
@@ -336,6 +382,68 @@ async fn ingest_rejects_broken_chains_and_bad_times() {
 }
 
 #[tokio::test]
+async fn minimum_agent_version_blocks_only_new_uploads_and_preserves_existing_credits() {
+    let app = TestApp::with(&[
+        ("PARALLAX_MIN_AGENT_VERSION", "0.1.18"),
+        ("PARALLAX_LATEST_AGENT_VERSION", "0.1.20"),
+    ]).await;
+    let mut b = app.browser();
+    b.sign_in("Ada Lovelace", "ada@example.com").await;
+    let token = b.pair("laptop").await;
+    let mut events = Chain::default();
+    let start = parallax_server::util::now() - 600.0;
+    events.editing("acme/app", start, start + 300.0);
+    let batch = events.take();
+
+    let rejected = upload_as(&app, &token, "0.1.17", batch.clone()).await;
+    assert_eq!(rejected.status, StatusCode::UPGRADE_REQUIRED, "{}", rejected.body);
+    assert_eq!(rejected.json(), json!({
+        "error": "update_required",
+        "min_version": "0.1.18",
+        "latest_version": "0.1.20",
+        "update_command": "parallax update"
+    }));
+    assert_eq!(accounting_snapshot(&app).await, (0, 0, 0, 0.0), "a rejected upload writes and credits nothing");
+
+    let accepted_at_minimum = upload_as(&app, &token, "0.1.18", batch.clone()).await;
+    assert_eq!(accepted_at_minimum.status, StatusCode::OK, "{}", accepted_at_minimum.body);
+    assert_eq!(accepted_at_minimum.json()["accepted"], batch.len());
+    let accepted_snapshot = accounting_snapshot(&app).await;
+    assert!(accepted_snapshot.0 > 0 && accepted_snapshot.1 > 0 && accepted_snapshot.3 > 0.0, "{accepted_snapshot:?}");
+
+    let old_retry = upload_as(&app, &token, "0.1.17", batch.clone()).await;
+    assert_eq!(old_retry.status, StatusCode::UPGRADE_REQUIRED);
+    assert_eq!(accounting_snapshot(&app).await, accepted_snapshot, "the version gate leaves previously accepted data and V10 totals untouched");
+
+    let newer_token = b.pair("new-laptop").await;
+    let mut newer_events = Chain::default();
+    newer_events.editing("acme/other", start + 600.0, start + 900.0);
+    let accepted_above = upload_as(&app, &newer_token, "0.1.19", newer_events.take()).await;
+    assert_eq!(accepted_above.status, StatusCode::OK, "{}", accepted_above.body);
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn dashboard_devices_report_minimum_version_compatibility() {
+    let app = TestApp::with(&[("PARALLAX_MIN_AGENT_VERSION", "0.1.18")]).await;
+    let mut b = app.browser();
+    b.sign_in("Ada Lovelace", "ada@example.com").await;
+    b.pair("laptop").await;
+
+    app.exec("UPDATE devices SET client_version = '0.1.17' WHERE name = 'laptop'").await;
+    let old = b.get("/api/app/dashboard").await.json();
+    assert_eq!(old["devices"][0]["version"], "0.1.17");
+    assert_eq!(old["devices"][0]["needs_update"], true);
+    assert_eq!(old["devices"][0]["min_version"], "0.1.18");
+
+    app.exec("UPDATE devices SET client_version = '0.1.18' WHERE name = 'laptop'").await;
+    let current = b.get("/api/app/dashboard").await.json();
+    assert_eq!(current["devices"][0]["needs_update"], false);
+    assert_eq!(current["devices"][0]["min_version"], "0.1.18");
+    app.finish().await;
+}
+
+#[tokio::test]
 async fn fractional_timestamps_keep_their_hashes() {
     let app = TestApp::new().await;
     let mut b = app.browser();
@@ -405,6 +513,57 @@ async fn overlapping_devices_count_once() {
     assert_eq!(stats.status, StatusCode::FORBIDDEN, "private profiles stay private");
     assert_eq!(stats.json()["error"], "user has disabled public stats");
     assert_eq!(app.browser().get("/@ada").await.status, StatusCode::NOT_FOUND);
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn concurrent_overlapping_device_uploads_count_once() {
+    let app = TestApp::new().await;
+    let mut b = app.browser();
+    b.sign_in("Ada Lovelace", "ada@example.com").await;
+    let laptop = b.pair("laptop").await;
+    let desktop = b.pair("desktop").await;
+    let t0 = 1_773_000_000.0;
+
+    let mut a = Chain::default();
+    a.editing("acme/app", t0, t0 + 600.0);
+    let mut d = Chain::default();
+    d.editing("acme/app", t0 + 300.0, t0 + 900.0);
+    let (a, d) = tokio::join!(upload(&app, &laptop, a.take()), upload(&app, &desktop, d.take()));
+    assert_eq!(a.status, StatusCode::OK, "{}", a.body);
+    assert_eq!(d.status, StatusCode::OK, "{}", d.body);
+
+    let uid = user_id(&app, "ada").await;
+    let days = day_seconds(&app, uid).await;
+    let total: f64 = days.iter().map(|day| day.3).sum();
+    assert!((total - 900.0).abs() < 1e-6, "{days:?}");
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn retrying_the_same_device_batch_does_not_duplicate_events_or_credit() {
+    let app = TestApp::new().await;
+    let mut b = app.browser();
+    b.sign_in("Ada Lovelace", "ada@example.com").await;
+    let token = b.pair("laptop").await;
+    let mut chain = Chain::default();
+    chain.editing("acme/app", 1_773_000_000.0, 1_773_000_300.0);
+    let events = chain.take();
+
+    assert_eq!(upload(&app, &token, events.clone()).await.status, StatusCode::OK);
+    assert_eq!(upload(&app, &token, events.clone()).await.status, StatusCode::CONFLICT);
+    let db = app.st.pool.get().await.unwrap();
+    let device_id: i64 = db.query_one("SELECT id FROM devices WHERE name = 'laptop'", &[]).await.unwrap().get(0);
+    drop(db);
+    assert_eq!(
+        app.count("SELECT count(*) FROM events WHERE device_id = $1", device_id).await,
+        events.len() as i64
+    );
+
+    let uid = user_id(&app, "ada").await;
+    let days = day_seconds(&app, uid).await;
+    let total: f64 = days.iter().map(|day| day.3).sum();
+    assert!((total - 300.0).abs() < 1e-6, "{days:?}");
     app.finish().await;
 }
 

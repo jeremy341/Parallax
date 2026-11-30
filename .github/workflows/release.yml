@@ -203,8 +203,43 @@ jobs:
           path: tracker/parallax-dist-${{ needs.version.outputs.version }}.tar.gz
           if-no-files-found: error
 
+  extensions:
+    needs: [version]
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    outputs:
+      has_zips: ${{ steps.upload.outcome == 'success' }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: build
+        name: build browser extension packages (optional)
+        shell: bash
+        run: |
+          set -u
+          if [ ! -f extension/build.sh ]; then
+            echo "::warning::extension/build.sh is missing; desktop release continues without extension ZIPs"
+            exit 0
+          fi
+          if ! bash extension/build.sh; then
+            echo "::warning::extension packaging failed; desktop release continues without extension ZIPs"
+            exit 0
+          fi
+          if ! compgen -G 'extension/dist/*.zip' >/dev/null; then
+            echo "::warning::extension/build.sh produced no ZIPs; desktop release continues without extension ZIPs"
+            exit 0
+          fi
+          echo "extension ZIPs are ready"
+      - id: upload
+        if: hashFiles('tracker/extension/dist/*.zip') != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: parallax-browser-extensions-${{ needs.version.outputs.version }}
+          path: tracker/extension/dist/*.zip
+          if-no-files-found: ignore
+
   publish:
-    needs: [version, package]
+    needs: [version, package, extensions]
     if: needs.version.outputs.dry == 'false' && github.event_name == 'workflow_dispatch' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
@@ -215,6 +250,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: parallax-dist-${{ needs.version.outputs.version }}
+      - name: download optional browser extension packages
+        if: needs.extensions.outputs.has_zips == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: parallax-browser-extensions-${{ needs.version.outputs.version }}
+          path: extension-dist
       - name: attach to the pinned GitHub release
         working-directory: .
         env:
@@ -224,3 +265,17 @@ jobs:
           set -eu
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "Parallax $VERSION" --notes ""
           gh release upload "$GITHUB_REF_NAME" "parallax-dist-$VERSION.tar.gz" --clobber
+      - name: attach optional browser extension packages
+        if: needs.extensions.outputs.has_zips == 'true'
+        working-directory: .
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -eu
+          if compgen -G 'extension-dist/*.zip' >/dev/null &&
+            ! gh release upload "$GITHUB_REF_NAME" extension-dist/*.zip --clobber; then
+            echo "::warning::could not attach the optional browser extension ZIPs; desktop release remains published"
+          fi

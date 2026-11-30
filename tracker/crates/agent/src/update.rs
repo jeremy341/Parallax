@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -16,20 +17,39 @@ const RETRY: Duration = Duration::from_secs(5 * 60);
 /// to start the freshly installed binary.
 pub const RESTART: i32 = 75;
 
-pub fn spawn(dir: PathBuf, status: Shared) {
+pub fn request_channel() -> (Sender<()>, Receiver<()>) {
+    mpsc::channel()
+}
+
+pub fn spawn(dir: PathBuf, status: Shared, requests: Receiver<()>) {
     let (Some(install_dir), Some(target)) = (update::running_installed(), update::current_target()) else {
         diag!("parallaxd: not running from the install folder, automatic updates are off");
         return;
     };
     let _ = thread::Builder::new().name("updater".into()).spawn(move || {
-        thread::sleep(FIRST);
         // This parallaxd has stayed up, so the version before it is no longer needed.
         if let Ok(Some(_lock)) = update::lock(&dir) {
             update::cleanup(&install_dir);
         }
         let mut failures = 0;
+        let mut requests = Some(requests);
+        let mut wait = FIRST;
         loop {
-            match check(&dir, &install_dir, target, &status) {
+            let signaled = match requests.as_ref().map(|rx| rx.recv_timeout(wait)) {
+                Some(Ok(())) => true,
+                Some(Err(mpsc::RecvTimeoutError::Timeout)) => false,
+                Some(Err(mpsc::RecvTimeoutError::Disconnected)) => {
+                    requests = None;
+                    thread::sleep(wait);
+                    false
+                }
+                None => {
+                    thread::sleep(wait);
+                    false
+                }
+            };
+            let required = signaled || status.read().map_or(false, |s| s.update_required);
+            match check(&dir, &install_dir, target, &status, required) {
                 Ok(Some(version)) => restart(&dir, &install_dir, target, &format!("updated to {version}")),
                 Ok(None) => failures = 0,
                 Err(e) => {
@@ -37,18 +57,19 @@ pub fn spawn(dir: PathBuf, status: Shared) {
                     diag!("parallaxd: update failed: {e:#}");
                 }
             }
-            thread::sleep(delay(failures, jitter()));
+            wait = delay(failures, jitter());
         }
     });
 }
 
-fn check(dir: &Path, install_dir: &Path, target: &str, status: &Shared) -> Result<Option<String>> {
+fn check(dir: &Path, install_dir: &Path, target: &str, status: &Shared, required: bool) -> Result<Option<String>> {
     let client = update::Client::new(&update::server_for(dir))?;
     let release = client.latest()?;
     let Some(version) = release.newer_than(env!("CARGO_PKG_VERSION"))?.map(|v| v.to_string()) else {
         return Ok(None);
     };
-    if update::skipped(dir).is_some_and(|v| v == release.version) {
+    let skipped = update::skipped(dir).is_some_and(|v| v == release.version);
+    if should_skip(skipped, required) {
         return Ok(None);
     }
     let Some(_lock) = update::lock(dir)? else { bail!("another update is running") };
@@ -64,6 +85,10 @@ fn check(dir: &Path, install_dir: &Path, target: &str, status: &Shared) -> Resul
         return Err(e);
     }
     Ok(Some(version))
+}
+
+fn should_skip(skipped: bool, required: bool) -> bool {
+    skipped && !required
 }
 
 /// Called by a starting parallaxd once it holds the instance lock. If the update that installed it keeps starting without
@@ -209,4 +234,16 @@ mod tests {
         assert_eq!(delay(40, 0), EVERY);
         assert!(delay(1, 7) > RETRY);
     }
+
+    #[test]
+    fn a_required_update_bypasses_a_skipped_release() {
+        assert!(should_skip(true, false));
+        assert!(!should_skip(true, true));
+        assert!(!should_skip(false, false));
+        assert!(!should_skip(false, true));
+    }
 }
+
+#[cfg(test)]
+#[path = "update_rehearsal_tests.rs"]
+mod rehearsal_tests;

@@ -69,8 +69,7 @@ fn handle() -> Option<()> {
         }
         "Stop" => {
             disarm(&session);
-            let content = fs::read(str_of("transcript_path")?).ok()?;
-            let t = last_turn(&String::from_utf8_lossy(&content));
+            let t = crate::hook_io::read_reply_stats(str_of("transcript_path")?)?;
             Kind::ReplyDone {
                 session,
                 reply_words: t.reply_words,
@@ -134,3 +133,4 @@ pub fn print_snippet() {
     });
     println!("{}", serde_json::to_string_pretty(&snippet).unwrap_or_default());
 }
+

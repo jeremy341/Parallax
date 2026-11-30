@@ -15,6 +15,7 @@ import { StatTile } from "./ui/StatTile";
 import { Widget } from "./ui/Widget";
 import { ArchiveAction, RepositoryEditor, RepositoryLink, safeProjectLink } from "./project-management";
 import type { Project } from "./types";
+import "./projects/projects.css";
 
 
 export default function ProjectPage() {
@@ -37,7 +38,7 @@ export default function ProjectPage() {
           const languageRows: Row[] = p.languages.map((l) => ({ key: l.name, label: l.name, seconds: l.seconds, color: brandColour("language", l.name) }));
 
           return (
-            <div className="grid min-w-0 gap-3">
+            <div className="project-detail grid min-w-0">
               <ProjectHeader key={name + ":" + p.name} project={p} csrf={csrf} demo={demo} location={location} />
 
               <div className="grid gap-3 sm:grid-cols-3">
@@ -63,6 +64,8 @@ export default function ProjectPage() {
                 {p.commits.length === 0 ? (
                   <EmptyState title="No commits have been recorded for this project yet" />
                 ) : (
+                  <>
+                  <p className="project-table-scroll-hint ui-caption">Swipe or scroll horizontally to view every commit column.</p>
                   <DataTable caption="Recent commits" dense>
                     <thead>
                       <tr>
@@ -78,7 +81,7 @@ export default function ProjectPage() {
                         const hashUrl = safeProjectLink(c.url);
                         return (
                           <tr key={`${c.short}-${c.at}`}>
-                            <th scope="row" className="font-mono text-[13px]">
+                            <th scope="row" className="whitespace-nowrap font-mono text-[13px]">
                               {hashUrl ? (
                                 <a className="underline underline-offset-4" href={hashUrl} rel="noreferrer noopener" target="_blank">
                                   {c.short}
@@ -87,7 +90,7 @@ export default function ProjectPage() {
                                 c.short
                               )}
                             </th>
-                            <td className="text-dim">{unixDate(c.at)}</td>
+                            <td className="whitespace-nowrap text-dim">{unixDate(c.at)}</td>
                             <td className="num">{c.files.toLocaleString("en-US")}</td>
                             <td className="num">+{c.added}</td>
                             <td className="num">-{c.removed}</td>
@@ -96,6 +99,7 @@ export default function ProjectPage() {
                       })}
                     </tbody>
                   </DataTable>
+                  </>
                 )}
               </Widget>
             </div>
@@ -111,27 +115,30 @@ function ProjectHeader({ project: p, csrf, demo, location }: { project: Project;
   const [repo, setRepo] = useState({ url: p.repo_url, suggested: p.repo_suggested ?? true });
   const [message, setMessage] = useState("");
   const back = navHref("projects", location) + (archived ? "&project_status=archived" : "");
-  return <div className="grid min-w-0 justify-items-start gap-2">
-    <a className={buttonClass("ghost", "sm") + " -ml-2.5"} href={back} onClick={navigateWithinApp}>
+  return <header className="project-detail-header">
+    <a className={buttonClass("ghost", "sm") + " project-detail-back"} href={back} onClick={navigateWithinApp}>
       <Icon name="left" /> Projects
     </a>
-    <div className="flex w-full flex-wrap items-start justify-between gap-2">
-      <h1 className="ui-page-title min-w-0 break-words">{p.name}</h1>
+    <div className="project-detail-title-row">
+      <h1 className="project-detail-title">{p.name}</h1>
       {!demo && csrf && <ArchiveAction name={p.name} archived={archived} csrf={csrf} onChanged={(_, next) => {
         setArchived(next);
         setMessage(next ? "Moved to Archived. Tracking and visibility are unchanged." : "Restored to Active.");
       }} />}
     </div>
-    <div className="ui-caption flex flex-wrap items-center gap-x-4 gap-y-1">
+    <div className="project-detail-badges">
       <RepositoryLink href={repo.url} name={p.name} suggested={repo.suggested} />
-      {archived && <span className="rounded-full bg-card-2 px-2 py-1 font-semibold">Archived</span>}
-      {p.hidden && <span>Hidden from your public profile</span>}
-      <span>First seen {unixDate(p.first_seen)} · Last seen {unixDate(p.last_seen)}</span>
+      {archived && <span className="project-detail-badge">Archived</span>}
+      {p.hidden && <span className="project-detail-badge">Hidden from your public profile</span>}
     </div>
+    <dl className="project-detail-meta">
+      <div><dt>First seen</dt><dd>{unixDate(p.first_seen)}</dd></div>
+      <div><dt>Last seen</dt><dd>{unixDate(p.last_seen)}</dd></div>
+    </dl>
     {!demo && csrf && <RepositoryEditor name={p.name} csrf={csrf} value={repo.url} suggested={repo.suggested} onChanged={(url, suggested) => {
       setRepo({ url, suggested });
       setMessage(url ? "Repository link saved privately." : "Repository link removed from your dashboard.");
     }} />}
-    {message && <p className="ui-caption" role="status">{message}</p>}
-  </div>;
+    {message && <p className="ui-caption" role="status" aria-live="polite">{message}</p>}
+  </header>;
 }
