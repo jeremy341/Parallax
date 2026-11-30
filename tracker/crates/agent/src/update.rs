@@ -210,3 +210,7 @@ mod tests {
         assert!(delay(1, 7) > RETRY);
     }
 }
+
+#[cfg(test)]
+#[path = "update_rehearsal_tests.rs"]
+mod rehearsal_tests;
