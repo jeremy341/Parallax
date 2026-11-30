@@ -16,7 +16,6 @@ V10 personal time tracking is live. The next gate is one reproducible candidate 
 
 - [Bounty Rules and Zach’s Sources](bounty-rules.md) · all 11 rules, original wording, and database clarifications.
 
-- [Previous Specs and Research](archive/README.md) · the earlier metadata-only plan and competitor research.
 
 # Current product policy
 
@@ -27,5 +26,5 @@ Personal analytics work without recording. In the planned v2 submission workflow
 ## How to use this mirror
 
 - Start with the [checklist](checklist.md), [current implementation decisions and sync rule](implementation.md), and [recording-review architecture](activity-bookmarks.md).
-- [Bounty rules](bounty-rules.md) links the original sources; [archive](archive/README.md) holds historical plans and research. Some older plans describe optional AI analysis or assumptions that no longer apply. They are retained as sources, not instructions. Do not republish third-party source transcripts as part of a public release without reviewing them separately.
+- [Bounty rules](bounty-rules.md) links the original sources. Current working specs are in [Implementation Documents](implementation.md); historical research stays outside the tracked repository.
 - This snapshot mirrors the Space on 29 November 2026. Routine browsing and agent work need no ChatGPT Space access. If authorized to use the Space, use the source links to cross-check recent changes and follow the sync rule.
