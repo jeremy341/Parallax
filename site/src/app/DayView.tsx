@@ -5,12 +5,14 @@ import { projectHref } from "./api";
 import { ActivityTimeline } from "./ActivityTimeline";
 import { AgentToday, CountedToday } from "./CountedToday";
 import { activityClock, activityWindows, countedBreakdown, secondsIn, SIGNAL_LANES } from "./activity";
+import { usualDayFromDays } from "./today/usual-day";
 import { COLOURS, duration, shortDate } from "./format";
 import { BarList } from "./parts";
 import type { Dashboard } from "./types";
 import { EmptyState } from "./ui/EmptyState";
 import { Icon } from "./ui/icons";
 import { Widget } from "./ui/Widget";
+import "./today/today.css";
 
 export default function DayView({ data }: { data: Dashboard }) {
   const detail = data.today_detail;
@@ -22,21 +24,26 @@ export default function DayView({ data }: { data: Dashboard }) {
       overlap: activityWindows(data.today_spans, hours, detail?.you, detail?.agent).overlap,
     };
   }, [data.today_spans, detail]);
+  const hasCountedTime = data.today.counted_s > 0;
+  const hasTodayActivity = data.today.counted_s > 0 || data.today.agent_s > 0 || data.today_spans.length > 0;
 
   return (
-    <div className="grid min-w-0 gap-3">
+    <div className="grid min-w-0 gap-5">
       <div className="counted-today-grid">
-        <CountedToday daily={data.today.counted_s} breakdown={breakdown} />
-        <AgentToday seconds={data.today.agent_s} overlap={overlap === undefined ? undefined : secondsIn(overlap)} colour={SIGNAL_LANES[1].colour} />
+        {hasCountedTime ? (
+          <CountedToday daily={data.today.counted_s} breakdown={breakdown} />
+        ) : (
+          <Widget title="Nothing counted yet today" className="today-empty-widget">
+            <p>Install Parallax, then start a project to begin counting activity.</p>
+            <a className="today-empty-link" href="/install">Get started with Parallax <span aria-hidden="true">→</span></a>
+          </Widget>
+        )}
+        {hasTodayActivity && <AgentToday seconds={data.today.agent_s} overlap={overlap === undefined ? undefined : secondsIn(overlap)} colour={SIGNAL_LANES[1].colour} />}
       </div>
 
-      <details className="ui-widget counted-timeline-disclosure">
-        <summary>See what counted <Icon name="down" className="counted-timeline-chevron" /></summary>
-        <div className="counted-timeline-content">
-          <p className="ui-caption">Hover or tap a bar to inspect it. On the chart, use arrow keys to move between segments.</p>
-          <ActivityTimeline spans={data.today_spans} detail={detail} agentTotal={data.today.agent_s} countedTotal={data.today.counted_s} />
-        </div>
-      </details>
+      <Widget title="Today on one clock" meta="Select a segment to see what counted and why. Agent runtime stays separate.">
+        <ActivityTimeline spans={data.today_spans} detail={detail} agentTotal={data.today.agent_s} countedTotal={data.today.counted_s} />
+      </Widget>
 
       <Widget title="Projects today" meta={projects?.length ? "How your counted time was allocated today." : undefined}>
         {projects === undefined ? (
@@ -73,8 +80,7 @@ function Usual({ data }: { data: Dashboard }) {
   const weekday = fromIso(data.today.date).toLocaleDateString("en-US", { weekday: "long" });
   const title = `Compared with a usual ${weekday}`;
   const history = data.history;
-  if (history === undefined) return null;
-  const { weeks, average_s, since } = usualDay(history, data.today.date);
+  const { weeks, average_s, since } = history === undefined ? usualDayFromDays(data.days, data.today.date) : usualDay(history, data.today.date);
   if (weeks === 0 || average_s === 0) return null;
   const today = data.today.counted_s;
   // Whole minutes, as the two figures are shown, so that the difference matches what is written beside it.

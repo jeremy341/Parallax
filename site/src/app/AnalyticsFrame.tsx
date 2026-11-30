@@ -5,6 +5,7 @@ import { osName } from "./format";
 import type { Dashboard, Entry } from "./types";
 import { DateRange, type RangeValue } from "./ui/DateRange";
 import { MultiSelect } from "./ui/MultiSelect";
+import "./insights/insights.css";
 
 export interface ViewProps {
   data: Dashboard;
@@ -53,21 +54,32 @@ export default function AnalyticsFrame({ title, data, children }: { title: strin
   };
 
   const history = data.history;
+  const hasHistory = history !== undefined;
   const dates = datesIn(chosen.range, data.today.date, chosen.from || undefined, chosen.to || undefined);
   const entries = history && applyFilters(history, filters, dates);
   const lastYear = history && applyFilters(history, filters, datesIn("365", data.today.date));
   const rangeLabel = RANGES.find(([id]) => id === chosen.range)![1];
   const options = (key: FilterKey) => {
-    const values = new Set((history ?? []).map((e) => e[key]));
+    const available = history
+      ? history.map((entry) => entry[key])
+      : key === "project"
+        ? data.projects.map((project) => project.name)
+        : key === "language"
+          ? data.languages.map((language) => language.name)
+          : key === "os"
+            ? data.devices.map((device) => device.os)
+            : [];
+    const values = new Set(available);
     for (const v of named[key] ?? []) values.add(v);
     return [...values];
   };
 
   return (
-    <div className="grid min-w-0 gap-3">
-      <h1 className="ui-page-title">{title}</h1>
-      {history ? (
-        <div className="flex flex-wrap items-center gap-2 max-sm:grid max-sm:grid-cols-2" role="group" aria-label="Date range and filters">
+    <div className="analytics-frame grid min-w-0 gap-5">
+      <header className="analytics-title flex flex-wrap items-end justify-between gap-3">
+        <h1 className="ui-page-title !text-2xl !leading-tight !tracking-[-.04em] sm:!text-[32px]">{title}</h1>
+      </header>
+      <div className="insights-controls flex flex-wrap items-center gap-2 max-sm:grid max-sm:grid-cols-2" role="group" aria-label="Date range and filters">
           <div className="min-w-0 max-sm:col-span-2">
             <DateRange
               value={chosen}
@@ -78,22 +90,34 @@ export default function AnalyticsFrame({ title, data, children }: { title: strin
               }}
             />
           </div>
-          {FILTERS.map(([key, label, none]) => (
-            <MultiSelect
-              key={key}
-              label={label}
-              choices={options(key)
-                .map((v) => ({ value: v, label: v === "" ? none : key === "os" ? osName(v) : v }))
-                .sort((x, y) => x.label.localeCompare(y.label))}
-              selected={filters[key] ?? []}
-              onChange={(values) => chooseFilter(key, values)}
-            />
-          ))}
-        </div>
-      ) : (
-        <p className="text-dim">The server doesn't send history yet, so date ranges and filters aren't available.</p>
-      )}
-      {children({ data, entries, dates, lastYear, rangeLabel, filters })}
+          {FILTERS.map(([key, label, none]) => {
+            const choices = options(key)
+              .map((v) => ({ value: v, label: v === "" ? none : key === "os" ? osName(v) : v }))
+              .sort((x, y) => x.label.localeCompare(y.label));
+            const select = (
+              <MultiSelect
+                key={key}
+                label={label}
+                choices={choices}
+                selected={filters[key] ?? []}
+                onChange={(values) => chooseFilter(key, values)}
+              />
+            );
+            if (hasHistory || (key !== "editor" && key !== "os")) return select;
+            return (
+              <fieldset key={key} className="min-w-0 border-0 p-0" disabled aria-label={`${label} filter needs detailed activity`}>
+                <legend className="sr-only">{label} filter needs detailed activity</legend>
+                {select}
+              </fieldset>
+            );
+          })}
+          {!hasHistory && (
+            <p className="insights-controls-note ui-caption text-dim">
+              Daily charts use all-project totals. Project filters apply to Prompts; language filters narrow Languages. Editor and system breakdowns need more detail.
+            </p>
+          )}
+      </div>
+      <div className="insights-content min-w-0">{children({ data, entries, dates, lastYear, rangeLabel, filters })}</div>
     </div>
   );
 }

@@ -1,0 +1,93 @@
+@layer components {
+  .today-page-heading {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px 24px;
+  }
+
+  .today-page-kicker {
+    margin-bottom: 5px;
+    color: var(--subtle);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .09em;
+    text-transform: uppercase;
+  }
+
+  .today-page-title {
+    max-width: 100%;
+    font-size: clamp(1.55rem, 3.5vw, 2.35rem) !important;
+    line-height: 1.08 !important;
+    letter-spacing: -.045em !important;
+    overflow-wrap: anywhere;
+  }
+
+  .today-page-highlights {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .today-highlight {
+    display: inline-flex;
+    min-height: 36px;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 11px;
+    border: 1px solid var(--line-2);
+    border-radius: 999px;
+    background: var(--coal);
+    color: var(--ink);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+  }
+
+  .today-highlight-streak {
+    border-color: color-mix(in srgb, var(--counted) 44%, var(--line));
+    background: color-mix(in srgb, var(--counted) 10%, var(--coal));
+  }
+
+  .today-highlight-streak > span { color: var(--counted); font-size: 14px; }
+
+  .today-empty-widget {
+    align-items: flex-start;
+    justify-content: center;
+    min-height: 182px;
+    background: linear-gradient(135deg, color-mix(in srgb, var(--counted) 7%, var(--card)), var(--card) 58%);
+  }
+
+  .today-empty-widget > div:last-child { display: grid; gap: 12px; }
+
+  .today-empty-link {
+    display: inline-flex;
+    width: fit-content;
+    min-height: 44px;
+    align-items: center;
+    gap: 8px;
+    border-radius: var(--radius-control);
+    padding: 0 14px;
+    background: var(--counted);
+    color: var(--black);
+    font-size: 14px;
+    font-weight: 700;
+    text-decoration: none;
+    transition: filter 140ms ease;
+  }
+
+  .today-empty-link:hover { filter: brightness(1.08); }
+
+  @media (max-width: 640px) {
+    .today-page-heading { align-items: flex-start; gap: 12px; }
+    .today-page-highlights { width: 100%; }
+    .counted-today-legend button { min-height: 44px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .today-empty-link { transition: none; }
+  }
+}

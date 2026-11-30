@@ -2,25 +2,37 @@
 
 {% block body %}
   <section class="fallback-hero">
-    <h1>Two views.<br>One honest hour.</h1>
-    <p>See the time you spend building with AI separately from the time your agents run. Works with Claude Code, Codex, Cursor, and more.</p>
-    <div class="fallback-actions">
-      <a class="btn" href="/install">Install</a>
-      <a class="btn light" href="/auth/login">Sign in</a>
+    <div class="fallback-copy">
+      <p class="landing-kicker">A clearer view of building</p>
+      <h1>Time for you.<br>Time for your agents.</h1>
+      <p>Parallax keeps the time you spend building with AI separate from the time your agents run. Get a useful picture of your work without watching the clock. Works with Claude Code, Codex, Cursor, and more.</p>
+      <div class="fallback-actions">
+        {% if base.user.is_some() %}<a class="btn" href="/me">Open dashboard</a>{% else %}<a class="btn" href="/install">Install Parallax</a>{% endif %}
+        <a class="btn light" href="{% if base.user.is_some() %}/leaderboards{% else %}/auth/login{% endif %}">{% if base.user.is_some() %}Explore leaderboards{% else %}Sign in{% endif %}</a>
+      </div>
+    </div>
+    <div class="fallback-visual" aria-hidden="true">
+      <div class="fallback-visual-head"><span>Two views</span><span>One project</span></div>
+      <div class="fallback-view"><span class="view-mark" aria-hidden="true">01</span><div><b>Your focus time</b><small>Prompting, reading, editing, testing</small></div><span class="view-line" aria-hidden="true"></span></div>
+      <div class="fallback-view agent"><span class="view-mark" aria-hidden="true">02</span><div><b>Agent runtime</b><small>Shown alongside, never added to your time</small></div><span class="view-line" aria-hidden="true"></span></div>
+      <p>Built for the parts of making software that happen between the commits.</p>
     </div>
   </section>
   <section class="fallback-details" aria-label="How Parallax works">
-    <div>
+    <article>
+      <span class="detail-number" aria-hidden="true">01</span>
       <h2>See where your time goes</h2>
-      <p>See your time by project and type of work, from prompting and reading to editing and testing.</p>
-    </div>
-    <div>
+      <p>See time by project and type of work, from prompting and reading to editing and testing.</p>
+    </article>
+    <article>
+      <span class="detail-number" aria-hidden="true">02</span>
       <h2>Keep agent time separate</h2>
-      <p>Your agents can keep running while you're away. That time is shown on its own, not added to yours.</p>
-    </div>
-    <div>
+      <p>Your agents can keep running while you're away. That time stays visible on its own instead of being added to yours.</p>
+    </article>
+    <article>
+      <span class="detail-number" aria-hidden="true">03</span>
       <h2>Keep your work private</h2>
-      <p>Parallax never uploads your code, prompt text, or screenshots. You choose whether to show a public profile. Pause tracking any time from the tray or menu bar.</p>
-    </div>
+      <p>Parallax never uploads your code, prompt text, screenshots, window titles, or page URLs. You choose whether to show a public profile, and you can pause tracking any time from the tray or menu bar.</p>
+    </article>
   </section>
 {% endblock %}

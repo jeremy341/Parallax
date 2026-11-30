@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "macros.html" as m %}
 
 {% block theme_color %}<meta name="theme-color" content="#09090b">{% endblock %}
 {% block extra_css %}<link rel="stylesheet" href="{{ base.public_css }}">{% endblock %}
@@ -7,27 +8,42 @@
 {% block decoration_script %}{% endblock %}
 
 {% block top_navigation %}
-  <a class="site-skip" href="#main-content">Skip to content</a>
-  <nav class="nav public-nav" aria-label="Main">
-    <a class="brand" href="/"><img src="/parallax-icon.svg" alt="" width="28" height="28">Parallax</a>
-    <div class="links">
-      {% block nav %}
-        <a href="/leaderboards"{% block board_selected %}{% endblock %}>Leaderboards</a>
-        {% if let Some(u) = base.user %}
-          <a href="/me"{% block dashboard_selected %}{% endblock %}>Dashboard</a>
-          {% if u.is_public %}<a href="/@{{ u.username }}">Profile</a>{% endif %}
-          <a href="/settings"{% block settings_selected %}{% endblock %}>Settings</a>
-          {% if u.is_staff() %}<a href="/review">Review</a>{% endif %}
-          {% if u.is_admin() %}<a href="/admin">Admin</a>{% endif %}
-          <form method="post" action="/auth/logout">
-            <input type="hidden" name="csrf" value="{{ base.csrf }}">
-            <button class="btn light">Sign out</button>
-          </form>
-        {% else %}
-          <a href="/install"{% block install_selected %}{% endblock %}>Install</a>
-          <a class="btn light" href="/auth/login">Sign in</a>
-        {% endif %}
-      {% endblock %}
-    </div>
-  </nav>
+  <a class="shell-brand" href="/"><img src="/parallax-icon.svg" alt="" width="28" height="28"><span>Parallax<small>YOUR WORK, IN FOCUS</small></span></a>
+  {% block nav %}
+    <nav class="shell-nav" aria-label="Main navigation">
+      <div class="shell-nav-group">
+        <p class="shell-label">Workspace</p>
+        <a class="ui-nav-row" href="/me"{% block dashboard_selected %}{% endblock %}>{% call m::icon("today") %}{% endcall %}Dashboard</a>
+        <a class="ui-nav-row" href="/leaderboards"{% block board_selected %}{% endblock %}>{% call m::icon("leaderboards") %}{% endcall %}Leaderboards</a>
+        <a class="ui-nav-row" href="/install"{% block install_selected %}{% endblock %}>{% call m::icon("install") %}{% endcall %}Install</a>
+        <a class="ui-nav-row" href="/extension"{% block extension_selected %}{% endblock %}>{% call m::icon("extension") %}{% endcall %}Browser extension</a>
+      </div>
+      <div class="shell-nav-group">
+        <p class="shell-label">Account</p>
+      {% if let Some(u) = base.user %}
+        <a class="ui-nav-row" href="/settings"{% block settings_selected %}{% endblock %}>{% call m::icon("settings") %}{% endcall %}Settings</a>
+      {% else %}
+        <a class="ui-nav-row" href="/auth/login">{% call m::icon("profile") %}{% endcall %}Sign in</a>
+      {% endif %}
+        <a class="ui-nav-row" href="/docs/">{% call m::icon("docs") %}{% endcall %}Docs</a>
+        {% if base.user.is_some() %}<form method="post" action="/auth/logout"><input type="hidden" name="csrf" value="{{ base.csrf }}"><button class="ui-nav-row" type="submit">{% call m::icon("right") %}{% endcall %}Sign out</button></form>{% endif %}
+      </div>
+      {% if let Some(u) = base.user %}
+        {% if u.is_staff() %}<div class="shell-nav-group">
+          <p class="shell-label">Staff</p>
+          <a class="ui-nav-row" href="/review">{% call m::icon("review") %}{% endcall %}Review</a>
+          {% if u.is_admin() %}<a class="ui-nav-row" href="/admin">{% call m::icon("admin") %}{% endcall %}Admin</a>{% endif %}
+        </div>{% endif %}
+      {% endif %}
+    </nav>
+  {% endblock %}
+  {% if let Some(u) = base.user %}
+    <a class="shell-account" href="{% if u.is_public %}/@{{ u.username }}{% else %}/me{% endif %}"{% block profile_selected %}{% endblock %}>
+      <span class="shell-account-avatar" aria-hidden="true">{% if let Some(n) = u.display_name %}{{ n.chars().next().unwrap_or('P') }}{% else %}{{ u.username.chars().next().unwrap_or('P') }}{% endif %}</span>
+      <span class="shell-account-name"><strong>{% if let Some(n) = u.display_name %}{{ n }}{% else %}{{ u.username }}{% endif %}</strong><small>@{{ u.username }}</small></span>
+      {% call m::icon("right") %}{% endcall %}
+    </a>
+  {% else %}
+    <div class="shell-account-guest"><span class="shell-account-avatar" aria-hidden="true">P</span><span><strong>New to Parallax?</strong><small>Connect your first computer</small></span></div>
+  {% endif %}
 {% endblock %}

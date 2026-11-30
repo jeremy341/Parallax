@@ -1,14 +1,17 @@
 {% extends "public_base.html" %}
 {% import "macros.html" as m %}
 
+{% block profile_selected %} aria-current="page"{% endblock %}
+
 {% block head %}
   <div class="head">
     <div class="who">
       <svg class="av" viewBox="0 0 5 5" shape-rendering="crispEdges" aria-hidden="true">{{ avatar|safe }}</svg>
       <div>
         <h1>{{ name }}</h1>
+        <p class="profile-kicker">Public profile · @{{ username }}</p>
         <div class="big">{{ total }}</div>
-        <p class="sub">@{{ username }} · focus time building with AI, all time</p>
+        <p class="sub">Focus time building with AI, all time</p>
       </div>
     </div>
     <ul class="hstats">
@@ -21,7 +24,7 @@
 
 {% block body %}
   <section>
-    <h2>This week</h2>
+      <h2>Focus time this week</h2>
     <div class="card px">
       {% call m::week(bars, false) %}{% endcall %}
     </div>

@@ -1,5 +1,7 @@
 {% extends "public_base.html" %}
 
+{% block extension_selected %} aria-current="page"{% endblock %}
+
 {% block head %}
   <div class="head">
     <div>
@@ -10,9 +12,10 @@
 {% endblock %}
 
 {% block body %}
-  <section class="ext">
+  <section class="ext" aria-label="Get the Parallax browser extension">
     <div class="card px">
-      <h2>Get it</h2>
+      <span class="landing-kicker">Optional companion</span>
+      <h2>Test your app locally</h2>
       {% if chrome.is_some() || firefox.is_some() %}
         <div class="stores">
           {% if let Some(u) = chrome %}<a class="btn px" href="{{ u }}" rel="noopener noreferrer">Chrome Web Store</a>{% endif %}
@@ -24,21 +27,21 @@
       {% endif %}
     </div>
   </section>
-  <section class="grid2">
-    <div>
+  <section class="grid2 extension-details" aria-label="Extension details">
+    <article>
       <h2>What it does</h2>
       <div class="card px">
         <p>When you switch tabs, the extension checks if it's a project running on your computer or something else. It tells the Parallax app on your computer, and that's it.</p>
         <p>The time you spend testing your app on localhost then counts as focus time, next to your editor and terminal time.</p>
       </div>
-    </div>
-    <div>
+    </article>
+    <article>
       <h2>What stays private</h2>
       <div class="card px">
         <p>Nothing about the page itself leaves your computer. No addresses, no page titles, no text you type or read. The extension only talks to the Parallax app on your computer, and it doesn't look inside private windows.</p>
         <p>It needs the tabs permission only to read the address locally, pick a category and forget it.</p>
       </div>
-    </div>
+    </article>
   </section>
   <section>
     <h2>Before you install</h2>

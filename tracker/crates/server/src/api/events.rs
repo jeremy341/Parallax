@@ -95,6 +95,17 @@ const REWIND_SECS: f64 = 16.0 * 86_400.0;
 pub async fn upload(State(st): State<St>, h: HeaderMap, Json(up): Json<Upload>) -> Res<Response> {
     let dev = device::auth(&st, &h).await?;
     limits::check(&st, Bucket::Events, &dev.token_hash)?;
+    let version = device::client_version(&h).or(dev.client_version.as_deref().map(str::to_string));
+    if crate::agent_version::needs_update(version.as_deref(), st.config.min_agent_version.as_deref()) {
+        // This guard is before every event, project, heartbeat, and credit write. It leaves already-accepted rows
+        // and their materialized totals unchanged; W1 keeps historical dashboard totals on their original terms.
+        return Ok((StatusCode::UPGRADE_REQUIRED, Json(json!({
+            "error": "update_required",
+            "min_version": st.config.min_agent_version,
+            "latest_version": st.config.latest_agent_version,
+            "update_command": "parallax update",
+        }))).into_response());
+    }
     if up.events.len() > MAX_BATCH {
         return Err(err(StatusCode::PAYLOAD_TOO_LARGE, "at most 5000 events per request"));
     }
@@ -118,7 +129,6 @@ pub async fn upload(State(st): State<St>, h: HeaderMap, Json(up): Json<Upload>) 
         let kind: String = v.get("kind").and_then(Value::as_str).unwrap_or("").chars().take(32).collect();
         rows.push(Row { ts, kind, project: v.get("project").and_then(Value::as_str).and_then(project_id) });
     }
-    let version = device::client_version(&h);
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
     let r = tx

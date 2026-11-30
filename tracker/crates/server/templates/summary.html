@@ -1,11 +1,14 @@
 {% import "macros.html" as m %}
 <section>
   <h2>Last 30 days</h2>
-  <div class="days{% if let Some(p) = summary.picker %} pickable{% if p.preset != "month" %} dim{% endif %}{% endif %}" id="days">
+  <div class="days{% if let Some(p) = summary.picker %} pickable{% if p.preset != "month" %} dim{% endif %}{% endif %}" id="days" role="img" aria-label="Daily focus activity for the last 30 days">
     {% for d in summary.days %}
-      <div title="{{ d.title }}" style="height:{{ d.pct }}%"{% if summary.picker.is_some() %} data-day="{{ d.day }}"{% if d.on %} class="on"{% endif %}{% endif %}></div>
+      <div aria-hidden="true" title="{{ d.title }}" style="height:{{ d.pct }}%"{% if summary.picker.is_some() %} data-day="{{ d.day }}"{% if d.on %} class="on"{% endif %}{% endif %}></div>
     {% endfor %}
   </div>
+  <ol class="sr-only" aria-label="Daily focus time over the last 30 days">
+    {% for d in summary.days %}<li>{{ d.title }}</li>{% endfor %}
+  </ol>
   <div class="axis"><span>{{ summary.first_label }}</span><span>today</span></div>
 </section>
 {% if let Some(p) = summary.picker %}
@@ -13,7 +16,7 @@
 {% endif %}
 <div class="boxes" id="boxes">
   <section class="grid2">
-    {% call m::rows("Projects", summary.projects) %}{% endcall %}
+    <div class="summary-projects">{% call m::rows("Projects", summary.projects) %}{% endcall %}</div>
     {% call m::rows("Kind of work", summary.classes) %}{% endcall %}
   </section>
   {% if tools.is_some() || !summary.languages.is_empty() %}

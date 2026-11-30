@@ -1,10 +1,10 @@
 mod common;
 
 use axum::http::{header, StatusCode};
-use chrono::Utc;
-use common::{upload, Browser, Chain, Resp, TestApp};
+use chrono::{DateTime, Days, Offset, Utc};
+use common::{upload, user_id, Browser, Chain, Resp, TestApp};
 use parallax_core::event::Kind;
-use parallax_server::util::now;
+use parallax_server::{credit, util::now};
 use serde_json::Value;
 
 const DAY: f64 = 86_400.0;
@@ -43,6 +43,62 @@ fn sum(list: &Value, key: &str) -> f64 {
     list.as_array().unwrap().iter().map(|d| d[key].as_f64().unwrap()).sum()
 }
 
+fn history_entry<'a>(dashboard: &'a Value, date: &str, hour: u64, project: &str, kind: &str) -> &'a Value {
+    dashboard["history"].as_array().unwrap().iter()
+        .find(|entry| entry["date"] == date && entry["hour"] == hour && entry["project"] == project && entry["kind"] == kind)
+        .unwrap_or_else(|| panic!("missing history entry {date} {hour} {project} {kind}: {}", dashboard["history"]))
+}
+
+async fn insert_span(app: &TestApp, user: i64, device: &str, start: f64, end: f64, project: &str, class: &str) {
+    let c = app.st.pool.get().await.unwrap();
+    let device_id: i64 = c.query_one("SELECT id FROM devices WHERE user_id = $1 AND name = $2", &[&user, &device]).await.unwrap().get(0);
+    c.execute("INSERT INTO spans (device_id, user_id, start_ts, end_ts, project, class, rule) VALUES ($1, $2, $3, $4, $5, $6, 'v10')",
+        &[&device_id, &user, &start, &end, &project, &class]).await.unwrap();
+}
+
+async fn insert_agent_span(app: &TestApp, user: i64, device: &str, start: f64, end: f64, project: &str) {
+    let c = app.st.pool.get().await.unwrap();
+    let device_id: i64 = c.query_one("SELECT id FROM devices WHERE user_id = $1 AND name = $2", &[&user, &device]).await.unwrap().get(0);
+    c.execute("INSERT INTO agent_spans (device_id, user_id, start_ts, end_ts, project) VALUES ($1, $2, $3, $4, $5)",
+        &[&device_id, &user, &start, &end, &project]).await.unwrap();
+}
+
+async fn rebuild_user_days(app: &TestApp, user: i64) {
+    let mut c = app.st.pool.get().await.unwrap();
+    let tx = c.transaction().await.unwrap();
+    let timezone: String = tx.query_one("SELECT timezone FROM users WHERE id = $1", &[&user]).await.unwrap().get(0);
+    credit::rebuild_all(&tx, user, timezone.parse().unwrap()).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+fn offset_at(zone: chrono_tz::Tz, timestamp: i64) -> i32 {
+    DateTime::from_timestamp(timestamp, 0).unwrap().with_timezone(&zone).offset().fix().local_minus_utc()
+}
+
+fn dst_transition(zone: chrono_tz::Tz, increasing: bool) -> f64 {
+    let start = (now() - 365.0 * DAY).floor() as i64;
+    let end = now().floor() as i64;
+    let mut cursor = start;
+    let mut before = offset_at(zone, cursor);
+    while cursor < end {
+        let next = (cursor + 900).min(end);
+        let after = offset_at(zone, next);
+        let changed = if increasing { after > before } else { after < before };
+        if changed {
+            let (mut low, mut high) = (cursor, next);
+            while high - low > 1 {
+                let middle = low + (high - low) / 2;
+                let offset = offset_at(zone, middle);
+                if if increasing { offset > before } else { offset < before } { high = middle; } else { low = middle; }
+            }
+            return high as f64;
+        }
+        cursor = next;
+        before = after;
+    }
+    panic!("no {} DST transition found for {} in the last year", if increasing { "forward" } else { "backward" }, zone.name());
+}
+
 #[tokio::test]
 async fn signed_out_gets_json_401_from_every_route() {
     let app = TestApp::new().await;
@@ -76,6 +132,14 @@ async fn a_signed_in_user_gets_the_contract_shape() {
     assert_eq!(dash.status, StatusCode::OK, "{}", dash.body);
     assert_json_no_store(&dash);
     let d = dash.json();
+    assert_eq!(d.as_object().unwrap().len(), 13, "history is the only added dashboard field");
+    let history = d["history"].as_array().unwrap();
+    assert!(history.iter().any(|entry| entry["date"] == fixture_day && entry["project"] == "ada/site"
+        && entry["kind"] == "editing" && entry["counted_s"].as_f64().unwrap() > 0.0));
+    assert!(history.iter().all(|entry| {
+        let fields = entry.as_object().unwrap();
+        fields.len() == 9 && entry["language"] == "" && entry["editor"] == "" && entry["os"] == ""
+    }), "history includes only reported fields: {}", d["history"]);
     let days = d["days"].as_array().unwrap();
     assert_eq!(days.len(), 30);
     let today = Utc::now().date_naive();
@@ -87,6 +151,17 @@ async fn a_signed_in_user_gets_the_contract_shape() {
     assert_eq!(fixture["agent_s"].as_f64(), Some(90.0), "{}", d);
     let counted = sum(&d["days"], "counted_s");
     assert!((d["all_time_counted_s"].as_f64().unwrap() - counted).abs() < 1e-6, "{}", d);
+    let first_date = days[0]["date"].as_str().unwrap();
+    let last_date = days[29]["date"].as_str().unwrap();
+    let in_window = |entry: &&Value| {
+        let date = entry["date"].as_str().unwrap();
+        date >= first_date && date <= last_date
+    };
+    let history_counted: f64 = history.iter().filter(in_window).map(|entry| entry["counted_s"].as_f64().unwrap()).sum();
+    let history_agent: f64 = history.iter().filter(in_window).map(|entry| entry["agent_s"].as_f64().unwrap()).sum();
+    assert!((history_counted - counted).abs() < 1e-6, "history counted={} dashboard days={counted}", history_counted);
+    assert!((history_agent - sum(&d["days"], "agent_s")).abs() < 1e-6,
+        "history agent={} dashboard days={}", history_agent, sum(&d["days"], "agent_s"));
     let last_week: Vec<Value> = days[23..].to_vec();
     assert!((d["week"]["counted_s"].as_f64().unwrap() - sum(&Value::Array(last_week.clone()), "counted_s")).abs() < 1e-6);
     assert!((d["week"]["agent_s"].as_f64().unwrap() - sum(&Value::Array(last_week), "agent_s")).abs() < 1e-6);
@@ -121,6 +196,109 @@ async fn a_signed_in_user_gets_the_contract_shape() {
     // A name with no slash needs no encoding either.
     let plain = ada.get("/api/app/project?name=ada/site").await;
     assert_eq!(plain.status, StatusCode::OK, "{}", plain.body);
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn history_matches_the_ledger_and_splits_hour_midnight_and_alias_boundaries() {
+    let app = TestApp::new().await;
+    let mut ada = app.browser();
+    ada.sign_in("Ada Lovelace", "ada@example.com").await;
+    app.exec("UPDATE users SET timezone = 'UTC' WHERE username = 'ada'").await;
+    ada.pair("history-first").await;
+    ada.pair("history-second").await;
+    let user = user_id(&app, "ada").await;
+    let c = app.st.pool.get().await.unwrap();
+    c.execute("INSERT INTO project_aliases (user_id, alias, canonical) VALUES ($1, $2, $3)", &[&user, &"ada/alias", &"ada/site"])
+        .await.unwrap();
+    let at = now();
+    c.execute("INSERT INTO projects (user_id, id, repo_url, hidden, first_seen, last_seen) VALUES ($1, 'ada/site', NULL, TRUE, $2, $2)
+        ON CONFLICT (user_id, id) DO UPDATE SET hidden = TRUE", &[&user, &at]).await.unwrap();
+
+    let today = credit::local_day(chrono_tz::UTC, now());
+    let fixture_date = today.checked_sub_days(Days::new(3)).unwrap();
+    let base = credit::day_start(chrono_tz::UTC, fixture_date);
+    let hour = base + 10.0 * 3600.0 + 59.0 * 60.0;
+    // The lower V10 rank wins the overlap; the earlier edit keeps its uncovered minute.
+    insert_span(&app, user, "history-first", hour, hour + 120.0, "ada/alias", "editing").await;
+    insert_span(&app, user, "history-second", hour + 60.0, hour + 180.0, "ada/other", "interaction").await;
+    insert_span(&app, user, "history-first", base + 23.0 * 3600.0 + 59.0 * 60.0,
+        base + DAY + 60.0, "ada/site", "testing").await;
+    insert_agent_span(&app, user, "history-first", base + 22.0 * 3600.0 + 59.0 * 60.0,
+        base + 23.0 * 3600.0 + 60.0, "ada/site").await;
+    rebuild_user_days(&app, user).await;
+
+    let r = ada.get("/api/app/dashboard").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let d = r.json();
+    let history = d["history"].as_array().unwrap();
+    assert_eq!(sum(&d["days"], "counted_s"), 300.0, "{}", d["days"]);
+    assert_eq!(sum(&d["days"], "agent_s"), 120.0, "{}", d["days"]);
+    assert_eq!(d["all_time_counted_s"], 300.0);
+    assert_eq!(history.iter().map(|entry| entry["counted_s"].as_f64().unwrap()).sum::<f64>(), 300.0);
+    assert_eq!(history.iter().map(|entry| entry["agent_s"].as_f64().unwrap()).sum::<f64>(), 120.0);
+    assert_eq!(history_entry(&d, &fixture_date.to_string(), 10, "ada/site", "editing")["counted_s"], 60.0);
+    assert_eq!(history_entry(&d, &fixture_date.to_string(), 11, "ada/other", "interaction")["counted_s"], 120.0);
+    assert_eq!(history_entry(&d, &fixture_date.to_string(), 23, "ada/site", "testing")["counted_s"], 60.0);
+    let next_date = fixture_date.succ_opt().unwrap().to_string();
+    assert_eq!(history_entry(&d, &next_date, 0, "ada/site", "testing")["counted_s"], 60.0);
+    assert_eq!(history_entry(&d, &fixture_date.to_string(), 22, "ada/site", "other")["agent_s"], 60.0);
+    assert_eq!(history_entry(&d, &fixture_date.to_string(), 23, "ada/site", "other")["agent_s"], 60.0);
+    assert!(!history.iter().any(|entry| entry["project"] == "ada/alias"), "history uses the canonical project id");
+    assert!(d["projects"].as_array().unwrap().iter().any(|project| project["name"] == "ada/site"), "the owner retains access to their hidden project");
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn history_splits_repeated_and_skipped_dst_hours_by_local_wall_hour() {
+    let app = TestApp::new().await;
+    let mut ada = app.browser();
+    ada.sign_in("Ada Lovelace", "ada@example.com").await;
+    app.exec("UPDATE users SET timezone = 'America/New_York' WHERE username = 'ada'").await;
+    ada.pair("dst-history").await;
+    let user = user_id(&app, "ada").await;
+    let zone: chrono_tz::Tz = "America/New_York".parse().unwrap();
+    let fall = dst_transition(zone, false);
+    let spring = dst_transition(zone, true);
+    insert_span(&app, user, "dst-history", fall - 1_800.0, fall + 1_800.0, "ada/fall", "editing").await;
+    insert_span(&app, user, "dst-history", spring - 1_800.0, spring + 1_800.0, "ada/spring", "testing").await;
+    rebuild_user_days(&app, user).await;
+
+    let r = ada.get("/api/app/dashboard").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let d = r.json();
+    let fall_day = credit::local_day(zone, fall - 1_800.0).to_string();
+    let spring_day = credit::local_day(zone, spring - 1_800.0).to_string();
+    assert_eq!(history_entry(&d, &fall_day, 1, "ada/fall", "editing")["counted_s"], 3_600.0);
+    assert_eq!(history_entry(&d, &spring_day, 1, "ada/spring", "testing")["counted_s"], 1_800.0);
+    assert_eq!(history_entry(&d, &spring_day, 3, "ada/spring", "testing")["counted_s"], 1_800.0);
+    assert!(!d["history"].as_array().unwrap().iter().any(|entry| entry["date"] == spring_day && entry["hour"] == 2),
+        "the skipped local hour has no entry");
+    assert_eq!(d["all_time_counted_s"], 7_200.0);
+    assert_eq!(d["history"].as_array().unwrap().iter().map(|entry| entry["counted_s"].as_f64().unwrap()).sum::<f64>(), 7_200.0);
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn an_empty_account_returns_an_empty_history_without_changing_dashboard_totals() {
+    let app = TestApp::new().await;
+    let mut ada = app.browser();
+    ada.sign_in("Ada Lovelace", "ada@example.com").await;
+    app.exec("UPDATE users SET timezone = 'UTC' WHERE username = 'ada'").await;
+
+    let r = ada.get("/api/app/dashboard").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let d = r.json();
+    assert_eq!(d["history"], serde_json::json!([]));
+    assert_eq!(d["today"]["counted_s"], 0.0);
+    assert_eq!(d["today"]["agent_s"], 0.0);
+    assert_eq!(d["all_time_counted_s"], 0.0);
+    assert_eq!(d["days"].as_array().unwrap().len(), 30);
+    assert!(d["projects"].as_array().unwrap().is_empty());
+    assert!(d["classes"].as_array().unwrap().is_empty());
+    assert!(d["languages"].as_array().unwrap().is_empty());
+    assert!(d["today_spans"].as_array().unwrap().is_empty());
+    assert!(d["devices"].as_array().unwrap().is_empty());
     app.finish().await;
 }
 
@@ -185,6 +363,7 @@ async fn one_user_cannot_see_another_users_project() {
     let app = TestApp::new().await;
     let mut ada = app.browser();
     let _fixture_day = seed_ada(&app, &mut ada).await;
+    app.exec("UPDATE projects SET hidden = TRUE WHERE user_id = (SELECT id FROM users WHERE username = 'ada') AND id = 'ada/site'").await;
 
     let mut bob = app.browser();
     bob.sign_in("Bob Builder", "bob@example.com").await;
@@ -200,6 +379,7 @@ async fn one_user_cannot_see_another_users_project() {
     assert_eq!(me["user"]["username"], "bob");
     let d = bob.get("/api/app/dashboard?user=ada").await.json();
     assert_eq!(d["projects"].as_array().unwrap().len(), 0);
+    assert_eq!(d["history"], serde_json::json!([]), "another account's hidden project history is not exposed");
     assert_eq!(d["all_time_counted_s"], 0.0);
 
     assert_eq!(ada.get("/api/app/project?name=ada%2Fsite").await.status, StatusCode::OK);
