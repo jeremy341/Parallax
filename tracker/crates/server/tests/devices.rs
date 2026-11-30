@@ -181,6 +181,26 @@ async fn expired_codes_cannot_be_approved_or_polled() {
 }
 
 #[tokio::test]
+async fn unknown_poll_tokens_do_not_add_entries_to_the_per_token_limiter() {
+    let app = TestApp::new().await;
+    let before = app.st.limits.len();
+    for i in 0..128 {
+        let poll = app
+            .api(
+                Method::POST,
+                "/api/v1/device/poll",
+                Some(json!({ "poll_token": format!("kp_{i:032x}") })),
+                None,
+            )
+            .await;
+        assert_eq!(poll.status, StatusCode::GONE, "{}", poll.body);
+    }
+    let after = app.st.limits.len();
+    app.finish().await;
+    assert!(after <= before + 1, "unknown tokens allocated rate-limit keys: {before} -> {after}");
+}
+
+#[tokio::test]
 async fn revoked_devices_get_401() {
     let app = TestApp::new().await;
     let mut b = app.browser();
