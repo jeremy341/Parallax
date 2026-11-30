@@ -4,6 +4,8 @@ mod doctor;
 mod editors;
 mod exclude;
 mod hackatime;
+#[cfg_attr(not(unix), allow(dead_code))]
+#[cfg(any(unix, test))]
 mod hook_io;
 #[cfg(unix)]
 mod hook;

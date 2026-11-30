@@ -3,7 +3,7 @@ use std::io::Read;
 
 const MAX_TRANSCRIPT: usize = 16 * 1024 * 1024;
 
-fn read_bounded(mut reader: impl Read, limit: usize) -> Option<String> {
+fn read_bounded(reader: impl Read, limit: usize) -> Option<String> {
     let mut bytes = Vec::new();
     reader.take(limit as u64 + 1).read_to_end(&mut bytes).ok()?;
     (bytes.len() <= limit).then(|| String::from_utf8_lossy(&bytes).into_owned())
