@@ -31,7 +31,7 @@ The tracker reads agents' own log files to get its counts. It does not copy the 
 
 ## Optional documentation context
 
-This switch is **off by default**. To opt in, open the Parallax browser extension popup and check **Include documentation-tab context**. Uncheck it to stop future documentation classification. The choice is local to that browser profile; [dashboard Settings → Time tracking](/app/settings/#tracking) explains where to find it but cannot switch it on remotely.
+This experimental option is not part of the standard install. In a development build of the browser add-on, the switch is **off by default**. To opt in, open its popup and check **Include documentation-tab context**. Uncheck it to stop future documentation classification. The choice is local to that browser profile; [dashboard Settings → Time tracking](/app/settings/#tracking) explains where to find it but cannot switch it on remotely.
 
 On supported documentation sites, the extension labels the active tab as `docs`. It does not send the URL, hostname, title, or page contents. A docs label does not award time by itself: V10 still needs observed input and project association. Localhost testing is separate. This option is not screen recording or general browsing telemetry.
 
@@ -49,7 +49,7 @@ The native foreground observer looks only for a Markdown filename in the identif
 
 - **Local mode:** [tracking in local mode](/docs/first-look/#start-local-tracking) keeps your log on your computer and skips account sync.
 - **Linked computers:** if you connect your tracker to an account, it sends batches of recorded events to the Parallax server you linked, normally `https://parallax.dino.icu`. The [dashboard](/app/) uses this data to show your activity. Keep in mind that project names, relative file paths, and activity times can be sensitive even without code or prompt text.
-- **Visibility:** sharing a profile is separate from signing in or linking a computer. The [leaderboard](/leaderboards) includes only public profiles. Use [Settings](/settings) to control profile visibility and manage linked computers.
+- **Visibility:** sharing a profile is separate from signing in or linking a computer. The signed-in [leaderboard](/app/leaderboard/) includes only public profiles. Use [Settings](/app/settings/) to control profile visibility and manage linked computers.
 - **WakaTime heartbeats:** if your editor plugins are pointed at Parallax, each heartbeat is passed on to where it went before, such as Hackatime. See [WakaTime and Hackatime](/docs/wakatime/).
 - **Token stats:** if you connect an account, you can opt in to token totals in [Settings](/settings). Supported readers report token counts and model names without prompt text. Sharing those totals on your public profile is a separate choice. Local mode skips token collection and upload.
 

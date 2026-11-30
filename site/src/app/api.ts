@@ -31,7 +31,7 @@ async function get<T>(path: string, signal: AbortSignal): Promise<Load<T>> {
   }
 }
 
-function useLoad<T>(path: string, sample: () => T, enabled = true): Load<T> {
+export function useLoad<T>(path: string, sample: () => T, enabled = true): Load<T> {
   const [load, setLoad] = useState<Load<T>>({ state: "loading" });
   useEffect(() => {
     if (!enabled) return;
@@ -79,6 +79,7 @@ export const projectHref = (name: string, location?: string) => `/app/project/?n
 export const dashboardHref = (location?: string) => `/app/${isDemo(location) ? `?${demo(location)}` : ""}`;
 export const computersHref = (location?: string) => `/app/computers/${isDemo(location) ? `?${demo(location)}` : ""}`;
 export const profileHref = (location?: string) => `/app/profile/${isDemo(location) ? `?${demo(location)}` : ""}`;
+export const leaderboardHref = (location?: string) => "/app/leaderboard/" + (isDemo(location) ? "?" + demo(location) : "");
 export const settingsHref = (location?: string) => `/app/settings/${isDemo(location) ? `?${demo(location)}` : ""}`;
 
 /** The sidebar. Today and the analytics pages are one page with ?view=; computers has its own address. */
@@ -86,6 +87,7 @@ export const NAV = [
   ["today", "Today"],
   ["trends", "Trends"],
   ["projects", "Projects"],
+  ["leaderboard", "Leaderboard"],
   ["tools", "Languages & tools"],
   ["prompts", "Prompts"],
   ["habits", "Habits"],
@@ -98,10 +100,11 @@ export function here(location?: string): NavId {
   if (location === undefined && typeof window === "undefined") return "today";
   const current = location === undefined ? `${window.location.pathname}${window.location.search}` : location;
   const url = new URL(current, "http://parallax.local");
+  if (url.pathname === "/app/leaderboard/" || url.pathname === "/app/leaderboard") return "leaderboard";
   if (url.pathname.startsWith("/app/computers")) return "computers";
   if (url.pathname.startsWith("/app/project")) return "projects";
   const view = url.searchParams.get("view");
-  return NAV.find(([id]) => id === view)?.[0] ?? "today";
+  return NAV.find(([id]) => id !== "leaderboard" && id === view)?.[0] ?? "today";
 }
 
 const subscribeToLocation = (callback: () => void) => {
@@ -131,6 +134,7 @@ export function useLocation(serverLocation = "/app/") {
 
 export function navHref(id: NavId, location?: string): string {
   if (id === "computers") return computersHref(location);
+  if (id === "leaderboard") return leaderboardHref(location);
   if (id === "today") return dashboardHref(location);
   const base = dashboardHref(location);
   return `${base}${base.includes("?") ? "&" : "?"}view=${id}`;

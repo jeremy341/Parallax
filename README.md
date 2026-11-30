@@ -1,12 +1,12 @@
 # Parallax
 
-[Website](https://parallax.dino.icu/) · [Install](https://parallax.dino.icu/install) · [Dashboard](https://parallax.dino.icu/app/) · [Docs](https://parallax.dino.icu/docs/)
+[Website](https://parallax.dino.icu/) · [Install](https://parallax.dino.icu/docs/install/) · [Dashboard](https://parallax.dino.icu/app/) · [Docs](https://parallax.dino.icu/docs/)
 
 Parallax tracks time you spend working on a project, even when a coding agent is running alongside you. A local tracker records evidence such as keyboard or mouse activity in a foreground work window. The dashboard separates your counted work from agent runtime and shows why a period counted. The tracker itself does not use a model or inference service.
 
 ## Get started
 
-1. Check the [install page](https://parallax.dino.icu/install) for a signed release for your system. If downloads are unavailable, [build from source](site/src/content/docs/docs/build-from-source.md).
+1. Check the [install guide](https://parallax.dino.icu/docs/install/) for a signed release for your system. If downloads are unavailable, [build from source](site/src/content/docs/docs/build-from-source.md).
 2. Work in an editor or terminal. Run `parallax status` to check the tracker, then `parallax report` for a local report.
 3. To use the web dashboard, link the computer with `parallax login --server https://parallax.dino.icu` and sign in with the same Hack Club account. Signing into the dashboard alone does not install a tracker or import Hackatime hours.
 

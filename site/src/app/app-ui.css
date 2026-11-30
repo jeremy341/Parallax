@@ -111,7 +111,7 @@
   .ui-segmented { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--f-control); }
   .ui-segment { height: var(--h-segment); padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 550; color: var(--dim); }
   .ui-segment:hover { color: var(--ink); }
-  .ui-segment[aria-pressed="true"] { background: var(--f-selected); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+  .ui-segment:is([aria-pressed="true"], [aria-current="page"]) { background: var(--f-selected); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
 
   /* tables */
   .ui-table-wrap { overflow: auto; max-height: 36rem; border: 1px solid var(--line); border-radius: 12px; }

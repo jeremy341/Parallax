@@ -2,32 +2,31 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use askama::Template;
 use axum::extract::{Query, State};
-use axum::response::Response;
+use axum::response::{Redirect, Response};
 use chrono::{Days, Utc};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 
-use super::{avatar, render, Base, Ctx};
+use crate::api::app::{reply, signed};
+use crate::auth::MaybeSignedIn;
 use crate::credit::local_day;
 use crate::leaderboard::{self, Entry, Period};
-use crate::live::streak_label;
 use crate::streak::{self, DAY_SECONDS, MAX_DAYS};
-use crate::util::{short, Res};
+use crate::util::Res;
 use crate::St;
 
 const TTL: Duration = Duration::from_secs(60);
 const LIMIT: i64 = 100;
 
+#[derive(Clone, Serialize)]
 pub struct Line {
     pub rank: u32,
     pub username: String,
     pub name: String,
-    pub avatar: String,
-    pub time: String,
-    pub streak: String,
+    pub counted_s: f64,
+    pub streak_days: u32,
 }
 
 pub struct Boards {
@@ -106,9 +105,8 @@ async fn compute(st: &St) -> Res<Boards> {
             .map(|e| Line {
                 rank: e.rank,
                 name: e.display_name.clone().unwrap_or_else(|| e.username.clone()),
-                avatar: avatar(&e.username),
-                time: short(e.seconds),
-                streak: streak_label(streaks.get(&e.user_id).copied().unwrap_or(0)),
+                counted_s: e.seconds,
+                streak_days: streaks.get(&e.user_id).copied().unwrap_or(0),
                 username: e.username,
             })
             .collect()
@@ -121,21 +119,19 @@ pub struct PeriodQ {
     period: Option<String>,
 }
 
-#[derive(Template)]
-#[template(path = "leaderboards.html")]
-struct Page {
-    base: Base,
-    week: bool,
-    boards: Arc<Boards>,
+pub async fn redirect(Query(q): Query<PeriodQ>) -> Redirect {
+    if q.period.as_deref().and_then(Period::parse) == Some(Period::Week) {
+        Redirect::permanent("/app/leaderboard/?period=week")
+    } else {
+        Redirect::permanent("/app/leaderboard/")
+    }
 }
 
-pub async fn page(State(st): State<St>, ctx: Ctx, Query(q): Query<PeriodQ>) -> Res<Response> {
-    let week = q.period.as_deref().and_then(Period::parse) == Some(Period::Week);
-    let boards = st.boards.get(&st).await?;
-    let base = Base::new(&st, &ctx, "Leaderboards · Parallax").share(
-        "Who put in the most focus time on Parallax today and over the last 7 days, from people with public profiles.",
-        "/leaderboards",
-        "website",
-    );
-    render(&Page { base, week, boards })
+pub async fn data(State(st): State<St>, MaybeSignedIn(session): MaybeSignedIn, Query(q): Query<PeriodQ>) -> Response {
+    reply(async {
+        signed(session)?;
+        let week = q.period.as_deref().and_then(Period::parse) == Some(Period::Week);
+        let boards = st.boards.get(&st).await?;
+        Ok(boards.pick(week).to_vec())
+    }.await)
 }

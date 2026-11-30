@@ -29,7 +29,7 @@ Set these GitHub Actions settings before publishing a release:
 
 Run the **release** workflow as a dry run first. To publish, dispatch it with publishing enabled at the tag that matches the tracker version. The updater uses the public key compiled into the official binaries. Build the server with the same public key in `PARALLAX_RELEASE_PUBKEY` so its install page can recognize the signed manifest.
 
-Verify the release archive with `parallax-release verify --dist <extracted-release> --pubkey <public-key> --version <version>`. Then place its contents in `/srv/parallax/downloads/<version>/` and set `/srv/parallax/downloads/LATEST` to that version. The site's [install page](https://parallax.dino.icu/install) shows commands for the platforms with complete packages in the verified manifest.
+Verify the release archive with `parallax-release verify --dist <extracted-release> --pubkey <public-key> --version <version>`. Then place its contents in `/srv/parallax/downloads/<version>/` and set `/srv/parallax/downloads/LATEST` to that version. The [install guide](https://parallax.dino.icu/docs/install/) shows current signed-release availability and the one-line commands.
 
 
 ## Automatic deploy from GitHub `main`

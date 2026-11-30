@@ -298,17 +298,8 @@ pub async fn landing(State(st): State<St>, ctx: Ctx) -> Res<Response> {
     })
 }
 
-#[derive(Template)]
-#[template(path = "install.html")]
-struct InstallPage {
-    base: Base,
-    release: Option<crate::downloads::InstallRelease>,
-}
-
-pub async fn install(State(st): State<St>, ctx: Ctx) -> Res<Response> {
-    let base = Base::new(&st, &ctx, "Install Parallax")
-        .share("Install the Parallax tracker on Windows, macOS, or Linux.", "/install", "website");
-    render(&InstallPage { base, release: crate::downloads::available_installers(&st).await })
+pub async fn install_redirect() -> Redirect {
+    Redirect::permanent("/docs/install/")
 }
 
 pub struct DeviceCard {

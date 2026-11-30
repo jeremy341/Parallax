@@ -14,6 +14,7 @@ export const SIDEBAR = [
   ["insights", "Insights", "trends"],
   ["projects", "Projects", "projects"],
   ["computers", "Computers", "computers"],
+  ["leaderboard", "Leaderboard", "leaderboard"],
 ] as const;
 type SidebarId = (typeof SIDEBAR)[number][0];
 

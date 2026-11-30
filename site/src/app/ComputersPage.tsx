@@ -223,7 +223,7 @@ function Computers({ devices, csrf, demo }: { devices: Device[]; csrf: string; d
       <div className="grid gap-3 rounded-[var(--radius-card)] border border-line bg-coal p-4 sm:p-5">
         <p className="ui-label">Install from a terminal</p>
         <pre className="overflow-x-auto rounded-[var(--radius-control)] border border-line bg-black p-3 text-[12px] leading-relaxed text-ink"><code>curl -fsSL https://parallax.dino.icu/install.sh | sh</code></pre>
-        <a className="min-h-11 inline-flex w-fit items-center rounded-[var(--radius-control)] px-2 text-sm font-semibold text-cyan underline underline-offset-4 hover:text-ink" href="/install">Read the install guide</a>
+        <a className="min-h-11 inline-flex w-fit items-center rounded-[var(--radius-control)] px-2 text-sm font-semibold text-cyan underline underline-offset-4 hover:text-ink" href="/docs/install/">Read the install guide</a>
       </div>
     </div>
   );
