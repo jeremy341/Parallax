@@ -363,7 +363,7 @@ async fn session_forms_cannot_change_another_users_devices_projects_or_role_over
                 "hour": hour,
                 "harness": "codex",
                 "model": "gpt-test",
-                "project": "ada/secret",
+                "project": "bea/claimed-project",
                 "input": 3,
                 "output": 1,
                 "cache_read": 0,
@@ -438,7 +438,7 @@ async fn session_forms_cannot_change_another_users_devices_projects_or_role_over
     );
     assert_eq!(
         c.query_one(
-            "SELECT count(*) FROM token_hours WHERE user_id = $1 AND project = 'ada/secret'",
+            "SELECT count(*) FROM token_hours WHERE user_id = $1 AND project = 'bea/claimed-project'",
             &[&bea_id]
         )
         .await
