@@ -217,6 +217,19 @@ mod tests {
     }
 
     #[test]
+    fn menus_do_not_have_adjacent_separators() {
+        for status in [
+            signed_in(),
+            Status { local_only: true, ..signed_in() },
+            Status::default(),
+            Status { tracking_off: true, ..signed_in() },
+        ] {
+            let items = model(&status);
+            assert!(items.windows(2).all(|pair| pair[0] != Item::Separator || pair[1] != Item::Separator));
+        }
+    }
+
+    #[test]
     fn not_signed_in_offers_sign_in() {
         let items = model(&Status::default());
         assert_eq!(labels(&items)[..2], ["Today on this device: 0 m", "Not signed in"]);
