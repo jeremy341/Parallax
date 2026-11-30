@@ -6,13 +6,14 @@ import { Grid } from "@/components/charts/grid";
 import { ChartTooltip } from "@/components/charts/tooltip";
 import { Tip } from "../components/graphs/Tip";
 import { ActivityCalendar } from "./ActivityCalendar";
-import { fromIso } from "./analytics";
+import { dailyTotalsInRange, fromIso } from "./analytics";
 import type { ViewProps } from "./AnalyticsFrame";
-import { COLOURS, duration } from "./format";
+import { COLOURS, duration, shortDate } from "./format";
 import { EmptyState } from "./ui/EmptyState";
 import { StatTile } from "./ui/StatTile";
 import { WeekHourGrid } from "./WeekHourGrid";
 import { Widget } from "./ui/Widget";
+import type { DayTotal } from "./types";
 
 const DAY_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -28,14 +29,7 @@ export default function HabitsView({ data, entries, dates, lastYear }: ViewProps
   );
 
   if (!entries) {
-    return (
-      <div className="grid gap-3">
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{currentStreak}</div>
-        <Widget title="Activity calendar and rhythm">
-          <EmptyState title="Not reported" text="These charts need history, and the server doesn't send it yet." />
-        </Widget>
-      </div>
-    );
+    return <RecentHabits data={data} dates={dates} />;
   }
 
   // Counted seconds per day, in this range with these filters.
@@ -163,6 +157,100 @@ export default function HabitsView({ data, entries, dates, lastYear }: ViewProps
           </div>
         </Widget>
       </div>
+    </div>
+  );
+}
+
+function RecentHabits({ data, dates }: Pick<ViewProps, "data" | "dates">) {
+  const days = dailyTotalsInRange(data.days, dates);
+  const active = days.filter((day) => day.counted_s > 0);
+  const total = days.reduce((sum, day) => sum + day.counted_s, 0);
+  const average = active.length ? total / active.length : 0;
+  const best = active.reduce<DayTotal | undefined>((top, day) => !top || day.counted_s > top.counted_s ? day : top, undefined);
+  let longest = 0;
+  let run = 0;
+  for (const day of days) {
+    run = day.counted_s > 0 ? run + 1 : 0;
+    longest = Math.max(longest, run);
+  }
+
+  const weekdaySeconds = Array.from({ length: 7 }, () => 0);
+  const weekdayDays = Array.from({ length: 7 }, () => 0);
+  for (const day of days) {
+    const weekday = fromIso(day.date).getDay();
+    weekdaySeconds[weekday] += day.counted_s;
+    weekdayDays[weekday]++;
+  }
+  const weekdayAverage = weekdaySeconds.map((seconds, weekday) => weekdayDays[weekday] ? seconds / weekdayDays[weekday] : 0);
+  const busiestWeekday = MON_FIRST.reduce<number | undefined>((bestDay, weekday) => {
+    if (weekdayAverage[weekday] <= 0) return bestDay;
+    return bestDay === undefined || weekdayAverage[weekday] > weekdayAverage[bestDay] ? weekday : bestDay;
+  }, undefined);
+  const coverage = days.length < dates.length
+    ? `Daily totals cover ${days.length} of ${dates.length} selected dates. Only the most recent 30 days are available.`
+    : `Daily totals for ${days.length} ${days.length === 1 ? "day" : "days"} in the selected range.`;
+  const weekdayData = MON_FIRST.map((weekday) => ({
+    day: DAY_SHORT[weekday],
+    name: DAY_LONG[weekday],
+    minutes: weekdayAverage[weekday] / 60,
+    seconds: weekdayAverage[weekday],
+  }));
+
+  return (
+    <div className="grid min-w-0 gap-3">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <StatTile label="Current streak" value={plural(data.streak_days, "day")} note="Not affected by the date range or filters" />
+        <StatTile label="Longest streak in these days" value={plural(longest, "day")} note="Based on the daily totals shown below" />
+        <StatTile label="Average on days you worked" value={active.length ? duration(average) : "None"} note={active.length ? `${plural(active.length, "day")} with counted time across all projects` : "No counted days in this range"} />
+        <StatTile label="Best day" value={best ? shortDate(best.date) : "None"} note={best ? `${duration(best.counted_s)} counted across all projects` : "No counted time in this range"} />
+      </div>
+
+      <Widget title="Activity calendar" meta="One square per day, for the most recent 30 days. Focus or tap a square for its total.">
+        <ActivityCalendar dailyTotals={data.days} today={data.today.date} />
+      </Widget>
+
+      <Widget title="When you work" meta="Hourly patterns use the time of each counted activity span.">
+        <WeekHourGrid entries={undefined} />
+      </Widget>
+
+      <Widget title="By weekday" meta={`Average counted time, Monday first, across all projects. ${coverage}`}>
+        {active.length === 0 ? (
+          <EmptyState title="No counted time in these days" text="Weekday averages will appear when the recent daily totals include counted time." />
+        ) : (
+          <>
+            <p className="mb-2 flex items-center gap-2 ui-caption"><i className="size-2.5 rounded-sm bg-counted" aria-hidden="true" />Average counted time</p>
+            <div
+              className="h-[240px]"
+              role="img"
+              aria-label={`Average counted time by weekday. ${busiestWeekday === undefined ? "No counted time in these days." : `Busiest: ${DAY_LONG[busiestWeekday]}, ${duration(weekdayAverage[busiestWeekday])} on average.`}`}
+            >
+              <BarChart data={weekdayData} xDataKey="day" aspectRatio="auto" className="h-full" barGap={0.25} margin={{ top: 8, right: 0, bottom: 28, left: 0 }}>
+                <Grid horizontal numTicksRows={4} />
+                <Bar dataKey="minutes" fill={COLOURS.counted} lineCap={4} />
+                <BarXAxis maxLabels={7} />
+                <ChartTooltip
+                  showDatePill={false}
+                  showDots={false}
+                  content={({ point }) => (
+                    <Tip title={point.name as string} rows={[{ name: "Average", colour: COLOURS.counted, minutes: Math.round(point.minutes as number) }]} />
+                  )}
+                />
+              </BarChart>
+            </div>
+            <div className="sr-only">
+              <table>
+                <caption>Average counted time by weekday</caption>
+                <thead><tr><th scope="col">Weekday</th><th scope="col">Average counted time</th></tr></thead>
+                <tbody>{weekdayData.map((day) => <tr key={day.name}><th scope="row">{day.name}</th><td>{duration(day.seconds)}</td></tr>)}</tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </Widget>
+
+      <Widget title="By hour of day" meta="This view needs the time of day for each counted activity span.">
+        <EmptyState title="Hourly totals need more detail" text="A daily total does not include the hour when work happened. This chart will fill in when a detailed activity timeline is available." />
+      </Widget>
     </div>
   );
 }

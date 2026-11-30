@@ -79,6 +79,12 @@ export function applyFilters(entries: Entry[], filters: Filters, dates: string[]
   return entries.filter((e) => wanted.has(e.date) && chosen.every(([key, values]) => values.has(e[key])));
 }
 
+/** The daily totals available in the selected dates. A short result means some selected dates are not reported. */
+export function dailyTotalsInRange(days: DayTotal[], dates: string[]): DayTotal[] {
+  const wanted = new Set(dates);
+  return days.filter((day) => wanted.has(day.date));
+}
+
 export interface Total {
   name: string;
   counted_s: number;
