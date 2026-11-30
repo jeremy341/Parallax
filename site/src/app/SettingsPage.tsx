@@ -8,6 +8,7 @@ import { EmptyState } from "./ui/EmptyState";
 import { Skeleton } from "./ui/Skeleton";
 import { Widget } from "./ui/Widget";
 import "./settings.css";
+import "./settings-ui.css";
 
 interface Actions { csrf: string; refresh: () => void }
 
@@ -23,7 +24,7 @@ const buttonRow = "flex flex-wrap items-center gap-2";
 const settingRow = "grid min-w-0 gap-2 py-3 first:pt-0 last:pb-0";
 
 function Section({ id, title, meta, children }: { id: string; title: string; meta?: string; children: ReactNode }) {
-  return <div id={id} className="settings-anchor"><Widget title={title} meta={meta}>{children}</Widget></div>;
+  return <div id={id} className={`settings-anchor${id === "delete" ? " settings-danger" : ""}`}><Widget title={title} meta={meta}>{children}</Widget></div>;
 }
 
 function Field({ label, children, id }: { label: string; children: ReactNode; id?: string }) {
@@ -75,8 +76,8 @@ export default function SettingsPage() {
     } } } } : account;
 
   return <Shell settingsPage account={freshAccount}>
-    <div className="grid w-full max-w-[960px] gap-3">
-      <header className="grid gap-1.5 pb-1">
+    <div className="settings-page">
+      <header className="settings-page-header">
         <h1 className="ui-page-title">Settings</h1>
         <p className={caption}>Manage your profile, privacy, connected computers, and data.</p>
       </header>
@@ -94,11 +95,13 @@ export default function SettingsPage() {
 
 function Settings({ data, csrf, refresh, refreshError }: Actions & { data: SettingsData; refreshError: string }) {
   const actions = { csrf, refresh };
-  return <>
+  return <div className="settings-layout">
     <nav aria-label="Settings sections" className="settings-links">
+      <span className="settings-nav-title">Settings</span>
       {sections.filter(([id]) => id !== "delete" || data.self_delete).map(([id, label]) =>
-        <a key={id} className={buttonClass("ghost", "sm")} href={"#" + id}>{label}</a>)}
+        <a key={id} className="settings-nav-link" href={"#" + id}>{label}</a>)}
     </nav>
+    <div className="settings-content">
     {refreshError && <div className="flex flex-wrap items-center gap-2 text-sm" role="status">
       <p>The change may have saved, but the page couldn't reload your settings.</p><Button onClick={refresh}>Refresh settings</Button>
     </div>}
@@ -109,7 +112,8 @@ function Settings({ data, csrf, refresh, refreshError }: Actions & { data: Setti
     <EditorSettings data={data} {...actions} />
     <ComputerSettings data={data} {...actions} />
     <AccountSettings data={data} {...actions} />
-  </>;
+    </div>
+  </div>;
 }
 
 
