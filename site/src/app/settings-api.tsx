@@ -112,7 +112,7 @@ export function SettingsForm({ action, csrf, refresh, confirm, onSaved, children
         setNotice({ text: response.status < 500 && result?.error || fallback, error: true });
         return;
       }
-      if (result.message) setNotice({ text: result.message });
+      setNotice({ text: result.message || "Saved." });
       onSaved?.(result);
       refresh();
     } catch {
