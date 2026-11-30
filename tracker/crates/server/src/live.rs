@@ -137,11 +137,18 @@ pub struct Hub {
     chans: Mutex<HashMap<i64, Chan>>,
 }
 
+#[derive(Clone)]
+enum StreamMessage {
+    Snapshot(Arc<str>),
+    Revoke,
+}
+
 struct Chan {
-    tx: broadcast::Sender<Arc<str>>,
+    tx: broadcast::Sender<StreamMessage>,
     streams: usize,
     refreshing: bool,
     dirty: bool,
+    generation: u64,
 }
 
 impl Hub {
@@ -149,14 +156,14 @@ impl Hub {
         self.chans.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    fn join(&self, user_id: i64) -> Option<broadcast::Receiver<Arc<str>>> {
+    fn join(&self, user_id: i64) -> Option<(broadcast::Receiver<StreamMessage>, u64)> {
         let mut m = self.lock();
-        let c = m.entry(user_id).or_insert_with(|| Chan { tx: broadcast::channel(4).0, streams: 0, refreshing: false, dirty: false });
+        let c = m.entry(user_id).or_insert_with(|| Chan { tx: broadcast::channel(4).0, streams: 0, refreshing: false, dirty: false, generation: 0 });
         if c.streams >= MAX_STREAMS {
             return None;
         }
         c.streams += 1;
-        Some(c.tx.subscribe())
+        Some((c.tx.subscribe(), c.generation))
     }
 
     fn leave(&self, user_id: i64) {
@@ -171,6 +178,19 @@ impl Hub {
 
     pub fn streams(&self, user_id: i64) -> usize {
         self.lock().get(&user_id).map_or(0, |c| c.streams)
+    }
+
+    /// Invalidates open streams after a session is revoked. The generation check also discards queued snapshots.
+    pub fn revoke_user(&self, user_id: i64) {
+        let mut m = self.lock();
+        if let Some(c) = m.get_mut(&user_id) {
+            c.generation = c.generation.wrapping_add(1);
+            let _ = c.tx.send(StreamMessage::Revoke);
+        }
+    }
+
+    fn current(&self, user_id: i64, generation: u64) -> bool {
+        self.lock().get(&user_id).is_some_and(|c| c.generation == generation)
     }
 
     /// Starts one refresh per user; uploads during it request one follow-up pass.
@@ -198,7 +218,7 @@ impl Hub {
         }
         if c.streams > 0 {
             if let Some(msg) = msg {
-                let _ = c.tx.send(msg);
+                let _ = c.tx.send(StreamMessage::Snapshot(msg));
             }
         }
         c.refreshing = false;
@@ -244,7 +264,8 @@ pub fn publish(st: &St, user_id: i64) {
 struct Watch {
     st: St,
     user_id: i64,
-    rx: broadcast::Receiver<Arc<str>>,
+    rx: broadcast::Receiver<StreamMessage>,
+    generation: u64,
     first: Option<String>,
     until: Instant,
 }
@@ -257,20 +278,26 @@ impl Drop for Watch {
 
 pub async fn stream(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn) -> Res<Response> {
     let s = s.ok_or_else(|| err(StatusCode::UNAUTHORIZED, "sign in first"))?;
-    let rx = st
+    let (rx, generation) = st
         .live
         .join(s.user.id)
         .ok_or_else(|| err(StatusCode::TOO_MANY_REQUESTS, "Too many dashboards are open. Close one and try again."))?;
-    let mut watch = Watch { st: st.clone(), user_id: s.user.id, rx, first: None, until: Instant::now() + MAX_AGE };
+    let mut watch = Watch { st: st.clone(), user_id: s.user.id, rx, generation, first: None, until: Instant::now() + MAX_AGE };
     watch.first = Some(serde_json::to_string(&snapshot(&st, &s.user).await?)?);
 
     let events = stream::unfold(watch, |mut w| async move {
         let data = match w.first.take() {
-            Some(first) => first,
+            Some(first) => {
+                if !w.st.live.current(w.user_id, w.generation) {
+                    return None;
+                }
+                first
+            }
             None => loop {
                 tokio::select! {
                     got = w.rx.recv() => match got {
-                        Ok(m) => break m.to_string(),
+                        Ok(StreamMessage::Snapshot(m)) if w.st.live.current(w.user_id, w.generation) => break m.to_string(),
+                        Ok(StreamMessage::Snapshot(_)) | Ok(StreamMessage::Revoke) => return None,
                         Err(broadcast::error::RecvError::Lagged(_)) => continue,
                         Err(broadcast::error::RecvError::Closed) => return None,
                     },
@@ -316,7 +343,7 @@ mod tests {
         let hub = Hub::default();
         let _a = hub.join(1).unwrap();
         let _b = hub.join(1).unwrap();
-        let mut c = hub.join(1).unwrap();
+        let (mut c, _) = hub.join(1).unwrap();
         assert!(hub.join(1).is_none());
         assert!(hub.join(2).is_some());
         hub.leave(1);
@@ -325,9 +352,23 @@ mod tests {
         assert!(!hub.begin(1));
         assert!(hub.finish(1, Some(Arc::from("stale"))));
         assert!(!hub.finish(1, Some(Arc::from("latest"))));
-        assert_eq!(&*c.try_recv().unwrap(), "latest");
+        assert!(matches!(c.try_recv().unwrap(), StreamMessage::Snapshot(msg) if &*msg == "latest"));
         assert!(c.try_recv().is_err());
         assert!(!hub.begin(9));
+    }
+
+    #[test]
+    fn revoking_a_user_invalidates_queued_snapshots() {
+        let hub = Hub::default();
+        let (mut rx, generation) = hub.join(7).unwrap();
+        assert!(hub.begin(7));
+        assert!(!hub.finish(7, Some(Arc::from("queued"))));
+
+        hub.revoke_user(7);
+
+        assert!(!hub.current(7, generation));
+        assert!(matches!(rx.try_recv().unwrap(), StreamMessage::Snapshot(_)));
+        assert!(matches!(rx.try_recv().unwrap(), StreamMessage::Revoke));
     }
 
     #[test]
