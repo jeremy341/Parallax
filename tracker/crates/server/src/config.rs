@@ -1,4 +1,4 @@
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 
 use anyhow::{bail, Context, Result};
 use reqwest::Url;
@@ -35,51 +35,69 @@ impl Config {
     }
 
     pub fn from_vars(get: impl Fn(&str) -> Option<String>) -> Result<Config> {
-        let var = |k: &str| get(k).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+        let var = |k: &str| {
+            get(k)
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+        };
         if var("PARALLAX_DEV_LOGIN").is_some() {
             bail!("PARALLAX_DEV_LOGIN was removed: use PARALLAX_AUTH=mock for test sign-ins");
         }
         let database_url = var("DATABASE_URL").context("DATABASE_URL is not set")?;
-        let public_url = origin(&var("PUBLIC_URL").unwrap_or_else(|| "http://localhost:8787".into()))
-            .context("PUBLIC_URL must be an http(s) origin like https://parallax.example.com")?;
+        let public_url = origin(
+            &var("PUBLIC_URL").unwrap_or_else(|| "http://localhost:8787".into()),
+        )
+        .context("PUBLIC_URL must be an http(s) origin like https://parallax.example.com")?;
         let bind = var("BIND").unwrap_or_else(|| "127.0.0.1:8787".into());
         let auth = match var("PARALLAX_AUTH").as_deref() {
             None | Some("hca") => AuthMode::Hca,
             Some("mock") => AuthMode::Mock,
             Some(other) => bail!("PARALLAX_AUTH must be hca or mock, not {other:?}"),
         };
+        let allow_mock_auth = var("PARALLAX_ALLOW_MOCK_AUTH").as_deref() == Some("1");
         let (issuer, client_id, client_secret) = match auth {
             AuthMode::Hca => {
                 if !public_url.starts_with("https://") && !loopback(&public_url) {
                     bail!("PUBLIC_URL must use https for Hack Club Auth outside localhost");
                 }
-                let issuer = origin_or_path(&var("HCA_URL").unwrap_or_else(|| "https://auth.hackclub.com".into()))
-                    .context("HCA_URL must be an https URL")?;
+                let issuer = origin_or_path(
+                    &var("HCA_URL").unwrap_or_else(|| "https://auth.hackclub.com".into()),
+                )
+                .context("HCA_URL must be an https URL")?;
                 if !issuer.starts_with("https://") && !loopback(&issuer) {
                     bail!("HCA_URL must use https");
                 }
                 (
                     issuer,
-                    var("HCA_CLIENT_ID").context("HCA_CLIENT_ID is not set (or set PARALLAX_AUTH=mock for local testing)")?,
+                    var("HCA_CLIENT_ID").context(
+                        "HCA_CLIENT_ID is not set (or set PARALLAX_AUTH=mock for local testing)",
+                    )?,
                     var("HCA_CLIENT_SECRET").context("HCA_CLIENT_SECRET is not set")?,
                 )
             }
             AuthMode::Mock => {
-                if !loopback(&public_url) && var("PARALLAX_ALLOW_MOCK_AUTH").as_deref() != Some("1") {
+                if (!loopback(&public_url) || !bind_is_loopback(&bind)) && !allow_mock_auth {
                     bail!(
-                        "PARALLAX_AUTH=mock lets anyone sign in as anyone; it only runs on localhost unless PARALLAX_ALLOW_MOCK_AUTH=1"
+                        "PARALLAX_AUTH=mock lets anyone sign in as anyone; PUBLIC_URL and BIND must be loopback unless PARALLAX_ALLOW_MOCK_AUTH=1"
                     );
                 }
                 let secret = match var("HCA_CLIENT_SECRET") {
                     Some(s) => s,
                     None => crate::util::random_token("")?,
                 };
-                (format!("{public_url}/mock-auth"), var("HCA_CLIENT_ID").unwrap_or_else(|| "parallax".into()), secret)
+                (
+                    format!("{public_url}/mock-auth"),
+                    var("HCA_CLIENT_ID").unwrap_or_else(|| "parallax".into()),
+                    secret,
+                )
             }
         };
         let backchannel = match auth {
             AuthMode::Mock if !loopback(&public_url) => {
-                let port = bind.rsplit_once(':').and_then(|(_, p)| p.parse::<u16>().ok()).context("BIND must end in a port")?;
+                let port = bind
+                    .rsplit_once(':')
+                    .and_then(|(_, p)| p.parse::<u16>().ok())
+                    .context("BIND must end in a port")?;
                 Some(format!("http://127.0.0.1:{port}/mock-auth"))
             }
             _ => None,
@@ -95,18 +113,29 @@ impl Config {
                     s => vec![Cidr::parse(s)],
                 })
                 .collect::<Result<_>>()
-                .context("PARALLAX_TRUSTED_PROXY must be 1, loopback, or a comma list of IPs/CIDRs")?,
+                .context(
+                    "PARALLAX_TRUSTED_PROXY must be 1, loopback, or a comma list of IPs/CIDRs",
+                )?,
         };
-        let downloads = var("PARALLAX_DOWNLOADS").filter(|d| !d.is_empty()).map(std::path::PathBuf::from);
+        let downloads = var("PARALLAX_DOWNLOADS")
+            .filter(|d| !d.is_empty())
+            .map(std::path::PathBuf::from);
         if downloads.as_ref().is_some_and(|d| !d.is_absolute()) {
             bail!("PARALLAX_DOWNLOADS must be an absolute path");
         }
         let github_token = var("PARALLAX_GITHUB_TOKEN");
-        if github_token.as_ref().is_some_and(|t| !t.bytes().all(|b| b.is_ascii_graphic())) {
-            bail!("PARALLAX_GITHUB_TOKEN must be a single token with no spaces or control characters");
+        if github_token
+            .as_ref()
+            .is_some_and(|t| !t.bytes().all(|b| b.is_ascii_graphic()))
+        {
+            bail!(
+                "PARALLAX_GITHUB_TOKEN must be a single token with no spaces or control characters"
+            );
         }
-        let github_api = origin_or_path(&var("PARALLAX_GITHUB_API").unwrap_or_else(|| "https://api.github.com/graphql".into()))
-            .context("PARALLAX_GITHUB_API must be an https URL")?;
+        let github_api = origin_or_path(
+            &var("PARALLAX_GITHUB_API").unwrap_or_else(|| "https://api.github.com/graphql".into()),
+        )
+        .context("PARALLAX_GITHUB_API must be an https URL")?;
         if !github_api.starts_with("https://") && !loopback(&github_api) {
             bail!("PARALLAX_GITHUB_API must use https");
         }
@@ -115,7 +144,8 @@ impl Config {
             Some("1") => true,
             Some(other) => bail!("PARALLAX_SELF_DELETE must be 0 or 1, not {other:?}"),
         };
-        let latest_agent_version = var("PARALLAX_LATEST_AGENT_VERSION").unwrap_or_else(|| env!("CARGO_PKG_VERSION").into());
+        let latest_agent_version = var("PARALLAX_LATEST_AGENT_VERSION")
+            .unwrap_or_else(|| env!("CARGO_PKG_VERSION").into());
         let latest = parallax_core::update::release_version(&latest_agent_version)
             .context("PARALLAX_LATEST_AGENT_VERSION must be a valid semver release")?;
         let min_agent_version = match var("PARALLAX_MIN_AGENT_VERSION") {
@@ -164,7 +194,9 @@ impl Config {
     }
 
     pub fn host(&self) -> &str {
-        self.public_url.split_once("://").map_or(self.public_url.as_str(), |(_, h)| h)
+        self.public_url
+            .split_once("://")
+            .map_or(self.public_url.as_str(), |(_, h)| h)
     }
 }
 
@@ -195,7 +227,14 @@ fn loopback(url: &str) -> bool {
     let Ok(u) = Url::parse(url) else { return false };
     let Some(h) = u.host_str() else { return false };
     let h = h.trim_start_matches('[').trim_end_matches(']');
-    h == "localhost" || h.ends_with(".localhost") || h.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+    h == "localhost"
+        || h.ends_with(".localhost")
+        || h.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+fn bind_is_loopback(bind: &str) -> bool {
+    bind.parse::<SocketAddr>()
+        .is_ok_and(|addr| addr.ip().is_loopback())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -225,11 +264,19 @@ impl Cidr {
         };
         match (self.addr, ip) {
             (IpAddr::V4(a), IpAddr::V4(b)) => {
-                let mask = if self.bits == 0 { 0 } else { u32::MAX << (32 - self.bits) };
+                let mask = if self.bits == 0 {
+                    0
+                } else {
+                    u32::MAX << (32 - self.bits)
+                };
                 u32::from(a) & mask == u32::from(b) & mask
             }
             (IpAddr::V6(a), IpAddr::V6(b)) => {
-                let mask = if self.bits == 0 { 0 } else { u128::MAX << (128 - self.bits) };
+                let mask = if self.bits == 0 {
+                    0
+                } else {
+                    u128::MAX << (128 - self.bits)
+                };
                 u128::from(a) & mask == u128::from(b) & mask
             }
             _ => false,
@@ -243,7 +290,10 @@ mod tests {
     use std::collections::HashMap;
 
     fn cfg(vars: &[(&str, &str)]) -> Result<Config> {
-        let m: HashMap<String, String> = vars.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let m: HashMap<String, String> = vars
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
         Config::from_vars(|k| m.get(k).cloned())
     }
 
@@ -251,10 +301,31 @@ mod tests {
     fn mock_needs_opt_in_off_localhost() {
         let db = ("DATABASE_URL", "postgres://x@localhost/x");
         assert!(cfg(&[db, ("PARALLAX_AUTH", "mock")]).is_ok());
-        assert!(cfg(&[db, ("PARALLAX_AUTH", "mock"), ("PUBLIC_URL", "https://parallax.example.com")]).is_err());
-        let c = cfg(&[db, ("PARALLAX_AUTH", "mock"), ("PUBLIC_URL", "https://parallax.example.com"), ("PARALLAX_ALLOW_MOCK_AUTH", "1")]).unwrap();
+        assert!(cfg(&[
+            db,
+            ("PARALLAX_AUTH", "mock"),
+            ("PUBLIC_URL", "https://parallax.example.com")
+        ])
+        .is_err());
+        assert!(cfg(&[db, ("PARALLAX_AUTH", "mock"), ("BIND", "0.0.0.0:8787")]).is_err());
+        assert!(cfg(&[db, ("PARALLAX_AUTH", "mock"), ("BIND", "[::]:8787")]).is_err());
+        assert!(cfg(&[db, ("PARALLAX_AUTH", "mock"), ("BIND", "[::1]:8787")]).is_ok());
+        let c = cfg(&[
+            db,
+            ("PARALLAX_AUTH", "mock"),
+            ("PUBLIC_URL", "https://parallax.example.com"),
+            ("PARALLAX_ALLOW_MOCK_AUTH", "1"),
+        ])
+        .unwrap();
         assert!(c.test_mode());
         assert_eq!(c.issuer, "https://parallax.example.com/mock-auth");
+        assert!(cfg(&[
+            db,
+            ("PARALLAX_AUTH", "mock"),
+            ("BIND", "0.0.0.0:8787"),
+            ("PARALLAX_ALLOW_MOCK_AUTH", "1")
+        ])
+        .is_ok());
     }
 
     #[test]
@@ -262,8 +333,14 @@ mod tests {
         let db = ("DATABASE_URL", "postgres://x@localhost/x");
         let client_id = ("HCA_CLIENT_ID", "id");
         let client_secret = ("HCA_CLIENT_SECRET", "s");
-        for public in ["https://user:private@example.com", "https://example.com/#fragment"] {
-            assert!(cfg(&[db, client_id, client_secret, ("PUBLIC_URL", public)]).is_err(), "{public}");
+        for public in [
+            "https://user:private@example.com",
+            "https://example.com/#fragment",
+        ] {
+            assert!(
+                cfg(&[db, client_id, client_secret, ("PUBLIC_URL", public)]).is_err(),
+                "{public}"
+            );
         }
     }
 
@@ -278,23 +355,51 @@ mod tests {
             ("BIND", "0.0.0.0:8787"),
         ])
         .unwrap();
-        assert_eq!(public.provider_url("https://parallax.example.com/mock-auth/oauth/token"), "http://127.0.0.1:8787/mock-auth/oauth/token");
-        assert_eq!(public.provider_url("https://elsewhere.example.com/x"), "https://elsewhere.example.com/x");
-        let local = cfg(&[db, ("PARALLAX_AUTH", "mock"), ("PUBLIC_URL", "http://127.0.0.1:9000")]).unwrap();
-        assert_eq!(local.provider_url("http://127.0.0.1:9000/mock-auth/oauth/token"), "http://127.0.0.1:9000/mock-auth/oauth/token");
+        assert_eq!(
+            public.provider_url("https://parallax.example.com/mock-auth/oauth/token"),
+            "http://127.0.0.1:8787/mock-auth/oauth/token"
+        );
+        assert_eq!(
+            public.provider_url("https://elsewhere.example.com/x"),
+            "https://elsewhere.example.com/x"
+        );
+        let local = cfg(&[
+            db,
+            ("PARALLAX_AUTH", "mock"),
+            ("PUBLIC_URL", "http://127.0.0.1:9000"),
+        ])
+        .unwrap();
+        assert_eq!(
+            local.provider_url("http://127.0.0.1:9000/mock-auth/oauth/token"),
+            "http://127.0.0.1:9000/mock-auth/oauth/token"
+        );
         let hca = cfg(&[db, ("HCA_CLIENT_ID", "id"), ("HCA_CLIENT_SECRET", "s")]).unwrap();
-        assert_eq!(hca.provider_url("https://auth.hackclub.com/oauth/token"), "https://auth.hackclub.com/oauth/token");
+        assert_eq!(
+            hca.provider_url("https://auth.hackclub.com/oauth/token"),
+            "https://auth.hackclub.com/oauth/token"
+        );
     }
 
     #[test]
     fn hca_needs_credentials_and_rejects_dev_login() {
         let db = ("DATABASE_URL", "postgres://x@localhost/x");
         assert!(cfg(&[db]).is_err());
-        let c = cfg(&[db, ("HCA_CLIENT_ID", "id"), ("HCA_CLIENT_SECRET", "s"), ("PUBLIC_URL", "https://k.example.com/")]).unwrap();
+        let c = cfg(&[
+            db,
+            ("HCA_CLIENT_ID", "id"),
+            ("HCA_CLIENT_SECRET", "s"),
+            ("PUBLIC_URL", "https://k.example.com/"),
+        ])
+        .unwrap();
         assert_eq!(c.public_url, "https://k.example.com");
         assert_eq!(c.issuer, "https://auth.hackclub.com");
         assert!(cfg(&[db, ("PARALLAX_DEV_LOGIN", "1"), ("PARALLAX_AUTH", "mock")]).is_err());
-        assert!(cfg(&[db, ("PARALLAX_AUTH", "mock"), ("PUBLIC_URL", "https://k.example.com/app")]).is_err());
+        assert!(cfg(&[
+            db,
+            ("PARALLAX_AUTH", "mock"),
+            ("PUBLIC_URL", "https://k.example.com/app")
+        ])
+        .is_err());
     }
 
     #[test]
@@ -327,11 +432,22 @@ mod tests {
         let c = cfg(&[db, mock]).unwrap();
         assert!(c.github_token.is_none());
         assert_eq!(c.github_api, "https://api.github.com/graphql");
-        let c = cfg(&[db, mock, ("PARALLAX_GITHUB_TOKEN", " ghp_abc "), ("PARALLAX_GITHUB_API", "http://127.0.0.1:9000/graphql")]).unwrap();
+        let c = cfg(&[
+            db,
+            mock,
+            ("PARALLAX_GITHUB_TOKEN", " ghp_abc "),
+            ("PARALLAX_GITHUB_API", "http://127.0.0.1:9000/graphql"),
+        ])
+        .unwrap();
         assert_eq!(c.github_token.as_deref(), Some("ghp_abc"));
         assert_eq!(c.github_api, "http://127.0.0.1:9000/graphql");
         assert!(cfg(&[db, mock, ("PARALLAX_GITHUB_TOKEN", "two words")]).is_err());
-        assert!(cfg(&[db, mock, ("PARALLAX_GITHUB_API", "http://github.example.com/graphql")]).is_err());
+        assert!(cfg(&[
+            db,
+            mock,
+            ("PARALLAX_GITHUB_API", "http://github.example.com/graphql")
+        ])
+        .is_err());
     }
 
     #[test]
@@ -340,7 +456,9 @@ mod tests {
         assert!(c.contains("172.18.0.1".parse().unwrap()));
         assert!(!c.contains("10.0.0.1".parse().unwrap()));
         assert!(c.contains("::ffff:172.18.0.1".parse().unwrap()));
-        assert!(Cidr::parse("::1/128").unwrap().contains("::1".parse().unwrap()));
+        assert!(Cidr::parse("::1/128")
+            .unwrap()
+            .contains("::1".parse().unwrap()));
         assert!(Cidr::parse("1.2.3.4/33").is_err());
     }
 }
