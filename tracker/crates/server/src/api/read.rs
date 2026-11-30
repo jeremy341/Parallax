@@ -170,7 +170,12 @@ async fn open(st: &St, caller: &Caller, ident: &str, endpoint: &str) -> Res<(Tar
     let access = match caller {
         Caller::Program(k) => {
             programs::audit_read(st, k, t.user.id, endpoint).await?;
-            Access { owner: false, program: true }
+            // Program keys have no participant-level grant to authorize private data yet.
+            // Until a user joins that specific program, keep reads at public-profile scope.
+            if !t.user.is_public {
+                return Err(err(StatusCode::FORBIDDEN, "user has disabled public stats"));
+            }
+            Access { owner: false, program: false }
         }
         Caller::User(id) if *id == t.user.id => Access { owner: true, program: false },
         _ if t.user.is_public => Access { owner: false, program: false },
@@ -682,7 +687,7 @@ async fn heartbeat_spans(
     let (t, access) = open(&st, &caller, &ident, "heartbeats_spans").await?;
     // When someone was at work, to the second, is not for strangers, public profile or not.
     if !(access.owner || access.program) {
-        return Err(err(StatusCode::FORBIDDEN, "spans are only shown to their owner and to programs"));
+        return Err(err(StatusCode::FORBIDDEN, "spans are only shown to their owner"));
     }
     let start = strict(&p, "start_date")?.unwrap_or_else(|| years_ago(10));
     let end = strict(&p, "end_date")?.unwrap_or_else(next_midnight);
@@ -752,48 +757,32 @@ async fn weekly_board(State(st): State<St>, h: HeaderMap, ext: Extensions, Query
     board(st, h, ext, q, Period::Week).await
 }
 
-async fn lookup(st: &St, h: &HeaderMap, ext: &Extensions, q: HashMap<String, String>, column: &str, endpoint: &str, value: &str) -> Res<Response> {
+async fn lookup(st: &St, h: &HeaderMap, ext: &Extensions, q: HashMap<String, String>) -> Res<Response> {
     let caller = authenticate(st, h, ext, &P(q)).await?;
-    let Caller::Program(key) = caller else {
+    let Caller::Program(_) = caller else {
         return Err(err(StatusCode::UNAUTHORIZED, "Unauthorized"));
     };
-    let sql = if column == "email" {
-        "SELECT id FROM users WHERE lower(email) = lower($1) ORDER BY id LIMIT 1"
-    } else {
-        "SELECT id FROM users WHERE slack_id = $1 ORDER BY id LIMIT 1"
-    };
-    let field = if column == "email" { "email" } else { "slack_uid" };
-    let found = st.pool.get().await?.query_opt(sql, &[&value]).await?;
-    let Some(r) = found else {
-        let mut body = json!({ "error": "User not found" });
-        body[field] = json!(value);
-        return Ok((StatusCode::NOT_FOUND, Json(body)).into_response());
-    };
-    let id: i64 = r.get(0);
-    programs::audit_read(st, &key, id, endpoint).await?;
-    let mut body = json!({ "user_id": id });
-    body[field] = json!(value);
-    Ok(Json(body).into_response())
+    // These endpoints disclose contact identifiers. A program key alone does not prove
+    // that a user joined that program, so do not resolve whether the identifier exists.
+    Err(err(StatusCode::FORBIDDEN, "program key has no user-specific identity grant"))
 }
 
 async fn lookup_slack_uid(
     State(st): State<St>,
     h: HeaderMap,
     ext: Extensions,
-    Path(id): Path<String>,
     Query(q): Query<HashMap<String, String>>,
 ) -> Res<Response> {
-    lookup(&st, &h, &ext, q, "slack_id", "lookup_slack_uid", &id).await
+    lookup(&st, &h, &ext, q).await
 }
 
 async fn lookup_email(
     State(st): State<St>,
     h: HeaderMap,
     ext: Extensions,
-    Path(email): Path<String>,
     Query(q): Query<HashMap<String, String>>,
 ) -> Res<Response> {
-    lookup(&st, &h, &ext, q, "email", "lookup_email", &email).await
+    lookup(&st, &h, &ext, q).await
 }
 
 #[cfg(test)]
