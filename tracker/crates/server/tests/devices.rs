@@ -211,7 +211,9 @@ async fn revoked_devices_get_401() {
 }
 
 async fn me(app: &TestApp, token: &str) -> common::Resp {
-    app.api(Method::GET, "/api/v1/device/me", None, Some(token)).await
+    let response = app.api(Method::GET, "/api/v1/device/me", None, Some(token)).await;
+    assert_eq!(response.headers["cache-control"], "no-store");
+    response
 }
 
 /// Signs a computer in with a code, as `parallaxd` does. `last` is the last event it uploaded.
