@@ -2,6 +2,12 @@
 
 Parallax uses `https://parallax.dino.icu` as its public origin. The Nest reverse proxy forwards that domain to port `18787` on the container. Port 8787 serves another application on this container.
 
+## Proxy address and rate limits
+
+The server trusts `X-Forwarded-For` only when the TCP peer matches `PARALLAX_TRUSTED_PROXY`. The setting is unset by default, so forwarded headers are ignored. If the Nest proxy connects to the app from one shared address, requests from all visitors then use the same per-IP rate-limit buckets.
+
+Before configuring production, confirm the exact proxy peer address or CIDR on Nest and put that value in `/etc/parallax/server.env` as `PARALLAX_TRUSTED_PROXY`. Keep port `18787` reachable only from the proxy. The proxy must append the actual connecting address at the right side of `X-Forwarded-For`; the server walks trusted hops from right to left. `Forwarded` is not used. Do not set `loopback` or a broad network range unless the actual peer and ingress rules confirm it is safe.
+
 ## Server and sign-in
 
 1. Run `sh tracker/deploy/nest/provision.sh` on the Nest container as root. This prepares the `parallax` PostgreSQL database and service account, the protected `/etc/parallax/server.env`, and `parallax.service`.
