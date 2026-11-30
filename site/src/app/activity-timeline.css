@@ -1,17 +1,17 @@
 @layer components {
-  .today-timeline-widget { gap: 16px; }
-  .today-timeline-widget .ui-widget-title { font-size: clamp(20px, 2.5vw, 26px); line-height: 1.16; letter-spacing: -.035em; }
+  .today-timeline-widget { gap: 14px; }
+
   .activity-timeline { display: grid; gap: 14px; min-width: 0; }
   .activity-timeline-window, .activity-timeline-summary { display: flex; flex-wrap: wrap; align-items: center; }
   .activity-timeline-window { justify-content: space-between; gap: 10px 16px; }
   .activity-timeline-summary { gap: 6px 16px; color: var(--dim); font-size: 13px; }
-  .activity-timeline-summary strong { color: var(--ink); font-size: 17px; font-weight: 720; font-variant-numeric: tabular-nums; }
+  .activity-timeline-summary strong { color: var(--ink); font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .activity-timeline-summary > span { display: inline-flex; gap: 5px; align-items: baseline; }
   .activity-timeline-summary > span + span { padding-inline-start: 16px; border-inline-start: 1px solid var(--line-2); }
   .activity-timeline-not-added { color: var(--dim); }
   .activity-timeline-coverage { max-width: 70ch; }
   .activity-timeline-grid {
-    --activity-row: 43px;
+    --activity-row: 40px;
     display: grid;
     grid-template-columns: clamp(130px, 16vw, 163px) minmax(0, 1fr);
     column-gap: 12px;
@@ -23,13 +23,13 @@
   [data-activity="assisted"] .activity-timeline-swatch { transform: rotate(45deg); }
   [data-activity="agent"] .activity-timeline-swatch { border-radius: 50%; }
   .activity-timeline-plot {
-    position: relative; isolation: isolate; background: var(--black);
-    box-shadow: inset 0 0 0 1px var(--line-2); cursor: crosshair;
-    touch-action: pan-y; overflow: hidden; border-radius: 5px;
+    position: relative; isolation: isolate; background: color-mix(in srgb, var(--card) 65%, var(--coal));
+    box-shadow: inset 0 0 0 1px var(--line); cursor: crosshair;
+    touch-action: pan-y; overflow: hidden; border-radius: var(--r-card);
   }
   .activity-timeline-plot:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
   .activity-timeline-rule, .activity-timeline-selection { position: absolute; top: 0; bottom: 0; width: 1px; pointer-events: none; }
-  .activity-timeline-rule { background: var(--line-2); opacity: .8; }
+  .activity-timeline-rule { background: var(--line); }
   .activity-timeline-selection { background: color-mix(in srgb, var(--ink) 82%, transparent); z-index: 4; }
   .activity-timeline-selection::after { content: ""; position: absolute; width: 5px; height: 7px; bottom: 0; left: -2px; border-radius: 1px; background: var(--ink); }
   .activity-timeline-row { position: relative; height: var(--activity-row); border-bottom: 1px solid var(--line); pointer-events: none; --lane-fill: var(--magenta); }
@@ -40,13 +40,13 @@
   .activity-timeline-row[data-activity="outside"] { --lane-fill: #d4a967; }
   .activity-timeline-interval {
     position: absolute; top: 50%; transform: translateY(-50%);
-    height: 17px; border-radius: 2px; min-width: 1px; background: var(--lane-fill);
+    height: 14px; border-radius: 999px; min-width: 1px; background: var(--lane-fill);
   }
-  [data-activity="assisted"] .activity-timeline-interval { clip-path: polygon(min(4px, 16%) 0, 100% 0, max(0px, calc(100% - min(4px, 16%))) 100%, 0 100%); }
+
   [data-activity="agent"] .activity-timeline-interval { border-radius: 99px; height: 12px; }
   [data-activity="input"] .activity-timeline-interval, [data-activity="outside"] .activity-timeline-interval { height: 8px; opacity: .82; }
-  .activity-timeline-interval[data-selected] { height: 22px; background: color-mix(in srgb, var(--lane-fill) 75%, var(--ink)); z-index: 1; }
-  [data-activity="agent"] .activity-timeline-interval[data-selected] { height: 17px; }
+  .activity-timeline-interval[data-selected] { background: color-mix(in srgb, var(--lane-fill) 78%, var(--ink)); outline: 1px solid var(--ink); outline-offset: 2px; z-index: 1; }
+
   .activity-timeline-axis, .activity-timeline-clock {
     color: var(--dim); font-size: 11px; line-height: 16px; font-family: var(--mono); font-variant-numeric: tabular-nums;
   }
@@ -56,13 +56,13 @@
   .activity-timeline-axis [data-edge="end"] { transform: translateX(-100%); }
   .activity-timeline-reading {
     display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center;
-    padding: 9px 11px; border: 1px solid var(--line); border-radius: var(--radius-control);
-    background: var(--f-control); font-size: 13px; line-height: 16px;
+    padding: 9px 11px; border: 1px solid var(--line); border-radius: var(--r);
+    background: var(--f-row); font-size: 13px; line-height: 16px;
   }
   .activity-timeline-reading-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
   .activity-timeline-reading-head strong { font-weight: 690; }
   .activity-timeline-segment-time { font: 11px/16px var(--mono); color: var(--dim); white-space: nowrap; }
-  .activity-timeline-status { color: var(--dim); font-size: 11px; font-weight: 650; border: 1px solid var(--line-2); padding: 1px 5px; border-radius: 4px; white-space: nowrap; }
+  .activity-timeline-status { color: var(--dim); font-size: 11px; font-weight: 650; border: 1px solid var(--line-2); padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
   .activity-timeline-status[data-counted] { color: var(--counted); }
   .activity-timeline-concurrent { color: var(--cyan); font-size: 11px; }
   .activity-timeline-reason { grid-column: 1; overflow-wrap: anywhere; }
@@ -108,7 +108,7 @@
   .activity-project + .activity-project { border-top: 1px solid var(--line); }
   .activity-project-info { min-width: 0; display: flex; align-items: center; gap: 3px; font-weight: 550; min-height: 28px; }
   .activity-project-time { font-weight: 650; font-variant-numeric: tabular-nums; }
-  .activity-project-repo { display: grid; place-items: center; color: var(--dim); border-radius: var(--radius-control); height: 36px; width: 36px; }
+  .activity-project-repo { display: grid; place-items: center; color: var(--dim); border-radius: var(--r); height: 36px; width: 36px; }
   .activity-project-repo:hover { color: var(--ink); background: var(--f-hover); }
   .activity-project-track { grid-column: 1 / -1; display: block; height: 3px; border-radius: 2px; overflow: hidden; background: var(--f-control); }
   .activity-project-track i { display: block; height: 100%; border-radius: 2px; background: var(--counted); }
