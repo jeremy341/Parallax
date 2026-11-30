@@ -139,7 +139,14 @@
   .app-shell { font-family: var(--sans); }
   .app-demo-banner { padding: 9px 20px; border-bottom: 1px solid var(--line); background: var(--card-2); text-align: center; font-weight: 600; }
   .app-shell-layout { display: flex; min-height: 100vh; }
-  .app-sidebar { position: sticky; top: 0; width: 17.5rem; height: 100dvh; flex: none; background: var(--coal); border-right: 1px solid var(--line); }
+  .app-sidebar { position: sticky; top: 0; width: 16rem; height: 100dvh; flex: none; padding: 10px; }
+  .app-demo-banner + .app-shell-layout .app-sidebar { height: calc(100dvh - 39px); }
+  .app-sidebar > .app-sidebar-inner { background: var(--coal); border-radius: var(--r-widget); box-shadow: var(--shadow-raised); padding: 10px; }
+  .app-sidebar .app-brand { padding: 10px 10px 18px; }
+  .app-sidebar .app-sidebar-nav { gap: 16px; }
+  .app-sidebar .ui-nav-row { min-height: var(--h-nav); gap: 10px; padding-inline: 10px; font-size: 14px; }
+  .app-sidebar .ui-nav-row svg { width: 17px; height: 17px; }
+  .app-sidebar .app-account { padding: 12px 8px 4px; }
   .app-sidebar-inner { display: flex; flex-direction: column; height: 100%; min-height: 0; padding: 20px 16px 16px; }
   .app-brand { display: flex; align-items: center; gap: 12px; padding: 8px 10px 26px; font-family: "Bricolage Grotesque", var(--sans); font-size: 21px; font-weight: 700; letter-spacing: -.03em; }
   .app-brand small { display: block; margin-top: 3px; color: var(--subtle); font-family: var(--sans); font-size: 9px; line-height: 12px; font-weight: 700; letter-spacing: .11em; }
@@ -163,7 +170,7 @@
   .app-content { padding: 32px clamp(20px, 3vw, 40px) 48px; }
   .app-content-inner { width: 100%; max-width: 1200px; margin: 0 auto; }
   .app-menu-button { display: none; }
-  .app-drawer { position: fixed; inset: 0 auto 0 0; width: min(18rem, 88vw); max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; background: var(--coal); color: var(--ink); }
+  .app-drawer { position: fixed; inset: 10px auto 10px 10px; width: min(18rem, calc(100vw - 20px)); max-width: none; height: calc(100dvh - 20px); max-height: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-widget); background: var(--coal); color: var(--ink); box-shadow: var(--shadow-float); }
   .app-drawer::backdrop { background: rgb(0 0 0 / .65); }
   .app-drawer-close { position: absolute; top: 20px; right: 14px; z-index: 1; width: 40px; height: 40px; border-radius: var(--r); color: var(--dim); font-size: 26px; }
   .app-drawer-close:hover { background: var(--f-hover); color: var(--ink); }
