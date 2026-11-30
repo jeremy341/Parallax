@@ -1,0 +1,21 @@
+.settings-page, .profile-page { width: 100%; max-width: 1120px; display: grid; gap: 28px; }
+.profile-page { max-width: 760px; }
+.settings-page-header { display: grid; gap: 8px; padding-block: 4px; }
+.settings-page-header .ui-page-title { font-family: "Bricolage Grotesque", var(--sans); font-size: clamp(28px, 3vw, 36px); line-height: 1.1; letter-spacing: -.035em; }
+.settings-layout { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 28px; align-items: start; }
+.settings-links { position: sticky; top: 20px; display: grid; gap: 3px; padding: 0; }
+.settings-nav-title { padding: 8px 12px; color: var(--subtle); font: 11px var(--mono); text-transform: uppercase; letter-spacing: .08em; }
+.settings-nav-link { display: block; border-radius: 8px; padding: 9px 12px; color: var(--dim); font-size: 13px; font-weight: 600; text-decoration: none; }
+.settings-nav-link:hover { color: var(--ink); background: var(--card-2); }
+.settings-nav-link:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.settings-content { display: grid; min-width: 0; gap: 20px; }
+.settings-content .ui-widget, .profile-page .ui-widget { padding: clamp(20px, 2.5vw, 28px); gap: 20px; }
+.settings-content .ui-widget-title, .profile-page .ui-widget-title { font-size: 18px; line-height: 1.3; }
+.settings-danger .ui-widget { border: 1px solid color-mix(in srgb, var(--magenta) 45%, transparent); }
+.settings-danger .ui-widget-title { color: var(--magenta); }
+@media (max-width: 760px) {
+  .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .settings-links { position: static; display: flex; flex-wrap: wrap; gap: 4px; }
+  .settings-nav-title { width: 100%; }
+  .settings-nav-link { background: var(--card); }
+}

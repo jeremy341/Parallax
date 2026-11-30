@@ -109,6 +109,10 @@ function TableHead({ labels }: { labels: string[] }) {
   return <thead><tr>{labels.map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>;
 }
 
+function StatusChip({ children }: { children: ReactNode }) {
+  return <span className="review-status">{children}</span>;
+}
+
 function PersonLink({ handle, name, href }: { handle: string; name?: string | null; href: string }) {
   return <><AppLink href={href}>{name || "@" + handle}</AppLink>{name && <span className="ui-caption block">@{handle}</span>}</>;
 }
@@ -132,16 +136,31 @@ function ReviewQueue() {
       {query && <Widget title="Search results">
         {data.users.length ? <DataTable caption="Account search results">
           <TableHead labels={["Account", "Slack ID", "Trust", "Joined", "Role"]} />
-          <tbody>{data.users.map(p => <tr key={p.username}><td><PersonLink handle={p.username} name={p.display_name} href={reviewHref(p.username)} /></td><td className="font-mono">{p.slack_id || "—"}</td><td>{p.trust}</td><td>{p.created}</td><td>{p.role}</td></tr>)}</tbody>
+          <tbody>{data.users.map(p => <tr key={p.username}><td><PersonLink handle={p.username} name={p.display_name} href={reviewHref(p.username)} /></td><td className="font-mono">{p.slack_id || "—"}</td><td><StatusChip>{p.trust}</StatusChip></td><td>{p.created}</td><td><StatusChip>{p.role}</StatusChip></td></tr>)}</tbody>
         </DataTable> : <EmptyState title="No accounts match" text="Try a shorter username prefix or an exact ID or email." />}
       </Widget>}
       <Widget title={`Most focus time in the last ${data.days} days`} meta="Signals are context for reviewers, not changes to credit or trust.">
         {data.top.length ? <DataTable caption="Accounts with the most focus time">
           <TableHead labels={["Account", "Counted work time", "Agent runtime", "Trust", "Signals"]} />
-          <tbody>{data.top.map(p => <tr key={p.username}><td><PersonLink handle={p.username} name={p.name} href={localReviewHref(p.username, p.href)} />{!p.public && <span className="ui-caption block">Private profile</span>}</td><td className="num">{p.focus}</td><td className="num">{p.agent}</td><td>{p.trust}</td><td className="num">{p.signals || "None"}</td></tr>)}</tbody>
+          <tbody>{data.top.map(p => <tr key={p.username}><td><PersonLink handle={p.username} name={p.name} href={localReviewHref(p.username, p.href)} />{!p.public && <span className="ui-caption block">Private profile</span>}</td><td className="num">{p.focus}</td><td className="num">{p.agent}</td><td><StatusChip>{p.trust}</StatusChip></td><td className="num"><StatusChip>{p.signals || "None"}</StatusChip></td></tr>)}</tbody>
         </DataTable> : <EmptyState title="No recent focus time" text="Search for someone to review a different date range." />}
       </Widget>
     </>}</ReviewState>
+  </div>;
+}
+
+function ReviewPeople({ person }: { person: string }) {
+  const load = useReview<ReviewHome>(endpoint);
+  return <div className="review-people">
+    <span className="review-nav-title">Recent activity</span>
+    {load.state === "ready" ? <>
+      {load.data.top.slice(0, 8).map(account => <AppLink key={account.username} href={localReviewHref(account.username, account.href)} className="review-person-link">
+        <span>{account.name || "@" + account.username}</span>
+        <span className="ui-caption">{account.username === person ? "Current review" : account.focus}</span>
+      </AppLink>)}
+      {!load.data.top.length && <p className="ui-caption px-3">No recent activity.</p>}
+    </> : <p className="ui-caption px-3">{load.state === "loading" ? "Loading accounts…" : "Accounts unavailable."}</p>}
+    <AppLink href={root} className="review-evidence-link">Search all accounts</AppLink>
   </div>;
 }
 
@@ -171,9 +190,15 @@ function PersonReview({ person, filter, csrf }: { person: string; filter: string
       <StatTile label="Editor time" value={p.heartbeats?.[0] ?? "Not reported"} />
     </div>
     <ReviewFilter key={p.back} p={p} />
-    <nav aria-label="Review evidence" className="flex flex-wrap gap-x-4 gap-y-2 ui-caption">
-      {[["signals", "Signals"], ["days", "Days"], ["commits", "Commits"], ["devices", "Devices"], ["trust", "Trust"], ["notes", "Notes"]].map(([id, label]) => <a key={id} href={"#" + id} className={linkStyle}>{label}</a>)}
+    <div className="review-detail-layout">
+    <aside className="review-detail-sidebar">
+    <ReviewPeople person={person} />
+    <nav aria-label="Review evidence" className="review-evidence-nav">
+      <span className="review-nav-title">Evidence</span>
+      {[["signals", "Signals"], ["days", "Days"], ["commits", "Commits"], ["devices", "Devices"], ["trust", "Trust"], ["notes", "Notes"]].map(([id, label]) => <a key={id} href={"#" + id} className="review-evidence-link">{label}</a>)}
     </nav>
+    </aside>
+    <div className="review-detail-content">
     <SignalList p={p} />
     <div className="grid min-w-0 gap-3 lg:grid-cols-2">
       <BreakdownList title="Projects" username={p.username} rows={p.by_project} />
@@ -183,6 +208,8 @@ function PersonReview({ person, filter, csrf }: { person: string; filter: string
     <Commits p={p} />
     <Devices p={p} />
     <ReviewActions p={p} csrf={csrf} path={path} refresh={() => setRevision(n => n + 1)} />
+    </div>
+    </div>
   </div>}</ReviewState>;
 }
 
@@ -226,7 +253,7 @@ function SignalList({ p }: { p: ReviewPerson }) {
   return <div id="signals"><Widget title="Signals" meta="Patterns across all projects. Signals do not change credit or trust.">
     {p.signals.length ? <ul className="review-divided">
       {p.signals.map(s => <li key={s.id} className="grid gap-2 py-3" id={"sig-" + s.id}>
-        <h3 className="ui-label">{s.title} <span className="ui-caption ml-2 capitalize">{s.level}</span></h3>
+        <h3 className="ui-label">{s.title} <StatusChip>{s.level}</StatusChip></h3>
         <p className={caption}>{s.explanation}</p>
         <ul className="grid gap-1 text-sm">{s.evidence.map((e, i) => <li key={i}>{e.day && <><a href={"#d-" + e.day} className={linkStyle}>{e.day}</a>{" · "}</>}{e.text}</li>)}
           {s.more > 0 && <li className={caption}>{s.more} more</li>}

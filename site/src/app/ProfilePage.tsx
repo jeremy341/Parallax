@@ -2,6 +2,7 @@ import { Gate, navigateWithinApp, Shell } from "./Shell";
 import { isDemo, useLocation, useMe } from "./api";
 import { buttonClass } from "./ui/Button";
 import { Widget } from "./ui/Widget";
+import "./settings-ui.css";
 
 export default function ProfilePage() {
   const account = useMe();
@@ -13,8 +14,11 @@ export default function ProfilePage() {
         {({ user }) => {
           const name = user.display_name ?? user.username;
           return (
-            <div className="grid w-full max-w-[760px] gap-3">
-              <h1 className="ui-page-title">Your profile</h1>
+            <div className="profile-page">
+              <header className="settings-page-header">
+                <h1 className="ui-page-title">Your profile</h1>
+                <p className="ui-caption">Your account details and public visibility.</p>
+              </header>
               <Widget title="Account" actions={!demo && (
                 <a className={buttonClass("quiet")} href="/app/settings/#profile" onClick={navigateWithinApp}>Edit profile</a>
               )}>
