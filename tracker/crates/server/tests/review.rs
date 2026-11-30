@@ -365,7 +365,7 @@ async fn admins_manage_program_keys_in_the_browser() {
     assert_eq!(boss.post("/admin/programs/key", &[("csrf", &csrf), ("slug", "nope")]).await.status, StatusCode::BAD_REQUEST);
 
     let lookup = "/api/v1/users/lookup_email/ada@example.com";
-    assert_eq!(app.api(Method::GET, lookup, None, Some(&key)).await.status, StatusCode::OK);
+    assert_eq!(app.api(Method::GET, lookup, None, Some(&key)).await.status, StatusCode::FORBIDDEN);
     let admin = boss.get("/admin").await;
     let prefix = &key[..11];
     assert!(ok(&admin).contains("Stardance") && admin.body.contains(prefix) && !admin.body.contains(&key));
