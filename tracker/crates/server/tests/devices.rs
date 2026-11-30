@@ -205,6 +205,26 @@ async fn expired_codes_cannot_be_approved_or_polled() {
 }
 
 #[tokio::test]
+async fn unknown_poll_tokens_do_not_add_entries_to_the_per_token_limiter() {
+    let app = TestApp::new().await;
+    let before = app.st.limits.len();
+    for i in 0..128 {
+        let poll = app
+            .api(
+                Method::POST,
+                "/api/v1/device/poll",
+                Some(json!({ "poll_token": format!("kp_{i:032x}") })),
+                None,
+            )
+            .await;
+        assert_eq!(poll.status, StatusCode::GONE, "{}", poll.body);
+    }
+    let after = app.st.limits.len();
+    app.finish().await;
+    assert!(after <= before + 1, "unknown tokens allocated rate-limit keys: {before} -> {after}");
+}
+
+#[tokio::test]
 async fn revoked_devices_get_401() {
     let app = TestApp::new().await;
     let mut b = app.browser();
@@ -491,6 +511,57 @@ async fn overlapping_devices_count_once() {
     assert_eq!(stats.status, StatusCode::FORBIDDEN, "private profiles stay private");
     assert_eq!(stats.json()["error"], "user has disabled public stats");
     assert_eq!(app.browser().get("/@ada").await.status, StatusCode::NOT_FOUND);
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn concurrent_overlapping_device_uploads_count_once() {
+    let app = TestApp::new().await;
+    let mut b = app.browser();
+    b.sign_in("Ada Lovelace", "ada@example.com").await;
+    let laptop = b.pair("laptop").await;
+    let desktop = b.pair("desktop").await;
+    let t0 = 1_773_000_000.0;
+
+    let mut a = Chain::default();
+    a.editing("acme/app", t0, t0 + 600.0);
+    let mut d = Chain::default();
+    d.editing("acme/app", t0 + 300.0, t0 + 900.0);
+    let (a, d) = tokio::join!(upload(&app, &laptop, a.take()), upload(&app, &desktop, d.take()));
+    assert_eq!(a.status, StatusCode::OK, "{}", a.body);
+    assert_eq!(d.status, StatusCode::OK, "{}", d.body);
+
+    let uid = user_id(&app, "ada").await;
+    let days = day_seconds(&app, uid).await;
+    let total: f64 = days.iter().map(|day| day.3).sum();
+    assert!((total - 900.0).abs() < 1e-6, "{days:?}");
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn retrying_the_same_device_batch_does_not_duplicate_events_or_credit() {
+    let app = TestApp::new().await;
+    let mut b = app.browser();
+    b.sign_in("Ada Lovelace", "ada@example.com").await;
+    let token = b.pair("laptop").await;
+    let mut chain = Chain::default();
+    chain.editing("acme/app", 1_773_000_000.0, 1_773_000_300.0);
+    let events = chain.take();
+
+    assert_eq!(upload(&app, &token, events.clone()).await.status, StatusCode::OK);
+    assert_eq!(upload(&app, &token, events.clone()).await.status, StatusCode::CONFLICT);
+    let db = app.st.pool.get().await.unwrap();
+    let device_id: i64 = db.query_one("SELECT id FROM devices WHERE name = 'laptop'", &[]).await.unwrap().get(0);
+    drop(db);
+    assert_eq!(
+        app.count("SELECT count(*) FROM events WHERE device_id = $1", device_id).await,
+        events.len() as i64
+    );
+
+    let uid = user_id(&app, "ada").await;
+    let days = day_seconds(&app, uid).await;
+    let total: f64 = days.iter().map(|day| day.3).sum();
+    assert!((total - 300.0).abs() < 1e-6, "{days:?}");
     app.finish().await;
 }
 

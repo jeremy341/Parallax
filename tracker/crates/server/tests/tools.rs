@@ -90,6 +90,37 @@ async fn a_later_upload_updates_the_days_it_touches() {
 }
 
 #[tokio::test]
+async fn overflowing_prompt_word_totals_are_omitted_instead_of_wrapping() {
+    let app = TestApp::new().await;
+    let mut b = app.browser();
+    b.sign_in("Ada Lovelace", "ada@example.com").await;
+    let uid = user_id(&app, "ada").await;
+    let token = b.pair("laptop").await;
+    let prompt = |words| Kind::Prompt {
+        words,
+        pasted: false,
+        model: None,
+        session: "s1".into(),
+        shape: None,
+        version: None,
+        via: None,
+    };
+    let mut c = Chain::default();
+    c.push_from(D + 100.0, Some("ada/site"), "codex", prompt(i64::MAX as usize));
+    c.push_from(D + 200.0, Some("ada/site"), "codex", prompt(1));
+    assert_eq!(upload(&app, &token, c.take()).await.status, StatusCode::OK);
+
+    let db = app.st.pool.get().await.unwrap();
+    let words: Option<i64> = db
+        .query_one("SELECT prompt_words FROM user_tool_days WHERE user_id = $1 AND harness = 'codex'", &[&uid])
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(words, None, "an unrepresentable total should stay unknown");
+    app.finish().await;
+}
+
+#[tokio::test]
 async fn a_prompt_sent_again_from_a_copied_log_counts_once() {
     let app = TestApp::new().await;
     let mut b = app.browser();

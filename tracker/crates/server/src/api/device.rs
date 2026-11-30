@@ -138,12 +138,13 @@ fn gone() -> Response {
 
 /// The token is minted here, on the first poll after approval, so it is never stored in plain text.
 /// Deleting the code row in the same statement makes the hand-off single use.
-pub async fn poll(State(st): State<St>, Json(r): Json<PollReq>) -> Res<Response> {
+pub async fn poll(State(st): State<St>, h: HeaderMap, ext: axum::http::Extensions, Json(r): Json<PollReq>) -> Res<Response> {
+    let ip = limits::client_ip(&ext, &h, &st.config.trusted_proxies);
+    limits::check(&st, Bucket::DevicePollIp, &limits::ip_key(ip))?;
     if r.poll_token.is_empty() || r.poll_token.len() > 128 {
         return Ok(gone());
     }
     let poll_hash = hash(&r.poll_token);
-    limits::check(&st, Bucket::DevicePoll, &poll_hash)?;
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
     let row = tx
@@ -154,12 +155,16 @@ pub async fn poll(State(st): State<St>, Json(r): Json<PollReq>) -> Res<Response>
         )
         .await?;
     if let Some(row) = row {
+        limits::check(&st, Bucket::DevicePoll, &poll_hash)?;
         let (user_id, name, os, version): (i64, String, String, Option<String>) = (row.get(0), row.get(1), row.get(2), row.get(3));
         let m = mint(&tx, user_id, New { name: &name, os: &os, version: &version, last_hash: r.last_hash.as_deref() }).await?;
         tx.commit().await?;
         return Ok(Json(json!({ "status": "approved", "token": m.token, "username": m.username, "resumed": m.resumed })).into_response());
     }
     let pending = tx.query_opt("SELECT 1 FROM device_codes WHERE poll_hash = $1 AND expires_at > now()", &[&poll_hash]).await?;
+    if pending.is_some() {
+        limits::check(&st, Bucket::DevicePoll, &poll_hash)?;
+    }
     tx.commit().await?;
     Ok(match pending {
         Some(_) => Json(json!({ "status": "pending" })).into_response(),
