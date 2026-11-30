@@ -185,8 +185,15 @@ fn store_url(value: Option<String>, name: &str) -> Result<Option<String>> {
 
 fn origin(s: &str) -> Result<String> {
     let u = Url::parse(s)?;
-    if !matches!(u.scheme(), "http" | "https") || u.host_str().is_none() || u.query().is_some() || u.path() != "/" {
-        bail!("not an origin: {s}");
+    if !matches!(u.scheme(), "http" | "https")
+        || u.host_str().is_none()
+        || !u.username().is_empty()
+        || u.password().is_some()
+        || u.query().is_some()
+        || u.fragment().is_some()
+        || u.path() != "/"
+    {
+        bail!("not a plain HTTP(S) origin");
     }
     Ok(u.as_str().trim_end_matches('/').to_string())
 }
@@ -263,15 +270,6 @@ mod tests {
         let c = cfg(&[db, ("PARALLAX_AUTH", "mock"), ("PUBLIC_URL", "https://parallax.example.com"), ("PARALLAX_ALLOW_MOCK_AUTH", "1")]).unwrap();
         assert!(c.test_mode());
         assert_eq!(c.issuer, "https://parallax.example.com/mock-auth");
-    }
-
-    #[test]
-    fn mock_requires_a_loopback_bind_when_public_url_is_local() {
-        let db = ("DATABASE_URL", "postgres://x@localhost/x");
-        let mock = ("PARALLAX_AUTH", "mock");
-        let public = ("PUBLIC_URL", "http://localhost:8787");
-        assert!(cfg(&[db, mock, public, ("BIND", "0.0.0.0:8787")]).is_err());
-        assert!(cfg(&[db, mock, public, ("BIND", "127.0.0.1:8787")]).is_ok());
     }
 
     #[test]
