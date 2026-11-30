@@ -266,6 +266,25 @@ mod tests {
     }
 
     #[test]
+    fn mock_requires_a_loopback_bind_when_public_url_is_local() {
+        let db = ("DATABASE_URL", "postgres://x@localhost/x");
+        let mock = ("PARALLAX_AUTH", "mock");
+        let public = ("PUBLIC_URL", "http://localhost:8787");
+        assert!(cfg(&[db, mock, public, ("BIND", "0.0.0.0:8787")]).is_err());
+        assert!(cfg(&[db, mock, public, ("BIND", "127.0.0.1:8787")]).is_ok());
+    }
+
+    #[test]
+    fn public_url_rejects_credentials_and_fragments() {
+        let db = ("DATABASE_URL", "postgres://x@localhost/x");
+        let client_id = ("HCA_CLIENT_ID", "id");
+        let client_secret = ("HCA_CLIENT_SECRET", "s");
+        for public in ["https://user:private@example.com", "https://example.com/#fragment"] {
+            assert!(cfg(&[db, client_id, client_secret, ("PUBLIC_URL", public)]).is_err(), "{public}");
+        }
+    }
+
+    #[test]
     fn mock_behind_a_proxy_talks_to_itself_over_loopback() {
         let db = ("DATABASE_URL", "postgres://x@localhost/x");
         let public = cfg(&[
