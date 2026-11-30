@@ -74,6 +74,38 @@ p { margin: 0 0 8px; }
 }
 
 .note { color: var(--soft); }
+.update-banner {
+  margin: 8px 0 12px;
+  padding: 12px;
+  border: 1px solid #dedbe8;
+  background: #f7f6fb;
+  color: var(--ink);
+}
+
+.update-banner[data-kind="required"] {
+  border-color: #b42318;
+  background: #fff1f0;
+  color: #8f1717;
+}
+
+.update-banner p { margin: 4px 0 8px; }
+
+.update-link {
+  display: inline-block;
+  margin: 0;
+  color: inherit;
+  font-weight: 700;
+}
+
+.update-banner[data-kind="required"] .update-link {
+  padding: 5px 9px;
+  background: #b42318;
+  color: #fff;
+  text-decoration: none;
+}
+
+.update-banner[data-kind="available"] .update-link { color: var(--field); }
+
 .opt-in { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0 8px; font-weight: 600; }
 .opt-in input { margin-top: 4px; }
 
