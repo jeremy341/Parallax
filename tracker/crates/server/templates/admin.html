@@ -1,4 +1,6 @@
 {% extends "staff_base.html" %}
+
+{% block admin_selected %} aria-current="page"{% endblock %}
 {% block workspace %}/app/admin/{% endblock %}
 
 {% macro users_table(list) %}
