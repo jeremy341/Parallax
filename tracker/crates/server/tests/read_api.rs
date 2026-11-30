@@ -360,7 +360,7 @@ async fn program_keys_read_public_data_but_do_not_expand_user_scope() {
     assert_eq!(private.status, StatusCode::FORBIDDEN, "a program key alone is not a participant grant");
     let basic = base64::engine::general_purpose::STANDARD.encode(&key);
     let r = app.send(Request::builder().uri(&url).header(header::AUTHORIZATION, format!("Basic {basic}")).body(Body::empty()).unwrap()).await;
-    assert_eq!(r.status(), StatusCode::FORBIDDEN);
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
     assert_eq!(get(&app, &format!("{url}&api_key={key}"), None).await.status, StatusCode::FORBIDDEN);
     for path in ["projects", "projects/details?start=2026-06-01&end=2026-06-03", "heartbeats/spans", "project/secret?start=2026-06-01&end=2026-06-03"] {
         assert_eq!(get(&app, &format!("/api/v1/users/ada/{path}"), Some(&key)).await.status, StatusCode::FORBIDDEN, "{path}");
