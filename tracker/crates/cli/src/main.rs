@@ -4,6 +4,7 @@ mod doctor;
 mod editors;
 mod exclude;
 mod hackatime;
+mod hook_io;
 #[cfg(unix)]
 mod hook;
 mod install;
