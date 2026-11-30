@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { PieCenter } from "@/components/charts/pie-center";
 import { PieChart } from "@/components/charts/pie-chart";
 import type { PieData } from "@/components/charts/pie-context";
@@ -12,11 +12,11 @@ import { BarList } from "./parts";
 import type { Entry } from "./types";
 import { ArchiveAction, RepositoryLink, useProjectCatalog } from "./project-management";
 import { Button } from "./ui/Button";
-import { SegmentedControl } from "./ui/SegmentedControl";
 import { DataTable, SortHeader } from "./ui/DataTable";
 import { EmptyState } from "./ui/EmptyState";
 import { Widget } from "./ui/Widget";
 import { StatTile } from "./ui/StatTile";
+import "./projects/projects.css";
 
 /** One project's row. `agent_s` undefined is "not reported", and `language` undefined is "not reported" too. */
 interface ProjectRow {
@@ -61,20 +61,21 @@ export default function ProjectsView({ data, entries }: ViewProps) {
   const unassigned = data.projects.find(p => p.name === "");
   if (!archived && unassigned && load.state === "ready") rows.push({ name: "", counted_s: unassigned.seconds, agent_s: unassigned.agent_s });
   const csrf = account.state === "ready" ? account.data.csrf : undefined;
-  return <div className="grid min-w-0 gap-5">
+  return <div className="projects-view grid min-w-0 gap-5">
     {load.state === "ready" && <ProjectStats rows={rows} label={archived ? "Archived projects" : "Active projects"} />}
+    <ProjectStatusTabs status={status} onChange={choose} />
+    {load.state === "ready" && <ProjectShare rows={rows} />}
     <Widget
     title={archived ? "Archived projects" : "Active projects"}
     meta="Time for the last 30 days. Archiving changes this list only. It doesn't stop tracking or change public visibility."
-    actions={<SegmentedControl label="Project status" value={status} options={[["active", "Active"], ["archived", "Archived"]]} onChange={choose} />}
   >
-    <p className="ui-caption" role="status">{message}</p>
+    {message && <p className="ui-caption" role="status">{message}</p>}
     {load.state === "loading" ? <div className="ui-skeleton mt-2 h-24 rounded-xl" aria-label="Loading projects" aria-busy="true" /> :
       load.state === "signed-out" ? <EmptyState title="Sign in to see your projects" /> :
       load.state !== "ready" ? <div className="grid justify-items-start gap-2">
         <p className="ui-caption" role="alert">Couldn't load the project list.</p><Button onClick={retry}>Try again</Button>
       </div> :
-      rows.length ? <ProjectTable rows={rows} csrf={csrf} onChanged={(name, next) => {
+      rows.length ? <ProjectTable key={status} rows={rows} csrf={csrf} onChanged={(name, next) => {
         if (!load.data.some(p => p.name === name)) retry();
         else setArchived(name, next);
         setMessage(next ? `${name} moved to Archived.` : `${name} restored to Active.`);
@@ -93,6 +94,60 @@ function ProjectStats({ rows, label }: { rows: ProjectRow[]; label: string }) {
     <StatTile label="Counted time" value={duration(counted)} colour={COLOURS.counted} note="For the projects shown" />
     <StatTile label="Agent runtime" value={agentReported ? duration(agent) : "Not reported"} colour={COLOURS.agent} note="Shown separately from counted time" />
   </div>;
+}
+
+function ProjectStatusTabs({ status, onChange }: { status: "active" | "archived"; onChange: (next: "active" | "archived") => void }) {
+  return (
+    <div className="project-status-tabs" role="group" aria-label="Project status">
+      {(["active", "archived"] as const).map((value) => (
+        <button key={value} type="button" className="project-status-tab" aria-pressed={status === value} onClick={() => onChange(value)}>
+          {value === "active" ? "Active projects" : "Archived projects"}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function ProjectShare({ rows }: { rows: ProjectRow[] }) {
+  const counted = rows.filter((row) => row.counted_s > 0).sort((a, b) => b.counted_s - a.counted_s);
+  const countedTotal = counted.reduce((sum, row) => sum + row.counted_s, 0);
+  const shown = counted.length > MAX_SLICES ? counted.slice(0, 5) : counted;
+  const otherSeconds = counted.slice(shown.length).reduce((sum, row) => sum + row.counted_s, 0);
+  const colours = colourMap(shown.map((row) => row.name), rows.map((row) => row.name));
+  const slices: PieData[] = shown.map((row) => ({ label: projectName(row.name), value: row.counted_s, color: colours.get(row.name)! }));
+  if (otherSeconds > 0) slices.push({ label: "Other", value: otherSeconds, color: OTHER_COLOUR });
+
+  return (
+    <Widget title="Counted time by project" meta="Distribution across the projects shown, for the last 30 days.">
+      {countedTotal === 0 ? <EmptyState title="No counted time in this list" text="Project activity will appear here after Parallax records time." /> : (
+        <div className="project-share-layout">
+          <div className="project-share-chart" role="img" aria-label={`Counted time by project: ${slices.map((slice) => `${slice.label} ${duration(slice.value)}`).join(", ")}.`}>
+            <PieChart data={slices} size={220} innerRadius={68} padAngle={0.025}>
+              {slices.map((_, index) => <PieSlice key={index} index={index} />)}
+              <PieCenter defaultLabel="Counted">
+                {({ label, value }) => (
+                  <div className="grid max-w-[120px] justify-items-center text-center">
+                    <p className="max-w-full break-words text-[12px] text-dim">{label}</p>
+                    <p className="text-[20px] font-semibold tracking-[-.02em] tabular-nums">{duration(value)}</p>
+                  </div>
+                )}
+              </PieCenter>
+            </PieChart>
+          </div>
+          <ol className="project-share-legend" aria-label="Counted time by project details">
+            {slices.map((slice) => (
+              <li key={slice.label}>
+                <i aria-hidden="true" style={{ background: slice.color }} />
+                <span className="project-share-name">{slice.label}</span>
+                <span className="project-share-time">{duration(slice.value)}</span>
+                <span className="project-share-percent">{Math.round((slice.value / countedTotal) * 100)}%</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+    </Widget>
+  );
 }
 
 /** The language with the most counted time in a project. "" means not reported, so it is skipped. */
@@ -201,7 +256,9 @@ function ProjectsHistory({ entries, order }: { entries: Entry[]; order: string[]
 type SortKey = "counted_s" | "agent_s";
 
 function ProjectTable({ rows, csrf, onChanged }: { rows: ProjectRow[]; csrf?: string; onChanged?: (name: string, archived: boolean) => void }) {
+  const searchId = useId();
   const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "counted_s", dir: "desc" });
+  const [query, setQuery] = useState("");
 
   const pick = (key: SortKey) =>
     setSort((s) => (s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: "desc" }));
@@ -214,12 +271,22 @@ function ProjectTable({ rows, csrf, onChanged }: { rows: ProjectRow[]; csrf?: st
     const diff = sort.dir === "asc" ? x - y : y - x;
     return diff || a.name.localeCompare(b.name);
   });
+  const needle = query.trim().toLocaleLowerCase();
+  const visible = needle ? sorted.filter((row) => `${projectName(row.name)} ${row.language ?? ""} ${row.repo_url ?? ""}`.toLocaleLowerCase().includes(needle)) : sorted;
 
   const timeHead = (key: SortKey, label: string) => (
     <SortHeader label={label} dir={sort.key === key ? sort.dir : undefined} onSort={() => pick(key)} />
   );
 
   return (
+    <>
+    <div className="project-table-tools">
+      <label className="project-search-label" htmlFor={searchId}>Search projects
+        <input id={searchId} className="project-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, language, or repository" aria-describedby={`${searchId}-count`} />
+      </label>
+      <p className="ui-caption" id={`${searchId}-count`} aria-live="polite">Showing {visible.length} of {rows.length} {rows.length === 1 ? "project" : "projects"}</p>
+    </div>
+    <p className="project-table-scroll-hint ui-caption">Swipe or scroll horizontally to see all columns.</p>
     <DataTable caption="Projects, with counted time, agent runtime and main language">
       <thead>
         <tr>
@@ -231,7 +298,9 @@ function ProjectTable({ rows, csrf, onChanged }: { rows: ProjectRow[]; csrf?: st
         </tr>
       </thead>
       <tbody>
-        {sorted.map((r) => (
+        {visible.length === 0 ? (
+          <tr><td className="project-table-no-results" colSpan={onChanged ? 5 : 4}>No projects match “{query.trim()}”.</td></tr>
+        ) : visible.map((r) => (
           <tr key={r.name}>
             <th scope="row">
               {r.name ? (
@@ -251,5 +320,6 @@ function ProjectTable({ rows, csrf, onChanged }: { rows: ProjectRow[]; csrf?: st
         ))}
       </tbody>
     </DataTable>
+    </>
   );
 }
