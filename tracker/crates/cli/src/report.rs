@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs;
+use std::path::Path;
 
 use parallax_core::credit::{agent_runtime, credit_v6_with, credit_v7_with, credit_v8_with, credit_v9_with, total_credit_secs, unattributed_ai_secs, CreditClass, Rule, V6Params};
 use parallax_core::event::{load_events, log_files, verify_chain, Event, GENESIS};
@@ -263,7 +264,7 @@ pub fn verify(args: &[String]) -> Result<bool> {
         None => log_files(&dir),
     };
     if files.is_empty() {
-        println!("no event logs in {}", dir.display());
+        println!("{}", no_logs_message(&dir));
         return Ok(true);
     }
     let mut anchor: Option<String> = (o.date.is_none()).then(|| GENESIS.to_string());
@@ -284,6 +285,10 @@ pub fn verify(args: &[String]) -> Result<bool> {
     }
     println!("ok: {total} events in {} file(s), chain intact", files.len());
     Ok(true)
+}
+
+fn no_logs_message(dir: &Path) -> String {
+    format!("no event logs in {}", dir.display())
 }
 
 #[cfg(test)]
@@ -318,5 +323,12 @@ mod tests {
         assert_eq!((o.tune.answer_window_secs, o.tune.read_expiry_secs), (900.0, 3600.0));
         assert!(parse(&args(&["--tune", "think_secs=90", "--spans", "--rule", "v5"]), true).is_err());
         assert!(parse(&args(&["--tune", "think_secs=90"]), false).is_err());
+    }
+
+    #[test]
+    fn no_logs_message_does_not_disclose_the_data_directory() {
+        let private_path = Path::new(r#"C:\Users\private-user\AppData\Local\Parallax"#);
+        let message = no_logs_message(private_path);
+        assert!(!message.contains("private-user"), "{message}");
     }
 }
