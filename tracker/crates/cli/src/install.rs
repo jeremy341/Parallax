@@ -11,9 +11,7 @@ use anyhow::{bail, Context, Result};
 use crate::account;
 
 const INSTALL_USAGE: &str = "usage: parallax install [--no-login] [--keep-wakatime] [--server URL]";
-const UNINSTALL_USAGE: &str = "usage: parallax uninstall";
-// Deleting tracked data is done on request for now, so --purge uninstalls and keeps it. Flip this (and the usage) to give it back.
-const PURGE: bool = false;
+const UNINSTALL_USAGE: &str = "usage: parallax uninstall [--purge]";
 
 pub fn exe(name: &str) -> String {
     if cfg!(windows) {
@@ -47,33 +45,72 @@ fn same_file(a: &Path, b: &Path) -> bool {
     matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
 }
 
+fn random_hex() -> Result<String> {
+    let mut b = [0u8; 16];
+    getrandom::fill(&mut b).map_err(|e| anyhow::anyhow!("random: {e}"))?;
+    Ok(b.iter().map(|x| format!("{x:02x}")).collect())
+}
+
+fn private_staging_dir(parent: &Path) -> Result<PathBuf> {
+    for _ in 0..20 {
+        let dir = parent.join(format!(".parallax-place-{}", random_hex()?));
+        let mut opts = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            opts.mode(0o700);
+        }
+        #[cfg(not(unix))]
+        let _ = &mut opts;
+        match opts.create(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e).with_context(|| format!("creating {}", dir.display())),
+        }
+    }
+    bail!("could not create a staging directory in {}", parent.display())
+}
+
 fn place(from: &Path, to: &Path) -> Result<()> {
     if same_file(from, to) {
         return Ok(());
     }
-    let _ = fs::remove_file(to.with_extension("old"));
-    let tmp = to.with_extension("new");
-    fs::copy(from, &tmp).with_context(|| format!("copying {}", from.display()))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755))?;
-    }
-    let mut last = None;
-    for _ in 0..10 {
-        match fs::rename(&tmp, to) {
-            Ok(()) => return Ok(()),
-            Err(e) => {
-                let old = to.with_extension("old");
-                let _ = fs::remove_file(&old);
-                let _ = fs::rename(to, &old);
-                last = Some(e);
-                thread::sleep(Duration::from_millis(200));
+    let parent = to.parent().context("bad target path")?;
+    let staging = private_staging_dir(parent)?;
+    let result = (|| -> Result<()> {
+        let tmp = staging.join(random_hex()?);
+        let mut src = fs::File::open(from).with_context(|| format!("opening {}", from.display()))?;
+        let mut dst = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+            .with_context(|| format!("creating {}", tmp.display()))?;
+        std::io::copy(&mut src, &mut dst).with_context(|| format!("copying {}", from.display()))?;
+        dst.sync_all().ok();
+        drop(dst);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755))?;
+        }
+        let mut last = None;
+        for _ in 0..10 {
+            match fs::rename(&tmp, to) {
+                Ok(()) => return Ok(()),
+                Err(e) => {
+                    let old = to.with_extension("old");
+                    let _ = fs::remove_file(&old);
+                    let _ = fs::rename(to, &old);
+                    last = Some(e);
+                    thread::sleep(Duration::from_millis(200));
+                }
             }
         }
-    }
-    let _ = fs::remove_file(&tmp);
-    Err(last.unwrap()).with_context(|| format!("writing {}", to.display()))
+        let _ = fs::remove_file(&tmp);
+        Err(last.unwrap()).with_context(|| format!("writing {}", to.display()))
+    })();
+    let _ = fs::remove_dir_all(&staging);
+    result
 }
 
 fn remove(path: &Path) -> bool {
@@ -534,20 +571,27 @@ mod os {
         use std::os::windows::process::CommandExt;
         const DETACHED_PROCESS: u32 = 0x0000_0008;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let mut names = String::new();
+        let mut targets: Vec<PathBuf> = Vec::new();
         for f in files {
             let old = f.with_extension("old");
             let left = if fs::rename(f, &old).is_ok() { old } else { f.clone() };
-            names.push_str(&format!(" \"{}\"", left.display()));
+            targets.push(left);
         }
-        let script = format!(
-            "for /l %i in (1,1,10) do @(ping -n 2 127.0.0.1 >nul & del /f /q{names} >nul 2>&1) & rmdir \"{}\"",
-            dir.display()
-        );
-        Command::new("cmd")
-            .arg("/c")
-            .raw_arg(script)
-            .stdin(Stdio::null())
+        let script = "$dir=$args[0]; $files=@($args | Select-Object -Skip 1); \
+            for($i=0;$i -lt 20;$i++){Start-Sleep -Milliseconds 250; \
+            foreach($f in $files){if($f){Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue}}}; \
+            Remove-Item -LiteralPath $dir -Force -ErrorAction SilentlyContinue";
+        let ps = std::env::var_os("SystemRoot")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+            .join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+        let mut cmd = Command::new(ps);
+        cmd.args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script])
+            .arg(dir.as_os_str());
+        for t in &targets {
+            cmd.arg(t.as_os_str());
+        }
+        cmd.stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW)
@@ -881,8 +925,8 @@ pub fn install(args: &[String]) -> Result<()> {
         match a.as_str() {
             "--no-login" => sign_in = false,
             "--keep-wakatime" => editor_heartbeats = false,
-            "--server" => server = Some(it.next().context("--server needs a value")?.clone()),
-            s if s.starts_with("--server=") => server = Some(s["--server=".len()..].to_string()),
+            "--server" => server = Some(crate::account::validate_server(it.next().context("--server needs a value")?)?),
+            s if s.starts_with("--server=") => server = Some(crate::account::validate_server(&s["--server=".len()..])?),
             other => bail!("unknown option {other:?}\n{INSTALL_USAGE}"),
         }
     }
@@ -938,11 +982,15 @@ pub fn uninstall(args: &[String]) -> Result<()> {
     let mut purge = false;
     for a in args {
         match a.as_str() {
-            "--purge" => purge = PURGE,
+            "--purge" => purge = true,
             other => bail!("unknown option {other:?}\n{UNINSTALL_USAGE}"),
         }
     }
     let dir = install_dir()?;
+    let data = paths::data_dir();
+    if let Some(acct) = saved::load(&data) {
+        parallax_core::pairing::give_up(&acct);
+    }
     os::stop();
     os::disable()?;
     remove_desktop_integration();
@@ -956,7 +1004,12 @@ pub fn uninstall(args: &[String]) -> Result<()> {
         Ok(None) => {}
         Err(e) => println!("Could not put back your WakaTime settings ({e:#})."),
     }
-    if let Ok(Some(_lock)) = update::lock(&paths::data_dir()) {
+    let _ = saved::remove(&data);
+    for name in ["wakatime.json", "wakatime-parked.json", "wakatime.lock"] {
+        let _ = fs::remove_file(data.join(name));
+    }
+    let _ = fs::remove_dir_all(data.join("relay"));
+    if let Ok(Some(_lock)) = update::lock(&data) {
         update::cleanup(&dir);
     }
     let mut busy = Vec::new();
@@ -972,7 +1025,6 @@ pub fn uninstall(args: &[String]) -> Result<()> {
         os::remove_later(&busy, &dir)?;
     }
     println!("Parallax was removed and will no longer start when you log in.");
-    let data = paths::data_dir();
     if purge {
         match fs::remove_dir_all(&data) {
             Ok(()) => println!("Deleted your tracked data in {}.", data.display()),
@@ -980,7 +1032,7 @@ pub fn uninstall(args: &[String]) -> Result<()> {
             Err(e) => bail!("could not delete {}: {e}", data.display()),
         }
     } else {
-        println!("Your tracked data stays in {}.", data.display());
+        println!("Your tracked data stays in {}. Run with --purge to delete it.", data.display());
     }
     Ok(())
 }
