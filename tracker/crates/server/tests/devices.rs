@@ -39,6 +39,8 @@ async fn pairing_approve_poll_once() {
     b.sign_in("Ada Lovelace", "ada@example.com").await;
 
     let start = app.api(Method::POST, "/api/v1/device/start", Some(json!({ "name": "ada-laptop", "os": "linux" })), None).await.json();
+    assert!(start["poll_token"].as_str().unwrap().starts_with("poll_"));
+    assert!(!start["poll_token"].as_str().unwrap().starts_with("kp_"), "poll tokens have a separate prefix from program keys");
     let code = start["user_code"].as_str().unwrap().to_string();
     let poll = json!({ "poll_token": start["poll_token"] });
     assert!(start["verify_url"].as_str().unwrap().ends_with(&format!("/device?code={code}")));
@@ -213,7 +215,7 @@ async fn unknown_poll_tokens_do_not_add_entries_to_the_per_token_limiter() {
             .api(
                 Method::POST,
                 "/api/v1/device/poll",
-                Some(json!({ "poll_token": format!("kp_{i:032x}") })),
+                Some(json!({ "poll_token": format!("poll_{i:032x}") })),
                 None,
             )
             .await;
@@ -330,6 +332,37 @@ async fn a_computer_that_signs_in_again_gets_its_device_back() {
     assert!(!resumed, "another account never gets this one's device");
     assert_eq!(me(&app, &hers).await.json()["events"], 0);
     assert_eq!(me(&app, &third).await.status, StatusCode::OK);
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn an_unlinked_device_is_not_resumed_when_its_owner_pairs_again() {
+    let app = TestApp::new().await;
+    let mut b = app.browser();
+    b.sign_in("Ada Lovelace", "ada@example.com").await;
+    let ada = user_id(&app, "ada").await;
+    let first = b.pair("laptop").await;
+    let old_id = me(&app, &first).await.json()["device_id"].as_i64().unwrap();
+    let mut chain = Chain::default();
+    chain.editing("acme/app", 1_773_000_000.0, 1_773_000_300.0);
+    let events = chain.take();
+    let last = events.last().unwrap()["hash"].as_str().unwrap().to_string();
+    assert_eq!(upload(&app, &first, events).await.status, StatusCode::OK);
+
+    let csrf = b.csrf().await;
+    let unlink = b.post("/api/app/devices/unlink", &[("csrf", &csrf), ("device_id", &old_id.to_string())]).await;
+    assert_eq!(unlink.status, StatusCode::NO_CONTENT, "{}", unlink.body);
+    assert_eq!(me(&app, &first).await.status, StatusCode::UNAUTHORIZED);
+
+    let (second, resumed) = pair_again(&mut b, &app, Some(&last)).await;
+    assert!(!resumed, "an explicit unlink permanently prevents resuming that device");
+    let new_id = me(&app, &second).await.json()["device_id"].as_i64().unwrap();
+    assert_ne!(new_id, old_id);
+    assert_eq!(app.count("SELECT count(*) FROM devices WHERE user_id = $1", ada).await, 2);
+    let c = app.st.pool.get().await.unwrap();
+    let rows = c.query("SELECT id, unlinked_at IS NOT NULL, revoked_at IS NOT NULL FROM devices WHERE user_id = $1 ORDER BY id", &[&ada]).await.unwrap();
+    assert_eq!((rows[0].get::<_, i64>(0), rows[0].get::<_, bool>(1), rows[0].get::<_, bool>(2)), (old_id, true, true));
+    assert_eq!((rows[1].get::<_, i64>(0), rows[1].get::<_, bool>(1), rows[1].get::<_, bool>(2)), (new_id, false, false));
     app.finish().await;
 }
 

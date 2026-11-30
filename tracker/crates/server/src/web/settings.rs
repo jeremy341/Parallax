@@ -521,6 +521,16 @@ async fn revoke(st: &St, user_id: i64, device_id: i64) -> Res<bool> {
     Ok(affected != 0)
 }
 
+async fn unlink(st: &St, user_id: i64, device_id: i64) -> Res<bool> {
+    let c = st.pool.get().await?;
+    let affected = c.execute(
+        "UPDATE devices SET revoked_at = COALESCE(revoked_at, now()), unlinked_at = COALESCE(unlinked_at, now())
+         WHERE id = $1 AND user_id = $2",
+        &[&device_id, &user_id],
+    ).await?;
+    Ok(affected != 0)
+}
+
 pub async fn revoke_device(State(st): State<St>, SignedIn(s): SignedIn, output: SettingsOutput, Form(f): Form<DeviceForm>) -> Res<Response> {
     s.check_csrf(&f.csrf)?;
     let matched = revoke(&st, s.user.id, f.device_id).await?;
@@ -530,7 +540,7 @@ pub async fn revoke_device(State(st): State<St>, SignedIn(s): SignedIn, output: 
 
 pub async fn unlink_device(State(st): State<St>, SignedIn(s): SignedIn, Form(f): Form<DeviceForm>) -> Res<StatusCode> {
     s.check_csrf(&f.csrf)?;
-    Ok(if revoke(&st, s.user.id, f.device_id).await? { StatusCode::NO_CONTENT } else { StatusCode::NOT_FOUND })
+    Ok(if unlink(&st, s.user.id, f.device_id).await? { StatusCode::NO_CONTENT } else { StatusCode::NOT_FOUND })
 }
 
 #[derive(Deserialize)]

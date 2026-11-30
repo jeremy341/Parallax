@@ -78,13 +78,25 @@ impl FromRequestParts<St> for ReviewAccess {
 
     async fn from_request_parts(parts: &mut Parts, st: &St) -> Result<Self, Self::Rejection> {
         let json = parts.uri.path().starts_with("/api/app/review");
-        let SignedIn(session) = SignedIn::from_request_parts(parts, st).await.map_err(|response| {
+        let SignedIn(mut session) = SignedIn::from_request_parts(parts, st).await.map_err(|response| {
             if json {
                 private_json(StatusCode::UNAUTHORIZED, &json!({"error": "Sign in to review."}))
             } else {
                 response
             }
         })?;
+        let c = st.pool.get().await.map_err(|e| crate::util::AppError::from(e).into_response())?;
+        let current = c.query_opt("SELECT role, trust FROM users WHERE id = $1", &[&session.user.id]).await
+            .map_err(|e| crate::util::AppError::from(e).into_response())?;
+        let Some(current) = current else {
+            return Err(if json { private_json(StatusCode::NOT_FOUND, &json!({"error": "Not found."})) } else { err(StatusCode::NOT_FOUND, "not found").into_response() });
+        };
+        let role: String = current.get(0);
+        let trust: String = current.get(1);
+        if trust == "banned" {
+            return Err(if json { private_json(StatusCode::NOT_FOUND, &json!({"error": "Not found."})) } else { err(StatusCode::NOT_FOUND, "not found").into_response() });
+        }
+        session.user.role = role;
         staff(&session).map_err(|e| {
             if json {
                 private_json(StatusCode::NOT_FOUND, &json!({"error": "Not found."}))
@@ -1313,7 +1325,10 @@ pub async fn set_trust(State(st): State<St>, ReviewAccess { session: s, json }: 
     if !may_set_trust(&s.user.role, &p.trust, &f.trust) {
         return Err(err(StatusCode::FORBIDDEN, "only admins can ban someone or lift a ban"));
     }
-    accounts::set_trust(&st.pool, &s.user, p.user.id, &f.trust, &f.reason).await.map_err(refused_or_internal)?;
+    let changed = accounts::set_trust(&st.pool, &s.user, p.user.id, &f.trust, &f.reason).await.map_err(refused_or_internal)?;
+    if changed.is_some() {
+        st.boards.invalidate().await;
+    }
     Ok(saved(json, &back(&p.user.username, &f.back, "trust")))
 }
 

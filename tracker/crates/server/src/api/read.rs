@@ -123,7 +123,7 @@ struct Target {
     trust: String,
 }
 
-/// Numeric id, then Slack id, then Hack Club Auth subject, then username (case-insensitive).
+/// Public routes resolve only usernames and numeric account ids.
 async fn find(st: &St, ident: &str) -> Res<Option<Target>> {
     if ident.is_empty() || ident.len() > 200 {
         return Ok(None);
@@ -133,8 +133,8 @@ async fn find(st: &St, ident: &str) -> Res<Option<Target>> {
     let rows = c
         .query(
             &format!(
-                "SELECT {USER_COLUMNS}, u.trust, u.slack_id, u.hca_sub FROM users u
-                 WHERE u.id = $2 OR u.slack_id = $1 OR u.hca_sub = $1 OR u.username = lower($1) ORDER BY u.id"
+                "SELECT {USER_COLUMNS}, u.trust FROM users u
+                 WHERE u.id = $2 OR u.username = lower($1) ORDER BY u.id"
             ),
             &[&ident, &numeric],
         )
@@ -142,8 +142,6 @@ async fn find(st: &St, ident: &str) -> Res<Option<Target>> {
     let lower = ident.to_lowercase();
     let pick = numeric
         .and_then(|n| rows.iter().find(|r| r.get::<_, i64>("id") == n))
-        .or_else(|| rows.iter().find(|r| r.get::<_, Option<String>>("slack_id").as_deref() == Some(ident)))
-        .or_else(|| rows.iter().find(|r| r.get::<_, String>("hca_sub") == ident))
         .or_else(|| rows.iter().find(|r| r.get::<_, String>("username") == lower));
     Ok(pick.map(|r| Target { user: User::from_row(r), trust: r.get("trust") }))
 }
@@ -167,19 +165,22 @@ async fn open(st: &St, caller: &Caller, ident: &str, endpoint: &str) -> Res<(Tar
         _ => find(st, ident).await?,
     };
     let t = found.ok_or_else(|| err(StatusCode::NOT_FOUND, "User not found"))?;
+    if t.trust == "banned" {
+        return Err(err(StatusCode::NOT_FOUND, "User not found"));
+    }
     let access = match caller {
         Caller::Program(k) => {
             programs::audit_read(st, k, t.user.id, endpoint).await?;
             // Program keys have no participant-level grant to authorize private data yet.
             // Until a user joins that specific program, keep reads at public-profile scope.
             if !t.user.is_public {
-                return Err(err(StatusCode::FORBIDDEN, "user has disabled public stats"));
+                return Err(err(StatusCode::NOT_FOUND, "User not found"));
             }
             Access { owner: false, program: false }
         }
         Caller::User(id) if *id == t.user.id => Access { owner: true, program: false },
         _ if t.user.is_public => Access { owner: false, program: false },
-        _ => return Err(err(StatusCode::FORBIDDEN, "user has disabled public stats")),
+        _ => return Err(err(StatusCode::NOT_FOUND, "User not found")),
     };
     Ok((t, access))
 }
@@ -466,6 +467,9 @@ async fn stats(
     let no_ai = p.is_true("no_ai_coding");
     let test = p.is_true("test_param");
     let hidden = hidden_for(&st, &t, &access).await?;
+    // Hidden project names are masked in public aggregates, but their time remains part of the total.
+    // An explicit project filter still respects the hidden-name boundary.
+    let hidden_for_count = if projects.is_none() { HashSet::new() } else { hidden.clone() };
     let not_ai = |class: &str| !no_ai || category(class) != "ai coding";
 
     if p.is_true("total_seconds") {
@@ -478,12 +482,12 @@ async fn stats(
             (start.unwrap_or_else(|| years_ago(10)), end.unwrap_or_else(next_midnight))
         };
         let keep = |class: &str| not_ai(class) && cats.as_ref().is_none_or(|c| c.iter().any(|x| x == category(class)));
-        let spans = credited(&st, u.id, win, projects.as_deref(), &hidden, keep).await?;
+        let spans = credited(&st, u.id, win, projects.as_deref(), &hidden_for_count, keep).await?;
         return Ok(Json(json!({ "total_seconds": total_secs(&intervals(&spans)).round() as i64 })));
     }
 
     let win = (start.unwrap_or_else(|| years_ago(10)).floor(), end.map_or(next_midnight() - 1.0, f64::floor));
-    let spans = credited(&st, u.id, win, projects.as_deref(), &hidden, not_ai).await?;
+    let spans = credited(&st, u.id, win, projects.as_deref(), &hidden_for_count, not_ai).await?;
     let credit = intervals(&spans);
     let total = total_secs(&credit).round() as i64;
 
@@ -510,7 +514,10 @@ async fn stats(
         data["languages"] = json!(chunk(&languages(&st, u.id, &credit, win.0, win.1).await?, total, limit, true));
     }
     if features.iter().any(|f| f == "projects") {
-        let by_project = by(&spans.iter().collect::<Vec<_>>(), |s| s.project.clone().unwrap_or_default());
+        let by_project = by(&spans.iter().collect::<Vec<_>>(), |s| {
+            let name = s.project.as_deref().unwrap_or_default();
+            if hidden.contains(name) { "Private projects".to_string() } else { name.to_string() }
+        });
         data["projects"] = json!(chunk(&by_project, total, limit, false));
     }
     if let Some(list) = projects.as_deref().filter(|_| p.raw("features").is_some_and(|f| f.contains("projects"))) {
@@ -531,7 +538,7 @@ async fn stats(
     let parallax = json!({
         "focus_seconds": carved.iter().map(|(c, s)| (c.clone(), s.round() as i64)).collect::<BTreeMap<_, _>>(),
         "categories": cats.into_iter().map(|(c, s)| (c, s.round() as i64)).collect::<BTreeMap<_, _>>(),
-        "agent_seconds": agent_seconds(&st, u.id, win, projects.as_deref(), &hidden).await?.round() as i64,
+        "agent_seconds": agent_seconds(&st, u.id, win, projects.as_deref(), &hidden_for_count).await?.round() as i64,
     });
     data["parallax"] = parallax;
     Ok(Json(json!({ "data": data, "trust_factor": trust_json(&t.trust) })))
@@ -704,25 +711,28 @@ async fn heartbeat_spans(
     Ok(Json(json!({ "spans": list })))
 }
 
-/// Public to everyone, private profiles included, like Hackatime's.
+/// Public for public profiles only; private and missing accounts share one response.
 async fn trust_factor(State(st): State<St>, h: HeaderMap, ext: Extensions, Path(ident): Path<String>) -> Res<Json<Value>> {
     limits::check(&st, Bucket::Api, &limits::ip_key(limits::client_ip(&ext, &h, &st.config.trusted_proxies)))?;
     let t = find(&st, &ident).await?.ok_or_else(|| err(StatusCode::NOT_FOUND, "User not found"))?;
+    if !t.user.is_public || t.trust == "banned" {
+        return Err(err(StatusCode::NOT_FOUND, "User not found"));
+    }
     Ok(Json(trust_json(&t.trust)))
 }
 
 async fn board(st: St, h: HeaderMap, ext: Extensions, q: HashMap<String, String>, period: Period) -> Res<Json<Value>> {
     let p = P(q);
     authenticate(&st, &h, &ext, &p).await?;
-    let limit = p.get("limit").map_or(1000, to_i).clamp(1, 5000);
+    let limit = p.get("limit").map_or(1000, to_i).clamp(1, 200);
     let c = st.pool.get().await?;
     let entries = leaderboard::top(&c, period, limit).await?;
     let today = Utc::now().date_naive();
-    let (name, range) = match period {
-        Period::Today => ("daily", "Today".to_string()),
+    let (name, start, range) = match period {
+        Period::Today => ("daily", today, "Today".to_string()),
         Period::Week => {
             let from = today.checked_sub_days(chrono::Days::new(6)).unwrap_or(today);
-            ("last_7_days", format!("{} - {}", from.format("%b %-d"), today.format("%b %-d, %Y")))
+            ("last_7_days", from, format!("{} - {}", from.format("%b %-d"), today.format("%b %-d, %Y")))
         }
     };
     let rows: Vec<Value> = entries
@@ -742,7 +752,7 @@ async fn board(st: St, h: HeaderMap, ext: Extensions, q: HashMap<String, String>
         .collect();
     Ok(Json(json!({
         "period": name,
-        "start_date": today.format("%Y-%m-%d").to_string(),
+        "start_date": start.format("%Y-%m-%d").to_string(),
         "date_range": range,
         "generated_at": iso(now()),
         "entries": rows,

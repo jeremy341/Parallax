@@ -76,8 +76,10 @@ struct KeyPage {
     key: String,
 }
 
-fn admin(s: &Session) -> Res<()> {
-    if s.user.is_admin() {
+async fn admin(st: &St, s: &Session) -> Res<()> {
+    let c = st.pool.get().await?;
+    let current = c.query_opt("SELECT role, trust FROM users WHERE id = $1", &[&s.user.id]).await?;
+    if current.is_some_and(|r| r.get::<_, String>(0) == "admin" && r.get::<_, String>(1) != "banned") {
         Ok(())
     } else {
         Err(err(StatusCode::NOT_FOUND, "not found"))
@@ -120,7 +122,7 @@ pub struct SearchQ {
 }
 
 pub async fn page(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Query(sq): Query<SearchQ>) -> Res<Response> {
-    admin(&s)?;
+    admin(&st, &s).await?;
     let q = clean(sq.q.as_deref().unwrap_or(""), 64);
     let (users, staff, audit, overview) = {
         let mut c = st.pool.get().await?;
@@ -130,8 +132,8 @@ pub async fn page(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Query(s
         let staff = tx.query(&format!("{USER_ROW} WHERE role <> 'user' ORDER BY role, username"), &[]).await?.iter().map(user_row).collect();
         let audit = tx
             .query(
-                "SELECT to_char(a.at, 'YYYY-MM-DD HH24:MI:SS'), COALESCE(au.username, CASE WHEN a.actor_id IS NULL THEN 'system' ELSE 'deleted' END),
-                        a.action, COALESCE(tu.username, CASE WHEN a.target_user_id IS NULL THEN '' ELSE 'deleted' END), a.detail::text
+                "SELECT to_char(a.at, 'YYYY-MM-DD HH24:MI:SS'), COALESCE(au.username, a.detail->>'actor_username', CASE WHEN a.actor_id IS NULL THEN 'system' ELSE 'deleted' END),
+                        a.action, COALESCE(tu.username, a.detail->>'target_username', CASE WHEN a.target_user_id IS NULL THEN '' ELSE 'deleted' END), a.detail::text
                  FROM audit_log a LEFT JOIN users au ON au.id = a.actor_id LEFT JOIN users tu ON tu.id = a.target_user_id
                  ORDER BY a.id DESC LIMIT 100",
                 &[],
@@ -169,7 +171,7 @@ pub struct RoleForm {
 }
 
 pub async fn role(State(st): State<St>, SignedIn(s): SignedIn, Form(f): Form<RoleForm>) -> Res<Response> {
-    admin(&s)?;
+    admin(&st, &s).await?;
     s.check_csrf(&f.csrf)?;
     if f.username.trim().to_lowercase() == s.user.username {
         return Err(err(StatusCode::BAD_REQUEST, "change your own role with parallax-server grant"));
@@ -189,7 +191,7 @@ pub struct ProgramForm {
 }
 
 pub async fn create_program(State(st): State<St>, SignedIn(s): SignedIn, Form(f): Form<ProgramForm>) -> Res<Response> {
-    admin(&s)?;
+    admin(&st, &s).await?;
     s.check_csrf(&f.csrf)?;
     programs::create(&st.pool, Some(s.user.id), f.slug.trim(), &f.name, "admin").await.map_err(refused_or_internal)?;
     Ok(Redirect::to("/admin#programs").into_response())
@@ -205,7 +207,7 @@ pub struct KeyForm {
 
 /// The key is shown on this response only, so the page is never cached.
 pub async fn create_key(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form(f): Form<KeyForm>) -> Res<Response> {
-    admin(&s)?;
+    admin(&st, &s).await?;
     s.check_csrf(&f.csrf)?;
     let slug = f.slug.trim();
     let (key, prefix) = programs::new_key(&st.pool, Some(s.user.id), slug, Some(&f.name), "admin").await.map_err(refused_or_internal)?;
@@ -219,7 +221,7 @@ pub struct RevokeForm {
 }
 
 pub async fn revoke_key(State(st): State<St>, SignedIn(s): SignedIn, Form(f): Form<RevokeForm>) -> Res<Response> {
-    admin(&s)?;
+    admin(&st, &s).await?;
     s.check_csrf(&f.csrf)?;
     programs::revoke(&st.pool, Some(s.user.id), &f.prefix, "admin").await.map_err(refused_or_internal)?;
     Ok(Redirect::to("/admin#programs").into_response())
