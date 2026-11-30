@@ -14,6 +14,10 @@ function isLocalHost(hostname) {
 
 const DOCS_HOSTS = new Set(['docs.rs', 'doc.rust-lang.org', 'developer.mozilla.org', 'learn.microsoft.com', 'docs.python.org', 'developer.apple.com', 'docs.github.com']);
 
+export function isReportableTab(tab) {
+  return Boolean(tab?.url) && !tab.incognito;
+}
+
 export function classify(rawUrl, { context = false } = {}) {
   let url;
   try {
