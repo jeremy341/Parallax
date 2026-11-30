@@ -1,112 +1,97 @@
 @layer components {
-  .activity-timeline { display: grid; gap: 14px; }
-  .activity-timeline-window { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; }
-  .activity-timeline-window button { min-height: 44px; }
-  .activity-timeline-window button[aria-pressed="true"]:not(:disabled) { background: var(--f-selected); box-shadow: inset 0 0 0 1px var(--line-2); }
+  .today-timeline-widget { gap: 16px; }
+  .today-timeline-widget .ui-widget-title { font-size: clamp(20px, 2.5vw, 26px); line-height: 1.16; letter-spacing: -.035em; }
+  .activity-timeline { display: grid; gap: 14px; min-width: 0; }
+  .activity-timeline-window, .activity-timeline-summary { display: flex; flex-wrap: wrap; align-items: center; }
+  .activity-timeline-window { justify-content: space-between; gap: 10px 16px; }
+  .activity-timeline-summary { gap: 6px 16px; color: var(--dim); font-size: 13px; }
+  .activity-timeline-summary strong { color: var(--ink); font-size: 17px; font-weight: 720; font-variant-numeric: tabular-nums; }
+  .activity-timeline-summary > span { display: inline-flex; gap: 5px; align-items: baseline; }
+  .activity-timeline-summary > span + span { padding-inline-start: 16px; border-inline-start: 1px solid var(--line-2); }
+  .activity-timeline-not-added { color: var(--dim); }
+  .activity-timeline-coverage { max-width: 70ch; }
   .activity-timeline-grid {
-    --activity-row: 36px;
+    --activity-row: 43px;
     display: grid;
-    grid-template-columns: clamp(108px, 19vw, 150px) minmax(0, 1fr);
-    align-items: start;
-    column-gap: 14px;
-    row-gap: 0;
+    grid-template-columns: clamp(130px, 16vw, 163px) minmax(0, 1fr);
+    column-gap: 12px;
+    row-gap: 8px;
   }
-  .activity-timeline-label {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    height: var(--activity-row);
-    font-size: 12px;
-    line-height: 14px;
-  }
-  .activity-timeline-label b { display: block; font-weight: 650; }
-  .activity-timeline-swatch { display: none; }
-  .activity-timeline-total { display: block; color: var(--dim); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .activity-timeline-label { display: flex; align-items: center; gap: 9px; height: var(--activity-row); font-size: 13px; line-height: 1.2; }
+  .activity-timeline-label b { font-weight: 650; }
+  .activity-timeline-swatch { display: inline-block; flex: 0 0 8px; width: 8px; height: 8px; border-radius: 1px; }
+  [data-activity="assisted"] .activity-timeline-swatch { transform: rotate(45deg); }
+  [data-activity="agent"] .activity-timeline-swatch { border-radius: 50%; }
   .activity-timeline-plot {
-    position: relative;
-    isolation: isolate;
-    border-radius: var(--radius-card);
-    background: linear-gradient(180deg, color-mix(in srgb, var(--coal) 45%, var(--black)), var(--black) 70%);
-    box-shadow: inset 0 0 0 1px var(--line-2);
-    cursor: crosshair;
-    touch-action: pan-y;
-    overflow: hidden;
+    position: relative; isolation: isolate; background: var(--black);
+    box-shadow: inset 0 0 0 1px var(--line-2); cursor: crosshair;
+    touch-action: pan-y; overflow: hidden; border-radius: 5px;
   }
-  .activity-timeline-rule, .activity-timeline-overlap, .activity-timeline-selection {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    pointer-events: none;
-  }
-  .activity-timeline-rule { width: 1px; background: var(--line-2); opacity: .55; }
-  .activity-timeline-overlap { background: color-mix(in srgb, var(--ink) 11%, transparent); min-width: 1px; }
-  .activity-timeline-selection {
-    width: 1px;
-    background: color-mix(in srgb, var(--ink) 74%, transparent);
-    z-index: 2;
-  }
-  .activity-timeline-row {
-    position: relative;
-    height: var(--activity-row);
-    border-bottom: 1px solid color-mix(in srgb, var(--ink) 6%, transparent);
-    pointer-events: none;
-  }
-  .activity-timeline-row:last-child { border-bottom: 0; }
+  .activity-timeline-plot:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+  .activity-timeline-rule, .activity-timeline-selection { position: absolute; top: 0; bottom: 0; width: 1px; pointer-events: none; }
+  .activity-timeline-rule { background: var(--line-2); opacity: .8; }
+  .activity-timeline-selection { background: color-mix(in srgb, var(--ink) 82%, transparent); z-index: 4; }
+  .activity-timeline-selection::after { content: ""; position: absolute; width: 5px; height: 7px; bottom: 0; left: -2px; border-radius: 1px; background: var(--ink); }
+  .activity-timeline-row { position: relative; height: var(--activity-row); border-bottom: 1px solid var(--line); pointer-events: none; --lane-fill: var(--magenta); }
+  .activity-timeline-row:last-of-type { border-bottom-color: transparent; }
+  .activity-timeline-row[data-activity="assisted"] { --lane-fill: var(--counted); }
+  .activity-timeline-row[data-activity="agent"] { --lane-fill: color-mix(in srgb, var(--cyan) 83%, var(--coal)); }
+  .activity-timeline-row[data-activity="input"] { --lane-fill: var(--dim); }
+  .activity-timeline-row[data-activity="outside"] { --lane-fill: #d4a967; }
   .activity-timeline-interval {
-    position: absolute;
-    top: 50%;
-    transform: translateY(-50%);
-    height: 16px;
-    border-radius: 999px;
-    min-width: 1px;
-    box-shadow: inset 0 0 0 1px rgb(0 0 0 / .12);
+    position: absolute; top: 50%; transform: translateY(-50%);
+    height: 17px; border-radius: 2px; min-width: 1px; background: var(--lane-fill);
   }
-  .activity-timeline-interval[data-selected] {
-    outline: 1px solid var(--ink);
-    outline-offset: 2px;
-    z-index: 1;
-  }
-  .activity-timeline-clock, .activity-timeline-axis {
-    color: var(--dim);
-    font-size: 11px;
-    line-height: 16px;
-    font-variant-numeric: tabular-nums;
+  [data-activity="assisted"] .activity-timeline-interval { clip-path: polygon(min(4px, 16%) 0, 100% 0, max(0px, calc(100% - min(4px, 16%))) 100%, 0 100%); }
+  [data-activity="agent"] .activity-timeline-interval { border-radius: 99px; height: 12px; }
+  [data-activity="input"] .activity-timeline-interval, [data-activity="outside"] .activity-timeline-interval { height: 8px; opacity: .82; }
+  .activity-timeline-interval[data-selected] { height: 22px; background: color-mix(in srgb, var(--lane-fill) 75%, var(--ink)); z-index: 1; }
+  [data-activity="agent"] .activity-timeline-interval[data-selected] { height: 17px; }
+  .activity-timeline-axis, .activity-timeline-clock {
+    color: var(--dim); font-size: 11px; line-height: 16px; font-family: var(--mono); font-variant-numeric: tabular-nums;
   }
   .activity-timeline-axis { position: relative; min-height: 16px; }
   .activity-timeline-axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
   .activity-timeline-axis [data-edge="start"] { transform: none; }
   .activity-timeline-axis [data-edge="end"] { transform: translateX(-100%); }
   .activity-timeline-reading {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 2px 8px;
-    align-items: center;
-    padding: 8px 10px;
-    background: var(--f-control);
-    border-radius: var(--radius-control);
-    font-size: 12px;
-    line-height: 16px;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center;
+    padding: 9px 11px; border: 1px solid var(--line); border-radius: var(--radius-control);
+    background: var(--f-control); font-size: 13px; line-height: 16px;
   }
-  .activity-timeline-reading-head { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; }
-  .activity-timeline-reading-head strong { font-weight: 650; }
-  .activity-timeline-segment-time { font-variant-numeric: tabular-nums; color: var(--dim); }
-  .activity-timeline-reading-head i {
-    display: inline-block;
-    width: 7px;
-    height: 7px;
-    margin-right: 5px;
-    border-radius: 2px;
-  }
-  .activity-timeline-reason { grid-column: 1; }
-  .activity-timeline-controls { display: flex; grid-area: 1 / 2 / span 2; gap: 2px; }
+  .activity-timeline-reading-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
+  .activity-timeline-reading-head strong { font-weight: 690; }
+  .activity-timeline-segment-time { font: 11px/16px var(--mono); color: var(--dim); white-space: nowrap; }
+  .activity-timeline-status { color: var(--dim); font-size: 11px; font-weight: 650; border: 1px solid var(--line-2); padding: 1px 5px; border-radius: 4px; white-space: nowrap; }
+  .activity-timeline-status[data-counted] { color: var(--counted); }
+  .activity-timeline-concurrent { color: var(--cyan); font-size: 11px; }
+  .activity-timeline-reason { grid-column: 1; overflow-wrap: anywhere; }
+  .activity-timeline-controls { display: flex; grid-area: 1 / 2 / span 2; gap: 2px; align-self: center; }
   .activity-timeline-controls button { width: 44px; min-height: 44px; padding: 0; }
+  .activity-timeline-footer { border-top: 1px solid var(--line); padding-top: 4px; }
+  .activity-timeline-evidence { display: inline-flex; align-items: center; gap: 5px; min-height: 38px; padding-inline: 3px 8px; border-radius: 6px; color: var(--dim); font-size: 12px; font-weight: 650; }
+  .activity-timeline-evidence:hover { color: var(--ink); }
+  .activity-timeline-evidence svg { width: 14px; height: 14px; transition: transform 140ms cubic-bezier(.23, 1, .32, 1); }
+  .activity-timeline-evidence[aria-expanded="true"] svg { transform: rotate(90deg); }
+  .activity-timeline-evidence-note { padding: 0 4px 7px; }
+  @media (prefers-reduced-motion: reduce) { .activity-timeline-evidence svg { transition: none; } }
   @media (max-width: 640px) {
-    .activity-timeline-grid { --activity-row: 52px; column-gap: 8px; }
-    .activity-timeline-label { font-size: 11px; line-height: 13px; }
-    .activity-timeline-label b { line-height: 13px; }
-    .activity-timeline-total { font-size: 10px; line-height: 12px; }
+    .activity-timeline-grid { --activity-row: 46px; grid-template-columns: 90px minmax(0, 1fr); column-gap: 8px; }
+    .activity-timeline-label { font-size: 11px; gap: 6px; }
+    .activity-timeline-swatch { flex-basis: 6px; width: 6px; height: 6px; }
     .activity-timeline-axis [data-intermediate] { visibility: hidden; }
-    .activity-timeline-interval { height: 14px; }
+    .activity-timeline-reading { gap: 6px; }
+    .activity-timeline-reading-head, .activity-timeline-reason { grid-column: 1 / -1; }
+    .activity-timeline-controls { grid-area: auto / 1 / auto / -1; justify-self: end; }
+    .activity-timeline-summary > span + span { padding-inline-start: 0; border-inline-start: 0; }
+    .activity-timeline-summary { column-gap: 10px; }
+  }
+  @media (pointer: coarse) {
+    .activity-timeline-evidence, .activity-timeline-window .ui-segment { min-height: 44px; }
+  }
+  @media (forced-colors: active) {
+    .activity-timeline-plot, .activity-timeline-interval, .activity-timeline-status { border: 1px solid CanvasText; }
+    .activity-timeline-interval[data-selected], .activity-timeline-selection { background: Highlight; forced-color-adjust: none; }
   }
 }
 

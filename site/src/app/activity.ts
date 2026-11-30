@@ -8,7 +8,7 @@ export const COUNTED_LANES = [
   { id: "reading", label: "Estimated reading or thinking", description: "An inferred interval, not measured attention. V10 requires a corroborated agent reply, Markdown file, or answered question and caps the estimate; old rules used reading-speed budgets.", colour: "#70e7ba" },
   { id: "bridge", label: "Short work pauses", description: "V10 includes up to 30 seconds between two observed bursts in the same project and foreground context. This is distinct from direct input; old rules can join longer gaps.", colour: "#c5ed78" },
   { id: "trip", label: "Trips", description: "A short visit to another window inside a joined gap.", colour: "#cbaeff" },
-  { id: "editing", label: "Editing", description: "Manual editor activity uses Hackatime-style heartbeat gaps capped at 120 seconds, or observed editor input where no heartbeat covers it. The signals are not added twice.", colour: "#ff81b3" },
+  { id: "editing", label: "Editing", description: "Counted from editor heartbeats up to two minutes apart, or observed editor input. Overlapping signals count once.", colour: "#ff81b3" },
   { id: "testing", label: "Testing", description: "Activity in a recognized testing window.", colour: "#90caff" },
   { id: "terminal", label: "Terminal", description: "Activity in a terminal window.", colour: "#ff9d6e", optional: true },
   { id: "other", label: "Unclassified", description: "Counted time for which the server supplied no specific category.", colour: "#ece9dc", optional: true },
@@ -163,4 +163,30 @@ export function activityClock(detail?: TodayDetail) {
     return `${two(Math.floor(seconds / 3600))}:${two(Math.floor(seconds / 60) % 60)}${precise ? ":" + two(seconds % 60) : ""}`;
   };
   return { hours, label, timezone: wall ? detail?.timezone : undefined };
+}
+
+/** Presentation groups, not accounting rules. Never infer AI assistance from
+ * simultaneous runtime, or add that runtime to a human-work total. */
+export const TIMELINE_LANES = [
+  { id: "human", label: "Human work", colour: "var(--magenta)" },
+  { id: "assisted", label: "AI-assisted work", colour: "var(--counted)" },
+  { id: "agent", label: "Agent runtime", colour: "var(--cyan)" },
+] as const;
+const ASSISTED_CLASSES = new Set<ClassId>(["interaction", "typing", "reading"]);
+
+export function timelineRows(windows: Windows, evidence = false) {
+  const agent = { ...SIGNAL_LANES[1], counted: false };
+  const counted = COUNTED_LANES.flatMap((kind) =>
+    windows[kind.id].map((period) => ({
+      period, kind: { ...kind, counted: true },
+      row: ASSISTED_CLASSES.has(kind.id) ? "assisted" as const : "human" as const,
+    })),
+  );
+  return [
+    ...counted,
+    ...(windows.agent ?? []).map((period) => ({ period, kind: agent, row: "agent" as const })),
+    ...(evidence ? [SIGNAL_LANES[0], SIGNAL_LANES[2]].flatMap((kind) =>
+      (windows[kind.id] ?? []).map((period) => ({ period, kind: { ...kind, counted: false }, row: kind.id })),
+    ) : []),
+  ].sort((a, b) => a.period.start_h - b.period.start_h || a.period.end_h - b.period.end_h);
 }
