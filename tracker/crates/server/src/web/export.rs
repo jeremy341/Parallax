@@ -1,7 +1,7 @@
 //! Streamed, so millions of events never sit in memory. Rows come from one repeatable-read snapshot.
 //! Token hashes, sessions and keys are never selected.
 
-use std::convert::Infallible;
+use std::{io, time::Duration};
 
 use anyhow::Result;
 use axum::body::{Body, Bytes};
@@ -10,7 +10,7 @@ use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use futures_util::{pin_mut, StreamExt};
 use serde_json::{json, Value};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio_postgres::types::ToSql;
 use tokio_postgres::IsolationLevel;
 
@@ -20,6 +20,7 @@ use crate::util::{now, Res};
 use crate::St;
 
 const CHUNK: usize = 64 * 1024;
+const CLIENT_WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 
 struct Out {
     buf: String,
@@ -38,7 +39,10 @@ impl Out {
     async fn flush(&mut self) -> Result<()> {
         if !self.buf.is_empty() {
             let b = Bytes::from(std::mem::take(&mut self.buf));
-            self.tx.send(b).await.map_err(|_| anyhow::anyhow!("client went away"))?;
+            tokio::time::timeout(CLIENT_WRITE_TIMEOUT, self.tx.send(b))
+                .await
+                .map_err(|_| anyhow::anyhow!("export client stopped reading"))?
+                .map_err(|_| anyhow::anyhow!("client went away"))?;
         }
         Ok(())
     }
@@ -135,24 +139,40 @@ async fn write(st: &St, user_id: i64, out: &mut Out) -> Result<()> {
         }
         out.push("]").await?;
     }
+    tx.commit().await?;
     out.push("}\n").await?;
     out.flush().await?;
-    tx.commit().await?;
     Ok(())
+}
+
+fn response_body(rx: mpsc::Receiver<Bytes>, status: oneshot::Receiver<io::Result<()>>) -> Body {
+    let data = futures_util::stream::unfold(rx, |mut rx| async move {
+        rx.recv().await.map(|b| (Ok::<_, io::Error>(b), rx))
+    });
+    let end = futures_util::stream::once(status).filter_map(|result| async move {
+        match result {
+            Ok(Ok(())) => None,
+            Ok(Err(err)) => Some(Err(err)),
+            Err(_) => Some(Err(io::Error::other("export stopped"))),
+        }
+    });
+    Body::from_stream(data.chain(end))
 }
 
 pub async fn export(State(st): State<St>, SignedIn(s): SignedIn) -> Res<Response> {
     limits::check(&st, Bucket::Export, &s.user.id.to_string())?;
     let (tx, rx) = mpsc::channel::<Bytes>(8);
+    let (done, status) = oneshot::channel();
     let user_id = s.user.id;
     let task_st = st.clone();
     tokio::spawn(async move {
         let mut out = Out { buf: String::new(), tx };
-        if let Err(e) = write(&task_st, user_id, &mut out).await {
+        let result = write(&task_st, user_id, &mut out).await.map_err(|e| {
             tracing::warn!(error = format!("{e:#}"), "export stopped");
-        }
+            io::Error::other("export stopped")
+        });
+        let _ = done.send(result);
     });
-    let stream = futures_util::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|b| (Ok::<_, Infallible>(b), rx)) });
     let filename = format!("attachment; filename=\"parallax-{}.json\"", s.user.username);
     Ok((
         [
@@ -160,7 +180,35 @@ pub async fn export(State(st): State<St>, SignedIn(s): SignedIn) -> Res<Response
             (header::CONTENT_DISPOSITION, filename),
             (header::CACHE_CONTROL, "no-store".to_string()),
         ],
-        Body::from_stream(stream),
+        response_body(rx, status),
     )
         .into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_producer_error_is_not_a_clean_end_of_stream() {
+        let (tx, rx) = mpsc::channel(1);
+        let (done, status) = oneshot::channel();
+        tx.send(Bytes::from_static(b"{")).await.unwrap();
+        drop(tx);
+        done.send(Err(io::Error::other("writer failed"))).unwrap();
+        assert!(axum::body::to_bytes(response_body(rx, status), 16).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_complete_export_finishes_normally() {
+        let (tx, rx) = mpsc::channel(1);
+        let (done, status) = oneshot::channel();
+        tx.send(Bytes::from_static(b"{}")).await.unwrap();
+        drop(tx);
+        done.send(Ok(())).unwrap();
+        assert_eq!(
+            axum::body::to_bytes(response_body(rx, status), 16).await.unwrap(),
+            Bytes::from_static(b"{}")
+        );
+    }
 }
