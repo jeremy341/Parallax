@@ -31,6 +31,11 @@ MAX_UNPACKED = 192 * 1024 * 1024
 REQUIRED = ("site/index.html", "site/docs/index.html", "site/app/index.html")
 HEX40 = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+ALLOWED_ARTIFACT_HOSTS = (
+    ".actions.githubusercontent.com",
+    ".blob.core.windows.net",
+    "objects.githubusercontent.com",
+)
 
 
 class DeployError(Exception):
@@ -120,11 +125,24 @@ def select_artifact(token, head):
     return None
 
 
+def _allowed_artifact_host(hostname):
+    host = hostname.lower().rstrip(".")
+    for allowed in ALLOWED_ARTIFACT_HOSTS:
+        if allowed.startswith("."):
+            if host == allowed[1:] or host.endswith(allowed):
+                return True
+        elif host == allowed:
+            return True
+    return False
+
+
 def download(item, token):
     location = api(f"/actions/artifacts/{item['id']}/zip", token, redirect=True)
     url = urlsplit(location)
     if url.scheme != "https" or not url.hostname or url.username or url.password:
         raise DeployError("GitHub provided an invalid artifact storage URL")
+    if not _allowed_artifact_host(url.hostname):
+        raise DeployError("GitHub provided an artifact storage host outside the allowlist")
     # The storage request intentionally does NOT carry the GitHub bearer token.
     data = fetch(Request(location, headers={"User-Agent": "Parallax-Nest-Deploy"}), MAX_ZIP)
     if "sha256:" + hashlib.sha256(data).hexdigest() != item["digest"]:

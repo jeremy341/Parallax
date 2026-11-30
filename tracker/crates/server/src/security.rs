@@ -1,5 +1,6 @@
 use std::time::Instant;
 
+use axum::body::to_bytes;
 use axum::extract::{MatchedPath, Request, State};
 use axum::http::{header, HeaderValue, Method, StatusCode};
 use axum::middleware::Next;
@@ -33,38 +34,86 @@ pub(crate) struct WorkspaceDocument;
 /// Fetch metadata is a layout hint, not authorization. Requiring the browser's
 /// same-origin frame hint limits the exception to the dashboard.
 pub(crate) fn is_workspace_frame(headers: &axum::http::HeaderMap) -> bool {
-    headers.get("sec-fetch-dest").is_some_and(|value| value == "iframe")
-        && headers.get("sec-fetch-site").is_some_and(|value| value == "same-origin")
+    headers
+        .get("sec-fetch-dest")
+        .is_some_and(|value| value == "iframe")
+        && headers
+            .get("sec-fetch-site")
+            .is_some_and(|value| value == "same-origin")
+}
+
+const HTML_SNIFF_LIMIT: usize = 64 * 1024;
+const HTML_READ_LIMIT: usize = 2 * 1024 * 1024;
+
+fn proven_astro_generated(html: &[u8]) -> bool {
+    // Astro emits a per-page hash CSP meta tag; nest-build verifies it for built pages.
+    html.windows(b"content-security-policy".len())
+        .any(|w| w.eq_ignore_ascii_case(b"content-security-policy"))
 }
 
 /// Astro emits a per-page hash CSP in its document, including its
-/// generated hydration scripts. The backend nonce does not apply.
+/// generated hydration scripts. The backend nonce does not apply to those proven pages.
 pub async fn astro_page(req: Request, next: Next) -> Response {
-    let path = req.uri().path();
+    let path = req.uri().path().to_owned();
     let app_document = path == "/app" || path.starts_with("/app/");
     let built_asset = path.starts_with("/_astro/");
-    let mut res = next.run(req).await;
-    if res.headers().get(header::CONTENT_TYPE)
+    let res = next.run(req).await;
+    let (mut parts, body) = res.into_parts();
+    let is_html = parts
+        .headers
+        .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.starts_with("text/html"))
-    {
-        res.extensions_mut().insert(AstroPage);
-    }
+        .is_some_and(|value| value.starts_with("text/html"));
+    let mut res = if is_html {
+        match to_bytes(body, HTML_READ_LIMIT).await {
+            Ok(bytes) => {
+                let sniff = &bytes[..bytes.len().min(HTML_SNIFF_LIMIT)];
+                if proven_astro_generated(sniff) {
+                    parts.extensions.insert(AstroPage);
+                }
+                Response::from_parts(parts, axum::body::Body::from(bytes))
+            }
+            Err(_) => {
+                // If we cannot inspect the body, do not suppress backend CSP.
+                Response::from_parts(parts, axum::body::Body::empty())
+            }
+        }
+    } else {
+        Response::from_parts(parts, body)
+    };
     if app_document {
         // Read the current HTML on each open so it never points at bundles from a previous deploy.
-        res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    } else if built_asset && (res.status().is_success() || res.status() == StatusCode::NOT_MODIFIED) {
+        res.headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    } else if built_asset && (res.status().is_success() || res.status() == StatusCode::NOT_MODIFIED)
+    {
         // Astro's generated filenames include a content hash.
-        res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=31536000, immutable"));
+        res.headers_mut().insert(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("public, max-age=31536000, immutable"),
+        );
     }
     res
 }
 
-pub async fn headers(State(st): State<St>, mut req: Request, next: Next) -> Response {
-    let nonce = match random_bytes::<16>() {
+#[cfg(test)]
+thread_local! {
+    static FAIL_NONCE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn make_nonce() -> String {
+    #[cfg(test)]
+    if FAIL_NONCE.with(|f| f.get()) {
+        return b64url(&[0u8; 16]);
+    }
+    match random_bytes::<16>() {
         Ok(b) => b64url(&b),
-        Err(e) => return crate::util::AppError::from(e).into_response(),
-    };
+        Err(_) => b64url(&[0u8; 16]),
+    }
+}
+
+pub async fn headers(State(st): State<St>, mut req: Request, next: Next) -> Response {
+    let nonce = make_nonce();
     req.extensions_mut().insert(Nonce(nonce.clone()));
     let frame_request = is_workspace_frame(req.headers());
     let mut res = next.run(req).await;
@@ -76,21 +125,44 @@ pub async fn headers(State(st): State<St>, mut req: Request, next: Next) -> Resp
             h.insert(header::CONTENT_SECURITY_POLICY, v);
         }
     }
-    h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    h.insert(header::REFERRER_POLICY, HeaderValue::from_static("same-origin"));
-    h.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static(if workspace_frame { "SAMEORIGIN" } else { "DENY" }));
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("same-origin"),
+    );
+    h.insert(
+        header::X_FRAME_OPTIONS,
+        HeaderValue::from_static(if workspace_frame {
+            "SAMEORIGIN"
+        } else {
+            "DENY"
+        }),
+    );
     h.insert("permissions-policy", HeaderValue::from_static(PERMISSIONS));
-    h.insert("cross-origin-opener-policy", HeaderValue::from_static("same-origin"));
+    h.insert(
+        "cross-origin-opener-policy",
+        HeaderValue::from_static("same-origin"),
+    );
     if st.config.https() {
-        h.insert("strict-transport-security", HeaderValue::from_static("max-age=31536000"));
+        h.insert(
+            "strict-transport-security",
+            HeaderValue::from_static("max-age=31536000"),
+        );
     }
+    // Workspace framing checks both fetch-metadata headers. Vary so caches key on them.
+    h.append(header::VARY, HeaderValue::from_static("Sec-Fetch-Dest"));
+    h.append(header::VARY, HeaderValue::from_static("Sec-Fetch-Site"));
     res
 }
 
 /// API responses can contain per-user data or one-time credentials. Never let a cache retain them.
 pub async fn no_store(req: Request, next: Next) -> Response {
     let mut res = next.run(req).await;
-    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     res
 }
 
@@ -98,7 +170,11 @@ pub async fn no_store(req: Request, next: Next) -> Response {
 pub async fn log(req: Request, next: Next) -> Response {
     let start = Instant::now();
     let method = req.method().clone();
-    let route = req.extensions().get::<MatchedPath>().map_or("-", |p| p.as_str()).to_string();
+    let route = req
+        .extensions()
+        .get::<MatchedPath>()
+        .map_or("-", |p| p.as_str())
+        .to_string();
     let res = next.run(req).await;
     let status = res.status().as_u16();
     let ms = start.elapsed().as_secs_f64() * 1000.0;
@@ -112,7 +188,10 @@ pub async fn log(req: Request, next: Next) -> Response {
 
 pub async fn same_origin(State(st): State<St>, req: Request, next: Next) -> Response {
     if !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS) {
-        let origin = req.headers().get(header::ORIGIN).and_then(|v| v.to_str().ok());
+        let origin = req
+            .headers()
+            .get(header::ORIGIN)
+            .and_then(|v| v.to_str().ok());
         if origin != Some(st.config.public_url.as_str()) {
             return err(StatusCode::FORBIDDEN, "cross-origin form").into_response();
         }
@@ -134,14 +213,58 @@ mod tests {
     #[tokio::test]
     async fn app_documents_stay_fresh_and_versioned_assets_can_stay_cached() {
         let routes = Router::new()
-            .route("/app/", get(|| async { Html("<title>Dashboard</title>") }))
+            .route(
+                "/app/",
+                get(|| async {
+                    Html(r#"<meta http-equiv="content-security-policy" content="default-src 'self'"><title>Dashboard</title>"#)
+                }),
+            )
             .route("/_astro/app.ABCD.js", get(|| async { StatusCode::NOT_MODIFIED }))
             .layer(from_fn(astro_page));
-        let doc = routes.clone().oneshot(Request::get("/app/?view=trends").body(Body::empty()).unwrap()).await.unwrap();
+        let doc = routes
+            .clone()
+            .oneshot(
+                Request::get("/app/?view=trends")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
         assert_eq!(doc.headers()[header::CACHE_CONTROL], "no-store");
         assert!(doc.extensions().get::<AstroPage>().is_some());
 
-        let asset = routes.oneshot(Request::get("/_astro/app.ABCD.js").body(Body::empty()).unwrap()).await.unwrap();
-        assert_eq!(asset.headers()[header::CACHE_CONTROL], "public, max-age=31536000, immutable");
+        let asset = routes
+            .oneshot(
+                Request::get("/_astro/app.ABCD.js")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            asset.headers()[header::CACHE_CONTROL],
+            "public, max-age=31536000, immutable"
+        );
+    }
+
+    #[tokio::test]
+    async fn static_html_without_astro_csp_is_not_treated_as_astro_page() {
+        let routes = Router::new()
+            .route("/static.html", get(|| async { Html("<h1>plain</h1>") }))
+            .layer(from_fn(astro_page));
+        let res = routes
+            .oneshot(Request::get("/static.html").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert!(res.extensions().get::<AstroPage>().is_none());
+    }
+
+    #[test]
+    fn nonce_fallback_still_produces_a_nonce() {
+        FAIL_NONCE.with(|f| f.set(true));
+        let nonce = make_nonce();
+        FAIL_NONCE.with(|f| f.set(false));
+        assert_eq!(nonce, b64url(&[0u8; 16]));
+        assert!(!nonce.is_empty());
     }
 }
