@@ -44,16 +44,32 @@ fn strict(r: &Resp) {
 }
 
 #[tokio::test]
-async fn health_and_install_are_available_before_a_signed_release_is_published() {
+async fn retired_pages_do_not_serve_legacy_html_or_break_setup_scripts() {
     let app = TestApp::new().await;
     let mut browser = app.browser();
-    let health = browser.get("/healthz").await;
-    assert_eq!(health.status, StatusCode::NO_CONTENT);
+    assert_eq!(browser.get("/healthz").await.status, StatusCode::NO_CONTENT);
+    for route in ["/install", "/install/"] {
+        let response = browser.get(route).await;
+        assert_eq!(response.status, StatusCode::PERMANENT_REDIRECT);
+        assert_eq!(response.location(), "/docs/install/");
+    }
+    for route in ["/extension", "/extension/"] {
+        assert_eq!(browser.get(route).await.status, StatusCode::GONE);
+    }
+    let old_board = browser.get("/leaderboards?period=week").await;
+    assert_eq!(old_board.status, StatusCode::PERMANENT_REDIRECT);
+    assert_eq!(old_board.location(), "/app/leaderboard/?period=week");
+    assert_eq!(browser.get("/api/app/leaderboard").await.status, StatusCode::UNAUTHORIZED);
 
-    let install = browser.get("/install").await;
-    assert_eq!(install.status, StatusCode::OK);
-    assert!(install.body.contains("Downloads unavailable"));
-    assert!(!install.body.contains("| iex") && !install.body.contains("| sh"), "{}", install.body);
+    let status = browser.get("/api/install-status").await;
+    assert_eq!(status.status, StatusCode::OK);
+    assert_eq!(status.headers[header::CACHE_CONTROL], "no-store");
+    assert!(status.json().is_null());
+    for route in ["/install.ps1", "/install.sh"] {
+        let script = browser.get(route).await;
+        assert_eq!(script.status, StatusCode::OK);
+        assert!(script.headers[header::CONTENT_TYPE].to_str().unwrap().starts_with("text/plain"));
+    }
     app.finish().await;
 }
 
@@ -74,13 +90,14 @@ async fn hsts_is_present_for_https_public_origins_only() {
 async fn public_pages_use_the_new_parallax_brand_assets() {
     let app = TestApp::new().await;
     let mut browser = app.browser();
-    let page = browser.get("/leaderboards").await;
+    let page = browser.get("/").await;
     assert_eq!(page.status, StatusCode::OK);
     assert!(page.body.contains(r#"<link rel="icon" type="image/svg+xml" href="/parallax-icon.svg">"#));
     assert!(page.body.contains(r#"<img src="/parallax-icon.svg" alt="" width="28" height="28">"#));
 
     assert!(page.body.contains(r#"<body class="parallax-public">"#));
-    assert!(page.body.contains(r#"href="/leaderboards" aria-current="page""#));
+    assert!(page.body.contains(r#"href="/docs/install/""#));
+    assert!(!page.body.contains(r#"href="/app/leaderboard/""#));
     assert!(!page.body.contains(r#"class="drip""#));
     let css_path = parallax_server::assets::url("public.css");
     assert!(page.body.contains(css_path));
@@ -276,63 +293,41 @@ async fn member(app: &TestApp, name: &str, public: bool, trust: &str, secs: f64)
 }
 
 #[tokio::test]
-async fn the_leaderboard_lists_public_people_and_is_cached() {
+async fn the_dashboard_leaderboard_lists_public_people_and_is_cached() {
     let app = TestApp::new().await;
     member(&app, "ada", true, "unscored", 3000.0).await;
     member(&app, "bob", true, "trusted", 1800.0).await;
     member(&app, "eve", false, "unscored", 9000.0).await;
     member(&app, "mal", true, "banned", 9000.0).await;
     let mut b = app.browser();
-
-    let page = b.get("/leaderboards").await;
+    assert_eq!(b.get("/api/app/leaderboard").await.status, StatusCode::UNAUTHORIZED);
+    b.sign_in("Reader", "reader@example.com").await;
+    let page = b.get("/api/app/leaderboard").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
-    assert!(page.body.contains("ADA Name") && page.body.contains("BOB Name"));
-    assert!(!page.body.contains("EVE Name") && !page.body.contains("MAL Name"));
-    assert!(page.body.contains("href=\"/@ada\"") && page.body.contains("3-day streak"));
-    assert!(page.body.find("ADA Name").unwrap() < page.body.find("BOB Name").unwrap());
-    assert!(page.body.contains(">50m</b>") && page.body.contains(">30m</b>"));
-    strict(&page);
+    assert_eq!(page.headers[header::CACHE_CONTROL], "no-store");
+    let rows = page.json();
+    assert_eq!(rows.as_array().unwrap().len(), 2);
+    assert_eq!(rows[0]["username"], "ada");
+    assert_eq!(rows[0]["counted_s"], 3000.0);
+    assert_eq!(rows[0]["streak_days"], 3);
+    assert_eq!(rows[1]["username"], "bob");
 
-    let week = b.get("/leaderboards?period=week").await;
-    assert!(week.body.contains("2h 30m"), "{}", week.body);
-
+    let week = b.get("/api/app/leaderboard?period=week").await.json();
+    assert_eq!(week[0]["counted_s"], 9000.0);
     member(&app, "cyd", true, "unscored", 6000.0).await;
-    let cached = b.get("/leaderboards").await;
-    assert!(!cached.body.contains("CYD Name"));
+    let cached = b.get("/api/app/leaderboard").await.json();
+    assert_eq!(cached, rows);
     app.finish().await;
 }
 
 #[tokio::test]
-async fn the_leaderboard_says_so_when_it_is_empty() {
+async fn the_dashboard_leaderboard_returns_an_empty_list() {
     let app = TestApp::new().await;
-    let page = app.browser().get("/leaderboards").await;
+    let mut b = app.browser();
+    b.sign_in("Reader", "reader@example.com").await;
+    let page = b.get("/api/app/leaderboard").await;
     assert_eq!(page.status, StatusCode::OK);
-    assert!(page.body.contains("Nobody is on the board yet"));
-    app.finish().await;
-}
-
-#[tokio::test]
-async fn the_extension_page_links_to_the_stores_that_are_configured() {
-    let app = TestApp::new().await;
-    let page = app.browser().get("/extension").await;
-    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
-    assert!(page.body.contains("Coming soon") && !page.body.contains("noopener"));
-    assert!(page.body.contains("No addresses, no page titles"));
-    strict(&page);
-    app.finish().await;
-
-    let chrome = "https://chromewebstore.google.com/detail/parallax/abcdef";
-    let firefox = "https://addons.mozilla.org/firefox/addon/parallax/";
-    let app = TestApp::with(&[("PARALLAX_CHROME_EXTENSION_URL", chrome), ("PARALLAX_FIREFOX_EXTENSION_URL", firefox)]).await;
-    let page = app.browser().get("/extension").await;
-    assert!(page.body.contains(&format!("href=\"{chrome}\"")) && page.body.contains(&format!("href=\"{firefox}\"")));
-    assert!(page.body.contains(">Chrome Web Store<") && page.body.contains(">Firefox Add-ons<") && !page.body.contains("Coming soon"));
-    strict(&page);
-    app.finish().await;
-
-    let app = TestApp::with(&[("PARALLAX_FIREFOX_EXTENSION_URL", firefox)]).await;
-    let page = app.browser().get("/extension").await;
-    assert!(page.body.contains(">Firefox Add-ons<") && !page.body.contains(">Chrome Web Store<") && !page.body.contains("Coming soon"));
+    assert_eq!(page.json(), serde_json::json!([]));
     app.finish().await;
 }
 
@@ -352,7 +347,7 @@ async fn new_pages_never_use_em_dashes_or_cheat_talk() {
     let app = TestApp::new().await;
     let mut b = app.browser();
     busy_user(&app, &mut b, "Ada Lovelace", "ada@example.com").await;
-    for path in ["/me", "/@ada", "/leaderboards", "/extension", "/"] {
+    for path in ["/me", "/@ada", "/"] {
         let page = b.get(path).await;
         let text = page.body.to_lowercase();
         assert!(!text.contains('\u{2014}'), "{path}");

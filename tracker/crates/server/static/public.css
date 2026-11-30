@@ -68,7 +68,7 @@
 .parallax-public .head { padding-block: clamp(30px, 6vw, 70px) clamp(28px, 5vw, 55px); }
 .parallax-public :is(.head,.solo) h1 { font-size: clamp(2rem, 4.8vw, 3.25rem); font-weight: 760; line-height: 1.12; letter-spacing: -.035em; overflow-wrap: anywhere; }
 .parallax-public :is(.sub,.dial .mid span,.agentline) { color: var(--soft); }
-.parallax-public :is(.sub,.solo p,.ext p) { max-width: 65ch; }
+.parallax-public :is(.sub,.solo p) { max-width: 65ch; }
 .parallax-public .sub a { color: var(--ink); }
 .parallax-public .big { color: var(--counted); font: 740 clamp(2.5rem, 7vw, 5rem)/1 var(--sans); }
 .parallax-public .agentline b { color: var(--cyan); }
@@ -84,7 +84,7 @@
   border-radius: 16px;
 }
 .parallax-public .card { padding: clamp(16px, 3vw, 25px); }
-.parallax-public :is(.hint,.note,.cards,.board,.devices,.hstats).px,
+.parallax-public :is(.hint,.note,.cards,.devices,.hstats).px,
 .parallax-public :is(.hint,.note) + section { margin-block-start: 20px; }
 .parallax-public .note.bad { border-color: var(--bad-line); }
 .parallax-public a:not(.btn) { text-underline-offset: .19em; }
@@ -127,11 +127,6 @@
 .parallax-public nav.seg + .empty { margin-block-start: 18px; }
 .parallax-public .seg a { min-height: 40px; border-radius: 8px; }
 .parallax-public .seg a[aria-current] { color: var(--paper); background: var(--ink); }
-.parallax-public .board { margin-top: 18px; }
-.parallax-public .board li { margin-block: 0 8px; background: var(--card); }
-.parallax-public .board li.me { border-color: var(--cyan); }
-.parallax-public .board li:nth-child(-n+3) .rank { color: var(--counted); }
-.parallax-public .board .t { font: 400 .92rem/1.2 var(--mono); white-space: nowrap; }
 .parallax-public .fallback-hero { max-width: 48rem; padding-block: clamp(30px, 8vw, 100px); }
 .parallax-public .fallback-hero h1 { font: 730 clamp(3rem, 8vw, 6rem)/.99 var(--display); letter-spacing: -.035em; }
 .parallax-public .fallback-hero p { max-width: 43ch; color: var(--soft); font-size: clamp(1rem, 3vw, 1.22rem); margin-block: 20px; }
@@ -142,7 +137,6 @@
 @media (max-width: 620px) {
   .parallax-public .grid2,
   .parallax-public .fallback-details { grid-template-columns: minmax(0,1fr); }
-  .parallax-public .board li { gap: 8px; padding-inline: 10px; }
   .parallax-public .list .n { min-width: min(100%, 180px); }
   .parallax-public :is(.list .inline,.list .inline select) { max-width: 100%; }
 }
@@ -201,7 +195,6 @@
 }
 
 .fallback-actions,
-.board-empty-actions,
 .message-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 
 .fallback-visual {
@@ -228,67 +221,6 @@
 .detail-number { display: block; margin-bottom: 22px; color: #5bc0de; font: 600 12px/16px var(--mono); }
 .fallback-details h2 { margin-bottom: 8px; font-size: 16px; line-height: 22px; }
 .fallback-details p { margin: 0; color: var(--soft); font-size: 14px; line-height: 1.65; }
-
-.parallax-public .board-empty {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 18px;
-  margin-top: 18px;
-  padding: clamp(20px, 4vw, 32px);
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  background: #18181e;
-}
-.board-empty-mark { display: grid; width: 42px; height: 42px; place-items: center; border: 1px solid #777780; border-radius: 14px; color: #f4f4f5; font-size: 21px; }
-.board-empty h2 { margin: 0 0 7px; font-size: 18px; line-height: 24px; }
-.board-empty p { margin: 0 0 18px; color: var(--soft); }
-
-.parallax-public .board-table-wrap { margin-top: 18px; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--card); }
-.parallax-public table.board { width: 100%; margin: 0; border-collapse: collapse; border-spacing: 0; }
-.board thead th { padding: 12px 18px; border-bottom: 1px solid var(--line); color: var(--soft); font-size: 11px; font-weight: 650; letter-spacing: .07em; text-align: left; text-transform: uppercase; }
-.board tbody th,
-.board tbody td { padding: 14px 18px; border-bottom: 1px solid var(--line); vertical-align: middle; text-align: left; }
-.board tbody tr:last-child > * { border-bottom: 0; }
-.board tbody tr:hover { background: rgba(255,255,255,.035); }
-.board tbody tr.me { background: rgba(255,255,255,.06); }
-.board tbody tr.me > * { border-top: 1px solid #777780; border-bottom: 1px solid #777780; }
-.board-rank { width: 72px; color: var(--soft); font: 600 14px/20px var(--mono); }
-.board-rank span { display: inline-grid; min-width: 28px; min-height: 28px; place-items: center; border-radius: 9px; }
-.board tbody tr:nth-child(-n+3) .board-rank span { background: rgba(255,200,87,.12); color: #ffd987; }
-.board-person { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.board-person .av { width: 40px; height: 40px; flex: none; border: 1px solid var(--line); border-radius: 12px; }
-.board-person-copy { display: grid; min-width: 0; gap: 3px; }
-.board-person-copy > a { width: fit-content; max-width: 100%; font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
-.board-person-meta { color: var(--soft); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
-.you-badge { flex: none; padding: 3px 8px; border: 1px solid #777780; border-radius: 999px; color: #f4f4f5; font-size: 11px; font-weight: 650; }
-.board-time { width: 1%; white-space: nowrap; text-align: right !important; font: 500 14px/20px var(--mono); font-variant-numeric: tabular-nums; }
-.board-time b { color: var(--ink); }
-
-.install-release { width: fit-content; margin: 0 0 16px; padding: 7px 11px; border: 1px solid var(--line); border-radius: 999px; color: var(--soft); font-size: 12px; }
-.install-release b { margin-left: 5px; color: var(--ink); font-family: var(--mono); font-weight: 500; }
-.install-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-.parallax-public .install-step { display: flex; flex-direction: column; align-items: stretch; gap: 14px; min-width: 0; padding: 20px; border: 1px solid var(--line); border-radius: 18px; background: #18181e; }
-.install-number { display: grid; width: 34px; height: 34px; flex: none; place-items: center; border: 1px solid #777780; border-radius: 11px; color: #f4f4f5; font: 600 12px/1 var(--mono); }
-.install-step h2,
-.install-notes h2 { margin: 0 0 6px; font-size: 16px; line-height: 22px; }
-.install-step > div > p,
-.install-notes p { margin: 0; color: var(--soft); font-size: 13px; line-height: 1.6; }
-.install-platforms { display: grid; gap: 12px; }
-.install-platform { display: grid; min-width: 0; gap: 6px; }
-.install-platform h3 { color: var(--soft); font-size: 12px; line-height: 16px; font-weight: 650; }
-.parallax-public .cmd { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 54px; padding: 7px 8px 7px 12px; border: 1px solid #777780; border-radius: 11px; background: #09090b; }
-.parallax-public .cmd code { flex: 1; min-width: 0; color: var(--ink); font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
-.parallax-public .cmd button.copy { display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 64px; min-height: 40px; padding: 6px 10px; border: 1px solid #777780; border-radius: 9px; background: #2a2a34; color: var(--ink); font: 600 12px/16px var(--sans); cursor: pointer; }
-.parallax-public .cmd button.copy:hover { background: #363640; }
-.install-step > .muted { margin-top: auto; }
-.install-notes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 18px; }
-.parallax-public .install-notes .card { padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: #18181e; }
-.install-notes ul { display: grid; gap: 7px; padding-left: 20px; color: var(--ink); font-size: 13px; line-height: 1.55; }
-.install-notes li::marker { color: #8edcf3; }
-.install-notes .small { margin-top: 12px; }
-.install-unavailable { display: flex; align-items: flex-start; gap: 16px; padding: 24px; border: 1px solid var(--line); border-radius: 18px; background: #18181e; }
-.install-unavailable h2 { margin: 0 0 8px; font-size: 18px; }
-.install-unavailable p { max-width: 55ch; color: var(--soft); }
 
 .parallax-public .device-page { width: min(100%, 600px); margin: clamp(20px, 6vw, 56px) auto; }
 .parallax-public .device-card { display: grid; gap: 16px; padding: clamp(22px, 5vw, 36px); border: 1px solid var(--line); border-radius: 20px; background: #18181e; }
@@ -322,40 +254,16 @@
 .message-card h1 { font-size: clamp(2rem, 5vw, 2.8rem); line-height: 1.08; }
 .message-card > p:not(.landing-kicker) { margin: 0 0 4px; color: var(--soft); }
 .message-actions { margin-top: 4px; }
-.extension-details article { min-width: 0; }
-.parallax-public .ext .card,
-.extension-details .card { border: 1px solid var(--line); border-radius: 18px; background: #18181e; }
-.ext .landing-kicker { margin-bottom: 8px; }
-.ext h2 { margin-bottom: 10px; }
-.stores { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
-.stores a { min-height: 44px; }
-
 @media (max-width: 901px) {
   .parallax-public .fallback-hero { grid-template-columns: minmax(0, 1fr) minmax(240px, .8fr); }
-  .install-steps { grid-template-columns: minmax(0, 1fr); }
-  .install-platforms { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 620px) {
   .parallax-public .fallback-hero { grid-template-columns: minmax(0, 1fr); gap: 26px; padding-block: 36px 42px; }
   .parallax-public .fallback-hero h1 { font-size: clamp(2.8rem, 12vw, 4.1rem); }
-  .parallax-public .fallback-details,
-  .install-notes { grid-template-columns: minmax(0, 1fr); }
+  .parallax-public .fallback-details { grid-template-columns: minmax(0, 1fr); }
   .fallback-details article { padding: 18px; }
   .detail-number { margin-bottom: 14px; }
-  .parallax-public .board-empty { grid-template-columns: minmax(0, 1fr); }
-  .board-empty-mark { width: 36px; height: 36px; }
-  .board thead { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
-  .board-rank { width: 48px; }
-  .board tbody th,
-  .board tbody td { padding: 12px 8px; }
-  .board-person { gap: 8px; }
-  .board-person .av { width: 34px; height: 34px; border-radius: 10px; }
-  .board-person-copy > a { font-size: 14px; }
-  .board-person-meta { font-size: 11px; }
-  .you-badge { padding-inline: 6px; font-size: 10px; }
-  .board-time { font-size: 12px; }
-  .install-platforms { grid-template-columns: minmax(0, 1fr); }
   .parallax-public input.device-code { min-height: 64px; letter-spacing: .12em; }
 }
 

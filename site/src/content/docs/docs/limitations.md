@@ -25,7 +25,7 @@ Use the read-only [Settings comparison](/app/settings/#tracking) for one day of 
 
 ## Product and rollout
 
-- The website and setup scripts are hosted. Native installers require trustworthy signing and physical device testing. See [current availability](https://parallax.dino.icu/install).
+- The website and setup scripts are hosted. Native installers require trustworthy signing and physical device testing. See [current availability](/docs/install/).
 - Some charts depend on fields the server does not yet send; the UI marks these **Not reported**, not zero. The [demo](/app/?demo=1) uses sample data.
 - The tracker has Windows/macOS/Linux backends, but backend presence and build success do not prove real-device coverage. The browser extension is not published.
 - A new recorded-evidence submission policy, opt-in richer browser telemetry, an independent-review range ledger, and recording itself are separate milestones. V10 alone does not supply those.

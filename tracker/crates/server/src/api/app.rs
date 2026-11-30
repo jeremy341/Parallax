@@ -379,7 +379,7 @@ fn named_from_map(m: BTreeMap<String, f64>) -> Vec<NamedTotal> {
     named(m.into_iter().collect())
 }
 
-pub(super) fn signed(s: Option<Session>) -> Res<Session> {
+pub(crate) fn signed(s: Option<Session>) -> Res<Session> {
     s.ok_or_else(|| err(StatusCode::UNAUTHORIZED, "sign in first"))
 }
 
@@ -399,7 +399,7 @@ fn avatar_svg(username: &str) -> String {
 }
 
 /// Every response, including errors, is JSON that is never cached.
-pub(super) fn reply<T: Serialize>(r: Res<T>) -> Response {
+pub(crate) fn reply<T: Serialize>(r: Res<T>) -> Response {
     let mut res = match r {
         Ok(body) => Json(body).into_response(),
         Err(e) => (e.status, Json(e.body)).into_response(),

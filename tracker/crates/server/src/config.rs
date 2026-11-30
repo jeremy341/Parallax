@@ -21,8 +21,6 @@ pub struct Config {
     pub client_secret: String,
     pub trusted_proxies: Vec<Cidr>,
     pub downloads: Option<std::path::PathBuf>,
-    pub chrome_extension_url: Option<String>,
-    pub firefox_extension_url: Option<String>,
     /// Never logged or rendered.
     pub github_token: Option<String>,
     pub github_api: String,
@@ -103,8 +101,6 @@ impl Config {
         if downloads.as_ref().is_some_and(|d| !d.is_absolute()) {
             bail!("PARALLAX_DOWNLOADS must be an absolute path");
         }
-        let chrome_extension_url = store_url(var("PARALLAX_CHROME_EXTENSION_URL"), "PARALLAX_CHROME_EXTENSION_URL")?;
-        let firefox_extension_url = store_url(var("PARALLAX_FIREFOX_EXTENSION_URL"), "PARALLAX_FIREFOX_EXTENSION_URL")?;
         let github_token = var("PARALLAX_GITHUB_TOKEN");
         if github_token.as_ref().is_some_and(|t| !t.bytes().all(|b| b.is_ascii_graphic())) {
             bail!("PARALLAX_GITHUB_TOKEN must be a single token with no spaces or control characters");
@@ -144,8 +140,6 @@ impl Config {
             client_secret,
             trusted_proxies,
             downloads,
-            chrome_extension_url,
-            firefox_extension_url,
             github_token,
             github_api,
             self_delete,
@@ -172,15 +166,6 @@ impl Config {
     pub fn host(&self) -> &str {
         self.public_url.split_once("://").map_or(self.public_url.as_str(), |(_, h)| h)
     }
-}
-
-fn store_url(value: Option<String>, name: &str) -> Result<Option<String>> {
-    let Some(v) = value else { return Ok(None) };
-    let u = Url::parse(&v).with_context(|| format!("{name} must be an https URL"))?;
-    if u.scheme() != "https" || u.host_str().is_none() || !u.username().is_empty() || u.password().is_some() {
-        bail!("{name} must be an https URL without credentials");
-    }
-    Ok(Some(u.to_string()))
 }
 
 fn origin(s: &str) -> Result<String> {
@@ -310,19 +295,6 @@ mod tests {
         assert_eq!(c.issuer, "https://auth.hackclub.com");
         assert!(cfg(&[db, ("PARALLAX_DEV_LOGIN", "1"), ("PARALLAX_AUTH", "mock")]).is_err());
         assert!(cfg(&[db, ("PARALLAX_AUTH", "mock"), ("PUBLIC_URL", "https://k.example.com/app")]).is_err());
-    }
-
-    #[test]
-    fn extension_urls_are_optional_and_https() {
-        let db = ("DATABASE_URL", "postgres://x@localhost/x");
-        let mock = ("PARALLAX_AUTH", "mock");
-        let c = cfg(&[db, mock]).unwrap();
-        assert!(c.chrome_extension_url.is_none() && c.firefox_extension_url.is_none());
-        let c = cfg(&[db, mock, ("PARALLAX_CHROME_EXTENSION_URL", "https://chromewebstore.google.com/detail/parallax/abc")]).unwrap();
-        assert_eq!(c.chrome_extension_url.as_deref(), Some("https://chromewebstore.google.com/detail/parallax/abc"));
-        assert!(cfg(&[db, mock, ("PARALLAX_FIREFOX_EXTENSION_URL", "http://addons.mozilla.org/x")]).is_err());
-        assert!(cfg(&[db, mock, ("PARALLAX_FIREFOX_EXTENSION_URL", "javascript:alert(1)")]).is_err());
-        assert!(cfg(&[db, mock, ("PARALLAX_CHROME_EXTENSION_URL", "https://user:pw@example.com/")]).is_err());
     }
 
     #[test]

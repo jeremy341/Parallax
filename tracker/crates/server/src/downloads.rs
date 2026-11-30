@@ -61,7 +61,8 @@ fn latest_file(root: &FsPath, file: &str) -> Option<PathBuf> {
     Some(root.join(latest_version(root)?).join(file))
 }
 
-pub(crate) struct InstallRelease {
+#[derive(serde::Serialize)]
+struct InstallRelease {
     pub version: String,
     pub windows: bool,
     pub macos: bool,
@@ -103,13 +104,17 @@ fn install_release(root: &FsPath, keys: &[VerifyingKey]) -> Option<InstallReleas
     (ready.windows || ready.macos || ready.linux).then_some(ready)
 }
 
-pub(crate) async fn available_installers(app: &St) -> Option<InstallRelease> {
+async fn available_installers(app: &St) -> Option<InstallRelease> {
     let dir = app.config.downloads.clone()?;
     let keys = trusted_keys();
     if keys.is_empty() {
         return None;
     }
     tokio::task::spawn_blocking(move || install_release(&dir, &keys)).await.ok().flatten()
+}
+
+pub async fn install_status(State(app): State<St>) -> impl IntoResponse {
+    ([(header::CACHE_CONTROL, "no-store")], axum::Json(available_installers(&app).await))
 }
 
 fn not_found() -> AppError {

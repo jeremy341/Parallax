@@ -8,8 +8,9 @@ import ProfilePage from "./ProfilePage";
 import SettingsPage from "./SettingsPage";
 import StaffPage from "./StaffPage";
 import ReviewPage from "./ReviewPage";
+import LeaderboardPage from "./LeaderboardPage";
 
-type AppRoute = "dashboard" | "computers" | "project" | "profile" | "settings" | "review" | "admin";
+type AppRoute = "dashboard" | "computers" | "project" | "profile" | "settings" | "review" | "admin" | "leaderboard";
 
 const initialPaths: Record<AppRoute, string> = {
   dashboard: "/app/",
@@ -19,10 +20,12 @@ const initialPaths: Record<AppRoute, string> = {
   settings: "/app/settings/",
   review: "/app/review/",
   admin: "/app/admin/",
+  leaderboard: "/app/leaderboard/",
 };
 
 function routeFor(location: string): AppRoute {
   const path = location.split(/[?#]/, 1)[0];
+  if (path === "/app/leaderboard/" || path === "/app/leaderboard") return "leaderboard";
   if (path.startsWith("/app/computers")) return "computers";
   if (path.startsWith("/app/project")) return "project";
   if (path === "/app/profile/" || path === "/app/profile") return "profile";
@@ -36,6 +39,7 @@ export default function AppPage({ initialPage }: { initialPage: AppRoute }) {
   const location = useLocation(initialPaths[initialPage]);
   let page;
   switch (routeFor(location)) {
+    case "leaderboard": page = <LeaderboardPage />; break;
     case "computers": page = <ComputersPage />; break;
     case "project": page = <ProjectPage />; break;
     case "profile": page = <ProfilePage />; break;
