@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    {% block theme_color %}<meta name="theme-color" content="#3a33a3">{% endblock %}
+    {% block theme_color %}<meta name="theme-color" content="#09090b">{% endblock %}
     <title>{{ base.title }}</title>
     {% block meta %}{% endblock %}
     {% if !base.description.is_empty() %}
@@ -20,44 +20,26 @@
     <link rel="stylesheet" href="{{ base.fonts_css }}">
     <link rel="stylesheet" href="{{ base.parallax_css }}">
     {% block extra_css %}{% endblock %}
+    <link rel="stylesheet" href="{{ base.shell_css }}">
     <link rel="icon" type="image/svg+xml" href="/parallax-icon.svg">
   </head>
   <body{% block body_class %}{% endblock %}>
-    {% include "banner.html" %}
+    <a class="site-skip" href="#main-content">Skip to content</a>
     {% block sidebar %}{% endblock %}
-    <header class="top">
-      <div class="wrap">
-        {% block top_navigation %}
-        <nav class="nav" aria-label="Main">
-          <a class="brand" href="/"><img src="/parallax-icon.svg" alt="" width="28" height="28">parallax</a>
-          <div class="links">
-            {% block nav %}
-              {% if let Some(u) = base.user %}
-                <a href="/me">Dashboard</a><a href="/leaderboards">Leaderboards</a>
-                {%- if u.is_public %}<a href="/@{{ u.username }}">Profile</a>{% endif -%}
-                <a href="/settings">Settings</a>
-                {%- if u.is_staff() %}<a href="/review">Review</a>{% endif %}
-                {%- if u.role == "admin" %}<a href="/admin">Admin</a>{% endif %}
-                <form method="post" action="/auth/logout">
-                  <input type="hidden" name="csrf" value="{{ base.csrf }}">
-                  <button class="btn light px">Sign out</button>
-                </form>
-              {% else %}
-                <a href="/leaderboards">Leaderboards</a><a class="btn light px" href="/auth/login">Sign in</a>
-              {% endif %}
-            {% endblock %}
-          </div>
-        </nav>
-        {% endblock %}
-        {% block head %}{% endblock %}
-      </div>
-    </header>
-    {% block decoration %}<canvas class="drip" aria-hidden="true"></canvas>{% endblock %}
-    <main id="main-content" class="wrap" tabindex="-1">
-      {% block body %}{% endblock %}
-    </main>
-    <footer class="wrap foot"><span>Parallax: one thing, seen from two angles</span><span>AGPL-3.0 · Made for Hack Club</span></footer>
-    {% block decoration_script %}<script src="{{ base.drip_js }}" nonce="{{ base.nonce }}"></script>{% endblock %}
+    <aside class="shell-sidebar" aria-label="Parallax navigation">
+      {% block top_navigation %}
+        <a class="shell-brand" href="/"><img src="/parallax-icon.svg" alt="" width="32" height="32"><span>Parallax<small>See your work clearly</small></span></a>
+        {% block nav %}{% endblock %}
+      {% endblock %}
+    </aside>
+    <div class="shell-content">
+      {% include "banner.html" %}
+      <header class="top"><div class="wrap">{% block head %}{% endblock %}</div></header>
+      {% block decoration %}{% endblock %}
+      <main id="main-content" class="wrap" tabindex="-1">{% block body %}{% endblock %}</main>
+      <footer class="wrap foot"><span>Parallax: one thing, seen from two angles</span><span>AGPL-3.0 · Made for Hack Club</span></footer>
+    </div>
+    {% block decoration_script %}{% endblock %}
     {% block scripts %}{% endblock %}
   </body>
 </html>
