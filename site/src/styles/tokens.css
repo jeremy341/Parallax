@@ -1,0 +1,20 @@
+/* Shared Parallax palette, type, and surface radii for the app and docs. */
+:root {
+  --black: #09090b;
+  --coal: #18181e;
+  --card: #212129;
+  --card-2: #2a2a34;
+  --line: rgba(255, 255, 255, .09);
+  --line-2: rgba(255, 255, 255, .18);
+  --ink: #f4f4f5;
+  --dim: #b0b0ba;
+  --subtle: #96969f;
+  --cyan: #3ecbf5;
+  --magenta: #ff4f9f;
+  --counted: #ffc857;
+  --sans: "Plus Jakarta Sans Variable", system-ui, sans-serif;
+  --mono: "Geist Mono", ui-monospace, Consolas, monospace;
+  --radius-control: 10px;
+  --radius-card: 14px;
+  --radius-widget: 22px;
+}
