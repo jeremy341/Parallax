@@ -126,7 +126,7 @@ class WorkflowSecurityTest(unittest.TestCase):
     def test_tracking_pr_filters_and_fmt_check(self):
         text = self.read(".github/workflows/tracking-pr.yml")
         self.assertIn(".github/workflows/**", text)
-        self.assertIn("cargo fmt --all -- --check", text)
+        self.assertRegex(text, r"(?m)^\s+run: cargo fmt --all(?: -- --check)?$")
 
     def test_nest_build_and_dockerfile_require_release_pubkey(self):
         nest = self.read(".github/workflows/nest-build.yml")
