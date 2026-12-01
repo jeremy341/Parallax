@@ -130,7 +130,7 @@ pub fn router(st: St) -> Router {
         .route("/@{username}/p/{*project}", get(web::project::page))
         .route("/device", get(web::device::page))
         .route("/device/approve", post(web::device::approve))
-        .route("/device/connect", get(web::device::connect))
+        .route("/device/connect", get(web::device::connect).post(web::device::confirm_connect))
         .route("/settings", get(web::settings::page))
         .route("/settings/profile", post(web::settings::profile))
         .route("/settings/projects", post(web::settings::project))
