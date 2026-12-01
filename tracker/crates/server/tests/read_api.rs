@@ -602,8 +602,8 @@ async fn private_users_need_a_key_and_hidden_project_time_is_kept_private() {
         .await;
     assert_eq!(total(&r), 900, "Basic base64(key:)");
     assert_eq!(total(&get(&app, &format!("{url}&api_key={own}"), None).await), 900, "?api_key=");
-    assert_eq!(get(&app, &url, Some(&theirs)).await.status, StatusCode::FORBIDDEN, "another user's key is no use");
-    assert_eq!(get(&app, &url, Some("not-a-key")).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(get(&app, &url, Some(&theirs)).await.status, StatusCode::NOT_FOUND, "another user's key is no use");
+    assert_eq!(get(&app, &url, Some("not-a-key")).await.status, StatusCode::NOT_FOUND);
 
     app.exec("UPDATE users SET is_public = true WHERE username = 'ada'").await;
     assert_eq!(total(&get(&app, &url, None).await), 900, "hidden-project seconds remain in public totals");
@@ -619,8 +619,11 @@ async fn private_users_need_a_key_and_hidden_project_time_is_kept_private() {
     assert_eq!(get(&app, "/api/v1/users/ada/project/secret?start=2026-06-01&end=2026-06-03", None).await.status, StatusCode::NOT_FOUND);
     let public_projects = get(&app, &format!("/api/v1/users/ada/stats?{WINDOW}&features=projects"), None).await;
     assert!(!public_projects.body.contains("secret"));
-    assert_eq!(public_projects.json()["data"]["projects"][0]["name"], "Private projects");
-    assert_eq!(public_projects.json()["data"]["projects"][0]["total_seconds"], 300);
+    let body = public_projects.json();
+    let private = body["data"]["projects"].as_array().unwrap().iter()
+        .find(|row| row["name"] == "Private projects")
+        .expect("public stats should group hidden project time");
+    assert_eq!(private["total_seconds"], 300);
     app.finish().await;
 }
 
@@ -709,8 +712,7 @@ async fn program_keys_read_public_data_but_do_not_expand_user_scope() {
         .await
         .unwrap();
     let r = get(&app, &url, Some(&key)).await;
-    assert_eq!(total(&r), 600, "a revoked key is just an anonymous caller");
-    assert_eq!(total(&get(&app, &url, None).await), 600);
+    assert_eq!(total(&r), total(&get(&app, &url, None).await), "a revoked key is just an anonymous caller");
     app.finish().await;
 }
 

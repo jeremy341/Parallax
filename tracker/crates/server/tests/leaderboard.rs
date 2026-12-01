@@ -123,8 +123,8 @@ async fn making_a_profile_private_removes_it_from_the_cached_dashboard_board() {
 async fn changing_trust_invalidates_the_cached_dashboard_board() {
     let app = TestApp::new().await;
     let mut admin = app.browser();
-    admin.sign_in("Admin Person", "admin@example.test").await;
-    accounts::grant(&app.st.pool, None, "admin", "admin", "test").await.unwrap();
+    admin.sign_in("Robin Person", "robin@example.test").await;
+    accounts::grant(&app.st.pool, None, "robin", "admin", "test").await.unwrap();
     let ada = user(&app, "ada", true, "unscored", "UTC").await;
     day(&app, ada, 0, "editing", 900.0).await;
     let before = admin.get("/api/app/leaderboard").await;
