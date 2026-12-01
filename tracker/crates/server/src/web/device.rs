@@ -1,6 +1,6 @@
 use askama::Template;
 use axum::extract::{Query, State};
-use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::http::{header, HeaderValue};
 use axum::response::Response;
 use axum::Form;
 use parallax_core::pkce;
@@ -8,7 +8,7 @@ use serde::Deserialize;
 
 use super::{render, Base, Ctx, Message};
 use crate::auth::SignedIn;
-use crate::util::{err, hash, random_token, Res};
+use crate::util::{hash, random_token, Res};
 use crate::St;
 
 const GRANT_SECS: f64 = 120.0;
@@ -107,37 +107,73 @@ fn is_state(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
 }
 
-fn is_same_origin_fetch(headers: &HeaderMap) -> bool {
-    headers
-        .get("sec-fetch-site")
-        .is_some_and(|value| value == "same-origin")
+#[derive(Template)]
+#[template(path = "device_connect.html")]
+struct ConfirmConnect {
+    base: Base,
+    csrf: String,
+    port: u16,
+    state: String,
+    challenge: String,
 }
 
-/// Signs in the computer whose `parallax login` opened this page. The code goes back to that program on 127.0.0.1, and only
-/// it can trade the code for a device token, since only it holds the verifier behind the challenge. So there is nothing
-/// to compare or click: a link someone else made can only ever hand a code to a program on your own computer.
+#[derive(Deserialize)]
+pub struct ConnectForm {
+    #[serde(flatten)]
+    target: ConnectQ,
+    csrf: String,
+}
+
+impl ConnectQ {
+    fn validated(self) -> Option<(u16, String, String)> {
+        let port = self.port?.parse::<u16>().ok().filter(|p| *p >= 1024)?;
+        let state = self.state.filter(|s| is_state(s))?;
+        let challenge = self.challenge.filter(|c| pkce::is_challenge(c))?;
+        Some((port, state, challenge))
+    }
+}
+
+fn invalid_connect(st: &St, ctx: &Ctx) -> Res<Response> {
+    render(&Message {
+        base: Base::new(st, ctx, "Connect a computer · Parallax"),
+        heading: "That link doesn't work".into(),
+        text: "Run parallax login in a terminal to connect this computer.".into(),
+    })
+}
+
+/// The CLI opens this landing page directly. It does not create any grants.
 pub async fn connect(
     State(st): State<St>,
     ctx: Ctx,
     SignedIn(s): SignedIn,
-    headers: HeaderMap,
     Query(q): Query<ConnectQ>,
 ) -> Res<Response> {
-    if !is_same_origin_fetch(&headers) {
-        return Err(err(StatusCode::FORBIDDEN, "cross-origin device connect"));
-    }
-    let port = q
-        .port
-        .and_then(|p| p.parse::<u16>().ok())
-        .filter(|p| *p >= 1024);
-    let state = q.state.filter(|s| is_state(s));
-    let challenge = q.challenge.filter(|c| pkce::is_challenge(c));
-    let (Some(port), Some(state), Some(challenge)) = (port, state, challenge) else {
-        return render(&Message {
-            base: Base::new(&st, &ctx, "Connect a computer · Parallax"),
-            heading: "That link doesn't work".into(),
-            text: "Run parallax login in a terminal to connect this computer.".into(),
-        });
+    let Some((port, state, challenge)) = q.validated() else {
+        return invalid_connect(&st, &ctx);
+    };
+    let mut res = render(&ConfirmConnect {
+        base: Base::new(&st, &ctx, "Connect a computer · Parallax"),
+        csrf: s.csrf(),
+        port,
+        state,
+        challenge,
+    })?;
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(res)
+}
+
+/// Only an explicit same-origin form with the user's session CSRF proof may
+/// create a short-lived PKCE grant for the desktop login.
+pub async fn confirm_connect(
+    State(st): State<St>,
+    ctx: Ctx,
+    SignedIn(s): SignedIn,
+    Form(form): Form<ConnectForm>,
+) -> Res<Response> {
+    s.check_csrf(&form.csrf)?;
+    let Some((port, state, challenge)) = form.target.validated() else {
+        return invalid_connect(&st, &ctx);
     };
     let code = random_token("kg_")?;
     st.pool
@@ -158,23 +194,4 @@ pub async fn connect(
     res.headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     Ok(res)
-}
-
-#[cfg(test)]
-mod tests {
-    use axum::http::{HeaderMap, HeaderValue};
-
-    use super::is_same_origin_fetch;
-
-    #[test]
-    fn device_connect_requires_same_origin_fetch_metadata() {
-        let mut headers = HeaderMap::new();
-        assert!(!is_same_origin_fetch(&headers));
-        headers.insert("sec-fetch-site", HeaderValue::from_static("cross-site"));
-        assert!(!is_same_origin_fetch(&headers));
-        headers.insert("sec-fetch-site", HeaderValue::from_static("same-site"));
-        assert!(!is_same_origin_fetch(&headers));
-        headers.insert("sec-fetch-site", HeaderValue::from_static("same-origin"));
-        assert!(is_same_origin_fetch(&headers));
-    }
 }
