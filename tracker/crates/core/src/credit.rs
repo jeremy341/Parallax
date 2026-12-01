@@ -371,7 +371,14 @@ fn sort_v10_events<'a>(events: &[&'a Event]) -> Vec<&'a Event> {
             Kind::Pause { .. } | Kind::Resume {} => 4,
             _ => 5,
         };
-        let key = format!("{:?}\0{}", event.kind, event.project.as_deref().unwrap_or(""));
+        // Events are in journal order, including for server replays. Preserve
+        // that order for simultaneous focus changes: incremental replay seeds
+        // its context with the last focus by sequence, not by class or project.
+        let key = if matches!(event.kind, Kind::Focus { .. }) {
+            String::new()
+        } else {
+            format!("{:?}\0{}", event.kind, event.project.as_deref().unwrap_or(""))
+        };
         (event, priority, key)
     }).collect();
     ordered.sort_by(|a, b| a.0.ts.total_cmp(&b.0.ts).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
