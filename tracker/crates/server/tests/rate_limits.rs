@@ -17,7 +17,7 @@ fn exhaust(app: &TestApp, bucket: Bucket, key: &str) {
 #[tokio::test]
 async fn web_api_and_public_routers_reject_before_handler_work() {
     let app = TestApp::new().await;
-    let ip = "10.0.0.1";
+    let ip = "127.0.0.1"; // The peer supplied by the test router.
 
     exhaust(&app, Bucket::Web, ip);
     let web = app.browser().get("/settings").await;

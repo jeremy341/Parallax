@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use common::{upload, user_id, Chain, TestApp};
 use parallax_core::{
     credit::Rule,
-    event::{Event, Kind},
+    event::{Class, Event, Kind},
 };
 use parallax_server::{
     credit::{rebuild_all, rebuild_stale, rebuild_user},
@@ -114,9 +114,11 @@ async fn an_upgrade_keeps_historical_credit_and_counts_only_the_new_part_of_a_cr
         .await
         .json();
     assert_eq!(replay["counted_s"], 120.0);
-    assert_eq!(replay["current_s"], 250.0);
-    let previous = cutover.floor() - 30.0;
-    heartbeat(&mut chain, previous);
+    assert_eq!(replay["current_s"], 120.0, "queued heartbeats alone do not add current credit");
+    // Open a measured editor window that straddles the cutover. The focus
+    // change alone credits nothing; the later presence sample adds its new side.
+    let new = cutover.ceil() + 20.0;
+    chain.push(new - 60.0, Some("ada/site"), Kind::Focus { class: Class::Editor, app: None });
     assert_eq!(
         upload(&app, &token, chain.take()).await.status,
         StatusCode::OK
@@ -126,8 +128,7 @@ async fn an_upgrade_keeps_historical_credit_and_counts_only_the_new_part_of_a_cr
         120.0
     );
 
-    let new = cutover.ceil() + 20.0;
-    heartbeat(&mut chain, new);
+    chain.push(new, None, Kind::Present { input: Some("fffffffffffffff".into()) });
     assert_eq!(
         upload(&app, &token, chain.take()).await.status,
         StatusCode::OK
