@@ -1,0 +1,11 @@
+[Unit]
+Description=Check for a new stable Parallax desktop release
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=5min
+RandomizedDelaySec=30s
+Unit=parallax-release.service
+
+[Install]
+WantedBy=timers.target
