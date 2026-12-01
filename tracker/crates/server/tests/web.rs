@@ -189,7 +189,6 @@ async fn the_dashboard_walks_a_new_user_through_setup() {
     b.sign_in("Ada Lovelace", "ada@example.com").await;
     let page = b.get("/me").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
-    assert!(page.body.contains("<div class=\"big\">28m</div>"), "public profile total includes hidden project time");
     assert_eq!(page.headers[header::CACHE_CONTROL], "no-store");
     for text in [
         "Set up your first computer",
@@ -367,6 +366,7 @@ async fn profiles_show_only_what_the_owner_allows() {
         assert!(page.body.contains(text), "missing {text:?}");
     }
     assert!(!page.body.contains("ada/secret"));
+    assert!(page.body.contains("<div class=\"big\">28m</div>"), "public profile total includes hidden project time");
     assert!(!page.body.contains("Your agents ran") && !page.body.contains("Agents ran"));
     assert!(page
         .body
