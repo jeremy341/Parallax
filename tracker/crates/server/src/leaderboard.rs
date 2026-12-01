@@ -44,7 +44,7 @@ pub async fn top(c: &impl GenericClient, period: Period, limit: i64) -> Result<V
             "SELECT u.id, u.username, u.display_name, u.avatar_url, sum(d.seconds) AS secs
              FROM user_days d JOIN users u ON u.id = d.user_id
              WHERE u.is_public AND u.trust <> 'banned' AND d.class <> 'agent'
-               AND d.day > $3 - $1::int AND d.day <= $3
+               AND d.day > $3::date - $1::int AND d.day <= $3::date
              GROUP BY u.id HAVING sum(d.seconds) >= 60
              ORDER BY secs DESC, u.id LIMIT $2",
             &[&period.days(), &limit, &today],
