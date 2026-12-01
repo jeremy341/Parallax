@@ -22,10 +22,18 @@ impl Rotating {
     }
 
     fn start(path: &Path, max: u64) -> std::io::Result<(File, u64)> {
-        if fs::metadata(path).map_or(false, |m| m.len() > max) {
+        if fs::metadata(path).is_ok_and(|m| m.len() > max) {
             let _ = fs::rename(path, path.with_extension("log.1"));
         }
-        let file = OpenOptions::new().create(true).append(true).open(path)?;
+        let mut opts = OpenOptions::new();
+        opts.create(true).append(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let file = opts.open(path)?;
+        parallax_core::account::enforce_owner_only(path)?;
         let size = file.metadata()?.len();
         Ok((file, size))
     }

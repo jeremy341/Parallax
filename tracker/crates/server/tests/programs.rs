@@ -43,13 +43,19 @@ async fn programs_and_keys_are_managed_and_audited() {
     assert!(programs::key_by_token(&app.st, &b).await.unwrap().is_some(), "other keys keep working");
     assert!(programs::revoke(pool, None, &pa, "test").await.is_err(), "already revoked");
 
+    let (full_key, full_prefix) = programs::new_key(pool, None, "stardance", None, "test").await.unwrap();
+    let (slug, revoked_prefix) = programs::revoke(pool, None, &full_key, "test").await.unwrap();
+    assert_eq!((slug.as_str(), revoked_prefix.as_str()), ("stardance", full_prefix.as_str()));
+    assert!(programs::key_by_token(&app.st, &full_key).await.unwrap().is_none(), "a copied full key revokes the exact token");
+
     let list = programs::list(pool).await.unwrap();
     assert_eq!(list.len(), 1);
     assert_eq!((list[0].slug.as_str(), list[0].name.as_str()), ("stardance", "Stardance"));
-    assert_eq!(list[0].keys.len(), 2);
+    assert_eq!(list[0].keys.len(), 3);
     assert_eq!((list[0].keys[0].name.as_deref(), list[0].keys[0].revoked_at.is_some()), (Some("site"), true));
     assert_eq!((list[0].keys[1].name.clone(), list[0].keys[1].revoked_at.is_some(), list[0].keys[1].last_used_at.is_some()), (None, false, true));
+    assert_eq!(list[0].keys[2].revoked_at.is_some(), true);
 
-    assert_eq!(actions(&app).await, ["program.create", "program.key_create", "program.key_create", "program.key_revoke"]);
+    assert_eq!(actions(&app).await, ["program.create", "program.key_create", "program.key_create", "program.key_revoke", "program.key_create", "program.key_revoke"]);
     app.finish().await;
 }

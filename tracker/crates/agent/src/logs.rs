@@ -27,11 +27,8 @@ const MAX_CACHED: usize = 1024;
 
 pub(crate) type Lookups = HashMap<PathBuf, (Instant, Option<Project>)>;
 
-fn save(path: &PathBuf, text: &str) {
-    let tmp = path.with_extension("json.tmp");
-    if fs::write(&tmp, text).is_ok() {
-        let _ = fs::rename(&tmp, path);
-    }
+fn save(path: &Path, text: &str) {
+    let _ = parallax_core::account::atomic_write_private(path, text.as_bytes());
 }
 
 pub(crate) fn cached_project(cache: &mut Lookups, cwd: &PathBuf) -> Option<Project> {

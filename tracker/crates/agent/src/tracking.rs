@@ -91,18 +91,24 @@ mod tests {
         let path = std::env::temp_dir().join(format!("parallax-tracking-disk-{}", std::process::id()));
         std::fs::create_dir_all(&path).unwrap();
         let t = Tracking::open(path.clone());
-        let blocked = path.join("tracking.tmp");
-        std::fs::create_dir(&blocked).unwrap();
+        // Block replacement of the actual destination, independent of how the
+        // atomic writer chooses its temporary filename.
+        let saved = path.join("tracking.json");
+        std::fs::create_dir(&saved).unwrap();
         assert!(t.set(false, 100.0).is_err());
         assert!(t.active());
+        std::fs::remove_dir(&saved).unwrap();
         assert!(Tracking::open(path.clone()).active());
-        std::fs::remove_dir(&blocked).unwrap();
         t.set(false, 100.0).unwrap();
-        std::fs::create_dir(&blocked).unwrap();
+
+        let backup = path.join("saved-tracking.json");
+        std::fs::rename(&saved, &backup).unwrap();
+        std::fs::create_dir(&saved).unwrap();
         assert!(t.set(true, 200.0).is_err());
         assert!(!t.active());
+        std::fs::remove_dir(&saved).unwrap();
+        std::fs::rename(&backup, &saved).unwrap();
         assert!(!Tracking::open(path.clone()).active());
-        std::fs::remove_dir(&blocked).unwrap();
         t.set(true, 300.0).unwrap();
         assert!(t.active());
         assert!(!t.allows(250.0));

@@ -121,6 +121,11 @@ async fn project_pages_follow_the_profile_and_the_hidden_flag() {
     for path in ["/@ada/p/nope/nothing", "/@nobody/p/ada/site", "/@ada/p/Other"] {
         assert_eq!(visitor.get(path).await.status, StatusCode::NOT_FOUND, "{path}");
     }
+    app.exec("UPDATE users SET trust = 'banned'").await;
+    for path in ["/@ada", "/@ada/p/ada/site"] {
+        assert_eq!(visitor.get(path).await.status, StatusCode::NOT_FOUND, "public banned profile route {path}");
+        assert_eq!(ada.get(path).await.status, StatusCode::NOT_FOUND, "signed-in banned profile route {path}");
+    }
     app.finish().await;
 }
 

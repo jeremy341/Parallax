@@ -110,11 +110,15 @@ fn spool(line: &str) {
     }
 }
 
+fn posix_shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
 pub fn print_snippet() {
     let exe = std::env::current_exe()
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| "parallax".to_string());
-    let exe = if exe.contains(char::is_whitespace) { format!("'{exe}'") } else { exe };
+    let exe = posix_shell_quote(&exe);
     let entry = |matcher: Option<&str>| {
         let mut e = serde_json::json!({
             "hooks": [{"type": "command", "command": format!("{exe} hook"), "timeout": 5}]
