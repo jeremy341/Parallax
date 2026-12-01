@@ -20,12 +20,16 @@ pub fn default_dir() -> PathBuf {
     paths::data_dir().join("amp")
 }
 
+const PLUGIN_MARKER: &str = "// parallax-owned-plugin";
+
 fn config_dir() -> Option<PathBuf> {
-    std::env::var_os("XDG_CONFIG_HOME")
+    let home = dirs::home_dir();
+    let cfg = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .or_else(|| dirs::home_dir().map(|h| h.join(".config")))
-        .map(|c| c.join("amp"))
+        .filter(|p| home.as_ref().is_some_and(|h| p.starts_with(h)))
+        .or_else(|| home.map(|h| h.join(".config")));
+    cfg.map(|c| c.join("amp"))
 }
 
 // The installed `parallax` next to this program, which is what the plugin runs. None for a build run from anywhere else.
@@ -38,7 +42,7 @@ pub fn installed_cli() -> Option<PathBuf> {
 
 fn plugin_text(cli: &Path) -> String {
     let quoted = serde_json::to_string(&cli.to_string_lossy()).unwrap_or_default();
-    PLUGIN.replace("'__PARALLAX__'", &quoted)
+    format!("{PLUGIN_MARKER}\n{}", PLUGIN.replace("'__PARALLAX__'", &quoted))
 }
 
 // Only where Amp has been run, and a running Amp loads it the next time it starts.
@@ -48,8 +52,10 @@ fn add_plugin(config: &Path, cli: &Path) {
     }
     let path = config.join("plugins").join(PLUGIN_FILE);
     let text = plugin_text(cli);
-    if fs::read_to_string(&path).is_ok_and(|old| old == text) {
-        return;
+    match fs::read_to_string(&path) {
+        Ok(old) if old == text => return,
+        Ok(old) if old.lines().next() != Some(PLUGIN_MARKER) => return,
+        Ok(_) | Err(_) => {}
     }
     if fs::create_dir_all(config.join("plugins")).is_ok() {
         let _ = fs::write(path, text);
@@ -58,7 +64,11 @@ fn add_plugin(config: &Path, cli: &Path) {
 
 pub fn remove_plugin() {
     if let Some(config) = config_dir() {
-        let _ = fs::remove_file(config.join("plugins").join(PLUGIN_FILE));
+        let path = config.join("plugins").join(PLUGIN_FILE);
+        let Ok(old) = fs::read_to_string(&path) else { return };
+        if old.lines().next() == Some(PLUGIN_MARKER) {
+            let _ = fs::remove_file(path);
+        }
     }
 }
 

@@ -311,11 +311,91 @@ fn code(cli: &Path, args: &[&str], wait: Duration) -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+fn allowed_cli_names() -> &'static [&'static str] {
+    &["code", "cursor", "windsurf", "antigravity", "codium", "trae", "idea", "pycharm", "webstorm", "goland", "rustrover", "rubymine", "phpstorm", "clion", "datagrip", "rider"]
+}
+
+fn allowed_cli_name(path: &Path) -> bool {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    let base = name.strip_suffix(".cmd").or_else(|| name.strip_suffix(".exe")).or_else(|| name.strip_suffix(".bat")).unwrap_or(name);
+    allowed_cli_names().iter().any(|n| n.eq_ignore_ascii_case(base))
+}
+
+fn jetbrains_plugin_roots(home: &Path) -> Vec<PathBuf> {
+    let (config, plugins) = jetbrains_layout(home);
+    let mut roots = vec![config];
+    if cfg!(target_os = "linux") {
+        roots.push(home.join(".local/share/JetBrains"));
+    }
+    let _ = plugins;
+    roots
+}
+
+fn under_expected_jetbrains_root(path: &Path, home: &Path) -> bool {
+    let canon = fs::canonicalize(path).ok();
+    let Some(canon) = canon else { return false };
+    for root in jetbrains_plugin_roots(home) {
+        let Ok(root) = fs::canonicalize(root) else { continue };
+        if canon.starts_with(&root) {
+            let rel = match canon.strip_prefix(&root) {
+                Ok(r) => r,
+                Err(_) => continue,
+            };
+            let mut parts = rel.components();
+            let Some(version) = parts.next() else { continue };
+            let Some(next) = parts.next() else { continue };
+            let version = version.as_os_str().to_string_lossy();
+            let next = next.as_os_str().to_string_lossy();
+            let known_version = JETBRAINS.iter().any(|ide| {
+                ide.codes.iter().any(|c| version.strip_prefix(c).is_some_and(|v| v.starts_with(|ch: char| ch.is_ascii_digit())))
+            });
+            let plugin_dir = if cfg!(target_os = "linux") { true } else { next.eq_ignore_ascii_case("plugins") };
+            if known_version && plugin_dir {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn sanitize_added(mut a: Added) -> Option<Added> {
+    let home = dirs::home_dir()?;
+    match &mut a {
+        Added::Extension { cli, id, .. } => {
+            if id != EXTENSION {
+                return None;
+            }
+            if !allowed_cli_name(cli) {
+                return None;
+            }
+            let canon = fs::canonicalize(&*cli).ok()?;
+            if !allowed_cli_name(&canon) {
+                return None;
+            }
+            *cli = canon;
+        }
+        Added::Folder { path, .. } => {
+            let canon = fs::canonicalize(&*path).ok()?;
+            if !under_expected_jetbrains_root(&canon, &home) {
+                return None;
+            }
+            let name = canon.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_lowercase();
+            if !name.contains("wakatime") {
+                return None;
+            }
+            *path = canon;
+        }
+    }
+    Some(a)
+}
+
 fn load(data: &Path) -> Vec<Added> {
-    fs::read_to_string(data.join(ADDED)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    let all: Vec<Added> = fs::read_to_string(data.join(ADDED)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    all.into_iter().filter_map(sanitize_added).collect()
 }
 
 fn record(data: &Path, added: Added) -> Result<()> {
+    let Some(added) = sanitize_added(added) else { anyhow::bail!("refusing to record an untrusted editor plugin path") };
     let mut all = load(data);
     if !all.contains(&added) {
         all.push(added);
@@ -330,6 +410,8 @@ fn record(data: &Path, added: Added) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[allow(dead_code)]
+    static ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     struct Temp(PathBuf);
 
@@ -443,7 +525,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn added_plugins_are_recorded_once_and_taken_out_again() {
+        let _lock = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let prev_home = std::env::var_os("HOME");
         let t = Temp::new("added");
+        std::env::set_var("HOME", &t.0);
         let data = t.0.join("data");
         let log = t.0.join("log");
         let cli = t.0.join("code");
@@ -452,13 +537,28 @@ mod tests {
         let a = add_extension("VS Code", &cli).unwrap();
         record(&data, a.clone()).unwrap();
         record(&data, a.clone()).unwrap();
-        let folder = t.0.join("plugins").join("WakaTime");
+        let folder = t.0.join(".local/share/JetBrains/IntelliJIdea2024.1/WakaTime");
         fs::create_dir_all(&folder).unwrap();
         record(&data, Added::Folder { editor: "PyCharm".into(), path: folder.clone() }).unwrap();
-        assert_eq!(load(&data), vec![a, Added::Folder { editor: "PyCharm".into(), path: folder.clone() }]);
+        let loaded = load(&data);
+        assert_eq!(loaded.len(), 2);
 
-        assert!(load(&data).iter().all(take_out));
+        assert!(loaded.iter().all(take_out));
         assert_eq!(fs::read_to_string(&log).unwrap(), format!("--install-extension {EXTENSION}\n--uninstall-extension {EXTENSION}\n"));
         assert!(!folder.exists());
+        match prev_home { Some(v) => std::env::set_var("HOME", v), None => std::env::remove_var("HOME") }
+    }
+
+    #[test]
+    fn untrusted_editor_plugin_records_are_skipped() {
+        let t = Temp::new("untrusted");
+        let data = t.0.join("data");
+        fs::create_dir_all(&data).unwrap();
+        let bad = serde_json::json!([
+            {"kind":"extension","editor":"Evil","cli":"/tmp/evil","id":"hackatime.hackatime-time-tracker"},
+            {"kind":"folder","editor":"Evil","path":"/tmp/not-jetbrains/WakaTime"}
+        ]);
+        fs::write(data.join(ADDED), bad.to_string()).unwrap();
+        assert!(load(&data).is_empty());
     }
 }

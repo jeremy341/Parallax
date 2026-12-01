@@ -597,7 +597,10 @@ mod tests {
         let relay = start(dir.0.clone(), quick(), 100, 1 << 20);
         relay.push(beat(1));
         within(&seen);
-        wakatime::release(&dir.0).unwrap();
+        // Release removes this routing record after restoring the editor configuration.
+        // Exercise the relay's response without changing the environment or real editor config.
+        fs::remove_file(dir.0.join("wakatime.json")).unwrap();
+        assert!(wakatime::upstream(&dir.0).is_none());
         until("the spool is cleared", || waiting(&dir) == 0);
         relay.push(beat(2));
         assert_eq!(waiting(&dir), 0);

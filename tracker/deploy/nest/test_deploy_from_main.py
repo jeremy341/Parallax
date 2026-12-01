@@ -60,12 +60,17 @@ class BundleTest(unittest.TestCase):
             self.assertIn("/actions/runs/12/artifacts?", api.call_args.args[0])
 
     def test_storage_request_has_no_bearer_token(self):
-        with patch.object(deploy, "api", return_value="https://storage.example/artifact") as api:
+        with patch.object(deploy, "api", return_value="https://pipelines.actions.githubusercontent.com/artifact") as api:
             with patch.object(deploy, "fetch", return_value=b"wrong bytes") as fetch:
                 with self.assertRaisesRegex(deploy.DeployError, "digest"):
                     deploy.download({"id": 1, "digest": "sha256:" + "a" * 64}, "private")
                 self.assertTrue(api.call_args.kwargs["redirect"])
                 self.assertIsNone(fetch.call_args.args[0].get_header("Authorization"))
+
+    def test_storage_host_must_be_allowlisted(self):
+        with patch.object(deploy, "api", return_value="https://evil.example/artifact"):
+            with self.assertRaisesRegex(deploy.DeployError, "allowlist"):
+                deploy.download({"id": 1, "digest": "sha256:" + "a" * 64}, "token")
 
     def test_launch_entry_rolls_back_on_failed_health(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -84,3 +89,49 @@ class BundleTest(unittest.TestCase):
                             deploy.promote(staging, candidate)
             self.assertFalse(launcher.is_symlink())
             self.assertEqual(launcher.read_bytes(), b"old")
+
+
+class WorkflowSecurityTest(unittest.TestCase):
+    root = Path(__file__).resolve().parents[3]
+
+    def read(self, rel):
+        return (self.root / rel).read_text(encoding="utf-8")
+
+    def test_release_signing_secret_not_in_version_job(self):
+        text = self.read(".github/workflows/release.yml")
+        version_block = text.split("jobs:")[1].split("\n  linux:")[0]
+        self.assertNotIn("secrets.PARALLAX_SIGNING_KEY", version_block)
+        self.assertNotIn("SIGNING_SECRET", version_block)
+
+    def test_release_publish_verifies_and_no_clobber(self):
+        text = self.read(".github/workflows/release.yml")
+        publish = text.split("\n  publish:")[1]
+        self.assertIn("parallax-release verify", publish)
+        self.assertNotIn("--clobber", publish)
+
+    def test_all_checkouts_persist_credentials_false(self):
+        for rel in [
+            ".github/workflows/release.yml",
+            ".github/workflows/nest-build.yml",
+            ".github/workflows/tracking-pr.yml",
+            "tracker/.github/workflows/ci.yml",
+            "tracker/.github/workflows/macos-check.yml",
+            "tracker/.github/workflows/windows-check.yml",
+        ]:
+            text = self.read(rel)
+            count = text.count("actions/checkout@v4")
+            self.assertGreater(count, 0, rel)
+            self.assertEqual(text.count("persist-credentials: false"), count, rel)
+
+    def test_tracking_pr_filters_and_fmt_check(self):
+        text = self.read(".github/workflows/tracking-pr.yml")
+        self.assertIn(".github/workflows/**", text)
+        self.assertIn("cargo fmt --all -- --check", text)
+
+    def test_nest_build_and_dockerfile_require_release_pubkey(self):
+        nest = self.read(".github/workflows/nest-build.yml")
+        self.assertIn("PARALLAX_RELEASE_PUBKEY:?PARALLAX_RELEASE_PUBKEY is required", nest)
+        self.assertIn('grep -aF "$PARALLAX_RELEASE_PUBKEY" "$bundle/parallax-server"', nest)
+        docker = self.read("tracker/Dockerfile")
+        self.assertIn("PARALLAX_RELEASE_PUBKEY is required", docker)
+        self.assertIn('grep -aF "$PARALLAX_RELEASE_PUBKEY"', docker)

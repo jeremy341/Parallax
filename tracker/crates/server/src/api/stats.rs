@@ -16,6 +16,7 @@ use crate::util::{bearer, err, now, Res};
 use crate::St;
 
 const HEARTBEAT_SPAN: f64 = 120.0;
+const MAX_WINDOW: f64 = 366.0 * 86_400.0;
 
 #[derive(Deserialize, Default)]
 pub struct RangeQ {
@@ -36,7 +37,7 @@ pub struct Span {
 pub async fn user_by_name(st: &St, username: &str) -> Res<Option<User>> {
     let c = st.pool.get().await?;
     let r = c
-        .query_opt(&format!("SELECT {USER_COLUMNS} FROM users u WHERE u.username = $1"), &[&username.to_lowercase()])
+        .query_opt(&format!("SELECT {USER_COLUMNS} FROM users u WHERE u.username = $1 AND u.trust <> 'banned'"), &[&username.to_lowercase()])
         .await?;
     Ok(r.as_ref().map(User::from_row))
 }
@@ -71,7 +72,11 @@ pub fn range(q: &RangeQ, u: &User) -> (f64, f64) {
         .and_then(parse)
         .and_then(|d| d.succ_opt())
         .map_or(now() + 86400.0, |d| day_start(tz, d));
-    (start, end)
+    clamp_window((start, end))
+}
+
+pub(crate) fn clamp_window((start, end): (f64, f64)) -> (f64, f64) {
+    if end - start > MAX_WINDOW { (end - MAX_WINDOW, end) } else { (start, end) }
 }
 
 pub async fn load_spans(st: &St, user_id: i64, start: f64, end: f64) -> Res<Vec<Span>> {
@@ -229,19 +234,29 @@ pub fn by<K: Ord + Clone>(spans: &[&Span], key: impl Fn(&Span) -> K) -> Vec<(K, 
     out
 }
 
-/// Project time only (Other is left out, as programs count it), hidden projects removed for
-/// anyone but the owner.
+/// Project time only (Other is left out, as programs count it). Public summaries include hidden
+/// project time while folding its names into one private row.
 pub async fn summarize(st: &St, u: &User, start: f64, end: f64, filter: &[String], hidden: &HashSet<String>) -> Res<Summary> {
     let all = load_carved(st, u.id, start, end).await?;
     let spans: Vec<&Span> = all
         .iter()
-        .filter(|s| s.project.as_ref().is_some_and(|p| !hidden.contains(p)))
-        .filter(|s| filter.is_empty() || s.project.as_ref().is_some_and(|p| filter.contains(p)))
+        .filter(|s| s.project.is_some())
+        .filter(|s| {
+            filter.is_empty() || s.project.as_ref().is_some_and(|p| !hidden.contains(p) && filter.contains(p))
+        })
         .collect();
     let credited = union(spans.iter().map(|s| (s.start, s.end)).collect());
+    let mut project_intervals: BTreeMap<String, Vec<Interval>> = BTreeMap::new();
+    for s in &spans {
+        let name = s.project.as_deref().unwrap_or_default();
+        let label = if hidden.contains(name) { "Private projects" } else { name };
+        project_intervals.entry(label.to_string()).or_default().push((s.start, s.end));
+    }
+    let mut projects: Vec<(String, f64)> = project_intervals.into_iter().map(|(name, intervals)| (name, total_secs(&union(intervals)))).collect();
+    projects.sort_by(|a, b| b.1.total_cmp(&a.1));
     Ok(Summary {
         total: total_secs(&credited),
-        projects: by(&spans, |s| s.project.clone().unwrap_or_default()),
+        projects,
         classes: by(&spans, |s| s.class.clone()),
         languages: languages(st, u.id, &credited, start, end).await?,
     })
@@ -280,4 +295,19 @@ pub async fn spans(
         .await?;
     let counts: serde_json::Map<String, Value> = rows.iter().map(|r| (r.get::<_, String>(0), json!(r.get::<_, i64>(1)))).collect();
     Ok(Json(json!({ "rule": RULE.name(), "spans": list, "event_counts": counts })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn public_span_windows_are_capped_at_366_days() {
+        let end = 2_000_000_000.0;
+        let (start, end) = clamp_window((0.0, end));
+        assert_eq!(end - start, MAX_WINDOW);
+
+        let recent = (end - 30.0 * 86_400.0, end);
+        assert_eq!(clamp_window(recent), recent);
+    }
 }
