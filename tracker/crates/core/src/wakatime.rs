@@ -249,7 +249,7 @@ pub fn config_path() -> Option<PathBuf> {
     Some(if !legacy.exists() && xdg.exists() { xdg } else { legacy })
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct State {
     pub key: String,
     pub config: PathBuf,
@@ -263,22 +263,36 @@ pub struct State {
     pub repointed: Option<f64>,
 }
 
+impl std::fmt::Debug for State {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("State")
+            .field("key", &"<redacted>")
+            .field("config", &self.config)
+            .field("existed", &self.existed)
+            .field("api_url", &self.api_url)
+            .field("api_key", &self.api_key.as_ref().map(|_| "<redacted>"))
+            .field("fanout", &self.fanout)
+            .field("repointed", &self.repointed)
+            .finish()
+    }
+}
+
 pub fn state(data: &Path) -> Option<State> {
     serde_json::from_str(&fs::read_to_string(data.join(STATE)).ok()?).ok()
 }
 
 fn save_state(data: &Path, s: &State) -> Result<()> {
-    fs::create_dir_all(data).with_context(|| format!("creating {}", data.display()))?;
+    crate::paths::ensure_data_dir_at(data)?;
     let target = data.join(STATE);
-    let tmp = target.with_extension("json.tmp");
-    write_private(&tmp, serde_json::to_string_pretty(s)?.as_bytes()).with_context(|| format!("writing {}", tmp.display()))?;
-    fs::rename(&tmp, &target).with_context(|| format!("writing {}", target.display()))
+    let bytes = serde_json::to_string_pretty(s)?.into_bytes();
+    crate::account::atomic_write_private(&target, &bytes)
+        .with_context(|| format!("writing {}", target.display()))
 }
 
 /// parallaxd re-points the config while `parallax install` or `uninstall` may be taking it or giving it back, so each of
 /// them holds this for the whole read, save and write.
 fn lock(data: &Path) -> Result<File> {
-    fs::create_dir_all(data).with_context(|| format!("creating {}", data.display()))?;
+    crate::paths::ensure_data_dir_at(data)?;
     let path = data.join(LOCK);
     let file = OpenOptions::new()
         .create(true)
@@ -286,6 +300,11 @@ fn lock(data: &Path) -> Result<File> {
         .write(true)
         .open(&path)
         .with_context(|| format!("opening {}", path.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+    }
     file.lock().with_context(|| format!("locking {}", path.display()))?;
     Ok(file)
 }
@@ -298,17 +317,10 @@ fn read(path: &Path) -> Result<Option<String>> {
     }
 }
 
-/// Replaces the config the way an editor would see it change: all at once, keeping its permissions.
+/// Replaces the config atomically with owner-only permissions (it holds credentials).
 fn write(path: &Path, text: &str) -> Result<()> {
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    }
-    let tmp = path.with_extension("cfg.parallax-tmp");
-    write_private(&tmp, text.as_bytes()).with_context(|| format!("writing {}", tmp.display()))?;
-    if let Ok(meta) = fs::metadata(path) {
-        let _ = fs::set_permissions(&tmp, meta.permissions());
-    }
-    fs::rename(&tmp, path).with_context(|| format!("writing {}", path.display()))
+    crate::account::atomic_write_private(path, text.as_bytes())
+        .with_context(|| format!("writing {}", path.display()))
 }
 
 /// wakatime-cli refuses api keys that are not UUIDs.
@@ -400,6 +412,22 @@ fn take_fanout(data: &Path, path: &Path, text: &str, saved: Option<State>) -> Re
 /// their own `api_url` and `api_key`, and a plugin's api key command writes just the key. A new key becomes what heartbeats
 /// are passed on with, along with the url written next to it. Without one, where they went before stays: a saved key is
 /// never sent to a url it wasn't written with. `None` when nothing changed, Parallax holds no config, or it was emptied.
+fn is_canonical_wakatime_config(path: &Path) -> bool {
+    let Some(expected) = config_path() else { return false };
+    if path == expected {
+        return true;
+    }
+    match (fs::canonicalize(path), fs::canonicalize(&expected)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => path.file_name() == expected.file_name() && path == expected,
+    }
+}
+
+fn ensure_canonical_wakatime_config(path: &Path) -> Result<()> {
+    anyhow::ensure!(is_canonical_wakatime_config(path), "refusing to write WakaTime config outside the canonical path: {}", path.display());
+    Ok(())
+}
+
 pub fn repoint(data: &Path, now: f64) -> Result<Option<State>> {
     if state(data).is_none() {
         return Ok(None);
@@ -411,6 +439,7 @@ pub fn repoint(data: &Path, now: f64) -> Result<Option<State>> {
     if s.fanout {
         return Ok(None);
     }
+    ensure_canonical_wakatime_config(&s.config)?;
     let Some(text) = read(&s.config)? else {
         return Ok(None);
     };
@@ -515,6 +544,7 @@ fn release_locked(data: &Path) -> Result<Released> {
     let Some(s) = state(data) else {
         return Ok(Released::NotTaken);
     };
+    ensure_canonical_wakatime_config(&s.config)?;
     let text = read(&s.config)?.unwrap_or_default();
     if s.fanout {
         let released = if get_in(&text, FANOUT_SECTION, FANOUT_PATTERN).as_deref() == Some(fanout_value(&s.key).as_str()) {
@@ -741,9 +771,8 @@ mod tests {
 
     #[test]
     fn a_parked_config_goes_back_to_where_it_sent_and_is_taken_again() {
-        let dir = std::env::temp_dir().join(format!("parallax-park-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
+        let home = Home::new("park");
+        let dir = home.0.clone();
         let cfg = dir.join(".wakatime.cfg");
         let before = "[settings]\napi_url = https://hackatime.hackclub.com/api/hackatime/v1\napi_key = theirs\n";
         fs::write(&cfg, before).unwrap();
@@ -774,7 +803,6 @@ mod tests {
         park(&dir).unwrap();
         take(&dir, &cfg).unwrap();
         assert!(!parked(&dir), "turning it on again clears it too");
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -818,14 +846,33 @@ mod tests {
         assert_eq!(set("[Settings]\r\napi_key = a\r\n", "api_key", Some("b")), "[Settings]\r\napi_key = b\r\n", "keeps CRLF");
     }
 
-    struct Home(PathBuf);
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    struct EnvGuard {
+        _lock: std::sync::MutexGuard<'static, ()>,
+        prev: Option<std::ffi::OsString>,
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            match self.prev.take() {
+                Some(v) => std::env::set_var("WAKATIME_HOME", v),
+                None => std::env::remove_var("WAKATIME_HOME"),
+            }
+        }
+    }
+
+    struct Home(PathBuf, #[allow(dead_code)] EnvGuard);
 
     impl Home {
         fn new(tag: &str) -> Home {
+            let lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let prev = std::env::var_os("WAKATIME_HOME");
             let dir = std::env::temp_dir().join(format!("parallax-wakatime-{tag}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).unwrap();
-            Home(dir)
+            std::env::set_var("WAKATIME_HOME", &dir);
+            Home(dir, EnvGuard { _lock: lock, prev })
         }
     }
 
@@ -879,6 +926,8 @@ mod tests {
         take(&data, &moved).unwrap();
         assert_eq!(fs::read_to_string(&cfg).unwrap(), hackatime, "the config it took before is given back first");
         assert_eq!(state(&data).unwrap().config, moved);
+        // The replacement is now the editor's canonical config. Home's guard restores the environment.
+        std::env::set_var("WAKATIME_HOME", moved.parent().unwrap());
         assert_eq!(release(&data).unwrap(), Released::Restored(moved.clone()));
         assert!(!moved.exists());
     }
@@ -1007,6 +1056,28 @@ mod tests {
     }
 
     #[test]
+    fn release_and_repoint_refuse_non_canonical_config_path() {
+        let home = Home::new("canonical");
+        let data = home.0.join("data");
+        fs::create_dir_all(&data).unwrap();
+        let canonical = home.0.join(".wakatime.cfg");
+        let other = home.0.join("other.cfg");
+        fs::write(&other, "[settings]\napi_key = 11111111-2222-4333-8444-555555555555\n").unwrap();
+        let state = serde_json::json!({
+            "key": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+            "config": other.display().to_string(),
+            "existed": true,
+            "api_url": "https://hackatime.hackclub.com/api/hackatime/v1",
+            "api_key": "11111111-2222-4333-8444-555555555555",
+            "fanout": false
+        });
+        fs::write(data.join("wakatime.json"), state.to_string()).unwrap();
+        assert!(release(&data).is_err());
+        assert!(repoint(&data, 1.0).is_err());
+        assert!(!canonical.exists(), "canonical config was not touched");
+    }
+
+    #[test]
     fn waiting_heartbeats_are_counted_by_their_files() {
         let home = Home::new("waiting");
         assert_eq!(relay_waiting(&home.0), 0);
@@ -1096,5 +1167,22 @@ mod tests {
         assert!(on_hackatime(&data, &cfg), "straight from the config when Parallax doesn't hold it");
         let direct = fs::read_to_string(&cfg).unwrap();
         assert_eq!((get(&direct, "api_url").as_deref(), get(&direct, "api_key").as_deref(), get(&direct, "exclude").as_deref()), (Some(HACKATIME_API_URL), Some(key), Some("x")));
+    }
+
+    #[test]
+    fn debug_redacts_state_keys() {
+        let s = State {
+            key: "live-secret-key".into(),
+            config: PathBuf::from("/tmp/.wakatime.cfg"),
+            existed: true,
+            api_url: Some("https://example.test".into()),
+            api_key: Some("another-secret".into()),
+            fanout: false,
+            repointed: None,
+        };
+        let dbg = format!("{s:?}");
+        assert!(!dbg.contains("live-secret-key"), "{dbg}");
+        assert!(!dbg.contains("another-secret"), "{dbg}");
+        assert!(dbg.contains("<redacted>"), "{dbg}");
     }
 }

@@ -1,11 +1,8 @@
-//! Each user's days are their own local days, so "today" means today where that person is.
+//! Leaderboard periods use UTC day buckets for a consistent public date range.
 //! Only public, non-banned profiles are listed.
 
 use anyhow::Result;
 use deadpool_postgres::GenericClient;
-
-use crate::credit::todays;
-use crate::util::now;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Period {
@@ -41,17 +38,16 @@ pub struct Entry {
 }
 
 pub async fn top(c: &impl GenericClient, period: Period, limit: i64) -> Result<Vec<Entry>> {
-    let (zones, days, utc) = todays(now());
+    let today = chrono::Utc::now().date_naive();
     let rows = c
         .query(
             "SELECT u.id, u.username, u.display_name, u.avatar_url, sum(d.seconds) AS secs
              FROM user_days d JOIN users u ON u.id = d.user_id
-             LEFT JOIN unnest($3::text[], $4::date[]) AS z(name, today) ON z.name = u.timezone
              WHERE u.is_public AND u.trust <> 'banned' AND d.class <> 'agent'
-               AND d.day > coalesce(z.today, $5) - $1::int AND d.day <= coalesce(z.today, $5)
+               AND d.day > $3::date - $1::int AND d.day <= $3::date
              GROUP BY u.id HAVING sum(d.seconds) >= 60
              ORDER BY secs DESC, u.id LIMIT $2",
-            &[&period.days(), &limit, &zones, &days, &utc],
+            &[&period.days(), &limit, &today],
         )
         .await?;
     Ok(rows

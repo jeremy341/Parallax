@@ -19,7 +19,7 @@ const RECHECK: Duration = Duration::from_secs(30);
 const PARK_AFTER: u32 = 4;
 
 /// wakatime-cli sends at most a few dozen at once; more than this is a plugin gone wrong.
-const MAX_HEARTBEATS: usize = 1000;
+pub const MAX_HEARTBEATS: usize = 1000;
 const MAX_TEXT: usize = 100;
 
 /// Keeps the WakaTime config Parallax holds pointed at Parallax when another setup or a plugin's sign-in changes it, so
@@ -96,12 +96,14 @@ pub fn heartbeats(
         Value::Array(list) => list.as_slice(),
         one => std::slice::from_ref(one),
     };
-    let mut events = Vec::new();
+    if list.len() > MAX_HEARTBEATS {
+        return (Vec::new(), vec![json!([{ "error": "too many heartbeats in one request" }, 400])]);
+    }
+    let mut events = Vec::with_capacity(list.len());
     let answers = list
         .iter()
         .enumerate()
         .map(|(i, h)| match heartbeat(h, user_agent, via, &project, &session, ex) {
-            Ok(_) if i >= MAX_HEARTBEATS => json!([{ "error": "too many heartbeats in one request" }, 400]),
             Ok(e) => {
                 events.extend(e);
                 json!([{ "data": { "id": format!("{i}"), "time": h["time"] } }, 201])
@@ -358,8 +360,9 @@ mod tests {
         assert!(matches!(&events[0].kind, Kind::Heartbeat { editor: None, path: Some(p), .. } if p == "x"));
         let many: Vec<Value> = (0..MAX_HEARTBEATS + 2).map(|i| json!({ "time": 1.0 + i as f64 })).collect();
         let (events, answers) = heartbeats(&Value::Array(many), None, Via::Relay, project, |_| None, &Exclusions::default());
-        assert_eq!(events.len(), MAX_HEARTBEATS);
-        assert_eq!(answers.iter().filter(|a| a[1] == 400).count(), 2);
+        assert!(events.is_empty(), "oversize arrays are rejected before per-beat work");
+        assert_eq!(answers.len(), 1);
+        assert_eq!(answers[0][1], 400);
     }
 
     #[test]

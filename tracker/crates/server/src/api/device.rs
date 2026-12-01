@@ -75,7 +75,8 @@ async fn mint(tx: &tokio_postgres::Transaction<'_>, user_id: i64, new: New<'_>) 
         Some(last) => {
             tx.execute(
                 "UPDATE devices SET token_hash = $3, revoked_at = NULL, client_version = COALESCE($4, client_version), last_seen_at = now()
-                 WHERE id = (SELECT id FROM devices WHERE user_id = $1 AND head = $2 ORDER BY revoked_at IS NOT NULL, id DESC LIMIT 1 FOR UPDATE)",
+                 WHERE id = (SELECT id FROM devices WHERE user_id = $1 AND head = $2 AND unlinked_at IS NULL
+                             ORDER BY revoked_at IS NOT NULL, id DESC LIMIT 1 FOR UPDATE)",
                 &[&user_id, &last, &token_hash, new.version],
             )
             .await?
@@ -108,7 +109,7 @@ pub async fn start(State(st): State<St>, h: HeaderMap, ext: axum::http::Extensio
     limits::check(&st, Bucket::DeviceStart, &limits::ip_key(ip))?;
     let (name, os) = name_and_os(&r.name, &r.os);
     let code = user_code()?;
-    let poll = random_token("kp_")?;
+    let poll = random_token("poll_")?;
     let c = st.pool.get().await?;
     c.execute(
         "INSERT INTO device_codes (user_code, poll_hash, name, os, client_version, expires_at)

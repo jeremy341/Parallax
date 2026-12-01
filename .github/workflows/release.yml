@@ -32,6 +32,8 @@ jobs:
       pubkey: ${{ steps.prepare.outputs.pubkey }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - id: prepare
@@ -39,7 +41,6 @@ jobs:
         env:
           DRY_INPUT: ${{ inputs.dry_run }}
           CONFIGURED_PUBKEY: ${{ vars.PARALLAX_RELEASE_PUBKEY }}
-          SIGNING_SECRET: ${{ secrets.PARALLAX_SIGNING_KEY }}
         run: |
           set -eu
           version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "parallax-agent") | .version')
@@ -51,7 +52,6 @@ jobs:
             [ "$GITHUB_REF_TYPE" = tag ] || { echo "publication requires dispatching against a version tag"; exit 1; }
             [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "tag $GITHUB_REF_NAME does not match workspace version $version"; exit 1; }
             [ -n "$CONFIGURED_PUBKEY" ] || { echo "repository variable PARALLAX_RELEASE_PUBKEY is required"; exit 1; }
-            [ -n "$SIGNING_SECRET" ] || { echo "repository secret PARALLAX_SIGNING_KEY is required"; exit 1; }
             pubkey=$CONFIGURED_PUBKEY
             dry=false
           else
@@ -70,6 +70,8 @@ jobs:
       PARALLAX_RELEASE_PUBKEY: ${{ needs.version.outputs.pubkey }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-unknown-linux-musl,aarch64-unknown-linux-musl
@@ -107,6 +109,8 @@ jobs:
       PARALLAX_RELEASE_PUBKEY: ${{ needs.version.outputs.pubkey }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: build Windows x64 binaries
@@ -131,6 +135,8 @@ jobs:
       PARALLAX_RELEASE_PUBKEY: ${{ needs.version.outputs.pubkey }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
@@ -165,6 +171,8 @@ jobs:
       PARALLAX_RELEASE_PUBKEY: ${{ needs.version.outputs.pubkey }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: actions/download-artifact@v4
@@ -211,6 +219,8 @@ jobs:
       has_zips: ${{ steps.upload.outcome == 'success' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - id: build
         name: build browser extension packages (optional)
         shell: bash
@@ -246,10 +256,27 @@ jobs:
       contents: write
     env:
       VERSION: ${{ needs.version.outputs.version }}
+      PARALLAX_RELEASE_PUBKEY: ${{ needs.version.outputs.pubkey }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: build release verifier
+        run: cargo build --release --locked -p parallax-release
       - uses: actions/download-artifact@v4
         with:
           name: parallax-dist-${{ needs.version.outputs.version }}
+          path: release-artifact
+      - name: verify release tarball before upload
+        shell: bash
+        run: |
+          set -eu
+          rm -rf dist-verify
+          mkdir -p dist-verify
+          tar -xzf "release-artifact/parallax-dist-$VERSION.tar.gz" -C dist-verify
+          target/release/parallax-release verify --dist dist-verify --version "$VERSION" --pubkey "$PARALLAX_RELEASE_PUBKEY"
       - name: download optional browser extension packages
         if: needs.extensions.outputs.has_zips == 'true'
         uses: actions/download-artifact@v4
@@ -257,17 +284,16 @@ jobs:
           name: parallax-browser-extensions-${{ needs.version.outputs.version }}
           path: extension-dist
       - name: attach to the pinned GitHub release
-        working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+        shell: bash
         run: |
           set -eu
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "Parallax $VERSION" --notes ""
-          gh release upload "$GITHUB_REF_NAME" "parallax-dist-$VERSION.tar.gz" --clobber
+          gh release upload "$GITHUB_REF_NAME" "release-artifact/parallax-dist-$VERSION.tar.gz"
       - name: attach optional browser extension packages
         if: needs.extensions.outputs.has_zips == 'true'
-        working-directory: .
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -276,6 +302,6 @@ jobs:
         run: |
           set -eu
           if compgen -G 'extension-dist/*.zip' >/dev/null &&
-            ! gh release upload "$GITHUB_REF_NAME" extension-dist/*.zip --clobber; then
+            ! gh release upload "$GITHUB_REF_NAME" extension-dist/*.zip; then
             echo "::warning::could not attach the optional browser extension ZIPs; desktop release remains published"
           fi

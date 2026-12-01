@@ -39,10 +39,13 @@ jobs:
       - name: Build Debian-compatible server and stage the matching site
         run: |
           set -eu
+          : "${PARALLAX_RELEASE_PUBKEY:?PARALLAX_RELEASE_PUBKEY is required}"
           bundle="$RUNNER_TEMP/parallax-nest"
           docker build --platform linux/amd64 --target server-binary \
-            --build-arg PARALLAX_RELEASE_PUBKEY --output "type=local,dest=$bundle" tracker
+            --build-arg "PARALLAX_RELEASE_PUBKEY=$PARALLAX_RELEASE_PUBKEY" \
+            --output "type=local,dest=$bundle" tracker
           test -s "$bundle/parallax-server"
+          grep -aF "$PARALLAX_RELEASE_PUBKEY" "$bundle/parallax-server" >/dev/null
           mkdir "$bundle/site"
           cp -a site/dist/. "$bundle/site/"
           for entry in index.html docs/index.html app/index.html; do
