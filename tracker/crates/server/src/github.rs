@@ -7,6 +7,8 @@ use serde_json::{json, Value};
 
 pub const SHAS_PER_QUERY: usize = 100;
 pub const MAX_HISTORY: usize = 300;
+// Matches the history query below. Count fetched pages separately from parsed commits.
+const MAX_HISTORY_PAGES: usize = MAX_HISTORY.div_ceil(100);
 const TIMEOUT: Duration = Duration::from_secs(15);
 
 const COMMIT_FIELDS: &str = "oid additions deletions changedFilesIfAvailable committedDate";
@@ -196,7 +198,8 @@ pub async fn fetch(api: &Api<'_>, repo: &Repo, shas: &[String], window: &Window)
     let mut page = parse(&api.send(&body).await?, first.len())?;
     let mut found = std::mem::take(&mut page.found);
     let mut history = std::mem::take(&mut page.history);
-    while history.len() < MAX_HISTORY {
+    for _ in 1..MAX_HISTORY_PAGES {
+        if history.len() >= MAX_HISTORY { break; }
         let Some(cursor) = page.next.take() else { break };
         let body = request(repo, &[], Some(&History { window, cursor: Some(&cursor) }));
         page = parse(&api.send(&body).await?, 0)?;
@@ -205,7 +208,9 @@ pub async fn fetch(api: &Api<'_>, repo: &Repo, shas: &[String], window: &Window)
     for chunk in chunks {
         found.extend(parse(&api.send(&request(repo, chunk, None)).await?, chunk.len())?.found);
     }
-    Ok(Fetched { found, history, more_history: page.next.is_some() })
+    let more_history = history.len() > MAX_HISTORY || page.next.is_some();
+    history.truncate(MAX_HISTORY);
+    Ok(Fetched { found, history, more_history })
 }
 
 #[cfg(test)]
@@ -306,6 +311,13 @@ mod tests {
         assert_eq!(parse(&empty, 0).unwrap(), Parsed { found: vec![], history: vec![], next: None });
         let last = json!({ "data": { "repository": { "defaultBranchRef": { "target": { "history": { "pageInfo": { "hasNextPage": false, "endCursor": "x" }, "nodes": [] } } } } } });
         assert_eq!(parse(&last, 0).unwrap().next, None);
+    }
+
+    #[test]
+    fn history_page_budget_covers_the_configured_commit_limit() {
+        let query_page_size = HISTORY_FIELD.split_once("first: ").unwrap().1
+            .split_once(',').unwrap().0.parse::<usize>().unwrap();
+        assert_eq!(MAX_HISTORY_PAGES * query_page_size, MAX_HISTORY);
     }
 
     #[test]
