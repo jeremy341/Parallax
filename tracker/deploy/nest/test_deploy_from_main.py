@@ -1,4 +1,5 @@
 import io
+import re
 import stat
 import tempfile
 import unittest
@@ -109,19 +110,32 @@ class WorkflowSecurityTest(unittest.TestCase):
         self.assertIn("parallax-release verify", publish)
         self.assertNotIn("--clobber", publish)
 
+    def workflow_actions(self, text):
+        return re.findall(r"^\s*(?:-\s+)?uses:\s*([^\s#]+)", text, re.MULTILINE)
+
+    def workflow_paths(self):
+        for directory in (".github/workflows", "tracker/.github/workflows"):
+            paths = sorted((self.root / directory).glob("*.y*ml"))
+            self.assertTrue(paths, directory)
+            yield from paths
+
+    def test_external_workflow_actions_use_full_commit_shas(self):
+        for path in self.workflow_paths():
+            actions = self.workflow_actions(self.read(path))
+            self.assertTrue(actions, path)
+            for action in actions:
+                if not action.startswith("./"):
+                    self.assertRegex(action, r"^[^@]+@[0-9a-f]{40}$", path)
+
     def test_all_checkouts_persist_credentials_false(self):
-        for rel in [
-            ".github/workflows/release.yml",
-            ".github/workflows/nest-build.yml",
-            ".github/workflows/tracking-pr.yml",
-            "tracker/.github/workflows/ci.yml",
-            "tracker/.github/workflows/macos-check.yml",
-            "tracker/.github/workflows/windows-check.yml",
-        ]:
-            text = self.read(rel)
-            count = text.count("actions/checkout@v4")
-            self.assertGreater(count, 0, rel)
-            self.assertEqual(text.count("persist-credentials: false"), count, rel)
+        for path in self.workflow_paths():
+            text = self.read(path)
+            count = sum(
+                action.startswith("actions/checkout@")
+                for action in self.workflow_actions(text)
+            )
+            self.assertGreater(count, 0, path)
+            self.assertEqual(text.count("persist-credentials: false"), count, path)
 
     def test_tracking_pr_filters_and_fmt_check(self):
         text = self.read(".github/workflows/tracking-pr.yml")
