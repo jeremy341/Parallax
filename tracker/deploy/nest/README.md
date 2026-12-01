@@ -78,3 +78,22 @@ previous launcher and stops retrying that same artifact. A new workflow run
 produces a new artifact. Binary rollback does not reverse database schema
 migrations: maintain a backup and verify migration compatibility before rollout.
 Disable future deploys with `systemctl disable --now parallax-deploy.timer`.
+
+## Automatic delivery of signed desktop releases
+
+The optional `parallax-release.timer` pulls the latest stable release from GitHub,
+separately from the server/dashboard deployment. After attaching the signed desktop
+bundle to a stable version tag, no manual copying of release files is needed.
+The timer verifies the pinned Ed25519 public key, all signed files and the public
+Windows downloads before changing `LATEST`. It retains the previous bundle and
+restores its pointer if the public install-status check fails. It never downgrades.
+
+To enable it, place the same **public** verification key used by the official
+updater in `/etc/parallax/release.pub` (root-owned, mode 0644). Install
+`promote_release.py` in `/usr/local/lib/parallax/` and the matching service and timer
+in `/etc/systemd/system/` as root. The live downloads directory must already use
+a regular `LATEST` file, not a symlink. After `systemctl daemon-reload`, run
+`systemctl start parallax-release.service` and verify the journal and public
+`/api/install-status`. Then run `systemctl enable --now parallax-release.timer`.
+Disable the timer before an operator rollback so it does not re-promote the release.
+No signing key, SSH key, or GitHub token is installed for this public pull service.
