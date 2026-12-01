@@ -31,11 +31,11 @@ jobs:
       dry: ${{ steps.prepare.outputs.dry }}
       pubkey: ${{ steps.prepare.outputs.pubkey }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - id: prepare
         shell: bash
         env:
@@ -69,17 +69,17 @@ jobs:
     env:
       PARALLAX_RELEASE_PUBKEY: ${{ needs.version.outputs.pubkey }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: x86_64-unknown-linux-musl,aarch64-unknown-linux-musl
-      - uses: Swatinem/rust-cache@v2
-      - uses: mlugg/setup-zig@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
         with:
           version: 0.14.1
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
         with:
           tool: cargo-zigbuild@0.24.1
       - name: build static Linux binaries
@@ -95,7 +95,7 @@ jobs:
             file "dist/$target/parallaxd" | grep -Eq 'statically linked|static-pie linked'
           done
           test "$(dist/linux-x86_64/parallaxd --version)" = "parallaxd ${{ needs.version.outputs.version }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: dist-linux
           path: tracker/dist
@@ -108,11 +108,11 @@ jobs:
       RUSTFLAGS: -C target-feature=+crt-static
       PARALLAX_RELEASE_PUBKEY: ${{ needs.version.outputs.pubkey }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: build Windows x64 binaries
         shell: bash
         run: |
@@ -121,7 +121,7 @@ jobs:
           mkdir -p dist/windows-x86_64
           cp target/x86_64-pc-windows-msvc/release/parallax.exe target/x86_64-pc-windows-msvc/release/parallaxd.exe dist/windows-x86_64/
           test "$(dist/windows-x86_64/parallaxd.exe --version | tr -d '\r')" = "parallaxd ${{ needs.version.outputs.version }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: dist-windows
           path: tracker/dist
@@ -134,13 +134,13 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: '12.0'
       PARALLAX_RELEASE_PUBKEY: ${{ needs.version.outputs.pubkey }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: build macOS x64 and arm64 binaries
         shell: bash
         run: |
@@ -154,7 +154,7 @@ jobs:
             otool -l "dist/$target/parallaxd" | grep -A4 LC_BUILD_VERSION | grep -q 'minos 12.0'
           done
           test "$(dist/macos-aarch64/parallaxd --version)" = "parallaxd ${{ needs.version.outputs.version }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: dist-macos
           path: tracker/dist
@@ -170,12 +170,12 @@ jobs:
       DRY: ${{ needs.version.outputs.dry }}
       PARALLAX_RELEASE_PUBKEY: ${{ needs.version.outputs.pubkey }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: actions/download-artifact@v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: dist-*
           path: tracker/dist
@@ -205,7 +205,7 @@ jobs:
           target/release/parallax-release verify --dist dist --version "$VERSION" --pubkey "$PARALLAX_RELEASE_PUBKEY"
       - name: archive release
         run: tar -czf "parallax-dist-$VERSION.tar.gz" -C dist .
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: parallax-dist-${{ needs.version.outputs.version }}
           path: tracker/parallax-dist-${{ needs.version.outputs.version }}.tar.gz
@@ -218,7 +218,7 @@ jobs:
     outputs:
       has_zips: ${{ steps.upload.outcome == 'success' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - id: build
@@ -242,7 +242,7 @@ jobs:
       - id: upload
         if: hashFiles('tracker/extension/dist/*.zip') != ''
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: parallax-browser-extensions-${{ needs.version.outputs.version }}
           path: tracker/extension/dist/*.zip
@@ -258,14 +258,14 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       PARALLAX_RELEASE_PUBKEY: ${{ needs.version.outputs.pubkey }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: build release verifier
         run: cargo build --release --locked -p parallax-release
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: parallax-dist-${{ needs.version.outputs.version }}
           path: tracker/release-artifact
@@ -279,7 +279,7 @@ jobs:
           target/release/parallax-release verify --dist dist-verify --version "$VERSION" --pubkey "$PARALLAX_RELEASE_PUBKEY"
       - name: download optional browser extension packages
         if: needs.extensions.outputs.has_zips == 'true'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: parallax-browser-extensions-${{ needs.version.outputs.version }}
           path: tracker/extension-dist
