@@ -220,7 +220,10 @@ async fn deleting_an_account_purges_departed_data_and_does_not_restore_review_no
         c.execute("INSERT INTO review_notes (user_id, author_id, body) VALUES ($1, $2, $3)", &[&old_id, &author, &body]).await.unwrap();
     }
     c.execute("INSERT INTO departed (hca_sub, trust, notes) VALUES ($1, 'banned', $2)", &[&sub, &json!([{"body":"old note body"}])]).await.unwrap();
-    delete_account(&mut ada, "ada").await;
+    // Banned accounts no longer have an active session. Use the same deletion
+    // service as the settings handler to check staff-side cleanup.
+    assert_eq!(ada.get("/settings").await.status, StatusCode::SEE_OTHER);
+    accounts::delete(&app.st.pool, old_id).await.unwrap();
     assert_eq!(app.count("SELECT count(*) FROM users WHERE id = $1", old_id).await, 0);
     assert_eq!(c.query_one("SELECT count(*) FROM departed", &[]).await.unwrap().get::<_, i64>(0), 0);
 
@@ -315,23 +318,24 @@ async fn grant_sets_roles_and_audits() {
 async fn banned_admins_and_reviewers_cannot_use_staff_routes() {
     let app = TestApp::new().await;
     let mut admin = app.browser();
-    admin.sign_in("Admin Person", "admin@example.test").await;
-    let admin_id = user_id(&app, "admin").await;
-    accounts::grant(&app.st.pool, None, "admin", "admin", "test").await.unwrap();
-    app.st.pool.get().await.unwrap().execute("UPDATE users SET trust = 'banned' WHERE id = $1", &[&admin_id]).await.unwrap();
-    assert_eq!(admin.get("/admin").await.status, StatusCode::NOT_FOUND);
-    assert_eq!(admin.get("/review").await.status, StatusCode::NOT_FOUND);
-    assert_eq!(admin.get("/api/app/review").await.status, StatusCode::NOT_FOUND);
+    admin.sign_in("Alice Admin", "alice@example.test").await;
+    let admin_id = user_id(&app, "alice").await;
+    accounts::grant(&app.st.pool, None, "alice", "admin", "test").await.unwrap();
+    assert_eq!(admin.get("/admin").await.status, StatusCode::OK);
     let csrf = admin.csrf().await;
-    assert_eq!(admin.post("/admin/programs", &[("csrf", &csrf), ("slug", "nope"), ("name", "Nope")]).await.status, StatusCode::NOT_FOUND);
-    assert_eq!(admin.post("/review/@target/trust", &[("csrf", &csrf), ("trust", "banned"), ("reason", "test")]).await.status, StatusCode::NOT_FOUND);
+    app.st.pool.get().await.unwrap().execute("UPDATE users SET trust = 'banned' WHERE id = $1", &[&admin_id]).await.unwrap();
+    assert_eq!(admin.get("/admin").await.status, StatusCode::SEE_OTHER);
+    assert_eq!(admin.get("/review").await.status, StatusCode::SEE_OTHER);
+    assert_eq!(admin.get("/api/app/review").await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(admin.post("/admin/programs", &[("csrf", &csrf), ("slug", "nope"), ("name", "Nope")]).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(admin.post("/review/@target/trust", &[("csrf", &csrf), ("trust", "banned"), ("reason", "test")]).await.status, StatusCode::UNAUTHORIZED);
 
     let mut reviewer = app.browser();
-    reviewer.sign_in("Reviewer Person", "reviewer@example.test").await;
-    let reviewer_id = user_id(&app, "reviewer").await;
-    accounts::grant(&app.st.pool, None, "reviewer", "reviewer", "test").await.unwrap();
+    reviewer.sign_in("Robin Reviewer", "robin@example.test").await;
+    let reviewer_id = user_id(&app, "robin").await;
+    accounts::grant(&app.st.pool, None, "robin", "reviewer", "test").await.unwrap();
     app.st.pool.get().await.unwrap().execute("UPDATE users SET trust = 'banned' WHERE id = $1", &[&reviewer_id]).await.unwrap();
-    assert_eq!(reviewer.get("/review").await.status, StatusCode::NOT_FOUND);
-    assert_eq!(reviewer.get("/api/app/review").await.status, StatusCode::NOT_FOUND);
+    assert_eq!(reviewer.get("/review").await.status, StatusCode::SEE_OTHER);
+    assert_eq!(reviewer.get("/api/app/review").await.status, StatusCode::UNAUTHORIZED);
     app.finish().await;
 }
