@@ -13,7 +13,7 @@ use parallax_core::{total_secs, union, Interval};
 use serde_json::{json, Value};
 
 use crate::aliases;
-use crate::api::stats::{by, hidden_projects, languages, load_carved, Span};
+use crate::api::stats::{by, clamp_window, hidden_projects, languages, load_carved, Span};
 use crate::auth::{User, USER_COLUMNS};
 use crate::credit::MAX_SPAN;
 use crate::leaderboard::{self, Period};
@@ -25,8 +25,20 @@ use crate::{accounts, streak, St};
 const HEARTBEAT_TIMEOUT: f64 = 120.0;
 const MAX_TIME: f64 = 253_402_300_799.0;
 const DAY: f64 = 86_400.0;
+const MAX_PROJECT_FILTER_VALUES: usize = 50;
+const MAX_PROJECT_FILTER_LEN: usize = 200;
 // The order credit uses when it carves overlapping devices, so per-class seconds add up to the total.
-const CLASS_ORDER: &[&str] = &["interaction", "editing", "terminal", "testing", "docs", "typing", "reading", "bridge", "trip"];
+const CLASS_ORDER: &[&str] = &[
+    "interaction",
+    "editing",
+    "terminal",
+    "testing",
+    "docs",
+    "typing",
+    "reading",
+    "bridge",
+    "trip",
+];
 
 pub fn router() -> Router<St> {
     Router::new()
@@ -34,9 +46,15 @@ pub fn router() -> Router<St> {
         .route("/api/v1/users/lookup_email/{email}", get(lookup_email))
         .route("/api/v1/users/{username}/stats", get(stats))
         .route("/api/v1/users/{username}/projects", get(projects))
-        .route("/api/v1/users/{username}/projects/details", get(projects_details))
+        .route(
+            "/api/v1/users/{username}/projects/details",
+            get(projects_details),
+        )
         .route("/api/v1/users/{username}/project/{*name}", get(project))
-        .route("/api/v1/users/{username}/heartbeats/spans", get(heartbeat_spans))
+        .route(
+            "/api/v1/users/{username}/heartbeats/spans",
+            get(heartbeat_spans),
+        )
         .route("/api/v1/users/{username}/trust_factor", get(trust_factor))
         .route("/api/v1/leaderboard", get(daily_board))
         .route("/api/v1/leaderboard/daily", get(daily_board))
@@ -44,17 +62,43 @@ pub fn router() -> Router<St> {
         .layer(from_fn(cors))
 }
 
+const READ_CORS_ALLOW_HEADERS: &str = "Authorization, Content-Type";
+
 async fn cors(req: Request, next: Next) -> Response {
     let preflight = req.method() == Method::OPTIONS;
-    let requested = req.headers().get(header::ACCESS_CONTROL_REQUEST_HEADERS).cloned();
-    let mut res = if preflight { StatusCode::NO_CONTENT.into_response() } else { next.run(req).await };
+    let mut res = if preflight {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        next.run(req).await
+    };
     let h = res.headers_mut();
-    h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+    h.insert(
+        header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        HeaderValue::from_static("*"),
+    );
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    h.append(header::VARY, HeaderValue::from_static("Origin"));
     if preflight {
-        h.insert(header::ACCESS_CONTROL_ALLOW_METHODS, HeaderValue::from_static("GET, OPTIONS"));
-        h.insert(header::ACCESS_CONTROL_ALLOW_HEADERS, requested.unwrap_or(HeaderValue::from_static("authorization, content-type")));
-        h.insert(header::ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static("86400"));
+        h.insert(
+            header::ACCESS_CONTROL_ALLOW_METHODS,
+            HeaderValue::from_static("GET, OPTIONS"),
+        );
+        h.insert(
+            header::ACCESS_CONTROL_ALLOW_HEADERS,
+            HeaderValue::from_static(READ_CORS_ALLOW_HEADERS),
+        );
+        h.insert(
+            header::ACCESS_CONTROL_MAX_AGE,
+            HeaderValue::from_static("86400"),
+        );
+        h.append(
+            header::VARY,
+            HeaderValue::from_static("Access-Control-Request-Method"),
+        );
+        h.append(
+            header::VARY,
+            HeaderValue::from_static("Access-Control-Request-Headers"),
+        );
     }
     res
 }
@@ -96,18 +140,26 @@ pub enum Caller {
 }
 
 async fn authenticate(st: &St, h: &HeaderMap, ext: &Extensions, p: &P) -> Res<Caller> {
+    let ip_key = limits::check_ip(st, Bucket::ApiLookup, ext, h)?;
     let key = bearer(h).or_else(|| p.get("api_key").map(String::from)).filter(|k| !k.is_empty());
+    let supplied_key = key.is_some();
     let caller = match key {
         None => Caller::Anonymous,
-        Some(k) if k.starts_with(programs::KEY_PREFIX) => programs::key_by_token(st, &k).await?.map_or(Caller::Anonymous, Caller::Program),
+        Some(k) if k.starts_with(programs::KEY_PREFIX) => programs::key_by_token(st, &k)
+            .await?
+            .map_or(Caller::Anonymous, Caller::Program),
         Some(k) => match accounts::editor_key_user(st, &k).await? {
             Some(uid) if !is_banned(st, uid).await? => Caller::User(uid),
             _ => Caller::Anonymous,
         },
     };
+    if supplied_key && matches!(&caller, Caller::Anonymous) {
+        limits::check(st, Bucket::FailedAuth, &ip_key)?;
+    }
     match &caller {
         Caller::Program(k) => limits::check(st, Bucket::Program, &k.id.to_string())?,
-        _ => limits::check(st, Bucket::Api, &limits::ip_key(limits::client_ip(ext, h, &st.config.trusted_proxies)))?,
+        Caller::User(user_id) => limits::check(st, Bucket::ApiKey, &user_id.to_string())?,
+        Caller::Anonymous => limits::check(st, Bucket::Api, &ip_key)?,
     }
     Ok(caller)
 }
@@ -115,7 +167,12 @@ async fn authenticate(st: &St, h: &HeaderMap, ext: &Extensions, p: &P) -> Res<Ca
 // A banned user's own key stops working for the API, as a convicted Hackatime user's does.
 async fn is_banned(st: &St, user_id: i64) -> Res<bool> {
     let c = st.pool.get().await?;
-    Ok(c.query_opt("SELECT trust = 'banned' FROM users WHERE id = $1", &[&user_id]).await?.is_some_and(|r| r.get(0)))
+    Ok(c.query_opt(
+        "SELECT trust = 'banned' FROM users WHERE id = $1",
+        &[&user_id],
+    )
+    .await?
+    .is_some_and(|r| r.get(0)))
 }
 
 struct Target {
@@ -123,18 +180,22 @@ struct Target {
     trust: String,
 }
 
-/// Numeric id, then Slack id, then Hack Club Auth subject, then username (case-insensitive).
+/// Public routes resolve only usernames and numeric account ids.
 async fn find(st: &St, ident: &str) -> Res<Option<Target>> {
     if ident.is_empty() || ident.len() > 200 {
         return Ok(None);
     }
-    let numeric: Option<i64> = if ident.bytes().all(|b| b.is_ascii_digit()) { ident.parse().ok() } else { None };
+    let numeric: Option<i64> = if ident.bytes().all(|b| b.is_ascii_digit()) {
+        ident.parse().ok()
+    } else {
+        None
+    };
     let c = st.pool.get().await?;
     let rows = c
         .query(
             &format!(
-                "SELECT {USER_COLUMNS}, u.trust, u.slack_id, u.hca_sub FROM users u
-                 WHERE u.id = $2 OR u.slack_id = $1 OR u.hca_sub = $1 OR u.username = lower($1) ORDER BY u.id"
+                "SELECT {USER_COLUMNS}, u.trust FROM users u
+                 WHERE u.id = $2 OR u.username = lower($1) ORDER BY u.id"
             ),
             &[&ident, &numeric],
         )
@@ -142,8 +203,6 @@ async fn find(st: &St, ident: &str) -> Res<Option<Target>> {
     let lower = ident.to_lowercase();
     let pick = numeric
         .and_then(|n| rows.iter().find(|r| r.get::<_, i64>("id") == n))
-        .or_else(|| rows.iter().find(|r| r.get::<_, Option<String>>("slack_id").as_deref() == Some(ident)))
-        .or_else(|| rows.iter().find(|r| r.get::<_, String>("hca_sub") == ident))
         .or_else(|| rows.iter().find(|r| r.get::<_, String>("username") == lower));
     Ok(pick.map(|r| Target { user: User::from_row(r), trust: r.get("trust") }))
 }
@@ -167,19 +226,25 @@ async fn open(st: &St, caller: &Caller, ident: &str, endpoint: &str) -> Res<(Tar
         _ => find(st, ident).await?,
     };
     let t = found.ok_or_else(|| err(StatusCode::NOT_FOUND, "User not found"))?;
+    if t.trust == "banned" {
+        return Err(err(StatusCode::NOT_FOUND, "User not found"));
+    }
     let access = match caller {
         Caller::Program(k) => {
             programs::audit_read(st, k, t.user.id, endpoint).await?;
             // Program keys have no participant-level grant to authorize private data yet.
             // Until a user joins that specific program, keep reads at public-profile scope.
             if !t.user.is_public {
-                return Err(err(StatusCode::FORBIDDEN, "user has disabled public stats"));
+                return Err(err(StatusCode::NOT_FOUND, "User not found"));
             }
-            Access { owner: false, program: false }
+            Access {
+                owner: false,
+                program: false,
+            }
         }
         Caller::User(id) if *id == t.user.id => Access { owner: true, program: false },
         _ if t.user.is_public => Access { owner: false, program: false },
-        _ => return Err(err(StatusCode::FORBIDDEN, "user has disabled public stats")),
+        _ => return Err(err(StatusCode::NOT_FOUND, "User not found")),
     };
     Ok((t, access))
 }
@@ -226,21 +291,37 @@ pub(crate) fn parse_time(s: &str) -> Option<f64> {
     if let Ok(d) = DateTime::parse_from_rfc3339(s) {
         return Some(at(d.with_timezone(&Utc)));
     }
-    for f in ["%Y-%m-%d %H:%M:%S%.f %z", "%Y-%m-%d %H:%M:%S%.f%z", "%Y-%m-%dT%H:%M:%S%.f%z", "%Y-%m-%d %H:%M%z", "%Y-%m-%dT%H:%M%z"] {
+    for f in [
+        "%Y-%m-%d %H:%M:%S%.f %z",
+        "%Y-%m-%d %H:%M:%S%.f%z",
+        "%Y-%m-%dT%H:%M:%S%.f%z",
+        "%Y-%m-%d %H:%M%z",
+        "%Y-%m-%dT%H:%M%z",
+    ] {
         if let Ok(d) = DateTime::parse_from_str(s, f) {
             return Some(at(d.with_timezone(&Utc)));
         }
     }
-    for f in ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M"] {
+    for f in [
+        "%Y-%m-%dT%H:%M:%S%.f",
+        "%Y-%m-%d %H:%M:%S%.f",
+        "%Y-%m-%dT%H:%M",
+        "%Y-%m-%d %H:%M",
+    ] {
         if let Ok(d) = NaiveDateTime::parse_from_str(s, f) {
             return Some(at(d.and_utc()));
         }
     }
-    NaiveDate::parse_from_str(s, "%Y-%m-%d").ok().and_then(|d| d.and_hms_opt(0, 0, 0)).map(|d| at(d.and_utc()))
+    NaiveDate::parse_from_str(s, "%Y-%m-%d")
+        .ok()
+        .and_then(|d| d.and_hms_opt(0, 0, 0))
+        .map(|d| at(d.and_utc()))
 }
 
 fn years_ago(n: u32) -> f64 {
-    Utc::now().checked_sub_months(Months::new(12 * n)).map_or(0.0, |t| t.timestamp() as f64)
+    Utc::now()
+        .checked_sub_months(Months::new(12 * n))
+        .map_or(0.0, |t| t.timestamp() as f64)
 }
 
 fn next_midnight() -> f64 {
@@ -251,12 +332,17 @@ fn next_midnight() -> f64 {
 fn strict(p: &P, key: &str) -> Res<Option<f64>> {
     match p.get(key) {
         None => Ok(None),
-        Some(s) => parse_time(s).map(Some).ok_or_else(|| unprocessable(format!("Invalid {key}"))),
+        Some(s) => parse_time(s)
+            .map(Some)
+            .ok_or_else(|| unprocessable(format!("Invalid {key}"))),
     }
 }
 
 fn lenient(p: &P, keys: &[&str], default: f64) -> f64 {
-    keys.iter().filter_map(|k| p.get(k)).find_map(parse_time).unwrap_or(default)
+    keys.iter()
+        .filter_map(|k| p.get(k))
+        .find_map(parse_time)
+        .unwrap_or(default)
 }
 
 fn simple(s: i64) -> String {
@@ -271,7 +357,12 @@ fn simple(s: i64) -> String {
 
 fn detailed(s: i64) -> String {
     let (h, m, sec) = (s / 3600, (s % 3600) / 60, s % 60);
-    [(h, 'h'), (m, 'm'), (sec, 's')].iter().filter(|(n, _)| *n > 0).map(|(n, u)| format!("{n}{u}")).collect::<Vec<_>>().join(" ")
+    [(h, 'h'), (m, 'm'), (sec, 's')]
+        .iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, u)| format!("{n}{u}"))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn digital(s: i64) -> String {
@@ -279,7 +370,8 @@ fn digital(s: i64) -> String {
 }
 
 fn iso(t: f64) -> String {
-    DateTime::from_timestamp(t.floor() as i64, 0).map_or_else(String::new, |d| d.format("%Y-%m-%dT%H:%M:%SZ").to_string())
+    DateTime::from_timestamp(t.floor() as i64, 0)
+        .map_or_else(String::new, |d| d.format("%Y-%m-%dT%H:%M:%SZ").to_string())
 }
 
 fn language_color(name: &str) -> &'static str {
@@ -320,7 +412,11 @@ fn language_color(name: &str) -> &'static str {
 }
 
 fn entry(name: &str, secs: i64, total: i64, color: bool) -> Value {
-    let percent = if total > 0 { (100.0 * secs as f64 / total as f64 * 100.0).round() / 100.0 } else { 0.0 };
+    let percent = if total > 0 {
+        (100.0 * secs as f64 / total as f64 * 100.0).round() / 100.0
+    } else {
+        0.0
+    };
     let name = if name.is_empty() { "Other" } else { name };
     let mut v = json!({
         "name": name,
@@ -338,19 +434,31 @@ fn entry(name: &str, secs: i64, total: i64, color: bool) -> Value {
 }
 
 fn chunk(items: &[(String, f64)], total: i64, limit: usize, color: bool) -> Vec<Value> {
-    let mut rows: Vec<(&str, i64)> = items.iter().map(|(n, s)| (n.as_str(), s.round() as i64)).collect();
+    let mut rows: Vec<(&str, i64)> = items
+        .iter()
+        .map(|(n, s)| (n.as_str(), s.round() as i64))
+        .collect();
     rows.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
     if limit > 0 {
         rows.truncate(limit);
     }
-    rows.into_iter().map(|(n, s)| entry(n, s, total, color)).collect()
+    rows.into_iter()
+        .map(|(n, s)| entry(n, s, total, color))
+        .collect()
 }
 
 /// Ruby's `to_i` on a string: leading digits, anything else is 0.
 fn to_i(s: &str) -> i64 {
     let s = s.trim_start();
-    let (neg, s) = s.strip_prefix('-').map_or((false, s.strip_prefix('+').unwrap_or(s)), |r| (true, r));
-    let n: i64 = s.chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap_or(0);
+    let (neg, s) = s
+        .strip_prefix('-')
+        .map_or((false, s.strip_prefix('+').unwrap_or(s)), |r| (true, r));
+    let n: i64 = s
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .unwrap_or(0);
     if neg {
         -n
     } else {
@@ -358,22 +466,44 @@ fn to_i(s: &str) -> i64 {
     }
 }
 
-async fn canonical_filter(st: &St, user_id: i64, list: Option<Vec<String>>) -> Res<Option<Vec<String>>> {
-    match list {
+fn bounded_project_list(list: Option<Vec<String>>) -> Res<Option<Vec<String>>> {
+    let Some(list) = list else { return Ok(None) };
+    let mut seen = HashSet::with_capacity(list.len().min(MAX_PROJECT_FILTER_VALUES));
+    let mut values = Vec::with_capacity(list.len().min(MAX_PROJECT_FILTER_VALUES));
+    for value in list {
+        if value.len() > MAX_PROJECT_FILTER_LEN {
+            return Err(err(StatusCode::BAD_REQUEST, "project filter value is too long"));
+        }
+        if seen.insert(value.clone()) {
+            if seen.len() > MAX_PROJECT_FILTER_VALUES {
+                return Err(err(StatusCode::BAD_REQUEST, "too many project filter values"));
+            }
+            values.push(value);
+        }
+    }
+    Ok(Some(values))
+}
+
+async fn canonical_filter(st: &St, user_id: i64, list: Option<Vec<String>>) -> Res<Option<HashSet<String>>> {
+    match bounded_project_list(list)? {
         None => Ok(None),
-        Some(l) => Ok(Some(aliases::canonical_list(&st.pool.get().await?, user_id, &l).await?)),
+        Some(l) => Ok(Some(aliases::canonical_list(&st.pool.get().await?, user_id, &l).await?.into_iter().collect())),
     }
 }
 
 pub(crate) fn counts(project: Option<&str>, projects: Option<&[String]>, hidden: &HashSet<String>) -> bool {
-    project.is_some_and(|p| !hidden.contains(p) && projects.is_none_or(|l| l.iter().any(|x| x == p)))
+    project.is_some_and(|p| !hidden.contains(p) && projects.is_none_or(|l| l.iter().any(|name| name == p)))
+}
+
+fn counts_set(project: Option<&str>, projects: Option<&HashSet<String>>, hidden: &HashSet<String>) -> bool {
+    project.is_some_and(|p| !hidden.contains(p) && projects.is_none_or(|names| names.contains(p)))
 }
 
 async fn credited(
     st: &St,
     user_id: i64,
     (start, end): (f64, f64),
-    projects: Option<&[String]>,
+    projects: Option<&HashSet<String>>,
     hidden: &HashSet<String>,
     keep: impl Fn(&str) -> bool,
 ) -> Res<Vec<Span>> {
@@ -381,7 +511,7 @@ async fn credited(
         .await?
         .into_iter()
         .filter(|s| s.end > s.start && keep(&s.class))
-        .filter(|s| counts(s.project.as_deref(), projects, hidden))
+        .filter(|s| counts_set(s.project.as_deref(), projects, hidden))
         .collect())
 }
 
@@ -399,7 +529,11 @@ pub(crate) fn carve(spans: &[&Span]) -> Vec<(String, f64)> {
     let mut covered: Vec<Interval> = Vec::new();
     let mut out = Vec::new();
     for class in classes {
-        let own: Vec<Interval> = spans.iter().filter(|s| s.class == class).map(|s| (s.start, s.end)).collect();
+        let own: Vec<Interval> = spans
+            .iter()
+            .filter(|s| s.class == class)
+            .map(|s| (s.start, s.end))
+            .collect();
         if own.is_empty() {
             continue;
         }
@@ -410,7 +544,7 @@ pub(crate) fn carve(spans: &[&Span]) -> Vec<(String, f64)> {
     out
 }
 
-async fn agent_seconds(st: &St, user_id: i64, (start, end): (f64, f64), projects: Option<&[String]>, hidden: &HashSet<String>) -> Res<f64> {
+async fn agent_seconds(st: &St, user_id: i64, (start, end): (f64, f64), projects: Option<&HashSet<String>>, hidden: &HashSet<String>) -> Res<f64> {
     let c = st.pool.get().await?;
     let rows = c
         .query(
@@ -422,7 +556,7 @@ async fn agent_seconds(st: &St, user_id: i64, (start, end): (f64, f64), projects
         .await?;
     let iv = rows
         .iter()
-        .filter(|r| counts(r.get(2), projects, hidden))
+        .filter(|r| counts_set(r.get(2), projects, hidden))
         .map(|r| (r.get::<_, f64>(0).max(start), r.get::<_, f64>(1).min(end)))
         .filter(|(s, e)| e > s)
         .collect();
@@ -430,7 +564,7 @@ async fn agent_seconds(st: &St, user_id: i64, (start, end): (f64, f64), projects
 }
 
 /// Only gaps of at most two minutes between coding heartbeats count; a longer one contributes nothing.
-async fn unique_seconds(st: &St, user_id: i64, (start, end): (f64, f64), projects: &[String], hidden: &HashSet<String>) -> Res<i64> {
+async fn unique_seconds(st: &St, user_id: i64, (start, end): (f64, f64), projects: &HashSet<String>, hidden: &HashSet<String>) -> Res<i64> {
     let names: Vec<String> = projects.iter().filter(|p| !hidden.contains(*p)).cloned().collect();
     let c = st.pool.get().await?;
     let rows = c
@@ -442,7 +576,11 @@ async fn unique_seconds(st: &St, user_id: i64, (start, end): (f64, f64), project
         )
         .await?;
     let times: Vec<f64> = rows.iter().map(|r| r.get(0)).collect();
-    let secs: f64 = times.windows(2).map(|w| w[1] - w[0]).filter(|g| *g > 0.0 && *g <= HEARTBEAT_TIMEOUT).sum();
+    let secs: f64 = times
+        .windows(2)
+        .map(|w| w[1] - w[0])
+        .filter(|g| *g > 0.0 && *g <= HEARTBEAT_TIMEOUT)
+        .sum();
     Ok(secs.floor() as i64)
 }
 
@@ -461,29 +599,34 @@ async fn stats(
     let start = strict(&p, "start_date")?;
     let end = strict(&p, "end_date")?;
     let projects = canonical_filter(&st, u.id, p.get("filter_by_project").map(csv)).await?;
-    let features = p.raw("features").map_or_else(|| vec!["languages".to_string()], csv);
+    let features = p
+        .raw("features")
+        .map_or_else(|| vec!["languages".to_string()], csv);
     let limit = p.raw("limit").map_or(0, to_i).max(0) as usize;
     let no_ai = p.is_true("no_ai_coding");
     let test = p.is_true("test_param");
     let hidden = hidden_for(&st, &t, &access).await?;
+    // Hidden project names are masked in public aggregates, but their time remains part of the total.
+    // An explicit project filter still respects the hidden-name boundary.
+    let hidden_for_count = if projects.is_none() { HashSet::new() } else { hidden.clone() };
     let not_ai = |class: &str| !no_ai || category(class) != "ai coding";
 
     if p.is_true("total_seconds") {
         // Only this branch reads filter_by_category, and not in strict (test_param) mode. Parallax credit is
         // already clipped to the window, so boundary_aware has nothing left to change.
         let cats = if test { None } else { p.get("filter_by_category").map(csv) };
-        let win = if test {
+        let win = clamp_window(if test {
             (start.unwrap_or_else(|| years_ago(10)).floor(), end.map_or(next_midnight() - 1.0, f64::floor))
         } else {
             (start.unwrap_or_else(|| years_ago(10)), end.unwrap_or_else(next_midnight))
-        };
+        });
         let keep = |class: &str| not_ai(class) && cats.as_ref().is_none_or(|c| c.iter().any(|x| x == category(class)));
-        let spans = credited(&st, u.id, win, projects.as_deref(), &hidden, keep).await?;
+        let spans = credited(&st, u.id, win, projects.as_ref(), &hidden_for_count, keep).await?;
         return Ok(Json(json!({ "total_seconds": total_secs(&intervals(&spans)).round() as i64 })));
     }
 
-    let win = (start.unwrap_or_else(|| years_ago(10)).floor(), end.map_or(next_midnight() - 1.0, f64::floor));
-    let spans = credited(&st, u.id, win, projects.as_deref(), &hidden, not_ai).await?;
+    let win = clamp_window((start.unwrap_or_else(|| years_ago(10)).floor(), end.map_or(next_midnight() - 1.0, f64::floor)));
+    let spans = credited(&st, u.id, win, projects.as_ref(), &hidden_for_count, not_ai).await?;
     let credit = intervals(&spans);
     let total = total_secs(&credit).round() as i64;
 
@@ -507,13 +650,21 @@ async fn stats(
         "human_readable_daily_average": detailed(average),
     });
     if features.iter().any(|f| f == "languages") {
-        data["languages"] = json!(chunk(&languages(&st, u.id, &credit, win.0, win.1).await?, total, limit, true));
+        data["languages"] = json!(chunk(
+            &languages(&st, u.id, &credit, win.0, win.1).await?,
+            total,
+            limit,
+            true
+        ));
     }
     if features.iter().any(|f| f == "projects") {
-        let by_project = by(&spans.iter().collect::<Vec<_>>(), |s| s.project.clone().unwrap_or_default());
+        let by_project = by(&spans.iter().collect::<Vec<_>>(), |s| {
+            let name = s.project.as_deref().unwrap_or_default();
+            if hidden.contains(name) { "Private projects".to_string() } else { name.to_string() }
+        });
         data["projects"] = json!(chunk(&by_project, total, limit, false));
     }
-    if let Some(list) = projects.as_deref().filter(|_| p.raw("features").is_some_and(|f| f.contains("projects"))) {
+    if let Some(list) = projects.as_ref().filter(|_| p.raw("features").is_some_and(|f| f.contains("projects"))) {
         data["unique_total_seconds"] = json!(unique_seconds(&st, u.id, win, list, &hidden).await?);
     }
     let today = Utc::now().with_timezone(&u.tz()).date_naive();
@@ -531,13 +682,19 @@ async fn stats(
     let parallax = json!({
         "focus_seconds": carved.iter().map(|(c, s)| (c.clone(), s.round() as i64)).collect::<BTreeMap<_, _>>(),
         "categories": cats.into_iter().map(|(c, s)| (c, s.round() as i64)).collect::<BTreeMap<_, _>>(),
-        "agent_seconds": agent_seconds(&st, u.id, win, projects.as_deref(), &hidden).await?.round() as i64,
+        "agent_seconds": agent_seconds(&st, u.id, win, projects.as_ref(), &hidden_for_count).await?.round() as i64,
     });
     data["parallax"] = parallax;
-    Ok(Json(json!({ "data": data, "trust_factor": trust_json(&t.trust) })))
+    Ok(Json(
+        json!({ "data": data, "trust_factor": trust_json(&t.trust) }),
+    ))
 }
 
-async fn heartbeat_projects(st: &St, user_id: i64, (start, end): (f64, f64)) -> Res<BTreeSet<String>> {
+async fn heartbeat_projects(
+    st: &St,
+    user_id: i64,
+    (start, end): (f64, f64),
+) -> Res<BTreeSet<String>> {
     let c = st.pool.get().await?;
     let rows = c
         .query(
@@ -562,28 +719,47 @@ async fn projects(
     let caller = authenticate(&st, &h, &ext, &p).await?;
     let (t, access) = open(&st, &caller, &ident, "projects").await?;
     let hidden = hidden_for(&st, &t, &access).await?;
-    let since = lenient(&p, &["since", "start", "start_date"], ((now() - 30.0 * DAY) / DAY).floor() * DAY);
-    let until = lenient(&p, &["until", "until_date", "end", "end_date"], now());
+    let (since, until) = clamp_window((
+        lenient(&p, &["since", "start", "start_date"], ((now() - 30.0 * DAY) / DAY).floor() * DAY),
+        lenient(&p, &["until", "until_date", "end", "end_date"], now()),
+    ));
     let mut names = heartbeat_projects(&st, t.user.id, (since, until)).await?;
-    names.extend(credited(&st, t.user.id, (since, until), None, &hidden, |_| true).await?.into_iter().filter_map(|s| s.project));
+    names.extend(
+        credited(&st, t.user.id, (since, until), None, &hidden, |_| true)
+            .await?
+            .into_iter()
+            .filter_map(|s| s.project),
+    );
     names.retain(|n| !hidden.contains(n));
     Ok(Json(json!({ "projects": names })))
 }
 
-async fn project_rows(st: &St, t: &Target, hidden: &HashSet<String>, win: (f64, f64), only: Option<&[String]>) -> Res<Vec<Value>> {
+async fn project_rows(
+    st: &St,
+    t: &Target,
+    hidden: &HashSet<String>,
+    win: (f64, f64),
+    only: Option<&[String]>,
+) -> Res<Vec<Value>> {
     let only = canonical_filter(st, t.user.id, only.map(<[String]>::to_vec)).await?;
-    let only = only.as_deref();
+    let only = only.as_ref();
     let spans = credited(st, t.user.id, win, only, hidden, |_| true).await?;
-    let seconds: HashMap<String, f64> = by(&spans.iter().collect::<Vec<_>>(), |s| s.project.clone().unwrap_or_default()).into_iter().collect();
+    let seconds: HashMap<String, f64> = by(&spans.iter().collect::<Vec<_>>(), |s| {
+        s.project.clone().unwrap_or_default()
+    })
+    .into_iter()
+    .collect();
     let mut seen: HashMap<String, (f64, f64)> = HashMap::new();
     for s in &spans {
-        let e = seen.entry(s.project.clone().unwrap_or_default()).or_insert((s.start, s.end));
+        let e = seen
+            .entry(s.project.clone().unwrap_or_default())
+            .or_insert((s.start, s.end));
         e.0 = e.0.min(s.start);
         e.1 = e.1.max(s.end);
     }
 
     let c = st.pool.get().await?;
-    let only_names: Option<Vec<String>> = only.map(<[String]>::to_vec);
+    let only_names: Option<Vec<String>> = only.map(|names| names.iter().cloned().collect());
     let beats = c
         .query(
             "SELECT COALESCE(a.canonical, h.project), count(*), min(h.time), max(h.time),
@@ -596,8 +772,15 @@ async fn project_rows(st: &St, t: &Target, hidden: &HashSet<String>, win: (f64, 
             &[&t.user.id, &win.0, &win.1, &MAX_TIME, &only_names],
         )
         .await?;
-    let repos: HashMap<String, Option<String>> =
-        c.query("SELECT id, repo_url FROM projects WHERE user_id = $1", &[&t.user.id]).await?.iter().map(|r| (r.get(0), r.get(1))).collect();
+    let repos: HashMap<String, Option<String>> = c
+        .query(
+            "SELECT id, repo_url FROM projects WHERE user_id = $1",
+            &[&t.user.id],
+        )
+        .await?
+        .iter()
+        .map(|r| (r.get(0), r.get(1)))
+        .collect();
 
     struct Beats {
         count: i64,
@@ -607,17 +790,37 @@ async fn project_rows(st: &St, t: &Target, hidden: &HashSet<String>, win: (f64, 
     }
     let beats: HashMap<String, Beats> = beats
         .iter()
-        .map(|r| (r.get(0), Beats { count: r.get(1), first: r.get(2), last: r.get(3), languages: r.get::<_, Option<Vec<String>>>(4).unwrap_or_default() }))
+        .map(|r| {
+            (
+                r.get(0),
+                Beats {
+                    count: r.get(1),
+                    first: r.get(2),
+                    last: r.get(3),
+                    languages: r.get::<_, Option<Vec<String>>>(4).unwrap_or_default(),
+                },
+            )
+        })
         .collect();
 
-    let names: BTreeSet<&String> = seconds.keys().chain(beats.keys()).filter(|n| !hidden.contains(*n)).collect();
+    let names: BTreeSet<&String> = seconds
+        .keys()
+        .chain(beats.keys())
+        .filter(|n| !hidden.contains(*n))
+        .collect();
     let mut rows: Vec<(i64, Value)> = names
         .into_iter()
         .map(|name| {
             let b = beats.get(name);
             let s = seen.get(name);
-            let first = [b.map(|b| b.first), s.map(|s| s.0)].into_iter().flatten().fold(f64::INFINITY, f64::min);
-            let last = [b.map(|b| b.last), s.map(|s| s.1)].into_iter().flatten().fold(f64::NEG_INFINITY, f64::max);
+            let first = [b.map(|b| b.first), s.map(|s| s.0)]
+                .into_iter()
+                .flatten()
+                .fold(f64::INFINITY, f64::min);
+            let last = [b.map(|b| b.last), s.map(|s| s.1)]
+                .into_iter()
+                .flatten()
+                .fold(f64::NEG_INFINITY, f64::max);
             let total = seconds.get(name).map_or(0, |s| s.round() as i64);
             let row = json!({
                 "name": name,
@@ -638,7 +841,7 @@ async fn project_rows(st: &St, t: &Target, hidden: &HashSet<String>, win: (f64, 
 }
 
 fn details_window(p: &P) -> (f64, f64) {
-    (lenient(p, &["start", "start_date"], years_ago(1)), lenient(p, &["end", "end_date"], now()))
+    clamp_window((lenient(p, &["start", "start_date"], years_ago(1)), lenient(p, &["end", "end_date"], now())))
 }
 
 async fn project(
@@ -656,7 +859,10 @@ async fn project(
     }
     let hidden = hidden_for(&st, &t, &access).await?;
     let rows = project_rows(&st, &t, &hidden, details_window(&p), Some(&[name])).await?;
-    rows.into_iter().next().map(Json).ok_or_else(|| err(StatusCode::NOT_FOUND, "found nuthin"))
+    rows.into_iter()
+        .next()
+        .map(Json)
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "found nuthin"))
 }
 
 async fn projects_details(
@@ -670,9 +876,15 @@ async fn projects_details(
     let caller = authenticate(&st, &h, &ext, &p).await?;
     let (t, access) = open(&st, &caller, &ident, "projects_details").await?;
     let hidden = hidden_for(&st, &t, &access).await?;
-    let names: Vec<String> = p.get("projects").map(csv).unwrap_or_default().into_iter().map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).collect();
+    let names = p
+        .get("projects")
+        .map(csv)
+        .map(|values| values.into_iter().map(|value| value.trim().to_string()).filter(|value| !value.is_empty()).collect());
+    let names = bounded_project_list(names)?.unwrap_or_default();
     let only = (!names.is_empty()).then_some(names.as_slice());
-    Ok(Json(json!({ "projects": project_rows(&st, &t, &hidden, details_window(&p), only).await? })))
+    Ok(Json(
+        json!({ "projects": project_rows(&st, &t, &hidden, details_window(&p), only).await? }),
+    ))
 }
 
 async fn heartbeat_spans(
@@ -687,14 +899,16 @@ async fn heartbeat_spans(
     let (t, access) = open(&st, &caller, &ident, "heartbeats_spans").await?;
     // When someone was at work, to the second, is not for strangers, public profile or not.
     if !(access.owner || access.program) {
-        return Err(err(StatusCode::FORBIDDEN, "spans are only shown to their owner"));
+        return Err(err(
+            StatusCode::FORBIDDEN,
+            "spans are only shown to their owner",
+        ));
     }
-    let start = strict(&p, "start_date")?.unwrap_or_else(|| years_ago(10));
-    let end = strict(&p, "end_date")?.unwrap_or_else(next_midnight);
+    let (start, end) = clamp_window((strict(&p, "start_date")?.unwrap_or_else(|| years_ago(10)), strict(&p, "end_date")?.unwrap_or_else(next_midnight)));
     let projects = p.get("project").map(|s| vec![s.to_string()]).or_else(|| p.get("filter_by_project").map(csv));
     let projects = canonical_filter(&st, t.user.id, projects).await?;
     let hidden = hidden_for(&st, &t, &access).await?;
-    let spans = credited(&st, t.user.id, (start, end), projects.as_deref(), &hidden, |_| true).await?;
+    let spans = credited(&st, t.user.id, (start, end), projects.as_ref(), &hidden, |_| true).await?;
     let list: Vec<Value> = intervals(&spans)
         .into_iter()
         .map(|(s, e)| (s, e, (e - s).round() as i64))
@@ -704,25 +918,34 @@ async fn heartbeat_spans(
     Ok(Json(json!({ "spans": list })))
 }
 
-/// Public to everyone, private profiles included, like Hackatime's.
+/// Public for public profiles only; private and missing accounts share one response.
 async fn trust_factor(State(st): State<St>, h: HeaderMap, ext: Extensions, Path(ident): Path<String>) -> Res<Json<Value>> {
     limits::check(&st, Bucket::Api, &limits::ip_key(limits::client_ip(&ext, &h, &st.config.trusted_proxies)))?;
     let t = find(&st, &ident).await?.ok_or_else(|| err(StatusCode::NOT_FOUND, "User not found"))?;
+    if !t.user.is_public || t.trust == "banned" {
+        return Err(err(StatusCode::NOT_FOUND, "User not found"));
+    }
     Ok(Json(trust_json(&t.trust)))
 }
 
-async fn board(st: St, h: HeaderMap, ext: Extensions, q: HashMap<String, String>, period: Period) -> Res<Json<Value>> {
+async fn board(
+    st: St,
+    h: HeaderMap,
+    ext: Extensions,
+    q: HashMap<String, String>,
+    period: Period,
+) -> Res<Json<Value>> {
     let p = P(q);
     authenticate(&st, &h, &ext, &p).await?;
-    let limit = p.get("limit").map_or(1000, to_i).clamp(1, 5000);
+    let limit = p.get("limit").map_or(1000, to_i).clamp(1, 200);
     let c = st.pool.get().await?;
     let entries = leaderboard::top(&c, period, limit).await?;
     let today = Utc::now().date_naive();
-    let (name, range) = match period {
-        Period::Today => ("daily", "Today".to_string()),
+    let (name, start, range) = match period {
+        Period::Today => ("daily", today, "Today".to_string()),
         Period::Week => {
             let from = today.checked_sub_days(chrono::Days::new(6)).unwrap_or(today);
-            ("last_7_days", format!("{} - {}", from.format("%b %-d"), today.format("%b %-d, %Y")))
+            ("last_7_days", from, format!("{} - {}", from.format("%b %-d"), today.format("%b %-d, %Y")))
         }
     };
     let rows: Vec<Value> = entries
@@ -742,29 +965,47 @@ async fn board(st: St, h: HeaderMap, ext: Extensions, q: HashMap<String, String>
         .collect();
     Ok(Json(json!({
         "period": name,
-        "start_date": today.format("%Y-%m-%d").to_string(),
+        "start_date": start.format("%Y-%m-%d").to_string(),
         "date_range": range,
         "generated_at": iso(now()),
         "entries": rows,
     })))
 }
 
-async fn daily_board(State(st): State<St>, h: HeaderMap, ext: Extensions, Query(q): Query<HashMap<String, String>>) -> Res<Json<Value>> {
+async fn daily_board(
+    State(st): State<St>,
+    h: HeaderMap,
+    ext: Extensions,
+    Query(q): Query<HashMap<String, String>>,
+) -> Res<Json<Value>> {
     board(st, h, ext, q, Period::Today).await
 }
 
-async fn weekly_board(State(st): State<St>, h: HeaderMap, ext: Extensions, Query(q): Query<HashMap<String, String>>) -> Res<Json<Value>> {
+async fn weekly_board(
+    State(st): State<St>,
+    h: HeaderMap,
+    ext: Extensions,
+    Query(q): Query<HashMap<String, String>>,
+) -> Res<Json<Value>> {
     board(st, h, ext, q, Period::Week).await
 }
 
-async fn lookup(st: &St, h: &HeaderMap, ext: &Extensions, q: HashMap<String, String>) -> Res<Response> {
+async fn lookup(
+    st: &St,
+    h: &HeaderMap,
+    ext: &Extensions,
+    q: HashMap<String, String>,
+) -> Res<Response> {
     let caller = authenticate(st, h, ext, &P(q)).await?;
     let Caller::Program(_) = caller else {
         return Err(err(StatusCode::UNAUTHORIZED, "Unauthorized"));
     };
     // These endpoints disclose contact identifiers. A program key alone does not prove
     // that a user joined that program, so do not resolve whether the identifier exists.
-    Err(err(StatusCode::FORBIDDEN, "program key has no user-specific identity grant"))
+    Err(err(
+        StatusCode::FORBIDDEN,
+        "program key has no user-specific identity grant",
+    ))
 }
 
 async fn lookup_slack_uid(
@@ -794,7 +1035,10 @@ mod tests {
         assert_eq!(parse_time("2026-06-01"), Some(1_780_272_000.0));
         assert_eq!(parse_time("2026-06-01T00:00:00Z"), Some(1_780_272_000.0));
         assert_eq!(parse_time("2026-06-01 00:00:00"), Some(1_780_272_000.0));
-        assert_eq!(parse_time("2026-06-01T02:00:00+02:00"), Some(1_780_272_000.0));
+        assert_eq!(
+            parse_time("2026-06-01T02:00:00+02:00"),
+            Some(1_780_272_000.0)
+        );
         assert_eq!(parse_time("2026-06-01T00:00:00.5Z"), Some(1_780_272_000.5));
         assert_eq!(parse_time("2026-06-01T00:00"), Some(1_780_272_000.0));
         assert_eq!(parse_time("yesterday"), None);
@@ -821,8 +1065,38 @@ mod tests {
     }
 
     #[test]
+    fn project_filters_deduplicate_and_reject_large_inputs() {
+        let duplicates = vec!["same/project".to_string(); 80];
+        assert_eq!(bounded_project_list(Some(duplicates)).unwrap().unwrap(), vec!["same/project".to_string()]);
+
+        let too_many = (0..=MAX_PROJECT_FILTER_VALUES).map(|i| format!("org/project-{i}")).collect();
+        assert_eq!(bounded_project_list(Some(too_many)).unwrap_err().status, StatusCode::BAD_REQUEST);
+
+        let too_long = vec!["x".repeat(MAX_PROJECT_FILTER_LEN + 1)];
+        assert_eq!(bounded_project_list(Some(too_long)).unwrap_err().status, StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
+    fn project_filter_match_uses_set_membership() {
+        let projects = HashSet::from(["org/a".to_string(), "org/b".to_string()]);
+        let hidden = HashSet::new();
+        assert!(counts_set(Some("org/b"), Some(&projects), &hidden));
+        assert!(!counts_set(Some("org/c"), Some(&projects), &hidden));
+    }
+
+    #[test]
     fn classes_map_to_categories() {
-        for (c, cat) in [("interaction", "ai coding"), ("docs", "researching"), ("typing", "ai coding"), ("reading", "ai coding"), ("editing", "coding"), ("terminal", "coding"), ("testing", "running tests"), ("bridge", "ai coding"), ("trip", "ai coding")] {
+        for (c, cat) in [
+            ("interaction", "ai coding"),
+            ("docs", "researching"),
+            ("typing", "ai coding"),
+            ("reading", "ai coding"),
+            ("editing", "coding"),
+            ("terminal", "coding"),
+            ("testing", "running tests"),
+            ("bridge", "ai coding"),
+            ("trip", "ai coding"),
+        ] {
             assert_eq!(category(c), cat);
         }
     }

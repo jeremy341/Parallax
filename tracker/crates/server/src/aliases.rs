@@ -121,13 +121,18 @@ pub async fn refresh(tx: &impl GenericClient, user_id: i64) -> Result<bool> {
             &[&user_id],
         )
         .await?;
-    for r in &hidden {
-        let id: String = r.get(0);
+    if !hidden.is_empty() {
+        let ids: Vec<String> = hidden.iter().map(|r| r.get(0)).collect();
+        let repo_urls: Vec<Option<String>> = ids.iter().map(|id| repo_url(id)).collect();
+        let first_seen: Vec<f64> = hidden.iter().map(|r| r.get(1)).collect();
+        let last_seen: Vec<f64> = hidden.iter().map(|r| r.get(2)).collect();
         tx.execute(
-            "INSERT INTO projects (user_id, id, repo_url, hidden, first_seen, last_seen) VALUES ($1, $2, $3, TRUE, $4, $5)
+            "INSERT INTO projects (user_id, id, repo_url, hidden, first_seen, last_seen)
+             SELECT $1, id, repo_url, TRUE, first_seen, last_seen
+             FROM UNNEST($2::text[], $3::text[], $4::float8[], $5::float8[]) AS x(id, repo_url, first_seen, last_seen)
              ON CONFLICT (user_id, id) DO UPDATE SET hidden = TRUE, first_seen = LEAST(projects.first_seen, EXCLUDED.first_seen),
                 last_seen = GREATEST(projects.last_seen, EXCLUDED.last_seen)",
-            &[&user_id, &id, &repo_url(&id), &r.get::<_, f64>(1), &r.get::<_, f64>(2)],
+            &[&user_id, &ids, &repo_urls, &first_seen, &last_seen],
         )
         .await?;
     }

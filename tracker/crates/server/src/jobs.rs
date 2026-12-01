@@ -5,12 +5,12 @@ use crate::St;
 const EVERY: Duration = Duration::from_secs(300);
 
 pub async fn cleanup(st: &St) -> anyhow::Result<()> {
+    st.limits.cleanup();
     let c = st.pool.get().await?;
     c.execute("DELETE FROM web_sessions WHERE expires_at < now()", &[]).await?;
     c.execute("DELETE FROM auth_flows WHERE expires_at < now()", &[]).await?;
     c.execute("DELETE FROM device_codes WHERE expires_at < now() - interval '1 hour'", &[]).await?;
     c.execute("DELETE FROM device_grants WHERE expires_at < now()", &[]).await?;
-    st.limits.cleanup();
     if let Some(m) = &st.mock {
         m.cleanup();
     }

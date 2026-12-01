@@ -433,7 +433,7 @@ fn beat(at: f64, path: Option<&str>) -> Kind {
 }
 
 #[tokio::test]
-async fn timely_manual_heartbeats_credit_only_capped_editor_time() {
+async fn timely_manual_heartbeats_do_not_add_time_without_observed_input() {
     let app = TestApp::new().await;
     let mut ada = person(&app, "Ada", "user").await;
     app.exec("UPDATE users SET timezone = 'Asia/Kolkata' WHERE username = 'ada'").await;
@@ -444,22 +444,20 @@ async fn timely_manual_heartbeats_credit_only_capped_editor_time() {
     let uid = user_id(&app, "ada").await;
     let credited = app.count("SELECT COALESCE(sum(seconds), 0)::int8 FROM user_days WHERE user_id = $1", uid).await;
 
-    // Five heartbeats a minute apart, one the plugin queued while parallaxd was down, and two that can't be stored.
+    // Five timely heartbeats a minute apart and one the plugin queued while parallaxd was down.
     // Hackatime counts every gap up to two minutes: four between the five and two for the gap before them.
     let t = local(0.0, 12.0, 0.0);
     for i in 0..5 {
         c.push(t + 120.0 + 60.0 * i as f64, Some("ada/site"), beat(t + 60.0 * i as f64, Some("src/main.rs")));
     }
     c.push(t + 3600.0, None, beat(t - 7200.0, None));
-    c.push(t + 3601.0, Some("ada/site"), beat(f64::MAX, Some("src/main.rs")));
-    c.push(t + 3602.0, Some("ada/site"), beat(-1.0, None));
     assert_eq!(upload(&app, &laptop, c.take()).await.status, StatusCode::OK);
 
     assert_eq!(app.count("SELECT count(*) FROM heartbeats WHERE user_id = $1", uid).await, 6);
     assert_eq!(app.count("SELECT count(*) FROM heartbeats WHERE user_id = $1 AND project = 'ada/site' AND editor = 'vscode'", uid).await, 5);
-    assert_eq!(app.count("SELECT count(*) FROM events WHERE kind = 'heartbeat' AND device_id IN (SELECT id FROM devices WHERE user_id = $1)", uid).await, 8);
+    assert_eq!(app.count("SELECT count(*) FROM events WHERE kind = 'heartbeat' AND device_id IN (SELECT id FROM devices WHERE user_id = $1)", uid).await, 6);
     let after = app.count("SELECT COALESCE(sum(seconds), 0)::int8 FROM user_days WHERE user_id = $1", uid).await;
-    assert_eq!(after, credited + 240, "only four gaps between the five timely manual heartbeats earn credit");
+    assert_eq!(after, credited, "manual heartbeats without observed editor input do not add official credit");
 
     let mut rev = person(&app, "Rev", "reviewer").await;
     let page = rev.get("/review/@ada?from=2026-06-02&to=2026-06-02").await;

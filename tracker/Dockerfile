@@ -1,10 +1,13 @@
 FROM rust:1-bookworm AS build
 WORKDIR /src
 ARG PARALLAX_RELEASE_PUBKEY
+RUN test -n "${PARALLAX_RELEASE_PUBKEY:-}" || (echo "PARALLAX_RELEASE_PUBKEY is required" >&2; exit 1)
+ENV PARALLAX_RELEASE_PUBKEY=${PARALLAX_RELEASE_PUBKEY}
 COPY . .
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build --release --locked -p parallax-server \
+    && grep -aF "$PARALLAX_RELEASE_PUBKEY" /src/target/release/parallax-server >/dev/null \
     && cp /src/target/release/parallax-server /parallax-server
 
 FROM scratch AS server-binary
