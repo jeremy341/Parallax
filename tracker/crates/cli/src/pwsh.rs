@@ -3,7 +3,7 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
@@ -86,6 +86,47 @@ pub fn has(profile: &Path) -> bool {
     fs::read(profile).is_ok_and(|b| decode(&b).1.contains(BEGIN))
 }
 
+fn write_target(profile: &Path) -> Result<PathBuf> {
+    match fs::symlink_metadata(profile) {
+        Ok(m) if m.file_type().is_symlink() => {
+            fs::canonicalize(profile).with_context(|| format!("resolving {}", profile.display()))
+        }
+        Ok(_) => Ok(profile.to_path_buf()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(profile.to_path_buf()),
+        Err(e) => Err(e).with_context(|| format!("reading {}", profile.display())),
+    }
+}
+
+fn write_atomic(target: &Path, bytes: &[u8]) -> Result<()> {
+    let dir = target.parent().context("bad profile path")?;
+    fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    let name = target.file_name().and_then(|n| n.to_str()).unwrap_or("profile");
+    let tmp = dir.join(format!(
+        ".{name}.parallax-tmp-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos()
+    ));
+    let result = (|| -> Result<()> {
+        fs::write(&tmp, bytes).with_context(|| format!("writing {}", tmp.display()))?;
+        if let Ok(meta) = fs::metadata(target) {
+            let _ = fs::set_permissions(&tmp, meta.permissions());
+        }
+        match fs::rename(&tmp, target) {
+            Ok(()) => Ok(()),
+            Err(_) if target.exists() => {
+                // Windows rename does not replace existing files.
+                fs::remove_file(target).with_context(|| format!("replacing {}", target.display()))?;
+                fs::rename(&tmp, target).with_context(|| format!("writing {}", target.display()))
+            }
+            Err(e) => Err(e).with_context(|| format!("writing {}", target.display())),
+        }
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
+}
+
 /// Adds the block, or brings one already there up to date. True when the file changed.
 pub fn add(profile: &Path) -> Result<bool> {
     let (enc, text) = match fs::read(profile) {
@@ -97,22 +138,22 @@ pub fn add(profile: &Path) -> Result<bool> {
     if new == text {
         return Ok(false);
     }
-    if let Some(dir) = profile.parent() {
-        fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    }
-    fs::write(profile, encode(&enc, &new)).with_context(|| format!("writing {}", profile.display()))?;
+    let target = write_target(profile)?;
+    write_atomic(&target, &encode(&enc, &new))?;
     Ok(true)
 }
 
-/// Takes the block out and nothing else; a profile left empty goes. True when there was a block.
+/// Takes the block out and nothing else; a profile left empty goes. Never removes a symlink. True when there was a block.
 pub fn remove(profile: &Path) -> Result<bool> {
     let Ok(bytes) = fs::read(profile) else { return Ok(false) };
     let (enc, text) = decode(&bytes);
     let Some(new) = without_block(&text).with_context(|| profile.display().to_string())? else { return Ok(false) };
-    if new.is_empty() {
-        fs::remove_file(profile).with_context(|| format!("removing {}", profile.display()))?;
+    let is_symlink = fs::symlink_metadata(profile).is_ok_and(|m| m.file_type().is_symlink());
+    let target = write_target(profile)?;
+    if new.is_empty() && !is_symlink {
+        fs::remove_file(&target).with_context(|| format!("removing {}", target.display()))?;
     } else {
-        fs::write(profile, encode(&enc, &new)).with_context(|| format!("writing {}", profile.display()))?;
+        write_atomic(&target, &encode(&enc, &new))?;
     }
     Ok(true)
 }
@@ -137,13 +178,46 @@ mod os {
         }
     }
 
+    fn absolute_shell_paths() -> Vec<PathBuf> {
+        let mut paths = Vec::new();
+        let root = std::env::var_os("SystemRoot")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        paths.push(root.join(r"System32\WindowsPowerShell\v1.0\powershell.exe"));
+        for base in ["ProgramFiles", "ProgramFiles(x86)"] {
+            if let Some(pf) = std::env::var_os(base).map(PathBuf::from) {
+                let pwsh = pf.join(r"PowerShell\7\pwsh.exe");
+                if pwsh.is_file() {
+                    paths.push(pwsh);
+                }
+            }
+        }
+        paths
+    }
+
+    fn valid_profile_path(profile: &Path) -> bool {
+        if !profile.is_absolute() {
+            return false;
+        }
+        let Some(home) = dirs::home_dir() else { return false };
+        if profile.starts_with(&home) {
+            return true;
+        }
+        dirs::document_dir().is_some_and(|d| profile.starts_with(d))
+    }
+
     fn shells() -> Vec<Shell> {
-        ["powershell.exe", "pwsh.exe"]
+        absolute_shell_paths()
             .into_iter()
+            .filter(|exe| exe.is_file())
             .filter_map(|exe| {
-                let out = output(exe, &["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "$PROFILE; Get-ExecutionPolicy"])?;
+                let exe = exe.to_string_lossy();
+                let out = output(&exe, &["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "$PROFILE; Get-ExecutionPolicy"])?;
                 let mut lines = out.lines().map(str::trim);
                 let profile = PathBuf::from(lines.next().filter(|p| !p.is_empty())?);
+                if !valid_profile_path(&profile) {
+                    return None;
+                }
                 Some(Shell { profile, policy: lines.next().unwrap_or_default().to_string() })
             })
             .collect()

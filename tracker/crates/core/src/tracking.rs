@@ -1,5 +1,5 @@
-use std::fs::{self, File};
-use std::io::{self, Write};
+use std::fs;
+use std::io;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -69,12 +69,9 @@ impl TrackingState {
         } else {
             next.off_since = Some(at);
         }
-        let tmp = dir.join("tracking.tmp");
-        let mut file = File::create(&tmp)?;
-        file.write_all(&serde_json::to_vec(&next)?)?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&tmp, dir.join(FILE))?;
+        crate::paths::ensure_data_dir_at(dir).map_err(|e| io::Error::other(e.to_string()))?;
+        let bytes = serde_json::to_vec(&next)?;
+        crate::account::atomic_write_private(&dir.join(FILE), &bytes)?;
         *self = next;
         Ok(true)
     }

@@ -39,6 +39,8 @@ const VERSION_TIMEOUT: Duration = Duration::from_secs(20);
 pub struct Manifest {
     pub version: String,
     pub published_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<String>,
     pub targets: BTreeMap<String, Target>,
 }
 
@@ -124,6 +126,11 @@ pub fn sums_file(files: &BTreeMap<String, FileInfo>) -> String {
 
 fn check(m: &Manifest) -> Result<Version> {
     let version = release_version(&m.version)?;
+    if let Some(exp) = &m.expires_at {
+        let exp = chrono::DateTime::parse_from_rfc3339(exp)
+            .with_context(|| format!("release manifest has invalid expires_at {exp:?}"))?;
+        ensure!(chrono::Utc::now() < exp, "the release manifest has expired");
+    }
     for (target, t) in &m.targets {
         ensure!(plain_name(target), "the manifest has a bad target name {target:?}");
         for (name, f) in &t.files {
@@ -148,11 +155,11 @@ pub fn encode_key(key: &VerifyingKey) -> String {
     B64.encode(key.as_bytes())
 }
 
-pub fn trusted_keys() -> Vec<VerifyingKey> {
+pub fn trusted_keys() -> Result<Vec<VerifyingKey>> {
     RELEASE_PUBKEY
         .into_iter()
         .filter(|key| !key.trim().is_empty())
-        .map(|key| parse_key(key).expect("PARALLAX_RELEASE_PUBKEY must be a valid base64 Ed25519 public key"))
+        .map(|key| parse_key(key).context("PARALLAX_RELEASE_PUBKEY must be a valid base64 Ed25519 public key"))
         .collect()
 }
 
@@ -192,13 +199,36 @@ impl Release {
     }
 }
 
+fn https_or_loopback(url: &str) -> bool {
+    let Some((scheme, rest)) = url.split_once("://") else { return false };
+    let authority = rest.split('/').next().unwrap_or("").split('?').next().unwrap_or("").split('#').next().unwrap_or("");
+    let authority = authority.rsplit('@').next().unwrap_or("");
+    let host = if let Some(bracketed) = authority.strip_prefix('[') {
+        bracketed.split(']').next().unwrap_or("")
+    } else {
+        authority.rsplit_once(':').filter(|(_, p)| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())).map(|(h, _)| h).unwrap_or(authority)
+    };
+    let host = host.to_ascii_lowercase();
+    match scheme {
+        "https" => !host.is_empty(),
+        "http" => matches!(host.as_str(), "localhost" | "127.0.0.1" | "::1"),
+        _ => false,
+    }
+}
+
+pub fn validate_server_url(url: &str) -> Result<String> {
+    let url = url.trim_end_matches('/').to_string();
+    ensure!(https_or_loopback(&url), "update server must use HTTPS (HTTP is allowed only for loopback): {url:?}");
+    Ok(url)
+}
+
 pub fn server_for(data_dir: &Path) -> String {
-    account::load(data_dir)
+    let raw = account::load(data_dir)
         .map(|a| a.server)
         .or_else(|| std::env::var("PARALLAX_SERVER").ok().filter(|s| !s.is_empty()))
-        .unwrap_or_else(|| account::DEFAULT_SERVER.to_string())
-        .trim_end_matches('/')
-        .to_string()
+        .unwrap_or_else(|| account::DEFAULT_SERVER.to_string());
+    let raw = raw.trim_end_matches('/').to_string();
+    validate_server_url(&raw).unwrap_or_else(|_| account::DEFAULT_SERVER.to_string())
 }
 
 /// Held while staging and swapping, so the daemon and the CLI never update at the same time.
@@ -262,6 +292,56 @@ fn skip_path(data_dir: &Path) -> PathBuf {
 /// The version that was put back after it would not stay up. The updater leaves it alone.
 pub fn skipped(data_dir: &Path) -> Option<Version> {
     Version::parse(fs::read_to_string(skip_path(data_dir)).ok()?.trim()).ok()
+}
+
+fn accepted_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("update-accepted-version")
+}
+
+/// Highest release version accepted on this device (replay/freshness guard).
+pub fn accepted_version(data_dir: &Path) -> Option<Version> {
+    Version::parse(fs::read_to_string(accepted_path(data_dir)).ok()?.trim()).ok()
+}
+
+pub fn record_accepted(data_dir: &Path, version: &Version) -> Result<()> {
+    if let Some(current) = accepted_version(data_dir) {
+        if *version <= current {
+            return Ok(());
+        }
+    }
+    fs::create_dir_all(data_dir).with_context(|| format!("creating {}", data_dir.display()))?;
+    let path = accepted_path(data_dir);
+    let tmp = path.with_extension("tmp");
+    let mut opts = OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    let mut file = opts.open(&tmp).with_context(|| format!("writing {}", tmp.display()))?;
+    file.write_all(format!("{version}\n").as_bytes())?;
+    file.sync_all()?;
+    drop(file);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
+    }
+    fs::rename(&tmp, &path).with_context(|| format!("saving {}", path.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
+}
+
+pub fn check_replay(data_dir: &Path, version: &Version) -> Result<()> {
+    if let Some(accepted) = accepted_version(data_dir) {
+        ensure!(
+            *version > accepted,
+            "release {version} is at or below the highest accepted version {accepted}"
+        );
+    }
+    Ok(())
 }
 
 /// The parallaxd the last update set aside, while it can still be put back.
@@ -338,16 +418,50 @@ fn restore(dest: &Path, old: &Path) -> io::Result<Option<PathBuf>> {
     }
 }
 
+fn is_parallax_backup_name(name: &str) -> bool {
+    let Some((stem, rest)) = [("parallax", name.strip_prefix("parallax.old")), ("parallaxd", name.strip_prefix("parallaxd.old"))]
+        .into_iter()
+        .find_map(|(stem, rest)| rest.map(|r| (stem, r)))
+    else {
+        return false;
+    };
+    let _ = stem;
+    matches!(rest, "" | ".exe")
+        || rest
+            .strip_prefix('-')
+            .and_then(|s| s.strip_suffix(".exe"))
+            .is_some_and(|mid| {
+                let digits = mid.strip_prefix("bad-").unwrap_or(mid);
+                !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+            })
+}
+
 /// Removes what an update leaves behind, the previous binaries included, so nothing can be put back after it. Call it
-/// while holding the update lock.
+/// while holding the update lock. Only exact Parallax-owned backup names are removed; the trial file and backups stay while a trial is pending.
 pub fn cleanup(install_dir: &Path) {
     let _ = fs::remove_dir_all(staging_dir(install_dir));
+    if trial(install_dir).is_some() {
+        return;
+    }
     for e in fs::read_dir(install_dir).into_iter().flatten().flatten() {
-        let name = e.file_name().to_string_lossy().into_owned();
-        if name.starts_with("parallax.old") || name.starts_with("parallaxd.old") {
+        let name = e.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if name == "parallax.old-trial.json" || is_parallax_backup_name(name) {
             let _ = fs::remove_file(e.path());
         }
     }
+}
+
+/// Finalize a trial only after the running daemon for that exact version has stayed up.
+/// The caller holds the update lock.
+pub fn confirm_trial(install_dir: &Path, running: &str) -> io::Result<bool> {
+    let Some(t) = trial(install_dir) else { return Ok(false) };
+    if t.version != running {
+        return Ok(false);
+    }
+    fs::remove_file(trial_path(install_dir))?;
+    cleanup(install_dir);
+    Ok(true)
 }
 
 pub type Fetch<'a> = dyn FnMut(&str) -> Result<Box<dyn Read>> + 'a;
@@ -468,30 +582,58 @@ fn smoke_test(daemon: &Path, version: &Version) -> Result<()> {
 }
 
 fn swap(staging: &Path, install_dir: &Path, names: &[String], version: &str) -> Result<()> {
-    let mut done: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
+    let mut set_aside_done: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
     for name in names {
         let dest = install_dir.join(name);
-        let step = set_aside(&dest).and_then(|backup| match fs::rename(staging.join(name), &dest) {
-            Ok(()) => Ok(backup),
+        match set_aside(&dest) {
+            Ok(backup) => set_aside_done.push((dest, backup)),
             Err(e) => {
-                put_back(&dest, backup.as_deref());
-                Err(e)
-            }
-        });
-        match step {
-            Ok(backup) => done.push((dest, backup)),
-            Err(e) => {
-                for (dest, backup) in done.iter().rev() {
+                for (dest, backup) in set_aside_done.iter().rev() {
                     put_back(dest, backup.as_deref());
                 }
                 return Err(e).with_context(|| format!("replacing {}", dest.display()));
             }
         }
     }
+
     let file = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
-    let backups = done.iter().filter_map(|(dest, backup)| Some((file(dest)?, file(backup.as_deref()?)?))).collect();
+    let backups = set_aside_done
+        .iter()
+        .filter_map(|(dest, backup)| Some((file(dest)?, file(backup.as_deref()?)?)))
+        .collect();
     let trial = Trial { version: version.to_string(), starts: 0, backups };
-    let _ = fs::write(trial_path(install_dir), serde_json::to_string(&trial).unwrap_or_default());
+    let trial_bytes = serde_json::to_vec(&trial).context("encoding update trial state")?;
+    let tp = trial_path(install_dir);
+    let tmp = tp.with_extension("json.tmp");
+    let mut f = fs::File::create(&tmp).with_context(|| format!("writing {}", tmp.display()))?;
+    f.write_all(&trial_bytes).with_context(|| format!("writing {}", tmp.display()))?;
+    f.sync_all().with_context(|| format!("syncing {}", tmp.display()))?;
+    drop(f);
+    fs::rename(&tmp, &tp).with_context(|| format!("saving {}", tp.display()))?;
+    if let Some(parent) = tp.parent() {
+        if let Ok(dir) = fs::File::open(parent) {
+            let _ = dir.sync_all();
+        }
+    }
+
+    let mut renamed: usize = 0;
+    for (dest, _backup) in &set_aside_done {
+        let name = dest.file_name().unwrap_or_default();
+        match fs::rename(staging.join(name), dest) {
+            Ok(()) => renamed += 1,
+            Err(e) => {
+                for (dest, backup) in set_aside_done[..renamed].iter().rev() {
+                    let _ = fs::remove_file(dest);
+                    put_back(dest, backup.as_deref());
+                }
+                for (dest, backup) in set_aside_done[renamed..].iter().rev() {
+                    put_back(dest, backup.as_deref());
+                }
+                let _ = fs::remove_file(&tp);
+                return Err(e).with_context(|| format!("replacing {}", dest.display()));
+            }
+        }
+    }
     Ok(())
 }
 
@@ -545,18 +687,31 @@ pub struct Client {
 #[cfg(feature = "client")]
 impl Client {
     pub fn new(server: &str) -> Result<Client> {
-        let keys = trusted_keys();
+        let keys = trusted_keys()?;
         ensure!(!keys.is_empty(), "updates are disabled: this build has no PARALLAX_RELEASE_PUBKEY configured");
         Client::with_keys(server, keys)
     }
 
     pub fn with_keys(server: &str, keys: Vec<VerifyingKey>) -> Result<Client> {
+        let server = validate_server_url(server)?;
         let http = reqwest::blocking::Client::builder()
             .connect_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(15 * 60))
+            .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() >= 10 {
+                    return attempt.error("too many redirects");
+                }
+                let next = attempt.url();
+                let downgraded = next.scheme() == "http"
+                    && attempt.previous().iter().any(|u| u.scheme() == "https");
+                if downgraded {
+                    return attempt.error("update redirect downgraded HTTPS to HTTP");
+                }
+                attempt.follow()
+            }))
             .user_agent(concat!("parallax/", env!("CARGO_PKG_VERSION")))
             .build()?;
-        Ok(Client { http, server: server.trim_end_matches('/').to_string(), keys })
+        Ok(Client { http, server, keys })
     }
 
     pub fn server(&self) -> &str {
@@ -613,6 +768,7 @@ mod tests {
         Manifest {
             version: version.into(),
             published_at: "2026-11-19T00:00:00Z".into(),
+            expires_at: None,
             targets: BTreeMap::from([("linux-x86_64".to_string(), Target { files })]),
         }
     }
@@ -631,7 +787,7 @@ mod tests {
 
     #[test]
     fn compiled_keys_parse() {
-        assert_eq!(trusted_keys().len(), usize::from(RELEASE_PUBKEY.is_some()));
+        assert_eq!(trusted_keys().unwrap().len(), usize::from(RELEASE_PUBKEY.is_some()));
     }
 
     #[test]
@@ -770,6 +926,9 @@ mod tests {
         assert_eq!(files(&bin), ["parallax", "parallax.old", "parallax.old-trial.json", "parallaxd", "parallaxd.old"]);
         assert_eq!(previous_daemon(&bin, "linux-x86_64"), Some(bin.join("parallaxd.old")));
         cleanup(&bin);
+        assert!(previous_daemon(&bin, "linux-x86_64").is_some());
+        assert!(!confirm_trial(&bin, "1.0.0").unwrap());
+        assert!(confirm_trial(&bin, "2.0.0").unwrap());
         assert_eq!(files(&bin), ["parallax", "parallaxd"]);
         assert_eq!(previous_daemon(&bin, "linux-x86_64"), None);
         let _ = fs::remove_dir_all(&dir);
@@ -805,7 +964,7 @@ mod tests {
 
         install(&r, "linux-x86_64", &bin, &mut serve(files)).unwrap();
         assert!(!begin(&bin, &data, "2.0.0"));
-        cleanup(&bin);
+        assert!(confirm_trial(&bin, "2.0.0").unwrap());
         for _ in 0..5 {
             assert!(!begin(&bin, &data, "2.0.0"));
         }
@@ -903,17 +1062,50 @@ mod tests {
     fn cleanup_removes_leftovers_only() {
         let dir = temp("cleanup");
         let bin = dir.join("bin");
-        for f in ["parallax", "parallaxd", "parallax.old", "parallaxd.old.exe", "parallaxd.old-12.exe", "parallax.old-trial.json", "other.old"] {
+        for f in [
+            "parallax",
+            "parallaxd",
+            "parallax.old",
+            "parallaxd.old.exe",
+            "parallaxd.old-12.exe",
+            "parallax.old-bad-7.exe",
+            "parallax.old-trial.json",
+            "other.old",
+            "parallax.old-notmine",
+            "parallax.old-12",
+        ] {
             fs::write(bin.join(f), b"x").unwrap();
         }
         fs::create_dir_all(staging_dir(&bin).join("x")).unwrap();
         cleanup(&bin);
-        let mut left: Vec<_> = fs::read_dir(&bin).unwrap().map(|e| e.unwrap().file_name()).collect();
+        let mut left: Vec<_> = fs::read_dir(&bin)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
         left.sort();
-        assert_eq!(left, ["other.old", "parallax", "parallaxd"]);
+        assert_eq!(left, ["other.old", "parallax", "parallax.old-12", "parallax.old-notmine", "parallaxd"]);
         assert!(!staging_dir(&bin).exists());
         assert_eq!(old_name(Path::new("a/parallaxd.exe")), Path::new("a/parallaxd.old.exe"));
         assert_eq!(old_name(Path::new("a/parallaxd")), Path::new("a/parallaxd.old"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cleanup_keeps_trial_and_backups_while_pending() {
+        let dir = temp("cleanup-pending");
+        let bin = dir.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let trial = serde_json::json!({ "version": "1.2.3", "starts": 1, "backups": [["parallax", "parallax.old"]] });
+        fs::write(bin.join("parallax.old-trial.json"), trial.to_string()).unwrap();
+        for f in ["parallax", "parallaxd", "parallax.old", "parallaxd.old"] {
+            fs::write(bin.join(f), b"x").unwrap();
+        }
+        fs::create_dir_all(staging_dir(&bin).join("x")).unwrap();
+        cleanup(&bin);
+        let mut left: Vec<_> = fs::read_dir(&bin).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, ["parallax", "parallax.old", "parallax.old-trial.json", "parallaxd", "parallaxd.old"]);
+        assert!(!staging_dir(&bin).exists());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -965,5 +1157,66 @@ mod tests {
         assert_eq!(r.version.to_string(), "3.0.0");
         let e = Client::with_keys(&server, vec![key(2).verifying_key()]).unwrap().latest().unwrap_err();
         assert!(e.to_string().contains("not signed"));
+    }
+
+    #[test]
+    fn expired_manifests_are_rejected_when_present() {
+        let mut m = manifest("1.2.3", &[]);
+        m.expires_at = Some("2000-01-01T00:00:00Z".into());
+        let bytes = m.to_bytes();
+        let sig = sign(&bytes, &key(1));
+        let e = Release::verify(&bytes, sig.as_bytes(), &[key(1).verifying_key()]).unwrap_err();
+        assert!(e.to_string().contains("expired"), "{e:#}");
+        let mut ok = manifest("1.2.3", &[]);
+        ok.expires_at = Some("2099-01-01T00:00:00Z".into());
+        let bytes = ok.to_bytes();
+        let sig = sign(&bytes, &key(1));
+        Release::verify(&bytes, sig.as_bytes(), &[key(1).verifying_key()]).unwrap();
+        let legacy = manifest("1.2.3", &[]);
+        let bytes = legacy.to_bytes();
+        let sig = sign(&bytes, &key(1));
+        Release::verify(&bytes, sig.as_bytes(), &[key(1).verifying_key()]).unwrap();
+    }
+
+    #[test]
+    fn replay_guard_rejects_at_or_below_accepted() {
+        let dir = temp("replay");
+        let v1 = Version::parse("1.2.3").unwrap();
+        let v2 = Version::parse("1.2.4").unwrap();
+        check_replay(&dir, &v1).unwrap();
+        record_accepted(&dir, &v2).unwrap();
+        assert!(check_replay(&dir, &v2).is_err());
+        assert!(check_replay(&dir, &v1).is_err());
+        check_replay(&dir, &Version::parse("1.2.5").unwrap()).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn server_url_requires_https_except_loopback() {
+        assert!(validate_server_url("https://example.com").is_ok());
+        assert!(validate_server_url("http://127.0.0.1:8080").is_ok());
+        assert!(validate_server_url("http://localhost:8080").is_ok());
+        assert!(validate_server_url("http://[::1]:8080").is_ok());
+        assert!(validate_server_url("http://example.com").is_err());
+        assert!(validate_server_url("ftp://example.com").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn swap_fails_closed_when_trial_cannot_be_written() {
+        let dir = temp("swap-trial-fail");
+        let bin = dir.join("bin");
+        let staging = staging_dir(&bin);
+        fs::create_dir_all(&staging).unwrap();
+        fs::write(bin.join("parallax"), b"old cli").unwrap();
+        fs::write(bin.join("parallaxd"), b"old daemon").unwrap();
+        fs::write(staging.join("parallax"), b"new cli").unwrap();
+        fs::write(staging.join("parallaxd"), b"new daemon").unwrap();
+        fs::create_dir_all(bin.join("parallax.old-trial.json.tmp")).unwrap();
+        let err = swap(&staging, &bin, &binaries("linux-x86_64"), "2.0.0").unwrap_err();
+        assert!(format!("{err:#}").contains("trial") || format!("{err:#}").contains("writing") || format!("{err:#}").contains("saving"), "{err:#}");
+        assert_eq!(fs::read(bin.join("parallax")).unwrap(), b"old cli");
+        assert_eq!(fs::read(bin.join("parallaxd")).unwrap(), b"old daemon");
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -12,6 +12,7 @@ pub const KEY_PREFIX: &str = "kp_";
 // "kp_" plus the first characters of the random part, enough to tell keys apart in lists.
 const PREFIX_LEN: usize = 11;
 const MIN_REVOKE_PREFIX: usize = 6;
+const TOKEN_LEN: usize = KEY_PREFIX.len() + 43;
 
 #[derive(Debug, Clone)]
 pub struct Key {
@@ -96,13 +97,22 @@ pub async fn revoke(pool: &Pool, actor: Option<i64>, prefix: &str, via: &str) ->
     }
     let mut c = pool.get().await?;
     let tx = c.transaction().await?;
-    let rows = tx
-        .query(
+    let rows = if prefix.len() == TOKEN_LEN {
+        let token_hash = hash(prefix);
+        tx.query(
+            "SELECT k.id, k.prefix, p.slug FROM api_keys k JOIN programs p ON p.id = k.program_id
+             WHERE k.kind = 'program' AND k.revoked_at IS NULL AND k.token_hash = $1 FOR UPDATE OF k",
+            &[&token_hash],
+        )
+        .await?
+    } else {
+        tx.query(
             "SELECT k.id, k.prefix, p.slug FROM api_keys k JOIN programs p ON p.id = k.program_id
              WHERE k.kind = 'program' AND k.revoked_at IS NULL AND starts_with(k.prefix, $1) FOR UPDATE OF k",
             &[&prefix],
         )
-        .await?;
+        .await?
+    };
     let [r] = rows.as_slice() else {
         if rows.is_empty() {
             bail!(Refused(format!("no live program key starts with {prefix}")));

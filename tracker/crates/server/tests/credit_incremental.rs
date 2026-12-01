@@ -6,7 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use common::{upload, user_id, TestApp};
+use common::{upload, TestApp};
 use parallax_core::credit::{agent_turns, Rule};
 use parallax_core::event::{Class, Event, Kind, GENESIS, VERSION};
 use parallax_core::union;
@@ -146,17 +146,25 @@ fn stored_vs_reference(with_agents: bool, stage: &str, spans: &BTreeMap<i64, Vec
 /// A user in `zone` with `wanted` paired devices: the user id, the devices' tokens and their ids.
 async fn account(app: &TestApp, zone: &str, wanted: usize) -> (i64, Vec<String>, Vec<i64>) {
     let n = USERS.fetch_add(1, Ordering::SeqCst);
-    let name = format!("Case{n}");
-    let mut b = app.browser();
-    b.sign_in(&name, &format!("case{n}@example.com")).await;
-    let user = user_id(app, &name.to_lowercase()).await;
-    app.exec(&format!("UPDATE users SET timezone = '{zone}' WHERE id = {user}")).await;
-    let mut tokens = Vec::new();
-    for k in 0..wanted {
-        tokens.push(b.pair(&format!("box{k}")).await);
-    }
+    let name = format!("case{n}");
     let c = app.st.pool.get().await.unwrap();
-    let ids = c.query("SELECT id FROM devices WHERE user_id = $1 ORDER BY id", &[&user]).await.unwrap().iter().map(|r| r.get(0)).collect();
+    let user: i64 = c.query_one(
+        "INSERT INTO users (hca_sub, username, timezone) VALUES ($1, $1, $2) RETURNING id",
+        &[&name, &zone],
+    ).await.unwrap().get(0);
+    // Seed enrolled clients; this suite exercises credit via real uploads, not OAuth.
+    let mut tokens = Vec::new();
+    let mut ids = Vec::new();
+    for k in 0..wanted {
+        let token = parallax_server::util::random_token("kd_").unwrap();
+        let hash = parallax_server::util::hash(&token);
+        let id = c.query_one(
+            "INSERT INTO devices (user_id, token_hash, name, os) VALUES ($1, $2, $3, 'linux') RETURNING id",
+            &[&user, &hash, &format!("box{k}")],
+        ).await.unwrap().get(0);
+        tokens.push(token);
+        ids.push(id);
+    }
     (user, tokens, ids)
 }
 
@@ -237,8 +245,8 @@ async fn matches_full_rebuild(app: &TestApp, user: i64, devices: &[(i64, Vec<Eve
     Ok(())
 }
 
-// Sign-in and pairing hit per-IP limits (300 page loads), so each app serves a few cases only.
-const CASES_PER_APP: usize = 8;
+// Each app has its own real upload-router rate limiter.
+const CASES_PER_APP: usize = 4;
 
 fn run(name: &str, default_cases: usize, p: Profile, two: bool, agents: bool) -> Result<(), String> {
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();

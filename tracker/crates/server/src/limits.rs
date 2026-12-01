@@ -1,4 +1,5 @@
-use std::collections::HashMap;
+use std::collections::{hash_map::RandomState, HashMap};
+use std::hash::{BuildHasher, Hash, Hasher};
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::sync::Mutex;
 use std::time::Instant;
@@ -23,6 +24,11 @@ pub enum Bucket {
     Events,
     Heartbeats,
     Api,
+    ApiRouter,
+    ApiLookup,
+    ApiKey,
+    FailedAuth,
+    Public,
     Program,
     Export,
     Rewind,
@@ -38,10 +44,15 @@ impl Bucket {
             Bucket::DeviceStart => (1.0, 100.0),
             // Device sign-in polls every three seconds; allow several hundred people behind one NAT.
             Bucket::DevicePollIp => (0.01, 1_800.0),
-            Bucket::DevicePoll => (1.0, 30.0),
+            Bucket::DevicePoll => (3.0, 30.0),
             Bucket::Events => (0.5, 60.0),
             Bucket::Heartbeats => (0.1, 200.0),
             Bucket::Api => (0.5, 60.0),
+            Bucket::ApiRouter => (0.1, 120.0),
+            Bucket::ApiLookup => (0.5, 120.0),
+            Bucket::ApiKey => (0.5, 60.0),
+            Bucket::FailedAuth => (1.0, 10.0),
+            Bucket::Public => (0.1, 120.0),
             Bucket::Program => (0.05, 400.0),
             Bucket::Export => (600.0, 3.0),
             Bucket::TrackingComparison => (10.0, 6.0),
@@ -53,36 +64,60 @@ impl Bucket {
 /// Lost on restart, which only ever makes it more lenient.
 pub struct Limiter {
     epoch: Instant,
-    tat: Mutex<HashMap<(Bucket, String), f64>>,
+    hash: RandomState,
+    shards: [Mutex<HashMap<(Bucket, String), f64>>; SHARDS],
 }
+
+const SHARDS: usize = 16;
+const MAX_ENTRIES: usize = 16_384;
+const MAX_ENTRIES_PER_SHARD: usize = MAX_ENTRIES / SHARDS;
 
 impl Default for Limiter {
     fn default() -> Self {
-        Limiter { epoch: Instant::now(), tat: Mutex::new(HashMap::new()) }
+        Limiter {
+            epoch: Instant::now(),
+            hash: RandomState::new(),
+            shards: std::array::from_fn(|_| Mutex::new(HashMap::with_capacity(MAX_ENTRIES_PER_SHARD))),
+        }
     }
 }
 
 impl Limiter {
+    fn shard(&self, bucket: Bucket, key: &str) -> usize {
+        let mut hash = self.hash.build_hasher();
+        bucket.hash(&mut hash);
+        key.hash(&mut hash);
+        hash.finish() as usize % SHARDS
+    }
+
     pub fn check(&self, bucket: Bucket, key: &str) -> Result<(), u64> {
         let (interval, burst) = bucket.quota();
         let tolerance = interval * (burst - 1.0);
         let now = self.epoch.elapsed().as_secs_f64();
-        let mut map = self.tat.lock().unwrap_or_else(|p| p.into_inner());
-        let tat = map.get(&(bucket, key.to_string())).copied().unwrap_or(now).max(now);
+        let entry = (bucket, key.to_string());
+        let mut map = self.shards[self.shard(bucket, key)].lock().unwrap_or_else(|p| p.into_inner());
+        let tat = map.get(&entry).copied().unwrap_or(now).max(now);
         if tat - tolerance > now {
             return Err((tat - tolerance - now).ceil().max(1.0) as u64);
         }
-        map.insert((bucket, key.to_string()), tat + interval);
+        if !map.contains_key(&entry) && map.len() >= MAX_ENTRIES_PER_SHARD {
+            if let Some(evicted) = map.keys().next().cloned() {
+                map.remove(&evicted);
+            }
+        }
+        map.insert(entry, tat + interval);
         Ok(())
     }
 
     pub fn cleanup(&self) {
         let now = self.epoch.elapsed().as_secs_f64();
-        self.tat.lock().unwrap_or_else(|p| p.into_inner()).retain(|_, tat| *tat > now);
+        for shard in &self.shards {
+            shard.lock().unwrap_or_else(|p| p.into_inner()).retain(|_, tat| *tat > now);
+        }
     }
 
     pub fn len(&self) -> usize {
-        self.tat.lock().unwrap_or_else(|p| p.into_inner()).len()
+        self.shards.iter().map(|shard| shard.lock().unwrap_or_else(|p| p.into_inner()).len()).sum()
     }
 }
 
@@ -94,6 +129,12 @@ pub fn too_many(secs: u64) -> AppError {
 
 pub fn check(st: &St, bucket: Bucket, key: &str) -> Result<(), AppError> {
     st.limits.check(bucket, key).map_err(too_many)
+}
+
+pub fn check_ip(st: &St, bucket: Bucket, ext: &Extensions, headers: &HeaderMap) -> Result<String, AppError> {
+    let key = ip_key(client_ip(ext, headers, &st.config.trusted_proxies));
+    check(st, bucket, &key)?;
+    Ok(key)
 }
 
 /// The peer address, or behind trusted proxies the nearest X-Forwarded-For hop that isn't one of them.
@@ -130,9 +171,8 @@ pub fn ip_key(ip: IpAddr) -> String {
 }
 
 pub async fn by_ip(State((st, bucket)): State<(St, Bucket)>, req: Request, next: Next) -> Response {
-    let ip = client_ip(req.extensions(), req.headers(), &st.config.trusted_proxies);
-    if let Err(secs) = st.limits.check(bucket, &ip_key(ip)) {
-        return too_many(secs).into_response();
+    if let Err(error) = check_ip(&st, bucket, req.extensions(), req.headers()) {
+        return error.into_response();
     }
     next.run(req).await
 }
@@ -150,6 +190,37 @@ mod tests {
         let wait = l.check(Bucket::Export, "u1").unwrap_err();
         assert!(wait > 500 && wait <= 600, "{wait}");
         assert!(l.check(Bucket::Export, "u2").is_ok());
+    }
+
+    #[test]
+    fn entries_are_bounded_and_new_keys_evict_on_insert() {
+        let l = Limiter::default();
+        for i in 0..(MAX_ENTRIES + 64) {
+            l.check(Bucket::ApiRouter, &i.to_string()).unwrap();
+        }
+        assert!(l.len() <= MAX_ENTRIES, "{} entries", l.len());
+        assert!(l.check(Bucket::ApiRouter, "newest").is_ok());
+    }
+
+    #[test]
+    fn cleanup_removes_stale_entries_from_the_shards() {
+        let l = Limiter::default();
+        let bucket = Bucket::Auth;
+        let key = "expired";
+        let shard = l.shard(bucket, key);
+        l.shards[shard].lock().unwrap().insert((bucket, key.to_string()), 0.0);
+        assert_eq!(l.len(), 1);
+        l.cleanup();
+        assert_eq!(l.len(), 0);
+    }
+
+    #[test]
+    fn device_poll_allows_burst_but_limits_the_sustained_rate() {
+        let l = Limiter::default();
+        for _ in 0..30 {
+            assert!(l.check(Bucket::DevicePoll, "poll-token").is_ok());
+        }
+        assert!(l.check(Bucket::DevicePoll, "poll-token").unwrap_err() >= 3);
     }
 
     #[test]
@@ -184,5 +255,15 @@ mod tests {
         let mut only_proxies = HeaderMap::new();
         only_proxies.append("x-forwarded-for", "104.18.28.137".parse().unwrap());
         assert_eq!(client_ip(&ext, &only_proxies, &trusted).to_string(), "104.18.28.137");
+    }
+
+    #[test]
+    fn forwarded_chain_uses_the_rightmost_untrusted_hop() {
+        let mut ext = Extensions::new();
+        ext.insert(ConnectInfo("10.244.1.47:5000".parse::<SocketAddr>().unwrap()));
+        let trusted = [Cidr::parse("10.244.0.0/16").unwrap(), Cidr::parse("104.16.0.0/13").unwrap()];
+        let mut h = HeaderMap::new();
+        h.insert("x-forwarded-for", "198.51.100.10, 104.18.28.137".parse().unwrap());
+        assert_eq!(client_ip(&ext, &h, &trusted).to_string(), "198.51.100.10");
     }
 }

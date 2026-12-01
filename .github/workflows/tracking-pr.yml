@@ -4,7 +4,7 @@ on:
     paths:
       - 'tracker/**'
       - 'site/**'
-      - '.github/workflows/tracking-pr.yml'
+      - '.github/workflows/**'
   workflow_dispatch:
 
 permissions:

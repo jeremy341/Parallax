@@ -42,10 +42,13 @@ impl State {
     }
 
     pub fn save(&self, dir: &Path) -> std::io::Result<()> {
+        crate::paths::ensure_data_dir_at(dir)
+            .map_err(|e| std::io::Error::other(e.to_string()))?;
         let path = state_path(dir);
-        let tmp = path.with_extension("json.tmp");
-        fs::write(&tmp, serde_json::to_string(self)?)?;
-        fs::rename(&tmp, &path)
+        let bytes = serde_json::to_string(self)
+            .map_err(std::io::Error::from)?
+            .into_bytes();
+        crate::account::atomic_write_private(&path, &bytes)
     }
 }
 

@@ -121,7 +121,6 @@ pub async fn upsert(st: &St, id: &Identity) -> Res<i64> {
             .await?;
         if let Some(r) = row {
             let user_id: i64 = r.get(0);
-            restore(&tx, user_id, &id.sub).await?;
             tx.commit().await?;
             return Ok(user_id);
         }
@@ -133,30 +132,11 @@ pub async fn upsert(st: &St, id: &Identity) -> Res<i64> {
     Err(err(StatusCode::CONFLICT, "could not pick a username, try again"))
 }
 
-async fn restore(tx: &tokio_postgres::Transaction<'_>, user_id: i64, sub: &str) -> Result<()> {
-    let Some(r) = tx.query_opt("DELETE FROM departed WHERE hca_sub = $1 RETURNING trust, notes", &[&sub]).await? else {
-        return Ok(());
-    };
-    let trust: String = r.get(0);
-    let notes: serde_json::Value = r.get(1);
-    tx.execute("UPDATE users SET trust = $2 WHERE id = $1", &[&user_id, &trust]).await?;
-    let restored = tx
-        .execute(
-            "INSERT INTO review_notes (user_id, author_id, body, created_at)
-             SELECT $1, (SELECT id FROM users WHERE id = (n->>'author_id')::bigint), n->>'body', (n->>'created_at')::timestamptz
-             FROM jsonb_array_elements($2::jsonb) WITH ORDINALITY AS t(n, i) ORDER BY i",
-            &[&user_id, &notes],
-        )
-        .await?;
-    audit::log(tx, None, "trust.restore", Some(user_id), json!({ "to": trust, "notes": restored })).await?;
-    Ok(())
-}
-
 pub async fn new_editor_key(st: &St, user_id: i64) -> Res<String> {
     let key = random_uuid()?;
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
-    tx.execute(
+    let replaced = tx.execute(
         "UPDATE api_keys SET revoked_at = now() WHERE user_id = $1 AND kind = 'editor' AND revoked_at IS NULL",
         &[&user_id],
     )
@@ -164,6 +144,15 @@ pub async fn new_editor_key(st: &St, user_id: i64) -> Res<String> {
     tx.execute(
         "INSERT INTO api_keys (kind, user_id, token_hash, prefix) VALUES ('editor', $1, $2, $3)",
         &[&user_id, &hash(&key), &key[..8].to_string()],
+    )
+    .await?;
+    let action = if replaced > 0 { "editor_key.rotate" } else { "editor_key.create" };
+    audit::log(
+        &tx,
+        Some(user_id),
+        action,
+        Some(user_id),
+        json!({ "prefix": &key[..8], "via": "settings" }),
     )
     .await?;
     tx.commit().await?;
@@ -197,17 +186,7 @@ pub async fn delete(pool: &Pool, user_id: i64) -> Result<()> {
     let mut c = pool.get().await?;
     let tx = c.transaction().await?;
     audit::log(&tx, None, "account.delete", Some(user_id), json!({ "user_id": user_id })).await?;
-    tx.execute(
-        "INSERT INTO departed (hca_sub, trust, notes)
-         SELECT u.hca_sub, u.trust,
-                COALESCE((SELECT jsonb_agg(jsonb_build_object('author_id', n.author_id, 'body', n.body, 'created_at', n.created_at) ORDER BY n.id)
-                          FROM review_notes n WHERE n.user_id = u.id), '[]')
-         FROM users u
-         WHERE u.id = $1 AND (u.trust <> 'unscored' OR EXISTS (SELECT 1 FROM review_notes n WHERE n.user_id = u.id))
-         ON CONFLICT (hca_sub) DO UPDATE SET trust = EXCLUDED.trust, notes = EXCLUDED.notes, deleted_at = now()",
-        &[&user_id],
-    )
-    .await?;
+    tx.execute("DELETE FROM departed WHERE hca_sub = (SELECT hca_sub FROM users WHERE id = $1)", &[&user_id]).await?;
     tx.execute("DELETE FROM users WHERE id = $1", &[&user_id]).await?;
     tx.commit().await?;
     Ok(())

@@ -68,6 +68,12 @@ async fn editor_keys_are_uuids_and_rotate() {
     assert_ne!(first, second);
     assert_eq!(heartbeat(&app, &first, 1_773_000_060.0).await, StatusCode::UNAUTHORIZED);
     assert_eq!(heartbeat(&app, &second, 1_773_000_060.0).await, StatusCode::CREATED);
+    let c = app.st.pool.get().await.unwrap();
+    let audit = c.query("SELECT action, detail FROM audit_log WHERE action LIKE 'editor_key.%' ORDER BY id", &[]).await.unwrap();
+    assert_eq!(audit.iter().map(|r| r.get::<_, String>(0)).collect::<Vec<_>>(), ["editor_key.create", "editor_key.rotate"]);
+    assert_eq!(audit[0].get::<_, Value>(1)["prefix"], &first[..8]);
+    assert_eq!(audit[1].get::<_, Value>(1)["prefix"], &second[..8]);
+    assert!(audit.iter().all(|r| !r.get::<_, Value>(1).to_string().contains(&first) && !r.get::<_, Value>(1).to_string().contains(&second)));
     let settings = b.get("/settings").await;
     assert!(!settings.body.contains(&second), "keys are shown once");
     app.finish().await;
@@ -132,6 +138,8 @@ async fn deleting_an_account_removes_every_row() {
     let bea_id = user_id(&app, "bea").await;
     let c = app.st.pool.get().await.unwrap();
     let device: i64 = c.query_one("SELECT id FROM devices WHERE user_id = $1", &[&uid]).await.unwrap().get(0);
+    c.execute("INSERT INTO review_notes (user_id, author_id, body) VALUES ($1, $2, 'note by deleted author')", &[&bea_id, &uid]).await.unwrap();
+    c.execute("INSERT INTO audit_log (actor_id, action, target_user_id, detail) VALUES ($1, 'review.note', $2, '{}'::jsonb)", &[&uid, &bea_id]).await.unwrap();
 
     let csrf = b.csrf().await;
     let wrong = b.post("/settings/delete", &[("csrf", &csrf), ("confirm", "bea")]).await;
@@ -154,6 +162,17 @@ async fn deleting_an_account_removes_every_row() {
         .unwrap();
     assert_eq!(audit.get::<_, Option<i64>>(0), None);
     assert_eq!(audit.get::<_, Value>(1)["user_id"], uid);
+    assert_eq!(audit.get::<_, Value>(1)["target_username"], "ada");
+    let actor_audit = c.query_one("SELECT actor_id, detail FROM audit_log WHERE action = 'review.note'", &[]).await.unwrap();
+    assert_eq!(actor_audit.get::<_, Option<i64>>(0), None);
+    assert_eq!(actor_audit.get::<_, Value>(1)["actor_username"], "ada");
+    let retained_note = c.query_one(
+        "SELECT COALESCE(u.username, 'deleted'), n.body, n.author_id FROM review_notes n LEFT JOIN users u ON u.id = n.author_id WHERE n.user_id = $1",
+        &[&bea_id],
+    ).await.unwrap();
+    assert_eq!(retained_note.get::<_, String>(0), "deleted");
+    assert_eq!(retained_note.get::<_, String>(1), "note by deleted author");
+    assert_eq!(retained_note.get::<_, Option<i64>>(2), None);
 
     assert_eq!(b.get("/me").await.status, StatusCode::SEE_OTHER);
     assert_eq!(upload(&app, &token, Vec::new()).await.status, StatusCode::UNAUTHORIZED);
@@ -186,7 +205,7 @@ async fn delete_account(b: &mut Browser<'_>, username: &str) {
 }
 
 #[tokio::test]
-async fn a_banned_or_reviewed_account_gets_its_record_back_after_deleting_and_signing_in_again() {
+async fn deleting_an_account_purges_departed_data_and_does_not_restore_review_notes() {
     let app = TestApp::with(SELF_DELETE).await;
     let mut bea = app.browser();
     bea.sign_in("Bea Hacker", "bea@example.com").await;
@@ -196,33 +215,30 @@ async fn a_banned_or_reviewed_account_gets_its_record_back_after_deleting_and_si
     let old_id = user_id(&app, "ada").await;
     let c = app.st.pool.get().await.unwrap();
     c.execute("UPDATE users SET trust = 'banned' WHERE id = $1", &[&old_id]).await.unwrap();
+    let sub: String = c.query_one("SELECT hca_sub FROM users WHERE id = $1", &[&old_id]).await.unwrap().get(0);
     for (author, body) in [(Some(bea_id), "first look"), (None, "second look")] {
         c.execute("INSERT INTO review_notes (user_id, author_id, body) VALUES ($1, $2, $3)", &[&old_id, &author, &body]).await.unwrap();
     }
-    delete_account(&mut ada, "ada").await;
+    c.execute("INSERT INTO departed (hca_sub, trust, notes) VALUES ($1, 'banned', $2)", &[&sub, &json!([{"body":"old note body"}])]).await.unwrap();
+    // Banned accounts no longer have an active session. Use the same deletion
+    // service as the settings handler to check staff-side cleanup.
+    assert_eq!(ada.get("/settings").await.status, StatusCode::SEE_OTHER);
+    accounts::delete(&app.st.pool, old_id).await.unwrap();
     assert_eq!(app.count("SELECT count(*) FROM users WHERE id = $1", old_id).await, 0);
-    assert_eq!(c.query_one("SELECT count(*) FROM departed", &[]).await.unwrap().get::<_, i64>(0), 1);
+    assert_eq!(c.query_one("SELECT count(*) FROM departed", &[]).await.unwrap().get::<_, i64>(0), 0);
 
     let mut again = app.browser();
     again.sign_in("Ada Lovelace", "ada@example.com").await;
     let new_id = user_id(&app, "ada").await;
     assert_ne!(new_id, old_id);
     let trust: String = c.query_one("SELECT trust FROM users WHERE id = $1", &[&new_id]).await.unwrap().get(0);
-    assert_eq!(trust, "banned");
-    let notes: Vec<(Option<i64>, String)> = c
-        .query("SELECT author_id, body FROM review_notes WHERE user_id = $1 ORDER BY id", &[&new_id])
-        .await
-        .unwrap()
-        .iter()
-        .map(|r| (r.get(0), r.get(1)))
-        .collect();
-    assert_eq!(notes, [(Some(bea_id), "first look".to_string()), (None, "second look".to_string())]);
+    assert_eq!(trust, "unscored");
+    assert_eq!(app.count("SELECT count(*) FROM review_notes WHERE user_id = $1", new_id).await, 0);
     assert_eq!(c.query_one("SELECT count(*) FROM departed", &[]).await.unwrap().get::<_, i64>(0), 0);
-    let restored = c.query_one("SELECT detail FROM audit_log WHERE action = 'trust.restore' AND target_user_id = $1", &[&new_id]).await.unwrap();
-    assert_eq!(restored.get::<_, Value>(0), json!({ "to": "banned", "notes": 2 }));
+    assert_eq!(c.query_one("SELECT count(*) FROM audit_log WHERE action = 'trust.restore'", &[]).await.unwrap().get::<_, i64>(0), 0);
 
     app.browser().sign_in("Ada Lovelace", "ada@example.com").await;
-    assert_eq!(app.count("SELECT count(*) FROM review_notes WHERE user_id = $1", new_id).await, 2, "signing in again adds nothing");
+    assert_eq!(app.count("SELECT count(*) FROM review_notes WHERE user_id = $1", new_id).await, 0, "signing in again does not restore deleted notes");
     app.finish().await;
 }
 
@@ -295,5 +311,31 @@ async fn grant_sets_roles_and_audits() {
     assert_eq!(rows[1].get::<_, Option<i64>>(2), Some(bea_id));
     assert_eq!(rows[1].get::<_, Value>(3)["to"], "reviewer");
     assert_eq!(app.count("SELECT count(*) FROM audit_log WHERE action = 'admin.view' AND actor_id = $1", ada_id).await, 1);
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn banned_admins_and_reviewers_cannot_use_staff_routes() {
+    let app = TestApp::new().await;
+    let mut admin = app.browser();
+    admin.sign_in("Alice Admin", "alice@example.test").await;
+    let admin_id = user_id(&app, "alice").await;
+    accounts::grant(&app.st.pool, None, "alice", "admin", "test").await.unwrap();
+    assert_eq!(admin.get("/admin").await.status, StatusCode::OK);
+    let csrf = admin.csrf().await;
+    app.st.pool.get().await.unwrap().execute("UPDATE users SET trust = 'banned' WHERE id = $1", &[&admin_id]).await.unwrap();
+    assert_eq!(admin.get("/admin").await.status, StatusCode::SEE_OTHER);
+    assert_eq!(admin.get("/review").await.status, StatusCode::SEE_OTHER);
+    assert_eq!(admin.get("/api/app/review").await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(admin.post("/admin/programs", &[("csrf", &csrf), ("slug", "nope"), ("name", "Nope")]).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(admin.post("/review/@target/trust", &[("csrf", &csrf), ("trust", "banned"), ("reason", "test")]).await.status, StatusCode::UNAUTHORIZED);
+
+    let mut reviewer = app.browser();
+    reviewer.sign_in("Robin Reviewer", "robin@example.test").await;
+    let reviewer_id = user_id(&app, "robin").await;
+    accounts::grant(&app.st.pool, None, "robin", "reviewer", "test").await.unwrap();
+    app.st.pool.get().await.unwrap().execute("UPDATE users SET trust = 'banned' WHERE id = $1", &[&reviewer_id]).await.unwrap();
+    assert_eq!(reviewer.get("/review").await.status, StatusCode::SEE_OTHER);
+    assert_eq!(reviewer.get("/api/app/review").await.status, StatusCode::UNAUTHORIZED);
     app.finish().await;
 }

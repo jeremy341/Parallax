@@ -39,6 +39,8 @@ async fn pairing_approve_poll_once() {
     b.sign_in("Ada Lovelace", "ada@example.com").await;
 
     let start = app.api(Method::POST, "/api/v1/device/start", Some(json!({ "name": "ada-laptop", "os": "linux" })), None).await.json();
+    assert!(start["poll_token"].as_str().unwrap().starts_with("poll_"));
+    assert!(!start["poll_token"].as_str().unwrap().starts_with("kp_"), "poll tokens have a separate prefix from program keys");
     let code = start["user_code"].as_str().unwrap().to_string();
     let poll = json!({ "poll_token": start["poll_token"] });
     assert!(start["verify_url"].as_str().unwrap().ends_with(&format!("/device?code={code}")));
@@ -83,6 +85,16 @@ fn connect_path(port: &str, state: &str, challenge: &str) -> String {
     format!("/device/connect?port={port}&state={state}&challenge={challenge}")
 }
 
+async fn confirm_connect(browser: &mut common::Browser<'_>, verifier: &str) -> common::Resp {
+    let csrf = browser.csrf().await;
+    browser.post("/device/connect", &[
+        ("csrf", &csrf),
+        ("port", "50123"),
+        ("state", STATE),
+        ("challenge", &pkce::challenge(verifier)),
+    ]).await
+}
+
 #[tokio::test]
 async fn connect_hands_a_one_time_code_to_the_computer_that_asked() {
     let app = TestApp::new().await;
@@ -97,6 +109,11 @@ async fn connect_hands_a_one_time_code_to_the_computer_that_asked() {
 
     let mut b = app.browser();
     b.sign_in("Ada Lovelace", "ada@example.com").await;
+    let landing = b.get(&path).await;
+    assert_eq!(landing.status, StatusCode::OK);
+    assert!(landing.body.contains("Connect this computer"));
+    assert_eq!(app.count("SELECT count(*) FROM device_grants WHERE user_id <> $1", 0).await, 0,
+               "opening the page is read-only");
     let code_from = |r: &common::Resp| {
         assert_eq!(r.status, StatusCode::OK, "{}", r.body);
         assert_eq!(r.headers.get(header::CACHE_CONTROL).and_then(|v| v.to_str().ok()), Some("no-store"));
@@ -112,13 +129,13 @@ async fn connect_hands_a_one_time_code_to_the_computer_that_asked() {
         json!({ "code": code, "verifier": verifier, "name": "ada-laptop", "os": "macos" })
     };
 
-    let code = code_from(&b.get(&path).await);
+    let code = code_from(&confirm_connect(&mut b, &verifier).await);
     let wrong = app.api(Method::POST, "/api/v1/device/exchange", Some(exchange(&code, &pkce::verifier().unwrap())), None).await;
     assert_eq!(wrong.status, StatusCode::BAD_REQUEST, "{}", wrong.body);
     let spent = app.api(Method::POST, "/api/v1/device/exchange", Some(exchange(&code, &verifier)), None).await;
     assert_eq!(spent.status, StatusCode::BAD_REQUEST, "a wrong verifier uses the code up");
 
-    let code = code_from(&b.get(&path).await);
+    let code = code_from(&confirm_connect(&mut b, &verifier).await);
     let ok = app.api(Method::POST, "/api/v1/device/exchange", Some(exchange(&code, &verifier)), None).await;
     assert_eq!(ok.status, StatusCode::OK, "{}", ok.body);
     assert_eq!(ok.json()["username"], "ada");
@@ -133,7 +150,7 @@ async fn connect_hands_a_one_time_code_to_the_computer_that_asked() {
     assert_eq!((r.get::<_, String>(0), r.get::<_, String>(1)), ("ada-laptop".into(), "macos".into()));
     assert_eq!(r.get::<_, Option<String>>(2).as_deref(), Some("9.9.9"));
 
-    let code = code_from(&b.get(&path).await);
+    let code = code_from(&confirm_connect(&mut b, &verifier).await);
     app.exec("UPDATE device_grants SET expires_at = now() - interval '1 second'").await;
     let late = app.api(Method::POST, "/api/v1/device/exchange", Some(exchange(&code, &verifier)), None).await;
     assert_eq!(late.status, StatusCode::BAD_REQUEST);
@@ -208,12 +225,13 @@ async fn expired_codes_cannot_be_approved_or_polled() {
 async fn unknown_poll_tokens_do_not_add_entries_to_the_per_token_limiter() {
     let app = TestApp::new().await;
     let before = app.st.limits.len();
-    for i in 0..128 {
+    // Stay inside the outer per-IP router quota to measure token-key allocation.
+    for i in 0..80 {
         let poll = app
             .api(
                 Method::POST,
                 "/api/v1/device/poll",
-                Some(json!({ "poll_token": format!("kp_{i:032x}") })),
+                Some(json!({ "poll_token": format!("poll_{i:032x}") })),
                 None,
             )
             .await;
@@ -221,7 +239,7 @@ async fn unknown_poll_tokens_do_not_add_entries_to_the_per_token_limiter() {
     }
     let after = app.st.limits.len();
     app.finish().await;
-    assert!(after <= before + 1, "unknown tokens allocated rate-limit keys: {before} -> {after}");
+    assert!(after <= before + 2, "unknown tokens allocated rate-limit keys: {before} -> {after}");
 }
 
 #[tokio::test]
@@ -309,7 +327,7 @@ async fn a_computer_that_signs_in_again_gets_its_device_back() {
     assert_eq!(upload(&app, &second, events).await.status, StatusCode::OK, "the log goes on from where it stopped");
 
     let verifier = pkce::verifier().unwrap();
-    let page = b.get(&connect_path("50123", STATE, &pkce::challenge(&verifier))).await;
+    let page = confirm_connect(&mut b, &verifier).await;
     let to = page.body.split('"').find(|s| s.starts_with("http://127.0.0.1:")).unwrap().replace("&#38;", "&").replace("&amp;", "&");
     let exchange = json!({ "code": query_of(&to)["code"], "verifier": verifier, "name": "laptop", "os": "linux", "last_hash": last });
     let third = app.api(Method::POST, "/api/v1/device/exchange", Some(exchange), None).await.json();
@@ -330,6 +348,37 @@ async fn a_computer_that_signs_in_again_gets_its_device_back() {
     assert!(!resumed, "another account never gets this one's device");
     assert_eq!(me(&app, &hers).await.json()["events"], 0);
     assert_eq!(me(&app, &third).await.status, StatusCode::OK);
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn an_unlinked_device_is_not_resumed_when_its_owner_pairs_again() {
+    let app = TestApp::new().await;
+    let mut b = app.browser();
+    b.sign_in("Ada Lovelace", "ada@example.com").await;
+    let ada = user_id(&app, "ada").await;
+    let first = b.pair("laptop").await;
+    let old_id = me(&app, &first).await.json()["device_id"].as_i64().unwrap();
+    let mut chain = Chain::default();
+    chain.editing("acme/app", 1_773_000_000.0, 1_773_000_300.0);
+    let events = chain.take();
+    let last = events.last().unwrap()["hash"].as_str().unwrap().to_string();
+    assert_eq!(upload(&app, &first, events).await.status, StatusCode::OK);
+
+    let csrf = b.csrf().await;
+    let unlink = b.post("/api/app/devices/unlink", &[("csrf", &csrf), ("device_id", &old_id.to_string())]).await;
+    assert_eq!(unlink.status, StatusCode::NO_CONTENT, "{}", unlink.body);
+    assert_eq!(me(&app, &first).await.status, StatusCode::UNAUTHORIZED);
+
+    let (second, resumed) = pair_again(&mut b, &app, Some(&last)).await;
+    assert!(!resumed, "an explicit unlink permanently prevents resuming that device");
+    let new_id = me(&app, &second).await.json()["device_id"].as_i64().unwrap();
+    assert_ne!(new_id, old_id);
+    assert_eq!(app.count("SELECT count(*) FROM devices WHERE user_id = $1", ada).await, 2);
+    let c = app.st.pool.get().await.unwrap();
+    let rows = c.query("SELECT id, unlinked_at IS NOT NULL, revoked_at IS NOT NULL FROM devices WHERE user_id = $1 ORDER BY id", &[&ada]).await.unwrap();
+    assert_eq!((rows[0].get::<_, i64>(0), rows[0].get::<_, bool>(1), rows[0].get::<_, bool>(2)), (old_id, true, true));
+    assert_eq!((rows[1].get::<_, i64>(0), rows[1].get::<_, bool>(1), rows[1].get::<_, bool>(2)), (new_id, false, false));
     app.finish().await;
 }
 
@@ -389,13 +438,14 @@ async fn minimum_agent_version_blocks_only_new_uploads_and_preserves_existing_cr
     ]).await;
     let mut b = app.browser();
     b.sign_in("Ada Lovelace", "ada@example.com").await;
-    let token = b.pair("laptop").await;
+    let old_token = b.pair("old-laptop").await;
+    app.exec("UPDATE devices SET client_version = '0.1.17' WHERE name = 'old-laptop'").await;
     let mut events = Chain::default();
     let start = parallax_server::util::now() - 600.0;
     events.editing("acme/app", start, start + 300.0);
     let batch = events.take();
 
-    let rejected = upload_as(&app, &token, "0.1.17", batch.clone()).await;
+    let rejected = upload_as(&app, &old_token, "0.1.17", batch.clone()).await;
     assert_eq!(rejected.status, StatusCode::UPGRADE_REQUIRED, "{}", rejected.body);
     assert_eq!(rejected.json(), json!({
         "error": "update_required",
@@ -405,13 +455,15 @@ async fn minimum_agent_version_blocks_only_new_uploads_and_preserves_existing_cr
     }));
     assert_eq!(accounting_snapshot(&app).await, (0, 0, 0, 0.0), "a rejected upload writes and credits nothing");
 
-    let accepted_at_minimum = upload_as(&app, &token, "0.1.18", batch.clone()).await;
+    let supported_token = b.pair("supported-laptop").await;
+    app.exec("UPDATE devices SET client_version = '0.1.18' WHERE name = 'supported-laptop'").await;
+    let accepted_at_minimum = upload_as(&app, &supported_token, "0.1.18", batch.clone()).await;
     assert_eq!(accepted_at_minimum.status, StatusCode::OK, "{}", accepted_at_minimum.body);
     assert_eq!(accepted_at_minimum.json()["accepted"], batch.len());
     let accepted_snapshot = accounting_snapshot(&app).await;
     assert!(accepted_snapshot.0 > 0 && accepted_snapshot.1 > 0 && accepted_snapshot.3 > 0.0, "{accepted_snapshot:?}");
 
-    let old_retry = upload_as(&app, &token, "0.1.17", batch.clone()).await;
+    let old_retry = upload_as(&app, &old_token, "0.1.17", batch.clone()).await;
     assert_eq!(old_retry.status, StatusCode::UPGRADE_REQUIRED);
     assert_eq!(accounting_snapshot(&app).await, accepted_snapshot, "the version gate leaves previously accepted data and V10 totals untouched");
 
@@ -510,8 +562,8 @@ async fn overlapping_devices_count_once() {
     let csrf = b.csrf().await;
     b.post("/settings/profile", &[("csrf", &csrf), ("username", "ada"), ("timezone", "UTC")]).await;
     let stats = app.api(Method::GET, "/api/v1/users/ada/stats", None, None).await;
-    assert_eq!(stats.status, StatusCode::FORBIDDEN, "private profiles stay private");
-    assert_eq!(stats.json()["error"], "user has disabled public stats");
+    assert_eq!(stats.status, StatusCode::NOT_FOUND, "private profiles stay private");
+    assert_eq!(stats.json()["error"], "User not found");
     assert_eq!(app.browser().get("/@ada").await.status, StatusCode::NOT_FOUND);
     app.finish().await;
 }

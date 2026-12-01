@@ -65,7 +65,7 @@ fn silent_three_minute_gap_is_not_invented() {
 }
 
 #[test]
-fn tracking_off_does_not_expire_after_twenty_five_hours() {
+fn tracking_off_is_bounded_even_when_resume_is_late() {
     let start = 0.0;
     let after = 48.0 * 3600.0;
     let e = vec![
@@ -76,7 +76,70 @@ fn tracking_off_does_not_expire_after_twenty_five_hours() {
         Event::new(after + 120.0, None, Kind::Resume {}),
         input_window(after + 180.0, &[after + 121.0]),
     ];
-    assert_eq!(seconds(&e), 2.0);
+    assert_eq!(seconds(&e), 3.0, "work after the pause cap is no longer erased");
+}
+
+#[test]
+fn pause_and_resume_pair_by_emission_order_after_a_backward_clock_jump() {
+    let pause_at = 10_000.0;
+    let resumed_at = 100.0;
+    let mut events = vec![
+        focus(0.0, Class::Editor, "repo"),
+        Event::new(pause_at, None, Kind::Pause { until: f64::INFINITY }),
+        Event::new(resumed_at, None, Kind::Resume {}),
+    ];
+    for minute in 0..480 {
+        let start = resumed_at + f64::from(minute) * 60.0;
+        let times: Vec<_> = (0..60).map(|second| start + f64::from(second)).collect();
+        events.push(input_window(start + 60.0, &times));
+    }
+    assert_eq!(seconds(&events), 8.0 * 3600.0);
+}
+
+#[test]
+fn pause_deadlines_are_validated_and_missing_resume_is_bounded() {
+    let after_pause_cap = 1_000.0 + parallax_core::credit::PAUSE_MAX_SECS + 60.0;
+    let events = vec![
+        focus(0.0, Class::Editor, "repo"),
+        Event::new(100.0, None, Kind::Pause { until: 100.0 }),
+        input_window(160.0, &[159.0]),
+        Event::new(1_000.0, None, Kind::Pause { until: f64::INFINITY }),
+        input_window(after_pause_cap, &[after_pause_cap - 1.0]),
+    ];
+    assert_eq!(seconds(&events), 2.0);
+}
+
+#[test]
+fn observed_input_after_a_start_with_a_backward_clock_jump_survives() {
+    let events = vec![
+        focus(0.0, Class::Editor, "repo"),
+        Event::new(1_000.0, None, Kind::Start { version: "1".into(), os: "test".into() }),
+        input_window(60.0, &[30.0]),
+    ];
+    assert_eq!(seconds(&events), 1.0);
+}
+
+#[test]
+fn start_idle_and_present_ties_have_a_deterministic_order() {
+    let same_time = [
+        input_window(60.0, &(0..60).map(f64::from).collect::<Vec<_>>()),
+        Event::new(60.0, None, Kind::Idle {}),
+        Event::new(60.0, None, Kind::Start { version: "1".into(), os: "test".into() }),
+    ];
+    let orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+    let mut expected = None;
+    for order in orders {
+        let mut events = vec![focus(0.0, Class::Editor, "repo")];
+        events.extend(order.map(|i| same_time[i].clone()));
+        let credits = credit_v10(&events);
+        if let Some(expected) = &expected {
+            assert_eq!(&credits, expected, "same-time event order changed V10 credit");
+        } else {
+            let total: f64 = credits.iter().map(|c| c.end - c.start).sum();
+            assert_eq!(total, 0.0, "an idle/start at the window end cuts earlier input");
+            expected = Some(credits);
+        }
+    }
 }
 
 #[test]
@@ -276,15 +339,23 @@ fn heartbeat(at: f64, ai_lines: Option<i64>, human_lines: Option<i64>) -> Event 
 }
 
 #[test]
-fn manual_heartbeats_copy_the_120_second_cap_without_doubling_native_input() {
+fn manual_heartbeats_require_observed_input_and_do_not_double_count_it() {
     let mut e = vec![focus(0.0, Class::Editor, "repo"), heartbeat(10.0, None, None)];
     assert_eq!(seconds(&e), 0.0, "first heartbeat has no duration");
     e.push(heartbeat(55.0, None, None));
-    assert_eq!(seconds(&e), 45.0);
+    assert_eq!(seconds(&e), 0.0, "a heartbeat gap without observed input earns nothing");
     e.push(heartbeat(355.0, None, None));
-    assert_eq!(seconds(&e), 165.0, "the five-minute gap contributes only 120 seconds");
+    assert_eq!(seconds(&e), 0.0, "a capped heartbeat gap still needs observed input");
     e.push(input_window(360.0, &[340.0, 341.0, 342.0]));
-    assert_eq!(seconds(&e), 165.0, "native input overlapping a heartbeat is not added again");
+    assert_eq!(seconds(&e), 3.0, "heartbeats can accompany, but not expand, observed input");
+}
+
+#[test]
+fn fabricated_manual_heartbeats_without_observed_input_earn_no_credit() {
+    let events: Vec<_> = (0..5_000)
+        .map(|i| heartbeat(f64::from(i) * 120.0, None, None))
+        .collect();
+    assert_eq!(seconds(&events), 0.0, "heartbeats alone cannot create editing time");
 }
 
 #[test]
@@ -296,6 +367,8 @@ fn agent_only_or_stale_editor_heartbeats_do_not_earn_manual_credit() {
     e.push(stale);
     assert_eq!(seconds(&e), 0.0);
     e.push(heartbeat(130.0, Some(20), Some(1)));
+    e.insert(0, focus(0.0, Class::Editor, "repo"));
     e.push(Event::new(110.0, None, Kind::Pause { until: 125.0 }));
-    assert_eq!(seconds(&e), 105.0, "manual evidence still respects pause");
+    e.push(input_window(140.0, &[100.0, 110.0, 120.0, 130.0]));
+    assert_eq!(seconds(&e), 2.0, "manual evidence stays within input and respects pause");
 }
