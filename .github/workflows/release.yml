@@ -268,7 +268,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: parallax-dist-${{ needs.version.outputs.version }}
-          path: release-artifact
+          path: tracker/release-artifact
       - name: verify release tarball before upload
         shell: bash
         run: |
@@ -282,7 +282,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: parallax-browser-extensions-${{ needs.version.outputs.version }}
-          path: extension-dist
+          path: tracker/extension-dist
       - name: attach to the pinned GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
