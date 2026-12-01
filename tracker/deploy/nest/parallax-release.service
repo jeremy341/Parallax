@@ -1,0 +1,17 @@
+[Unit]
+Description=Promote verified stable Parallax desktop releases
+After=network-online.target parallax.service
+Wants=network-online.target
+ConditionPathExists=/etc/parallax/release.pub
+
+[Service]
+Type=oneshot
+UMask=0022
+ExecStart=/usr/bin/flock -n /run/parallax-release/lock /usr/bin/python3 -B /usr/local/lib/parallax/promote_release.py
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+RuntimeDirectory=parallax-release
+ReadWritePaths=/srv/parallax/downloads
+NoNewPrivileges=true
+TimeoutStartSec=5min
