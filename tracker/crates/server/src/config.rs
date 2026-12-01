@@ -430,7 +430,13 @@ mod tests {
         assert!(cfg(&[db, mock, ("PARALLAX_MIN_AGENT_VERSION", "v0.1.19")]).is_err());
         assert!(cfg(&[db, mock, ("PARALLAX_MIN_AGENT_VERSION", "0.1")]).is_err());
         assert!(cfg(&[db, mock, ("PARALLAX_LATEST_AGENT_VERSION", "not-semver")]).is_err());
-        assert!(cfg(&[db, mock, ("PARALLAX_MIN_AGENT_VERSION", "0.1.21")]).is_err());
+        assert!(cfg(&[
+            db,
+            mock,
+            ("PARALLAX_MIN_AGENT_VERSION", "0.1.21"),
+            ("PARALLAX_LATEST_AGENT_VERSION", "0.1.20"),
+        ])
+        .is_err());
     }
 
     #[test]
