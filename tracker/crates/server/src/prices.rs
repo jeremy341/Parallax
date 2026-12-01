@@ -12,6 +12,8 @@ const EVERY: Duration = Duration::from_secs(24 * 3600);
 const MAX_JUMP: f64 = 5.0;
 // The real list has thousands of models; a short one is a broken download, not the new prices.
 const MIN_MODELS: usize = 100;
+// Leave room for catalog growth without buffering an unbounded remote body.
+const MAX_PRICE_BYTES: usize = 16 * 1024 * 1024;
 
 /// Dollars per token. A missing cache price means the model bills those tokens as plain input.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -137,16 +139,33 @@ pub async fn store(c: &impl GenericClient, rows: &[(String, Price)]) -> Result<(
     Ok(())
 }
 
+fn append_price_chunk(body: &mut Vec<u8>, chunk: &[u8]) -> Result<()> {
+    if chunk.len() > MAX_PRICE_BYTES.saturating_sub(body.len()) {
+        bail!("the price list exceeds the download limit");
+    }
+    body.extend_from_slice(chunk);
+    Ok(())
+}
+
 pub async fn refresh(st: &St) -> Result<()> {
-    let text = st.http.get(URL).send().await?.error_for_status()?.text().await?;
-    let new = parse(&text)?;
-    let c = st.pool.get().await?;
-    let old = stored(&c).await?;
+    let mut response = st.http.get(URL).send().await?.error_for_status()?;
+    if response.content_length().is_some_and(|size| size > MAX_PRICE_BYTES as u64) {
+        bail!("the price list exceeds the download limit");
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        append_price_chunk(&mut body, &chunk)?;
+    }
+    let new = parse(std::str::from_utf8(&body).context("the price list is not UTF-8")?)?;
+    let mut c = st.pool.get().await?;
+    let tx = c.transaction().await?;
+    let old = stored(&tx).await?;
     let (write, kept) = merge(&old, new);
     if !kept.is_empty() {
         tracing::warn!(models = kept.join(", "), "prices moved more than 5x, kept the last good ones");
     }
-    store(&c, &write).await?;
+    store(&tx, &write).await?;
+    tx.commit().await?;
     tracing::info!(updated = write.len(), "model prices refreshed");
     Ok(())
 }
@@ -226,6 +245,15 @@ mod tests {
 
     fn p(input: f64, output: f64) -> Price {
         Price { input, output, cache_read: None, cache_write: None }
+    }
+
+    #[test]
+    fn catalog_download_accepts_up_to_the_limit_without_appending_extra_bytes() {
+        let mut body = vec![0; MAX_PRICE_BYTES - 1];
+        append_price_chunk(&mut body, b"a").unwrap();
+        assert_eq!(body.len(), MAX_PRICE_BYTES);
+        assert!(append_price_chunk(&mut body, b"b").is_err());
+        assert_eq!(body.last(), Some(&b'a'));
     }
 
     #[test]
