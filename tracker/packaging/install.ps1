@@ -12,6 +12,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $server = 'https://parallax.example'
 if ($env:PARALLAX_SERVER) { $server = $env:PARALLAX_SERVER.TrimEnd('/') }
+$releasePubkey = '__PARALLAX_RELEASE_PUBKEY__'
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('parallax-' + [guid]::NewGuid().ToString('N'))
 $tempCreated = $false
 
@@ -41,12 +42,56 @@ try {
     New-Item -ItemType Directory -Path $tmp -ErrorAction Stop | Out-Null
     $tempCreated = $true
     Write-Host 'Looking up the latest Parallax...'
+    if ([string]::IsNullOrWhiteSpace($releasePubkey) -or $releasePubkey -eq '__PARALLAX_RELEASE_PUBKEY__' -or $releasePubkey -notmatch '^[A-Za-z0-9+/=]+$') {
+        throw 'this installer has no pinned release key, so it cannot verify downloads.'
+    }
     $manifestFile = Join-Path $tmp 'manifest.json'
+    $manifestSigFile = Join-Path $tmp 'manifest.json.sig'
     try {
         Invoke-WebRequest -UseBasicParsing -Uri "$server/download/latest/manifest.json" -OutFile $manifestFile
     } catch {
         throw "Parallax could not reach $server. Check your internet connection and try again."
     }
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri "$server/download/latest/manifest.json.sig" -OutFile $manifestSigFile
+    } catch {
+        throw "the release signature could not be downloaded from $server, so nothing was installed."
+    }
+    $sigText = (Get-Content -Raw $manifestSigFile).Trim()
+    try { $sigBytes = [Convert]::FromBase64String($sigText) } catch { throw 'the release signature from the server is not valid.' }
+    if ($sigBytes.Length -ne 64) { throw 'the release signature from the server is not valid.' }
+    $pubBytes = [Convert]::FromBase64String($releasePubkey)
+    if ($pubBytes.Length -ne 32) { throw 'this installer has an invalid pinned release key, so it cannot verify downloads.' }
+    $manifestBytes = [IO.File]::ReadAllBytes($manifestFile)
+    $verified = $false
+    $attempted = $false
+    $openssl = Get-Command openssl -ErrorAction SilentlyContinue
+    if ($openssl) {
+        $attempted = $true
+        $pubPem = Join-Path $tmp 'release.pub.pem'
+        $sigBin = Join-Path $tmp 'manifest.json.sig.bin'
+        [IO.File]::WriteAllText($pubPem, "-----BEGIN PUBLIC KEY-----`nMCowBQYDK2VwAyEA$releasePubkey`n-----END PUBLIC KEY-----`n")
+        [IO.File]::WriteAllBytes($sigBin, $sigBytes)
+        & $openssl.Source pkeyutl -verify -pubin -inkey $pubPem -rawin -in $manifestFile -sigfile $sigBin *> $null
+        if ($LASTEXITCODE -eq 0) { $verified = $true }
+    }
+    if (-not $verified) {
+        $ed25519 = [Type]::GetType('System.Security.Cryptography.Ed25519')
+        if ($ed25519) {
+            $pk = $ed25519.GetMethod('ImportPublicKey')
+            $v = $ed25519.GetMethod('VerifyData', [Type[]]@([byte[]],[byte[]],[byte[]]))
+            if ($pk -and $v) {
+                $attempted = $true
+                $keyObj = $pk.Invoke($null, @($pubBytes))
+                try { $verified = [bool]$v.Invoke($null, @($manifestBytes, $sigBytes, $pubBytes)) } finally { if ($keyObj -is [IDisposable]) { $keyObj.Dispose() } }
+            }
+        }
+    }
+    if (-not $verified) {
+        if ($attempted) { throw 'the release manifest is not signed by a trusted Parallax key, so nothing was installed.' }
+        throw 'this installer could not verify the release signature (needs openssl or PowerShell 7+), so nothing was installed.'
+    }
+    if (-not $verified) { throw 'the release manifest is not signed by a trusted Parallax key, so nothing was installed.' }
     try {
         $manifest = Get-Content -Raw $manifestFile | ConvertFrom-Json -ErrorAction Stop
     } catch {

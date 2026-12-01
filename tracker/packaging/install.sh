@@ -4,6 +4,7 @@ set -eu
 
 server="${PARALLAX_SERVER:-https://parallax.example}"
 server="${server%/}"
+release_pubkey="__PARALLAX_RELEASE_PUBKEY__"
 
 fail() {
     echo "Sorry, $1" >&2
@@ -95,8 +96,22 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
 echo "Looking up the latest Parallax..."
+case "$release_pubkey" in
+    ''|__PARALLAX_RELEASE_PUBKEY__|*[!A-Za-z0-9+/=]*)
+        fail "this installer has no pinned release key, so it cannot verify downloads."
+        ;;
+esac
+command -v openssl >/dev/null 2>&1 || fail "this needs openssl to verify the release signature, and it is not installed."
 fetch "$server/download/latest/manifest.json" "$tmp/manifest.json" ||
     fail "Parallax could not reach $server. Check your internet connection and try again."
+fetch "$server/download/latest/manifest.json.sig" "$tmp/manifest.json.sig" ||
+    fail "the release signature could not be downloaded from $server, so nothing was installed."
+printf '%s\n' "-----BEGIN PUBLIC KEY-----" "MCowBQYDK2VwAyEA${release_pubkey}" "-----END PUBLIC KEY-----" > "$tmp/release.pub.pem"
+tr -d '\r\n \t' < "$tmp/manifest.json.sig" > "$tmp/manifest.json.sig.b64"
+openssl base64 -d -A -in "$tmp/manifest.json.sig.b64" -out "$tmp/manifest.json.sig.bin" >/dev/null 2>&1 ||
+    fail "the release signature from $server is not valid."
+openssl pkeyutl -verify -pubin -inkey "$tmp/release.pub.pem" -rawin -in "$tmp/manifest.json" -sigfile "$tmp/manifest.json.sig.bin" >/dev/null 2>&1 ||
+    fail "the release manifest is not signed by a trusted Parallax key, so nothing was installed."
 version="$(manifest "$tmp/manifest.json" "" "")"
 printf '%s\n' "$version" | awk '
     $0 ~ /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/ { valid = 1 }

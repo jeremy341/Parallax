@@ -50,7 +50,7 @@ fn sign(dist: &Path, version: &str, key: &update::SigningKey, published_at: Stri
         targets.insert(name, Target { files });
     }
     ensure!(!targets.is_empty(), "{} has no target folders", dist.display());
-    let manifest = Manifest { version: version.to_string(), published_at, targets };
+    let manifest = Manifest { version: version.to_string(), published_at, expires_at: None, targets };
     let bytes = manifest.to_bytes();
     fs::write(dist.join(MANIFEST), &bytes)?;
     fs::write(dist.join(SIGNATURE), update::sign(&bytes, key))?;
@@ -135,7 +135,7 @@ fn run(args: Vec<String>) -> Result<()> {
         "verify" => {
             let dist = dist.with_context(|| USAGE.to_string())?;
             if keys.is_empty() {
-                keys = update::trusted_keys();
+                keys = update::trusted_keys()?;
             }
             let m = verify(&dist, &keys, version.as_deref())?;
             println!("ok parallax {} for {}", m.version, m.targets.keys().cloned().collect::<Vec<_>>().join(", "));
@@ -229,7 +229,7 @@ mod tests {
         let d = signed("key");
         let e = verify(&d, &[key(2).verifying_key()], None).unwrap_err();
         assert!(e.to_string().contains("not signed"));
-        let e = verify(&d, &update::trusted_keys(), None).unwrap_err();
+        let e = verify(&d, &update::trusted_keys().unwrap(), None).unwrap_err();
         assert!(e.to_string().contains("not signed"));
         let _ = fs::remove_dir_all(&d);
     }

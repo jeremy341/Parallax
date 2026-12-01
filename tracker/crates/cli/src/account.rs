@@ -121,14 +121,46 @@ pub(crate) fn retry_hint(e: &anyhow::Error) -> String {
     }
 }
 
+fn is_loopback_host(host: &str) -> bool {
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1"
+}
+
+pub(crate) fn validate_server(raw: &str) -> Result<String> {
+    let url = reqwest::Url::parse(raw).with_context(|| format!("invalid --server URL {raw:?}"))?;
+    let scheme = url.scheme();
+    let host = url.host_str().context("--server URL must include a host")?;
+    let loopback = is_loopback_host(host);
+    match scheme {
+        "https" => {}
+        "http" if loopback => {}
+        "http" => bail!("--server must use https (http is only allowed for loopback)"),
+        _ => bail!("--server must use https"),
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        bail!("--server must not include userinfo");
+    }
+    if url.query().is_some() || url.fragment().is_some() {
+        bail!("--server must not include a query or fragment");
+    }
+    let path = url.path();
+    if path != "/" && !path.is_empty() {
+        bail!("--server must not include a path");
+    }
+    if url.port().is_some() && !loopback && scheme == "http" {
+        bail!("--server must use https (http is only allowed for loopback)");
+    }
+    Ok(url.as_str().trim_end_matches('/').to_string())
+}
+
 pub fn login(args: &[String]) -> Result<()> {
     let mut server = pairing::default_server();
     let mut code = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--server" => server = it.next().context("--server needs a value")?.clone(),
-            s if s.starts_with("--server=") => server = s["--server=".len()..].to_string(),
+            "--server" => server = validate_server(it.next().context("--server needs a value")?)?,
+            s if s.starts_with("--server=") => server = validate_server(&s["--server=".len()..])?,
             "--code" => code = true,
             other => bail!("unknown option {other:?}\nusage: parallax login [--code] [--server URL]"),
         }
@@ -210,6 +242,18 @@ mod tests {
         assert_eq!(waiting_line(0, "hackatime.hackclub.com"), None);
         assert_eq!(waiting_line(1, "hackatime.hackclub.com").as_deref(), Some("1 editor heartbeat waiting to reach hackatime.hackclub.com"));
         assert_eq!(waiting_line(12, "hackatime.hackclub.com").as_deref(), Some("12 editor heartbeats waiting to reach hackatime.hackclub.com"));
+    }
+
+    #[test]
+    fn server_validation_accepts_https_and_loopback_http() {
+        assert_eq!(validate_server("https://example.com").unwrap(), "https://example.com");
+        assert_eq!(validate_server("http://127.0.0.1:3000").unwrap(), "http://127.0.0.1:3000");
+        assert_eq!(validate_server("http://localhost:3000/").unwrap(), "http://localhost:3000");
+        assert!(validate_server("http://example.com").is_err());
+        assert!(validate_server("https://user@example.com").is_err());
+        assert!(validate_server("https://example.com/path").is_err());
+        assert!(validate_server("https://example.com?q=1").is_err());
+        assert!(validate_server("https://example.com#x").is_err());
     }
 
     mod trip {

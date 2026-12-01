@@ -75,7 +75,9 @@ impl Base {
     }
 }
 
-const AVATAR_COLORS: [&str; 6] = ["#6ee7c8", "#ffd166", "#ff8fab", "#8fd3ff", "#a297f5", "#b8e986"];
+const AVATAR_COLORS: [&str; 6] = [
+    "#6ee7c8", "#ffd166", "#ff8fab", "#8fd3ff", "#a297f5", "#b8e986",
+];
 
 /// Drawn here because profile pictures live on other sites, which the CSP does not allow.
 pub fn avatar(username: &str) -> String {
@@ -108,7 +110,11 @@ impl FromRequestParts<St> for Ctx {
     async fn from_request_parts(parts: &mut Parts, _: &St) -> Result<Self, Self::Rejection> {
         Ok(Ctx {
             workspace_frame: crate::security::is_workspace_frame(&parts.headers),
-            nonce: parts.extensions.get::<Nonce>().map(|n| n.0.clone()).unwrap_or_default(),
+            nonce: parts
+                .extensions
+                .get::<Nonce>()
+                .map(|n| n.0.clone())
+                .unwrap_or_default(),
             session: parts.extensions.get::<Current>().and_then(|c| c.0.clone()),
         })
     }
@@ -121,9 +127,14 @@ pub fn render(t: &impl Template) -> Res<Response> {
 /// Authorized workspace HTML is private and may only be framed by the same origin.
 pub fn render_workspace(t: &impl Template) -> Res<Response> {
     let mut res = render(t)?;
-    res.extensions_mut().insert(crate::security::WorkspaceDocument);
-    res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    res.headers_mut().append(header::VARY, HeaderValue::from_static("Sec-Fetch-Dest, Sec-Fetch-Site"));
+    res.extensions_mut()
+        .insert(crate::security::WorkspaceDocument);
+    res.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res.headers_mut().append(
+        header::VARY,
+        HeaderValue::from_static("Sec-Fetch-Dest, Sec-Fetch-Site"),
+    );
     Ok(res)
 }
 
@@ -137,30 +148,42 @@ pub struct Message {
 
 pub async fn layer(State(st): State<St>, mut req: Request, next: Next) -> Response {
     let private_api = req.uri().path().starts_with("/api/app/");
-    let (session, refresh) = match auth::load(&st, req.headers()).await {
-        Ok(Some((s, r))) => (Some(s), r),
-        Ok(None) => (None, false),
+    let (session, refresh, cookie_max_age) = match auth::load(&st, req.headers()).await {
+        Ok(Some((s, r, age))) => (Some(s), r, age),
+        Ok(None) => (None, false, 0),
         Err(e) => {
             let mut res = e.into_response();
             if private_api {
-                res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+                res.headers_mut()
+                    .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
             }
             return res;
         }
     };
     let private_response = session.is_some() || private_api;
     req.extensions_mut().insert(Current(session.clone()));
-    let nonce = req.extensions().get::<Nonce>().map(|n| n.0.clone()).unwrap_or_default();
+    let nonce = req
+        .extensions()
+        .get::<Nonce>()
+        .map(|n| n.0.clone())
+        .unwrap_or_default();
     let mut res = next.run(req).await;
     if private_response {
-        res.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        res.headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
 
     let name = auth::session_cookie(&st.config);
-    let touched = res.headers().get_all(header::SET_COOKIE).iter().any(|v| v.to_str().is_ok_and(|v| v.starts_with(name)));
+    let touched = res
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .any(|v| v.to_str().is_ok_and(|v| v.starts_with(name)));
     if let (Some(s), true, false) = (&session, refresh, touched) {
-        let c = auth::set_cookie(&st.config, name, &s.token, auth::SESSION_DAYS * 86400);
+        let c = auth::set_cookie(&st.config, name, &s.token, cookie_max_age);
         if let Ok(v) = HeaderValue::from_str(&c) {
+            res.headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
             res.headers_mut().append(header::SET_COOKIE, v);
         }
     }
@@ -178,17 +201,32 @@ pub async fn layer(State(st): State<St>, mut req: Request, next: Next) -> Respon
         let text = match status.as_u16() {
             404 => "There's nothing here.".to_string(),
             429 => "Too many requests. Wait a moment and try again.".to_string(),
-            s if s >= 500 && text == "internal" => "The server hit an error. Try again in a minute.".to_string(),
+            s if s >= 500 && text == "internal" => {
+                "The server hit an error. Try again in a minute.".to_string()
+            }
             _ => text,
         };
-        let page = Message { base: Base::new(&st, &Ctx { nonce, session, workspace_frame: false }, heading), heading: heading.into(), text };
+        let page = Message {
+            base: Base::new(
+                &st,
+                &Ctx {
+                    nonce,
+                    session,
+                    workspace_frame: false,
+                },
+                heading,
+            ),
+            heading: heading.into(),
+            text,
+        };
         if let Ok(html) = page.render() {
             let mut out = (status, Html(html)).into_response();
             if let Some(r) = retry {
                 out.headers_mut().insert(header::RETRY_AFTER, r);
             }
             if private_response {
-                out.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+                out.headers_mut()
+                    .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
             }
             return out;
         }

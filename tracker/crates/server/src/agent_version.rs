@@ -1,8 +1,9 @@
-//! Server-side comparison for the agent version reported by a paired device.
+//! Server-side comparison for the agent version stored on a paired device.
 
 use parallax_core::update::release_version;
 
-/// With enforcement enabled, unknown and malformed agent versions require an update too.
+/// With enforcement enabled, unknown and malformed stored device versions require an update too.
+/// The caller should pass the device version recorded at pairing, not a per-request User-Agent.
 pub fn needs_update(reported: Option<&str>, minimum: Option<&str>) -> bool {
     let Some(minimum) = minimum else { return false };
     let Ok(minimum) = release_version(minimum) else {

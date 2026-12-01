@@ -55,12 +55,12 @@ impl Sessions {
         if !inner.changed {
             return;
         }
-        let list: Vec<(&String, &PathBuf)> = inner.order.iter().filter_map(|s| Some((s, inner.cwd.get(s)?))).collect();
+        let list: Vec<(&String, &PathBuf)> =
+            inner.order.iter().filter_map(|s| Some((s, inner.cwd.get(s)?))).collect();
         let Ok(text) = serde_json::to_string(&list) else {
             return;
         };
-        let tmp = path.with_extension("json.tmp");
-        if fs::write(&tmp, text).is_ok() && fs::rename(&tmp, path).is_ok() {
+        if parallax_core::account::atomic_write_private(path, text.as_bytes()).is_ok() {
             inner.changed = false;
         }
     }

@@ -37,19 +37,33 @@ pub struct Resp {
 
 impl Resp {
     pub fn location(&self) -> String {
-        self.headers.get(header::LOCATION).and_then(|v| v.to_str().ok()).unwrap_or("").to_string()
+        self.headers
+            .get(header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_string()
     }
 
     pub fn cookies(&self) -> Vec<String> {
-        self.headers.get_all(header::SET_COOKIE).iter().filter_map(|v| v.to_str().ok()).map(String::from).collect()
+        self.headers
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .map(String::from)
+            .collect()
     }
 
     pub fn json(&self) -> Value {
-        serde_json::from_str(&self.body).unwrap_or_else(|_| panic!("not json ({}): {}", self.status, self.body))
+        serde_json::from_str(&self.body)
+            .unwrap_or_else(|_| panic!("not json ({}): {}", self.status, self.body))
     }
 
     pub fn csrf(&self) -> String {
-        let at = self.body.find("name=\"csrf\" value=\"").expect("page has a csrf field") + "name=\"csrf\" value=\"".len();
+        let at = self
+            .body
+            .find("name=\"csrf\" value=\"")
+            .expect("page has a csrf field")
+            + "name=\"csrf\" value=\"".len();
         self.body[at..].split('"').next().unwrap().to_string()
     }
 }
@@ -66,11 +80,15 @@ impl TestApp {
     }
 
     pub async fn with(extra: &[(&str, &str)]) -> TestApp {
-        let base = std::env::var("PARALLAX_TEST_DATABASE_URL").expect("PARALLAX_TEST_DATABASE_URL is set");
+        let base =
+            std::env::var("PARALLAX_TEST_DATABASE_URL").expect("PARALLAX_TEST_DATABASE_URL is set");
         let schema = format!("t_{}", random_hex());
         let (client, conn) = tokio_postgres::connect(&base, NoTls).await.unwrap();
         tokio::spawn(conn);
-        client.batch_execute(&format!("CREATE SCHEMA {schema}")).await.unwrap();
+        client
+            .batch_execute(&format!("CREATE SCHEMA {schema}"))
+            .await
+            .unwrap();
         let mut cfg: tokio_postgres::Config = base.parse().unwrap();
         cfg.options(format!("-c search_path={schema}"));
         let pool = db::pool_from(cfg).unwrap();
@@ -93,10 +111,20 @@ impl TestApp {
         let config = Config::from_vars(|k| vars.get(k).cloned()).unwrap();
         let st = App::new(config, pool).unwrap();
         let app = router(st.clone());
-        let served = app.clone().into_make_service_with_connect_info::<SocketAddr>();
-        let served = tokio::spawn(async move { axum::serve(listener, served).await }).abort_handle();
-        let router = app.layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, 1], 40000))));
-        TestApp { st, router, url, schema, base, served }
+        let served = app
+            .clone()
+            .into_make_service_with_connect_info::<SocketAddr>();
+        let served =
+            tokio::spawn(async move { axum::serve(listener, served).await }).abort_handle();
+        let router = app.layer(MockConnectInfo(SocketAddr::from(([127, 0, 0, 1], 40000))));
+        TestApp {
+            st,
+            router,
+            url,
+            schema,
+            base,
+            served,
+        }
     }
 
     pub async fn finish(self) {
@@ -105,7 +133,10 @@ impl TestApp {
         self.st.pool.close();
         let (client, conn) = tokio_postgres::connect(&self.base, NoTls).await.unwrap();
         tokio::spawn(conn);
-        client.batch_execute(&format!("DROP SCHEMA {} CASCADE", self.schema)).await.unwrap();
+        client
+            .batch_execute(&format!("DROP SCHEMA {} CASCADE", self.schema))
+            .await
+            .unwrap();
     }
 
     pub async fn send(&self, req: Request<Body>) -> Resp {
@@ -113,16 +144,32 @@ impl TestApp {
         let status = res.status();
         let headers = res.headers().clone();
         let bytes = res.into_body().collect().await.unwrap().to_bytes();
-        Resp { status, headers, body: String::from_utf8_lossy(&bytes).into_owned() }
+        Resp {
+            status,
+            headers,
+            body: String::from_utf8_lossy(&bytes).into_owned(),
+        }
     }
 
-    pub async fn api(&self, method: Method, path: &str, body: Option<Value>, token: Option<&str>) -> Resp {
-        let mut b = Request::builder().method(method).uri(path).header(header::USER_AGENT, "parallaxd/9.9.9");
+    pub async fn api(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+        token: Option<&str>,
+    ) -> Resp {
+        let mut b = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::USER_AGENT, "parallaxd/9.9.9");
         if let Some(t) = token {
             b = b.header(header::AUTHORIZATION, format!("Bearer {t}"));
         }
         let req = match body {
-            Some(v) => b.header(header::CONTENT_TYPE, "application/json").body(Body::from(v.to_string())).unwrap(),
+            Some(v) => b
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(v.to_string()))
+                .unwrap(),
             None => b.body(Body::empty()).unwrap(),
         };
         self.send(req).await
@@ -139,17 +186,26 @@ impl TestApp {
     }
 
     pub fn browser(&self) -> Browser<'_> {
-        Browser { app: self, jar: HashMap::new() }
+        Browser {
+            app: self,
+            jar: HashMap::new(),
+        }
     }
 }
 
 pub fn form(pairs: &[(&str, &str)]) -> String {
-    pairs.iter().map(|(k, v)| format!("{}={}", urlenc(k), urlenc(v))).collect::<Vec<_>>().join("&")
+    pairs
+        .iter()
+        .map(|(k, v)| format!("{}={}", urlenc(k), urlenc(v)))
+        .collect::<Vec<_>>()
+        .join("&")
 }
 
 pub fn query_of(url: &str) -> HashMap<String, String> {
     let u = reqwest::Url::parse(url).unwrap();
-    u.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect()
+    u.query_pairs()
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect()
 }
 
 pub struct Browser<'a> {
@@ -163,10 +219,20 @@ impl Browser<'_> {
     }
 
     fn cookie_header(&self) -> String {
-        self.jar.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("; ")
+        self.jar
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join("; ")
     }
 
-    pub async fn request(&mut self, method: Method, path: &str, body: Option<String>, origin: Option<&str>) -> Resp {
+    pub async fn request(
+        &mut self,
+        method: Method,
+        path: &str,
+        body: Option<String>,
+        origin: Option<&str>,
+    ) -> Resp {
         let mut b = Request::builder().method(method).uri(self.path(path));
         if !self.jar.is_empty() {
             b = b.header(header::COOKIE, self.cookie_header());
@@ -175,7 +241,10 @@ impl Browser<'_> {
             b = b.header(header::ORIGIN, o);
         }
         let req = match body {
-            Some(f) => b.header(header::CONTENT_TYPE, "application/x-www-form-urlencoded").body(Body::from(f)).unwrap(),
+            Some(f) => b
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(f))
+                .unwrap(),
             None => b.body(Body::empty()).unwrap(),
         };
         let res = self.app.send(req).await;
@@ -197,7 +266,12 @@ impl Browser<'_> {
         if !self.jar.is_empty() {
             b = b.header(header::COOKIE, self.cookie_header());
         }
-        self.app.router.clone().oneshot(b.body(Body::empty()).unwrap()).await.unwrap()
+        self.app
+            .router
+            .clone()
+            .oneshot(b.body(Body::empty()).unwrap())
+            .await
+            .unwrap()
     }
 
     pub async fn get(&mut self, path: &str) -> Resp {
@@ -206,18 +280,23 @@ impl Browser<'_> {
 
     pub async fn post(&mut self, path: &str, pairs: &[(&str, &str)]) -> Resp {
         let origin = self.app.url.clone();
-        self.request(Method::POST, path, Some(form(pairs)), Some(&origin)).await
+        self.request(Method::POST, path, Some(form(pairs)), Some(&origin))
+            .await
     }
 
     pub async fn authorize(&mut self, name: &str, email: &str) -> String {
         let login = self.get("/auth/login?next=/me").await;
         assert_eq!(login.status, StatusCode::SEE_OTHER, "{}", login.body);
         let auth_url = login.location();
-        assert!(auth_url.starts_with(&format!("{}/mock-auth/oauth/authorize?", self.app.url)), "{auth_url}");
+        assert!(
+            auth_url.starts_with(&format!("{}/mock-auth/oauth/authorize?", self.app.url)),
+            "{auth_url}"
+        );
         let page = self.get(&auth_url).await;
         assert_eq!(page.status, StatusCode::OK, "{}", page.body);
         let q = query_of(&auth_url);
-        let mut pairs: Vec<(&str, &str)> = q.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        let mut pairs: Vec<(&str, &str)> =
+            q.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
         pairs.extend([
             ("action", "approve"),
             ("name", name),
@@ -243,16 +322,38 @@ impl Browser<'_> {
     }
 
     pub async fn pair(&mut self, name: &str) -> String {
-        let start = self.app.api(Method::POST, "/api/v1/device/start", Some(json!({ "name": name, "os": "linux" })), None).await;
+        let start = self
+            .app
+            .api(
+                Method::POST,
+                "/api/v1/device/start",
+                Some(json!({ "name": name, "os": "linux" })),
+                None,
+            )
+            .await;
         assert_eq!(start.status, StatusCode::OK, "{}", start.body);
         let s = start.json();
         let code = s["user_code"].as_str().unwrap().to_string();
         let poll = s["poll_token"].as_str().unwrap().to_string();
         let page = self.get(&format!("/device?code={code}")).await;
         assert!(page.body.contains(&code), "{}", page.body);
-        let ok = self.post("/device/approve", &[("code", &code), ("csrf", &page.csrf())]).await;
+        let ok = self
+            .post(
+                "/device/approve",
+                &[("code", &code), ("csrf", &page.csrf())],
+            )
+            .await;
         assert!(ok.body.contains("Computer connected"), "{}", ok.body);
-        let p = self.app.api(Method::POST, "/api/v1/device/poll", Some(json!({ "poll_token": poll })), None).await.json();
+        let p = self
+            .app
+            .api(
+                Method::POST,
+                "/api/v1/device/poll",
+                Some(json!({ "poll_token": poll })),
+                None,
+            )
+            .await
+            .json();
         assert_eq!(p["status"], "approved");
         p["token"].as_str().unwrap().to_string()
     }
@@ -260,7 +361,10 @@ impl Browser<'_> {
 
 pub async fn user_id(app: &TestApp, username: &str) -> i64 {
     let c = app.st.pool.get().await.unwrap();
-    c.query_one("SELECT id FROM users WHERE username = $1", &[&username]).await.unwrap().get(0)
+    c.query_one("SELECT id FROM users WHERE username = $1", &[&username])
+        .await
+        .unwrap()
+        .get(0)
 }
 
 pub struct Chain {
@@ -270,7 +374,10 @@ pub struct Chain {
 
 impl Default for Chain {
     fn default() -> Self {
-        Chain { prev: GENESIS.to_string(), events: Vec::new() }
+        Chain {
+            prev: GENESIS.to_string(),
+            events: Vec::new(),
+        }
     }
 }
 
@@ -283,21 +390,58 @@ impl Chain {
     }
 
     pub fn editing(&mut self, project: &str, start: f64, end: f64) {
-        self.push(start, Some(project), Kind::Focus { class: Class::Editor, app: None });
+        self.push(
+            start,
+            Some(project),
+            Kind::Focus {
+                class: Class::Editor,
+                app: None,
+            },
+        );
         let mut t = start + 60.0;
         while t <= end + 1e-9 {
-            self.push(t, None, Kind::Present { input: Some("fffffffffffffff".into()) });
+            self.push(
+                t,
+                None,
+                Kind::Present {
+                    input: Some("fffffffffffffff".into()),
+                },
+            );
             t += 60.0;
         }
     }
 
     pub fn prompt(&mut self, ts: f64, project: Option<&str>, harness: &str) {
-        self.push_from(ts, project, harness, Kind::Prompt { words: 5, pasted: false, model: None, session: "s1".into(), shape: None, version: None, via: None });
+        self.push_from(
+            ts,
+            project,
+            harness,
+            Kind::Prompt {
+                words: 5,
+                pasted: false,
+                model: None,
+                session: "s1".into(),
+                shape: None,
+                version: None,
+                via: None,
+            },
+        );
     }
 
     /// Ends the turn `prompt` started, as the agent's reply does.
     pub fn reply(&mut self, ts: f64, project: Option<&str>, harness: &str) {
-        self.push_from(ts, project, harness, Kind::ReplyDone { session: "s1".into(), reply_words: 40, tools: 0, files_changed: 0, model: None });
+        self.push_from(
+            ts,
+            project,
+            harness,
+            Kind::ReplyDone {
+                session: "s1".into(),
+                reply_words: 40,
+                tools: 0,
+                files_changed: 0,
+                model: None,
+            },
+        );
     }
 
     pub fn push_from(&mut self, ts: f64, project: Option<&str>, harness: &str, kind: Kind) {
@@ -314,7 +458,13 @@ impl Chain {
 }
 
 pub async fn upload(app: &TestApp, token: &str, events: Vec<Value>) -> Resp {
-    app.api(Method::POST, "/api/v1/events", Some(json!({ "events": events })), Some(token)).await
+    app.api(
+        Method::POST,
+        "/api/v1/events",
+        Some(json!({ "events": events })),
+        Some(token),
+    )
+    .await
 }
 
 pub async fn day_seconds(app: &TestApp, user_id: i64) -> Vec<(String, String, String, f64)> {

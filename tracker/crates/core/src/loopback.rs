@@ -67,7 +67,8 @@ impl Loopback {
             loop {
                 match self.listener.accept() {
                     Ok((stream, _)) => {
-                        let (tx, path, state, port) = (tx.clone(), path.to_string(), state.to_string(), self.port);
+                        let (tx, path, state, port) =
+                            (tx.clone(), path.to_string(), state.to_string(), self.port);
                         thread::spawn(move || {
                             if let Some(v) = visit(stream, port, &path, &state) {
                                 let _ = tx.send(v);
@@ -90,11 +91,16 @@ impl Loopback {
 fn visit(mut stream: TcpStream, port: u16, path: &str, state: &str) -> Option<Visit> {
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-    let Ok(head) = read_head(&mut stream) else { return None };
+    let Ok(head) = read_head(&mut stream) else {
+        return None;
+    };
     let mut lines = head.split("\r\n");
     let mut first = lines.next().unwrap_or("").split(' ');
     let (method, target) = (first.next().unwrap_or(""), first.next().unwrap_or(""));
-    let host = lines.filter_map(|l| l.split_once(':')).find(|(k, _)| k.trim().eq_ignore_ascii_case("host")).map(|(_, v)| v.trim());
+    let host = lines
+        .filter_map(|l| l.split_once(':'))
+        .find(|(k, _)| k.trim().eq_ignore_ascii_case("host"))
+        .map(|(_, v)| v.trim());
     let Ok(url) = reqwest::Url::parse(&format!("http://127.0.0.1{target}")) else {
         answer(&mut stream, "400 Bad Request", "");
         return None;
@@ -103,9 +109,19 @@ fn visit(mut stream: TcpStream, port: u16, path: &str, state: &str) -> Option<Vi
         answer(&mut stream, "404 Not Found", "");
         return None;
     }
-    let query: HashMap<String, String> = url.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
+    let query: HashMap<String, String> = url
+        .query_pairs()
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
     if query.get("state").map(String::as_str) != Some(state) {
-        answer(&mut stream, "400 Bad Request", &page("This link is from another sign-in", "Go back to your terminal, it has the one to use."));
+        answer(
+            &mut stream,
+            "400 Bad Request",
+            &page(
+                "This link is from another sign-in",
+                "Go back to your terminal, it has the one to use.",
+            ),
+        );
         return None;
     }
     Some(Visit { query, stream })
@@ -118,7 +134,7 @@ impl Visit {
 
     pub fn redirect(mut self, to: &str) {
         let head = format!(
-            "HTTP/1.1 303 See Other\r\nLocation: {to}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            "HTTP/1.1 303 See Other\r\nLocation: {to}\r\nCache-Control: no-store\r\nContent-Security-Policy: frame-ancestors 'none'\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         );
         let _ = self.stream.write_all(head.as_bytes());
     }
@@ -147,7 +163,7 @@ fn read_head(stream: &mut TcpStream) -> Result<String> {
 
 fn answer(stream: &mut TcpStream, status: &str, body: &str) {
     let head = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     );
     let _ = stream.write_all(head.as_bytes());
@@ -155,7 +171,12 @@ fn answer(stream: &mut TcpStream, status: &str, body: &str) {
 }
 
 fn page(heading: &str, text: &str) -> String {
-    let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+    let esc = |s: &str| {
+        s.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    };
     format!(
         "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width\"><title>Parallax</title>\
          <body style=\"font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1rem;background:#16122b;color:#ece9ff\">\
@@ -178,7 +199,10 @@ mod tests {
     }
 
     fn get(port: u16, target: &str) -> String {
-        send(port, &format!("GET {target} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"))
+        send(
+            port,
+            &format!("GET {target} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"),
+        )
     }
 
     #[test]
@@ -188,20 +212,37 @@ mod tests {
         let browser = thread::spawn(move || {
             let favicon = get(port, "/favicon.ico");
             let other_state = get(port, "/callback?code=x&state=nope");
-            let rebound = send(port, "GET /callback?code=x&state=good HTTP/1.1\r\nHost: evil.example:80\r\n\r\n");
-            let post = send(port, &format!("POST /callback?code=x&state=good HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"));
+            let rebound = send(
+                port,
+                "GET /callback?code=x&state=good HTTP/1.1\r\nHost: evil.example:80\r\n\r\n",
+            );
+            let post = send(
+                port,
+                &format!(
+                    "POST /callback?code=x&state=good HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"
+                ),
+            );
             let ok = get(port, "/callback?code=kg_1%2B2&state=good");
             (favicon, other_state, rebound, post, ok)
         });
-        let v = lb.wait("/callback", "good", Duration::from_secs(10)).unwrap();
+        let v = lb
+            .wait("/callback", "good", Duration::from_secs(10))
+            .unwrap();
         assert_eq!(v.get("code"), Some("kg_1+2"));
         v.redirect("https://parallax.example/me?connected=1");
         let (favicon, other_state, rebound, post, ok) = browser.join().unwrap();
         assert!(favicon.starts_with("HTTP/1.1 404"), "{favicon}");
-        assert!(other_state.starts_with("HTTP/1.1 400") && other_state.contains("another sign-in"), "{other_state}");
+        assert!(
+            other_state.starts_with("HTTP/1.1 400") && other_state.contains("another sign-in"),
+            "{other_state}"
+        );
         assert!(rebound.starts_with("HTTP/1.1 404"), "{rebound}");
         assert!(post.starts_with("HTTP/1.1 404"), "{post}");
-        assert!(ok.starts_with("HTTP/1.1 303") && ok.contains("\r\nLocation: https://parallax.example/me?connected=1\r\n"), "{ok}");
+        assert!(
+            ok.starts_with("HTTP/1.1 303")
+                && ok.contains("\r\nLocation: https://parallax.example/me?connected=1\r\n"),
+            "{ok}"
+        );
     }
 
     #[test]
@@ -216,7 +257,11 @@ mod tests {
             get(port, "/callback?code=c&state=s")
         });
         let v = lb.wait("/callback", "s", Duration::from_secs(10)).unwrap();
-        assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            started.elapsed()
+        );
         v.redirect("https://parallax.example/me");
         assert!(browser.join().unwrap().starts_with("HTTP/1.1 303"));
     }
@@ -226,15 +271,23 @@ mod tests {
         let lb = Loopback::bind().unwrap();
         let port = lb.port();
         let browser = thread::spawn(move || get(port, "/done?state=s"));
-        lb.wait("/done", "s", Duration::from_secs(10)).unwrap().show("Fine", "<script>x</script> & more");
+        lb.wait("/done", "s", Duration::from_secs(10))
+            .unwrap()
+            .show("Fine", "<script>x</script> & more");
         let out = browser.join().unwrap();
-        assert!(out.contains("&lt;script&gt;x&lt;/script&gt; &amp; more") && !out.contains("<script>"), "{out}");
+        assert!(
+            out.contains("&lt;script&gt;x&lt;/script&gt; &amp; more") && !out.contains("<script>"),
+            "{out}"
+        );
     }
 
     #[test]
     fn waiting_ends() {
         let lb = Loopback::bind().unwrap();
-        let err = lb.wait("/callback", "s", Duration::from_millis(200)).err().unwrap();
+        let err = lb
+            .wait("/callback", "s", Duration::from_millis(200))
+            .err()
+            .unwrap();
         assert!(err.downcast_ref::<TimedOut>().is_some());
     }
 
@@ -243,6 +296,31 @@ mod tests {
         let (a, b) = (random_state().unwrap(), random_state().unwrap());
         assert_ne!(a, b);
         assert_eq!(a.len(), 32);
-        assert!(a.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_'));
+        assert!(a
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_'));
+    }
+
+    #[test]
+    fn error_and_redirect_pages_have_security_headers() {
+        let lb = Loopback::bind().unwrap();
+        let port = lb.port();
+        let browser = thread::spawn(move || {
+            let bad_state = get(port, "/callback?code=x&state=nope");
+            let ok = get(port, "/callback?code=ok&state=good");
+            (bad_state, ok)
+        });
+        let v = lb
+            .wait("/callback", "good", Duration::from_secs(10))
+            .unwrap();
+        v.redirect("https://parallax.example/me?connected=1");
+        let (bad_state, ok) = browser.join().unwrap();
+        for resp in [&bad_state, &ok] {
+            let lower = resp.to_lowercase();
+            assert!(lower.contains("x-frame-options: deny"), "{resp}");
+            assert!(lower.contains("referrer-policy: no-referrer"), "{resp}");
+            assert!(lower.contains("x-content-type-options: nosniff"), "{resp}");
+            assert!(lower.contains("frame-ancestors 'none'"), "{resp}");
+        }
     }
 }

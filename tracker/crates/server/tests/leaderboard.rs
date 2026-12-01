@@ -2,7 +2,7 @@ mod common;
 
 use chrono::{Days, Utc};
 use common::{user_id, TestApp};
-use parallax_server::leaderboard::{self, Period};
+use parallax_server::{accounts, leaderboard::{self, Period}};
 use parallax_server::streak;
 use axum::http::StatusCode;
 
@@ -74,16 +74,25 @@ async fn streak_counts_days_with_fifteen_minutes() {
 }
 
 #[tokio::test]
-async fn a_zone_name_postgres_may_not_know_still_gets_its_own_today() {
+async fn leaderboard_windows_use_utc_days_for_every_account_timezone() {
     let app = TestApp::new().await;
-    let ind = user(&app, "ind", true, "unscored", "Asia/Calcutta").await;
-    let today = Utc::now().with_timezone(&chrono_tz::Asia::Calcutta).date_naive();
+    let west = user(&app, "west", true, "unscored", "Etc/GMT+12").await;
+    let east = user(&app, "east", true, "unscored", "Pacific/Kiritimati").await;
+    let instant = Utc::now();
+    let today = instant.date_naive();
+    let west_tz: chrono_tz::Tz = "Etc/GMT+12".parse().unwrap();
+    let east_tz: chrono_tz::Tz = "Pacific/Kiritimati".parse().unwrap();
+    let west_today = instant.with_timezone(&west_tz).date_naive();
+    let east_today = instant.with_timezone(&east_tz).date_naive();
     let c = app.st.pool.get().await.unwrap();
-    c.execute("INSERT INTO user_days (user_id, day, project, class, seconds) VALUES ($1, $2, 'o/p', 'typing', 900)", &[&ind, &today])
-        .await
-        .unwrap();
+    for (id, local) in [(west, west_today), (east, east_today)] {
+        c.execute("INSERT INTO user_days (user_id, day, project, class, seconds) VALUES ($1, $2, 'o/p', 'typing', 900)", &[&id, &today]).await.unwrap();
+        if local != today {
+            c.execute("INSERT INTO user_days (user_id, day, project, class, seconds) VALUES ($1, $2, 'o/p', 'typing', 3000)", &[&id, &local]).await.unwrap();
+        }
+    }
     let top = leaderboard::top(&c, Period::Today, 10).await.unwrap();
-    assert_eq!(top.iter().map(|e| (e.username.as_str(), e.seconds)).collect::<Vec<_>>(), [("ind", 900.0)]);
+    assert_eq!(top.iter().map(|e| (e.username.as_str(), e.seconds)).collect::<Vec<_>>(), [("west", 900.0), ("east", 900.0)]);
     drop(c);
     app.finish().await;
 }
@@ -107,5 +116,24 @@ async fn making_a_profile_private_removes_it_from_the_cached_dashboard_board() {
 
     let after = viewer.get("/api/app/leaderboard").await;
     assert!(!after.body.contains(r#""username":"ada""#), "the private profile remained in the board cache");
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn changing_trust_invalidates_the_cached_dashboard_board() {
+    let app = TestApp::new().await;
+    let mut admin = app.browser();
+    admin.sign_in("Robin Person", "robin@example.test").await;
+    accounts::grant(&app.st.pool, None, "robin", "admin", "test").await.unwrap();
+    let ada = user(&app, "ada", true, "unscored", "UTC").await;
+    day(&app, ada, 0, "editing", 900.0).await;
+    let before = admin.get("/api/app/leaderboard").await;
+    assert!(before.body.contains(r#""username":"ada""#), "the public participant should be in the cached board");
+
+    let csrf = admin.csrf().await;
+    let saved = admin.post("/review/@ada/trust", &[("csrf", &csrf), ("trust", "banned"), ("reason", "policy test")]).await;
+    assert!(saved.status.is_redirection(), "{} {}", saved.status, saved.body);
+    let after = admin.get("/api/app/leaderboard").await;
+    assert!(!after.body.contains(r#""username":"ada""#), "the trust change must invalidate the cached board");
     app.finish().await;
 }
