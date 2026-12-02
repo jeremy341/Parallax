@@ -1,21 +1,20 @@
 use std::collections::{BTreeMap, HashSet};
 
 use askama::Template;
-use axum::extract::{Path, Query, State};
-use axum::http::{header, StatusCode, Uri};
+use axum::extract::{Query, State};
+use axum::http::{header, Uri};
 use axum::response::{IntoResponse, Redirect, Response};
 use chrono::{Datelike, Days, NaiveDate};
 use parallax_core::union;
 use serde::Deserialize;
 
-use super::{avatar, render, Base, Ctx};
-use crate::api::stats::{hidden_projects, languages, load_spans, user_by_name};
+use super::{render, Base, Ctx};
+use crate::api::stats::{languages, load_spans};
 use crate::auth::{SignedIn, User};
 use crate::credit::{day_start, local_day};
-use crate::live::{self, days_text, streak_label, Bar, Snapshot};
-use crate::streak;
+use crate::live::{self, Snapshot};
 use crate::tokens;
-use crate::util::{err, human, now, short, urlenc, Res};
+use crate::util::{human, now, short, urlenc, Res};
 use crate::St;
 
 const OG_PNG: &[u8] = include_bytes!("../../assets/og.png");
@@ -489,84 +488,6 @@ pub async fn me(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Query(q):
             (false, true) => Some("Hackatime is set up on this computer."),
             (false, false) => None,
         },
-    })
-}
-
-#[derive(Template)]
-#[template(path = "profile.html")]
-struct Profile {
-    base: Base,
-    name: String,
-    username: String,
-    avatar: String,
-    total: String,
-    week: String,
-    streak: String,
-    since: String,
-    bars: Vec<Bar>,
-    summary: Summary,
-    tools: Option<Vec<Row>>,
-    tokens: Option<tokens::View>,
-}
-
-pub async fn profile(State(st): State<St>, ctx: Ctx, Path(username): Path<String>) -> Res<Response> {
-    let not_found = || err(StatusCode::NOT_FOUND, "no such user");
-    let u = user_by_name(&st, &username).await?.ok_or_else(not_found)?;
-    let own = ctx.session.as_ref().is_some_and(|s| s.user.id == u.id);
-    if !u.is_public && !own {
-        return Err(not_found());
-    }
-    let hidden = if own { HashSet::new() } else { hidden_projects(&st, u.id).await? };
-    let today = local_day(u.tz(), now());
-    let all = total_since(&st, u.id, None).await?;
-    let summary = summary(&st, &u, today, &hidden, None).await?;
-    let days = live::week(&st, u.id, today).await?;
-    let week: f64 = days.iter().map(|d| d.1).sum();
-    let streak = {
-        let c = st.pool.get().await?;
-        streak::current(&c, u.id, today).await?
-    };
-    let month = today.checked_sub_days(Days::new(29)).unwrap_or(today);
-    let tools = if u.show_ai_tools || own { Some(tools(&st, u.id, month, today).await?) } else { None };
-    let token_view = {
-        let c = st.pool.get().await?;
-        if (own || tokens::settings(&c, u.id).await?.public) && tokens::any(&c, u.id, None).await? {
-            Some(tokens::view(&c, u.id, u.tz(), today, None).await?).filter(|v| !v.empty)
-        } else {
-            None
-        }
-    };
-    let since: String = st
-        .pool
-        .get()
-        .await?
-        .query_one("SELECT to_char(created_at, 'FMMon YYYY') FROM users WHERE id = $1", &[&u.id])
-        .await?
-        .get(0);
-    let name = u.display_name.clone().unwrap_or_else(|| u.username.clone());
-    let description = format!(
-        "{name} has tracked {} of focus time building with AI on Parallax. {} this week, {}.",
-        spoken(all),
-        spoken(week),
-        streak_label(streak)
-    );
-    render(&Profile {
-        base: Base::new(&st, &ctx, &format!("{name} (@{}) · Parallax", u.username)).share(
-            &description,
-            &format!("/@{}", u.username),
-            "profile",
-        ),
-        avatar: avatar(&u.username),
-        name,
-        username: u.username.clone(),
-        total: short(all),
-        week: short(week),
-        streak: days_text(streak),
-        since,
-        bars: live::bars(&days, false),
-        summary,
-        tools,
-        tokens: token_view,
     })
 }
 
