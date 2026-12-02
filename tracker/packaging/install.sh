@@ -97,10 +97,11 @@ trap 'rm -rf "$tmp"' EXIT INT TERM
 
 echo "Looking up the latest Parallax..."
 case "$release_pubkey" in
-    ''|__PARALLAX_RELEASE_PUBKEY__|*[!A-Za-z0-9+/=]*)
+    ''|*[!A-Za-z0-9+/=]*)
         fail "this installer has no pinned release key, so it cannot verify downloads."
         ;;
 esac
+[ "${#release_pubkey}" -eq 44 ] || fail "this installer has no pinned release key, so it cannot verify downloads."
 command -v openssl >/dev/null 2>&1 || fail "this needs openssl to verify the release signature, and it is not installed."
 fetch "$server/download/latest/manifest.json" "$tmp/manifest.json" ||
     fail "Parallax could not reach $server. Check your internet connection and try again."
