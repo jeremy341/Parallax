@@ -42,7 +42,7 @@ try {
     New-Item -ItemType Directory -Path $tmp -ErrorAction Stop | Out-Null
     $tempCreated = $true
     Write-Host 'Looking up the latest Parallax...'
-    if ([string]::IsNullOrWhiteSpace($releasePubkey) -or $releasePubkey -eq '__PARALLAX_RELEASE_PUBKEY__' -or $releasePubkey -notmatch '^[A-Za-z0-9+/=]+$') {
+    if ([string]::IsNullOrWhiteSpace($releasePubkey) -or $releasePubkey -notmatch '^[A-Za-z0-9+/=]{44}$') {
         throw 'this installer has no pinned release key, so it cannot verify downloads.'
     }
     $manifestFile = Join-Path $tmp 'manifest.json'
