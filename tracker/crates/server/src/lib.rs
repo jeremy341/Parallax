@@ -126,8 +126,6 @@ pub fn router(st: St) -> Router {
         .route("/api/app/leaderboard", get(web::leaderboards::data))
         .route("/extension", get(|| async { StatusCode::GONE }))
         .route("/extension/", get(|| async { StatusCode::GONE }))
-        .route("/@{username}", get(web::pages::profile))
-        .route("/@{username}/p/{*project}", get(web::project::page))
         .route("/device", get(web::device::page))
         .route("/device/approve", post(web::device::approve))
         .route("/device/connect", get(web::device::connect).post(web::device::confirm_connect))
@@ -155,6 +153,9 @@ pub fn router(st: St) -> Router {
         // A 2000 character note can be four times that in UTF-8, and three times that again
         // percent-encoded.
         .route("/review/@{username}/notes", post(web::review::add_note).layer(DefaultBodyLimit::max(32 * KB)))
+        // The public profile JSON read by the site's profile page. Visitors see only public profiles.
+        .route("/api/app/profile", get(api::public_profile::profile))
+        .route("/api/app/profile/project", get(api::public_profile::project))
         .route("/auth/logout", post(auth::logout))
         .route("/auth/logout-all", post(auth::logout_all))
         .merge(auth_routes);
@@ -222,6 +223,8 @@ pub fn router(st: St) -> Router {
         router = router.merge(
             Router::new()
                 .route_service("/", ServeFile::new(site.join("index.html")))
+                .route_service("/@{username}", ServeFile::new(site.join("profile/index.html")))
+                .route_service("/@{username}/p/{*project}", ServeFile::new(site.join("profile/project/index.html")))
                 .fallback_service(ServeDir::new(site))
                 .layer(from_fn(security::astro_page)),
         );

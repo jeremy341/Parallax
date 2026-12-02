@@ -3,7 +3,6 @@ pub mod device;
 pub mod export;
 pub mod leaderboards;
 pub mod pages;
-pub mod project;
 pub mod review;
 pub mod settings;
 
