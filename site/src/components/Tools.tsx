@@ -1,4 +1,3 @@
-import Wave from "./Wave";
 import { band, h2, head, lead, wrap } from "./ui";
 
 // One entry per log reader in tracker/crates/core/src/sources.
@@ -10,13 +9,12 @@ const rows = [
 // Two rows drifting in opposite directions. Under reduced motion they stand still and wrap.
 export default function Tools() {
   return (
-    <section id="tools" className={`${band} group/tools !py-[clamp(112px,10vw,152px)] overflow-hidden bg-coal`}>
-      <Wave edge="top" fill="var(--black)" />
+    <section id="tools" className={`${band} group/tools overflow-hidden bg-canvas`}>
       <div className={`${wrap} ${head} !mb-10`}>
         <h2 className={h2}>Reads the agents you already use</h2>
         <p className={lead}>The code has a log reader for each of these. Not every one has been tried with this build.</p>
         <label className="mt-5 inline-flex cursor-pointer items-center gap-2 text-sm text-dim motion-reduce:hidden">
-          <input type="checkbox" className="size-4 accent-cyan" />
+          <input type="checkbox" className="size-4 accent-accent" />
           Pause carousel
         </label>
       </div>
@@ -26,14 +24,13 @@ export default function Tools() {
             {[0, 1, 2].map((copy) => (
               <ul key={copy} aria-hidden={copy > 0 || undefined} className="tools-list">
                 {row.map((tool) => (
-                  <li key={tool} className="rounded-sm bg-card px-[22px] py-3.5 text-[17px] font-semibold whitespace-nowrap shadow-[inset_0_0_0_1px_var(--line)]">{tool}</li>
+                  <li key={tool} className="rounded-full border border-line bg-card px-[22px] py-3 text-[17px] font-medium whitespace-nowrap">{tool}</li>
                 ))}
               </ul>
             ))}
           </div>
         </div>
       ))}
-      <Wave fill="var(--black)" />
     </section>
   );
 }

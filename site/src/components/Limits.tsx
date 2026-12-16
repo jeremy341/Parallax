@@ -12,7 +12,7 @@ const limits = [
 // Said out loud: what the tracker cannot know.
 export default function Limits() {
   return (
-    <section id="limits" className={`${band} bg-black`}>
+    <section id="limits" className={`${band} bg-canvas`}>
       <div className={wrap}>
         <div className={head}>
           <h2 className={h2}>What we can't tell</h2>

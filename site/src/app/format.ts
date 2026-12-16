@@ -29,7 +29,7 @@ export function shortDate(iso: string): string {
 export const unixDate = (ts: number) => new Date(ts * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
 /** One colour per meaning, used everywhere under /app. */
-export const COLOURS = { you: "var(--magenta)", agent: "var(--cyan)", counted: "var(--counted)" } as const;
+export const COLOURS = { you: "var(--you)", agent: "var(--agent)", counted: "var(--counted)" } as const;
 
 /** The kinds of counted time. They share the counted colour. `note` says what the kind means, not why one
     particular stretch was counted: the server sends no per-stretch evidence. */

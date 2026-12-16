@@ -3,7 +3,7 @@ export function StatTile({ label, value, note, colour, main = false }: { label: 
   return (
     <div className={`ui-tile${main ? " col-span-2 lg:col-span-1" : ""}`}>
       <p className="ui-caption flex items-center gap-2">
-        {colour && <i aria-hidden="true" className="size-2.5 flex-none rounded-[3px]" style={{ background: colour }} />}
+        {colour && <i aria-hidden="true" className="size-2.5 flex-none rounded-[3px]" style={{ background: colour === "var(--agent)" ? "var(--hatch-fill)" : colour }} />}
         {label}
       </p>
       {/* A long name is cut with an ellipsis rather than broken mid-word; numbers are short enough never to be cut. */}

@@ -77,13 +77,13 @@ export function DaysChart({ days }: { days: DayTotal[] }) {
     <>
       <div className="mb-3 flex flex-wrap gap-x-5 gap-y-1 text-[13px] text-dim">
         <span className="flex items-center gap-2"><i className="size-2.5 rounded-sm bg-counted" />Counted</span>
-        <span className="flex items-center gap-2"><i className="size-2.5 rounded-sm bg-cyan" />Agent running (not added)</span>
+        <span className="flex items-center gap-2"><i className="size-2.5 rounded-sm" style={{ background: "var(--hatch-fill)" }} />Agent running (not added)</span>
       </div>
       <div className="h-[240px]" role="img" aria-label={`Counted time and agent runtime for the last ${data.length} days. The most counted time in one day is ${duration(best * 60)}.`}>
         <BarChart data={data} xDataKey="day" aspectRatio="auto" className="h-full" barGap={0.25} margin={{ top: 8, right: 0, bottom: 28, left: 0 }}>
           <Grid horizontal numTicksRows={4} />
           <Bar dataKey="counted" fill="var(--counted)" lineCap={4} />
-          <Bar dataKey="agent" fill="var(--cyan)" lineCap={4} />
+          <Bar dataKey="agent" fill="url(#px-hatch)" lineCap={4} />
           <BarXAxis maxLabels={6} />
           <ChartTooltip
             showDatePill={false}
@@ -93,7 +93,7 @@ export function DaysChart({ days }: { days: DayTotal[] }) {
                 title={point.day as string}
                 rows={[
                   { name: "Counted", colour: "var(--counted)", minutes: point.counted as number },
-                  { name: "Agent running", colour: "var(--cyan)", minutes: point.agent as number },
+                  { name: "Agent running", colour: "var(--hatch-fill)", minutes: point.agent as number },
                 ]}
               />
             )}

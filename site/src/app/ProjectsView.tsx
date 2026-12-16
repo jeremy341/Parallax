@@ -197,7 +197,7 @@ function ProjectsHistory({ entries, order }: { entries: Entry[]; order: string[]
   const agentRows = rows
     .filter((r) => (r.agent_s ?? 0) > 0)
     .sort((a, b) => (b.agent_s ?? 0) - (a.agent_s ?? 0))
-    .map((r) => ({ key: r.name, label: projectName(r.name), seconds: r.agent_s ?? 0, color: COLOURS.agent }));
+    .map((r) => ({ key: r.name, label: projectName(r.name), seconds: r.agent_s ?? 0, color: "var(--hatch-fill)" }));
 
   return (
     <div className="grid min-w-0 gap-5">

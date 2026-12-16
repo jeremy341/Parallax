@@ -23,7 +23,7 @@
   [data-activity="assisted"] .activity-timeline-swatch { transform: rotate(45deg); }
   [data-activity="agent"] .activity-timeline-swatch { border-radius: 50%; }
   .activity-timeline-plot {
-    position: relative; isolation: isolate; background: color-mix(in srgb, var(--card) 65%, var(--coal));
+    position: relative; isolation: isolate; background: var(--card);
     box-shadow: inset 0 0 0 1px var(--line); cursor: crosshair;
     touch-action: pan-y; overflow: hidden; border-radius: var(--r-card);
   }
@@ -32,18 +32,19 @@
   .activity-timeline-rule { background: var(--line); }
   .activity-timeline-selection { background: color-mix(in srgb, var(--ink) 82%, transparent); z-index: 4; }
   .activity-timeline-selection::after { content: ""; position: absolute; width: 5px; height: 7px; bottom: 0; left: -2px; border-radius: 1px; background: var(--ink); }
-  .activity-timeline-row { position: relative; height: var(--activity-row); border-bottom: 1px solid var(--line); pointer-events: none; --lane-fill: var(--magenta); }
+  .activity-timeline-row { position: relative; height: var(--activity-row); border-bottom: 1px solid var(--line); pointer-events: none; --lane-fill: var(--you); }
   .activity-timeline-row:last-of-type { border-bottom-color: transparent; }
   .activity-timeline-row[data-activity="assisted"] { --lane-fill: var(--counted); }
-  .activity-timeline-row[data-activity="agent"] { --lane-fill: color-mix(in srgb, var(--cyan) 83%, var(--coal)); }
+  .activity-timeline-row[data-activity="agent"] { --lane-fill: var(--agent); }
+  .activity-timeline-row[data-activity="agent"] .activity-timeline-interval { background: var(--hatch-fill); }
   .activity-timeline-row[data-activity="input"] { --lane-fill: var(--dim); }
-  .activity-timeline-row[data-activity="outside"] { --lane-fill: #d4a967; }
+  .activity-timeline-row[data-activity="outside"] { --lane-fill: var(--neutral); }
   .activity-timeline-interval {
     position: absolute; top: 50%; transform: translateY(-50%);
-    height: 14px; border-radius: 999px; min-width: 1px; background: var(--lane-fill);
+    height: 18px; border-radius: 5px; min-width: 1px; background: var(--lane-fill);
   }
 
-  [data-activity="agent"] .activity-timeline-interval { border-radius: 99px; height: 12px; }
+  [data-activity="agent"] .activity-timeline-interval { height: 18px; }
   [data-activity="input"] .activity-timeline-interval, [data-activity="outside"] .activity-timeline-interval { height: 8px; opacity: .82; }
   .activity-timeline-interval[data-selected] { background: color-mix(in srgb, var(--lane-fill) 78%, var(--ink)); outline: 1px solid var(--ink); outline-offset: 2px; z-index: 1; }
 
@@ -63,8 +64,8 @@
   .activity-timeline-reading-head strong { font-weight: 690; }
   .activity-timeline-segment-time { font: 11px/16px var(--mono); color: var(--dim); white-space: nowrap; }
   .activity-timeline-status { color: var(--dim); font-size: 11px; font-weight: 650; border: 1px solid var(--line-2); padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
-  .activity-timeline-status[data-counted] { color: var(--counted); }
-  .activity-timeline-concurrent { color: var(--cyan); font-size: 11px; }
+  .activity-timeline-status[data-counted] { color: var(--accent-text); }
+  .activity-timeline-concurrent { color: var(--dim); font-size: 11px; }
   .activity-timeline-reason { grid-column: 1; overflow-wrap: anywhere; }
   .activity-timeline-controls { display: flex; grid-area: 1 / 2 / span 2; gap: 2px; align-self: center; }
   .activity-timeline-controls button { width: 44px; min-height: 44px; padding: 0; }
