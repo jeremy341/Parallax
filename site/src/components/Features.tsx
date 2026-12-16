@@ -12,7 +12,7 @@ const extra = ["WakaTime heartbeats passed on", "Git commits as evidence", "GNOM
 // A bento of things the code does today, each with a small piece of the real command line.
 export default function Features() {
   return (
-    <section id="features" className={`${band} bg-black`}>
+    <section id="features" className={`${band} bg-canvas`}>
       <div className={wrap}>
         <div className={head}>
           <h2 className={h2}>In the code today</h2>
@@ -20,19 +20,19 @@ export default function Features() {
         </div>
         <ul className="grid grid-cols-6 gap-4">
           {cards.map((c) => (
-            <li key={c.title} className={`flex flex-col gap-2.5 rounded-lg bg-coal p-6 shadow-[inset_0_0_0_1px_var(--line)] max-[901px]:col-span-6 ${c.wide ? "col-span-4" : "col-span-2"}`}>
+            <li key={c.title} className={`flex flex-col gap-2.5 rounded-lg border border-line bg-card p-6 max-[901px]:col-span-6 ${c.wide ? "col-span-4" : "col-span-2"}`}>
               <h3 className="text-[19px] font-bold tracking-[-.015em]">{c.title}</h3>
               <p className="text-[15px] text-dim">{c.text}</p>
-              <pre className="mt-auto overflow-x-auto rounded-sm bg-black px-4 py-3.5 shadow-[inset_0_0_0_1px_var(--line)] [scrollbar-width:thin]">
+              <pre className="mt-auto overflow-x-auto rounded-sm bg-card-2 px-4 py-3.5 [scrollbar-width:thin]">
                 <code className="font-mono text-[12.5px] leading-[1.9] text-ink">{c.lines.join("\n")}</code>
               </pre>
             </li>
           ))}
         </ul>
-        <p className="mt-14 mb-4 text-center text-[13px] font-bold tracking-[.12em] text-subtle uppercase">Also in the box</p>
+        <p className="mt-14 mb-4 text-center text-[13px] font-medium text-subtle">Also in the box</p>
         <ul className="mx-auto flex max-w-[760px] flex-wrap justify-center gap-2.5">
           {extra.map((item) => (
-            <li key={item} className="rounded-sm bg-coal px-3.5 py-2 text-[14px] shadow-[inset_0_0_0_1px_var(--line)]">{item}</li>
+            <li key={item} className="rounded-full border border-line bg-card px-3.5 py-2 text-[14px]">{item}</li>
           ))}
         </ul>
       </div>

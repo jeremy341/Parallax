@@ -1,35 +1,35 @@
 # Parallax site
 
-A landing page, the docs, and the signed-in pages under `/app/` (`src/app/`, in progress). Dark only. Only the logo and the name carry over from the earlier designs.
+A landing page, the docs, public profiles, and the signed-in pages under `/app/` (`src/app/`, in progress).
+
+The look: a warm light canvas, white rounded cards, the logo's orange as the one accent, grey hatching for agent
+runtime, and Geist. It follows the system's light or dark setting. There is no theme switch.
 
 ## Stack
 
 - **React with Tailwind CSS** for every section (`src/components/*.tsx`). Shared class strings are in `ui.tsx`.
 - **Astro** is only the build shell (`src/pages/index.astro`). It writes the page as static HTML. A component ships
   JavaScript only where it has a `client:` directive: the nav, the step player, the giant name and the two charts.
-- **One stylesheet,** `src/styles/app.css`: Tailwind, the tokens (exposed as utilities such as `bg-coal` and `text-dim`),
-  and the section wave, which needs a mask that utilities can't express.
+- **Tokens** are in `src/styles/tokens.css`, shared by every page. `src/styles/app.css` exposes them as utilities such
+  as `bg-card` and `text-dim`.
 - **Charts use Bklit UI** (React and d3, source copied into `src/components/charts/` through the `@bklit` registry).
   Add charts with `npx shadcn@latest add @bklit/<name>`; do not hand-draw them. Our grey text token is `--dim`
-  because Bklit uses `--muted` for a surface.
+  because Bklit uses `--muted` for a surface. The mirror chart is the one exception: it is plain elements, as in the app.
 
 ## Docs
 
 `/docs/` is [Astro Starlight](https://starlight.astro.build/), which Orchard's docs also use. Pages are Markdown files in
 `src/content/docs/docs/`; the sidebar is in `astro.config.mjs`. The theme is `src/styles/docs.css`, and our versions of
 the header, sidebar, site title and page title are in `src/components/docs/`. The docs home is `src/pages/docs/index.astro`.
-They are modelled on Orchard's docs layout. The code is our own. The rules for copy below apply to the docs too.
+They are modelled on Orchard's docs layout. The code is our own. Code blocks use `github-light` or `github-dark` with the
+system setting. The rules for copy below apply to the docs too.
 
 ## References
 
-| | [Hindsight](https://hindsight.mixidthesilly.dev/) | [Orchard](https://orchard.hackclub.com/) |
-|---|---|---|
-| Built with | Hand-written static HTML, CSS and JavaScript | SvelteKit, Tailwind CSS 4.3.3 |
-| Fonts | Geist, Geist Mono | Plus Jakarta Sans, Space Mono |
-| Edge between sections | One smooth inline SVG curve | A 213×35 wave tile, repeated, drifting over 9 s |
-| Taken from it | the closing button and giant name | The oversized logo beside the headline, the drifting wave, "Scroll to learn more", the floating section nav, the step player, the bento grid, the bold words in headlines |
-
-Both are hosted behind Cloudflare. Layout patterns are borrowed. Their art, mascots, copy and branding are not.
+[Orchard](https://orchard.hackclub.com/) for the warm canvas, rounded cards and pill buttons, and on the landing page
+the oversized logo, "Scroll to learn more", the floating section nav, the step player and the bento grid.
+[Hindsight](https://hindsight.mixidthesilly.dev/) for Geist, the closing button and the giant name. Layout patterns are
+borrowed. Their art, mascots, copy and branding are not.
 
 "What is Parallax?" follows Orchard: three steps beside a screen built from the real dashboard components with the sample
 data, labelled as sample. Do not turn it into a sidebar window with one big-number card (that was Hindsight's dashboard)
@@ -39,30 +39,37 @@ or into a data report.
 
 **Two views that line up when you interact.** It appears in two places only, so that it stays special:
 
-- **Hero mark:** the logo, drawn as large as the right side and running off the edge, as Orchard does with its logo. Its two rows slide apart only while the pointer is over the mark.
-- **Footer name:** a cyan and a magenta copy that snap into one white word at the pointer's middle, or on a click or tap.
+- **Hero mark:** the logo, drawn large. Its two rows slide apart only while the pointer is over the mark.
+- **Footer name:** the pointer uncovers a strip of timeline inside the letters.
 
-The two-views chart (agent in cyan, you in magenta, with a button that puts both on one chart) sits under "One hour, seen twice." It does not follow the pointer.
+The two-views chart sits under "One day, seen twice." It is the mirror chart (`graphs/Mirror.tsx`): you grow up from the middle line, the agent grows down, hatched.
+The part of your time during which the agent ran too is deep orange. Hover, tap or the arrow keys read one half hour.
 
-Do not add the effect to headings, buttons, lists, progress bars or section edges. The rest of the personality is voice: the hero asks “Did you?”, and “What we can't tell” lists the blind spots. No mascot.
+Do not add the effect to headings, buttons, lists, progress bars or section edges. The rest of the personality is voice,
+and "What we can't tell" lists the blind spots. No mascot.
 
 ## System
 
-- **Grounds:** `--black` and `--coal` alternate down the page. `Wave.tsx` joins them and takes the neighbour's colour.
-- **Surfaces:** `--card`, `--card-2`, hairline `--line`, one soft shadow.
-- **Colour:** white is the action, and in the two-views chart it means both. Cyan is the agent, magenta is you (input), and amber
-  (`--counted`) is time the rule counted. Outside donuts and the ranked list of kinds, kinds of counted time share amber. The signed-in activity timeline uses pink and cyan to distinguish human and agent signals.
-- **Charts:** Bklit components with plain totals, and a hover reading on each. Step curves for binned data. No hatching, no
+- **Grounds:** one `--canvas` for the whole page. No waves or alternating bands.
+- **Surfaces:** white `--card` with a 1px `--line` border; `--card-2` for insets. Not everything sits in a card:
+  headline figures rest open on the canvas, and cards group charts, lists and tables.
+- **Colour:** orange is the action, counted time, and you. Grey is agent runtime, and it is hatched wherever it is a
+  fill, so it does not rely on colour: `--hatch-fill` in HTML, `url(#px-hatch)` in SVG (`HatchDefs.tsx`, which every
+  page frame that draws a chart must render). `--ok` and `--off` are states only. The accent as small text is
+  `--accent-text`.
+- **Kinds of counted time** are shades of the accent (`activity.ts`). The lightest ones are faint on white, so every
+  shade is also named with its time next to it.
+- **Charts:** Bklit components with plain totals, and a hover reading on each. Step curves for binned data. No
   decorative pixel grids and no ASCII-style art. A calendar of days is allowed, because every square is a real value.
-- **Type:** Plus Jakarta Sans for everything, Geist Mono for data and commands.
-- **Shape:** 10 px buttons, 18 px cards.
-- **Motion:** waves, the tool marquee, and the step player. All stop under reduced motion.
-
-All tokens are at the top of `src/styles/app.css`.
+- **Type:** Geist for everything, Geist Mono for data and commands.
+- **Shape:** controls 10 px, cards 16 px, buttons and filters are pills.
+- **Motion:** the tool marquee and the step player. Both stop under reduced motion.
 
 ## The dashboard (`/app/`)
 
-A floating left sidebar (a scrolling row on phones) holds Today, Trends, Projects, Languages & tools, Habits and Computers.
+A sidebar docked to the left edge (a drawer on narrow windows) holds Today, Insights, Projects, Computers and
+Leaderboard, then Settings and Docs. Insights holds Trends, Habits, Languages & tools and Prompts. On a wide window
+there is no top bar: each page has its own heading.
 
 ### Counted time and exact timeline (Today)
 
@@ -70,13 +77,14 @@ Today opens on the counted total and a horizontal stacked bar of the credited ca
 visible below the bar; hovering, tapping or focusing a category shows what it includes. Agent runtime is separate
 and is never a share of the credited bar. The bar does not show gaps or unobserved time.
 
-The activity timeline groups precise intervals on one local clock: pink Human work, amber AI-assisted human work, and
-cyan Agent runtime. AI-assisted segments use agent-linked credit classes, not overlap with agent runtime. Only the
-server's credited time contributes to the total; agent runtime can overlap either work lane and never adds to it.
-The timeline opens around counted work and agent runs; Full day includes the edges. Select by hover, tap or keyboard
-to see a minute-level range, actual reported duration and known overlap. Nearby intervals in the same lane may share
-one bar at the current zoom without filling gaps in the totals. Show tracking evidence restores individual segments,
-exact timestamps, raw input and uncredited input. Missing timestamps are indicated rather than rendered as zero work.
+The activity timeline groups precise intervals on one local clock: orange Human work, deeper orange AI-assisted human
+work, and hatched grey Agent runtime. Each lane also has its own marker shape. AI-assisted segments use agent-linked
+credit classes, not overlap with agent runtime. Only the server's credited time contributes to the total; agent runtime
+can overlap either work lane and never adds to it. The timeline opens around counted work and agent runs; Full day
+includes the edges. Select by hover, tap or keyboard to see a minute-level range, actual reported duration and known
+overlap. Nearby intervals in the same lane may share one bar at the current zoom without filling gaps in the totals.
+Show tracking evidence restores individual segments, exact timestamps, raw input and uncredited input. Missing
+timestamps are indicated rather than rendered as zero work.
 
 ### The three-category summaries
 
@@ -84,14 +92,12 @@ The stacked Bklit bars still appear in the landing page sample and in “Day by 
 
 | Category | Meaning | Colour | Counts? |
 |---|---|---|---|
-| You, no agent | counted while no agent turn was running | magenta (`COLOURS.you`) | yes |
-| You, agent running | counted while an agent turn was running | white (`--ink`) | yes |
-| Agent only | an agent turn ran and none of that time was counted for you | solid cyan mixed 40% into the card | no |
+| You, no agent | counted while no agent turn was running | orange (`--you`) | yes |
+| You, agent running | counted while an agent turn was running | deep orange (`--accent-deep`) | yes |
+| Agent only | an agent turn ran and none of that time was counted for you | hatched grey | no |
 
-- **In this graph, and in the tiles and legend that go with it, counted time is magenta plus white.** Everywhere else amber
-  still means counted: the Counted tile, donuts, the calendar, ranked bars and the other charts of counted time.
 - Counted = the first two. Agent ran = the last two. The three are never totalled.
-- White here only means the two happened at the same time. Never call it "worked with the agent".
+- Deep orange only means the two happened at the same time. Never call it "worked with the agent".
 - The legend is grouped "Counts" and "Doesn't count", with totals. Pressing an item shows only that category.
 - Input that was not counted is not a category. Today may mention it in a note under the graph, when reported.
 - If the split is not reported, the day charts show counted time and agent runtime side by side. `together_s` is not sent
@@ -116,28 +122,28 @@ The stacked Bklit bars still appear in the landing page sample and in “Day by 
   the last 12 months, or only the newest weeks where cells would get too small, and says which date it starts on.
 - **Counted and agent time are never added.** Shares (donuts) are of counted time only.
 - **Languages, editors and systems** use their familiar colours (`brand.ts`), in donuts, top cards and language lists.
-- **Other donut slices** use the eight `CATEGORY` colours in `analytics.ts`, with "Other" in grey. A name keeps its colour
-  when filters change, and each kind of counted time has the same colour on Trends. These colours only tell names apart:
-  here blue or pink does not mean the agent or you. The calendar stays one amber ramp, because it shows how much.
+- **Other donut slices** use the eight `CATEGORY` colours in `analytics.ts` (oranges, greys and browns), with "Other" in
+  light grey. A name keeps its colour when filters change. These colours only tell names apart: here grey does not mean
+  the agent. The calendar stays one orange ramp, because it shows how much.
 - **Not reported is not zero.** A figure the server does not send says "Not reported".
 - No coloured edges on cards or notices, and no warning notices. A small colour square beside a label says which side it is.
 
 ### Parts and measures
 
-The geometry follows Orchard's dashboard, in our colours. Tokens and part styles are in `src/app/app-ui.css`, under
-`.app-ui` (the Shell root, and portalled popovers) or `ui-` classes. They must not change the landing page or docs. The
-parts are in `src/app/ui/`: Widget, StatTile, Button, MultiSelect and DateRange (Radix), SegmentedControl, DataTable,
-EmptyState and Skeleton.
+The geometry follows Orchard's dashboard, in our colours. Tokens are in `src/styles/tokens.css`, part styles in
+`src/app/app-ui.css`, under `.app-ui` (the Shell root, and portalled popovers) or `ui-` classes. They must not change the
+landing page or docs. The parts are in `src/app/ui/`: Widget, StatTile, Button, MultiSelect and DateRange (Radix),
+SegmentedControl, DataTable, EmptyState and Skeleton.
 
 | | |
 |---|---|
-| Radius | control 10 (9 small, 12 large), card 14, widget 22, popover 18 (items 12), pill 999 |
+| Radius | control 10, card and widget 16, buttons and filters pill |
 | Height | control 32 (28, 40), nav row 36, table row 44 (dense 36), table header 36. At least 40 for controls on touch and phones |
 | Spacing | widget padding 16 and gap 16, popover padding 6, page gap 12 |
-| Fills (white) | control 6%, hover 8%, quiet button 7% (11%), row hover 6%, selected 10% |
-| Type | page title 17/22 700, widget title 15/20 550, body 14/20 450, labels 550, caption 12/16, big figure 24 650 tabular |
+| Fills | mixes of `--ink` into the surface, so they work in light and dark |
+| Type | widget title 15/20 550, body 14/20 450, labels 550, caption 12/16, big figure 24 650 tabular |
 | Motion | popover in 250ms, out 110ms; button press scales to .96. Reduced motion: opacity only |
-| Focus | 2px ink outline, not cyan (cyan means the agent). Controls use a 1px inset ring with a soft glow |
+| Focus | 2px accent outline. Controls use a 1px inset ring with a soft glow |
 
 The landing page's sample screen still uses `Panel`, `Figure`, `BarList`, `DaysChart` and `DeviceList`. Change those only
 when the landing page should change.

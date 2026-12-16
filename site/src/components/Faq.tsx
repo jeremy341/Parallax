@@ -11,7 +11,7 @@ const items = [
 
 export default function Faq() {
   return (
-    <section id="faq" className={`${band} !pt-0 bg-black`}>
+    <section id="faq" className={`${band} !pt-0 bg-canvas`}>
       <div className={`${wrap} grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-12 border-t border-line !pt-[clamp(64px,8vw,112px)] max-[861px]:grid-cols-1`}>
         <div>
           <h2 className={h2}>Questions</h2>

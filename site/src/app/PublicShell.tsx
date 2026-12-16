@@ -1,5 +1,6 @@
 // The page frame for public profiles. It has no dashboard sidebar or navigation: only the logo, the docs and dashboard links, and a banner saying the page is public.
 import type { ReactNode } from "react";
+import HatchDefs from "../components/HatchDefs";
 import Logo from "../components/Logo";
 import "./app-ui.css";
 import "./publicShell.css";
@@ -7,6 +8,7 @@ import "./publicShell.css";
 export function PublicShell({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="app-ui public-shell">
+      <HatchDefs />
       <title>{`${title} | Parallax`}</title>
       <header className="public-top">
         <div className="public-top-inner">

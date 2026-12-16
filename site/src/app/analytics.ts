@@ -128,11 +128,11 @@ export const total = (list: { counted_s: number; agent_s: number; together_s?: n
   );
 
 /**
- * Colours that tell names apart in donuts. Checked on the card colour (#212129) for contrast and for
+ * Colours that tell names apart in donuts. Chosen for contrast and for
  * colour-blind separation between neighbours in this order. Every chart using them also has a named legend.
  */
-export const CATEGORY = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#0ca30c", "#9085e9", "#e66767"];
-export const OTHER_COLOUR = "#6f6f7a"; // "Other" is grey: it is not one thing
+export const CATEGORY = ["#d9702f", "#8a8a8a", "#eab08a", "#b0b0b0", "#a94d14", "#6e6e6e", "#f2cfb6", "#9c6a4a"];
+export const OTHER_COLOUR = "#c8c8c8"; // "Other" is grey: it is not one thing
 export const MAX_SLICES = 6; // past this many names, the largest five are shown and the rest become "Other"
 
 /**

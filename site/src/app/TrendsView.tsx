@@ -171,7 +171,7 @@ function RunningChart({ data }: { data: { label: string; counted: number; agent:
     <div className="grid gap-3">
       <div className="flex flex-wrap gap-x-5 gap-y-1 text-[13px] text-dim">
         <span className="flex items-center gap-2"><i className="size-2.5 rounded-sm bg-counted" />Counted</span>
-        <span className="flex items-center gap-2"><i className="size-2.5 rounded-sm bg-cyan" />Agent running (not added)</span>
+        <span className="flex items-center gap-2"><i className="size-2.5 rounded-sm bg-agent" />Agent running (not added)</span>
       </div>
       <div
         className="h-[240px]"

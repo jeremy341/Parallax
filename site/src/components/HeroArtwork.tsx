@@ -20,7 +20,7 @@ export function HeroWordmark({ colored }: { colored: boolean }) {
       className="w-max max-w-none font-mono text-[clamp(8px,2.65vw,29px)] leading-[.95] font-normal text-ink"
     >
       {wordmark.map((line, row) => (
-        <span key={row} className={`block ${colored ? row < 4 ? "-translate-x-[.22em] text-cyan" : "translate-x-[.22em] text-magenta" : ""}`}>
+        <span key={row} className={`block ${colored ? row < 4 ? "-translate-x-[.22em] text-agent" : "translate-x-[.22em] text-you" : ""}`}>
           {line}
         </span>
       ))}
@@ -36,13 +36,13 @@ export function HeroSideReadings({ children }: { children: ReactNode }) {
       </div>
       <dl className="col-start-1 row-start-1 text-left max-[880px]:row-start-2">
         <dt className="font-mono text-xs text-dim">Agent running</dt>
-        <dd className="mt-1 text-[clamp(23px,3.4vw,48px)] leading-tight font-semibold tracking-tight text-cyan tabular-nums">
+        <dd className="mt-1 text-[clamp(23px,3.4vw,48px)] leading-tight font-semibold tracking-tight text-agent tabular-nums">
           {hm(day.views.agentSeconds)}
         </dd>
       </dl>
       <dl className="col-start-3 row-start-1 text-right max-[880px]:col-start-2 max-[880px]:row-start-2">
         <dt className="font-mono text-xs text-dim">Keyboard or mouse input</dt>
-        <dd className="mt-1 text-[clamp(23px,3.4vw,48px)] leading-tight font-semibold tracking-tight text-magenta tabular-nums">
+        <dd className="mt-1 text-[clamp(23px,3.4vw,48px)] leading-tight font-semibold tracking-tight text-you tabular-nums">
           {hm(day.views.youSeconds)}
         </dd>
       </dl>

@@ -6,11 +6,12 @@ import { COLOURS, duration } from "./format";
 
 export type StackKey = "solo" | "together" | "agentOnly";
 
-export const STACK: { key: StackKey; label: string; colour: string; counts: boolean }[] = [
+// `colour` fills the SVG bars; `swatch` is the same look for HTML.
+export const STACK: { key: StackKey; label: string; colour: string; swatch?: string; counts: boolean }[] = [
   // In stack order, bottom to top.
   { key: "solo", label: "You, no agent", colour: COLOURS.you, counts: true },
-  { key: "together", label: "You, agent running", colour: "var(--ink)", counts: true },
-  { key: "agentOnly", label: "Agent only", colour: "color-mix(in srgb, var(--cyan) 40%, var(--card))", counts: false },
+  { key: "together", label: "You, agent running", colour: "var(--accent-deep)", counts: true },
+  { key: "agentOnly", label: "Agent only", colour: "url(#px-hatch)", swatch: "var(--hatch-fill)", counts: false },
 ];
 
 export const OVERLAP_NOTE = "“Agent running” only means an agent turn ran during that counted time.";
@@ -32,9 +33,9 @@ export function StackLegend({ seconds, only, onChange }: { seconds: Record<Stack
                   aria-pressed={only === s.key}
                   disabled={seconds[s.key] === 0 && only !== s.key}
                   onClick={() => onChange(only === s.key ? null : s.key)}
-                  className="inline-flex min-h-8 items-center gap-2 rounded-[10px] bg-[rgba(255,255,255,.06)] px-2.5 text-[13px] leading-4 hover:bg-[rgba(255,255,255,.1)] disabled:cursor-default disabled:hover:bg-[rgba(255,255,255,.06)] aria-pressed:bg-[rgba(255,255,255,.14)] aria-pressed:shadow-[inset_0_0_0_1px_var(--line-2)] max-sm:min-h-10 pointer-coarse:min-h-10"
+                  className="inline-flex min-h-8 items-center gap-2 rounded-[10px] bg-card-2 px-2.5 text-[13px] leading-4 hover:bg-line disabled:cursor-default disabled:hover:bg-card-2 aria-pressed:bg-accent-tint aria-pressed:shadow-[inset_0_0_0_1px_var(--line-2)] max-sm:min-h-10 pointer-coarse:min-h-10"
                 >
-                  <i aria-hidden="true" className={`size-2.5 flex-none rounded-[3px] ${only !== null && only !== s.key ? "opacity-30" : ""}`} style={{ background: s.colour }} />
+                  <i aria-hidden="true" className={`size-2.5 flex-none rounded-[3px] ${only !== null && only !== s.key ? "opacity-30" : ""}`} style={{ background: s.swatch ?? s.colour }} />
                   <span className={only !== null && only !== s.key ? "text-dim" : ""}>{s.label}</span>
                   <b className="font-semibold tabular-nums">{duration(seconds[s.key])}</b>
                 </button>

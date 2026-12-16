@@ -121,7 +121,7 @@ function ComputerCard({ device, name, csrf, demo, pending, error, onRename, onUn
             )}
             <p className="mt-1 text-sm text-dim">{osName(device.os)}{device.version && ` · version ${device.version}`} · {device.events.toLocaleString("en-US")} events</p>
             <p className="mt-2 flex min-h-6 items-center gap-2 text-sm" role="status">
-              <span aria-hidden="true" className={`size-2.5 flex-none rounded-full ${device.online ? "bg-cyan" : "bg-subtle"}`} />
+              <span aria-hidden="true" className={`size-2.5 flex-none rounded-full ${device.online ? "bg-ok" : "bg-subtle"}`} />
               <span>{device.online ? "Online" : device.last_seen_s_ago === null ? "Never seen" : `Last seen ${ago(device.last_seen_s_ago)}`}</span>
             </p>
           </div>
@@ -147,7 +147,7 @@ function ComputerCard({ device, name, csrf, demo, pending, error, onRename, onUn
         <div><dt className="ui-caption">Windows and input</dt><dd className="mt-1">{blind ? "Some activity may be missing" : "Windows and input available"}</dd></div>
       </dl>
 
-      <details className="rounded-[var(--radius-control)] border border-line bg-coal px-3">
+      <details className="rounded-[var(--radius-control)] border border-line bg-card px-3">
         <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium text-dim hover:text-ink">About window and input status</summary>
         <p className="pb-3 text-sm leading-relaxed text-dim">
           {blind
@@ -220,10 +220,10 @@ function Computers({ devices, csrf, demo }: { devices: Device[]; csrf: string; d
   if (!visibleDevices.length) return (
     <div className="grid gap-4">
       <EmptyState title="Connect your first computer" text="Install Parallax on the computer you build on to start tracking activity." />
-      <div className="grid gap-3 rounded-[var(--radius-card)] border border-line bg-coal p-4 sm:p-5">
+      <div className="grid gap-3 rounded-[var(--radius-card)] border border-line bg-card p-4 sm:p-5">
         <p className="ui-label">Install from a terminal</p>
-        <pre className="overflow-x-auto rounded-[var(--radius-control)] border border-line bg-black p-3 text-[12px] leading-relaxed text-ink"><code>curl -fsSL https://parallax.dino.icu/install.sh | sh</code></pre>
-        <a className="min-h-11 inline-flex w-fit items-center rounded-[var(--radius-control)] px-2 text-sm font-semibold text-cyan underline underline-offset-4 hover:text-ink" href="/docs/install/">Read the install guide</a>
+        <pre className="overflow-x-auto rounded-[var(--radius-control)] border border-line bg-canvas p-3 text-[12px] leading-relaxed text-ink"><code>curl -fsSL https://parallax.dino.icu/install.sh | sh</code></pre>
+        <a className="min-h-11 inline-flex w-fit items-center rounded-[var(--radius-control)] px-2 text-sm font-semibold text-accent-text underline underline-offset-4 hover:text-ink" href="/docs/install/">Read the install guide</a>
       </div>
     </div>
   );

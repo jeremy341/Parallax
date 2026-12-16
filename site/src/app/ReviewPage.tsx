@@ -209,8 +209,8 @@ function PersonReview({ person, filter, csrf }: { person: string; filter: string
     </PageHeader>
     <div className="review-stats">
       <StatTile label="Counted work time" value={p.official} note={p.range} colour="var(--counted)" />
-      <StatTile label="Agent runtime" value={p.agent} colour="var(--cyan)" />
-      <StatTile label="Input seen" value={p.input} colour="var(--magenta)" />
+      <StatTile label="Agent runtime" value={p.agent} colour="var(--agent)" />
+      <StatTile label="Input seen" value={p.input} colour="var(--you)" />
       <StatTile label="Editor time" value={p.heartbeats?.[0] ?? "Not reported"} />
     </div>
     <ReviewFilter key={p.back} p={p} />
@@ -328,7 +328,7 @@ function Timeline({ p }: { p: ReviewPerson }) {
           </ReviewTable></div>}
         </details> : <div id={d.id} key={d.id} className="review-day"><DayHead d={d} /></div>)}
     </div>
-    <p className={caption + " mt-3"}>Strips show focus by kind, credited time not counted here, agent runs in cyan, and commits as vertical marks. A shaded region falls outside the selected window.</p>
+    <p className={caption + " mt-3"}>Strips show focus by kind, credited time not counted here, agent runs as the grey line along the bottom, and commits as vertical marks. A shaded region falls outside the selected window.</p>
   </Widget></div>;
 }
 

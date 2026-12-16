@@ -87,7 +87,7 @@ function BinTip({ bin, split }: { bin: Bin; split: boolean }) {
   return (
     <div className="grid min-w-[172px] gap-1 px-3 py-2.5 text-[12px] leading-4 text-ink">
       <p className="text-subtle">{bin.range}</p>
-      {split && STACK.map((s) => <TipRow key={s.key} name={s.label} colour={s.colour} minutes={bin[s.key]} />)}
+      {split && STACK.map((s) => <TipRow key={s.key} name={s.label} colour={s.swatch ?? s.colour} minutes={bin[s.key]} />)}
       <p className={`font-semibold ${split ? "mt-0.5 border-t border-line pt-1.5" : ""}`}>Counted: {minutesText(bin.counted)}</p>
       {bin.kinds.map((k) => (
         <TipRow key={k.id} name={CLASSES[k.id].label} minutes={k.minutes} indent />
@@ -100,14 +100,14 @@ const MARGIN = { top: 8, right: 0, bottom: 28, left: 34 };
 
 function Blank({ height, text }: { height: number; text: string }) {
   return (
-    <p className="flex items-center justify-center rounded-[14px] bg-[rgba(255,255,255,.04)] px-4 text-center text-[13px] text-dim" style={{ height }}>
+    <p className="flex items-center justify-center rounded-[14px] bg-card-2 px-4 text-center text-[13px] text-dim" style={{ height }}>
       {text}
     </p>
   );
 }
 
 /**
- * `agent` undefined means the agent's periods are not reported: counted time is then one amber series and is
+ * `agent` undefined means the agent's periods are not reported: counted time is then one orange series and is
  * not split. Each slice also carries an unseen "rest" so every column's scale is the length of the slice.
  */
 export function DayGraph({ counted, agent, height = 220 }: { counted: TodaySpan[]; agent?: Period[]; height?: number }) {

@@ -174,7 +174,7 @@ function DailyActivityStrip({ dailyTotals, today }: { dailyTotals: DayTotal[]; t
               style={{
                 background: shade === 0 ? "var(--card-2)" : `color-mix(in srgb, var(--counted) ${shade * 20}%, var(--card-2))`,
                 borderColor: selected === day.date ? "var(--ink)" : "var(--line-2)",
-                color: shade >= 3 ? "var(--black)" : "var(--ink)",
+                color: shade >= 3 ? "var(--canvas)" : "var(--ink)",
               }}
               aria-label={label}
               aria-pressed={selected === day.date}
