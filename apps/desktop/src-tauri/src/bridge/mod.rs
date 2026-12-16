@@ -1,0 +1,55 @@
+mod client;
+mod paths;
+mod poller;
+mod types;
+
+#[cfg(test)]
+mod tests;
+
+pub use poller::{set_tray_visible, spawn_status_poller};
+pub use types::DaemonStatus;
+
+use client::{BridgeClient, BridgeError, PauseDuration};
+
+async fn run_command(
+    operation: impl FnOnce() -> Result<DaemonStatus, BridgeError> + Send + 'static,
+) -> Result<DaemonStatus, String> {
+    tauri::async_runtime::spawn_blocking(operation)
+        .await
+        .map_err(|_| "The daemon operation could not be completed.".to_string())?
+        .map_err(|error| error.to_string())
+}
+
+async fn run_state_change(
+    operation: impl FnOnce() -> Result<DaemonStatus, BridgeError> + Send + 'static,
+) -> Result<DaemonStatus, String> {
+    let status = run_command(operation).await?;
+    poller::emit_status(&status);
+    Ok(status)
+}
+
+#[tauri::command]
+pub async fn daemon_status() -> Result<DaemonStatus, String> {
+    run_command(|| BridgeClient::new().status()).await
+}
+
+#[tauri::command]
+pub async fn daemon_pause(duration: String) -> Result<DaemonStatus, String> {
+    let duration = PauseDuration::parse(&duration).map_err(|error| error.to_string())?;
+    run_state_change(move || BridgeClient::new().pause(duration)).await
+}
+
+#[tauri::command]
+pub async fn daemon_resume() -> Result<DaemonStatus, String> {
+    run_state_change(|| BridgeClient::new().resume()).await
+}
+
+#[tauri::command]
+pub async fn daemon_set_tracking(on: bool) -> Result<DaemonStatus, String> {
+    run_state_change(move || BridgeClient::new().set_tracking(on)).await
+}
+
+#[tauri::command]
+pub async fn daemon_start() -> Result<DaemonStatus, String> {
+    run_state_change(|| BridgeClient::new().start()).await
+}

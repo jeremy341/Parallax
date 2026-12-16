@@ -1,0 +1,101 @@
+# Parallax desktop app: contract
+
+The seams between the Rust side (`src-tauri/`) and the frontend (`src/`). Looks are in [DESIGN.md](DESIGN.md).
+
+## Ground rules
+
+- The app is a shell around the existing daemon. It does not change the counting rules, the daemon, the server or the database.
+- Stack: Tauri 2 + SvelteKit (Svelte 5 runes, `adapter-static`, SPA mode, Vite, TypeScript strict).
+- No AI models or inference. Counted time and agent time are never added. Recording is planned, not built: no capture code.
+- Every state that can fail (daemon missing, not signed in, token rejected, server unreachable, update required, tracking
+  error) has a visible, worded state. No numbers that are not real outside clearly labelled sample data.
+- Navigation, in order: Today, Projects, Trends, Languages & Tools, Habits, Prompts, Computers, Settings, Recording (TBA).
+
+Dev: `npm run dev` (Vite on fixed port 1420) or `npm run tauri dev`. Build: `npm run build`, output in `build/`.
+
+## Windows
+
+| label | url | purpose | size |
+|---|---|---|---|
+| `tray` | `/tray` | small status window next to the tray icon, no decorations, always on top, hidden on blur | 360×460, fixed |
+| `main` | `/` | full window, created on demand (`create: false`), custom titlebar (no OS decorations), centered | 1280×820, min 760×520 |
+
+- Closing `main` (X) **hides to tray**; the app keeps running; the daemon keeps running on its own regardless.
+- Tray icon click: toggle `tray` window. Tray menu: Open Parallax, Pause (30 min / 1 h / until tomorrow), Resume, Quit.
+- Single instance. A second launch focuses `main`.
+- Titlebar is drawn by the frontend (`data-tauri-drag-region`); backend grants the window permissions and exposes
+  `window_minimize`, `window_toggle_maximize`, `window_close_to_tray` commands.
+
+## IPC (backend implements, frontend calls through `src/lib/ipc.ts`)
+
+All commands return `Result<T, String>` (frontend sees a rejected promise with a plain, user-readable message).
+Field names are `snake_case` on the wire.
+
+```ts
+type DaemonStatus = {
+  reachable: boolean;            // false = daemon not running / local API unreachable
+  installed: boolean;            // parallaxd found in the install folder
+  version: string | null;
+  local_only: boolean;
+  focus: string | null;          // what the daemon currently sees in focus
+  idle: string | null;
+  today_secs: number;            // this device only
+  paused_until: number | null;   // unix seconds
+  tracking_off: boolean;
+  tracking_error: boolean;
+  username: string | null;
+  server: string | null;
+  last_upload: number | null;    // unix seconds
+  upload_error: string | null;
+  token_rejected: boolean;
+  update: string | null;
+  update_required: boolean;
+  update_min_version: string | null;
+  update_latest_version: string | null;
+  signin: unknown;               // pass through the daemon's `signin` value untouched
+};
+type AppInfo = { app_version: string; os: 'windows'|'macos'|'linux'; arch: string; autostart: boolean; install_dir: string | null };
+
+daemon_status(): DaemonStatus                       // never rejects when the daemon is merely down: returns reachable:false
+daemon_pause(duration: 'half_hour'|'hour'|'tomorrow'): DaemonStatus
+daemon_resume(): DaemonStatus
+daemon_set_tracking(on: boolean): DaemonStatus
+daemon_start(): DaemonStatus                  // start parallaxd detached from the app (it must outlive the app); returns fresh status
+app_info(): AppInfo
+set_autostart(on: boolean): AppInfo
+open_main_window(page?: string): void               // show/create `main`, emit `app://navigate` with the page
+hide_tray_window(): void
+open_external(url: string): void                    // https only, allow-list in Rust
+window_minimize(): void
+window_toggle_maximize(): void
+window_close_to_tray(): void
+quit_app(): void                                    // quits the app, NOT the daemon
+```
+
+Events (backend → frontend, `listen()` from `@tauri-apps/api/event`):
+
+- `daemon://status` payload `DaemonStatus`, every 2 s while a window is visible, every 15 s otherwise, and right after
+  any command that changes state.
+- `app://navigate` payload `{ page: string }` (e.g. `"settings"`).
+
+Daemon bridge rules: the daemon's local API is loopback, authenticated by the `X-Parallax-Secret` header whose value is the
+content of `local-api.secret` in the daemon's data dir (find port/dir/secret handling in `tracker/crates/agent/src/`,
+mainly `status.rs`, `main.rs`, `tray/`). The secret never goes to the frontend, never into logs.
+Sign-in: the frontend only displays `signin` and the buttons "Connect in browser" / "Pair a device" call
+`open_external` with the URL the daemon reports. If the daemon offers no way to start sign-in from outside, say so in
+the report — do **not** invent endpoints and do **not** edit the daemon.
+
+## Data for the pages
+
+The numbers on the pages come from the server (`/api/app/*`, shapes in `site/src/app/api.ts`), not from the daemon.
+How the app authenticates to `/api/app/*` is an **open decision** (browser session vs. a token read path). Therefore:
+
+- `src/lib/data/source.ts` exports a `DataSource` interface and a `mockSource` (clearly labelled "sample data" in the UI).
+  The default source is `mockSource` until the decision is made; an `httpSource` is a typed stub that throws
+  "not connected yet". The pages talk only to `DataSource`.
+- Daemon `today_secs` is shown as "this device" only, never as the total.
+
+## Checks
+
+- Frontend: `npm run check` and `npm run build` in `apps/desktop`.
+- Rust, from `apps/desktop/src-tauri`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`.
