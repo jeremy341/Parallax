@@ -1,0 +1,455 @@
+/*
+ * Settings page: shared pieces for the sections in this folder. Every class has a `set-` prefix so it cannot collide
+ * with other pages. One box per section, rows inside divided by hairlines. No capsules.
+ * Colours, radii and spacing come from the tokens in app.css only.
+ */
+
+/* ---- Layout: tabs above one section at a time ------------------------------------------------------------------ */
+
+.set-panel {
+  max-width: 720px;
+  padding-top: var(--s-5);
+  min-width: 0;
+}
+
+/* ---- Section: heading, then plain rows --------------------------------------------------------------------- */
+
+.set-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  min-width: 0;
+  scroll-margin-top: var(--s-4);
+  padding: var(--s-5);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--bg);
+}
+
+.set-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-4);
+}
+
+.set-titles {
+  min-width: 0;
+}
+
+.set-title {
+  /* The tab already names the section; keep the heading for screen readers only. */
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.set-title:focus {
+  outline: none;
+}
+
+.set-title:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.set-desc {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+  max-width: 62ch;
+}
+
+.set-head-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.set-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---- Rows: label left, control or value right, hairline between --------------------------------------------- */
+
+.set-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.set-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2) var(--s-6);
+  min-height: 56px;
+  padding: var(--s-3) 0;
+  border-top: 1px solid var(--line);
+}
+
+.set-row:first-child {
+  border-top: 0;
+}
+
+/* A row that holds text or a block of content instead of a label and a control. */
+.set-row.block {
+  display: block;
+}
+
+.set-row-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.set-label {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.set-row-hint {
+  font-size: 13px;
+  color: var(--muted);
+  max-width: 56ch;
+}
+
+.set-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--s-3);
+  margin-left: auto;
+}
+
+.set-value {
+  font-size: 14px;
+  color: var(--muted);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.set-sub {
+  margin-top: var(--s-5);
+}
+
+.set-sub:first-child {
+  margin-top: 0;
+}
+
+.set-h {
+  font-family: var(--font);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 0 0 var(--s-2);
+}
+
+.set-text {
+  font-size: 14px;
+  color: var(--muted);
+  max-width: 68ch;
+}
+
+.set-text + .set-text {
+  margin-top: var(--s-2);
+}
+
+.set-hint {
+  margin-top: var(--s-3);
+  font-size: 13px;
+  color: var(--muted);
+  max-width: 68ch;
+}
+
+.set-inline-hint {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.set-err {
+  margin-top: var(--s-2);
+  font-size: 13px;
+  color: var(--off);
+}
+
+/* Facts: a definition list drawn as rows, name left, value right. */
+.set-facts {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.set-facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-1) var(--s-6);
+  min-height: 48px;
+  padding: var(--s-3) 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.set-facts > div:first-child {
+  border-top: 0;
+}
+
+.set-facts dt {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.set-facts dd {
+  margin: 0;
+  color: var(--muted);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.set-facts.spaced,
+.set-text.spaced {
+  margin-top: var(--s-3);
+}
+
+/* Messages in a section: one line of text with a dot, never a boxed alert. */
+.set-alert {
+  margin: var(--s-3) 0 0;
+  padding-left: var(--s-3);
+  border-left: 2px solid var(--off);
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.set-alert strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.set-alert.info {
+  border-left-color: var(--line-strong);
+}
+
+.set-actions {
+  margin-top: var(--s-4);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+}
+
+.set-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-5);
+}
+
+.set-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.set-list li {
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.set-list li:first-child {
+  border-top: 0;
+}
+
+.set-list.cols {
+  display: block;
+  columns: 200px 2;
+  column-gap: var(--s-6);
+}
+
+.set-list.cols li {
+  break-inside: avoid;
+}
+
+/* A quiet muted line with an icon; the lead-in is ink. */
+.set-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  max-width: 68ch;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.set-note svg {
+  margin-top: 2px;
+  flex: none;
+}
+
+.set-note strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Plain text button that looks like a link (inline, inside running text). */
+.set-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.set-link:hover {
+  color: var(--accent-hover);
+}
+
+.set-code {
+  padding: 1px 6px;
+  background: var(--surface);
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: 0.92em;
+  color: var(--ink);
+}
+
+/* Segmented control (appearance). One track on --surface, the chosen option raised. */
+.set-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--r-control);
+  background: var(--surface);
+}
+
+.set-seg button {
+  min-height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--m-in) var(--ease), color var(--m-in) var(--ease);
+}
+
+.set-seg button:hover {
+  color: var(--ink);
+}
+
+.set-seg button[aria-checked='true'] {
+  background: var(--raised);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.set-seg button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .set-seg button[aria-checked='true'] {
+    outline: 1px solid Highlight;
+  }
+}
+
+/* Dialog body text */
+.set-dialog-text {
+  font-size: 14px;
+  color: var(--muted);
+  max-width: 60ch;
+}
+
+.set-dialog-text p {
+  margin: 0;
+}
+
+.set-dialog-text p + p {
+  margin-top: var(--s-2);
+}
+
+.set-dialog-text strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .set-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Status: a dot and a word, never a capsule. */
+.set-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.set-status i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+
+.set-status i.ok {
+  background: var(--ok);
+}
+
+.set-status i.warn {
+  background: var(--warn);
+}
+
+.set-status i.danger {
+  background: var(--off);
+}
+
+/* A Toggle inside a row fills the row: label left, switch right. */
+.set-row > .toggle {
+  flex: 1 1 100%;
+}
+
+.set-rows > .set-hint,
+.set-rows > .set-err {
+  margin: 0;
+  padding-bottom: var(--s-3);
+}
+
+/* A Toggle fills its row, so the switch sits at the right edge like every other control. */
+.set-row > .toggle {
+  flex: 1 1 100%;
+}
+
+/* Tool names run on as quiet text, not as a table: they are information, not choices. */
+.set-names {
+  margin: 0;
+  max-width: 62ch;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--muted);
+}
