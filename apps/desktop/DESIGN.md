@@ -46,7 +46,7 @@ Defined in `src/app.css`; components only use them.
 - Tables: hairline row separators, right-aligned tabular numbers, row hover `--surface`.
 - Charts: flat fills, print the numbers, give a keyboard reading and a table alternative. Counted and agent time are
   never summed, and "Agent only" is not part of the credited bar.
-- Dialogs: `--shadow-pop` is the only shadow in the app.
+- Overlays: `--shadow-pop` is the only raised shadow; dialogs, toasts, the command palette and filter menus use it.
 - Copy: short and plain. No claim of success that did not happen.
 
 ## Done when
