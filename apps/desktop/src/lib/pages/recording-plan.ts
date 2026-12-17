@@ -80,7 +80,7 @@ export const NEVER: string[] = [
   'Counted time and agent runtime are never added together, and a marker never adds or removes time.'
 ];
 
-/** Review markers, from docs/parallax-space/activity-bookmarks.md. Planned: no bookmark engine exists. */
+/** Review markers from the recording plan. Planned: no bookmark engine exists. */
 export type MarkerShape = 'circle' | 'band' | 'triangle';
 
 export interface MarkerKind {
