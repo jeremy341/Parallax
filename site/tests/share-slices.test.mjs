@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CATEGORY, colourMap, MAX_SLICES, OTHER_COLOUR, OTHER_ID, shareSlices, weeksByProject } from "../src/app/analytics.ts";
+import { CATEGORY, colourMap, countedKindRows, MAX_SLICES, OTHER_COLOUR, OTHER_ID, shareSlices, totalsBy, weeksByProject } from "../src/app/analytics.ts";
 import { CLASSES, countedClassDisplay } from "../src/app/format.ts";
 
 const totals = (...counted) => counted.map((counted_s, i) => ({ name: `p${i}`, counted_s }));
@@ -32,6 +32,18 @@ test("every kind of counted time gets a colour, including kinds past the eighth 
   for (const slice of slices) assert.ok(CATEGORY.includes(slice.colour), `${slice.name} has a palette colour`);
   assert.equal(new Set(slices.map((s) => s.colour)).size, 3);
   assert.equal(countedClassDisplay("future_kind").label, "Other");
+});
+
+test("the kind rows in Trends are coloured like the kinds donut, with grey for the kinds it folds into Other", () => {
+  const kinds = ["interaction", "docs", "typing", "reading", "editing", "testing", "terminal", "trip"];
+  const entries = kinds.map((kind, i) => ({
+    date: "2026-12-14", hour: 9, project: "p", language: "", editor: "", os: "", kind, counted_s: 80 - i * 10, agent_s: 0,
+  }));
+  const donut = new Map(shareSlices(totalsBy(entries, "kind"), Object.keys(CLASSES)).map((s) => [s.name, s.colour]));
+  const rows = countedKindRows(entries);
+  assert.equal(rows.length, kinds.length);
+  for (const row of rows) assert.equal(row.color, donut.get(row.key) ?? OTHER_COLOUR, `${row.key} colour`);
+  assert.equal(rows.at(-1).color, OTHER_COLOUR);
 });
 
 test("weekly project bars use the same colours as the projects donut", () => {
