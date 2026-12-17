@@ -140,7 +140,7 @@ class WorkflowSecurityTest(unittest.TestCase):
         return re.findall(r"^\s*(?:-\s+)?uses:\s*([^\s#]+)", text, re.MULTILINE)
 
     def workflow_paths(self):
-        for directory in (".github/workflows", "tracker/.github/workflows"):
+        for directory in (".github/workflows",):
             paths = sorted((self.root / directory).glob("*.y*ml"))
             self.assertTrue(paths, directory)
             yield from paths

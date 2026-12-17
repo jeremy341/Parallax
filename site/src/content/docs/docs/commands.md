@@ -14,7 +14,7 @@ description: "Read logs, control the tracker, and connect an account."
 | `parallax report --json` | Prints the result as JSON |
 | `parallax report --json --spans [--rule v1, v3, v4, v5, v6, v7, v8, v9, or v10] [--tune KEY=VALUE]` | Prints each counted stretch. Tuning requires a `--rule` of v6, v7, v8, or v9. |
 | `parallax verify [--date YYYY-MM-DD]` | Checks the [hash chain](/docs/event-log/#the-hash-chain) |
-| `parallax analyze [--days N] [--json] [--think-secs S] [DIR…]` | An older estimate made straight from agent session files. With no folder given, it reads Claude Code's |
+| `parallax analyze [--days N] [--json] [--think-secs S] [DIR…]` | An older estimate made straight from agent session files. With no folder given, it reads Claude Code's session folders (`~/.claude/projects` and `~/.claude-work/projects`) when they exist. |
 
 ## Control tracking
 
