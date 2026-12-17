@@ -14,6 +14,8 @@ description: "What goes into the log, what never does, and where it goes."
 - Model and agent names where the agent's log has them, and session ids.
 - Which seconds had input (keyboard and mouse together, not actual keys).
 - For supported T3 Code installs, a completed reply marker with a project and time, not message text, titles, IDs, or file content. The reader opens the local database read-only. Reading estimates can use already-recorded relative file paths; no new tab history is collected.
+- If **Estimate quiet Markdown reading** is enabled, a project-scoped document fingerprint may be recorded. The title and filename are not stored.
+- When a supported agent log records an answer, its type, timing, and word counts may be stored; the answer text is not.
 - With the optional extension documentation context enabled, only a coarse `docs` class. The URL, title and page text stay in the browser.
 
 :::note

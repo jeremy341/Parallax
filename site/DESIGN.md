@@ -8,8 +8,8 @@ runtime, and Geist. It follows the system's light or dark setting. There is no t
 ## Stack
 
 - **React with Tailwind CSS** for every section (`src/components/*.tsx`). Shared class strings are in `ui.tsx`.
-- **Astro** is only the build shell (`src/pages/index.astro`). It writes the page as static HTML. A component ships
-  JavaScript only where it has a `client:` directive: the nav, the step player, the giant name and the two charts.
+- **Astro** builds the landing page and docs to static HTML. Landing components ship JavaScript only where they have a
+  `client:` directive: the nav, hero mark, interactive timeline, footer wordmark and views chart.
 - **Tokens** are in `src/styles/tokens.css`, shared by every page. `src/styles/app.css` exposes them as utilities such
   as `bg-card` and `text-dim`.
 - **Charts use Bklit UI** (React and d3, source copied into `src/components/charts/` through the `@bklit` registry).
@@ -31,9 +31,9 @@ the oversized logo, "Scroll to learn more", the floating section nav, the step p
 [Hindsight](https://hindsight.mixidthesilly.dev/) for Geist, the closing button and the giant name. Layout patterns are
 borrowed. Their art, mascots, copy and branding are not.
 
-"What is Parallax?" follows Orchard: three steps beside a screen built from the real dashboard components with the sample
-data, labelled as sample. Do not turn it into a sidebar window with one big-number card (that was Hindsight's dashboard)
-or into a data report.
+"What is Parallax?" follows Orchard: three steps beside a synthetic interactive timeline, labelled as synthetic activity.
+It is not a screenshot or embedded dashboard. Do not turn it into a sidebar window with one big-number card (that was
+Hindsight's dashboard) or into a data report.
 
 ## Personality: the parallax
 
@@ -88,7 +88,8 @@ timestamps are indicated rather than rendered as zero work.
 
 ### The three-category summaries
 
-The stacked Bklit bars still appear in the landing page sample and in “Day by day” / “Week by week”. Bottom to top:
+The landing page uses the two-view `Mirror` chart. The three-category Bklit bars belong to the dashboard's “Day by day”
+and “Week by week” views. Bottom to top:
 
 | Category | Meaning | Colour | Counts? |
 |---|---|---|---|
@@ -100,8 +101,8 @@ The stacked Bklit bars still appear in the landing page sample and in “Day by 
 - Deep orange only means the two happened at the same time. Never call it "worked with the agent".
 - The legend is grouped "Counts" and "Doesn't count", with totals. Pressing an item shows only that category.
 - Input that was not counted is not a category. Today may mention it in a note under the graph, when reported.
-- If the split is not reported, the day charts show counted time and agent runtime side by side. `together_s` is not sent
-  for historic daily totals yet. The landing page sample uses `DayGraph` without changing its presentation.
+- If the split is not reported, the dashboard's day charts show counted time and agent runtime side by side. `together_s`
+  is not sent for historic daily totals yet. The landing page's `Mirror` chart is separate from this fallback.
 
 ### Pages
 
@@ -145,20 +146,21 @@ SegmentedControl, DataTable, EmptyState and Skeleton.
 | Motion | popover in 250ms, out 110ms; button press scales to .96. Reduced motion: opacity only |
 | Focus | 2px accent outline. Controls use a 1px inset ring with a soft glow |
 
-The landing page's sample screen still uses `Panel`, `Figure`, `BarList`, `DaysChart` and `DeviceList`. Change those only
-when the landing page should change.
+The landing page's “What is Parallax?” timeline is synthetic. The “One day, seen twice” chart uses aggregate data from
+`src/data/day.json`.
 
 ## Rules for copy
 
 1. Every claim matches something the code does today, or it is labelled prototype or planned.
-2. Every number comes from `src/data/day.json` or a real log line. The one exception is the screen in "What is Parallax?",
-   which uses invented sample data and says so on the screen and under it.
+2. Numbers in the one-day chart come from `src/data/day.json` or a real log line. The “What is Parallax?” timeline is
+   synthetic and labels itself as such.
 3. No install command or download button until there is something to install.
 4. Do not reuse another product's headlines or product rules.
 
 ## Data
 
-`src/data/day.json` holds one real day as totals, 10-minute bins, and the two views as minutes per half hour. It has no project names, clock times or text.
+`src/data/day.json` holds one real day as totals, the `rule` used for its counted total, 10-minute bins, and the two views
+as minutes per half hour. It has no project names, clock times or text.
 The one exception on the page is the sample log line in the privacy section, which shows a real timestamp.
 
 To regenerate it, run this on a copy of the log folder:

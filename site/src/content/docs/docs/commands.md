@@ -12,7 +12,7 @@ description: "Read logs, control the tracker, and connect an account."
 | `parallax report [--date YYYY-MM-DD]` | Counts one day. Defaults to today |
 | `parallax report --rule v7` | Counts with an [older rule](/docs/counting-rule/) |
 | `parallax report --json` | Prints the result as JSON |
-| `parallax report --json --spans [--tune KEY=VALUE]` | Prints each counted stretch, optionally with other constants |
+| `parallax report --json --spans [--rule v1, v3, v4, v5, v6, v7, v8, v9, or v10] [--tune KEY=VALUE]` | Prints each counted stretch. Tuning requires a `--rule` of v6, v7, v8, or v9. |
 | `parallax verify [--date YYYY-MM-DD]` | Checks the [hash chain](/docs/event-log/#the-hash-chain) |
 | `parallax analyze [--days N] [--json] [--think-secs S] [DIR…]` | An older estimate made straight from agent session files. With no folder given, it reads Claude Code's |
 
@@ -26,7 +26,7 @@ description: "Read logs, control the tracker, and connect an account."
 | `parallax exclude --remove PATH` | Records a folder again |
 | `parallax pause [30m\|1h\|2h\|tomorrow]` | Pauses. Defaults to 30 minutes. Needs `parallaxd` running |
 | `parallax resume` | Ends a timed pause |
-| `parallax tracking [on\|off]` | Checks or changes [tracking on this computer](/docs/exclude-and-pause/#turn-tracking-off-or-on). Off persists across restarts |
+| `parallax tracking on\|off` | Turns [tracking on or off on this computer](/docs/exclude-and-pause/#turn-tracking-off-or-on). Off persists across restarts |
 | `parallax status` | Shows whether `parallaxd` is running, with today's time |
 | `parallax doctor` | Prints details to copy when asking for help. Read it before you share it |
 
@@ -64,3 +64,4 @@ The hosted server is `https://parallax.dino.icu`. For a source build, pass its U
 | `PARALLAX_DIR` | The data folder |
 | `PARALLAX_SOCK` | The socket path |
 | `PARALLAX_SERVER` | Overrides the default server address |
+| `PARALLAX_OMP_SESSION_DIR` | Overrides where the Oh My Pi reader looks for local sessions |

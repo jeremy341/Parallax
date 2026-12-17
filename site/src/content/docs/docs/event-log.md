@@ -41,7 +41,9 @@ This is a real line, spread out, with the hashes shortened:
 | `present`, `idle` | Input, and going idle |
 | `prompt` | Word count, whether it looked pasted, counts describing its layout, the session, and the model where known |
 | `agent_start`, `reply_done` | A turn starting and finishing, with reply word, tool and changed-file counts |
-| `answered` | You answered the agent, with word counts |
+| `reading_offer` | A completed reply became available in a supported local agent app; no reply text or identifier |
+| `editor_document` | An optional project-scoped fingerprint of the active Markdown document |
+| `answered` | When and how a person answered an agent question, plan, or permission request, with word counts |
 | `file_save`, `diff`, `commit` | Saved and changed files, line counts, commit ids and git's dates |
 | `agent_edit`, `agent_commit` | What the agent edited and committed |
 | `heartbeat`, `ai_heartbeat` | Editor and agent heartbeats in WakaTime's format |
