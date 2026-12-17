@@ -91,7 +91,6 @@ try {
         if ($attempted) { throw 'the release manifest is not signed by a trusted Parallax key, so nothing was installed.' }
         throw 'this installer could not verify the release signature (needs openssl or PowerShell 7+), so nothing was installed.'
     }
-    if (-not $verified) { throw 'the release manifest is not signed by a trusted Parallax key, so nothing was installed.' }
     try {
         $manifest = Get-Content -Raw $manifestFile | ConvertFrom-Json -ErrorAction Stop
     } catch {
