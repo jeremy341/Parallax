@@ -1,7 +1,8 @@
-const DEFAULT_SERVER = 'https://parallax.example';
+const DEFAULT_SERVER = 'https://parallax.dino.icu';
 
 export function focusTime(secs) {
-  const minutes = Math.round(Math.max(0, Number(secs) || 0) / 60);
+  const seconds = Number(secs);
+  const minutes = Math.round((Number.isFinite(seconds) ? Math.max(0, seconds) : 0) / 60);
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   return h === 0 ? `${m}m` : `${h}h ${String(m).padStart(2, '0')}m`;
