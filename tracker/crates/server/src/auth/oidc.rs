@@ -97,6 +97,12 @@ fn validate_endpoint(name: &str, value: &str, issuer: &Url, test_mode: bool) -> 
 fn validate_discovery(d: &Discovery, cfg: &Config) -> Result<()> {
     let issuer = Url::parse(&cfg.issuer).context("configured issuer is invalid")?;
     validate_endpoint(
+        "authorization_endpoint",
+        &d.authorization_endpoint,
+        &issuer,
+        cfg.test_mode(),
+    )?;
+    validate_endpoint(
         "token_endpoint",
         &d.token_endpoint,
         &issuer,
@@ -458,9 +464,12 @@ mod tests {
         let good = discovery(&cfg.issuer);
         assert!(validate_discovery(&good, &cfg).is_ok());
 
-        for field in ["token", "userinfo", "jwks"] {
+        for field in ["authorization", "token", "userinfo", "jwks"] {
             let mut d = good.clone();
             match field {
+                "authorization" => {
+                    d.authorization_endpoint = "https://evil.example.test/authorize".to_string()
+                }
                 "token" => d.token_endpoint = "https://evil.example.test/token".to_string(),
                 "userinfo" => {
                     d.userinfo_endpoint = "https://evil.example.test/userinfo".to_string()
@@ -474,6 +483,10 @@ mod tests {
 
             let mut insecure = good.clone();
             match field {
+                "authorization" => {
+                    insecure.authorization_endpoint =
+                        "http://auth.example.test/authorize".to_string()
+                }
                 "token" => insecure.token_endpoint = "http://auth.example.test/token".to_string(),
                 "userinfo" => {
                     insecure.userinfo_endpoint = "http://auth.example.test/userinfo".to_string()

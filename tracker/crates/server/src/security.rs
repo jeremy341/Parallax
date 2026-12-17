@@ -74,8 +74,9 @@ pub async fn astro_page(req: Request, next: Next) -> Response {
                 Response::from_parts(parts, axum::body::Body::from(bytes))
             }
             Err(_) => {
-                // If we cannot inspect the body, do not suppress backend CSP.
-                Response::from_parts(parts, axum::body::Body::empty())
+                // A page too large to inspect is a server fault: fail loudly instead of serving a blank page.
+                tracing::error!(%path, "html response is larger than the inspection limit");
+                return err(StatusCode::INTERNAL_SERVER_ERROR, "page too large").into_response();
             }
         }
     } else {
@@ -101,19 +102,20 @@ thread_local! {
     static FAIL_NONCE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-fn make_nonce() -> String {
+/// A fresh CSP nonce, or `None` when the system random source fails. A predictable nonce would defeat the policy.
+fn make_nonce() -> Option<String> {
     #[cfg(test)]
     if FAIL_NONCE.with(|f| f.get()) {
-        return b64url(&[0u8; 16]);
+        return None;
     }
-    match random_bytes::<16>() {
-        Ok(b) => b64url(&b),
-        Err(_) => b64url(&[0u8; 16]),
-    }
+    random_bytes::<16>().ok().map(|b| b64url(&b))
 }
 
 pub async fn headers(State(st): State<St>, mut req: Request, next: Next) -> Response {
-    let nonce = make_nonce();
+    let Some(nonce) = make_nonce() else {
+        tracing::error!("no secure random bytes for the CSP nonce");
+        return err(StatusCode::INTERNAL_SERVER_ERROR, "server error").into_response();
+    };
     req.extensions_mut().insert(Nonce(nonce.clone()));
     let frame_request = is_workspace_frame(req.headers());
     let mut res = next.run(req).await;
@@ -260,11 +262,25 @@ mod tests {
     }
 
     #[test]
-    fn nonce_fallback_still_produces_a_nonce() {
+    fn a_failed_random_source_gives_no_nonce_instead_of_a_predictable_one() {
         FAIL_NONCE.with(|f| f.set(true));
-        let nonce = make_nonce();
+        let failed = make_nonce();
         FAIL_NONCE.with(|f| f.set(false));
-        assert_eq!(nonce, b64url(&[0u8; 16]));
-        assert!(!nonce.is_empty());
+        assert!(failed.is_none());
+        let first = make_nonce().unwrap();
+        assert_ne!(first, b64url(&[0u8; 16]));
+        assert_ne!(first, make_nonce().unwrap());
+    }
+
+    #[tokio::test]
+    async fn html_too_large_to_inspect_is_an_error_not_a_blank_page() {
+        let routes = Router::new()
+            .route("/big.html", get(|| async { Html("a".repeat(HTML_READ_LIMIT + 1)) }))
+            .layer(from_fn(astro_page));
+        let res = routes
+            .oneshot(Request::get("/big.html").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
     }
 }
