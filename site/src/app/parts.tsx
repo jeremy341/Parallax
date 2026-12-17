@@ -12,7 +12,6 @@ export interface Row {
   key: string;
   label: string;
   seconds: number;
-  href?: string;
   color?: string;
   note?: string;
 }
@@ -26,11 +25,7 @@ export function BarList({ rows, empty }: { rows: Row[]; empty: string }) {
       {rows.map((r) => (
         <li key={r.key}>
           <div className="flex items-baseline justify-between gap-3 text-[14px]">
-            {r.href ? (
-              <a className="truncate font-semibold underline-offset-4 hover:underline" href={r.href}>{r.label}</a>
-            ) : (
-              <span className="truncate font-semibold">{r.label}</span>
-            )}
+            <span className="truncate font-semibold">{r.label}</span>
             <span className="shrink-0 font-mono text-[13px] text-dim">{duration(r.seconds)}</span>
           </div>
           <div className="mt-1.5 h-1.5 rounded-full bg-card-2">
