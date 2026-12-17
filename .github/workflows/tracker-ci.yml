@@ -32,8 +32,9 @@ jobs:
         with:
           workspaces: tracker
       - run: cargo build --release --locked
-      - name: sessions saved by the lab
+      - name: sessions saved by the lab (optional; the test skips when the branch is absent)
         if: runner.os == 'Linux'
+        continue-on-error: true
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
