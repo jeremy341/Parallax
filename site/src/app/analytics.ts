@@ -1,5 +1,6 @@
 // Pure functions over history entries: date ranges, filters and totals. Every analytics page goes through these.
 import type { DayTotal, Entry } from "./types";
+import { CLASSES, COLOURS, countedClassDisplay } from "./format.ts";
 
 export const RANGES = [
   ["today", "Today"],
@@ -108,7 +109,7 @@ export const addTogether = (a: number | undefined, b: number | undefined) => (a 
 
 /** One row per date, in the order given; days with nothing are zeros. together_s is kept only if every entry has it. */
 export function perDay(entries: Entry[], dates: string[]): DayTotal[] {
-  const reported = entries.every((e) => e.together_s !== undefined);
+  const reported = entries.length > 0 && entries.every((e) => e.together_s !== undefined);
   const map = new Map<string, DayTotal>(dates.map((date) => [date, { date, counted_s: 0, agent_s: 0, together_s: reported ? 0 : undefined }]));
   for (const e of entries) {
     const row = map.get(e.date);
@@ -134,6 +135,17 @@ export const total = (list: { counted_s: number; agent_s: number; together_s?: n
 export const CATEGORY = ["#d9702f", "#8a8a8a", "#eab08a", "#b0b0b0", "#a94d14", "#6e6e6e", "#f2cfb6", "#9c6a4a"];
 export const OTHER_COLOUR = "#c8c8c8"; // "Other" is grey: it is not one thing
 export const MAX_SLICES = 6; // past this many names, the largest five are shown and the rest become "Other"
+
+/** Display counted kinds without assuming a newer server uses only this client's class list. */
+export function countedKindRows(entries: Entry[]) {
+  return totalsBy(entries, "kind")
+    .filter((total) => total.counted_s > 0)
+    .map((total) => {
+      const display = countedClassDisplay(total.name);
+      const colour = CATEGORY[Object.keys(CLASSES).indexOf(total.name)] ?? COLOURS.counted;
+      return { key: total.name, label: display.label, seconds: total.counted_s, note: display.note, color: colour };
+    });
+}
 
 /**
  * One colour per shown name. A name takes its place in `order` (from the whole history), so changing a filter

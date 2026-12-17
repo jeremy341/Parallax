@@ -10,7 +10,7 @@ export function duration(seconds: number): string {
 }
 
 const OS: Record<string, string> = { windows: "Windows", macos: "macOS", linux: "Linux" };
-export const osName = (os: string) => OS[os] ?? os;
+export const osName = (os: string) => Object.hasOwn(OS, os) ? OS[os] : os;
 
 export function ago(secondsAgo: number | null): string {
   if (secondsAgo === null) return "not yet";
@@ -50,4 +50,9 @@ export const CLASSES: Record<ClassId, { label: string; color: string; note: stri
 /** API responses can contain kinds added by a newer server than the client. */
 export function countedClassDisplay(id: string) {
   return Object.hasOwn(CLASSES, id) ? CLASSES[id as ClassId] : CLASSES.other;
+}
+
+/** Keep counted spans from newer servers visible in the generic counted lane. */
+export function countedClassId(id: string): ClassId {
+  return Object.hasOwn(CLASSES, id) ? id as ClassId : "other";
 }
