@@ -13,7 +13,7 @@ The seams between the Rust side (`src-tauri/`) and the frontend (`src/`). Looks 
 
 Dev: `npm run dev` (Vite on fixed port 1420) or `npm run tauri dev`. Build: `npm run build`, output in `build/`.
 
-## Windows
+## Application windows
 
 | label | url | purpose | size |
 |---|---|---|---|
@@ -74,26 +74,32 @@ quit_app(): void                                    // quits the app, NOT the da
 
 Events (backend → frontend, `listen()` from `@tauri-apps/api/event`):
 
-- `daemon://status` payload `DaemonStatus`, every 2 s while a window is visible, every 15 s otherwise, and right after
-  any command that changes state.
+- `daemon://status` payload `DaemonStatus`. The backend polls every 2 s while a window is visible and every 15 s while
+  hidden. Consecutive failures back off up to 60 s. Visible polling emits every result; hidden polling emits only when
+  status changes. Commands that change state emit a status after succeeding.
 - `app://navigate` payload `{ page: string }` (e.g. `"settings"`).
 
 Daemon bridge rules: the daemon's local API is loopback, authenticated by the `X-Parallax-Secret` header whose value is the
-content of `local-api.secret` in the daemon's data dir (find port/dir/secret handling in `tracker/crates/agent/src/`,
-mainly `status.rs`, `main.rs`, `tray/`). The secret never goes to the frontend, never into logs.
-Sign-in: the frontend only displays `signin` and the buttons "Connect in browser" / "Pair a device" call
-`open_external` with the URL the daemon reports. If the daemon offers no way to start sign-in from outside, say so in
-the report — do **not** invent endpoints and do **not** edit the daemon.
+content of `local-api.secret` in the daemon's data dir. The API port and data directory are defined in
+`tracker/crates/core/src/paths.rs`; the daemon creates and checks the secret in `tracker/crates/agent/src/api.rs`; the
+desktop bridge reads it in `apps/desktop/src-tauri/src/bridge/client.rs`. The secret never goes to the frontend or logs.
+Sign-in: the frontend reads the daemon's `signin` value and displays an idle, waiting-code, failed or unknown state. The
+app currently has no command or URL from the daemon to start sign-in. The welcome page's "Connect in browser" and
+"Pair a device" buttons are disabled; the Settings link routes to the app's local `/welcome?reauth=1` page and does not
+start authentication. Do **not** imply that `open_external` can begin sign-in or invent a daemon endpoint.
 
 ## Data for the pages
 
-The numbers on the pages come from the server (`/api/app/*`, shapes in `site/src/app/api.ts`), not from the daemon.
-How the app authenticates to `/api/app/*` is an **open decision** (browser session vs. a token read path). Therefore:
+The dashboard and project views are intended to use `/api/app/dashboard` and `/api/app/project`, whose types are mirrored
+from `site/src/app/api.ts`. Prompts and Settings mirror `/api/app/prompts` and `/api/app/settings`, as described in
+`src/lib/data/extra.ts`. None of these sources makes a request yet. How the app will authenticate to those routes is an
+**open decision** (browser session vs. a token read path). Therefore:
 
-- `src/lib/data/source.ts` exports a `DataSource` interface and a `mockSource` (clearly labelled "sample data" in the UI).
-  The default source is `mockSource` until the decision is made; an `httpSource` is a typed stub that throws
-  "not connected yet". The pages talk only to `DataSource`.
-- Daemon `today_secs` is shown as "this device" only, never as the total.
+- `src/lib/data/source.ts` exports a `DataSource` interface and a `mockSource`; dashboard and project pages use clearly
+  labelled sample data by default. Its `httpSource` is a typed stub that throws "not connected yet". The additional
+  pages use the sample source in `src/lib/data/extra.ts`; its HTTP source is also a stub.
+- The live daemon bridge supplies device status. The tray window shows daemon `today_secs` as "this device"; it is not
+  an account total.
 
 ## Checks
 
