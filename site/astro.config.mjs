@@ -35,6 +35,8 @@ export default defineConfig({
       customCss: ["./src/styles/docs.css"],
       credits: false,
       lastUpdated: false,
+      // Code blocks follow the system too, without a theme script.
+      expressiveCode: { themes: ["github-light", "github-dark"], useStarlightDarkModeSwitch: false, useStarlightUiThemeColors: false, useDarkModeMediaQuery: true },
       components: {
         Header: "./src/components/docs/Header.astro",
         Sidebar: "./src/components/docs/Sidebar.astro",

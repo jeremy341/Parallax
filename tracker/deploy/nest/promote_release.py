@@ -18,6 +18,7 @@ PUBKEY = Path("/etc/parallax/release.pub")
 TARGETS = {"linux-aarch64", "linux-x86_64", "macos-aarch64", "macos-x86_64", "windows-x86_64"}
 META = {"manifest.json", "manifest.json.sig"}
 MAX_ARCHIVE = 128 * 1024 * 1024
+MAX_ARCHIVE_ENTRIES = 4096
 MAX_BUNDLE = 256 * 1024 * 1024
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,100}")
 VERSION = re.compile(r"(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})")
@@ -85,7 +86,9 @@ def extract(archive, dest):
     seen = set()
     total = 0
     with tarfile.open(archive, "r|gz") as tar:
-        for member in tar:
+        for count, member in enumerate(tar, start=1):
+            if count > MAX_ARCHIVE_ENTRIES:
+                raise ValueError("too many archive entries")
             name = member.name.removeprefix("./").rstrip("/")
             if name in {"", "."} and member.isdir():
                 continue

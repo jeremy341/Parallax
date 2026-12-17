@@ -1,5 +1,6 @@
 // Pure functions over history entries: date ranges, filters and totals. Every analytics page goes through these.
 import type { DayTotal, Entry } from "./types";
+import { CLASSES, COLOURS, countedClassDisplay } from "./format.ts";
 
 export const RANGES = [
   ["today", "Today"],
@@ -108,7 +109,7 @@ export const addTogether = (a: number | undefined, b: number | undefined) => (a 
 
 /** One row per date, in the order given; days with nothing are zeros. together_s is kept only if every entry has it. */
 export function perDay(entries: Entry[], dates: string[]): DayTotal[] {
-  const reported = entries.every((e) => e.together_s !== undefined);
+  const reported = entries.length > 0 && entries.every((e) => e.together_s !== undefined);
   const map = new Map<string, DayTotal>(dates.map((date) => [date, { date, counted_s: 0, agent_s: 0, together_s: reported ? 0 : undefined }]));
   for (const e of entries) {
     const row = map.get(e.date);
@@ -128,12 +129,25 @@ export const total = (list: { counted_s: number; agent_s: number; together_s?: n
   );
 
 /**
- * Colours that tell names apart in donuts. Checked on the card colour (#212129) for contrast and for
+ * Colours that tell names apart in donuts. Chosen for contrast and for
  * colour-blind separation between neighbours in this order. Every chart using them also has a named legend.
  */
-export const CATEGORY = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#0ca30c", "#9085e9", "#e66767"];
-export const OTHER_COLOUR = "#6f6f7a"; // "Other" is grey: it is not one thing
+export const CATEGORY = ["#d9702f", "#8a8a8a", "#eab08a", "#b0b0b0", "#a94d14", "#6e6e6e", "#f2cfb6", "#9c6a4a"];
+export const OTHER_COLOUR = "#c8c8c8"; // "Other" is grey: it is not one thing
 export const MAX_SLICES = 6; // past this many names, the largest five are shown and the rest become "Other"
+
+/** Display counted kinds without assuming a newer server uses only this client's class list. */
+/** Rows for the kinds of counted time, coloured like the "Kinds of counted time" donut, kinds it folds into Other included. */
+export function countedKindRows(entries: Entry[]) {
+  const totals = totalsBy(entries, "kind");
+  const colours = new Map(shareSlices(totals, Object.keys(CLASSES)).map((slice) => [slice.name, slice.colour]));
+  return totals
+    .filter((total) => total.counted_s > 0)
+    .map((total) => {
+      const display = countedClassDisplay(total.name);
+      return { key: total.name, label: display.label, seconds: total.counted_s, note: display.note, color: colours.get(total.name) ?? OTHER_COLOUR };
+    });
+}
 
 /**
  * One colour per shown name. A name takes its place in `order` (from the whole history), so changing a filter
@@ -157,6 +171,26 @@ export function colourMap(shown: string[], order: string[]): Map<string, string>
     take(name, Math.max(slot, 0));
   }
   return out;
+}
+
+export interface Slice {
+  name: string; // OTHER_ID for the rest put together
+  seconds: number;
+  colour: string;
+}
+
+/**
+ * The slices of a share donut, from totals sorted largest first. Only counted time is used. Past MAX_SLICES names,
+ * the largest five keep a slice and the rest become one grey "Other".
+ */
+export function shareSlices(totals: { name: string; counted_s: number }[], order: string[]): Slice[] {
+  const counted = totals.filter((t) => t.counted_s > 0);
+  const own = counted.length > MAX_SLICES ? MAX_SLICES - 1 : counted.length;
+  const colours = colourMap(counted.slice(0, own).map((t) => t.name), order);
+  const slices = counted.slice(0, own).map((t) => ({ name: t.name, seconds: t.counted_s, colour: colours.get(t.name)! }));
+  const rest = counted.slice(own).reduce((sum, t) => sum + t.counted_s, 0);
+  if (rest > 0) slices.push({ name: OTHER_ID, seconds: rest, colour: OTHER_COLOUR });
+  return slices;
 }
 
 /** The Monday that starts the week of a date (YYYY-MM-DD). */
@@ -193,8 +227,7 @@ export const WEEKLY_PROJECTS = 5; // the largest five by counted time keep a col
 export function weeksByProject(entries: Entry[], dates: string[], order: string[]): { series: ProjectSeries[]; weeks: ProjectWeek[] } | undefined {
   const counted = totalsBy(entries, "project").filter((t) => t.counted_s > 0);
   if (counted.length === 0) return undefined;
-  const donut = counted.length > MAX_SLICES ? WEEKLY_PROJECTS : counted.length;
-  const colours = colourMap(counted.slice(0, donut).map((t) => t.name), order);
+  const colours = new Map(shareSlices(counted, order).map((s) => [s.name, s.colour]));
   const own = counted.slice(0, WEEKLY_PROJECTS);
   const series: ProjectSeries[] = own.map((t, i) => ({ key: `p${i}`, id: t.name, name: t.name, seconds: t.counted_s, colour: colours.get(t.name)! }));
   const rest = counted.slice(WEEKLY_PROJECTS).reduce((sum, t) => sum + t.counted_s, 0);

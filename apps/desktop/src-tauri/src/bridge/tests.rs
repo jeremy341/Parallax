@@ -1,0 +1,510 @@
+use std::collections::HashMap;
+use std::ffi::OsString;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::sync::{mpsc, Arc};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use serde_json::json;
+
+use super::client::{BridgeClient, PauseDuration};
+use super::paths::{data_dir_for, install_dir_for, Environment, OperatingSystem};
+
+const SECRET: &str = "test-local-api-secret";
+
+struct TestEnvironment(HashMap<String, OsString>);
+
+impl TestEnvironment {
+    fn new(values: &[(&str, &str)]) -> Self {
+        Self(
+            values
+                .iter()
+                .map(|(key, value)| ((*key).to_string(), OsString::from(value)))
+                .collect(),
+        )
+    }
+}
+
+impl Environment for TestEnvironment {
+    fn value(&self, key: &str) -> Option<OsString> {
+        self.0.get(key).cloned()
+    }
+}
+
+struct FakeServer {
+    port: u16,
+    requests: mpsc::Receiver<String>,
+    worker: JoinHandle<()>,
+}
+
+impl FakeServer {
+    fn new(responses: Vec<(u16, String)>) -> Self {
+        Self::with_hook(responses, |_, _| {})
+    }
+
+    fn with_hook<F>(responses: Vec<(u16, String)>, hook: F) -> Self
+    where
+        F: Fn(usize, &str) + Send + 'static,
+    {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (send, requests) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            for (index, (status, body)) in responses.into_iter().enumerate() {
+                let (mut stream, _) = accept_with_timeout(&listener);
+                stream.set_nonblocking(false).unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
+                let request = read_request(&mut stream);
+                hook(index, &request);
+                send.send(request).unwrap();
+                let response = format!(
+                    "HTTP/1.1 {status} Fake\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream.write_all(response.as_bytes()).unwrap();
+            }
+        });
+        Self {
+            port,
+            requests,
+            worker,
+        }
+    }
+
+    fn finish(self) -> Vec<String> {
+        self.worker.join().unwrap();
+        self.requests.try_iter().collect()
+    }
+}
+
+fn accept_with_timeout(listener: &TcpListener) -> (TcpStream, std::net::SocketAddr) {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        match listener.accept() {
+            Ok(connection) => return connection,
+            Err(error)
+                if error.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < deadline =>
+            {
+                thread::sleep(Duration::from_millis(10));
+            }
+            Err(error) => panic!("fake server did not receive a request: {error}"),
+        }
+    }
+}
+
+fn read_request(stream: &mut TcpStream) -> String {
+    let mut bytes = Vec::new();
+    let mut chunk = [0; 1024];
+    loop {
+        let count = stream.read(&mut chunk).unwrap();
+        if count == 0 {
+            break;
+        }
+        bytes.extend_from_slice(&chunk[..count]);
+        let Some(end) = bytes.windows(4).position(|window| window == b"\r\n\r\n") else {
+            continue;
+        };
+        let headers = String::from_utf8_lossy(&bytes[..end]);
+        let length = headers
+            .lines()
+            .find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                name.eq_ignore_ascii_case("content-length")
+                    .then(|| value.trim().parse::<usize>().ok())
+                    .flatten()
+            })
+            .unwrap_or(0);
+        if bytes.len() >= end + 4 + length {
+            break;
+        }
+    }
+    String::from_utf8(bytes).unwrap()
+}
+
+fn client(port: u16, extra_env: &[(&str, &str)]) -> (BridgeClient, PathBuf) {
+    let data = std::env::temp_dir().join(format!(
+        "parallax-desktop-bridge-test-{}-{}",
+        std::process::id(),
+        port
+    ));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("local-api.secret"), SECRET).unwrap();
+
+    let data_string = data.to_string_lossy().into_owned();
+    let mut vars = vec![("PARALLAX_DIR", data_string.as_str())];
+    let mut owned = Vec::with_capacity(extra_env.len());
+    for (key, value) in extra_env {
+        owned.push(((*key).to_string(), (*value).to_string()));
+    }
+    vars.extend(
+        owned
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str())),
+    );
+    let env = Arc::new(TestEnvironment::new(&vars));
+    let client = BridgeClient::with_environment(env, OperatingSystem::Linux, port);
+    (client, data)
+}
+
+fn status_json(tracking_off: bool) -> String {
+    json!({
+        "version": "0.7.1",
+        "local_only": false,
+        "focus": "Editor",
+        "idle": "",
+        "today_secs": 128.5,
+        "paused_until": null,
+        "tracking_off": tracking_off,
+        "tracking_error": false,
+        "username": "sample",
+        "server": "https://parallax.example",
+        "last_upload": 1_800_000_000.0,
+        "upload_error": null,
+        "token_rejected": false,
+        "update": null,
+        "update_required": false,
+        "update_min_version": null,
+        "update_latest_version": null,
+        "signin": { "waiting": { "code": "ABCD-EFGH" } },
+        "extension_seen_secs_ago": 3
+    })
+    .to_string()
+}
+
+#[test]
+fn daemon_up_maps_status_and_reads_the_install_folder() {
+    let data =
+        std::env::temp_dir().join(format!("parallax-desktop-bridge-up-{}", std::process::id()));
+    let home = std::env::temp_dir().join(format!(
+        "parallax-desktop-bridge-home-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&data);
+    let _ = std::fs::remove_dir_all(&home);
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("local-api.secret"), SECRET).unwrap();
+    let data_string = data.to_string_lossy().into_owned();
+    let home_string = home.to_string_lossy().into_owned();
+    let env = TestEnvironment::new(&[("HOME", &home_string), ("PARALLAX_DIR", &data_string)]);
+    let install = install_dir_for(OperatingSystem::Linux, &env).unwrap();
+    std::fs::create_dir_all(&install).unwrap();
+    std::fs::write(install.join("parallaxd"), b"daemon").unwrap();
+
+    let server = FakeServer::new(vec![(200, status_json(false))]);
+    let client = BridgeClient::with_environment(Arc::new(env), OperatingSystem::Linux, server.port);
+    let status = client.status().unwrap();
+
+    assert!(status.reachable);
+    assert!(status.installed);
+    assert_eq!(status.version.as_deref(), Some("0.7.1"));
+    assert!(!status.local_only);
+    assert_eq!(status.focus.as_deref(), Some("Editor"));
+    assert_eq!(status.idle, None);
+    assert_eq!(status.today_secs, 128.5);
+    assert_eq!(status.paused_until, None);
+    assert!(!status.tracking_off);
+    assert!(!status.tracking_error);
+    assert_eq!(status.username.as_deref(), Some("sample"));
+    assert_eq!(status.server.as_deref(), Some("https://parallax.example"));
+    assert_eq!(status.last_upload, Some(1_800_000_000.0));
+    assert_eq!(status.upload_error, None);
+    assert!(!status.token_rejected);
+    assert_eq!(status.update, None);
+    assert!(!status.update_required);
+    assert_eq!(status.update_min_version, None);
+    assert_eq!(status.update_latest_version, None);
+    assert_eq!(status.signin, json!({ "waiting": { "code": "ABCD-EFGH" } }));
+    let requests = server.finish();
+    let request = requests[0].to_ascii_lowercase();
+    assert!(request.starts_with("get /v1/status http/1.1"));
+    assert!(request.contains(&format!("x-parallax-secret: {SECRET}")));
+    let _ = std::fs::remove_dir_all(data);
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn daemon_down_is_a_reachable_false_status() {
+    // Port zero is reserved for ephemeral bind requests and cannot be a listening destination.
+    let (client, data) = client(0, &[]);
+
+    let status = client.status().unwrap();
+    assert!(!status.reachable);
+    assert!(!status.installed);
+    assert_eq!(status.signin, serde_json::Value::Null);
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[test]
+fn daemon_disappearing_during_a_request_is_still_reported_as_unreachable() {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        drop(stream);
+    });
+    let (client, data) = client(port, &[]);
+
+    let status = client.status().unwrap();
+    assert!(!status.reachable);
+    assert!(!status.installed);
+    server.join().unwrap();
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[test]
+fn daemon_start_refuses_an_already_running_daemon() {
+    let server = FakeServer::new(vec![(200, status_json(false))]);
+    let (client, data) = client(server.port, &[]);
+
+    let error = client.start().unwrap_err().to_string();
+    assert!(error.contains("already running"));
+    assert_eq!(server.finish().len(), 1);
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[test]
+#[ignore = "requires parallaxd --local with an isolated PARALLAX_DIR"]
+fn bridge_reaches_a_real_local_daemon() {
+    let status = BridgeClient::new()
+        .status()
+        .expect("bridge status request should succeed");
+    assert!(
+        status.reachable,
+        "the real local daemon should be reachable"
+    );
+}
+
+#[test]
+fn wrong_and_missing_secrets_are_rejected_without_leaking_secret_values() {
+    for (secret, expected_header) in [(Some("incorrect-secret"), true), (None, false)] {
+        let server = FakeServer::new(vec![(401, "local API secret required".into())]);
+        let data = std::env::temp_dir().join(format!("parallax-bridge-secret-{}", server.port));
+        std::fs::create_dir_all(&data).unwrap();
+        if let Some(secret) = secret {
+            std::fs::write(data.join("local-api.secret"), secret).unwrap();
+        }
+        let env = Arc::new(TestEnvironment::new(&[(
+            "PARALLAX_DIR",
+            data.to_string_lossy().as_ref(),
+        )]));
+        let client = BridgeClient::with_environment(env, OperatingSystem::Linux, server.port);
+        let error = client.status().unwrap_err().to_string();
+        assert!(error.contains("secret"));
+        assert!(!error.contains("incorrect-secret"));
+        assert!(!error.contains(SECRET));
+
+        let requests = server.finish();
+        assert_eq!(
+            requests[0]
+                .to_ascii_lowercase()
+                .contains("x-parallax-secret:"),
+            expected_header
+        );
+        let _ = std::fs::remove_dir_all(data);
+    }
+}
+
+#[test]
+fn malformed_status_json_is_reported_without_echoing_response_or_secret() {
+    let server = FakeServer::new(vec![(200, format!("malformed {SECRET}"))]);
+    let (client, data) = client(server.port, &[]);
+    let error = client.status().unwrap_err().to_string();
+
+    assert!(error.to_ascii_lowercase().contains("status"));
+    assert!(!error.contains(SECRET));
+    let _ = server.finish();
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[test]
+fn pause_durations_use_the_daemon_api_values_and_refresh_status() {
+    let responses = [
+        (200, "{}".into()),
+        (200, status_json(false)),
+        (200, "{}".into()),
+        (200, status_json(false)),
+        (200, "{}".into()),
+        (200, status_json(false)),
+    ];
+    let server = FakeServer::new(responses.to_vec());
+    let (client, data) = client(server.port, &[]);
+    for duration in [
+        PauseDuration::HalfHour,
+        PauseDuration::Hour,
+        PauseDuration::Tomorrow,
+    ] {
+        assert!(client.pause(duration).unwrap().reachable);
+    }
+
+    let requests = server.finish();
+    assert!(requests[0].starts_with("POST /v1/pause HTTP/1.1"));
+    assert!(requests[0]
+        .to_ascii_lowercase()
+        .contains("x-parallax-client: cli"));
+    assert!(requests[0].ends_with("{\"minutes\":30}"));
+    assert!(requests[2].ends_with("{\"minutes\":60}"));
+    assert!(requests[4].ends_with("{\"until\":\"tomorrow\"}"));
+    assert!(requests[1].starts_with("GET /v1/status HTTP/1.1"));
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[test]
+fn each_request_reads_the_current_secret_from_disk() {
+    let data = std::env::temp_dir().join(format!(
+        "parallax-desktop-bridge-rotated-secret-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("local-api.secret"), SECRET).unwrap();
+    let data_for_hook = data.clone();
+    let server = FakeServer::with_hook(
+        vec![(200, "{}".into()), (200, status_json(false))],
+        move |index, _request| {
+            if index == 0 {
+                std::fs::write(data_for_hook.join("local-api.secret"), "rotated-secret").unwrap();
+            }
+        },
+    );
+    let data_string = data.to_string_lossy().into_owned();
+    let env = Arc::new(TestEnvironment::new(&[("PARALLAX_DIR", &data_string)]));
+    let client = BridgeClient::with_environment(env, OperatingSystem::Linux, server.port);
+
+    let result = client.pause(PauseDuration::Hour);
+    let requests = server.requests.try_iter().collect::<Vec<_>>();
+    let first_uses_original = requests.first().is_some_and(|request| {
+        request
+            .to_ascii_lowercase()
+            .contains(&format!("x-parallax-secret: {SECRET}"))
+    });
+    let refresh_uses_rotated = requests.get(1).is_some_and(|request| {
+        request
+            .to_ascii_lowercase()
+            .contains("x-parallax-secret: rotated-secret")
+    });
+    let _ = server.worker.join();
+    assert!(
+        result.is_ok(),
+        "bridge result: {result:?}; requests: {}; original header: {first_uses_original}; rotated refresh header: {refresh_uses_rotated}",
+        requests.len()
+    );
+    assert!(result.unwrap().reachable);
+    assert!(first_uses_original);
+    assert!(refresh_uses_rotated);
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[test]
+fn resume_posts_an_empty_request_and_returns_refreshed_status() {
+    let server = FakeServer::new(vec![(200, "{}".into()), (200, status_json(false))]);
+    let (client, data) = client(server.port, &[]);
+
+    assert!(client.resume().unwrap().reachable);
+    let requests = server.finish();
+    assert!(requests[0].starts_with("POST /v1/resume HTTP/1.1"));
+    assert!(requests[0]
+        .to_ascii_lowercase()
+        .contains("x-parallax-client: cli"));
+    assert_eq!(requests[0].split_once("\r\n\r\n").unwrap().1, "");
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[test]
+fn tracking_toggle_uses_enabled_and_returns_refreshed_status() {
+    let server = FakeServer::new(vec![
+        (200, "{}".into()),
+        (200, status_json(true)),
+        (200, "{}".into()),
+        (200, status_json(false)),
+    ]);
+    let (client, data) = client(server.port, &[]);
+
+    assert!(client.set_tracking(false).unwrap().tracking_off);
+    assert!(!client.set_tracking(true).unwrap().tracking_off);
+    let requests = server.finish();
+    assert!(requests[0].ends_with("{\"enabled\":false}"));
+    assert!(requests[2].ends_with("{\"enabled\":true}"));
+    assert!(requests[0]
+        .to_ascii_lowercase()
+        .contains("x-parallax-client: cli"));
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[test]
+fn data_and_install_paths_match_each_daemon_platform() {
+    let windows = TestEnvironment::new(&[("LOCALAPPDATA", "C:/Users/Test/AppData/Local")]);
+    assert_eq!(
+        data_dir_for(OperatingSystem::Windows, &windows),
+        PathBuf::from("C:/Users/Test/AppData/Local/Parallax")
+    );
+    assert_eq!(
+        install_dir_for(OperatingSystem::Windows, &windows),
+        Some(PathBuf::from(
+            "C:/Users/Test/AppData/Local/Programs/Parallax"
+        ))
+    );
+
+    let macos = TestEnvironment::new(&[("HOME", "/Users/test")]);
+    assert_eq!(
+        data_dir_for(OperatingSystem::MacOS, &macos),
+        PathBuf::from("/Users/test/Library/Application Support/Parallax")
+    );
+    assert_eq!(
+        install_dir_for(OperatingSystem::MacOS, &macos),
+        Some(PathBuf::from(
+            "/Users/test/Library/Application Support/Parallax/bin"
+        ))
+    );
+
+    let linux = TestEnvironment::new(&[
+        ("HOME", "/home/test"),
+        ("XDG_DATA_HOME", "/var/tmp/parallax-data"),
+    ]);
+    assert_eq!(
+        data_dir_for(OperatingSystem::Linux, &linux),
+        PathBuf::from("/var/tmp/parallax-data/parallax")
+    );
+    assert_eq!(
+        install_dir_for(OperatingSystem::Linux, &linux),
+        Some(PathBuf::from("/home/test/.local/bin"))
+    );
+
+    let relative_xdg = TestEnvironment::new(&[
+        ("HOME", "C:/Users/Test"),
+        ("XDG_DATA_HOME", "relative-data"),
+    ]);
+    assert_eq!(
+        data_dir_for(OperatingSystem::Linux, &relative_xdg),
+        PathBuf::from("C:/Users/Test/.local/share/parallax")
+    );
+
+    let override_env = TestEnvironment::new(&[("PARALLAX_DIR", "/isolated/parallax")]);
+    assert_eq!(
+        data_dir_for(OperatingSystem::Windows, &override_env),
+        PathBuf::from("/isolated/parallax")
+    );
+}
+
+#[test]
+fn invalid_secret_data_does_not_escape_into_errors() {
+    let server = FakeServer::new(vec![]);
+    let data = std::env::temp_dir().join(format!("parallax-bridge-invalid-secret-{}", server.port));
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("local-api.secret"), "sensitive\r\nX-Evil: value").unwrap();
+    let env = Arc::new(TestEnvironment::new(&[(
+        "PARALLAX_DIR",
+        data.to_string_lossy().as_ref(),
+    )]));
+    let client = BridgeClient::with_environment(env, OperatingSystem::Linux, server.port);
+
+    let error = client.resume().unwrap_err().to_string();
+    assert!(!error.contains("sensitive"));
+    assert!(!error.contains("X-Evil"));
+    let _ = std::fs::remove_dir_all(data);
+}

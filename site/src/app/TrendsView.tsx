@@ -3,13 +3,13 @@ import { Area, AreaChart } from "@/components/charts/area-chart";
 import { Grid } from "@/components/charts/grid";
 import { ChartTooltip } from "@/components/charts/tooltip";
 import { Tip } from "../components/graphs/Tip";
-import { CATEGORY, addTogether, dailyTotalsInRange, fromIso, perDay, total, totalsBy, weekStart } from "./analytics";
+import { addTogether, countedKindRows, dailyTotalsInRange, fromIso, perDay, total, totalsBy, weekStart } from "./analytics";
 import type { ViewProps } from "./AnalyticsFrame";
-import { CLASSES, COLOURS, duration, shortDate } from "./format";
+import { COLOURS, duration, shortDate } from "./format";
 import { BarList } from "./parts";
 import { TimeByDay } from "./StackedDays";
 import { WeeksByProject } from "./WeeksByProject";
-import type { ClassId, DayTotal, Entry } from "./types";
+import type { DayTotal, Entry } from "./types";
 import { EmptyState } from "./ui/EmptyState";
 import { SegmentedControl } from "./ui/SegmentedControl";
 import { StatTile } from "./ui/StatTile";
@@ -96,15 +96,7 @@ function History({ entries, dates, order }: { entries: Entry[]; dates: string[];
   });
   const runningHasData = running.some((r) => r.counted > 0 || r.agent > 0);
 
-  const kinds = totalsBy(entries, "kind")
-    .filter((t) => t.counted_s > 0)
-    .map((t) => ({
-      key: t.name,
-      label: CLASSES[t.name as ClassId].label,
-      seconds: t.counted_s,
-      note: CLASSES[t.name as ClassId].note,
-      color: CATEGORY[Object.keys(CLASSES).indexOf(t.name)], // the same colour as in the kinds donut
-    }));
+  const kinds = countedKindRows(entries);
 
   return (
     <div className="grid min-w-0 gap-3">
@@ -171,7 +163,7 @@ function RunningChart({ data }: { data: { label: string; counted: number; agent:
     <div className="grid gap-3">
       <div className="flex flex-wrap gap-x-5 gap-y-1 text-[13px] text-dim">
         <span className="flex items-center gap-2"><i className="size-2.5 rounded-sm bg-counted" />Counted</span>
-        <span className="flex items-center gap-2"><i className="size-2.5 rounded-sm bg-cyan" />Agent running (not added)</span>
+        <span className="flex items-center gap-2"><i className="size-2.5 rounded-sm bg-agent" />Agent running (not added)</span>
       </div>
       <div
         className="h-[240px]"

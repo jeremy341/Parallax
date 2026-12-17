@@ -23,7 +23,7 @@ const card = "rounded-[22px] bg-(--px-card) shadow-[0_0_0_1px_var(--px-line)]";
     <h1 class="m-0 text-[32px] font-[650] tracking-[-.03em] text-(--px-ink)">Parallax Docs</h1>
     <p class="mt-2 mb-0 max-w-[30rem] text-[15px] text-(--px-dim)">{text}</p>
     <div class="mt-5 flex flex-wrap gap-2">
-      <a href="/docs/what-is-parallax/" class="flex h-10 items-center rounded-[12px] bg-(--px-ink) px-[18px] text-[15px] font-semibold text-(--px-black) no-underline hover:bg-white">Get started</a>
+      <a href="/docs/what-is-parallax/" class="flex h-10 items-center rounded-full bg-(--px-accent) px-5 text-[15px] font-semibold text-(--accent-ink) no-underline hover:bg-(--accent-hover)">Get started</a>
       <a href="/docs/commands/" class="flex h-10 items-center rounded-[12px] bg-(--px-fill) px-[18px] text-[15px] font-semibold text-(--px-ink) no-underline hover:bg-(--px-raised)">Command reference</a>
     </div>
 
@@ -31,7 +31,7 @@ const card = "rounded-[22px] bg-(--px-card) shadow-[0_0_0_1px_var(--px-line)]";
       {starts.map((s) => (
         <li class="m-0">
           <a href={s.href} class={`${card} block h-full p-4 no-underline transition-colors hover:bg-(--px-raised)`}>
-            <span class="grid size-8 place-items-center rounded-[10px] bg-[rgba(62,203,245,.12)] text-(--px-cyan)"><Icon name={s.icon} size="1.1rem" /></span>
+            <span class="grid size-8 place-items-center rounded-[10px] bg-(--accent-tint) text-(--px-accent-text)"><Icon name={s.icon} size="1.1rem" /></span>
             <h2 class="!mt-5 mb-0 !text-[15px] !font-semibold !leading-snug text-(--px-ink)">{s.title}</h2>
             <p class="mt-1 mb-0 text-[13px] leading-[1.4] text-(--px-dim)">{s.text}</p>
           </a>

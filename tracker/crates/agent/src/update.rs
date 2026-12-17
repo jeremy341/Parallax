@@ -22,64 +22,78 @@ pub fn request_channel() -> (Sender<()>, Receiver<()>) {
 }
 
 pub fn spawn(dir: PathBuf, status: Shared, requests: Receiver<()>) {
-    let (Some(install_dir), Some(target)) = (update::running_installed(), update::current_target()) else {
+    let (Some(install_dir), Some(target)) = (update::running_installed(), update::current_target())
+    else {
         diag!("parallaxd: not running from the install folder, automatic updates are off");
         return;
     };
-    let _ = thread::Builder::new().name("updater".into()).spawn(move || {
-        let started = Instant::now();
-        let mut trial_checked = false;
-        // Clear leftover staging, but keep trial/rollback state until the update has proven stable.
-        if let Ok(Some(_lock)) = update::lock(&dir) {
-            let _ = std::fs::remove_dir_all(update::staging_dir(&install_dir));
-        }
-        let mut failures = 0;
-        let mut requests = Some(requests);
-        let mut wait = FIRST;
-        loop {
-            let signaled = match requests.as_ref().map(|rx| rx.recv_timeout(wait)) {
-                Some(Ok(())) => true,
-                Some(Err(mpsc::RecvTimeoutError::Timeout)) => false,
-                Some(Err(mpsc::RecvTimeoutError::Disconnected)) => {
-                    requests = None;
-                    thread::sleep(wait);
-                    false
-                }
-                None => {
-                    thread::sleep(wait);
-                    false
-                }
-            };
-            let required = signaled || status.read().map_or(false, |s| s.update_required);
-            if !trial_checked && started.elapsed() >= FIRST {
-                if let Ok(Some(_lock)) = update::lock(&dir) {
-                    match update::confirm_trial(&install_dir, env!("CARGO_PKG_VERSION")) {
-                        Ok(_) => trial_checked = true,
-                        Err(e) => diag!("parallaxd: could not finalize update trial: {e}"),
+    let _ = thread::Builder::new()
+        .name("updater".into())
+        .spawn(move || {
+            let started = Instant::now();
+            let mut trial_checked = false;
+            // Clear leftover staging, but keep trial/rollback state until the update has proven stable.
+            if let Ok(Some(_lock)) = update::lock(&dir) {
+                let _ = std::fs::remove_dir_all(update::staging_dir(&install_dir));
+            }
+            let mut failures = 0;
+            let mut requests = Some(requests);
+            let mut wait = FIRST;
+            loop {
+                let signaled = match requests.as_ref().map(|rx| rx.recv_timeout(wait)) {
+                    Some(Ok(())) => true,
+                    Some(Err(mpsc::RecvTimeoutError::Timeout)) => false,
+                    Some(Err(mpsc::RecvTimeoutError::Disconnected)) => {
+                        requests = None;
+                        thread::sleep(wait);
+                        false
+                    }
+                    None => {
+                        thread::sleep(wait);
+                        false
+                    }
+                };
+                let required = signaled || status.read().map_or(false, |s| s.update_required);
+                if !trial_checked && started.elapsed() >= FIRST {
+                    if let Ok(Some(_lock)) = update::lock(&dir) {
+                        match update::confirm_trial(&install_dir, env!("CARGO_PKG_VERSION")) {
+                            Ok(_) => trial_checked = true,
+                            Err(e) => diag!("parallaxd: could not finalize update trial: {e}"),
+                        }
                     }
                 }
-            }
-            match check(&dir, &install_dir, target, &status, required) {
-                Ok(Some(version)) => restart(&dir, &install_dir, target, &format!("updated to {version}")),
-                Ok(None) => failures = 0,
-                Err(e) => {
-                    failures += 1;
-                    diag!("parallaxd: update failed: {e:#}");
+                match check(&dir, &install_dir, target, &status, required) {
+                    Ok(Some(version)) => {
+                        restart(&dir, &install_dir, target, &format!("updated to {version}"))
+                    }
+                    Ok(None) => failures = 0,
+                    Err(e) => {
+                        failures += 1;
+                        diag!("parallaxd: update failed: {e:#}");
+                    }
                 }
+                wait = delay(failures, jitter());
             }
-            wait = delay(failures, jitter());
-        }
-    });
+        });
 }
 
-fn check(dir: &Path, install_dir: &Path, target: &str, status: &Shared, required: bool) -> Result<Option<String>> {
+fn check(
+    dir: &Path,
+    install_dir: &Path,
+    target: &str,
+    status: &Shared,
+    required: bool,
+) -> Result<Option<String>> {
     let client = update::Client::new(&update::server_for(dir))?;
     let release = client.latest()?;
     if let Err(e) = update::check_replay(dir, &release.version) {
         diag!("parallaxd: ignoring release {}: {e:#}", release.version);
         return Ok(None);
     }
-    let Some(version) = release.newer_than(env!("CARGO_PKG_VERSION"))?.map(|v| v.to_string()) else {
+    let Some(version) = release
+        .newer_than(env!("CARGO_PKG_VERSION"))?
+        .map(|v| v.to_string())
+    else {
         update::record_accepted(dir, &release.version)?;
         return Ok(None);
     };
@@ -95,10 +109,16 @@ fn check(dir: &Path, install_dir: &Path, target: &str, status: &Shared, required
         }
         return Ok(None);
     }
-    let Some(_lock) = update::lock(dir)? else { bail!("another update is running") };
+    let Some(_lock) = update::lock(dir)? else {
+        bail!("another update is running")
+    };
     let daemon = install_dir.join(&update::binaries(target)[1]);
-    let installed = update::installed_version(&daemon)
-        .with_context(|| format!("installed version cannot be determined for {}", daemon.display()))?;
+    let installed = update::installed_version(&daemon).with_context(|| {
+        format!(
+            "installed version cannot be determined for {}",
+            daemon.display()
+        )
+    })?;
     if installed == release.version {
         diag!("parallaxd: {version} is already installed");
         update::record_accepted(dir, &release.version)?;
@@ -114,16 +134,24 @@ fn check(dir: &Path, install_dir: &Path, target: &str, status: &Shared, required
     Ok(Some(version))
 }
 
-fn should_skip(skipped: bool, _required: bool) -> bool {
-    skipped
-}
-
 /// Called by a starting parallaxd once it holds the instance lock. If the update that installed it keeps starting without
 /// staying up, the version before it is put back and started instead.
 pub fn begin(dir: &Path) {
-    let (Some(install_dir), Some(target)) = (update::running_installed(), update::current_target()) else { return };
+    let (Some(install_dir), Some(target)) = (update::running_installed(), update::current_target())
+    else {
+        return;
+    };
     if update::begin(&install_dir, dir, env!("CARGO_PKG_VERSION")) {
-        restart(dir, &install_dir, target, concat!("put the previous version back, ", env!("CARGO_PKG_VERSION"), " did not stay up"));
+        restart(
+            dir,
+            &install_dir,
+            target,
+            concat!(
+                "put the previous version back, ",
+                env!("CARGO_PKG_VERSION"),
+                " did not stay up"
+            ),
+        );
     }
 }
 
@@ -134,12 +162,20 @@ const WATCH: [Duration; 2] = [Duration::from_secs(45), Duration::from_secs(55)];
 pub fn watch() {
     let dir = paths::data_dir();
     crate::diag::init(&dir);
-    let Some(install_dir) = paths::install_dir() else { return };
-    let Some(target) = update::current_target() else { return };
+    let Some(install_dir) = paths::install_dir() else {
+        return;
+    };
+    let Some(target) = update::current_target() else {
+        return;
+    };
     for wait in WATCH {
         thread::sleep(wait);
-        let Ok(Some(instance)) = crate::instance::acquire(&dir) else { continue };
-        let Ok(Some(_lock)) = update::lock(&dir) else { return };
+        let Ok(Some(instance)) = crate::instance::acquire(&dir) else {
+            continue;
+        };
+        let Ok(Some(_lock)) = update::lock(&dir) else {
+            return;
+        };
         if !update::roll_back(&install_dir, &dir) {
             return;
         }
@@ -147,7 +183,8 @@ pub fn watch() {
         diag!("parallaxd: the updated parallaxd is not running, put the previous version back");
         let names = update::binaries(target);
         if cfg!(windows) {
-            let _ = quiet(Command::new(install_dir.join(&names[0])).arg("uninstall-entry")).status();
+            let _ =
+                quiet(Command::new(install_dir.join(&names[0])).arg("uninstall-entry")).status();
         }
         if let Err(e) = start(&dir, &install_dir.join(&names[1]), &[]) {
             diag!("parallaxd: could not start it ({e}), it runs from the next start");
@@ -165,8 +202,12 @@ fn start(dir: &Path, exe: &Path, args: &[String]) -> std::io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
-        let log = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("parallaxd.log"));
-        cmd.process_group(0).stderr(log.map(Stdio::from).unwrap_or_else(|_| Stdio::null()));
+        let log = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(dir.join("parallaxd.log"));
+        cmd.process_group(0)
+            .stderr(log.map(Stdio::from).unwrap_or_else(|_| Stdio::null()));
     }
     #[cfg(not(unix))]
     let _ = dir;
@@ -191,12 +232,18 @@ fn restart(dir: &Path, install_dir: &Path, target: &str, why: &str) {
     if let Some(previous) = update::previous_daemon(install_dir, target) {
         let _ = start(dir, &previous, &["--watch-update".to_string()]);
     }
-    match start(dir, &install_dir.join(&names[1]), &["--replace".to_string(), std::process::id().to_string()]) {
+    match start(
+        dir,
+        &install_dir.join(&names[1]),
+        &["--replace".to_string(), std::process::id().to_string()],
+    ) {
         Ok(()) => {
             diag!("parallaxd: {why}, handing over to that parallaxd");
             std::process::exit(0);
         }
-        Err(e) => diag!("parallaxd: {why} but could not start it ({e}), it runs from the next start"),
+        Err(e) => {
+            diag!("parallaxd: {why} but could not start it ({e}), it runs from the next start")
+        }
     }
 }
 
@@ -208,15 +255,22 @@ fn quiet(cmd: &mut Command) -> &mut Command {
         const DETACHED_PROCESS: u32 = 0x0000_0008;
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.stderr(Stdio::null()).creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
+        cmd.stderr(Stdio::null())
+            .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
     }
     cmd
 }
 
 /// `INVOCATION_ID` alone is not enough: terminals started by systemd pass it on to shells.
-fn supervisor(invocation: Option<&str>, cgroup: Option<&str>, xpc_service: Option<&str>) -> Option<&'static str> {
+fn supervisor(
+    invocation: Option<&str>,
+    cgroup: Option<&str>,
+    xpc_service: Option<&str>,
+) -> Option<&'static str> {
     let unit = format!("/{}", paths::SYSTEMD_UNIT);
-    if invocation.is_some_and(|i| !i.is_empty()) && cgroup.is_some_and(|c| c.lines().any(|l| l.ends_with(&unit))) {
+    if invocation.is_some_and(|i| !i.is_empty())
+        && cgroup.is_some_and(|c| c.lines().any(|l| l.ends_with(&unit)))
+    {
         return Some("systemd");
     }
     if xpc_service == Some(paths::LAUNCHD_LABEL) {
@@ -226,7 +280,9 @@ fn supervisor(invocation: Option<&str>, cgroup: Option<&str>, xpc_service: Optio
 }
 
 fn jitter() -> u64 {
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
     u64::from(nanos ^ std::process::id().rotate_left(16))
 }
 
@@ -247,11 +303,18 @@ mod tests {
         let cg = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/parallaxd.service\n";
         assert_eq!(supervisor(Some("abc"), Some(cg), None), Some("systemd"));
         assert_eq!(supervisor(None, Some(cg), None), None);
-        let terminal = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/vte-spawn-1.scope\n";
+        let terminal =
+            "0::/user.slice/user-1000.slice/user@1000.service/app.slice/vte-spawn-1.scope\n";
         assert_eq!(supervisor(Some("abc"), Some(terminal), None), None);
-        assert_eq!(supervisor(None, None, Some("dev.parallax.parallaxd")), Some("launchd"));
+        assert_eq!(
+            supervisor(None, None, Some("dev.parallax.parallaxd")),
+            Some("launchd")
+        );
         assert_eq!(supervisor(None, None, Some("0")), None);
-        assert_eq!(supervisor(None, None, Some("application.com.apple.Terminal.1")), None);
+        assert_eq!(
+            supervisor(None, None, Some("application.com.apple.Terminal.1")),
+            None
+        );
     }
 
     #[test]
@@ -263,14 +326,6 @@ mod tests {
         assert_eq!(delay(3, 0), RETRY * 4);
         assert_eq!(delay(40, 0), EVERY);
         assert!(delay(1, 7) > RETRY);
-    }
-
-    #[test]
-    fn a_required_update_does_not_override_a_rollback_skip() {
-        assert!(should_skip(true, false));
-        assert!(should_skip(true, true));
-        assert!(!should_skip(false, false));
-        assert!(!should_skip(false, true));
     }
 }
 

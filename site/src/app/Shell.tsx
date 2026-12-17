@@ -1,6 +1,7 @@
 // The frame around every /app/ page: sidebar, sample-data banner, and the loading, signed-out and error states.
 import { useRef, type MouseEvent, type ReactNode } from "react";
 import Logo from "../components/Logo";
+import HatchDefs from "../components/HatchDefs";
 import { dashboardHref, here, isDemo, useLocation, useMe, type Load } from "./api";
 import { sidebarHref, sidebarSection, SIDEBAR } from "./dashboard-navigation";
 import { profileHref, settingsHref } from "./api";
@@ -50,7 +51,7 @@ export function Shell({ children, staffPage, profilePage, settingsPage, account 
     <div className="app-sidebar-inner">
       <a className="app-brand" href={dashboardHref(location)} onClick={follow}>
         <Logo className="h-5 w-8 shrink-0" />
-        <span>Parallax<small>YOUR WORK, IN FOCUS</small></span>
+        <span>Parallax</span>
       </a>
       <nav aria-label="Dashboard" className="app-sidebar-nav ui-scroll">
         <div className="app-nav-group">
@@ -83,8 +84,8 @@ export function Shell({ children, staffPage, profilePage, settingsPage, account 
     </div>
   );
   return (
-    <div className="app-ui app-shell min-h-screen bg-black text-ink">
-      {demo && <p className="app-demo-banner">Sample data. Nothing on this page was tracked.</p>}
+    <div className="app-ui app-shell min-h-screen bg-canvas text-ink">
+      <HatchDefs />
       <div className="app-shell-layout">
         <aside className="app-sidebar">{sidebar}</aside>
         <dialog ref={drawer} className="app-drawer" aria-label="Dashboard navigation">
@@ -92,12 +93,13 @@ export function Shell({ children, staffPage, profilePage, settingsPage, account 
           {sidebar}
         </dialog>
         <div className="app-main-column">
+          {demo && <p className="app-demo-banner">Sample data. Nothing on this page was tracked.</p>}
           <header className="app-shell-header">
             <div className="app-shell-header-inner">
               <button className="app-menu-button" type="button" aria-label="Open navigation" aria-haspopup="dialog" onClick={() => drawer.current?.showModal()}>
                 <span aria-hidden="true">☰</span>
               </button>
-              <div className="app-header-title"><span>Workspace</span><strong>{title}</strong></div>
+              <div className="app-header-title"><strong>{title}</strong></div>
               <a className="app-header-action" href="/docs/">Documentation <span aria-hidden="true">↗</span></a>
             </div>
           </header>

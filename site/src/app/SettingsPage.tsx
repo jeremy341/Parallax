@@ -1,7 +1,8 @@
-import { useEffect, useId, useState, type ComponentProps, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Gate, Shell } from "./Shell";
 import { isDemo, useLocation, useMe } from "./api";
 import { RepositoryLink } from "./project-management";
+import { withRequestTimeout } from "./request-timeout";
 import { SettingsForm, useSettingsData, type SettingsData, type SettingsProfile } from "./settings-api";
 import { Button, buttonClass } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
@@ -261,27 +262,41 @@ function TrackingSettings({ timezone, data, csrf, refresh }: Actions & { timezon
   const [result, setResult] = useState<TrackingComparison | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const request = useRef<AbortController | null>(null);
+
+  useEffect(() => () => {
+    request.current?.abort();
+    request.current = null;
+  }, []);
 
   async function compare(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending) return;
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
     setPending(true);
     setResult(null);
     setError("");
     try {
       const query = new URLSearchParams({ date, rule });
-      const response = await fetch(`/api/app/settings/tracking-comparison?${query}`, {
-        credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" },
-      });
-      const data = await response.json().catch(() => null);
-      if (!response.ok || !data) {
-        throw new Error(typeof data?.error === "string" ? data.error : "Couldn't compare right now. Try again.");
-      }
-      setResult(data as TrackingComparison);
+      const result = await withRequestTimeout(async (signal) => {
+        const response = await fetch(`/api/app/settings/tracking-comparison?${query}`, {
+          credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" }, signal,
+        });
+        const data = await response.json().catch(() => null);
+        if (!response.ok || !data) {
+          throw new Error(typeof data?.error === "string" ? data.error : "Couldn't compare right now. Try again.");
+        }
+        return data as TrackingComparison;
+      }, 12_000, "Couldn't compare right now. Try again.", controller.signal);
+      setResult(result);
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "Couldn't compare right now. Try again.");
+      if (!controller.signal.aborted) setError(problem instanceof Error ? problem.message : "Couldn't compare right now. Try again.");
     } finally {
-      setPending(false);
+      if (request.current === controller) {
+        request.current = null;
+        setPending(false);
+      }
     }
   }
 

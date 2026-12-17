@@ -1,7 +1,7 @@
 // Today cut into segments in which nothing changes, so one selection reads the same moment on every lane.
 import type { Period, TodaySpan } from "./types";
 
-export interface Segment {
+interface Segment {
   start_h: number;
   end_h: number;
   counted: TodaySpan | null;
@@ -32,18 +32,6 @@ export function segments(counted: TodaySpan[], you?: Period[], agent?: Period[])
     else out.push(next);
   }
   return out;
-}
-
-/** The whole hours to show: from the hour before the first activity to the hour after the last. */
-export function window_h(list: Segment[]): [number, number] {
-  if (!list.length) return [0, 24];
-  return [Math.floor(list[0].start_h), Math.min(24, Math.ceil(list[list.length - 1].end_h))];
-}
-
-/** 8.1 -> "08:06" */
-export function clock(hours: number): string {
-  const minutes = Math.min(1440, Math.max(0, Math.round(hours * 60)));
-  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 }
 
 export const lengthSeconds = (list: Period[]) => Math.round(list.reduce((sum, p) => sum + (p.end_h - p.start_h) * 3600, 0));

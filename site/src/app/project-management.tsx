@@ -162,7 +162,7 @@ export function RepositoryEditor({ name, value, suggested, csrf, onChanged }: {
   if (!editing) return <Button size="sm" variant="ghost" onClick={() => {
     setInput(value && !suggested ? value : ""); setError(""); setEditing(true);
   }}>{value && !suggested ? "Edit repository link" : "Set repository link"}</Button>;
-  return <form className="grid w-full max-w-[560px] gap-2 rounded-(--r-card) bg-coal p-3" onSubmit={event => {
+  return <form className="grid w-full max-w-[560px] gap-2 rounded-(--r-card) bg-card p-3" onSubmit={event => {
     event.preventDefault(); void save(input.trim());
   }}>
     <label className="ui-label grid gap-1.5">

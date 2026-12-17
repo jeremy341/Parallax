@@ -1,6 +1,6 @@
 .overview-timeline {
   --mark-width: min(49%, 246px);
-  --ruler: #5a5a63;
+  --ruler: var(--line-2);
   position: relative;
   isolation: isolate;
   display: grid;
@@ -34,7 +34,7 @@
   font-size: .875rem;
 }
 
-.overview-timeline .morph-explore > span > span { color: var(--cyan); }
+.overview-timeline .morph-explore > span > span { color: var(--accent-text); }
 .overview-timeline .morph-explore:hover,
 .overview-timeline button:hover { color: var(--ink); }
 .overview-timeline .morph-explore:focus-visible { opacity: 1; }
@@ -53,9 +53,10 @@
   pointer-events: none;
 }
 
-.overview-timeline [data-kind="human"] { --track-color: var(--magenta); }
+.overview-timeline [data-kind="human"] { --track-color: var(--you); }
 .overview-timeline [data-kind="assisted"] { --track-color: var(--counted); }
-.overview-timeline [data-kind="agent"] { --track-color: var(--cyan); }
+.overview-timeline [data-kind="agent"] { --track-color: var(--agent); }
+.overview-timeline .morph-row[data-kind="agent"] .morph-segment { background: var(--hatch-fill); }
 
 .overview-timeline [data-block] {
   position: absolute;
@@ -77,24 +78,26 @@
 }
 
 .overview-timeline [data-block="rail"] {
-  --track-color: color-mix(in oklab, #676769, var(--ruler) var(--chart-reveal, 0%));
+  --track-color: color-mix(in oklab, var(--neutral), var(--ruler) var(--chart-reveal, 0%));
   top: calc(19 / 32 * 100%);
   left: calc(40 / 52 * 100%);
   width: calc(12 / 52 * 100%);
 }
 
-.overview-timeline [data-block][data-active] {
-  background: color-mix(in oklab, var(--track-color), var(--ink) calc(var(--chart-reveal, 0%) * .2));
-}
+/* Closed, the four blocks are the logo, so the top one starts orange and turns grey as the chart opens. */
+.overview-timeline [data-block="agent"] { --track-color: color-mix(in oklab, var(--accent), var(--agent) var(--chart-reveal, 0%)); }
 
 .overview-timeline .morph-chart {
-  --label-width: 136px;
-  --row-height: 37px;
+  --label-height: 24px;
+  --track-height: 30px;
+  --lane-gap: 8px;
+  /* Three lanes, each a label over its track. */
+  --lanes-height: calc(3 * (var(--label-height) + var(--track-height)) + 2 * var(--lane-gap));
   width: 100%;
   padding-inline: clamp(13px, 3cqw, 24px);
   border: 1px solid var(--line);
-  border-radius: var(--card-radius, 18px);
-  background: var(--black);
+  border-radius: var(--card-radius, 16px);
+  background: var(--card);
   clip-path: var(--chart-clip);
   opacity: var(--chart-ui, 0);
   visibility: hidden;
@@ -150,81 +153,66 @@
   margin-top: 9px;
 }
 
-.overview-timeline :is(.morph-row, .morph-axis) {
-  display: grid;
-  grid-template-columns: var(--label-width) minmax(0, 1fr);
-  align-items: center;
-}
+.overview-timeline .morph-row + .morph-row { margin-top: var(--lane-gap); }
 
 .overview-timeline .morph-label {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
+  height: var(--label-height);
   font-size: .75rem;
-  font-weight: 700;
+  font-weight: 600;
 }
 
-.overview-timeline :is(.morph-label, .morph-reading) i {
+.overview-timeline .morph-label span { color: var(--dim); font-size: .6875rem; font-weight: 400; }
+
+.overview-timeline .morph-reading i {
   display: inline-block;
   flex: none;
-  width: 7px;
-  height: 7px;
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
   background: var(--track-color);
 }
 
-.overview-timeline [data-kind="assisted"] i { rotate: 45deg; }
-.overview-timeline [data-kind="agent"] i { border-radius: 50%; }
+.overview-timeline .morph-reading [data-kind="agent"] i { background: var(--hatch-fill); }
 
 .overview-timeline .morph-track {
   position: relative;
-  height: var(--row-height);
-  border-bottom: 1px solid var(--line-2);
+  height: var(--track-height);
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--card-2);
 }
 
-.overview-timeline .morph-row:first-child .morph-track { border-top: 1px solid var(--line-2); }
-
+/* No z-index: the selected-time line has to paint over the segments. */
 .overview-timeline .morph-segment {
   position: absolute;
-  z-index: 1;
-  top: 50%;
-  height: 21px;
-  translate: 0 -50%;
+  inset-block: 0;
+  border-radius: 5px;
   background: var(--track-color);
-}
-
-.overview-timeline [data-kind="assisted"] .morph-segment {
-  clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
-}
-
-.overview-timeline .morph-segment[data-active] {
-  background: color-mix(in oklab, var(--track-color), var(--ink) 20%);
 }
 
 .overview-timeline [data-target] { visibility: hidden; }
 
-.overview-timeline .morph-grid {
-  position: absolute;
-  inset: 0 0 auto var(--label-width);
-  display: flex;
-  justify-content: space-between;
-  height: calc(3 * var(--row-height));
-  pointer-events: none;
-}
+/* Once open, the real segments take over from the stretched blocks, which would distort the hatching. */
+.overview-timeline[data-ready] .morph-segment[data-target] { visibility: visible; }
+.overview-timeline[data-ready] :is([data-block="human"], [data-block="agent"]) { visibility: hidden; }
 
-.overview-timeline .morph-grid i { border-left: 1px solid var(--line-2); }
-
-.overview-timeline .morph-axis { height: 62px; }
+.overview-timeline .morph-axis { height: 52px; }
+.overview-timeline .morph-axis label { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
 .overview-timeline .morph-ruler { position: relative; height: 100%; }
 
 .overview-timeline .morph-baseline {
   position: absolute;
-  inset: 19px 0 auto;
+  inset: 14px 0 auto;
   height: 1px;
 }
 
 .overview-timeline .morph-ruler span:not(.morph-baseline) {
   position: absolute;
-  top: 37px;
+  top: 24px;
   translate: -50% 0;
 }
 
@@ -234,8 +222,8 @@
 .overview-timeline .morph-scrub {
   position: absolute;
   z-index: 2;
-  inset: 0 0 auto var(--label-width);
-  height: calc(3 * var(--row-height) + 20px);
+  inset: 0 0 auto;
+  height: calc(var(--lanes-height) + 14px);
 }
 
 .overview-timeline .morph-scrub input {
@@ -256,8 +244,8 @@
   pointer-events: none;
 }
 
-.overview-timeline .morph-guide { inset-block: 0; width: 1px; }
-.overview-timeline .morph-handle { bottom: -4px; width: 7px; height: 12px; background: var(--ink); }
+.overview-timeline .morph-guide { inset-block: var(--label-height) 0; width: 1.5px; }
+.overview-timeline .morph-handle { bottom: -5px; width: 10px; height: 10px; border-radius: 50%; background: var(--ink); }
 
 .overview-timeline .morph-reading {
   display: flex;
@@ -269,8 +257,9 @@
 }
 
 .overview-timeline .morph-reading time {
-  padding: 4px 7px;
-  color: var(--black);
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--canvas);
   background: var(--ink);
 }
 
@@ -287,29 +276,9 @@
 .overview-timeline .morph-reading strong { color: var(--ink); }
 
 @container (max-width: 500px) {
-  .overview-timeline .morph-chart { --label-width: 0px; --row-height: 43px; }
+  .overview-timeline .morph-heading { padding-block: 8px; }
   .overview-timeline .morph-heading > div { display: grid; justify-items: end; }
   .overview-timeline .morph-heading p { font-size: .625rem; }
-  .overview-timeline .morph-row { display: block; padding-top: 2px; }
-  .overview-timeline .morph-label {
-    position: relative;
-    z-index: 3;
-    width: max-content;
-    min-height: 19px;
-    padding-inline-end: 7px;
-    background: var(--black);
-    pointer-events: none;
-  }
-  .overview-timeline .morph-track { height: 22px; }
-  .overview-timeline .morph-row:first-child .morph-track { border-top: 0; }
-  .overview-timeline .morph-segment { height: 12px; }
-  .overview-timeline .morph-grid { display: none; }
-  .overview-timeline .morph-axis { height: 48px; }
-  .overview-timeline .morph-axis label { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
-  .overview-timeline .morph-ruler { grid-column: 2; }
-  .overview-timeline .morph-baseline { top: 12px; }
-  .overview-timeline .morph-ruler span:not(.morph-baseline) { top: 26px; }
-  .overview-timeline .morph-scrub { height: calc(3 * var(--row-height) + 13px); }
   .overview-timeline .morph-reading ul { display: grid; }
 }
 
@@ -326,7 +295,7 @@
   translate: -50% 0;
   padding: 2px 5px;
   border: 1px solid var(--line-2);
-  background: var(--black);
+  background: var(--canvas);
   color: var(--ink);
   font: .625rem / 1.4 var(--mono);
 }

@@ -1,6 +1,6 @@
 # Run Parallax on Nest
 
-Parallax uses `https://parallax.dino.icu` as its public origin. The Nest reverse proxy forwards that domain to port `18787` on the container. Port 8787 serves another application on this container.
+Parallax uses `https://parallax.dino.icu` as its public origin. The Nest reverse proxy forwards that domain to port `18787` on the container. The server's built-in default is `127.0.0.1:8787`; this deployment binds Parallax to `18787`.
 
 ## Proxy address and rate limits
 
@@ -27,9 +27,9 @@ Set these GitHub Actions settings before publishing a release:
 | Variable `PARALLAX_RELEASE_PUBKEY` | The public Ed25519 release verification key |
 | Secret `PARALLAX_SIGNING_KEY` | The matching private release signing seed |
 
-Run the **release** workflow as a dry run first. To publish, dispatch it with publishing enabled at the tag that matches the tracker version. The updater uses the public key compiled into the official binaries. Build the server with the same public key in `PARALLAX_RELEASE_PUBKEY` so its install page can recognize the signed manifest.
+Run the **release** workflow as a dry run first. To publish, dispatch it with publishing enabled at the tag that matches the tracker version. The updater uses the public key compiled into the official binaries. The `nest-build.yml` workflow currently requires `PARALLAX_RELEASE_PUBKEY` for every server artifact so the install page can recognize the signed manifest.
 
-Verify the release archive with `parallax-release verify --dist <extracted-release> --pubkey <public-key> --version <version>`. Then place its contents in `/srv/parallax/downloads/<version>/` and set `/srv/parallax/downloads/LATEST` to that version. The [install guide](https://parallax.dino.icu/docs/install/) shows current signed-release availability and the one-line commands.
+For manual promotion, verify the release archive with `parallax-release verify --dist <extracted-release> --pubkey <public-key> --version <version>`. Then place its contents in `/srv/parallax/downloads/<version>/` and write that version to the regular file `/srv/parallax/downloads/LATEST`. If the automatic release timer is enabled, it performs this promotion after verifying the published bundle. The [install guide](https://parallax.dino.icu/docs/install/) shows current signed-release availability and the one-line commands.
 
 
 ## Automatic deploy from GitHub `main`
@@ -43,8 +43,9 @@ It does not deploy from pull requests or publish desktop installers.
 Before enabling the timer, merge the intended production source (including
 `tracker/`, `site/`, and this workflow), get the initial service running
 with real OAuth credentials, and verify its health. Set the GitHub repository
-variable `PARALLAX_RELEASE_PUBKEY` to the desktop release verification key
-if serving signed installers. Do not put OAuth credentials in GitHub.
+variable `PARALLAX_RELEASE_PUBKEY` to the desktop release verification key;
+the current `nest-build.yml` workflow requires it for every server artifact.
+Do not put OAuth credentials in GitHub.
 
 Create a fine-grained GitHub access token limited to this repository with
 **Actions: read** and **Contents: read** only. Store it only on Nest in
@@ -75,18 +76,21 @@ The helper looks only at the current `main` SHA and its successful
 the binary and bundled site together. It leaves OAuth, downloads, and the
 unrelated port 8787 untouched. On a failed local health check it restores the
 previous launcher and stops retrying that same artifact. A new workflow run
-produces a new artifact. Binary rollback does not reverse database schema
-migrations: maintain a backup and verify migration compatibility before rollout.
+produces a new artifact. After a successful health check, it keeps the active
+and previous deployment directories and removes older SHA directories. Binary
+rollback does not reverse database schema migrations: maintain a backup and
+verify migration compatibility before rollout.
 Disable future deploys with `systemctl disable --now parallax-deploy.timer`.
 
 ## Automatic delivery of signed desktop releases
 
 The optional `parallax-release.timer` pulls the latest stable release from GitHub,
 separately from the server/dashboard deployment. After attaching the signed desktop
-bundle to a stable version tag, no manual copying of release files is needed.
-The timer verifies the pinned Ed25519 public key, all signed files and the public
-Windows downloads before changing `LATEST`. It retains the previous bundle and
-restores its pointer if the public install-status check fails. It never downgrades.
+bundle to a stable version tag, no manual copying is needed while the timer is enabled.
+The helper verifies the pinned Ed25519 public key and every signed file before it
+updates `LATEST`. It then checks `/api/install-status` for Windows, Linux and macOS;
+if any platform is not available, it restores the previous pointer. It retains the
+previous bundle and never downgrades.
 
 To enable it, place the same **public** verification key used by the official
 updater in `/etc/parallax/release.pub` (root-owned, mode 0644). Install

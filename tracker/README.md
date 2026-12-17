@@ -17,25 +17,25 @@ Local mode records foreground and input activity and uses the local log for repo
 
 ## Run with integrations
 
-Start `parallaxd` without `--local` to use the agent log readers and configured editor and browser integrations. The default rule is V9. Run `parallax report --rule v8` to compare a day against the older rule.
+Start `parallaxd` without `--local` to use the agent log readers and configured editor and browser integrations. The default rule is V10. Run `parallax report --rule v8` or `--rule v9` to compare a day against an older rule.
 
 With an account connected to a Parallax server, token stats can be enabled in account settings. Supported readers collect token counts and model names. Public token stats are a separate setting. The server's dashboard and project pages display the collected totals.
 
 ## Works with
 
-Claude Code, Codex, Cursor, GitHub Copilot, Antigravity, Gemini CLI, Cline, Roo Code, Kilo, opencode, Qwen Code, Pi and Hermes Agent, plus any editor or terminal. An optional browser extension counts the time you spend testing your app on localhost.
+The tracker classifies common coding agents, editors and terminals. Its history readers include Claude Code, Codex, T3 Code, OpenCode, Antigravity, GitHub Copilot and Copilot CLI, Cursor, Cline, Roo Code, Kilo, Gemini CLI, Qwen Code, Pi and OMP, Hermes Agent, Junie, Warp, Command Code and Amp. Detection and project attribution depend on platform metadata and the history available from each tool. An optional browser extension can classify localhost tabs as testing; that category alone adds no time.
 
 With the optional editor integration configured, WakaTime editor plugins can send heartbeats to Parallax for relay. See the [install documentation](../site/src/content/docs/docs/install.md) for the changes that setup makes.
 
 ## Self-host for testing
 
-The Docker Compose configuration runs PostgreSQL and the Parallax server on loopback. Copy `deploy/.env.example` to `deploy/.env`, choose a URL-safe database password, then run from this directory:
+The Docker Compose configuration keeps PostgreSQL on its private network and publishes the Parallax server only on host loopback. Copy `deploy/.env.example` to `deploy/.env`, choose a URL-safe database password, and set the HCA credentials for an app registered with the matching `PUBLIC_URL/auth/callback`, then run from this directory:
 
 ```sh
 docker compose --env-file deploy/.env -f deploy/compose.yml up --build
 ```
 
-The example uses mock sign-in only on localhost. Connect a test tracker with `parallax login --server http://127.0.0.1:8787`. Use Hack Club Auth and a matching `PUBLIC_URL` for a public server. Set `PARALLAX_DOWNLOADS_DIR` to the directory containing Parallax's signed release artifacts if you want the server to host downloads.
+The Compose example uses Hack Club Auth. The mock provider accepts requests only from the server's own loopback interface, which Docker bridge networking does not provide to the browser. For mock sign-in, run the server natively with `BIND=127.0.0.1:8787`. Connect a tracker to the Compose server with `parallax login --server http://127.0.0.1:8787`. Set `PARALLAX_DOWNLOADS_DIR` to the directory containing Parallax's signed release artifacts if you want the server to host downloads.
 
 ## Nest deployment
 
@@ -43,7 +43,7 @@ The [Nest setup](deploy/nest/README.md) connects the public domain, Hack Club Au
 
 ## Privacy
 
-When account sync is configured and enabled, Parallax sends times, counts, project names and which files in a project you worked on. The tracker does not take screenshots.
+When account sync is configured and enabled, Parallax sends times, counts, project names and file paths associated with your work. The tracker does not take screenshots.
 
 - `parallax exclude <folder>` keeps a folder out completely.
 - `parallax pause [30m|1h|2h|tomorrow]` pauses tracking, `parallax resume` starts it again.

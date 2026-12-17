@@ -131,7 +131,7 @@ async fn privately_set_a_repository_and_remove_it_without_exposing_it() {
     let rows = owner.get("/api/app/projects").await.json();
     assert_eq!(row(&rows, "ada/repo")["repo_url"], repo);
     assert_eq!(owner.get(detail).await.json()["repo_url"], repo);
-    let public = anon.get("/@ada/p/ada/repo").await;
+    let public = anon.get("/api/app/profile/project?username=ada&name=ada%2Frepo").await;
     assert_eq!(public.status, StatusCode::OK);
     assert!(!public.body.contains(repo));
 

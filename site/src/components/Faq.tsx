@@ -5,13 +5,13 @@ const items = [
   ["Is it free?", "Yes. It is licensed AGPL-3.0."],
   ["Does it use AI to judge my work?", "No. There is no model in the tracker. It records events and applies a written rule."],
   ["Does it know I was really working?", "No. It can show that input happened, that agents ran and that files changed. It cannot tell whether the time was well spent."],
-  ["Can an agent running alone add time?", "No. In the current rule an agent turn never adds time. Time comes from your input and the window in front of you, plus short gaps joined between them. A mouse nudge counts as input, though, so it does not prove you were paying attention."],
+  ["Can an agent running alone add time?", "No. V10 does not credit agent runtime by itself. It counts observed input in an eligible project window; short gaps need continuous input coverage, and reading estimates need separate evidence. A mouse movement is input, but it does not prove attention."],
   ["Is Parallax an official Hack Club product?", "No. Parallax is an independent project."],
 ];
 
 export default function Faq() {
   return (
-    <section id="faq" className={`${band} !pt-0 bg-black`}>
+    <section id="faq" className={`${band} !pt-0 bg-canvas`}>
       <div className={`${wrap} grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-12 border-t border-line !pt-[clamp(64px,8vw,112px)] max-[861px]:grid-cols-1`}>
         <div>
           <h2 className={h2}>Questions</h2>

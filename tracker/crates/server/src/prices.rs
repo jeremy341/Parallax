@@ -90,7 +90,12 @@ fn jumped(old: f64, new: f64) -> bool {
 }
 
 fn moved_too_far(old: &Price, new: &Price) -> bool {
-    let opt = |a: Option<f64>, b: Option<f64>| matches!((a, b), (Some(a), Some(b)) if jumped(a, b));
+    // A cache price that disappears is as suspect as one that jumps; a new cache price on a known model is fine.
+    let opt = |a: Option<f64>, b: Option<f64>| match (a, b) {
+        (Some(a), Some(b)) => jumped(a, b),
+        (Some(_), None) => true,
+        _ => false,
+    };
     jumped(old.input, new.input)
         || jumped(old.output, new.output)
         || opt(old.cache_read, new.cache_read)
@@ -294,6 +299,16 @@ mod tests {
         assert_eq!(write, vec![("b".to_string(), p(4.0, 2.0)), ("d".to_string(), p(9.0, 9.0))]);
         assert_eq!(kept, vec!["c"]);
         assert!(jumped(0.0, 1.0) && jumped(1.0, 0.0) && !jumped(0.0, 0.0));
+    }
+
+    #[test]
+    fn a_cache_price_that_disappears_is_held_back_but_a_new_one_is_accepted() {
+        let cached = |read: Option<f64>| Price { cache_read: read, ..p(1.0, 2.0) };
+        let old = HashMap::from([("with".to_string(), cached(Some(0.1))), ("without".to_string(), cached(None))]);
+        let new = HashMap::from([("with".to_string(), cached(None)), ("without".to_string(), cached(Some(0.1)))]);
+        let (write, kept) = merge(&old, new);
+        assert_eq!(kept, vec!["with"]);
+        assert_eq!(write, vec![("without".to_string(), cached(Some(0.1)))]);
     }
 
     #[test]

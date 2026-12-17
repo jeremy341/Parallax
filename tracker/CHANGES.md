@@ -26,9 +26,9 @@ These still point at Hack Club services. Changing them changes behaviour, so eac
 ## Not changed (format compatibility)
 - The event log format and hash chain. By reading the hashing code, no hash input contains the name. Not yet verified by running an existing Kairos log file through the renamed build.
 
-## Not verified
-- Whether the renamed build runs end to end on Windows. See `build-rebrand.log` in the parent folder for the compile result.
-- Whether the placeholder domains and server defaults break any deploy path (deploy files were renamed, not rewritten).
+## Not verified at the initial rebrand
+- Full end-to-end runtime behavior on Windows was not verified during the initial rebrand. The current release workflow builds Windows x64 binaries, but a build does not prove runtime behavior. The original parent-folder `build-rebrand.log` is not tracked here.
+- At that checkpoint, the placeholder domains and server defaults had not been checked against a deploy path. The current deployment files are maintained under `tracker/deploy/`; this historical note does not describe their current status.
 
 ## Test edits forced by the rename
 - `crates/core/src/update.rs` `cleanup_removes_leftovers_only`: expected list re-sorted (`other.old` now sorts first).
@@ -42,10 +42,10 @@ These still point at Hack Club services. Changing them changes behaviour, so eac
 - Kairos's own credit path is unchanged. The struggle module reads events and does not call `credit_v8`.
 - Tests: 7 in `struggle::tests`, covering mask decoding, invariants, E2 exclusion totals, P3 lower bound, determinism, and the subtract/intersect helpers.
 
-## Server: removed, then restored
-- The server crate was removed in commit c54b1b7 and restored from the commit before it on 2026-11-26. It compiles with its tests; neither the tests nor the server have been run (no database yet).
-- Added: `src/api/app.rs` (session JSON for the React pages: `/api/app/me`, `/dashboard`, `/project`) and `tests/app_api.rs`. `total_since` in `web/pages.rs` is now `pub(crate)`.
-- Not restored: the Dockerfile, `deploy/`, and the CI Postgres step. `cargo test --workspace` now includes server tests, which need `PARALLAX_TEST_DATABASE_URL`.
+## Server: removed, then restored (2026-11-26 checkpoint)
+- The server crate was removed in commit c54b1b7 and restored from the commit before it on 2026-11-26. At that restoration checkpoint, it compiled, but its tests and a live server had not been exercised because no test database was available.
+- Added: `crates/server/src/api/app.rs` (session JSON for the site pages: `/api/app/me`, `/api/app/dashboard`, `/api/app/project`) and `crates/server/tests/app_api.rs`. `total_since` in `crates/server/src/web/pages.rs` is now `pub(crate)`.
+- The Dockerfile, `deploy/`, and CI Postgres step had not yet been restored at that checkpoint. The current repository includes `tracker/Dockerfile`, `tracker/deploy/`, and `.github/workflows/tracking-pr.yml`; that workflow starts PostgreSQL 16 and runs `cargo test --locked --workspace` with `PARALLAX_TEST_DATABASE_URL` set.
 
 ## Kairos v0.1.27 feature sync
 

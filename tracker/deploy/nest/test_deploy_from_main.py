@@ -4,6 +4,7 @@ import stat
 import tempfile
 import unittest
 import zipfile
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import patch
 
@@ -28,6 +29,24 @@ def bundle(extra=(), head=HEAD):
 
 
 class BundleTest(unittest.TestCase):
+    def test_prunes_old_versions_but_keeps_active_and_previous(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            versions = Path(tmp)
+            current, previous, old = HEAD, "b" * 40, "c" * 40
+            for version in (current, previous, old):
+                (versions / version).mkdir()
+                (versions / version / "parallax-server").write_bytes(version.encode())
+            failed = versions / ".failed-old-1"
+            failed.touch()
+
+            with patch.object(deploy, "VERSIONS", versions):
+                deploy.prune_versions(current, previous)
+
+            self.assertTrue((versions / current).is_dir())
+            self.assertTrue((versions / previous).is_dir())
+            self.assertFalse((versions / old).exists())
+            self.assertTrue(failed.is_file())
+
     def test_valid_archive(self):
         with tempfile.TemporaryDirectory() as tmp:
             deploy.unpack(bundle(), Path(tmp), HEAD)
@@ -83,7 +102,14 @@ class BundleTest(unittest.TestCase):
             candidate = path / "candidate"
             candidate.mkdir()
             (candidate / "parallax-server").write_bytes(b"new")
-            with patch.object(deploy, "LAUNCHER", launcher):
+            symlink = nullcontext()
+            if deploy.os.name == "nt":
+                # The production helper runs on Linux; Windows runners may not have symlink privilege.
+                def copy_target(path, target, target_is_directory=False):
+                    path.write_bytes(Path(target).read_bytes())
+
+                symlink = patch.object(Path, "symlink_to", new=copy_target)
+            with patch.object(deploy, "LAUNCHER", launcher), symlink:
                 with patch.object(deploy, "service", return_value=True):
                     with patch.object(deploy, "healthy", side_effect=[False, True]):
                         with self.assertRaisesRegex(deploy.DeployError, "previous launcher restored"):
@@ -114,7 +140,7 @@ class WorkflowSecurityTest(unittest.TestCase):
         return re.findall(r"^\s*(?:-\s+)?uses:\s*([^\s#]+)", text, re.MULTILINE)
 
     def workflow_paths(self):
-        for directory in (".github/workflows", "tracker/.github/workflows"):
+        for directory in (".github/workflows",):
             paths = sorted((self.root / directory).glob("*.y*ml"))
             self.assertTrue(paths, directory)
             yield from paths

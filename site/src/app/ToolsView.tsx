@@ -6,21 +6,19 @@ import { PieChart } from "@/components/charts/pie-chart";
 import { PieSlice } from "@/components/charts/pie-slice";
 import type { ViewProps } from "./AnalyticsFrame";
 import { brandColour, type BrandKind } from "./brand";
-import { colourMap, MAX_SLICES, OTHER_COLOUR, totalsBy, type Total } from "./analytics";
-import { CLASSES, COLOURS, duration, osName } from "./format";
+import { OTHER_ID, shareSlices, totalsBy, type Total } from "./analytics";
+import { CLASSES, COLOURS, countedClassDisplay, duration, osName } from "./format";
 import { BarList } from "./parts";
-import type { ClassId } from "./types";
 import { EmptyState } from "./ui/EmptyState";
 import { StatTile } from "./ui/StatTile";
 import { Widget } from "./ui/Widget";
 
-const TOP = 5; // with more than six names, the largest five get a slice of their own and the rest are "Other"
 const SIZE = 220; // px, fixed so the chart fits a 360px screen
 const HOLE = 70; // px, inner radius of the donut
 
 const unnamed = (name: string) => (name === "" ? "Not reported" : name);
 const systemName = (os: string) => (os === "" ? "Not reported" : osName(os));
-const kindName = (id: string) => CLASSES[id as ClassId]?.label ?? id;
+const kindName = (id: string) => countedClassDisplay(id).label;
 
 function percentText(p: number): string {
   if (p <= 0) return "0%";
@@ -35,16 +33,13 @@ interface Slice {
   color: string;
 }
 
-/** Counted slices only: the largest five, then "Other". Zero-counted names are left out. */
+/** Counted slices only, with familiar colours where the kind of name has them. */
 function slicesOf(totals: Total[], label: (name: string) => string, order: string[], brand?: BrandKind): { slices: Slice[]; total: number } {
-  const counted = totals.filter((t) => t.counted_s > 0);
-  const total = counted.reduce((sum, t) => sum + t.counted_s, 0);
-  const own = counted.length > MAX_SLICES ? TOP : counted.length;
-  const colours = colourMap(counted.slice(0, own).map((t) => t.name), order);
-  const shown = counted.slice(0, own).map((t) => ({ label: label(t.name), seconds: t.counted_s, color: (brand && brandColour(brand, t.name)) || colours.get(t.name)! }));
-  const rest = counted.slice(own).reduce((sum, t) => sum + t.counted_s, 0);
-  if (rest > 0) shown.push({ label: "Other", seconds: rest, color: OTHER_COLOUR });
-  const slices = shown.map((s) => ({ ...s, percent: (s.seconds / total) * 100 }));
+  const shares = shareSlices(totals, order);
+  const total = shares.reduce((sum, s) => sum + s.seconds, 0);
+  const slices = shares.map((s) => s.name === OTHER_ID
+    ? { label: "Other", seconds: s.seconds, percent: (s.seconds / total) * 100, color: s.colour }
+    : { label: label(s.name), seconds: s.seconds, percent: (s.seconds / total) * 100, color: (brand && brandColour(brand, s.name)) || s.colour });
   return { slices, total };
 }
 
@@ -136,16 +131,16 @@ export default function ToolsView({ data, entries, filters }: ViewProps) {
         </div>
         <div className="grid min-w-0 gap-3 lg:grid-cols-2">
           <Widget title="Languages" meta="Last 30 days, across all projects. Use the language filter to narrow this list.">
-          <BarList
-            rows={selectedLanguages.map((l) => ({ key: l.name, label: unnamed(l.name), seconds: l.seconds, color: brandColour("language", l.name) }))}
-            empty={filters.language?.length ? "No language in this selection has time in the last 30 days." : "No editor plugin reported a language in the last 30 days."}
-          />
+            <BarList
+              rows={selectedLanguages.map((l) => ({ key: l.name, label: unnamed(l.name), seconds: l.seconds, color: brandColour("language", l.name) }))}
+              empty={filters.language?.length ? "No language in this selection has time in the last 30 days." : "No editor plugin reported a language in the last 30 days."}
+            />
           </Widget>
           <Widget title="Kinds of counted time" meta="Last 30 days, across all projects.">
-          <BarList
-            rows={data.classes.map((item) => ({ key: item.id, label: CLASSES[item.id]?.label ?? item.id, seconds: item.seconds, color: CLASSES[item.id]?.color ?? COLOURS.counted }))}
-            empty="No counted time by work type in the last 30 days."
-          />
+            <BarList
+              rows={data.classes.map((item) => ({ key: item.id, label: kindName(item.id), seconds: item.seconds, color: COLOURS.counted }))}
+              empty="No counted time by work type in the last 30 days."
+            />
           </Widget>
           <Widget title="Editors">
             <EmptyState title="Editor totals need more detail" text="This view will show counted time by editor when the activity timeline includes editor names." />

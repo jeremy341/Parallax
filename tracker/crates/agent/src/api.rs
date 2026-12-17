@@ -36,8 +36,6 @@ const WORKERS: usize = 4;
 const RETRY: Duration = Duration::from_secs(60);
 const MAX_PAUSE_MINUTES: u32 = 24 * 60;
 const MAX_IN_FLIGHT: usize = 32;
-const READ_TIMEOUT: Duration = Duration::from_secs(5);
-const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 const SECRET_HEADER: &str = "X-Parallax-Secret";
 const SECRET_FILE: &str = "local-api.secret";
 /// Extension origin IDs we accept. Chrome Web Store ID is pending publish; keep this list as the single source.
@@ -47,7 +45,11 @@ const ALLOWED_EXTENSION_IDS: &[&str] = &[
 ];
 #[cfg(test)]
 const TEST_EXTENSION_IDS: &[&str] = &["abcdefghijklmnopabcdefghijklmnop"];
-const EXTENSION_SCHEMES: &[&str] = &["chrome-extension://", "moz-extension://", "safari-web-extension://"];
+const EXTENSION_SCHEMES: &[&str] = &[
+    "chrome-extension://",
+    "moz-extension://",
+    "safari-web-extension://",
+];
 
 type PortProject = Box<dyn Fn(u16) -> Option<String> + Send + Sync>;
 type EditorKey = Box<dyn Fn() -> Option<String> + Send + Sync>;
@@ -156,7 +158,10 @@ impl Ctx {
     }
 
     fn extension_seen_secs_ago(&self) -> Option<u64> {
-        self.extension_seen.lock().ok()?.map(|at| at.elapsed().as_secs())
+        self.extension_seen
+            .lock()
+            .ok()?
+            .map(|at| at.elapsed().as_secs())
     }
 
     fn secret_ok(&self, req: &Req) -> bool {
@@ -178,9 +183,13 @@ fn load_or_create_secret(dir: &Path) -> String {
             }
         }
     }
-    let secret = parallax_core::wakatime::new_key().unwrap_or_else(|_| format!("px-{}", std::process::id()));
+    let secret =
+        parallax_core::wakatime::new_key().unwrap_or_else(|_| format!("px-{}", std::process::id()));
     if let Err(e) = write_secret_file(&path, &secret) {
-        diag!("parallaxd: could not persist local API secret to {}: {e}", path.display());
+        diag!(
+            "parallaxd: could not persist local API secret to {}: {e}",
+            path.display()
+        );
     }
     secret
 }
@@ -219,7 +228,9 @@ pub fn spawn(ctx: Ctx, port: u16) {
 fn probe_other_parallaxd(addr: (&str, u16), secret: &str) -> bool {
     use std::io::{Read as _, Write as _};
     use std::net::TcpStream;
-    let Ok(mut s) = TcpStream::connect(addr) else { return false };
+    let Ok(mut s) = TcpStream::connect(addr) else {
+        return false;
+    };
     let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
     let _ = s.set_write_timeout(Some(Duration::from_secs(2)));
     let req = format!(
@@ -232,7 +243,10 @@ fn probe_other_parallaxd(addr: (&str, u16), secret: &str) -> bool {
     let mut out = Vec::new();
     let _ = s.take(8192).read_to_end(&mut out);
     let text = String::from_utf8_lossy(&out);
-    let status = text.lines().next().and_then(|l| l.split_whitespace().nth(1));
+    let status = text
+        .lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1));
     status == Some("200")
 }
 
@@ -290,13 +304,15 @@ fn header(request: &Request, name: &str) -> Option<String> {
 
 enum ReadBodyError {
     TooLarge,
-    Timeout,
     Read,
 }
 
-fn read_body_with_timeout<R: Read>(mut reader: R, limit: usize, _timeout: Duration, out: &mut Vec<u8>) -> Result<(), ReadBodyError> {
+fn read_body<R: Read>(reader: R, limit: usize, out: &mut Vec<u8>) -> Result<(), ReadBodyError> {
     let mut buf = Vec::new();
-    reader.take(limit as u64 + 1).read_to_end(&mut buf).map_err(|_| ReadBodyError::Read)?;
+    reader
+        .take(limit as u64 + 1)
+        .read_to_end(&mut buf)
+        .map_err(|_| ReadBodyError::Read)?;
     if buf.len() > limit {
         return Err(ReadBodyError::TooLarge);
     }
@@ -311,8 +327,10 @@ fn handle_request(ctx: &Ctx, mut request: Request) {
         let _ = request.respond(Resp::error(503, "too many requests").into_response());
         return;
     }
-    let resp = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| handle_request_inner(ctx, &mut request)))
-        .unwrap_or_else(|_| Resp::error(500, "internal error"));
+    let resp = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        handle_request_inner(ctx, &mut request)
+    }))
+    .unwrap_or_else(|_| Resp::error(500, "internal error"));
     ctx.in_flight.fetch_sub(1, Ordering::SeqCst);
     let _ = request.respond(resp.into_response());
 }
@@ -326,9 +344,18 @@ fn handle_request_inner(ctx: &Ctx, request: &mut Request) -> Resp {
     };
     let url = request.url().to_string();
     let (host, origin) = (header(request, "Host"), header(request, "Origin"));
-    let (client, content_type) = (header(request, "X-Parallax-Client"), header(request, "Content-Type"));
-    let (authorization, user_agent) = (header(request, "Authorization"), header(request, "User-Agent"));
-    let (machine_name, timezone) = (header(request, "X-Machine-Name"), header(request, "Timezone"));
+    let (client, content_type) = (
+        header(request, "X-Parallax-Client"),
+        header(request, "Content-Type"),
+    );
+    let (authorization, user_agent) = (
+        header(request, "Authorization"),
+        header(request, "User-Agent"),
+    );
+    let (machine_name, timezone) = (
+        header(request, "X-Machine-Name"),
+        header(request, "Timezone"),
+    );
     let secret = header(request, SECRET_HEADER);
     let req = Req {
         method,
@@ -350,17 +377,22 @@ fn handle_request_inner(ctx: &Ctx, request: &mut Request) -> Resp {
             let mut body = Vec::new();
             let limit = route.max_body();
             let read = match route {
-                Route::Tab | Route::Pause | Route::Resume | Route::Tracking | Route::Heartbeats | Route::Shadow => {
-                    read_body_with_timeout(request.as_reader(), limit, READ_TIMEOUT, &mut body)
-                }
+                Route::Tab
+                | Route::Pause
+                | Route::Resume
+                | Route::Tracking
+                | Route::Heartbeats
+                | Route::Shadow => read_body(request.as_reader(), limit, &mut body),
                 _ => Ok(()),
             };
-            let cors = origin.as_deref().and_then(extension_origin).map(str::to_string);
+            let cors = origin
+                .as_deref()
+                .and_then(extension_origin)
+                .map(str::to_string);
             match read {
                 Ok(()) if body.len() <= limit => dispatch(ctx, &req, route, &body).with_cors(cors),
                 Ok(()) => Resp::error(413, "body too large").with_cors(cors),
                 Err(ReadBodyError::TooLarge) => Resp::error(413, "body too large").with_cors(cors),
-                Err(ReadBodyError::Timeout) => Resp::error(408, "request body timed out").with_cors(cors),
                 Err(ReadBodyError::Read) => Resp::error(400, "could not read body").with_cors(cors),
             }
         }
@@ -415,7 +447,12 @@ struct Resp {
 impl Resp {
     fn json(status: u16, value: &impl Serialize) -> Resp {
         let body = serde_json::to_string(value).unwrap_or_else(|_| "{}".into());
-        Resp { status, body, cors: None, allow: None }
+        Resp {
+            status,
+            body,
+            cors: None,
+            allow: None,
+        }
     }
 
     fn error(status: u16, message: &str) -> Resp {
@@ -445,7 +482,10 @@ impl Resp {
             add("Vary", "Origin");
             if self.status == 204 {
                 add("Access-Control-Allow-Methods", "GET, POST");
-                add("Access-Control-Allow-Headers", "Content-Type, X-Parallax-Extension-Version");
+                add(
+                    "Access-Control-Allow-Headers",
+                    "Content-Type, X-Parallax-Extension-Version",
+                );
                 add("Access-Control-Max-Age", "600");
             }
         }
@@ -454,8 +494,14 @@ impl Resp {
 }
 
 fn extension_origin(origin: &str) -> Option<&str> {
-    let id = EXTENSION_SCHEMES.iter().find_map(|s| origin.strip_prefix(s))?;
-    let well_formed = !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.');
+    let id = EXTENSION_SCHEMES
+        .iter()
+        .find_map(|s| origin.strip_prefix(s))?;
+    let well_formed = !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.');
     if !well_formed {
         return None;
     }
@@ -488,14 +534,27 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
         "/v1/pause" => (Route::Pause, "POST"),
         "/v1/resume" => (Route::Resume, "POST"),
         "/v1/tracking" => (Route::Tracking, "POST"),
-        "/wakatime/v1/users/current/heartbeats" | "/wakatime/v1/users/current/heartbeats.bulk" => (Route::Heartbeats, "POST"),
+        "/wakatime/v1/users/current/heartbeats" | "/wakatime/v1/users/current/heartbeats.bulk" => {
+            (Route::Heartbeats, "POST")
+        }
         "/wakatime/v1/users/current/statusbar/today" => (Route::Today, "GET"),
-        "/shadow/v1/users/current/heartbeats" | "/shadow/v1/users/current/heartbeats.bulk" => (Route::Shadow, "POST"),
+        "/shadow/v1/users/current/heartbeats" | "/shadow/v1/users/current/heartbeats.bulk" => {
+            (Route::Shadow, "POST")
+        }
         _ => return Err(fail(404, "not found")),
     };
-    let v1 = matches!(route, Route::Status | Route::Tab | Route::Pause | Route::Resume | Route::Tracking);
+    let v1 = matches!(
+        route,
+        Route::Status | Route::Tab | Route::Pause | Route::Resume | Route::Tracking
+    );
     let secret_ok = ctx.secret_ok(req);
-    if ctx.local_only && (req.origin.is_some() || !matches!(route, Route::Status | Route::Pause | Route::Resume | Route::Tracking)) {
+    if ctx.local_only
+        && (req.origin.is_some()
+            || !matches!(
+                route,
+                Route::Status | Route::Pause | Route::Resume | Route::Tracking
+            ))
+    {
         return Err(Resp::error(404, "not found in local mode"));
     }
     if req.method == "OPTIONS" {
@@ -519,12 +578,20 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
     }
     match route {
         Route::Tab if ext.is_none() => return Err(fail(403, "extension origin required")),
-        Route::Pause | Route::Resume | Route::Tracking if req.origin.is_some() || req.client != Some("cli") || !secret_ok => {
+        Route::Pause | Route::Resume | Route::Tracking
+            if req.origin.is_some() || req.client != Some("cli") || !secret_ok =>
+        {
             return Err(fail(403, "this call is for the parallax CLI"));
         }
-        Route::Heartbeats | Route::Today | Route::Shadow if req.origin.is_some() => return Err(fail(403, "this call is for WakaTime plugins")),
-        Route::Heartbeats | Route::Today if !key_ok(req, (ctx.editor_key)().as_deref()) => return Err(fail(401, "unknown api key")),
-        Route::Shadow if !key_ok(req, Some(ctx.shadow.key())) => return Err(fail(401, "unknown api key")),
+        Route::Heartbeats | Route::Today | Route::Shadow if req.origin.is_some() => {
+            return Err(fail(403, "this call is for WakaTime plugins"))
+        }
+        Route::Heartbeats | Route::Today if !key_ok(req, (ctx.editor_key)().as_deref()) => {
+            return Err(fail(401, "unknown api key"))
+        }
+        Route::Shadow if !key_ok(req, Some(ctx.shadow.key())) => {
+            return Err(fail(401, "unknown api key"))
+        }
         _ => {}
     }
     if method == "POST" {
@@ -544,18 +611,30 @@ fn key_ok(req: &Req, key: Option<&str>) -> bool {
         return false;
     };
     let given = match req.authorization.and_then(|a| a.trim().split_once(' ')) {
-        Some((scheme, value)) if scheme.eq_ignore_ascii_case("basic") => {
-            BASE64.decode(value.trim()).ok().and_then(|b| String::from_utf8(b).ok())
+        Some((scheme, value)) if scheme.eq_ignore_ascii_case("basic") => BASE64
+            .decode(value.trim())
+            .ok()
+            .and_then(|b| String::from_utf8(b).ok()),
+        Some((scheme, value)) if scheme.eq_ignore_ascii_case("bearer") => {
+            Some(value.trim().to_string())
         }
-        Some((scheme, value)) if scheme.eq_ignore_ascii_case("bearer") => Some(value.trim().to_string()),
-        _ => req.path.split_once('?').and_then(|(_, q)| q.split('&').find_map(|p| p.strip_prefix("api_key="))).map(String::from),
+        _ => req
+            .path
+            .split_once('?')
+            .and_then(|(_, q)| q.split('&').find_map(|p| p.strip_prefix("api_key=")))
+            .map(String::from),
     };
     given.is_some_and(|g| g.split(':').any(|part| part == key))
 }
 
 fn dispatch(ctx: &Ctx, req: &Req, route: Route, body: &[u8]) -> Resp {
     match route {
-        Route::Preflight => Resp { status: 204, body: String::new(), cors: None, allow: None },
+        Route::Preflight => Resp {
+            status: 204,
+            body: String::new(),
+            cors: None,
+            allow: None,
+        },
         Route::Status => status(ctx, ctx.secret_ok(req)),
         Route::Tab => tab(ctx, body),
         Route::Pause => pause(ctx, body),
@@ -563,7 +642,10 @@ fn dispatch(ctx: &Ctx, req: &Req, route: Route, body: &[u8]) -> Resp {
         Route::Tracking => set_tracking(ctx, body),
         Route::Heartbeats => heartbeats(ctx, body, req, Via::Relay),
         Route::Shadow => heartbeats(ctx, body, req, Via::Shadow),
-        Route::Today => Resp::json(200, &wakatime::today(ctx.status.read().map(|s| s.today_secs).unwrap_or(0.0))),
+        Route::Today => Resp::json(
+            200,
+            &wakatime::today(ctx.status.read().map(|s| s.today_secs).unwrap_or(0.0)),
+        ),
     }
 }
 
@@ -585,7 +667,13 @@ fn status(ctx: &Ctx, secret_ok: bool) -> Resp {
             code.clear();
         }
     }
-    Resp::json(200, &StatusBody { status, extension_seen_secs_ago: ctx.extension_seen_secs_ago() })
+    Resp::json(
+        200,
+        &StatusBody {
+            status,
+            extension_seen_secs_ago: ctx.extension_seen_secs_ago(),
+        },
+    )
 }
 
 fn parse<'a, T: Deserialize<'a>>(body: &'a [u8]) -> Result<T, Resp> {
@@ -706,7 +794,9 @@ fn resume(ctx: &Ctx, body: &[u8]) -> Resp {
     if tracking_off(ctx) {
         return Resp::error(409, "tracking is off; run parallax tracking on first");
     }
-    if !body.is_empty() && !matches!(serde_json::from_slice::<serde_json::Value>(body), Ok(v) if v.as_object().is_some_and(|o| o.is_empty())) {
+    if !body.is_empty()
+        && !matches!(serde_json::from_slice::<serde_json::Value>(body), Ok(v) if v.as_object().is_some_and(|o| o.is_empty()))
+    {
         return Resp::error(400, "resume takes no fields");
     }
     if ctx.msgs.send(Msg::Resume).is_err() {
@@ -728,12 +818,19 @@ fn set_tracking(ctx: &Ctx, body: &[u8]) -> Resp {
         Err(resp) => return resp,
     };
     let (reply, done) = std::sync::mpsc::sync_channel(1);
-    if ctx.msgs.send(Msg::SetTracking(req.enabled, Some(reply))).is_err() {
+    if ctx
+        .msgs
+        .send(Msg::SetTracking(req.enabled, Some(reply)))
+        .is_err()
+    {
         return Resp::error(503, "recorder is not running");
     }
     match done.recv_timeout(Duration::from_secs(2)) {
         Ok(true) => Resp::json(200, &serde_json::json!({ "enabled": req.enabled })),
-        Ok(false) => Resp::error(500, "could not read or save the tracking setting; it was not changed"),
+        Ok(false) => Resp::error(
+            500,
+            "could not read or save the tracking setting; it was not changed",
+        ),
         Err(_) => Resp::error(503, "recorder did not confirm; check parallax status"),
     }
 }
@@ -814,7 +911,14 @@ fn heartbeats(ctx: &Ctx, body: &[u8], req: &Req, via: Via) -> Resp {
     let on = !tracking_off(ctx);
     let session = |s: &str| if on { ctx.sessions.cwd(s) } else { None };
     let project = |p: &std::path::Path| if on { project_of(p) } else { None };
-    let (events, responses) = wakatime::heartbeats(&beats, req.user_agent, via, project, session, &ctx.excluded.current());
+    let (events, responses) = wakatime::heartbeats(
+        &beats,
+        req.user_agent,
+        via,
+        project,
+        session,
+        &ctx.excluded.current(),
+    );
     if on {
         for e in events {
             if ctx.msgs.send(Msg::Event(e)).is_err() {
@@ -864,7 +968,9 @@ mod tests {
     }
 
     fn no_exclusions() -> Arc<Excluded> {
-        Arc::new(Excluded::new(std::env::temp_dir().join(format!("parallax-api-none-{}", std::process::id()))))
+        Arc::new(Excluded::new(
+            std::env::temp_dir().join(format!("parallax-api-none-{}", std::process::id())),
+        ))
     }
 
     const SHADOW_KEY: &str = "5a1d0c2e-3f4a-4b5c-8d6e-7f8a9b0c1d2e";
@@ -879,7 +985,8 @@ mod tests {
 
     fn ctx_with(port: u16, excluded: Arc<Excluded>) -> (Arc<Ctx>, Receiver<Msg>) {
         let (tx, rx) = mpsc::channel();
-        let port_project: PortProject = Box::new(|port| (port == 3000).then(|| "o/app".to_string()));
+        let port_project: PortProject =
+            Box::new(|port| (port == 3000).then(|| "o/app".to_string()));
         let ctx = Ctx::with_lookups(
             port,
             SECRET.to_string(),
@@ -913,7 +1020,10 @@ mod tests {
     }
 
     fn handle(ctx: &Ctx, r: &Req, body: &[u8]) -> Resp {
-        let r = Req { length: Some(body.len()), ..*r };
+        let r = Req {
+            length: Some(body.len()),
+            ..*r
+        };
         match check(ctx, &r) {
             Ok(route) => {
                 let cors = r.origin.and_then(extension_origin).map(str::to_string);
@@ -928,12 +1038,25 @@ mod tests {
     }
 
     fn post<'a>(path: &'a str, origin: Option<&'a str>, client: Option<&'a str>) -> Req<'a> {
-        let secret = if client == Some("cli") { Some(SECRET) } else { None };
-        Req { origin, client, content_type: Some("application/json"), secret, ..req("POST", path) }
+        let secret = if client == Some("cli") {
+            Some(SECRET)
+        } else {
+            None
+        };
+        Req {
+            origin,
+            client,
+            content_type: Some("application/json"),
+            secret,
+            ..req("POST", path)
+        }
     }
 
     fn authed<'a>(method: &'a str, path: &'a str) -> Req<'a> {
-        Req { secret: Some(SECRET), ..req(method, path) }
+        Req {
+            secret: Some(SECRET),
+            ..req(method, path)
+        }
     }
 
     #[test]
@@ -943,24 +1066,40 @@ mod tests {
         for (call, expected) in [
             (post("/v1/tracking", None, None), 401),
             (post("/v1/tracking", Some(EXT), Some("cli")), 403),
-            (post("/v1/tracking", Some("https://web.example"), Some("cli")), 403),
+            (
+                post("/v1/tracking", Some("https://web.example"), Some("cli")),
+                403,
+            ),
         ] {
             assert_eq!(handle(&ctx, &call, body).status, expected);
         }
         let cli = post("/v1/tracking", None, Some("cli"));
         assert_eq!(handle(&ctx, &cli, br#"{"enabled":"off"}"#).status, 400);
-        assert_eq!(handle(&ctx, &cli, br#"{"enabled":false,"ignored":true}"#).status, 400);
+        assert_eq!(
+            handle(&ctx, &cli, br#"{"enabled":false,"ignored":true}"#).status,
+            400
+        );
         let store = ctx.status.clone();
         let recorder = thread::spawn(move || {
-            let Msg::SetTracking(false, Some(reply)) = rx.recv().unwrap() else { panic!("expected Off") };
+            let Msg::SetTracking(false, Some(reply)) = rx.recv().unwrap() else {
+                panic!("expected Off")
+            };
             status::set(&store, |s| s.tracking_off = true);
             reply.send(true).unwrap();
-            let Msg::SetTracking(true, Some(reply)) = rx.recv().unwrap() else { panic!("expected On") };
+            let Msg::SetTracking(true, Some(reply)) = rx.recv().unwrap() else {
+                panic!("expected On")
+            };
             reply.send(false).unwrap();
         });
         assert_eq!(json_of(&handle(&ctx, &cli, body))["enabled"], false);
-        assert_eq!(json_of(&handle(&ctx, &authed("GET", "/v1/status"), b""))["tracking_off"], true);
-        assert_eq!(handle(&ctx, &post("/v1/resume", None, Some("cli")), b"{}").status, 409);
+        assert_eq!(
+            json_of(&handle(&ctx, &authed("GET", "/v1/status"), b""))["tracking_off"],
+            true
+        );
+        assert_eq!(
+            handle(&ctx, &post("/v1/resume", None, Some("cli")), b"{}").status,
+            409
+        );
         assert_eq!(handle(&ctx, &cli, br#"{"enabled":true}"#).status, 500);
         recorder.join().unwrap();
     }
@@ -1034,12 +1173,25 @@ mod tests {
     #[test]
     fn host_header_must_be_ours() {
         let (ctx, _rx) = ctx();
-        for host in [None, Some("evil.com"), Some("127.0.0.1"), Some("127.0.0.1:1"), Some("localhost.evil.com:24816"), Some("[::1]:24816")] {
-            let r = Req { host, ..req("GET", "/v1/status") };
+        for host in [
+            None,
+            Some("evil.com"),
+            Some("127.0.0.1"),
+            Some("127.0.0.1:1"),
+            Some("localhost.evil.com:24816"),
+            Some("[::1]:24816"),
+        ] {
+            let r = Req {
+                host,
+                ..req("GET", "/v1/status")
+            };
             assert_eq!(handle(&ctx, &r, b"").status, 403, "{host:?}");
         }
         for host in ["127.0.0.1:24816", "localhost:24816", "LOCALHOST:24816"] {
-            let r = Req { host: Some(host), ..authed("GET", "/v1/status") };
+            let r = Req {
+                host: Some(host),
+                ..authed("GET", "/v1/status")
+            };
             assert_eq!(handle(&ctx, &r, b"").status, 200, "{host}");
         }
     }
@@ -1047,21 +1199,41 @@ mod tests {
     #[test]
     fn only_extension_origins_get_through_and_cors() {
         let (ctx, _rx) = ctx();
-        for origin in ["https://evil.com", "http://localhost:24816", "null", "chrome-extension://", "chrome-extension://a b", "chrome-extension://a/b", "file://"] {
-            let r = Req { origin: Some(origin), ..req("GET", "/v1/status") };
+        for origin in [
+            "https://evil.com",
+            "http://localhost:24816",
+            "null",
+            "chrome-extension://",
+            "chrome-extension://a b",
+            "chrome-extension://a/b",
+            "file://",
+        ] {
+            let r = Req {
+                origin: Some(origin),
+                ..req("GET", "/v1/status")
+            };
             let resp = handle(&ctx, &r, b"");
             assert_eq!(resp.status, 403, "{origin}");
             assert_eq!(resp.cors, None);
         }
         for origin in [EXT] {
-            let r = Req { origin: Some(origin), ..req("GET", "/v1/status") };
+            let r = Req {
+                origin: Some(origin),
+                ..req("GET", "/v1/status")
+            };
             let resp = handle(&ctx, &r, b"");
             assert_eq!(resp.status, 200, "{origin}");
             assert_eq!(resp.cors.as_deref(), Some(origin));
         }
         // Unknown but well-formed extension IDs are rejected until added to ALLOWED_EXTENSION_IDS.
-        for origin in ["moz-extension://6b2f4c1e-0000-4000-8000-123456789abc", "safari-web-extension://AB12-cd"] {
-            let r = Req { origin: Some(origin), ..req("GET", "/v1/status") };
+        for origin in [
+            "moz-extension://6b2f4c1e-0000-4000-8000-123456789abc",
+            "safari-web-extension://AB12-cd",
+        ] {
+            let r = Req {
+                origin: Some(origin),
+                ..req("GET", "/v1/status")
+            };
             let resp = handle(&ctx, &r, b"");
             assert_eq!(resp.status, 403, "{origin}");
         }
@@ -1074,8 +1246,19 @@ mod tests {
     #[test]
     fn pairing_code_is_hidden_from_extensions() {
         let (ctx, _rx) = ctx();
-        status::set(&ctx.status, |s| s.signin = Signin::Waiting { code: "ABCD-1234".into() });
-        let ext = json_of(&handle(&ctx, &Req { origin: Some(EXT), ..req("GET", "/v1/status") }, b""));
+        status::set(&ctx.status, |s| {
+            s.signin = Signin::Waiting {
+                code: "ABCD-1234".into(),
+            }
+        });
+        let ext = json_of(&handle(
+            &ctx,
+            &Req {
+                origin: Some(EXT),
+                ..req("GET", "/v1/status")
+            },
+            b"",
+        ));
         assert_eq!(ext["signin"]["waiting"]["code"], "");
         let cli = json_of(&handle(&ctx, &authed("GET", "/v1/status"), b""));
         assert_eq!(cli["signin"]["waiting"]["code"], "ABCD-1234");
@@ -1084,13 +1267,26 @@ mod tests {
     #[test]
     fn preflight_is_answered_for_extensions_only() {
         let (ctx, _rx) = ctx();
-        let ok = handle(&ctx, &Req { origin: Some(EXT), ..req("OPTIONS", "/v1/browser/tab") }, b"");
+        let ok = handle(
+            &ctx,
+            &Req {
+                origin: Some(EXT),
+                ..req("OPTIONS", "/v1/browser/tab")
+            },
+            b"",
+        );
         assert_eq!((ok.status, ok.cors.as_deref()), (204, Some(EXT)));
         for origin in [Some("https://evil.com"), None] {
-            let r = Req { origin, ..req("OPTIONS", "/v1/browser/tab") };
+            let r = Req {
+                origin,
+                ..req("OPTIONS", "/v1/browser/tab")
+            };
             assert_eq!(handle(&ctx, &r, b"").status, 403, "{origin:?}");
         }
-        let pause = Req { origin: Some(EXT), ..req("OPTIONS", "/v1/pause") };
+        let pause = Req {
+            origin: Some(EXT),
+            ..req("OPTIONS", "/v1/pause")
+        };
         assert_eq!(handle(&ctx, &pause, b"").status, 403);
     }
 
@@ -1101,38 +1297,86 @@ mod tests {
         assert_eq!(handle(&ctx, &req("GET", "/v1/nope"), b"").status, 404);
         let wrong = handle(&ctx, &authed("POST", "/v1/status"), b"");
         assert_eq!((wrong.status, wrong.allow), (405, Some("GET")));
-        assert_eq!(handle(&ctx, &authed("GET", "/v1/status?x=1"), b"").status, 200);
-        assert_eq!(handle(&ctx, &authed("DELETE", "/v1/status"), b"").status, 405);
+        assert_eq!(
+            handle(&ctx, &authed("GET", "/v1/status?x=1"), b"").status,
+            200
+        );
+        assert_eq!(
+            handle(&ctx, &authed("DELETE", "/v1/status"), b"").status,
+            405
+        );
     }
 
     #[test]
     fn tab_reports_need_an_extension_origin() {
         let (ctx, _rx) = ctx();
         let body = br#"{"browser":"chrome","kind":"other"}"#;
-        assert_eq!(handle(&ctx, &post("/v1/browser/tab", None, None), body).status, 401);
-        assert_eq!(handle(&ctx, &post("/v1/browser/tab", None, Some("cli")), body).status, 403);
-        assert_eq!(handle(&ctx, &post("/v1/browser/tab", Some("https://evil.com"), None), body).status, 403);
-        assert_eq!(handle(&ctx, &post("/v1/browser/tab", Some(EXT), None), body).status, 200);
+        assert_eq!(
+            handle(&ctx, &post("/v1/browser/tab", None, None), body).status,
+            401
+        );
+        assert_eq!(
+            handle(&ctx, &post("/v1/browser/tab", None, Some("cli")), body).status,
+            403
+        );
+        assert_eq!(
+            handle(
+                &ctx,
+                &post("/v1/browser/tab", Some("https://evil.com"), None),
+                body
+            )
+            .status,
+            403
+        );
+        assert_eq!(
+            handle(&ctx, &post("/v1/browser/tab", Some(EXT), None), body).status,
+            200
+        );
     }
 
     #[test]
     fn tab_kinds_resolve_to_classes() {
         let (ctx, _rx) = ctx();
         let send = |body: Value| {
-            let resp = handle(&ctx, &post("/v1/browser/tab", Some(EXT), None), body.to_string().as_bytes());
+            let resp = handle(
+                &ctx,
+                &post("/v1/browser/tab", Some(EXT), None),
+                body.to_string().as_bytes(),
+            );
             (resp.status, ctx.browser.current("chrome"))
         };
-        let tab = |class, project: Option<&str>| Some(Tab { class, project: project.map(String::from) });
-        assert_eq!(send(json!({"browser":"chrome","kind":"local","port":3000})), (200, tab(Class::Testing, Some("o/app"))));
-        assert_eq!(send(json!({"browser":"chrome","kind":"local","port":4000})), (200, tab(Class::Other, None)));
-        assert_eq!(send(json!({"browser":"chrome","kind":"other"})), (200, tab(Class::Other, None)));
+        let tab = |class, project: Option<&str>| {
+            Some(Tab {
+                class,
+                project: project.map(String::from),
+            })
+        };
+        assert_eq!(
+            send(json!({"browser":"chrome","kind":"local","port":3000})),
+            (200, tab(Class::Testing, Some("o/app")))
+        );
+        assert_eq!(
+            send(json!({"browser":"chrome","kind":"local","port":4000})),
+            (200, tab(Class::Other, None))
+        );
+        assert_eq!(
+            send(json!({"browser":"chrome","kind":"other"})),
+            (200, tab(Class::Other, None))
+        );
         assert_eq!(ctx.browser.current("firefox"), None);
     }
 
     #[test]
     fn tab_bodies_are_validated_strictly() {
         let (ctx, _rx) = ctx();
-        let bad = |body: &str| handle(&ctx, &post("/v1/browser/tab", Some(EXT), None), body.as_bytes()).status;
+        let bad = |body: &str| {
+            handle(
+                &ctx,
+                &post("/v1/browser/tab", Some(EXT), None),
+                body.as_bytes(),
+            )
+            .status
+        };
         assert_eq!(bad(""), 400);
         assert_eq!(bad("not json"), 400);
         assert_eq!(bad("[]"), 400);
@@ -1140,79 +1384,165 @@ mod tests {
         assert_eq!(bad(r#"{"browser":"safari","kind":"other"}"#), 400);
         assert_eq!(bad(r#"{"browser":"chrome","kind":"banking"}"#), 400);
         for gone in ["web_agent", "site"] {
-            assert_eq!(bad(&format!(r#"{{"browser":"chrome","kind":"{gone}"}}"#)), 400, "{gone}");
+            assert_eq!(
+                bad(&format!(r#"{{"browser":"chrome","kind":"{gone}"}}"#)),
+                400,
+                "{gone}"
+            );
         }
-        assert_eq!(bad(r#"{"browser":"chrome","kind":"other","url":"https://x.com"}"#), 400);
-        assert_eq!(bad(r#"{"browser":"chrome","kind":"other","port":3000}"#), 400);
-        assert_eq!(bad(r#"{"browser":"chrome","kind":"other","host":"a.com"}"#), 400);
+        assert_eq!(
+            bad(r#"{"browser":"chrome","kind":"other","url":"https://x.com"}"#),
+            400
+        );
+        assert_eq!(
+            bad(r#"{"browser":"chrome","kind":"other","port":3000}"#),
+            400
+        );
+        assert_eq!(
+            bad(r#"{"browser":"chrome","kind":"other","host":"a.com"}"#),
+            400
+        );
         assert_eq!(bad(r#"{"browser":"chrome","kind":"local"}"#), 400);
         assert_eq!(bad(r#"{"browser":"chrome","kind":"local","port":0}"#), 400);
-        assert_eq!(bad(r#"{"browser":"chrome","kind":"local","port":70000}"#), 400);
-        assert_eq!(bad(r#"{"browser":"chrome","kind":"local","port":3000,"host":"a.com"}"#), 400);
+        assert_eq!(
+            bad(r#"{"browser":"chrome","kind":"local","port":70000}"#),
+            400
+        );
+        assert_eq!(
+            bad(r#"{"browser":"chrome","kind":"local","port":3000,"host":"a.com"}"#),
+            400
+        );
         assert_eq!(ctx.browser.current("chrome"), None);
         assert_eq!(bad(r#"{"browser":"chrome","kind":"docs"}"#), 200);
-        assert_eq!(ctx.browser.current("chrome").map(|tab| tab.class), Some(Class::Docs));
-        assert_eq!(bad(r#"{"browser":"chrome","kind":"docs","port":3000}"#), 400);
+        assert_eq!(
+            ctx.browser.current("chrome").map(|tab| tab.class),
+            Some(Class::Docs)
+        );
+        assert_eq!(
+            bad(r#"{"browser":"chrome","kind":"docs","port":3000}"#),
+            400
+        );
     }
 
     #[test]
     fn bodies_must_be_small_json() {
         let (ctx, _rx) = ctx();
         let body = br#"{"browser":"chrome","kind":"other"}"#;
-        let plain = Req { content_type: Some("text/plain"), ..post("/v1/browser/tab", Some(EXT), None) };
+        let plain = Req {
+            content_type: Some("text/plain"),
+            ..post("/v1/browser/tab", Some(EXT), None)
+        };
         assert_eq!(handle(&ctx, &plain, body).status, 415);
-        let none = Req { content_type: None, ..post("/v1/browser/tab", Some(EXT), None) };
+        let none = Req {
+            content_type: None,
+            ..post("/v1/browser/tab", Some(EXT), None)
+        };
         assert_eq!(handle(&ctx, &none, body).status, 415);
-        let charset = Req { content_type: Some("application/json; charset=utf-8"), ..post("/v1/browser/tab", Some(EXT), None) };
+        let charset = Req {
+            content_type: Some("application/json; charset=utf-8"),
+            ..post("/v1/browser/tab", Some(EXT), None)
+        };
         assert_eq!(handle(&ctx, &charset, body).status, 200);
-        let big = Req { length: Some(MAX_BODY + 1), ..post("/v1/browser/tab", Some(EXT), None) };
+        let big = Req {
+            length: Some(MAX_BODY + 1),
+            ..post("/v1/browser/tab", Some(EXT), None)
+        };
         assert_eq!(check(&ctx, &big).err().map(|r| r.status), Some(413));
         let max = vec![b' '; MAX_BODY];
-        assert_eq!(handle(&ctx, &post("/v1/browser/tab", Some(EXT), None), &max).status, 400);
+        assert_eq!(
+            handle(&ctx, &post("/v1/browser/tab", Some(EXT), None), &max).status,
+            400
+        );
     }
 
     #[test]
     fn pause_and_resume_are_for_the_cli() {
         let (ctx, rx) = ctx();
         let minutes = br#"{"minutes":30}"#;
-        assert_eq!(handle(&ctx, &post("/v1/pause", None, None), minutes).status, 401);
-        assert_eq!(handle(&ctx, &post("/v1/pause", None, Some("browser")), minutes).status, 401);
-        assert_eq!(handle(&ctx, &post("/v1/pause", Some("https://evil.com"), Some("cli")), minutes).status, 403);
-        assert_eq!(handle(&ctx, &post("/v1/pause", Some(EXT), Some("cli")), minutes).status, 403);
-        assert_eq!(handle(&ctx, &post("/v1/resume", None, None), b"").status, 401);
-        let missing_secret = Req { secret: None, ..post("/v1/pause", None, Some("cli")) };
+        assert_eq!(
+            handle(&ctx, &post("/v1/pause", None, None), minutes).status,
+            401
+        );
+        assert_eq!(
+            handle(&ctx, &post("/v1/pause", None, Some("browser")), minutes).status,
+            401
+        );
+        assert_eq!(
+            handle(
+                &ctx,
+                &post("/v1/pause", Some("https://evil.com"), Some("cli")),
+                minutes
+            )
+            .status,
+            403
+        );
+        assert_eq!(
+            handle(&ctx, &post("/v1/pause", Some(EXT), Some("cli")), minutes).status,
+            403
+        );
+        assert_eq!(
+            handle(&ctx, &post("/v1/resume", None, None), b"").status,
+            401
+        );
+        let missing_secret = Req {
+            secret: None,
+            ..post("/v1/pause", None, Some("cli"))
+        };
         assert_eq!(handle(&ctx, &missing_secret, minutes).status, 401);
         assert!(rx.try_recv().is_err());
 
         let resp = handle(&ctx, &post("/v1/pause", None, Some("cli")), minutes);
         assert_eq!(resp.status, 200);
-        let Ok(Msg::Pause(until)) = rx.try_recv() else { panic!("expected a pause") };
+        let Ok(Msg::Pause(until)) = rx.try_recv() else {
+            panic!("expected a pause")
+        };
         assert!((until - now() - 1800.0).abs() < 5.0);
         assert_eq!(json_of(&resp)["paused_until"].as_f64(), Some(until));
-        let shown = || json_of(&handle(&ctx, &authed("GET", "/v1/status"), b""))["paused_until"].as_f64();
+        let shown =
+            || json_of(&handle(&ctx, &authed("GET", "/v1/status"), b""))["paused_until"].as_f64();
         assert_eq!(shown(), Some(until));
 
-        let cli_empty = Req { content_type: None, ..post("/v1/resume", None, Some("cli")) };
+        let cli_empty = Req {
+            content_type: None,
+            ..post("/v1/resume", None, Some("cli"))
+        };
         assert_eq!(handle(&ctx, &cli_empty, b"").status, 200);
         assert!(matches!(rx.try_recv(), Ok(Msg::Resume)));
         assert_eq!(shown(), None);
-        assert_eq!(handle(&ctx, &post("/v1/resume", None, Some("cli")), b"{}").status, 200);
-        assert_eq!(handle(&ctx, &post("/v1/resume", None, Some("cli")), br#"{"x":1}"#).status, 400);
+        assert_eq!(
+            handle(&ctx, &post("/v1/resume", None, Some("cli")), b"{}").status,
+            200
+        );
+        assert_eq!(
+            handle(&ctx, &post("/v1/resume", None, Some("cli")), br#"{"x":1}"#).status,
+            400
+        );
     }
 
     #[test]
     fn pause_bodies_are_validated() {
         let (ctx, rx) = ctx();
-        let bad = |body: &str| handle(&ctx, &post("/v1/pause", None, Some("cli")), body.as_bytes()).status;
+        let bad = |body: &str| {
+            handle(&ctx, &post("/v1/pause", None, Some("cli")), body.as_bytes()).status
+        };
         for body in [
-            "", "{}", r#"{"minutes":0}"#, r#"{"minutes":1441}"#, r#"{"minutes":-5}"#, r#"{"minutes":"30"}"#,
-            r#"{"until":"never"}"#, r#"{"minutes":30,"until":"tomorrow"}"#, r#"{"minutes":30,"extra":1}"#,
+            "",
+            "{}",
+            r#"{"minutes":0}"#,
+            r#"{"minutes":1441}"#,
+            r#"{"minutes":-5}"#,
+            r#"{"minutes":"30"}"#,
+            r#"{"until":"never"}"#,
+            r#"{"minutes":30,"until":"tomorrow"}"#,
+            r#"{"minutes":30,"extra":1}"#,
         ] {
             assert_eq!(bad(body), 400, "{body}");
         }
         assert!(rx.try_recv().is_err());
         assert_eq!(bad(r#"{"until":"tomorrow"}"#), 200);
-        let Ok(Msg::Pause(until)) = rx.try_recv() else { panic!("expected a pause") };
+        let Ok(Msg::Pause(until)) = rx.try_recv() else {
+            panic!("expected a pause")
+        };
         assert!(until > now() && until <= now() + 25.0 * 3600.0);
         assert_eq!(bad(r#"{"minutes":1440}"#), 200);
     }
@@ -1235,7 +1565,11 @@ mod tests {
         assert_eq!(before["extension_seen_secs_ago"], Value::Null);
         assert_eq!(before["today_secs"], json!(0.0));
         assert!(before["version"].is_string());
-        handle(&ctx, &post("/v1/browser/tab", Some(EXT), None), br#"{"browser":"chrome","kind":"other"}"#);
+        handle(
+            &ctx,
+            &post("/v1/browser/tab", Some(EXT), None),
+            br#"{"browser":"chrome","kind":"other"}"#,
+        );
         assert_eq!(get()["extension_seen_secs_ago"], json!(0));
     }
 
@@ -1257,10 +1591,22 @@ mod tests {
         let (ctx, rx) = ctx_on(port);
         thread::spawn(move || serve(server, &ctx));
         let url = format!("http://127.0.0.1:{port}/shadow/v1");
-        let run = || crate::shadow::run(&tmp.join("hackatime-ai"), &cli, &url, SHADOW_KEY, Some(&claude));
+        let run = || {
+            crate::shadow::run(
+                &tmp.join("hackatime-ai"),
+                &cli,
+                &url,
+                SHADOW_KEY,
+                Some(&claude),
+            )
+        };
 
         run().expect("the first run, which only notes that the logs were read up to now");
-        assert!(rx.try_iter().all(|m| !matches!(m, Msg::Event(e) if matches!(e.kind, Kind::AiHeartbeat { .. }))), "nothing from before it");
+        assert!(
+            rx.try_iter()
+                .all(|m| !matches!(m, Msg::Event(e) if matches!(e.kind, Kind::AiHeartbeat { .. }))),
+            "nothing from before it"
+        );
 
         // A turn that wrote a file, every line later than the first run.
         thread::sleep(Duration::from_millis(1500));
@@ -1268,7 +1614,9 @@ mod tests {
         std::fs::write(&file, "one\ntwo\n").unwrap();
         let started = chrono::Utc::now();
         let line = |kind: &str, before_ms: i64, message: Value, result: Value| {
-            let at = (started - chrono::Duration::milliseconds(before_ms)).format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
+            let at = (started - chrono::Duration::milliseconds(before_ms))
+                .format("%Y-%m-%dT%H:%M:%S%.3fZ")
+                .to_string();
             json!({
                 "parentUuid": null, "isSidechain": false, "type": kind, "uuid": format!("00000000-0000-4000-8000-{before_ms:012}"), "timestamp": at,
                 "userType": "external", "cwd": project, "sessionId": "11111111-2222-4333-8444-555555555555", "version": "2.1.331", "gitBranch": "",
@@ -1276,36 +1624,73 @@ mod tests {
             })
             .to_string()
         };
-        let reply = |id: &str, stop: &str, content: Value| {
-            json!({ "id": id, "type": "message", "role": "assistant", "model": "claude-opus-5-5", "content": [content], "stop_reason": stop, "usage": { "input_tokens": 10, "output_tokens": 20 } })
-        };
+        let reply = |id: &str, stop: &str, content: Value| json!({ "id": id, "type": "message", "role": "assistant", "model": "claude-opus-5-5", "content": [content], "stop_reason": stop, "usage": { "input_tokens": 10, "output_tokens": 20 } });
         let log = [
-            line("user", 900, json!({ "role": "user", "content": "write the two lines into notes.txt please" }), Value::Null),
-            line("assistant", 700, reply("msg_1", "tool_use", json!({ "type": "tool_use", "id": "toolu_1", "name": "Write", "input": { "file_path": file, "content": "one\ntwo\n" } })), Value::Null),
+            line(
+                "user",
+                900,
+                json!({ "role": "user", "content": "write the two lines into notes.txt please" }),
+                Value::Null,
+            ),
+            line(
+                "assistant",
+                700,
+                reply(
+                    "msg_1",
+                    "tool_use",
+                    json!({ "type": "tool_use", "id": "toolu_1", "name": "Write", "input": { "file_path": file, "content": "one\ntwo\n" } }),
+                ),
+                Value::Null,
+            ),
             line(
                 "user",
                 500,
                 json!({ "role": "user", "content": [{ "type": "tool_result", "tool_use_id": "toolu_1", "content": "File created successfully" }] }),
                 json!({ "type": "create", "filePath": file, "content": "one\ntwo\n", "structuredPatch": [] }),
             ),
-            line("assistant", 300, reply("msg_2", "end_turn", json!({ "type": "text", "text": "Done." })), Value::Null),
+            line(
+                "assistant",
+                300,
+                reply(
+                    "msg_2",
+                    "end_turn",
+                    json!({ "type": "text", "text": "Done." }),
+                ),
+                Value::Null,
+            ),
         ];
-        std::fs::write(logs.join("11111111-2222-4333-8444-555555555555.jsonl"), log.join("\n") + "\n").unwrap();
+        std::fs::write(
+            logs.join("11111111-2222-4333-8444-555555555555.jsonl"),
+            log.join("\n") + "\n",
+        )
+        .unwrap();
 
         run().expect("the run after the turn");
         let beats: Vec<(f64, bool)> = rx
             .try_iter()
             .filter_map(|m| match m {
                 Msg::Event(e) => match e.kind {
-                    Kind::AiHeartbeat { at, sent: false, agent: Some(a), write, .. } if a == "claude-code" => Some((at, write)),
+                    Kind::AiHeartbeat {
+                        at,
+                        sent: false,
+                        agent: Some(a),
+                        write,
+                        ..
+                    } if a == "claude-code" => Some((at, write)),
                     _ => None,
                 },
                 _ => None,
             })
             .collect();
         let turn = started.timestamp_millis() as f64 / 1000.0;
-        assert!(beats.iter().any(|(_, write)| *write), "the file the agent wrote: {beats:?}");
-        assert!(beats.iter().all(|(at, _)| (turn - 1.0..=turn).contains(at)), "at the times in the log: {beats:?}, turn {turn}");
+        assert!(
+            beats.iter().any(|(_, write)| *write),
+            "the file the agent wrote: {beats:?}"
+        );
+        assert!(
+            beats.iter().all(|(at, _)| (turn - 1.0..=turn).contains(at)),
+            "at the times in the log: {beats:?}, turn {turn}"
+        );
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -1330,7 +1715,11 @@ mod tests {
         let repo = std::env::temp_dir().join(format!("parallax-api-port-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&repo);
         std::fs::create_dir_all(repo.join(".git")).unwrap();
-        std::fs::write(repo.join(".git/config"), "[remote \"origin\"]\n\turl = git@github.com:octo/widget.git\n").unwrap();
+        std::fs::write(
+            repo.join(".git/config"),
+            "[remote \"origin\"]\n\turl = git@github.com:octo/widget.git\n",
+        )
+        .unwrap();
 
         let mut child = crate::fixture_command(std::env::current_exe().unwrap())
             .args(["--exact", "api::tests::port_listener_helper", "--nocapture"])
@@ -1373,12 +1762,19 @@ mod tests {
     fn raw(port: u16, head: &str, body: &str) -> (u16, String, String) {
         let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
         s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-        let req = format!("{head}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        let req = format!(
+            "{head}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
         s.write_all(req.as_bytes()).unwrap();
         let mut out = String::new();
         let _ = s.read_to_string(&mut out);
         let (headers, body) = out.split_once("\r\n\r\n").unwrap_or((&out, ""));
-        let status = headers.split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+        let status = headers
+            .split_whitespace()
+            .nth(1)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
         (status, headers.to_string(), body.to_string())
     }
 
@@ -1390,22 +1786,49 @@ mod tests {
         let json_type = "Content-Type: application/json";
         let secret = format!("X-Parallax-Secret: {SECRET}");
 
-        let (code, _, body) = raw(port, &format!("GET /v1/status HTTP/1.1\r\n{host}\r\n{secret}"), "");
+        let (code, _, body) = raw(
+            port,
+            &format!("GET /v1/status HTTP/1.1\r\n{host}\r\n{secret}"),
+            "",
+        );
         assert_eq!(code, 200);
-        assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["extension_seen_secs_ago"], Value::Null);
-        assert_eq!(raw(port, &format!("GET /v1/status HTTP/1.1\r\n{host}"), "").0, 401);
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap()["extension_seen_secs_ago"],
+            Value::Null
+        );
+        assert_eq!(
+            raw(port, &format!("GET /v1/status HTTP/1.1\r\n{host}"), "").0,
+            401
+        );
 
-        let (code, _, body) = raw(port, "GET /v1/status HTTP/1.1\r\nHost: evil.example:24816", "");
+        let (code, _, body) = raw(
+            port,
+            "GET /v1/status HTTP/1.1\r\nHost: evil.example:24816",
+            "",
+        );
         assert_eq!(code, 403, "{body}");
-        let (code, _, _) = raw(port, &format!("GET /v1/status HTTP/1.1\r\nHost: evil.example:{port}"), "");
+        let (code, _, _) = raw(
+            port,
+            &format!("GET /v1/status HTTP/1.1\r\nHost: evil.example:{port}"),
+            "",
+        );
         assert_eq!(code, 403);
 
         let web = format!("{host}\r\nOrigin: https://evil.example");
-        assert_eq!(raw(port, &format!("GET /v1/status HTTP/1.1\r\n{web}"), "").0, 403);
+        assert_eq!(
+            raw(port, &format!("GET /v1/status HTTP/1.1\r\n{web}"), "").0,
+            403
+        );
         let tab = r#"{"browser":"firefox","kind":"other"}"#;
-        let (code, headers, _) = raw(port, &format!("POST /v1/browser/tab HTTP/1.1\r\n{web}\r\n{json_type}"), tab);
+        let (code, headers, _) = raw(
+            port,
+            &format!("POST /v1/browser/tab HTTP/1.1\r\n{web}\r\n{json_type}"),
+            tab,
+        );
         assert_eq!(code, 403);
-        assert!(!headers.to_ascii_lowercase().contains("access-control-allow-origin"));
+        assert!(!headers
+            .to_ascii_lowercase()
+            .contains("access-control-allow-origin"));
         assert_eq!(raw(port, &format!("OPTIONS /v1/browser/tab HTTP/1.1\r\n{web}\r\nAccess-Control-Request-Method: POST"), "").0, 403);
         assert_eq!(raw(port, &format!("POST /v1/pause HTTP/1.1\r\n{web}\r\n{json_type}\r\nX-Parallax-Client: cli\r\n{secret}"), r#"{"minutes":5}"#).0, 403);
         assert!(rx.try_recv().is_err());
@@ -1414,24 +1837,83 @@ mod tests {
         assert_eq!(code, 204);
         assert!(headers.contains(&format!("Access-Control-Allow-Origin: {EXT}")));
 
-        let (code, headers, _) = raw(port, &format!("POST /v1/browser/tab HTTP/1.1\r\n{host}\r\n{ext}\r\n{json_type}"), tab);
+        let (code, headers, _) = raw(
+            port,
+            &format!("POST /v1/browser/tab HTTP/1.1\r\n{host}\r\n{ext}\r\n{json_type}"),
+            tab,
+        );
         assert_eq!(code, 200);
         assert!(headers.contains(&format!("Access-Control-Allow-Origin: {EXT}")));
-        let (_, _, body) = raw(port, &format!("GET /v1/status HTTP/1.1\r\n{host}\r\n{secret}"), "");
-        assert_eq!(serde_json::from_str::<Value>(&body).unwrap()["extension_seen_secs_ago"], json!(0));
+        let (_, _, body) = raw(
+            port,
+            &format!("GET /v1/status HTTP/1.1\r\n{host}\r\n{secret}"),
+            "",
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap()["extension_seen_secs_ago"],
+            json!(0)
+        );
 
-        assert_eq!(raw(port, &format!("POST /v1/browser/tab HTTP/1.1\r\n{host}\r\n{ext}\r\nContent-Type: text/plain"), tab).0, 415);
+        assert_eq!(
+            raw(
+                port,
+                &format!(
+                    "POST /v1/browser/tab HTTP/1.1\r\n{host}\r\n{ext}\r\nContent-Type: text/plain"
+                ),
+                tab
+            )
+            .0,
+            415
+        );
         let huge = "x".repeat(MAX_BODY + 1);
-        assert_eq!(raw(port, &format!("POST /v1/browser/tab HTTP/1.1\r\n{host}\r\n{ext}\r\n{json_type}"), &huge).0, 413);
-        assert_eq!(raw(port, &format!("POST /v1/browser/tab HTTP/1.1\r\n{host}\r\n{ext}\r\n{json_type}"), r#"{"browser":"chrome","kind":"other","url":"https://x"}"#).0, 400);
+        assert_eq!(
+            raw(
+                port,
+                &format!("POST /v1/browser/tab HTTP/1.1\r\n{host}\r\n{ext}\r\n{json_type}"),
+                &huge
+            )
+            .0,
+            413
+        );
+        assert_eq!(
+            raw(
+                port,
+                &format!("POST /v1/browser/tab HTTP/1.1\r\n{host}\r\n{ext}\r\n{json_type}"),
+                r#"{"browser":"chrome","kind":"other","url":"https://x"}"#
+            )
+            .0,
+            400
+        );
 
-        assert_eq!(raw(port, &format!("POST /v1/pause HTTP/1.1\r\n{host}\r\n{json_type}"), r#"{"minutes":5}"#).0, 401);
+        assert_eq!(
+            raw(
+                port,
+                &format!("POST /v1/pause HTTP/1.1\r\n{host}\r\n{json_type}"),
+                r#"{"minutes":5}"#
+            )
+            .0,
+            401
+        );
         let cli = format!("{host}\r\n{json_type}\r\nX-Parallax-Client: cli\r\n{secret}");
-        assert_eq!(raw(port, &format!("POST /v1/pause HTTP/1.1\r\n{cli}"), r#"{"minutes":5}"#).0, 200);
+        assert_eq!(
+            raw(
+                port,
+                &format!("POST /v1/pause HTTP/1.1\r\n{cli}"),
+                r#"{"minutes":5}"#
+            )
+            .0,
+            200
+        );
         assert!(matches!(rx.try_recv(), Ok(Msg::Pause(_))));
-        assert_eq!(raw(port, &format!("POST /v1/resume HTTP/1.1\r\n{cli}"), "").0, 200);
+        assert_eq!(
+            raw(port, &format!("POST /v1/resume HTTP/1.1\r\n{cli}"), "").0,
+            200
+        );
         assert!(matches!(rx.try_recv(), Ok(Msg::Resume)));
-        assert_eq!(raw(port, &format!("GET /v1/nope HTTP/1.1\r\n{host}"), "").0, 404);
+        assert_eq!(
+            raw(port, &format!("GET /v1/nope HTTP/1.1\r\n{host}"), "").0,
+            404
+        );
     }
 
     #[test]
@@ -1439,7 +1921,9 @@ mod tests {
         let held = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = held.local_addr().unwrap().port();
         let (ctx, _rx) = ctx_on(port);
-        let handle = thread::spawn(move || serve_forever(("127.0.0.1", port), &ctx, Duration::from_millis(100)));
+        let handle = thread::spawn(move || {
+            serve_forever(("127.0.0.1", port), &ctx, Duration::from_millis(100))
+        });
         // serve_forever should detect the port is not our parallaxd and return instead of retrying forever.
         handle.join().expect("serve_forever should return");
         drop(held);
@@ -1447,7 +1931,12 @@ mod tests {
 
     fn plugin<'a>(method: &'a str, path: &'a str, authorization: Option<&'a str>) -> Req<'a> {
         let content_type = (method == "POST").then_some("application/json");
-        Req { authorization, content_type, user_agent: Some("wakatime/v1.102.1 (linux) go1.22.5 vim/9.1 vim-wakatime/11.2.0"), ..req(method, path) }
+        Req {
+            authorization,
+            content_type,
+            user_agent: Some("wakatime/v1.102.1 (linux) go1.22.5 vim/9.1 vim-wakatime/11.2.0"),
+            ..req(method, path)
+        }
     }
 
     #[test]
@@ -1457,14 +1946,36 @@ mod tests {
         let bulk = "/wakatime/v1/users/current/heartbeats.bulk";
         let beats = br#"[{"entity":"/nowhere/a.rs","type":"file","time":1700000000.25,"language":"Rust"},{"type":"file"}]"#;
         let today = "/wakatime/v1/users/current/statusbar/today";
-        let wrong = format!("Basic {}", BASE64.encode("00000000-0000-4000-8000-000000000000"));
-        for auth in [None, Some(wrong.as_str()), Some("Basic !!"), Some("Token x")] {
-            assert_eq!(handle(&ctx, &plugin("POST", bulk, auth), beats).status, 401, "{auth:?}");
-            assert_eq!(handle(&ctx, &plugin("GET", today, auth), b"").status, 401, "{auth:?}");
+        let wrong = format!(
+            "Basic {}",
+            BASE64.encode("00000000-0000-4000-8000-000000000000")
+        );
+        for auth in [
+            None,
+            Some(wrong.as_str()),
+            Some("Basic !!"),
+            Some("Token x"),
+        ] {
+            assert_eq!(
+                handle(&ctx, &plugin("POST", bulk, auth), beats).status,
+                401,
+                "{auth:?}"
+            );
+            assert_eq!(
+                handle(&ctx, &plugin("GET", today, auth), b"").status,
+                401,
+                "{auth:?}"
+            );
         }
-        let from_page = Req { origin: Some("https://evil.com"), ..plugin("POST", bulk, Some(&basic)) };
+        let from_page = Req {
+            origin: Some("https://evil.com"),
+            ..plugin("POST", bulk, Some(&basic))
+        };
         assert_eq!(handle(&ctx, &from_page, beats).status, 403);
-        let from_extension = Req { origin: Some(EXT), ..plugin("POST", bulk, Some(&basic)) };
+        let from_extension = Req {
+            origin: Some(EXT),
+            ..plugin("POST", bulk, Some(&basic))
+        };
         assert_eq!(handle(&ctx, &from_extension, beats).status, 403);
         assert!(rx.try_recv().is_err());
 
@@ -1481,21 +1992,38 @@ mod tests {
             Ok(_) => panic!("not an event"),
             Err(e) => panic!("{e:?}"),
         }
-        assert!(rx.try_recv().is_err(), "the heartbeat without a time is answered, not recorded");
+        assert!(
+            rx.try_recv().is_err(),
+            "the heartbeat without a time is answered, not recorded"
+        );
 
-        let single = "/wakatime/v1/users/current/heartbeats?api_key=0b5f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
-        assert_eq!(handle(&ctx, &plugin("POST", single, None), br#"{"time":5}"#).status, 202);
+        let single =
+            "/wakatime/v1/users/current/heartbeats?api_key=0b5f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
+        assert_eq!(
+            handle(&ctx, &plugin("POST", single, None), br#"{"time":5}"#).status,
+            202
+        );
         let bearer = format!("Bearer {KEY}");
-        assert_eq!(handle(&ctx, &plugin("POST", bulk, Some(&bearer)), b"[]").status, 202);
+        assert_eq!(
+            handle(&ctx, &plugin("POST", bulk, Some(&bearer)), b"[]").status,
+            202
+        );
 
         status::set(&ctx.status, |s| s.today_secs = 4_000.0);
         let resp = handle(&ctx, &plugin("GET", today, Some(&basic)), b"");
-        assert_eq!((resp.status, json_of(&resp)["data"]["grand_total"]["text"].as_str()), (200, Some("1 hr 6 mins")));
+        assert_eq!(
+            (
+                resp.status,
+                json_of(&resp)["data"]["grand_total"]["text"].as_str()
+            ),
+            (200, Some("1 hr 6 mins"))
+        );
     }
 
     #[test]
     fn heartbeats_from_an_excluded_folder_are_answered_and_not_recorded() {
-        let data = std::env::temp_dir().join(format!("parallax-api-excluded-{}", std::process::id()));
+        let data =
+            std::env::temp_dir().join(format!("parallax-api-excluded-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&data);
         let secret = data.join("secret");
         parallax_core::exclude::add(&data, &secret).unwrap();
@@ -1505,11 +2033,27 @@ mod tests {
             { "entity": secret.join("keys.rs"), "type": "file", "time": 1_700_000_000.0 },
             { "entity": data.join("secrets").join("a.rs"), "type": "file", "time": 1_700_000_001.0 },
         ]);
-        let resp = handle(&ctx, &plugin("POST", "/wakatime/v1/users/current/heartbeats.bulk", Some(&basic)), beats.to_string().as_bytes());
+        let resp = handle(
+            &ctx,
+            &plugin(
+                "POST",
+                "/wakatime/v1/users/current/heartbeats.bulk",
+                Some(&basic),
+            ),
+            beats.to_string().as_bytes(),
+        );
         assert_eq!(resp.status, 202);
         let body = json_of(&resp);
-        assert_eq!((body["responses"][0][1].clone(), body["responses"][1][1].clone()), (json!(201), json!(201)));
-        let Ok(Msg::Event(e)) = rx.try_recv() else { panic!("the sibling folder's heartbeat is recorded") };
+        assert_eq!(
+            (
+                body["responses"][0][1].clone(),
+                body["responses"][1][1].clone()
+            ),
+            (json!(201), json!(201))
+        );
+        let Ok(Msg::Event(e)) = rx.try_recv() else {
+            panic!("the sibling folder's heartbeat is recorded")
+        };
         assert!(matches!(e.kind, Kind::Heartbeat { at, .. } if at == 1_700_000_001.0));
         assert!(rx.try_recv().is_err());
         let _ = std::fs::remove_dir_all(&data);
@@ -1534,15 +2078,29 @@ mod tests {
         );
         let basic = format!("Basic {}", BASE64.encode(KEY));
         let bulk = "/wakatime/v1/users/current/heartbeats.bulk";
-        let single = "/wakatime/v1/users/current/heartbeats?api_key=0b5f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
-        let machine = Req { machine_name: Some("laptop"), timezone: Some("Europe/Berlin"), ..plugin("POST", bulk, Some(&basic)) };
+        let single =
+            "/wakatime/v1/users/current/heartbeats?api_key=0b5f1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
+        let machine = Req {
+            machine_name: Some("laptop"),
+            timezone: Some("Europe/Berlin"),
+            ..plugin("POST", bulk, Some(&basic))
+        };
         let beats = br#"[ {"entity":"/nowhere/a.rs","time":1700000000.25} ]"#;
         assert_eq!(handle(&ctx, &machine, beats).status, 202);
-        assert_eq!(handle(&ctx, &plugin("POST", single, None), br#"{"time":5}"#).status, 202);
+        assert_eq!(
+            handle(&ctx, &plugin("POST", single, None), br#"{"time":5}"#).status,
+            202
+        );
 
         assert_eq!(handle(&ctx, &plugin("POST", bulk, None), beats).status, 401);
-        assert_eq!(handle(&ctx, &plugin("POST", bulk, Some(&basic)), b"{ nope").status, 400);
-        let browser = Req { origin: Some(EXT), ..plugin("POST", bulk, Some(&basic)) };
+        assert_eq!(
+            handle(&ctx, &plugin("POST", bulk, Some(&basic)), b"{ nope").status,
+            400
+        );
+        let browser = Req {
+            origin: Some(EXT),
+            ..plugin("POST", bulk, Some(&basic))
+        };
         assert_eq!(handle(&ctx, &browser, beats).status, 403);
 
         let queued = queued.lock().unwrap();
@@ -1550,10 +2108,28 @@ mod tests {
         assert_eq!(queued.len(), 2, "only what was accepted");
         assert_eq!(
             queued[0],
-            Entry { bulk: true, user_agent: ua.clone(), machine_name: Some("laptop".into()), timezone: Some("Europe/Berlin".into()), body: beats.to_vec() }
+            Entry {
+                bulk: true,
+                user_agent: ua.clone(),
+                machine_name: Some("laptop".into()),
+                timezone: Some("Europe/Berlin".into()),
+                body: beats.to_vec()
+            }
         );
-        assert_eq!(queued[1], Entry { bulk: false, user_agent: ua, machine_name: None, timezone: None, body: br#"{"time":5}"#.to_vec() });
-        assert!(ctx.shadow.nudged(), "wakatime-cli just ran, so the shadow runs too");
+        assert_eq!(
+            queued[1],
+            Entry {
+                bulk: false,
+                user_agent: ua,
+                machine_name: None,
+                timezone: None,
+                body: br#"{"time":5}"#.to_vec()
+            }
+        );
+        assert!(
+            ctx.shadow.nudged(),
+            "wakatime-cli just ran, so the shadow runs too"
+        );
     }
 
     #[test]
@@ -1580,19 +2156,44 @@ mod tests {
             {"entity":"Claude s1","type":"app","time":1700000001.0,"ai_session":"s1","user_agent":"wakatime/v2 (x) go1 claude-code/2"}
         ]"#;
         let editor = format!("Basic {}", BASE64.encode(KEY));
-        assert_eq!(handle(&ctx, &plugin("POST", bulk, Some(&editor)), beats).status, 401, "the editor key is not the shadow's");
+        assert_eq!(
+            handle(&ctx, &plugin("POST", bulk, Some(&editor)), beats).status,
+            401,
+            "the editor key is not the shadow's"
+        );
         let shadow = format!("Basic {}", BASE64.encode(SHADOW_KEY));
-        let relay = plugin("POST", "/wakatime/v1/users/current/heartbeats.bulk", Some(&shadow));
-        assert_eq!(handle(&ctx, &relay, beats).status, 401, "nor the other way round");
+        let relay = plugin(
+            "POST",
+            "/wakatime/v1/users/current/heartbeats.bulk",
+            Some(&shadow),
+        );
+        assert_eq!(
+            handle(&ctx, &relay, beats).status,
+            401,
+            "nor the other way round"
+        );
         let resp = handle(&ctx, &plugin("POST", bulk, Some(&shadow)), beats);
         assert_eq!(resp.status, 202);
-        assert_eq!(json_of(&resp)["responses"].as_array().map(Vec::len), Some(2));
-        let Ok(Msg::Event(e)) = rx.try_recv() else { panic!("the agent's heartbeat is recorded") };
-        assert!(matches!(e.kind, Kind::AiHeartbeat { sent: false, at, .. } if at == 1_700_000_001.0));
-        assert!(rx.try_recv().is_err(), "an editor's heartbeat never comes from the shadow");
+        assert_eq!(
+            json_of(&resp)["responses"].as_array().map(Vec::len),
+            Some(2)
+        );
+        let Ok(Msg::Event(e)) = rx.try_recv() else {
+            panic!("the agent's heartbeat is recorded")
+        };
+        assert!(
+            matches!(e.kind, Kind::AiHeartbeat { sent: false, at, .. } if at == 1_700_000_001.0)
+        );
+        assert!(
+            rx.try_recv().is_err(),
+            "an editor's heartbeat never comes from the shadow"
+        );
         assert!(queued.lock().unwrap().is_empty(), "nothing is passed on");
         assert!(!ctx.shadow.nudged(), "and it doesn't set itself off again");
-        let browser = Req { origin: Some(EXT), ..plugin("POST", bulk, Some(&shadow)) };
+        let browser = Req {
+            origin: Some(EXT),
+            ..plugin("POST", bulk, Some(&shadow))
+        };
         assert_eq!(handle(&ctx, &browser, beats).status, 403);
     }
 
@@ -1612,18 +2213,43 @@ mod tests {
             waka(),
         );
         let basic = format!("Basic {}", BASE64.encode(KEY));
-        assert_eq!(handle(&ctx, &plugin("GET", "/wakatime/v1/users/current/statusbar/today", Some(&basic)), b"").status, 401);
+        assert_eq!(
+            handle(
+                &ctx,
+                &plugin(
+                    "GET",
+                    "/wakatime/v1/users/current/statusbar/today",
+                    Some(&basic)
+                ),
+                b""
+            )
+            .status,
+            401
+        );
     }
 
     #[test]
     fn heartbeat_bodies_may_be_larger_than_other_calls() {
         let (ctx, _rx) = ctx();
         let basic = format!("Basic {}", BASE64.encode(KEY));
-        let big = Req { length: Some(MAX_BODY * 4), ..plugin("POST", "/wakatime/v1/users/current/heartbeats.bulk", Some(&basic)) };
+        let big = Req {
+            length: Some(MAX_BODY * 4),
+            ..plugin(
+                "POST",
+                "/wakatime/v1/users/current/heartbeats.bulk",
+                Some(&basic),
+            )
+        };
         assert!(check(&ctx, &big).is_ok());
-        let too_big = Req { length: Some(MAX_HEARTBEAT_BODY + 1), ..big };
+        let too_big = Req {
+            length: Some(MAX_HEARTBEAT_BODY + 1),
+            ..big
+        };
         assert_eq!(check(&ctx, &too_big).err().map(|r| r.status), Some(413));
-        let tab = Req { length: Some(MAX_BODY + 1), ..post("/v1/browser/tab", Some(EXT), None) };
+        let tab = Req {
+            length: Some(MAX_BODY + 1),
+            ..post("/v1/browser/tab", Some(EXT), None)
+        };
         assert_eq!(check(&ctx, &tab).err().map(|r| r.status), Some(413));
     }
 }

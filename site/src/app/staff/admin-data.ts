@@ -1,4 +1,12 @@
+import { withRequestTimeout } from "../request-timeout.ts";
+
 export type AdminTab = "overview" | "users" | "staff" | "programs" | "audit";
+
+export function beginAdminMutation(active: Set<string>, key: string): boolean {
+  if (active.size > 0) return false;
+  active.add(key);
+  return true;
+}
 
 export const ADMIN_TABS: { id: AdminTab; label: string }[] = [
   { id: "overview", label: "Overview" },
@@ -173,32 +181,37 @@ export async function requestAdminPage(query: string, signal: AbortSignal): Prom
   if (query) params.set("q", query);
   const serialized = params.toString();
   const suffix = serialized ? "?" + serialized : "";
-  const response = await fetch("/admin" + suffix, {
-    credentials: "same-origin",
-    cache: "no-store",
-    headers: { Accept: "text/html" },
-    signal,
-  });
-  if (!response.ok) {
-    throw new Error(response.status === 404
-      ? "Admin is unavailable for this account."
-      : "Admin could not load. Refresh the page and try again.");
-  }
-  return parseAdminDocument(await response.text());
+  return withRequestTimeout(async (requestSignal) => {
+    const response = await fetch("/admin" + suffix, {
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { Accept: "text/html" },
+      signal: requestSignal,
+    });
+    if (!response.ok) {
+      throw new Error(response.status === 404
+        ? "Admin is unavailable for this account."
+        : "Admin could not load. Refresh the page and try again.");
+    }
+    return parseAdminDocument(await response.text());
+  }, 20_000, "Admin could not load. Refresh the page and try again.", signal);
 }
 
 export async function postAdminForm(action: string, fields: Record<string, string>): Promise<{ html: string; url: string }> {
-  const response = await fetch(action, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { Accept: "text/html" },
-    body: new URLSearchParams(fields),
-  });
-  const html = await response.text();
-  if (!response.ok) {
-    throw new Error(response.status === 401 || response.status === 403
-      ? "The action was not saved. Your staff access or session may have changed."
-      : "The action was not saved. Check the values and try again.");
-  }
-  return { html, url: response.url };
+  return withRequestTimeout(async (signal) => {
+    const response = await fetch(action, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { Accept: "text/html" },
+      signal,
+      body: new URLSearchParams(fields),
+    });
+    const html = await response.text();
+    if (!response.ok) {
+      throw new Error(response.status === 401 || response.status === 403
+        ? "The action was not saved. Your staff access or session may have changed."
+        : "The action was not saved. Check the values and try again.");
+    }
+    return { html, url: response.url };
+  }, 20_000, "The action may have saved, but Admin could not confirm it. Refresh before retrying.");
 }
