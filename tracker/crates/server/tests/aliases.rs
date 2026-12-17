@@ -169,7 +169,7 @@ async fn a_commit_seen_under_both_ids_counts_once() {
     let project = page.json();
     assert_eq!(project["commit_count"], 2, "{}", page.body);
     let commits = project["commits"].as_array().unwrap();
-    assert_eq!(commits.iter().filter(|c| c["sha"] == SHA_A).count(), 1, "{}", page.body);
+    assert_eq!(commits.iter().filter(|c| c["short"] == "abc1234").count(), 1, "{}", page.body);
     app.finish().await;
 }
 
