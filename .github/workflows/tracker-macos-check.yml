@@ -1,4 +1,9 @@
 name: macos-check
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: tracker
 on:
   workflow_dispatch:
   # Dispatch only finds workflows on main; before that, pushing to a macos-check/* branch runs it.
@@ -14,6 +19,8 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: tracker
       - name: app bundle ids and executables
         timeout-minutes: 1
         run: |
