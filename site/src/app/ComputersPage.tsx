@@ -3,11 +3,13 @@ import { Gate, Shell } from "./Shell";
 import { isDemo, useDashboard, useLocation, useMe } from "./api";
 import { withRequestTimeout } from "./request-timeout";
 import { ago, osName } from "./format";
-import { isBlind } from "./pieces";
 import type { Device } from "./types";
 import { EmptyState } from "./ui/EmptyState";
 import { Widget } from "./ui/Widget";
 import { buttonClass } from "./ui/Button";
+
+/** True when a computer cannot report which window is in front, or any input. */
+const isBlind = (d: Device) => !d.focus_backend || d.focus_backend === "none" || !d.idle_backend || d.idle_backend === "none";
 
 function OperatingSystemIcon({ os }: { os: string }) {
   if (os === "windows") return (
