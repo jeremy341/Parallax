@@ -1,5 +1,4 @@
-// Sample data for ?demo=1 on the public profile pages. It reuses the dashboard's made-up numbers.
-// Never shown without the sample banner on the page.
+// Public-profile demos reuse the dashboard sample so their example totals stay consistent.
 import { sampleDashboard, sampleProject } from "./sample";
 import type { ClassTotal, DayTotal, NamedTotal, ProjectTotal } from "./types";
 

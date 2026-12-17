@@ -1,6 +1,6 @@
-// Invented sample data for the ?demo=1 view and for building the pages. Never shown without the "Sample data" banner.
-import { datesIn, fromIso, iso, perDay, total, totalsBy } from "./analytics";
-import { lengthSeconds, segments } from "./day";
+// Keep invented dashboard values here so pages share one sample source; demo pages label the data as sample data.
+import { datesIn, fromIso, iso, perDay, total, totalsBy } from "./analytics.ts";
+import { lengthSeconds, segments } from "./day.ts";
 import type { ClassId, ClassTotal, Dashboard, DayTotal, Entry, Me, Period, Project, ProjectTotal, Prompts, TodaySpan } from "./types";
 
 const H = 3600;
@@ -28,6 +28,23 @@ export const sampleMe = (): Me => ({
   user: { username: "sample", display_name: "Sample Person", avatar: null, role: "user", timezone: "UTC", is_public: false },
   csrf: "sample",
 });
+
+export interface SampleLeaderboardRow {
+  rank: number;
+  username: string;
+  name: string;
+  counted_s: number;
+  streak_days: number;
+}
+
+export function sampleLeaderboard(period: "today" | "week"): SampleLeaderboardRow[] {
+  const rows: SampleLeaderboardRow[] = [
+    { rank: 1, username: "sample-person", name: "Sample Person", counted_s: 15840, streak_days: 8 },
+    { rank: 2, username: "sample-river", name: "Sample River", counted_s: 12360, streak_days: 3 },
+    { rank: 3, username: "sample-jules", name: "Sample Jules", counted_s: 9420, streak_days: 1 },
+  ];
+  return period === "week" ? rows.map((row) => ({ ...row, counted_s: row.counted_s * 4 })) : rows;
+}
 
 const GAME = "sample/game-port";
 const SITE = "sample/website";
