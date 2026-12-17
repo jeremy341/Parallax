@@ -808,7 +808,7 @@ pub(super) mod onpath {
         }
     }
 
-    pub(super) fn add_in(
+    pub(in crate::install) fn add_in(
         dir: &Path,
         home: &Path,
         shell: &str,
@@ -873,7 +873,7 @@ pub(super) mod onpath {
         done
     }
 
-    pub(super) fn remove_in(dir: &Path, home: &Path) -> Result<()> {
+    pub(in crate::install) fn remove_in(dir: &Path, home: &Path) -> Result<()> {
         for (file, fish) in gen::all_startup_files(home) {
             let Some(text) = gen::rc_remove(&read(&file)?, &gen::path_line(dir, home, fish)) else {
                 continue;
