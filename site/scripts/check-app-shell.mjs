@@ -2,9 +2,16 @@ import assert from "node:assert/strict";
 import { readFileSync, statSync } from "node:fs";
 
 const dist = new URL("../dist/", import.meta.url);
+function verifySkipTarget(path, html) {
+  const link = html.match(/<a\b(?=[^>]*>\s*Skip to content<\/a>)[^>]*href="#([^"]+)"[^>]*>/);
+  assert(link, `${path} needs a skip-to-content link`);
+  assert(html.includes(`id="${link[1]}"`), `${path} skip link target #${link[1]} is missing`);
+}
+
 for (const route of ["", "computers/", "project/", "profile/", "settings/", "review/", "admin/", "leaderboard/"]) {
   const path = `app/${route}index.html`;
   const html = readFileSync(new URL(path, dist), "utf8");
+  verifySkipTarget(path, html);
   // A failed or delayed browser script must never hide the entire dashboard.
   assert.match(html, /<nav\b[^>]*aria-label="Dashboard"/, `${path} needs a server-rendered sidebar`);
   const sidebar = html.match(/<nav\b[^>]*aria-label="Dashboard"[^>]*>([\s\S]*?)<\/nav>/)?.[1] ?? "";
@@ -21,4 +28,4 @@ for (const route of ["", "computers/", "project/", "profile/", "settings/", "rev
     assert(statSync(new URL(asset.slice(1), dist)).size > 0, `${path} refers to an empty asset: ${asset}`);
   }
 }
-console.log("Verified eight dashboard shells and their generated entry assets.");
+console.log("Verified eight dashboard shells, skip links, and generated entry assets.");
