@@ -171,6 +171,26 @@ export function colourMap(shown: string[], order: string[]): Map<string, string>
   return out;
 }
 
+export interface Slice {
+  name: string; // OTHER_ID for the rest put together
+  seconds: number;
+  colour: string;
+}
+
+/**
+ * The slices of a share donut, from totals sorted largest first. Only counted time is used. Past MAX_SLICES names,
+ * the largest five keep a slice and the rest become one grey "Other".
+ */
+export function shareSlices(totals: { name: string; counted_s: number }[], order: string[]): Slice[] {
+  const counted = totals.filter((t) => t.counted_s > 0);
+  const own = counted.length > MAX_SLICES ? MAX_SLICES - 1 : counted.length;
+  const colours = colourMap(counted.slice(0, own).map((t) => t.name), order);
+  const slices = counted.slice(0, own).map((t) => ({ name: t.name, seconds: t.counted_s, colour: colours.get(t.name)! }));
+  const rest = counted.slice(own).reduce((sum, t) => sum + t.counted_s, 0);
+  if (rest > 0) slices.push({ name: OTHER_ID, seconds: rest, colour: OTHER_COLOUR });
+  return slices;
+}
+
 /** The Monday that starts the week of a date (YYYY-MM-DD). */
 export function weekStart(date: string): string {
   const d = fromIso(date);
@@ -205,8 +225,7 @@ export const WEEKLY_PROJECTS = 5; // the largest five by counted time keep a col
 export function weeksByProject(entries: Entry[], dates: string[], order: string[]): { series: ProjectSeries[]; weeks: ProjectWeek[] } | undefined {
   const counted = totalsBy(entries, "project").filter((t) => t.counted_s > 0);
   if (counted.length === 0) return undefined;
-  const donut = counted.length > MAX_SLICES ? WEEKLY_PROJECTS : counted.length;
-  const colours = colourMap(counted.slice(0, donut).map((t) => t.name), order);
+  const colours = new Map(shareSlices(counted, order).map((s) => [s.name, s.colour]));
   const own = counted.slice(0, WEEKLY_PROJECTS);
   const series: ProjectSeries[] = own.map((t, i) => ({ key: `p${i}`, id: t.name, name: t.name, seconds: t.counted_s, colour: colours.get(t.name)! }));
   const rest = counted.slice(WEEKLY_PROJECTS).reduce((sum, t) => sum + t.counted_s, 0);

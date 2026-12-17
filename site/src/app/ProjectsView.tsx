@@ -3,7 +3,7 @@ import { PieCenter } from "@/components/charts/pie-center";
 import { PieChart } from "@/components/charts/pie-chart";
 import type { PieData } from "@/components/charts/pie-context";
 import { PieSlice } from "@/components/charts/pie-slice";
-import { colourMap, MAX_SLICES, OTHER_COLOUR, total, totalsBy } from "./analytics";
+import { OTHER_ID, shareSlices, total, totalsBy, type Slice } from "./analytics";
 import { isDemo, projectHref, useLocation, useMe } from "./api";
 import { navigateWithinApp } from "./Shell";
 import type { ViewProps } from "./AnalyticsFrame";
@@ -30,6 +30,8 @@ interface ProjectRow {
 }
 
 const projectName = (name: string) => (name === "" ? "No project" : name);
+const pieSlices = (slices: Slice[]): PieData[] =>
+  slices.map((s) => ({ label: s.name === OTHER_ID ? "Other" : projectName(s.name), value: s.seconds, color: s.colour }));
 
 export default function ProjectsView({ data, entries }: ViewProps) {
   const location = useLocation();
@@ -109,13 +111,9 @@ function ProjectStatusTabs({ status, onChange }: { status: "active" | "archived"
 }
 
 function ProjectShare({ rows }: { rows: ProjectRow[] }) {
-  const counted = rows.filter((row) => row.counted_s > 0).sort((a, b) => b.counted_s - a.counted_s);
-  const countedTotal = counted.reduce((sum, row) => sum + row.counted_s, 0);
-  const shown = counted.length > MAX_SLICES ? counted.slice(0, 5) : counted;
-  const otherSeconds = counted.slice(shown.length).reduce((sum, row) => sum + row.counted_s, 0);
-  const colours = colourMap(shown.map((row) => row.name), rows.map((row) => row.name));
-  const slices: PieData[] = shown.map((row) => ({ label: projectName(row.name), value: row.counted_s, color: colours.get(row.name)! }));
-  if (otherSeconds > 0) slices.push({ label: "Other", value: otherSeconds, color: OTHER_COLOUR });
+  const ranked = [...rows].sort((a, b) => b.counted_s - a.counted_s).map((row) => ({ name: row.name, counted_s: row.counted_s }));
+  const slices = pieSlices(shareSlices(ranked, rows.map((row) => row.name)));
+  const countedTotal = slices.reduce((sum, slice) => sum + slice.value, 0);
 
   return (
     <Widget title="Counted time by project" meta="Distribution across the projects shown, for the last 30 days.">
@@ -187,12 +185,7 @@ function ProjectsHistory({ entries, order }: { entries: Entry[]; order: string[]
   }));
 
   const counted = rows.filter((r) => r.counted_s > 0);
-  const own = counted.length > MAX_SLICES ? 5 : counted.length;
-  const top = counted.slice(0, own);
-  const restSeconds = counted.slice(own).reduce((s, r) => s + r.counted_s, 0);
-  const colours = colourMap(top.map((r) => r.name), order);
-  const slices: PieData[] = top.map((r) => ({ label: projectName(r.name), value: r.counted_s, color: colours.get(r.name)! }));
-  if (restSeconds > 0) slices.push({ label: "Other", value: restSeconds, color: OTHER_COLOUR });
+  const slices = pieSlices(shareSlices(rows, order));
 
   const agentRows = rows
     .filter((r) => (r.agent_s ?? 0) > 0)
@@ -263,12 +256,11 @@ function ProjectTable({ rows, csrf, onChanged }: { rows: ProjectRow[]; csrf?: st
   const pick = (key: SortKey) =>
     setSort((s) => (s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: "desc" }));
 
-  // Rows with no agent figure always sort last.
+  // Rows with no agent figure always sort last; ties go by name so the order does not depend on the input.
   const sorted = [...rows].sort((a, b) => {
     const x = a[sort.key];
     const y = b[sort.key];
-    if (x === undefined || y === undefined) return Number(x === undefined) - Number(y === undefined);
-    const diff = sort.dir === "asc" ? x - y : y - x;
+    const diff = x === undefined || y === undefined ? Number(x === undefined) - Number(y === undefined) : sort.dir === "asc" ? x - y : y - x;
     return diff || a.name.localeCompare(b.name);
   });
   const needle = query.trim().toLocaleLowerCase();
