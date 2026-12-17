@@ -1,34 +1,12 @@
-// Pieces both pages use: a card with a heading, one headline figure, a ranked list, and the 30-day chart.
-import type { ReactNode } from "react";
+// A ranked list and the 30-day chart of counted time beside agent runtime.
 import { Bar } from "@/components/charts/bar";
 import { BarChart } from "@/components/charts/bar-chart";
 import { BarXAxis } from "@/components/charts/bar-x-axis";
 import { Grid } from "@/components/charts/grid";
 import { ChartTooltip } from "@/components/charts/tooltip";
 import { Tip } from "../components/graphs/Tip";
-import { card } from "../components/ui";
 import { duration, shortDate } from "./format";
 import type { DayTotal } from "./types";
-
-export function Panel({ title, note, children, className = "" }: { title: string; note?: string; children: ReactNode; className?: string }) {
-  return (
-    <section className={`${card} min-w-0 p-5 ${className}`}>
-      <h2 className="text-[17px] font-bold tracking-[-.015em]">{title}</h2>
-      {note && <p className="mt-1 text-[14px] text-dim">{note}</p>}
-      <div className="mt-4">{children}</div>
-    </section>
-  );
-}
-
-export function Figure({ label, value, note }: { label: string; value: string; note?: string }) {
-  return (
-    <div className={`${card} min-w-0 p-5`}>
-      <p className="text-[13px] text-dim">{label}</p>
-      <p className="mt-1 text-[28px] leading-tight font-semibold tracking-[-.02em] tabular-nums">{value}</p>
-      {note && <p className="mt-1 text-[13px] text-subtle">{note}</p>}
-    </div>
-  );
-}
 
 export interface Row {
   key: string;

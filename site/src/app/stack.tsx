@@ -1,6 +1,5 @@
 // The three categories of the time graphs: their names, colours, legend and scale labels.
 // (1) and (2) count. (3) does not. Counted = 1 + 2. Agent ran = 2 + 3. The three are never totalled.
-// This file is also used by the landing page's sample screen, so it styles with utilities only.
 import { useChartStable } from "@/components/charts/chart-context";
 import { COLOURS, duration } from "./format";
 
