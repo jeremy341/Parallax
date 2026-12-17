@@ -27,8 +27,8 @@ const MAX_CACHED: usize = 1024;
 
 pub(crate) type Lookups = HashMap<PathBuf, (Instant, Option<Project>)>;
 
-fn save(path: &Path, text: &str) {
-    let _ = parallax_core::account::atomic_write_private(path, text.as_bytes());
+fn save(path: &Path, text: &str) -> std::io::Result<()> {
+    parallax_core::account::atomic_write_private(path, text.as_bytes())
 }
 
 pub(crate) fn cached_project(cache: &mut Lookups, cwd: &PathBuf) -> Option<Project> {
@@ -185,6 +185,7 @@ pub fn spawn(tx: Sender<Msg>, watch: Sender<Watch>, state_path: PathBuf, exclude
         let mut projects = Lookups::new();
         let mut saved_text = String::new();
         let mut saved_at = Instant::now() - SAVE_EVERY;
+        let mut warned_save = false;
         let mut sessions_saved = Instant::now();
         loop {
             if !tracking.active() {
@@ -217,9 +218,18 @@ pub fn spawn(tx: Sender<Msg>, watch: Sender<Watch>, state_path: PathBuf, exclude
             let text = Value::Object(state).to_string();
             // What was just reported is saved as read right away, or a restart within the minute would report it again.
             if text != saved_text && (reported || saved_at.elapsed() >= SAVE_EVERY) {
-                save(&state_path, &text);
-                saved_text = text;
-                saved_at = Instant::now();
+                match save(&state_path, &text) {
+                    Ok(()) => {
+                        saved_text = text;
+                        saved_at = Instant::now();
+                        warned_save = false;
+                    }
+                    Err(e) if !warned_save => {
+                        crate::diag::diag!("parallaxd: could not save agent log cursors: {e}");
+                        warned_save = true;
+                    }
+                    Err(_) => {}
+                }
             }
             if sessions_saved.elapsed() >= SAVE_EVERY {
                 sessions.save();
@@ -233,6 +243,19 @@ pub fn spawn(tx: Sender<Msg>, watch: Sender<Watch>, state_path: PathBuf, exclude
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_cursor_save_is_reported_for_retry() {
+        let dir = std::env::temp_dir().join(format!("parallax-logs-save-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("sources.json");
+        fs::create_dir(&path).unwrap();
+
+        assert!(save(&path, "{}").is_err());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     fn project(id: &str, root: &str) -> Project {
         Project { id: id.into(), root: PathBuf::from(root) }
