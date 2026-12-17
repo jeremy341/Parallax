@@ -63,7 +63,11 @@ fn windows_style(s: &str) -> bool {
 }
 
 fn split(path: &str, windows: bool) -> Vec<String> {
-    let path = if windows { path.replace('\\', "/") } else { path.to_string() };
+    let path = if windows {
+        path.replace('\\', "/")
+    } else {
+        path.to_string()
+    };
     let path = path.strip_prefix("//?/").unwrap_or(&path);
     let mut parts: Vec<String> = Vec::new();
     for p in path.split('/') {
@@ -110,8 +114,15 @@ impl Abs {
 
     fn under(&self, root: &str) -> Option<String> {
         let root = Abs::of(root, None)?;
-        let same = |a: &String, b: &String| if self.windows { a.eq_ignore_ascii_case(b) } else { a == b };
-        let inside = root.parts.len() < self.parts.len() && root.parts.iter().zip(&self.parts).all(|(a, b)| same(a, b));
+        let same = |a: &String, b: &String| {
+            if self.windows {
+                a.eq_ignore_ascii_case(b)
+            } else {
+                a == b
+            }
+        };
+        let inside = root.parts.len() < self.parts.len()
+            && root.parts.iter().zip(&self.parts).all(|(a, b)| same(a, b));
         inside.then(|| self.parts[root.parts.len()..].join("/"))
     }
 }
@@ -134,12 +145,23 @@ fn locate(
 
 // What a harness fact becomes. Nothing from a session in an excluded folder, and no edit of an
 // excluded file, even when the session itself is somewhere else.
-fn event_of(f: Found, harness: &str, ex: &Exclusions, projects: &mut Lookups, watch: &Sender<Watch>) -> Option<Event> {
+fn event_of(
+    f: Found,
+    harness: &str,
+    ex: &Exclusions,
+    projects: &mut Lookups,
+    watch: &Sender<Watch>,
+) -> Option<Event> {
     if f.cwd.as_deref().is_some_and(|c| ex.covers(c)) {
         return None;
     }
     let (proj, kind) = match f.kind {
-        Kind::AgentEdit { session, path, added, removed } => {
+        Kind::AgentEdit {
+            session,
+            path,
+            added,
+            removed,
+        } => {
             let cwd = f.cwd.as_deref().and_then(Path::to_str);
             let found = locate(
                 cwd,
@@ -148,7 +170,15 @@ fn event_of(f: Found, harness: &str, ex: &Exclusions, projects: &mut Lookups, wa
                 |dir| cached_project(projects, &dir.to_path_buf()).filter(|p| !ex.covers(&p.root)),
             );
             let (p, path) = found?;
-            (Some(p), Kind::AgentEdit { session, path, added, removed })
+            (
+                Some(p),
+                Kind::AgentEdit {
+                    session,
+                    path,
+                    added,
+                    removed,
+                },
+            )
         }
         kind => {
             let proj = f.cwd.as_ref().and_then(|c| cached_project(projects, c));
@@ -165,12 +195,22 @@ fn event_of(f: Found, harness: &str, ex: &Exclusions, projects: &mut Lookups, wa
 
 /// The config folder a Claude Code turn's hooks run with, when it isn't the one parallaxd's own wakatime-cli would read.
 fn claude_dir(harness: &str, kind: &Kind) -> Option<PathBuf> {
-    (harness == "claude-code").then(|| kind.session().and_then(sources::claude::other_config_dir)).flatten()
+    (harness == "claude-code")
+        .then(|| kind.session().and_then(sources::claude::other_config_dir))
+        .flatten()
 }
 
 /// Also notes the folder each session runs in, and sets off the shadow when an agent finishes a turn, the moment an agent's
 /// WakaTime hook runs wakatime-cli.
-pub fn spawn(tx: Sender<Msg>, watch: Sender<Watch>, state_path: PathBuf, excluded: Arc<Excluded>, sessions: Arc<Sessions>, shadow: Arc<Shadow>, tracking: Arc<Tracking>) {
+pub fn spawn(
+    tx: Sender<Msg>,
+    watch: Sender<Watch>,
+    state_path: PathBuf,
+    excluded: Arc<Excluded>,
+    sessions: Arc<Sessions>,
+    shadow: Arc<Shadow>,
+    tracking: Arc<Tracking>,
+) {
     thread::spawn(move || {
         let mut srcs = sources::all();
         let saved: Value = fs::read_to_string(&state_path)
@@ -205,7 +245,8 @@ pub fn spawn(tx: Sender<Msg>, watch: Sender<Watch>, state_path: PathBuf, exclude
                         sessions.note(session, cwd);
                     }
                     let harness = s.harness_of(&f);
-                    let turn_ended = matches!(f.kind, Kind::ReplyDone { .. }).then(|| claude_dir(harness, &f.kind));
+                    let turn_ended = matches!(f.kind, Kind::ReplyDone { .. })
+                        .then(|| claude_dir(harness, &f.kind));
                     if let Some(e) = event_of(f, harness, &ex, &mut projects, &watch) {
                         let _ = tx.send(Msg::Event(e));
                     }
@@ -261,16 +302,27 @@ mod tests {
     }
 
     fn project(id: &str, root: &str) -> Project {
-        Project { id: id.into(), root: PathBuf::from(root) }
+        Project {
+            id: id.into(),
+            root: PathBuf::from(root),
+        }
     }
 
     fn lookup(dir: &Path) -> Option<Project> {
         let d = dir.to_string_lossy().replace('\\', "/");
-        let roots = [("p", "/w/p"), ("win", "C:\\Users\\u\\proj"), ("unc", "\\\\host\\share\\repo")];
+        let roots = [
+            ("p", "/w/p"),
+            ("win", "C:\\Users\\u\\proj"),
+            ("unc", "\\\\host\\share\\repo"),
+        ];
         roots.iter().find_map(|(id, root)| {
             let r = root.replace('\\', "/");
-            (d == r || d.starts_with(&format!("{r}/")) || d.eq_ignore_ascii_case(&r) || d.to_ascii_lowercase().starts_with(&format!("{}/", r.to_ascii_lowercase())))
-                .then(|| project(id, root))
+            (d == r
+                || d.starts_with(&format!("{r}/"))
+                || d.eq_ignore_ascii_case(&r)
+                || d.to_ascii_lowercase()
+                    .starts_with(&format!("{}/", r.to_ascii_lowercase())))
+            .then(|| project(id, root))
         })
     }
 
@@ -280,12 +332,27 @@ mod tests {
 
     #[test]
     fn an_edit_belongs_to_the_project_of_the_file_with_a_path_from_its_root() {
-        assert_eq!(at(Some("/w/p"), "/w/p/src/a.rs"), Some(("p".into(), "src/a.rs".into())));
-        assert_eq!(at(Some("/w/p/src"), "../b/c.rs"), Some(("p".into(), "b/c.rs".into())));
-        assert_eq!(at(Some("/w/p"), "./x/./y/../z.rs"), Some(("p".into(), "x/z.rs".into())));
-        assert_eq!(at(Some("/w/p"), "top.rs"), Some(("p".into(), "top.rs".into())));
+        assert_eq!(
+            at(Some("/w/p"), "/w/p/src/a.rs"),
+            Some(("p".into(), "src/a.rs".into()))
+        );
+        assert_eq!(
+            at(Some("/w/p/src"), "../b/c.rs"),
+            Some(("p".into(), "b/c.rs".into()))
+        );
+        assert_eq!(
+            at(Some("/w/p"), "./x/./y/../z.rs"),
+            Some(("p".into(), "x/z.rs".into()))
+        );
+        assert_eq!(
+            at(Some("/w/p"), "top.rs"),
+            Some(("p".into(), "top.rs".into()))
+        );
         assert_eq!(at(None, "/w/p/a.rs"), Some(("p".into(), "a.rs".into())));
-        assert_eq!(at(Some("/w/elsewhere"), "/w/p/a.rs"), Some(("p".into(), "a.rs".into())));
+        assert_eq!(
+            at(Some("/w/elsewhere"), "/w/p/a.rs"),
+            Some(("p".into(), "a.rs".into()))
+        );
     }
 
     #[test]
@@ -302,20 +369,35 @@ mod tests {
     #[test]
     fn windows_paths_work_on_every_os() {
         let expected = Some(("win".to_string(), "src/a.rs".to_string()));
-        assert_eq!(at(Some("C:\\Users\\u\\proj"), "C:\\Users\\u\\proj\\src\\a.rs"), expected);
+        assert_eq!(
+            at(Some("C:\\Users\\u\\proj"), "C:\\Users\\u\\proj\\src\\a.rs"),
+            expected
+        );
         assert_eq!(at(Some("C:\\Users\\u\\proj"), "src\\a.rs"), expected);
         assert_eq!(at(Some("C:\\Users\\u\\proj"), "src/a.rs"), expected);
-        assert_eq!(at(Some("C:\\Users\\u\\proj\\src"), "..\\src\\a.rs"), expected);
+        assert_eq!(
+            at(Some("C:\\Users\\u\\proj\\src"), "..\\src\\a.rs"),
+            expected
+        );
         assert_eq!(at(None, "c:/users/U/Proj/src/a.rs"), expected);
         assert_eq!(at(None, "\\\\?\\C:\\Users\\u\\proj\\src\\a.rs"), expected);
-        assert_eq!(at(None, "\\\\host\\share\\repo\\src\\a.rs"), Some(("unc".into(), "src/a.rs".into())));
+        assert_eq!(
+            at(None, "\\\\host\\share\\repo\\src\\a.rs"),
+            Some(("unc".into(), "src/a.rs".into()))
+        );
         assert_eq!(at(None, "D:\\other\\a.rs"), None);
-        assert_eq!(at(Some("C:\\Users\\u\\proj"), "..\\..\\..\\..\\..\\a.rs"), None);
+        assert_eq!(
+            at(Some("C:\\Users\\u\\proj"), "..\\..\\..\\..\\..\\a.rs"),
+            None
+        );
     }
 
     #[test]
     fn unix_paths_keep_backslashes_and_case() {
-        assert_eq!(at(Some("/w/p"), "/w/p/we\\ird.rs"), Some(("p".into(), "we\\ird.rs".into())));
+        assert_eq!(
+            at(Some("/w/p"), "/w/p/we\\ird.rs"),
+            Some(("p".into(), "we\\ird.rs".into()))
+        );
         assert_eq!(at(None, "/W/P/a.rs"), None);
     }
 
@@ -325,7 +407,10 @@ mod tests {
         assert_eq!(parent("/w/p/a.rs"), Some(PathBuf::from("/w/p")));
         assert_eq!(parent("C:\\a.rs"), Some(PathBuf::from("C:/")));
         assert_eq!(parent("C:\\x\\a.rs"), Some(PathBuf::from("C:/x")));
-        assert_eq!(parent("\\\\host\\share\\a.rs"), Some(PathBuf::from("//host/share")));
+        assert_eq!(
+            parent("\\\\host\\share\\a.rs"),
+            Some(PathBuf::from("//host/share"))
+        );
         assert_eq!(parent("/a.rs"), None);
     }
 
@@ -336,7 +421,11 @@ mod tests {
             fs::create_dir_all(base.join("w").join(name).join(".git")).unwrap();
         }
         let base = base.canonicalize().unwrap();
-        (base.clone(), base.join("w").join("a"), base.join("w").join("ab"))
+        (
+            base.clone(),
+            base.join("w").join("a"),
+            base.join("w").join("ab"),
+        )
     }
 
     #[test]
@@ -349,31 +438,78 @@ mod tests {
         let session = || "s1".to_string();
         let kinds = |file: &Path| {
             vec![
-                Kind::Prompt { words: 12, pasted: false, model: None, session: session(), shape: None, version: None, via: None },
+                Kind::Prompt {
+                    words: 12,
+                    pasted: false,
+                    model: None,
+                    session: session(),
+                    shape: None,
+                    version: None,
+                    via: None,
+                },
                 Kind::AgentStart { session: session() },
-                Kind::ReplyDone { session: session(), reply_words: 40, tools: 2, files_changed: 1, model: None },
-                Kind::AgentEdit { session: session(), path: file.to_string_lossy().into_owned(), added: 3, removed: 1 },
-                Kind::AgentCommit { session: session(), sha: Some("abc1234".into()) },
+                Kind::ReplyDone {
+                    session: session(),
+                    reply_words: 40,
+                    tools: 2,
+                    files_changed: 1,
+                    model: None,
+                },
+                Kind::AgentEdit {
+                    session: session(),
+                    path: file.to_string_lossy().into_owned(),
+                    added: 3,
+                    removed: 1,
+                },
+                Kind::AgentCommit {
+                    session: session(),
+                    sha: Some("abc1234".into()),
+                },
             ]
         };
         let mut run = |cwd: &Path, file: &Path| {
-            let found = |kind| Found { ts: 1.0, cwd: Some(cwd.to_path_buf()), kind };
-            kinds(file).into_iter().filter_map(|k| event_of(found(k), "claude-code", &ex, &mut cache, &watch)).collect::<Vec<_>>()
+            let found = |kind| Found {
+                ts: 1.0,
+                cwd: Some(cwd.to_path_buf()),
+                kind,
+            };
+            kinds(file)
+                .into_iter()
+                .filter_map(|k| event_of(found(k), "claude-code", &ex, &mut cache, &watch))
+                .collect::<Vec<_>>()
         };
 
-        assert!(run(&a, &a.join("src/x.rs")).is_empty(), "every kind of event from the session is dropped");
-        assert!(run(&a.join("sub"), &a.join("sub/x.rs")).is_empty(), "also from a folder inside it");
-        assert!(roots.try_recv().is_err(), "and its project is never passed on to be watched");
+        assert!(
+            run(&a, &a.join("src/x.rs")).is_empty(),
+            "every kind of event from the session is dropped"
+        );
+        assert!(
+            run(&a.join("sub"), &a.join("sub/x.rs")).is_empty(),
+            "also from a folder inside it"
+        );
+        assert!(
+            roots.try_recv().is_err(),
+            "and its project is never passed on to be watched"
+        );
 
         let sibling = run(&ab, &ab.join("src/x.rs"));
         assert_eq!(sibling.len(), 5);
-        assert!(sibling.iter().all(|e| e.project.as_deref() == Some("ab") && e.harness.as_deref() == Some("claude-code")));
+        assert!(sibling
+            .iter()
+            .all(|e| e.project.as_deref() == Some("ab")
+                && e.harness.as_deref() == Some("claude-code")));
         assert!(matches!(&sibling[3].kind, Kind::AgentEdit { path, .. } if path == "src/x.rs"));
         assert!(roots.try_recv().is_ok());
 
         let elsewhere = run(&ab, &a.join("src/x.rs"));
-        assert_eq!(elsewhere.len(), 4, "an excluded file is not recorded even when the session is somewhere else");
-        assert!(elsewhere.iter().all(|e| !matches!(e.kind, Kind::AgentEdit { .. })));
+        assert_eq!(
+            elsewhere.len(),
+            4,
+            "an excluded file is not recorded even when the session is somewhere else"
+        );
+        assert!(elsewhere
+            .iter()
+            .all(|e| !matches!(e.kind, Kind::AgentEdit { .. })));
         let inward = run(&a, &ab.join("src/x.rs"));
         assert!(inward.is_empty());
         let _ = fs::remove_dir_all(&base);
@@ -389,8 +525,23 @@ mod tests {
         let (watch, _roots) = std::sync::mpsc::channel();
         let mut cache = Lookups::new();
         let mut edit = |file: &str| {
-            let kind = Kind::AgentEdit { session: "s".into(), path: ab.join(file).to_string_lossy().into_owned(), added: 1, removed: 0 };
-            event_of(Found { ts: 1.0, cwd: Some(ab.clone()), kind }, "codex", &ex, &mut cache, &watch)
+            let kind = Kind::AgentEdit {
+                session: "s".into(),
+                path: ab.join(file).to_string_lossy().into_owned(),
+                added: 1,
+                removed: 0,
+            };
+            event_of(
+                Found {
+                    ts: 1.0,
+                    cwd: Some(ab.clone()),
+                    kind,
+                },
+                "codex",
+                &ex,
+                &mut cache,
+                &watch,
+            )
         };
         assert!(edit("secret.txt").is_none());
         assert!(edit("secret.txt.bak").is_some());
