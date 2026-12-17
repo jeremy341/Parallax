@@ -1,4 +1,9 @@
 name: ci
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: tracker
 on:
   push:
     branches: [main]
@@ -24,6 +29,8 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: tracker
       - run: cargo build --release --locked
       - name: sessions saved by the lab
         if: runner.os == 'Linux'
@@ -31,12 +38,11 @@ jobs:
         with:
           persist-credentials: false
           ref: lab
-          path: lab
+          path: tracker/lab
           sparse-checkout: samples
       - name: tests
         shell: bash
-        run: |
-          cargo test --locked --workspace
+        run: cargo test --locked -p parallax-core -p parallax-agent -p parallax-cli -p parallax-release
       - name: wakatime-cli reads an agent's log
         shell: bash
         run: cargo test --locked -p parallax-agent -- --ignored --exact api::tests::the_real_wakatime_cli_sends_what_it_makes_of_a_claude_log --nocapture
@@ -54,9 +60,6 @@ jobs:
           release="target/release/parallax-release$ext"
           "$release" sign --dist dist --version "$version"
           "$release" verify --dist dist --version "$version" --pubkey "$("$release" pubkey)"
-          mkdir -p site/download/latest
-          cp -R dist "site/download/$version"
-          cp dist/manifest.json dist/manifest.json.sig site/download/latest/
           cat "dist/${{ matrix.target }}/SHA256SUMS"
       - name: windows install smoke test
         if: runner.os == 'Windows'
@@ -184,5 +187,34 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: parallax-${{ matrix.target }}
-          path: dist/${{ matrix.target }}
+          path: tracker/dist/${{ matrix.target }}
           if-no-files-found: error
+  workspace-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: parallax
+          POSTGRES_PASSWORD: parallax_test
+          POSTGRES_DB: parallax
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U parallax -d parallax"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PARALLAX_TEST_DATABASE_URL: postgresql://parallax:parallax_test@127.0.0.1:5432/parallax
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: tracker
+      - name: Rust workspace tests
+        run: cargo test --locked --workspace
