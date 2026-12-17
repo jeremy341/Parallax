@@ -25,7 +25,8 @@ This is the top of a historical V8 report from the author's log:
 
 ```text
 Parallax report for 2026-11-25 (rule credit_v8)
-Human active time  1h 49m 47s
+Observed/rule time 1h 49m 47s
+  interaction      0h 00m 00s
   typing           0h 43m 40s
   reading/thinking 0h 39m 39s
   editing          0h 05m 41s
@@ -38,7 +39,7 @@ Human active time  1h 49m 47s
 Agent runtime      5h 50m 28s
 ```
 
-The report then lists hours by project. "Human active time" is the name the rule gives its result. It is an estimate made by that rule, not a measurement of attention. Typing and reading in particular are [worked out from word counts](/docs/counting-rule/).
+The report then lists hours by project. "Observed/rule time" is the selected rule's estimate, not a measurement of attention. Typing and reading in V8 are [worked out from word counts](/docs/counting-rule/).
 
 ## Check the log
 

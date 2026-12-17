@@ -18,7 +18,8 @@ The tracker reads each agent's own log files. These have a reader in `tracker/cr
 | Cursor | Yes |
 | Cline | No |
 | Roo Code | No |
-| Kilo (extension and CLI) | No |
+| Kilo extension | No |
+| Kilo CLI | Yes |
 | Pi | Yes |
 | Oh My Pi (`omp`) | Partial: compatible top-level tool results |
 | Hermes Agent | Yes |

@@ -13,9 +13,9 @@ const lines = [
   "}",
 ];
 const rows = [
-  ["In the log", "Times, the class of the front window, project names, paths of saved and committed files, line counts, commit ids, word counts, model names, and which seconds had input."],
+  ["In the log", "Times, focus classes, project names, relative file paths, commit details, word counts, model names, and input seconds. Supported features can also record reply availability, Markdown document fingerprints, and answer metadata."],
   ["Not in the log", "Your code, your prompts, the agent's replies, window titles, web addresses, and screenshots."],
-  ["Where it goes", "There is no Parallax server right now, so the log stays on your disk. If your editor already sends WakaTime heartbeats, they are passed on to where they went before."],
+  ["Where it goes", "Local mode keeps the event log on this computer. When linked, recorded events also sync to your Parallax server. WakaTime forwarding is a separate route."],
 ];
 
 export default function Privacy() {
@@ -23,7 +23,7 @@ export default function Privacy() {
     <section id="privacy" className={`${band} bg-canvas`}>
       <div className={`${wrap} grid grid-cols-2 items-center gap-[clamp(32px,6vw,96px)] max-[901px]:grid-cols-1`}>
         <div>
-          <h2 className={h2}>Your work stays on your computer</h2>
+          <h2 className={h2}>Choose where your log goes</h2>
           <dl className="mt-8">
             {rows.map(([name, text]) => (
               <div key={name} className="border-t border-line py-[18px]">

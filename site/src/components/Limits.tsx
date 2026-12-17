@@ -4,7 +4,7 @@ const limits = [
   ["Whether you were thinking", "It sees windows, input and agent events. It can't see attention."],
   ["Whether you learned anything", "Nothing in the log measures learning, difficulty or effort."],
   ["Typing or just the mouse", "A second counts as input whether you wrote code or only nudged the mouse."],
-  ["Whether you read the reply", "Reading time is estimated from word counts, at a speed nobody has measured."],
+  ["Whether you read the reply", "A reply can support a limited estimate between input anchors. The tracker cannot tell whether you read it."],
   ["Whether the work was any good", "An hour of going in circles and an hour of progress can look the same."],
   ["What happened in the gaps", "With nothing logged, you could have been at lunch or solving it on paper. We don't know."],
 ];
