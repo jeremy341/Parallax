@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Gate, Shell } from "./Shell";
 import { isDemo, useDashboard, useLocation, useMe } from "./api";
+import { withRequestTimeout } from "./request-timeout";
 import { ago, osName } from "./format";
 import { isBlind } from "./pieces";
 import type { Device } from "./types";
@@ -184,24 +185,22 @@ function Computers({ devices, csrf, demo }: { devices: Device[]; csrf: string; d
     });
     try {
       const body = new URLSearchParams({ csrf, device_id: String(device.id) });
-      const response = await fetch("/api/app/devices/unlink", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        credentials: "same-origin",
-        redirect: "error",
-        body,
-      });
-      if (response.status === 204) {
-        setUnlinked((current) => new Set(current).add(device.id));
-      } else if (response.status === 401) {
-        throw new Error("Your session has expired. Sign in again, then retry.");
-      } else if (response.status === 403) {
-        throw new Error("The request could not be verified. Refresh the page, then retry.");
-      } else if (response.status === 404) {
-        throw new Error("This computer is no longer linked to your account. Refresh the page.");
-      } else {
+      await withRequestTimeout(async (signal) => {
+        const response = await fetch("/api/app/devices/unlink", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          credentials: "same-origin",
+          redirect: "error",
+          signal,
+          body,
+        });
+        if (response.status === 204) return;
+        if (response.status === 401) throw new Error("Your session has expired. Sign in again, then retry.");
+        if (response.status === 403) throw new Error("The request could not be verified. Refresh the page, then retry.");
+        if (response.status === 404) throw new Error("This computer is no longer linked to your account. Refresh the page.");
         throw new Error(`Could not unlink this computer (server response ${response.status}).`);
-      }
+      }, 12_000, "The unlink request timed out. Refresh the page to check whether it succeeded.");
+      setUnlinked((current) => new Set(current).add(device.id));
     } catch (error) {
       setErrors((current) => ({
         ...current,
