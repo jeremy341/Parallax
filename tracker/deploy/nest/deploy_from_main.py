@@ -241,6 +241,20 @@ def file_hash(path):
         return hashlib.file_digest(handle, "sha256").digest()
 
 
+def prune_versions(current, previous):
+    keep = {current}
+    if previous and HEX40.fullmatch(previous):
+        keep.add(previous)
+    for path in VERSIONS.iterdir():
+        if path.name in keep or not HEX40.fullmatch(path.name):
+            continue
+        try:
+            if stat.S_ISDIR(path.lstat().st_mode):
+                shutil.rmtree(path)
+        except OSError as error:
+            print(f"Could not remove old deployment {path.name}: {type(error).__name__}", file=sys.stderr)
+
+
 def deploy():
     if os.geteuid() != 0 or os.uname().machine != "x86_64":
         raise DeployError("Expected root on the x86-64 Parallax Nest container")
@@ -250,9 +264,17 @@ def deploy():
     token = read_token()
     head = main_head(token)
     candidate = VERSIONS / head
-    if LAUNCHER.resolve() == candidate / "parallax-server":
+    active = LAUNCHER.resolve()
+    if active == candidate / "parallax-server":
         print(f"Already deployed {head}")
         return
+    previous = None
+    try:
+        relative = active.relative_to(VERSIONS)
+        if len(relative.parts) == 2 and relative.parts[1] == "parallax-server" and HEX40.fullmatch(relative.parts[0]):
+            previous = relative.parts[0]
+    except ValueError:
+        pass
     item = select_artifact(token, head)
     if item is None:
         print(f"No successful Nest artifact yet for main {head}")
@@ -297,6 +319,7 @@ def deploy():
         except DeployError:
             failed.touch(mode=0o600)
             raise
+        prune_versions(head, previous)
     print(f"Deployed Parallax main {head}; binary and Astro site passed local health checks")
 
 

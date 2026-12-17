@@ -29,6 +29,24 @@ def bundle(extra=(), head=HEAD):
 
 
 class BundleTest(unittest.TestCase):
+    def test_prunes_old_versions_but_keeps_active_and_previous(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            versions = Path(tmp)
+            current, previous, old = HEAD, "b" * 40, "c" * 40
+            for version in (current, previous, old):
+                (versions / version).mkdir()
+                (versions / version / "parallax-server").write_bytes(version.encode())
+            failed = versions / ".failed-old-1"
+            failed.touch()
+
+            with patch.object(deploy, "VERSIONS", versions):
+                deploy.prune_versions(current, previous)
+
+            self.assertTrue((versions / current).is_dir())
+            self.assertTrue((versions / previous).is_dir())
+            self.assertFalse((versions / old).exists())
+            self.assertTrue(failed.is_file())
+
     def test_valid_archive(self):
         with tempfile.TemporaryDirectory() as tmp:
             deploy.unpack(bundle(), Path(tmp), HEAD)
