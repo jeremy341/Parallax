@@ -36,8 +36,6 @@ const WORKERS: usize = 4;
 const RETRY: Duration = Duration::from_secs(60);
 const MAX_PAUSE_MINUTES: u32 = 24 * 60;
 const MAX_IN_FLIGHT: usize = 32;
-const READ_TIMEOUT: Duration = Duration::from_secs(5);
-const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 const SECRET_HEADER: &str = "X-Parallax-Secret";
 const SECRET_FILE: &str = "local-api.secret";
 /// Extension origin IDs we accept. Chrome Web Store ID is pending publish; keep this list as the single source.
@@ -290,11 +288,10 @@ fn header(request: &Request, name: &str) -> Option<String> {
 
 enum ReadBodyError {
     TooLarge,
-    Timeout,
     Read,
 }
 
-fn read_body_with_timeout<R: Read>(mut reader: R, limit: usize, _timeout: Duration, out: &mut Vec<u8>) -> Result<(), ReadBodyError> {
+fn read_body<R: Read>(reader: R, limit: usize, out: &mut Vec<u8>) -> Result<(), ReadBodyError> {
     let mut buf = Vec::new();
     reader.take(limit as u64 + 1).read_to_end(&mut buf).map_err(|_| ReadBodyError::Read)?;
     if buf.len() > limit {
@@ -351,7 +348,7 @@ fn handle_request_inner(ctx: &Ctx, request: &mut Request) -> Resp {
             let limit = route.max_body();
             let read = match route {
                 Route::Tab | Route::Pause | Route::Resume | Route::Tracking | Route::Heartbeats | Route::Shadow => {
-                    read_body_with_timeout(request.as_reader(), limit, READ_TIMEOUT, &mut body)
+                    read_body(request.as_reader(), limit, &mut body)
                 }
                 _ => Ok(()),
             };
@@ -360,7 +357,6 @@ fn handle_request_inner(ctx: &Ctx, request: &mut Request) -> Resp {
                 Ok(()) if body.len() <= limit => dispatch(ctx, &req, route, &body).with_cors(cors),
                 Ok(()) => Resp::error(413, "body too large").with_cors(cors),
                 Err(ReadBodyError::TooLarge) => Resp::error(413, "body too large").with_cors(cors),
-                Err(ReadBodyError::Timeout) => Resp::error(408, "request body timed out").with_cors(cors),
                 Err(ReadBodyError::Read) => Resp::error(400, "could not read body").with_cors(cors),
             }
         }
