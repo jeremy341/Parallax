@@ -4,6 +4,7 @@ import { navigateWithinApp } from "../Shell";
 import { EmptyState } from "../ui/EmptyState";
 import {
   ADMIN_TABS,
+  beginAdminMutation,
   parseAdminDocument,
   parseNewKeyReveal,
   postAdminForm,
@@ -194,11 +195,13 @@ function StaffRoleRow({
   user,
   roles,
   busy,
+  saving,
   onSetRole,
 }: {
   user: AdminUser;
   roles: string[];
   busy: boolean;
+  saving: boolean;
   onSetRole: (username: string, role: string) => void;
 }) {
   const [role, setRole] = useState(user.role);
@@ -222,7 +225,7 @@ function StaffRoleRow({
             <select id={"staff-role-" + user.username} className="staff-control" value={role} onChange={(event) => setRole(event.currentTarget.value)} disabled={busy}>
               {roles.map((option) => <option key={option} value={option}>{option}</option>)}
             </select>
-            <button className="staff-button staff-button-secondary" type="submit" disabled={busy || role === user.role}>{busy ? "Saving…" : "Set role"}</button>
+            <button className="staff-button staff-button-secondary" type="submit" disabled={busy || role === user.role}>{saving ? "Saving…" : "Set role"}</button>
           </form>
         ) : <span className="staff-account-secondary">Your account. Change access with the server CLI.</span>}
       </td>
@@ -243,7 +246,7 @@ function StaffTable({ users, roles, pending, onSetRole }: {
         <table className="staff-table">
           <caption className="staff-sr-only">Reviewer and administrator accounts</caption>
           <thead><tr><th scope="col">Account</th><th scope="col">Trust</th><th scope="col">Joined</th><th scope="col">Current access</th><th scope="col">Change access</th></tr></thead>
-          <tbody>{users.map((user) => <StaffRoleRow key={user.username} user={user} roles={roles} busy={pending === "role:" + user.username} onSetRole={onSetRole} />)}</tbody>
+          <tbody>{users.map((user) => <StaffRoleRow key={user.username} user={user} roles={roles} busy={pending !== null} saving={pending === "role:" + user.username} onSetRole={onSetRole} />)}</tbody>
         </table>
       </div>
     </>
@@ -281,7 +284,7 @@ function ProgramsView({ programs, csrf, pending, onCreateKey, onRevokeKey, onCre
                 <tbody>{program.keys.map((key) => <tr key={key.prefix}>
                   <th scope="row"><code>{key.prefix}</code></th><td>{key.name}</td><td>{key.createdAt}</td><td>{key.lastUsedAt}</td>
                   <td>{key.revokedAt ? <span className="staff-chip staff-chip-neutral">Revoked · {key.revokedAt}</span> : <span className="staff-chip staff-chip-active">Active</span>}</td>
-                  <td>{!key.revokedAt && <button className="staff-button staff-button-danger" type="button" disabled={pending === "revoke:" + key.prefix} onClick={() => onRevokeKey(key.prefix)}>{pending === "revoke:" + key.prefix ? "Revoking…" : "Revoke"}</button>}</td>
+                  <td>{!key.revokedAt && <button className="staff-button staff-button-danger" type="button" disabled={pending !== null} onClick={() => onRevokeKey(key.prefix)}>{pending === "revoke:" + key.prefix ? "Revoking…" : "Revoke"}</button>}</td>
                 </tr>)}</tbody>
               </table>
             </div>
@@ -295,7 +298,7 @@ function ProgramsView({ programs, csrf, pending, onCreateKey, onRevokeKey, onCre
               <span>New key name</span>
               <input className="staff-control" name="name" type="text" maxLength={80} value={keyNames[program.slug] ?? ""} onChange={(event) => setKeyNames((current) => ({ ...current, [program.slug]: event.currentTarget.value }))} placeholder="e.g. program server" />
             </label>
-            <button className="staff-button staff-button-primary" type="submit" disabled={pending === "key:" + program.slug}>{pending === "key:" + program.slug ? "Creating…" : "Create key"}</button>
+            <button className="staff-button staff-button-primary" type="submit" disabled={pending !== null}>{pending === "key:" + program.slug ? "Creating…" : "Create key"}</button>
           </form>
         </article>)}
       </div> : <EmptyState title="No programs yet" text="Create a program to add its first read-only integration key." />}
@@ -304,7 +307,7 @@ function ProgramsView({ programs, csrf, pending, onCreateKey, onRevokeKey, onCre
         <div className="staff-program-form-grid">
           <label className="staff-field"><span>Slug</span><input className="staff-control" type="text" value={newSlug} onChange={(event) => setNewSlug(event.currentTarget.value)} minLength={2} maxLength={40} pattern="[a-z0-9][a-z0-9-]{1,39}" placeholder="high-seas" autoComplete="off" required /></label>
           <label className="staff-field"><span>Name</span><input className="staff-control" type="text" value={newName} onChange={(event) => setNewName(event.currentTarget.value)} maxLength={80} placeholder="High Seas" autoComplete="off" required /></label>
-          <button className="staff-button staff-button-primary" type="submit" disabled={pending === "program:create"}>{pending === "program:create" ? "Creating…" : "Create program"}</button>
+          <button className="staff-button staff-button-primary" type="submit" disabled={pending !== null}>{pending === "program:create" ? "Creating…" : "Create program"}</button>
         </div>
       </form>
     </div>
@@ -395,6 +398,7 @@ export default function AdminPage() {
   const [searchInput, setSearchInput] = useState(query);
   const [notice, setNotice] = useState<Notice>(null);
   const [pending, setPending] = useState<string | null>(null);
+  const activeMutations = useRef(new Set<string>());
   const [keyReveal, setKeyReveal] = useState<NewKeyReveal | null>(null);
   const skipQueryLoad = useRef<string | null>(null);
   const activeTabRef = useRef<HTMLButtonElement>(null);
@@ -454,6 +458,7 @@ export default function AdminPage() {
       : endpoint === "/admin/programs/revoke" ? "revoke:" + fields.prefix
       : endpoint === "/admin/programs" ? "program:create"
       : endpoint;
+    if (!beginAdminMutation(activeMutations.current, pendingKey)) return;
     setPending(pendingKey);
     setNotice(null);
     try {
@@ -479,6 +484,7 @@ export default function AdminPage() {
     } catch (error) {
       setNotice({ text: error instanceof Error ? error.message : "The action could not be completed.", kind: "error" });
     } finally {
+      activeMutations.current.delete(pendingKey);
       setPending(null);
     }
   }
