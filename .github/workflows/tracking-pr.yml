@@ -45,7 +45,7 @@ jobs:
         run: cargo fmt --all
       - name: Rust workspace tests
         working-directory: tracker
-        run: cargo test --locked --workspace
+        run: cargo test --locked --workspace --no-fail-fast
 
   extension:
     runs-on: ubuntu-latest
