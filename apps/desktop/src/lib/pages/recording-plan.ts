@@ -1,6 +1,6 @@
 /**
- * What the Recording page says. Everything here comes from docs/parallax-space (report section 8, phases W1 to W9,
- * activity-bookmarks.md, checked 15 December 2026). It states only what is planned and what exists today.
+ * What the Recording page says: the recording plan (phases W1 to W9, activity bookmarks), checked 15 December 2026.
+ * It states only what is planned and what exists today.
  * Nothing here is a promise of a date, a platform or a feature that the plan has not fixed.
  */
 
