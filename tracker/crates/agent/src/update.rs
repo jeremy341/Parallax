@@ -114,10 +114,6 @@ fn check(dir: &Path, install_dir: &Path, target: &str, status: &Shared, required
     Ok(Some(version))
 }
 
-fn should_skip(skipped: bool, _required: bool) -> bool {
-    skipped
-}
-
 /// Called by a starting parallaxd once it holds the instance lock. If the update that installed it keeps starting without
 /// staying up, the version before it is put back and started instead.
 pub fn begin(dir: &Path) {
@@ -265,13 +261,6 @@ mod tests {
         assert!(delay(1, 7) > RETRY);
     }
 
-    #[test]
-    fn a_required_update_does_not_override_a_rollback_skip() {
-        assert!(should_skip(true, false));
-        assert!(should_skip(true, true));
-        assert!(!should_skip(false, false));
-        assert!(!should_skip(false, true));
-    }
 }
 
 #[cfg(test)]
