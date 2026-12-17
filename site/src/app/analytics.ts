@@ -137,13 +137,15 @@ export const OTHER_COLOUR = "#c8c8c8"; // "Other" is grey: it is not one thing
 export const MAX_SLICES = 6; // past this many names, the largest five are shown and the rest become "Other"
 
 /** Display counted kinds without assuming a newer server uses only this client's class list. */
+/** Rows for the kinds of counted time, coloured like the "Kinds of counted time" donut, kinds it folds into Other included. */
 export function countedKindRows(entries: Entry[]) {
-  return totalsBy(entries, "kind")
+  const totals = totalsBy(entries, "kind");
+  const colours = new Map(shareSlices(totals, Object.keys(CLASSES)).map((slice) => [slice.name, slice.colour]));
+  return totals
     .filter((total) => total.counted_s > 0)
     .map((total) => {
       const display = countedClassDisplay(total.name);
-      const colour = CATEGORY[Object.keys(CLASSES).indexOf(total.name)] ?? COLOURS.counted;
-      return { key: total.name, label: display.label, seconds: total.counted_s, note: display.note, color: colour };
+      return { key: total.name, label: display.label, seconds: total.counted_s, note: display.note, color: colours.get(total.name) ?? OTHER_COLOUR };
     });
 }
 

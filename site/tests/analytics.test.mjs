@@ -17,6 +17,6 @@ test("a future counted kind remains visible in the trend breakdown", () => {
 
   assert.deepEqual(rows, [{
     key: "future_kind", label: "Other", seconds: 60,
-    note: "Counted by the rule.", color: "var(--counted)",
+    note: "Counted by the rule.", color: analytics.CATEGORY[0],
   }]);
 });
