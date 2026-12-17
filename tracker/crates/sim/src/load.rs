@@ -18,8 +18,16 @@ use crate::rng::Rng;
 const BATCH: usize = 5000;
 const TICK: f64 = 60.0;
 const TIMEZONES: &[&str] = &[
-    "UTC", "America/New_York", "America/Chicago", "America/Los_Angeles", "Europe/London", "Europe/Berlin", "Asia/Kolkata", "Asia/Tokyo",
-    "Australia/Sydney", "America/Sao_Paulo",
+    "UTC",
+    "America/New_York",
+    "America/Chicago",
+    "America/Los_Angeles",
+    "Europe/London",
+    "Europe/Berlin",
+    "Asia/Kolkata",
+    "Asia/Tokyo",
+    "Australia/Sydney",
+    "America/Sao_Paulo",
 ];
 
 pub struct Opts {
@@ -39,7 +47,10 @@ pub struct Opts {
 }
 
 fn unix() -> f64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs_f64()
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs_f64()
 }
 
 #[derive(Default)]
@@ -48,7 +59,12 @@ struct Errors(Mutex<BTreeMap<String, u64>>);
 impl Errors {
     fn add(&self, what: &str) {
         let key: String = what.chars().take(160).collect();
-        *self.0.lock().unwrap_or_else(|p| p.into_inner()).entry(key).or_default() += 1;
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .entry(key)
+            .or_default() += 1;
     }
 }
 
@@ -67,19 +83,35 @@ async fn create(http: Arc<Http>, o: &Opts, idx: usize) -> Result<Account> {
     let active = rng.chance(o.active);
     let ip = fake_ip(idx);
     let mut b = Browser::new(http, ip);
-    b.sign_in(&format!("Sim User {idx}"), &format!("sim-{}-{idx}@example.com", o.run)).await.context("sign in")?;
+    b.sign_in(
+        &format!("Sim User {idx}"),
+        &format!("sim-{}-{idx}@example.com", o.run),
+    )
+    .await
+    .context("sign in")?;
     let n_devices = if active && rng.chance(0.08) { 2 } else { 1 };
     let mut tokens = Vec::new();
     let mut username = String::new();
     for d in 0..n_devices {
-        let (token, name) = b.pair(&format!("sim-pc-{d}"), "linux").await.context("pair")?;
+        let (token, name) = b
+            .pair(&format!("sim-pc-{d}"), "linux")
+            .await
+            .context("pair")?;
         tokens.push(token);
         username = name;
     }
     let tz = *rng.pick(TIMEZONES);
     b.set_timezone(&username, tz).await.context("timezone")?;
     b.patient = false;
-    Ok(Account { idx, username, tz, browser: b, tokens, active, rng })
+    Ok(Account {
+        idx,
+        username,
+        tz,
+        browser: b,
+        tokens,
+        active,
+        rng,
+    })
 }
 
 struct Uploader {
@@ -99,8 +131,16 @@ fn logs(a: &mut Account, t0: f64, o: &Opts) -> Vec<crate::persona::DeviceLog> {
     let from = t0 - o.history.as_secs_f64();
     let mut out = Vec::new();
     for d in 0..a.tokens.len() {
-        let kind = if d == 0 { LiveKind::pick(&mut a.rng) } else { LiveKind::Cursor };
-        let to = if a.active { t0 + o.duration.as_secs_f64() } else { t0 - 1800.0 };
+        let kind = if d == 0 {
+            LiveKind::pick(&mut a.rng)
+        } else {
+            LiveKind::Cursor
+        };
+        let to = if a.active {
+            t0 + o.duration.as_secs_f64()
+        } else {
+            t0 - 1800.0
+        };
         let mut dev = live_user(&mut a.rng, kind, from + d as f64 * 600.0, to).remove(0);
         dev.lose_response = if a.rng.chance(0.05) { 0.2 } else { 0.0 };
         out.push(dev);
@@ -124,7 +164,13 @@ async fn seed(u: &mut Uploader, t0: f64, history: f64) -> Result<()> {
     Ok(())
 }
 
-async fn uploader_loop(mut u: Uploader, t0: f64, live: Instant, duration: Duration, errors: Arc<Errors>) -> Uploader {
+async fn uploader_loop(
+    mut u: Uploader,
+    t0: f64,
+    live: Instant,
+    duration: Duration,
+    errors: Arc<Errors>,
+) -> Uploader {
     let mut backoff = vec![Duration::from_secs(60); u.devices.len()];
     let mut next = vec![Duration::ZERO; u.devices.len()];
     tokio::time::sleep(Duration::from_secs_f64(u.rng.range(0.0, TICK))).await;
@@ -164,13 +210,27 @@ async fn uploader_loop(mut u: Uploader, t0: f64, live: Instant, duration: Durati
         }
         let jitter = u.rng.range(-1.0, 1.0);
         let remaining = duration.saturating_sub(live.elapsed());
-        tokio::time::sleep(Duration::from_secs_f64((TICK + jitter).max(1.0)).min(remaining.max(Duration::from_millis(1)))).await;
+        tokio::time::sleep(
+            Duration::from_secs_f64((TICK + jitter).max(1.0))
+                .min(remaining.max(Duration::from_millis(1))),
+        )
+        .await;
     }
     u
 }
 
-async fn reader_loop(mut a: Account, live: Instant, duration: Duration, mean_secs: f64, errors: Arc<Errors>) {
-    let reader = Reader { http: a.browser.http.clone(), ip: a.browser.ip.clone(), key: None };
+async fn reader_loop(
+    mut a: Account,
+    live: Instant,
+    duration: Duration,
+    mean_secs: f64,
+    errors: Arc<Errors>,
+) {
+    let reader = Reader {
+        http: a.browser.http.clone(),
+        ip: a.browser.ip.clone(),
+        key: None,
+    };
     let day = chrono::Utc::now().format("%Y-%m-%d").to_string();
     loop {
         let wait = -mean_secs * (1.0 - a.rng.unit()).ln();
@@ -178,7 +238,18 @@ async fn reader_loop(mut a: Account, live: Instant, duration: Duration, mean_sec
         if remaining.is_zero() {
             return;
         }
-        tokio::time::sleep(Duration::from_secs_f64(wait).min(remaining)).await;
+        let remaining_secs = remaining.as_secs_f64();
+        let delay = if wait.is_finite() {
+            wait.max(0.0).min(remaining_secs)
+        } else {
+            remaining_secs
+        };
+        let delay = if delay >= remaining_secs {
+            remaining
+        } else {
+            Duration::from_secs_f64(delay)
+        };
+        tokio::time::sleep(delay).await;
         if live.elapsed() >= duration {
             return;
         }
@@ -188,13 +259,28 @@ async fn reader_loop(mut a: Account, live: Instant, duration: Duration, mean_sec
             a.browser.get("GET /me", "/me").await
         } else if x < 0.65 {
             // stats are by user-timezone days, so ask for a window wide enough to cover "today".
-            reader.get("GET /api/v1/users/:u/stats", &format!("/api/v1/users/{u}/stats?start_date={day}")).await
+            reader
+                .get(
+                    "GET /api/v1/users/:u/stats",
+                    &format!("/api/v1/users/{u}/stats?start_date={day}"),
+                )
+                .await
         } else if x < 0.75 {
-            reader.get("GET /api/v1/users/:u/projects", &format!("/api/v1/users/{u}/projects")).await
+            reader
+                .get(
+                    "GET /api/v1/users/:u/projects",
+                    &format!("/api/v1/users/{u}/projects"),
+                )
+                .await
         } else if x < 0.92 {
             a.browser.get("GET /@user", &format!("/@{u}")).await
         } else {
-            reader.get("GET /api/v1/users/:u/stats (all time)", &format!("/api/v1/users/{u}/stats")).await
+            reader
+                .get(
+                    "GET /api/v1/users/:u/stats (all time)",
+                    &format!("/api/v1/users/{u}/stats"),
+                )
+                .await
         };
         match r {
             Ok(r) if r.status >= 500 => errors.add(&format!("read {}", r.status)),
@@ -208,7 +294,9 @@ pub async fn run(o: Opts) -> Result<bool> {
     let metrics = Arc::new(Metrics::default());
     let http = Http::new(&o.server, o.concurrency, metrics.clone())?;
     let errors = Arc::new(Errors::default());
-    let port: Option<u16> = reqwest::Url::parse(&o.server).ok().and_then(|u| u.port_or_known_default());
+    let port: Option<u16> = reqwest::Url::parse(&o.server)
+        .ok()
+        .and_then(|u| u.port_or_known_default());
     let pid = o.pid.or_else(|| port.and_then(procstat::listener_pid));
     println!(
         "load: {} users ({}% active), {}s live, gate {}, history {}m, server pid {}",
@@ -224,7 +312,9 @@ pub async fn run(o: Opts) -> Result<bool> {
     let t_setup = Instant::now();
     let mut accounts: Vec<Account> = Vec::new();
     let mut failures = 0;
-    let mut results = stream::iter(0..o.users).map(|i| create(http.clone(), &o, i)).buffer_unordered(o.setup_concurrency);
+    let mut results = stream::iter(0..o.users)
+        .map(|i| create(http.clone(), &o, i))
+        .buffer_unordered(o.setup_concurrency);
     while let Some(r) = results.next().await {
         match r {
             Ok(a) => accounts.push(a),
@@ -237,9 +327,21 @@ pub async fn run(o: Opts) -> Result<bool> {
     drop(results);
     accounts.sort_by_key(|a| a.idx);
     let accounts_secs = t_setup.elapsed().as_secs_f64();
-    println!("accounts: {} signed in and paired in {:.0}s ({} failed)", accounts.len(), accounts_secs, failures);
+    println!(
+        "accounts: {} signed in and paired in {:.0}s ({} failed)",
+        accounts.len(),
+        accounts_secs,
+        failures
+    );
     let setup_series = metrics.take();
-    print!("{}", metrics::table("setup (sign-in, pairing, timezone)", &setup_series, accounts_secs));
+    print!(
+        "{}",
+        metrics::table(
+            "setup (sign-in, pairing, timezone)",
+            &setup_series,
+            accounts_secs
+        )
+    );
 
     let t0 = unix();
     let mut uploaders = Vec::new();
@@ -259,7 +361,14 @@ pub async fn run(o: Opts) -> Result<bool> {
             devices.push((dev, log.events, 0usize));
         }
         let rng = a.rng.clone();
-        uploaders.push(Uploader { idx: a.idx, username: a.username.clone(), tz: a.tz, active: a.active, devices, rng });
+        uploaders.push(Uploader {
+            idx: a.idx,
+            username: a.username.clone(),
+            tz: a.tz,
+            active: a.active,
+            devices,
+            rng,
+        });
         readers.push(a);
     }
 
@@ -279,20 +388,48 @@ pub async fn run(o: Opts) -> Result<bool> {
     }
     drop(seeded);
     let seed_series = metrics.take();
-    let events_seeded: u64 = ready.iter().flat_map(|u| u.devices.iter()).map(|d| d.0.stats.events).sum();
-    println!("history: {events_seeded} events uploaded in {:.0}s", t_seed.elapsed().as_secs_f64());
-    print!("{}", metrics::table("history upload", &seed_series, t_seed.elapsed().as_secs_f64()));
-    let monitor_seed = monitor.as_ref().map(|m| m.samples.lock().unwrap_or_else(|p| p.into_inner()).clone());
+    let events_seeded: u64 = ready
+        .iter()
+        .flat_map(|u| u.devices.iter())
+        .map(|d| d.0.stats.events)
+        .sum();
+    println!(
+        "history: {events_seeded} events uploaded in {:.0}s",
+        t_seed.elapsed().as_secs_f64()
+    );
+    print!(
+        "{}",
+        metrics::table(
+            "history upload",
+            &seed_series,
+            t_seed.elapsed().as_secs_f64()
+        )
+    );
+    let monitor_seed = monitor
+        .as_ref()
+        .map(|m| m.samples.lock().unwrap_or_else(|p| p.into_inner()).clone());
 
     let live = Instant::now();
     let mut handles = Vec::new();
     for u in ready {
-        handles.push(tokio::spawn(uploader_loop(u, t0, live, o.duration, errors.clone())));
+        handles.push(tokio::spawn(uploader_loop(
+            u,
+            t0,
+            live,
+            o.duration,
+            errors.clone(),
+        )));
     }
     let mut reads = Vec::new();
     for a in readers {
         let mean = 60.0 / (o.reads_per_min * if a.active { 1.0 } else { 0.3 });
-        reads.push(tokio::spawn(reader_loop(a, live, o.duration, mean, errors.clone())));
+        reads.push(tokio::spawn(reader_loop(
+            a,
+            live,
+            o.duration,
+            mean,
+            errors.clone(),
+        )));
     }
     println!("live: running for {}s ...", o.duration.as_secs());
     let mut finished = Vec::new();
@@ -304,12 +441,26 @@ pub async fn run(o: Opts) -> Result<bool> {
     }
     let live_secs = live.elapsed().as_secs_f64();
     let live_series = metrics.take();
-    let uploads: u64 = live_series.get("POST /api/v1/events").map_or(0, |s| s.count());
-    let events_live: u64 = finished.iter().flat_map(|u| u.devices.iter()).map(|d| d.0.stats.events).sum::<u64>() - events_seeded;
-    let lost: u64 = finished.iter().flat_map(|u| u.devices.iter()).map(|d| d.0.stats.lost_responses).sum();
+    let uploads: u64 = live_series
+        .get("POST /api/v1/events")
+        .map_or(0, |s| s.count());
+    let events_live: u64 = finished
+        .iter()
+        .flat_map(|u| u.devices.iter())
+        .map(|d| d.0.stats.events)
+        .sum::<u64>()
+        - events_seeded;
+    let lost: u64 = finished
+        .iter()
+        .flat_map(|u| u.devices.iter())
+        .map(|d| d.0.stats.lost_responses)
+        .sum();
     let total_reqs: u64 = live_series.values().map(|s| s.count()).sum();
     println!();
-    print!("{}", metrics::table(&format!("live ({live_secs:.0}s)"), &live_series, live_secs));
+    print!(
+        "{}",
+        metrics::table(&format!("live ({live_secs:.0}s)"), &live_series, live_secs)
+    );
     println!(
         "live totals: {} requests ({:.1}/s), {} upload requests, {} events uploaded ({:.1}/s), {} lost upload responses retried",
         total_reqs,
@@ -323,7 +474,10 @@ pub async fn run(o: Opts) -> Result<bool> {
     if let Some(s) = &samples {
         let seed_n = monitor_seed.as_ref().map_or(0, Vec::len);
         let (before, during) = s.split_at(seed_n.min(s.len()));
-        print!("{}", procstat::summary("server during sign-in and history", before));
+        print!(
+            "{}",
+            procstat::summary("server during sign-in and history", before)
+        );
         print!("{}", procstat::summary("server during live phase", during));
     }
 
@@ -353,7 +507,11 @@ pub async fn run(o: Opts) -> Result<bool> {
     let mut ok = true;
     if o.verify > 0 {
         let active: Vec<&Uploader> = flushed_users.iter().filter(|u| u.active).collect();
-        let step = (active.len() / o.verify).max(1);
+        let step = active
+            .len()
+            .checked_div(o.verify)
+            .map(|n| n.max(1))
+            .unwrap_or(1);
         let sample: Vec<&Uploader> = active.into_iter().step_by(step).take(o.verify).collect();
         let mut failed = 0;
         let mut errs = Vec::new();
@@ -362,9 +520,17 @@ pub async fn run(o: Opts) -> Result<bool> {
             let exp = Expected::new(tz_of(u.tz), &refs);
             let r: Result<Vec<check::Check>> = async {
                 let mut b = Browser::new(http.clone(), fake_ip(u.idx));
-                b.sign_in(&format!("Sim User {}", u.idx), &format!("sim-{}-{}@example.com", o.run, u.idx)).await?;
+                b.sign_in(
+                    &format!("Sim User {}", u.idx),
+                    &format!("sim-{}-{}@example.com", o.run, u.idx),
+                )
+                .await?;
                 let key = b.editor_key().await?;
-                let reader = Reader { http: http.clone(), ip: fake_ip(u.idx), key: Some(key) };
+                let reader = Reader {
+                    http: http.clone(),
+                    ip: fake_ip(u.idx),
+                    key: Some(key),
+                };
                 let mut dev_ids = Vec::new();
                 for (d, _, _) in &u.devices {
                     dev_ids.push(d.me().await?.0);
@@ -380,7 +546,10 @@ pub async fn run(o: Opts) -> Result<bool> {
                 Ok(cs) => {
                     for c in cs.iter().filter(|c| c.status == Status::Fail) {
                         failed += 1;
-                        errs.push(format!("user {} ({}): {} {}", u.idx, u.username, c.name, c.detail));
+                        errs.push(format!(
+                            "user {} ({}): {} {}",
+                            u.idx, u.username, c.name, c.detail
+                        ));
                     }
                 }
                 Err(e) => {
@@ -390,7 +559,10 @@ pub async fn run(o: Opts) -> Result<bool> {
             }
         }
         println!();
-        println!("verification: {} sampled users checked against their own logs, {failed} failures", sample.len());
+        println!(
+            "verification: {} sampled users checked against their own logs, {failed} failures",
+            sample.len()
+        );
         for e in errs.iter().take(10) {
             println!("  {e}");
         }
