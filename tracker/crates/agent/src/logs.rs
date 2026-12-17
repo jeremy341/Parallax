@@ -245,7 +245,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_failed_cursor_save_is_reported_for_retry() {
+    fn a_failed_cursor_save_can_be_retried() {
         let dir = std::env::temp_dir().join(format!("parallax-logs-save-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
@@ -253,6 +253,9 @@ mod tests {
         fs::create_dir(&path).unwrap();
 
         assert!(save(&path, "{}").is_err());
+        fs::remove_dir(&path).unwrap();
+        assert!(save(&path, "{}").is_ok());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{}");
 
         let _ = fs::remove_dir_all(&dir);
     }
