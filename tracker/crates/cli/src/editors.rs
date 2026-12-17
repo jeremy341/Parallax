@@ -30,12 +30,42 @@ struct Code {
 }
 
 const CODE: [Code; 6] = [
-    Code { name: "VS Code", cli: "code", mac_app: "Visual Studio Code", win_folder: "Microsoft VS Code" },
-    Code { name: "Cursor", cli: "cursor", mac_app: "Cursor", win_folder: "cursor" },
-    Code { name: "Windsurf", cli: "windsurf", mac_app: "Windsurf", win_folder: "Windsurf" },
-    Code { name: "Antigravity", cli: "antigravity", mac_app: "Antigravity", win_folder: "Antigravity" },
-    Code { name: "VSCodium", cli: "codium", mac_app: "VSCodium", win_folder: "VSCodium" },
-    Code { name: "Trae", cli: "trae", mac_app: "Trae", win_folder: "Trae" },
+    Code {
+        name: "VS Code",
+        cli: "code",
+        mac_app: "Visual Studio Code",
+        win_folder: "Microsoft VS Code",
+    },
+    Code {
+        name: "Cursor",
+        cli: "cursor",
+        mac_app: "Cursor",
+        win_folder: "cursor",
+    },
+    Code {
+        name: "Windsurf",
+        cli: "windsurf",
+        mac_app: "Windsurf",
+        win_folder: "Windsurf",
+    },
+    Code {
+        name: "Antigravity",
+        cli: "antigravity",
+        mac_app: "Antigravity",
+        win_folder: "Antigravity",
+    },
+    Code {
+        name: "VSCodium",
+        cli: "codium",
+        mac_app: "VSCodium",
+        win_folder: "VSCodium",
+    },
+    Code {
+        name: "Trae",
+        cli: "trae",
+        mac_app: "Trae",
+        win_folder: "Trae",
+    },
 ];
 
 struct JetBrains {
@@ -46,24 +76,71 @@ struct JetBrains {
 }
 
 const JETBRAINS: [JetBrains; 10] = [
-    JetBrains { name: "IntelliJ IDEA", codes: &["IntelliJIdea", "IdeaIC"], cli: "idea" },
-    JetBrains { name: "PyCharm", codes: &["PyCharm", "PyCharmCE"], cli: "pycharm" },
-    JetBrains { name: "WebStorm", codes: &["WebStorm"], cli: "webstorm" },
-    JetBrains { name: "GoLand", codes: &["GoLand"], cli: "goland" },
-    JetBrains { name: "RustRover", codes: &["RustRover"], cli: "rustrover" },
-    JetBrains { name: "RubyMine", codes: &["RubyMine"], cli: "rubymine" },
-    JetBrains { name: "PhpStorm", codes: &["PhpStorm"], cli: "phpstorm" },
-    JetBrains { name: "CLion", codes: &["CLion"], cli: "clion" },
-    JetBrains { name: "DataGrip", codes: &["DataGrip"], cli: "datagrip" },
-    JetBrains { name: "Rider", codes: &["Rider"], cli: "rider" },
+    JetBrains {
+        name: "IntelliJ IDEA",
+        codes: &["IntelliJIdea", "IdeaIC"],
+        cli: "idea",
+    },
+    JetBrains {
+        name: "PyCharm",
+        codes: &["PyCharm", "PyCharmCE"],
+        cli: "pycharm",
+    },
+    JetBrains {
+        name: "WebStorm",
+        codes: &["WebStorm"],
+        cli: "webstorm",
+    },
+    JetBrains {
+        name: "GoLand",
+        codes: &["GoLand"],
+        cli: "goland",
+    },
+    JetBrains {
+        name: "RustRover",
+        codes: &["RustRover"],
+        cli: "rustrover",
+    },
+    JetBrains {
+        name: "RubyMine",
+        codes: &["RubyMine"],
+        cli: "rubymine",
+    },
+    JetBrains {
+        name: "PhpStorm",
+        codes: &["PhpStorm"],
+        cli: "phpstorm",
+    },
+    JetBrains {
+        name: "CLion",
+        codes: &["CLion"],
+        cli: "clion",
+    },
+    JetBrains {
+        name: "DataGrip",
+        codes: &["DataGrip"],
+        cli: "datagrip",
+    },
+    JetBrains {
+        name: "Rider",
+        codes: &["Rider"],
+        cli: "rider",
+    },
 ];
 
 /// A plugin Parallax added, so uninstall can take out exactly that.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Added {
-    Extension { editor: String, cli: PathBuf, id: String },
-    Folder { editor: String, path: PathBuf },
+    Extension {
+        editor: String,
+        cli: PathBuf,
+        id: String,
+    },
+    Folder {
+        editor: String,
+        path: PathBuf,
+    },
 }
 
 /// An editor found without a plugin that sends heartbeats.
@@ -85,7 +162,10 @@ pub fn add_missing() {
             Some(ide) => add_jetbrains(ide, &m.cli, &home),
         };
         match added.and_then(|a| record(&data, a)) {
-            Ok(()) => println!("Added Hackatime's plugin to {}. It starts the next time you open it.", m.name),
+            Ok(()) => println!(
+                "Added Hackatime's plugin to {}. It starts the next time you open it.",
+                m.name
+            ),
             Err(e) => println!("Could not add Hackatime's plugin to {}: {e:#}", m.name),
         }
     }
@@ -109,7 +189,9 @@ pub fn remove_added() {
 
 fn take_out(added: &Added) -> bool {
     match added {
-        Added::Extension { cli, id, .. } => !cli.exists() || code(cli, &["--uninstall-extension", id], CHANGE_WAIT).is_some(),
+        Added::Extension { cli, id, .. } => {
+            !cli.exists() || code(cli, &["--uninstall-extension", id], CHANGE_WAIT).is_some()
+        }
         Added::Folder { path, .. } => !path.exists() || fs::remove_dir_all(path).is_ok(),
     }
 }
@@ -117,35 +199,64 @@ fn take_out(added: &Added) -> bool {
 fn missing(home: &Path) -> Vec<Missing> {
     let mut out = Vec::new();
     for c in &CODE {
-        let Some(cli) = find(c.cli, &code_fallbacks(c, home)) else { continue };
+        let Some(cli) = find(c.cli, &code_fallbacks(c, home)) else {
+            continue;
+        };
         if code_has_heartbeats(&cli) == Some(false) {
-            out.push(Missing { name: c.name, cli, jetbrains: None });
+            out.push(Missing {
+                name: c.name,
+                cli,
+                jetbrains: None,
+            });
         }
     }
     for ide in &JETBRAINS {
-        let Some(cli) = jetbrains_cli(ide, home) else { continue };
-        if jetbrains_dirs(ide, home).last().is_some_and(|newest| wakatime_folders(newest).is_empty()) {
-            out.push(Missing { name: ide.name, cli, jetbrains: Some(ide) });
+        let Some(cli) = jetbrains_cli(ide, home) else {
+            continue;
+        };
+        if jetbrains_dirs(ide, home)
+            .last()
+            .is_some_and(|newest| wakatime_folders(newest).is_empty())
+        {
+            out.push(Missing {
+                name: ide.name,
+                cli,
+                jetbrains: Some(ide),
+            });
         }
     }
     out
 }
 
 fn add_extension(editor: &str, cli: &Path) -> Result<Added> {
-    let added = code(cli, &["--install-extension", EXTENSION], CHANGE_WAIT).is_some() && code_has_heartbeats(cli) == Some(true);
+    let added = code(cli, &["--install-extension", EXTENSION], CHANGE_WAIT).is_some()
+        && code_has_heartbeats(cli) == Some(true);
     if !added {
-        anyhow::bail!("{} --install-extension {EXTENSION} did not finish", cli.display());
+        anyhow::bail!(
+            "{} --install-extension {EXTENSION} did not finish",
+            cli.display()
+        );
     }
-    Ok(Added::Extension { editor: editor.into(), cli: cli.into(), id: EXTENSION.into() })
+    Ok(Added::Extension {
+        editor: editor.into(),
+        cli: cli.into(),
+        id: EXTENSION.into(),
+    })
 }
 
 fn add_jetbrains(ide: &JetBrains, cli: &Path, home: &Path) -> Result<Added> {
-    let before: Vec<PathBuf> = jetbrains_dirs(ide, home).iter().flat_map(|d| wakatime_folders(d)).collect();
+    let before: Vec<PathBuf> = jetbrains_dirs(ide, home)
+        .iter()
+        .flat_map(|d| wakatime_folders(d))
+        .collect();
     let ran = run(cli, &["installPlugins", JETBRAINS_PLUGIN]);
     let deadline = Instant::now() + if ran { JETBRAINS_WAIT } else { Duration::ZERO };
     let mut waiting = false;
     let new = loop {
-        let new = jetbrains_dirs(ide, home).iter().flat_map(|d| wakatime_folders(d)).find(|p| !before.contains(p));
+        let new = jetbrains_dirs(ide, home)
+            .iter()
+            .flat_map(|d| wakatime_folders(d))
+            .find(|p| !before.contains(p));
         if new.is_some() || Instant::now() >= deadline {
             break new;
         }
@@ -156,14 +267,23 @@ fn add_jetbrains(ide: &JetBrains, cli: &Path, home: &Path) -> Result<Added> {
         thread::sleep(Duration::from_secs(1));
     };
     match new {
-        Some(path) => Ok(Added::Folder { editor: ide.name.into(), path }),
+        Some(path) => Ok(Added::Folder {
+            editor: ide.name.into(),
+            path,
+        }),
         None if ran => anyhow::bail!("close {} and run parallax install again", ide.name),
-        None => anyhow::bail!("{} installPlugins {JETBRAINS_PLUGIN} did not finish (close {} first)", cli.display(), ide.name),
+        None => anyhow::bail!(
+            "{} installPlugins {JETBRAINS_PLUGIN} did not finish (close {} first)",
+            cli.display(),
+            ide.name
+        ),
     }
 }
 
 fn sends_heartbeats(id: &str) -> bool {
-    EXTENSIONS_WITH_HEARTBEATS.iter().any(|w| id.trim().eq_ignore_ascii_case(w))
+    EXTENSIONS_WITH_HEARTBEATS
+        .iter()
+        .any(|w| id.trim().eq_ignore_ascii_case(w))
 }
 
 /// None when the program doesn't print a list of extensions. Then it isn't an editor's command line, and nothing
@@ -175,12 +295,17 @@ fn code_has_heartbeats(cli: &Path) -> Option<bool> {
 /// Where JetBrains IDEs keep each version's settings, and the plugins folder for a version's folder name.
 fn jetbrains_layout(home: &Path) -> (PathBuf, impl Fn(&str) -> PathBuf) {
     let (config, plugins) = if cfg!(windows) {
-        let appdata = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| home.join("AppData").join("Roaming"));
+        let appdata = std::env::var_os("APPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join("AppData").join("Roaming"));
         (appdata.join("JetBrains"), None)
     } else if cfg!(target_os = "macos") {
         (home.join("Library/Application Support/JetBrains"), None)
     } else {
-        (home.join(".config/JetBrains"), Some(home.join(".local/share/JetBrains")))
+        (
+            home.join(".config/JetBrains"),
+            Some(home.join(".local/share/JetBrains")),
+        )
     };
     let base = config.clone();
     (config, move |name: &str| match &plugins {
@@ -192,38 +317,84 @@ fn jetbrains_layout(home: &Path) -> (PathBuf, impl Fn(&str) -> PathBuf) {
 /// The plugins folder of each installed version of the IDE, oldest first.
 fn jetbrains_dirs(ide: &JetBrains, home: &Path) -> Vec<PathBuf> {
     let (config, plugins) = jetbrains_layout(home);
-    let Ok(dir) = fs::read_dir(&config) else { return Vec::new() };
+    let Ok(dir) = fs::read_dir(&config) else {
+        return Vec::new();
+    };
     let mut found: Vec<(String, String)> = dir
         .flatten()
         .filter_map(|e| e.file_name().into_string().ok())
         .filter_map(|name| {
-            let version = ide.codes.iter().find_map(|c| name.strip_prefix(c).filter(|v| v.starts_with(|ch: char| ch.is_ascii_digit())))?;
+            let version = ide.codes.iter().find_map(|c| {
+                name.strip_prefix(c)
+                    .filter(|v| v.starts_with(|ch: char| ch.is_ascii_digit()))
+            })?;
             Some((version.to_string(), name))
         })
         .collect();
-    found.sort();
+    found.sort_by(|(a, an), (b, bn)| {
+        numeric_version(a)
+            .cmp(&numeric_version(b))
+            .then_with(|| a.cmp(b))
+            .then_with(|| an.cmp(bn))
+    });
     found.into_iter().map(|(_, name)| plugins(&name)).collect()
 }
 
+fn numeric_version(s: &str) -> Vec<u64> {
+    let mut parts = Vec::new();
+    let mut digits = String::new();
+    for c in s.chars().chain(std::iter::once('.')) {
+        if c.is_ascii_digit() {
+            digits.push(c);
+        } else if !digits.is_empty() {
+            parts.push(digits.parse().unwrap_or(u64::MAX));
+            digits.clear();
+        }
+    }
+    parts
+}
+
 fn wakatime_folders(plugins: &Path) -> Vec<PathBuf> {
-    let Ok(dir) = fs::read_dir(plugins) else { return Vec::new() };
-    let wakatime = |p: &Path| p.file_name().is_some_and(|n| n.to_string_lossy().to_lowercase().contains("wakatime"));
-    dir.flatten().map(|e| e.path()).filter(|p| p.is_dir() && wakatime(p)).collect()
+    let Ok(dir) = fs::read_dir(plugins) else {
+        return Vec::new();
+    };
+    let wakatime = |p: &Path| {
+        p.file_name()
+            .is_some_and(|n| n.to_string_lossy().to_lowercase().contains("wakatime"))
+    };
+    dir.flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir() && wakatime(p))
+        .collect()
 }
 
 fn code_fallbacks(c: &Code, home: &Path) -> Vec<PathBuf> {
     if cfg!(windows) {
         let file = format!("{}.cmd", c.cli);
-        [std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Programs")), std::env::var_os("ProgramFiles").map(PathBuf::from)]
-            .into_iter()
-            .flatten()
-            .flat_map(|d| [d.join(c.win_folder).join("bin").join(&file), d.join(c.win_folder).join("resources/app/bin").join(&file)])
-            .collect()
+        [
+            std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Programs")),
+            std::env::var_os("ProgramFiles").map(PathBuf::from),
+        ]
+        .into_iter()
+        .flatten()
+        .flat_map(|d| {
+            [
+                d.join(c.win_folder).join("bin").join(&file),
+                d.join(c.win_folder).join("resources/app/bin").join(&file),
+            ]
+        })
+        .collect()
     } else if cfg!(target_os = "macos") {
-        let app = format!("Applications/{}.app/Contents/Resources/app/bin/{}", c.mac_app, c.cli);
+        let app = format!(
+            "Applications/{}.app/Contents/Resources/app/bin/{}",
+            c.mac_app, c.cli
+        );
         vec![Path::new("/").join(&app), home.join(&app)]
     } else {
-        vec![PathBuf::from("/snap/bin").join(c.cli), home.join(".local/bin").join(c.cli)]
+        vec![
+            PathBuf::from("/snap/bin").join(c.cli),
+            home.join(".local/bin").join(c.cli),
+        ]
     }
 }
 
@@ -241,41 +412,104 @@ fn jetbrains_cli(ide: &JetBrains, home: &Path) -> Option<PathBuf> {
 /// Launchers inside the folders IDEs are installed in (newest name first), and Toolbox's script.
 fn jetbrains_fallbacks(ide: &JetBrains, home: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let (parents, inside, script) = if cfg!(windows) {
-        let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| home.join("AppData").join("Local"));
+        let local = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join("AppData").join("Local"));
         let mut parents = vec![local.join("Programs")];
-        parents.extend(std::env::var_os("ProgramFiles").map(|d| PathBuf::from(d).join("JetBrains")));
-        (parents, vec![format!("bin/{}64.exe", ide.cli)], local.join("JetBrains/Toolbox/scripts").join(format!("{}.cmd", ide.cli)))
+        parents
+            .extend(std::env::var_os("ProgramFiles").map(|d| PathBuf::from(d).join("JetBrains")));
+        (
+            parents,
+            vec![format!("bin/{}64.exe", ide.cli)],
+            local
+                .join("JetBrains/Toolbox/scripts")
+                .join(format!("{}.cmd", ide.cli)),
+        )
     } else if cfg!(target_os = "macos") {
-        let script = home.join("Library/Application Support/JetBrains/Toolbox/scripts").join(ide.cli);
-        (vec![PathBuf::from("/Applications"), home.join("Applications")], vec![format!("Contents/MacOS/{}", ide.cli)], script)
+        let script = home
+            .join("Library/Application Support/JetBrains/Toolbox/scripts")
+            .join(ide.cli);
+        (
+            vec![PathBuf::from("/Applications"), home.join("Applications")],
+            vec![format!("Contents/MacOS/{}", ide.cli)],
+            script,
+        )
     } else {
         let toolbox = home.join(".local/share/JetBrains/Toolbox");
         let inside = vec![format!("bin/{}", ide.cli), format!("bin/{}.sh", ide.cli)];
-        (vec![toolbox.join("apps"), PathBuf::from("/opt")], inside, toolbox.join("scripts").join(ide.cli))
+        (
+            vec![toolbox.join("apps"), PathBuf::from("/opt")],
+            inside,
+            toolbox.join("scripts").join(ide.cli),
+        )
     };
-    let mut folders: Vec<PathBuf> = parents.iter().filter_map(|p| fs::read_dir(p).ok()).flatten().flatten().map(|e| e.path()).collect();
+    let mut folders: Vec<PathBuf> = parents
+        .iter()
+        .filter_map(|p| fs::read_dir(p).ok())
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
     folders.sort_by(|a, b| b.cmp(a));
-    let launchers = folders.iter().flat_map(|f| inside.iter().map(move |i| f.join(i))).collect();
+    let launchers = folders
+        .iter()
+        .flat_map(|f| inside.iter().map(move |i| f.join(i)))
+        .collect();
     (launchers, vec![script])
 }
 
 fn find(name: &str, fallbacks: &[PathBuf]) -> Option<PathBuf> {
-    on_path(name, std::env::var_os("PATH")?).or_else(|| fallbacks.iter().find(|p| p.is_file()).cloned())
+    on_path(name, std::env::var_os("PATH")?)
+        .or_else(|| fallbacks.iter().find(|p| p.is_file()).cloned())
 }
 
 fn on_path(name: &str, path: OsString) -> Option<PathBuf> {
-    let names: Vec<String> = if cfg!(windows) { [".cmd", ".exe", ".bat"].iter().map(|x| format!("{name}{x}")).collect() } else { vec![name.into()] };
-    std::env::split_paths(&path).flat_map(|d| names.iter().map(move |n| d.join(n))).find(|p| p.is_file())
+    let names: Vec<String> = if cfg!(windows) {
+        [".cmd", ".exe", ".bat"]
+            .iter()
+            .map(|x| format!("{name}{x}"))
+            .collect()
+    } else {
+        vec![name.into()]
+    };
+    std::env::split_paths(&path)
+        .flat_map(|d| names.iter().map(move |n| d.join(n)))
+        .find(|p| p.is_file())
 }
 
 fn command(cli: &Path, args: &[&str]) -> Command {
-    let mut cmd = Command::new(cli);
-    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000);
-    }
+    use std::os::windows::process::CommandExt;
+
+    #[cfg(windows)]
+    let mut cmd = {
+        let batch = cli
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"));
+        if batch {
+            let mut cmd = Command::new("cmd.exe");
+            cmd.args(["/d", "/s", "/c"]);
+            let line = format!("\"\"{}\" {}\"", cli.display(), args.join(" "));
+            cmd.raw_arg(line);
+            cmd
+        } else {
+            let mut cmd = Command::new(cli);
+            cmd.args(args);
+            cmd
+        }
+    };
+    #[cfg(not(windows))]
+    let mut cmd = {
+        let mut cmd = Command::new(cli);
+        cmd.args(args);
+        cmd
+    };
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000);
     cmd
 }
 
@@ -287,7 +521,11 @@ fn run(cli: &Path, args: &[&str]) -> bool {
 /// the app itself (Antigravity 2), which opens a window for any argument and stays open. ELECTRON_RUN_AS_NODE makes
 /// such an app quit at once instead, and one that opens anyway is stopped when the wait is over.
 fn code(cli: &Path, args: &[&str], wait: Duration) -> Option<String> {
-    let mut child = command(cli, args).env("ELECTRON_RUN_AS_NODE", "1").stdout(Stdio::piped()).spawn().ok()?;
+    let mut child = command(cli, args)
+        .env("ELECTRON_RUN_AS_NODE", "1")
+        .stdout(Stdio::piped())
+        .spawn()
+        .ok()?;
     let mut out = child.stdout.take()?;
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
@@ -307,18 +545,47 @@ fn code(cli: &Path, args: &[&str], wait: Duration) -> Option<String> {
             }
         }
     };
-    let bytes = rx.recv_timeout(Duration::from_secs(2)).ok().filter(|_| status.success())?;
+    let bytes = rx
+        .recv_timeout(Duration::from_secs(2))
+        .ok()
+        .filter(|_| status.success())?;
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 fn allowed_cli_names() -> &'static [&'static str] {
-    &["code", "cursor", "windsurf", "antigravity", "codium", "trae", "idea", "pycharm", "webstorm", "goland", "rustrover", "rubymine", "phpstorm", "clion", "datagrip", "rider"]
+    &[
+        "code",
+        "cursor",
+        "windsurf",
+        "antigravity",
+        "codium",
+        "trae",
+        "idea",
+        "pycharm",
+        "webstorm",
+        "goland",
+        "rustrover",
+        "rubymine",
+        "phpstorm",
+        "clion",
+        "datagrip",
+        "rider",
+    ]
 }
 
 fn allowed_cli_name(path: &Path) -> bool {
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-    let base = name.strip_suffix(".cmd").or_else(|| name.strip_suffix(".exe")).or_else(|| name.strip_suffix(".bat")).unwrap_or(name);
-    allowed_cli_names().iter().any(|n| n.eq_ignore_ascii_case(base))
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    let base = name
+        .strip_suffix(".cmd")
+        .or_else(|| name.strip_suffix(".exe"))
+        .or_else(|| name.strip_suffix(".bat"))
+        .unwrap_or(name);
+    allowed_cli_names()
+        .iter()
+        .any(|n| n.eq_ignore_ascii_case(base))
 }
 
 fn jetbrains_plugin_roots(home: &Path) -> Vec<PathBuf> {
@@ -335,21 +602,33 @@ fn under_expected_jetbrains_root(path: &Path, home: &Path) -> bool {
     let canon = fs::canonicalize(path).ok();
     let Some(canon) = canon else { return false };
     for root in jetbrains_plugin_roots(home) {
-        let Ok(root) = fs::canonicalize(root) else { continue };
+        let Ok(root) = fs::canonicalize(root) else {
+            continue;
+        };
         if canon.starts_with(&root) {
             let rel = match canon.strip_prefix(&root) {
                 Ok(r) => r,
                 Err(_) => continue,
             };
             let mut parts = rel.components();
-            let Some(version) = parts.next() else { continue };
+            let Some(version) = parts.next() else {
+                continue;
+            };
             let Some(next) = parts.next() else { continue };
             let version = version.as_os_str().to_string_lossy();
             let next = next.as_os_str().to_string_lossy();
             let known_version = JETBRAINS.iter().any(|ide| {
-                ide.codes.iter().any(|c| version.strip_prefix(c).is_some_and(|v| v.starts_with(|ch: char| ch.is_ascii_digit())))
+                ide.codes.iter().any(|c| {
+                    version
+                        .strip_prefix(c)
+                        .is_some_and(|v| v.starts_with(|ch: char| ch.is_ascii_digit()))
+                })
             });
-            let plugin_dir = if cfg!(target_os = "linux") { true } else { next.eq_ignore_ascii_case("plugins") };
+            let plugin_dir = if cfg!(target_os = "linux") {
+                true
+            } else {
+                next.eq_ignore_ascii_case("plugins")
+            };
             if known_version && plugin_dir {
                 return true;
             }
@@ -379,7 +658,11 @@ fn sanitize_added(mut a: Added) -> Option<Added> {
             if !under_expected_jetbrains_root(&canon, &home) {
                 return None;
             }
-            let name = canon.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_lowercase();
+            let name = canon
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or_default()
+                .to_lowercase();
             if !name.contains("wakatime") {
                 return None;
             }
@@ -390,12 +673,17 @@ fn sanitize_added(mut a: Added) -> Option<Added> {
 }
 
 fn load(data: &Path) -> Vec<Added> {
-    let all: Vec<Added> = fs::read_to_string(data.join(ADDED)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let all: Vec<Added> = fs::read_to_string(data.join(ADDED))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
     all.into_iter().filter_map(sanitize_added).collect()
 }
 
 fn record(data: &Path, added: Added) -> Result<()> {
-    let Some(added) = sanitize_added(added) else { anyhow::bail!("refusing to record an untrusted editor plugin path") };
+    let Some(added) = sanitize_added(added) else {
+        anyhow::bail!("refusing to record an untrusted editor plugin path")
+    };
     let mut all = load(data);
     if !all.contains(&added) {
         all.push(added);
@@ -403,7 +691,8 @@ fn record(data: &Path, added: Added) -> Result<()> {
     fs::create_dir_all(data).with_context(|| format!("creating {}", data.display()))?;
     let target = data.join(ADDED);
     let tmp = target.with_extension("json.tmp");
-    fs::write(&tmp, serde_json::to_string_pretty(&all)?).with_context(|| format!("writing {}", tmp.display()))?;
+    fs::write(&tmp, serde_json::to_string_pretty(&all)?)
+        .with_context(|| format!("writing {}", tmp.display()))?;
     fs::rename(&tmp, &target).with_context(|| format!("writing {}", target.display()))
 }
 
@@ -417,7 +706,8 @@ mod tests {
 
     impl Temp {
         fn new(tag: &str) -> Temp {
-            let dir = std::env::temp_dir().join(format!("parallax-editors-{tag}-{}", std::process::id()));
+            let dir =
+                std::env::temp_dir().join(format!("parallax-editors-{tag}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).unwrap();
             Temp(dir)
@@ -444,10 +734,17 @@ mod tests {
         let cli = t.0.join("code");
         script(&cli, "echo rust-lang.rust-analyzer");
         assert_eq!(code_has_heartbeats(&cli), Some(false));
-        script(&cli, "printf 'rust-lang.rust-analyzer\\nWakaTime.vscode-wakatime\\n'");
+        script(
+            &cli,
+            "printf 'rust-lang.rust-analyzer\\nWakaTime.vscode-wakatime\\n'",
+        );
         assert_eq!(code_has_heartbeats(&cli), Some(true));
         script(&cli, "exit 1");
-        assert_eq!(code_has_heartbeats(&cli), None, "no list, so not an editor's command line");
+        assert_eq!(
+            code_has_heartbeats(&cli),
+            None,
+            "no list, so not an editor's command line"
+        );
         script(&cli, "echo $ELECTRON_RUN_AS_NODE");
         assert_eq!(code(&cli, &[], LIST_WAIT).as_deref(), Some("1\n"));
     }
@@ -459,10 +756,16 @@ mod tests {
         let cli = t.0.join("antigravity");
         script(&cli, "exec sleep 30");
         let started = Instant::now();
-        assert_eq!(code(&cli, &["--list-extensions"], Duration::from_millis(300)), None);
+        assert_eq!(
+            code(&cli, &["--list-extensions"], Duration::from_millis(300)),
+            None
+        );
         assert!(started.elapsed() < Duration::from_secs(10));
         script(&cli, "exit 0");
-        assert!(add_extension("Antigravity", &cli).is_err(), "it ended well and added nothing");
+        assert!(
+            add_extension("Antigravity", &cli).is_err(),
+            "it ended well and added nothing"
+        );
     }
 
     #[cfg(target_os = "linux")]
@@ -477,14 +780,25 @@ mod tests {
         let (launchers, scripts) = jetbrains_fallbacks(idea, home);
         assert_eq!(launchers.iter().find(|p| p.is_file()), None);
         assert_eq!(scripts, vec![toolbox.join("scripts/idea")]);
-        for app in ["intellij-idea-community-edition", "intellij-idea-ultimate", "pycharm-community"] {
+        for app in [
+            "intellij-idea-community-edition",
+            "intellij-idea-ultimate",
+            "pycharm-community",
+        ] {
             fs::create_dir_all(toolbox.join("apps").join(app).join("bin")).unwrap();
         }
-        fs::write(toolbox.join("apps/intellij-idea-community-edition/bin/idea.sh"), "").unwrap();
+        fs::write(
+            toolbox.join("apps/intellij-idea-community-edition/bin/idea.sh"),
+            "",
+        )
+        .unwrap();
         fs::write(toolbox.join("apps/intellij-idea-ultimate/bin/idea"), "").unwrap();
         fs::write(toolbox.join("apps/pycharm-community/bin/pycharm.sh"), "").unwrap();
         let (launchers, _) = jetbrains_fallbacks(idea, home);
-        assert_eq!(launchers.into_iter().find(|p| p.is_file()), Some(toolbox.join("apps/intellij-idea-ultimate/bin/idea")));
+        assert_eq!(
+            launchers.into_iter().find(|p| p.is_file()),
+            Some(toolbox.join("apps/intellij-idea-ultimate/bin/idea"))
+        );
     }
 
     #[cfg(not(windows))]
@@ -495,18 +809,52 @@ mod tests {
         let idea = &JETBRAINS[0];
         assert!(jetbrains_dirs(idea, home).is_empty());
         let (config, plugins) = jetbrains_layout(home);
-        for name in ["IntelliJIdea2023.2", "IdeaIC2024.3", "IntelliJIdeaX", "PyCharm2025.1"] {
+        for name in [
+            "IntelliJIdea2023.2",
+            "IdeaIC2024.3",
+            "IntelliJIdeaX",
+            "PyCharm2025.1",
+        ] {
             fs::create_dir_all(config.join(name)).unwrap();
         }
         let dirs = jetbrains_dirs(idea, home);
-        assert_eq!(dirs, vec![plugins("IntelliJIdea2023.2"), plugins("IdeaIC2024.3")], "by version, other IDEs left out");
+        assert_eq!(
+            dirs,
+            vec![plugins("IntelliJIdea2023.2"), plugins("IdeaIC2024.3")],
+            "by version, other IDEs left out"
+        );
         let linux = home.join(".local/share/JetBrains/IdeaIC2024.3");
         let mac = home.join("Library/Application Support/JetBrains/IdeaIC2024.3/plugins");
-        assert_eq!(dirs[1], if cfg!(target_os = "macos") { mac } else { linux });
+        assert_eq!(
+            dirs[1],
+            if cfg!(target_os = "macos") {
+                mac
+            } else {
+                linux
+            }
+        );
         fs::create_dir_all(dirs[1].join("WakaTime")).unwrap();
         fs::create_dir_all(dirs[1].join("rust")).unwrap();
         assert_eq!(wakatime_folders(&dirs[1]), vec![dirs[1].join("WakaTime")]);
         assert!(wakatime_folders(&dirs[0]).is_empty());
+    }
+
+    #[test]
+    fn jetbrains_versions_sort_by_numeric_components() {
+        assert!(numeric_version("2025.2") < numeric_version("2025.10"));
+        assert!(numeric_version("2025.10") < numeric_version("2026.1"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn command_wrappers_run_through_cmd() {
+        let t = Temp::new("batch");
+        let cli = t.0.join("code.cmd");
+        fs::write(&cli, "@echo off\r\necho %ELECTRON_RUN_AS_NODE%\r\n").unwrap();
+        assert_eq!(
+            code(&cli, &["--list-extensions"], LIST_WAIT).as_deref(),
+            Some("1\r\n")
+        );
     }
 
     #[test]
@@ -532,21 +880,41 @@ mod tests {
         let data = t.0.join("data");
         let log = t.0.join("log");
         let cli = t.0.join("code");
-        script(&cli, &format!("case $1 in --list-extensions) echo {EXTENSION} ;; *) echo \"$@\" >> '{}' ;; esac", log.display()));
+        script(
+            &cli,
+            &format!(
+                "case $1 in --list-extensions) echo {EXTENSION} ;; *) echo \"$@\" >> '{}' ;; esac",
+                log.display()
+            ),
+        );
 
         let a = add_extension("VS Code", &cli).unwrap();
         record(&data, a.clone()).unwrap();
         record(&data, a.clone()).unwrap();
-        let folder = t.0.join(".local/share/JetBrains/IntelliJIdea2024.1/WakaTime");
+        let folder =
+            t.0.join(".local/share/JetBrains/IntelliJIdea2024.1/WakaTime");
         fs::create_dir_all(&folder).unwrap();
-        record(&data, Added::Folder { editor: "PyCharm".into(), path: folder.clone() }).unwrap();
+        record(
+            &data,
+            Added::Folder {
+                editor: "PyCharm".into(),
+                path: folder.clone(),
+            },
+        )
+        .unwrap();
         let loaded = load(&data);
         assert_eq!(loaded.len(), 2);
 
         assert!(loaded.iter().all(take_out));
-        assert_eq!(fs::read_to_string(&log).unwrap(), format!("--install-extension {EXTENSION}\n--uninstall-extension {EXTENSION}\n"));
+        assert_eq!(
+            fs::read_to_string(&log).unwrap(),
+            format!("--install-extension {EXTENSION}\n--uninstall-extension {EXTENSION}\n")
+        );
         assert!(!folder.exists());
-        match prev_home { Some(v) => std::env::set_var("HOME", v), None => std::env::remove_var("HOME") }
+        match prev_home {
+            Some(v) => std::env::set_var("HOME", v),
+            None => std::env::remove_var("HOME"),
+        }
     }
 
     #[test]
