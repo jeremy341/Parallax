@@ -31,9 +31,20 @@ fn is_repo(id: &str) -> bool {
 impl ProjectIds {
     pub fn load(dir: &Path) -> ProjectIds {
         let path = dir.join(FILE);
-        let roots: HashMap<String, Seen> = fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-        let saved_at = roots.values().map(|seen: &Seen| seen.at).fold(0.0, f64::max);
-        ProjectIds { path, roots, saved_at, warned_save: false }
+        let roots: HashMap<String, Seen> = fs::read_to_string(&path)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default();
+        let saved_at = roots
+            .values()
+            .map(|seen: &Seen| seen.at)
+            .fold(0.0, f64::max);
+        ProjectIds {
+            path,
+            roots,
+            saved_at,
+            warned_save: false,
+        }
     }
 
     /// A repo id never gives way to a bare folder name: that only happens when the remote can't be read for a moment, or was removed.
@@ -51,7 +62,13 @@ impl ProjectIds {
         let old = match self.roots.get_mut(&key) {
             Some(seen) => Some(std::mem::replace(&mut seen.id, id.to_string())),
             None => {
-                self.roots.insert(key, Seen { id: id.to_string(), at: now });
+                self.roots.insert(
+                    key,
+                    Seen {
+                        id: id.to_string(),
+                        at: now,
+                    },
+                );
                 self.evict();
                 None
             }
@@ -70,7 +87,11 @@ impl ProjectIds {
 
     fn evict(&mut self) {
         while self.roots.len() > MAX_ROOTS {
-            let oldest = self.roots.iter().min_by(|a, b| a.1.at.total_cmp(&b.1.at)).map(|(k, _)| k.clone());
+            let oldest = self
+                .roots
+                .iter()
+                .min_by(|a, b| a.1.at.total_cmp(&b.1.at))
+                .map(|(k, _)| k.clone());
             match oldest {
                 Some(k) => self.roots.remove(&k),
                 None => break,
@@ -123,7 +144,10 @@ mod tests {
         assert_eq!(ids.observe(root, "game", 2.0), None);
         assert_eq!(ids.observe(root, "ada/game", 3.0).as_deref(), Some("game"));
         assert_eq!(ids.observe(root, "ada/game", 4.0), None);
-        assert_eq!(ids.observe(root, "ada/space-game", 5.0).as_deref(), Some("ada/game"));
+        assert_eq!(
+            ids.observe(root, "ada/space-game", 5.0).as_deref(),
+            Some("ada/game")
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -164,11 +188,18 @@ mod tests {
         let mut ids = ProjectIds::load(&dir);
         ids.observe(Path::new("/p/new"), "new", 10_001.0);
 
-        let saved: serde_json::Value = serde_json::from_str(&fs::read_to_string(dir.join(FILE)).unwrap()).unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(dir.join(FILE)).unwrap()).unwrap();
         let roots = saved.as_object().unwrap();
         assert_eq!(roots.len(), MAX_ROOTS);
-        assert!(roots.contains_key("/p/0"), "the recently seen root should survive eviction");
-        assert!(!roots.contains_key("/p/1"), "the least recently seen root should be evicted");
+        assert!(
+            roots.contains_key("/p/0"),
+            "the recently seen root should survive eviction"
+        );
+        assert!(
+            !roots.contains_key("/p/1"),
+            "the least recently seen root should be evicted"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }
