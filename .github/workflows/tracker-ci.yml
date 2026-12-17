@@ -5,9 +5,10 @@ defaults:
   run:
     working-directory: tracker
 on:
-  push:
-    branches: [main]
-    tags: ['v*']
+  # Manual until the maintainers choose to run the four-system matrix on every push to main and every tag:
+  #   push:
+  #     branches: [main]
+  #     tags: ['v*']
   workflow_dispatch:
 concurrency:
   group: ci-${{ github.ref }}
