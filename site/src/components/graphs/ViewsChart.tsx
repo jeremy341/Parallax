@@ -1,13 +1,9 @@
-import day from "@/data/day.json";
+import { day, hm } from "@/lib/day";
 import Mirror, { type MirrorColumn } from "./Mirror";
 
 // The signature graph: one real day seen twice. You above the line, the agent below it, on one scale.
 const { views } = day;
 
-const hm = (seconds: number) => {
-  const m = Math.round(seconds / 60);
-  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
-};
 /** Time since the day's first counted moment: the data carries no clock times. */
 const into = (seconds: number) => (seconds % 3600 === 0 ? `${seconds / 3600}h` : hm(seconds));
 

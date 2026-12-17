@@ -93,7 +93,6 @@
   --radius-xl: 16px;
   --animate-nudge: nudge 1.8s ease-in-out infinite;
   --animate-slide: slide 48s linear infinite;
-  --animate-fill: fill 7s linear forwards;
 
   /* chart colours (from the Bklit install) */
   --color-chart-line-primary: var(--chart-line-primary);
@@ -196,7 +195,6 @@
     display: none;
   }
 }
-@keyframes fill { to { width: 100%; } }
 
 @layer base {
   html { scroll-behavior: smooth; scroll-padding-top: 88px; }
