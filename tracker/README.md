@@ -29,13 +29,13 @@ With the optional editor integration configured, WakaTime editor plugins can sen
 
 ## Self-host for testing
 
-The Docker Compose configuration runs PostgreSQL and the Parallax server on loopback. Copy `deploy/.env.example` to `deploy/.env`, choose a URL-safe database password, then run from this directory:
+The Docker Compose configuration keeps PostgreSQL on its private network and publishes the Parallax server only on host loopback. Copy `deploy/.env.example` to `deploy/.env`, choose a URL-safe database password, and set the HCA credentials for an app registered with the matching `PUBLIC_URL/auth/callback`, then run from this directory:
 
 ```sh
 docker compose --env-file deploy/.env -f deploy/compose.yml up --build
 ```
 
-The example uses mock sign-in only on localhost. Connect a test tracker with `parallax login --server http://127.0.0.1:8787`. Use Hack Club Auth and a matching `PUBLIC_URL` for a public server. Set `PARALLAX_DOWNLOADS_DIR` to the directory containing Parallax's signed release artifacts if you want the server to host downloads.
+The Compose example uses Hack Club Auth. The mock provider accepts requests only from the server's own loopback interface, which Docker bridge networking does not provide to the browser. For mock sign-in, run the server natively with `BIND=127.0.0.1:8787`. Connect a tracker to the Compose server with `parallax login --server http://127.0.0.1:8787`. Set `PARALLAX_DOWNLOADS_DIR` to the directory containing Parallax's signed release artifacts if you want the server to host downloads.
 
 ## Nest deployment
 
