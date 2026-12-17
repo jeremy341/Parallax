@@ -118,3 +118,13 @@ test("zoom does not join long breaks on narrow screens, and clips reported time"
   assert.equal(timelineBlocks(rows, 8.5, 9.5, 80)[0].seconds, 1800);
   assert.equal(timelineBlocks(rows, 8.5, 9.5, 80, true)[0].seconds, 3600);
 });
+
+test("future counted kinds are shown in the unclassified lane", () => {
+  const future = [span(9, 10, "future_kind")];
+  const { lanes } = activityWindows(future, 24);
+
+  assert.deepEqual(lanes.other, [span(9, 10)]);
+  assert.deepEqual(countedBreakdown(future, 24).rows.map(({ id, seconds }) => ({ id, seconds })), [
+    { id: "other", seconds: 3600 },
+  ]);
+});

@@ -1,5 +1,6 @@
 // All x-coordinates are elapsed hours since the account's local day started.
 import type { ClassId, Period, TodayDetail, TodaySpan } from "./types";
+import { countedClassId } from "./format.ts";
 
 export const COUNTED_LANES = [
   { id: "interaction", label: "Observed interaction", description: "Observed keyboard or pointer input in an agent window or another foreground surface linked to the project. Not a typing-speed or attention measurement.", colour: "color-mix(in oklab, var(--accent) 100%, var(--card))" },
@@ -105,7 +106,10 @@ function subtractPeriods(source: Period[], removed: Period[]): Period[] {
 }
 
 export function activityWindows(spans: TodaySpan[], day: number, input?: Period[], agent?: Period[], complete = false) {
-  const perClass = Object.fromEntries(COUNTED_LANES.map(({ id }) => [id, mergePeriods(spans.filter((span) => span.class === id), 0, day)])) as Record<ClassId, Period[]>;
+  const perClass = Object.fromEntries(COUNTED_LANES.map(({ id }) => [
+    id,
+    mergePeriods(spans.filter((span) => countedClassId(span.class) === id), 0, day),
+  ])) as Record<ClassId, Period[]>;
   const counted = mergePeriods(spans, 0, day);
   const measured = input === undefined ? undefined : mergePeriods(input, 0, day);
   const lanes: Windows = {
@@ -128,7 +132,7 @@ export interface CreditBreakdown {
 export function countedBreakdown(spans: TodaySpan[], dayHours: number): CreditBreakdown {
   const exact = (periods: Period[]) => periods.reduce((total, p) => total + (p.end_h - p.start_h) * 3600, 0);
   const rows = COUNTED_LANES.flatMap((lane) => {
-    const seconds = exact(mergePeriods(spans.filter((p) => p.class === lane.id), 0, dayHours));
+    const seconds = exact(mergePeriods(spans.filter((p) => countedClassId(p.class) === lane.id), 0, dayHours));
     return seconds > 0 ? [{ ...lane, seconds }] : [];
   });
   const seconds = rows.reduce((total, row) => total + row.seconds, 0);
