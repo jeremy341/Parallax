@@ -61,7 +61,7 @@ and "What we can't tell" lists the blind spots. No mascot.
   shade is also named with its time next to it.
 - **Charts:** Bklit components with plain totals, and a hover reading on each. Step curves for binned data. No
   decorative pixel grids and no ASCII-style art. A calendar of days is allowed, because every square is a real value.
-- **Type:** Geist for everything, Geist Mono for data and commands.
+- **Type:** Geist for app text, Bricolage Grotesque for Settings and profile headings, Geist Mono for data and commands.
 - **Shape:** controls 10 px, cards 16 px, buttons and filters are pills.
 - **Motion:** the tool marquee and the step player. Both stop under reduced motion.
 
@@ -112,22 +112,26 @@ and “Week by week” views. Bottom to top:
   inside one filter are OR, between filters AND, and none ticked means All. The address repeats the parameter
   (`project=a&project=b`); `project=` is the value "no project", and an old single-value link still works.
 - **Weeks by project** (Trends) stacks counted time per Monday-start week for the five projects with the most counted time,
-  and the rest as grey "Other". Colours come from `colourMap` over the whole history, so a project keeps its donut colour. It says
-  when the first or last week is only partly in the range.
+  and the rest as grey "Other". Colours come from `colourMap` over the whole history: the first eight names keep a stable colour;
+  later names can use an unused colour from the visible set. It says when the first or last week is only partly in the range.
 - **When you work** (Habits) is Bklit's heatmap with the hours as columns and weekdays Monday to Sunday as rows. Its date axis and
   ghost cells are not used (the dates in it are placeholders). Where 24 columns would make cells under 16px, each column is two hours
   and the card says so. Hours are in the user's timezone.
-- **Compared with a usual weekday** (Today) is two bars on one scale: today so far, and the average of the previous 8 same
-  weekdays, from the earliest history date on and counting days with none. It says how many weeks were used, and that today isn't over.
-- The activity calendar is Bklit's heatmap, with Sunday-first weeks. It follows the filters but not the date range. It shows
-  the last 12 months, or only the newest weeks where cells would get too small, and says which date it starts on.
+- **Compared with a usual weekday** (Today) is two bars on one scale: today so far, and the average of up to 8 previous
+  same weekdays in available history, counting zero-time days after the first observed activity. Older servers without detailed
+  history use recent daily totals and may provide fewer weeks. It says how many weeks were used, and that today isn't over.
+- With detailed history, the activity calendar is Bklit's heatmap, with Sunday-first weeks. It follows the filters but not the
+  date range. It shows the last 12 months, or only the newest weeks where cells would get too small, and says which date it starts on.
+  Without detailed history, it shows an interactive strip for the most recent 30 days of daily totals.
 - **Counted and agent time are never added.** Shares (donuts) are of counted time only.
 - **Languages, editors and systems** use their familiar colours (`brand.ts`), in donuts, top cards and language lists.
 - **Other donut slices** use the eight `CATEGORY` colours in `analytics.ts` (oranges, greys and browns), with "Other" in
-  light grey. A name keeps its colour when filters change. These colours only tell names apart: here grey does not mean
-  the agent. The calendar stays one orange ramp, because it shows how much.
+  light grey. Names among the first eight in whole-history order keep their colour when filters change. Later names take an
+  unused colour from the visible set, so their colour can change with the filters. These colours only tell names apart: here
+  grey does not mean the agent. The calendar stays one orange ramp, because it shows how much.
 - **Not reported is not zero.** A figure the server does not send says "Not reported".
-- No coloured edges on cards or notices, and no warning notices. A small colour square beside a label says which side it is.
+- Standard analytics cards and notices have no coloured edges or warning notices. The Review audit notice and Settings danger
+  section use semantic accents. A small colour square beside a label says which side a number belongs to.
 
 ### Parts and measures
 
@@ -140,11 +144,11 @@ SegmentedControl, DataTable, EmptyState and Skeleton.
 |---|---|
 | Radius | control 10, card and widget 16, buttons and filters pill |
 | Height | control 32 (28, 40), nav row 36, table row 44 (dense 36), table header 36. At least 40 for controls on touch and phones |
-| Spacing | widget padding 16 and gap 16, popover padding 6, page gap 12 |
+| Spacing | base widget padding `clamp(18px, 2vw, 24px)` and gap 20; Settings and Review override it; popover padding 6; page gaps vary by view |
 | Fills | mixes of `--ink` into the surface, so they work in light and dark |
-| Type | widget title 15/20 550, body 14/20 450, labels 550, caption 12/16, big figure 24 650 tabular |
+| Type | widget title 16/22 600, body 14/20 450, labels 550, caption 12/16, tile figure 28/34 600 tabular |
 | Motion | popover in 250ms, out 110ms; button press scales to .96. Reduced motion: opacity only |
-| Focus | 2px accent outline. Controls use a 1px inset ring with a soft glow |
+| Focus | 2px visible outline; standard controls use the accent, with ink outlines on selected Settings controls |
 
 The landing page's “What is Parallax?” timeline is synthetic. The “One day, seen twice” chart uses aggregate data from
 `src/data/day.json`.
@@ -153,7 +157,8 @@ The landing page's “What is Parallax?” timeline is synthetic. The “One day
 
 1. Every claim matches something the code does today, or it is labelled prototype or planned.
 2. Numbers in the one-day chart come from `src/data/day.json` or a real log line. The “What is Parallax?” timeline is
-   synthetic and labels itself as such.
+   synthetic and labels itself as such. Signed-in `?demo=1` views use `src/app/sample.ts` and show the Sample data
+   banner; keep invented dashboard values in that file.
 3. No install command or download button until there is something to install.
 4. Do not reuse another product's headlines or product rules.
 
