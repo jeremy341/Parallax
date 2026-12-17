@@ -23,7 +23,7 @@ export function PublicShell({ title, children }: { title: string; children: Reac
         </div>
       </header>
       <p className="public-banner">Public profile</p>
-      <main className="public-main">
+      <main id="what" className="public-main">
         <div className="public-column">
           <h1 className="public-title">{title}</h1>
           {children}
