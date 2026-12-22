@@ -6,7 +6,7 @@
   --online: #6ee7c8; --edge: rgba(255,255,255,.18);
   --btn: #f4f4f5; --btn-ink: #09090b; --bar: #ffc857; --agent: #3ecbf5;
   --bad: #ffadbd; --bad-line: #b65c71;
-  --h1: #5b482b; --h2: #886837; --h3: #c79e4a; --h4: #ffc857;
+  --h1: #5b482b; --h2: #886837; --h3: #c79e4a;
 }
 
 *,
@@ -386,10 +386,6 @@ section h2 {
 
 .cal-grid .h3 {
   background: var(--h3);
-}
-
-.cal-grid .h4 {
-  background: var(--h4);
 }
 
 .cal-grid .today {
@@ -930,14 +926,6 @@ p code {
   min-width: 0;
 }
 
-.av {
-  width: 84px;
-  height: 84px;
-  flex: none;
-  display: block;
-  background: var(--night);
-}
-
 .hstats {
   list-style: none;
   margin: 0;
@@ -1267,54 +1255,22 @@ p code {
   background: var(--tint);
 }
 
-.hl i {
-  display: block;
-  width: 11px;
-  height: 11px;
-  background: var(--tint);
-}
-
-.heat .h1,
-.hl .h1 {
+.heat .h1 {
   background: var(--h1);
 }
 
-.heat .h2,
-.hl .h2 {
+.heat .h2 {
   background: var(--h2);
 }
 
-.heat .h3,
-.hl .h3 {
+.heat .h3 {
   background: var(--h3);
-}
-
-.heat .h4,
-.hl .h4 {
-  background: var(--h4);
 }
 
 .heat .h1:hover,
 .heat .h2:hover,
-.heat .h3:hover,
-.heat .h4:hover,
-.heat .h0:hover {
+.heat .h3:hover {
   outline: 2px solid var(--ink);
-}
-
-.legend .hl {
-  display: inline-flex;
-  gap: 3px;
-  margin: 0;
-}
-
-.legend .hl i {
-  margin: 0;
-}
-
-.legend:has(.hl) {
-  align-items: center;
-  gap: 8px;
 }
 
 .commits {
@@ -1461,11 +1417,6 @@ p code {
   .hstats b {
     font-size: 18px;
     overflow-wrap: anywhere;
-  }
-
-  .av {
-    width: 64px;
-    height: 64px;
   }
 
   .who {

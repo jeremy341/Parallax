@@ -1,17 +1,18 @@
 //! Public profile and project JSON for the site's profile page. The visibility rule and the
-//! tables match the HTML profile in `web/pages.rs` and the project page in `web/project.rs`.
-//! Hidden projects fold into one "Private projects" row for visitors, as the HTML page does.
+//! tables are the ones the signed-in dashboard reads (`web/pages.rs`, `api/stats.rs`).
+//! Hidden projects fold into one "Private projects" row for visitors.
 
 use std::collections::{BTreeMap, HashSet};
 
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
-use axum::Json;
+use axum::response::Response;
 use chrono::{DateTime, Days, NaiveDate, Utc};
 use parallax_core::union;
 use serde::{Deserialize, Serialize};
 
 use crate::aliases::{self, canon_projects};
+use crate::api::app::reply;
 use crate::api::stats::{hidden_projects, languages, load_spans, user_by_name};
 use crate::auth::User;
 use crate::credit::{day_start, local_day};
@@ -22,7 +23,7 @@ use crate::web::pages::{total_since, user_days};
 use crate::web::Ctx;
 use crate::St;
 
-/// The HTML profile shows at most this many rows per list.
+/// The profile shows at most this many rows per list.
 const ROWS: usize = 12;
 
 #[derive(Deserialize)]
@@ -111,14 +112,14 @@ fn class_id(class: &str) -> &'static str {
     }
 }
 
-/// Largest first, zeros dropped, cut to the HTML page's row count.
+/// Largest first, zeros dropped, cut to the profile's row count.
 fn class_list(m: BTreeMap<&'static str, f64>) -> Vec<ClassTotal> {
     let mut v: Vec<(&'static str, f64)> = m.into_iter().filter(|r| r.1 > 0.0).collect();
     v.sort_by(|a, b| b.1.total_cmp(&a.1));
     v.into_iter().take(ROWS).map(|(id, s)| ClassTotal { id, seconds: secs(s) }).collect()
 }
 
-/// Largest first, zeros dropped, cut to the HTML page's row count.
+/// Largest first, zeros dropped, cut to the profile's row count.
 fn named(list: Vec<(String, f64)>) -> Vec<NamedTotal> {
     let mut v: Vec<(String, f64)> = list.into_iter().filter(|r| r.1 > 0.0).collect();
     v.sort_by(|a, b| b.1.total_cmp(&a.1));
@@ -139,7 +140,7 @@ fn stamp(t: f64) -> Option<String> {
     DateTime::<Utc>::from_timestamp(t as i64, 0).map(|d| d.to_rfc3339())
 }
 
-/// The HTML pages' rule: a private user is 404 unless the viewer is that user.
+/// A private user is 404 unless the viewer is that user.
 async fn visible_user(st: &St, ctx: &Ctx, username: &str) -> Res<(User, bool)> {
     let not_found = || err(StatusCode::NOT_FOUND, "no such user");
     let u = user_by_name(st, username).await?.ok_or_else(not_found)?;
@@ -261,10 +262,11 @@ async fn project_body(st: &St, ctx: &Ctx, q: ProjectQuery) -> Res<PublicProject>
     })
 }
 
-pub async fn profile(State(st): State<St>, ctx: Ctx, Query(q): Query<UserQuery>) -> Res<Json<PublicProfile>> {
-    Ok(Json(profile_body(&st, &ctx, &q.username).await?))
+/// Errors stay JSON: returned as an `AppError`, `web::layer` would swap them for the HTML error page.
+pub async fn profile(State(st): State<St>, ctx: Ctx, Query(q): Query<UserQuery>) -> Response {
+    reply(profile_body(&st, &ctx, &q.username).await)
 }
 
-pub async fn project(State(st): State<St>, ctx: Ctx, Query(q): Query<ProjectQuery>) -> Res<Json<PublicProject>> {
-    Ok(Json(project_body(&st, &ctx, q).await?))
+pub async fn project(State(st): State<St>, ctx: Ctx, Query(q): Query<ProjectQuery>) -> Response {
+    reply(project_body(&st, &ctx, q).await)
 }

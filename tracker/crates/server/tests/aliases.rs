@@ -164,30 +164,35 @@ async fn a_commit_seen_under_both_ids_counts_once() {
     chain.push(t - 5700.0, Some("example/parallax"), commit(SHA_B, Some(Via::Commit)));
     assert_eq!(upload(&app, &token, chain.take()).await.status, StatusCode::OK);
 
-    let page = app.browser().get("/@ada/p/example/parallax").await;
+    let page = b.get("/api/app/project?name=example%2Fparallax").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
-    assert!(page.body.contains("<span>Commits</span><b>2</b>"), "{}", page.body);
-    assert_eq!(page.body.matches("<code>abc1234</code>").count(), 1);
+    let project = page.json();
+    assert_eq!(project["commit_count"], 2, "{}", page.body);
+    let commits = project["commits"].as_array().unwrap();
+    assert_eq!(commits.iter().filter(|c| c["short"] == "abc1234").count(), 1, "{}", page.body);
     app.finish().await;
 }
 
 #[tokio::test]
-async fn a_project_page_for_an_alias_redirects_to_the_canonical_one() {
+async fn a_project_asked_for_by_an_alias_is_answered_under_the_canonical_name() {
     let app = TestApp::new().await;
     let mut b = app.browser();
     let (token, _) = ada(&app, &mut b).await;
     let t = now();
     let mut chain = Chain::default();
-    chain.editing("ai-tracking", t - 7200.0, t - 6600.0);
-    chain.push(t - 6500.0, Some("example/parallax"), alias("ai-tracking"));
+    chain.editing("legacy-project", t - 7200.0, t - 6600.0);
+    chain.push(t - 6500.0, Some("example/parallax"), alias("legacy-project"));
     assert_eq!(upload(&app, &token, chain.take()).await.status, StatusCode::OK);
 
-    let moved = app.browser().get("/@ada/p/ai-tracking").await;
-    assert_eq!((moved.status, moved.location().as_str()), (StatusCode::SEE_OTHER, "/@ada/p/example/parallax"));
-    let page = app.browser().get("/@ada/p/example/parallax").await;
-    assert_eq!(page.status, StatusCode::OK);
-    let me = b.get("/me").await;
-    assert!(me.body.contains("href=\"/@ada/p/example/parallax\"") && !me.body.contains("/@ada/p/ai-tracking"), "{}", me.body);
+    let by_alias = app.browser().get("/api/app/profile/project?username=ada&name=legacy-project").await;
+    assert_eq!(by_alias.status, StatusCode::OK, "{}", by_alias.body);
+    assert_eq!(by_alias.json()["name"], "example/parallax");
+    let canonical = app.browser().get("/api/app/profile/project?username=ada&name=example%2Fparallax").await;
+    assert_eq!(canonical.status, StatusCode::OK, "{}", canonical.body);
+    assert_eq!(canonical.json()["name"], "example/parallax");
+    let own = b.get("/api/app/profile?username=ada").await.json();
+    let names: Vec<&str> = own["projects"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
+    assert!(names.contains(&"example/parallax") && !names.contains(&"legacy-project"), "{names:?}");
     app.finish().await;
 }
 
@@ -208,18 +213,21 @@ async fn a_hidden_alias_hides_the_canonical_project() {
     chain.editing("example/public-name", t - 6400.0, t - 5800.0);
     assert_eq!(upload(&app, &token, chain.take()).await.status, StatusCode::OK);
 
+    let project = |name: &str| format!("/api/app/profile/project?username=ada&name={}", name.replace('/', "%2F"));
     let mut visitor = app.browser();
-    assert_eq!(visitor.get("/@ada/p/example/public-name").await.status, StatusCode::NOT_FOUND);
-    assert_eq!(visitor.get("/@ada/p/secret").await.status, StatusCode::NOT_FOUND);
+    assert_eq!(visitor.get(&project("example/public-name")).await.status, StatusCode::NOT_FOUND);
+    let hidden = visitor.get(&project("secret")).await;
+    assert_eq!(hidden.status, StatusCode::NOT_FOUND);
+    assert!(hidden.json().is_object(), "{}", hidden.body);
     let list = app.api(Method::GET, "/api/v1/users/ada/projects", None, None).await.json();
     assert_eq!(list["projects"], serde_json::json!([]));
-    let profile = visitor.get("/@ada").await;
+    let profile = visitor.get("/api/app/profile?username=ada").await;
     assert!(!profile.body.contains("public-name") && profile.body.contains("Private projects"), "{}", profile.body);
-    assert_eq!(b.get("/@ada/p/example/public-name").await.status, StatusCode::OK);
+    assert_eq!(b.get(&project("example/public-name")).await.status, StatusCode::OK);
 
     let page = b.get("/settings").await;
     b.post("/settings/projects", &[("csrf", &page.csrf()), ("project", "example/public-name"), ("hidden", "0")]).await;
-    assert_eq!(visitor.get("/@ada/p/example/public-name").await.status, StatusCode::OK);
+    assert_eq!(visitor.get(&project("example/public-name")).await.status, StatusCode::OK);
     app.finish().await;
 }
 

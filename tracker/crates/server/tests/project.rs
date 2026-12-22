@@ -1,7 +1,7 @@
 mod common;
 
-use axum::http::{header, Method, StatusCode};
-use common::{upload, user_id, Browser, Chain, Resp, TestApp};
+use axum::http::{Method, StatusCode};
+use common::{upload, user_id, Browser, Chain, TestApp};
 use parallax_core::event::{Event, Kind};
 use parallax_server::util::now;
 use serde_json::Value;
@@ -9,17 +9,6 @@ use serde_json::Value;
 const SHA_A: &str = "abc1234def5678abc1234def5678abc1234def56";
 const SHA_B: &str = "bbbbbbb1111111111111111111111111111111aa";
 const SHA_C: &str = "ccccccc2222222222222222222222222222222bb";
-
-fn strict(r: &Resp) {
-    let c = r.headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap().to_string();
-    let script = c.split(';').find(|d| d.trim().starts_with("script-src")).unwrap();
-    assert!(script.contains("'nonce-") && !script.contains("unsafe-inline"), "{c}");
-    let nonce = c.split("'nonce-").nth(1).unwrap().split('\'').next().unwrap();
-    for tag in r.body.split("<script").skip(1) {
-        assert!(tag.split('>').next().unwrap().contains(&format!("nonce=\"{nonce}\"")), "script without the nonce");
-    }
-    assert!(!r.body.contains("<style") && !r.body.contains(" onclick="));
-}
 
 fn commit(sha: &str, files: u32, added: u32, removed: u32) -> Kind {
     Kind::Commit { sha: sha.into(), files, added, removed, authored: None, committed: None, via: None, changes: vec![], replaces: None, not_before: None }
@@ -39,127 +28,107 @@ async fn project_user(app: &TestApp, b: &mut Browser<'_>) -> (String, i64) {
     (token, user_id(app, "ada").await)
 }
 
+fn public_project(name: &str) -> String {
+    format!("/api/app/profile/project?username=ada&name={}", name.replace('/', "%2F").replace(' ', "%20"))
+}
+
+fn own_project(name: &str) -> String {
+    format!("/api/app/project?name={}", name.replace('/', "%2F").replace(' ', "%20"))
+}
+
 #[tokio::test]
-async fn a_project_page_shows_the_numbers_commits_and_links() {
+async fn a_project_has_its_numbers_commits_and_links() {
     let app = TestApp::new().await;
     let mut ada = app.browser();
     project_user(&app, &mut ada).await;
-    let mut visitor = app.browser();
 
-    let page = visitor.get("/@ada/p/ada/site").await;
+    let page = ada.get(&own_project("ada/site")).await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
-    for text in [
-        "ada/site",
-        "Focus time on this project",
-        "This week",
-        "Agents ran",
-        "The past year",
-        "class=\"h0\"",
-        "Kind of work",
-        "AI tools",
-        "Claude Code",
-        "Recent commits",
-        "abc1234",
-        "bbbbbbb",
-        "+12",
-        "3 files",
-        "1 file",
-        "https://github.com/ada/site/commit/abc1234def5678abc1234def5678abc1234def56",
-        "href=\"https://github.com/ada/site\"",
-    ] {
-        assert!(page.body.contains(text), "missing {text:?}");
-    }
-    assert!(!page.body.contains("Only you can see"));
-    assert!(!page.body.contains("Hide this project"));
-    assert!(page.body.contains("<meta property=\"og:title\" content=\"ada/site by Ada · Parallax\">"));
-    assert!(page.body.contains(&format!("<link rel=\"canonical\" href=\"{}/@ada/p/ada/site\">", app.url)));
-    assert!(page.body.contains("<meta name=\"description\" content=\"Ada has spent"));
-    strict(&page);
+    let body = page.json();
+    assert_eq!(body["name"], "ada/site");
+    assert_eq!(body["repo_url"], "https://github.com/ada/site");
+    assert_eq!(body["hidden"], false);
+    assert!(body["total_counted_s"].as_f64().unwrap() >= 1200.0, "{}", page.body);
+    assert_eq!(body["commit_count"], 2);
+    let commits = body["commits"].as_array().unwrap();
+    let shorts: Vec<&str> = commits.iter().map(|c| c["short"].as_str().unwrap()).collect();
+    assert!(shorts.contains(&"abc1234") && shorts.contains(&"bbbbbbb"), "{shorts:?}");
+    let first = commits.iter().find(|c| c["short"] == "abc1234").unwrap();
+    assert_eq!((first["files"].as_i64(), first["added"].as_i64(), first["removed"].as_i64()), (Some(3), Some(12), Some(4)));
+    assert_eq!(first["url"], "https://github.com/ada/site/commit/abc1234def5678abc1234def5678abc1234def56");
+    assert!(body["classes"].as_array().unwrap().iter().any(|c| c["id"] == "editing"));
 
-    let encoded = visitor.get("/@ada/p/ada%2Fsite").await;
-    assert_eq!(encoded.status, StatusCode::OK);
-    assert!(encoded.body.contains("Recent commits"));
-
-    assert!(visitor.get("/@ada").await.body.contains("href=\"/@ada/p/ada/site\""), "the profile links the project");
-    assert!(ada.get("/me").await.body.contains("href=\"/@ada/p/ada/site\""), "the dashboard links the project");
+    let public = app.browser().get(&public_project("ada/site")).await;
+    assert_eq!(public.status, StatusCode::OK, "{}", public.body);
+    assert_eq!(public.json()["name"], "ada/site");
     app.finish().await;
 }
 
 #[tokio::test]
-async fn project_pages_follow_the_profile_and_the_hidden_flag() {
+async fn project_visibility_follows_the_profile_and_the_hidden_flag() {
     let app = TestApp::new().await;
     let mut ada = app.browser();
     project_user(&app, &mut ada).await;
     let mut visitor = app.browser();
 
-    for (public, hidden, visitor_sees, note) in [
-        (true, false, true, ""),
-        (true, true, false, "because the project is hidden"),
-        (false, false, false, "because your profile is private"),
-        (false, true, false, "because the project is hidden"),
-    ] {
+    for (public, hidden, visitor_sees) in [(true, false, true), (true, true, false), (false, false, false), (false, true, false)] {
         app.exec(&format!("UPDATE users SET is_public = {public}")).await;
         app.exec(&format!("UPDATE projects SET hidden = {hidden}")).await;
-        for path in ["/@ada/p/ada/site", "/@ada/p/ada%2Fsite"] {
-            let seen = visitor.get(path).await;
-            assert_eq!(seen.status == StatusCode::OK, visitor_sees, "visitor, public={public} hidden={hidden} {path}");
+        for name in ["ada/site", "ada%2Fsite"] {
+            let path = format!("/api/app/profile/project?username=ada&name={name}");
+            let seen = visitor.get(&path).await;
+            assert_eq!(seen.status == StatusCode::OK, visitor_sees, "visitor, public={public} hidden={hidden} {name}");
             if !visitor_sees {
                 assert_eq!(seen.status, StatusCode::NOT_FOUND);
-                assert!(seen.body.contains("Not found"), "{}", seen.body);
-                assert!(!seen.body.contains("ada/site"));
+                assert!(!seen.body.contains("ada/site"), "{}", seen.body);
             }
-            let own = ada.get(path).await;
-            assert_eq!(own.status, StatusCode::OK, "owner, public={public} hidden={hidden} {path}");
-            assert_eq!(own.body.contains("Only you can see this page"), !note.is_empty(), "{path}");
-            if !note.is_empty() {
-                assert!(own.body.contains(note), "{}", own.body);
-            }
+            let own = ada.get(&path).await;
+            assert_eq!(own.status, StatusCode::OK, "owner, public={public} hidden={hidden} {name}");
         }
+        let dashboard = ada.get(&own_project("ada/site")).await.json();
+        assert_eq!(dashboard["hidden"], hidden, "the owner's page says whether the project is hidden");
     }
     app.exec("UPDATE users SET is_public = true").await;
     app.exec("UPDATE projects SET hidden = false").await;
-    for path in ["/@ada/p/nope/nothing", "/@nobody/p/ada/site", "/@ada/p/Other"] {
-        assert_eq!(visitor.get(path).await.status, StatusCode::NOT_FOUND, "{path}");
+    for path in [public_project("nope/nothing"), public_project("Other"), "/api/app/profile/project?username=nobody&name=ada%2Fsite".to_string()] {
+        assert_eq!(visitor.get(&path).await.status, StatusCode::NOT_FOUND, "{path}");
     }
     app.exec("UPDATE users SET trust = 'banned'").await;
-    for path in ["/@ada", "/@ada/p/ada/site"] {
-        assert_eq!(visitor.get(path).await.status, StatusCode::NOT_FOUND, "public banned profile route {path}");
-        assert_eq!(ada.get(path).await.status, StatusCode::NOT_FOUND, "signed-in banned profile route {path}");
+    for path in ["/api/app/profile?username=ada".to_string(), public_project("ada/site")] {
+        assert_eq!(visitor.get(&path).await.status, StatusCode::NOT_FOUND, "public banned profile route {path}");
+        assert_eq!(ada.get(&path).await.status, StatusCode::NOT_FOUND, "signed-in banned profile route {path}");
     }
     app.finish().await;
 }
 
 #[tokio::test]
-async fn owners_can_hide_and_show_a_project_from_its_page() {
+async fn owners_can_hide_and_show_a_project() {
     let app = TestApp::new().await;
     let mut ada = app.browser();
     project_user(&app, &mut ada).await;
     let mut visitor = app.browser();
+    assert_eq!(visitor.get(&public_project("ada/site")).await.status, StatusCode::OK);
 
-    let page = ada.get("/@ada/p/ada/site").await;
-    assert!(page.body.contains("Hide this project") && page.body.contains("This page is public"));
-    let hide = ada
-        .post("/settings/projects", &[("csrf", &page.csrf()), ("project", "ada/site"), ("hidden", "1"), ("next", "/@ada/p/ada/site")])
-        .await;
-    assert_eq!((hide.status, hide.location().as_str()), (StatusCode::SEE_OTHER, "/@ada/p/ada/site"));
-    assert_eq!(visitor.get("/@ada/p/ada/site").await.status, StatusCode::NOT_FOUND);
-    let page = ada.get("/@ada/p/ada/site").await;
-    assert!(page.body.contains("Show this project"));
-    let show = ada
-        .post("/settings/projects", &[("csrf", &page.csrf()), ("project", "ada/site"), ("hidden", "0"), ("next", "/@ada/p/ada/site")])
-        .await;
+    let csrf = ada.csrf().await;
+    let hide = ada.post("/settings/projects", &[("csrf", &csrf), ("project", "ada/site"), ("hidden", "1"), ("next", "/app/project/?name=ada%2Fsite")]).await;
+    assert_eq!((hide.status, hide.location().as_str()), (StatusCode::SEE_OTHER, "/app/project/?name=ada%2Fsite"));
+    assert_eq!(visitor.get(&public_project("ada/site")).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(ada.get(&own_project("ada/site")).await.json()["hidden"], true);
+
+    let csrf = ada.csrf().await;
+    let show = ada.post("/settings/projects", &[("csrf", &csrf), ("project", "ada/site"), ("hidden", "0"), ("next", "/app/project/?name=ada%2Fsite")]).await;
     assert_eq!(show.status, StatusCode::SEE_OTHER);
-    assert_eq!(visitor.get("/@ada/p/ada/site").await.status, StatusCode::OK);
+    assert_eq!(visitor.get(&public_project("ada/site")).await.status, StatusCode::OK);
 
-    let off_site = ada.post("/settings/projects", &[("csrf", &page.csrf()), ("project", "ada/site"), ("hidden", "0"), ("next", "//evil.example")]).await;
+    let off_site = ada.post("/settings/projects", &[("csrf", &csrf), ("project", "ada/site"), ("hidden", "0"), ("next", "//evil.example")]).await;
     assert_eq!(off_site.location(), "/me");
-    let settings = ada.post("/settings/projects", &[("csrf", &page.csrf()), ("project", "ada/site"), ("hidden", "0")]).await;
+    let settings = ada.post("/settings/projects", &[("csrf", &csrf), ("project", "ada/site"), ("hidden", "0")]).await;
     assert_eq!(settings.location(), "/settings?done=project");
     app.finish().await;
 }
 
 #[tokio::test]
-async fn project_ids_with_odd_characters_get_pages_too() {
+async fn project_ids_with_odd_characters_have_pages_too() {
     let app = TestApp::new().await;
     let mut ada = app.browser();
     ada.sign_in("Ada Lovelace", "ada@example.com").await;
@@ -169,20 +138,19 @@ async fn project_ids_with_odd_characters_get_pages_too() {
     chain.editing("gitlab.com/ada/my-app", t - 3600.0, t - 3000.0);
     chain.editing("my folder", t - 2900.0, t - 2400.0);
     assert_eq!(upload(&app, &token, chain.take()).await.status, StatusCode::OK);
-    let me = ada.get("/me").await;
-    assert!(
-        me.body.contains("href=\"/@ada/p/gitlab.com/ada/my-app\"") && me.body.contains("href=\"/@ada/p/my%20folder\""),
-        "{}",
-        me.body
-    );
-    for path in ["/@ada/p/gitlab.com/ada/my-app", "/@ada/p/gitlab.com%2Fada%2Fmy-app", "/@ada/p/my%20folder"] {
-        assert_eq!(app.browser().get(path).await.status, StatusCode::OK, "{path}");
+    for name in ["gitlab.com/ada/my-app", "my folder"] {
+        let own = ada.get(&own_project(name)).await;
+        assert_eq!(own.status, StatusCode::OK, "{name}: {}", own.body);
+        assert_eq!(own.json()["name"], name);
+        let public = app.browser().get(&public_project(name)).await;
+        assert_eq!(public.status, StatusCode::OK, "{name}: {}", public.body);
+        assert_eq!(public.json()["name"], name);
     }
-    let page = app.browser().get("/@ada/p/my%20folder").await;
-    assert!(page.body.contains("<h1>my folder</h1>") && !page.body.contains("github.com"));
-    let page = app.browser().get("/@ada/p/gitlab.com/ada/my-app").await;
-    assert!(page.body.contains("href=\"https://gitlab.com/ada/my-app\""), "{}", page.body);
-    assert!(!page.body.contains("/commit/"));
+    let folder = ada.get(&own_project("my folder")).await.json();
+    assert!(folder["repo_url"].is_null(), "{folder}");
+    let app_repo = ada.get(&own_project("gitlab.com/ada/my-app")).await.json();
+    assert_eq!(app_repo["repo_url"], "https://gitlab.com/ada/my-app");
+    assert_eq!(app_repo["commit_count"], 0);
     app.finish().await;
 }
 
@@ -251,11 +219,13 @@ async fn a_project_without_data_still_has_a_page() {
     ada.sign_in("Ada Lovelace", "ada@example.com").await;
     let uid = user_id(&app, "ada").await;
     app.exec(&format!("INSERT INTO projects (user_id, id, first_seen, last_seen) VALUES ({uid}, 'ada/empty', 1700000000, 1700000100)")).await;
-    let page = app.browser().get("/@ada/p/ada/empty").await;
-    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
-    for text in ["<div class=\"big\">0m</div>", "No commits yet", "Nothing here yet.", "The past year", "Nov 14, 2023"] {
-        assert!(page.body.contains(text), "missing {text:?}");
-    }
-    strict(&page);
+    let own = ada.get(&own_project("ada/empty")).await;
+    assert_eq!(own.status, StatusCode::OK, "{}", own.body);
+    let body = own.json();
+    assert_eq!((body["total_counted_s"].as_f64(), body["commit_count"].as_i64(), body["first_seen"].as_f64()), (Some(0.0), Some(0), Some(1_700_000_000.0)));
+    assert_eq!(body["commits"], serde_json::json!([]));
+    let public = app.browser().get(&public_project("ada/empty")).await;
+    assert_eq!(public.status, StatusCode::OK, "{}", public.body);
+    assert!(public.json()["first_seen"].as_str().unwrap().starts_with("2023-11-14"), "{}", public.body);
     app.finish().await;
 }

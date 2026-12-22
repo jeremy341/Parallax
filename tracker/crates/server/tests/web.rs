@@ -351,58 +351,29 @@ async fn profiles_show_only_what_the_owner_allows() {
         .await;
     let mut visitor = app.browser();
 
-    let page = visitor.get("/@ada").await;
+    let profile = "/api/app/profile?username=ada";
+    let page = visitor.get(profile).await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
-    for text in [
-        "Member since",
-        "Streak",
-        "This week",
-        "ada/site",
-        "Private projects",
-        "AI tools",
-        "Claude Code",
-        "Codex",
-    ] {
+    for text in ["ada/site", "Private projects"] {
         assert!(page.body.contains(text), "missing {text:?}");
     }
     assert!(!page.body.contains("ada/secret"));
-    assert!(page.body.contains("<div class=\"big\">28m</div>"), "public profile total includes hidden project time");
-    assert!(!page.body.contains("Your agents ran") && !page.body.contains("Agents ran"));
-    assert!(page
-        .body
-        .contains("<meta name=\"description\" content=\"Ada has tracked"));
-    assert!(page
-        .body
-        .contains("<meta property=\"og:title\" content=\"Ada (@ada) · Parallax\">"));
-    assert!(page
-        .body
-        .contains("<meta property=\"og:type\" content=\"profile\">"));
-    assert!(page.body.contains(&format!(
-        "<meta property=\"og:image\" content=\"{}/parallax-og.png\">",
-        app.url
-    )));
-    assert!(page.body.contains(&format!(
-        "<link rel=\"canonical\" href=\"{}/@ada\">",
-        app.url
-    )));
-    strict(&page);
+    let body = page.json();
+    assert_eq!(body["user"]["username"], "ada");
+    let all_time = body["all_time_counted_s"].as_f64().unwrap();
+    assert!((1650.0..1710.0).contains(&all_time), "public profile total includes hidden project time: {all_time}");
 
-    let own = ada.get("/@ada").await;
+    let own = ada.get(profile).await;
     assert!(own.body.contains("ada/secret"));
 
     app.exec("UPDATE users SET trust = 'banned' WHERE username = 'ada'").await;
-    assert_eq!(visitor.get("/@ada").await.status, StatusCode::NOT_FOUND);
-    assert_eq!(ada.get("/@ada").await.status, StatusCode::NOT_FOUND, "banned account data is hidden even from its public route when signed in");
+    assert_eq!(visitor.get(profile).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(ada.get(profile).await.status, StatusCode::NOT_FOUND, "banned account data is hidden even from its public route when signed in");
     app.exec("UPDATE users SET trust = 'unscored' WHERE username = 'ada'").await;
 
-    app.exec("UPDATE users SET show_ai_tools = false").await;
-    let page = visitor.get("/@ada").await;
-    assert_eq!(page.status, StatusCode::OK);
-    assert!(!page.body.contains("AI tools") && !page.body.contains("Claude Code"));
-
     app.exec("UPDATE users SET is_public = false").await;
-    assert_eq!(visitor.get("/@ada").await.status, StatusCode::NOT_FOUND);
-    assert_eq!(ada.get("/@ada").await.status, StatusCode::OK);
+    assert_eq!(visitor.get(profile).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(ada.get(profile).await.status, StatusCode::OK);
     app.finish().await;
 }
 
@@ -486,7 +457,7 @@ async fn new_pages_never_use_em_dashes_or_cheat_talk() {
     let app = TestApp::new().await;
     let mut b = app.browser();
     busy_user(&app, &mut b, "Ada Lovelace", "ada@example.com").await;
-    for path in ["/me", "/@ada", "/"] {
+    for path in ["/me", "/api/app/profile?username=ada", "/"] {
         let page = b.get(path).await;
         let text = page.body.to_lowercase();
         assert!(!text.contains('\u{2014}'), "{path}");

@@ -286,7 +286,7 @@ async fn an_empty_server_renders_its_pages() {
     let mut visitor = app.browser();
 
     shots.ok("landing", &visitor.get("/").await);
-    shots.page("not-found-signed-out", StatusCode::NOT_FOUND, &visitor.get("/@nobody").await);
+    assert_eq!(visitor.get("/api/app/profile?username=nobody").await.status, StatusCode::NOT_FOUND, "not-found-signed-out");
     let login = visitor.get("/auth/login?next=/me").await;
     shots.ok("mock-authorize", &visitor.get(&login.location()).await);
 
@@ -297,9 +297,9 @@ async fn an_empty_server_renders_its_pages() {
     app.exec("UPDATE users SET email = NULL, slack_id = NULL, is_public = false, show_ai_tools = false WHERE username = 'newbie'").await;
     app.exec("INSERT INTO projects (user_id, id, first_seen, last_seen) SELECT id, 'solo', 1, 2 FROM users WHERE username = 'newbie'").await;
     shots.ok("settings-one-project", &newbie.get("/settings").await);
-    shots.ok("profile-new", &newbie.get("/@newbie").await);
+    assert_eq!(newbie.get("/api/app/profile?username=newbie").await.status, StatusCode::OK, "profile-new");
     shots.ok("device-expired", &newbie.get("/device?code=NOPE").await);
-    shots.page("not-found-signed-in", StatusCode::NOT_FOUND, &newbie.get("/@nobody").await);
+    assert_eq!(newbie.get("/api/app/profile?username=nobody").await.status, StatusCode::NOT_FOUND, "not-found-signed-in");
     let csrf = newbie.csrf().await;
     shots.page("forbidden", StatusCode::FORBIDDEN, &newbie.post("/settings/key", &[("csrf", "wrong")]).await);
     shots.page("settings-error", StatusCode::BAD_REQUEST, &newbie.post("/settings/profile", &[("csrf", &csrf), ("username", "x"), ("timezone", "UTC")]).await);
@@ -362,21 +362,21 @@ async fn a_busy_server_renders_its_pages() {
     app.exec("UPDATE users SET timezone_set = true WHERE username = 'ada'").await;
     shots.ok("me-timezone-set", &ada.get("/me").await);
 
-    shots.ok("profile", &visitor.get("/@ada").await);
-    shots.ok("profile-own", &ada.get("/@ada").await);
+    assert_eq!(visitor.get("/api/app/profile?username=ada").await.status, StatusCode::OK, "profile");
+    assert_eq!(ada.get("/api/app/profile?username=ada").await.status, StatusCode::OK, "profile-own");
     app.exec("UPDATE users SET show_ai_tools = false WHERE username = 'dan'").await;
-    shots.ok("profile-plain", &visitor.get("/@dan").await);
-    shots.ok("project", &visitor.get("/@ada/p/example/parallax").await);
-    shots.ok("project-own", &ada.get("/@ada/p/example/parallax").await);
-    shots.ok("project-no-repo", &ada.get("/@ada/p/scratch").await);
-    shots.ok("project-hidden", &ada.get("/@ada/p/ada/other").await);
-    shots.page("project-hidden-visitor", StatusCode::NOT_FOUND, &visitor.get("/@ada/p/ada/other").await);
+    assert_eq!(visitor.get("/api/app/profile?username=dan").await.status, StatusCode::OK, "profile-plain");
+    assert_eq!(visitor.get("/api/app/profile/project?username=ada&name=example%2Fparallax").await.status, StatusCode::OK, "project");
+    assert_eq!(ada.get("/api/app/profile/project?username=ada&name=example%2Fparallax").await.status, StatusCode::OK, "project-own");
+    assert_eq!(ada.get("/api/app/profile/project?username=ada&name=scratch").await.status, StatusCode::OK, "project-no-repo");
+    assert_eq!(ada.get("/api/app/profile/project?username=ada&name=ada%2Fother").await.status, StatusCode::OK, "project-hidden");
+    assert_eq!(visitor.get("/api/app/profile/project?username=ada&name=ada%2Fother").await.status, StatusCode::NOT_FOUND, "project-hidden-visitor");
     app.exec("UPDATE users SET show_ai_tools = false WHERE username = 'ada'").await;
-    shots.ok("profile-no-tools", &visitor.get("/@ada").await);
-    shots.ok("project-no-tools", &visitor.get("/@ada/p/example/parallax").await);
+    assert_eq!(visitor.get("/api/app/profile?username=ada").await.status, StatusCode::OK, "profile-no-tools");
+    assert_eq!(visitor.get("/api/app/profile/project?username=ada&name=example%2Fparallax").await.status, StatusCode::OK, "project-no-tools");
     app.exec("UPDATE users SET is_public = false WHERE username = 'ada'").await;
-    shots.ok("project-own-private", &ada.get("/@ada/p/example/parallax").await);
-    shots.page("profile-private", StatusCode::NOT_FOUND, &visitor.get("/@ada").await);
+    assert_eq!(ada.get("/api/app/profile/project?username=ada&name=example%2Fparallax").await.status, StatusCode::OK, "project-own-private");
+    assert_eq!(visitor.get("/api/app/profile?username=ada").await.status, StatusCode::NOT_FOUND, "profile-private");
     app.exec("UPDATE users SET is_public = true, show_ai_tools = true WHERE username = 'ada'").await;
 
     let started = app.api(Method::POST, "/api/v1/device/start", Some(json!({ "name": "ada-new", "os": "macos" })), None).await.json();

@@ -75,7 +75,12 @@ The helper looks only at the current `main` SHA and its successful
 the binary and bundled site together. It leaves OAuth, downloads, and the
 unrelated port 8787 untouched. On a failed local health check it restores the
 previous launcher and stops retrying that same artifact. A new workflow run
-produces a new artifact. Binary rollback does not reverse database schema
+produces a new artifact. After a successful promotion with a managed rollback,
+the helper keeps the live bundle and the previous launcher’s bundle, and prunes
+only older managed commit bundles under `/srv/parallax/deploy`. It leaves
+published downloads, manual fallback files, mounted or running releases, and
+failed-artifact markers alone. Use the systemd unit to run deployments so the
+host lock also covers retention. Binary rollback does not reverse database schema
 migrations: maintain a backup and verify migration compatibility before rollout.
 Disable future deploys with `systemctl disable --now parallax-deploy.timer`.
 
