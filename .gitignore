@@ -53,3 +53,4 @@ screenshots/
 # Private Parallax Space mirror and local plan export
 /docs/parallax-space/
 /parallax_consolidated_implementation_plan.md
+__pycache__/
