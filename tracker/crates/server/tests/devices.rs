@@ -564,7 +564,7 @@ async fn overlapping_devices_count_once() {
     let stats = app.api(Method::GET, "/api/v1/users/ada/stats", None, None).await;
     assert_eq!(stats.status, StatusCode::NOT_FOUND, "private profiles stay private");
     assert_eq!(stats.json()["error"], "User not found");
-    assert_eq!(app.browser().get("/@ada").await.status, StatusCode::NOT_FOUND);
+    assert_eq!(app.browser().get("/api/app/profile?username=ada").await.status, StatusCode::NOT_FOUND);
     app.finish().await;
 }
 
@@ -670,7 +670,7 @@ async fn public_profile_hides_hidden_projects() {
     b.post("/settings/projects", &[("csrf", &csrf), ("project", "acme/secret-thing"), ("hidden", "1")]).await;
 
     let mut visitor = app.browser();
-    let page = visitor.get("/@ada").await;
+    let page = visitor.get("/api/app/profile?username=ada").await;
     assert_eq!(page.status, StatusCode::OK);
     assert!(page.body.contains("acme/open") && page.body.contains("Private projects"));
     assert!(!page.body.contains("secret-thing"));
@@ -784,7 +784,7 @@ async fn account_hide_projects_defaults_new_projects_without_overriding_individu
     drop(c);
 
     let mut visitor = app.browser();
-    let profile = visitor.get("/@ada").await;
+    let profile = visitor.get("/api/app/profile?username=ada").await;
     assert!(profile.body.contains("acme/shown") && profile.body.contains("acme/default-visible"));
     assert!(!profile.body.contains("acme/default-hidden") && !profile.body.contains("acme/kept-hidden"));
     app.finish().await;
