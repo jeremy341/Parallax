@@ -32,6 +32,12 @@ test('bounded snapshot rejects accessors, cycles, and oversized objects', () => 
   assert.throws(() => snapshotParallaxPayload({ huge: 'x'.repeat(300_000) }), /large/);
 });
 
+test('bounded snapshot rejects values JSON cannot represent', () => {
+  for (const value of [undefined, NaN, Infinity, -Infinity, { value: undefined }, [undefined]]) {
+    assert.throws(() => snapshotParallaxPayload(value), /not JSON/);
+  }
+});
+
 test('unsupported origin is explicit unknown', () => {
   const projected = projectOpenCodeMetadata({ type: 'tool.end', actor: 'unverified' });
   assert.equal(projected?.actor, 'unknown');

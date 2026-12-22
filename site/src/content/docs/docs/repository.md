@@ -16,7 +16,6 @@ description: "Where things are."
 | `tracker/packaging` | Install scripts and the GNOME Shell extension |
 | `site/` | The Astro landing page, docs, and signed-in dashboard |
 | `tracker/NOTICE.md` | Upstream attribution |
-| `docs/parallax-space/` | Current project scope, implementation specs, and release checklist |
 
 The active Rust workspace is `tracker/`. The server in `tracker/crates/server` handles Hack Club sign-in, device pairing, activity uploads, the dashboard API, profiles, the leaderboard, and role-gated administration.
 

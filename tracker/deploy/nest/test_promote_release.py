@@ -34,6 +34,20 @@ class PromoteTest(unittest.TestCase):
                         p.extract(root / "test.tar.gz", root)
             self.assertFalse((root / "LATEST").exists())
 
+    def test_rejects_archives_with_too_many_entries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = root / "many-files.tar.gz"
+            with tarfile.open(archive, "w:gz") as tar:
+                for index in range(5):
+                    entry = tarfile.TarInfo(f"linux-aarch64/file-{index:04}.bin")
+                    tar.addfile(entry, io.BytesIO())
+            stage = root / "stage"
+            stage.mkdir()
+            with patch.object(p, "MAX_ARCHIVE_ENTRIES", 4):
+                with self.assertRaisesRegex(ValueError, "too many archive entries"):
+                    p.extract(archive, stage)
+
     def test_trusts_no_downgrades(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

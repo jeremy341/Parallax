@@ -17,7 +17,12 @@ pub(crate) fn diff_counts(old: &str, new: &str) -> Option<(u32, u32)> {
     let a: Vec<&str> = old.lines().collect();
     let b: Vec<&str> = new.lines().collect();
     let pre = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
-    let suf = a[pre..].iter().rev().zip(b[pre..].iter().rev()).take_while(|(x, y)| x == y).count();
+    let suf = a[pre..]
+        .iter()
+        .rev()
+        .zip(b[pre..].iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
     let (a, b) = (&a[pre..a.len() - suf], &b[pre..b.len() - suf]);
     let (n, m) = (a.len(), b.len());
     if n + m > MAX_DIFF_LINES {
@@ -37,7 +42,11 @@ pub(crate) fn diff_counts(old: &str, new: &str) -> Option<(u32, u32)> {
         let mut k = -d;
         while k <= d {
             let i = (off + k) as usize;
-            let mut x = if k == -d || (k != d && v[i - 1] < v[i + 1]) { v[i + 1] } else { v[i - 1] + 1 };
+            let mut x = if k == -d || (k != d && v[i - 1] < v[i + 1]) {
+                v[i + 1]
+            } else {
+                v[i - 1] + 1
+            };
             let mut y = x - k;
             while (x as usize) < n && (y as usize) < m && a[x as usize] == b[y as usize] {
                 x += 1;
@@ -45,7 +54,10 @@ pub(crate) fn diff_counts(old: &str, new: &str) -> Option<(u32, u32)> {
             }
             v[i] = x;
             if x as usize >= n && y as usize >= m {
-                let (added, removed) = ((d + m as isize - n as isize) / 2, (d - m as isize + n as isize) / 2);
+                let (added, removed) = (
+                    (d + m as isize - n as isize) / 2,
+                    (d - m as isize + n as isize) / 2,
+                );
                 return Some((added as u32, removed as u32));
             }
             k += 2;
@@ -76,11 +88,18 @@ pub(crate) fn envelope_counts(patch: &str) -> Vec<(String, u32, u32)> {
     let mut files: Vec<(String, u32, u32)> = Vec::new();
     let mut cur: Option<(String, u32, u32)> = None;
     for line in patch.lines() {
-        let section = |m: &str| line.trim_end().strip_prefix(m).map(|p| p.trim().to_string());
+        let section = |m: &str| {
+            line.trim_end()
+                .strip_prefix(m)
+                .map(|p| p.trim().to_string())
+        };
         if let Some(p) = section("*** Add File: ").or_else(|| section("*** Update File: ")) {
             files.extend(cur.take());
             cur = Some((p, 0, 0));
-        } else if section("*** Delete File: ").is_some() || line.starts_with("*** End Patch") || line.starts_with("*** Begin Patch") {
+        } else if section("*** Delete File: ").is_some()
+            || line.starts_with("*** End Patch")
+            || line.starts_with("*** Begin Patch")
+        {
             files.extend(cur.take());
         } else if let Some(p) = section("*** Move to: ") {
             if let Some(c) = cur.as_mut() {
@@ -110,28 +129,53 @@ pub(crate) fn display_counts(rd: &serde_json::Value) -> Option<(u32, u32)> {
         return diff_counts(text("originalContent").unwrap_or(""), after);
     }
     let stat = rd.get("diffStat")?;
-    let n = |k: &str| stat.get(k).and_then(serde_json::Value::as_u64).and_then(|n| u32::try_from(n).ok());
-    if n("user_added_lines").unwrap_or(0) + n("user_removed_lines").unwrap_or(0) > 0 {
+    let n = |k: &str| {
+        stat.get(k)
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok())
+    };
+    if n("user_added_lines").is_some_and(|v| v > 0)
+        || n("user_removed_lines").is_some_and(|v| v > 0)
+    {
         return None;
     }
     Some((n("model_added_lines")?, n("model_removed_lines")?))
 }
 
 // Nothing is reported for a call that changed no lines.
-pub(crate) fn edit(ts: f64, cwd: Option<&Path>, session: &str, path: &str, (added, removed): (u32, u32), out: &mut Vec<Found>) {
+pub(crate) fn edit(
+    ts: f64,
+    cwd: Option<&Path>,
+    session: &str,
+    path: &str,
+    (added, removed): (u32, u32),
+    out: &mut Vec<Found>,
+) {
     if path.is_empty() || (added == 0 && removed == 0) {
         return;
     }
     out.push(Found {
         ts,
         cwd: cwd.map(Path::to_path_buf),
-        kind: Kind::AgentEdit { session: session.to_string(), path: path.to_string(), added, removed },
+        kind: Kind::AgentEdit {
+            session: session.to_string(),
+            path: path.to_string(),
+            added,
+            removed,
+        },
     });
 }
 
 // A command that printed nothing at all (`git commit -q`, or a harness that keeps no output) gives one without a sha per commit
 // it ran; anything else printed without a sha means no commit was made.
-pub(crate) fn commits(ts: f64, cwd: Option<&Path>, session: &str, command: &str, output: &str, out: &mut Vec<Found>) {
+pub(crate) fn commits(
+    ts: f64,
+    cwd: Option<&Path>,
+    session: &str,
+    command: &str,
+    output: &str,
+    out: &mut Vec<Found>,
+) {
     let runs = commit_runs(command);
     if runs.is_empty() {
         return;
@@ -144,7 +188,10 @@ pub(crate) fn commits(ts: f64, cwd: Option<&Path>, session: &str, command: &str,
     let commit = |dir: &Option<String>, sha: Option<String>| Found {
         ts,
         cwd: at(dir),
-        kind: Kind::AgentCommit { session: session.to_string(), sha },
+        kind: Kind::AgentCommit {
+            session: session.to_string(),
+            sha,
+        },
     };
     if output.trim().is_empty() {
         out.extend(runs.iter().map(|dir| commit(dir, None)));
@@ -152,7 +199,11 @@ pub(crate) fn commits(ts: f64, cwd: Option<&Path>, session: &str, command: &str,
     }
     let shas = printed_shas(output);
     for (i, sha) in shas.iter().enumerate() {
-        let dir = if runs.len() == shas.len() { &runs[i] } else { &runs[0] };
+        let dir = if runs.len() == shas.len() {
+            &runs[i]
+        } else {
+            &runs[0]
+        };
         out.push(commit(dir, Some(sha.clone())));
     }
 }
@@ -161,14 +212,26 @@ pub(crate) fn commits(ts: f64, cwd: Option<&Path>, session: &str, command: &str,
 fn printed_shas(output: &str) -> Vec<String> {
     let mut shas: Vec<String> = Vec::new();
     for line in output.lines() {
-        let Some(inner) = line.trim_start().strip_prefix('[').and_then(|r| r.split_once(']')).map(|(i, _)| i) else { continue };
-        let words: Vec<&str> = inner.split_whitespace().collect();
-        let Some((sha, head)) = words.split_last() else { continue };
-        let head_ok = match head {
-            [_] | [_, "(root-commit)"] | ["detached", "HEAD"] | ["detached", "HEAD", "(root-commit)"] => true,
-            _ => false,
+        let Some(inner) = line
+            .trim_start()
+            .strip_prefix('[')
+            .and_then(|r| r.split_once(']'))
+            .map(|(i, _)| i)
+        else {
+            continue;
         };
-        let hex = (7..=64).contains(&sha.len()) && sha.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+        let words: Vec<&str> = inner.split_whitespace().collect();
+        let Some((sha, head)) = words.split_last() else {
+            continue;
+        };
+        let head_ok = matches!(
+            head,
+            [_] | [_, "(root-commit)"]
+                | ["detached", "HEAD"]
+                | ["detached", "HEAD", "(root-commit)"]
+        );
+        let hex = (7..=64).contains(&sha.len())
+            && sha.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
         if head_ok && hex && !shas.iter().any(|s| s == sha) {
             shas.push(sha.to_string());
         }
@@ -190,18 +253,33 @@ pub(crate) fn restores_files(command: &str) -> bool {
     restores
 }
 
-fn scan(script: &str, depth: usize, dir: &mut Option<String>, runs: &mut Vec<Option<String>>, restores: &mut bool) {
+fn scan(
+    script: &str,
+    depth: usize,
+    dir: &mut Option<String>,
+    runs: &mut Vec<Option<String>>,
+    restores: &mut bool,
+) {
     for seg in segments(script) {
         let mut w: &[String] = &seg;
         while let Some(first) = w.first() {
-            let var = first.split_once('=').is_some_and(|(k, _)| !k.is_empty() && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'));
-            if var || matches!(first.as_str(), "sudo" | "env" | "command" | "time" | "nohup" | "exec" | "builtin") {
+            let var = first.split_once('=').is_some_and(|(k, _)| {
+                !k.is_empty() && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            });
+            if var
+                || matches!(
+                    first.as_str(),
+                    "sudo" | "env" | "command" | "time" | "nohup" | "exec" | "builtin"
+                )
+            {
                 w = &w[1..];
             } else {
                 break;
             }
         }
-        let Some(name) = w.first().map(|f| program(f)) else { continue };
+        let Some(name) = w.first().map(|f| program(f)) else {
+            continue;
+        };
         match name {
             "cd" | "pushd" => {
                 if let Some(d) = w.get(1).filter(|d| !d.starts_with('-')) {
@@ -219,7 +297,8 @@ fn scan(script: &str, depth: usize, dir: &mut Option<String>, runs: &mut Vec<Opt
                             }
                             i += 2;
                         }
-                        "-c" | "--namespace" | "--exec-path" | "--super-prefix" | "--config-env" => i += 2,
+                        "-c" | "--namespace" | "--exec-path" | "--super-prefix"
+                        | "--config-env" => i += 2,
                         o if o.starts_with('-') => i += 1,
                         _ => break,
                     }
@@ -227,7 +306,8 @@ fn scan(script: &str, depth: usize, dir: &mut Option<String>, runs: &mut Vec<Opt
                 match w.get(i).map(String::as_str) {
                     Some("commit") => runs.push(at),
                     Some(
-                        "stash" | "checkout" | "restore" | "reset" | "pull" | "merge" | "rebase" | "cherry-pick" | "revert" | "switch" | "am",
+                        "stash" | "checkout" | "restore" | "reset" | "pull" | "merge" | "rebase"
+                        | "cherry-pick" | "revert" | "switch" | "am",
                     ) => *restores = true,
                     _ => {}
                 }
@@ -235,7 +315,12 @@ fn scan(script: &str, depth: usize, dir: &mut Option<String>, runs: &mut Vec<Opt
             "bash" | "sh" | "zsh" | "dash" | "ksh" | "pwsh" | "powershell" if depth < 3 => {
                 let script = w.iter().skip(1).position(|a| {
                     let a = a.to_ascii_lowercase();
-                    a == "-command" || a == "-c" || (a.starts_with('-') && !a.starts_with("--") && a.ends_with('c') && a.len() <= 4)
+                    a == "-command"
+                        || a == "-c"
+                        || (a.starts_with('-')
+                            && !a.starts_with("--")
+                            && a.ends_with('c')
+                            && a.len() <= 4)
                 });
                 if let Some(s) = script.and_then(|p| w.get(p + 2)) {
                     let mut inner = dir.clone();
@@ -253,7 +338,10 @@ fn program(w: &str) -> &str {
 }
 
 fn join(base: Option<&str>, d: &str) -> String {
-    let abs = d.starts_with('/') || d.starts_with('\\') || d.as_bytes().get(1) == Some(&b':') || d.starts_with('~');
+    let abs = d.starts_with('/')
+        || d.starts_with('\\')
+        || d.as_bytes().get(1) == Some(&b':')
+        || d.starts_with('~');
     match base {
         Some(b) if !abs => format!("{}/{d}", b.trim_end_matches('/')),
         _ => d.to_string(),
@@ -299,7 +387,9 @@ fn segments(s: &str) -> Vec<Vec<String>> {
                 while let Some(q) = chars.pop_front() {
                     match q {
                         '"' => break,
-                        '\\' if matches!(chars.front(), Some('"' | '\\' | '$' | '`')) => cur.extend(chars.pop_front()),
+                        '\\' if matches!(chars.front(), Some('"' | '\\' | '$' | '`')) => {
+                            cur.extend(chars.pop_front())
+                        }
                         _ => cur.push(q),
                     }
                 }
@@ -334,7 +424,9 @@ fn segments(s: &str) -> Vec<Vec<String>> {
 // An argv as one shell line, so quoted arguments stay single words when it is scanned again.
 pub(crate) fn shell_join<'a>(args: impl IntoIterator<Item = &'a str>) -> String {
     let quote = |a: &str| {
-        let plain = !a.is_empty() && a.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_./=:@%+,".contains(&b));
+        let plain = !a.is_empty()
+            && a.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_./=:@%+,".contains(&b));
         if plain {
             a.to_string()
         } else {
@@ -362,7 +454,10 @@ mod tests {
         assert_eq!(diff_counts("a\nb\n", "a\nb\nc\nd\n"), Some((2, 0)));
         assert_eq!(diff_counts("a\nb\nc\nd\n", "d\n"), Some((0, 3)));
         assert_eq!(diff_counts("", "a\nb\n"), Some((2, 0)));
-        assert_eq!(diff_counts("a\nb\nc\nd\ne\n", "b\nc\nx\ne\nf\n"), Some((2, 2)));
+        assert_eq!(
+            diff_counts("a\nb\nc\nd\ne\n", "b\nc\nx\ne\nf\n"),
+            Some((2, 2))
+        );
         assert_eq!(diff_counts("same\n", "same\n"), Some((0, 0)));
         let big_a = "a\n".repeat(MAX_DIFF_LINES);
         assert_eq!(diff_counts(&big_a, &"b\n".repeat(5)), None);
@@ -381,9 +476,24 @@ mod tests {
         let p = "*** Begin Patch\n*** Update File: a.rs\n*** Move to: b.rs\n@@ fn x\n keep\n-old\n+new\n+more\n*** Add File: c.rs\n+1\n+2\n*** Delete File: d.rs\n*** Update File: e.rs\n@@\n-gone\n*** End Patch";
         assert_eq!(
             envelope_counts(p),
-            [("b.rs".to_string(), 2, 1), ("c.rs".to_string(), 2, 0), ("e.rs".to_string(), 0, 1)]
+            [
+                ("b.rs".to_string(), 2, 1),
+                ("c.rs".to_string(), 2, 0),
+                ("e.rs".to_string(), 0, 1)
+            ]
         );
         assert!(envelope_counts("no patch here\n+x\n").is_empty());
+    }
+
+    #[test]
+    fn user_line_counts_cannot_overflow_while_checking_model_diffs() {
+        let stat = serde_json::json!({"diffStat": {
+            "user_added_lines": u32::MAX,
+            "user_removed_lines": u32::MAX,
+            "model_added_lines": 1,
+            "model_removed_lines": 0
+        }});
+        assert_eq!(display_counts(&stat), None);
     }
 
     fn shas(command: &str, output: &str) -> Vec<(Option<String>, Option<String>)> {
@@ -391,7 +501,9 @@ mod tests {
         commits(1.0, Some(Path::new("/w/p")), "s", command, output, &mut out);
         out.into_iter()
             .map(|f| match f.kind {
-                Kind::AgentCommit { sha, .. } => (sha, f.cwd.map(|c| c.to_string_lossy().replace('\\', "/"))),
+                Kind::AgentCommit { sha, .. } => {
+                    (sha, f.cwd.map(|c| c.to_string_lossy().replace('\\', "/")))
+                }
                 k => panic!("{k:?}"),
             })
             .collect()
@@ -401,19 +513,56 @@ mod tests {
     fn commits_need_the_command_and_a_printed_sha() {
         let printed = "[main abc1234] add the thing\n 1 file changed, 2 insertions(+)\n";
         let at = |d: &str| Some(d.to_string());
-        assert_eq!(shas("git commit -m \"add the thing\"", printed), [(Some("abc1234".into()), at("/w/p"))]);
+        assert_eq!(
+            shas("git commit -m \"add the thing\"", printed),
+            [(Some("abc1234".into()), at("/w/p"))]
+        );
         assert_eq!(shas("git add -A && git commit -am x", printed).len(), 1);
-        assert_eq!(shas("git -C sub commit -m x", printed), [(Some("abc1234".into()), at("/w/p/sub"))]);
-        assert_eq!(shas("cd /w/q && git commit -m x; git status", printed), [(Some("abc1234".into()), at("/w/q"))]);
-        assert_eq!(shas("cd sub && git -C inner -c core.x=1 commit -m x", printed), [(Some("abc1234".into()), at("/w/p/sub/inner"))]);
-        assert_eq!(shas("FOO=1 sudo git --no-pager commit --amend --no-edit", printed).len(), 1);
+        assert_eq!(
+            shas("git -C sub commit -m x", printed),
+            [(Some("abc1234".into()), at("/w/p/sub"))]
+        );
+        assert_eq!(
+            shas("cd /w/q && git commit -m x; git status", printed),
+            [(Some("abc1234".into()), at("/w/q"))]
+        );
+        assert_eq!(
+            shas("cd sub && git -C inner -c core.x=1 commit -m x", printed),
+            [(Some("abc1234".into()), at("/w/p/sub/inner"))]
+        );
+        assert_eq!(
+            shas(
+                "FOO=1 sudo git --no-pager commit --amend --no-edit",
+                printed
+            )
+            .len(),
+            1
+        );
         assert_eq!(shas("bash -lc 'git commit -m x'", printed).len(), 1);
-        assert_eq!(shas("git commit -m \"$(cat <<'EOF'\nsubject\n\nbody; git push\nEOF\n)\"", printed).len(), 1);
-        for root in ["[main (root-commit) abc1234] first\n", "[detached HEAD abc1234] x\n", "[feat/x-1 ABCDEF1234567] x\n"] {
+        assert_eq!(
+            shas(
+                "git commit -m \"$(cat <<'EOF'\nsubject\n\nbody; git push\nEOF\n)\"",
+                printed
+            )
+            .len(),
+            1
+        );
+        for root in [
+            "[main (root-commit) abc1234] first\n",
+            "[detached HEAD abc1234] x\n",
+            "[feat/x-1 ABCDEF1234567] x\n",
+        ] {
             let n = shas("git commit -m x", root).len();
             assert_eq!(n, usize::from(!root.contains("ABCDEF")), "{root}");
         }
-        assert_eq!(shas("git commit -m a && git commit -m b", "[main aaaaaaa] a\n[main bbbbbbb] b\n").len(), 2);
+        assert_eq!(
+            shas(
+                "git commit -m a && git commit -m b",
+                "[main aaaaaaa] a\n[main bbbbbbb] b\n"
+            )
+            .len(),
+            2
+        );
     }
 
     #[test]
@@ -425,14 +574,21 @@ mod tests {
         assert!(shas("echo \"git commit -m x\"", printed).is_empty());
         assert!(shas("git -C commit status", printed).is_empty());
         assert!(shas("git commit -m x", "nothing to commit, working tree clean\n").is_empty());
-        assert!(shas("git commit -m x", "On branch main\n[not a sha]\n[main xyz]\n").is_empty());
+        assert!(shas(
+            "git commit -m x",
+            "On branch main\n[not a sha]\n[main xyz]\n"
+        )
+        .is_empty());
     }
 
     #[test]
     fn a_commit_that_printed_nothing_has_no_sha() {
         let at = |d: &str| Some(d.to_string());
         assert_eq!(shas("git commit -qm x", ""), [(None, at("/w/p"))]);
-        assert_eq!(shas("git -C a commit -q -m x && git -C b commit -q -m y", " \n"), [(None, at("/w/p/a")), (None, at("/w/p/b"))]);
+        assert_eq!(
+            shas("git -C a commit -q -m x && git -C b commit -q -m y", " \n"),
+            [(None, at("/w/p/a")), (None, at("/w/p/b"))]
+        );
         assert!(shas("git status", "").is_empty());
     }
 }

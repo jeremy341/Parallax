@@ -21,7 +21,7 @@ No. It can show that input happened, that agents ran and that files changed. It 
 
 ## Can an agent running alone add time?
 
-No. In `credit_v9` an agent turn never adds time, and the report shows "Agent runtime" separately. A mouse nudge counts as input, so the rule can count time when you were not paying attention. See [What counts today](/docs/counting-rule/#what-counts-today).
+No. In V10, an agent turn alone never adds time, and the report shows agent runtime separately. Observed input can count in an eligible project window; limited quiet estimates need separate evidence. A mouse nudge counts as input, but does not prove attention. See [Will my time still count?](/docs/counting-rule/#will-my-time-still-count).
 
 ## Why is my dashboard empty?
 

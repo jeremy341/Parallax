@@ -1,6 +1,6 @@
 # Browser store release guide
 
-This guide prepares Parallax for the Chrome Web Store and Firefox Add-ons. The extension is not published yet. Store publication is what enables browser-managed automatic updates; loading an unpacked extension manually never updates it.
+This guide covers preparing Parallax for the Chrome Web Store and Firefox Add-ons. Store publication enables browser-managed automatic updates; loading an unpacked extension manually never updates it.
 
 ## Listing copy
 
@@ -53,7 +53,7 @@ The agent may separately synchronize Parallax tracking data according to the des
 - The Firefox manifest currently has the stable-looking ID `parallax@parallax.example`. Confirm and set the final AMO ID before the first public submission; keep it unchanged after publication so existing installs can receive updates.
 - Explain that `tabs` is used for local address classification, but only the derived category and optional local port leave the browser. The store's privacy/data-use form must match the wording above.
 - The local-agent host permission intentionally uses loopback HTTP because the agent listens only on this computer. Do not replace it with a broad HTTP or HTTPS host permission.
-- The agent may omit update fields during rollout. The extension then shows no version banner and preserves its last known toolbar badge. The agent-side contract is `X-Parallax-Extension-Version` on extension calls and optional `min_extension_version`, `latest_extension_version`, and `extension_update_url` fields in `/v1/status`; `extension_update_origin` may be used instead of a full URL, in which case the extension opens its `/extension` path. An absent URL falls back to `https://parallax.dino.icu/extension`.
+- The extension reads optional `min_extension_version` and `latest_extension_version` fields from `/v1/status`. The current tracker agent does not return extension-specific update fields, so it shows no version banner and preserves its last known toolbar badge until that support is added. When policy fields are present, `extension_update_url` may provide the update page; `extension_update_origin` may be used instead, in which case the extension opens its `/extension` path. An absent URL falls back to `https://parallax.dino.icu/extension`.
 - The update banner is a compatibility notice, not a browser-store update mechanism. Only published store installs receive browser-managed updates.
 
 ## Build and publish a version
@@ -73,6 +73,6 @@ The output is `dist/parallax-chrome-<version>.zip` and `dist/parallax-firefox-<v
 2. Run `npm test` in `tracker/extension` and build both archives with `sh build.sh`.
 3. Verify each zip has a root-level `manifest.json`, the intended version and no `test/`, `tools/`, development metadata or source tree.
 4. Upload the Chrome zip to the Chrome Web Store and the Firefox zip to AMO. Submit each store's review and release the approved version; use the identical workspace version in both stores.
-5. Add both zips to the versioned Parallax GitHub release. The current repository release workflow does not yet invoke the extension build or attach these zips, so its owner must wire that step before claiming every release automatically includes them.
+5. The repository release workflow builds extension ZIPs as an optional job and attaches them when available. Packaging or attachment can fail without blocking the desktop release, so check the release assets before claiming a given release includes both files.
 
 After a store listing is published, Chrome and Firefox check for approved store updates and install them automatically in the background. Browser policy, a closed browser or offline use can delay an update. Manually loaded/unpacked extensions never receive store updates: Chrome users can open `chrome://extensions` and click **Reload** under Parallax; Firefox users can open `about:debugging#/runtime/this-firefox` and click **Reload** under Parallax.

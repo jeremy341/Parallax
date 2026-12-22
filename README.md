@@ -32,7 +32,7 @@ The [installation guide](https://parallax.dino.icu/docs/install/) explains what 
 
 ## What counts
 
-V10 counts observed input in eligible work windows and project-linked manual editor heartbeats without counting overlap twice. It can also count short pauses between observed inputs and make a capped estimate of quiet reading or thinking when supported by specific evidence. Agent runtime by itself adds no human time. A review flag does not add credit or imply fraud.
+V10 counts observed input in eligible foreground windows. Project-linked editor heartbeats can preserve editor and project attribution for those same observed seconds; they do not add time. V10 can also count short pauses between observed inputs and make a capped estimate of quiet reading or thinking when supported by specific evidence. Agent runtime by itself adds no human time. A review flag does not add credit or imply fraud.
 
 Open **Activity timeline** on the [Today page](https://parallax.dino.icu/app/) to inspect human work, AI-assisted work, and agent runtime on one clock. Expand **Show tracking evidence** to see raw input. In [**Settings → Time tracking**](https://parallax.dino.icu/app/settings/#tracking), replay a synced day using V8, V9 or V10 without changing your saved totals. See [the counting rule](https://parallax.dino.icu/docs/counting-rule/) for evidence, caps and known gaps.
 
@@ -40,7 +40,7 @@ Open **Activity timeline** on the [Today page](https://parallax.dino.icu/app/) t
 
 Run the daemon with `--local` if you do not want to link an account. Local mode skips sync, editor setup and agent history imports. Use `parallax pause 30m` and `parallax resume` to control tracking, or `parallax exclude <folder>` to keep future activity in a folder out of the log.
 
-The log can include project names, relative paths and activity times. It does not include actual keys, code, full prompts or replies, screenshots or recordings. Experimental documentation-tab context is not part of the standard install. In development builds it is off by default and shares a coarse category rather than the URL or page text. See [what is recorded and where it goes](https://parallax.dino.icu/docs/privacy/). Screen recording is not part of the current pilot.
+The log can include project names, file paths and activity times. It does not include actual keys, code, full prompts or replies, screenshots or recordings. The optional browser extension's documentation-tab setting is off by default; when enabled, it reports only a coarse category, not the URL, title or page text. The extension is not part of the standard tracker install. See [what is recorded and where it goes](https://parallax.dino.icu/docs/privacy/). Screen recording is not part of the current pilot.
 
 ## Build the tracker on Windows
 
@@ -58,6 +58,6 @@ Use the daemon's **Quit Parallax** tray action to stop it. See [the tracker READ
 
 ## Repository and credits
 
-- `tracker/` is the active Rust workspace; `site/` contains the site and web dashboard. `upstream-reference/` is a pinned reference, not a second active tracker.
-- The [Parallax Space mirror](docs/parallax-space/README.md) contains the current decisions, phase checklist and limitations. Read [AGENTS.md](AGENTS.md) before changing project behavior. At a phase checkpoint or an agreed plan change, [update the Space and repository together](docs/parallax-space/implementation.md#keep-the-space-and-repository-in-sync).
+- `tracker/` is the active Rust workspace; `site/` contains the site and web dashboard.
+- Read [AGENTS.md](AGENTS.md) before changing project behavior.
 - Parallax is derived from [Hack Club's Kairos](https://github.com/hackclub/kairos). See the [upstream notice](tracker/NOTICE.md) and [AGPL-3.0 tracker license](tracker/LICENSE). The documentation layout takes inspiration from [Hack Club's Orchard docs](https://docs.orchard.hackclub.com/); see [credits](site/src/content/docs/docs/credits.md).

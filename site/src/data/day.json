@@ -1,5 +1,6 @@
 {
  "note": "One day from the author's own log, rule v8. Aggregates only. Made by site/scripts/export-day.py.",
+ "rule": "v8",
  "binSeconds": 600,
  "spanSeconds": 58313,
  "countedSeconds": 6587,

@@ -1,0 +1,56 @@
+<script lang="ts">
+	import type { Snippet } from 'svelte';
+
+	interface Props {
+		title?: string;
+		note?: string;
+		level?: 2 | 3;
+		actions?: Snippet;
+		children: Snippet;
+	}
+	let { title, note, level = 2, actions, children }: Props = $props();
+</script>
+
+<section class="sec box">
+	{#if title || actions}
+		<header>
+			<div class="t">
+				{#if title}<svelte:element this={`h${level}`}>{title}</svelte:element>{/if}
+				{#if note}<p>{note}</p>{/if}
+			</div>
+			{#if actions}<div class="a">{@render actions()}</div>{/if}
+		</header>
+	{/if}
+	<div class="body">{@render children()}</div>
+</section>
+
+<style>
+	.sec {
+		display: grid;
+		gap: var(--s-3);
+		align-content: start;
+	}
+	header {
+		display: flex;
+		align-items: flex-end;
+		justify-content: space-between;
+		gap: var(--s-4);
+		flex-wrap: wrap;
+	}
+	h2,
+	h3 {
+		margin: 0;
+		font-size: 15px;
+		font-weight: 600;
+		color: var(--ink);
+	}
+	.t p {
+		margin: 2px 0 0;
+		font-size: 13px;
+		color: var(--muted);
+		max-width: 64ch;
+	}
+	.body {
+		min-width: 0;
+	}
+</style>

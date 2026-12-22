@@ -28,7 +28,11 @@ export function snapshotParallaxPayload(value: unknown): unknown {
             // backing storage. UTF-16 preserves lone surrogates exactly.
             return Buffer.from(item, "utf16le").toString("utf16le");
         }
-        if (item == null || typeof item === "boolean" || typeof item === "number" || item === undefined) return item;
+        if (item === null || typeof item === "boolean") return item;
+        if (typeof item === "number") {
+            if (!Number.isFinite(item)) throw new Error("capture payload is not JSON");
+            return item;
+        }
         if (typeof item !== "object") throw new Error("capture payload is not JSON");
         if (types.isProxy(item)) throw new Error("capture payload is a proxy");
         const prototype = Object.getPrototypeOf(item);
