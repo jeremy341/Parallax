@@ -92,6 +92,107 @@ class BundleTest(unittest.TestCase):
             self.assertEqual(launcher.read_bytes(), b"old")
 
 
+class RetentionTest(unittest.TestCase):
+    def make_release(self, versions, sha):
+        path = versions / sha
+        path.mkdir()
+        deploy.unpack(bundle(head=sha), path, sha)
+        return path
+
+    def test_verified_promotion_prunes_only_inactive_managed_release_bundles(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            versions = root / "deploy"
+            versions.mkdir()
+            staging = versions / ".deploy-test"
+            staging.mkdir()
+            old = self.make_release(versions, "b" * 40)
+            current = self.make_release(versions, HEAD)
+            obsolete = self.make_release(versions, "c" * 40)
+            mounted = self.make_release(versions, "d" * 40)
+            running = self.make_release(versions, "e" * 40)
+            incomplete = versions / ("f" * 40)
+            incomplete.mkdir()
+            (incomplete / "commit").write_bytes(b"not managed")
+            marker = versions / ".failed-other"
+            marker.touch()
+            fallback = root / "manual-deploy"
+            fallback.mkdir()
+            outside = fallback / "untouched"
+            outside.touch()
+            link = versions / ("1" * 40)
+            link.symlink_to(fallback, target_is_directory=True)
+            downloads = root / "downloads"
+            downloads.mkdir()
+            (downloads / "LATEST").write_text("1.2.3", encoding="ascii")
+            launcher = root / "parallax-server"
+            launcher.symlink_to(Path("deploy") / old.name / "parallax-server")
+            with patch.object(deploy, "VERSIONS", versions), patch.object(deploy, "LAUNCHER", launcher):
+                with patch.object(deploy, "service", return_value=True), patch.object(deploy, "healthy", return_value=True):
+                    with patch.object(deploy, "release_pins", return_value={mounted / "site", running / "parallax-server"}):
+                        deploy.promote(staging, current)
+            self.assertFalse(obsolete.exists())
+            self.assertEqual(launcher.resolve(), current / "parallax-server")
+            for path in (old, current, mounted, running, incomplete, marker, outside, downloads / "LATEST"):
+                self.assertTrue(path.exists(), path)
+            self.assertTrue(link.is_symlink())
+
+    def test_failed_promotion_never_prunes_a_managed_bundle(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            versions = root / "deploy"
+            versions.mkdir()
+            staging = versions / ".deploy-test"
+            staging.mkdir()
+            old = self.make_release(versions, "b" * 40)
+            candidate = self.make_release(versions, HEAD)
+            obsolete = self.make_release(versions, "c" * 40)
+            launcher = root / "parallax-server"
+            launcher.symlink_to(old / "parallax-server")
+            with patch.object(deploy, "VERSIONS", versions), patch.object(deploy, "LAUNCHER", launcher):
+                with patch.object(deploy, "service", return_value=True), patch.object(deploy, "healthy", side_effect=[False, True]):
+                    with self.assertRaisesRegex(deploy.DeployError, "previous launcher restored"):
+                        deploy.promote(staging, candidate)
+            self.assertEqual(launcher.resolve(), old / "parallax-server")
+            for path in (old, candidate, obsolete):
+                self.assertTrue(path.exists(), path)
+
+    def test_retention_io_error_does_not_restore_the_previous_launcher(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            versions = root / "deploy"
+            versions.mkdir()
+            staging = versions / ".deploy-test"
+            staging.mkdir()
+            candidate = self.make_release(versions, HEAD)
+            old = self.make_release(versions, "b" * 40)
+            launcher = root / "parallax-server"
+            launcher.symlink_to(old / "parallax-server")
+            with patch.object(deploy, "VERSIONS", versions), patch.object(deploy, "LAUNCHER", launcher):
+                with patch.object(deploy, "service", return_value=True) as service, patch.object(deploy, "healthy", return_value=True):
+                    with patch.object(deploy, "release_pins", side_effect=OSError):
+                        deploy.promote(staging, candidate)
+            service.assert_called_once_with("restart")
+            self.assertEqual(launcher.resolve(), candidate / "parallax-server")
+
+    def test_promotion_with_legacy_launcher_defers_pruning_without_managed_rollback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            versions = root / "deploy"
+            versions.mkdir()
+            staging = versions / ".deploy-test"
+            staging.mkdir()
+            candidate = self.make_release(versions, HEAD)
+            older = self.make_release(versions, "c" * 40)
+            launcher = root / "parallax-server"
+            launcher.write_bytes(b"legacy")
+            with patch.object(deploy, "VERSIONS", versions), patch.object(deploy, "LAUNCHER", launcher):
+                with patch.object(deploy, "service", return_value=True), patch.object(deploy, "healthy", return_value=True):
+                    deploy.promote(staging, candidate)
+            self.assertEqual(launcher.resolve(), candidate / "parallax-server")
+            self.assertTrue(older.exists())
+
+
 class WorkflowSecurityTest(unittest.TestCase):
     root = Path(__file__).resolve().parents[3]
 
