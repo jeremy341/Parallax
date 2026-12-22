@@ -213,7 +213,71 @@ def healthy(paths):
     return False
 
 
+def release_pins():
+    """Find mounted subtrees and executable paths visible to this process."""
+    pins = set()
+    for line in Path("/proc/self/mountinfo").read_text(encoding="utf-8").splitlines():
+        # mountinfo encodes spaces and backslashes as octal sequences.
+        mount = re.sub(r"\\([0-7]{3})", lambda token: chr(int(token[1], 8)), line.split()[4])
+        pins.add(Path(mount))
+    for process in Path("/proc").iterdir():
+        if process.name.isdecimal():
+            try:
+                pins.add(Path(os.readlink(process / "exe").removesuffix(" (deleted)")))
+            except (FileNotFoundError, ProcessLookupError, PermissionError):
+                # The process may vanish or not expose its exe in an unprivileged container.
+                continue
+    return pins
+
+
+def managed_bundle(path, owner):
+    if path.parent != VERSIONS or not HEX40.fullmatch(path.name):
+        return False
+    try:
+        info = path.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != owner or info.st_mode & 0o022:
+            return False
+        for name in ("commit", "parallax-server"):
+            item = (path / name).lstat()
+            if not stat.S_ISREG(item.st_mode) or item.st_uid != owner or item.st_mode & 0o022:
+                return False
+        marker = path / "commit"
+        return marker.stat().st_size == 41 and marker.read_bytes() == (path.name + "\n").encode("ascii")
+    except FileNotFoundError:
+        return False
+
+
+def prune_releases(candidate, previous_binary):
+    # The systemd unit holds the same host lock for promotion and retention.
+    current_binary = candidate / "parallax-server"
+    if (VERSIONS.resolve(strict=True) != VERSIONS or not shutil.rmtree.avoids_symlink_attacks
+            or LAUNCHER.resolve(strict=True) != current_binary
+            or previous_binary.name != "parallax-server"):
+        return
+    owner = VERSIONS.stat().st_uid
+    keep = {candidate, previous_binary.parent}
+    if len(keep) != 2 or not all(managed_bundle(path, owner) for path in keep):
+        # A legacy/manual launcher or an unexpected rollback target needs no cleanup.
+        return
+    pins = release_pins()
+    for entry in sorted(VERSIONS.iterdir()):
+        if entry in keep or not managed_bundle(entry, owner):
+            continue
+        if entry.stat().st_dev != VERSIONS.stat().st_dev or any(
+            pin.is_relative_to(entry) for pin in pins
+        ):
+            continue
+        if LAUNCHER.resolve(strict=True) != current_binary:
+            return
+        shutil.rmtree(entry)
+        print(f"Pruned inactive Parallax Nest bundle {entry.name}")
+
+
 def promote(staging, candidate):
+    try:
+        previous_binary = LAUNCHER.resolve(strict=True)
+    except (OSError, RuntimeError):
+        previous_binary = None
     backup = staging / "previous"
     switch = staging / "next"
     # Preserve the previous launch entry (a legacy file or relative symlink)
@@ -234,6 +298,12 @@ def promote(staging, candidate):
         if not service("restart") or not healthy(("/healthz",)):
             raise DeployError("Launch entry restored, but the prior service did not become healthy") from None
         raise DeployError("New release failed; previous launcher restored and checked") from None
+    try:
+        if previous_binary is not None:
+            prune_releases(candidate, previous_binary)
+    except (OSError, RuntimeError) as error:
+        # The verified app is already live; retention failure must not roll it back.
+        print(f"Parallax Nest retention stopped: {type(error).__name__}", file=sys.stderr)
 
 
 def file_hash(path):

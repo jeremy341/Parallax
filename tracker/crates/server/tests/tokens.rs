@@ -85,7 +85,7 @@ async fn devices_send_token_hours_only_while_the_person_has_them_on() {
 }
 
 #[tokio::test]
-async fn token_stats_show_to_their_owner_and_on_public_pages_only_when_shared() {
+async fn token_stats_show_to_their_owner_and_never_in_public_profile_data() {
     let app = TestApp::new().await;
     let mut ada = app.browser();
     ada.sign_in("Ada Lovelace", "ada@example.com").await;
@@ -128,28 +128,26 @@ async fn token_stats_show_to_their_owner_and_on_public_pages_only_when_shared() 
     assert!(me.body.contains("big-pickle") && me.body.contains("no price") && me.body.contains("Models with no known price"), "{}", me.body);
     assert!(me.body.contains(r#"id="tokdays""#) && me.body.contains(r#"id="tokboxes""#));
 
-    let project = ada.get("/@ada/p/ada/site").await;
-    assert!(project.body.contains("$12.50") && project.body.contains("11.6M") && project.body.contains("API cost per focus hour"), "{}", project.body);
-    let focus = app.st.pool.get().await.unwrap().query_one("SELECT sum(seconds)::float8 FROM user_days WHERE project = 'ada/site' AND class <> 'agent'", &[]).await.unwrap().get::<_, f64>(0);
-    assert!(focus > 1500.0, "{focus}");
-    let per_hour = format!("${:.2}", 12.5 / (focus / 3600.0));
-    assert!(project.body.contains(&per_hour), "{per_hour}: {}", project.body);
-    assert!(project.body.contains(r#"data-path="/@ada/p/ada/site""#), "{}", project.body);
-    let long_ago = ada.get("/@ada/p/ada/site?from=2026-01-01&to=2026-01-02").await;
-    assert!(long_ago.body.contains("No tokens on these days"), "{}", long_ago.body);
+    // Keep the owner's dashboard data out of public JSON, even with the legacy preference on.
+    for sharing in [None, Some(true), Some(false)] {
+        if let Some(enabled) = sharing {
+            let fields = if enabled {
+                vec![("csrf", csrf.as_str()), ("on", "1"), ("public", "on")]
+            } else {
+                vec![("csrf", csrf.as_str()), ("on", "0")]
+            };
+            assert_eq!(ada.post("/settings/tokens", &fields).await.status, StatusCode::SEE_OTHER);
+        }
+        let profile = visitor.get("/api/app/profile?username=ada").await;
+        assert_eq!(profile.status, StatusCode::OK, "{}", profile.body);
+        assert_eq!(profile.json()["user"]["username"], "ada");
+        assert!(!profile.body.contains("18.75") && !profile.body.contains("token"), "{}", profile.body);
 
-    assert!(ada.get("/@ada").await.body.contains(r#"id="tokens""#), "the owner sees their own");
-    assert!(!visitor.get("/@ada").await.body.contains(r#"id="tokens""#));
-    assert!(!visitor.get("/@ada/p/ada/site").await.body.contains(r#"id="tokens""#));
-
-    ada.post("/settings/tokens", &[("csrf", &csrf), ("on", "1"), ("public", "on")]).await;
-    let profile = visitor.get("/@ada").await;
-    assert!(profile.body.contains(r#"id="tokens""#) && profile.body.contains("$18.75"), "{}", profile.body);
-    assert!(!profile.body.contains(r#"id="dates""#), "profiles get no date picker");
-    assert!(visitor.get("/@ada/p/ada/site").await.body.contains("$12.50"));
-
-    ada.post("/settings/tokens", &[("csrf", &csrf), ("on", "0")]).await;
-    assert!(!visitor.get("/@ada").await.body.contains(r#"id="tokens""#), "turning off takes them off public pages");
+        let project = visitor.get("/api/app/profile/project?username=ada&name=ada%2Fsite").await;
+        assert_eq!(project.status, StatusCode::OK, "{}", project.body);
+        assert_eq!(project.json()["name"], "ada/site");
+        assert!(!project.body.contains("12.50") && !project.body.contains("token"), "{}", project.body);
+    }
     assert!(ada.get("/me").await.body.contains("$18.75"), "what is kept still shows to its owner");
     app.finish().await;
 }
