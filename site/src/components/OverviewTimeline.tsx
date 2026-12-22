@@ -95,8 +95,8 @@ export default function OverviewTimeline() {
       const scaleX = 1 + (bounds.width / parseFloat(mark.width) - 1) * phase;
       const scaleY = 1 + (bounds.height / parseFloat(mark.height) - 1) * phase;
       block.style.transform = phase ? `translate(${x * phase}px, ${y * phase}px) scale(${scaleX}, ${scaleY})` : "";
-      if (name === "agent") {
-        const radius = bounds.height / 2 * phase;
+      if (name === "agent" || name === "human") {
+        const radius = 5 * phase;
         block.style.borderRadius = `${radius / scaleX}px / ${radius / scaleY}px`;
       }
     }
@@ -114,6 +114,7 @@ export default function OverviewTimeline() {
       host.style.setProperty("--chart-reveal", `${opacity * 100}%`);
       host.style.setProperty("--chart-clip", reveal === 1 ? "none" : `inset(${(1 - reveal) * 50}% 0)`);
       host.toggleAttribute("data-revealing", opacity > 0);
+      host.toggleAttribute("data-ready", ready);
       pieces.forEach(place);
 
       if (ready === open) return;
@@ -238,7 +239,10 @@ export default function OverviewTimeline() {
           <div aria-hidden="true">
             {Object.entries(tracks).map(([kind, name]) => (
               <div key={kind} className="morph-row" data-kind={kind}>
-                <div className="morph-label"><i />{name}</div>
+                <div className="morph-label">
+                  {name}
+                  <span>{kind === "agent" ? "not counted" : "counted"}</span>
+                </div>
                 <div className="morph-track">
                   {intervals.filter(span => span.kind === kind).map(span => (
                     <span
@@ -251,8 +255,7 @@ export default function OverviewTimeline() {
                   ))}
                 </div>
               </div>
-            ))}
-            <div className="morph-grid">{[0, 15, 30, 45, 60].map(tick => <i key={tick} />)}</div>
+            ))}
           </div>
 
           <div className="morph-axis">

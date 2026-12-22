@@ -5,12 +5,12 @@
 
 .split-wordmark-upper {
   --wordmark-rest: calc(-1 * var(--wordmark-offset));
-  color: var(--cyan);
+  color: var(--agent);
 }
 
 .split-wordmark-lower {
   --wordmark-rest: var(--wordmark-offset);
-  color: var(--magenta);
+  color: var(--you);
 }
 
 .split-wordmark-upper,

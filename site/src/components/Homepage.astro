@@ -16,6 +16,7 @@ import Faq from "./Faq";
 import Closing from "./Closing";
 import GiantName from "./GiantName";
 import ViewsChart from "./graphs/ViewsChart";
+import HatchDefs from "./HatchDefs";
 
 interface Props { heroVariant?: HeroVariant }
 const { heroVariant } = Astro.props;
@@ -23,6 +24,7 @@ const customWordmark = Astro.slots.has("wordmark");
 const showMark = !customWordmark && (!heroVariant || heroVariant === "large" || heroVariant === "side-notes");
 ---
 <Base>
+  <HatchDefs />
   <Nav client:load>
     <Icon slot="githubIcon" name="github" size="18px" />
   </Nav>

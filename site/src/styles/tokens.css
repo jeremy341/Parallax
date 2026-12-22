@@ -1,20 +1,78 @@
-/* Shared Parallax palette, type, and surface radii for the app and docs. */
+/* Shared Parallax palette, type and radii for the landing page, dashboard and docs. Light by default; dark follows the system. */
 :root {
-  --black: #09090b;
-  --coal: #18181e;
-  --card: #212129;
-  --card-2: #2a2a34;
-  --line: rgba(255, 255, 255, .09);
-  --line-2: rgba(255, 255, 255, .18);
-  --ink: #f4f4f5;
-  --dim: #b0b0ba;
-  --subtle: #96969f;
-  --cyan: #3ecbf5;
-  --magenta: #ff4f9f;
-  --counted: #ffc857;
-  --sans: "Plus Jakarta Sans Variable", system-ui, sans-serif;
-  --mono: "Geist Mono", ui-monospace, Consolas, monospace;
+  color-scheme: light;
+
+  --canvas: #f5f3f1; /* the page behind the cards */
+  --card: #ffffff;
+  --card-2: #f2efed; /* fields, quiet fills */
+  --line: #e9e5e2;
+  --line-2: #d9d3cf;
+  --ink: #17191d;
+  --dim: #66625f;
+  --subtle: #6b6764;
+  --neutral: #8a8a8a;
+  --faint: #d8d4d1; /* empty bars, hatch ground */
+
+  /* Logo orange. Fills and marks; text on it is --accent-ink. Orange *text* uses --accent-text. */
+  --accent: #d9702f;
+  --accent-hover: #c4601f;
+  --accent-deep: #8f4312;
+  --accent-ink: #111111;
+  --accent-text: #a4490f;
+  --accent-tint: rgb(217 112 47 / .16);
+
+  /* Meanings. Counted time and your own activity are orange. Agent runtime is grey and hatched, never credit. */
+  --counted: var(--accent);
+  --you: var(--accent);
+  --agent: #8a8a8a;
+  --hatch: rgb(17 17 17 / .22);
+  --hatch-fill: repeating-linear-gradient(135deg, var(--hatch) 0 1.5px, transparent 1.5px 5px), var(--faint);
+
+  --ok: #1a7f45;
+  --off: #c4352b;
+
+  --sans: "Geist Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: "Geist Mono Variable", ui-monospace, "Cascadia Mono", Consolas, monospace;
   --radius-control: 10px;
-  --radius-card: 14px;
-  --radius-widget: 22px;
+  --radius-card: 16px;
+  --radius-widget: 16px;
+  /* Tailwind's radius steps. Set here, unlayered, so the docs theme's defaults cannot take over on other pages. */
+  --radius-sm: 10px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-xl: 16px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+
+    --canvas: #0f0e0e;
+    --card: #191718;
+    --card-2: #242122;
+    --line: #2e2a2b;
+    --line-2: #403b3c;
+    --ink: #f1f1f2;
+    --dim: #a3a3a9;
+    --subtle: #9b9ba1;
+    --neutral: #7d7d84;
+    --faint: #3d393a;
+
+    --accent: #e8854a;
+    --accent-hover: #f09a63;
+    --accent-deep: #a9582a;
+    --accent-ink: #111111;
+    --accent-text: #ee9559;
+    --accent-tint: rgb(232 133 74 / .22);
+
+    --agent: #7d7d84;
+    --hatch: rgb(241 241 242 / .24);
+
+    --ok: #3dbb72;
+    --off: #ef6a5e;
+  }
+}
+
+@media (forced-colors: active) {
+  :root { --hatch-fill: repeating-linear-gradient(135deg, GrayText 0 1.5px, Canvas 1.5px 5px); }
 }

@@ -6,7 +6,7 @@ Usage (from the repo root):
 Run it on a COPY of the log directory. The output holds no project names, session ids, clock times or text:
 only seconds or minutes per bin and day totals, counted from the first counted moment.
 
-  counted    seconds the tracker's current rule credits (`parallax report --json --spans`)
+  counted    seconds the tracker's V8 rule credits (`parallax report --rule v8 --json --spans`)
   no_record  seconds inside a stretch of more than 5 minutes with no event at all in the log
   the rest   events were logged, but the rule did not credit the time
 
@@ -18,6 +18,7 @@ The two views (not the tracker's rule, just what the log shows):
   both       the exact seconds in both
 """
 import json
+import math
 import os
 import subprocess
 import sys
@@ -26,6 +27,7 @@ BIN = 600
 QUIET = 300
 TURN_MAX = 4 * 3600
 HALF = 1800  # bin size for the two-views chart
+RULE = "v8"  # The published sample is a historical V8 report.
 
 
 def overlap(a, b, c, d):
@@ -52,7 +54,7 @@ def views(events, t0, t1):
     half_hours = [
         {name: round(sum(1 for s in seconds if lo <= s - int(t0) < lo + HALF) / 60, 1)
          for name, seconds in (("agent", agent), ("you", you), ("both", both))}
-        for lo in range(0, int(t1 - t0) + 1, HALF)
+        for lo in range(0, math.ceil(max(0.0, t1 - t0) / HALF) * HALF, HALF)
     ]
     return {
         "binSeconds": HALF, "bins": half_hours,
@@ -62,9 +64,11 @@ def views(events, t0, t1):
 
 def main(date, log_dir, binary):
     env = dict(os.environ, PARALLAX_DIR=os.path.abspath(log_dir))
-    out = subprocess.run([binary, "report", "--date", date, "--json", "--spans"], env=env, check=True,
+    out = subprocess.run([binary, "report", "--date", date, "--rule", RULE, "--json", "--spans"], env=env, check=True,
                          capture_output=True, text=True, encoding="utf-8").stdout
     spans = sorted(json.loads(out), key=lambda s: s["start"])
+    if not spans:
+        raise SystemExit(f"No counted spans for {date}; choose a day with counted activity.")
 
     events = []
     for name in os.listdir(log_dir):
@@ -92,7 +96,8 @@ def main(date, log_dir, binary):
         classes[s["class"]] = classes.get(s["class"], 0.0) + s["end"] - s["start"]
 
     data = {
-        "note": "One day from the author's own log, rule v8. Aggregates only. Made by site/scripts/export-day.py.",
+        "note": f"One day from the author's own log, rule {RULE}. Aggregates only. Made by site/scripts/export-day.py.",
+        "rule": RULE,
         "binSeconds": BIN,
         "spanSeconds": round(t1 - t0),
         "countedSeconds": round(sum(classes.values())),

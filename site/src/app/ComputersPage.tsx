@@ -1,12 +1,15 @@
 import { useRef, useState } from "react";
 import { Gate, Shell } from "./Shell";
 import { isDemo, useDashboard, useLocation, useMe } from "./api";
+import { withRequestTimeout } from "./request-timeout";
 import { ago, osName } from "./format";
-import { isBlind } from "./pieces";
 import type { Device } from "./types";
 import { EmptyState } from "./ui/EmptyState";
 import { Widget } from "./ui/Widget";
 import { buttonClass } from "./ui/Button";
+
+/** True when a computer cannot report which window is in front, or any input. */
+const isBlind = (d: Device) => !d.focus_backend || d.focus_backend === "none" || !d.idle_backend || d.idle_backend === "none";
 
 function OperatingSystemIcon({ os }: { os: string }) {
   if (os === "windows") return (
@@ -121,7 +124,7 @@ function ComputerCard({ device, name, csrf, demo, pending, error, onRename, onUn
             )}
             <p className="mt-1 text-sm text-dim">{osName(device.os)}{device.version && ` · version ${device.version}`} · {device.events.toLocaleString("en-US")} events</p>
             <p className="mt-2 flex min-h-6 items-center gap-2 text-sm" role="status">
-              <span aria-hidden="true" className={`size-2.5 flex-none rounded-full ${device.online ? "bg-cyan" : "bg-subtle"}`} />
+              <span aria-hidden="true" className={`size-2.5 flex-none rounded-full ${device.online ? "bg-ok" : "bg-subtle"}`} />
               <span>{device.online ? "Online" : device.last_seen_s_ago === null ? "Never seen" : `Last seen ${ago(device.last_seen_s_ago)}`}</span>
             </p>
           </div>
@@ -147,7 +150,7 @@ function ComputerCard({ device, name, csrf, demo, pending, error, onRename, onUn
         <div><dt className="ui-caption">Windows and input</dt><dd className="mt-1">{blind ? "Some activity may be missing" : "Windows and input available"}</dd></div>
       </dl>
 
-      <details className="rounded-[var(--radius-control)] border border-line bg-coal px-3">
+      <details className="rounded-[var(--radius-control)] border border-line bg-card px-3">
         <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium text-dim hover:text-ink">About window and input status</summary>
         <p className="pb-3 text-sm leading-relaxed text-dim">
           {blind
@@ -184,24 +187,22 @@ function Computers({ devices, csrf, demo }: { devices: Device[]; csrf: string; d
     });
     try {
       const body = new URLSearchParams({ csrf, device_id: String(device.id) });
-      const response = await fetch("/api/app/devices/unlink", {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        credentials: "same-origin",
-        redirect: "error",
-        body,
-      });
-      if (response.status === 204) {
-        setUnlinked((current) => new Set(current).add(device.id));
-      } else if (response.status === 401) {
-        throw new Error("Your session has expired. Sign in again, then retry.");
-      } else if (response.status === 403) {
-        throw new Error("The request could not be verified. Refresh the page, then retry.");
-      } else if (response.status === 404) {
-        throw new Error("This computer is no longer linked to your account. Refresh the page.");
-      } else {
+      await withRequestTimeout(async (signal) => {
+        const response = await fetch("/api/app/devices/unlink", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          credentials: "same-origin",
+          redirect: "error",
+          signal,
+          body,
+        });
+        if (response.status === 204) return;
+        if (response.status === 401) throw new Error("Your session has expired. Sign in again, then retry.");
+        if (response.status === 403) throw new Error("The request could not be verified. Refresh the page, then retry.");
+        if (response.status === 404) throw new Error("This computer is no longer linked to your account. Refresh the page.");
         throw new Error(`Could not unlink this computer (server response ${response.status}).`);
-      }
+      }, 12_000, "The unlink request timed out. Refresh the page to check whether it succeeded.");
+      setUnlinked((current) => new Set(current).add(device.id));
     } catch (error) {
       setErrors((current) => ({
         ...current,
@@ -220,10 +221,10 @@ function Computers({ devices, csrf, demo }: { devices: Device[]; csrf: string; d
   if (!visibleDevices.length) return (
     <div className="grid gap-4">
       <EmptyState title="Connect your first computer" text="Install Parallax on the computer you build on to start tracking activity." />
-      <div className="grid gap-3 rounded-[var(--radius-card)] border border-line bg-coal p-4 sm:p-5">
+      <div className="grid gap-3 rounded-[var(--radius-card)] border border-line bg-card p-4 sm:p-5">
         <p className="ui-label">Install from a terminal</p>
-        <pre className="overflow-x-auto rounded-[var(--radius-control)] border border-line bg-black p-3 text-[12px] leading-relaxed text-ink"><code>curl -fsSL https://parallax.dino.icu/install.sh | sh</code></pre>
-        <a className="min-h-11 inline-flex w-fit items-center rounded-[var(--radius-control)] px-2 text-sm font-semibold text-cyan underline underline-offset-4 hover:text-ink" href="/docs/install/">Read the install guide</a>
+        <pre className="overflow-x-auto rounded-[var(--radius-control)] border border-line bg-canvas p-3 text-[12px] leading-relaxed text-ink"><code>curl -fsSL https://parallax.dino.icu/install.sh | sh</code></pre>
+        <a className="min-h-11 inline-flex w-fit items-center rounded-[var(--radius-control)] px-2 text-sm font-semibold text-accent-text underline underline-offset-4 hover:text-ink" href="/docs/install/">Read the install guide</a>
       </div>
     </div>
   );

@@ -28,14 +28,16 @@ test('focus time reads like the CLI', () => {
   assert.equal(focusTime(-5), '0m');
   assert.equal(focusTime(undefined), '0m');
   assert.equal(focusTime('abc'), '0m');
+  assert.equal(focusTime(Infinity), '0m');
+  assert.equal(focusTime(-Infinity), '0m');
 });
 
 test('the dashboard link uses the account server only when it is a web address', () => {
   assert.equal(dashboardUrl('https://parallax.example.org/'), 'https://parallax.example.org/me');
   assert.equal(dashboardUrl('http://localhost:8080'), 'http://localhost:8080/me');
-  assert.equal(dashboardUrl('javascript:alert(1)'), 'https://parallax.example/me');
-  assert.equal(dashboardUrl(null), 'https://parallax.example/me');
-  assert.equal(dashboardUrl(undefined), 'https://parallax.example/me');
+  assert.equal(dashboardUrl('javascript:alert(1)'), 'https://parallax.dino.icu/me');
+  assert.equal(dashboardUrl(null), 'https://parallax.dino.icu/me');
+  assert.equal(dashboardUrl(undefined), 'https://parallax.dino.icu/me');
 });
 
 test('the pause note only shows while a pause is running', () => {

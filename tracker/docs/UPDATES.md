@@ -1,12 +1,12 @@
 # Desktop update behavior
 
-This page describes the signed desktop updater in the Rust workspace. It is separate from the Nest server/site deployment helper in **deploy/nest/deploy_from_main.py**.
+This page describes the signed desktop updater in the Rust workspace. It is separate from the Nest server/site deployment helper in [deploy/nest/deploy_from_main.py](../deploy/nest/deploy_from_main.py).
 
 ## What is shipped
 
 The desktop release has two executables per target: **parallax** and **parallaxd**. The release targets are Windows x64, macOS x64 and arm64, and Linux x64 and arm64. The release workflow builds Linux musl binaries, Windows MSVC binaries with the static CRT, and both macOS architectures.
 
-The updater is enabled only when the executable was built with a valid **PARALLAX_RELEASE_PUBKEY**. The key is compiled into the updater. An unkeyed build reports that updates are disabled; changing **PARALLAX_SERVER** cannot add a trusted key. The repository currently has a published v0.1.19 release manifest according to the release receipt supplied for this QA pass; the workspace version is v0.1.20. A published release proves that a package exists, not that every installed copy contains a key or can reach the download host.
+The updater is enabled only when the executable was built with a valid **PARALLAX_RELEASE_PUBKEY**. The key is compiled into the updater. An unkeyed build reports that updates are disabled; changing **PARALLAX_SERVER** cannot add a trusted key. The source version is maintained in [`Cargo.toml`](../Cargo.toml). This checkout does not establish which tagged releases are currently published; confirm live release availability and the server's install status before describing a release as available.
 
 ## Building and signing a desktop release
 
@@ -23,19 +23,17 @@ The platform jobs build and upload target folders. The package job merges them i
 
 The release manifest covers the desktop binaries, not browser extension ZIP files. The workflow builds and uploads versioned extension ZIPs in a separate best-effort job. Those ZIPs are optional attachments and are not used by the desktop updater.
 
-Publishing a GitHub release does **not** make installed clients update. The workflow attaches the signed archive to GitHub, but clients fetch from their configured Parallax server, not from GitHub. The documented procedure in **deploy/nest/README.md** still has to verify the archive, copy its contents by hand into **/srv/parallax/downloads/<version>/**, and switch **/srv/parallax/downloads/LATEST** to that version. Only after that copy and pointer change can clients discover the new manifest at **/download/latest/manifest.json** and download its versioned binaries from **/download/<version>/<target>/<filename>**.
-
-To automate this safely, add a Nest-side release puller with a narrowly scoped, read-only GitHub credential. It should select only a published **vX.Y.Z** release whose version matches the archive manifest, download one pinned release asset, stage it in a temporary directory on the downloads filesystem, reject unsafe archive paths, and run **parallax-release verify** with the pinned public key. After verification, move the completed tree into the immutable **/srv/parallax/downloads/<version>/** directory and atomically replace **LATEST** through a temporary file and rename. Keep the previous version, log the tag and verified manifest digest, and leave **LATEST** unchanged on any download, signature, checksum, or health-check failure. The server needs only the public verification key; the signing secret must remain in GitHub Actions. This can follow the existing read-only pull-and-verify pattern in **deploy/nest/deploy_from_main.py**, but it must remain a separate lifecycle from the Nest application deploy.
+Publishing a GitHub release does **not** make installed clients update. The workflow attaches the signed archive to GitHub, but clients fetch from their configured Parallax server, not from GitHub. The optional Nest **parallax-release.timer** and **promote_release.py** now promote the latest stable signed bundle into **/srv/parallax/downloads/<version>/** and update **/srv/parallax/downloads/LATEST**. The helper validates the archive and signed files before promotion, then checks **/api/install-status** and restores the previous pointer if the server does not recognize all platform downloads. When the timer is not installed and enabled, an operator can use the manual verification and copy procedure in [the Nest runbook](../deploy/nest/README.md). Clients discover the manifest at **/download/latest/manifest.json** and fetch versioned binaries from **/download/<version>/<target>/<filename>**.
 
 ## What the installed updater verifies
 
-The CLI and daemon fetch the latest manifest and signature over HTTPS from the saved account server, or from **PARALLAX_SERVER** when there is no saved account, or from the compiled default. **PARALLAX_SERVER** is an origin URL. The saved account takes precedence over the environment variable. **PARALLAX_DIR** selects the local data folder; **PARALLAX_SOCK** selects the Unix event socket. There is no supported Windows install-directory override: **paths::install_dir()** uses the OS Known Folder API to resolve **%LOCALAPPDATA%\Programs\Parallax**.
+The CLI and daemon fetch the latest manifest and signature over HTTPS from the saved account server, or from **PARALLAX_SERVER** when there is no saved account, or from the compiled default. **PARALLAX_SERVER** is an origin URL. The saved account takes precedence over the environment variable. **PARALLAX_DIR** selects the local data folder; **PARALLAX_SOCK** selects the Unix event socket. There is no supported Windows install-directory override: **paths::install_dir()** uses **dirs::data_local_dir()** and appends **Programs\Parallax** (normally under **%LOCALAPPDATA%**).
 
 The updater rejects an absent or untrusted signature before it downloads binaries. It parses the signed version as SemVer and proceeds only when it is strictly newer than the installed version. Build metadata is not allowed in release versions. A valid older signed manifest is therefore not installed as a downgrade.
 
 The client does not fetch **SHA256SUMS**. It verifies the signature over **manifest.json**, then streams the two selected binaries from the versioned paths and checks each byte count and SHA-256 against the signed manifest. It limits the manifest to 256 KiB, the signature to 1 KiB, and each binary to 512 MiB. The release tool and workflow verify the **SHA256SUMS** files and the full release tree before publication.
 
-The first-install scripts in **packaging/install.ps1** and **packaging/install.sh** are a separate bootstrap path. They check binary size and SHA-256 against the downloaded manifest, but they do not verify **manifest.json.sig**. Their integrity therefore depends on HTTPS and the integrity of the manifest delivered by the download host. Once installed, the compiled updater key provides an additional signature check for self-updates.
+The first-install scripts in [packaging/install.ps1](../packaging/install.ps1) and [packaging/install.sh](../packaging/install.sh) are a separate bootstrap path. They check binary size and SHA-256 against the downloaded manifest, but they do not verify **manifest.json.sig**. Their integrity therefore depends on HTTPS and the integrity of the manifest delivered by the download host. Once installed, the compiled updater key provides an additional signature check for self-updates.
 
 ## Installing an update
 
@@ -64,7 +62,7 @@ If the host is offline, a request times out, a response is missing, or the signa
 
 Automatic rollback marks the failed version in the data folder. The daemon skips that exact version while it remains the latest release; a later version can still install. A manual **parallax update** does not honor that marker and can retry the same release.
 
-The updater does not currently prevent an old client from sending its existing events while offline, while its update is failing, or before its next scheduled check. The server-side minimum-version gate is being added separately. Until that lands, successful automatic update is not a server enforcement boundary and cannot stop an old install from uploading faulty time.
+The server has an operator-configured minimum-version gate through **PARALLAX_MIN_AGENT_VERSION**. When configured, it rejects event uploads from older clients before writing new events and tells the agent to update; queued events stay on the device for a retry after the update. The gate is unset by the Nest provisioning defaults, so successful automatic updates are not an enforcement boundary unless an operator configures the minimum.
 
 ## Safe Windows rehearsal and verification boundary
 

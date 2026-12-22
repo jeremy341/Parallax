@@ -53,6 +53,7 @@ test('popup refreshes its device total and stops when closed', async (t) => {
   assert.equal(count, 1);
   assert.equal(element('today').textContent, '1m');
   assert.equal(element('today').children[0].textContent, 'focus time today on this device');
+  assert.equal(element('dashboard').href, 'https://parallax.dino.icu/me');
   result = { today_secs: 180 };
   await Promise.all([poll(), poll()]);
   assert.equal(count, 2, 'overlapping polls do not duplicate requests');

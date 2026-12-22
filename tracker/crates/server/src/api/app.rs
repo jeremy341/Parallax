@@ -1,5 +1,5 @@
 //! JSON for the React pages under /app. The shapes are the contract in site/src/app/types.ts.
-//! The numbers come from the same queries the HTML pages use (web/pages.rs, web/project.rs,
+//! The numbers come from the same queries as the rest of the server (web/pages.rs,
 //! live.rs, streak.rs, api/stats.rs). Every route reads only the signed-in user's own data.
 //!
 //! Errors are written here as JSON on purpose. An `AppError` returned from a handler would carry an
@@ -204,7 +204,7 @@ pub struct ProjectQ {
     name: Option<String>,
 }
 
-/// Anything outside the contract's class list is shown as "other", as `kind()` does for the HTML pages.
+/// Anything outside the contract's class list is shown as "other", as `kind()` does for the server-rendered pages.
 fn class_id(class: &str) -> &'static str {
     match class {
         "interaction" => "interaction",

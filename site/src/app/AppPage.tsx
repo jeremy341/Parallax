@@ -45,7 +45,7 @@ export default function AppPage({ initialPage }: { initialPage: AppRoute }) {
     case "profile": page = <ProfilePage />; break;
     case "settings": page = <SettingsPage />; break;
     case "review": page = <ReviewPage />; break;
-    case "admin": page = <StaffPage key="admin" section="admin" />; break;
+    case "admin": page = <StaffPage />; break;
     default: page = <DashboardPage />;
   }
   return <LocationProvider location={location}>{page}</LocationProvider>;

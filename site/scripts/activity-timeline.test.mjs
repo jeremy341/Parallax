@@ -52,16 +52,11 @@ test("the default domain pads observed activity, supports short or edge cases, a
   assert.deepEqual(activityTicks(7.5, 18.5), [7.5, 10, 12, 14, 16, 18.5]);
 });
 
-test("the palette gives every category a different high-contrast mark", () => {
-  const tokens = { "var(--dim)": "#b0b0ba" };
-  const colour = (hex) => {
-    const rgb = hex.slice(1).match(/../g).map((v) => parseInt(v, 16) / 255);
-    return rgb.map((v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
-      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
-  };
-  const palette = [...COUNTED_LANES, ...SIGNAL_LANES].map((lane) => tokens[lane.colour] ?? lane.colour);
+// The categories are shades of one accent, so contrast between marks is not promised.
+// Each still needs its own mark, and the legend names every one with its time.
+test("the palette gives every category a different mark", () => {
+  const palette = [...COUNTED_LANES, ...SIGNAL_LANES].map((lane) => lane.colour);
   assert.equal(new Set(palette).size, palette.length);
-  for (const hex of palette) assert.ok((colour(hex) + 0.05) / (colour("#414147") + 0.05) >= 4, hex);
 });
 
 test("segment timestamps retain seconds independently from compact axis ticks", () => {
@@ -122,4 +117,14 @@ test("zoom does not join long breaks on narrow screens, and clips reported time"
   assert.equal(timelineBlocks(rows, 0, 24, 80).length, 2);
   assert.equal(timelineBlocks(rows, 8.5, 9.5, 80)[0].seconds, 1800);
   assert.equal(timelineBlocks(rows, 8.5, 9.5, 80, true)[0].seconds, 3600);
+});
+
+test("future counted kinds are shown in the unclassified lane", () => {
+  const future = [span(9, 10, "future_kind")];
+  const { lanes } = activityWindows(future, 24);
+
+  assert.deepEqual(lanes.other, [span(9, 10)]);
+  assert.deepEqual(countedBreakdown(future, 24).rows.map(({ id, seconds }) => ({ id, seconds })), [
+    { id: "other", seconds: 3600 },
+  ]);
 });

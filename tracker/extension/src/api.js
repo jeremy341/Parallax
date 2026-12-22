@@ -1,5 +1,5 @@
 // Nothing here ever carries a URL, title or page content.
-// Agent handshake: accept this header on extension calls and return update policy fields from /v1/status.
+// A supporting agent can use this version to choose extension compatibility policy.
 import { EXTENSION_VERSION } from './version.js';
 
 export const BASE = 'http://127.0.0.1:24826';

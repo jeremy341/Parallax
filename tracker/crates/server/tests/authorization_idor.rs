@@ -178,7 +178,7 @@ async fn a_program_key_cannot_read_an_unenrolled_private_users_data_over_local_h
         );
         assert!(!body.contains("ada/private-project"), "{path}: {body}");
     }
-    let (status, _) = local_get(&app, "/@ada", Some(&bea), None).await;
+    let (status, _) = local_get(&app, "/api/app/profile?username=ada", Some(&bea), None).await;
     assert_eq!(
         status, 404,
         "a signed-in user cannot read another user's private profile"

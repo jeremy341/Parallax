@@ -1,0 +1,354 @@
+/**
+ * The only door between the UI and the Rust side (apps/desktop/CONTRACT.md, "IPC").
+ *
+ * In the app window every function calls a Tauri command. In a plain browser (`npm run dev`, screenshots)
+ * `window.__TAURI_INTERNALS__` is missing and a MOCK DAEMON answers instead. The mock is deliberately loud:
+ * `isMock` is true, the shell shows a "Mock daemon" badge, and nothing here talks to a real tracker.
+ *
+ * Pick a mock state with `?mock=ok|down|missing|paused|off|signedout|local|rejected|update|required|error|uploaderr`.
+ * It is remembered in sessionStorage so client-side navigation keeps it.
+ */
+import { invoke } from '@tauri-apps/api/core';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+
+export type DaemonStatus = {
+  reachable: boolean;
+  installed: boolean;
+  version: string | null;
+  local_only: boolean;
+  focus: string | null;
+  idle: string | null;
+  /** Counted seconds on THIS device only. Never the account total. */
+  today_secs: number;
+  /** unix seconds */
+  paused_until: number | null;
+  tracking_off: boolean;
+  tracking_error: boolean;
+  username: string | null;
+  server: string | null;
+  /** unix seconds */
+  last_upload: number | null;
+  upload_error: string | null;
+  token_rejected: boolean;
+  update: string | null;
+  update_required: boolean;
+  update_min_version: string | null;
+  update_latest_version: string | null;
+  /** The daemon's own value, passed through untouched: "idle" | { waiting: { code } } | { failed: { reason } } */
+  signin: unknown;
+};
+
+export type AppInfo = {
+  app_version: string;
+  os: 'windows' | 'macos' | 'linux';
+  arch: string;
+  autostart: boolean;
+  install_dir: string | null;
+};
+
+export type PauseDuration = 'half_hour' | 'hour' | 'tomorrow';
+
+export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+export const isMock = !isTauri;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Mock daemon (browser only)
+// ---------------------------------------------------------------------------------------------------------------
+
+export const MOCK_STATES = [
+  'ok',
+  'down',
+  'missing',
+  'paused',
+  'off',
+  'signedout',
+  'local',
+  'rejected',
+  'update',
+  'required',
+  'error',
+  'uploaderr'
+] as const;
+export type MockName = (typeof MOCK_STATES)[number];
+
+const nowSecs = () => Date.now() / 1000;
+const MOCK_KEY = 'parallax.mock';
+
+function readMockName(): MockName {
+  if (typeof window === 'undefined') return 'ok';
+  const q = new URLSearchParams(window.location.search).get('mock');
+  if (q && (MOCK_STATES as readonly string[]).includes(q)) {
+    sessionStorage.setItem(MOCK_KEY, q);
+    return q as MockName;
+  }
+  const saved = sessionStorage.getItem(MOCK_KEY);
+  return saved && (MOCK_STATES as readonly string[]).includes(saved) ? (saved as MockName) : 'ok';
+}
+
+/** SAMPLE values: made up so the states can be drawn. They never leave the browser mock. */
+function baseMock(): DaemonStatus {
+  return {
+    reachable: true,
+    installed: true,
+    version: '0.1.19',
+    local_only: false,
+    focus: 'Code',
+    idle: null,
+    today_secs: 14_832,
+    paused_until: null,
+    tracking_off: false,
+    tracking_error: false,
+    username: 'sample-user',
+    server: 'https://parallax.example',
+    last_upload: nowSecs() - 95,
+    upload_error: null,
+    token_rejected: false,
+    update: null,
+    update_required: false,
+    update_min_version: null,
+    update_latest_version: null,
+    signin: 'idle'
+  };
+}
+
+function mockFor(name: MockName): DaemonStatus {
+  const s = baseMock();
+  switch (name) {
+    case 'down':
+      return { ...s, reachable: false, version: null, focus: null, today_secs: 0, last_upload: null };
+    case 'missing':
+      return { ...s, reachable: false, installed: false, version: null, focus: null, today_secs: 0, last_upload: null };
+    case 'paused':
+      return { ...s, paused_until: nowSecs() + 27 * 60 };
+    case 'off':
+      return { ...s, tracking_off: true };
+    case 'signedout':
+      return { ...s, username: null, server: null, last_upload: null, signin: 'idle' };
+    case 'local':
+      return { ...s, local_only: true, username: null, server: null, last_upload: null };
+    case 'rejected':
+      return { ...s, token_rejected: true, upload_error: null, last_upload: nowSecs() - 3 * 3600 };
+    case 'update':
+      return { ...s, update: 'A new version is ready to install.', update_latest_version: '0.1.24' };
+    case 'required':
+      return {
+        ...s,
+        update_required: true,
+        update_min_version: '0.1.22',
+        update_latest_version: '0.1.24'
+      };
+    case 'error':
+      return { ...s, tracking_error: true };
+    case 'uploaderr':
+      return { ...s, upload_error: 'The server did not answer (timeout after 30 s).', last_upload: nowSecs() - 41 * 60 };
+    default:
+      return s;
+  }
+}
+
+let mockName: MockName = 'ok';
+let mockStatus: DaemonStatus = baseMock();
+let mockReady = false;
+const mockListeners = new Set<(s: DaemonStatus) => void>();
+
+function mockInit() {
+  if (mockReady) return;
+  mockReady = true;
+  mockName = readMockName();
+  mockStatus = mockFor(mockName);
+}
+
+function mockEmit() {
+  for (const fn of mockListeners) fn({ ...mockStatus });
+}
+
+function mockTick(): DaemonStatus {
+  if (mockStatus.paused_until && mockStatus.paused_until <= nowSecs()) mockStatus = { ...mockStatus, paused_until: null };
+  return mockStatus;
+}
+
+/** Browser only: switch the mock state at runtime (used by the Mock badge in the shell and tray). */
+export function setMockState(name: MockName) {
+  mockInit();
+  mockName = name;
+  sessionStorage.setItem(MOCK_KEY, name);
+  mockStatus = mockFor(name);
+  mockEmit();
+}
+
+export function currentMockState(): MockName {
+  mockInit();
+  return mockName;
+}
+
+function pauseUntil(d: PauseDuration): number {
+  const now = new Date();
+  if (d === 'half_hour') return now.getTime() / 1000 + 30 * 60;
+  if (d === 'hour') return now.getTime() / 1000 + 60 * 60;
+  const t = new Date(now);
+  t.setDate(t.getDate() + 1);
+  t.setHours(6, 0, 0, 0); // sample rule for the mock only; the real boundary is the daemon's
+  return t.getTime() / 1000;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Public API: same names as the Rust commands
+// ---------------------------------------------------------------------------------------------------------------
+
+async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(cmd, args);
+  } catch (e) {
+    // Tauri rejects with the plain string the Rust side returned.
+    throw new Error(typeof e === 'string' ? e : e instanceof Error ? e.message : 'The app could not complete that.');
+  }
+}
+
+export async function daemonStatus(): Promise<DaemonStatus> {
+  if (isMock) {
+    mockInit();
+    return { ...mockTick() };
+  }
+  return call<DaemonStatus>('daemon_status');
+}
+
+export async function daemonPause(duration: PauseDuration): Promise<DaemonStatus> {
+  if (isMock) {
+    mockInit();
+    if (!mockStatus.reachable) throw new Error('The tracker is not running.');
+    mockStatus = { ...mockStatus, paused_until: pauseUntil(duration) };
+    mockEmit();
+    return { ...mockStatus };
+  }
+  return call<DaemonStatus>('daemon_pause', { duration });
+}
+
+export async function daemonResume(): Promise<DaemonStatus> {
+  if (isMock) {
+    mockInit();
+    if (!mockStatus.reachable) throw new Error('The tracker is not running.');
+    mockStatus = { ...mockStatus, paused_until: null };
+    mockEmit();
+    return { ...mockStatus };
+  }
+  return call<DaemonStatus>('daemon_resume');
+}
+
+export async function daemonSetTracking(on: boolean): Promise<DaemonStatus> {
+  if (isMock) {
+    mockInit();
+    if (!mockStatus.reachable) throw new Error('The tracker is not running.');
+    mockStatus = { ...mockStatus, tracking_off: !on, tracking_error: on ? false : mockStatus.tracking_error };
+    mockEmit();
+    return { ...mockStatus };
+  }
+  return call<DaemonStatus>('daemon_set_tracking', { on });
+}
+
+export async function daemonStart(): Promise<void> {
+  if (isMock) {
+    mockInit();
+    if (!mockStatus.installed) throw new Error('The tracker is not installed on this computer.');
+    mockStatus = { ...mockFor('ok'), ...{ reachable: true } };
+    mockEmit();
+    return;
+  }
+  return call<void>('daemon_start');
+}
+
+export async function appInfo(): Promise<AppInfo> {
+  if (isMock) {
+    return { app_version: '0.1.0 (mock)', os: 'windows', arch: 'x86_64', autostart: false, install_dir: null };
+  }
+  return call<AppInfo>('app_info');
+}
+
+export async function setAutostart(on: boolean): Promise<AppInfo> {
+  if (isMock) return { ...(await appInfo()), autostart: on };
+  return call<AppInfo>('set_autostart', { on });
+}
+
+export async function openMainWindow(page?: string): Promise<void> {
+  if (isMock) {
+    window.location.assign('/' + (page ?? 'today').replace(/^\//, ''));
+    return;
+  }
+  return call<void>('open_main_window', { page });
+}
+
+export async function hideTrayWindow(): Promise<void> {
+  if (isMock) return;
+  return call<void>('hide_tray_window');
+}
+
+export async function openExternal(url: string): Promise<void> {
+  if (isMock) {
+    window.open(url, '_blank', 'noopener,noreferrer');
+    return;
+  }
+  return call<void>('open_external', { url });
+}
+
+export async function windowMinimize(): Promise<void> {
+  if (isMock) return;
+  return call<void>('window_minimize');
+}
+
+export async function windowToggleMaximize(): Promise<void> {
+  if (isMock) return;
+  return call<void>('window_toggle_maximize');
+}
+
+export async function windowCloseToTray(): Promise<void> {
+  if (isMock) return;
+  return call<void>('window_close_to_tray');
+}
+
+export async function quitApp(): Promise<void> {
+  if (isMock) return;
+  return call<void>('quit_app');
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Events
+// ---------------------------------------------------------------------------------------------------------------
+
+/** `daemon://status`: every 2 s while a window is visible, and right after any command that changes state. */
+export async function onDaemonStatus(cb: (s: DaemonStatus) => void): Promise<UnlistenFn> {
+  if (isMock) {
+    mockInit();
+    mockListeners.add(cb);
+    // The real backend ticks; the mock ticks too so a pause expires on screen.
+    const id = window.setInterval(() => cb({ ...mockTick() }), 2000);
+    return () => {
+      mockListeners.delete(cb);
+      window.clearInterval(id);
+    };
+  }
+  return listen<DaemonStatus>('daemon://status', (e) => cb(e.payload));
+}
+
+/** `app://navigate`: the tray menu or a second launch asks the main window to show a page, e.g. "settings". */
+export async function onNavigate(cb: (page: string) => void): Promise<UnlistenFn> {
+  if (isMock) return () => {};
+  return listen<{ page: string }>('app://navigate', (e) => cb(e.payload.page));
+}
+
+/** Pull the daemon's sign-in value apart without assuming more than the daemon promises. */
+export type SigninView =
+  | { kind: 'idle' }
+  | { kind: 'waiting'; code: string }
+  | { kind: 'failed'; reason: string }
+  | { kind: 'unknown' };
+
+export function readSignin(value: unknown): SigninView {
+  if (value === 'idle' || value === null || value === undefined) return { kind: 'idle' };
+  if (typeof value === 'object') {
+    const v = value as Record<string, unknown>;
+    const w = v.waiting as { code?: unknown } | undefined;
+    if (w && typeof w.code === 'string') return { kind: 'waiting', code: w.code };
+    const f = v.failed as { reason?: unknown } | undefined;
+    if (f && typeof f.reason === 'string') return { kind: 'failed', reason: f.reason };
+  }
+  return { kind: 'unknown' };
+}

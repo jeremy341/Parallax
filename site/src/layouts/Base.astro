@@ -11,12 +11,13 @@ const { title = "Parallax", description = "Two views. One honest hour. A passive
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
-    <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#09090b" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f5f3f1" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0f0e0e" media="(prefers-color-scheme: dark)" />
     <link rel="icon" type="image/svg+xml" href="/parallax-icon.svg" />
   </head>
   <body id="top">
-    <a class="absolute -top-[60px] left-3 z-[100] rounded-[10px] bg-ink px-3.5 py-2.5 text-black focus:top-3" href="#what">Skip to content</a>
+    <a class="absolute -top-[60px] left-3 z-[100] rounded-[10px] bg-ink px-3.5 py-2.5 text-canvas focus:top-3" href="#what">Skip to content</a>
     {Astro.url.pathname.startsWith("/app/") && <DashboardStartup />}
     <slot />
   </body>

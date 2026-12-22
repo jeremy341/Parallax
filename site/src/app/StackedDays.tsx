@@ -80,7 +80,7 @@ function Stacked({ days, weekly }: { days: SplitDay[]; weekly: boolean }) {
                     <p className="text-subtle">{weekly ? `Week from ${point.label as string}` : (point.label as string)}</p>
                     {STACK.map((s) => (
                       <span key={s.key} className="flex items-center gap-[7px]">
-                        <i className="size-2 flex-none rounded-[3px]" style={{ background: s.colour }} />
+                        <i className="size-2 flex-none rounded-[3px]" style={{ background: s.swatch ?? s.colour }} />
                         {s.label}
                         <b className="ml-auto pl-3 font-semibold tabular-nums">{duration(values[s.key])}</b>
                       </span>

@@ -1,8 +1,8 @@
 @layer starlight, theme, base, components, utilities;
 /* Keep Starlight below the site styles regardless of stylesheet load order. */
 @import "./tokens.css";
-@import "@fontsource-variable/plus-jakarta-sans/wght.css";
-@import "@fontsource/geist-mono/400.css";
+@import "@fontsource-variable/geist/index.css";
+@import "@fontsource-variable/geist-mono/index.css";
 @import "tailwindcss";
 
 @custom-variant dark (&:is(.dark *));
@@ -16,7 +16,6 @@
 }
 
 :root {
-  color-scheme: dark;
   --gut: clamp(20px, 5vw, 80px);
 
   /* names the Bklit charts expect, all drawn from the tokens above */
@@ -28,18 +27,18 @@
   --popover: var(--card-2);
   --popover-foreground: var(--ink);
 
-  --chart-1: var(--cyan);
-  --chart-2: var(--magenta);
+  --chart-1: var(--counted);
+  --chart-2: var(--agent);
   --chart-3: var(--dim);
   --chart-4: var(--subtle);
   --chart-5: var(--ink);
-  --chart-positive: var(--cyan);
-  --chart-negative: var(--magenta);
+  --chart-positive: var(--counted);
+  --chart-negative: var(--agent);
   --chart-background: var(--card);
   --chart-foreground: var(--ink);
   --chart-foreground-muted: var(--subtle);
-  --chart-line-primary: var(--cyan);
-  --chart-line-secondary: var(--magenta);
+  --chart-line-primary: var(--counted);
+  --chart-line-secondary: var(--agent);
   --chart-crosshair: var(--subtle);
   --chart-grid: var(--line);
   --chart-brush-border: var(--line);
@@ -56,18 +55,17 @@
   --chart-scale-03: color-mix(in oklab, var(--counted) 55%, var(--card));
   --chart-scale-04: color-mix(in oklab, var(--counted) 78%, var(--card));
   --chart-scale-05: var(--counted);
-  --chart-scale-pattern-color: var(--black);
+  --chart-scale-pattern-color: var(--canvas);
   --chart-indicator-color: var(--ink);
-  --chart-indicator-secondary-color: var(--black);
+  --chart-indicator-secondary-color: var(--canvas);
   --chart-marker-badge-background: var(--ink);
-  --chart-marker-badge-foreground: var(--black);
-  --chart-segment-background: rgba(255, 255, 255, .06);
-  --chart-segment-line: rgba(255, 255, 255, .25);
+  --chart-marker-badge-foreground: var(--canvas);
+  --chart-segment-background: color-mix(in srgb, var(--ink) 6%, transparent);
+  --chart-segment-line: color-mix(in srgb, var(--ink) 25%, transparent);
 }
 
 @theme inline {
-  --color-black: var(--black);
-  --color-coal: var(--coal);
+  --color-canvas: var(--canvas);
   --color-card: var(--card);
   --color-card-2: var(--card-2);
   --color-line: var(--line);
@@ -75,15 +73,26 @@
   --color-ink: var(--ink);
   --color-dim: var(--dim);
   --color-subtle: var(--subtle);
-  --color-cyan: var(--cyan);
-  --color-magenta: var(--magenta);
+  --color-agent: var(--agent);
+  --color-you: var(--you);
+  --color-accent: var(--accent);
+  --color-accent-deep: var(--accent-deep);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-text: var(--accent-text);
+  --color-accent-tint: var(--accent-tint);
+  --color-ok: var(--ok);
+  --color-off: var(--off);
   --color-counted: var(--counted);
   --font-sans: var(--sans);
   --font-mono: var(--mono);
-  --shadow-lift: 0 0 0 1px var(--line), 0 30px 60px -28px rgba(0, 0, 0, .8);
+  --shadow-lift: 0 0 0 1px var(--line);
+  --radius-sm: 10px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-xl: 16px;
   --animate-nudge: nudge 1.8s ease-in-out infinite;
   --animate-slide: slide 48s linear infinite;
-  --animate-fill: fill 7s linear forwards;
 
   /* chart colours (from the Bklit install) */
   --color-chart-line-primary: var(--chart-line-primary);
@@ -186,13 +195,12 @@
     display: none;
   }
 }
-@keyframes fill { to { width: 100%; } }
 
 @layer base {
   html { scroll-behavior: smooth; scroll-padding-top: 88px; }
-  body { background: var(--black); color: var(--ink); font: 400 16px/1.55 var(--sans); -webkit-font-smoothing: antialiased; overflow-x: clip; }
+  body { background: var(--canvas); color: var(--ink); font: 400 16px/1.55 var(--sans); -webkit-font-smoothing: antialiased; overflow-x: clip; }
   button { cursor: pointer; }
-  :focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 }
 
 @layer components {
@@ -214,8 +222,8 @@
     grid-area: 1 / 1;
     transform: translateX(var(--hero-type-rest));
   }
-  .hero-type-upper { --hero-type-rest: -.016em; clip-path: inset(0 0 50%); color: var(--cyan); }
-  .hero-type-lower { --hero-type-rest: .016em; clip-path: inset(51% 0 0); color: var(--magenta); }
+  .hero-type-upper { --hero-type-rest: -.016em; clip-path: inset(0 0 50%); color: var(--ink); }
+  .hero-type-lower { --hero-type-rest: .016em; clip-path: inset(51% 0 0); color: var(--accent); }
 
   @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
     .hero-type-word > span {
@@ -224,37 +232,7 @@
     }
   }
 
-  .section-nav-marker {
-    position: absolute;
-    bottom: 10px;
-    left: -10px;
-    width: 20px;
-    height: 5px;
-    pointer-events: none;
-  }
-  .section-nav-marker::before,
-  .section-nav-marker::after {
-    content: "";
-    position: absolute;
-    width: 14px;
-    height: 2px;
-  }
-  .section-nav-marker::before {
-    top: 0;
-    left: 0;
-    background: var(--cyan);
-  }
-  .section-nav-marker::after {
-    bottom: 0;
-    right: 0;
-    background: var(--magenta);
-  }
-
   @media (prefers-reduced-motion: no-preference) {
-    .section-nav-marker {
-      transition: transform 220ms cubic-bezier(.23, 1, .32, 1);
-    }
-
     .hero-mark-arrival {
       animation: hero-mark-settle 520ms cubic-bezier(.23, 1, .32, 1) both;
     }
@@ -276,47 +254,6 @@
     }
   }
 
-  .section-wave {
-    --wave-period: clamp(236px, 24vw, 336px);
-    --wave-tint: var(--cyan);
-    --wave-tile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 336 52' preserveAspectRatio='none'%3E%3Cpath d='M0 24C32 24 41 5 73 5S125 41 160 41 204 20 231 20 274 33 298 33C316 33 320 24 336 24V52H0Z'/%3E%3C/svg%3E");
-    position: absolute;
-    inset-inline: 0;
-    height: 56px;
-    overflow: hidden;
-    pointer-events: none;
-    z-index: 2;
-  }
-  .section-wave[data-edge="bottom"] { bottom: -1px; }
-  .section-wave[data-edge="top"] {
-    top: -1px;
-    transform: scaleY(-1);
-    --wave-tint: var(--magenta);
-  }
-  .section-wave > span {
-    position: absolute;
-    inset-inline: calc(-1 * var(--wave-period));
-    bottom: 0;
-    height: 44px;
-    background: var(--wave-fill);
-    mask: var(--wave-tile) left bottom / var(--wave-period) 100% repeat-x;
-  }
-  .section-wave > span:first-child {
-    bottom: 10px;
-    height: 40px;
-    background: color-mix(in oklab, var(--wave-fill) 77%, var(--wave-tint));
-    mask-position: calc(var(--wave-period) * .38) bottom;
-    opacity: .45;
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .section-wave > span { animation: wave-drift 15s linear -3s infinite; }
-    .section-wave > span:first-child {
-      animation-duration: 23s;
-      animation-delay: -8s;
-      animation-direction: reverse;
-    }
-  }
 }
 
 .footer-wordmark-reveal {
@@ -343,10 +280,6 @@
 @keyframes hero-headline-reveal {
   from { opacity: 0; transform: translateX(var(--hero-entry-x)); }
   to { opacity: 1; transform: translateX(0); }
-}
-
-@keyframes wave-drift {
-  to { transform: translateX(var(--wave-period)); }
 }
 
 

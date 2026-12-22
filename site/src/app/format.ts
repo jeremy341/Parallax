@@ -10,7 +10,7 @@ export function duration(seconds: number): string {
 }
 
 const OS: Record<string, string> = { windows: "Windows", macos: "macOS", linux: "Linux" };
-export const osName = (os: string) => OS[os] ?? os;
+export const osName = (os: string) => Object.hasOwn(OS, os) ? OS[os] : os;
 
 export function ago(secondsAgo: number | null): string {
   if (secondsAgo === null) return "not yet";
@@ -29,7 +29,7 @@ export function shortDate(iso: string): string {
 export const unixDate = (ts: number) => new Date(ts * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 
 /** One colour per meaning, used everywhere under /app. */
-export const COLOURS = { you: "var(--magenta)", agent: "var(--cyan)", counted: "var(--counted)" } as const;
+export const COLOURS = { you: "var(--you)", agent: "var(--agent)", counted: "var(--counted)" } as const;
 
 /** The kinds of counted time. They share the counted colour. `note` says what the kind means, not why one
     particular stretch was counted: the server sends no per-stretch evidence. */
@@ -50,4 +50,9 @@ export const CLASSES: Record<ClassId, { label: string; color: string; note: stri
 /** API responses can contain kinds added by a newer server than the client. */
 export function countedClassDisplay(id: string) {
   return Object.hasOwn(CLASSES, id) ? CLASSES[id as ClassId] : CLASSES.other;
+}
+
+/** Keep counted spans from newer servers visible in the generic counted lane. */
+export function countedClassId(id: string): ClassId {
+  return Object.hasOwn(CLASSES, id) ? id as ClassId : "other";
 }

@@ -90,8 +90,8 @@ impl Loopback {
 
 fn visit(mut stream: TcpStream, port: u16, path: &str, state: &str) -> Option<Visit> {
     let _ = stream.set_nonblocking(false);
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-    let Ok(head) = read_head(&mut stream) else {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let Ok(head) = read_head(&mut stream, deadline) else {
         return None;
     };
     let mut lines = head.split("\r\n");
@@ -144,17 +144,26 @@ impl Visit {
     }
 }
 
-fn read_head(stream: &mut TcpStream) -> Result<String> {
+fn read_head(stream: &mut TcpStream, deadline: Instant) -> Result<String> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 2048];
     loop {
         if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            if i + 4 > MAX_REQUEST {
+                bail!("request too large");
+            }
             return Ok(String::from_utf8_lossy(&buf[..i]).into_owned());
         }
-        if buf.len() > MAX_REQUEST {
+        if buf.len() >= MAX_REQUEST {
             bail!("request too large");
         }
-        match stream.read(&mut chunk)? {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            bail!("request timed out");
+        }
+        stream.set_read_timeout(Some(remaining))?;
+        let size = (MAX_REQUEST - buf.len()).min(chunk.len());
+        match stream.read(&mut chunk[..size])? {
             0 => bail!("closed early"),
             n => buf.extend_from_slice(&chunk[..n]),
         }
@@ -289,6 +298,48 @@ mod tests {
             .err()
             .unwrap();
         assert!(err.downcast_ref::<TimedOut>().is_some());
+    }
+
+    #[test]
+    fn a_slow_header_has_one_total_deadline() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let writer = thread::spawn(move || {
+            let mut client = TcpStream::connect(addr).unwrap();
+            for _ in 0..20 {
+                if client.write_all(b"x").is_err() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+        });
+        let (mut server, _) = listener.accept().unwrap();
+        let started = Instant::now();
+        assert!(read_head(&mut server, started + Duration::from_millis(120)).is_err());
+        assert!(
+            started.elapsed() < Duration::from_millis(500),
+            "{:?}",
+            started.elapsed()
+        );
+        writer.join().unwrap();
+    }
+
+    #[test]
+    fn a_header_over_the_limit_is_rejected() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let writer = thread::spawn(move || {
+            let mut client = TcpStream::connect(addr).unwrap();
+            let header = format!(
+                "GET /{} HTTP/1.1\r\nHost: localhost\r\n\r\n",
+                "x".repeat(MAX_REQUEST)
+            );
+            let _ = client.write_all(header.as_bytes());
+        });
+        let (mut server, _) = listener.accept().unwrap();
+        let error = read_head(&mut server, Instant::now() + Duration::from_secs(2)).unwrap_err();
+        assert!(error.to_string().contains("request too large"), "{error}");
+        writer.join().unwrap();
     }
 
     #[test]

@@ -9,7 +9,7 @@ const steps = [
 
 export default function Overview() {
   return (
-    <section id="what" className={`${band} bg-coal`}>
+    <section id="what" className={`${band} bg-canvas`}>
       <div className={wrap}>
         <div className={head}>
           <h2 className={h2}>What is Parallax?</h2>
@@ -19,7 +19,7 @@ export default function Overview() {
         <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-center gap-[clamp(24px,4vw,64px)] max-[901px]:grid-cols-1">
           <ol className="grid gap-3">
             {steps.map(([title, text], i) => (
-              <li key={title} className="rounded-lg bg-[rgba(255,255,255,.03)] px-5 py-4">
+              <li key={title} className="rounded-lg border border-line bg-card px-5 py-4">
                 <h3 className="flex items-baseline gap-3.5 text-[19px] font-bold tracking-[-.015em]">
                   <span aria-hidden="true" className="font-mono text-[13px] font-normal text-subtle">{i + 1}</span>
                   {title}

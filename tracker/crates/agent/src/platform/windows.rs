@@ -29,7 +29,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     FindWindowExW, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowTextW, GetWindowThreadProcessId, GW_OWNER,
 };
 
-use crate::classify::{classify_with, is_agent_title, is_console_host, normalize, Classified, Procs, Tree, CONSOLE_WINDOW};
+use crate::classify::{classify_with, is_agent_title, is_console_host, normalize, titles_matter, Classified, Procs, Tree, CONSOLE_WINDOW};
 use crate::diag::diag;
 use crate::platform::tabs::{ActiveTabs, Tab};
 use crate::platform::{Backends, Foreground, InputWatch, Sinks};
@@ -230,6 +230,13 @@ fn image_path(h: &Handle) -> Option<PathBuf> {
     (ok != 0).then(|| PathBuf::from(OsString::from_wide(&buf[..len as usize])))
 }
 
+fn exe_name(pid: u32) -> String {
+    Handle::open(pid, PROCESS_QUERY_LIMITED_INFORMATION)
+        .and_then(|h| image_path(&h))
+        .and_then(|p| p.file_name().map(|n| normalize(&n.to_string_lossy())))
+        .unwrap_or_default()
+}
+
 fn reads(host: &Handle) -> Option<u64> {
     let mut io = IO_COUNTERS::default();
     (unsafe { GetProcessIoCounters(host.0, &mut io) } != 0).then_some(io.ReadOperationCount)
@@ -411,15 +418,36 @@ pub fn spawn(sinks: Sinks) -> Backends {
     Backends { focus: "GetForegroundWindow", idle }
 }
 
+type FocusKey = (usize, u32, bool, Option<String>, Vec<u32>);
+
+// Browsers, editors and agent apps name their tab, folder or project in the title, and one window can show several in turn
+// (T3 Code shows every project in one). A change of title there needs a new classification, as it already does on Linux.
+// The title only builds this in-memory key; it is never stored or sent.
+fn focus_key(hwnd: usize, f: &Foreground, exe: &str) -> FocusKey {
+    let track_title = f.wclass != CONSOLE_WINDOW && titles_matter(exe, &f.wclass.to_lowercase());
+    let title = track_title.then(|| f.title.clone());
+    (hwnd, f.pid, is_agent_title(&f.title), title, f.sessions.clone())
+}
+
 fn focus(out: Sender<Option<Foreground>>) {
     let mut buf = [0u16; 512];
     let mut sessions = Sessions::default();
     let mut seen = None;
+    let mut cached_exe: Option<(u32, String)> = None;
     loop {
         let consoles = pseudo_consoles();
         sessions.poll(&consoles);
         let fg = foreground(&mut buf, &sessions, &consoles);
-        let key = fg.as_ref().map(|(hwnd, f)| (*hwnd, f.pid, is_agent_title(&f.title), f.sessions.clone()));
+        let key = fg.as_ref().map(|(hwnd, f)| {
+            let exe = match &cached_exe {
+                Some((pid, name)) if *pid == f.pid => name.as_str(),
+                _ => {
+                    cached_exe = Some((f.pid, exe_name(f.pid)));
+                    cached_exe.as_ref().map_or("", |(_, name)| name.as_str())
+                }
+            };
+            focus_key(*hwnd, f, exe)
+        });
         if key != seen {
             seen = key;
             if out.send(fg.map(|(_, f)| f)).is_err() {
@@ -505,6 +533,23 @@ mod tests {
         let mut snap = Snapshot::default();
         snap.refresh();
         snap
+    }
+
+    #[test]
+    fn focus_key_follows_the_title_only_where_it_matters() {
+        let fg = |title: &str, wclass: &str| Foreground { pid: 10, wclass: wclass.into(), title: title.into(), sessions: Vec::new(), window: 1 };
+        let key = |exe: &str, title: &str, wclass: &str| focus_key(1, &fg(title, wclass), exe);
+
+        // One T3 Code window, two projects in turn: the key must change so the new project is classified.
+        let t3 = normalize("T3 Code (Beta).exe");
+        assert_ne!(key(&t3, "loadout / Thread A", ""), key(&t3, "Parallax / Thread B", ""));
+        // The same for an editor's folder and a browser's tab.
+        assert_ne!(key("code", "a.rs - one - Visual Studio Code", ""), key("code", "a.rs - two - Visual Studio Code", ""));
+        assert_ne!(key("chrome", "Docs - Google Chrome", ""), key("chrome", "Claude - Google Chrome", ""));
+        // A window whose title cannot change its class keeps one key, so a status line or a clock in it makes no new reading.
+        assert_eq!(key("notepad", "a.txt - Notepad", ""), key("notepad", "b.txt - Notepad", ""));
+        // A console host's title changes with every command it runs.
+        assert_eq!(key("codex", "running", CONSOLE_WINDOW), key("codex", "done", CONSOLE_WINDOW));
     }
 
     #[test]

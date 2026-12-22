@@ -1,0 +1,115 @@
+<script lang="ts">
+  import { afterNavigate, goto } from '$app/navigation';
+  import { onMount } from 'svelte';
+  import { isMock, onNavigate } from '$lib/ipc';
+  import Titlebar from '$lib/shell/Titlebar.svelte';
+  import Sidebar from '$lib/shell/Sidebar.svelte';
+  import Banner from '$lib/shell/Banner.svelte';
+  import CommandPalette from '$lib/shell/CommandPalette.svelte';
+  import { NAV, WELCOME_DONE_KEY } from '$lib/shell/nav';
+  import { pageShortcut } from '$lib/shell/shortcuts';
+
+  let { children } = $props();
+
+  let main: HTMLElement | undefined = $state();
+  let scroller: HTMLElement | undefined = $state();
+
+  onMount(() => {
+    // First run in the real app: show the welcome flow once. The browser mock is never redirected,
+    // so every page stays reachable for screenshots.
+    if (!isMock && localStorage.getItem(WELCOME_DONE_KEY) !== '1') void goto('/welcome', { replaceState: true });
+
+    // The tray menu or a second launch asks this window to show a page.
+    let un: (() => void) | undefined;
+    void onNavigate((p) => goto('/' + p.replace(/^\//, ''))).then((u) => (un = u));
+    return () => un?.();
+  });
+
+  function onShortcut(e: KeyboardEvent) {
+    const i = pageShortcut(e);
+    if (i === null || !NAV[i]) return;
+    e.preventDefault();
+    void goto(NAV[i].href);
+  }
+
+  // Keyboard users and screen readers land on the new page, not on the link they pressed.
+  afterNavigate((nav) => {
+    if (nav.type !== 'enter') {
+      scroller?.scrollTo({ top: 0 });
+      main?.focus({ preventScroll: true });
+    }
+  });
+</script>
+
+<svelte:window onkeydown={onShortcut} />
+
+<div class="shell">
+  <a class="skip" href="#main">Skip to content</a>
+  <Sidebar />
+  <div class="column">
+    <Titlebar brand={false} />
+    <Banner />
+    <div class="scroll" bind:this={scroller}>
+      <main id="main" tabindex="-1" bind:this={main}>
+        {@render children()}
+      </main>
+    </div>
+  </div>
+  <CommandPalette />
+</div>
+
+<style>
+  .shell {
+    height: 100dvh;
+    display: flex;
+    background: var(--canvas);
+    color: var(--ink);
+    min-width: 0;
+  }
+  .column {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .scroll {
+    /* Positioned, so visually hidden (absolute) text stays inside the scroller and cannot make the window scroll. */
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--s-5) 40px var(--s-7);
+  }
+  main {
+    width: 100%;
+    max-width: 1040px;
+    margin-inline: auto;
+    user-select: text;
+    -webkit-user-select: text;
+    cursor: auto;
+  }
+  main:focus {
+    outline: none;
+  }
+  .skip {
+    position: absolute;
+    left: var(--s-3);
+    top: -60px;
+    z-index: 60;
+    padding: 8px 14px;
+    background: var(--ink);
+    color: var(--bg);
+    border-radius: var(--r-control);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .skip:focus {
+    top: var(--s-2);
+  }
+  @media (max-width: 899px) {
+    .scroll {
+      padding-inline: var(--s-5);
+    }
+  }
+</style>

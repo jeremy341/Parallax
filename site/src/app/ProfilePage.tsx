@@ -23,7 +23,7 @@ export default function ProfilePage() {
                 <a className={buttonClass("quiet") + " min-h-11"} href="/app/settings/#profile" onClick={navigateWithinApp}>Edit profile</a>
               )}>
                 <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(240px,.85fr)]">
-                  <section aria-label="Profile preview" className="grid min-w-0 content-start gap-4 rounded-[var(--radius-widget)] border border-line bg-coal p-4 sm:p-6">
+                  <section aria-label="Profile preview" className="grid min-w-0 content-start gap-4 rounded-[var(--radius-widget)] border border-line bg-card p-4 sm:p-6">
                     <div className="flex min-w-0 flex-wrap items-start justify-between gap-4">
                       <div className="flex min-w-0 items-center gap-4">
                         <div aria-hidden="true" className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-[var(--radius-card)] border border-line bg-card-2 text-xl font-semibold">
@@ -36,7 +36,7 @@ export default function ProfilePage() {
                           <p className="mt-1 text-sm text-dim">@{user.username}</p>
                         </div>
                       </div>
-                      <span className={`inline-flex min-h-8 items-center rounded-full border px-3 text-xs font-semibold ${user.is_public ? "border-cyan/40 bg-cyan/10 text-cyan" : "border-line-2 bg-card-2 text-dim"}`}>
+                      <span className={`inline-flex min-h-8 items-center rounded-full border px-3 text-xs font-semibold ${user.is_public ? "border-ok/40 bg-ok/10 text-ok" : "border-line-2 bg-card-2 text-dim"}`}>
                         {user.is_public ? "Public" : "Private"}
                       </span>
                     </div>

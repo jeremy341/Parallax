@@ -42,14 +42,24 @@ fn disarm(session: &str) -> bool {
     fs::remove_file(armed_marker(session)).is_ok()
 }
 
+fn excluded(data: &Path, cwd: Option<&Path>) -> bool {
+    let Ok(exclusions) = exclude::load(data) else {
+        return true;
+    };
+    cwd.is_some_and(|path| exclusions.covers(path))
+}
+
 fn handle() -> Option<()> {
     let mut input = String::new();
-    std::io::stdin().take(MAX_INPUT).read_to_string(&mut input).ok()?;
+    std::io::stdin()
+        .take(MAX_INPUT)
+        .read_to_string(&mut input)
+        .ok()?;
     let v: Value = serde_json::from_str(&input).ok()?;
     let str_of = |k: &str| v.get(k).and_then(Value::as_str);
     let session = str_of("session_id")?.to_string();
     let cwd = str_of("cwd").map(Path::new);
-    if cwd.is_some_and(|c| exclude::load(&paths::data_dir()).unwrap_or_default().covers(c)) {
+    if excluded(&paths::data_dir(), cwd) {
         return None;
     }
     let project = cwd.and_then(project_of).map(|p| p.id);
@@ -59,7 +69,15 @@ fn handle() -> Option<()> {
             let prompt = str_of("prompt").unwrap_or("");
             let (words, pasted) = prompt_stats(prompt);
             arm(&session);
-            Kind::Prompt { words, pasted, model: None, session, shape: Some(prompt_shape(prompt)), version: None, via: None }
+            Kind::Prompt {
+                words,
+                pasted,
+                model: None,
+                session,
+                shape: Some(prompt_shape(prompt)),
+                version: None,
+                via: None,
+            }
         }
         "PreToolUse" => {
             if !disarm(&session) {
@@ -80,14 +98,39 @@ fn handle() -> Option<()> {
         }
         _ => return None,
     };
-    let ts = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs_f64();
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()?
+        .as_secs_f64();
     let event = Event::new((ts * 1000.0).round() / 1000.0, project, kind);
     send(&event);
     Some(())
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unreadable_exclusion_list_stops_hook_recording() {
+        let dir =
+            std::env::temp_dir().join(format!("parallax-hook-exclude-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("exclusions.json"), "not json").unwrap();
+        assert!(excluded(&dir, Some(Path::new("/work/private"))));
+        assert!(!excluded(
+            &dir.join("missing"),
+            Some(Path::new("/work/private"))
+        ));
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
 fn send(event: &Event) {
-    let Ok(mut line) = serde_json::to_string(event) else { return };
+    let Ok(mut line) = serde_json::to_string(event) else {
+        return;
+    };
     line.push('\n');
     if send_socket(&line).is_none() {
         spool(&line);
@@ -135,6 +178,8 @@ pub fn print_snippet() {
             "Stop": entry(None),
         }
     });
-    println!("{}", serde_json::to_string_pretty(&snippet).unwrap_or_default());
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&snippet).unwrap_or_default()
+    );
 }
-

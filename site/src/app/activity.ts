@@ -1,23 +1,24 @@
 // All x-coordinates are elapsed hours since the account's local day started.
 import type { ClassId, Period, TodayDetail, TodaySpan } from "./types";
+import { countedClassId } from "./format.ts";
 
 export const COUNTED_LANES = [
-  { id: "interaction", label: "Observed interaction", description: "Observed keyboard or pointer input in an agent window or another foreground surface linked to the project. Not a typing-speed or attention measurement.", colour: "#ffdd65" },
-  { id: "docs", label: "Documentation", description: "Observed interaction in a recognized documentation window. Does not prove reading continuously.", colour: "#a6e6ff", optional: true },
-  { id: "typing", label: "Legacy typing estimate", description: "Only in older rules: a prompt word-count estimate, not observed drafting duration.", colour: "#fbd17d", optional: true },
-  { id: "reading", label: "Estimated reading or thinking", description: "An inferred interval, not measured attention. V10 requires a corroborated agent reply, Markdown file, or answered question and caps the estimate; old rules used reading-speed budgets.", colour: "#70e7ba" },
-  { id: "bridge", label: "Short work pauses", description: "V10 includes up to 30 seconds between two observed bursts in the same project and foreground context. This is distinct from direct input; old rules can join longer gaps.", colour: "#c5ed78" },
-  { id: "trip", label: "Trips", description: "A short visit to another window inside a joined gap.", colour: "#cbaeff" },
-  { id: "editing", label: "Editing", description: "Counted from editor heartbeats up to two minutes apart, or observed editor input. Overlapping signals count once.", colour: "#ff81b3" },
-  { id: "testing", label: "Testing", description: "Activity in a recognized testing window.", colour: "#90caff" },
-  { id: "terminal", label: "Terminal", description: "Activity in a terminal window.", colour: "#ff9d6e", optional: true },
-  { id: "other", label: "Unclassified", description: "Counted time for which the server supplied no specific category.", colour: "#ece9dc", optional: true },
+  { id: "interaction", label: "Observed interaction", description: "Observed keyboard or pointer input in an agent window or another foreground surface linked to the project. Not a typing-speed or attention measurement.", colour: "color-mix(in oklab, var(--accent) 100%, var(--card))" },
+  { id: "docs", label: "Documentation", description: "Observed interaction in a recognized documentation window. Does not prove reading continuously.", colour: "color-mix(in oklab, var(--accent) 48%, var(--card))", optional: true },
+  { id: "typing", label: "Legacy typing estimate", description: "Only in older rules: a prompt word-count estimate, not observed drafting duration.", colour: "color-mix(in oklab, var(--accent) 56%, var(--card))", optional: true },
+  { id: "reading", label: "Estimated reading or thinking", description: "An inferred interval, not measured attention. V10 requires a corroborated agent reply, Markdown file, or answered question and caps the estimate; old rules used reading-speed budgets.", colour: "color-mix(in oklab, var(--accent) 66%, var(--card))" },
+  { id: "bridge", label: "Short work pauses", description: "V10 includes up to 30 seconds between two observed bursts in the same project and foreground context. This is distinct from direct input; old rules can join longer gaps.", colour: "color-mix(in oklab, var(--accent) 28%, var(--card))" },
+  { id: "trip", label: "Trips", description: "A short visit to another window inside a joined gap.", colour: "color-mix(in oklab, var(--accent) 23%, var(--card))" },
+  { id: "editing", label: "Editing", description: "Counted from editor heartbeats up to two minutes apart, or observed editor input. Overlapping signals count once.", colour: "color-mix(in oklab, var(--accent) 80%, var(--card))" },
+  { id: "testing", label: "Testing", description: "Activity in a recognized testing window.", colour: "color-mix(in oklab, var(--accent) 34%, var(--card))" },
+  { id: "terminal", label: "Terminal", description: "Activity in a terminal window.", colour: "color-mix(in oklab, var(--accent) 40%, var(--card))", optional: true },
+  { id: "other", label: "Unclassified", description: "Counted time for which the server supplied no specific category.", colour: "var(--faint)", optional: true },
 ] as const satisfies readonly { id: ClassId; label: string; description: string; colour: string; optional?: boolean }[];
 
 export const SIGNAL_LANES = [
   { id: "input", label: "Input", description: "Keyboard or mouse input, not extra counted time.", colour: "var(--dim)" },
-  { id: "agent", label: "Agent runs", description: "Agent runtime, not added to counted time.", colour: "#43dccf" },
-  { id: "outside", label: "Input outside counted work", description: "Observed input outside the counted intervals. The available evidence did not place these seconds in counted work.", colour: "#d4a967" },
+  { id: "agent", label: "Agent runs", description: "Agent runtime, not added to counted time.", colour: "var(--hatch-fill)" },
+  { id: "outside", label: "Input outside counted work", description: "Observed input outside the counted intervals. The available evidence did not place these seconds in counted work.", colour: "var(--neutral)" },
 ] as const;
 
 type SignalId = (typeof SIGNAL_LANES)[number]["id"];
@@ -105,7 +106,10 @@ function subtractPeriods(source: Period[], removed: Period[]): Period[] {
 }
 
 export function activityWindows(spans: TodaySpan[], day: number, input?: Period[], agent?: Period[], complete = false) {
-  const perClass = Object.fromEntries(COUNTED_LANES.map(({ id }) => [id, mergePeriods(spans.filter((span) => span.class === id), 0, day)])) as Record<ClassId, Period[]>;
+  const perClass = Object.fromEntries(COUNTED_LANES.map(({ id }) => [
+    id,
+    mergePeriods(spans.filter((span) => countedClassId(span.class) === id), 0, day),
+  ])) as Record<ClassId, Period[]>;
   const counted = mergePeriods(spans, 0, day);
   const measured = input === undefined ? undefined : mergePeriods(input, 0, day);
   const lanes: Windows = {
@@ -128,7 +132,7 @@ export interface CreditBreakdown {
 export function countedBreakdown(spans: TodaySpan[], dayHours: number): CreditBreakdown {
   const exact = (periods: Period[]) => periods.reduce((total, p) => total + (p.end_h - p.start_h) * 3600, 0);
   const rows = COUNTED_LANES.flatMap((lane) => {
-    const seconds = exact(mergePeriods(spans.filter((p) => p.class === lane.id), 0, dayHours));
+    const seconds = exact(mergePeriods(spans.filter((p) => countedClassId(p.class) === lane.id), 0, dayHours));
     return seconds > 0 ? [{ ...lane, seconds }] : [];
   });
   const seconds = rows.reduce((total, row) => total + row.seconds, 0);
@@ -168,9 +172,9 @@ export function activityClock(detail?: TodayDetail) {
 /** Presentation groups, not accounting rules. Never infer AI assistance from
  * simultaneous runtime, or add that runtime to a human-work total. */
 export const TIMELINE_LANES = [
-  { id: "human", label: "Human work", colour: "var(--magenta)" },
+  { id: "human", label: "Human work", colour: "var(--you)" },
   { id: "assisted", label: "AI-assisted work", colour: "var(--counted)" },
-  { id: "agent", label: "Agent runtime", colour: "var(--cyan)" },
+  { id: "agent", label: "Agent runtime", colour: "var(--hatch-fill)" },
 ] as const;
 const ASSISTED_CLASSES = new Set<ClassId>(["interaction", "typing", "reading"]);
 

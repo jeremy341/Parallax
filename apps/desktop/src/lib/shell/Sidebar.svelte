@@ -1,0 +1,228 @@
+<script lang="ts">
+  import { page } from '$app/state';
+  import { Icon } from '$lib/ui';
+  import { daemon } from '$lib/stores/daemon.svelte';
+  import { NAV } from './nav';
+  import Logo from './Logo.svelte';
+  import MockBadge from './MockBadge.svelte';
+
+  const active = (href: string) => page.url.pathname === href || page.url.pathname.startsWith(href + '/');
+
+  const s = $derived(daemon.status);
+  const name = $derived(s?.username ?? (daemon.phase === 'loading' ? '' : 'Not signed in'));
+  // Only a problem earns a second line; when all is well the name stands alone.
+  const problem = $derived.by(() => {
+    if (!s) return null;
+    if (!s.reachable) return 'Tracker not running';
+    if (s.token_rejected) return 'Sign-in expired';
+    if (!s.username) return null;
+    if (s.upload_error) return 'Upload failing';
+    return null;
+  });
+</script>
+
+<!-- Runs to the top of the window, so its empty areas move the window like the title bar does. -->
+<aside class="side" data-tauri-drag-region>
+  <a class="brand" href="/today" aria-label="Parallax, Today">
+    <Logo size={24} />
+    <span>Parallax</span>
+  </a>
+
+  <nav aria-label="Main">
+    <ul>
+      {#each NAV as item, i (item.id)}
+        <li>
+          <a href={item.href} aria-current={active(item.href) ? 'page' : undefined} title={i < 9 ? `${item.label} (Ctrl+${i + 1})` : item.label} aria-keyshortcuts={i < 9 ? `Control+${i + 1} Meta+${i + 1}` : undefined}>
+            <Icon name={item.icon} size={18} />
+            <span class="lbl">{item.label}</span>
+            {#if item.note}<span class="note">{item.note}</span>{/if}
+          </a>
+        </li>
+      {/each}
+    </ul>
+  </nav>
+
+  <div class="foot">
+    <MockBadge />
+    <div class="who" title={s?.server ?? undefined}>
+      <span class="avatar" aria-hidden="true">{(s?.username ?? '?').slice(0, 1).toUpperCase()}</span>
+      <span class="wt">
+        <span class="un">{name || ' '}</span>
+        {#if problem}
+          <span class="problem" role="status"><i aria-hidden="true"></i>{problem}</span>
+        {/if}
+      </span>
+    </div>
+    <div class="ver mono">{daemon.info ? `v${daemon.info.app_version}` : ' '}</div>
+  </div>
+</aside>
+
+<style>
+  .side {
+    width: 220px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-5);
+    padding: var(--s-4) var(--s-2);
+    border-right: 1px solid var(--line);
+    background: var(--bg);
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 var(--s-3);
+    color: var(--ink);
+    text-decoration: none;
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    border-radius: var(--r-control);
+  }
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  nav a {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 38px;
+    padding: 0 var(--s-3);
+    border-radius: var(--r-control);
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 14px;
+    transition:
+      background-color var(--m-out) var(--ease),
+      color var(--m-out) var(--ease);
+  }
+  nav a:hover {
+    background: color-mix(in srgb, var(--surface) 55%, transparent);
+    color: var(--ink);
+  }
+  nav a[aria-current='page'] {
+    background: var(--accent-tint);
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+  .lbl {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .note {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--muted);
+  }
+  .foot {
+    margin-top: auto;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-2);
+  }
+  .who {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 var(--s-3);
+  }
+  .avatar {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--ink);
+    color: var(--bg);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .wt {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .un {
+    font-size: 14px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .problem {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .problem i {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--off);
+    flex: none;
+  }
+  .ver {
+    padding: 0 var(--s-3);
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  /* Narrow window (760 min): icons only. Labels stay as accessible names and tooltips. */
+  @media (max-width: 899px) {
+    .side {
+      width: 60px;
+      padding-inline: 6px;
+      align-items: stretch;
+    }
+    .brand {
+      justify-content: center;
+      padding: 0;
+    }
+    .brand span {
+      display: none;
+    }
+    nav a {
+      justify-content: center;
+      padding: 0;
+      position: relative;
+    }
+    .lbl,
+    .note {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      flex: none;
+    }
+    .wt,
+    .ver,
+    .foot :global(.mock) {
+      display: none;
+    }
+    .who {
+      justify-content: center;
+      padding: 0;
+    }
+  }
+  @media (forced-colors: active) {
+    nav a[aria-current='page'] {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+  }
+</style>

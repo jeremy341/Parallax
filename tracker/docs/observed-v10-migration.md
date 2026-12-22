@@ -27,4 +27,4 @@
 
 ## Capped quiet-work pilot
 
-V10 also distinguishes directly observed interaction from evidence-backed reading or reasoning. See the [site counting rule](../../site/src/content/docs/docs/counting-rule.md) for anchors, limits, and review flags. The original V8 and V9 implementations are unchanged. The storage revision advances so cached dashboard spans reflect the revised draft V10 after deployment, while exported legacy reports remain replayable.
+V10 also distinguishes directly observed interaction from evidence-backed reading or reasoning. See the [site counting rule](../../site/src/content/docs/docs/counting-rule.md) for anchors, limits, and review flags. In this checkout, `credit_v10` is the current rule; V8 and V9 remain available for comparison. The stored credit revision is 15, and the server rebuilds stored credit for users on an older revision. Legacy rule reports remain replayable.

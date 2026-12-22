@@ -46,7 +46,7 @@ function DashboardView({ data }: { data: Dashboard }) {
   return (
     <div className="grid min-w-0 gap-5">
       {connection.get("connected") === "1" && (
-        <p role="status" className="rounded-(--r-card) bg-coal px-4 py-3 text-sm text-dim">
+        <p role="status" className="rounded-(--r-card) bg-card px-4 py-3 text-sm text-dim">
           This computer is connected{connection.get("hackatime") === "1" ? " and Hackatime is set up" : ""}. Parallax tracks in the background.
         </p>
       )}

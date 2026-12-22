@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { HeroSideReadings, HeroWordmark, type HeroVariant } from "./HeroArtwork";
 import Logo from "./Logo";
-import Wave from "./Wave";
 import { REPO, btn, btnQuiet, wrap } from "./ui";
 
 // The interactive artwork is passed in as an island by the homepage.
@@ -15,7 +14,7 @@ export default function Hero({ children, githubIcon, variant, customWordmark }: 
   const standardMark = !variant && !customWordmark;
 
   return (
-    <header className={`relative flex ${standardMark ? "min-h-[max(100svh,600px)]" : "min-h-[max(100svh,720px)]"} flex-col overflow-hidden bg-black pb-[clamp(88px,12svh,112px)]`}>
+    <header className={`relative flex ${standardMark ? "min-h-[max(100svh,600px)]" : "min-h-[max(100svh,720px)]"} flex-col overflow-hidden bg-canvas pb-[clamp(88px,12svh,112px)]`}>
       <div className={`${wrap} relative z-[3] flex items-center justify-between gap-4 pt-[26px]`}>
         <a className="flex items-center gap-3 text-[23px] font-bold tracking-[-.025em]" href="/">
           <Logo className="w-9" />
@@ -53,10 +52,9 @@ export default function Hero({ children, githubIcon, variant, customWordmark }: 
         </div>
       </div>
 
-      <a className="absolute bottom-[26px] left-1/2 z-[3] flex -translate-x-1/2 gap-3.5 rounded-xl bg-card-2 px-[18px] py-3 font-medium whitespace-nowrap shadow-lift" href="#what">
+      <a className="absolute bottom-[26px] left-1/2 z-[3] flex -translate-x-1/2 gap-3.5 rounded-full border border-line bg-card px-[18px] py-3 font-medium whitespace-nowrap" href="#what">
         Scroll to learn more <span className="animate-nudge motion-reduce:animate-none" aria-hidden="true">↓</span>
       </a>
-      <Wave fill="var(--coal)" />
     </header>
   );
 }

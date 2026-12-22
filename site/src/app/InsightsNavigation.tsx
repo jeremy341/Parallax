@@ -3,7 +3,7 @@ import { navigateWithinApp } from "./Shell";
 
 export default function InsightsNavigation({ current, location }: { current: InsightView; location: string }) {
   return (
-    <nav aria-label="Insights sections" className="grid w-full grid-cols-2 gap-1 rounded-(--r) bg-coal p-1 sm:flex sm:w-fit sm:flex-wrap">
+    <nav aria-label="Insights sections" className="grid w-full grid-cols-2 gap-1 rounded-(--r) bg-card p-1 sm:flex sm:w-fit sm:flex-wrap">
       {INSIGHT_VIEWS.map(([id, label]) => (
         <a
           key={id}

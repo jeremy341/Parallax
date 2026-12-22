@@ -226,7 +226,7 @@ async fn public_pages_never_mention_review_or_signals() {
     let app = TestApp::new().await;
     let mut ada = seed(&app).await;
     let mut visitor = app.browser();
-    for path in ["/", "/me", "/@ada", "/@ada/p/ada/site", "/settings"] {
+    for path in ["/", "/me", "/api/app/profile?username=ada", "/api/app/profile/project?username=ada&name=ada%2Fsite", "/settings"] {
         for (who, b) in [("ada", &mut ada), ("visitor", &mut visitor)] {
             let r = b.get(path).await;
             if r.status != StatusCode::OK {

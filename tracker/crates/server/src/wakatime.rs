@@ -6,7 +6,7 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::util::{bearer, err, hash, now, Res};
+use crate::util::{bearer, err, now, Res};
 use crate::St;
 
 const MAX_HEARTBEATS: usize = 1000;
