@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 
-use parallax_core::credit::{agent_runtime, credit_v6_with, credit_v7_with, credit_v8_with, credit_v9_with, total_credit_secs, unattributed_ai_secs, CreditClass, Rule, V6Params};
+use parallax_core::credit::{agent_runtime, credit_v6_with, credit_v7_with, credit_v8_with, credit_v9_with, credit_v11_with, total_credit_secs, unattributed_ai_secs, CreditClass, Rule, V6Params};
 use parallax_core::event::{load_events, log_files, verify_chain, Event, GENESIS};
 use parallax_core::{day, paths};
 use anyhow::{bail, Context, Result};
@@ -49,7 +49,7 @@ fn parse(args: &[String], allow_json: bool) -> Result<Opts> {
             "--spans" if allow_json => o.spans = true,
             "--rule" if allow_json => {
                 let v = inline.or_else(|| it.next().cloned()).context("--rule needs a value")?;
-                o.rule = Rule::parse(&v).context("--rule must be v1, v3, v4, v5, v6, v7, v8, v9 or v10")?;
+                o.rule = Rule::parse(&v).context("--rule must be v1, v3, v4, v5, v6, v7, v8, v9, v10 or v11")?;
             }
             "--tune" if allow_json => {
                 let v = inline.or_else(|| it.next().cloned()).context("--tune needs key=value")?;
@@ -60,11 +60,11 @@ fn parse(args: &[String], allow_json: bool) -> Result<Opts> {
                 let v = inline.or_else(|| it.next().cloned()).context("--date needs a value")?;
                 o.date = Some(NaiveDate::parse_from_str(&v, "%Y-%m-%d").context("--date must be YYYY-MM-DD")?);
             }
-            other => bail!("unknown argument {other:?}\nusage: parallax report [--date YYYY-MM-DD] [--rule v1|v3|v4|v5|v6|v7|v8|v9|v10] [--json [--spans [--tune KEY=VALUE]...]] | parallax verify [--date YYYY-MM-DD]"),
+            other => bail!("unknown argument {other:?}\nusage: parallax report [--date YYYY-MM-DD] [--rule v1|v3|v4|v5|v6|v7|v8|v9|v10|v11] [--json [--spans [--tune KEY=VALUE]...]] | parallax verify [--date YYYY-MM-DD]"),
         }
     }
-    if tuned && !(o.spans && matches!(o.rule, Rule::V6 | Rule::V7 | Rule::V8 | Rule::V9)) {
-        bail!("--tune needs --spans and the v6, v7, v8 or v9 rule");
+    if tuned && !(o.spans && matches!(o.rule, Rule::V6 | Rule::V7 | Rule::V8 | Rule::V9 | Rule::V11)) {
+        bail!("--tune needs --spans and the v6, v7, v8, v9 or v11 rule");
     }
     Ok(o)
 }
@@ -189,6 +189,7 @@ fn print_spans(o: &Opts) -> Result<()> {
         Rule::V7 => credit_v7_with(&events, &o.tune),
         Rule::V8 => credit_v8_with(&events, &o.tune),
         Rule::V9 => credit_v9_with(&events, &o.tune),
+        Rule::V11 => credit_v11_with(&events, &o.tune),
         rule => rule.apply(&events),
     };
     let credits = match o.date {
@@ -320,8 +321,9 @@ mod tests {
         assert!(parse(&args(&["--tune", "think_secs=x", "--spans", "--rule", "v6"]), true).is_err());
         assert!(parse(&args(&["--tune", "type_wpm=0", "--spans", "--rule", "v6"]), true).is_err());
         assert!(parse(&args(&["--tune", "think_secs=90", "--rule", "v6"]), true).is_err());
-        assert!(parse(&args(&["--tune", "think_secs=90", "--spans"]), true).is_err(), "V10 has no unobserved speed knobs");
+        assert!(parse(&args(&["--tune", "think_secs=90", "--spans", "--rule", "v10"]), true).is_err(), "V10 has no unobserved speed knobs");
         assert_eq!(parse(&args(&["--tune", "think_secs=90", "--spans", "--rule", "v9"]), true).unwrap().tune.think_secs, 90.0);
+        assert_eq!(parse(&args(&["--tune", "think_secs=90", "--spans", "--rule", "v11"]), true).unwrap().rule, Rule::V11);
         let o = parse(&args(&["--tune", "answer_window_secs=900", "--tune", "read_expiry_secs=3600", "--spans", "--rule", "v9"]), true).unwrap();
         assert_eq!((o.tune.answer_window_secs, o.tune.read_expiry_secs), (900.0, 3600.0));
         assert!(parse(&args(&["--tune", "think_secs=90", "--spans", "--rule", "v5"]), true).is_err());

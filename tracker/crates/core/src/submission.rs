@@ -247,7 +247,7 @@ pub fn validate(packet: &Packet) -> Result<(), &'static str> {
         return Err("invalid digest");
     }
     let rule = Rule::parse(&packet.accounting_rule).filter(|r| r.name() == packet.accounting_rule);
-    if !matches!(rule, Some(Rule::V8 | Rule::V9 | Rule::V10)) {
+    if !matches!(rule, Some(Rule::V8 | Rule::V9 | Rule::V10 | Rule::V11)) {
         return Err("unknown accounting rule");
     }
 

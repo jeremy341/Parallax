@@ -53,7 +53,7 @@ given after the preview, so it sits beside the packet in the approval.
 | `contract_version` | `2` |
 | `packet_id`, `revision`, `previous_digest` | Revision 1 has no previous digest; later ones name the one they replace |
 | `project_ref` | The submitted project |
-| `accounting_rule` | `credit_v8`, `credit_v9` or `credit_v10` |
+| `accounting_rule` | `credit_v8`, `credit_v9`, `credit_v10` or `credit_v11` |
 | `selection` | Source time being submitted |
 | `supported_human` | Human time the rule supports, limited to the selection |
 | `project_time` | Time attributed to the project, limited to the selection |
@@ -129,7 +129,7 @@ The digest identifies exactly what the participant previewed.
 
 - A v2 reader refuses other contract versions, unknown accounting rules and unknown fields. It does not guess.
 - A later contract version gets its own reader. The v2 reader stays, so v2 packets remain readable.
-- V8, V9 and V10 personal totals stay replayable through the ledger (`parallax report --rule v8` and `--rule v9`).
+- V8, V9 and V10 personal totals stay replayable through the ledger (`parallax report --rule v8` and `--rule v9`), and so do V11 totals (`--rule v11`).
   They are not turned into packets, and recorded eligibility is not applied to them after the fact.
 - A packet records the rule that produced its supported time. Replay uses the frozen ranges and never recounts them.
 - There is no earlier packet format on `main`.

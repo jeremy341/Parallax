@@ -502,13 +502,15 @@ async fn tracking_comparison_body(
         "v8" => Rule::V8,
         "v9" => Rule::V9,
         "v10" => Rule::V10,
-        _ => return Err(err(StatusCode::BAD_REQUEST, "Choose V8, V9, or V10.")),
+        "v11" => Rule::V11,
+        _ => return Err(err(StatusCode::BAD_REQUEST, "Choose V8, V9, V10, or V11.")),
     };
     crate::limits::check(st, crate::limits::Bucket::TrackingComparison, &u.id.to_string())?;
 
     let (start, end) = local_day_bounds(tz, day);
     // A day plus rule context. Seed focus and the latest pause/resume state
     // even when that state precedes the window; tracking off can be indefinite.
+    // Up to V10 the pause with the latest deadline holds, in V11 the one written last.
     let from = start - 28.0 * 3600.0;
     let to = end + 3600.0;
     const MAX_EVENTS: i64 = 25_000;
@@ -533,6 +535,9 @@ async fn tracking_comparison_body(
               AND NOT EXISTS (SELECT 1 FROM events r WHERE r.device_id = e.device_id AND r.kind = 'resume'
                               AND r.ts < $2 AND (r.ts, r.seq) > (e.ts, e.seq))
               ORDER BY (e.body->>'until')::numeric DESC LIMIT 1)
+             UNION ALL
+             (SELECT seq, body FROM events WHERE device_id = d.id AND ts < $2 AND kind IN ('pause', 'resume')
+              ORDER BY ts DESC, seq DESC LIMIT 1)
              UNION ALL
              (SELECT h.seq, h.body FROM events h WHERE h.device_id = d.id AND h.ts < $2 AND h.kind = 'heartbeat'
                AND h.project IS NOT NULL AND COALESCE(h.body->>'path', '') <> ''
@@ -574,7 +579,7 @@ async fn tracking_comparison_body(
     Ok(TrackingComparison {
         date: day.to_string(),
         timezone: tz.name().to_string(),
-        rule: match rule { Rule::V8 => "v8", Rule::V9 => "v9", _ => "v10" },
+        rule: match rule { Rule::V8 => "v8", Rule::V9 => "v9", Rule::V10 => "v10", _ => "v11" },
         counted_s,
         current_s,
         reading_review_s,

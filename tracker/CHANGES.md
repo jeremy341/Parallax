@@ -53,3 +53,16 @@ Ported the upstream changes through `34d9f23b4401ff2c52c60ce65fefedfc76d28670`, 
 
 The server applies the commit-attribution and token migrations after Parallax's existing tool-word migration. Docker and Compose configuration support a local self-hosted server.
 
+## `credit_v11`: Kairos's current rule (2026-12-23)
+
+Adapted from Kairos v0.1.63 at `7c5c88797e601d613f35d4344474afab9f846c59`, whose live rule is `credit_v17`. Our V9 is Kairos's V9. V11 adds to it, from the Kairos rules named here:
+
+- `credit_v10`: terminal and testing time while an agent works in the project ends 30 seconds after the last input, and one reply is read for at most 20 minutes.
+- `credit_v11`: a prompt, reply or answer that names no project is labeled with the one project its session's edits prove.
+- `credit_v12`: an agent turn that names no project counts as running in every project.
+- `credit_v14`: a reply that follows another of its session with no prompt between gets no thinking time.
+- `credit_v16`: a prompt typed in an agent terminal that shows no project fits it, and so do its session's replies and answers for an hour.
+
+Not carried over, because Parallax does not record the facts they read: when a queued prompt was sent (`credit_v13`), kept screenshots of creative work (`credit_v15`), and prompts typed in T3 Code for an agent on another device (`credit_v17`). The project label on agent runtime is also unchanged.
+
+Parallax's own part is pauses. A new pause replaces the one before it, tracking off has no 25-hour limit, and a pause pairs with its resume in the order they were written. V1 to V10 give the same results as before.

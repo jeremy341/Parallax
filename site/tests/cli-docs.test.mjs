@@ -22,9 +22,9 @@ test("tracking reference documents the required on or off argument", () => {
 test("report tuning reference states its required historical rule range", () => {
   const line = commands.split("\n").find((entry) => entry.includes("parallax report --json --spans"));
   assert.ok(line);
-  assert.ok(report.includes("matches!(o.rule, Rule::V6 | Rule::V7 | Rule::V8 | Rule::V9)"));
-  assert.ok(line.includes("--rule v1, v3, v4, v5, v6, v7, v8, v9, or v10"));
-  assert.ok(line.includes("Tuning requires a `--rule` of v6, v7, v8, or v9."));
+  assert.ok(report.includes("matches!(o.rule, Rule::V6 | Rule::V7 | Rule::V8 | Rule::V9 | Rule::V11)"));
+  assert.ok(line.includes("--rule v1, v3, v4, v5, v6, v7, v8, v9, v10, or v11"));
+  assert.ok(line.includes("Tuning requires a `--rule` of v6, v7, v8, v9, or v11."));
 });
 
 test("the sample report uses the current CLI total label", () => {

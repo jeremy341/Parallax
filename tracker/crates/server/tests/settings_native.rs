@@ -138,6 +138,8 @@ async fn tracking_comparison_replays_only_the_signed_in_accounts_day() {
     assert_eq!(owner_result["current_s"].as_f64(), Some(42.0));
     assert_eq!(owner_result["reading_review_s"].as_f64(), Some(50.0));
     assert!(!owner_result.to_string().contains("private-project"));
+    let v11 = json(owner.get(&path.replace("v9", "v11")).await, StatusCode::OK);
+    assert_eq!((v11["rule"].as_str(), v11["counted_s"].as_f64()), (Some("v11"), Some(0.0)), "input in an agent window with no prompt or reply");
     let other_result = json(other.get(&path).await, StatusCode::OK);
     assert!(other_result["counted_s"].is_null());
     assert!(other_result["current_s"].is_null());

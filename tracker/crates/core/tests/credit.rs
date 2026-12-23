@@ -672,6 +672,29 @@ fn stored_credit_is_pinned_to_the_revision() {
     assert_eq!(REVISION, 15);
 }
 
+// The same events and a prompt typed in an agent terminal that shows no project, under every rule that can be replayed.
+#[test]
+fn every_replayable_rule_is_pinned() {
+    let mut events = pinned_v9_events();
+    let mut cli = in_the_codex_app(14000.0, App::CodexApp, None, 100);
+    cli[0] = focus(14000.0, Class::AgentTerminal, None);
+    if let Kind::Prompt { via, .. } = &mut cli[11].kind {
+        *via = None;
+    }
+    events.extend(cli);
+    events.extend([ev(16000.0, None, Kind::Pause { until: 20000.0 }), ev(16100.0, None, Kind::Pause { until: 16200.0 }), focus(16000.0, Class::Terminal, Some("x/y"))]);
+    events.extend(presents(16060.0, 16600.0));
+    events.sort_by(|a, b| a.ts.total_cmp(&b.ts));
+    let digest = |rule: Rule| blake3::hash(format!("{:?}", rule.apply(&events)).as_bytes()).to_hex()[..16].to_string();
+    let rules = [Rule::V1, Rule::V3, Rule::V4, Rule::V5, Rule::V6, Rule::V7, Rule::V8, Rule::V9, Rule::V10, Rule::V11];
+    // V1 to V10 as they were before V11 was added.
+    let pinned = [
+        "6cbb67fc0e225ea9", "86d7d1a9186e89a0", "5ee9b4db59b69a3f", "bf94a798f655a71b", "e3a9ff3f71af2616",
+        "59a81df43ba1fedf", "43ae921c6f18924f", "cf4fb3473d412eb3", "4e484387105c08e1", "d9377421bf01396f",
+    ];
+    assert_eq!(rules.map(digest), pinned);
+}
+
 fn secs_in(credits: &[Credit], class: CreditClass, lo: f64, hi: f64) -> f64 {
     credits.iter().filter(|c| c.class == class).map(|c| (c.end.min(hi) - c.start.max(lo)).max(0.0)).sum()
 }

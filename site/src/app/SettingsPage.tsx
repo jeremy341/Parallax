@@ -225,7 +225,7 @@ function SettingsNavigation() {
 }
 
 
-type ComparisonRule = "v8" | "v9" | "v10";
+type ComparisonRule = "v8" | "v9" | "v10" | "v11";
 type TrackingComparison = {
   date: string;
   timezone: string;
@@ -236,6 +236,7 @@ type TrackingComparison = {
 };
 
 const trackingRules: Record<ComparisonRule, string> = {
+  v11: "V11 · Matches Kairos",
   v10: "V10 · Current rule",
   v9: "V9 · Legacy estimate",
   v8: "V8 · Legacy estimate",
@@ -320,6 +321,7 @@ function TrackingSettings({ timezone, data, csrf, refresh }: Actions & { timezon
         <select id="tracking-comparison-rule" className={control} value={rule} disabled={pending}
           onChange={e => { setRule(e.target.value as ComparisonRule); setResult(null); setError(""); }}>
           <option value="v10">{trackingRules.v10}</option>
+          <option value="v11">{trackingRules.v11}</option>
           <option value="v9">{trackingRules.v9}</option>
           <option value="v8">{trackingRules.v8}</option>
         </select>

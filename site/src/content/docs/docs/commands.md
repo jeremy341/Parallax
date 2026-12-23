@@ -12,7 +12,7 @@ description: "Read logs, control the tracker, and connect an account."
 | `parallax report [--date YYYY-MM-DD]` | Counts one day. Defaults to today |
 | `parallax report --rule v7` | Counts with an [older rule](/docs/counting-rule/) |
 | `parallax report --json` | Prints the result as JSON |
-| `parallax report --json --spans [--rule v1, v3, v4, v5, v6, v7, v8, v9, or v10] [--tune KEY=VALUE]` | Prints each counted stretch. Tuning requires a `--rule` of v6, v7, v8, or v9. |
+| `parallax report --json --spans [--rule v1, v3, v4, v5, v6, v7, v8, v9, v10, or v11] [--tune KEY=VALUE]` | Prints each counted stretch. Tuning requires a `--rule` of v6, v7, v8, v9, or v11. |
 | `parallax verify [--date YYYY-MM-DD]` | Checks the [hash chain](/docs/event-log/#the-hash-chain) |
 | `parallax analyze [--days N] [--json] [--think-secs S] [DIR…]` | An older estimate made straight from agent session files. With no folder given, it reads Claude Code's session folders (`~/.claude/projects` and `~/.claude-work/projects`) when they exist. |
 
