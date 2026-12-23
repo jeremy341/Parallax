@@ -155,6 +155,31 @@ async fn tracking_comparison_replays_only_the_signed_in_accounts_day() {
     app.finish().await;
 }
 
+// A pause from days before the compared day, shortened before it: up to V10 the first deadline holds, V11 goes by the last.
+#[tokio::test]
+async fn tracking_comparison_knows_the_pause_in_force_before_the_day() {
+    use common::{upload, Chain};
+    use parallax_core::event::{Class, Kind};
+    let app = TestApp::new().await;
+    let mut owner = app.browser();
+    owner.sign_in("Owner Demo", "owner@example.test").await;
+    let token = owner.pair("Notebook").await;
+    let date = chrono::Utc::now().date_naive().pred_opt().unwrap();
+    let start = date.and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp() as f64;
+    let compare = |rule: &str| format!("/api/app/settings/tracking-comparison?date={date}&rule={rule}");
+    let mut events = Chain::default();
+    // Both pauses are more than the 28 hours of context before the day.
+    events.push(start - 40.0 * 3600.0, Some("app"), Kind::Focus { class: Class::Terminal, app: None });
+    events.push(start - 39.0 * 3600.0, None, Kind::Pause { until: 253_402_300_799.0 });
+    for m in 1..=10 {
+        events.push(start + 3600.0 + 60.0 * f64::from(m), None, Kind::Present { input: Some("f".repeat(15)) });
+    }
+    assert_eq!(upload(&app, &token, events.take()).await.status, StatusCode::OK);
+    assert_eq!(json(owner.get(&compare("v11")).await, StatusCode::OK)["counted_s"].as_f64(), Some(0.0), "tracking is still off");
+    assert_eq!(json(owner.get(&compare("v10")).await, StatusCode::OK)["counted_s"].as_f64(), Some(600.0), "V10 stops holding it after 25 hours");
+    app.finish().await;
+}
+
 #[tokio::test]
 async fn dashboard_markdown_reading_preference_is_private_opt_in_and_device_scoped() {
     let app = TestApp::new().await;

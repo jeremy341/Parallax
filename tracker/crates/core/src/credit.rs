@@ -57,7 +57,7 @@ pub const HERE_CARRY_SECS: f64 = 3600.0;
 /// edits don't, the session's edits this long before or after the turn's prompt. At most TURN_MAX_SECS.
 pub const FILL_SECS: f64 = 4.0 * 3600.0;
 /// The `until` parallaxd writes when tracking is switched off (9999-12-31): a pause with no deadline.
-const TRACKING_OFF_UNTIL: f64 = 253_402_300_799.0;
+pub const TRACKING_OFF_UNTIL: f64 = 253_402_300_799.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
