@@ -10,6 +10,7 @@
 	import Header from '$lib/charts/page/Header.svelte';
 	import PageState from '$lib/charts/page/PageState.svelte';
 	import Empty from '$lib/charts/page/Empty.svelte';
+	import { Button, EmptyState } from '$lib/ui';
 	import Usual from './Usual.svelte';
 
 	$effect(() => dashboard.ensure(page.url));
@@ -67,6 +68,8 @@
 			{@const week = weekColumns(data)}
 			{@const counted = data.today.counted_s}
 			{@const split = [...m.breakdown.rows].sort((a, b) => b.seconds - a.seconds)}
+			{@const agent = data.today.agent_s}
+			{@const nothingYet = data.all_time_counted_s === 0 && counted === 0 && agent === 0}
 			<div class="stack">
 				<section class="twice" aria-labelledby="hero-h">
 					<h2 id="hero-h" class="sr-only">Today, seen twice</h2>
@@ -77,19 +80,29 @@
 						</div>
 						<div class="agent">
 							<dt><span class="key hatched" aria-hidden="true"></span>Agent runtime, not added</dt>
-							<dd>{m.timeline.agent_s === undefined ? 'Not reported' : duration(m.timeline.agent_s)}</dd>
+							<dd title={agent > 0 ? exactDuration(agent) : undefined}>{duration(agent)}</dd>
 						</div>
 					</dl>
-					<div class="box">
-						<p class="note">
-							{#if counted === 0}Nothing counted yet today.{/if}
-							{#if m.timeline.together_s !== undefined && counted > 0}{duration(m.timeline.together_s)} of your counted time was while an agent ran. It is already in the total.{/if}
-							{#if data.streak_days > 0}{data.streak_days} {data.streak_days === 1 ? 'day' : 'days'} in a row.{/if}
-						</p>
-						<Mirror columns={hourColumns(m.timeline, m.nowHour)} max={3600} label="Today by hour" unit="hour" />
-					</div>
+					{#if nothingYet}
+						<div class="box">
+							<EmptyState title="Nothing on this account yet" description="Time appears here after a tracked computer records activity and uploads it. Zero means nothing has arrived, not that you did not work.">
+								<Button size="sm" href="/computers">See your computers</Button>
+							</EmptyState>
+						</div>
+					{:else}
+						<div class="box">
+							<p class="note">
+								{#if counted === 0}Nothing counted yet today.{/if}
+								{#if m.timeline.together_s !== undefined && counted > 0}{duration(m.timeline.together_s)} of your counted time was while an agent ran. It is already in the total.{/if}
+								{#if m.timeline.agent_s === undefined}The server did not say when the agent ran, so no agent times are drawn.{/if}
+								{#if data.streak_days > 0}{data.streak_days} {data.streak_days === 1 ? 'day' : 'days'} in a row.{/if}
+							</p>
+							<Mirror columns={hourColumns(m.timeline, m.nowHour)} max={3600} label="Today by hour" unit="hour" />
+						</div>
+					{/if}
 				</section>
 
+				{#if !nothingYet}
 				<section class="section box" aria-labelledby="week-h">
 					<h2 id="week-h">The last seven days</h2>
 					<Mirror columns={week} max={Math.max(1, ...week.map((d) => Math.max(d.up, d.down)))} label="The last seven days" unit="day" height={140} />
@@ -133,7 +146,7 @@
 							<RankedBars
 								title="Counted time today by project"
 								meta={['Agent runtime by project is not mixed in.']}
-								rows={data.today_detail.projects.filter((p) => p.seconds > 0).map((p) => ({ id: p.name, label: projectName(p.name), seconds: p.seconds, colour: 'var(--accent)' }))}
+								rows={data.today_detail.projects.filter((p) => p.seconds > 0).map((p) => ({ id: p.name, label: projectName(p.name), seconds: p.seconds, colour: 'var(--accent)', href: p.name && p.linkable !== false ? `/projects/${encodeURIComponent(p.name)}` : undefined }))}
 								empty="No counted time on a project yet today."
 							/>
 						{:else}
@@ -141,6 +154,7 @@
 						{/if}
 					</section>
 				</div>
+				{/if}
 
 				<section class="open" aria-labelledby="cant-h">
 					<h2 id="cant-h">What we can't tell</h2>
@@ -178,6 +192,7 @@
 	.totals {
 		display: flex;
 		flex-wrap: wrap;
+		align-items: flex-end;
 		gap: var(--s-4) var(--s-7);
 		margin: 0;
 		padding: 0 var(--s-1);
@@ -199,7 +214,9 @@
 	}
 	.agent dd {
 		color: var(--muted);
+		font-size: var(--text-2xl);
 		font-weight: 500;
+		letter-spacing: -0.02em;
 	}
 	/* Two keys that match the two halves of the chart below. */
 	.key {
@@ -229,15 +246,11 @@
 		font-size: 15px;
 		font-weight: 600;
 	}
+	/* Two cards only while each keeps room for its bars: the sidebar takes part of the window. */
 	.grid2 {
 		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
 		gap: var(--s-4);
-	}
-	@media (max-width: 900px) {
-		.grid2 {
-			grid-template-columns: minmax(0, 1fr);
-		}
 	}
 	.cap {
 		margin: var(--s-2, 8px) 0 0;
