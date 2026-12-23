@@ -124,6 +124,8 @@
   .ui-table tbody tr:nth-child(even) { background: color-mix(in srgb, var(--ink) 2%, transparent); }
   .ui-table tbody tr:hover { background: var(--f-row); }
   .ui-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .ui-table tbody .num { white-space: nowrap; }
+  @media (max-width: 480px) { .ui-table th, .ui-table td { padding-inline: 10px; } }
   .ui-sort { display: inline-flex; min-height: var(--h-sm); align-items: center; justify-content: flex-end; gap: 4px; border-radius: var(--r-sm); font-weight: 550; color: var(--dim); text-align: right; }
   .ui-sort:hover { color: var(--ink); }
   th[aria-sort="ascending"] .ui-sort, th[aria-sort="descending"] .ui-sort { color: var(--ink); }
