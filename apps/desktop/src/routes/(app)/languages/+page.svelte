@@ -5,7 +5,7 @@
 	import { totalsBy, type Total } from '$lib/data/analytics';
 	import { duration, kindInfo, projectName, systemName, unreported } from '$lib/data/format';
 	import type { RankedRow } from '$lib/charts';
-	import { InfoButton, PageHeader } from '$lib/ui';
+	import { PageHeader } from '$lib/ui';
 	import PageState from '$lib/charts/page/PageState.svelte';
 	import Filters from '$lib/pages/projects/Filters.svelte';
 	import ShortRanked from '$lib/pages/ShortRanked.svelte';
@@ -28,11 +28,7 @@
 <svelte:head><title>Languages &amp; Tools · Parallax</title></svelte:head>
 
 <div class="page">
-	<PageHeader title="Languages & Tools" sample={dashboard.isSample}>
-		{#snippet actions()}
-			<InfoButton label="About Languages & Tools" text={['Shares of your counted time. Agent runtime is not split by language or editor.']} />
-		{/snippet}
-	</PageHeader>
+	<PageHeader title="Languages & Tools" help={['Shares of your counted time. Agent runtime is not split by language or editor.']} sample={dashboard.isSample} />
 
 	<PageState state={dashboard.state} onretry={() => dashboard.retry()} what="languages and tools">
 		{#snippet children(data)}

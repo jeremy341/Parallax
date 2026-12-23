@@ -1,10 +1,13 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import Icon from './Icon.svelte';
+  import InfoButton from './InfoButton.svelte';
 
   type Props = {
     title: string;
     description?: string;
+    /** Explanation behind an info button next to the title. */
+    help?: string[];
     /** Marks the whole page as sample data (mock source). Honest labelling, see CONTRACT. */
     sample?: boolean;
     /** Small muted word after the title, e.g. "TBA". */
@@ -15,13 +18,14 @@
     actions?: Snippet;
   };
 
-  let { title, description, sample = false, badge, meta, actions }: Props = $props();
+  let { title, description, help, sample = false, badge, meta, actions }: Props = $props();
 </script>
 
 <header class="ph">
   <div class="main">
     <div class="line">
       <h1>{title}</h1>
+      {#if help}<span class="help"><InfoButton label={`About ${title}`} text={help} /></span>{/if}
       {#if badge}<span class="badge">{badge}</span>{/if}
     </div>
     {#if description}<p class="desc">{description}</p>{/if}
@@ -59,6 +63,9 @@
     font-weight: 500;
     letter-spacing: -0.04em;
     line-height: 1.1;
+  }
+  .help {
+    align-self: center;
   }
   .badge {
     font-size: var(--text-sm);

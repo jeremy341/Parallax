@@ -22,11 +22,7 @@
 <svelte:head><title>Computers · Parallax</title></svelte:head>
 
 <div class="page">
-  <PageHeader title="Computers" {sample}>
-    {#snippet actions()}
-      <InfoButton label="About Computers" text={['The computers linked to your account that send time to Parallax, and this one.']} />
-    {/snippet}
-  </PageHeader>
+  <PageHeader title="Computers" help={['The computers linked to your account that send time to Parallax, and this one.']} {sample} />
 
   <section class="sec box" aria-labelledby="this-h">
     <div class="head">

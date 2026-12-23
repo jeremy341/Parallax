@@ -5,7 +5,7 @@
 	import { countedByDate, rhythm, weekdayHours } from '$lib/data/analytics';
 	import { duration } from '$lib/data/format';
 	import { Calendar, Heatmap } from '$lib/charts';
-	import { InfoButton, PageHeader } from '$lib/ui';
+	import { PageHeader } from '$lib/ui';
 	import PageState from '$lib/charts/page/PageState.svelte';
 	import Filters from '$lib/pages/projects/Filters.svelte';
 	import Summary, { type Stat } from '$lib/pages/Summary.svelte';
@@ -35,11 +35,7 @@
 <svelte:head><title>Habits · Parallax</title></svelte:head>
 
 <div class="page">
-	<PageHeader title="Habits" sample={dashboard.isSample}>
-		{#snippet actions()}
-			<InfoButton label="About Habits" text={['When you work: counted time by hour of the day and day of the week.', 'A streak is days in a row with counted time.']} />
-		{/snippet}
-	</PageHeader>
+	<PageHeader title="Habits" help={['When you work: counted time by hour of the day and day of the week.', 'A streak is days in a row with counted time.']} sample={dashboard.isSample} />
 
 	<PageState state={dashboard.state} onretry={() => dashboard.retry()} what="habits">
 		{#snippet children(data)}
