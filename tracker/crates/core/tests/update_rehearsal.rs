@@ -1,4 +1,4 @@
-#![cfg(windows)]
+#![cfg(all(windows, feature = "client"))]
 
 use std::env;
 use std::path::{Path, PathBuf};
