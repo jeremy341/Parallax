@@ -76,7 +76,9 @@ The helper looks only at the current `main` SHA and its successful
 the binary and bundled site together. It leaves OAuth, downloads, and the
 unrelated port 8787 untouched. On a failed local health check it restores the
 previous launcher and stops retrying that same artifact. A new workflow run
-produces a new artifact. After a successful promotion with a managed rollback,
+produces a new artifact, which replaces the failed bundle of that commit once it
+has passed the same checks, unless something is still running from or mounted in
+that bundle. After a successful promotion with a managed rollback,
 the helper keeps the live bundle and the previous launcher’s bundle, and prunes
 only older managed commit bundles under `/srv/parallax/deploy`. It leaves
 published downloads, manual fallback files, mounted or running releases, and
