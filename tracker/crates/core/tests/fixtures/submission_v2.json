@@ -1,0 +1,125 @@
+{
+  "contract_version": 2,
+  "packet_id": "packet-synthetic",
+  "revision": 1,
+  "previous_digest": null,
+  "project_ref": "project-synthetic",
+  "accounting_rule": "credit_v10",
+  "selection": [
+    {
+      "start_ms": 1800000000000,
+      "end_ms": 1800003600000
+    }
+  ],
+  "supported_human": [
+    {
+      "start_ms": 1800000000000,
+      "end_ms": 1800001500000
+    },
+    {
+      "start_ms": 1800001800000,
+      "end_ms": 1800003300000
+    }
+  ],
+  "project_time": [
+    {
+      "start_ms": 1800000000000,
+      "end_ms": 1800003600000
+    }
+  ],
+  "permissions": [
+    {
+      "revision": 1,
+      "effective_from_ms": 1799996400000,
+      "mode": "submission",
+      "optional": {
+        "browser_context": false,
+        "inspect_agent_content_locally": false,
+        "retain_selected_excerpts": false,
+        "cloud_analysis": false,
+        "reviewer_share": false
+      }
+    }
+  ],
+  "capture_consents": [
+    {
+      "receipt_id": "capture-1",
+      "purpose": "local_capture",
+      "permission_revision": 1,
+      "notice_version": "draft-1",
+      "recipient": null,
+      "granted_at_ms": 1799998200000,
+      "revoked_at_ms": null
+    }
+  ],
+  "media": [
+    {
+      "fragment_id": "fragment-a",
+      "capture_session_id": "session-1",
+      "device_id": "device-1",
+      "boot_id": "boot-1",
+      "surface_id": "editor",
+      "clock_map_revision": 1,
+      "frame_interval_ms": 10000,
+      "range": {
+        "start_ms": 1800000000000,
+        "end_ms": 1800002400000
+      },
+      "derivative_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "fragment_id": "fragment-b",
+      "capture_session_id": "session-1",
+      "device_id": "device-1",
+      "boot_id": "boot-1",
+      "surface_id": "browser",
+      "clock_map_revision": 1,
+      "frame_interval_ms": 10000,
+      "range": {
+        "start_ms": 1800002100000,
+        "end_ms": 1800002700000
+      },
+      "derivative_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "fragment_id": "fragment-c",
+      "capture_session_id": "session-1",
+      "device_id": "device-1",
+      "boot_id": "boot-1",
+      "surface_id": "editor",
+      "clock_map_revision": 1,
+      "frame_interval_ms": 10000,
+      "range": {
+        "start_ms": 1800003000000,
+        "end_ms": 1800003600000
+      },
+      "derivative_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    }
+  ],
+  "edits": {
+    "cuts": [
+      {
+        "start_ms": 1800000600000,
+        "end_ms": 1800001080000
+      },
+      {
+        "start_ms": 1800000900000,
+        "end_ms": 1800001200000
+      },
+      {
+        "start_ms": 1800001380000,
+        "end_ms": 1800001920000
+      },
+      {
+        "start_ms": 1800002760000,
+        "end_ms": 1800002880000
+      },
+      {
+        "start_ms": 1800003300000,
+        "end_ms": 1800003480000
+      }
+    ],
+    "masks": []
+  },
+  "optional_items": []
+}
