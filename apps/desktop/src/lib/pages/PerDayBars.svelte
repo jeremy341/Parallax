@@ -9,6 +9,7 @@
   const first = $derived(days[0]?.date);
   const last = $derived(days[days.length - 1]?.date);
   const count = (n: number) => n.toLocaleString('en-US');
+  const prompts = (n: number) => `${count(n)} ${n === 1 ? 'prompt' : 'prompts'}`;
 </script>
 
 <figure>
@@ -18,9 +19,9 @@
       <span class="num">{count(max)}</span>
       <span class="num">0</span>
     </div>
-    <div class="bars" role="img" aria-label="{caption}. Most in one day: {count(max)}. A table with every day follows.">
+    <div class="bars" role="img" aria-label="{caption}. Most in one day: {count(Math.max(0, ...days.map((d) => d.prompts)))}. A table with every day follows.">
       {#each days as d (d.date)}
-        <span class="slot" title="{shortDate(d.date)}: {count(d.prompts)} prompts">
+        <span class="slot" title="{shortDate(d.date)}: {prompts(d.prompts)}">
           <i class="bar" class:zero={d.prompts === 0} style:height="{(d.prompts / max) * 100}%"></i>
         </span>
       {/each}
@@ -30,15 +31,18 @@
     <span>{first ? shortDate(first) : ''}</span>
     <span>{last ? shortDate(last) : ''}</span>
   </div>
-  <table class="sr-only">
-    <caption>{caption}</caption>
-    <thead><tr><th scope="col">Date</th><th scope="col">Prompts</th></tr></thead>
-    <tbody>
-      {#each days as d (d.date)}
-        <tr><th scope="row">{d.date}</th><td>{count(d.prompts)}</td></tr>
-      {/each}
-    </tbody>
-  </table>
+  <details>
+    <summary>Show as a table</summary>
+    <table>
+      <caption class="sr-only">{caption}</caption>
+      <thead><tr><th scope="col">Date</th><th scope="col">Prompts</th></tr></thead>
+      <tbody>
+        {#each [...days].reverse() as d (d.date)}
+          <tr><th scope="row">{shortDate(d.date)}</th><td>{count(d.prompts)}</td></tr>
+        {/each}
+      </tbody>
+    </table>
+  </details>
 </figure>
 
 <style>
@@ -99,6 +103,26 @@
     padding-left: calc(2.2ch + var(--s-2));
     font-size: 12px;
     color: var(--muted);
+  }
+  details {
+    font-size: var(--text-sm);
+    color: var(--muted);
+  }
+  summary {
+    cursor: pointer;
+    width: fit-content;
+  }
+  table {
+    margin-top: var(--s-2);
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+  }
+  th,
+  td {
+    padding: 4px var(--s-5) 4px 0;
+    text-align: left;
+    font-weight: 400;
+    border-bottom: 1px solid var(--line);
   }
   @media (forced-colors: active) {
     .bar {

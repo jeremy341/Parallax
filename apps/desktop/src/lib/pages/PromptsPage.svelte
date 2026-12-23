@@ -13,7 +13,7 @@
   ];
 
   const sample = extraSource.kind === 'sample';
-  let range = $state<Range>('14');
+  let range = $state<Range>('30'); // the website's default range
   const read = () => extraSource.prompts({ days: Number(range), project: null });
   const loader = new Loader<Prompts>(read);
 
@@ -58,17 +58,20 @@
       {@const data = loader.state.data}
       {@const tools = data.per_tool.filter((t) => t.prompts > 0)}
       <div class="stats">
-        <Stat
-          label="Prompts"
-          value={data.total_prompts === null ? '' : count(data.total_prompts)}
-          missing={!data.reported}
-          note={data.reported ? rangeLabel(data) : 'No prompt data for this range.'}
-        />
+        <div class="lead">
+          <Stat
+            label="Prompts"
+            size="xl"
+            value={data.total_prompts === null ? '' : count(data.total_prompts)}
+            missing={!data.reported || data.total_prompts === null}
+            note={data.reported ? rangeLabel(data) : 'No prompt data for this range.'}
+          />
+        </div>
         <Stat
           label="Average length"
           value={data.avg_words === null ? '' : `${(Math.round(data.avg_words * 10) / 10).toLocaleString('en-US')} words`}
           missing={!data.reported || data.avg_words === null}
-          note={!data.reported ? 'No prompt data for this range.' : data.avg_words === null ? 'No word counts were reported.' : 'Words per prompt.'}
+          note={!data.reported ? 'No prompt data for this range.' : data.total_prompts === 0 ? 'No prompts, so there is no average.' : data.avg_words === null ? 'No word counts were reported.' : 'Words per prompt.'}
         />
         <Stat
           label="Tools that sent prompts"
@@ -110,26 +113,10 @@
           </table>
         </section>
 
-        <div class="gap-lg"></div>
-
-        <section class="tbl box" aria-labelledby="day-h">
-          <h2 id="day-h">Prompts per day</h2>
-          <p class="sub">The same days as the chart, newest first.</p>
-          <table>
-            <thead>
-              <tr><th scope="col">Date</th><th scope="col" class="r">Prompts</th></tr>
-            </thead>
-            <tbody>
-              {#each [...data.per_day].reverse() as d (d.date)}
-                <tr><th scope="row">{shortDate(d.date)}</th><td class="r num">{count(d.prompts)}</td></tr>
-              {/each}
-            </tbody>
-          </table>
-        </section>
       {/if}
 
       <p class="foot">
-        This page counts prompts only. It does not show or change counted time.
+        Only prompts that a connected tool reported are counted, so prompts from other tools or computers cannot be told. Counted time is not shown or changed here.
       </p>
     {/if}
   </div>
@@ -141,9 +128,12 @@
   }
   .stats {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--s-6);
+    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+    gap: var(--s-5) var(--s-6);
     padding: var(--s-2) var(--s-1);
+  }
+  .lead {
+    grid-column: 1 / -1;
   }
   .gap {
     height: var(--s-3);
@@ -197,10 +187,5 @@
     font-size: 13px;
     color: var(--muted);
     max-width: 78ch;
-  }
-  @media (max-width: 640px) {
-    .stats {
-      grid-template-columns: minmax(0, 1fr);
-    }
   }
 </style>
