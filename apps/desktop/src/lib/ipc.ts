@@ -5,7 +5,8 @@
  * `window.__TAURI_INTERNALS__` is missing and a MOCK DAEMON answers instead. The mock is deliberately loud:
  * `isMock` is true, the shell shows a "Mock daemon" badge, and nothing here talks to a real tracker.
  *
- * Pick a mock state with `?mock=ok|down|missing|paused|off|signedout|local|rejected|update|required|error|uploaderr`.
+ * Pick a mock state with
+ * `?mock=ok|down|missing|refused|paused|off|signedout|pairing|local|rejected|update|required|error|uploaderr`.
  * It is remembered in sessionStorage so client-side navigation keeps it.
  */
 import { invoke } from '@tauri-apps/api/core';
@@ -36,6 +37,8 @@ export type DaemonStatus = {
   update_latest_version: string | null;
   /** The daemon's own value, passed through untouched: "idle" | { waiting: { code } } | { failed: { reason } } */
   signin: unknown;
+  /** Something should have answered but could not be read. The tracker may well be running. */
+  problem?: string | null;
 };
 
 export type AppInfo = {
@@ -59,9 +62,11 @@ export const MOCK_STATES = [
   'ok',
   'down',
   'missing',
+  'refused',
   'paused',
   'off',
   'signedout',
+  'pairing',
   'local',
   'rejected',
   'update',
@@ -118,12 +123,19 @@ function mockFor(name: MockName): DaemonStatus {
       return { ...s, reachable: false, version: null, focus: null, today_secs: 0, last_upload: null };
     case 'missing':
       return { ...s, reachable: false, installed: false, version: null, focus: null, today_secs: 0, last_upload: null };
+    case 'refused':
+      return {
+        ...mockFor('down'),
+        problem: "The tracker refused this app's local secret. Another account on this computer may be running it."
+      };
     case 'paused':
       return { ...s, paused_until: nowSecs() + 27 * 60 };
     case 'off':
       return { ...s, tracking_off: true };
     case 'signedout':
       return { ...s, username: null, server: null, last_upload: null, signin: 'idle' };
+    case 'pairing':
+      return { ...s, username: null, server: null, last_upload: null, signin: { waiting: { code: 'SAMPLE-CODE' } } };
     case 'local':
       return { ...s, local_only: true, username: null, server: null, last_upload: null };
     case 'rejected':
@@ -138,7 +150,7 @@ function mockFor(name: MockName): DaemonStatus {
         update_latest_version: '0.1.24'
       };
     case 'error':
-      return { ...s, tracking_error: true };
+      return { ...s, tracking_off: true, tracking_error: true };
     case 'uploaderr':
       return { ...s, upload_error: 'The server did not answer (timeout after 30 s).', last_upload: nowSecs() - 41 * 60 };
     default:
@@ -187,7 +199,7 @@ function pauseUntil(d: PauseDuration): number {
   if (d === 'hour') return now.getTime() / 1000 + 60 * 60;
   const t = new Date(now);
   t.setDate(t.getDate() + 1);
-  t.setHours(6, 0, 0, 0); // sample rule for the mock only; the real boundary is the daemon's
+  t.setHours(0, 0, 0, 0); // the tracker ends this pause at the next local midnight
   return t.getTime() / 1000;
 }
 
@@ -216,6 +228,7 @@ export async function daemonPause(duration: PauseDuration): Promise<DaemonStatus
   if (isMock) {
     mockInit();
     if (!mockStatus.reachable) throw new Error('The tracker is not running.');
+    if (mockStatus.tracking_off) throw new Error('Turn tracking on before pausing or resuming.');
     mockStatus = { ...mockStatus, paused_until: pauseUntil(duration) };
     mockEmit();
     return { ...mockStatus };
@@ -245,15 +258,15 @@ export async function daemonSetTracking(on: boolean): Promise<DaemonStatus> {
   return call<DaemonStatus>('daemon_set_tracking', { on });
 }
 
-export async function daemonStart(): Promise<void> {
+export async function daemonStart(): Promise<DaemonStatus> {
   if (isMock) {
     mockInit();
     if (!mockStatus.installed) throw new Error('The tracker is not installed on this computer.');
-    mockStatus = { ...mockFor('ok'), ...{ reachable: true } };
+    mockStatus = mockFor('ok');
     mockEmit();
-    return;
+    return { ...mockStatus };
   }
-  return call<void>('daemon_start');
+  return call<DaemonStatus>('daemon_start');
 }
 
 export async function appInfo(): Promise<AppInfo> {
@@ -326,6 +339,12 @@ export async function onDaemonStatus(cb: (s: DaemonStatus) => void): Promise<Unl
     };
   }
   return listen<DaemonStatus>('daemon://status', (e) => cb(e.payload));
+}
+
+/** `app://action-error`: a tray menu command failed, and the menu has no place to say so. */
+export async function onActionError(cb: (title: string, message: string) => void): Promise<UnlistenFn> {
+  if (isMock) return () => {};
+  return listen<{ title: string; message: string }>('app://action-error', (e) => cb(e.payload.title, e.payload.message));
 }
 
 /** `app://navigate`: the tray menu or a second launch asks the main window to show a page, e.g. "settings". */

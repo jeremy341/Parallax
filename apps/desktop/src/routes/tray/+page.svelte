@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { Button, Dialog, Icon, Toggle, formatAgo, splitDuration, toast } from '$lib/ui';
   import { daemon } from '$lib/stores/daemon.svelte';
-  import { hideTrayWindow, openMainWindow, quitApp } from '$lib/ipc';
+  import { hideTrayWindow, onActionError, openMainWindow, quitApp } from '$lib/ipc';
   import StatusDot from '$lib/shell/StatusDot.svelte';
 
   const s = $derived(daemon.status);
@@ -10,7 +11,13 @@
 
   // The first issue the user can act on gets its button right under the status sentence.
   const primary = $derived(daemon.issues.find((i) => i.action && i.tone === 'danger') ?? daemon.issues.find((i) => i.action));
-  const notices = $derived(daemon.issues.filter((i) => i.id === 'upload-error' || i.id === 'update'));
+  const notices = $derived(daemon.issues.filter((i) => ['tracking-error', 'upload-error', 'update'].includes(i.id)));
+
+  // A command from the native tray menu that failed: Rust opens this window and says why.
+  onMount(() => {
+    const stop = onActionError((title, message) => toast.error(title, message));
+    return () => void stop.then((un) => un());
+  });
 
   // Required update: only the numbers the daemon reports, so the user can see how far behind this copy is.
   const requiredFacts = $derived.by(() => {
@@ -109,12 +116,12 @@
     <section class="controls" aria-label="Tracking controls">
       {#if primary?.action}
         {@const a = primary.action}
-        <Button variant="primary" block loading={daemon.busy} onclick={() => daemon.act(a, () => open('settings'))}
-          >{a.kind === 'sign-in' ? 'Open settings' : a.label}</Button
+        <Button variant="primary" block loading={daemon.busy} onclick={() => daemon.act(a, () => open('settings?tab=account'))}
+          >{a.label}</Button
         >
       {/if}
       {#if !reachable}
-        <p class="quiet">Pause and tracking controls come back once the tracker is running.</p>
+        <p class="quiet">Pause and tracking controls come back once the app can reach the tracker.</p>
       {:else}
         {#if paused}
           <Button variant="primary" block icon="play" loading={daemon.busy} onclick={() => daemon.resume()}>Resume tracking</Button>
@@ -138,7 +145,7 @@
       {/each}
       <li class="when">
         {#if !reachable}
-          <span>No data while the tracker is off</span>
+          <span>Upload status not available</span>
         {:else if s?.last_upload}
           <span>Last upload {formatAgo(s.last_upload)}</span>
         {:else if s?.local_only}
