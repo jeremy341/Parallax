@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { Area, AreaChart } from "@/components/charts/area-chart";
-import { Grid } from "@/components/charts/grid";
 import { ChartTooltip } from "@/components/charts/tooltip";
 import { Tip } from "../components/graphs/Tip";
 import { addTogether, countedKindRows, dailyTotalsInRange, fromIso, perDay, total, totalsBy, weekStart } from "./analytics";
 import type { ViewProps } from "./AnalyticsFrame";
 import { COLOURS, duration, shortDate } from "./format";
 import { BarList } from "./parts";
+import { minuteTicks, minutesText, ValueTicks } from "./stack";
 import { TimeByDay } from "./StackedDays";
 import { WeeksByProject } from "./WeeksByProject";
 import type { DayTotal, Entry } from "./types";
@@ -170,8 +170,8 @@ function RunningChart({ data }: { data: { label: string; counted: number; agent:
         role="img"
         aria-label={`Running total from ${first} to ${last}. By the end: counted ${duration((end?.counted ?? 0) * 60)}, agent running ${duration((end?.agent ?? 0) * 60)}.`}
       >
-        <AreaChart data={data} aspectRatio="auto" className="h-full" margin={{ top: 8, right: 0, bottom: 8, left: 0 }}>
-          <Grid horizontal numTicksRows={4} />
+        <AreaChart data={data} aspectRatio="auto" className="h-full" margin={{ top: 8, right: 0, bottom: 8, left: 44 }}>
+          <ValueTicks format={minutesText} values={minuteTicks(Math.max(end?.counted ?? 0, end?.agent ?? 0))} />
           {/* fillOpacity 0 draws lines only, so there is no gradient fill. */}
           <Area dataKey="counted" fill={COLOURS.counted} stroke={COLOURS.counted} fillOpacity={0} strokeWidth={2} />
           <Area dataKey="agent" fill={COLOURS.agent} stroke={COLOURS.agent} fillOpacity={0} strokeWidth={2} />
@@ -190,7 +190,7 @@ function RunningChart({ data }: { data: { label: string; counted: number; agent:
           />
         </AreaChart>
       </div>
-      <div className="flex justify-between text-[12px] text-subtle">
+      <div className="flex justify-between pl-11 text-[12px] text-subtle">
         <span>{first}</span>
         <span>{last}</span>
       </div>

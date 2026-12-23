@@ -2,13 +2,13 @@
 import { Bar } from "@/components/charts/bar";
 import { BarChart } from "@/components/charts/bar-chart";
 import { BarXAxis } from "@/components/charts/bar-x-axis";
-import { Grid } from "@/components/charts/grid";
 import { ChartTooltip } from "@/components/charts/tooltip";
 import { Tip } from "../components/graphs/Tip";
 import { ActivityCalendar } from "./ActivityCalendar";
 import { dailyTotalsInRange, fromIso } from "./analytics";
 import type { ViewProps } from "./AnalyticsFrame";
 import { COLOURS, duration, shortDate } from "./format";
+import { minuteTicks, minutesText, ValueTicks } from "./stack";
 import { EmptyState } from "./ui/EmptyState";
 import { StatTile } from "./ui/StatTile";
 import { WeekHourGrid } from "./WeekHourGrid";
@@ -115,8 +115,8 @@ export default function HabitsView({ data, entries, dates, lastYear }: ViewProps
             role="img"
             aria-label={`Average counted time by weekday. Busiest: ${DAY_LONG[busiestWeekday]}, ${duration(weekAvg[busiestWeekday])} on average.`}
           >
-            <BarChart data={weekdayData} xDataKey="day" aspectRatio="auto" className="h-full" barGap={0.25} margin={{ top: 8, right: 0, bottom: 28, left: 0 }}>
-              <Grid horizontal numTicksRows={4} />
+            <BarChart data={weekdayData} xDataKey="day" aspectRatio="auto" className="h-full" barGap={0.25} margin={{ top: 8, right: 0, bottom: 28, left: 44 }}>
+              <ValueTicks format={minutesText} values={minuteTicks(Math.max(...weekdayData.map((d) => d.minutes)))} />
               <Bar dataKey="minutes" fill={COLOURS.counted} lineCap={4} />
               <BarXAxis maxLabels={7} />
               <ChartTooltip
@@ -139,8 +139,8 @@ export default function HabitsView({ data, entries, dates, lastYear }: ViewProps
             role="img"
             aria-label={`Counted time by hour of day. Busiest: ${pad(busiestHour)}:00, ${duration(hourSeconds[busiestHour])} in total.`}
           >
-            <BarChart data={hourData} xDataKey="hour" aspectRatio="auto" className="h-full" barGap={0.25} margin={{ top: 8, right: 0, bottom: 28, left: 0 }}>
-              <Grid horizontal numTicksRows={4} />
+            <BarChart data={hourData} xDataKey="hour" aspectRatio="auto" className="h-full" barGap={0.25} margin={{ top: 8, right: 0, bottom: 28, left: 44 }}>
+              <ValueTicks format={minutesText} values={minuteTicks(Math.max(...hourData.map((d) => d.minutes)))} />
               <Bar dataKey="minutes" fill={COLOURS.counted} lineCap={2} />
               <BarXAxis maxLabels={6} />
               <ChartTooltip
@@ -224,8 +224,8 @@ function RecentHabits({ data, dates }: Pick<ViewProps, "data" | "dates">) {
               role="img"
               aria-label={`Average counted time by weekday. ${busiestWeekday === undefined ? "No counted time in these days." : `Busiest: ${DAY_LONG[busiestWeekday]}, ${duration(weekdayAverage[busiestWeekday])} on average.`}`}
             >
-              <BarChart data={weekdayData} xDataKey="day" aspectRatio="auto" className="h-full" barGap={0.25} margin={{ top: 8, right: 0, bottom: 28, left: 0 }}>
-                <Grid horizontal numTicksRows={4} />
+              <BarChart data={weekdayData} xDataKey="day" aspectRatio="auto" className="h-full" barGap={0.25} margin={{ top: 8, right: 0, bottom: 28, left: 44 }}>
+                <ValueTicks format={minutesText} values={minuteTicks(Math.max(...weekdayData.map((d) => d.minutes)))} />
                 <Bar dataKey="minutes" fill={COLOURS.counted} lineCap={4} />
                 <BarXAxis maxLabels={7} />
                 <ChartTooltip
