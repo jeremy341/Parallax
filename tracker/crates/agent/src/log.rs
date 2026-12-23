@@ -57,6 +57,11 @@ impl Log {
         &self.dir
     }
 
+    /// Puts what was appended on disk.
+    pub fn sync(&self) -> std::io::Result<()> {
+        self.open.as_ref().map_or(Ok(()), |(_, file)| file.sync_data())
+    }
+
     pub fn forget_focus(&mut self) {
         self.last_focus = None;
     }
@@ -71,6 +76,8 @@ impl Log {
             let path = self.dir.join(format!("events-{day}.jsonl"));
             let file = OpenOptions::new().create(true).append(true).open(&path)?;
             let rolled = self.open.is_some();
+            // `sync` only reaches the open file, so the day being left is put on disk now.
+            self.sync()?;
             self.open = Some((day.clone(), file));
             self.newest = Some(day);
             if rolled {

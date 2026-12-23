@@ -25,6 +25,7 @@ const PAUSE_LOG_DAYS: usize = 14;
 
 pub struct Recorder {
     log: Log,
+    write_failed: bool,
     opened_at: f64,
     status: Shared,
     tracking: Arc<Tracking>,
@@ -196,6 +197,7 @@ impl Recorder {
         Ok(Recorder {
             tracking,
             log,
+            write_failed: false,
             opened_at: now(),
             status,
             hooks,
@@ -221,7 +223,10 @@ impl Recorder {
                 diag!("parallaxd: {}", describe(&written));
                 self.today.push(written);
             }
-            Err(err) => diag!("parallaxd: write failed: {err}"),
+            Err(err) => {
+                self.write_failed = true;
+                diag!("parallaxd: write failed: {err}");
+            }
         }
     }
 
@@ -344,6 +349,18 @@ impl Recorder {
                 if self.hooks {
                     self.write(e)
                 }
+            }
+            Msg::Logs(events, done) => {
+                let mut taken = 0;
+                for e in events {
+                    self.write_failed = false;
+                    self.handle(Msg::Event(e));
+                    if self.write_failed {
+                        break;
+                    }
+                    taken += 1;
+                }
+                let _ = done.send((taken, self.log.sync().is_ok()));
             }
             Msg::PresenceReady => {
                 diag!("parallaxd: presence detection active");

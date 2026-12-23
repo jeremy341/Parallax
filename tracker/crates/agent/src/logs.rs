@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{self, Sender};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -193,6 +193,19 @@ fn event_of(
     Some(e)
 }
 
+/// Hands the events read to the recorder. True once the cursor can move past them.
+fn hand_over(pending: &mut Vec<Event>, tx: &Sender<Msg>) -> bool {
+    let (done, answer) = mpsc::sync_channel(1);
+    if tx.send(Msg::Logs(pending.clone(), done)).is_err() {
+        return false;
+    }
+    let Ok((taken, on_disk)) = answer.recv() else {
+        return false;
+    };
+    pending.drain(..taken.min(pending.len()));
+    pending.is_empty() && on_disk
+}
+
 /// The config folder a Claude Code turn's hooks run with, when it isn't the one parallaxd's own wakatime-cli would read.
 fn claude_dir(harness: &str, kind: &Kind) -> Option<PathBuf> {
     (harness == "claude-code")
@@ -227,43 +240,53 @@ pub fn spawn(
         let mut saved_at = Instant::now() - SAVE_EVERY;
         let mut warned_save = false;
         let mut sessions_saved = Instant::now();
+        // Read but not yet written: until it is, nothing more is read and the cursors stay where they were saved.
+        let mut pending = Vec::new();
+        let mut handed_over = true;
+        let mut reported = false;
+        let mut text = String::new();
         loop {
             if !tracking.active() {
                 thread::sleep(EVERY);
                 continue;
             }
-            let mut state = Map::new();
-            let mut reported = false;
-            for s in &mut srcs {
-                let found = s.poll();
-                reported |= !found.is_empty();
-                // Read after the poll: anything it found was written before this, so a folder
-                // excluded in the meantime is already on the list.
-                let ex = excluded.current();
-                for f in found.into_iter().filter(|f| tracking.allows(f.ts)) {
-                    if let (Some(session), Some(cwd)) = (f.kind.session(), f.cwd.as_deref()) {
-                        sessions.note(session, cwd);
+            if pending.is_empty() {
+                let mut state = Map::new();
+                for s in &mut srcs {
+                    let found = s.poll();
+                    if !found.is_empty() {
+                        (reported, handed_over) = (true, false);
                     }
-                    let harness = s.harness_of(&f);
-                    let turn_ended = matches!(f.kind, Kind::ReplyDone { .. })
-                        .then(|| claude_dir(harness, &f.kind));
-                    if let Some(e) = event_of(f, harness, &ex, &mut projects, &watch) {
-                        let _ = tx.send(Msg::Event(e));
+                    // Read after the poll: anything it found was written before this, so a folder
+                    // excluded in the meantime is already on the list.
+                    let ex = excluded.current();
+                    for f in found.into_iter().filter(|f| tracking.allows(f.ts)) {
+                        if let (Some(session), Some(cwd)) = (f.kind.session(), f.cwd.as_deref()) {
+                            sessions.note(session, cwd);
+                        }
+                        let harness = s.harness_of(&f);
+                        let turn_ended = matches!(f.kind, Kind::ReplyDone { .. })
+                            .then(|| claude_dir(harness, &f.kind));
+                        pending.extend(event_of(f, harness, &ex, &mut projects, &watch));
+                        if let Some(claude) = turn_ended {
+                            shadow.nudge(claude);
+                        }
                     }
-                    if let Some(claude) = turn_ended {
-                        shadow.nudge(claude);
-                    }
+                    state.insert(s.name().to_string(), s.state());
                 }
-                state.insert(s.name().to_string(), s.state());
+                text = Value::Object(state).to_string();
             }
-            let text = Value::Object(state).to_string();
+            if !handed_over {
+                handed_over = hand_over(&mut pending, &tx);
+            }
             // What was just reported is saved as read right away, or a restart within the minute would report it again.
-            if text != saved_text && (reported || saved_at.elapsed() >= SAVE_EVERY) {
+            if handed_over && text != saved_text && (reported || saved_at.elapsed() >= SAVE_EVERY) {
                 match save(&state_path, &text) {
                     Ok(()) => {
-                        saved_text = text;
+                        saved_text = text.clone();
                         saved_at = Instant::now();
                         warned_save = false;
+                        reported = false;
                     }
                     Err(e) if !warned_save => {
                         crate::diag::diag!("parallaxd: could not save agent log cursors: {e}");
@@ -284,6 +307,37 @@ pub fn spawn(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_cursor_stays_until_the_recorder_has_written_the_events() {
+        use parallax_core::event::{load_events, Class};
+
+        let dir = std::env::temp_dir().join(format!("parallax-logs-handover-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let tracking = Arc::new(Tracking::open(dir.clone()));
+        let recorder = crate::recorder::Recorder::open(&dir, crate::status::shared(), false, tracking).unwrap();
+        // A folder where today's log belongs: every write fails, as it does on a full disk.
+        let log = dir.join(format!("events-{}.jsonl", chrono::Local::now().format("%Y-%m-%d")));
+        fs::create_dir(&log).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let running = thread::spawn(move || recorder.run(crate::platform::Backends::NONE, rx));
+        let event = |ts| Event::new(ts, Some("o/r".into()), Kind::Focus { class: Class::Editor, app: None });
+        let mut pending = vec![event(crate::now())];
+
+        assert!(!hand_over(&mut pending, &tx), "the cursor must not move past an event that was not written");
+        assert_eq!(pending.len(), 1);
+        fs::remove_dir(&log).unwrap();
+        assert!(hand_over(&mut pending, &tx));
+        assert!(pending.is_empty());
+        let written = load_events(&log).unwrap();
+        assert_eq!(written.iter().filter(|e| matches!(e.kind, Kind::Focus { .. })).count(), 1);
+
+        drop(tx);
+        running.join().unwrap().unwrap();
+        let (gone, _) = std::sync::mpsc::channel();
+        assert!(!hand_over(&mut vec![event(crate::now())], &gone), "nor when the recorder has stopped");
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_failed_cursor_save_can_be_retried() {
