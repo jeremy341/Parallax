@@ -123,6 +123,63 @@ export function perDay(entries: Entry[], dates: string[]): DayTotal[] {
 export const sumTotals = (list: { counted_s: number; agent_s: number }[]) =>
 	list.reduce((sum, e) => ({ counted_s: sum.counted_s + e.counted_s, agent_s: sum.agent_s + e.agent_s }), { counted_s: 0, agent_s: 0 });
 
+/** Counted seconds per date. */
+export function countedByDate(entries: Entry[]): Map<string, number> {
+	const out = new Map<string, number>();
+	for (const e of entries) out.set(e.date, (out.get(e.date) ?? 0) + e.counted_s);
+	return out;
+}
+
+/** One row per Monday-start week. `days` is how many of the given days it holds; `date` is the first of them. */
+export function byWeek(days: DayTotal[]): (DayTotal & { days: number })[] {
+	const out: (DayTotal & { days: number })[] = [];
+	let monday = '';
+	for (const d of days) {
+		if (weekStart(d.date) !== monday) {
+			monday = weekStart(d.date);
+			out.push({ date: d.date, counted_s: 0, agent_s: 0, days: 0 });
+		}
+		const week = out[out.length - 1];
+		week.counted_s += d.counted_s;
+		week.agent_s += d.agent_s;
+		week.days++;
+	}
+	return out;
+}
+
+/**
+ * How the days of a range went, as the website's Habits page reads them. A weekday's average is its counted total
+ * divided by how often that weekday occurs in `dates`, so a range with five Mondays does not favour Monday.
+ */
+export function rhythm(dates: string[], seconds: Map<string, number>) {
+	const totals = Array.from({ length: 7 }, () => 0);
+	const occurs = Array.from({ length: 7 }, () => 0);
+	let total = 0;
+	let worked = 0;
+	let run = 0;
+	let longest = 0;
+	for (const date of dates) {
+		const s = seconds.get(date) ?? 0;
+		totals[weekdayIndex(date)] += s;
+		occurs[weekdayIndex(date)]++;
+		total += s;
+		if (s > 0) worked++;
+		run = s > 0 ? run + 1 : 0;
+		longest = Math.max(longest, run);
+	}
+	const averages = totals.map((s, i) => (occurs[i] ? s / occurs[i] : 0));
+	const top = Math.max(...averages);
+	return {
+		total_s: total,
+		worked,
+		longest,
+		worked_average_s: worked ? total / worked : 0,
+		/** 0 = Monday. undefined when nothing was counted. */
+		busiest: top > 0 ? averages.indexOf(top) : undefined,
+		busiest_average_s: top
+	};
+}
+
 /**
  * Colours that tell names apart in donuts and weekly bars: the website's eight `CATEGORY` colours, checked there
  * on the card colour for contrast and colour-blind separation between neighbours in this order. Every chart using

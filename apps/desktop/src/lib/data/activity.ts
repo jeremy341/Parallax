@@ -65,13 +65,18 @@ export interface Breakdown {
 
 /** Counted time by kind from today's spans. The API carves overlaps into single-category periods. */
 export function countedBreakdown(spans: TodaySpan[], dayHours: number): Breakdown {
-	const rows = KIND_ORDER.flatMap((id) => {
-		const seconds = secondsIn(mergePeriods(spans.filter((p) => p.class === id), 0, dayHours));
+	// Compare unrounded seconds: rounding each kind first can push the sum past the union and look like an overlap.
+	const exact = (list: Period[]) => list.reduce((s, p) => s + (p.end_h - p.start_h) * 3600, 0);
+	// A kind added by a newer server is still counted time: it goes to "Other" rather than out of the split.
+	const kindOf = (id: string): ClassId => (Object.hasOwn(CLASSES, id) ? (id as ClassId) : 'other');
+	const measured = KIND_ORDER.flatMap((id) => {
+		const seconds = exact(mergePeriods(spans.filter((p) => kindOf(p.class) === id), 0, dayHours));
 		return seconds > 0 ? [{ id, label: CLASSES[id].label, note: CLASSES[id].note, colour: KIND_COLOUR[id], seconds }] : [];
 	});
-	const seconds = rows.reduce((total, row) => total + row.seconds, 0);
-	const union = secondsIn(mergePeriods(spans, 0, dayHours));
-	return { rows, seconds, overlaps: seconds - union > 1 };
+	const sum = measured.reduce((total, row) => total + row.seconds, 0);
+	const union = exact(mergePeriods(spans, 0, dayHours));
+	const rows = measured.map((row) => ({ ...row, seconds: Math.round(row.seconds) }));
+	return { rows, seconds: Math.round(sum), overlaps: sum - union > 0.01 };
 }
 
 export interface Clock {
