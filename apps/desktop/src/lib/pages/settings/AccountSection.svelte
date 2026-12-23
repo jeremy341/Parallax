@@ -3,9 +3,9 @@
   import { extraSource, type SettingsSummary } from '$lib/data/extra';
   import { readSignin } from '$lib/ipc';
   import { daemon } from '$lib/stores/daemon.svelte';
-  import { SIGN_IN_HREF } from '$lib/shell/nav';
   import type { Loader } from '../loader.svelte';
   import SampleNote from '../SampleNote.svelte';
+  import SignInHelp from '../SignInHelp.svelte';
   import SettingsSection from './SettingsSection.svelte';
   import { openWebsite } from './site';
 
@@ -16,7 +16,7 @@
   const status = $derived(daemon.status);
 
   // What the tracker says about sign-in.
-  type Account = { tone: 'ok' | 'warn' | 'danger' | 'neutral'; label: string; text: string; needsSignIn: 'in' | 'again' | null };
+  type Account = { tone: 'ok' | 'warn' | 'danger' | 'neutral'; label: string; text: string; needsSignIn: boolean };
   const account = $derived.by<Account | null>(() => {
     const s = status;
     if (!s) return null;
@@ -24,8 +24,8 @@
       return {
         tone: 'neutral',
         label: 'Unknown',
-        text: 'The tracker is not running, so the app cannot tell whether this computer is signed in.',
-        needsSignIn: null
+        text: `${daemon.headline}. The app cannot tell whether this computer is signed in.`,
+        needsSignIn: false
       };
     }
     if (s.token_rejected) {
@@ -33,16 +33,21 @@
         tone: 'danger',
         label: 'Rejected by the server',
         text: 'The server no longer accepts this computer. Time is not being uploaded until you sign in again.',
-        needsSignIn: 'again'
+        needsSignIn: true
       };
     }
     if (s.local_only) {
-      return { tone: 'neutral', label: 'Local mode', text: 'Time stays on this computer. Nothing is uploaded and there is no account.', needsSignIn: 'in' };
+      return {
+        tone: 'neutral',
+        label: 'Local mode',
+        text: 'The tracker was started with --local. Time stays on this computer and there is no account.',
+        needsSignIn: false
+      };
     }
     if (s.username == null) {
-      return { tone: 'warn', label: 'Not signed in', text: 'Nothing can be uploaded until you sign in.', needsSignIn: 'in' };
+      return { tone: 'warn', label: 'Not signed in', text: 'Nothing can be uploaded until you sign in.', needsSignIn: true };
     }
-    return { tone: 'ok', label: 'Signed in', text: 'This computer uploads its time to your account.', needsSignIn: null };
+    return { tone: 'ok', label: 'Signed in', text: 'This computer uploads its time to your account.', needsSignIn: false };
   });
   const signin = $derived(status ? readSignin(status.signin) : null);
 
@@ -66,14 +71,16 @@
     </div>
   {:else if account}
     <p class="set-text">{account.text}</p>
-    <dl class="set-facts spaced">
-      <div><dt>Username</dt><dd>{status.username ?? 'None'}</dd></div>
-      <div><dt>Server</dt><dd class="mono selectable">{status.server ?? 'None'}</dd></div>
-      <div>
-        <dt>Last upload</dt>
-        <dd>{status.local_only ? 'Not uploading' : status.last_upload ? formatAgo(status.last_upload) : 'No upload yet'}</dd>
-      </div>
-    </dl>
+    {#if status.reachable}
+      <dl class="set-facts spaced">
+        <div><dt>Username</dt><dd>{status.username ?? 'None'}</dd></div>
+        <div><dt>Server</dt><dd class="mono selectable">{status.server ?? 'None'}</dd></div>
+        <div>
+          <dt>Last upload</dt>
+          <dd>{status.local_only ? 'Not uploading' : status.last_upload ? formatAgo(status.last_upload) : 'No upload yet'}</dd>
+        </div>
+      </dl>
+    {/if}
 
     {#if status.reachable && status.upload_error}
       <p class="set-alert" role="alert"><strong>The last upload failed.</strong> <span class="selectable">{status.upload_error}</span></p>
@@ -89,8 +96,9 @@
     {/if}
 
     {#if account.needsSignIn}
-      <div class="set-actions">
-        <Button variant="primary" icon="sign-in" href={SIGN_IN_HREF}>{account.needsSignIn === 'again' ? 'Sign in again' : 'Sign in'}</Button>
+      <div class="set-sub">
+        <h3 class="set-h">How to sign in</h3>
+        <SignInHelp />
       </div>
     {/if}
   {/if}

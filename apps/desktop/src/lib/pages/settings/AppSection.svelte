@@ -87,7 +87,7 @@
     <div class="set-row block">
       <h3 class="set-h">Closing the window</h3>
       <p class="set-text">
-        The close button hides Parallax in the system tray. The app keeps running there, and so does the tracker. To quit the app, use Quit in the tray menu. Quitting the app does not stop the tracker.
+        The close button hides Parallax in the system tray. The app keeps running there, and so does the tracker. To quit the app, use Quit in the tray menu or the tray window. Quitting the app does not stop the tracker.
       </p>
     </div>
 
@@ -95,7 +95,7 @@
       <h3 class="set-h">Versions and updates</h3>
       <dl class="set-facts">
         <div><dt>App</dt><dd class="mono">{info?.app_version ?? 'Not available'}</dd></div>
-        <div><dt>Tracker</dt><dd class="mono">{status?.reachable ? (status.version ?? 'Unknown') : 'Not running'}</dd></div>
+        <div><dt>Tracker</dt><dd class="mono">{status?.reachable ? (status.version ?? 'Unknown') : 'Not available'}</dd></div>
         <div>
           <dt>Tracker update</dt>
           <dd>

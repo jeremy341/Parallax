@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { afterNavigate, replaceState } from '$app/navigation';
   import { onMount } from 'svelte';
   import { PageHeader, Tabs } from '$lib/ui';
   import { extraSource, type SettingsSummary } from '$lib/data/extra';
@@ -25,14 +26,15 @@
     return t && ids.includes(t) ? t : 'app';
   };
   let tab = $state<SectionId>('app');
-  onMount(() => {
+  // Also runs when the tray sends an already open Settings page to another section.
+  afterNavigate(() => {
     tab = fromAddress();
   });
   function onTab(id: SectionId) {
     const url = new URL(location.href);
     if (id === 'app') url.searchParams.delete('tab');
     else url.searchParams.set('tab', id);
-    history.replaceState(history.state, '', url);
+    replaceState(url, {});
   }
 </script>
 
