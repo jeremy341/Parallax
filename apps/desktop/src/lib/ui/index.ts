@@ -11,8 +11,6 @@ export { default as Toast } from './Toast.svelte';
 export { default as Skeleton } from './Skeleton.svelte';
 export { default as EmptyState } from './EmptyState.svelte';
 export { default as ErrorState } from './ErrorState.svelte';
-export { default as SegBar } from './SegBar.svelte';
-export type { Segment } from './SegBar.svelte';
 export { default as PageHeader } from './PageHeader.svelte';
 export { default as Icon } from './Icon.svelte';
 export type { IconName } from './icons';
