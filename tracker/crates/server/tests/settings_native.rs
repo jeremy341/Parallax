@@ -135,7 +135,7 @@ async fn tracking_comparison_replays_only_the_signed_in_accounts_day() {
     json(anonymous.get(&path).await, StatusCode::UNAUTHORIZED);
     let owner_result = json(owner.get(&path).await, StatusCode::OK);
     assert_eq!(owner_result["rule"], "v9");
-    assert_eq!(owner_result["current_s"].as_f64(), Some(42.0));
+    assert_eq!(owner_result["current_s"].as_f64(), Some(0.0));
     assert_eq!(owner_result["reading_review_s"].as_f64(), Some(50.0));
     assert!(!owner_result.to_string().contains("private-project"));
     let v11 = json(owner.get(&path.replace("v9", "v11")).await, StatusCode::OK);
@@ -222,7 +222,7 @@ async fn dashboard_shows_observed_input_separately_from_counted_work() {
     events.push(day0 + 20.0, None, Kind::Present { input: Some(input_bits(day0 + 20.0, &[day0 + 5.0, day0 + 10.0])) });
     assert_eq!(upload(&app, &token, events.take()).await.status, StatusCode::OK);
     let owner_today = json(owner.get("/api/app/dashboard").await, StatusCode::OK);
-    assert_eq!(owner_today["today"]["counted_s"].as_f64(), Some(1.0));
+    assert_eq!(owner_today["today"]["counted_s"].as_f64(), Some(12.0), "the editor in front from second 8 to 20, not the two seconds of input");
     assert_eq!(owner_today["today_detail"]["you"].as_array().unwrap().len(), 2);
     let other_today = json(other.get("/api/app/dashboard").await, StatusCode::OK);
     assert!(other_today["today_detail"].get("you").is_none());

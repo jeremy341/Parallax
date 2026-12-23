@@ -25,6 +25,7 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (18, "markdown_reading", include_str!("../migrations/0018_markdown_reading.sql")),
     (19, "v10_prospective_cutover", include_str!("../migrations/0019_v10_prospective_cutover.sql")),
     (20, "authz_privacy", include_str!("../migrations/0020_authz_privacy.sql")),
+    (21, "v11_prospective_cutover", include_str!("../migrations/0021_v11_prospective_cutover.sql")),
     (22, "hide_editor_projects", include_str!("../migrations/0022_hide_editor_projects.sql")),
 ];
 const MIGRATION_LOCK: i64 = 0x6b61_6972_6f73;

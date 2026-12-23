@@ -13,7 +13,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use chrono::{Days, NaiveDate};
 use chrono_tz::Tz;
-use parallax_core::credit::{credit_v10_with_reading_review, Rule};
+use parallax_core::credit::{reading_review_gaps, Rule};
 use parallax_core::event::{Event, Kind};
 use parallax_core::union;
 use serde::{Deserialize, Serialize};
@@ -254,7 +254,7 @@ async fn dashboard_history(
             SELECT 0::int AS stream, s.device_id,
                    COALESCE(a.canonical, s.project, '')::text AS project,
                    s.class::text AS class,
-                   CASE WHEN s.rule IN ('credit_v1', 'credit_v3', 'credit_v4', 'credit_v5', 'credit_v6', 'credit_v7', 'credit_v8', 'credit_v9') THEN
+                   CASE WHEN s.rule IN ('credit_v1', 'credit_v3', 'credit_v4', 'credit_v5', 'credit_v6', 'credit_v7', 'credit_v8', 'credit_v9', 'credit_v11') THEN
                        CASE s.class
                            WHEN 'typing' THEN 0 WHEN 'editing' THEN 1 WHEN 'terminal' THEN 2 WHEN 'testing' THEN 3
                            WHEN 'reading' THEN 4 WHEN 'bridge' THEN 5 WHEN 'trip' THEN 6 ELSE 7
@@ -458,13 +458,10 @@ fn tracking_comparison_totals(
     let mut intervals = Vec::new();
     let mut flagged = Vec::new();
     for events in devices.values() {
-        let spans = if rule == Rule::V10 {
-            let (spans, flags) = credit_v10_with_reading_review(events);
-            flagged.extend(flags);
-            spans
-        } else {
-            rule.apply(events)
-        };
+        let spans = rule.apply(events);
+        if rule == Rule::CURRENT {
+            flagged.extend(reading_review_gaps(events, &spans).into_iter().map(|gap| (gap.start, gap.end)));
+        }
         intervals.extend(spans.into_iter().map(|s| (s.start, s.end)));
     }
     let clipped_seconds = |spans: Vec<(f64, f64)>| {
@@ -569,8 +566,8 @@ async fn tracking_comparison_body(
     drop(c);
     // Rule replay is CPU work. Keep it off the async request executor.
     let (counted_s, current_s, reading_review_s) = tokio::task::spawn_blocking(move || {
-        let (current, review) = tracking_comparison_totals(&devices, Rule::V10, start, end);
-        let counted = if rule == Rule::V10 { current } else {
+        let (current, review) = tracking_comparison_totals(&devices, Rule::CURRENT, start, end);
+        let counted = if rule == Rule::CURRENT { current } else {
             tracking_comparison_totals(&devices, rule, start, end).0
         };
         (counted, current, review)

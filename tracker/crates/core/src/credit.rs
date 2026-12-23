@@ -95,7 +95,7 @@ impl CreditClass {
 
 /// Bump it whenever the live rule (`Rule::CURRENT`), `agent_turns` or the server's span and day building would store something different (a test
 /// pins the output): a server rebuilds every user stored under an older revision when it starts.
-pub const REVISION: i32 = 15;
+pub const REVISION: i32 = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rule {
@@ -112,7 +112,7 @@ pub enum Rule {
 }
 
 impl Rule {
-    pub const CURRENT: Rule = Rule::V10;
+    pub const CURRENT: Rule = Rule::V11;
 
     pub fn name(self) -> &'static str {
         match self {
@@ -340,6 +340,29 @@ pub struct ReadingGap {
 pub fn credit_v10_with_reading_review(events: &[Event]) -> (Vec<Credit>, Vec<Interval>) {
     let (credited, flags) = credit_v10_with_project_reading_review(events);
     (credited, union(flags.into_iter().map(|f| (f.start, f.end)).collect()))
+}
+
+/// Quiet stretches with evidence of reading or deciding that `credited`, the live rule's credit for the same events, leaves
+/// out. They are for a reviewer to see and never add time.
+pub fn reading_review_gaps(events: &[Event], credited: &[Credit]) -> Vec<ReadingGap> {
+    let counted = union(credited.iter().map(|c| (c.start, c.end)).collect());
+    let mut out = Vec::new();
+    for gap in credit_v10_with_project_reading_review(events).1 {
+        let mut from = gap.start;
+        for &(start, end) in &counted[counted.partition_point(|c| c.1 <= gap.start)..] {
+            if start >= gap.end {
+                break;
+            }
+            if start > from {
+                out.push(ReadingGap { start: from, end: start, project: gap.project.clone() });
+            }
+            from = from.max(end);
+        }
+        if from < gap.end {
+            out.push(ReadingGap { start: from, end: gap.end, project: gap.project.clone() });
+        }
+    }
+    out
 }
 
 pub fn credit_v10_with_project_reading_review(events: &[Event]) -> (Vec<Credit>, Vec<ReadingGap>) {

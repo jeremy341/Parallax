@@ -63,6 +63,6 @@ Adapted from Kairos v0.1.63 at `7c5c88797e601d613f35d4344474afab9f846c59`, whose
 - `credit_v14`: a reply that follows another of its session with no prompt between gets no thinking time.
 - `credit_v16`: a prompt typed in an agent terminal that shows no project fits it, and so do its session's replies and answers for an hour.
 
-Not carried over, because Parallax does not record the facts they read: when a queued prompt was sent (`credit_v13`), kept screenshots of creative work (`credit_v15`), and prompts typed in T3 Code for an agent on another device (`credit_v17`). The project label on agent runtime is also unchanged.
+Not carried over, because Parallax does not record the facts they read: when a queued prompt was sent (`credit_v13`), kept screenshots of creative work (`credit_v15`), and which windows are T3 Code's, for prompts typed there on this device or for an agent on another (`credit_v17`). The project label on agent runtime is also unchanged.
 
-Parallax's own part is pauses. A new pause replaces the one before it, tracking off has no 25-hour limit, and a pause pairs with its resume in the order they were written. V1 to V10 give the same results as before.
+Parallax's own part is pauses. A new pause replaces the one before it, tracking off has no 25-hour limit, and a pause pairs with its resume in the order they were written. V1 to V10 give the same results as before. V11 is the current rule from migration 0021 on; earlier totals stay as they were counted (see `docs/observed-v10-migration.md`).

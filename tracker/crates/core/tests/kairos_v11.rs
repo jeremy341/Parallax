@@ -400,6 +400,7 @@ const PAUSED: Profile = Profile {
     long_pauses: true,
     hostile: false,
     wild: false,
+    parent_folder: true,
 };
 
 // On random logs credit stays inside presence and outside every pause, and no second is credited twice.

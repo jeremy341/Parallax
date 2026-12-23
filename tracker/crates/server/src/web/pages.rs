@@ -69,8 +69,8 @@ pub fn kind(class: &str) -> (&'static str, &'static str) {
     match class {
         "interaction" => ("Observed interaction", "#ffd166"),
         "docs" => ("Documentation", "#a6e6ff"),
-        "typing" => ("Legacy typing estimate", "#ffd166"),
-        "reading" => ("Legacy reading estimate", "#6ee7c8"),
+        "typing" => ("Writing prompts", "#ffd166"),
+        "reading" => ("Estimated reading or thinking", "#6ee7c8"),
         "editing" => ("Editing", "#ff8fab"),
         "testing" => ("Testing", "#8fd3ff"),
         "terminal" => ("Terminal", "#c3c8f5"),
