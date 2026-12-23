@@ -1,0 +1,462 @@
+//! Footage on the disk: what was captured from one switching on to one switching off, in segments of a minute.
+//!
+//! A run is one folder. Each segment has a log of what happened in it, and each picture is a file of its own. All of
+//! it is sealed. The logs are the only source for what was captured and what was not. Times are milliseconds since the
+//! run began, on a clock that keeps counting while the computer sleeps.
+//! Nothing here reads the screen or knows about Tauri.
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use super::names::children;
+use super::seal::Seal;
+
+/// The frame rate, and the only place it is set: the time between two pictures. Six pictures a minute is what the plan
+/// calls the standard profile, and the cadence Lookout and Lapse use. The app, the pages and the gaps follow it.
+pub const FRAME_INTERVAL_MS: u64 = 10_000;
+/// One picture a second, the most the plan allows for.
+pub const FASTEST_INTERVAL_MS: u64 = 1_000;
+const _: () = assert!(FRAME_INTERVAL_MS >= FASTEST_INTERVAL_MS);
+/// Two pictures further apart than this do not vouch for the time between them.
+pub const LATE_MS: u64 = FRAME_INTERVAL_MS * 3 / 2;
+/// Segments are deleted whole, so this is how exactly the buffer keeps to its length.
+pub const SEGMENT_MS: u64 = 60_000;
+
+/// `total_ms` counts while the computer sleeps, `awake_ms` does not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Clock {
+    pub total_ms: u64,
+    pub awake_ms: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SurfaceKind {
+    Screen,
+    Window,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Surface {
+    pub kind: SurfaceKind,
+    pub name: String,
+    pub app: Option<String>,
+}
+
+/// Why there is no picture for a moment when there should have been one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Miss {
+    Asleep,
+    /// The app did not get to run in time.
+    Stalled,
+    /// Locked, or showing a prompt that Windows keeps to itself.
+    Locked,
+    /// Minimized, hidden or on another virtual desktop.
+    Hidden,
+    /// The window asks Windows not to let it be captured.
+    Blocked,
+    NotResponding,
+    ScreenMissing,
+    /// Every pixel had the same colour.
+    Blank,
+    Failed,
+    /// The picture was taken, but its file is gone or cut short.
+    Lost,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum End {
+    User,
+    WindowClosed,
+    StorageFull,
+    WriteFailed,
+    AppQuit,
+    /// The log has no end: the app or the computer stopped without warning.
+    Interrupted,
+    /// The log cannot be read.
+    Damaged,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub enum Entry {
+    /// First in every segment, so that each one can be read without the others.
+    Open {
+        t: u64,
+        version: u32,
+        /// When the run began, in Unix milliseconds
+        started_at: i64,
+        surface: Surface,
+    },
+    Frame {
+        t: u64,
+        n: u32,
+        width: u32,
+        height: u32,
+        /// Size of the sealed file
+        bytes: u64,
+    },
+    /// Holds until the next entry.
+    Miss {
+        t: u64,
+        reason: Miss,
+    },
+    Pause {
+        t: u64,
+    },
+    Resume {
+        t: u64,
+    },
+    Stop {
+        t: u64,
+        reason: End,
+    },
+}
+
+impl Entry {
+    pub fn t(&self) -> u64 {
+        match self {
+            Entry::Open { t, .. }
+            | Entry::Frame { t, .. }
+            | Entry::Miss { t, .. }
+            | Entry::Pause { t }
+            | Entry::Resume { t }
+            | Entry::Stop { t, .. } => *t,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Cover {
+    /// Between two pictures taken on time.
+    Captured,
+    Paused,
+    /// Before the first picture, or between the last one and a pause or stop.
+    Edge,
+    /// Captured at the time, but deleted since.
+    Dropped,
+    #[serde(untagged)]
+    Missing(Miss),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Stretch {
+    pub from_ms: u64,
+    pub to_ms: u64,
+    pub cover: Cover,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Segment {
+    pub seq: u32,
+    /// Empty when the log cannot be read.
+    pub entries: Vec<Entry>,
+    /// The log and its pictures
+    pub bytes: u64,
+}
+
+impl Segment {
+    pub fn start(&self) -> u64 {
+        self.entries.first().map_or(0, Entry::t)
+    }
+
+    pub fn end(&self) -> u64 {
+        self.entries.last().map_or(0, Entry::t)
+    }
+
+    pub fn readable(&self) -> bool {
+        !self.entries.is_empty()
+    }
+
+    /// (number, time) of each picture
+    pub fn frames(&self) -> impl Iterator<Item = (u32, u64)> + '_ {
+        self.entries.iter().filter_map(|entry| match entry {
+            Entry::Frame { t, n, .. } => Some((*n, *t)),
+            _ => None,
+        })
+    }
+}
+
+/// What each stretch of these segments of one run holds, from their logs alone. `segments` are in order.
+pub fn coverage<'a>(segments: impl IntoIterator<Item = &'a Segment>) -> Vec<Stretch> {
+    let mut out: Vec<Stretch> = Vec::new();
+    let mut before: Option<(u32, &Entry)> = None;
+    for segment in segments {
+        for entry in &segment.entries {
+            let Some((seq, last)) = before else {
+                before = Some((segment.seq, entry));
+                continue;
+            };
+            let dropped = segment.seq > seq + 1;
+            // It opens where the segment before it left off, unless that one is gone.
+            if matches!(entry, Entry::Open { .. }) && !dropped {
+                before = Some((segment.seq, last));
+                continue;
+            }
+            before = Some((segment.seq, entry));
+            let (from_ms, to_ms) = (last.t(), entry.t());
+            if to_ms <= from_ms {
+                continue;
+            }
+            let cover = match (last, entry) {
+                _ if dropped => Cover::Dropped,
+                (Entry::Pause { .. }, _) => Cover::Paused,
+                (Entry::Miss { reason, .. }, _) | (_, Entry::Miss { reason, .. }) => {
+                    Cover::Missing(*reason)
+                }
+                _ if to_ms - from_ms > LATE_MS => Cover::Missing(Miss::Stalled),
+                (Entry::Frame { .. }, Entry::Frame { .. }) => Cover::Captured,
+                _ => Cover::Edge,
+            };
+            match out.last_mut() {
+                Some(last) if last.cover == cover && last.to_ms == from_ms => last.to_ms = to_ms,
+                _ => out.push(Stretch {
+                    from_ms,
+                    to_ms,
+                    cover,
+                }),
+            }
+        }
+    }
+    out
+}
+
+pub fn captured_ms(stretches: &[Stretch]) -> u64 {
+    stretches
+        .iter()
+        .filter(|s| s.cover == Cover::Captured)
+        .map(|s| s.to_ms - s.from_ms)
+        .sum()
+}
+
+pub struct Run {
+    pub id: String,
+    pub dir: PathBuf,
+    pub started_at: i64,
+    pub surface: Surface,
+    /// When the run began on this computer's running clock. Before zero if that was before the computer started.
+    pub origin_ms: i64,
+    pub next_seq: u32,
+    pub segments: Vec<Segment>,
+}
+
+impl Run {
+    pub fn at(&self, now: Clock) -> u64 {
+        (now.total_ms as i64 - self.origin_ms).max(0) as u64
+    }
+
+    pub fn log_path(&self, seq: u32) -> PathBuf {
+        self.dir.join(format!("{seq:06}.log"))
+    }
+
+    pub fn picture(&self, n: u32) -> (PathBuf, String) {
+        (
+            self.dir.join(format!("{n:06}.pic")),
+            format!("{}/{n}.pic", self.id),
+        )
+    }
+
+    /// Starts the log of a new segment.
+    pub fn open(&mut self, t: u64, seal: Seal) -> io::Result<(File, u64)> {
+        let seq = self.next_seq;
+        let log = OpenOptions::new()
+            .append(true)
+            .create_new(true)
+            .open(self.log_path(seq))?;
+        self.next_seq += 1;
+        let entry = Entry::Open {
+            t,
+            version: 1,
+            started_at: self.started_at,
+            surface: self.surface.clone(),
+        };
+        self.segments.push(Segment {
+            seq,
+            entries: Vec::new(),
+            bytes: 0,
+        });
+        let bytes = self.append(&log, entry, seal)?;
+        Ok((log, bytes))
+    }
+
+    /// Adds an entry to the newest segment. The caller forces it to the disk, because that can take seconds.
+    pub fn append(&mut self, mut log: &File, entry: Entry, seal: Seal) -> io::Result<u64> {
+        let Some(segment) = self.segments.last_mut() else {
+            return Err(io::ErrorKind::NotFound.into());
+        };
+        let context = entry_context(&self.id, segment.seq, segment.entries.len());
+        let sealed = (seal.close)(&serde_json::to_vec(&entry)?, &context)?;
+        let mut line = (sealed.len() as u32).to_le_bytes().to_vec();
+        line.extend(sealed);
+        log.write_all(&line)?;
+        let picture = match entry {
+            Entry::Frame { bytes, .. } => bytes,
+            _ => 0,
+        };
+        segment.bytes += line.len() as u64 + picture;
+        segment.entries.push(entry);
+        Ok(line.len() as u64)
+    }
+
+    /// Removes a segment for good. The log goes first: a log without its pictures would claim what is not there.
+    pub fn delete(&mut self, seq: u32) -> io::Result<u64> {
+        let Some(i) = self.segments.iter().position(|s| s.seq == seq) else {
+            return Ok(0);
+        };
+        remove_file(&self.log_path(seq))?;
+        let segment = self.segments.remove(i);
+        for (n, _) in segment.frames() {
+            remove_file(&self.picture(n).0)?;
+        }
+        if !segment.readable() {
+            self.sweep();
+        }
+        Ok(segment.bytes)
+    }
+
+    /// Removes files that no log speaks of, unless they may belong to a log that cannot be read.
+    pub fn sweep(&self) {
+        if self.segments.iter().all(Segment::readable) {
+            for (path, _) in self.unknown_files() {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
+
+    /// Files that no log speaks of may belong to one that cannot be read. They take up space all the same.
+    pub fn count_unreadable(&mut self) {
+        let bytes: u64 = self.unknown_files().iter().map(|(_, bytes)| bytes).sum();
+        let last = self.segments.iter_mut().rfind(|s| !s.readable());
+        if let Some(segment) = last {
+            segment.bytes += bytes;
+        }
+    }
+
+    /// Path and size of the files that no log speaks of
+    fn unknown_files(&self) -> Vec<(PathBuf, u64)> {
+        let known: Vec<PathBuf> = self
+            .segments
+            .iter()
+            .flat_map(|s| {
+                let pictures = s.frames().map(|(n, _)| self.picture(n).0);
+                pictures.chain([self.log_path(s.seq)])
+            })
+            .collect();
+        children(&self.dir)
+            .into_iter()
+            .map(|(_, path)| path)
+            .filter(|path| !known.contains(path))
+            .map(|path| {
+                let bytes = fs::metadata(&path).map_or(0, |file| file.len());
+                (path, bytes)
+            })
+            .collect()
+    }
+
+    /// Reads a run back as far as its logs can be read.
+    pub fn load(dir: PathBuf, id: String, seal: Seal, now: Clock, wall_ms: i64) -> Run {
+        let mut seqs: Vec<u32> = fs::read_dir(&dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|file| {
+                let name = file.file_name().into_string().ok()?;
+                name.strip_suffix(".log")?.parse().ok()
+            })
+            .collect();
+        seqs.sort_unstable();
+        let mut run = Run {
+            id,
+            dir,
+            started_at: wall_ms,
+            surface: Surface::unknown(),
+            origin_ms: now.total_ms as i64,
+            next_seq: seqs.last().map_or(1, |last| last + 1),
+            segments: Vec::new(),
+        };
+        for seq in seqs {
+            let segment = run.read(seq, seal);
+            if let Some(Entry::Open {
+                started_at,
+                surface,
+                ..
+            }) = segment.entries.first()
+            {
+                run.started_at = *started_at;
+                run.surface = surface.clone();
+                run.origin_ms = now.total_ms as i64 - (wall_ms - started_at);
+            }
+            run.segments.push(segment);
+        }
+        run.sweep();
+        run.count_unreadable();
+        run
+    }
+
+    /// Reads one log. A crash can cut its last entry short, which ends it there.
+    pub fn read(&self, seq: u32, seal: Seal) -> Segment {
+        let log = fs::read(self.log_path(seq)).unwrap_or_default();
+        let mut entries = Vec::new();
+        let mut bytes = log.len() as u64;
+        let mut rest = log.as_slice();
+        while let Some((sealed, after)) = split_entry(rest) {
+            let context = entry_context(&self.id, seq, entries.len());
+            let Some(entry) = (seal.open)(sealed, &context)
+                .ok()
+                .and_then(|json| serde_json::from_slice::<Entry>(&json).ok())
+            else {
+                break;
+            };
+            if entries.is_empty() != matches!(entry, Entry::Open { .. }) {
+                break;
+            }
+            rest = after;
+            entries.push(match entry {
+                Entry::Frame {
+                    t, n, bytes: size, ..
+                } => {
+                    let there = fs::metadata(self.picture(n).0).map_or(0, |file| file.len());
+                    if there == size {
+                        bytes += size;
+                        entry
+                    } else {
+                        Entry::Miss {
+                            t,
+                            reason: Miss::Lost,
+                        }
+                    }
+                }
+                entry => entry,
+            });
+        }
+        Segment {
+            seq,
+            entries,
+            bytes,
+        }
+    }
+}
+
+fn entry_context(run: &str, seq: u32, i: usize) -> String {
+    format!("{run}/{seq}.log/{i}")
+}
+
+fn split_entry(log: &[u8]) -> Option<(&[u8], &[u8])> {
+    let (length, rest) = log.split_first_chunk::<4>()?;
+    let length = u32::from_le_bytes(*length) as usize;
+    (rest.len() >= length).then(|| rest.split_at(length))
+}
+
+/// Fine if it is already gone.
+pub fn remove_file(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}

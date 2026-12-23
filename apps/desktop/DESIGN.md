@@ -60,8 +60,9 @@ Defined in `src/app.css`; components only use them.
   the content scrolls. `Ctrl`/`Cmd` + `1`–`9` opens the pages in sidebar order, `Ctrl`/`Cmd` + `K` the command palette.
 - Content: one centred column, max 1040 px. Sample data is one quiet line under the title.
 - Tray window 360 × 460: one dark `--field` panel with status and today's time, plain buttons below.
-- Recording indicator 380 × 56: the dark panel colour, a dot, the time and two small buttons. Red is on, amber is paused
-  or no picture. The same dot is on the Recording page, in the sidebar and on the tray icon, always next to a word.
+- Recording indicator 380 × 56: the dark panel colour, a dot, the time that can be saved and two small buttons. For
+  six seconds after a save it says how that went. Red is on, amber is paused or no picture. The same dot is on the
+  Recording page, in the sidebar and on the tray icon, always next to a word.
 
 ## Components
 

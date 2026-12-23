@@ -1,0 +1,1023 @@
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use super::super::footage::{Cover, SurfaceKind};
+use super::super::kept::{KeptKind, Recording, EXPIRE_MS};
+use super::*;
+
+const MINUTE: u64 = 60;
+const BUFFER_MS: u64 = 15 * 60_000;
+const PICTURE: usize = 1000;
+
+/// Not encryption: it only checks that everything is opened as what it was sealed as.
+const LABELLED: Seal = Seal {
+    close: |bytes, context| Ok([context.as_bytes(), b"\0", bytes].concat()),
+    open: |bytes, context| {
+        let rest = bytes.strip_prefix(context.as_bytes());
+        let rest = rest.and_then(|rest| rest.strip_prefix(b"\0"));
+        rest.map(<[u8]>::to_vec)
+            .ok_or_else(|| io::ErrorKind::InvalidData.into())
+    },
+};
+
+struct Bench {
+    rec: Recorder,
+    now: Clock,
+    wall: i64,
+    root: PathBuf,
+}
+
+impl Drop for Bench {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+fn surface() -> Surface {
+    Surface {
+        kind: SurfaceKind::Window,
+        name: "Test window".to_string(),
+        app: None,
+    }
+}
+
+fn frame() -> Grab {
+    Grab::Frame {
+        jpeg: vec![7; PICTURE],
+        width: 4,
+        height: 3,
+    }
+}
+
+impl Bench {
+    fn new(limit: u64) -> Self {
+        static NEXT_ID: AtomicU32 = AtomicU32::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "parallax-replay-test-{}-{}",
+            std::process::id(),
+            NEXT_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        Self {
+            rec: Recorder::new(root.clone(), LABELLED, limit, BUFFER_MS),
+            now: Clock {
+                total_ms: 5_000_000,
+                awake_ms: 1_000_000,
+            },
+            wall: 1_800_000_000_000,
+            root,
+        }
+    }
+
+    fn on() -> Self {
+        let mut bench = Self::new(LIMIT_BYTES);
+        bench.start();
+        bench
+    }
+
+    fn start(&mut self) {
+        self.rec.start(surface(), self.now, self.wall).unwrap();
+    }
+
+    fn pass(&mut self, ms: u64) {
+        self.now.total_ms += ms;
+        self.now.awake_ms += ms;
+        self.wall += ms as i64;
+    }
+
+    fn sleep(&mut self, secs: u64) {
+        self.now.total_ms += secs * 1000;
+        self.wall += secs as i64 * 1000;
+    }
+
+    fn tick(&mut self, grab: Grab) {
+        if let Some(tick) = self.rec.begin_tick(self.now) {
+            let saved = tick.save(&grab);
+            self.rec.end_tick(tick, grab, saved);
+        }
+    }
+
+    /// Lives through some time the way the app does: pictures when they are due, housekeeping every two seconds.
+    fn live(&mut self, secs: u64, grab: impl Fn() -> Grab) {
+        let end = self.now.total_ms + secs * 1000;
+        loop {
+            let id = self.rec.run_id().unwrap_or_default();
+            if self.rec.next_frame(&id, self.now) == Some(Some(0)) {
+                self.tick(grab());
+            }
+            self.rec.expire(self.now, self.wall);
+            if self.now.total_ms >= end {
+                return;
+            }
+            self.pass(1000);
+        }
+    }
+
+    fn capture(&mut self, secs: u64) {
+        self.live(secs, frame);
+    }
+
+    /// The tracker reports work on a project, now.
+    fn work(&mut self, project: &str) -> bool {
+        self.rec.work(project, self.wall, self.now, self.wall)
+    }
+
+    fn save(&mut self, minutes: u64) -> Result<u64, String> {
+        self.rec.save(minutes * 60_000, self.now, self.wall)
+    }
+
+    fn stop(&mut self) {
+        self.rec.stop(End::User, self.now);
+    }
+
+    /// The app goes away without a word and starts again after `secs`.
+    fn crash(&mut self, secs: u64) {
+        self.pass(secs * 1000);
+        self.restart();
+    }
+
+    fn restart(&mut self) {
+        self.rec = Recorder::new(self.root.clone(), LABELLED, LIMIT_BYTES, BUFFER_MS);
+        self.rec.load(self.now, self.wall);
+    }
+
+    /// The computer starts anew, and with it the running clock.
+    fn reboot(&mut self, secs: u64) {
+        self.pass(secs * 1000);
+        self.now = Clock {
+            total_ms: 30_000,
+            awake_ms: 30_000,
+        };
+        self.restart();
+    }
+
+    fn list(&self) -> Vec<Recording> {
+        self.rec.list(self.now)
+    }
+
+    fn only(&self) -> Recording {
+        let mut list = self.list();
+        assert_eq!(list.len(), 1, "{list:#?}");
+        list.remove(0)
+    }
+
+    /// (seconds, what the stretch holds)
+    fn cover(&self, id: &str) -> Vec<(u64, Cover)> {
+        let play = self.rec.playback(id, self.now).unwrap();
+        let stretches = play.stretches.iter();
+        stretches
+            .map(|s| ((s.to_ms - s.from_ms) / 1000, s.cover))
+            .collect()
+    }
+
+    fn missing(&self) -> Option<Miss> {
+        self.rec.active(self.now).unwrap().missing
+    }
+
+    fn buffered_secs(&self) -> u64 {
+        self.rec.buffered_ms(self.now) / 1000
+    }
+
+    fn files(&self) -> Vec<PathBuf> {
+        fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+            for (_, path) in children(dir) {
+                if path.is_dir() {
+                    walk(&path, out);
+                } else {
+                    out.push(path);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&self.root, &mut out);
+        out
+    }
+
+    fn pictures(&self) -> usize {
+        let files = self.files();
+        let is_picture = |path: &&PathBuf| path.extension().is_some_and(|e| e == "pic");
+        files.iter().filter(is_picture).count()
+    }
+
+    fn footage_bytes(&self) -> u64 {
+        let files = self.files().into_iter();
+        files
+            .filter(|path| path.starts_with(self.root.join(FOOTAGE)))
+            .map(|path| fs::metadata(path).unwrap().len())
+            .sum()
+    }
+}
+
+#[test]
+fn nothing_is_written_until_capture_is_turned_on() {
+    let mut b = Bench::new(LIMIT_BYTES);
+    b.rec.load(b.now, b.wall);
+    b.tick(frame());
+    assert!(!b.work("a"));
+    b.rec.expire(b.now, b.wall);
+    assert!(b.rec.active(b.now).is_none());
+    assert!(b.save(15).is_err());
+    assert!(b.rec.hold(true, b.now, b.wall).is_err());
+    assert!(!b.root.exists());
+}
+
+#[test]
+fn the_buffer_keeps_its_length_and_deletes_what_is_older() {
+    let mut b = Bench::on();
+    b.capture(10 * MINUTE);
+    assert_eq!(b.buffered_secs(), 600);
+    let before = b.pictures();
+    for _ in 0..50 {
+        b.capture(MINUTE);
+        let secs = b.buffered_secs();
+        assert!(secs <= 16 * MINUTE, "{secs}");
+        assert!(b.pictures() <= 6 * 17, "{}", b.pictures());
+    }
+    assert!(b.buffered_secs() >= 14 * MINUTE);
+    assert!(b.pictures() > before);
+    assert_eq!(b.rec.used(), b.footage_bytes());
+    assert!(b.list().is_empty(), "nothing is kept unasked");
+}
+
+#[test]
+fn a_clip_holds_the_last_minutes_and_outlives_the_buffer() {
+    let mut b = Bench::on();
+    b.capture(12 * MINUTE);
+    let captured = b.save(5).unwrap();
+    b.capture(40 * MINUTE);
+
+    let clip = b.only();
+    assert_eq!(clip.kind, KeptKind::Clip);
+    assert_eq!(clip.captured_ms, captured);
+    // Whole segments: up to a minute more than asked, never less, and nothing from after saving.
+    assert!((290_000..=360_000).contains(&captured), "{captured}");
+    assert_eq!(clip.length_ms, captured);
+    assert_eq!(
+        (clip.expires_at, clip.ongoing, clip.end),
+        (None, false, None)
+    );
+    assert_eq!(b.cover(&clip.id), [(captured / 1000, Cover::Captured)]);
+    let play = b.rec.playback(&clip.id, b.now).unwrap();
+    for frame in &play.frames {
+        let picture = b.rec.picture(&clip.id, frame.n).unwrap().open().unwrap();
+        assert_eq!(picture, vec![7; PICTURE]);
+    }
+}
+
+#[test]
+fn saving_more_than_there_is_gives_only_what_there_is() {
+    let mut b = Bench::on();
+    b.capture(2 * MINUTE);
+    assert_eq!(b.save(15).unwrap(), 120_000);
+    let clip = b.only();
+    assert_eq!(
+        clip.started_at,
+        Some(b.wall - 120_000),
+        "not before capture began"
+    );
+}
+
+#[test]
+fn a_session_longer_than_the_buffer_keeps_its_start() {
+    let mut b = Bench::on();
+    b.capture(12 * MINUTE);
+    let began = b.wall;
+    assert!(b.work("parallax"));
+    for _ in 0..12 {
+        b.capture(10 * MINUTE);
+        assert!(!b.work("parallax"), "it is still the same one");
+    }
+    let ended = b.wall;
+    b.capture(60 * MINUTE);
+
+    let session = b.only();
+    assert_eq!(session.kind, KeptKind::Session);
+    assert_eq!(session.projects, ["parallax"]);
+    assert!(!session.ongoing);
+    assert_eq!(session.end, None);
+    let started = session.started_at.unwrap();
+    let last = started + session.length_ms as i64;
+    // Ten minutes before the first sign until ten after the last, in whole segments.
+    assert!((began - 660_000..=began - 590_000).contains(&started));
+    assert!((ended + 590_000..=ended + 660_000).contains(&last));
+    assert_eq!(session.captured_ms, session.length_ms, "without a gap");
+    assert_eq!(session.expires_at, Some(last + EXPIRE_MS));
+    // The rest of the hour after it went the way of the buffer.
+    assert!(b.buffered_secs() <= 16 * MINUTE);
+    assert_eq!(b.rec.used(), b.footage_bytes());
+}
+
+#[test]
+fn quiet_reading_inside_a_session_stays_and_a_longer_break_begins_a_new_one() {
+    let mut b = Bench::on();
+    b.work("a");
+    b.capture(19 * MINUTE);
+    b.work("b");
+    assert_eq!(b.only().projects, ["a", "b"]);
+    assert_eq!(b.only().captured_ms, 19 * 60_000);
+    b.capture(50 * MINUTE);
+    b.work("a");
+    let sessions = b.list();
+    assert_eq!(sessions.len(), 2);
+    assert!(sessions[0].ongoing && !sessions[1].ongoing);
+}
+
+#[test]
+fn five_seconds_of_capture_can_be_saved() {
+    let mut b = Bench::on();
+    b.capture(5);
+    b.stop();
+    assert_eq!(b.save(15).unwrap(), 4_000);
+    let clip = b.only();
+    assert_eq!((clip.frames, clip.end), (3, Some(End::User)));
+    assert_eq!(b.cover(&clip.id), [(4, Cover::Captured), (1, Cover::Edge)]);
+}
+
+#[test]
+fn a_five_second_session_in_the_buffer_gets_its_own_pictures() {
+    let mut b = Bench::on();
+    b.capture(3 * MINUTE + 4);
+    let began = b.now.total_ms;
+    assert!(b.work("a"));
+    b.capture(5);
+    let run = b.rec.runs.last().unwrap();
+    let from = began - run.origin_ms as u64;
+    let frames = run.segments.iter().flat_map(Segment::frames);
+    let during = frames.filter(|(_, t)| (from..=from + 5_000).contains(t));
+    assert_eq!(during.count(), 3);
+    // The tracker says nothing more, and the buffer moves on.
+    b.capture(60 * MINUTE);
+    let session = b.only();
+    assert!(session.captured_ms >= 13 * 60_000);
+    assert!(!session.ongoing);
+}
+
+#[test]
+fn a_sign_that_comes_after_capture_ended_still_finds_the_footage() {
+    let mut b = Bench::on();
+    let at = b.wall + 3_000;
+    b.capture(5);
+    b.stop();
+    b.pass(4_000);
+    assert!(!b.rec.work("a", at, b.now, b.wall), "capture is off");
+    let session = b.only();
+    assert_eq!((session.kind, session.frames), (KeptKind::Session, 3));
+    // The same line of the log again changes nothing.
+    let rev = b.rec.kept_rev();
+    b.rec.work("a", at, b.now, b.wall);
+    assert_eq!(b.rec.kept_rev(), rev);
+}
+
+#[test]
+fn work_from_long_before_capture_keeps_nothing() {
+    let mut b = Bench::on();
+    b.capture(MINUTE);
+    b.rec.work("a", b.wall - 12 * 60_000, b.now, b.wall);
+    assert!(b.list().is_empty());
+}
+
+#[test]
+fn a_pause_is_a_gap_and_nothing_is_captured_in_it() {
+    let mut b = Bench::on();
+    b.capture(30);
+    b.pass(4_000);
+    b.rec.pause(b.now);
+    let pictures = b.pictures();
+    assert!(!b.rec.hurry(b.now), "not even for saving");
+    b.capture(MINUTE);
+    assert_eq!(b.pictures(), pictures);
+    b.rec.resume(b.now);
+    b.capture(20);
+    b.save(15).unwrap();
+    let clip = b.only();
+    assert_eq!(
+        b.cover(&clip.id),
+        [
+            (30, Cover::Captured),
+            (4, Cover::Edge),
+            (60, Cover::Paused),
+            (20, Cover::Captured)
+        ]
+    );
+    assert_eq!(clip.captured_ms, 50_000);
+}
+
+#[test]
+fn a_session_goes_on_after_a_pause_but_the_buffer_still_ages_in_it() {
+    let mut b = Bench::on();
+    b.capture(2 * MINUTE);
+    b.rec.pause(b.now);
+    b.capture(20 * MINUTE);
+    assert_eq!((b.buffered_secs(), b.pictures()), (0, 0));
+    b.rec.resume(b.now);
+    b.capture(MINUTE);
+    assert_eq!(b.buffered_secs(), 60);
+
+    b.work("a");
+    b.rec.pause(b.now);
+    b.capture(5 * MINUTE);
+    b.rec.resume(b.now);
+    b.capture(2 * MINUTE);
+    let session = b.only();
+    assert!(session.ongoing);
+    assert_eq!(session.captured_ms, 180_000);
+}
+
+#[test]
+fn a_picture_taken_before_a_pause_or_stop_is_thrown_away() {
+    let pause = |b: &mut Bench| b.rec.pause(b.now);
+    let pause_and_resume = |b: &mut Bench| {
+        b.rec.pause(b.now);
+        b.rec.resume(b.now);
+    };
+    for change in [pause, pause_and_resume, Bench::stop] {
+        let mut b = Bench::on();
+        let tick = b.rec.begin_tick(b.now).unwrap();
+        let picture = frame();
+        // Also when it is on the disk by then.
+        let saved = tick.save(&picture);
+        assert!(b.rec.wants(&tick));
+        change(&mut b);
+        assert!(!b.rec.wants(&tick));
+        b.rec.end_tick(tick, picture, saved);
+        assert_eq!(b.pictures(), 0);
+        assert!(!b.files().iter().any(|path| path.ends_with(NEXT)));
+        assert!(b.save(15).is_err());
+    }
+}
+
+#[test]
+fn a_picture_that_took_too_long_is_not_kept() {
+    let mut b = Bench::on();
+    let tick = b.rec.begin_tick(b.now).unwrap();
+    b.pass(10_000);
+    assert!(matches!(tick.in_time(frame(), b.now), Grab::Frame { .. }));
+    b.pass(1_000);
+    let late = tick.in_time(frame(), b.now);
+    let saved = tick.save(&late);
+    b.rec.end_tick(tick, late, saved);
+    assert_eq!(b.missing(), Some(Miss::Stalled));
+    assert_eq!(b.pictures(), 0);
+}
+
+#[test]
+fn a_picture_that_cannot_be_saved_ends_capture_and_says_so() {
+    let mut b = Bench::on();
+    b.capture(20);
+    let tick = b.rec.begin_tick(b.now).unwrap();
+    b.rec.end_tick(tick, frame(), Err(Unsaved::Failed));
+    assert!(b.rec.active(b.now).is_none());
+    assert_eq!(b.rec.ended(), Some(End::WriteFailed));
+    assert!(
+        b.save(15).is_ok(),
+        "what was there before can still be saved"
+    );
+    b.rec.dismiss();
+    assert_eq!(b.rec.ended(), None);
+}
+
+#[test]
+fn sleep_and_a_locked_screen_are_named_and_capture_goes_on_after_them() {
+    let mut b = Bench::on();
+    b.capture(20);
+    b.sleep(120);
+    b.capture(20);
+    b.pass(1_000);
+    b.live(5 * MINUTE, || Grab::Miss(Miss::Locked));
+    assert_eq!(b.missing(), Some(Miss::Locked));
+    b.pass(1_000);
+    b.capture(20);
+    assert_eq!(b.missing(), None);
+    b.save(15).unwrap();
+    let cover = b.cover(&b.only().id);
+    let kinds: Vec<Cover> = cover.iter().map(|c| c.1).collect();
+    assert_eq!(
+        kinds,
+        [
+            Cover::Captured,
+            Cover::Missing(Miss::Asleep),
+            Cover::Captured,
+            Cover::Missing(Miss::Locked),
+            Cover::Captured
+        ]
+    );
+    assert!((118..=122).contains(&cover[1].0), "{cover:?}");
+    assert!((300..=312).contains(&cover[3].0), "{cover:?}");
+}
+
+#[test]
+fn a_night_behind_the_lock_screen_is_one_line_and_leaves_no_footage() {
+    let mut b = Bench::on();
+    b.capture(MINUTE);
+    b.live(8 * 3600, || Grab::Miss(Miss::Locked));
+    assert_eq!(b.buffered_secs(), 0);
+    assert_eq!(b.pictures(), 0);
+    assert!(b.save(15).is_err());
+    b.capture(MINUTE);
+    let captured = b.save(15).unwrap();
+    assert!((50_000..=60_000).contains(&captured), "{captured}");
+}
+
+#[test]
+fn a_late_picture_does_not_vouch_for_the_time_before_it() {
+    let mut b = Bench::on();
+    b.tick(frame());
+    b.pass(40_000);
+    b.tick(frame());
+    b.save(15).unwrap();
+    let clip = b.only();
+    assert_eq!(b.cover(&clip.id), [(40, Cover::Missing(Miss::Stalled))]);
+    assert_eq!(clip.captured_ms, 0);
+}
+
+#[test]
+fn a_closed_window_ends_capture_and_what_was_buffered_can_still_be_saved() {
+    let mut b = Bench::on();
+    b.capture(MINUTE);
+    b.pass(1_000);
+    b.tick(Grab::Gone);
+    assert!(b.rec.active(b.now).is_none());
+    assert_eq!(b.rec.ended(), Some(End::WindowClosed));
+    b.capture(5 * MINUTE);
+    assert_eq!(b.buffered_secs(), 60);
+    b.save(15).unwrap();
+    assert_eq!(b.only().end, Some(End::WindowClosed));
+    b.capture(15 * MINUTE);
+    assert_eq!(b.buffered_secs(), 0, "the buffer ages while capture is off");
+}
+
+#[test]
+fn a_crash_leaves_what_was_captured_and_no_more() {
+    let mut b = Bench::on();
+    b.capture(2 * MINUTE);
+    let run = b.rec.runs.last().unwrap();
+    let log = run.log_path(run.segments.last().unwrap().seq);
+    let unlogged = [run.dir.join(NEXT), run.picture(900).0];
+    // Cut off in the middle of a line, with pictures no line speaks of.
+    let mut file = File::options().append(true).open(log).unwrap();
+    file.write_all(&[90, 0, 0, 0, 1, 2, 3]).unwrap();
+    for path in &unlogged {
+        fs::write(path, [7; 100]).unwrap();
+    }
+
+    b.crash(5 * MINUTE);
+    assert!(b.rec.active(b.now).is_none(), "it must not resume itself");
+    assert!(unlogged.iter().all(|path| !path.exists()));
+    assert_eq!(b.buffered_secs(), 120);
+    assert_eq!(b.save(15).unwrap(), 120_000);
+    let clip = b.only();
+    assert_eq!(
+        clip.length_ms, 120_000,
+        "the time after the crash is not in it"
+    );
+    b.crash(20 * MINUTE);
+    assert_eq!(b.only().captured_ms, 120_000);
+    assert_eq!(b.rec.used(), b.footage_bytes());
+}
+
+#[test]
+fn a_session_cut_off_by_a_crash_stays_and_says_so() {
+    let mut b = Bench::on();
+    b.work("a");
+    b.capture(40 * MINUTE / 2);
+    b.work("a");
+    b.capture(5 * MINUTE);
+    b.crash(3 * 3600);
+    let session = b.only();
+    assert_eq!(session.captured_ms, 25 * 60_000, "with its start");
+    assert_eq!(
+        (session.end, session.ongoing),
+        (Some(End::Interrupted), false)
+    );
+    assert_eq!(session.projects, ["a"]);
+}
+
+#[test]
+fn footage_older_than_the_buffer_goes_at_the_next_start_also_after_a_reboot() {
+    let mut b = Bench::on();
+    b.capture(3 * MINUTE);
+    b.reboot(5 * MINUTE);
+    assert_eq!(b.buffered_secs(), 180);
+    b.reboot(20 * MINUTE);
+    assert_eq!((b.buffered_secs(), b.pictures()), (0, 0));
+}
+
+#[test]
+fn footage_dated_in_the_future_is_not_kept_for_ever() {
+    let mut b = Bench::on();
+    b.capture(MINUTE);
+    b.wall -= 24 * 3_600_000;
+    b.restart();
+    assert_eq!(b.pictures(), 0);
+}
+
+#[test]
+fn a_missing_or_altered_picture_is_never_counted_as_captured() {
+    let mut b = Bench::on();
+    b.capture(MINUTE);
+    b.save(15).unwrap();
+    let run = b.rec.runs.last().unwrap();
+    let (last, _) = run
+        .segments
+        .iter()
+        .flat_map(Segment::frames)
+        .last()
+        .unwrap();
+    fs::remove_file(run.picture(last - 1).0).unwrap();
+    fs::write(run.picture(1).0, b"something else of any length").unwrap();
+    b.crash(10);
+    let clip = b.only();
+    assert!(clip.captured_ms < 60_000 - 20_000, "{}", clip.captured_ms);
+    let lost = Cover::Missing(Miss::Lost);
+    assert_eq!(b.cover(&clip.id)[0].1, lost);
+    assert_eq!(b.cover(&clip.id).last().unwrap().1, lost);
+    assert!(b.rec.picture(&clip.id, 1).is_err());
+}
+
+#[test]
+fn a_swapped_picture_does_not_open() {
+    let mut b = Bench::on();
+    b.capture(10);
+    b.save(15).unwrap();
+    let id = b.only().id;
+    let run = b.rec.runs.last().unwrap();
+    fs::copy(run.picture(1).0, run.picture(2).0).unwrap();
+    assert!(b.rec.picture(&id, 1).unwrap().open().is_ok());
+    assert!(b.rec.picture(&id, 2).unwrap().open().is_err());
+}
+
+#[test]
+fn the_buffer_makes_way_at_the_limit_and_what_is_kept_does_not() {
+    // Room for about five minutes of pictures.
+    let mut b = Bench::new(50_000);
+    b.start();
+    b.capture(12 * MINUTE);
+    assert!(
+        b.rec.active(b.now).is_some(),
+        "the oldest of the buffer goes first"
+    );
+    assert!(b.rec.used() <= 50_000);
+    let secs = b.buffered_secs();
+    assert!((60..=5 * MINUTE).contains(&secs), "{secs}");
+
+    b.save(15).unwrap();
+    let clip = b.only();
+    b.rec.hold(true, b.now, b.wall).unwrap();
+    b.capture(12 * MINUTE);
+    assert!(b.rec.active(b.now).is_none());
+    assert_eq!(b.rec.ended(), Some(End::StorageFull));
+    assert!(b.rec.used() <= 50_000 + 1_000, "{}", b.rec.used());
+    let kept = b.list();
+    assert_eq!(kept.len(), 2);
+    assert_eq!(
+        kept[1].captured_ms, clip.captured_ms,
+        "nothing kept was touched"
+    );
+    assert_eq!(kept[0].end, Some(End::StorageFull));
+
+    b.rec.expire(b.now, b.wall);
+    assert!(b.rec.start(surface(), b.now, b.wall).is_err());
+    b.rec.delete(&kept[0].id).unwrap();
+    b.start();
+}
+
+#[test]
+fn sessions_go_after_a_week_unless_the_user_keeps_them() {
+    let mut b = Bench::on();
+    b.capture(MINUTE);
+    b.work("a");
+    b.stop();
+    let id = b.only().id;
+    b.crash(6 * 24 * 3600);
+    b.rec.set_forever(&id, true).unwrap();
+    assert_eq!(b.only().expires_at, None);
+    b.crash(3 * 24 * 3600);
+    assert_eq!(b.only().id, id);
+    b.rec.set_forever(&id, false).unwrap();
+    assert!(b.rec.expire(b.now, b.wall));
+    assert!(b.list().is_empty());
+    assert_eq!((b.pictures(), b.rec.used()), (0, 0));
+}
+
+#[test]
+fn deleting_takes_the_footage_at_once_except_what_something_else_needs() {
+    let mut b = Bench::on();
+    b.capture(5 * MINUTE);
+    b.save(2).unwrap();
+    let short = b.only().id;
+    b.save(5).unwrap();
+    let long = b.list().into_iter().find(|r| r.id != short).unwrap();
+    b.rec.delete(&long.id).unwrap();
+    let left = b.only();
+    assert_eq!(left.id, short);
+    assert!(b.rec.picture(&short, 28).unwrap().open().is_ok());
+    assert_eq!(b.buffered_secs(), left.captured_ms / 1000);
+    b.rec.delete(&short).unwrap();
+    assert_eq!((b.pictures(), b.buffered_secs()), (0, 0));
+    assert_eq!(b.rec.used(), b.footage_bytes());
+    // Capture itself is still on.
+    b.capture(20);
+    assert!(b.save(15).is_ok());
+}
+
+#[test]
+fn a_running_session_can_be_deleted_and_only_what_follows_is_kept() {
+    let mut b = Bench::on();
+    b.work("a");
+    b.capture(3 * MINUTE);
+    b.rec.delete(&b.only().id).unwrap();
+    assert_eq!(b.pictures(), 0);
+    b.capture(MINUTE);
+    b.work("a");
+    let captured = b.only().captured_ms;
+    assert!((50_000..=60_000).contains(&captured), "{captured}");
+}
+
+#[test]
+fn keeping_from_now_on_leaves_out_what_was_before_and_after() {
+    let mut b = Bench::on();
+    b.capture(5 * MINUTE);
+    b.rec.hold(true, b.now, b.wall).unwrap();
+    let from = b.wall;
+    assert_eq!(b.rec.keeping(b.now)[0].kind, KeptKind::Manual);
+    b.capture(30 * MINUTE);
+    b.rec.hold(false, b.now, b.wall).unwrap();
+    assert!(b.rec.keeping(b.now).is_empty());
+    b.capture(30 * MINUTE);
+    let kept = b.only();
+    assert_eq!((kept.kind, kept.expires_at), (KeptKind::Manual, None));
+    assert_eq!((kept.started_at, kept.length_ms), (Some(from), 30 * 60_000));
+    assert_eq!(kept.end, None);
+}
+
+#[test]
+fn something_kept_without_a_single_picture_is_dropped() {
+    let mut b = Bench::on();
+    b.rec.hold(true, b.now, b.wall).unwrap();
+    b.live(5, || Grab::Miss(Miss::Hidden));
+    b.rec.hold(false, b.now, b.wall).unwrap();
+    b.rec.expire(b.now, b.wall);
+    assert!(b.list().is_empty());
+}
+
+#[test]
+fn turning_sessions_off_ends_the_running_one() {
+    let mut b = Bench::on();
+    b.work("a");
+    b.capture(2 * MINUTE);
+    b.rec.end_sessions();
+    b.capture(40 * MINUTE);
+    assert_eq!(b.only().captured_ms, 120_000);
+}
+
+#[test]
+fn turning_capture_off_and_on_again_makes_two_clips() {
+    let mut b = Bench::on();
+    b.capture(MINUTE);
+    b.stop();
+    b.pass(30_000);
+    b.start();
+    b.capture(MINUTE);
+    assert_eq!(b.save(15).unwrap(), 120_000);
+    let clips = b.list();
+    assert_eq!(clips.len(), 2);
+    assert!(clips.iter().all(|clip| clip.captured_ms == 60_000));
+}
+
+#[test]
+fn quitting_deletes_the_buffer_and_nothing_that_was_kept() {
+    let mut b = Bench::on();
+    b.capture(5 * MINUTE);
+    b.save(1).unwrap();
+    b.capture(5 * MINUTE);
+    b.rec.stop(End::AppQuit, b.now);
+    b.rec.discard();
+    let clip = b.only();
+    assert_eq!(b.pictures(), clip.frames as usize);
+    b.crash(3600);
+    let after = b.only();
+    assert_eq!((after.captured_ms, after.end), (clip.captured_ms, None));
+}
+
+#[test]
+fn footage_that_no_longer_opens_can_still_be_seen_and_deleted() {
+    let mut b = Bench::on();
+    b.work("secret");
+    b.capture(2 * MINUTE);
+    b.stop();
+    let nothing_opens = Seal {
+        open: |_, _| Err(io::ErrorKind::InvalidData.into()),
+        ..LABELLED
+    };
+    b.rec = Recorder::new(b.root.clone(), nothing_opens, LIMIT_BYTES, BUFFER_MS);
+    b.rec.load(b.now, b.wall);
+    let recording = b.only();
+    assert_eq!((recording.end, recording.frames), (Some(End::Damaged), 0));
+    assert_eq!((recording.started_at, recording.captured_ms), (None, 0));
+    assert!(recording.projects.is_empty());
+    assert!(recording.expires_at.is_some());
+    b.rec.delete(&recording.id).unwrap();
+    assert_eq!(b.pictures(), 0);
+}
+
+#[test]
+fn ids_cannot_reach_outside_and_pictures_only_come_from_their_recording() {
+    let mut b = Bench::on();
+    b.capture(5 * MINUTE);
+    b.save(1).unwrap();
+    let id = b.only().id;
+    for bad in ["", "..", "../x", "a", "C:\\", "2026/12"] {
+        assert!(!valid_id(bad));
+        assert!(b.rec.delete(bad).is_err());
+        assert!(b.rec.picture(bad, 1).is_err());
+    }
+    assert!(
+        b.rec.picture(&id, 1).is_err(),
+        "that one is only in the buffer"
+    );
+    assert!(b.rec.start(surface(), b.now, b.wall).is_err());
+}
+
+#[test]
+fn pictures_are_due_every_ten_seconds_without_drifting() {
+    let mut b = Bench::on();
+    let id = b.rec.run_id().unwrap();
+    b.capture(12);
+    let due = b.rec.next_frame(&id, b.now).unwrap().unwrap();
+    b.pass(due + 300);
+    b.tick(frame());
+    assert_eq!(b.rec.next_frame(&id, b.now), Some(Some(9_700)));
+    b.rec.pause(b.now);
+    assert_eq!(b.rec.next_frame(&id, b.now), Some(None));
+    b.stop();
+    assert_eq!(b.rec.next_frame(&id, b.now), None);
+}
+
+#[test]
+fn saving_can_wait_for_a_picture_of_this_moment() {
+    let mut b = Bench::on();
+    b.capture(35);
+    let asked = b.now;
+    assert!(b.rec.hurry(asked));
+    assert!(!b.rec.is_settled(asked));
+    b.pass(50);
+    b.tick(frame());
+    assert!(b.rec.is_settled(asked));
+    b.rec.pause(b.now);
+    b.pass(50);
+    assert!(b.rec.is_settled(b.now), "no picture will come");
+}
+
+#[test]
+fn the_page_reads_what_a_stretch_holds_as_one_word() {
+    let words = |cover: Cover| serde_json::to_value(cover).unwrap();
+    assert_eq!(words(Cover::Captured), "captured");
+    assert_eq!(words(Cover::Missing(Miss::NotResponding)), "not_responding");
+}
+
+#[test]
+fn keeping_from_inside_a_gap_says_what_the_gap_was() {
+    let mut b = Bench::on();
+    b.capture(MINUTE);
+    b.rec.pause(b.now);
+    b.capture(MINUTE);
+    b.rec.hold(true, b.now, b.wall).unwrap();
+    b.capture(MINUTE);
+    b.rec.resume(b.now);
+    b.capture(10);
+    b.rec.hold(false, b.now, b.wall).unwrap();
+    let paused = b.only().id;
+    assert_eq!(
+        b.cover(&paused),
+        [(60, Cover::Paused), (10, Cover::Captured)]
+    );
+    b.rec.delete(&paused).unwrap();
+
+    let locked = || Grab::Miss(Miss::Locked);
+    b.live(MINUTE, locked);
+    b.rec.hold(true, b.now, b.wall).unwrap();
+    b.live(MINUTE, locked);
+    b.capture(20);
+    let cover = b.cover(&b.only().id);
+    assert_eq!(cover.len(), 2, "{cover:?}");
+    assert_eq!(cover[0].1, Cover::Missing(Miss::Locked));
+    assert_eq!(cover[1].1, Cover::Captured);
+}
+
+#[test]
+fn two_captures_in_one_second_get_their_own_folders() {
+    let mut b = Bench::on();
+    b.tick(frame());
+    b.stop();
+    b.start();
+    b.tick(frame());
+    assert_eq!(b.rec.runs.len(), 2);
+    assert_ne!(b.rec.runs[0].id, b.rec.runs[1].id);
+    assert_eq!(b.pictures(), 2);
+}
+
+#[test]
+fn footage_that_no_longer_opens_still_counts_towards_the_limit() {
+    let mut b = Bench::on();
+    b.rec.hold(true, b.now, b.wall).unwrap();
+    b.capture(3 * MINUTE);
+    b.stop();
+    for segment in &b.rec.runs[0].segments {
+        fs::write(b.rec.runs[0].log_path(segment.seq), "nonsense").unwrap();
+    }
+    b.crash(1);
+    assert_eq!(b.only().end, Some(End::Damaged));
+    assert!(b.pictures() > 15);
+    assert_eq!(b.rec.used(), b.footage_bytes());
+    b.rec.delete(&b.only().id).unwrap();
+    assert_eq!((b.pictures(), b.rec.used()), (0, 0));
+}
+
+/// A recording as the recorder left it before there was a buffer: plain pictures and one log.
+fn old_recording(b: &Bench, id: &str, lines: &[&str], pictures: u32) -> PathBuf {
+    let dir = b.root.join(id);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("log.jsonl"), lines.join("\n")).unwrap();
+    for n in 1..=pictures {
+        fs::write(dir.join(format!("{n:06}.jpg")), [n as u8; 50]).unwrap();
+    }
+    dir
+}
+
+const OLD_START: &str = r#"{"event":"start","version":1,"started_at":1799000000000,"interval_ms":10000,"surface":{"kind":"window","name":"Old","app":"Editor"}}"#;
+
+#[test]
+fn recordings_from_before_the_buffer_are_kept_and_no_longer_plain() {
+    let mut b = Bench::new(LIMIT_BYTES);
+    let lines = [
+        OLD_START,
+        r#"{"event":"frame","t":0,"n":1,"width":4,"height":3}"#,
+        r#"{"event":"frame","t":10000,"n":2,"width":4,"height":3}"#,
+        r#"{"event":"pause","t":12000,"by":"auto"}"#,
+        r#"{"event":"resume","t":70000}"#,
+        r#"{"event":"frame","t":70000,"n":3,"width":4,"height":3}"#,
+        r#"{"event":"frame","t":80000,"n":4,"width":4,"height":3}"#,
+        r#"{"event":"frame","t":90000,"n":5,"width":4,"height":3}"#,
+        r#"{"event":"stop","t":95000,"reason":"user"}"#,
+    ];
+    let dir = old_recording(&b, "20270103-010000", &lines, 4);
+    // One line longer is one that is not finished: that recording was cut off.
+    let cut_off = old_recording(&b, "20270103-020000", &lines[..3], 2);
+    b.restart();
+
+    assert!(!dir.exists() && !cut_off.exists());
+    let list = b.list();
+    assert_eq!(list.len(), 2);
+    let whole = list.iter().find(|r| r.frames == 4).unwrap();
+    assert_eq!((whole.kind, whole.expires_at), (KeptKind::Manual, None));
+    assert_eq!(whole.end, Some(End::User));
+    assert_eq!(whole.started_at, Some(1_799_000_000_000));
+    assert_eq!(whole.surface.as_ref().unwrap().name, "Old");
+    assert_eq!(
+        b.cover(&whole.id),
+        [
+            (10, Cover::Captured),
+            (2, Cover::Edge),
+            (58, Cover::Paused),
+            (10, Cover::Captured),
+            // Its fifth picture was not there any more.
+            (15, Cover::Missing(Miss::Lost)),
+        ]
+    );
+    let picture = b.rec.picture(&whole.id, 3).unwrap();
+    assert_eq!(picture.open().unwrap(), [3; 50]);
+    let other = list.iter().find(|r| r.id != whole.id).unwrap();
+    assert_eq!((other.frames, other.end), (2, Some(End::Interrupted)));
+
+    // The next start finds them where they are now.
+    b.restart();
+    assert_eq!(b.list().len(), 2);
+    assert_eq!(b.rec.used(), b.footage_bytes());
+}
+
+#[test]
+fn an_old_recording_without_a_readable_log_can_still_be_seen_and_deleted() {
+    let mut b = Bench::new(LIMIT_BYTES);
+    let dir = old_recording(&b, "20270103-010000", &["{\"event\":"], 3);
+    b.restart();
+    assert!(!dir.exists());
+    let recording = b.only();
+    assert_eq!(recording.end, Some(End::Damaged));
+    assert_eq!(b.pictures(), 3);
+    b.rec.delete(&recording.id).unwrap();
+    assert_eq!((b.pictures(), b.rec.used()), (0, 0));
+}
+
+#[test]
+fn an_old_recording_that_cannot_be_sealed_stays_as_it_was() {
+    let b = Bench::new(LIMIT_BYTES);
+    let first = r#"{"event":"frame","t":0,"n":1,"width":4,"height":3}"#;
+    let dir = old_recording(&b, "20270103-010000", &[OLD_START, first], 1);
+    let nothing_seals = Seal {
+        close: |_, _| Err(io::ErrorKind::Unsupported.into()),
+        ..LABELLED
+    };
+    let mut rec = Recorder::new(b.root.clone(), nothing_seals, LIMIT_BYTES, BUFFER_MS);
+    rec.load(b.now, b.wall);
+    assert!(rec.list(b.now).is_empty());
+    assert!(dir.join("000001.jpg").exists());
+    assert_eq!((b.pictures(), rec.used()), (0, 0));
+}

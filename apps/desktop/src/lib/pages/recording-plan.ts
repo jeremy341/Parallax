@@ -27,7 +27,7 @@ export const PLAN_STEPS: PlanStep[] = [
     code: 'W2',
     title: 'Capture on your computer, local archive',
     what: 'Only surfaces you pick are captured, with a visible indicator and an immediate pause. The first recorder keeps everything local.',
-    today: 'Partly built. On Windows you can record one screen or window and keep it on this computer. There is no lookback, encryption or expiry, and nothing for macOS or Linux.'
+    today: 'Partly built. On Windows a replay buffer holds the last minutes of one screen or window, encrypted, and keeps clips and project sessions on this computer. There is no smooth video, and nothing for macOS or Linux.'
   },
   {
     code: 'W3',
@@ -70,16 +70,16 @@ export const PLAN_STEPS: PlanStep[] = [
 /** How the recorder behaves. Every line is true of the code in src-tauri/src/recorder. */
 export const CONTROLS: string[] = [
   'Nothing is captured until you pick a screen or a window and press Start. The choice is not remembered.',
-  'Pause and Stop take effect at once: here, in the small window that stays on top, and in the tray menu.',
-  'After a restart, a crash or ten minutes with nothing to capture, it waits for you instead of carrying on.',
-  'You can play back and delete every recording here. Time that was not captured is shown as a gap.'
+  'Pause and Turn off take effect at once: here, in the small window that stays on top, and in the tray menu.',
+  'After a restart or a crash capture stays off until you turn it on. Closing Parallax deletes what you have not saved.',
+  'You can play back and delete everything kept here. Time that was not captured is shown as a gap.'
 ];
 
 export const NEVER: string[] = [
-  'Nothing is uploaded or shared. The pictures stay in a folder on this computer, and they are not encrypted.',
+  'Nothing is uploaded or shared. The pictures stay on this computer, encrypted for your Windows account.',
   'No sound, no camera, no keys, and no AI model looks at the pictures.',
-  'Recording does not change counted time, and tracking neither starts nor stops it.',
-  'It is not smooth video. Anything that shows for less than ten seconds can be missed.'
+  'Recording and saved clips do not change counted time, and tracking never turns capture on or off.',
+  'It is not smooth video. Anything that shows only between two pictures can be missed.'
 ];
 
 /** Review markers from the recording plan. Planned: no bookmark engine exists. */

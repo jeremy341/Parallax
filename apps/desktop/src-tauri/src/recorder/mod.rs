@@ -1,38 +1,60 @@
-//! The screen recorder: a timelapse of one screen or window the user picked, kept on this computer.
+//! The replay buffer: while it is on, the last minutes of one screen or window the user picked stay on this computer,
+//! and older ones are deleted unless they are kept.
 //!
-//! It starts only from `recording_start`, never by itself, and never talks to the tracker or the network. While it
-//! runs, a small window that stays on top says so.
+//! It turns on only from `recording_start`, never by itself, and never talks to the network. It reads the tracker's
+//! log to see project work and writes nothing to it. While it is on, a small window that stays on top says so.
+//! `replay.rs` has the rules, `kept.rs` what stays, `footage.rs` the files, `old.rs` those of earlier versions, `seal.rs` their encryption, `signals.rs`
+//! the tracker's log and `windows.rs` the pictures.
 
+mod footage;
+mod kept;
+mod names;
+mod old;
 #[cfg(windows)]
 #[path = "windows.rs"]
 mod platform;
-mod session;
+mod replay;
+mod seal;
+mod settings;
+mod signals;
 
+use std::fs::File;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::{mpsc, Condvar, Mutex, MutexGuard};
+use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
+use tauri::plugin::TauriPlugin;
 use tauri::webview::PageLoadEvent;
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewWindow, WebviewWindowBuilder, Wry,
 };
+use tauri_plugin_global_shortcut::{GlobalShortcutExt as _, ShortcutState};
 
+use crate::bridge;
+use footage::{End, Miss, Surface, SurfaceKind, FRAME_INTERVAL_MS};
+use kept::{Playback, Recording};
 use platform::Target;
-use session::{
-    Active, End, Ended, Grab, Miss, PausedBy, Playback, Recorder, Recording, Surface, SurfaceKind,
-    INTERVAL_MS, LIMIT_BYTES,
-};
+use replay::{Active, Grab, Recorder, LIMIT_BYTES};
+use settings::Settings;
+use signals::Reader;
 
 pub(crate) const INDICATOR_LABEL: &str = "indicator";
 pub(crate) const STATUS_EVENT: &str = "recording://status";
 const INDICATOR_MARGIN: i32 = 16;
 const INDICATOR_WAIT: Duration = Duration::from_secs(10);
+/// How often the tracker's log is looked at and old footage deleted, while there is any.
+const HOUSE_EVERY: Duration = Duration::from_secs(2);
+/// With nothing in the buffer only kept things reaching their date are left to do.
+const HOUSE_IDLE: Duration = Duration::from_secs(3600);
+/// How long saving waits for a picture of this very moment before it goes without.
+const LAST_PICTURE_WAIT: Duration = Duration::from_millis(1500);
 
 #[cfg(not(windows))]
 mod platform {
-    use super::session::{Clock, Grab};
+    use super::footage::Clock;
+    use super::replay::Grab;
     use super::Source;
 
     pub const SUPPORTED: bool = false;
@@ -68,24 +90,44 @@ pub struct Source {
     minimized: bool,
 }
 
+/// How the last request to save went. The shortcut has no other way to answer.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Saved {
+    /// Grows with every request.
+    count: u64,
+    captured_ms: u64,
+    problem: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Status {
     /// Grows with every status, so an answer that arrives late can be told from a newer one.
     rev: u64,
     supported: bool,
     active: Option<Active>,
-    ended: Option<Ended>,
+    /// Why capture ended without the user asking for it, until they dismiss it.
+    ended: Option<End>,
+    /// Captured time that could be saved right now.
+    buffered_ms: u64,
+    saved: Option<Saved>,
+    /// Changes whenever the list of kept things does.
+    kept_rev: u64,
     used_bytes: u64,
     limit_bytes: u64,
     interval_ms: u64,
     folder: String,
+    settings: Settings,
+    /// Why the shortcut does not work.
+    shortcut_problem: Option<String>,
 }
 
-/// What the tray shows about recording.
+/// What the tray shows about capture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Light {
     Off,
     On,
+    /// On, and what is captured now stays.
+    Keeping,
     /// On, but there is nothing to take a picture of right now.
     Waiting,
     Paused,
@@ -96,91 +138,199 @@ pub(crate) enum Light {
 impl Status {
     pub(crate) fn light(&self) -> Light {
         match &self.active {
-            Some(active) if active.paused_by.is_some() => Light::Paused,
+            Some(active) if active.paused => Light::Paused,
             Some(active) if active.missing.is_some() => Light::Waiting,
+            Some(active) if !active.keeping.is_empty() => Light::Keeping,
             Some(_) => Light::On,
             None if self.ended.is_some() => Light::Ended,
             None => Light::Off,
         }
     }
+
+    pub(crate) fn can_save(&self) -> bool {
+        self.buffered_ms > 0
+    }
+}
+
+struct Inner {
+    recorder: Recorder,
+    settings: Settings,
+    saved: Option<Saved>,
+    rev: u64,
+}
+
+#[derive(Default)]
+struct Shortcut {
+    registered: Option<String>,
+    problem: Option<String>,
 }
 
 pub struct Shared {
-    recorder: Mutex<(Recorder, u64)>,
+    inner: Mutex<Inner>,
     changed: Condvar,
     /// The last status that was sent. Held while sending, so windows and tray see them in order. Never taken on the
-    /// main thread, because sending waits for it.
+    /// main thread, because sending waits for it. The same goes for `shortcut`.
     sent: Mutex<u64>,
+    shortcut: Mutex<Shortcut>,
+}
+
+fn wall_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Forces the logs to the disk. Can take seconds, so never while holding the recorder.
+fn sync(files: Vec<Arc<File>>) {
+    for file in files {
+        let _ = file.sync_data();
+    }
 }
 
 impl Shared {
-    fn lock(&self) -> MutexGuard<'_, (Recorder, u64)> {
-        self.recorder
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    fn wait<'a>(&self, guard: MutexGuard<'a, Inner>, time: Duration) -> MutexGuard<'a, Inner> {
+        let waited = self.changed.wait_timeout(guard, time);
+        waited.unwrap_or_else(PoisonError::into_inner).0
     }
 
     fn status(&self) -> Status {
-        let mut guard = self.lock();
-        guard.1 += 1;
-        let (recorder, rev) = &*guard;
+        let shortcut_problem = lock(&self.shortcut).problem.clone();
+        let now = platform::clock();
+        let mut inner = lock(&self.inner);
+        inner.rev += 1;
+        let recorder = &inner.recorder;
         Status {
-            rev: *rev,
+            rev: inner.rev,
             supported: platform::SUPPORTED,
-            active: recorder.active(platform::clock()),
-            ended: recorder.ended().cloned(),
+            active: recorder.active(now),
+            ended: recorder.ended(),
+            buffered_ms: recorder.buffered_ms(now),
+            saved: inner.saved.clone(),
+            kept_rev: recorder.kept_rev(),
             used_bytes: recorder.used(),
             limit_bytes: recorder.limit(),
-            interval_ms: INTERVAL_MS,
+            interval_ms: FRAME_INTERVAL_MS,
             folder: recorder.root().to_string_lossy().into_owned(),
+            settings: inner.settings.clone(),
+            shortcut_problem,
         }
+    }
+
+    /// Applies a change. The house forces its log lines to the disk within seconds.
+    fn update<T>(&self, change: impl FnOnce(&mut Inner) -> T) -> T {
+        let result = change(&mut lock(&self.inner));
+        self.changed.notify_all();
+        result
+    }
+
+    /// Applies a change and forces its log lines to the disk.
+    fn apply<T>(&self, change: impl FnOnce(&mut Inner) -> T) -> T {
+        let result = self.update(change);
+        let files = lock(&self.inner).recorder.take_unsynced();
+        sync(files);
+        result
     }
 }
 
 pub fn init(app: &AppHandle) -> tauri::Result<()> {
     let root = app.path().app_local_data_dir()?.join("recordings");
+    let settings = Settings::load(&root);
+    let recorder = Recorder::new(root, seal::OS, LIMIT_BYTES, settings.buffer_ms());
     app.manage(Shared {
-        recorder: Mutex::new((Recorder::new(root, LIMIT_BYTES), 0)),
+        inner: Mutex::new(Inner {
+            recorder,
+            settings,
+            saved: None,
+            rev: 0,
+        }),
         changed: Condvar::new(),
         sent: Mutex::new(0),
+        shortcut: Mutex::default(),
     });
+    // Opening what is there can take seconds, which would hold up the window. Whoever asks for it meanwhile waits.
+    let (locked, wait) = mpsc::channel();
+    let house = app.clone();
+    std::thread::Builder::new()
+        .name("recorder-house".to_string())
+        .spawn(move || {
+            let shared = house.state::<Shared>();
+            let mut inner = lock(&shared.inner);
+            let _ = locked.send(());
+            inner.recorder.load(platform::clock(), wall_ms());
+            drop(inner);
+            publish(&house);
+            keep_house(&house);
+        })?;
+    let _ = wait.recv();
     Ok(())
 }
 
-/// Saves the end of a running recording. Runs on the main thread while the app closes, so it tells nobody.
+/// Ends capture while the app closes. Nobody would be there to delete the buffer once it is too old, so it goes now.
+/// Runs on the main thread, so it tells nobody.
 pub fn shutdown(app: &AppHandle) {
     if let Some(shared) = app.try_state::<Shared>() {
-        shared.lock().0.stop(End::AppQuit, platform::clock());
+        shared.apply(|inner| {
+            inner.recorder.stop(End::AppQuit, platform::clock());
+            inner.recorder.discard();
+        });
     }
 }
 
 /// Applies a change and tells the windows and the tray. Must not be called on the main thread.
-pub(crate) fn change(app: &AppHandle, apply: impl FnOnce(&mut Recorder)) -> Status {
-    let shared = app.state::<Shared>();
-    apply(&mut shared.lock().0);
-    shared.changed.notify_all();
-    publish(app)
+fn change<T>(app: &AppHandle, apply: impl FnOnce(&mut Inner) -> T) -> (T, Status) {
+    let result = app.state::<Shared>().apply(apply);
+    (result, publish(app))
 }
 
 pub(crate) fn pause(app: &AppHandle) -> Status {
-    change(app, |r| r.pause(PausedBy::User, platform::clock()))
+    change(app, |inner| inner.recorder.pause(platform::clock())).1
 }
 
 pub(crate) fn resume(app: &AppHandle) -> Status {
-    change(app, |r| r.resume(platform::clock()))
+    change(app, |inner| inner.recorder.resume(platform::clock())).1
 }
 
 pub(crate) fn stop(app: &AppHandle) -> Status {
-    change(app, |r| r.stop(End::User, platform::clock()))
+    change(app, |inner| {
+        inner.recorder.stop(End::User, platform::clock())
+    })
+    .1
+}
+
+/// Cuts the last minutes out of the buffer, up to this moment: a picture of now is taken first.
+pub(crate) fn save(app: &AppHandle) -> Status {
+    let shared = app.state::<Shared>();
+    let asked = platform::clock();
+    let mut inner = lock(&shared.inner);
+    if inner.recorder.hurry(asked) {
+        shared.changed.notify_all();
+        let waiting = |inner: &mut Inner| !inner.recorder.is_settled(asked);
+        inner = shared
+            .changed
+            .wait_timeout_while(inner, LAST_PICTURE_WAIT, waiting)
+            .unwrap_or_else(PoisonError::into_inner)
+            .0;
+    }
+    drop(inner);
+    change(app, |inner| {
+        let within_ms = u64::from(inner.settings.save_min) * 60_000;
+        let result = inner.recorder.save(within_ms, platform::clock(), wall_ms());
+        inner.saved = Some(Saved {
+            count: inner.saved.as_ref().map_or(0, |saved| saved.count) + 1,
+            captured_ms: *result.as_ref().unwrap_or(&0),
+            problem: result.err(),
+        });
+    })
+    .1
 }
 
 fn publish(app: &AppHandle) -> Status {
     let shared = app.state::<Shared>();
+    set_shortcut(app, &shared);
     let status = shared.status();
-    let mut sent = shared
-        .sent
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut sent = lock(&shared.sent);
     if status.rev > *sent {
         *sent = status.rev;
         let _ = app.emit(STATUS_EVENT, &status);
@@ -193,37 +343,120 @@ fn publish(app: &AppHandle) -> Status {
     status
 }
 
-/// Takes the pictures for one recording, and ends with it.
+/// Which shortcut it is, and whether there is one at all, is up to `set_shortcut`.
+pub(crate) fn shortcut_plugin() -> TauriPlugin<Wry> {
+    tauri_plugin_global_shortcut::Builder::new()
+        .with_handler(|app, _, event| {
+            if event.state == ShortcutState::Pressed {
+                let app = app.clone();
+                tauri::async_runtime::spawn_blocking(move || save(&app));
+            }
+        })
+        .build()
+}
+
+/// The shortcut belongs to Parallax only while capture is on. Other programs can use it the rest of the time.
+fn set_shortcut(app: &AppHandle, shared: &Shared) {
+    let mut shortcut = lock(&shared.shortcut);
+    let wanted = {
+        let inner = lock(&shared.inner);
+        let is_on = inner.recorder.run_id().is_some();
+        inner.settings.shortcut.clone().filter(|_| is_on)
+    };
+    if shortcut.registered == wanted {
+        return;
+    }
+    if let Some(keys) = shortcut.registered.take() {
+        let _ = app.global_shortcut().unregister(keys.as_str());
+    }
+    shortcut.problem = None;
+    if let Some(keys) = &wanted {
+        if app.global_shortcut().register(keys.as_str()).is_err() {
+            shortcut.problem = Some(format!(
+                "{keys} does not work, because another program uses it."
+            ));
+        }
+    }
+    // Also when it failed, so that it is not tried again with every picture.
+    shortcut.registered = wanted;
+}
+
+/// Takes the pictures for one run, and ends with it.
 fn run(app: &AppHandle, id: &str, target: &Target) {
     let shared = app.state::<Shared>();
     loop {
-        let mut guard = shared.lock();
+        let mut inner = lock(&shared.inner);
         let now = loop {
             let now = platform::clock();
-            let wait = match guard.0.next_frame(id, now) {
+            let wait = match inner.recorder.next_frame(id, now) {
                 None => return,
                 Some(Some(0)) => break now,
                 Some(Some(ms)) => Duration::from_millis(ms),
-                Some(None) => Duration::from_secs(60),
+                Some(None) => HOUSE_IDLE,
             };
-            guard = match shared.changed.wait_timeout(guard, wait) {
-                Ok((guard, _)) => guard,
-                Err(poisoned) => poisoned.into_inner().0,
-            };
+            inner = shared.wait(inner, wait);
         };
-        let tick = guard.0.begin_tick(now);
-        drop(guard);
+        let tick = inner.recorder.begin_tick(now);
+        drop(inner);
         if let Some(tick) = tick {
             // The lock is free meanwhile, so a pause never waits for a picture or for the disk.
             let picture = catch_unwind(AssertUnwindSafe(|| platform::grab(target)))
                 .unwrap_or(Grab::Miss(Miss::Failed));
             let picture = tick.in_time(picture, platform::clock());
             // After a pause or stop the picture does not even reach the disk.
-            let wanted = shared.lock().0.wants(&tick);
-            let saved = if wanted { tick.save(&picture) } else { Ok(()) };
-            shared.lock().0.end_tick(tick, picture, saved);
+            let wanted = lock(&shared.inner).recorder.wants(&tick);
+            let saved = if wanted { tick.save(&picture) } else { Ok(0) };
+            // The picture is on the disk by now. Waiting for its log line too could make the next picture late.
+            shared.update(|inner| inner.recorder.end_tick(tick, picture, saved));
         }
         publish(app);
+    }
+}
+
+/// Looks for signs of project work and deletes what is too old, for as long as the app runs.
+fn keep_house(app: &AppHandle) {
+    let shared = app.state::<Shared>();
+    let mut reader = None;
+    let mut keeping = Vec::new();
+    loop {
+        let inner = lock(&shared.inner);
+        let wanted = !inner.recorder.is_idle() && inner.settings.keep_sessions;
+        let since = wall_ms() - inner.settings.buffer_ms() as i64;
+        drop(inner);
+        let signals = if wanted {
+            let reader = reader.get_or_insert_with(|| Reader::new(bridge::data_dir()));
+            reader.poll(since)
+        } else {
+            reader = None;
+            Vec::new()
+        };
+
+        let mut inner = lock(&shared.inner);
+        let (now, wall) = (platform::clock(), wall_ms());
+        let mut began = false;
+        if inner.settings.keep_sessions {
+            for signal in signals {
+                began |= inner
+                    .recorder
+                    .work(&signal.project, signal.at_ms, now, wall);
+            }
+        }
+        let expired = inner.recorder.expire(now, wall);
+        let kept_now = inner.recorder.keeping(now);
+        let files = inner.recorder.take_unsynced();
+        drop(inner);
+        sync(files);
+        if began {
+            shared.changed.notify_all();
+        }
+        if expired || kept_now != keeping {
+            keeping = kept_now;
+            publish(app);
+        }
+
+        let inner = lock(&shared.inner);
+        let is_idle = inner.recorder.is_idle();
+        drop(shared.wait(inner, if is_idle { HOUSE_IDLE } else { HOUSE_EVERY }));
     }
 }
 
@@ -281,6 +514,7 @@ pub fn recording_sources() -> Result<Vec<Source>, String> {
     Ok(platform::sources().into_iter().map(|s| s.0).collect())
 }
 
+/// Turns capture on for one screen or window. The only way that happens.
 #[tauri::command(async)]
 pub fn recording_start(app: AppHandle, source: String) -> Result<Status, String> {
     let (picked, target) = platform::sources()
@@ -294,31 +528,27 @@ pub fn recording_start(app: AppHandle, source: String) -> Result<Status, String>
     };
     // No picture is taken before the indicator is on the screen.
     let window = indicator(&app)?;
-    let started_at = chrono::Utc::now().timestamp_millis();
-    let started = app
-        .state::<Shared>()
-        .lock()
-        .0
-        .start(surface, platform::clock(), started_at);
-    let id = started?;
-    publish(&app);
+    let (id, _) = change(&app, |inner| {
+        inner
+            .recorder
+            .start(surface, platform::clock(), wall_ms())
+            .map(|()| inner.recorder.run_id().unwrap_or_default())
+    });
+    let id = id?;
     let running = show_indicator(&window)
         .map_err(|error| format!("Could not show the recording indicator: {error}"))
         .and_then(|()| {
-            let (app, id) = (app.clone(), id.clone());
+            let app = app.clone();
             std::thread::Builder::new()
                 .name("recorder".to_string())
                 .spawn(move || run(&app, &id, &target))
                 .map_err(|error| format!("Could not start the recorder: {error}"))
         });
     if let Err(error) = running {
-        change(&app, |recorder| {
-            recorder.stop(End::User, platform::clock());
-            let _ = recorder.delete(&id);
-        });
+        stop(&app);
         return Err(error);
     }
-    // Also hides the indicator again if the recording was stopped while it was being shown.
+    // Also hides the indicator again if capture was turned off while it was being shown.
     Ok(publish(&app))
 }
 
@@ -337,33 +567,82 @@ pub fn recording_stop(app: AppHandle) -> Status {
     stop(&app)
 }
 
-/// The user has read why the last recording ended.
+/// The user has read why capture ended.
 #[tauri::command(async)]
 pub fn recording_dismiss(app: AppHandle) -> Status {
-    change(&app, Recorder::dismiss)
+    change(&app, |inner| inner.recorder.dismiss()).1
+}
+
+/// Saves the last minutes, as many as the settings say.
+#[tauri::command(async)]
+pub fn recording_save(app: AppHandle) -> Result<Status, String> {
+    let status = save(&app);
+    match status.saved.as_ref().and_then(|s| s.problem.clone()) {
+        Some(problem) => Err(problem),
+        None => Ok(status),
+    }
+}
+
+/// Keeps everything from now on, or stops doing that.
+#[tauri::command(async)]
+pub fn recording_hold(app: AppHandle, on: bool) -> Result<Status, String> {
+    let (result, status) = change(&app, |inner| {
+        inner.recorder.hold(on, platform::clock(), wall_ms())
+    });
+    result.map(|()| status)
+}
+
+/// Deletes what is in the buffer and not kept.
+#[tauri::command(async)]
+pub fn recording_discard(app: AppHandle) -> Status {
+    change(&app, |inner| inner.recorder.discard()).1
 }
 
 #[tauri::command(async)]
-pub fn recording_list(shared: State<'_, Shared>) -> Result<Vec<Recording>, String> {
-    shared.lock().0.list()
+pub fn recording_set_settings(app: AppHandle, settings: Settings) -> Result<Status, String> {
+    let (result, status) = change(&app, |inner| {
+        let saved = settings
+            .save(inner.recorder.root())
+            .map_err(|error| format!("Could not save the settings: {error}"))?;
+        inner.recorder.set_lookback(saved.buffer_ms());
+        if !saved.keep_sessions {
+            inner.recorder.end_sessions();
+        }
+        inner.settings = saved;
+        Ok(())
+    });
+    result.map(|()| status)
+}
+
+/// Everything kept, newest first.
+#[tauri::command(async)]
+pub fn recording_list(shared: State<'_, Shared>) -> Vec<Recording> {
+    lock(&shared.inner).recorder.list(platform::clock())
 }
 
 #[tauri::command(async)]
 pub fn recording_open(shared: State<'_, Shared>, id: String) -> Result<Playback, String> {
-    shared.lock().0.playback(&id)
+    lock(&shared.inner)
+        .recorder
+        .playback(&id, platform::clock())
 }
 
-/// One frame as JPEG bytes. The page keeps it in memory, so no copy lands in the web view's cache.
+/// One picture as JPEG bytes. The page keeps it in memory, so no copy lands in the web view's cache.
 #[tauri::command(async)]
 pub fn recording_frame(shared: State<'_, Shared>, id: String, n: u32) -> Result<Response, String> {
-    let file = shared.lock().0.frame_file(&id, n)?;
-    let jpeg = std::fs::read(file).map_err(|_| "This picture is missing or cannot be read.")?;
-    Ok(Response::new(jpeg))
+    let picture = lock(&shared.inner).recorder.picture(&id, n)?;
+    picture.open().map(Response::new)
+}
+
+/// Whether something stays until the user deletes it, or goes on its date.
+#[tauri::command(async)]
+pub fn recording_set_forever(app: AppHandle, id: String, on: bool) -> Result<Status, String> {
+    let (result, status) = change(&app, |inner| inner.recorder.set_forever(&id, on));
+    result.map(|()| status)
 }
 
 #[tauri::command(async)]
 pub fn recording_delete(app: AppHandle, id: String) -> Result<Status, String> {
-    let mut result = Ok(());
-    let status = change(&app, |recorder| result = recorder.delete(&id));
+    let (result, status) = change(&app, |inner| inner.recorder.delete(&id));
     result.map(|()| status)
 }

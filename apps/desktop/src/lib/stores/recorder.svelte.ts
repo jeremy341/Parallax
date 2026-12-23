@@ -1,8 +1,23 @@
 /** One shared view of the screen recorder for every window: `recording://status` events plus an initial pull. */
-import { onRecordingStatus, recordingDismiss, recordingPause, recordingResume, recordingStart, recordingStatus, recordingStop } from '$lib/ipc';
-import { capturedNow, gapNow } from '$lib/recording/words';
-import type { RecordingStatus } from '$lib/recording/types';
+import {
+  onRecordingStatus,
+  recordingDiscard,
+  recordingDismiss,
+  recordingHold,
+  recordingPause,
+  recordingResume,
+  recordingSave,
+  recordingSetSettings,
+  recordingStart,
+  recordingStatus,
+  recordingStop
+} from '$lib/ipc';
+import { bufferedNow, gapNow, keepingWords } from '$lib/recording/words';
+import type { RecorderSettings, RecordingStatus } from '$lib/recording/types';
 import { toast } from '$lib/ui/toasts.svelte';
+
+/** How long the answer to a save stays on the screen. The shortcut has no other way to answer. */
+const SAVED_MS = 6_000;
 
 class RecorderStore {
   status = $state.raw<RecordingStatus | null>(null);
@@ -13,22 +28,27 @@ class RecorderStore {
   /** When `status` arrived, and the time now, on a clock that wall-clock changes do not move. */
   private received = 0;
   private now = $state(0);
+  private savedAt = $state<number | null>(null);
 
   active = $derived(this.status?.active ?? null);
   ended = $derived(this.status?.ended ?? null);
   private since = $derived(Math.max(0, this.now - this.received));
   gap = $derived(this.status ? gapNow(this.status, this.since) : null);
-  captured = $derived(this.status ? capturedNow(this.status, this.since) : 0);
+  buffered = $derived(this.status ? bufferedNow(this.status, this.since) : 0);
+  keeping = $derived(this.status ? keepingWords(this.status) : null);
+  holding = $derived(this.active?.keeping.some((k) => k.kind === 'manual') ?? false);
+  /** How the last save went, for a few seconds after it. */
+  justSaved = $derived(this.savedAt !== null && this.now - this.savedAt < SAVED_MS ? (this.status?.saved ?? null) : null);
 
   phase = $derived.by(() => {
     if (!this.status) return this.error ? 'unknown' : 'loading';
     if (!this.active) return 'off';
-    return this.active.paused_by ? 'paused' : 'on';
+    return this.active.paused ? 'paused' : 'on';
   });
 
   connect(): () => void {
     const clock = setInterval(() => {
-      if (this.active) this.now = performance.now();
+      if (this.active || this.justSaved) this.now = performance.now();
     }, 500);
     const listening = onRecordingStatus((s) => this.accept(s));
     void this.refresh();
@@ -46,15 +66,20 @@ class RecorderStore {
     }
   }
 
-  start = (source: string) => this.run('Could not start the recording', () => recordingStart(source));
+  start = (source: string) => this.run('Could not turn the replay buffer on', () => recordingStart(source));
   pause = () => this.run('Could not pause the recording', recordingPause);
   resume = () => this.run('Could not resume the recording', recordingResume);
-  stop = () => this.run('Could not stop the recording', recordingStop);
+  stop = () => this.run('Could not turn the replay buffer off', recordingStop);
+  save = () => this.run('Nothing was saved', recordingSave);
+  hold = (on: boolean) => this.run('Could not change what is kept', () => recordingHold(on));
+  discard = () => this.run('Could not delete the buffer', recordingDiscard);
+  set = (settings: RecorderSettings) => this.run('Could not save the settings', () => recordingSetSettings(settings));
   dismiss = () => this.run('Could not close the message', recordingDismiss);
 
   accept(status: RecordingStatus) {
     if (this.status && status.rev < this.status.rev) return;
     this.received = this.now = performance.now();
+    if (this.status && (status.saved?.count ?? 0) > (this.status.saved?.count ?? 0)) this.savedAt = this.now;
     this.status = status;
     this.error = null;
   }

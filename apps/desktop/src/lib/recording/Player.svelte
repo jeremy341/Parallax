@@ -2,10 +2,11 @@
   import { onMount } from 'svelte';
   import { Button, ErrorState, IconButton, Skeleton } from '$lib/ui';
   import { recordingFrame, recordingOpen } from '$lib/ipc';
-  import type { Playback, Segment } from './types';
-  import { coverWords, gaps, gapsBetween, stopwatch, surfaceName } from './words';
+  import { recorder } from '$lib/stores/recorder.svelte';
+  import type { Playback, Stretch } from './types';
+  import { coverWords, gaps, gapsBetween, pictureEvery, stopwatch, surfaceName } from './words';
 
-  /** Plays the pictures of one recording back: a minute of work in a second, with every gap named. */
+  /** Plays the pictures of one recording back quickly, with every gap named. */
   let { id, onclose }: { id: string; onclose: () => void } = $props();
 
   const PER_SECOND = 6;
@@ -24,8 +25,8 @@
   const frames = $derived(play?.frames ?? []);
   const frame = $derived(frames[at]);
   const length = $derived(play?.recording.length_ms || 1);
-  const missing = $derived(play ? gaps(play.segments) : []);
-  const skipped = $derived(play && at > 0 ? gapsBetween(play.segments, frames[at - 1].t_ms, frame.t_ms) : []);
+  const missing = $derived(play ? gaps(play.stretches) : []);
+  const skipped = $derived(play && at > 0 ? gapsBetween(play.stretches, frames[at - 1].t_ms, frame.t_ms) : []);
 
   function clock(t: number): string {
     const start = play?.recording.started_at;
@@ -93,7 +94,7 @@
     };
   });
 
-  const span = (s: Segment) => `${clock(s.from_ms)} to ${clock(s.to_ms)} (${stopwatch(s.to_ms - s.from_ms)}): ${coverWords(s.cover)}`;
+  const span = (s: Stretch) => `${clock(s.from_ms)} to ${clock(s.to_ms)} (${stopwatch(s.to_ms - s.from_ms)}): ${coverWords(s.cover)}`;
 </script>
 
 <section class="box" aria-labelledby="play-h" tabindex="-1" bind:this={card}>
@@ -116,7 +117,7 @@
     </div>
 
     <div class="strip" role="img" aria-label="What was captured: {stopwatch(play.recording.captured_ms)} of {stopwatch(length)}, {missing.length} {missing.length === 1 ? 'gap' : 'gaps'}">
-      {#each play.segments as s (s.from_ms)}
+      {#each play.stretches as s (s.from_ms)}
         <span class={s.cover === 'captured' ? 'yes' : 'no'} style:left="{(s.from_ms / length) * 100}%" style:width="{((s.to_ms - s.from_ms) / length) * 100}%" title={span(s)}></span>
       {/each}
       <i style:left="{(frame.t_ms / length) * 100}%"></i>
@@ -142,7 +143,7 @@
       {#if skipped.length}
         Just before this picture: {skipped.map((s) => `${coverWords(s.cover).toLowerCase()} for ${stopwatch(s.to_ms - s.from_ms)}`).join(', ')}.
       {:else}
-        Picture {at + 1} of {frames.length}. One picture every ten seconds, so one minute plays in one second.
+        Picture {at + 1} of {frames.length}. {recorder.status ? `There is one ${pictureEvery(recorder.status.interval_ms)}, and ${PER_SECOND} of them play in a second.` : ''}
       {/if}
     </p>
 

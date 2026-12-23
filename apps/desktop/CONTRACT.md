@@ -9,8 +9,9 @@ The seams between the Rust side (`src-tauri/`) and the frontend (`src/`). Looks 
 - No AI models or inference. Counted time and agent time are never added.
 - Every state that can fail (daemon missing, not signed in, token rejected, server unreachable, update required, tracking
   error) has a visible, worded state. No numbers that are not real outside clearly labelled sample data.
-- Screen recording is off until the user picks a screen or window and presses Start. It stays on this computer, never
-  changes counted time, and works on Windows only. See [Screen recorder](#screen-recorder).
+- The screen recorder is a replay buffer. It is off until the user picks a screen or window and presses Start. What it
+  captures stays on this computer, never changes counted time, and it works on Windows only. See
+  [Screen recorder](#screen-recorder).
 - Navigation, in order: Today, Projects, Trends, Languages & Tools, Habits, Prompts, Computers, Settings, Recording.
 
 Dev: `npm run dev` (Vite on fixed port 1420) or `npm run tauri dev`. Build: `npm run build`, output in `build/`.
@@ -21,13 +22,13 @@ Dev: `npm run dev` (Vite on fixed port 1420) or `npm run tauri dev`. Build: `npm
 |---|---|---|---|
 | `tray` | `/tray` | small status window next to the tray icon, no decorations, always on top, hidden on blur | 360×460, fixed |
 | `main` | `/` | full window, created on demand (`create: false`), custom titlebar (no OS decorations), centered | 1280×820, min 760×520 |
-| `indicator` | `/indicator` | says that a recording is open, with Pause and Stop. Always on top, on every virtual desktop, takes no focus, left out of captures (`contentProtected`), created when a recording starts | 380×56, fixed |
+| `indicator` | `/indicator` | says that the replay buffer is on, with Pause and Off, and answers a save made with the shortcut. Always on top, on every virtual desktop, takes no focus, left out of captures (`contentProtected`), created when capture is turned on | 380×56, fixed |
 
 - Closing `main` (X) **hides to tray**; the app keeps running; the daemon keeps running on its own regardless.
 - Tray icon click: toggle `tray` window. Tray menu: a status line, Open Parallax, Pause tracking (30 min / 1 h / until
-  tomorrow), Resume tracking, Turn tracking off / on, a recording line with Pause, Resume and Stop, Quit. There is no
-  Start in the tray. The icon has a red dot while recording, an amber one while paused or after it ended by itself. A
-  command that fails opens the tray window with the reason.
+  tomorrow), Resume tracking, Turn tracking off / on, a recording line with Save the last minutes, Pause, Resume and
+  Turn recording off, Quit. Capture cannot be turned on from the tray. The icon has a red dot while capture is on, an
+  amber one while paused or after it ended by itself. A tracker command that fails opens the tray window with the reason.
 - Single instance. A second launch focuses `main`.
 - Titlebar is drawn by the frontend (`data-tauri-drag-region`); backend grants the window permissions and exposes
   `window_minimize`, `window_toggle_maximize`, `window_close_to_tray` commands.
@@ -77,20 +78,25 @@ open_external(url: string): void                    // https only, allow-list in
 window_minimize(): void
 window_toggle_maximize(): void
 window_close_to_tray(): void
-quit_app(): void                                    // quits the app, NOT the daemon; saves and ends a recording
+quit_app(): void                                    // quits the app, NOT the daemon; ends capture and deletes the buffer
 
 // Screen recorder. The types are in src/lib/recording/types.ts.
 recording_status(): RecordingStatus
 recording_sources(): RecordingSource[]              // screens and windows to pick from; rejects outside Windows
-recording_start(source: string): RecordingStatus    // the only way a recording starts
+recording_start(source: string): RecordingStatus    // the only way capture is turned on
 recording_pause(): RecordingStatus
 recording_resume(): RecordingStatus
-recording_stop(): RecordingStatus
-recording_dismiss(): RecordingStatus                // the user has read why a recording ended by itself
-recording_list(): Recording[]
+recording_stop(): RecordingStatus                   // turns capture off; the buffer can be saved until it is too old
+recording_dismiss(): RecordingStatus                // the user has read why capture ended by itself
+recording_save(): RecordingStatus                   // the last `save_min` minutes; rejects when there is nothing to save
+recording_hold(on: boolean): RecordingStatus        // keeps everything from now on, or stops doing that
+recording_discard(): RecordingStatus                // deletes what is in the buffer and not kept
+recording_set_settings(settings: RecorderSettings): RecordingStatus
+recording_list(): Recording[]                       // what is kept; read again when `kept_rev` changes
 recording_open(id: string): Playback                // frames and what is covered, read from the log
-recording_frame(id: string, n: number): ArrayBuffer // one JPEG
-recording_delete(id: string): RecordingStatus       // removes the pictures and the log
+recording_frame(id: string, n: number): ArrayBuffer // one JPEG, decrypted in memory
+recording_set_forever(id: string, on: boolean): RecordingStatus
+recording_delete(id: string): RecordingStatus       // with its footage, except what something else kept shares
 ```
 
 Events (backend → frontend, `listen()` from `@tauri-apps/api/event`):
@@ -113,30 +119,66 @@ start authentication. Do **not** imply that `open_external` can begin sign-in or
 
 ## Screen recorder
 
-Rust: `src-tauri/src/recorder/` (`session.rs` rules and files, `windows.rs` capture, `mod.rs` commands and thread).
+Rust: `src-tauri/src/recorder/`. `replay.rs` has the rules of the buffer, `kept.rs` what stays, `footage.rs` the files and
+what they cover, `old.rs` recordings from before the buffer, `seal.rs` the encryption, `signals.rs` the tracker's log, `settings.rs` the choices, `windows.rs` the
+pictures, and `mod.rs` the commands and threads. Everything but the last two runs in tests with a made-up clock.
 
-- One picture every 10 s of the picked screen or window, as JPEG, longest side at most 1920 px. Playback shows 6 a
-  second, so a minute takes a second. No sound, no camera, no network, no video encoder. The mouse pointer is not drawn.
+Capture:
+
+- One picture every 10 s of the picked screen or window, as JPEG, longest side at most 1920 px. The frame rate is one
+  setting, `FRAME_INTERVAL_MS` in `footage.rs`; it does not compile faster than one picture a second, the most the
+  capture plan allows for. The pages read it from `interval_ms`. For 10 s after capture
+  is turned on, after a resume and when a session begins it is one every 2 s, so a few seconds of work show up. It is a
+  timelapse, not video. No sound, no camera, no network, no video encoder. The mouse pointer is not drawn.
 - The indicator has loaded and is on the screen before the first picture is taken; if it cannot be shown, nothing is
-  recorded. Pause and stop take effect at once: a picture that was being taken at that moment is thrown away.
+  captured. Pause and off take effect at once: a picture that was being taken at that moment is thrown away.
 - A screen is known by its device, not its number. A picture is dropped when screens are rearranged while it is taken.
   A window is drawn by itself: other windows on top of it are not in the picture, and it is captured while covered.
-- Files: `%LOCALAPPDATA%\app.parallax.desktop\recordings\<date-time>\` with the pictures and an append-only `log.jsonl`,
-  which also holds the title and app name of the recorded window as they were at the start.
-  **Not encrypted**, and nothing expires. The app says both.
-- All recordings together may use 2 GB. When that is full the recording ends; nothing is deleted to make room.
-- Captured time comes from the log alone. Two pictures cover the time between them only when they are close enough
-  together; everything else is a gap with its reason: asleep, locked, window hidden, capture refused by the window,
-  window not responding, screen disconnected, blank picture, picture failed or late. A gap is never filled in.
-- Ten minutes without any picture pause the recording until the user resumes it. Closing the recorded window ends it.
-  A crash leaves a readable recording marked as cut off.
-- A window that refuses capture is not recorded when picked itself. In a recording of a whole screen it is black or
+- A window that refuses capture is not captured when picked itself. In a capture of a whole screen it is black or
   missing, and that is not reported as a gap.
+- While the computer is locked or asleep there is nothing to capture. It goes on afterwards, however long that took; the
+  first recorder paused after ten minutes without a picture, which would have ended project sessions. Closing the captured window
+  ends capture. After a start of the app, capture is always off.
 - macOS and Linux: `supported` is false and the page says so.
 
+The buffer:
+
+- Footage is written in segments of a minute: a log and its pictures. A segment that ended longer ago than the buffer is
+  long (5, 15 or 30 min, default 15) is deleted, whether capture is on, paused or off. So the buffer never holds more
+  than its length and one segment, and turning capture off leaves the rest savable until it is too old.
+- Saving first takes a picture of that moment, then keeps the segments of the last minutes. Whole segments are kept, so a
+  clip can begin up to a minute earlier than asked. Nothing from before capture was turned on is in it.
+- The shortcut (default `Ctrl+Alt+F10`) is registered only while capture is on. If another program has it, the page says so.
+
+What stays (`recordings/kept/<id>.json` names the segments; no footage is copied):
+
+- Clips and "keep everything from now on" stay until the user deletes them.
+- Sessions: with `keep_sessions` on, every event of project work in the tracker's local log (`events-*.jsonl`, read
+  only) keeps the footage from 10 min before it to 10 min after it, the same reach the counting rule has around an
+  event. Signs that follow each other extend one session, so its start stays however long it gets. Events while the
+  tracker says nobody is there do not count. Sessions are deleted 7 days after they end, unless the user keeps them.
+  Without the tracker no session is recognized, and the page says so.
+
+Files, in `%LOCALAPPDATA%\app.parallax.desktop\recordings\`:
+
+- The buffer and what is kept may use 4 GB together. When that is full the oldest of the buffer goes first, then capture
+  ends and says why. Nothing kept is deleted to make room.
+- Pictures, logs and project names are encrypted with Windows DPAPI for the user's account. Windows holds the keys, and
+  each entry is bound to its place, so moving or changing files does not go unnoticed. This keeps out other accounts and
+  whoever has only the disk. It does **not** keep out programs the user runs themselves. Which segments a kept thing
+  has and when it was made is readable, so that it can still expire and be deleted when the keys are gone.
+- Recordings of the first recorder, plain folders in `recordings\`, are encrypted and listed as kept at the next start of
+  the app, and the plain files are deleted once that worked.
+- A picture is forced to the disk before the log speaks of it, and the log within a few seconds. After a crash
+  everything up to then can be read, the recording is marked
+  as cut off, and what is still young enough can be saved. Quitting the app deletes the buffer.
+- Captured time comes from the log alone. Two pictures cover the time between them only when they are close enough
+  together; everything else is a gap with its reason: asleep, locked, window hidden, capture refused by the window,
+  window not responding, screen disconnected, blank picture, picture failed, late or lost since. A gap is never filled in.
+
 Where the idea comes from: Hack Club's [Lapse](https://github.com/hackclub/lapse) (MIT, read at `2b4b57f`) and the
-[Lookout](https://github.com/hackclub/lookout) recorder it uses (AGPL-3.0, read at `b4e3b7d`). The 10 s between pictures,
-a minute played in a second and the pause after ten empty minutes follow Lookout. No code was copied from either.
+[Lookout](https://github.com/hackclub/lookout) recorder it uses (AGPL-3.0, read at `b4e3b7d`). The 10 s between pictures
+and a minute played in a second follow Lookout. No code was copied from either.
 
 ## Data for the pages
 

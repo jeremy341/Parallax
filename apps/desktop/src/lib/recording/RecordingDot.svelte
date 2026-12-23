@@ -1,7 +1,7 @@
 <script lang="ts">
   import { recorder } from '$lib/stores/recorder.svelte';
 
-  /** Red while pictures are taken, amber while they are not although a recording is open. Always next to words. */
+  /** Red while pictures are taken, amber while they are not although the buffer is on. Always next to words. */
   const look = $derived(recorder.phase === 'on' && !recorder.gap ? 'on' : recorder.active || recorder.ended ? 'wait' : 'off');
 </script>
 
