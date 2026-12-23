@@ -5,6 +5,7 @@
   import { NAV } from './nav';
   import Logo from './Logo.svelte';
   import MockBadge from './MockBadge.svelte';
+  import ThemeSwitch from './ThemeSwitch.svelte';
 
   const active = (href: string) => page.url.pathname === href || page.url.pathname.startsWith(href + '/');
 
@@ -46,6 +47,7 @@
 
   <div class="foot">
     <MockBadge />
+    <ThemeSwitch />
     <div class="who" title={problem ?? s?.server ?? undefined}>
       <span class="avatar" class:flag={problem} aria-hidden="true">{(s?.username ?? '?').slice(0, 1).toUpperCase()}</span>
       <span class="wt">

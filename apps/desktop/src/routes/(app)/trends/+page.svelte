@@ -4,8 +4,9 @@
 	import { select, view } from '$lib/data/view.svelte';
 	import { byWeek, perDay, sumTotals, totalsBy, weeksByProject } from '$lib/data/analytics';
 	import { duration, kindInfo, shortDate } from '$lib/data/format';
-	import { RankedBars, WeeklyBars } from '$lib/charts';
-	import Mirror from '$lib/charts/Mirror.svelte';
+	import { WeeklyBars } from '$lib/charts';
+	import AreaMirror from '$lib/charts/AreaMirror.svelte';
+	import DonutList from '$lib/charts/DonutList.svelte';
 	import { PageHeader, Tabs } from '$lib/ui';
 	import PageState from '$lib/charts/page/PageState.svelte';
 	import { dayColumns, tallest, weekColumns } from '$lib/pages/columns';
@@ -13,7 +14,6 @@
 	import NoResults from '$lib/pages/projects/NoResults.svelte';
 	import Section from '$lib/pages/projects/Section.svelte';
 	import Stats from '../today/Stats.svelte';
-	import TodayCharts from './TodayCharts.svelte';
 
 	const PATH = '/trends';
 	$effect(() => {
@@ -75,13 +75,13 @@
 				</section>
 
 				<Section>
-					<Mirror {columns} max={tallest(columns)} label={weekly ? 'Time per week' : 'Time per day'} unit={weekly ? 'week' : 'day'} title={weekly ? 'Week by week' : 'Day by day'} heading={2}>
+					<AreaMirror {columns} max={tallest(columns)} unit={weekly ? 'week' : 'day'} title={weekly ? 'Week by week' : 'Day by day'}>
 						{#snippet actions()}
 							{#if choice}
 								<Tabs variant="segmented" label="Bar length" items={UNITS} value={weekly ? 'week' : 'day'} onchange={(v) => (picked = v)} />
 							{/if}
 						{/snippet}
-					</Mirror>
+					</AreaMirror>
 				</Section>
 
 				{#if s.entries}
@@ -95,11 +95,10 @@
 							</Section>
 						{/if}
 						<Section>
-							<RankedBars
+							<DonutList
 								title="How your time was counted"
 								notes={['Counted time only.']}
-								rows={kinds.map((t) => ({ id: t.name, label: kindInfo(t.name).label, seconds: t.counted_s, colour: 'var(--neutral)' }))}
-								shareOf={kinds.reduce((n, t) => n + t.counted_s, 0)}
+								rows={kinds.map((t) => ({ id: t.name, label: kindInfo(t.name).label, seconds: t.counted_s, colour: '' }))}
 								empty="No counted time in this range."
 							/>
 						</Section>
@@ -107,10 +106,6 @@
 				{:else}
 					<p class="muted">The split by project and by kind of counted time needs the detailed history, which this server does not send.</p>
 				{/if}
-			{/if}
-
-			{#if data.all_time_counted_s > 0 || data.today.counted_s > 0 || data.today.agent_s > 0}
-				<TodayCharts {data} />
 			{/if}
 		{/snippet}
 	</PageState>

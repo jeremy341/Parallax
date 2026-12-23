@@ -8,7 +8,7 @@
 	import { PageHeader } from '$lib/ui';
 	import PageState from '$lib/charts/page/PageState.svelte';
 	import Filters from '$lib/pages/projects/Filters.svelte';
-	import ShortRanked from '$lib/pages/ShortRanked.svelte';
+	import DonutList from '$lib/charts/DonutList.svelte';
 	import NoResults from '$lib/pages/projects/NoResults.svelte';
 	import Section from '$lib/pages/projects/Section.svelte';
 
@@ -43,10 +43,10 @@
 				{/if}
 				<div class="grid2">
 					<Section>
-						<ShortRanked title="Languages" meta={['Last 30 days']} notes={['Counted time only.']} rows={langs} shareOf={sumOf(langs)} empty="No editor plugin reported a language in the last 30 days." />
+						<DonutList title="Languages" meta={['Last 30 days']} notes={['Counted time only.']} rows={langs} empty="No editor plugin reported a language in the last 30 days." />
 					</Section>
 					<Section>
-						<ShortRanked title="Kinds of counted time" meta={['Last 30 days']} notes={['Counted time only.']} rows={kinds} shareOf={sumOf(kinds)} empty="No counted time by kind in the last 30 days." />
+						<DonutList title="Kinds of counted time" meta={['Last 30 days']} notes={['Counted time only.']} rows={kinds} empty="No counted time by kind in the last 30 days." />
 					</Section>
 				</div>
 				<p class="note">Which editor or system the time was in cannot be told from this server’s totals. That needs the detailed history.</p>
@@ -72,7 +72,7 @@
 					<div class="grid2">
 						{#each lists as d (d.title)}
 							<Section>
-								<ShortRanked title={d.title} meta={[view.rangeLabel]} notes={['Counted time only.']} rows={d.rows} shareOf={sumOf(d.rows)} empty={d.none} />
+								<DonutList title={d.title} meta={[view.rangeLabel]} notes={['Counted time only.']} rows={d.rows} empty={d.none} />
 							</Section>
 						{/each}
 					</div>
