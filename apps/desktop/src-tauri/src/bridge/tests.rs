@@ -3,6 +3,7 @@ use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{mpsc, Arc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -129,10 +130,12 @@ fn read_request(stream: &mut TcpStream) -> String {
 }
 
 fn client(port: u16, extra_env: &[(&str, &str)]) -> (BridgeClient, PathBuf) {
+    // Tests that expect no server share a port, and each removes its folder when it is done.
+    static NEXT: AtomicU32 = AtomicU32::new(0);
     let data = std::env::temp_dir().join(format!(
         "parallax-desktop-bridge-test-{}-{}",
         std::process::id(),
-        port
+        NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     let _ = std::fs::remove_dir_all(&data);
     std::fs::create_dir_all(&data).unwrap();
