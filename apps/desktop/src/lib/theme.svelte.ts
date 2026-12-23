@@ -37,6 +37,12 @@ class ThemeStore {
       this.systemDark = e.matches;
       this.apply();
     });
+    // The tray window is its own webview: follow a choice made in the main window without a reload.
+    window.addEventListener('storage', (e) => {
+      if (e.key !== KEY && e.key !== null) return;
+      this.mode = readMode();
+      this.apply();
+    });
     this.apply();
   }
 

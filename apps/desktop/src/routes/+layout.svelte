@@ -1,5 +1,7 @@
 <script lang="ts">
   import '../app.css';
+  // Every window follows the theme choice, including ones with no theme control.
+  import '$lib/theme.svelte';
   import { onMount } from 'svelte';
   import { Toast } from '$lib/ui';
   import { daemon } from '$lib/stores/daemon.svelte';

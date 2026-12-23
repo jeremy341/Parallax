@@ -5,7 +5,7 @@
   `dark`: app.html resolves "system" before first paint, src/lib/theme.svelte.ts keeps it live).
   Accent (logo orange) = primary action, counted time, current nav item. Ink = your own effort.
   Agent runtime with nobody there = hatched grey (`.hatched`), never a colour, never credit.
-  No shadows except --shadow-pop on dialogs. No gradients. No glow.
+  No shadows except --shadow-pop on overlays. No decorative gradients. No glow.
 */
 
 @import '@fontsource-variable/geist';
@@ -20,7 +20,7 @@
   --raised: #ffffff;
   --line: #e9e5e2;
   --line-strong: #d9d3cf;
-  --grid: #eeebe8;
+  --grid: #ebe7e4;
   --ink: #17191d;
   --muted: #6b6b6b; /* 5.0:1 on --bg, 4.6:1 on --surface */
   --faint: #d8d4d1; /* empty bars, hatch ground */
@@ -33,7 +33,10 @@
   --accent-ink: #111111;
   --accent-text: #a94d14;
   --accent-tint: rgb(217 112 47 / 0.16);
-  --hatch: rgb(17 17 17 / 0.22);
+  --accent-deep: #9c4510; /* counted while an agent's work was part of it: the second counted lane */
+  --hatch: rgb(17 17 17 / 0.38); /* strong enough that the pattern itself reads at 3:1 on a card */
+  /* Agent runtime as a `background` value. */
+  --hatch-fill: repeating-linear-gradient(135deg, var(--hatch) 0 1.5px, transparent 1.5px 6px), var(--faint);
 
   /* The one dark panel per screen */
   --field: #17191d;
@@ -65,6 +68,11 @@
   --r-control: 10px;
   --r-card: 16px;
 
+  /* Controls: one recipe for secondary buttons, selects and filters, on the canvas and on cards */
+  --control-bg: var(--bg);
+  --control-line: var(--line-strong);
+  --control-hover: var(--surface);
+
   /* Type */
   --font: 'Geist Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   --mono: 'Geist Mono Variable', ui-monospace, 'Cascadia Mono', Consolas, monospace;
@@ -72,9 +80,11 @@
   --text-xs: 0.75rem; /* 12 */
   --text-sm: 0.8125rem; /* 13 */
   --text-md: 0.875rem; /* 14 */
+  --text-card: 0.9375rem; /* 15: card, chart and empty-state titles */
   --text-lg: 1rem; /* 16 */
   --text-xl: 1.25rem; /* 20 */
   --text-2xl: 1.75rem; /* 28 */
+  --text-title: 2rem; /* 32: the page h1 */
   --text-3xl: 2.5rem; /* 40 */
   --text-4xl: 3.5rem; /* 56 */
 
@@ -85,8 +95,11 @@
   --m-press: 90ms;
 
   /* Layout metrics used by the shell */
-  --titlebar-h: 40px;
-  --rail-w: 232px;
+  --titlebar-h: 36px;
+  --rail-w: 220px;
+  --rail-w-narrow: 60px;
+  --page-w: 1040px;
+  --page-pad: 40px;
   --control-h: 36px;
   --control-h-sm: 28px;
 
@@ -106,7 +119,7 @@
   --raised: #2d292a;
   --line: #2e2a2b;
   --line-strong: #403b3c;
-  --grid: #262324;
+  --grid: #2e2a2b;
   --ink: #f1f1f2;
   --muted: #9b9ba1;
   --faint: #3d393a;
@@ -117,7 +130,8 @@
   --accent-ink: #111111;
   --accent-text: #ee9559;
   --accent-tint: rgb(232 133 74 / 0.22);
-  --hatch: rgb(241 241 242 / 0.24);
+  --accent-deep: #b4561a;
+  --hatch: rgb(241 241 242 / 0.36);
 
   --field: #26262a;
   --field-ink: #ffffff;
@@ -198,6 +212,20 @@ button {
   cursor: default;
 }
 
+/* The parts the browser draws still belong to the palette. */
+input,
+textarea,
+select {
+  accent-color: var(--accent);
+  caret-color: var(--accent);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
 img,
 svg {
   display: block;
@@ -252,9 +280,7 @@ a:hover {
 
 /* Agent runtime: hatched grey over --faint. Never a colour, never credit. */
 .hatched {
-  background:
-    repeating-linear-gradient(135deg, var(--hatch) 0 1.5px, transparent 1.5px 6px),
-    var(--faint);
+  background: var(--hatch-fill);
 }
 
 :focus-visible {
@@ -288,7 +314,7 @@ a:hover {
 /* Page container used by every (app) page. The shell supplies padding and scrolling. */
 .page {
   width: 100%;
-  max-width: 1040px;
+  max-width: var(--page-w);
   margin-inline: auto;
   display: flex;
   flex-direction: column;
@@ -305,6 +331,12 @@ a:hover {
   display: flex;
   flex-direction: column;
   gap: var(--s-3);
+}
+
+@media (max-width: 899px) {
+  :root {
+    --page-pad: var(--s-5);
+  }
 }
 
 /* Small muted label. Not uppercase: use sentence case. */
