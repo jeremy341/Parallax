@@ -433,7 +433,7 @@
     background: var(--ink);
   }
   .sw.agent {
-    background: repeating-linear-gradient(135deg, var(--hatch) 0 2px, var(--faint) 2px 5px);
+    background: var(--hatch-fill);
   }
   .cant {
     padding: var(--s-4) var(--s-5);

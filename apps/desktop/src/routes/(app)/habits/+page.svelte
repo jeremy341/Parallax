@@ -67,7 +67,7 @@
 					</Section>
 				{/if}
 				<Section>
-					<Calendar seconds={countedByDate(s.lastYear)} end={data.today.date} />
+					<Calendar seconds={countedByDate(s.lastYear)} end={data.today.date} since={data.history?.map((e) => e.date).sort()[0]} />
 					<p class="muted">The calendar follows the filters but not the date range.</p>
 				</Section>
 			{/if}

@@ -1,10 +1,10 @@
 <script lang="ts">
 	// Shares of one total as a single flat bar with a ruled legend. Same numbers as a donut, read left to right.
-	import { duration } from '$lib/data/format';
+	import { duration, percentText } from '$lib/data/format';
 	import type { Slice } from '$lib/data/analytics';
 
 	let { slices, total, label }: { slices: Slice[]; total: number; label: string } = $props();
-	const share = (s: number) => `${Math.round((s / total) * 100)}%`;
+	const share = (s: number) => percentText(total ? (s / total) * 100 : 0);
 </script>
 
 <figure class="share">

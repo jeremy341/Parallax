@@ -108,7 +108,7 @@
           onretry={() => void loader.load()}
         />
       {:else if loader.state.data.length === 0}
-        <EmptyState
+        <EmptyState level={2}
           icon="computers"
           title="No computers linked yet"
           description="Run parallax login on a computer to connect it. Linked computers show up here once they have sent something."

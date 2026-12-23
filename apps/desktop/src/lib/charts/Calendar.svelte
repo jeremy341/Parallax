@@ -9,8 +9,10 @@
 		/** The newest date shown (today). */
 		end: string;
 		title?: string;
+		/** The first date with history. Earlier squares are drawn empty, not as days with nothing counted. */
+		since?: string;
 	}
-	let { seconds, end, title = 'Counted time per day, last 12 months' }: Props = $props();
+	let { seconds, end, since = '', title = 'Counted time per day, last 12 months' }: Props = $props();
 
 	const withYear = (d: string) => fromIso(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 	const LABEL_W = 30;
@@ -37,7 +39,8 @@
 	let pointer = $state(false);
 	const activeDate = $derived(active ? dateAt(active.w, active.r) : undefined);
 	const inRange = (d: string) => d >= firstSunday && d <= end;
-	const read = (d: string) => `${longDate(d)}: ${(seconds.get(d) ?? 0) > 0 ? exactDuration(seconds.get(d)!) : 'nothing'} counted.`;
+	const read = (d: string) =>
+		d < since ? `${longDate(d)}: before your history starts.` : `${longDate(d)}: ${(seconds.get(d) ?? 0) > 0 ? exactDuration(seconds.get(d)!) : 'nothing'} counted.`;
 
 	function onKey(e: KeyboardEvent) {
 		const lastW = weeks.length - 1;
@@ -90,9 +93,9 @@
 								width={cell}
 								height={cell}
 								rx="3"
-								fill={fill(seconds.get(d) ?? 0)}
-								stroke={activeDate === d ? 'var(--pxc-ink)' : 'none'}
-								stroke-width="2"
+								fill={d < since ? 'transparent' : fill(seconds.get(d) ?? 0)}
+								stroke={activeDate === d ? 'var(--pxc-ink)' : d < since ? 'var(--pxc-line)' : 'none'}
+								stroke-width={activeDate === d ? 2 : 1}
 								role="presentation"
 								onpointerenter={() => ((active = { w, r }), (pointer = true))}
 							/>
@@ -103,7 +106,7 @@
 			{#if active && activeDate}
 				<div class="pxc-tip" aria-hidden="true" style:left="clamp(80px, {LABEL_W + active.w * (cell + GAP) + cell / 2}px, calc(100% - 80px))" style:top="{18 + active.r * (cell + GAP)}px">
 					<b>{longDate(activeDate)}</b>
-					<div class="row"><span>Counted</span><strong>{(seconds.get(activeDate) ?? 0) > 0 ? duration(seconds.get(activeDate)!) : 'none'}</strong></div>
+					<div class="row"><span>Counted</span><strong>{activeDate < since ? 'no history' : (seconds.get(activeDate) ?? 0) > 0 ? duration(seconds.get(activeDate)!) : 'none'}</strong></div>
 				</div>
 			{/if}
 			<p class="pxc-sr" aria-live="polite">{activeDate && !pointer ? read(activeDate) : ''}</p>

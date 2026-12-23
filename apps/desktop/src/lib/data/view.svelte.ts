@@ -85,25 +85,12 @@ class ViewState {
 			if (this.to) url.searchParams.set('to', this.to);
 		}
 		writeFilters(url.searchParams, $state.snapshot(this.filters) as Filters);
-		void stay(url);
+		void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
 	}
 }
 
 /** "" unless the address holds a plain YYYY-MM-DD date. */
 const isoDate = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '');
-
-/**
- * Writes the view into the address without moving the reader. The shell treats every navigation as a new page and
- * scrolls to the top and focuses it, which would close the keyboard's place in an open filter after each tick.
- */
-async function stay(url: URL) {
-	const focused = document.activeElement as HTMLElement | null;
-	const scroller = document.getElementById('main')?.parentElement;
-	const top = scroller?.scrollTop ?? 0;
-	await goto(url, { replaceState: true, keepFocus: true, noScroll: true });
-	if (scroller) scroller.scrollTop = top;
-	if (focused?.isConnected && focused !== document.body) focused.focus({ preventScroll: true });
-}
 
 export const view = new ViewState();
 

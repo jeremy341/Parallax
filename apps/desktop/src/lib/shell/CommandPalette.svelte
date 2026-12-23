@@ -27,7 +27,6 @@
   };
 
   const base = 'command-palette';
-  const NOT_RUNNING = 'Tracker not running';
 
   let open = $state(false);
   let query = $state('');
@@ -38,6 +37,7 @@
 
   const reachable = $derived(daemon.status?.reachable === true);
   const paused = $derived(daemon.status?.paused_until != null);
+  const unavailable = $derived(daemon.status?.problem ? 'Cannot read the tracker' : 'Tracker not running');
 
   async function pauseFor(d: PauseDuration, confirm: string) {
     if (await daemon.pause(d)) toast.ok(confirm);
@@ -66,7 +66,7 @@
         id: 'pause-30',
         kind: 'Action',
         label: 'Pause for 30 minutes',
-        note: reachable ? undefined : NOT_RUNNING,
+        note: reachable ? undefined : unavailable,
         icon: 'pause',
         keywords: 'pause stop half hour 30 min',
         disabled: !reachable || daemon.busy,
@@ -76,7 +76,7 @@
         id: 'pause-60',
         kind: 'Action',
         label: 'Pause for 1 hour',
-        note: reachable ? undefined : NOT_RUNNING,
+        note: reachable ? undefined : unavailable,
         icon: 'pause',
         keywords: 'pause stop hour 60 min',
         disabled: !reachable || daemon.busy,
@@ -86,7 +86,7 @@
         id: 'pause-tomorrow',
         kind: 'Action',
         label: 'Pause until tomorrow',
-        note: reachable ? undefined : NOT_RUNNING,
+        note: reachable ? undefined : unavailable,
         icon: 'pause',
         keywords: 'pause stop until tomorrow day',
         disabled: !reachable || daemon.busy,
@@ -96,7 +96,7 @@
         id: 'resume',
         kind: 'Action',
         label: 'Resume tracking',
-        note: !reachable ? NOT_RUNNING : paused ? undefined : 'Not paused',
+        note: !reachable ? unavailable : paused ? undefined : 'Not paused',
         icon: 'play',
         keywords: 'resume unpause start continue',
         disabled: !reachable || !paused || daemon.busy,

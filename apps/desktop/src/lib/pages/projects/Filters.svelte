@@ -193,11 +193,11 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
-		height: 32px;
+		height: var(--control-h);
 		padding: 0 var(--s-3);
-		border: 1px solid var(--line);
+		border: 1px solid var(--control-line);
 		border-radius: 999px;
-		background: var(--bg);
+		background: var(--control-bg);
 		color: var(--muted);
 		font: inherit;
 		font-size: 13px;
@@ -205,7 +205,7 @@
 		transition: background var(--m-in) var(--ease);
 	}
 	.ctl:hover:not(:disabled) {
-		background: var(--surface);
+		background: var(--control-hover);
 	}
 	.ctl:disabled {
 		opacity: 0.5;
@@ -266,7 +266,7 @@
 		right: 0;
 	}
 	.search {
-		height: 32px;
+		height: var(--control-h);
 		padding: 0 var(--s-3);
 		border: 0;
 		border-radius: var(--r-control);

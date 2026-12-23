@@ -13,6 +13,7 @@
   // Only a problem earns a second line; when all is well the name stands alone.
   const problem = $derived.by(() => {
     if (!s) return null;
+    if (s.problem) return 'Cannot read the tracker';
     if (!s.reachable) return 'Tracker not running';
     if (s.token_rejected) return 'Sign-in expired';
     if (!s.username) return null;

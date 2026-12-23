@@ -35,7 +35,7 @@
 
   // Keyboard users and screen readers land on the new page, not on the link they pressed.
   afterNavigate((nav) => {
-    if (nav.type !== 'enter') {
+    if (nav.type !== 'enter' && nav.from?.url.pathname !== nav.to?.url.pathname) {
       scroller?.scrollTo({ top: 0 });
       main?.focus({ preventScroll: true });
     }

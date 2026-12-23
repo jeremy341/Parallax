@@ -4,5 +4,4 @@ export { default as WeeklyBars } from './WeeklyBars.svelte';
 export { default as Heatmap } from './Heatmap.svelte';
 export { default as RankedBars, type RankedRow } from './RankedBars.svelte';
 export { default as Timeline } from './Timeline.svelte';
-export { default as DayBars } from './DayBars.svelte';
 export { default as Calendar } from './Calendar.svelte';

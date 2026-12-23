@@ -85,7 +85,7 @@
 					</dl>
 					{#if nothingYet}
 						<div class="box">
-							<EmptyState title="Nothing on this account yet" description="Time appears here after a tracked computer records activity and uploads it. Zero means nothing has arrived, not that you did not work.">
+							<EmptyState level={2} title="Nothing on this account yet" description="Time appears here after a tracked computer records activity and uploads it. Zero means nothing has arrived, not that you did not work.">
 								<Button size="sm" href="/computers">See your computers</Button>
 							</EmptyState>
 						</div>
@@ -228,8 +228,7 @@
 		background: var(--accent);
 	}
 	.key.hatched {
-		background-color: var(--faint);
-		background-image: repeating-linear-gradient(135deg, var(--hatch) 0 2px, transparent 2px 5px);
+		background: var(--hatch-fill);
 	}
 	.note {
 		margin: 0 0 var(--s-5);

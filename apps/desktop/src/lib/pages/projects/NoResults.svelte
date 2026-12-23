@@ -15,10 +15,10 @@
 
 <div class="box">
 	{#if filtered}
-		<EmptyState {title} {description}>
+		<EmptyState level={2} {title} {description}>
 			<Button size="sm" onclick={() => view.clearFilters(path)}>Clear filters</Button>
 		</EmptyState>
 	{:else}
-		<EmptyState {title} {description} />
+		<EmptyState level={2} {title} {description} />
 	{/if}
 </div>

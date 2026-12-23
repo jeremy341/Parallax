@@ -21,7 +21,8 @@ Dev: `npm run dev` (Vite on fixed port 1420) or `npm run tauri dev`. Build: `npm
 | `main` | `/` | full window, created on demand (`create: false`), custom titlebar (no OS decorations), centered | 1280×820, min 760×520 |
 
 - Closing `main` (X) **hides to tray**; the app keeps running; the daemon keeps running on its own regardless.
-- Tray icon click: toggle `tray` window. Tray menu: Open Parallax, Pause (30 min / 1 h / until tomorrow), Resume, Quit.
+- Tray icon click: toggle `tray` window. Tray menu: a status line, Open Parallax, Pause (30 min / 1 h / until tomorrow),
+  Resume, Turn tracking off / on, Quit. A command that fails opens the tray window with the reason.
 - Single instance. A second launch focuses `main`.
 - Titlebar is drawn by the frontend (`data-tauri-drag-region`); backend grants the window permissions and exposes
   `window_minimize`, `window_toggle_maximize`, `window_close_to_tray` commands.
@@ -53,6 +54,7 @@ type DaemonStatus = {
   update_min_version: string | null;
   update_latest_version: string | null;
   signin: unknown;               // pass through the daemon's `signin` value untouched
+  problem?: string | null;       // the tracker answered in a way the app cannot read; not the same as not running
 };
 type AppInfo = { app_version: string; os: 'windows'|'macos'|'linux'; arch: string; autostart: boolean; install_dir: string | null };
 
@@ -60,7 +62,8 @@ daemon_status(): DaemonStatus                       // never rejects when the da
 daemon_pause(duration: 'half_hour'|'hour'|'tomorrow'): DaemonStatus
 daemon_resume(): DaemonStatus
 daemon_set_tracking(on: boolean): DaemonStatus
-daemon_start(): DaemonStatus                  // start parallaxd detached from the app (it must outlive the app); returns fresh status
+daemon_start(): DaemonStatus                  // start through the installed service (systemd, launchd), otherwise detached
+                                              // from the app; rejects if the tracker does not answer in time
 app_info(): AppInfo
 set_autostart(on: boolean): AppInfo
 open_main_window(page?: string): void               // show/create `main`, emit `app://navigate` with the page
@@ -78,6 +81,7 @@ Events (backend → frontend, `listen()` from `@tauri-apps/api/event`):
   hidden. Consecutive failures back off up to 60 s. Visible polling emits every result; hidden polling emits only when
   status changes. Commands that change state emit a status after succeeding.
 - `app://navigate` payload `{ page: string }` (e.g. `"settings"`).
+- `app://action-error` payload `{ title: string, message: string }`: a tray menu command failed.
 
 Daemon bridge rules: the daemon's local API is loopback, authenticated by the `X-Parallax-Secret` header whose value is the
 content of `local-api.secret` in the daemon's data dir. The API port and data directory are defined in

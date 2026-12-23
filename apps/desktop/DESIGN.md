@@ -14,7 +14,7 @@ their logo, fonts, colours, copy and name are not ours. Behaviour, IPC and data 
 - **Current page** in the sidebar: orange tint with `--accent-text`.
 - **Seen twice.** A parallax is one thing seen from two places. The signature chart (`lib/charts/Mirror.svelte`) draws
   counted time above a centre line and agent runtime below it, on the same scale, so they can be compared and are never
-  stacked or added. It is used on Today (by hour, last seven days) and on a project (last 30 days).
+  stacked or added. It is used on Today (by hour, last seven days), Trends and a project (last 30 days).
 
 ## Tokens
 

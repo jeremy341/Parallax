@@ -84,13 +84,13 @@
       <div class="gap-lg"></div>
 
       {#if !data.reported}
-        <EmptyState
+        <EmptyState level={2}
           icon="prompts"
           title="Prompt counts are not reported"
           description="Not every computer or tool sends prompt counts. When one does, the totals appear here. This is not zero prompts."
         />
       {:else if data.total_prompts === 0}
-        <EmptyState icon="prompts" title="No prompts in this range" description="No tool reported a prompt between {rangeLabel(data)}." />
+        <EmptyState level={2} icon="prompts" title="No prompts in this range" description="No tool reported a prompt between {rangeLabel(data)}." />
       {:else}
         <Card title="Prompts per day" description="Every day in the range, oldest first. A flat line is a day with none.">
           <PerDayBars days={data.per_day} caption="Prompts per day, {rangeLabel(data)}" />
