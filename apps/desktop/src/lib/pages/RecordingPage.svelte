@@ -1,5 +1,6 @@
 <script lang="ts">
   import { InfoButton, PageHeader } from '$lib/ui';
+  import BufferSettings from '$lib/recording/BufferSettings.svelte';
   import RecorderPanel from '$lib/recording/RecorderPanel.svelte';
   import Recordings from '$lib/recording/Recordings.svelte';
   import { CONTROLS, NEVER, PLAN_STEPS } from './recording-plan';
@@ -12,10 +13,11 @@
 <svelte:head><title>Recording · Parallax</title></svelte:head>
 
 <div class="page narrow">
-  <PageHeader title="Recording" description="A timelapse of one screen or window, kept on this computer." />
+  <PageHeader title="Recording" description="The last minutes of one screen or window as a timelapse, on this computer." />
 
   <RecorderPanel />
   <Recordings />
+  <BufferSettings />
 
   <div class="box two">
     <section aria-labelledby="ctl-h">

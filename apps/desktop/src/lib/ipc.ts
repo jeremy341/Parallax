@@ -12,7 +12,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { mockRecorder } from './recording/mock';
-import type { Playback, Recording, RecordingSource, RecordingStatus } from './recording/types';
+import type { Playback, RecorderSettings, Recording, RecordingSource, RecordingStatus } from './recording/types';
 
 export type DaemonStatus = {
   reachable: boolean;
@@ -325,7 +325,7 @@ export async function quitApp(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Screen recorder. Nothing here starts a recording except `recordingStart`, which needs a source the user picked.
+// Screen recorder. Nothing here turns capture on except `recordingStart`, which needs a source the user picked.
 // ---------------------------------------------------------------------------------------------------------------
 
 export async function recordingStatus(): Promise<RecordingStatus> {
@@ -357,7 +357,26 @@ export async function recordingDismiss(): Promise<RecordingStatus> {
   return isMock ? mockRecorder.dismiss() : call('recording_dismiss');
 }
 
-/** Finished recordings, newest first. */
+/** Saves the last minutes out of the buffer, as many as the settings say. */
+export async function recordingSave(): Promise<RecordingStatus> {
+  return isMock ? mockRecorder.save() : call('recording_save');
+}
+
+/** Keeps everything from now on, or stops doing that. */
+export async function recordingHold(on: boolean): Promise<RecordingStatus> {
+  return isMock ? mockRecorder.hold(on) : call('recording_hold', { on });
+}
+
+/** Deletes what is in the buffer and not kept. */
+export async function recordingDiscard(): Promise<RecordingStatus> {
+  return isMock ? mockRecorder.discard() : call('recording_discard');
+}
+
+export async function recordingSetSettings(settings: RecorderSettings): Promise<RecordingStatus> {
+  return isMock ? mockRecorder.setSettings(settings) : call('recording_set_settings', { settings });
+}
+
+/** Everything kept, newest first. */
 export async function recordingList(): Promise<Recording[]> {
   return isMock ? mockRecorder.list() : call('recording_list');
 }
@@ -369,6 +388,11 @@ export async function recordingOpen(id: string): Promise<Playback> {
 export async function recordingFrame(id: string, n: number): Promise<Blob> {
   if (isMock) return mockRecorder.picture(id, n);
   return new Blob([await call<ArrayBuffer>('recording_frame', { id, n })], { type: 'image/jpeg' });
+}
+
+/** Whether a recording stays until it is deleted, or goes on its date. */
+export async function recordingSetForever(id: string, on: boolean): Promise<RecordingStatus> {
+  return isMock ? mockRecorder.setForever(id, on) : call('recording_set_forever', { id, on });
 }
 
 export async function recordingDelete(id: string): Promise<RecordingStatus> {

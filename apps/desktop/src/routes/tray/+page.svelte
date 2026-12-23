@@ -4,7 +4,7 @@
   import { daemon } from '$lib/stores/daemon.svelte';
   import { recorder } from '$lib/stores/recorder.svelte';
   import RecordingDot from '$lib/recording/RecordingDot.svelte';
-  import { END_WORDS, GAP_WORDS, stopwatch } from '$lib/recording/words';
+  import { END_WORDS, GAP_WORDS, minutes, stopwatch } from '$lib/recording/words';
   import { hideTrayWindow, onActionError, openMainWindow, quitApp } from '$lib/ipc';
   import StatusDot from '$lib/shell/StatusDot.svelte';
   import TrackerControls from '$lib/pages/TrackerControls.svelte';
@@ -91,13 +91,13 @@
           <RecordingDot />
           <span>
             {#if recorder.ended}
-              Recording over. {END_WORDS[recorder.ended.reason]}.
+              Capture is over. {END_WORDS[recorder.ended]}.
             {:else if recorder.phase === 'paused'}
               Screen recording paused
             {:else if recorder.gap}
               Screen recording is on. {GAP_WORDS[recorder.gap]}.
             {:else}
-              Recording the screen, <span class="num">{stopwatch(recorder.captured)}</span>
+              {recorder.keeping ?? 'Recording the screen'}, <span class="num">{stopwatch(recorder.buffered)}</span> ready to save
             {/if}
           </span>
         </p>
@@ -109,9 +109,18 @@
           {:else}
             <Button size="sm" icon="pause" onclick={recorder.pause}>Pause</Button>
           {/if}
-          <Button size="sm" icon="stop" onclick={recorder.stop}>Stop</Button>
+          <Button size="sm" icon="stop" onclick={recorder.stop}>Turn off</Button>
         {/if}
       </section>
+      {#if recorder.status && recorder.active}
+        <Button size="sm" icon="download" disabled={recorder.busy || !recorder.buffered} onclick={recorder.save}>
+          {#if recorder.justSaved}
+            {recorder.justSaved.problem ? 'Not saved' : `Saved ${stopwatch(recorder.justSaved.captured_ms)}`}
+          {:else}
+            Save the last {minutes(recorder.status.settings.save_min)}
+          {/if}
+        </Button>
+      {/if}
     {/if}
 
     <!-- One dark field: status and today's time -->
@@ -176,8 +185,8 @@
 <Dialog
   bind:open={quitOpen}
   title="Quit Parallax?"
-  description={recorder.active
-    ? 'Your screen recording stops and is saved. Tracking keeps running in the background.'
+  description={recorder.active || recorder.buffered
+    ? 'Screen recording turns off and the minutes you have not saved are deleted. What is kept stays. Tracking keeps running in the background.'
     : 'Tracking keeps running in the background. Only this app closes.'}
 >
   {#snippet actions()}

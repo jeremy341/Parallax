@@ -4,7 +4,7 @@
   import { recorder } from '$lib/stores/recorder.svelte';
   import type { RecordingSource } from './types';
 
-  /** The one place a recording starts: pick a screen or window, then press Start. Nothing is picked beforehand. */
+  /** The one place capture turns on: pick a screen or window, then press Start. Nothing is picked beforehand. */
   let { open = $bindable() }: { open: boolean } = $props();
   const uid = $props.id();
 
@@ -41,8 +41,8 @@
 
 <Dialog
   bind:open
-  title="What do you want to record?"
-  description="Everything visible there is kept, including messages, names and passwords on show. A window is captured even while others cover it. Nothing is captured until you press Start."
+  title="What should the replay buffer capture?"
+  description="Everything visible there is captured, including messages, names and passwords on show. A window is captured even while others cover it. Nothing from before you press Start is in the buffer."
 >
   {#if error}
     <ErrorState compact message={error} onretry={load} />
@@ -70,7 +70,7 @@
   {#snippet actions()}
     <Button variant="ghost" icon="refresh" onclick={load}>Refresh</Button>
     <Button onclick={() => (open = false)}>Cancel</Button>
-    <Button variant="primary" icon="recording" disabled={!picked} loading={recorder.busy} onclick={start}>Start recording</Button>
+    <Button variant="primary" icon="recording" disabled={!picked} loading={recorder.busy} onclick={start}>Start capture</Button>
   {/snippet}
 </Dialog>
 

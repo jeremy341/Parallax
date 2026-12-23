@@ -2,38 +2,57 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import './resolve-ts.mjs';
 
-const { capturedNow, fileSize, gapNow, gaps, gapsBetween, stopwatch } = await import('../src/lib/recording/words.ts');
+const { bufferedNow, fileSize, gapNow, gaps, gapsBetween, keepingWords, kindWords, pictureEvery, stopwatch } = await import('../src/lib/recording/words.ts');
 
-const status = (active) => ({
+const status = (active, buffered_ms = 60_000) => ({
 	interval_ms: 10_000,
-	active: { paused_by: null, missing: null, captured_ms: 60_000, since_frame_ms: 2_000, ...active }
+	buffered_ms,
+	settings: { buffer_min: 15 },
+	active: active && { paused: false, missing: null, since_frame_ms: 2_000, keeping: [], ...active }
 });
 
-test('the timer runs between pictures but never past the next one', () => {
-	assert.equal(capturedNow(status({}), 3_000), 65_000);
-	assert.equal(capturedNow(status({}), 60_000), 70_000);
-	assert.equal(capturedNow(status({ paused_by: 'user', since_frame_ms: null }), 60_000), 60_000);
-	assert.equal(capturedNow({ interval_ms: 10_000, active: null }, 5_000), 0);
+test('the time ready to save runs between pictures, never past the next one or the length of the buffer', () => {
+	assert.equal(bufferedNow(status({}), 3_000), 65_000);
+	assert.equal(bufferedNow(status({}), 60_000), 70_000);
+	assert.equal(bufferedNow(status({ paused: true, since_frame_ms: null }), 60_000), 60_000);
+	assert.equal(bufferedNow(status(null), 5_000), 60_000);
+	assert.equal(bufferedNow(status({}, 930_000), 0), 900_000);
 });
 
 test('an overdue picture is a gap before the recorder says so', () => {
 	assert.equal(gapNow(status({}), 10_000), null);
 	assert.equal(gapNow(status({}), 14_000), 'stalled');
 	assert.equal(gapNow(status({ missing: 'locked' }), 0), 'locked');
-	assert.equal(gapNow(status({ paused_by: 'user', since_frame_ms: null }), 60_000), null);
+	assert.equal(gapNow(status({ paused: true, since_frame_ms: null }), 60_000), null);
+});
+
+test('what is kept says why', () => {
+	assert.equal(kindWords({ kind: 'clip', projects: [] }), 'Saved clip');
+	assert.equal(kindWords({ kind: 'session', projects: ['a', 'b'] }), 'Session on a and b');
+	assert.equal(kindWords({ kind: 'session', projects: [] }), 'Project session');
+	const session = { kind: 'session', projects: ['a', 'b', 'c', 'd'] };
+	assert.equal(keepingWords(status({ keeping: [session] })), 'Keeping the session on a and 3 more');
+	assert.equal(keepingWords(status({ keeping: [session, { kind: 'manual', projects: [] }] })), 'Keeping everything from now on');
+	assert.equal(keepingWords(status({})), null);
+	assert.equal(keepingWords(status(null)), null);
 });
 
 test('gaps leave out captured time and the seconds around a pause', () => {
-	const segments = [
+	const stretches = [
 		{ from_ms: 0, to_ms: 20_000, cover: 'captured' },
 		{ from_ms: 20_000, to_ms: 24_000, cover: 'edge' },
 		{ from_ms: 24_000, to_ms: 60_000, cover: 'paused' },
 		{ from_ms: 60_000, to_ms: 70_000, cover: 'captured' },
 		{ from_ms: 70_000, to_ms: 90_000, cover: 'locked' }
 	];
-	assert.deepEqual(gaps(segments).map((s) => s.cover), ['paused', 'locked']);
-	assert.deepEqual(gapsBetween(segments, 20_000, 60_000).map((s) => s.cover), ['paused']);
-	assert.deepEqual(gapsBetween(segments, 0, 10_000), []);
+	assert.deepEqual(gaps(stretches).map((s) => s.cover), ['paused', 'locked']);
+	assert.deepEqual(gapsBetween(stretches, 20_000, 60_000).map((s) => s.cover), ['paused']);
+	assert.deepEqual(gapsBetween(stretches, 0, 10_000), []);
+});
+
+test('the pages say how often there is a picture as the recorder reports it', () => {
+	assert.equal(pictureEvery(10_000), 'about every 10 seconds');
+	assert.equal(pictureEvery(1_000), 'about every second');
 });
 
 test('times and sizes are short and never overstate', () => {

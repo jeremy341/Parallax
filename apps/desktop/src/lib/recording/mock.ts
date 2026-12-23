@@ -1,8 +1,9 @@
 /** The recorder of the browser mock (`npm run dev`). It captures nothing: its pictures are drawn here and say so. */
-import type { Playback, Recording, RecordingSource, RecordingStatus, Segment } from './types';
+import type { KeptKind, Playback, RecorderSettings, Recording, RecordingSource, RecordingStatus, Stretch } from './types';
 
 const INTERVAL = 10_000;
-const LIMIT = 2_000_000_000;
+const LIMIT = 4_000_000_000;
+const WEEK = 7 * 24 * 3600_000;
 
 const SOURCES: RecordingSource[] = [
   { id: 'screen:1', kind: 'screen', name: 'Screen 1', app: null, width: 2560, height: 1440, primary: true, minimized: false },
@@ -17,27 +18,31 @@ const run = (from: number, to: number) => {
   return out;
 };
 
-function sample(id: string, started_at: number, source: number, end: Recording['end'], times: number[], segments: Segment[]): Playback {
-  const captured = segments.filter((s) => s.cover === 'captured').reduce((sum, s) => sum + s.to_ms - s.from_ms, 0);
-  const { kind, name, app } = SOURCES[source];
+function sample(id: string, started_at: number, source: number, kind: KeptKind, projects: string[], times: number[], stretches: Stretch[]): Playback {
+  const { kind: surface, name, app } = SOURCES[source];
+  const length_ms = stretches.at(-1)?.to_ms ?? 0;
   return {
     recording: {
       id,
+      kind,
+      projects,
       started_at,
-      surface: { kind, name, app },
+      surface: { kind: surface, name, app },
       frames: times.length,
-      length_ms: segments.at(-1)?.to_ms ?? 0,
-      captured_ms: captured,
+      length_ms,
+      captured_ms: stretches.filter((s) => s.cover === 'captured').reduce((sum, s) => sum + s.to_ms - s.from_ms, 0),
       bytes: times.length * 240_000,
-      end
+      expires_at: kind === 'session' ? started_at + length_ms + WEEK : null,
+      ongoing: false,
+      end: null
     },
     frames: times.map((t_ms, i) => ({ n: i + 1, t_ms })),
-    segments
+    stretches
   };
 }
 
 let recordings: Playback[] = [
-  sample('20261222-141500', Date.now() - 26 * 3600_000, 0, 'user', [...run(0, 600_000), ...run(900_000, 1_500_000), ...run(1_800_000, 2_400_000)], [
+  sample('20261222-141500', Date.now() - 26 * 3600_000, 0, 'session', ['sample-project'], [...run(0, 600_000), ...run(900_000, 1_500_000), ...run(1_800_000, 2_400_000)], [
     { from_ms: 0, to_ms: 600_000, cover: 'captured' },
     { from_ms: 600_000, to_ms: 900_000, cover: 'locked' },
     { from_ms: 900_000, to_ms: 1_500_000, cover: 'captured' },
@@ -45,7 +50,7 @@ let recordings: Playback[] = [
     { from_ms: 1_504_000, to_ms: 1_800_000, cover: 'paused' },
     { from_ms: 1_800_000, to_ms: 2_400_000, cover: 'captured' }
   ]),
-  sample('20261221-091000', Date.now() - 55 * 3600_000, 2, 'window_closed', run(0, 300_000), [{ from_ms: 0, to_ms: 300_000, cover: 'captured' }])
+  sample('20261221-091000', Date.now() - 55 * 3600_000, 2, 'clip', [], run(0, 300_000), [{ from_ms: 0, to_ms: 300_000, cover: 'captured' }])
 ];
 
 let status: RecordingStatus = {
@@ -53,25 +58,33 @@ let status: RecordingStatus = {
   supported: true,
   active: null,
   ended: null,
+  buffered_ms: 0,
+  saved: null,
+  kept_rev: 1,
   used_bytes: 0,
   limit_bytes: LIMIT,
   interval_ms: INTERVAL,
-  folder: 'Sample folder. Nothing is stored in the browser.'
+  folder: 'Sample folder. Nothing is stored in the browser.',
+  settings: { buffer_min: 15, save_min: 15, shortcut: 'Ctrl+Alt+F10', keep_sessions: true },
+  shortcut_problem: null
 };
 
 const listeners = new Set<(s: RecordingStatus) => void>();
 let timer: ReturnType<typeof setInterval> | undefined;
 
-function set(active: RecordingStatus['active']): RecordingStatus {
-  status = { ...status, rev: status.rev + 1, active, used_bytes: recordings.reduce((sum, p) => sum + p.recording.bytes, 0) };
+function set(change: Partial<RecordingStatus>): RecordingStatus {
+  status = { ...status, ...change, rev: status.rev + 1, used_bytes: recordings.reduce((sum, p) => sum + p.recording.bytes, 0) };
   for (const listener of listeners) listener(status);
   return status;
 }
 
+const setActive = (change: Partial<NonNullable<RecordingStatus['active']>>) => set({ active: status.active && { ...status.active, ...change } });
+
 function tick() {
   const a = status.active;
-  if (!a || a.paused_by) return;
-  set({ ...a, frames: a.frames + 1, captured_ms: a.captured_ms + (a.since_frame_ms === null ? 0 : INTERVAL), since_frame_ms: 0 });
+  if (!a || a.paused) return;
+  const buffered_ms = Math.min(status.buffered_ms + (a.since_frame_ms === null ? 0 : INTERVAL), status.settings.buffer_min * 60_000);
+  set({ buffered_ms, active: { ...a, frames: a.frames + 1, since_frame_ms: 0 } });
 }
 
 function picture(id: string, n: number): Promise<Blob> {
@@ -88,7 +101,7 @@ function picture(id: string, n: number): Promise<Blob> {
 }
 
 export const mockRecorder = {
-  status: () => ({ ...set(status.active) }),
+  status: () => ({ ...set({}) }),
   sources: () => SOURCES,
   start(source: string) {
     const picked = SOURCES.find((s) => s.id === source);
@@ -96,15 +109,31 @@ export const mockRecorder = {
     const { kind, name, app } = picked;
     clearInterval(timer);
     timer = setInterval(tick, INTERVAL);
-    return set({ id: 'sample', surface: { kind, name, app }, started_at: Date.now(), paused_by: null, missing: null, frames: 1, captured_ms: 0, since_frame_ms: 0 });
+    const active = { id: 'sample', surface: { kind, name, app }, started_at: Date.now(), paused: false, missing: null, frames: 1, since_frame_ms: 0, keeping: [] };
+    return set({ active, ended: null });
   },
-  pause: () => set(status.active && { ...status.active, paused_by: 'user', since_frame_ms: null }),
-  resume: () => set(status.active && { ...status.active, paused_by: null, frames: status.active.frames + 1, since_frame_ms: 0 }),
+  pause: () => setActive({ paused: true, since_frame_ms: null }),
+  resume: () => setActive({ paused: false, frames: (status.active?.frames ?? 0) + 1, since_frame_ms: 0 }),
   stop() {
     clearInterval(timer);
-    return set(null);
+    return set({ active: null });
   },
-  dismiss: () => set(status.active),
+  dismiss: () => set({ ended: null }),
+  save() {
+    const captured_ms = Math.min(status.buffered_ms, status.settings.save_min * 60_000);
+    if (!captured_ms) throw new Error('Nothing was captured in that time, so there is nothing to save.');
+    const id = `sample-${status.kept_rev}`;
+    recordings = [sample(id, Date.now() - captured_ms, 0, 'clip', [], run(0, captured_ms), [{ from_ms: 0, to_ms: captured_ms, cover: 'captured' }]), ...recordings];
+    return set({ kept_rev: status.kept_rev + 1, saved: { count: (status.saved?.count ?? 0) + 1, captured_ms, problem: null } });
+  },
+  hold: (on: boolean) => setActive({ keeping: on ? [{ kind: 'manual', projects: [] }] : [] }),
+  discard: () => set({ buffered_ms: 0 }),
+  setSettings: (settings: RecorderSettings) => set({ settings: { ...settings, save_min: Math.min(settings.save_min, settings.buffer_min) } }),
+  setForever(id: string, on: boolean) {
+    const found = recordings.find((p) => p.recording.id === id);
+    if (found) found.recording = { ...found.recording, expires_at: on ? null : Date.now() + WEEK };
+    return set({ kept_rev: status.kept_rev + 1 });
+  },
   list: () => recordings.map((p) => p.recording),
   open(id: string) {
     const found = recordings.find((p) => p.recording.id === id);
@@ -114,7 +143,7 @@ export const mockRecorder = {
   picture,
   delete(id: string) {
     recordings = recordings.filter((p) => p.recording.id !== id);
-    return set(status.active);
+    return set({ kept_rev: status.kept_rev + 1 });
   },
   listen(listener: (s: RecordingStatus) => void) {
     listeners.add(listener);

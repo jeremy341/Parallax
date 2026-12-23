@@ -4,14 +4,17 @@
   import RecordingDot from '$lib/recording/RecordingDot.svelte';
   import { END_WORDS, GAP_WORDS, stopwatch } from '$lib/recording/words';
 
-  /** The small window that stays on top of everything for as long as a recording is open. Drag it by its words. */
+  /** The small window that stays on top of everything for as long as the replay buffer is on. Drag it by its words. */
   const line = $derived.by(() => {
-    const a = recorder.active;
-    if (recorder.ended) return END_WORDS[recorder.ended.reason];
-    if (!a) return '';
+    if (recorder.justSaved) return recorder.justSaved.problem ?? `${stopwatch(recorder.justSaved.captured_ms)} of captured time`;
+    if (recorder.ended) return END_WORDS[recorder.ended];
     if (recorder.gap) return GAP_WORDS[recorder.gap];
-    if (a.paused_by === 'auto') return 'Nothing to capture for ten minutes';
-    return a.surface.name;
+    return recorder.keeping ?? recorder.active?.surface.name ?? '';
+  });
+  const head = $derived.by(() => {
+    if (recorder.justSaved) return recorder.justSaved.problem ? 'Not saved' : 'Saved';
+    if (recorder.ended) return 'Capture is over';
+    return `${recorder.phase === 'paused' ? 'Paused' : recorder.gap ? 'No picture' : 'Recording'} ${stopwatch(recorder.buffered)}`;
   });
 </script>
 
@@ -20,9 +23,7 @@
 <main data-tauri-drag-region>
   <RecordingDot />
   <div class="words" data-tauri-drag-region>
-    <p class="head num" data-tauri-drag-region>
-      {#if recorder.ended}Recording over{:else}{recorder.phase === 'paused' ? 'Paused' : recorder.gap ? 'No picture' : 'Recording'} {stopwatch(recorder.captured)}{/if}
-    </p>
+    <p class="head num" role="status" data-tauri-drag-region>{head}</p>
     <p class="line" title={line} data-tauri-drag-region>{line}</p>
   </div>
   {#if recorder.active}
@@ -31,7 +32,7 @@
     {:else}
       <Button size="sm" icon="pause" onclick={recorder.pause}>Pause</Button>
     {/if}
-    <Button size="sm" icon="stop" onclick={recorder.stop}>Stop</Button>
+    <Button size="sm" icon="stop" onclick={recorder.stop}>Off<span class="sr-only">: turn the replay buffer off</span></Button>
   {:else if recorder.ended}
     <Button size="sm" onclick={recorder.dismiss}>OK</Button>
   {/if}
