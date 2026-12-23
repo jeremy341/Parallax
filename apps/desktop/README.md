@@ -4,7 +4,8 @@ A Tauri 2 and SvelteKit shell around the Parallax daemon.
 
 - No workflow in this repository builds or publishes the desktop app. Tauri bundling is enabled for local builds, but
   the app has no configured updater.
-- It runs on labelled sample data by default. Daemon status is live. The Recording page is a plan only.
+- It runs on labelled sample data by default. Daemon status is live. The screen recorder is real, Windows only,
+  and keeps everything on this computer.
 - Seams between the Rust side and the frontend are in [CONTRACT.md](CONTRACT.md). Looks are in [DESIGN.md](DESIGN.md).
 
 ```

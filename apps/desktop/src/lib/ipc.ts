@@ -11,6 +11,8 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { mockRecorder } from './recording/mock';
+import type { Playback, Recording, RecordingSource, RecordingStatus } from './recording/types';
 
 export type DaemonStatus = {
   reachable: boolean;
@@ -323,6 +325,57 @@ export async function quitApp(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Screen recorder. Nothing here starts a recording except `recordingStart`, which needs a source the user picked.
+// ---------------------------------------------------------------------------------------------------------------
+
+export async function recordingStatus(): Promise<RecordingStatus> {
+  return isMock ? mockRecorder.status() : call('recording_status');
+}
+
+/** Screens and windows by name. Takes no picture. */
+export async function recordingSources(): Promise<RecordingSource[]> {
+  return isMock ? mockRecorder.sources() : call('recording_sources');
+}
+
+export async function recordingStart(source: string): Promise<RecordingStatus> {
+  return isMock ? mockRecorder.start(source) : call('recording_start', { source });
+}
+
+export async function recordingPause(): Promise<RecordingStatus> {
+  return isMock ? mockRecorder.pause() : call('recording_pause');
+}
+
+export async function recordingResume(): Promise<RecordingStatus> {
+  return isMock ? mockRecorder.resume() : call('recording_resume');
+}
+
+export async function recordingStop(): Promise<RecordingStatus> {
+  return isMock ? mockRecorder.stop() : call('recording_stop');
+}
+
+export async function recordingDismiss(): Promise<RecordingStatus> {
+  return isMock ? mockRecorder.dismiss() : call('recording_dismiss');
+}
+
+/** Finished recordings, newest first. */
+export async function recordingList(): Promise<Recording[]> {
+  return isMock ? mockRecorder.list() : call('recording_list');
+}
+
+export async function recordingOpen(id: string): Promise<Playback> {
+  return isMock ? mockRecorder.open(id) : call('recording_open', { id });
+}
+
+export async function recordingFrame(id: string, n: number): Promise<Blob> {
+  if (isMock) return mockRecorder.picture(id, n);
+  return new Blob([await call<ArrayBuffer>('recording_frame', { id, n })], { type: 'image/jpeg' });
+}
+
+export async function recordingDelete(id: string): Promise<RecordingStatus> {
+  return isMock ? mockRecorder.delete(id) : call('recording_delete', { id });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Events
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -339,6 +392,12 @@ export async function onDaemonStatus(cb: (s: DaemonStatus) => void): Promise<Unl
     };
   }
   return listen<DaemonStatus>('daemon://status', (e) => cb(e.payload));
+}
+
+/** `recording://status`: after every frame and every change of the recorder. */
+export async function onRecordingStatus(cb: (s: RecordingStatus) => void): Promise<UnlistenFn> {
+  if (isMock) return mockRecorder.listen(cb);
+  return listen<RecordingStatus>('recording://status', (e) => cb(e.payload));
 }
 
 /** `app://action-error`: a tray menu command failed, and the menu has no place to say so. */

@@ -30,7 +30,7 @@
         <Button size="sm" disabled={daemon.busy || off} onclick={() => daemon.pause('tomorrow')}>Until tomorrow</Button>
       </div>
     {/if}
-    <Toggle bind:checked={on} label="Tracking" description={on ? undefined : 'Off. Nothing is recorded.'} disabled={daemon.busy} onchange={setTracking} />
+    <Toggle bind:checked={on} label="Tracking" description={on ? undefined : 'Off. No time is tracked.'} disabled={daemon.busy} onchange={setTracking} />
   </div>
 {/if}
 

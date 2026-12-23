@@ -2,12 +2,15 @@
   import { page } from '$app/state';
   import { Icon } from '$lib/ui';
   import { daemon } from '$lib/stores/daemon.svelte';
+  import { recorder } from '$lib/stores/recorder.svelte';
   import { NAV } from './nav';
   import Logo from './Logo.svelte';
   import MockBadge from './MockBadge.svelte';
   import ThemeSwitch from './ThemeSwitch.svelte';
 
   const active = (href: string) => page.url.pathname === href || page.url.pathname.startsWith(href + '/');
+
+  const recording = $derived(recorder.phase === 'on' ? 'On' : recorder.phase === 'paused' ? 'Paused' : null);
 
   const s = $derived(daemon.status);
   const name = $derived(s?.username ?? (daemon.phase === 'loading' ? '' : 'Not signed in'));
@@ -39,6 +42,7 @@
             <Icon name={item.icon} size={18} />
             <span class="lbl">{item.label}</span>
             {#if item.note}<span class="note">{item.note}</span>{/if}
+            {#if item.id === 'recording' && recording}<span class="rec" class:on={recorder.phase === 'on'}><i aria-hidden="true"></i>{recording}</span>{/if}
           </a>
         </li>
       {/each}
@@ -135,6 +139,23 @@
     font-weight: 400;
     color: var(--muted);
   }
+  .rec {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .rec i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--warn);
+  }
+  .rec.on i {
+    background: var(--off);
+  }
   .foot {
     margin-top: auto;
     display: flex;
@@ -224,6 +245,13 @@
     .ver,
     .foot :global(.mock) {
       display: none;
+    }
+    /* Only the dot fits, on the icon's corner. */
+    .rec {
+      position: absolute;
+      top: 7px;
+      right: 9px;
+      font-size: 0;
     }
     /* No room for the words, so the avatar carries a dot and the words stay for screen readers. */
     .avatar.flag::after {

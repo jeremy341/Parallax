@@ -1,16 +1,18 @@
 //! The tray icon, its menu and the small status window beside it.
 
 use std::future::Future;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local, Utc};
 use serde::Serialize;
+use tauri::image::Image;
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Listener, Manager, PhysicalPosition, Window, Wry};
 
 use crate::bridge::{self, DaemonStatus};
+use crate::recorder::{self, Light};
 use crate::{set_poll_visibility, show_main_window, TRAY_LABEL};
 
 const ACTION_ERROR_EVENT: &str = "app://action-error";
@@ -51,12 +53,13 @@ struct MenuState {
     turn_on: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 enum MenuAction {
     Open,
     Pause(&'static str),
     Resume,
     Tracking(bool),
+    Recorder(fn(&AppHandle) -> recorder::Status),
     Quit,
 }
 
@@ -72,6 +75,54 @@ struct MenuItems {
     resume: MenuItem<Wry>,
     turn_off: MenuItem<Wry>,
     turn_on: MenuItem<Wry>,
+    recording: MenuItem<Wry>,
+    pause_recording: MenuItem<Wry>,
+    resume_recording: MenuItem<Wry>,
+    stop_recording: MenuItem<Wry>,
+}
+
+/// The icon with nothing on it, with a red dot while recording, and with an amber one while that is paused.
+struct Icons {
+    plain: Image<'static>,
+    red: Image<'static>,
+    amber: Image<'static>,
+}
+
+struct Tray {
+    icon: TrayIcon,
+    items: MenuItems,
+    icons: Icons,
+    /// The latest word on tracking and on recording. The tooltip says both.
+    shown: Mutex<(String, Light)>,
+}
+
+fn recording_label(light: Light) -> Option<&'static str> {
+    match light {
+        Light::Off => None,
+        Light::On => Some("Recording the screen"),
+        Light::Waiting => Some("Recording, no picture right now"),
+        Light::Paused => Some("Recording paused"),
+        Light::Ended => Some("Recording ended by itself"),
+    }
+}
+
+/// A copy of the icon with a dot in its lower right corner, large enough to survive scaling to 16 px.
+fn with_dot(icon: &Image, colour: [u8; 3]) -> Image<'static> {
+    let (width, height) = (icon.width(), icon.height());
+    let mut rgba = icon.rgba().to_vec();
+    let edge = f64::from(width.min(height));
+    let (outer, inner) = (edge * 0.32, edge * 0.26);
+    let centre = (f64::from(width) - outer, f64::from(height) - outer);
+    for (i, pixel) in (0u32..).zip(rgba.chunks_exact_mut(4)) {
+        let (x, y) = (f64::from(i % width) + 0.5, f64::from(i / width) + 0.5);
+        let distance = (x - centre.0).hypot(y - centre.1);
+        if distance <= inner {
+            pixel.copy_from_slice(&[colour[0], colour[1], colour[2], 255]);
+        } else if distance <= outer {
+            pixel.copy_from_slice(&[255; 4]);
+        }
+    }
+    Image::new_owned(rgba, width, height)
 }
 
 fn paused_label(until: f64, now: DateTime<Local>) -> String {
@@ -141,6 +192,9 @@ fn menu_action(id: &str) -> Option<MenuAction> {
         "resume" => MenuAction::Resume,
         "tracking:off" => MenuAction::Tracking(false),
         "tracking:on" => MenuAction::Tracking(true),
+        "recording:pause" => MenuAction::Recorder(recorder::pause),
+        "recording:resume" => MenuAction::Recorder(recorder::resume),
+        "recording:stop" => MenuAction::Recorder(recorder::stop),
         "quit" => MenuAction::Quit,
         _ => return None,
     })
@@ -322,14 +376,51 @@ fn handle_menu(app: &AppHandle, event: MenuEvent) {
             },
             bridge::daemon_set_tracking(on),
         ),
+        // Telling the windows about the change waits for this thread, so it cannot happen on it.
+        Some(MenuAction::Recorder(action)) => {
+            let app = app.clone();
+            tauri::async_runtime::spawn_blocking(move || action(&app));
+        }
         Some(MenuAction::Quit) => app.exit(0),
         None => {}
     }
 }
 
-fn apply_menu_state(icon: &TrayIcon, items: &MenuItems, state: &MenuState) {
+fn show_tooltip(tray: &Tray, change: impl FnOnce(&mut (String, Light))) {
+    let text = {
+        let mut shown = tray.shown.lock().unwrap_or_else(|e| e.into_inner());
+        change(&mut shown);
+        match recording_label(shown.1) {
+            Some(recording) => format!("Parallax — {recording}. {}", shown.0),
+            None => format!("Parallax — {}", shown.0),
+        }
+    };
+    let _ = tray.icon.set_tooltip(Some(text));
+}
+
+fn apply_recording(tray: &Tray, light: Light) {
+    let items = &tray.items;
+    let label = recording_label(light).unwrap_or("Not recording the screen");
+    let _ = items.recording.set_text(label);
+    let running = matches!(light, Light::On | Light::Waiting);
+    let _ = items.pause_recording.set_enabled(running);
+    let _ = items.resume_recording.set_enabled(light == Light::Paused);
+    let _ = items
+        .stop_recording
+        .set_enabled(running || light == Light::Paused);
+    let icon = match light {
+        Light::On | Light::Waiting => &tray.icons.red,
+        Light::Paused | Light::Ended => &tray.icons.amber,
+        Light::Off => &tray.icons.plain,
+    };
+    let _ = tray.icon.set_icon(Some(icon.clone()));
+    show_tooltip(tray, |shown| shown.1 = light);
+}
+
+fn apply_menu_state(tray: &Tray, state: &MenuState) {
+    let items = &tray.items;
     let _ = items.status.set_text(format!("Status: {}", state.label));
-    let _ = icon.set_tooltip(Some(format!("Parallax — {}", state.label)));
+    show_tooltip(tray, |shown| shown.0.clone_from(&state.label));
     for item in &items.pause {
         let _ = item.set_enabled(state.pause);
     }
@@ -345,17 +436,22 @@ pub(crate) fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let items = MenuItems {
         status: item("status", "Status: checking…", false)?,
         pause: [
-            item("pause:half_hour", "Pause 30 min", false)?,
-            item("pause:hour", "Pause 1 hour", false)?,
-            item("pause:tomorrow", "Pause until tomorrow", false)?,
+            item("pause:half_hour", "Pause tracking 30 min", false)?,
+            item("pause:hour", "Pause tracking 1 hour", false)?,
+            item("pause:tomorrow", "Pause tracking until tomorrow", false)?,
         ],
-        resume: item("resume", "Resume", false)?,
+        resume: item("resume", "Resume tracking", false)?,
         turn_off: item("tracking:off", "Turn tracking off", false)?,
         turn_on: item("tracking:on", "Turn tracking on", false)?,
+        recording: item("recording", "Not recording the screen", false)?,
+        pause_recording: item("recording:pause", "Pause recording", false)?,
+        resume_recording: item("recording:resume", "Resume recording", false)?,
+        stop_recording: item("recording:stop", "Stop recording", false)?,
     };
     let open = item("open", "Open Parallax", true)?;
     let quit = item("quit", "Quit", true)?;
     let separators = [
+        PredefinedMenuItem::separator(app)?,
         PredefinedMenuItem::separator(app)?,
         PredefinedMenuItem::separator(app)?,
         PredefinedMenuItem::separator(app)?,
@@ -374,13 +470,23 @@ pub(crate) fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             &items.turn_off,
             &items.turn_on,
             &separators[2],
+            &items.recording,
+            &items.pause_recording,
+            &items.resume_recording,
+            &items.stop_recording,
+            &separators[3],
             &quit,
         ],
     )?;
-    let icon_image = tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png"))?;
+    let plain = Image::from_bytes(include_bytes!("../icons/icon.png"))?;
+    let icons = Icons {
+        red: with_dot(&plain, [214, 40, 40]),
+        amber: with_dot(&plain, [224, 160, 67]),
+        plain,
+    };
     let app_for_click = app.clone();
     let icon = TrayIconBuilder::with_id("parallax")
-        .icon(icon_image)
+        .icon(icons.plain.clone())
         .tooltip("Parallax — checking status")
         .menu(&menu)
         .show_menu_on_left_click(false)
@@ -398,9 +504,21 @@ pub(crate) fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         })
         .build(app)?;
 
+    let tray = Arc::new(Tray {
+        icon,
+        items,
+        icons,
+        shown: Mutex::new(("checking status".to_string(), Light::Off)),
+    });
+    let tray_for_recording = tray.clone();
+    app.listen(recorder::STATUS_EVENT, move |event| {
+        if let Ok(status) = serde_json::from_str::<recorder::Status>(event.payload()) {
+            apply_recording(&tray_for_recording, status.light());
+        }
+    });
     app.listen("daemon://status", move |event| {
         if let Ok(status) = serde_json::from_str::<DaemonStatus>(event.payload()) {
-            apply_menu_state(&icon, &items, &menu_state(&status, Local::now()));
+            apply_menu_state(&tray, &menu_state(&status, Local::now()));
         }
     });
 
@@ -503,13 +621,38 @@ mod tests {
 
     #[test]
     fn menu_ids_map_to_commands() {
-        assert_eq!(menu_action("pause:hour"), Some(MenuAction::Pause("hour")));
-        assert_eq!(
+        assert!(matches!(
+            menu_action("pause:hour"),
+            Some(MenuAction::Pause("hour"))
+        ));
+        assert!(matches!(
             menu_action("tracking:off"),
             Some(MenuAction::Tracking(false))
-        );
-        assert_eq!(menu_action("quit"), Some(MenuAction::Quit));
-        assert_eq!(menu_action("status"), None);
+        ));
+        assert!(matches!(
+            menu_action("recording:stop"),
+            Some(MenuAction::Recorder(_))
+        ));
+        assert!(matches!(menu_action("quit"), Some(MenuAction::Quit)));
+        assert!(menu_action("status").is_none());
+        assert!(menu_action("recording").is_none());
+    }
+
+    #[test]
+    fn only_an_idle_recorder_is_left_out_of_the_tooltip() {
+        assert_eq!(recording_label(Light::Off), None);
+        for light in [Light::On, Light::Waiting, Light::Paused, Light::Ended] {
+            assert!(recording_label(light).unwrap().starts_with("Recording"));
+        }
+    }
+
+    #[test]
+    fn the_recording_dot_covers_the_corner_and_leaves_the_rest() {
+        let plain = Image::new_owned(vec![9; 32 * 32 * 4], 32, 32);
+        let marked = with_dot(&plain, [214, 40, 40]);
+        let at = |x: usize, y: usize| &marked.rgba()[(y * 32 + x) * 4..][..4];
+        assert_eq!(at(22, 22), [214, 40, 40, 255]);
+        assert_eq!(at(4, 4), [9; 4]);
     }
 
     #[test]

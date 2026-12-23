@@ -38,7 +38,7 @@
         <li>Your code.</li>
         <li>The text of your prompts or of the agent's replies.</li>
         <li>Window titles and web addresses.</li>
-        <li>Screenshots or recordings. Recording does not exist yet; see the Recording page.</li>
+        <li>Pictures of your screen. Those exist only while you run a recording yourself, on the Recording page, and stay out of the log.</li>
       </ul>
     </div>
   </div>

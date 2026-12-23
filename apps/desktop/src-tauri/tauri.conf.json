@@ -35,6 +35,24 @@
         "decorations": false,
         "center": true,
         "create": false
+      },
+      {
+        "label": "indicator",
+        "title": "Parallax is recording",
+        "url": "/indicator",
+        "width": 380,
+        "height": 56,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "contentProtected": true,
+        "focus": false,
+        "focusable": false,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "skipTaskbar": true,
+        "visible": false,
+        "create": false
       }
     ]
   },

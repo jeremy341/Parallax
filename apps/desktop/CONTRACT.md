@@ -6,10 +6,12 @@ The seams between the Rust side (`src-tauri/`) and the frontend (`src/`). Looks 
 
 - The app is a shell around the existing daemon. It does not change the counting rules, the daemon, the server or the database.
 - Stack: Tauri 2 + SvelteKit (Svelte 5 runes, `adapter-static`, SPA mode, Vite, TypeScript strict).
-- No AI models or inference. Counted time and agent time are never added. Recording is planned, not built: no capture code.
+- No AI models or inference. Counted time and agent time are never added.
 - Every state that can fail (daemon missing, not signed in, token rejected, server unreachable, update required, tracking
   error) has a visible, worded state. No numbers that are not real outside clearly labelled sample data.
-- Navigation, in order: Today, Projects, Trends, Languages & Tools, Habits, Prompts, Computers, Settings, Recording (TBA).
+- Screen recording is off until the user picks a screen or window and presses Start. It stays on this computer, never
+  changes counted time, and works on Windows only. See [Screen recorder](#screen-recorder).
+- Navigation, in order: Today, Projects, Trends, Languages & Tools, Habits, Prompts, Computers, Settings, Recording.
 
 Dev: `npm run dev` (Vite on fixed port 1420) or `npm run tauri dev`. Build: `npm run build`, output in `build/`.
 
@@ -19,10 +21,13 @@ Dev: `npm run dev` (Vite on fixed port 1420) or `npm run tauri dev`. Build: `npm
 |---|---|---|---|
 | `tray` | `/tray` | small status window next to the tray icon, no decorations, always on top, hidden on blur | 360×460, fixed |
 | `main` | `/` | full window, created on demand (`create: false`), custom titlebar (no OS decorations), centered | 1280×820, min 760×520 |
+| `indicator` | `/indicator` | says that a recording is open, with Pause and Stop. Always on top, on every virtual desktop, takes no focus, left out of captures (`contentProtected`), created when a recording starts | 380×56, fixed |
 
 - Closing `main` (X) **hides to tray**; the app keeps running; the daemon keeps running on its own regardless.
-- Tray icon click: toggle `tray` window. Tray menu: a status line, Open Parallax, Pause (30 min / 1 h / until tomorrow),
-  Resume, Turn tracking off / on, Quit. A command that fails opens the tray window with the reason.
+- Tray icon click: toggle `tray` window. Tray menu: a status line, Open Parallax, Pause tracking (30 min / 1 h / until
+  tomorrow), Resume tracking, Turn tracking off / on, a recording line with Pause, Resume and Stop, Quit. There is no
+  Start in the tray. The icon has a red dot while recording, an amber one while paused or after it ended by itself. A
+  command that fails opens the tray window with the reason.
 - Single instance. A second launch focuses `main`.
 - Titlebar is drawn by the frontend (`data-tauri-drag-region`); backend grants the window permissions and exposes
   `window_minimize`, `window_toggle_maximize`, `window_close_to_tray` commands.
@@ -72,7 +77,20 @@ open_external(url: string): void                    // https only, allow-list in
 window_minimize(): void
 window_toggle_maximize(): void
 window_close_to_tray(): void
-quit_app(): void                                    // quits the app, NOT the daemon
+quit_app(): void                                    // quits the app, NOT the daemon; saves and ends a recording
+
+// Screen recorder. The types are in src/lib/recording/types.ts.
+recording_status(): RecordingStatus
+recording_sources(): RecordingSource[]              // screens and windows to pick from; rejects outside Windows
+recording_start(source: string): RecordingStatus    // the only way a recording starts
+recording_pause(): RecordingStatus
+recording_resume(): RecordingStatus
+recording_stop(): RecordingStatus
+recording_dismiss(): RecordingStatus                // the user has read why a recording ended by itself
+recording_list(): Recording[]
+recording_open(id: string): Playback                // frames and what is covered, read from the log
+recording_frame(id: string, n: number): ArrayBuffer // one JPEG
+recording_delete(id: string): RecordingStatus       // removes the pictures and the log
 ```
 
 Events (backend → frontend, `listen()` from `@tauri-apps/api/event`):
@@ -82,6 +100,7 @@ Events (backend → frontend, `listen()` from `@tauri-apps/api/event`):
   status changes. Commands that change state emit a status after succeeding.
 - `app://navigate` payload `{ page: string }` (e.g. `"settings"`).
 - `app://action-error` payload `{ title: string, message: string }`: a tray menu command failed.
+- `recording://status` payload `RecordingStatus`, after every picture and every change. `rev` grows; drop a lower one.
 
 Daemon bridge rules: the daemon's local API is loopback, authenticated by the `X-Parallax-Secret` header whose value is the
 content of `local-api.secret` in the daemon's data dir. The API port and data directory are defined in
@@ -91,6 +110,33 @@ Sign-in: the frontend reads the daemon's `signin` value and displays an idle, wa
 app currently has no command or URL from the daemon to start sign-in. The welcome page's "Connect in browser" and
 "Pair a device" buttons are disabled; the Settings link routes to the app's local `/welcome?reauth=1` page and does not
 start authentication. Do **not** imply that `open_external` can begin sign-in or invent a daemon endpoint.
+
+## Screen recorder
+
+Rust: `src-tauri/src/recorder/` (`session.rs` rules and files, `windows.rs` capture, `mod.rs` commands and thread).
+
+- One picture every 10 s of the picked screen or window, as JPEG, longest side at most 1920 px. Playback shows 6 a
+  second, so a minute takes a second. No sound, no camera, no network, no video encoder. The mouse pointer is not drawn.
+- The indicator has loaded and is on the screen before the first picture is taken; if it cannot be shown, nothing is
+  recorded. Pause and stop take effect at once: a picture that was being taken at that moment is thrown away.
+- A screen is known by its device, not its number. A picture is dropped when screens are rearranged while it is taken.
+  A window is drawn by itself: other windows on top of it are not in the picture, and it is captured while covered.
+- Files: `%LOCALAPPDATA%\app.parallax.desktop\recordings\<date-time>\` with the pictures and an append-only `log.jsonl`,
+  which also holds the title and app name of the recorded window as they were at the start.
+  **Not encrypted**, and nothing expires. The app says both.
+- All recordings together may use 2 GB. When that is full the recording ends; nothing is deleted to make room.
+- Captured time comes from the log alone. Two pictures cover the time between them only when they are close enough
+  together; everything else is a gap with its reason: asleep, locked, window hidden, capture refused by the window,
+  window not responding, screen disconnected, blank picture, picture failed or late. A gap is never filled in.
+- Ten minutes without any picture pause the recording until the user resumes it. Closing the recorded window ends it.
+  A crash leaves a readable recording marked as cut off.
+- A window that refuses capture is not recorded when picked itself. In a recording of a whole screen it is black or
+  missing, and that is not reported as a gap.
+- macOS and Linux: `supported` is false and the page says so.
+
+Where the idea comes from: Hack Club's [Lapse](https://github.com/hackclub/lapse) (MIT, read at `2b4b57f`) and the
+[Lookout](https://github.com/hackclub/lookout) recorder it uses (AGPL-3.0, read at `b4e3b7d`). The 10 s between pictures,
+a minute played in a second and the pause after ten empty minutes follow Lookout. No code was copied from either.
 
 ## Data for the pages
 

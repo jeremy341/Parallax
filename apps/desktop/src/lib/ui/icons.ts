@@ -95,6 +95,7 @@ export const icons = {
   pencil: PencilIcon,
   pause: PauseIcon,
   play: PlayIcon,
+  stop: SquareIcon,
   power: PowerIcon,
   sun: SunIcon,
   moon: MoonIcon,

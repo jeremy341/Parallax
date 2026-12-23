@@ -23,3 +23,23 @@ tauri = { version = "2", features = ["tray-icon", "linux-ksni", "image-png"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = "2"
 url = "2"
+
+# The screen recorder reads one screen or window and keeps it as JPEG.
+[target.'cfg(windows)'.dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_Xps",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_StationsAndDesktops",
+    "Win32_System_Threading",
+    "Win32_System_WindowsProgramming",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# Scaling a 4K screen takes seconds without optimization, which would make every frame late.
+[profile.dev.package.image]
+opt-level = 3
