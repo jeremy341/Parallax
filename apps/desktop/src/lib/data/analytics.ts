@@ -330,6 +330,20 @@ export function usualDay(history: Entry[], today: string): { weeks: number; aver
 	return { weeks, average_s: weeks ? sum / weeks : 0, since };
 }
 
+/** Counted seconds in each hour of one day. */
+export function hoursOf(history: Entry[], date: string): number[] {
+	const hours = Array.from({ length: 24 }, () => 0);
+	for (const e of history) if (e.date === date && e.hour >= 0 && e.hour < 24) hours[e.hour] += e.counted_s;
+	return hours;
+}
+
+/** The same hours averaged over the weekdays `usualDay` uses. undefined when it uses none. */
+export function usualHours(history: Entry[], today: string, weeks: number): number[] | undefined {
+	if (weeks === 0) return undefined;
+	const days = Array.from({ length: weeks }, (_, k) => hoursOf(history, shiftIso(today, -7 * (k + 1))));
+	return days[0].map((_, h) => days.reduce((sum, d) => sum + d[h], 0) / weeks);
+}
+
 /** A conservative fallback for servers that send daily totals but no hourly history. */
 export function usualDayFromDays(days: DayTotal[], today: string): { weeks: number; average_s: number; since: string } {
 	const byDate = new Map(days.map((day) => [day.date, day]));

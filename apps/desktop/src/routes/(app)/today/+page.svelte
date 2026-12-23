@@ -2,36 +2,20 @@
 	import { page } from '$app/state';
 	import { dashboard } from '$lib/data/dashboard.svelte';
 	import { projectName } from '$lib/data/format';
-	import { buildTimeline, countedBreakdown, mergePeriods, overlapPeriods, secondsIn, type Timeline as Day } from '$lib/data/activity';
-	import { fromIso, usualDay, usualDayFromDays } from '$lib/data/analytics';
+	import { buildTimeline, countedBreakdown } from '$lib/data/activity';
+	import { fromIso, hoursOf, usualDay, usualDayFromDays, usualHours, USUAL_WEEKS } from '$lib/data/analytics';
 	import type { Dashboard } from '$lib/data/types';
-	import { Timeline } from '$lib/charts';
-	import DayDial from '$lib/charts/DayDial.svelte';
-	import DonutList from '$lib/charts/DonutList.svelte';
+	import { dayColumns, tallest } from '$lib/pages/columns';
+	import { RankedBars, Timeline } from '$lib/charts';
+	import Mirror from '$lib/charts/Mirror.svelte';
+	import PaceLine from '$lib/charts/PaceLine.svelte';
 	import Header from '$lib/charts/page/Header.svelte';
 	import PageState from '$lib/charts/page/PageState.svelte';
 	import Empty from '$lib/charts/page/Empty.svelte';
 	import { Button, EmptyState } from '$lib/ui';
-	import WeekRings from './WeekRings.svelte';
 	import TimeCard from './TimeCard.svelte';
 
 	$effect(() => dashboard.ensure(page.url));
-
-	/** One entry per hour of the account's day: how much of it was counted, and how long the agent ran in it. */
-	function hourColumns(t: Day, nowHour: number | undefined) {
-		const counted = mergePeriods(t.counted, 0, t.clock.hours);
-		return Array.from({ length: Math.ceil(t.clock.hours) }, (_, h) => {
-			const hour = [{ start_h: h, end_h: Math.min(h + 1, t.clock.hours) }];
-			return {
-				id: String(h),
-				tick: '',
-				name: `${t.clock.label(h)} to ${t.clock.label(hour[0].end_h)}`,
-				up: secondsIn(overlapPeriods(counted, hour)),
-				down: t.agent === undefined ? undefined : secondsIn(overlapPeriods(t.agent, hour)),
-				future: nowHour !== undefined && h > nowHour
-			};
-		});
-	}
 
 	function model(data: Dashboard) {
 		const timeline = buildTimeline(data.today_spans, data.today_detail);
@@ -51,6 +35,9 @@
 		{#snippet children(data)}
 			{@const m = model(data)}
 			{@const usual = data.history ? usualDay(data.history, data.today.date) : usualDayFromDays(data.days, data.today.date)}
+			{@const weekday = fromIso(data.today.date).toLocaleDateString('en-US', { weekday: 'long' })}
+			<!-- A week of columns: short weekday names instead of dates. -->
+			{@const week = dayColumns(data.days.slice(-7)).map((c) => ({ ...c, tick: fromIso(c.id).toLocaleDateString('en-US', { weekday: 'short' }) }))}
 			{@const counted = data.today.counted_s}
 			{@const agent = data.today.agent_s}
 			{@const nothingYet = data.all_time_counted_s === 0 && counted === 0 && agent === 0}
@@ -61,7 +48,7 @@
 					breakdown={m.breakdown}
 					together={m.timeline.together_s}
 					streak={data.streak_days}
-					weekday={fromIso(data.today.date).toLocaleDateString('en-US', { weekday: 'long' })}
+					{weekday}
 					{usual}
 				/>
 
@@ -73,15 +60,24 @@
 					</section>
 				{:else}
 					<div class="grid2">
-						<section class="box" aria-label="Today around the clock">
-							<DayDial title="Around the clock" columns={hourColumns(m.timeline, m.nowHour)} />
-						</section>
+						{#if data.history}
+							<section class="box" aria-label="Today against a usual {weekday}">
+								<PaceLine
+									title="Today against a usual {weekday}"
+									today={hoursOf(data.history, data.today.date)}
+									usual={usualHours(data.history, data.today.date, usual.weeks)}
+									usualName={weekday}
+									nowHour={m.nowHour ?? 23}
+									notes={[`The usual is the average of up to ${USUAL_WEEKS} earlier ${weekday}s, days with nothing counted as zero.`]}
+								/>
+							</section>
+						{/if}
 						<section class="box" aria-label="Projects today">
 							{#if data.today_detail?.projects}
-								<DonutList
+								<RankedBars
 									title="Projects today"
 									notes={['Counted time only. Agent runtime by project is not mixed in.']}
-									rows={data.today_detail.projects.filter((p) => p.seconds > 0).map((p) => ({ id: p.name, label: projectName(p.name), seconds: p.seconds, colour: '', href: p.name && p.linkable !== false ? `/projects/${encodeURIComponent(p.name)}` : undefined }))}
+									rows={data.today_detail.projects.filter((p) => p.seconds > 0).map((p) => ({ id: p.name, label: projectName(p.name), seconds: p.seconds, colour: 'var(--accent)', href: p.name && p.linkable !== false ? `/projects/${encodeURIComponent(p.name)}` : undefined }))}
 									empty="No counted time on a project yet today."
 								/>
 							{:else}
@@ -96,7 +92,7 @@
 					</section>
 
 					<section class="box" aria-label="The last seven days">
-						<WeekRings days={data.days.slice(-7)} />
+						<Mirror columns={week} max={tallest(week)} label="The last seven days" unit="day" height={140} title="The last seven days" heading={2} />
 					</section>
 				{/if}
 			</div>

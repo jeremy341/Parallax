@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The "seen twice" chart as two smooth areas: your counted time above the middle line, agent runtime below it,
+	// The "seen twice" chart as two areas: your counted time above the middle line, agent runtime below it,
 	// on one scale. The two are never stacked or added.
 	import type { Snippet } from 'svelte';
 	import { duration } from '$lib/data/format';
@@ -28,18 +28,8 @@
 	const x = (i: number) => (i + 0.5) * step;
 	const y = (seconds: number, dir: 1 | -1) => mid - dir * Math.min(1, seconds / Math.max(1, max)) * (mid - 2);
 
-	/** A smooth line that never overshoots its points, so it cannot dip past the middle line. */
-	function curve(values: number[], dir: 1 | -1) {
-		const pts = values.map((v, i) => [x(i), y(v, dir)]);
-		let d = `M${pts[0][0]} ${pts[0][1]}`;
-		for (let i = 1; i < pts.length; i++) {
-			const [ax, ay] = pts[i - 1];
-			const [bx, by] = pts[i];
-			const h = (bx - ax) / 2;
-			d += `C${ax + h} ${ay} ${bx - h} ${by} ${bx} ${by}`;
-		}
-		return d;
-	}
+	/** Straight segments: a curve would suggest values between two points that were never measured. */
+	const curve = (values: number[], dir: 1 | -1) => values.map((v, k) => `${k ? 'L' : 'M'}${x(k)} ${y(v, dir)}`).join('');
 	const area = (line: string) => `${line}L${x(columns.length - 1)} ${mid}L${x(0)} ${mid}Z`;
 	const anyAgent = $derived(columns.some((c) => c.down !== undefined));
 	const up = $derived(curve(columns.map((c) => c.up), 1));

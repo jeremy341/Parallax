@@ -4,9 +4,9 @@
 	import { select, view } from '$lib/data/view.svelte';
 	import { byWeek, perDay, sumTotals, totalsBy, weeksByProject } from '$lib/data/analytics';
 	import { duration, kindInfo, shortDate } from '$lib/data/format';
-	import { WeeklyBars } from '$lib/charts';
+	import { RankedBars, WeeklyBars } from '$lib/charts';
 	import AreaMirror from '$lib/charts/AreaMirror.svelte';
-	import DonutList from '$lib/charts/DonutList.svelte';
+	import Mirror from '$lib/charts/Mirror.svelte';
 	import { PageHeader, Tabs } from '$lib/ui';
 	import PageState from '$lib/charts/page/PageState.svelte';
 	import { dayColumns, tallest, weekColumns } from '$lib/pages/columns';
@@ -74,14 +74,19 @@
 					/>
 				</section>
 
+				{@const heading = weekly ? 'Week by week' : 'Day by day'}
+				{#snippet lengths()}
+					{#if choice}
+						<Tabs variant="segmented" label="Bar length" items={UNITS} value={weekly ? 'week' : 'day'} onchange={(v) => (picked = v)} />
+					{/if}
+				{/snippet}
 				<Section>
-					<AreaMirror {columns} max={tallest(columns)} unit={weekly ? 'week' : 'day'} title={weekly ? 'Week by week' : 'Day by day'}>
-						{#snippet actions()}
-							{#if choice}
-								<Tabs variant="segmented" label="Bar length" items={UNITS} value={weekly ? 'week' : 'day'} onchange={(v) => (picked = v)} />
-							{/if}
-						{/snippet}
-					</AreaMirror>
+					<!-- A month of days compares well as columns; past that only the shape reads, so it becomes a line. -->
+					{#if columns.length <= 31}
+						<Mirror {columns} max={tallest(columns)} label={weekly ? 'Time per week' : 'Time per day'} unit={weekly ? 'week' : 'day'} title={heading} heading={2} actions={lengths} />
+					{:else}
+						<AreaMirror {columns} max={tallest(columns)} unit={weekly ? 'week' : 'day'} title={heading} actions={lengths} />
+					{/if}
 				</Section>
 
 				{#if s.entries}
@@ -95,10 +100,11 @@
 							</Section>
 						{/if}
 						<Section>
-							<DonutList
+							<RankedBars
 								title="How your time was counted"
 								notes={['Counted time only.']}
-								rows={kinds.map((t) => ({ id: t.name, label: kindInfo(t.name).label, seconds: t.counted_s, colour: '' }))}
+								rows={kinds.map((t) => ({ id: t.name, label: kindInfo(t.name).label, seconds: t.counted_s, colour: 'var(--neutral)' }))}
+								shareOf={kinds.reduce((n, t) => n + t.counted_s, 0)}
 								empty="No counted time in this range."
 							/>
 						</Section>

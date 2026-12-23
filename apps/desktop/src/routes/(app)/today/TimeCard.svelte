@@ -1,7 +1,6 @@
 <script lang="ts">
 	import type { Breakdown } from '$lib/data/activity';
 	import { USUAL_WEEKS } from '$lib/data/analytics';
-	import Donut from '$lib/charts/Donut.svelte';
 	import { duration, exactDuration, KIND_GROUPS, kindInfo, percentText, type KindInfo } from '$lib/data/format';
 	import { Icon, InfoButton } from '$lib/ui';
 
@@ -19,7 +18,6 @@
 	}
 	let { counted, agent, breakdown, together, streak, weekday, usual }: Props = $props();
 
-	let active = $state<string | null>(null);
 	const diff = $derived(Math.floor(counted / 60) - Math.floor(usual.average_s / 60));
 
 	/** The three parts of counted time. "Other" (a kind from a newer server) appears only when there is some. */
@@ -62,16 +60,18 @@
 	</header>
 
 	<div class="hero">
-		<Donut parts={split ? parts.map((p) => ({ id: p.group, value: p.seconds, colour: p.colour })) : []} bind:active size={232} thickness={22}>
-			<p class="total num">{duration(counted)}</p>
-			<span class="sub">counted</span>
-		</Donut>
+		<p class="total num">{duration(counted)}</p>
 
 		<div class="split">
 			{#if split}
+				<div class="bar" aria-hidden="true">
+					{#each parts.filter((p) => p.seconds > 0) as p (p.group)}
+						<i style:flex-grow={p.seconds} style:background={p.colour}></i>
+					{/each}
+				</div>
 				<ul class="rows" aria-label="Today's counted time in parts">
 					{#each parts as p (p.group)}
-						<li onpointerenter={() => (active = p.group)} onpointerleave={() => (active = null)}>
+						<li>
 							<span class="key" style:background={p.colour} aria-hidden="true"></span>
 							<span class="name">{p.label}</span>
 							<b class="num">{duration(p.seconds)}</b>
@@ -158,15 +158,23 @@
 		gap: var(--s-6);
 	}
 	.total {
-		font-size: var(--text-3xl, 2.5rem);
-		font-weight: 600;
-		line-height: 1.1;
+		font-size: var(--text-4xl);
+		font-weight: 500;
+		line-height: 1;
 		letter-spacing: -0.04em;
 		white-space: nowrap;
 	}
-	.sub {
-		color: var(--muted);
-		font-size: var(--text-sm);
+	.bar {
+		display: flex;
+		gap: 2px;
+		height: 14px;
+		margin-bottom: var(--s-2);
+		overflow: hidden;
+		border-radius: var(--r-bar);
+	}
+	.bar i {
+		flex-basis: 0;
+		min-width: 2px;
 	}
 	.rows {
 		margin: 0;
@@ -263,7 +271,7 @@
 		font-weight: 500;
 		letter-spacing: -0.02em;
 	}
-	/* The side figures go under the ring and list first, then the list goes under the ring. */
+	/* Narrower cards put the side figures under the total and its split, then everything in one column. */
 	@container (max-width: 760px) {
 		.hero {
 			grid-template-columns: auto minmax(0, 1fr);
@@ -279,14 +287,10 @@
 	@container (max-width: 520px) {
 		.hero {
 			grid-template-columns: minmax(0, 1fr);
-			justify-items: center;
-		}
-		.split,
-		dl {
-			justify-self: stretch;
 		}
 	}
 	@media (forced-colors: active) {
+		.bar i,
 		.key {
 			border: 1px solid CanvasText;
 		}

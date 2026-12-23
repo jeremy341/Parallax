@@ -9,6 +9,7 @@
 	import PageState from '$lib/charts/page/PageState.svelte';
 	import Filters from '$lib/pages/projects/Filters.svelte';
 	import DonutList from '$lib/charts/DonutList.svelte';
+	import ShortRanked from '$lib/pages/ShortRanked.svelte';
 	import NoResults from '$lib/pages/projects/NoResults.svelte';
 	import Section from '$lib/pages/projects/Section.svelte';
 
@@ -43,10 +44,10 @@
 				{/if}
 				<div class="grid2">
 					<Section>
-						<DonutList title="Languages" meta={['Last 30 days']} notes={['Counted time only.']} rows={langs} empty="No editor plugin reported a language in the last 30 days." />
+						<ShortRanked title="Languages" shareOf={sumOf(langs)} meta={['Last 30 days']} notes={['Counted time only.']} rows={langs} empty="No editor plugin reported a language in the last 30 days." />
 					</Section>
 					<Section>
-						<DonutList title="Kinds of counted time" meta={['Last 30 days']} notes={['Counted time only.']} rows={kinds} empty="No counted time by kind in the last 30 days." />
+						<ShortRanked title="Kinds of counted time" shareOf={sumOf(kinds)} meta={['Last 30 days']} notes={['Counted time only.']} rows={kinds} empty="No counted time by kind in the last 30 days." />
 					</Section>
 				</div>
 				<p class="note">Which editor or system the time was in cannot be told from this server’s totals. That needs the detailed history.</p>
@@ -72,7 +73,12 @@
 					<div class="grid2">
 						{#each lists as d (d.title)}
 							<Section>
-								<DonutList title={d.title} meta={[view.rangeLabel]} notes={['Counted time only.']} rows={d.rows} empty={d.none} />
+								<!-- A ring reads for a few parts of one total; longer lists compare better as bars. -->
+								{#if d.rows.length <= 4}
+									<DonutList title={d.title} meta={[view.rangeLabel]} notes={['Counted time only.']} rows={d.rows} empty={d.none} />
+								{:else}
+									<ShortRanked title={d.title} meta={[view.rangeLabel]} notes={['Counted time only.']} rows={d.rows} shareOf={sumOf(d.rows)} empty={d.none} />
+								{/if}
 							</Section>
 						{/each}
 					</div>

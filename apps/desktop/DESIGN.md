@@ -65,9 +65,10 @@ Defined in `src/app.css`; components only use them.
 - Loading: skeleton blocks in the shape of the page. Empty: title, one sentence, the next action. Error: a flat panel
   with what happened and "Try again" when trying again can help.
 - Tables: hairline row separators, right-aligned tabular numbers, row hover `--hover`.
-- Pick the chart by the question, not bars by default: a ring (`Donut`, `DonutList`) for parts of one total, the
-  24-hour clock (`DayDial`) for the shape of a day, paired areas (`AreaMirror`) for a run of days, paired rings for a
-  week. Light, dark and match-the-system sit in the sidebar (`lib/shell/ThemeSwitch.svelte`) and in Settings.
+- Pick the chart by the question: ranked bars to compare names, one stacked bar for a few parts of a total, columns
+  for up to a month of days, an area line past that, a running line (`PaceLine`) for today against a usual day, a
+  heatmap for when. A ring (`DonutList`) only for four parts or fewer. Light, dark and match-the-system sit in the
+  sidebar (`lib/shell/ThemeSwitch.svelte`) and in Settings.
 - Charts: flat fills, print the numbers or label the scale, give a keyboard reading and a table alternative. A card holds
   one chart frame (`lib/charts/ChartFrame.svelte`): title on the left; on the right its controls, the info button and a
   table button ("Show these numbers as a table", with `aria-expanded`). The table opens inside the card. Counted and
