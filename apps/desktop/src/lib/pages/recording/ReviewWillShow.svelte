@@ -1,5 +1,5 @@
 <script lang="ts">
-    import MarkerGlyph from './MarkerGlyph.svelte';
+  import MarkerGlyph from './MarkerGlyph.svelte';
   import MarkerIllustration from './MarkerIllustration.svelte';
   import { MARKERS_TODAY, MARKER_KINDS, MARKER_RULES } from '../recording-plan';
 </script>
