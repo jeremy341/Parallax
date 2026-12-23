@@ -22,7 +22,7 @@ use crate::aliases::{self, canon_commits, canon_projects};
 use crate::api::project_management::shown_repo;
 use crate::api::stats::{languages, load_agent_runs, load_carved, load_spans};
 use crate::auth::{MaybeSignedIn, Session};
-use crate::credit::{day_start, local_day, MAX_SPAN};
+use crate::credit::{day_start, local_day, offsets, MAX_SPAN};
 use crate::live;
 use crate::streak;
 use crate::util::{err, now, Res};
@@ -243,11 +243,14 @@ async fn dashboard_history(
     through: f64,
 ) -> Res<Vec<HistoryEntry>> {
     let start = day_start(tz, first);
-    let zone = tz.name().to_string();
+    let (zone_from, zone_to, zone_east) = offsets(tz, start, through);
     let c = st.pool.get().await?;
     let rows = c.query(
         r#"
-        WITH RECURSIVE raw AS (
+        WITH RECURSIVE zone AS (
+            SELECT * FROM unnest($4::float8[], $8::float8[], $9::float8[]) AS z(from_ts, to_ts, east_s)
+        ),
+        raw AS (
             SELECT 0::int AS stream, s.device_id,
                    COALESCE(a.canonical, s.project, '')::text AS project,
                    s.class::text AS class,
@@ -281,25 +284,27 @@ async fn dashboard_history(
             WHERE s.user_id = $1 AND s.start_ts >= $2::float8 - $5::float8
               AND s.start_ts < $3::float8 AND s.end_ts > $2::float8
         ),
-        split(stream, device_id, project, class, priority, source_end, segment_start, segment_end) AS (
+        split(stream, device_id, project, class, priority, source_end, segment_start, segment_end, local_start) AS (
             SELECT r.stream, r.device_id, r.project, r.class, r.priority, r.end_ts, r.start_ts,
-                   LEAST(r.end_ts,
-                       EXTRACT(EPOCH FROM date_trunc('hour', to_timestamp(r.start_ts), $4::text) + interval '1 hour')::float8)
+                   LEAST(r.end_ts, z.to_ts, (floor((r.start_ts + z.east_s) / 3600) + 1) * 3600 - z.east_s),
+                   to_timestamp(r.start_ts + z.east_s) AT TIME ZONE 'UTC'
             FROM raw r
+            JOIN zone z ON r.start_ts >= z.from_ts AND r.start_ts < z.to_ts
             WHERE r.end_ts > r.start_ts
 
             UNION ALL
 
             SELECT s.stream, s.device_id, s.project, s.class, s.priority, s.source_end, s.segment_end,
-                   LEAST(s.source_end,
-                       EXTRACT(EPOCH FROM date_trunc('hour', to_timestamp(s.segment_end), $4::text) + interval '1 hour')::float8)
+                   LEAST(s.source_end, z.to_ts, (floor((s.segment_end + z.east_s) / 3600) + 1) * 3600 - z.east_s),
+                   to_timestamp(s.segment_end + z.east_s) AT TIME ZONE 'UTC'
             FROM split s
+            JOIN zone z ON s.segment_end >= z.from_ts AND s.segment_end < z.to_ts
             WHERE s.segment_end < s.source_end
         ),
         hourly AS (
             SELECT s.*,
-                   (to_timestamp(s.segment_start) AT TIME ZONE $4::text)::date AS local_date,
-                   EXTRACT(HOUR FROM to_timestamp(s.segment_start) AT TIME ZONE $4::text)::int AS local_hour
+                   s.local_start::date AS local_date,
+                   EXTRACT(HOUR FROM s.local_start)::int AS local_hour
             FROM split s
             WHERE s.segment_end > s.segment_start
         ),
@@ -353,7 +358,7 @@ async fn dashboard_history(
         FROM capped
         ORDER BY local_date, local_hour, project COLLATE "C", kind
         "#,
-        &[&user_id, &start, &through, &zone, &MAX_SPAN, &DASHBOARD_HISTORY_ROW_BUDGET, &recent_first],
+        &[&user_id, &start, &through, &zone_from, &MAX_SPAN, &DASHBOARD_HISTORY_ROW_BUDGET, &recent_first, &zone_to, &zone_east],
     ).await?;
     Ok(rows.iter().map(|r| HistoryEntry {
         date: r.get::<_, NaiveDate>(0).to_string(),

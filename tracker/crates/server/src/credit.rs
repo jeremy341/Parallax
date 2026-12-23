@@ -6,7 +6,7 @@ use std::cmp::Ordering;
 use std::ops::Bound::{Excluded, Unbounded};
 
 use anyhow::Result;
-use chrono::{DateTime, Days, NaiveDate, TimeZone};
+use chrono::{DateTime, Days, NaiveDate, Offset, TimeZone};
 use chrono_tz::Tz;
 use parallax_core::credit::{agent_turns, credit_v10_with_project_reading_review, Rule, REVISION, TURN_MAX_SECS};
 use parallax_core::event::Event;
@@ -53,6 +53,33 @@ pub fn day_start(tz: Tz, d: NaiveDate) -> f64 {
         }
     }
     d.and_hms_opt(0, 0, 0).map_or(0.0, |n| n.and_utc().timestamp() as f64)
+}
+
+/// The zone's UTC offsets over `[from, to)` as parallel start, end and seconds-east lists, the last one open ended.
+/// Queries take these instead of a zone name: Postgres rejects some names chrono-tz accepts (`US/Pacific` on
+/// the Debian image) and reads others (`CET`) as a fixed abbreviation.
+pub fn offsets(tz: Tz, from: f64, to: f64) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+    let at = |t: i64| DateTime::from_timestamp(t, 0).map_or(0, |d| d.with_timezone(&tz).offset().fix().local_minus_utc());
+    let (mut lo, to) = (from.floor() as i64, to.ceil() as i64);
+    let mut offset = at(lo);
+    let (mut starts, mut ends, mut east) = (vec![from], Vec::new(), vec![f64::from(offset)]);
+    // No zone changes its offset twice within a day, so a day's step finds every change.
+    while lo < to {
+        let mut hi = lo.saturating_add(86_400).min(to);
+        if at(hi) != offset {
+            while hi - lo > 1 {
+                let mid = lo + (hi - lo) / 2;
+                if at(mid) == offset { lo = mid } else { hi = mid }
+            }
+            offset = at(hi);
+            ends.push(hi as f64);
+            starts.push(hi as f64);
+            east.push(f64::from(offset));
+        }
+        lo = hi;
+    }
+    ends.push(f64::INFINITY);
+    (starts, ends, east)
 }
 
 fn next_day(d: NaiveDate) -> NaiveDate {
