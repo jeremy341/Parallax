@@ -36,15 +36,19 @@ Defined in `src/app.css`; components only use them.
 - **Ink** (`--ink #17191d`, the logo's ink): text and your own effort.
 - **Hatched grey** (`--hatch-fill`, lines of `--hatch` over `--faint`): agent runtime. Never a colour, never credit.
   The lines, not the pale ground, carry the 3:1 contrast, so do not lighten `--hatch`.
-- **Deeper orange** (`--accent-deep`): the AI-assisted lane of the timeline, which is counted time.
-- **Names in a share or weekly bar:** `--cat-1` to `--cat-3` (oranges), `--cat-4` and `--cat-5` (neutrals), `--cat-other`.
-  The largest item is never a neutral (`colourMap` in `lib/data/analytics.ts`). Always with a legend.
+- `--accent-deep` is the same orange as the accent: AI-assisted time is counted time, and the lane labels tell them apart.
+- **Names in a share or weekly bar:** `--cat-1` (the orange), `--cat-2` to `--cat-5` (black through greys), `--cat-other`.
+  The largest item takes the orange (`colourMap` in `lib/data/analytics.ts`). Always with a legend.
 - `--ok`, `--off`, `--warn`: dots, words and the tinted circle behind an error icon. No decorative gradients, glow or
   coloured shadows.
 - Type: Geist for everything, Geist Mono for ids, paths and versions. Weights 400/500/600. Figures are tabular.
-  Page title `--text-title` (40), card and chart titles `--text-card` (20), body 14, captions 12–13.
+  Page title `--text-title` (40), card and chart titles `--text-card` (20), body 15, captions 12.5–13.
 - Spacing from the `--s-*` scale. Page column `--page-w`, its side padding `--page-pad` (40, 24 under 900 px).
-- Motion 90–150 ms on feedback only, none under `prefers-reduced-motion`. The busy ring in a button is the one loop.
+- Motion: feedback in `--m-in` (150 ms), out `--m-out` (120), press `--m-press` (90), things that open `--m-pop` (140).
+  Charts draw in once within half a second and Today fades its cards up once. None under `prefers-reduced-motion`.
+  The busy ring in a button is the one loop.
+- Card info and table buttons show on hover, keyboard focus or while open, and always on touch screens.
+- Today opens with one dark panel: the counted total and four facts.
 
 ## Layout
 
