@@ -171,6 +171,14 @@
 		min-width: 0;
 		width: 100%;
 	}
+	/* The link and its buttons share a line while they fit. */
+	.view {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: flex-end;
+		gap: var(--s-2) var(--s-3);
+	}
 	.url {
 		max-width: 100%;
 		padding: 0;

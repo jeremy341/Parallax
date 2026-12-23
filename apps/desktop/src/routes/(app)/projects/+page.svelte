@@ -3,18 +3,16 @@
 	import { page } from '$app/state';
 	import { dashboard } from '$lib/data/dashboard.svelte';
 	import { select, view } from '$lib/data/view.svelte';
-	import { slicesOf, sumTotals, totalsBy } from '$lib/data/analytics';
-	import { duration, projectName } from '$lib/data/format';
+	import { sumTotals, totalsBy } from '$lib/data/analytics';
+	import { duration } from '$lib/data/format';
 	import { manageSource, type ProjectSettings } from '$lib/data/extra';
 	import { Loader } from '$lib/data/load.svelte';
 	import type { Dashboard, Entry } from '$lib/data/types';
-	import { ErrorState, PageHeader, Select, Skeleton } from '$lib/ui';
-	import ShareBar from '$lib/charts/ShareBar.svelte';
+	import { ErrorState, InfoButton, PageHeader, Select, Skeleton } from '$lib/ui';
 	import PageState from '$lib/charts/page/PageState.svelte';
 	import Filters from '$lib/pages/projects/Filters.svelte';
-	import Figures from '$lib/pages/projects/Figures.svelte';
+	import StatStrip from '$lib/pages/projects/StatStrip.svelte';
 	import NoResults from '$lib/pages/projects/NoResults.svelte';
-	import Section from '$lib/pages/projects/Section.svelte';
 	import ProjectTable from '$lib/pages/projects/ProjectTable.svelte';
 	import { matchesName, SORT_OPTIONS, sortRows, withArchived, type ProjectRow, type ProjectSort } from '$lib/pages/projects/rows';
 
@@ -67,7 +65,7 @@
 <svelte:head><title>Projects · Parallax</title></svelte:head>
 
 <div class="page">
-	<PageHeader title="Projects" description="Where your counted time went. Agent runtime sits in its own column and is never added." sample={dashboard.isSample} />
+	<PageHeader title="Projects" sample={dashboard.isSample} />
 
 	<PageState state={dashboard.state} onretry={() => dashboard.retry()} what="projects">
 		{#snippet children(data)}
@@ -75,12 +73,6 @@
 			{@const rows = rowsOf(data, s.entries)}
 			{@const sum = sumTotals(rows.map((r) => ({ counted_s: r.counted_s, agent_s: r.agent_s ?? 0 })))}
 			{@const agentReported = rows.length > 0 && rows.every((r) => r.agent_s !== undefined)}
-			{@const order = totalsBy(data.history ?? [], 'project').map((t) => t.name)}
-			{@const pie = slicesOf(
-				rows.map((r) => ({ name: r.name, counted_s: r.counted_s, agent_s: 0 })),
-				projectName,
-				order.length ? order : rows.map((r) => r.name)
-			)}
 			{@const rangeText = s.entries ? view.rangeLabel : 'Last 30 days'}
 			<Filters {data} path={PATH} noRange={!s.entries} filters={s.entries ? undefined : ['project']} />
 			{#if !s.entries}<p class="note">Last 30 days. This server sends project totals for the last 30 days only.</p>{/if}
@@ -90,29 +82,30 @@
 			{:else if rows.length === 0 || (sum.counted_s === 0 && sum.agent_s === 0)}
 				<NoResults path={PATH} title="Nothing in this range" description="No time matches this range and these filters." />
 			{:else}
-				<Figures
-					items={[
-						{ label: 'Counted time', value: duration(sum.counted_s), counted: true, note: `${rangeText}, for the projects shown` },
-						{ label: 'Agent runtime', value: duration(sum.agent_s), missing: !agentReported, note: 'Shown separately from counted time' },
-						{ label: 'Projects with time', value: String(rows.filter((r) => r.name !== '' && (r.counted_s > 0 || (r.agent_s ?? 0) > 0)).length), note: rangeText }
-					]}
-				/>
-
-				<Section title="Share of counted time" note="{rangeText}. Agent runtime has no share.">
-					{#if pie.total > 0}
-						<ShareBar slices={pie.slices} total={pie.total} label="Share of your counted time, by project" />
-					{:else}
-						<p class="muted">No counted time in this list.</p>
-					{/if}
-				</Section>
-
-				<Section title="All projects" note="Counted time and agent runtime for this range.">
-					<div class="tools">
-						<label class="search">
-							<span class="sr-only">Search by project name</span>
-							<input type="search" bind:value={query} placeholder="Search projects" autocomplete="off" spellcheck="false" onkeydown={clearOnEscape} />
-						</label>
-						<Select label="Sort by" hideLabel size="sm" bind:value={sort} options={SORT_OPTIONS} />
+				<section class="box" aria-labelledby="projects-list">
+					<h2 id="projects-list" class="sr-only">All projects</h2>
+					<div class="head">
+						<StatStrip
+							items={[
+								{ label: 'Counted time', value: duration(sum.counted_s), counted: true },
+								{ label: 'Agent runtime', value: duration(sum.agent_s), missing: !agentReported }
+							]}
+						/>
+						<div class="tools">
+							<label class="search">
+								<span class="sr-only">Search by project name</span>
+								<input type="search" bind:value={query} placeholder="Search projects" autocomplete="off" spellcheck="false" onkeydown={clearOnEscape} />
+							</label>
+							<Select label="Sort by" hideLabel size="sm" bind:value={sort} options={SORT_OPTIONS} />
+							<InfoButton
+								label="About this list"
+								text={[
+									'Where your counted time went. Agent runtime sits in its own column and is never added.',
+									`Counted time and agent runtime for this range: ${rangeText}, for the projects shown.`,
+									`Share is of counted time (${rangeText}). Agent runtime has no share.`
+								]}
+							/>
+						</div>
 					</div>
 
 					{#if settings.state.status === 'loading'}
@@ -133,24 +126,26 @@
 						{@const active = sortRows(flagged.filter((r) => !r.archived && matchesName(r, query)), sort)}
 						{@const archived = sortRows(flagged.filter((r) => r.archived && matchesName(r, query)), sort)}
 						{@const archivedInRange = flagged.filter((r) => r.archived).length}
-						<p class="status" aria-live="polite">
+						<p class={needle ? 'status' : 'sr-only'} aria-live="polite">
 							Showing {active.length + archived.length} of {rows.length} projects{needle ? ` for “${needle}”` : ''}.
 						</p>
 						<ProjectTable
 							rows={active}
-							caption="Active projects, with counted time, agent runtime and main language"
+							total={sum.counted_s}
+							caption="Active projects, with counted time, share of counted time, agent runtime and main language"
 							empty={needle ? `No active project matches “${needle}”.` : 'No active projects in this range.'}
 						/>
 						<details class="archived">
 							<summary>{needle ? `Archived, ${archived.length} matching` : `Archived (${archivedInRange})`}</summary>
 							<ProjectTable
 								rows={archived}
-								caption="Archived projects, with counted time, agent runtime and main language"
+								total={sum.counted_s}
+								caption="Archived projects, with counted time, share of counted time, agent runtime and main language"
 								empty={needle ? `No archived project matches “${needle}”.` : archivedInRange === 0 ? 'No projects are archived in this range.' : 'No archived projects in this range.'}
 							/>
 						</details>
 					{/if}
-				</Section>
+				</section>
 			{/if}
 		{/snippet}
 	</PageState>
@@ -162,26 +157,27 @@
 		gap: var(--s-4);
 		align-content: start;
 	}
-	.note,
-	.muted {
+	.note {
 		margin: calc(var(--s-4) * -1) 0 0;
 		color: var(--muted);
 		font-size: 12px;
 	}
-	.muted {
-		margin: 0;
-		font-size: 14px;
+	.head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-end;
+		justify-content: space-between;
+		gap: var(--s-4);
+		margin-bottom: var(--s-5);
 	}
 	.tools {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--s-2) var(--s-4);
-		margin-bottom: var(--s-2);
+		gap: var(--s-2);
 	}
 	.search {
-		flex: 1 1 14rem;
-		max-width: 22rem;
+		width: 16rem;
 	}
 	.search input {
 		width: 100%;

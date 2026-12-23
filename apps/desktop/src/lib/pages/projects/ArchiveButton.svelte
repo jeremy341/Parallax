@@ -45,9 +45,11 @@
 
 <style>
 	.archive {
-		display: grid;
-		gap: var(--s-2);
-		justify-items: end;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: flex-end;
+		gap: var(--s-2) var(--s-3);
 		text-align: right;
 	}
 	.state {

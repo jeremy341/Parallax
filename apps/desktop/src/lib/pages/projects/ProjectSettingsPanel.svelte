@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { ProjectSettings } from '$lib/data/extra';
+	import { InfoButton } from '$lib/ui';
 	import ArchiveButton from './ArchiveButton.svelte';
 	import RepositoryField from './RepositoryField.svelte';
 
@@ -16,14 +17,14 @@
 	<section class="row" aria-labelledby="{uid}-archive">
 		<div class="what">
 			<h3 id="{uid}-archive">Archive</h3>
-			<p>Archived projects move to the Archived group on the Projects page.</p>
+			<InfoButton label="About Archive" text={['Archived projects move to the Archived group on the Projects page.']} />
 		</div>
 		<ArchiveButton {settings} {onchange} />
 	</section>
 	<section class="row" aria-labelledby="{uid}-repo">
 		<div class="what">
 			<h3 id="{uid}-repo">Repository</h3>
-			<p>Link the project’s Git repository. It appears only in your dashboard.</p>
+			<InfoButton label="About Repository" text={['Link the project’s Git repository. It appears only in your dashboard.']} />
 		</div>
 		<RepositoryField {settings} {onchange} />
 	</section>
@@ -33,32 +34,33 @@
 	.settings {
 		display: grid;
 	}
-	/* The control drops under its description when the window leaves no room beside it. */
+	/* The control drops under its name when the window leaves no room beside it. */
 	.row {
 		display: flex;
 		flex-wrap: wrap;
 		justify-content: space-between;
-		gap: var(--s-4);
+		gap: var(--s-2) var(--s-4);
 		align-items: flex-start;
-		padding: var(--s-4) 0;
+		padding: var(--s-3) 0;
 		border-top: 1px solid var(--line);
 	}
+	.row:last-child {
+		padding-bottom: 0;
+	}
 	.what {
-		flex: 1 1 18rem;
-		display: grid;
-		gap: 2px;
-		min-width: 0;
+		display: flex;
+		align-items: center;
+		gap: var(--s-1);
+		min-height: var(--control-h-sm);
+	}
+	/* The control sits at the right, also after it has wrapped. */
+	.row > :global(:last-child) {
+		margin-left: auto;
 	}
 	h3 {
 		margin: 0;
 		font-size: 14px;
 		font-weight: 500;
 		color: var(--ink);
-	}
-	.what p {
-		margin: 0;
-		font-size: 13px;
-		color: var(--muted);
-		max-width: 52ch;
 	}
 </style>
