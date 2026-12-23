@@ -20,6 +20,7 @@
 
 <ChartFrame
 	title="Compared with a usual {weekday}"
+	heading={3}
 	notes={[
 		'Counted time, both bars on one scale.',
 		...(usual.weeks > 0 && usual.average_s > 0

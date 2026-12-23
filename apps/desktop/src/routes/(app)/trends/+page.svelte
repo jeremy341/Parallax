@@ -10,9 +10,10 @@
 	import PageState from '$lib/charts/page/PageState.svelte';
 	import { dayColumns, tallest, weekColumns } from '$lib/pages/columns';
 	import Filters from '$lib/pages/projects/Filters.svelte';
-	import Figures from '$lib/pages/projects/Figures.svelte';
 	import NoResults from '$lib/pages/projects/NoResults.svelte';
 	import Section from '$lib/pages/projects/Section.svelte';
+	import Stats from '../today/Stats.svelte';
+	import TodayCharts from './TodayCharts.svelte';
 
 	const PATH = '/trends';
 	$effect(() => {
@@ -31,7 +32,7 @@
 <svelte:head><title>Trends · Parallax</title></svelte:head>
 
 <div class="page">
-	<PageHeader title="Trends" description="Your counted time and agent runtime over a range, side by side and never added." sample={dashboard.isSample} />
+	<PageHeader title="Trends" sample={dashboard.isSample} />
 
 	<PageState state={dashboard.state} onretry={() => dashboard.retry()} what="trends">
 		{#snippet children(data)}
@@ -60,15 +61,18 @@
 				{#if !s.entries && days.length < s.dates.length}
 					<p class="muted">Only the last 30 days of daily totals are sent, so {days.length} of the {s.dates.length} chosen days are shown.</p>
 				{/if}
-				<Figures
-					items={[
-						{ label: 'Counted time', value: duration(sum.counted_s), counted: true, note: view.rangeLabel },
-						{ label: 'Agent runtime', value: duration(sum.agent_s), note: 'Shown separately, never added' },
-						{ label: 'Average counted per day', value: duration(sum.counted_s / days.length), note: `Across all ${days.length} days, days off included` },
-						{ label: 'Days with counted time', value: `${active} of ${days.length}` },
-						{ label: 'Busiest day', value: best.counted_s > 0 ? duration(best.counted_s) : 'None', note: best.counted_s > 0 ? shortDate(best.date) : undefined }
-					]}
-				/>
+				<section class="box" aria-label="Totals for the chosen range">
+					<Stats
+						large
+						items={[
+							{ label: 'Counted time', value: duration(sum.counted_s), swatch: 'counted' },
+							{ label: 'Agent runtime', value: duration(sum.agent_s), swatch: 'agent', note: 'Not added to counted time' },
+							{ label: 'Average counted per day', value: duration(sum.counted_s / days.length), note: `All ${days.length} days, days off included` },
+							{ label: 'Days with counted time', value: `${active} of ${days.length}` },
+							{ label: 'Busiest day', value: best.counted_s > 0 ? duration(best.counted_s) : 'None', note: best.counted_s > 0 ? shortDate(best.date) : undefined }
+						]}
+					/>
+				</section>
 
 				<Section>
 					<Mirror {columns} max={tallest(columns)} label={weekly ? 'Time per week' : 'Time per day'} unit={weekly ? 'week' : 'day'} title={weekly ? 'Week by week' : 'Day by day'} heading={2}>
@@ -93,7 +97,6 @@
 						<Section>
 							<RankedBars
 								title="How your time was counted"
-								meta={[view.rangeLabel]}
 								notes={['Counted time only.']}
 								rows={kinds.map((t) => ({ id: t.name, label: kindInfo(t.name).label, seconds: t.counted_s, colour: 'var(--neutral)' }))}
 								shareOf={kinds.reduce((n, t) => n + t.counted_s, 0)}
@@ -104,6 +107,10 @@
 				{:else}
 					<p class="muted">The split by project and by kind of counted time needs the detailed history, which this server does not send.</p>
 				{/if}
+			{/if}
+
+			{#if data.all_time_counted_s > 0 || data.today.counted_s > 0 || data.today.agent_s > 0}
+				<TodayCharts {data} />
 			{/if}
 		{/snippet}
 	</PageState>
