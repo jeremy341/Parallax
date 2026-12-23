@@ -1,5 +1,7 @@
 <script lang="ts">
 	import ChartFrame from './ChartFrame.svelte';
+	import Readout from './Readout.svelte';
+	import { intro, softFade, stagger } from './motion';
 	import { duration, exactDuration, kindInfo } from '$lib/data/format';
 	import {
 		activityDomain,
@@ -50,6 +52,12 @@
 	const selHour = $derived(sel === null ? undefined : sel / 60);
 	const moment = $derived(selHour === undefined ? undefined : momentAt(timeline, selHour));
 	const stretch = $derived(selHour === undefined ? undefined : stretchAround(timeline, selHour));
+	/** The stretches under the selected minute. Others step back, unless the minute is empty. */
+	const under = (p: { start_h: number; end_h: number }) => selHour !== undefined && p.start_h <= selHour && selHour < p.end_h;
+	const onStretch = $derived([...timeline.counted, ...(timeline.agent ?? [])].some(under));
+	// The cursor stays where it was while it fades out.
+	let kept: number | undefined;
+	const cursor = $derived.by(() => (kept = selHour === undefined ? kept : x(selHour)));
 
 	function hourOf(clientX: number, el: Element) {
 		const box = el.getBoundingClientRect();
@@ -144,6 +152,7 @@
 						<line x1="0" y1="0" x2="0" y2="6" stroke-width="2" style="stroke: var(--pxc-hatch)" />
 					</pattern>
 				</defs>
+				<g {@attach intro}>
 				{#each LANES as lane, i (lane.id)}
 					{@const y = laneY(i)}
 					<text x={M.left} y={y - 5} style="fill: var(--pxc-ink); font-size: 12px; font-weight: 500">{lane.label}</text>
@@ -154,22 +163,27 @@
 					{:else if lane.id !== 'agent' && !hasCounted}
 						<text x={M.left + plotW / 2} y={y + LANE_H / 2 + 4} text-anchor="middle">No counted time yet</text>
 					{:else}
-						{#each lane.id === 'agent' ? (timeline.agent ?? []) : timeline.counted.filter((p) => p.lane === lane.id) as p, k (lane.id + k)}
-							{#if p.end_h > d0 && p.start_h < d1}
-								{@const a = Math.max(d0, p.start_h)}
-								{@const b = Math.min(d1, p.end_h)}
-								<rect
-									x={x(a)}
-									{y}
-									width={Math.max(2, x(b) - x(a) - 1)}
-									height={LANE_H}
-									rx="5"
-									fill={colourOf(lane.id)}
-								/>
-							{/if}
-						{/each}
+						<g data-grow="wipe" style:--d={stagger(i, LANES.length)}>
+							{#each lane.id === 'agent' ? (timeline.agent ?? []) : timeline.counted.filter((p) => p.lane === lane.id) as p, k (lane.id + k)}
+								{#if p.end_h > d0 && p.start_h < d1}
+									{@const a = Math.max(d0, p.start_h)}
+									{@const b = Math.min(d1, p.end_h)}
+									<rect
+										data-mark
+										data-dim={onStretch && !under(p) ? '' : undefined}
+										x={x(a)}
+										{y}
+										width={Math.max(2, x(b) - x(a) - 1)}
+										height={LANE_H}
+										rx="5"
+										fill={colourOf(lane.id)}
+									/>
+								{/if}
+							{/each}
+						</g>
 					{/if}
 				{/each}
+				</g>
 
 				{#each ticks as t (t)}
 					<line x1={x(t)} x2={x(t)} y1={axisY - 6} y2={axisY - 2} stroke="var(--pxc-grid)" />
@@ -180,15 +194,15 @@
 					<line x1={x(nowHour)} x2={x(nowHour)} y1={laneY(0)} y2={axisY - 6} stroke="var(--pxc-dim)" stroke-dasharray="3 3" />
 				{/if}
 
-				{#if sel !== null && selHour !== undefined}
-					<line x1={x(selHour)} x2={x(selHour)} y1={laneY(0)} y2={axisY - 6} stroke="var(--pxc-ink)" stroke-width="1.5" />
+				{#if sel !== null}
+					<g transition:softFade>
+						<line class="pxc-glide" y1={laneY(0)} y2={axisY - 6} stroke="var(--pxc-ink)" stroke-width="1.5" style:transform="translate({cursor}px, 0)" />
+					</g>
 				{/if}
 			</svg>
 		</div>
 	</div>
-	<p class="pxc-readout idle" aria-live="polite">
-		{sel === null ? '' : reading}
-	</p>
+	<Readout idle live text={sel === null ? '' : reading} />
 	<p class="pxc-sr">
 		Counted {duration(timeline.counted_s)}.
 		{timeline.agent_s === undefined ? 'Agent runtime not reported.' : `Agent runtime ${duration(timeline.agent_s)}, not added.`}

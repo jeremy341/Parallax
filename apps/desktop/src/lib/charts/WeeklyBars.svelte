@@ -1,5 +1,9 @@
 <script lang="ts">
 	import ChartFrame from './ChartFrame.svelte';
+	import Legend from './Legend.svelte';
+	import Tip from './Tip.svelte';
+	import { intro, stagger } from './motion';
+	import { Picking } from './picking.svelte';
 	import { duration, exactDuration, projectName, shortDate } from '$lib/data/format';
 	import type { ProjectSeries, ProjectWeek } from '$lib/data/analytics';
 
@@ -80,8 +84,14 @@
 		active = Math.min(last, Math.max(0, next));
 		pointer = false;
 	}
-	const tipX = $derived(week && active !== null ? M.left + band * active + band / 2 : 0);
-	const tipY = $derived(week ? y(week.total / 3600) : 0);
+	const tip = $derived(
+		week && active !== null
+			? { x: Math.max(100, Math.min(width - 100, M.left + band * active + band / 2)), y: y(week.total / 3600), week }
+			: undefined
+	);
+	/** A project picked in the legend, followed across the weeks. */
+	const pick = new Picking();
+	const project = $derived(series.some((s) => s.key === pick.id) ? pick.id : null);
 
 	const table = $derived({
 		caption: `${title}, ${rangeLabel}`,
@@ -115,47 +125,47 @@
 					{#if t === 0}<line x1={M.left} x2={M.left + plotW} y1={y(t)} y2={y(t)} stroke="var(--line-strong)" stroke-width="1" />{/if}
 					<text x={M.left - 8} y={y(t) + 4} text-anchor="end">{t} h</text>
 				{/each}
+				<g {@attach intro}>
+					{#each weeks as w, i (w.monday)}
+						{@const segs = segments(w)}
+						<g data-mark data-grow="up" data-dim={active !== null && active !== i ? '' : undefined} style:--d={stagger(i, weeks.length)}>
+							{#each segs as seg, k (seg.s.key)}
+								<path
+									data-mark
+									data-dim={project !== null && project !== seg.s.key ? '' : undefined}
+									d={path(xOf(i), seg.y, barW, seg.h, k === segs.length - 1)}
+									fill={seg.s.colour}
+									stroke="var(--pxc-surface)"
+									stroke-width="1"
+								/>
+							{/each}
+						</g>
+					{/each}
+				</g>
 				{#each weeks as w, i (w.monday)}
-					{@const segs = segments(w)}
-					<g data-anim style:opacity={active !== null && active !== i ? 0.45 : 1}>
-						{#each segs as seg, k (seg.s.key)}
-							<path
-								d={path(xOf(i), seg.y, barW, seg.h, k === segs.length - 1)}
-								fill={seg.s.colour}
-								stroke="var(--pxc-surface)"
-								stroke-width="1"
-							/>
-						{/each}
-					</g>
 					{#if i % labelEvery === 0}
 						<text x={xOf(i) + barW / 2} y={HEIGHT - 10} text-anchor="middle">{shortDate(w.monday)}</text>
 					{/if}
 				{/each}
 			</svg>
-			{#if week}
-				<div class="pxc-tip" aria-hidden="true" style:left="clamp(100px, {tipX}px, calc(100% - 100px))" style:top="{tipY}px">
-					<b>{label(week)}</b>
-					<div class="row"><span>Counted</span><strong>{duration(week.total)}</strong></div>
-					{#each week.seconds as s, i (series[i].key)}
-						{#if s > 0}
+			<Tip at={tip}>
+				{#snippet children(t)}
+					<b>{label(t.week)}</b>
+					<div class="row"><span>Counted</span><strong>{duration(t.week.total)}</strong></div>
+					{#each t.week.seconds as s, i (i)}
+						{#if s > 0 && series[i]}
 							<div class="row">
 								<span><i class="pxc-sw" style:background={series[i].colour}></i>{projectName(series[i].name)}</span>
 								<strong>{duration(s)}</strong>
 							</div>
 						{/if}
 					{/each}
-				</div>
-			{/if}
+				{/snippet}
+			</Tip>
 			<p class="pxc-sr" aria-live="polite">{week && !pointer ? reading(week) : ''}</p>
 		</div>
 	</div>
-	<ul class="pxc-legend" aria-label="Projects">
-		{#each series as s (s.key)}
-			<li>
-				<span class="item"><i class="pxc-sw" style:background={s.colour}></i>{projectName(s.name)} <span class="t">{duration(s.seconds)}</span></span>
-			</li>
-		{/each}
-	</ul>
+	<Legend label="Projects" {pick} items={series.map((s) => ({ id: s.key, label: projectName(s.name), colour: s.colour, value: duration(s.seconds) }))} />
 </ChartFrame>
 
 <style>

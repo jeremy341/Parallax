@@ -1,6 +1,8 @@
 <script lang="ts">
 	// A ring of parts with room for a figure in the middle. It is a picture only: whoever uses it prints the numbers.
 	import type { Snippet } from 'svelte';
+	import { intro } from './motion';
+	import './charts.css';
 
 	interface Props {
 		parts: { id: string; value: number; colour: string }[];
@@ -11,6 +13,7 @@
 		children?: Snippet;
 	}
 	let { parts, active = $bindable(null), size = 200, thickness = 12, children }: Props = $props();
+	const uid = $props.id();
 
 	const total = $derived(parts.reduce((n, p) => n + Math.max(0, p.value), 0));
 	/** Each part as a stretch of a circle 100 long, a small gap left between neighbours. */
@@ -28,24 +31,40 @@
 </script>
 
 <div class="donut" style:width="{size}px" style:--t="{thickness}">
-	<svg viewBox="0 0 {size} {size}" aria-hidden="true">
+	<svg viewBox="0 0 {size} {size}" aria-hidden="true" {@attach intro}>
 		<circle class="track" cx={size / 2} cy={size / 2} r={(size - thickness) / 2} />
-		{#each arcs as a (a.id)}
+		<!-- The entrance: a ring-shaped window over the parts, opened clockwise from the top. -->
+		<mask id="{uid}-sweep" maskUnits="userSpaceOnUse" x="0" y="0" width={size} height={size}>
 			<circle
-				class:dim={active !== null && active !== a.id}
+				class="sweep"
+				data-grow="sweep"
 				cx={size / 2}
 				cy={size / 2}
 				r={(size - thickness) / 2}
-				stroke={a.colour}
 				pathLength="100"
-				stroke-dasharray="{a.length} {100 - a.length}"
-				stroke-dashoffset={-a.start}
+				style:stroke-width={thickness + 4}
 				transform="rotate(-90 {size / 2} {size / 2})"
-				role="presentation"
-				onpointerenter={() => (active = a.id)}
-				onpointerleave={() => (active = null)}
 			/>
-		{/each}
+		</mask>
+		<g mask="url(#{uid}-sweep)">
+			{#each arcs as a (a.id)}
+				<circle
+					data-mark
+					data-dim={active !== null && active !== a.id ? '' : undefined}
+					cx={size / 2}
+					cy={size / 2}
+					r={(size - thickness) / 2}
+					stroke={a.colour}
+					pathLength="100"
+					stroke-dasharray="{a.length} {100 - a.length}"
+					stroke-dashoffset={-a.start}
+					transform="rotate(-90 {size / 2} {size / 2})"
+					role="presentation"
+					onpointerenter={() => (active = a.id)}
+					onpointerleave={() => (active = null)}
+				/>
+			{/each}
+		</g>
 	</svg>
 	{#if children}<div class="centre">{@render children()}</div>{/if}
 </div>
@@ -69,8 +88,8 @@
 	.track {
 		stroke: var(--well);
 	}
-	circle.dim {
-		opacity: 0.35;
+	.sweep {
+		stroke: #fff;
 	}
 	.centre {
 		position: absolute;
@@ -82,13 +101,8 @@
 		text-align: center;
 		pointer-events: none;
 	}
-	@media (prefers-reduced-motion: no-preference) {
-		circle {
-			transition: opacity var(--m-in) ease-out;
-		}
-	}
 	@media (forced-colors: active) {
-		circle:not(.track) {
+		circle:not(.track):not(.sweep) {
 			stroke: CanvasText;
 		}
 	}

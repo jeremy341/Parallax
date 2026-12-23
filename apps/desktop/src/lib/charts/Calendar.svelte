@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ChartFrame from './ChartFrame.svelte';
+	import Tip from './Tip.svelte';
 	import { duration, exactDuration, longDate } from '$lib/data/format';
 	import { fromIso, shiftIso } from '$lib/data/analytics';
 
@@ -39,6 +40,16 @@
 	let pointer = $state(false);
 	const activeDate = $derived(active ? dateAt(active.w, active.r) : undefined);
 	const inRange = (d: string) => d >= firstSunday && d <= end;
+	const tip = $derived(
+		active && activeDate
+			? {
+					x: Math.max(80, Math.min(width - 80, LABEL_W + active.w * (cell + GAP) + cell / 2)),
+					y: 18 + active.r * (cell + GAP),
+					name: longDate(activeDate),
+					counted: activeDate < since ? 'no history' : (seconds.get(activeDate) ?? 0) > 0 ? duration(seconds.get(activeDate)!) : 'none'
+				}
+			: undefined
+	);
 	const read = (d: string) =>
 		d < since ? `${longDate(d)}: before your history starts.` : `${longDate(d)}: ${(seconds.get(d) ?? 0) > 0 ? exactDuration(seconds.get(d)!) : 'nothing'} counted.`;
 
@@ -90,7 +101,7 @@
 	<div bind:clientWidth={width}>
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -- one tab stop, arrow keys inside, a live readout: the composite-widget pattern -->
 		<div class="pxc-plot rel" role="group" tabindex="0" aria-label="{title}. Use the arrow keys to read each day." onkeydown={onKey} onblur={() => !pointer && (active = null)}>
-			<svg viewBox="0 0 {width} {H}" height={H} aria-hidden="true" onpointerleave={() => ((active = null), (pointer = false))}>
+			<svg class="pxc-grid" viewBox="0 0 {width} {H}" height={H} aria-hidden="true" onpointerleave={() => ((active = null), (pointer = false))}>
 				{#each months as m (m.w)}<text x={LABEL_W + m.w * (cell + GAP)} y="10">{m.name}</text>{/each}
 				{#each DAY as name, r (r)}{#if name}<text x={LABEL_W - 6} y={22 + r * (cell + GAP) + cell / 2 + 4} text-anchor="end">{name}</text>{/if}{/each}
 				{#each weeks as _, w (w)}
@@ -98,6 +109,8 @@
 						{@const d = dateAt(w, r)}
 						{#if inRange(d)}
 							<rect
+								data-mark
+								data-dim={activeDate && activeDate !== d ? '' : undefined}
 								x={LABEL_W + w * (cell + GAP)}
 								y={18 + r * (cell + GAP)}
 								width={cell}
@@ -113,12 +126,12 @@
 					{/each}
 				{/each}
 			</svg>
-			{#if active && activeDate}
-				<div class="pxc-tip" aria-hidden="true" style:left="clamp(80px, {LABEL_W + active.w * (cell + GAP) + cell / 2}px, calc(100% - 80px))" style:top="{18 + active.r * (cell + GAP)}px">
-					<b>{longDate(activeDate)}</b>
-					<div class="row"><span>Counted</span><strong>{activeDate < since ? 'no history' : (seconds.get(activeDate) ?? 0) > 0 ? duration(seconds.get(activeDate)!) : 'none'}</strong></div>
-				</div>
-			{/if}
+			<Tip at={tip}>
+				{#snippet children(t)}
+					<b>{t.name}</b>
+					<div class="row"><span>Counted</span><strong>{t.counted}</strong></div>
+				{/snippet}
+			</Tip>
 			<p class="pxc-sr" aria-live="polite">{activeDate && !pointer ? read(activeDate) : ''}</p>
 		</div>
 		<div class="key" aria-hidden="true">

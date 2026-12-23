@@ -2,6 +2,10 @@
 	// Today's counted time as a running total, against the running total of a usual same weekday.
 	import { duration } from '$lib/data/format';
 	import ChartFrame from './ChartFrame.svelte';
+	import Legend from './Legend.svelte';
+	import Readout from './Readout.svelte';
+	import { intro, softFade } from './motion';
+	import { Picking } from './picking.svelte';
 
 	interface Props {
 		title: string;
@@ -31,6 +35,13 @@
 	const x = (hours: number) => (hours / 24) * width;
 	const y = (s: number) => H - (s / top) * (H - 8);
 	const line = (values: number[]) => `M0 ${H}` + values.map((v, i) => `L${x(i + 1)} ${y(v)}`).join('');
+	/** The two lines, told apart from the legend. */
+	const pick = new Picking();
+	// With no usual day there is one line, so nothing to set it apart from.
+	const dimMine = $derived(theirs && pick.dims('mine') ? '' : undefined);
+	// The cursor stays where it was while it fades out.
+	let kept: number | undefined;
+	const cursor = $derived.by(() => (kept = selected === null ? kept : x(selected + 1)));
 	const clock = (h: number) => `${String(h).padStart(2, '0')}:00`;
 	const say = (i: number) =>
 		`By ${clock(i + 1)}: ${i <= now ? `today ${duration(mine[i])}` : 'today not yet'}${theirs ? `, a usual ${usualName} ${duration(theirs[i])}` : ''}.`;
@@ -67,11 +78,18 @@
 	{table}
 	notes={[...notes, 'Counted time added up over the day. Point at the chart, or focus it and use the arrow keys, to read an hour.']}
 >
-	<p class="legend" aria-hidden="true">
-		<i class="mine"></i>Today
-		{#if theirs}<i class="usual"></i>Usual {usualName}{:else}<span>Not enough history for a usual {usualName}</span>{/if}
+	<div class="legend">
+		<Legend
+			label="Lines"
+			{pick}
+			items={[
+				{ id: 'mine', label: 'Today', colour: 'var(--accent)', mark: 'line' },
+				...(theirs ? [{ id: 'usual', label: `Usual ${usualName}`, colour: 'var(--neutral)', mark: 'dashed' as const }] : [])
+			]}
+		/>
+		{#if !theirs}<span>Not enough history for a usual {usualName}</span>{/if}
 		<span class="peak">Top: {duration(top)}</span>
-	</p>
+	</div>
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 	<div
 		class="pxc-plot"
@@ -93,18 +111,24 @@
 					</linearGradient>
 				</defs>
 				<line class="base" x1="0" x2={width} y1={H} y2={H} />
-				<path d="{line(mine)}L{x(mine.length)} {H}Z" fill="url(#{uid}-g)" />
-				{#if theirs}<path class="usual" d={line(theirs)} />{/if}
-				<path class="mine" d={line(mine)} />
-				<circle class="dot" cx={x(mine.length)} cy={y(mine.at(-1) ?? 0)} r="4.5" />
-				{#if selected !== null}<line class="cursor" x1={x(selected + 1)} x2={x(selected + 1)} y1="0" y2={H} />{/if}
+				<g data-grow="wipe" {@attach intro}>
+					<path d="{line(mine)}L{x(mine.length)} {H}Z" fill="url(#{uid}-g)" data-mark data-dim={dimMine} />
+					{#if theirs}<path class="usual" d={line(theirs)} data-mark data-dim={pick.dims('usual') ? '' : undefined} />{/if}
+					<g data-mark data-dim={dimMine}>
+						<path class="mine" d={line(mine)} />
+						<circle class="dot" cx={x(mine.length)} cy={y(mine.at(-1) ?? 0)} r="4.5" />
+					</g>
+				</g>
+				{#if selected !== null}
+					<g transition:softFade><line class="cursor pxc-glide" y1="0" y2={H} style:transform="translate({cursor}px, 0)" /></g>
+				{/if}
 			</svg>
 		{/if}
 		<div class="ticks" aria-hidden="true">
 			{#each [0, 6, 12, 18, 24] as h (h)}<span>{clock(h)}</span>{/each}
 		</div>
 	</div>
-	<p class="pxc-readout idle">{selected === null ? '' : say(selected)}</p>
+	<Readout idle text={selected === null ? '' : say(selected)} />
 	<p class="pxc-sr" aria-live="polite">{selected !== null && !pointer ? say(selected) : ''}</p>
 </ChartFrame>
 
@@ -113,19 +137,14 @@
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 6px;
+		gap: 6px 16px;
 		margin: 0 0 var(--s-3);
 		color: var(--muted);
 		font-size: var(--text-xs);
 	}
-	.legend i {
-		width: 14px;
-		height: 0;
-		border-top: 2px solid var(--accent);
-	}
-	.legend i.usual {
-		margin-left: 10px;
-		border-top: 2px dashed var(--neutral);
+	.legend :global(.pxc-legend) {
+		margin-top: 0;
+		font-size: inherit;
 	}
 	.peak {
 		margin-left: auto;

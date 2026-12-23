@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ChartFrame from './ChartFrame.svelte';
+	import Tip from './Tip.svelte';
 	import { duration, exactDuration } from '$lib/data/format';
 	import { mergeHours } from '$lib/data/analytics';
 
@@ -62,7 +63,14 @@
 		pointer = false;
 	}
 	const tip = $derived(
-		active ? { x: LABEL_W + active.c * colW + colW / 2, y: 20 + active.r * cell, ...active } : undefined
+		active && data[active.r]?.[active.c] !== undefined
+			? {
+					x: Math.max(90, Math.min(width - 90, LABEL_W + active.c * colW + colW / 2)),
+					y: 20 + active.r * cell,
+					name: `${DAY_LONG[active.r]} ${span(active.c)}`,
+					counted: data[active.r][active.c] > 0 ? duration(data[active.r][active.c]) : 'none'
+				}
+			: undefined
 	);
 	const hourTicks = $derived(Array.from({ length: cols }, (_, c) => c).filter((c) => (step === 1 ? c % 3 === 0 : c % 2 === 0)));
 
@@ -97,7 +105,7 @@
 				onkeydown={onKey}
 				onblur={() => !pointer && (active = null)}
 			>
-				<svg viewBox="0 0 {width} {H}" height={H} aria-hidden="true" onpointerleave={() => ((active = null), (pointer = false))}>
+				<svg class="pxc-grid" viewBox="0 0 {width} {H}" height={H} aria-hidden="true" onpointerleave={() => ((active = null), (pointer = false))}>
 					{#each hourTicks as c (c)}
 						<text x={LABEL_W + c * colW} y="11">{hh(c * step)}</text>
 					{/each}
@@ -105,6 +113,8 @@
 						<text x={LABEL_W - 8} y={20 + r * cell + cell / 2 + 4} text-anchor="end">{DAYS[r]}</text>
 						{#each row as v, c (c)}
 							<rect
+								data-mark
+								data-dim={active && (active.r !== r || active.c !== c) ? '' : undefined}
 								x={LABEL_W + c * colW + gap / 2}
 								y={20 + r * cell + gap / 2}
 								width={colW - gap}
@@ -119,12 +129,12 @@
 						{/each}
 					{/each}
 				</svg>
-				{#if tip}
-					<div class="pxc-tip" aria-hidden="true" style:left="clamp(90px, {tip.x}px, calc(100% - 90px))" style:top="{tip.y}px">
-						<b>{DAY_LONG[tip.r]} {span(tip.c)}</b>
-						<div class="row"><span>Counted</span><strong>{data[tip.r][tip.c] > 0 ? duration(data[tip.r][tip.c]) : 'none'}</strong></div>
-					</div>
-				{/if}
+				<Tip at={tip}>
+					{#snippet children(t)}
+						<b>{t.name}</b>
+						<div class="row"><span>Counted</span><strong>{t.counted}</strong></div>
+					{/snippet}
+				</Tip>
 				<p class="pxc-sr" aria-live="polite">{active && !pointer ? read(active.r, active.c) : ''}</p>
 			</div>
 			<div class="key" aria-hidden="true">

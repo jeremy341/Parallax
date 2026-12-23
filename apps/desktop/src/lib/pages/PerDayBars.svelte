@@ -1,5 +1,7 @@
 <script lang="ts">
   import ChartFrame from '$lib/charts/ChartFrame.svelte';
+  import Tip from '$lib/charts/Tip.svelte';
+  import { intro, stagger } from '$lib/charts/motion';
   import { shortDate } from '$lib/data/extra';
 
   type Day = { date: string; prompts: number };
@@ -17,12 +19,46 @@
     columns: ['Date', 'Prompts'],
     rows: [...days].reverse().map((d) => [shortDate(d.date), count(d.prompts)])
   });
+
+  /** The plot's height in the CSS below, for placing the tooltip. */
+  const HEIGHT = 180;
+  const GAP = 3;
+  let width = $state(0);
+  let selected = $state<number | null>(null);
+  let pointer = $state(false);
+  // The range can change under a reading.
+  const picked = $derived(selected === null ? undefined : days[selected]);
+  const slot = $derived((width - GAP * (days.length - 1)) / Math.max(1, days.length));
+  const tip = $derived(
+    picked && selected !== null
+      ? {
+          x: Math.max(60, Math.min(width - 60, selected * (slot + GAP) + slot / 2)),
+          y: HEIGHT - (picked.prompts / max) * HEIGHT,
+          day: picked
+        }
+      : undefined
+  );
+
+  function onkeydown(e: KeyboardEvent) {
+    const end = days.length - 1;
+    const next =
+      e.key === 'ArrowRight' ? (selected === null ? 0 : Math.min(end, selected + 1))
+      : e.key === 'ArrowLeft' ? (selected === null ? end : Math.max(0, selected - 1))
+      : e.key === 'Home' ? 0
+      : e.key === 'End' ? end
+      : null;
+    if (e.key === 'Escape') selected = null;
+    if (next === null) return;
+    e.preventDefault();
+    selected = next;
+    pointer = false;
+  }
 </script>
 
 <ChartFrame
   {title}
   heading={2}
-  notes={['Every day in the range, oldest first. A flat line is a day with none.', 'Hover a bar to read one day. The table button lists them all.']}
+  notes={['Every day in the range, oldest first. A flat line is a day with none.', 'Hover a bar, or focus the chart and use the arrow keys, to read one day. The table button lists them all.']}
   {table}
 >
   <div class="chart">
@@ -30,12 +66,39 @@
       <span class="num">{count(max)}</span>
       <span class="num">0</span>
     </div>
-    <div class="bars" role="img" aria-label="{caption}. Most in one day: {count(Math.max(0, ...days.map((d) => d.prompts)))}. The table button lists every day.">
-      {#each days as d (d.date)}
-        <span class="slot" title="{shortDate(d.date)}: {prompts(d.prompts)}">
-          <i class="bar" class:zero={d.prompts === 0} style:height="{(d.prompts / max) * 100}%"></i>
-        </span>
-      {/each}
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -- one tab stop, arrow keys inside, a live readout: the composite-widget pattern -->
+    <div
+      class="plot pxc-plot"
+      role="group"
+      tabindex="0"
+      aria-label="{caption}. Most in one day: {count(Math.max(0, ...days.map((d) => d.prompts)))}. Use the arrow keys to read each day; the table button lists them all."
+      bind:clientWidth={width}
+      {onkeydown}
+      onpointerleave={() => (selected = null)}
+      onblur={() => !pointer && (selected = null)}
+    >
+      <div class="bars" {@attach intro}>
+        {#each days as d, i (d.date)}
+          <span class="slot" role="presentation" onpointerenter={() => ((selected = i), (pointer = true))}>
+            <i
+              class="bar"
+              class:zero={d.prompts === 0}
+              data-mark
+              data-grow="up"
+              data-dim={picked && selected !== i ? '' : undefined}
+              style:--d={stagger(i, days.length)}
+              style:height="{(d.prompts / max) * 100}%"
+            ></i>
+          </span>
+        {/each}
+      </div>
+      <Tip at={tip}>
+        {#snippet children(t)}
+          <b>{shortDate(t.day.date)}</b>
+          <div class="row"><span>Prompts</span><strong>{count(t.day.prompts)}</strong></div>
+        {/snippet}
+      </Tip>
+      <p class="pxc-sr" aria-live="polite">{picked && !pointer ? `${shortDate(picked.date)}: ${prompts(picked.prompts)}.` : ''}</p>
     </div>
   </div>
   <div class="x" aria-hidden="true">
@@ -59,9 +122,13 @@
     color: var(--muted);
     min-width: 2.2ch;
   }
-  .bars {
+  .plot {
+    position: relative;
     flex: 1;
     min-width: 0;
+  }
+  .bars {
+    height: 100%;
     display: flex;
     align-items: stretch;
     gap: 3px;
@@ -79,9 +146,6 @@
     background: var(--ink);
     border-radius: var(--r-bar) var(--r-bar) 0 0;
     min-height: 0;
-  }
-  .slot:hover .bar {
-    background: var(--muted);
   }
   /* A real zero day: a hairline on the baseline, so it reads as "zero", not as a gap in the data. */
   .bar.zero {

@@ -88,6 +88,7 @@
 .pxc-tip {
 	position: absolute;
 	z-index: 5;
+	width: max-content;
 	min-width: 8.5rem;
 	max-width: 17rem;
 	padding: 8px 10px;
@@ -156,6 +157,21 @@
 }
 .pxc-legend button {
 	cursor: pointer;
+}
+.pxc-sw {
+	background: var(--c);
+}
+.pxc-sw.line,
+.pxc-sw.dashed {
+	width: 14px;
+	height: 0;
+	border-top: 2px solid var(--c);
+	border-radius: 0;
+	background: none;
+	vertical-align: middle;
+}
+.pxc-sw.dashed {
+	border-top-style: dashed;
 }
 /* The legend rows already space their parts with a gap. */
 .pxc-legend .pxc-sw {
@@ -238,13 +254,111 @@
 	color: var(--pxc-dim);
 }
 
+/*
+  Motion. Two kinds, both off under reduced motion, where every chart is simply drawn finished.
+
+  Focus: `data-mark` is a column, bar, segment or slice; it gets `data-dim` while another one is being read.
+
+  Entrance: `data-grow` says how a mark appears, and only inside `data-intro`, which motion.ts takes away once the
+  chart is up. `--d` is the mark's place in the stagger. Sizes are real from the first frame: nothing counts up.
+*/
+[data-mark][data-dim] {
+	opacity: var(--pxc-dimmed, 0.35);
+}
+/* Grids of many small squares step back less, or the pattern around the one being read is lost. */
+.pxc-grid {
+	--pxc-dimmed: 0.5;
+}
+/* Not the ring: its `transform` attribute is written in the chart's own coordinates. */
+svg [data-grow]:not([data-grow='sweep']) {
+	transform-box: fill-box;
+}
+
 @media (prefers-reduced-motion: no-preference) {
-	.pxc [data-anim] {
+	[data-mark] {
+		transition: opacity var(--m-out) var(--ease);
+	}
+	[data-mark][data-dim] {
+		transition-duration: var(--m-in);
+	}
+
+	:is([data-intro] [data-grow], [data-intro][data-grow]) {
+		animation-duration: 360ms;
+		animation-timing-function: var(--ease);
+		animation-delay: var(--d, 0ms);
+		animation-fill-mode: backwards;
+	}
+	/* Columns, from their baseline. */
+	:is([data-intro] [data-grow='up'], [data-intro][data-grow='up']) {
+		animation-name: pxc-grow-y;
+		transform-origin: 50% 100%;
+	}
+	:is([data-intro] [data-grow='down'], [data-intro][data-grow='down']) {
+		animation-name: pxc-grow-y;
+		transform-origin: 50% 0;
+	}
+	/* Ranked bars, from the left. */
+	:is([data-intro] [data-grow='right'], [data-intro][data-grow='right']) {
+		animation-name: pxc-grow-x;
+		transform-origin: 0 50%;
+	}
+	/* Rings, clockwise from the top. */
+	:is([data-intro] [data-grow='sweep'], [data-intro][data-grow='sweep']) {
+		animation-name: pxc-sweep;
+		animation-duration: 450ms;
+	}
+	/* Stacked bars, lines and areas: uncovered from left to right, so segments and dashes keep their shape. */
+	:is([data-intro] [data-grow='wipe'], [data-intro][data-grow='wipe']) {
+		animation-name: pxc-wipe;
+	}
+
+	.pxc-readout {
+		transition: opacity var(--m-in) var(--ease);
+	}
+	.pxc-tip {
 		transition:
-			opacity var(--m-in, 150ms) ease-out,
-			fill-opacity var(--m-in, 150ms) ease-out;
+			left var(--m-in) var(--ease),
+			top var(--m-in) var(--ease);
+	}
+	/* A chart's cursor, moved with `transform` so it can glide. */
+	.pxc-glide {
+		transition: transform var(--m-out) var(--ease);
+	}
+	.pxc-legend button {
+		transition: background-color var(--m-out) var(--ease);
 	}
 }
+@keyframes pxc-grow-y {
+	from {
+		transform: scaleY(0);
+	}
+}
+@keyframes pxc-grow-x {
+	from {
+		transform: scaleX(0);
+	}
+}
+@keyframes pxc-sweep {
+	from {
+		stroke-dasharray: 0 100;
+	}
+	to {
+		stroke-dasharray: 100 0;
+	}
+}
+/* The negative sides leave room for strokes and end dots that overhang their box. */
+@keyframes pxc-wipe {
+	from {
+		clip-path: inset(-8px 100% -8px -8px);
+	}
+	to {
+		clip-path: inset(-8px -8px -8px -8px);
+	}
+}
+.pxc-readout.off {
+	opacity: 0;
+}
+
 @media (forced-colors: active) {
 	.pxc-plot:focus-visible,
 	.pxc-legend button:focus-visible,

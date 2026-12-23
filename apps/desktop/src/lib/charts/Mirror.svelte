@@ -4,6 +4,8 @@
 	import type { Snippet } from 'svelte';
 	import { duration } from '$lib/data/format';
 	import ChartFrame from './ChartFrame.svelte';
+	import Readout from './Readout.svelte';
+	import { intro, stagger } from './motion';
 
 	export interface MirrorColumn {
 		id: string;
@@ -106,18 +108,21 @@
 			{onkeydown}
 			onpointerleave={() => (selected = null)}
 			onblur={() => !pointer && (selected = null)}
+			{@attach intro}
 		>
 			{#each columns as c, i (c.id)}
+				{@const dim = picked && selected !== i ? '' : undefined}
 				<div
 					class="col"
 					class:sel={selected === i}
 					class:future={c.future}
 					role="presentation"
 					onpointerenter={() => ((selected = i), (pointer = true))}
+					style:--d={stagger(i, columns.length)}
 				>
-					<div class="half up" style:height="{height / 2}px"><i style:height="{pct(c.up)}%"></i></div>
+					<div class="half up" style:height="{height / 2}px"><i data-mark data-grow="up" data-dim={dim} style:height="{pct(c.up)}%"></i></div>
 					<div class="half down" style:height="{height / 2}px">
-						{#if c.down !== undefined}<i style:height="{pct(c.down)}%"></i>{/if}
+						{#if c.down !== undefined}<i data-mark data-grow="down" data-dim={dim} style:height="{pct(c.down)}%"></i>{/if}
 					</div>
 					<span class="tick">{c.tick}</span>
 				</div>
@@ -125,13 +130,9 @@
 		</div>
 	</div>
 
-	<p class="pxc-readout readout" class:idle={anyAgent}>
-		{#if picked}
-			{say(picked)}
-		{:else if !anyAgent}
-			Agent runtime is not reported.
-		{/if}
-	</p>
+	<div class="readout">
+		<Readout text={picked ? say(picked) : anyAgent ? '' : 'Agent runtime is not reported.'} idle={anyAgent} />
+	</div>
 	<p class="pxc-sr" aria-live="polite">{picked && !pointer ? say(picked) : ''}</p>
 </ChartFrame>
 
@@ -186,6 +187,11 @@
 	.col.sel {
 		background: var(--hover);
 	}
+	@media (prefers-reduced-motion: no-preference) {
+		.col {
+			transition: background-color var(--m-out) var(--ease);
+		}
+	}
 	/* The padding sits inside each half, so the centre line runs unbroken. */
 	.half {
 		display: flex;
@@ -231,6 +237,8 @@
 	}
 	.readout {
 		margin-left: 60px;
+	}
+	.readout :global(.pxc-readout) {
 		min-height: 1.4em;
 	}
 	@media (forced-colors: active) {

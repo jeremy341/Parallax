@@ -4,6 +4,10 @@
 	import type { Snippet } from 'svelte';
 	import { duration } from '$lib/data/format';
 	import ChartFrame from './ChartFrame.svelte';
+	import Legend from './Legend.svelte';
+	import Readout from './Readout.svelte';
+	import { intro, softFade } from './motion';
+	import { Picking } from './picking.svelte';
 	import type { MirrorColumn } from './Mirror.svelte';
 
 	interface Props {
@@ -23,6 +27,11 @@
 	let selected = $state<number | null>(null);
 	let pointer = $state(false);
 	const picked = $derived(selected === null ? undefined : columns[selected]);
+	/** The two series, told apart from the legend. */
+	const pick = new Picking();
+	// The cursor stays where it was while it fades out.
+	let kept: { x: number; y: number } | undefined;
+	const cursor = $derived.by(() => (kept = picked && selected !== null ? { x: x(selected), y: y(picked.up, 1) } : kept));
 	const mid = $derived(height / 2);
 	const step = $derived(width / Math.max(1, columns.length));
 	const x = (i: number) => (i + 0.5) * step;
@@ -74,10 +83,18 @@
 		`Point at the chart, or focus it and use the arrow keys, to read one ${unit}.`
 	]}
 >
-	<p class="legend" aria-hidden="true">
-		<i class="you"></i>Counted<i class="agent"></i>{anyAgent ? 'Agent runtime' : 'Agent runtime not reported'}
+	<div class="legend">
+		<Legend
+			label="Series"
+			{pick}
+			items={[
+				{ id: 'counted', label: 'Counted', colour: 'var(--accent)' },
+				...(anyAgent ? [{ id: 'agent', label: 'Agent runtime', colour: 'var(--hatch-fill)' }] : [])
+			]}
+		/>
+		{#if !anyAgent}<span>Agent runtime not reported</span>{/if}
 		<span class="peak">Top and bottom: {duration(max)}</span>
-	</p>
+	</div>
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 	<div
 		class="plot pxc-plot"
@@ -101,16 +118,24 @@
 						<rect width="1.5" height="6" fill="var(--hatch)" />
 					</pattern>
 				</defs>
-				<path d={area(up)} fill="url(#{uid}-g)" />
-				<path class="up" d={up} />
-				{#if anyAgent}
-					<path d={area(down)} fill="url(#{uid}-h)" />
-					<path class="down" d={down} />
-				{/if}
+				<g data-grow="wipe" {@attach intro}>
+					<g data-mark data-dim={anyAgent && pick.dims('counted') ? '' : undefined}>
+						<path d={area(up)} fill="url(#{uid}-g)" />
+						<path class="up" d={up} />
+					</g>
+					{#if anyAgent}
+						<g data-mark data-dim={pick.dims('agent') ? '' : undefined}>
+							<path d={area(down)} fill="url(#{uid}-h)" />
+							<path class="down" d={down} />
+						</g>
+					{/if}
+				</g>
 				<line class="base" x1="0" x2={width} y1={mid} y2={mid} />
-				{#if picked && selected !== null}
-					<line class="cursor" x1={x(selected)} x2={x(selected)} y1="0" y2={height} />
-					<circle cx={x(selected)} cy={y(picked.up, 1)} r="4" class="dot" />
+				{#if picked && cursor}
+					<g transition:softFade>
+						<line class="cursor pxc-glide" y1="0" y2={height} style:transform="translate({cursor.x}px, 0)" />
+						<circle r="4" class="dot pxc-glide" style:transform="translate({cursor.x}px, {cursor.y}px)" />
+					</g>
 				{/if}
 			</svg>
 		{/if}
@@ -120,7 +145,7 @@
 			{/each}
 		</div>
 	</div>
-	<p class="pxc-readout idle">{picked ? say(picked) : ''}</p>
+	<Readout idle text={picked ? say(picked) : ''} />
 	<p class="pxc-sr" aria-live="polite">{picked && !pointer ? say(picked) : ''}</p>
 </ChartFrame>
 
@@ -129,22 +154,14 @@
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 6px;
+		gap: 6px 16px;
 		margin: 0 0 var(--s-3);
 		color: var(--muted);
 		font-size: var(--text-xs);
 	}
-	.legend i {
-		width: 10px;
-		height: 10px;
-		border-radius: 3px;
-	}
-	i.you {
-		background: var(--accent);
-	}
-	i.agent {
-		margin-left: 10px;
-		background: var(--hatch-fill);
+	.legend :global(.pxc-legend) {
+		margin-top: 0;
+		font-size: inherit;
 	}
 	.peak {
 		margin-left: auto;
