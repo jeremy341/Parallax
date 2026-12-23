@@ -57,7 +57,16 @@
 <style>
   .tabs {
     display: inline-flex;
+    max-width: 100%;
+    overflow-x: auto;
     gap: var(--s-1);
+  }
+  button {
+    flex: none;
+  }
+  /* The list scrolls when narrow, so the focus ring has to stay inside it. */
+  button:focus-visible {
+    outline-offset: -2px;
   }
   .tabs:focus {
     outline: none;
@@ -113,6 +122,7 @@
   /* segmented: a surface track, the current tab is a raised chip */
   .segmented {
     background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--line);
     border-radius: var(--r-control);
     padding: 3px;
     gap: 2px;
@@ -124,7 +134,11 @@
   }
   .segmented button[aria-selected='true'] {
     background: var(--raised);
-    box-shadow: 0 0 0 1px var(--line);
+    box-shadow: 0 0 0 1px var(--line-strong);
+  }
+  button:active:not(:disabled) {
+    color: var(--ink);
+    background: var(--accent-tint);
   }
   @media (forced-colors: active) {
     .underline button[aria-selected='true']::after {

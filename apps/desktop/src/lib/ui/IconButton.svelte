@@ -35,7 +35,7 @@
     width: var(--control-h);
     height: var(--control-h);
     padding: 0;
-    border: 0;
+    border: 1px solid transparent;
     border-radius: var(--r-control);
     background: transparent;
     color: var(--muted);
@@ -49,7 +49,8 @@
     height: var(--control-h-sm);
   }
   .secondary {
-    background: var(--surface);
+    background: var(--control-bg);
+    border-color: var(--control-line);
     color: var(--ink);
   }
   .ib:active:not(:disabled) {
@@ -61,7 +62,7 @@
       color: var(--ink);
     }
     .secondary:hover:not(:disabled) {
-      background: var(--line);
+      background: var(--control-hover);
     }
   }
   .ib[aria-pressed='true'] {

@@ -7,9 +7,10 @@
 </script>
 
 <!-- Mount once, in the root layout. Push with `toast.show / toast.ok / toast.error` from './toasts.svelte'. -->
-<div class="host" role="region" aria-label="Notifications">
+<!-- The host is the live region: it exists before a toast does, so screen readers announce what is added. -->
+<div class="host" role="region" aria-label="Notifications" aria-live="polite">
   {#each toast.items as t (t.id)}
-    <div class="toast {t.tone}" role={t.tone === 'danger' ? 'alert' : 'status'}>
+    <div class="toast {t.tone}" role={t.tone === 'danger' ? 'alert' : undefined}>
       <span class="ico"><Icon name={iconFor[t.tone]} size={18} /></span>
       <div class="msg">
         <div class="title">{t.title}</div>

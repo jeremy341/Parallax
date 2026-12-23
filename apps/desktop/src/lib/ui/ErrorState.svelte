@@ -35,19 +35,31 @@
     align-items: flex-start;
     gap: var(--s-3);
     padding: var(--s-5);
-    background: color-mix(in oklab, var(--off) 8%, var(--bg));
+    background: var(--bg);
+    border: 1px solid var(--line);
     border-radius: var(--r-card);
+    flex-wrap: wrap;
   }
   .compact {
     padding: var(--s-3) var(--s-4);
     border-radius: var(--r-control);
   }
   .ico {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: color-mix(in oklab, var(--off) 12%, var(--bg));
     color: var(--off);
-    padding-top: 1px;
+  }
+  .compact .ico {
+    width: 24px;
+    height: 24px;
   }
   .txt {
-    flex: 1;
+    flex: 1 1 14rem;
     min-width: 0;
   }
   h3 {
@@ -68,9 +80,12 @@
   .act {
     flex: none;
   }
+  .act {
+    align-self: center;
+  }
   @media (forced-colors: active) {
     .err {
-      border: 1px solid CanvasText;
+      border-color: CanvasText;
     }
   }
 </style>

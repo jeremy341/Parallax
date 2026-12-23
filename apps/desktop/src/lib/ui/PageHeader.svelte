@@ -54,7 +54,7 @@
     flex-wrap: wrap;
   }
   h1 {
-    font-size: 2rem;
+    font-size: var(--text-title);
     font-weight: 600;
     letter-spacing: -0.03em;
     line-height: 1.15;

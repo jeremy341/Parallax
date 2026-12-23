@@ -66,7 +66,7 @@
     min-width: 0;
   }
   .title {
-    font-size: 15px;
+    font-size: var(--text-card);
     font-weight: 600;
     letter-spacing: -0.01em;
     color: var(--ink);
