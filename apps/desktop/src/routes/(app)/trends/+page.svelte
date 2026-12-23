@@ -2,13 +2,16 @@
 	import { page } from '$app/state';
 	import { dashboard } from '$lib/data/dashboard.svelte';
 	import { select, view } from '$lib/data/view.svelte';
-	import { perDay, sumTotals, totalsBy, weeksByProject } from '$lib/data/analytics';
-	import { duration, shortDate } from '$lib/data/format';
-	import { DayBars, WeeklyBars } from '$lib/charts';
-	import { EmptyState, PageHeader } from '$lib/ui';
+	import { byWeek, perDay, sumTotals, totalsBy, weeksByProject } from '$lib/data/analytics';
+	import { duration, kindInfo, shortDate } from '$lib/data/format';
+	import { RankedBars, WeeklyBars } from '$lib/charts';
+	import Mirror from '$lib/charts/Mirror.svelte';
+	import { PageHeader, Tabs } from '$lib/ui';
 	import PageState from '$lib/charts/page/PageState.svelte';
+	import { dayColumns, tallest, weekColumns } from '$lib/pages/columns';
 	import Filters from '$lib/pages/projects/Filters.svelte';
 	import Figures from '$lib/pages/projects/Figures.svelte';
+	import NoResults from '$lib/pages/projects/NoResults.svelte';
 	import Section from '$lib/pages/projects/Section.svelte';
 
 	const PATH = '/trends';
@@ -16,56 +19,88 @@
 		dashboard.ensure(page.url);
 		view.attach(page.url, PATH);
 	});
+
+	/** Days or weeks, when the reader chose. */
+	let picked = $state<'day' | 'week' | null>(null);
+	const UNITS = [
+		{ id: 'day' as const, label: 'Days' },
+		{ id: 'week' as const, label: 'Weeks' }
+	];
 </script>
 
 <svelte:head><title>Trends · Parallax</title></svelte:head>
 
 <div class="page">
-	<PageHeader title="Trends" description="Week by week and day by day. Counted time and agent runtime are charted apart." sample={dashboard.isSample} />
+	<PageHeader title="Trends" description="Your counted time and agent runtime over a range, side by side and never added." sample={dashboard.isSample} />
 
 	<PageState state={dashboard.state} onretry={() => dashboard.retry()} what="trends">
 		{#snippet children(data)}
 			{@const s = select(data)}
-			<Filters {data} path={PATH} />
-			{#if !s.entries}
-				<EmptyState title="Weekly bars need the detailed history" description="This server sends daily totals for the last 30 days only. The last 30 days are shown below without project, language or system detail." />
-				<Section>
-					<DayBars title="Counted time per day" days={data.days.map((d) => ({ date: d.date, seconds: d.counted_s }))} colour="var(--accent)" rangeLabel="Last 30 days" what="counted" />
-				</Section>
+			{@const wanted = new Set(s.dates)}
+			{@const days = s.entries ? perDay(s.entries, s.dates) : data.days.filter((d) => wanted.has(d.date))}
+			{@const sum = sumTotals(days)}
+			{@const active = days.filter((d) => d.counted_s > 0).length}
+			{@const best = days.reduce((top, d) => (d.counted_s > (top?.counted_s ?? 0) ? d : top), days[0])}
+			<!-- Past about three months daily bars are too thin to point at; under two weeks, weeks say too little. -->
+			{@const choice = days.length > 14 && days.length <= 92}
+			{@const weekly = choice && picked !== null ? picked === 'week' : days.length > 62}
+			{@const columns = weekly ? weekColumns(byWeek(days)) : dayColumns(days)}
+			<Filters {data} path={PATH} filters={s.entries ? undefined : []} />
+
+			{#if days.length === 0}
+				<NoResults
+					path={PATH}
+					filtered={false}
+					title={s.entries ? 'No days selected' : 'No daily totals for these dates'}
+					description={s.entries ? 'Change the dates above.' : 'This server sends totals for the last 30 days only. Choose dates inside them.'}
+				/>
+			{:else if sum.counted_s === 0 && sum.agent_s === 0}
+				<NoResults path={PATH} filtered={s.entries !== undefined && view.filterCount > 0} title="Nothing in this range" description="No time matches this range and these filters." />
 			{:else}
-				{@const days = perDay(s.entries, s.dates)}
-				{@const sum = sumTotals(days)}
-				{@const order = totalsBy(data.history ?? [], 'project').map((t) => t.name)}
-				{@const byWeek = weeksByProject(s.entries, s.dates, order)}
-				{@const active = days.filter((d) => d.counted_s > 0)}
-				{@const best = [...days].sort((a, b) => b.counted_s - a.counted_s)[0]}
-				{#if sum.counted_s === 0 && sum.agent_s === 0}
-					<EmptyState title="Nothing in this range" description="No time matches this range and these filters." />
-				{:else}
-					<Figures
-						items={[
-							{ label: 'Counted time', value: duration(sum.counted_s), counted: true, note: view.rangeLabel },
-							{ label: 'Days with counted time', value: `${active.length} of ${days.length}`, note: active.length ? `${duration(sum.counted_s / active.length)} on an average active day` : undefined },
-							{ label: 'Busiest day', value: best && best.counted_s > 0 ? duration(best.counted_s) : 'None', note: best && best.counted_s > 0 ? shortDate(best.date) : undefined },
-							{ label: 'Agent runtime', value: duration(sum.agent_s), note: 'Shown separately, never added' }
-						]}
-					/>
+				{#if !s.entries && days.length < s.dates.length}
+					<p class="muted">Only the last 30 days of daily totals are sent, so {days.length} of the {s.dates.length} chosen days are shown.</p>
+				{/if}
+				<Figures
+					items={[
+						{ label: 'Counted time', value: duration(sum.counted_s), counted: true, lead: true, note: view.rangeLabel },
+						{ label: 'Agent runtime', value: duration(sum.agent_s), note: 'Shown separately, never added' },
+						{ label: 'Average counted per day', value: duration(sum.counted_s / days.length), note: `Across all ${days.length} days, days off included` },
+						{ label: 'Days with counted time', value: `${active} of ${days.length}` },
+						{ label: 'Busiest day', value: best.counted_s > 0 ? duration(best.counted_s) : 'None', note: best.counted_s > 0 ? shortDate(best.date) : undefined }
+					]}
+				/>
 
-					<Section>
-						{#if byWeek}
-							<WeeklyBars series={byWeek.series} weeks={byWeek.weeks} rangeLabel={view.rangeLabel} />
-						{:else}
-							<p class="muted">No counted time in this range. Agent runtime alone is not drawn in the weekly project bars.</p>
+				<Section title={weekly ? 'Week by week' : 'Day by day'} note="Your counted time above the line, agent runtime below, on one scale.">
+					{#snippet actions()}
+						{#if choice}
+							<Tabs variant="segmented" label="Bar length" items={UNITS} value={weekly ? 'week' : 'day'} onchange={(v) => (picked = v)} />
 						{/if}
-					</Section>
+					{/snippet}
+					{#key weekly}
+						<Mirror {columns} max={tallest(columns)} label={weekly ? 'Time per week' : 'Time per day'} unit={weekly ? 'week' : 'day'} />
+					{/key}
+				</Section>
 
+				{#if s.entries}
+					{@const order = totalsBy(data.history ?? [], 'project').map((t) => t.name)}
+					{@const byProject = weeksByProject(s.entries, s.dates, order)}
+					{@const kinds = totalsBy(s.entries, 'kind').filter((t) => t.counted_s > 0)}
+					{#if byProject}
+						<Section>
+							<WeeklyBars series={byProject.series} weeks={byProject.weeks} rangeLabel={view.rangeLabel} />
+						</Section>
+					{/if}
 					<Section>
-						<DayBars title="Counted time per day" days={days.map((d) => ({ date: d.date, seconds: d.counted_s }))} colour="var(--accent)" rangeLabel={view.rangeLabel} what="counted" />
+						<RankedBars
+							title="How your time was counted"
+							meta={[view.rangeLabel, 'counted time']}
+							rows={kinds.map((t) => ({ id: t.name, label: kindInfo(t.name).label, seconds: t.counted_s, colour: 'var(--neutral)' }))}
+							shareOf={kinds.reduce((n, t) => n + t.counted_s, 0)}
+							empty="No counted time in this range."
+						/>
 					</Section>
-					<Section>
-						<DayBars title="Agent runtime per day" days={days.map((d) => ({ date: d.date, seconds: d.agent_s }))} colour="var(--faint)" rangeLabel={view.rangeLabel} what="agent runtime" height={120} />
-						<p class="cap">Its own scale. Not added to the counted time above.</p>
-					</Section>
+				{:else}
+					<p class="muted">The split by project and by kind of counted time needs the detailed history, which this server does not send.</p>
 				{/if}
 			{/if}
 		{/snippet}
@@ -78,14 +113,9 @@
 		gap: var(--s-4);
 		align-content: start;
 	}
-	.cap,
-	.muted {
-		margin: var(--s-2) 0 0;
-		color: var(--muted);
-		font-size: 12px;
-	}
 	.muted {
 		margin: 0;
-		font-size: 14px;
+		color: var(--muted);
+		font-size: 13px;
 	}
 </style>
