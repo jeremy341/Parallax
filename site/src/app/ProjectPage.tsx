@@ -41,7 +41,7 @@ export default function ProjectPage() {
             <div className="project-detail grid min-w-0">
               <ProjectHeader key={name + ":" + p.name} project={p} csrf={csrf} demo={demo} location={location} />
 
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 <StatTile label="All time (counted)" value={duration(p.total_counted_s)} colour={COLOURS.counted} />
                 <StatTile label="Last 7 days (counted)" value={duration(p.week_counted_s)} colour={COLOURS.counted} note={`Agent ran ${duration(p.week_agent_s)}`} />
                 <StatTile label="Commits" value={p.commit_count.toLocaleString("en-US")} />
