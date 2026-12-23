@@ -72,7 +72,7 @@ export function datesIn(range: RangeId, today: string, from?: string, to?: strin
 		last = to ? fromIso(to) : end;
 		if (last > end) last = end;
 		if (first < addDays(end, -364)) first = addDays(end, -364);
-		if (first > last) first = last;
+		// From after To selects nothing, as on the website; the filter bar says so.
 	}
 	const out: string[] = [];
 	for (let d = first; d <= last; d = addDays(d, 1)) out.push(iso(d));

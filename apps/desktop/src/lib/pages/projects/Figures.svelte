@@ -7,6 +7,8 @@
 		counted?: boolean;
 		/** The server did not report it. Shows "Not reported", never 0. */
 		missing?: boolean;
+		/** The one number the page is about. It takes a row of its own. */
+		lead?: boolean;
 	}
 </script>
 
@@ -23,7 +25,7 @@
 
 <dl class="figs">
 	{#each items as f (f.label)}
-		<div class="fig">
+		<div class="fig" class:lead={f.lead}>
 			<dt>{f.label}</dt>
 			<dd class="v" class:counted={f.counted} class:missing={f.missing} class:long={f.value.length > 11 && !/^\d/.test(f.value)}>
 				{#if f.missing}Not reported{:else}{#each parts(f.value) as p, i (i)}{#if /^\d+$/.test(p) || parts(f.value).length === 1}{p}{:else}<span class="u">{p}</span>{/if}{/each}{/if}
@@ -46,6 +48,20 @@
 		gap: 4px;
 		align-content: start;
 		min-width: 0;
+	}
+	.lead {
+		grid-column: 1 / -1;
+	}
+	.lead .v {
+		font-size: clamp(2.75rem, 6vw, 3.75rem);
+		letter-spacing: -0.035em;
+		line-height: 1;
+	}
+	.lead .v.missing {
+		font-size: 1.25rem;
+	}
+	.lead .u {
+		font-size: 0.4em;
 	}
 	dt {
 		font-size: 12px;

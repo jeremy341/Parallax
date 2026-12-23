@@ -72,6 +72,10 @@
 	tbody th {
 		font-weight: 600;
 		color: var(--ink);
+		/* A long project name wraps, so the time columns stay in view in a narrow window. */
+		white-space: normal;
+		overflow-wrap: anywhere;
+		min-width: 9rem;
 	}
 	tbody th a {
 		color: inherit;

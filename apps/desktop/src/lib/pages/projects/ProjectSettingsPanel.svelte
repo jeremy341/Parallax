@@ -33,15 +33,18 @@
 	.settings {
 		display: grid;
 	}
+	/* The control drops under its description when the window leaves no room beside it. */
 	.row {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto;
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: space-between;
 		gap: var(--s-4);
-		align-items: start;
+		align-items: flex-start;
 		padding: var(--s-4) 0;
 		border-top: 1px solid var(--line);
 	}
 	.what {
+		flex: 1 1 18rem;
 		display: grid;
 		gap: 2px;
 		min-width: 0;
@@ -57,10 +60,5 @@
 		font-size: 13px;
 		color: var(--muted);
 		max-width: 52ch;
-	}
-	@media (max-width: 760px) {
-		.row {
-			grid-template-columns: minmax(0, 1fr);
-		}
 	}
 </style>
