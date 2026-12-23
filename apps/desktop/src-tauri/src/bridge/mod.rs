@@ -11,6 +11,14 @@ pub use types::DaemonStatus;
 
 use client::{BridgeClient, BridgeError, PauseDuration};
 
+/// Where the tracker keeps its log on this computer.
+pub fn data_dir() -> std::path::PathBuf {
+    paths::data_dir_for(
+        paths::OperatingSystem::current(),
+        &paths::ProcessEnvironment,
+    )
+}
+
 async fn run_command(
     operation: impl FnOnce() -> Result<DaemonStatus, BridgeError> + Send + 'static,
 ) -> Result<DaemonStatus, String> {

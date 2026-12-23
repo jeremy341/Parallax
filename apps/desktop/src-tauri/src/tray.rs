@@ -76,6 +76,7 @@ struct MenuItems {
     turn_off: MenuItem<Wry>,
     turn_on: MenuItem<Wry>,
     recording: MenuItem<Wry>,
+    save_recording: MenuItem<Wry>,
     pause_recording: MenuItem<Wry>,
     resume_recording: MenuItem<Wry>,
     stop_recording: MenuItem<Wry>,
@@ -100,6 +101,7 @@ fn recording_label(light: Light) -> Option<&'static str> {
     match light {
         Light::Off => None,
         Light::On => Some("Recording the screen"),
+        Light::Keeping => Some("Recording and keeping the screen"),
         Light::Waiting => Some("Recording, no picture right now"),
         Light::Paused => Some("Recording paused"),
         Light::Ended => Some("Recording ended by itself"),
@@ -192,6 +194,7 @@ fn menu_action(id: &str) -> Option<MenuAction> {
         "resume" => MenuAction::Resume,
         "tracking:off" => MenuAction::Tracking(false),
         "tracking:on" => MenuAction::Tracking(true),
+        "recording:save" => MenuAction::Recorder(recorder::save),
         "recording:pause" => MenuAction::Recorder(recorder::pause),
         "recording:resume" => MenuAction::Recorder(recorder::resume),
         "recording:stop" => MenuAction::Recorder(recorder::stop),
@@ -398,18 +401,20 @@ fn show_tooltip(tray: &Tray, change: impl FnOnce(&mut (String, Light))) {
     let _ = tray.icon.set_tooltip(Some(text));
 }
 
-fn apply_recording(tray: &Tray, light: Light) {
+fn apply_recording(tray: &Tray, status: &recorder::Status) {
     let items = &tray.items;
+    let light = status.light();
     let label = recording_label(light).unwrap_or("Not recording the screen");
     let _ = items.recording.set_text(label);
-    let running = matches!(light, Light::On | Light::Waiting);
+    let _ = items.save_recording.set_enabled(status.can_save());
+    let running = matches!(light, Light::On | Light::Keeping | Light::Waiting);
     let _ = items.pause_recording.set_enabled(running);
     let _ = items.resume_recording.set_enabled(light == Light::Paused);
     let _ = items
         .stop_recording
         .set_enabled(running || light == Light::Paused);
     let icon = match light {
-        Light::On | Light::Waiting => &tray.icons.red,
+        Light::On | Light::Keeping | Light::Waiting => &tray.icons.red,
         Light::Paused | Light::Ended => &tray.icons.amber,
         Light::Off => &tray.icons.plain,
     };
@@ -444,9 +449,10 @@ pub(crate) fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         turn_off: item("tracking:off", "Turn tracking off", false)?,
         turn_on: item("tracking:on", "Turn tracking on", false)?,
         recording: item("recording", "Not recording the screen", false)?,
+        save_recording: item("recording:save", "Save the last minutes", false)?,
         pause_recording: item("recording:pause", "Pause recording", false)?,
         resume_recording: item("recording:resume", "Resume recording", false)?,
-        stop_recording: item("recording:stop", "Stop recording", false)?,
+        stop_recording: item("recording:stop", "Turn recording off", false)?,
     };
     let open = item("open", "Open Parallax", true)?;
     let quit = item("quit", "Quit", true)?;
@@ -471,6 +477,7 @@ pub(crate) fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             &items.turn_on,
             &separators[2],
             &items.recording,
+            &items.save_recording,
             &items.pause_recording,
             &items.resume_recording,
             &items.stop_recording,
@@ -513,7 +520,7 @@ pub(crate) fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let tray_for_recording = tray.clone();
     app.listen(recorder::STATUS_EVENT, move |event| {
         if let Ok(status) = serde_json::from_str::<recorder::Status>(event.payload()) {
-            apply_recording(&tray_for_recording, status.light());
+            apply_recording(&tray_for_recording, &status);
         }
     });
     app.listen("daemon://status", move |event| {
@@ -633,6 +640,10 @@ mod tests {
             menu_action("recording:stop"),
             Some(MenuAction::Recorder(_))
         ));
+        assert!(matches!(
+            menu_action("recording:save"),
+            Some(MenuAction::Recorder(_))
+        ));
         assert!(matches!(menu_action("quit"), Some(MenuAction::Quit)));
         assert!(menu_action("status").is_none());
         assert!(menu_action("recording").is_none());
@@ -641,7 +652,13 @@ mod tests {
     #[test]
     fn only_an_idle_recorder_is_left_out_of_the_tooltip() {
         assert_eq!(recording_label(Light::Off), None);
-        for light in [Light::On, Light::Waiting, Light::Paused, Light::Ended] {
+        for light in [
+            Light::On,
+            Light::Keeping,
+            Light::Waiting,
+            Light::Paused,
+            Light::Ended,
+        ] {
             assert!(recording_label(light).unwrap().starts_with("Recording"));
         }
     }

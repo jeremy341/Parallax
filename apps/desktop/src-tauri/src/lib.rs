@@ -216,6 +216,7 @@ pub fn run() {
                 .app_name("Parallax")
                 .build(),
         )
+        .plugin(recorder::shortcut_plugin())
         .invoke_handler(tauri::generate_handler![
             bridge::daemon_status,
             bridge::daemon_pause,
@@ -238,9 +239,14 @@ pub fn run() {
             recorder::recording_resume,
             recorder::recording_stop,
             recorder::recording_dismiss,
+            recorder::recording_save,
+            recorder::recording_hold,
+            recorder::recording_discard,
+            recorder::recording_set_settings,
             recorder::recording_list,
             recorder::recording_open,
             recorder::recording_frame,
+            recorder::recording_set_forever,
             recorder::recording_delete
         ])
         .on_window_event(|window, event| match event {

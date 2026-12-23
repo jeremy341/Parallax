@@ -41,7 +41,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 
-use super::session::{Clock, Grab, Miss, SurfaceKind};
+use super::footage::{Clock, Miss, SurfaceKind};
+use super::replay::Grab;
 use super::Source;
 
 pub const SUPPORTED: bool = true;
