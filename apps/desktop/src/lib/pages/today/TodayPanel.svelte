@@ -63,13 +63,13 @@
 					{/if}
 					<p><b>What we can't tell</b></p>
 					<ul>
-						<li>Short pauses, such as thinking away from the keyboard, and quiet reading are only estimated. They are labelled as estimates.</li>
+						<li>Writing prompts, reading replies and short pauses are only estimated. They are labelled as estimates.</li>
 						<li>Time away from the tracked tools is not seen. Parallax only sees the apps it tracks.</li>
 						<li>A device that is not tracked is not seen. Its work does not appear here.</li>
 						<li>Agent runtime is not your attention. It is shown on its own and is never added to counted time.</li>
 						<li>Missing data is shown as missing, not as zero.</li>
 					</ul>
-					<p>Counted work time includes manual editor activity, observed input, and separately labelled estimates for short work pauses or quiet reading. Agent runtime and unsupported gaps are not added.</p>
+					<p>Counted work time includes editor, terminal and testing activity, and separately labelled estimates for writing prompts, reading replies and short work pauses. Agent runtime and unsupported gaps are not added.</p>
 					<p>A usual {weekday} is the average counted time of up to {USUAL_WEEKS} earlier {weekday}s, days with nothing counted as zero.{usual.weeks ? ` ${usual.weeks} are used here.` : ''}</p>
 					</div>
 				</InfoButton>

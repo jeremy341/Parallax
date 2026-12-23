@@ -44,7 +44,8 @@
     <h3 id="{uid}-reading">Reading estimate <span class="later">Not in the app yet</span></h3>
     <p class="desc">
       Short reading or thinking estimates are part of the counting rule and have no switch. One optional signal, quiet
-      Markdown reading, is off by default. It is an account setting, changed on the website.
+      Markdown reading, is off by default. The current rule does not count it. It is an account setting, changed on the
+      website.
     </p>
     <div>
       <Button size="sm" icon="external" onclick={() => void openWebsite('/app/settings/#tracking')}>Open website settings</Button>

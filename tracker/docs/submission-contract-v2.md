@@ -129,7 +129,7 @@ The digest identifies exactly what the participant previewed.
 
 - A v2 reader refuses other contract versions, unknown accounting rules and unknown fields. It does not guess.
 - A later contract version gets its own reader. The v2 reader stays, so v2 packets remain readable.
-- V8, V9 and V10 personal totals stay replayable through the ledger (`parallax report --rule v8` and `--rule v9`), and so do V11 totals (`--rule v11`).
+- V8, V9 and V10 personal totals stay replayable through the ledger (`parallax report --rule v8`, `--rule v9` and `--rule v10`), and so do V11 totals (`--rule v11`).
   They are not turned into packets, and recorded eligibility is not applied to them after the fact.
 - A packet records the rule that produced its supported time. Replay uses the frozen ranges and never recounts them.
 - There is no earlier packet format on `main`.
@@ -148,7 +148,7 @@ grants, expiry, deletion and access logs.
 
 ## Open questions
 
-1. May new submissions use `credit_v8` or `credit_v9`, or only `credit_v10`? Does recorded eligibility need its own
+1. May new submissions use an older rule, or only the current `credit_v11`? Does recorded eligibility need its own
    counting rule?
 2. May footage captured in personal mode be submitted later? The draft allows it if capture consent covered it.
 3. Must sharing be allowed when the context was observed (the draft), or can a packet approval share it later?

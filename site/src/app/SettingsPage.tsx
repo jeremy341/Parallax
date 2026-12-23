@@ -236,8 +236,8 @@ type TrackingComparison = {
 };
 
 const trackingRules: Record<ComparisonRule, string> = {
-  v11: "V11 · Matches Kairos",
-  v10: "V10 · Current rule",
+  v11: "V11 · Current rule",
+  v10: "V10 · Observed input",
   v9: "V9 · Legacy estimate",
   v8: "V8 · Legacy estimate",
 };
@@ -259,7 +259,7 @@ function comparisonDuration(seconds: number | null) {
 function TrackingSettings({ timezone, data, csrf, refresh }: Actions & { timezone: string; data: SettingsData }) {
   const today = dateInTimezone(timezone);
   const [date, setDate] = useState(today);
-  const [rule, setRule] = useState<ComparisonRule>("v10");
+  const [rule, setRule] = useState<ComparisonRule>("v11");
   const [result, setResult] = useState<TrackingComparison | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -301,12 +301,12 @@ function TrackingSettings({ timezone, data, csrf, refresh }: Actions & { timezon
     }
   }
 
-  return <Section id="tracking" title="Time tracking" meta="Choose whether supported clients estimate quiet Markdown reading and compare counting rules for a past day.">
+  return <Section id="tracking" title="Time tracking" meta="Choose whether supported clients note quiet Markdown reading and compare counting rules for a past day.">
     <SettingsForm action="/settings/markdown-reading" csrf={csrf} refresh={refresh} className={plain + " mb-4"}>
       {pending => <>
         <SwitchField key={String(data.markdown_reading)} name="enabled" value="1" defaultChecked={data.markdown_reading === true} disabled={pending}
-          label="Estimate quiet Markdown reading"
-          description="Off by default. Supported computers can estimate reading when a Markdown document is in the foreground; turning this off stops new estimates after the preference syncs but keeps old activity." />
+          label="Note quiet Markdown reading"
+          description="Off by default. Supported computers can note when a Markdown document an agent edited is in the foreground. The current rule does not count it; it can appear as reading to review. Turning this off stops new notes after the preference syncs but keeps old activity." />
         <div className={buttonRow}><Submit pending={pending}>Save reading preference</Submit></div>
       </>}
     </SettingsForm>
@@ -320,8 +320,8 @@ function TrackingSettings({ timezone, data, csrf, refresh }: Actions & { timezon
       <Field label="Counting rule" description="Compare current or historical estimates for this day." id="tracking-comparison-rule">
         <select id="tracking-comparison-rule" className={control} value={rule} disabled={pending}
           onChange={e => { setRule(e.target.value as ComparisonRule); setResult(null); setError(""); }}>
-          <option value="v10">{trackingRules.v10}</option>
           <option value="v11">{trackingRules.v11}</option>
+          <option value="v10">{trackingRules.v10}</option>
           <option value="v9">{trackingRules.v9}</option>
           <option value="v8">{trackingRules.v8}</option>
         </select>
@@ -334,7 +334,7 @@ function TrackingSettings({ timezone, data, csrf, refresh }: Actions & { timezon
       <div role="status" aria-atomic="true">
         {result && <><dl className="grid gap-2 sm:grid-cols-2">
           <div><dt className={caption}>{trackingRules[result.rule]}</dt><dd className="ui-label">{comparisonDuration(result.counted_s)}</dd></div>
-          {result.rule !== "v10" && <div><dt className={caption}>{trackingRules.v10}</dt><dd className="ui-label">{comparisonDuration(result.current_s)}</dd></div>}
+          {result.rule !== "v11" && <div><dt className={caption}>{trackingRules.v11}</dt><dd className="ui-label">{comparisonDuration(result.current_s)}</dd></div>}
         </dl>
           {result.reading_review_s > 0 && <p className={caption + " mt-2"}><strong>Reading or thinking to review (temporary pilot):</strong> {comparisonDuration(result.reading_review_s)} fell outside the automatic estimate on at least one device. This is an evidence flag, not a fraud finding or a penalty.</p>}
         </>}

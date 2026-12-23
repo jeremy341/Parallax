@@ -204,9 +204,9 @@
       <div class="cant">
         <h2>What is counted</h2>
         <ul>
-          <li>Seconds with input while an editor, terminal, testing window, agent app or documentation window is in front. Each second once.</li>
-          <li>Editor heartbeats from coding by hand.</li>
-          <li>Short gaps, and capped reading or thinking estimates, where there is evidence. These are estimates, not measurements.</li>
+          <li>Time in an editor, terminal or testing window while you are at the computer. Each second once.</li>
+          <li>Prompts you type and agent replies you read, estimated from their word counts.</li>
+          <li>Short gaps between counted work. These are estimates too, not measurements.</li>
         </ul>
       </div>
       <div class="cant">
