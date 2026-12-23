@@ -2,7 +2,7 @@
 import { useRef, type MouseEvent, type ReactNode } from "react";
 import Logo from "../components/Logo";
 import HatchDefs from "../components/HatchDefs";
-import { dashboardHref, here, isDemo, useLocation, useMe, type Load } from "./api";
+import { dashboardHref, isDemo, useLocation, useMe, type Load } from "./api";
 import { sidebarHref, sidebarSection, SIDEBAR } from "./dashboard-navigation";
 import { profileHref, settingsHref } from "./api";
 import { buttonClass } from "./ui/Button";
@@ -41,8 +41,6 @@ export function Shell({ children, staffPage, profilePage, settingsPage, account 
   const admin = !demo && user?.role === "admin";
   const staff = admin || (!demo && user?.role === "reviewer");
   const drawer = useRef<HTMLDialogElement>(null);
-  const viewTitles = { today: "Today", trends: "Trends", habits: "Habits", tools: "Languages & tools", prompts: "Prompts", projects: "Projects", computers: "Computers", leaderboard: "Leaderboard" };
-  const title = staffPage === "admin" ? "Admin" : staffPage === "review" ? "Review" : settingsPage ? "Settings" : profilePage ? "Your profile" : viewTitles[here(location)];
   const follow = (event: MouseEvent<HTMLAnchorElement>) => {
     navigateWithinApp(event);
     if (!event.defaultPrevented || event.button === 0) drawer.current?.close();
@@ -93,13 +91,16 @@ export function Shell({ children, staffPage, profilePage, settingsPage, account 
           {sidebar}
         </dialog>
         <div className="app-main-column">
-          {demo && <p className="app-demo-banner">Sample data. Nothing on this page was tracked.</p>}
+          {demo && <aside className="app-demo-banner" aria-label="About this data">Sample data. Nothing on this page was tracked.</aside>}
           <header className="app-shell-header">
             <div className="app-shell-header-inner">
               <button className="app-menu-button" type="button" aria-label="Open navigation" aria-haspopup="dialog" onClick={() => drawer.current?.showModal()}>
                 <span aria-hidden="true">☰</span>
               </button>
-              <div className="app-header-title"><strong>{title}</strong></div>
+              <a className="app-header-brand" href={dashboardHref(location)} onClick={follow}>
+                <Logo className="h-4 w-[26px] shrink-0" />
+                <span>Parallax</span>
+              </a>
               <a className="app-header-action" href="/docs/">Documentation <span aria-hidden="true">↗</span></a>
             </div>
           </header>
