@@ -20,6 +20,8 @@ const EVERY: Duration = Duration::from_secs(60);
 const MAX_BACKOFF: Duration = Duration::from_secs(15 * 60);
 const REFUSED_EVERY: Duration = Duration::from_secs(3600);
 const BATCH: usize = 5000;
+// Between batches, so signing in gets the cursor during a long backlog.
+const BETWEEN: Duration = Duration::from_millis(50);
 const REJECTED: &str = "the server rejected the token, run parallax login again";
 
 #[derive(Debug)]
@@ -76,21 +78,25 @@ fn post(client: &Client, acct: &Account, body: String) -> Result<Reply, Fail> {
 }
 
 fn sync(dir: &Path, acct: &Account, client: &Client, max: usize) -> Result<usize, Fail> {
-    let mut state = State::load(dir);
     let mut sent = 0;
     let mut stuck = false;
     let save = |s: &State| s.save(dir).map_err(|e| Fail::Retry(format!("saving upload.json: {e}")));
     loop {
         upload::flush(dir);
+        let lock = upload::lock(dir).map_err(|e| Fail::Retry(format!("locking upload.json: {e}")))?;
+        // Signed in again since this round began: what is left is for the next one, with the new account.
+        if account::load(dir).is_some_and(|now| now != *acct) {
+            return Ok(sent);
+        }
+        let state = State::load(dir);
         let Some(batch) = upload::next_batch(dir, &state, max) else {
             return Ok(sent);
         };
         match post(client, acct, batch.body())? {
             Reply::Accepted => {
                 sent += batch.lines.len();
-                state = batch.end;
                 stuck = false;
-                save(&state)?;
+                save(&batch.end)?;
             }
             Reply::Mismatch(server_last) => {
                 let resume = match &server_last {
@@ -100,8 +106,7 @@ fn sync(dir: &Path, acct: &Account, client: &Client, max: usize) -> Result<usize
                 match resume {
                     Some(at) if !stuck => {
                         stuck = true;
-                        state = at;
-                        save(&state)?;
+                        save(&at)?;
                     }
                     // The log doesn't continue from what the server has (a tail lost in a power cut after it was
                     // uploaded, files out of order): the recorder chains its next event from the server's last one,
@@ -115,6 +120,8 @@ fn sync(dir: &Path, acct: &Account, client: &Client, max: usize) -> Result<usize
                 }
             }
         }
+        drop(lock);
+        thread::sleep(BETWEEN);
     }
 }
 
@@ -371,6 +378,63 @@ mod tests {
         write_log(&dir, "2026-11-20", &[]);
         assert_eq!(sync(&dir, &acct, &client, 3).unwrap(), 2);
         assert_eq!(srv.lock().unwrap().got, hashes(&ev));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn signing_in_during_an_upload_keeps_the_new_accounts_starting_cursor() {
+        let dir = tmp("switch");
+        write_log(&dir, "2026-11-19", &chain(9));
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        account::save(&dir, &account(&url)).unwrap();
+        let posts = Arc::new(Mutex::new(0));
+        let sign_in = Arc::new(Mutex::new(None));
+        {
+            let (dir, url, posts, sign_in) = (dir.clone(), url.clone(), posts.clone(), sign_in.clone());
+            thread::spawn(move || {
+                for stream in listener.incoming() {
+                    let Ok(mut s) = stream else { continue };
+                    let (dir, url, posts, sign_in) = (dir.clone(), url.clone(), posts.clone(), sign_in.clone());
+                    thread::spawn(move || {
+                        let Some((_, body)) = read_request(&mut s) else { return };
+                        let v: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+                        if v["events"].is_array() {
+                            let first = {
+                                let mut posts = posts.lock().unwrap();
+                                *posts += 1;
+                                *posts == 1
+                            };
+                            if !first {
+                                // Signing in gave the old token up.
+                                reply(&mut s, 401, &serde_json::json!({}));
+                                return;
+                            }
+                            // Another account signs in while this batch is on its way.
+                            sign_in.lock().unwrap().get_or_insert_with(|| {
+                                thread::spawn(move || {
+                                    let client = Client::builder().no_proxy().build().unwrap();
+                                    let connect = parallax_core::pairing::Connect::with(client, &url).unwrap();
+                                    connect.finish("code", &dir).unwrap();
+                                })
+                            });
+                            thread::sleep(Duration::from_millis(500));
+                            reply(&mut s, 200, &serde_json::json!({}));
+                        } else {
+                            reply(&mut s, 200, &serde_json::json!({ "token": "tok2", "username": "bea" }));
+                        }
+                    });
+                }
+            });
+        }
+
+        let synced = sync(&dir, &account(&url), &Client::builder().no_proxy().build().unwrap(), 3);
+        sign_in.lock().unwrap().take().expect("a batch was posted").join().unwrap();
+
+        assert_eq!(account::load(&dir).unwrap().token, "tok2");
+        assert_eq!(State::load(&dir), upload::end(&dir), "the new account starts after what the old one had");
+        assert_eq!(*posts.lock().unwrap(), 1, "nothing more goes to the account that was signed out");
+        assert_eq!(synced.unwrap(), 3);
         let _ = fs::remove_dir_all(&dir);
     }
 

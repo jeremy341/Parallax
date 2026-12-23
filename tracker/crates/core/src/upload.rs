@@ -52,6 +52,15 @@ impl State {
     }
 }
 
+/// Held while the cursor is read, used and saved, and while signing in moves it, so an upload on its way can't write
+/// the old account's place over the new one's.
+pub fn lock(dir: &Path) -> std::io::Result<File> {
+    crate::paths::ensure_data_dir_at(dir).map_err(|e| std::io::Error::other(e.to_string()))?;
+    let file = OpenOptions::new().create(true).truncate(false).write(true).open(dir.join("upload.lock"))?;
+    file.lock()?;
+    Ok(file)
+}
+
 fn scan(dir: &Path, from: &State, mut f: impl FnMut(&str, &str, usize) -> bool) {
     for path in log_files(dir) {
         let Some(name) = path.file_name().and_then(|n| n.to_str()).map(str::to_string) else {

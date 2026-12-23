@@ -164,6 +164,8 @@ impl Pairing {
 /// the new account from the old place. The token this computer had before is given up only once the new one is saved,
 /// so signing in twice doesn't leave a second device connected, and a sign-in that fails leaves the old one working.
 fn keep(dir: &Path, acct: &Account, resumed: bool) -> Result<()> {
+    // Waits for a batch parallaxd is sending, which then counts as uploaded.
+    let lock = upload::lock(dir).context("locking upload.json")?;
     let old = account::load(dir).filter(|old| old.token != acct.token);
     if !resumed {
         match State::load(dir).last_hash {
@@ -174,6 +176,7 @@ fn keep(dir: &Path, acct: &Account, resumed: bool) -> Result<()> {
         }
     }
     account::save(dir, acct)?;
+    drop(lock);
     if let Some(old) = old {
         give_up(&old);
     }
