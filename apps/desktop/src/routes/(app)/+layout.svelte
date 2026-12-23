@@ -13,6 +13,7 @@
 
   let main: HTMLElement | undefined = $state();
   let scroller: HTMLElement | undefined = $state();
+  let scrolled = $state(false);
 
   onMount(() => {
     // First run in the real app: show the welcome flow once. The browser mock is never redirected,
@@ -49,7 +50,7 @@
   <div class="column">
     <Titlebar brand={false} />
     <Banner />
-    <div class="scroll" bind:this={scroller}>
+    <div class="scroll" class:scrolled bind:this={scroller} onscroll={() => (scrolled = (scroller?.scrollTop ?? 0) > 0)}>
       <main id="main" tabindex="-1" bind:this={main}>
         {@render children()}
       </main>
@@ -79,11 +80,16 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: var(--s-5) 40px var(--s-7);
+    padding: var(--s-5) var(--page-pad) var(--s-7);
+    /* A hairline appears once content runs under the title bar. */
+    border-top: 1px solid transparent;
+  }
+  .scroll.scrolled {
+    border-top-color: var(--line);
   }
   main {
     width: 100%;
-    max-width: 1040px;
+    max-width: var(--page-w);
     margin-inline: auto;
     user-select: text;
     -webkit-user-select: text;
@@ -106,10 +112,5 @@
   }
   .skip:focus {
     top: var(--s-2);
-  }
-  @media (max-width: 899px) {
-    .scroll {
-      padding-inline: var(--s-5);
-    }
   }
 </style>

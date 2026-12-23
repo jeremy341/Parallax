@@ -31,7 +31,8 @@
   <nav aria-label="Main">
     <ul>
       {#each NAV as item, i (item.id)}
-        <li>
+        <!-- Your time first, then this computer and the app. The order itself is fixed. -->
+        <li class:group={item.id === 'computers'}>
           <a href={item.href} aria-current={active(item.href) ? 'page' : undefined} title={i < 9 ? `${item.label} (Ctrl+${i + 1})` : item.label} aria-keyshortcuts={i < 9 ? `Control+${i + 1} Meta+${i + 1}` : undefined}>
             <Icon name={item.icon} size={18} />
             <span class="lbl">{item.label}</span>
@@ -44,8 +45,8 @@
 
   <div class="foot">
     <MockBadge />
-    <div class="who" title={s?.server ?? undefined}>
-      <span class="avatar" aria-hidden="true">{(s?.username ?? '?').slice(0, 1).toUpperCase()}</span>
+    <div class="who" title={problem ?? s?.server ?? undefined}>
+      <span class="avatar" class:flag={problem} aria-hidden="true">{(s?.username ?? '?').slice(0, 1).toUpperCase()}</span>
       <span class="wt">
         <span class="un">{name || ' '}</span>
         {#if problem}
@@ -59,7 +60,7 @@
 
 <style>
   .side {
-    width: 220px;
+    width: var(--rail-w);
     flex: none;
     display: flex;
     flex-direction: column;
@@ -90,6 +91,11 @@
     flex-direction: column;
     gap: 2px;
   }
+  li.group {
+    margin-top: var(--s-2);
+    padding-top: var(--s-2);
+    border-top: 1px solid var(--line);
+  }
   nav a {
     display: flex;
     align-items: center;
@@ -105,8 +111,11 @@
       color var(--m-out) var(--ease);
   }
   nav a:hover {
-    background: color-mix(in srgb, var(--surface) 55%, transparent);
+    background: var(--surface);
     color: var(--ink);
+  }
+  nav a:active {
+    background: var(--line);
   }
   nav a[aria-current='page'] {
     background: var(--accent-tint);
@@ -138,6 +147,7 @@
     padding: 0 var(--s-3);
   }
   .avatar {
+    position: relative;
     flex: none;
     width: 28px;
     height: 28px;
@@ -184,7 +194,7 @@
   /* Narrow window (760 min): icons only. Labels stay as accessible names and tooltips. */
   @media (max-width: 899px) {
     .side {
-      width: 60px;
+      width: var(--rail-w-narrow);
       padding-inline: 6px;
       align-items: stretch;
     }
@@ -201,7 +211,8 @@
       position: relative;
     }
     .lbl,
-    .note {
+    .note,
+    .wt {
       position: absolute;
       width: 1px;
       height: 1px;
@@ -209,10 +220,21 @@
       clip-path: inset(50%);
       flex: none;
     }
-    .wt,
     .ver,
     .foot :global(.mock) {
       display: none;
+    }
+    /* No room for the words, so the avatar carries a dot and the words stay for screen readers. */
+    .avatar.flag::after {
+      content: '';
+      position: absolute;
+      top: -1px;
+      right: -1px;
+      width: 9px;
+      height: 9px;
+      border: 2px solid var(--bg);
+      border-radius: 50%;
+      background: var(--off);
     }
     .who {
       justify-content: center;

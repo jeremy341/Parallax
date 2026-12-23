@@ -307,12 +307,12 @@
   .scrim {
     position: fixed;
     inset: 0;
-    z-index: 40;
+    z-index: var(--z-dialog);
     display: flex;
     justify-content: center;
     align-items: flex-start;
     padding: 12vh 16px 16px;
-    background: color-mix(in srgb, var(--ink) 40%, transparent);
+    background: var(--scrim);
   }
   .palette {
     width: min(560px, 100%);

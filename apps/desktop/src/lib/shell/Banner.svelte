@@ -19,7 +19,7 @@
         <p class="txt"><strong>{issue.title}.</strong> {issue.body}</p>
         {#if issue.action}
           {@const a = issue.action}
-          <Button size="sm" variant={issue.tone === 'danger' ? 'primary' : 'secondary'} onclick={() => daemon.act(a, () => goto(SIGN_IN_HREF))}>
+          <Button size="sm" variant={issue.tone === 'danger' ? 'primary' : 'secondary'} disabled={daemon.busy} onclick={() => daemon.act(a, () => goto(SIGN_IN_HREF))}>
             {a.label}
           </Button>
         {/if}
@@ -33,17 +33,20 @@
 
 <style>
   .banners {
+    /* Text lines up with the page column below it. */
+    --edge: max(var(--page-pad), (100% - var(--page-w)) / 2);
     position: relative;
-    z-index: 5;
+    z-index: var(--z-banner);
     flex: none;
     background: var(--bg);
+    border-block: 1px solid var(--line);
   }
   .b {
     display: flex;
     align-items: center;
     gap: var(--s-3);
-    padding: 10px 40px;
-    font-size: 13px;
+    padding: 10px var(--edge);
+    font-size: var(--text-sm);
   }
   .b + .b,
   .b + .more {
@@ -63,12 +66,12 @@
   .more {
     display: block;
     width: 100%;
-    padding: 8px 40px;
+    padding: 8px var(--edge);
     text-align: left;
     background: transparent;
     border: 0;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
   .more:hover {
     color: var(--ink);
