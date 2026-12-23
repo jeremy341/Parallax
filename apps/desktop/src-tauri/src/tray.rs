@@ -1,0 +1,564 @@
+//! The tray icon, its menu and the small status window beside it.
+
+use std::future::Future;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use chrono::{DateTime, Local, Utc};
+use serde::Serialize;
+use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Listener, Manager, PhysicalPosition, Window, Wry};
+
+use crate::bridge::{self, DaemonStatus};
+use crate::{set_poll_visibility, show_main_window, TRAY_LABEL};
+
+const ACTION_ERROR_EVENT: &str = "app://action-error";
+const POPUP_MARGIN: i32 = 8;
+/// A click on the tray icon first takes focus from the tray window, which hides it. A click that
+/// arrives within this long of that must not open it again.
+const BLUR_CLICK_WINDOW: Duration = Duration::from_millis(300);
+
+static BLUR_HIDDEN_AT: Mutex<Option<Instant>> = Mutex::new(None);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PopupPoint {
+    x: i32,
+    y: i32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PopupWorkArea {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PopupSize {
+    width: u32,
+    height: u32,
+}
+
+/// What the tray menu shows: one line of status and which commands make sense right now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct MenuState {
+    label: String,
+    pause: bool,
+    resume: bool,
+    turn_off: bool,
+    turn_on: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MenuAction {
+    Open,
+    Pause(&'static str),
+    Resume,
+    Tracking(bool),
+    Quit,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct ActionError {
+    title: &'static str,
+    message: String,
+}
+
+struct MenuItems {
+    status: MenuItem<Wry>,
+    pause: [MenuItem<Wry>; 3],
+    resume: MenuItem<Wry>,
+    turn_off: MenuItem<Wry>,
+    turn_on: MenuItem<Wry>,
+}
+
+fn paused_label(until: f64, now: DateTime<Local>) -> String {
+    let Some(until) = DateTime::<Utc>::from_timestamp(until as i64, 0) else {
+        return "Paused".to_string();
+    };
+    let until = until.with_timezone(&Local);
+    let day = if until.date_naive() == now.date_naive() {
+        ""
+    } else {
+        "tomorrow "
+    };
+    format!("Paused until {day}{}", until.format("%H:%M"))
+}
+
+/// Same order of precedence as the tracker's own menu, so the two never disagree.
+fn status_label(status: &DaemonStatus, now: DateTime<Local>) -> String {
+    let text = if status.problem.is_some() {
+        "Cannot read the tracker"
+    } else if !status.reachable {
+        if status.installed {
+            "Tracker not running"
+        } else {
+            "Tracker not installed"
+        }
+    } else if status.update_required {
+        "Update required"
+    } else if status.tracking_off {
+        "Tracking off"
+    } else if let Some(until) = status.paused_until {
+        return paused_label(until, now);
+    } else if status.tracking_error {
+        "Tracking problem"
+    } else if status.local_only {
+        "Tracking locally"
+    } else if status.token_rejected {
+        "Sign-in rejected"
+    } else if status.username.is_none() {
+        "Not signed in"
+    } else if status.upload_error.is_some() {
+        "Tracking, upload failing"
+    } else {
+        "Tracking"
+    };
+    text.to_string()
+}
+
+fn menu_state(status: &DaemonStatus, now: DateTime<Local>) -> MenuState {
+    let controllable = status.reachable && status.problem.is_none();
+    let on = controllable && !status.tracking_off;
+    let paused = status.paused_until.is_some();
+    MenuState {
+        label: status_label(status, now),
+        pause: on && !paused,
+        resume: on && paused,
+        turn_off: on,
+        turn_on: controllable && status.tracking_off,
+    }
+}
+
+fn menu_action(id: &str) -> Option<MenuAction> {
+    Some(match id {
+        "open" => MenuAction::Open,
+        "pause:half_hour" => MenuAction::Pause("half_hour"),
+        "pause:hour" => MenuAction::Pause("hour"),
+        "pause:tomorrow" => MenuAction::Pause("tomorrow"),
+        "resume" => MenuAction::Resume,
+        "tracking:off" => MenuAction::Tracking(false),
+        "tracking:on" => MenuAction::Tracking(true),
+        "quit" => MenuAction::Quit,
+        _ => return None,
+    })
+}
+
+fn popup_position(
+    anchor: PopupPoint,
+    popup: PopupSize,
+    area: PopupWorkArea,
+    margin: i32,
+) -> PopupPoint {
+    let left = i64::from(area.x);
+    let top = i64::from(area.y);
+    let right = left + i64::from(area.width);
+    let bottom = top + i64::from(area.height);
+    let popup_width = i64::from(popup.width);
+    let popup_height = i64::from(popup.height);
+    let margin = i64::from(margin.max(0));
+
+    let max_x = (right - popup_width).max(left);
+    let x = (i64::from(anchor.x) - popup_width / 2).clamp(left, max_x);
+
+    let below = i64::from(anchor.y) + margin;
+    let above = i64::from(anchor.y) - popup_height - margin;
+    let candidate_y = if below + popup_height <= bottom {
+        below
+    } else {
+        above
+    };
+    let max_y = (bottom - popup_height).max(top);
+    let y = candidate_y.clamp(top, max_y);
+
+    PopupPoint {
+        x: i32::try_from(x).unwrap_or(area.x),
+        y: i32::try_from(y).unwrap_or(area.y),
+    }
+}
+
+fn point_from_physical(x: f64, y: f64) -> PopupPoint {
+    fn coordinate(value: f64) -> i32 {
+        if !value.is_finite() {
+            return 0;
+        }
+        value
+            .round()
+            .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
+    }
+
+    PopupPoint {
+        x: coordinate(x),
+        y: coordinate(y),
+    }
+}
+
+fn show_tray_window(app: &AppHandle, position: PopupPoint) -> Result<(), String> {
+    let window = app
+        .get_webview_window(TRAY_LABEL)
+        .ok_or_else(|| "The tray window is missing from the Tauri configuration".to_string())?;
+    let size = window
+        .outer_size()
+        .map_err(|error| format!("Could not read the tray window size: {error}"))?;
+    let monitor = app
+        .monitor_from_point(f64::from(position.x), f64::from(position.y))
+        .ok()
+        .flatten()
+        .or_else(|| app.primary_monitor().ok().flatten())
+        .ok_or_else(|| "Could not find a display for the tray window".to_string())?;
+    let area = monitor.work_area();
+    let point = popup_position(
+        position,
+        PopupSize {
+            width: size.width,
+            height: size.height,
+        },
+        PopupWorkArea {
+            x: area.position.x,
+            y: area.position.y,
+            width: area.size.width,
+            height: area.size.height,
+        },
+        POPUP_MARGIN,
+    );
+
+    window
+        .set_position(PhysicalPosition::new(point.x, point.y))
+        .map_err(|error| format!("Could not position the tray window: {error}"))?;
+    window
+        .show()
+        .map_err(|error| format!("Could not show the tray window: {error}"))?;
+    window
+        .set_focus()
+        .map_err(|error| format!("Could not focus the tray window: {error}"))?;
+    set_poll_visibility(app);
+    Ok(())
+}
+
+fn click_opens(visible: bool, since_blur_hide: Option<Duration>) -> bool {
+    !visible && !matches!(since_blur_hide, Some(age) if age < BLUR_CLICK_WINDOW)
+}
+
+/// The tray window goes away when the user clicks elsewhere.
+pub(crate) fn hide_on_blur(window: &Window) {
+    if !window.is_visible().unwrap_or(false) {
+        return;
+    }
+    if let Ok(mut hidden_at) = BLUR_HIDDEN_AT.lock() {
+        *hidden_at = Some(Instant::now());
+    }
+    let _ = window.hide();
+    set_poll_visibility(window.app_handle());
+}
+
+fn toggle_tray_window(app: &AppHandle, position: PopupPoint) {
+    let Some(window) = app.get_webview_window(TRAY_LABEL) else {
+        return;
+    };
+    let visible = window.is_visible().unwrap_or(false);
+    let since_blur_hide = BLUR_HIDDEN_AT
+        .lock()
+        .ok()
+        .and_then(|hidden_at| hidden_at.map(|at| at.elapsed()));
+    if click_opens(visible, since_blur_hide) {
+        if let Err(error) = show_tray_window(app, position) {
+            eprintln!("parallax-desktop: {error}");
+        }
+    } else if visible {
+        let _ = window.hide();
+        set_poll_visibility(app);
+    }
+}
+
+/// A menu has nowhere to put an error, so the tray window opens and says what failed.
+fn report_failure(app: &AppHandle, title: &'static str, message: String) {
+    eprintln!("parallax-desktop: {title}: {message}");
+    let _ = app.emit(ACTION_ERROR_EVENT, ActionError { title, message });
+    let anchor = app
+        .cursor_position()
+        .map(|cursor| point_from_physical(cursor.x, cursor.y))
+        .unwrap_or(PopupPoint { x: 0, y: 0 });
+    if let Err(error) = show_tray_window(app, anchor) {
+        eprintln!("parallax-desktop: {error}");
+    }
+}
+
+fn run_daemon_action(
+    app: &AppHandle,
+    title: &'static str,
+    action: impl Future<Output = Result<DaemonStatus, String>> + Send + 'static,
+) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(message) = action.await {
+            report_failure(&app, title, message);
+        }
+    });
+}
+
+fn handle_menu(app: &AppHandle, event: MenuEvent) {
+    match menu_action(event.id().as_ref()) {
+        Some(MenuAction::Open) => {
+            if let Err(message) = show_main_window(app, None) {
+                report_failure(app, "Could not open Parallax", message);
+            }
+        }
+        Some(MenuAction::Pause(duration)) => run_daemon_action(
+            app,
+            "Could not pause tracking",
+            bridge::daemon_pause(duration.to_string()),
+        ),
+        Some(MenuAction::Resume) => {
+            run_daemon_action(app, "Could not resume tracking", bridge::daemon_resume())
+        }
+        Some(MenuAction::Tracking(on)) => run_daemon_action(
+            app,
+            if on {
+                "Could not turn tracking on"
+            } else {
+                "Could not turn tracking off"
+            },
+            bridge::daemon_set_tracking(on),
+        ),
+        Some(MenuAction::Quit) => app.exit(0),
+        None => {}
+    }
+}
+
+fn apply_menu_state(icon: &TrayIcon, items: &MenuItems, state: &MenuState) {
+    let _ = items.status.set_text(format!("Status: {}", state.label));
+    let _ = icon.set_tooltip(Some(format!("Parallax — {}", state.label)));
+    for item in &items.pause {
+        let _ = item.set_enabled(state.pause);
+    }
+    let _ = items.resume.set_enabled(state.resume);
+    let _ = items.turn_off.set_enabled(state.turn_off);
+    let _ = items.turn_on.set_enabled(state.turn_on);
+}
+
+pub(crate) fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let item = |id: &str, text: &str, enabled: bool| {
+        MenuItem::with_id(app, id, text, enabled, None::<&str>)
+    };
+    let items = MenuItems {
+        status: item("status", "Status: checking…", false)?,
+        pause: [
+            item("pause:half_hour", "Pause 30 min", false)?,
+            item("pause:hour", "Pause 1 hour", false)?,
+            item("pause:tomorrow", "Pause until tomorrow", false)?,
+        ],
+        resume: item("resume", "Resume", false)?,
+        turn_off: item("tracking:off", "Turn tracking off", false)?,
+        turn_on: item("tracking:on", "Turn tracking on", false)?,
+    };
+    let open = item("open", "Open Parallax", true)?;
+    let quit = item("quit", "Quit", true)?;
+    let separators = [
+        PredefinedMenuItem::separator(app)?,
+        PredefinedMenuItem::separator(app)?,
+        PredefinedMenuItem::separator(app)?,
+    ];
+    let menu = Menu::with_items(
+        app,
+        &[
+            &items.status,
+            &separators[0],
+            &open,
+            &items.pause[0],
+            &items.pause[1],
+            &items.pause[2],
+            &items.resume,
+            &separators[1],
+            &items.turn_off,
+            &items.turn_on,
+            &separators[2],
+            &quit,
+        ],
+    )?;
+    let icon_image = tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png"))?;
+    let app_for_click = app.clone();
+    let icon = TrayIconBuilder::with_id("parallax")
+        .icon(icon_image)
+        .tooltip("Parallax — checking status")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(handle_menu)
+        .on_tray_icon_event(move |_icon, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                position,
+                ..
+            } = event
+            {
+                toggle_tray_window(&app_for_click, point_from_physical(position.x, position.y));
+            }
+        })
+        .build(app)?;
+
+    app.listen("daemon://status", move |event| {
+        if let Ok(status) = serde_json::from_str::<DaemonStatus>(event.payload()) {
+            apply_menu_state(&icon, &items, &menu_state(&status, Local::now()));
+        }
+    });
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::TimeZone;
+
+    use super::*;
+
+    fn tracking() -> DaemonStatus {
+        DaemonStatus {
+            reachable: true,
+            installed: true,
+            username: Some("sample".to_string()),
+            ..DaemonStatus::default()
+        }
+    }
+
+    fn noon() -> DateTime<Local> {
+        Local.with_ymd_and_hms(2026, 6, 1, 12, 0, 0).unwrap()
+    }
+
+    fn label(change: impl FnOnce(&mut DaemonStatus)) -> String {
+        let mut status = tracking();
+        change(&mut status);
+        status_label(&status, noon())
+    }
+
+    #[test]
+    fn the_status_line_names_every_tracker_state() {
+        assert_eq!(label(|_| {}), "Tracking");
+        assert_eq!(label(|s| s.local_only = true), "Tracking locally");
+        assert_eq!(label(|s| s.tracking_off = true), "Tracking off");
+        assert_eq!(label(|s| s.username = None), "Not signed in");
+        assert_eq!(label(|s| s.token_rejected = true), "Sign-in rejected");
+        assert_eq!(label(|s| s.update_required = true), "Update required");
+        assert_eq!(label(|s| s.tracking_error = true), "Tracking problem");
+        assert_eq!(
+            label(|s| s.upload_error = Some("timeout".to_string())),
+            "Tracking, upload failing"
+        );
+        assert_eq!(label(|s| s.reachable = false), "Tracker not running");
+        assert_eq!(
+            label(|s| {
+                s.reachable = false;
+                s.installed = false;
+            }),
+            "Tracker not installed"
+        );
+        assert_eq!(
+            label(|s| {
+                s.reachable = false;
+                s.problem = Some("refused".to_string());
+            }),
+            "Cannot read the tracker"
+        );
+    }
+
+    /// The tracker sends fractional seconds; an integer-only reading never showed a pause.
+    #[test]
+    fn a_pause_is_read_from_the_payload_the_poller_sends() {
+        let mut status = tracking();
+        status.paused_until = Some(noon().timestamp() as f64 + 1800.5);
+        let payload = serde_json::to_string(&status).unwrap();
+
+        let state = menu_state(&serde_json::from_str(&payload).unwrap(), noon());
+
+        assert_eq!(state.label, "Paused until 12:30");
+        assert!(state.resume);
+        assert!(!state.pause);
+    }
+
+    #[test]
+    fn a_pause_that_ends_on_another_day_says_so() {
+        let midnight = Local.with_ymd_and_hms(2026, 6, 2, 0, 0, 0).unwrap();
+        assert_eq!(
+            paused_label(midnight.timestamp() as f64, noon()),
+            "Paused until tomorrow 00:00"
+        );
+    }
+
+    #[test]
+    fn commands_are_only_offered_when_the_tracker_can_take_them() {
+        let on = menu_state(&tracking(), noon());
+        assert!(on.pause && on.turn_off);
+        assert!(!on.resume && !on.turn_on);
+
+        let mut off = tracking();
+        off.tracking_off = true;
+        let off = menu_state(&off, noon());
+        assert!(off.turn_on);
+        assert!(!off.pause && !off.resume && !off.turn_off);
+
+        let down = menu_state(&DaemonStatus::unavailable(true), noon());
+        assert!(!down.pause && !down.resume && !down.turn_off && !down.turn_on);
+    }
+
+    #[test]
+    fn menu_ids_map_to_commands() {
+        assert_eq!(menu_action("pause:hour"), Some(MenuAction::Pause("hour")));
+        assert_eq!(
+            menu_action("tracking:off"),
+            Some(MenuAction::Tracking(false))
+        );
+        assert_eq!(menu_action("quit"), Some(MenuAction::Quit));
+        assert_eq!(menu_action("status"), None);
+    }
+
+    #[test]
+    fn the_click_that_blurred_the_window_does_not_reopen_it() {
+        assert!(click_opens(false, None));
+        assert!(click_opens(false, Some(Duration::from_secs(1))));
+        assert!(!click_opens(false, Some(Duration::from_millis(50))));
+        assert!(!click_opens(true, None));
+    }
+
+    #[test]
+    fn popup_is_clamped_inside_the_selected_monitor_work_area() {
+        assert_eq!(
+            popup_position(
+                PopupPoint { x: 985, y: 975 },
+                PopupSize {
+                    width: 360,
+                    height: 460,
+                },
+                PopupWorkArea {
+                    x: 0,
+                    y: 0,
+                    width: 1000,
+                    height: 1000,
+                },
+                POPUP_MARGIN,
+            ),
+            PopupPoint { x: 640, y: 507 }
+        );
+    }
+
+    #[test]
+    fn popup_position_supports_monitors_left_of_the_primary_display() {
+        assert_eq!(
+            popup_position(
+                PopupPoint { x: -1500, y: 800 },
+                PopupSize {
+                    width: 360,
+                    height: 460,
+                },
+                PopupWorkArea {
+                    x: -1920,
+                    y: 0,
+                    width: 1920,
+                    height: 1080,
+                },
+                POPUP_MARGIN,
+            ),
+            PopupPoint { x: -1680, y: 332 }
+        );
+    }
+}
