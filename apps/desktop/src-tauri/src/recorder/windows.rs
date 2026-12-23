@@ -37,7 +37,8 @@ use windows::Win32::UI::HiDpi::{
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetWindow, GetWindowDisplayAffinity, GetWindowLongPtrW, GetWindowRect,
     GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible,
-    EDD_GET_DEVICE_INTERFACE_NAME, GWL_EXSTYLE, GW_OWNER, PW_RENDERFULLCONTENT, WS_EX_TOOLWINDOW,
+    SetWindowLongPtrW, EDD_GET_DEVICE_INTERFACE_NAME, GWL_EXSTYLE, GW_OWNER, PW_RENDERFULLCONTENT,
+    WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 
 use super::session::{Clock, Grab, Miss, SurfaceKind};
@@ -77,11 +78,27 @@ fn use_real_pixels() {
     unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
 }
 
+/// An ordinary window is on one virtual desktop only, so switching to another would hide the indicator while the
+/// recording goes on. A tool window is on all of them. Call after showing it, because showing sets the styles again.
+pub fn show_on_every_desktop(window: &tauri::WebviewWindow) {
+    let Ok(handle) = window.hwnd() else {
+        return;
+    };
+    let window = HWND(handle.0);
+    // SAFETY: changes the style of our own window.
+    unsafe {
+        let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+        let style = style & !(WS_EX_APPWINDOW.0 as isize) | WS_EX_TOOLWINDOW.0 as isize;
+        SetWindowLongPtrW(window, GWL_EXSTYLE, style);
+    }
+}
+
 /// Every screen and every window a person could pick. Names and sizes only: no picture is taken.
 pub fn sources() -> Vec<(Source, Target)> {
     use_real_pixels();
     let mut screens = monitors();
     screens.sort_by_key(|m| (!m.primary, m.area.left, m.area.top));
+    let main = screens.first().map(|m| m.area).unwrap_or_default();
     let mut found: Vec<(Source, Target)> = screens
         .into_iter()
         .enumerate()
@@ -89,7 +106,10 @@ pub fn sources() -> Vec<(Source, Target)> {
             let source = Source {
                 id: format!("screen:{}", m.device),
                 kind: SurfaceKind::Screen,
-                name: format!("Screen {}", i + 1),
+                name: match beside(&m.area, &main) {
+                    Some(place) => format!("Screen {} ({place} the main screen)", i + 1),
+                    None => format!("Screen {}", i + 1),
+                },
                 app: None,
                 width: (m.area.right - m.area.left).unsigned_abs(),
                 height: (m.area.bottom - m.area.top).unsigned_abs(),
@@ -101,6 +121,21 @@ pub fn sources() -> Vec<(Source, Target)> {
         .collect();
     found.extend(windows().into_iter().filter_map(describe_window));
     found
+}
+
+/// Where a screen is, because Windows' own screen numbers are different and two screens often have the same size.
+fn beside(area: &RECT, main: &RECT) -> Option<&'static str> {
+    if area.right <= main.left {
+        Some("left of")
+    } else if area.left >= main.right {
+        Some("right of")
+    } else if area.bottom <= main.top {
+        Some("above")
+    } else if area.top >= main.bottom {
+        Some("below")
+    } else {
+        None
+    }
 }
 
 struct Monitor {
@@ -340,12 +375,15 @@ pub fn grab(target: &Target) -> Grab {
     shot.and_then(encode).unwrap_or_else(Grab::Miss)
 }
 
+/// Where the screen is right now. Nothing if it is gone, or if two screens go by the same name.
+fn screen_area(device: &str) -> Option<RECT> {
+    let mut found = monitors().into_iter().filter(|m| m.device == device);
+    let area = found.next()?.area;
+    found.next().is_none().then_some(area)
+}
+
 fn grab_screen(device: &str) -> Result<RgbImage, Miss> {
-    let monitor = monitors()
-        .into_iter()
-        .find(|m| m.device == device)
-        .ok_or(Miss::ScreenMissing)?;
-    let area = monitor.area;
+    let area = screen_area(device).ok_or(Miss::ScreenMissing)?;
     let canvas = Canvas::new(area.right - area.left, area.bottom - area.top).ok_or(Miss::Failed)?;
     // SAFETY: the screen's device context is released after the copy.
     unsafe {
@@ -363,6 +401,10 @@ fn grab_screen(device: &str) -> Result<RgbImage, Miss> {
         );
         ReleaseDC(None, screen);
         copied.map_err(|_| Miss::Failed)?;
+    }
+    // Screens that moved in between would leave another screen in the picture.
+    if screen_area(device) != Some(area) {
+        return Err(Miss::Failed);
     }
     let whole = RECT {
         left: 0,
@@ -543,6 +585,84 @@ mod tests {
         };
         assert_eq!(size(3840, 2160), (1920, 1080));
         assert_eq!(size(300, 200), (300, 200));
+    }
+
+    #[test]
+    fn screens_are_told_apart_by_where_they_are() {
+        let screen = |left, top| RECT {
+            left,
+            top,
+            right: left + 1920,
+            bottom: top + 1080,
+        };
+        let main = screen(0, 0);
+        assert_eq!(beside(&main, &main), None);
+        assert_eq!(beside(&screen(-1920, 200), &main), Some("left of"));
+        assert_eq!(beside(&screen(1920, 0), &main), Some("right of"));
+        assert_eq!(beside(&screen(100, -1080), &main), Some("above"));
+        assert_eq!(beside(&screen(0, 1080), &main), Some("below"));
+    }
+
+    /// Captures only a window it opens itself. `cargo test -- --ignored a_covered_window`
+    #[test]
+    #[ignore = "opens two small windows on the desktop for a moment"]
+    fn a_covered_window_is_captured_without_what_covers_it() {
+        use windows::core::w;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, DispatchMessageW, PeekMessageW, MSG, PM_REMOVE,
+            WINDOW_STYLE, WS_EX_NOACTIVATE, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+        };
+        const SS_BLACKRECT: WINDOW_STYLE = WINDOW_STYLE(4);
+        let open = |style| unsafe {
+            CreateWindowExW(
+                WS_EX_NOACTIVATE | WS_EX_TOPMOST,
+                w!("STATIC"),
+                w!("Parallax recorder test"),
+                WS_POPUP | WS_VISIBLE | style,
+                40,
+                40,
+                300,
+                120,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap()
+        };
+        let below = open(WINDOW_STYLE(0));
+        let above = open(SS_BLACKRECT);
+        for _ in 0..30 {
+            let mut message = MSG::default();
+            unsafe {
+                while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+                    DispatchMessageW(&message);
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let target = |process| Target::Window {
+            handle: below.0 as isize,
+            process,
+        };
+        let taken = grab(&target(std::process::id()));
+        let other_process = grab(&target(std::process::id() + 1));
+        unsafe {
+            let _ = DestroyWindow(above);
+            let _ = DestroyWindow(below);
+        }
+        let closed = grab(&target(std::process::id()));
+
+        let Grab::Frame { jpeg, .. } = taken else {
+            panic!("no picture");
+        };
+        let picture = image::load_from_memory(&jpeg).unwrap().to_luma8();
+        assert_eq!(picture.dimensions(), (300, 120));
+        let dark = picture.pixels().filter(|p| p.0[0] < 128).count();
+        assert!(dark > 0, "the text is there");
+        assert!(dark < 300 * 120 / 4, "the black window above it is not");
+        assert!(matches!(other_process, Grab::Gone));
+        assert!(matches!(closed, Grab::Gone));
     }
 
     #[test]

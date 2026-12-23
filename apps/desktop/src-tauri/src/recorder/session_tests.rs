@@ -186,7 +186,9 @@ fn a_picture_taken_before_a_pause_or_stop_is_thrown_away() {
         let picture = frame();
         // Also when it is on the disk by then.
         let saved = tick.save(&picture);
+        assert!(b.rec.wants(&tick));
         change(&mut b);
+        assert!(!b.rec.wants(&tick));
         b.rec.end_tick(tick, picture, saved);
         b.stop();
 
@@ -194,6 +196,21 @@ fn a_picture_taken_before_a_pause_or_stop_is_thrown_away() {
         let files = fs::read_dir(b.root.join(&id)).unwrap().count();
         assert_eq!(files, 1, "only the log is left");
     }
+}
+
+#[test]
+fn a_picture_that_took_too_long_is_not_kept() {
+    let (mut b, id) = Bench::started();
+    let tick = b.rec.begin_tick(b.now).unwrap();
+    b.wait(10);
+    assert!(matches!(tick.in_time(frame(), b.now), Grab::Frame { .. }));
+    b.wait(1);
+    let late = tick.in_time(frame(), b.now);
+    let saved = tick.save(&late);
+    b.rec.end_tick(tick, late, saved);
+    assert_eq!(b.active().missing, Some(Miss::Stalled));
+    b.stop();
+    assert_eq!(b.recording(&id).frames, 0);
 }
 
 #[test]

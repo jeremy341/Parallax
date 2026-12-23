@@ -236,6 +236,15 @@ pub struct Tick {
 }
 
 impl Tick {
+    /// A window that hangs can hold a picture up for minutes. Such a picture does not show the moment it was asked for.
+    pub fn in_time(&self, grab: Grab, now: Clock) -> Grab {
+        let took = now.total_ms.saturating_sub(self.now.total_ms);
+        match grab {
+            Grab::Frame { .. } if took > INTERVAL_MS => Grab::Miss(Miss::Stalled),
+            grab => grab,
+        }
+    }
+
     pub fn save(&self, grab: &Grab) -> io::Result<()> {
         match grab {
             Grab::Frame { jpeg, .. } if jpeg.len() as u64 <= self.room => {
@@ -517,10 +526,15 @@ impl Recorder {
         })
     }
 
+    /// Whether a picture is still wanted: nothing was paused, resumed or stopped since `begin_tick`.
+    pub fn wants(&self, tick: &Tick) -> bool {
+        tick.epoch == self.epoch
+    }
+
     /// Keeps a picture, unless the recording was paused, resumed or stopped after `begin_tick`. `saved` is what
     /// `Tick::save` returned.
     pub fn end_tick(&mut self, tick: Tick, grab: Grab, saved: io::Result<()>) {
-        if tick.epoch == self.epoch {
+        if self.wants(&tick) {
             match grab {
                 Grab::Miss(reason) => self.miss(reason, tick.now),
                 Grab::Gone => self.stop(End::WindowClosed, tick.now),

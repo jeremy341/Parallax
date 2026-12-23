@@ -6,7 +6,7 @@ const LIMIT = 2_000_000_000;
 
 const SOURCES: RecordingSource[] = [
   { id: 'screen:1', kind: 'screen', name: 'Screen 1', app: null, width: 2560, height: 1440, primary: true, minimized: false },
-  { id: 'screen:2', kind: 'screen', name: 'Screen 2', app: null, width: 1920, height: 1080, primary: false, minimized: false },
+  { id: 'screen:2', kind: 'screen', name: 'Screen 2 (right of the main screen)', app: null, width: 1920, height: 1080, primary: false, minimized: false },
   { id: 'window:1', kind: 'window', name: 'sample-project - Editor', app: 'Editor', width: 1600, height: 900, primary: false, minimized: false },
   { id: 'window:2', kind: 'window', name: 'Sample notes', app: 'Notes', width: 900, height: 700, primary: false, minimized: true }
 ];

@@ -61,7 +61,7 @@
         {fileSize(status.used_bytes)} of {fileSize(status.limit_bytes)} used
         <InfoButton label="About the space for recordings">
           <p>All recordings together may use {fileSize(status.limit_bytes)}. When that is full, recording stops. Nothing is deleted to make room, and nothing expires.</p>
-          <p>They are ordinary picture files in this folder. They are not encrypted, so anyone who can use your Windows account can open them.</p>
+          <p>They are ordinary picture files in this folder, with a log that names the screen or window, including its title when you pressed Start. They are not encrypted, so anyone who can use your Windows account can open them.</p>
           <p class="mono path">{status.folder}</p>
         </InfoButton>
       </span>

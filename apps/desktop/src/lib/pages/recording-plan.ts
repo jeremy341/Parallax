@@ -21,7 +21,7 @@ export const PLAN_STEPS: PlanStep[] = [
     code: 'W1',
     title: 'Policy, consent and receipt',
     what: 'You agree to recording for one purpose, and you get a receipt of exactly what you agreed to.',
-    today: 'No consent flow or recording contract exists. Interval and permission helpers are tested library code that nothing calls.'
+    today: 'No consent flow exists. A draft contract for submissions and helpers for intervals and permissions are tested library code that nothing calls.'
   },
   {
     code: 'W2',

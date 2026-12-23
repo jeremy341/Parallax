@@ -21,12 +21,13 @@ Dev: `npm run dev` (Vite on fixed port 1420) or `npm run tauri dev`. Build: `npm
 |---|---|---|---|
 | `tray` | `/tray` | small status window next to the tray icon, no decorations, always on top, hidden on blur | 360×460, fixed |
 | `main` | `/` | full window, created on demand (`create: false`), custom titlebar (no OS decorations), centered | 1280×820, min 760×520 |
-| `indicator` | `/indicator` | says that a recording is open, with Pause and Stop. Always on top, takes no focus, left out of captures (`contentProtected`), created when a recording starts | 380×56, fixed |
+| `indicator` | `/indicator` | says that a recording is open, with Pause and Stop. Always on top, on every virtual desktop, takes no focus, left out of captures (`contentProtected`), created when a recording starts | 380×56, fixed |
 
 - Closing `main` (X) **hides to tray**; the app keeps running; the daemon keeps running on its own regardless.
 - Tray icon click: toggle `tray` window. Tray menu: a status line, Open Parallax, Pause tracking (30 min / 1 h / until
   tomorrow), Resume tracking, Turn tracking off / on, a recording line with Pause, Resume and Stop, Quit. There is no
-  Start in the tray. The icon has a red dot while recording, an amber one while paused or after it ended by itself. A command that fails opens the tray window with the reason.
+  Start in the tray. The icon has a red dot while recording, an amber one while paused or after it ended by itself. A
+  command that fails opens the tray window with the reason.
 - Single instance. A second launch focuses `main`.
 - Titlebar is drawn by the frontend (`data-tauri-drag-region`); backend grants the window permissions and exposes
   `window_minimize`, `window_toggle_maximize`, `window_close_to_tray` commands.
@@ -116,9 +117,12 @@ Rust: `src-tauri/src/recorder/` (`session.rs` rules and files, `windows.rs` capt
 
 - One picture every 10 s of the picked screen or window, as JPEG, longest side at most 1920 px. Playback shows 6 a
   second, so a minute takes a second. No sound, no camera, no network, no video encoder. The mouse pointer is not drawn.
-- The indicator is on the screen before the first picture is taken. Pause and stop take effect at once: a picture that
-  was being taken at that moment is thrown away.
-- Files: `%LOCALAPPDATA%\app.parallax.desktop\recordings\<date-time>\` with the pictures and an append-only `log.jsonl`.
+- The indicator has loaded and is on the screen before the first picture is taken; if it cannot be shown, nothing is
+  recorded. Pause and stop take effect at once: a picture that was being taken at that moment is thrown away.
+- A screen is known by its device, not its number. A picture is dropped when screens are rearranged while it is taken.
+  A window is drawn by itself: other windows on top of it are not in the picture, and it is captured while covered.
+- Files: `%LOCALAPPDATA%\app.parallax.desktop\recordings\<date-time>\` with the pictures and an append-only `log.jsonl`,
+  which also holds the title and app name of the recorded window as they were at the start.
   **Not encrypted**, and nothing expires. The app says both.
 - All recordings together may use 2 GB. When that is full the recording ends; nothing is deleted to make room.
 - Captured time comes from the log alone. Two pictures cover the time between them only when they are close enough

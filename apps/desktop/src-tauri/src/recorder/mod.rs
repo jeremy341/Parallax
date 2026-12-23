@@ -9,11 +9,12 @@ mod platform;
 mod session;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::{Condvar, Mutex, MutexGuard};
+use std::sync::{mpsc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
+use tauri::webview::PageLoadEvent;
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewWindow, WebviewWindowBuilder,
 };
@@ -27,6 +28,7 @@ use session::{
 pub(crate) const INDICATOR_LABEL: &str = "indicator";
 pub(crate) const STATUS_EVENT: &str = "recording://status";
 const INDICATOR_MARGIN: i32 = 16;
+const INDICATOR_WAIT: Duration = Duration::from_secs(10);
 
 #[cfg(not(windows))]
 mod platform {
@@ -50,6 +52,8 @@ mod platform {
     pub fn grab(target: &Target) -> Grab {
         match *target {}
     }
+
+    pub fn show_on_every_desktop(_: &tauri::WebviewWindow) {}
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -213,7 +217,10 @@ fn run(app: &AppHandle, id: &str, target: &Target) {
             // The lock is free meanwhile, so a pause never waits for a picture or for the disk.
             let picture = catch_unwind(AssertUnwindSafe(|| platform::grab(target)))
                 .unwrap_or(Grab::Miss(Miss::Failed));
-            let saved = tick.save(&picture);
+            let picture = tick.in_time(picture, platform::clock());
+            // After a pause or stop the picture does not even reach the disk.
+            let wanted = shared.lock().0.wants(&tick);
+            let saved = if wanted { tick.save(&picture) } else { Ok(()) };
             shared.lock().0.end_tick(tick, picture, saved);
         }
         publish(app);
@@ -229,9 +236,23 @@ fn indicator(app: &AppHandle) -> Result<WebviewWindow, String> {
         .iter()
         .find(|window| window.label == INDICATOR_LABEL)
         .ok_or_else(|| "The recording indicator is missing from the configuration".to_string())?;
-    WebviewWindowBuilder::from_config(app, config)
+    let (loaded, wait) = mpsc::channel();
+    let window = WebviewWindowBuilder::from_config(app, config)
+        .map(|builder| {
+            builder.on_page_load(move |_, page| {
+                if page.event() == PageLoadEvent::Finished {
+                    let _ = loaded.send(());
+                }
+            })
+        })
         .and_then(WebviewWindowBuilder::build)
-        .map_err(|error| format!("Could not create the recording indicator: {error}"))
+        .map_err(|error| format!("Could not create the recording indicator: {error}"))?;
+    // An empty window would not say that something is being recorded.
+    if wait.recv_timeout(INDICATOR_WAIT).is_err() {
+        let _ = window.destroy();
+        return Err("The recording indicator did not load, so nothing was recorded.".to_string());
+    }
+    Ok(window)
 }
 
 fn show_indicator(window: &WebviewWindow) -> tauri::Result<()> {
@@ -242,7 +263,9 @@ fn show_indicator(window: &WebviewWindow) -> tauri::Result<()> {
             area.position.y + (area.size.height as i32 - size.height as i32 - INDICATOR_MARGIN),
         ))?;
     }
-    window.show()
+    window.show()?;
+    platform::show_on_every_desktop(window);
+    Ok(())
 }
 
 #[tauri::command(async)]
@@ -295,7 +318,8 @@ pub fn recording_start(app: AppHandle, source: String) -> Result<Status, String>
         });
         return Err(error);
     }
-    Ok(app.state::<Shared>().status())
+    // Also hides the indicator again if the recording was stopped while it was being shown.
+    Ok(publish(&app))
 }
 
 #[tauri::command(async)]

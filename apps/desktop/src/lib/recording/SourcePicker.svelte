@@ -42,7 +42,7 @@
 <Dialog
   bind:open
   title="What do you want to record?"
-  description="Everything visible there is kept, including messages, names and passwords on show. Nothing is captured until you press Start."
+  description="Everything visible there is kept, including messages, names and passwords on show. A window is captured even while others cover it. Nothing is captured until you press Start."
 >
   {#if error}
     <ErrorState compact message={error} onretry={load} />
