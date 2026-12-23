@@ -19,6 +19,7 @@ pub mod pkce;
 pub mod project;
 pub mod shape;
 pub mod struggle;
+pub mod submission;
 pub mod sources;
 pub mod tracking;
 pub mod tokens;
