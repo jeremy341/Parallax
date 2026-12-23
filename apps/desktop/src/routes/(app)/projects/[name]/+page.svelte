@@ -5,13 +5,13 @@
 	import { Loader } from '$lib/data/load.svelte';
 	import { dashboard } from '$lib/data/dashboard.svelte';
 	import { viewQuery } from '$lib/data/view.svelte';
-	import { fromIso } from '$lib/data/analytics';
 	import { duration, kindInfo, unixDate, unreported } from '$lib/data/format';
 	import { manageSource, type ProjectSettings } from '$lib/data/extra';
 	import { RankedBars } from '$lib/charts';
 	import Mirror from '$lib/charts/Mirror.svelte';
 	import { ErrorState, PageHeader, Skeleton } from '$lib/ui';
 	import PageState from '$lib/charts/page/PageState.svelte';
+	import { dayColumns, tallest } from '$lib/pages/columns';
 	import Figures from '$lib/pages/projects/Figures.svelte';
 	import Section from '$lib/pages/projects/Section.svelte';
 	import ProjectSettingsPanel from '$lib/pages/projects/ProjectSettingsPanel.svelte';
@@ -61,28 +61,18 @@
 
 	<PageState state={loader.state} onretry={() => void loader.run()} what="this project">
 		{#snippet children(p)}
-			{@const days = p.days.map((d, i) => ({
-				id: d.date,
-				tick: i % 7 === 0 ? d.date.slice(5) : '',
-				name: fromIso(d.date).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }),
-				up: d.counted_s,
-				down: d.agent_s
-			}))}
-			<section class="hero" aria-label="Counted time, all time">
-				<p class="big">{@render big(duration(p.total_counted_s))}</p>
-				<p class="sub">Counted, all time. First seen {unixDate(p.first_seen)}.</p>
-			</section>
-
+			{@const days = dayColumns(p.days)}
 			<Figures
 				items={[
-					{ label: 'Counted, last 7 days', value: duration(p.week_counted_s), counted: true },
+					{ label: 'Counted time, all time', value: duration(p.total_counted_s), counted: true, lead: true, note: `First seen ${unixDate(p.first_seen)}, last seen ${unixDate(p.last_seen)}. Agent runtime for all time is not reported.` },
+					{ label: 'Counted, last 7 days', value: duration(p.week_counted_s) },
 					{ label: 'Agent runtime, last 7 days', value: duration(p.week_agent_s), note: 'Not added to counted time' },
-					{ label: 'Commits seen', value: String(p.commit_count), note: `Last seen ${unixDate(p.last_seen)}` }
+					{ label: 'Commits seen', value: String(p.commit_count), note: 'Context only. They add no time.' }
 				]}
 			/>
 
 			<Section title="Last 30 days" note="Your counted time above the line, agent runtime below, on one scale. The two are never added.">
-				<Mirror columns={days} max={Math.max(1, ...days.map((d) => Math.max(d.up, d.down)))} label="Counted time and agent runtime per day" unit="day" height={180} />
+				<Mirror columns={days} max={tallest(days)} label="Counted time and agent runtime per day" unit="day" height={180} />
 			</Section>
 
 			<Section title="Project settings" note="Until this app is connected to your account, changes here only change sample data.">
@@ -150,10 +140,6 @@
 	</PageState>
 </div>
 
-{#snippet big(text: string)}
-	{#each text.match(/(\d+|[a-z]+)/gi) ?? [text] as part, i (i)}{#if /^\d+$/.test(part)}{part}{:else}<span class="u">{part}</span>{/if}{/each}
-{/snippet}
-
 <style>
 	.page {
 		display: grid;
@@ -176,31 +162,6 @@
 		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
-	.hero {
-		display: grid;
-		gap: 4px;
-	}
-	.big {
-		margin: 0;
-		font-size: 64px;
-		font-weight: 600;
-		line-height: 1;
-		letter-spacing: -0.03em;
-		font-variant-numeric: tabular-nums;
-		color: var(--accent);
-	}
-	.big :global(.u) {
-		margin: 0 8px 0 2px;
-		font-size: 0.4em;
-		font-weight: 500;
-		color: var(--muted);
-		letter-spacing: 0;
-	}
-	.sub {
-		margin: var(--s-2) 0 0;
-		font-size: 12px;
-		color: var(--muted);
-	}
 	.muted {
 		margin: 0;
 		font-size: 13px;
@@ -208,13 +169,8 @@
 	}
 	.grid2 {
 		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
 		gap: var(--s-4);
-	}
-	@media (max-width: 900px) {
-		.grid2 {
-			grid-template-columns: minmax(0, 1fr);
-		}
 	}
 	.scroll {
 		overflow-x: auto;

@@ -8,11 +8,12 @@
 	import { manageSource, type ProjectSettings } from '$lib/data/extra';
 	import { Loader } from '$lib/data/load.svelte';
 	import type { Dashboard, Entry } from '$lib/data/types';
-	import { EmptyState, ErrorState, PageHeader, Select, Skeleton } from '$lib/ui';
+	import { ErrorState, PageHeader, Select, Skeleton } from '$lib/ui';
 	import ShareBar from '$lib/charts/ShareBar.svelte';
 	import PageState from '$lib/charts/page/PageState.svelte';
 	import Filters from '$lib/pages/projects/Filters.svelte';
 	import Figures from '$lib/pages/projects/Figures.svelte';
+	import NoResults from '$lib/pages/projects/NoResults.svelte';
 	import Section from '$lib/pages/projects/Section.svelte';
 	import ProjectTable from '$lib/pages/projects/ProjectTable.svelte';
 	import { matchesName, SORT_OPTIONS, sortRows, withArchived, type ProjectRow, type ProjectSort } from '$lib/pages/projects/rows';
@@ -29,12 +30,17 @@
 
 	function mainLanguage(list: Entry[]): string {
 		const seconds = new Map<string, number>();
-		for (const e of list) if (e.language) seconds.set(e.language, (seconds.get(e.language) ?? 0) + e.counted_s);
+		for (const e of list) if (e.language && e.counted_s > 0) seconds.set(e.language, (seconds.get(e.language) ?? 0) + e.counted_s);
 		return [...seconds.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
 	}
 
 	function rowsOf(data: Dashboard, entries: Entry[] | undefined): ProjectRow[] {
-		if (!entries) return data.projects.map((p) => ({ name: p.name, counted_s: p.seconds, agent_s: p.agent_s, language: '', archived: false }));
+		if (!entries) {
+			// Without history only the project filter can be applied, to the server's own 30-day totals.
+			const chosen = view.filters.project;
+			const projects = chosen?.length ? data.projects.filter((p) => chosen.includes(p.name)) : data.projects;
+			return projects.map((p) => ({ name: p.name, counted_s: p.seconds, agent_s: p.agent_s, language: '', archived: false }));
+		}
 		const by = new Map<string, Entry[]>();
 		for (const e of entries) by.set(e.project, [...(by.get(e.project) ?? []), e]);
 		return totalsBy(entries, 'project').map((t) => ({
@@ -76,17 +82,19 @@
 				order.length ? order : rows.map((r) => r.name)
 			)}
 			{@const rangeText = s.entries ? view.rangeLabel : 'Last 30 days'}
-			<Filters {data} path={PATH} noRange={!s.entries} />
+			<Filters {data} path={PATH} noRange={!s.entries} filters={s.entries ? undefined : ['project']} />
 			{#if !s.entries}<p class="note">Last 30 days. This server sends project totals for the last 30 days only.</p>{/if}
 
-			{#if rows.length === 0 || (sum.counted_s === 0 && sum.agent_s === 0)}
-				<EmptyState title="Nothing in this range" description="No time matches this range and these filters." />
+			{#if data.all_time_counted_s === 0 && data.projects.length === 0}
+				<NoResults path={PATH} filtered={false} title="No projects yet" description="A project appears once a tracked computer records time in it and uploads it." />
+			{:else if rows.length === 0 || (sum.counted_s === 0 && sum.agent_s === 0)}
+				<NoResults path={PATH} title="Nothing in this range" description="No time matches this range and these filters." />
 			{:else}
 				<Figures
 					items={[
-						{ label: 'Projects with time', value: String(rows.filter((r) => r.name !== '' && (r.counted_s > 0 || (r.agent_s ?? 0) > 0)).length), note: rangeText },
-						{ label: 'Counted time', value: duration(sum.counted_s), counted: true, note: 'For the projects shown' },
-						{ label: 'Agent runtime', value: duration(sum.agent_s), missing: !agentReported, note: 'Shown separately from counted time' }
+						{ label: 'Counted time', value: duration(sum.counted_s), counted: true, lead: true, note: `${rangeText}, for the projects shown` },
+						{ label: 'Agent runtime', value: duration(sum.agent_s), missing: !agentReported, note: 'Shown separately from counted time' },
+						{ label: 'Projects with time', value: String(rows.filter((r) => r.name !== '' && (r.counted_s > 0 || (r.agent_s ?? 0) > 0)).length), note: rangeText }
 					]}
 				/>
 
