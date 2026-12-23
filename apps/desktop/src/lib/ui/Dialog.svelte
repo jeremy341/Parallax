@@ -50,7 +50,7 @@
 <style>
   dialog {
     padding: 0;
-    border: 0;
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-card);
     background: var(--bg);
     color: var(--ink);
@@ -97,7 +97,7 @@
   }
   @media (forced-colors: active) {
     dialog {
-      border: 1px solid CanvasText;
+      border-color: CanvasText;
     }
   }
 </style>

@@ -61,6 +61,8 @@
 		weeks.flatMap((s, w) => {
 			const d = fromIso(shiftIso(s, 3));
 			const prev = w > 0 ? fromIso(shiftIso(weeks[w - 1], 3)) : undefined;
+			// A first month with only a week or two on screen gets no label: it would run into the next one.
+			if (!prev && fromIso(shiftIso(s, 17)).getMonth() !== d.getMonth()) return [];
 			return !prev || prev.getMonth() !== d.getMonth() ? [{ w, name: d.toLocaleDateString('en-US', { month: 'short' }) }] : [];
 		})
 	);

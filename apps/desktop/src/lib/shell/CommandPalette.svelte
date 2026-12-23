@@ -321,6 +321,7 @@
     flex-direction: column;
     background: var(--bg);
     color: var(--ink);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-card);
     box-shadow: var(--shadow-pop);
     overflow: hidden;
@@ -350,9 +351,12 @@
     font: inherit;
     font-size: 16px;
   }
+  /* The input always has focus while the palette is open, so the rule under it says so instead of a ring. */
   input:focus-visible {
-    outline-offset: 4px;
-    border-radius: 6px;
+    outline: none;
+  }
+  .field:focus-within {
+    border-bottom: 2px solid var(--accent);
   }
   input::placeholder {
     color: var(--muted);
@@ -428,7 +432,10 @@
   }
   @media (forced-colors: active) {
     .palette {
-      border: 1px solid CanvasText;
+      border-color: CanvasText;
+    }
+    .field:focus-within {
+      border-bottom-color: Highlight;
     }
     .list li[aria-selected='true'] {
       outline: 2px solid Highlight;

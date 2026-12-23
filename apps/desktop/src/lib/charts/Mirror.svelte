@@ -32,8 +32,8 @@
 
 	let selected = $state<number | null>(null);
 	let pointer = $state(false);
-	/** Axis label for a full half: "1h", "6h 45m". */
-	const full = (s: number) => duration(s).replace(/ 0+m$/, '');
+	/** Axis label for a full half: "1h", "6h 45m". Nothing when there is nothing to measure. */
+	const full = (s: number) => (s < 60 ? '' : duration(s).replace(/ 0+m$/, ''));
 	const scale = $derived(Math.max(1, max));
 	const pct = (s: number) => (s <= 0 ? 0 : Math.max(2, Math.min(100, (s / scale) * 100)));
 	const anyAgent = $derived(columns.some((c) => c.down !== undefined));
