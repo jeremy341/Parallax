@@ -56,7 +56,9 @@
     color: var(--field-ink);
     border-radius: var(--r-control);
     box-shadow: var(--shadow-pop);
-    animation: in var(--m-in) var(--ease);
+    --pop-y: 6px;
+    animation: pop-in var(--m-pop) var(--ease);
+    transform-origin: bottom right;
   }
   .ok {
     --c: #5bd08a;
@@ -114,10 +116,15 @@
   .act:focus-visible {
     outline-color: var(--field-ink);
   }
-  @keyframes in {
-    from {
-      opacity: 0;
-      transform: translateY(6px);
+  @media (prefers-reduced-motion: no-preference) {
+    .act,
+    .x {
+      transition: scale var(--m-out) var(--ease);
+    }
+    .act:active,
+    .x:active {
+      scale: 0.94;
+      transition-duration: var(--m-press);
     }
   }
   @media (forced-colors: active) {

@@ -106,7 +106,7 @@
     border-radius: var(--r-control);
     color: var(--muted);
     text-decoration: none;
-    font-size: 14px;
+    font-size: var(--text-md);
     transition:
       background-color var(--m-out) var(--ease),
       color var(--m-out) var(--ease);
@@ -131,7 +131,7 @@
     white-space: nowrap;
   }
   .note {
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 400;
     color: var(--muted);
   }
@@ -166,7 +166,7 @@
     min-width: 0;
   }
   .un {
-    font-size: 14px;
+    font-size: var(--text-md);
     font-weight: 600;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -176,7 +176,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .problem i {
@@ -188,7 +188,7 @@
   }
   .ver {
     padding: 0 var(--s-3);
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
 

@@ -64,7 +64,15 @@
     border-radius: 999px;
     background: var(--neutral);
     position: relative;
-    transition: background-color var(--m-in) var(--ease);
+    transition:
+      background-color var(--m-in) var(--ease),
+      scale var(--m-out) var(--ease);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .toggle:active:not(.disabled) .track {
+      scale: 0.93;
+      transition-duration: var(--m-press);
+    }
   }
   .thumb {
     position: absolute;

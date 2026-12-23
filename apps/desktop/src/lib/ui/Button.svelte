@@ -77,7 +77,8 @@
     transition:
       background-color var(--m-out) var(--ease),
       color var(--m-out) var(--ease),
-      transform var(--m-press) var(--ease);
+      translate var(--m-out) var(--ease),
+      scale var(--m-out) var(--ease);
   }
   .btn.sm {
     height: var(--control-h-sm);
@@ -88,10 +89,6 @@
     display: flex;
     width: 100%;
   }
-  .btn:active:not(:disabled) {
-    transform: scale(0.98);
-  }
-
   .primary {
     background: var(--accent);
     color: var(--accent-ink);
@@ -124,6 +121,20 @@
     }
     .danger:hover:not(:disabled) {
       background: color-mix(in oklab, var(--off) 10%, transparent);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    @media (hover: hover) and (pointer: fine) {
+      .btn:hover:not(:disabled) {
+        translate: 0 -1px;
+        transition-duration: var(--m-in);
+      }
+    }
+    .btn:active:not(:disabled) {
+      translate: none;
+      scale: 0.97;
+      transition-duration: var(--m-press);
     }
   }
 

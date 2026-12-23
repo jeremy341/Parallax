@@ -35,6 +35,16 @@ import type { IconName } from '$lib/ui';
 | `PageHeader` | `title` **req**, `description`, `help` (`string[]`, info button next to the title), `sample` (one muted line under the title: "Sample data — not connected to your account yet", info icon), `badge` (small muted word after the title, e.g. "TBA"), snippets `meta`, `actions` | Renders the page `<h1>` (40 px). One per page. No logo glyph, no pill. |
 | `Icon` | `name: IconName` **req**, `size` (16), `weight` (compat; only `bold` changes anything), `label` | Lucide, default size 18. Decorative unless `label` is given. Names (old and Lucide-style): home today calendar habits folder projects bar-chart trends code languages layers message-square prompts monitor desktop computers settings circle-dot recording search plus x close check check-circle chevron-down chevron-up chevron-left chevron-right info alert-triangle warning error external-link external trash pencil pause play power sun moon wifi-off offline clock lock refresh minimize maximize restore arrow-right sign-in plug plug-connected shield key timer cpu download copy terminal browser gauge rows. Add more in `icons.ts`. |
 
+## Motion and card tools
+
+Buttons shrink a little when pressed; `Button` also lifts 1 px under a mouse. Both use `translate` and `scale`, only
+when motion is allowed. Anything that opens uses `animation: pop-in var(--m-pop) var(--ease)` (`--pop-y` and
+`transform-origin` say where from); a panel that replaces another uses `fade-up`. A segmented control of your own gets
+the sliding indicator with `use:slideSelected` from `$lib/ui`: mark the chosen button with `aria-selected`,
+`aria-checked` or `aria-pressed`, give the container and buttons `position: relative`, and style
+`[data-ind]::before`. In a card's header (`header`, `.head`, `.set-head`, `.pxc-tools`) an `InfoButton`, or a button
+in `.card-tool`, shows when the card is hovered or has focus, while open, and always on touch screens.
+
 ## Chart frame (`$lib/charts`)
 
 `ChartFrame` is a card's header and body for one chart; put it in a `.box` (or `Section`). Props: `title` **req**,

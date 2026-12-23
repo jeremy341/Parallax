@@ -1,4 +1,6 @@
 <script lang="ts" generics="T extends string">
+  import { slideSelected } from './slide';
+
   type Item = { id: T; label: string; count?: number | string; disabled?: boolean };
 
   type Props = {
@@ -37,7 +39,7 @@
   }
 </script>
 
-<div class="tabs {variant}" role="tablist" aria-label={label} bind:this={list} {onkeydown} tabindex="-1">
+<div class="tabs {variant}" role="tablist" aria-label={label} bind:this={list} use:slideSelected {onkeydown} tabindex="-1">
   {#each items as item (item.id)}
     <button
       type="button"
@@ -56,6 +58,7 @@
 
 <style>
   .tabs {
+    position: relative;
     display: inline-flex;
     max-width: 100%;
     overflow-x: auto;
@@ -83,7 +86,8 @@
     border-radius: var(--r-control);
     transition:
       color var(--m-out) var(--ease),
-      background-color var(--m-out) var(--ease);
+      background-color var(--m-out) var(--ease),
+      scale var(--m-out) var(--ease);
   }
   @media (hover: hover) and (pointer: fine) {
     button:hover:not(:disabled) {
@@ -109,7 +113,13 @@
     border-radius: 0;
     padding: 0 2px;
   }
-  .underline button[aria-selected='true']::after {
+  /* The bar slides along the bottom of the list; until it is placed the chosen tab draws its own. */
+  .underline:global([data-ind])::before {
+    height: 2px;
+    translate: var(--ind-x) calc(var(--ind-y) + var(--ind-h) - 2px);
+    background: var(--ink);
+  }
+  .underline:not(:global([data-ind])) button[aria-selected='true']::after {
     content: '';
     position: absolute;
     left: 0;
@@ -130,16 +140,30 @@
     border-radius: calc(var(--r-control) - 3px);
     padding: 0 var(--s-3);
   }
-  .segmented button[aria-selected='true'] {
+  .segmented:global([data-ind])::before {
+    border-radius: calc(var(--r-control) - 3px);
     background: var(--well-on);
+  }
+  .segmented button[aria-selected='true'] {
     font-weight: 600;
   }
-  button:active:not(:disabled) {
+  .segmented:not(:global([data-ind])) button[aria-selected='true'] {
+    background: var(--well-on);
+  }
+  button:active:not(:disabled):not([aria-selected='true']) {
     color: var(--ink);
     background: var(--hover);
   }
+  @media (prefers-reduced-motion: no-preference) {
+    button:active:not(:disabled) {
+      scale: 0.97;
+      transition-duration: var(--m-press);
+    }
+  }
   @media (forced-colors: active) {
+    .underline:global([data-ind])::before,
     .underline button[aria-selected='true']::after {
+      forced-color-adjust: none;
       background: Highlight;
     }
     .segmented button[aria-selected='true'] {

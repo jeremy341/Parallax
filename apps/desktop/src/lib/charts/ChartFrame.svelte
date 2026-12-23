@@ -53,15 +53,17 @@
 					<InfoButton label="About {title}" text={notes} children={help} />
 				{/if}
 				{#if table}
-					<IconButton
-						icon="table"
-						size="sm"
-						label="Show these numbers as a table: {title}"
-						tooltip={open ? 'Hide the table' : 'Show these numbers as a table'}
-						aria-expanded={open}
-						aria-controls="{uid}-table"
-						onclick={() => (open = !open)}
-					/>
+					<span class="card-tool">
+						<IconButton
+							icon="table"
+							size="sm"
+							label="Show these numbers as a table: {title}"
+							tooltip={open ? 'Hide the table' : 'Show these numbers as a table'}
+							aria-expanded={open}
+							aria-controls="{uid}-table"
+							onclick={() => (open = !open)}
+						/>
+					</span>
 				{/if}
 			</div>
 		{/if}
@@ -90,3 +92,17 @@
 		</div>
 	{/if}
 </figure>
+
+<style>
+	.card-tool {
+		display: inline-flex;
+	}
+	.pxc-capt {
+		font-size: var(--text-xs);
+	}
+	/* `hidden` takes it out of the layout, so this runs each time the table is opened. */
+	.pxc-table:not([hidden]) {
+		animation: pop-in var(--m-pop) var(--ease);
+		transform-origin: top right;
+	}
+</style>

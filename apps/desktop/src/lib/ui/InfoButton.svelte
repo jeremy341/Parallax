@@ -25,6 +25,7 @@
   let top = $state(0);
   let left = $state(0);
   let width = $state(WIDTH);
+  let above = $state(false);
 
   /** Under the button and lined up with its right edge; above it when there is no room below. */
   function place() {
@@ -34,7 +35,8 @@
     left = Math.max(EDGE, Math.min(at.right - width, window.innerWidth - width - EDGE));
     const height = panel?.offsetHeight ?? 0;
     const below = at.bottom + GAP;
-    top = height && below + height > window.innerHeight - EDGE && at.top - GAP - height >= EDGE ? at.top - GAP - height : below;
+    above = height > 0 && below + height > window.innerHeight - EDGE && at.top - GAP - height >= EDGE;
+    top = above ? at.top - GAP - height : below;
   }
 
   async function ontoggle(e: ToggleEvent) {
@@ -79,6 +81,7 @@
     bind:this={panel}
     id="{uid}-p"
     class="pop on-page selectable"
+    class:above
     popover="auto"
     role="dialog"
     aria-label={label}
@@ -118,6 +121,14 @@
     letter-spacing: normal;
     text-align: left;
     white-space: normal;
+    transform-origin: top right;
+  }
+  .pop:popover-open {
+    animation: pop-in var(--m-pop) var(--ease);
+  }
+  .pop.above {
+    --pop-y: 4px;
+    transform-origin: bottom right;
   }
   /* Focus lands on the panel so it is read out; a darker edge says so without a second ring. */
   .pop:focus-visible {

@@ -46,7 +46,8 @@
     transition:
       background-color var(--m-out) var(--ease),
       color var(--m-out) var(--ease),
-      transform var(--m-press) var(--ease);
+      opacity var(--m-out) var(--ease),
+      scale var(--m-out) var(--ease);
   }
   .ib.sm {
     width: var(--control-h-sm);
@@ -57,8 +58,11 @@
     border-color: var(--control-line);
     color: var(--ink);
   }
-  .ib:active:not(:disabled) {
-    transform: scale(0.95);
+  @media (prefers-reduced-motion: no-preference) {
+    .ib:active:not(:disabled) {
+      scale: 0.92;
+      transition-duration: var(--m-press);
+    }
   }
   @media (hover: hover) and (pointer: fine) {
     .ib:hover:not(:disabled) {

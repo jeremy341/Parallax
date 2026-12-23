@@ -313,6 +313,7 @@
     align-items: flex-start;
     padding: 12vh 16px 16px;
     background: var(--scrim);
+    animation: fade-in var(--m-pop) var(--ease);
   }
   .palette {
     width: min(560px, 100%);
@@ -325,17 +326,8 @@
     border-radius: var(--r-card);
     box-shadow: var(--shadow-pop);
     overflow: hidden;
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    .palette {
-      animation: palette-in var(--m-in) var(--ease);
-    }
-  }
-  @keyframes palette-in {
-    from {
-      opacity: 0;
-      transform: translateY(4px);
-    }
+    animation: pop-in var(--m-pop) var(--ease);
+    transform-origin: top center;
   }
   .field {
     padding: var(--s-3) var(--s-4);
@@ -380,7 +372,7 @@
     padding: 0 var(--s-3);
     border-radius: var(--r-control);
     color: var(--muted);
-    font-size: 14px;
+    font-size: var(--text-md);
     cursor: pointer;
   }
   .list li[aria-selected='true'] {
@@ -405,7 +397,7 @@
   }
   .note,
   .kind {
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .empty {
@@ -419,12 +411,12 @@
     margin: 0;
     padding: var(--s-2) var(--s-4);
     border-top: 1px solid var(--line);
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   kbd {
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: var(--text-xs);
     padding: 1px 5px;
     background: var(--surface);
     border-radius: 6px;

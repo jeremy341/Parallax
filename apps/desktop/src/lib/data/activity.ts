@@ -3,18 +3,18 @@
 import { CLASSES } from './format';
 import type { ClassId, Period, TodayDetail, TodaySpan } from './types';
 
-/** Colours of the kinds of counted time in the category bar (the website's `COUNTED_LANES`). */
+/** Colours of the kinds of counted time, one per group (observed, estimated, joined), as in app.css. */
 export const KIND_COLOUR: Record<ClassId, string> = {
-	interaction: '#ffdd65',
-	docs: '#a6e6ff',
-	typing: '#fbd17d',
-	reading: '#70e7ba',
-	bridge: '#c5ed78',
-	trip: '#cbaeff',
-	editing: '#ff81b3',
-	testing: '#90caff',
-	terminal: '#ff9d6e',
-	other: '#ece9dc'
+	interaction: 'var(--cat-1)',
+	docs: 'var(--cat-1)',
+	typing: 'var(--cat-2)',
+	reading: 'var(--cat-2)',
+	bridge: 'var(--cat-3)',
+	trip: 'var(--cat-3)',
+	editing: 'var(--cat-1)',
+	testing: 'var(--cat-1)',
+	terminal: 'var(--cat-1)',
+	other: 'var(--cat-other)'
 };
 export const KIND_ORDER = Object.keys(KIND_COLOUR) as ClassId[];
 

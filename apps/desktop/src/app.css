@@ -5,6 +5,7 @@
   second theme (`data-theme` on <html> is always `light` or `dark`: app.html resolves "system" before first paint,
   src/lib/theme.svelte.ts keeps it live).
   Accent (logo orange) = counted time, the primary action and the active item, nothing else. Ink = your own effort.
+  Everything else is black, white and grey.
   Agent runtime with nobody there = hatched grey (`.hatched`), never a colour, never credit.
   No shadows except --shadow-pop on overlays. No decorative gradients. No glow.
 */
@@ -33,7 +34,7 @@
   --accent-ink: #111111;
   --accent-text: #a94d14;
   --accent-tint: rgb(217 112 47 / 0.16);
-  --accent-deep: #9c4510; /* counted while an agent's work was part of it: the second counted lane */
+  --accent-deep: var(--accent); /* counted while an agent's work was part of it: counted, so the same orange */
   --hatch: rgb(17 17 17 / 0.38); /* strong enough that the pattern itself reads at 3:1 on a card */
   /* Agent runtime as a `background` value. */
   --hatch-fill: repeating-linear-gradient(135deg, var(--hatch) 0 1.5px, transparent 1.5px 6px), var(--faint);
@@ -46,14 +47,14 @@
   --field-button: #ffffff;
   --field-button-ink: #111111;
 
-  /* Names told apart in shares and weekly bars (lib/data/analytics.ts): three oranges and two neutrals, then a pale
-     "Other". Always printed with a legend, so colour is never the only key. */
-  --cat-1: #d9702f;
-  --cat-2: #86390b;
-  --cat-3: #f2b384;
-  --cat-4: #4f4c4a;
-  --cat-5: #9c9793;
-  --cat-other: #d5d1ce;
+  /* Names told apart in shares and weekly bars (lib/data/analytics.ts): the orange for the largest, then black and
+     three greys, then a pale "Other". Always printed with a legend, so colour is never the only key. */
+  --cat-1: var(--accent);
+  --cat-2: #222224;
+  --cat-3: #626265;
+  --cat-4: #939396;
+  --cat-5: #bbbbbe;
+  --cat-other: #dcdcde;
 
   /* Status: small dots and words only */
   --ok: #1a7f45;
@@ -85,9 +86,9 @@
   --font: 'Geist Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   --mono: 'Geist Mono Variable', ui-monospace, 'Cascadia Mono', Consolas, monospace;
 
-  --text-xs: 0.75rem; /* 12 */
+  --text-xs: 0.78125rem; /* 12.5: the smallest caption */
   --text-sm: 0.8125rem; /* 13 */
-  --text-md: 0.875rem; /* 14 */
+  --text-md: 0.9375rem; /* 15: body */
   --text-card: 1.25rem; /* 20: card, chart and empty-state titles */
   --text-lg: 1rem; /* 16 */
   --text-xl: 1.25rem; /* 20 */
@@ -96,11 +97,12 @@
   --text-3xl: 2.5rem; /* 40 */
   --text-4xl: 3.5rem; /* 56 */
 
-  /* Motion: feedback only */
+  /* Motion: feedback only. In over --m-in, out over --m-out, pressed in --m-press, things that open over --m-pop. */
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --m-in: 150ms;
   --m-out: 120ms;
   --m-press: 90ms;
+  --m-pop: 140ms;
 
   /* Layout metrics used by the shell */
   --titlebar-h: 36px;
@@ -137,15 +139,13 @@
   --accent-ink: #111111;
   --accent-text: #ee9559;
   --accent-tint: rgb(232 133 74 / 0.22);
-  --accent-deep: #b4561a;
   --hatch: rgb(241 241 242 / 0.36);
 
-  --cat-1: #e8854a;
-  --cat-2: #a94e19;
-  --cat-3: #f8cba9;
-  --cat-4: #d6d2cf;
-  --cat-5: #7e7976;
-  --cat-other: #4b4748;
+  --cat-2: #eeeef0;
+  --cat-3: #b1b1b6;
+  --cat-4: #808086;
+  --cat-5: #5b5b60;
+  --cat-other: #404043;
 
   --field: #26262a;
   --field-ink: #ffffff;
@@ -386,6 +386,106 @@ a:hover {
   font-size: var(--text-xs);
   font-weight: 500;
   color: var(--muted);
+}
+
+/* ---- Motion --------------------------------------------------------------------------------------------------
+   Anything that opens fades up from slightly small: `animation: pop-in var(--m-pop) var(--ease)`, with `--pop-y` for
+   the side it comes from and `transform-origin` for the corner it grows from. Movement is written with `translate`
+   and `scale`, not `transform`, so it composes with positioning. */
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    scale: 0.97;
+    translate: 0 var(--pop-y, -4px);
+  }
+}
+
+/* A panel that replaced another: tabs. */
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The indicator of a tab list or segmented control (`use:slideSelected` from $lib/ui). Each control gives it a look. */
+[data-ind]::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--ind-w);
+  height: var(--ind-h);
+  translate: var(--ind-x) var(--ind-y);
+  pointer-events: none;
+}
+
+[data-ind='live']::before {
+  transition:
+    translate var(--m-in) var(--ease),
+    width var(--m-in) var(--ease),
+    height var(--m-in) var(--ease);
+}
+
+/* Filter menus of the Projects page. */
+.menu > .panel {
+  animation: pop-in var(--m-pop) var(--ease);
+  transform-origin: top left;
+}
+
+.menu > .panel.flip {
+  transform-origin: top right;
+}
+
+/* Press and lift for the pill buttons that are not `Button`: filters, chip removal, chart switches. */
+@media (prefers-reduced-motion: no-preference) {
+  :root :is(button.ctl, label.ctl, .chips button, .seg > button) {
+    transition:
+      background-color var(--m-out) var(--ease),
+      color var(--m-out) var(--ease),
+      translate var(--m-out) var(--ease),
+      scale var(--m-out) var(--ease);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    :root :is(button.ctl:not(:disabled), label.ctl):hover {
+      translate: 0 -1px;
+      transition-duration: var(--m-in);
+    }
+  }
+
+  :root :is(button.ctl, label.ctl, .chips button, .seg > button):active:not(:disabled) {
+    translate: none;
+    scale: 0.97;
+    transition-duration: var(--m-press);
+  }
+}
+
+/* ---- Card tools ----------------------------------------------------------------------------------------------
+   The info and table buttons in a card's header show when the card is pointed at or has focus, and while open. They
+   are only transparent, so they stay in the tab order. On touch screens they are always shown. */
+@media (hover: hover) {
+  :where(.box, .card, .set-section, .fig) {
+    --card-tools: 0;
+  }
+
+  :where(.box, .card, .set-section, .fig):is(:hover, :focus-within) {
+    --card-tools: 1;
+  }
+
+  :where(header, .head, .set-head, .pxc-tools) :is(.info, .card-tool) > .ib {
+    opacity: var(--card-tools, 1);
+  }
+
+  :where(header, .head, .set-head, .pxc-tools) :is(.info, .card-tool) > .ib:is([aria-expanded='true'], :focus-visible) {
+    opacity: 1;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

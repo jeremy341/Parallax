@@ -51,11 +51,16 @@
     onchange={onTab}
   />
 
-  <div class="set-panel" role="tabpanel" id="settings-panel" aria-labelledby={`settings-tab-${tab}`}>
-    {#if tab === 'app'}<AppSection /><AboutSection />
-    {:else if tab === 'account'}<AccountSection {profile} />
-    {:else if tab === 'privacy'}<PrivacySection {profile} />
-    {:else if tab === 'tools'}<ToolsSection />
-    {:else}<TrackingSection /><DataSection />{/if}
+  <div role="tabpanel" id="settings-panel" aria-labelledby={`settings-tab-${tab}`}>
+    <!-- Keyed, so the section that takes over fades up. -->
+    {#key tab}
+      <div class="set-panel">
+        {#if tab === 'app'}<AppSection /><AboutSection />
+        {:else if tab === 'account'}<AccountSection {profile} />
+        {:else if tab === 'privacy'}<PrivacySection {profile} />
+        {:else if tab === 'tools'}<ToolsSection />
+        {:else}<TrackingSection /><DataSection />{/if}
+      </div>
+    {/key}
   </div>
 </div>

@@ -181,11 +181,11 @@ export function rhythm(dates: string[], seconds: Map<string, number>) {
 }
 
 /**
- * Colours that tell names apart in share bars and weekly bars: three oranges, then two neutrals, set per theme in
- * app.css. Every chart using them also names its slices in a legend.
+ * Colours that tell names apart in share bars and weekly bars: the orange, then black and three greys, set per theme
+ * in app.css. Every chart using them also names its slices in a legend.
  */
 export const CATEGORY = ['var(--cat-1)', 'var(--cat-2)', 'var(--cat-3)', 'var(--cat-4)', 'var(--cat-5)'];
-const ORANGES = 3; // the first places of CATEGORY; the rest are neutrals
+const ORANGES = 1; // the first places of CATEGORY; the rest are neutrals
 export const OTHER_COLOUR = 'var(--cat-other)'; // "Other" is pale: it is not one thing
 export const MAX_SLICES = 6; // past this many names, the largest five are shown and the rest become "Other"
 export const TOP_SLICES = 5;
@@ -193,7 +193,7 @@ export const TOP_SLICES = 5;
 /**
  * One colour per shown name, `shown` being largest first. A name takes its place in `order` (from the whole
  * history), so changing a filter or range does not repaint it. A name past the last place takes the first colour
- * nothing shown is using. The largest shown name is never a neutral: it trades places with an orange.
+ * nothing shown is using. The largest shown name is never a neutral: it trades places with the orange.
  */
 export function colourMap(shown: string[], order: string[]): Map<string, string> {
 	const slots = new Map<string, number>();

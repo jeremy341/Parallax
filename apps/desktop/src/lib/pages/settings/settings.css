@@ -12,6 +12,7 @@
   gap: var(--s-4);
   max-width: 720px;
   min-width: 0;
+  animation: fade-up var(--m-in) var(--ease);
 }
 
 /* ---- Section: one card with its title, then plain rows ------------------------------------------------------ */
@@ -49,7 +50,7 @@
   align-items: center;
   gap: var(--s-3);
   margin-left: auto;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 
@@ -94,13 +95,13 @@
 }
 
 .set-label {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 500;
   color: var(--ink);
 }
 
 .set-row-hint {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
   max-width: 56ch;
 }
@@ -115,7 +116,7 @@
 }
 
 .set-value {
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--muted);
   text-align: right;
   overflow-wrap: anywhere;
@@ -131,14 +132,14 @@
 
 .set-h {
   font-family: var(--font);
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
   color: var(--ink);
   margin: 0 0 var(--s-2);
 }
 
 .set-text {
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--muted);
   max-width: 68ch;
 }
@@ -149,19 +150,19 @@
 
 .set-hint {
   margin-top: var(--s-3);
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
   max-width: 68ch;
 }
 
 .set-inline-hint {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 
 .set-err {
   margin-top: var(--s-2);
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--off);
 }
 
@@ -181,7 +182,7 @@
   min-height: 48px;
   padding: var(--s-3) 0;
   border-top: 1px solid var(--line);
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 
 .set-facts > div:first-child {
@@ -210,7 +211,7 @@
   margin: var(--s-3) 0 0;
   padding-left: var(--s-3);
   border-left: 2px solid var(--off);
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--muted);
 }
 
@@ -243,7 +244,7 @@
   list-style: none;
   display: flex;
   flex-direction: column;
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--muted);
 }
 
@@ -258,7 +259,7 @@
   gap: var(--s-2);
   max-width: 68ch;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .set-note svg {
@@ -289,6 +290,7 @@
 
 /* Segmented control (appearance). One track in a well, the chosen option a chip in it. */
 .set-seg {
+  position: relative;
   display: inline-flex;
   gap: 2px;
   padding: 3px;
@@ -297,16 +299,19 @@
 }
 
 .set-seg button {
+  position: relative;
   min-height: 30px;
   padding: 0 14px;
   border: 0;
   border-radius: 8px;
   background: transparent;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   cursor: pointer;
-  transition: background-color var(--m-in) var(--ease), color var(--m-in) var(--ease);
+  transition:
+    color var(--m-out) var(--ease),
+    scale var(--m-out) var(--ease);
 }
 
 .set-seg button:hover {
@@ -314,9 +319,22 @@
 }
 
 .set-seg button[aria-checked='true'] {
-  background: var(--well-on);
   color: var(--ink);
   font-weight: 600;
+}
+
+/* The chosen chip slides; until it is placed the button draws it. */
+.set-seg[data-ind]::before,
+.set-seg:not([data-ind]) button[aria-checked='true'] {
+  border-radius: 8px;
+  background: var(--well-on);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .set-seg button:active {
+    scale: 0.97;
+    transition-duration: var(--m-press);
+  }
 }
 
 .set-seg button:focus-visible {
@@ -332,7 +350,7 @@
 
 /* Dialog body text */
 .set-dialog-text {
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--muted);
   max-width: 60ch;
 }
@@ -361,7 +379,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 
@@ -399,7 +417,7 @@
 .set-names {
   margin: 0;
   max-width: 62ch;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 1.7;
   color: var(--muted);
 }

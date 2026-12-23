@@ -63,13 +63,11 @@
     background: var(--scrim);
   }
   dialog[open] {
-    animation: pop var(--m-in) var(--ease);
+    --pop-y: 4px;
+    animation: pop-in var(--m-pop) var(--ease);
   }
-  @keyframes pop {
-    from {
-      opacity: 0;
-      transform: translateY(4px);
-    }
+  dialog[open]::backdrop {
+    animation: fade-in var(--m-pop) var(--ease);
   }
   .panel {
     padding: var(--s-5);

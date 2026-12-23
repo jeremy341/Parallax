@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Toggle, toast } from '$lib/ui';
+  import { Toggle, slideSelected, toast } from '$lib/ui';
   import { setAutostart } from '$lib/ipc';
   import { theme } from '$lib/theme.svelte';
   import { daemon } from '$lib/stores/daemon.svelte';
@@ -63,7 +63,7 @@
         <span class="set-label" id="appearance-label">Appearance</span>
       </div>
       <div class="set-control">
-        <div class="set-seg" role="radiogroup" aria-labelledby="appearance-label" tabindex="-1" onkeydown={onModeKey}>
+        <div class="set-seg" role="radiogroup" aria-labelledby="appearance-label" tabindex="-1" onkeydown={onModeKey} use:slideSelected>
           {#each MODES as m (m.id)}
             <button
               type="button"

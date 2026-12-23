@@ -15,4 +15,5 @@ export { default as PageHeader } from './PageHeader.svelte';
 export { default as Icon } from './Icon.svelte';
 export type { IconName } from './icons';
 export { toast } from './toasts.svelte';
+export { slideSelected } from './slide';
 export { formatDuration, splitDuration, formatClock, formatUntil, formatAgo } from './format';
