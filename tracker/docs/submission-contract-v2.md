@@ -118,12 +118,14 @@ The digest identifies exactly what the participant previewed.
 ## Approval and revisions
 
 - An **approval** holds `preview_digest` and a `review_submission` receipt. It is valid only for that digest, under a
-  `submission` permission revision, while not revoked.
+  `submission` permission revision, while not revoked, and if it was given no earlier than the end of the last capture
+  in the packet.
 - A **packet revision** is never edited in place. Any change makes a new digest and needs a new approval. The next
   revision keeps `packet_id`, adds 1 to `revision` and sets `previous_digest`.
 - A **decision** holds `number`, `rubric_version`, `decided_at_ms` and `evidence::RangeReviewDecision`
   (`submission_revision` is the preview digest, `accepted` the exact ranges, `reason` required). Accepted ranges must
-  lie inside the submitted ranges. A correction is a new decision with the next number; earlier ones are kept.
+  lie inside the submitted ranges. It is dated no earlier than the approval, or than the decision it corrects. A
+  correction is a new decision with the next number; earlier ones are kept.
 
 ## Readers and older policies
 

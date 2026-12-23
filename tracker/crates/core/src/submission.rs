@@ -436,6 +436,9 @@ pub fn validate_approval(packet: &Packet, approval: &Approval) -> Result<(), &'s
     if approval.consent.revoked_at_ms.is_some() {
         return Err("approval was revoked");
     }
+    if packet.media.iter().any(|m| approval.consent.granted_at_ms < m.range.end_ms) {
+        return Err("approval is earlier than the capture");
+    }
     Ok(())
 }
 
@@ -459,6 +462,12 @@ pub fn validate_decision(
     }
     if !valid_time(decision.decided_at_ms) || !decision.review.accepted.iter().all(valid_range) {
         return Err("invalid source range");
+    }
+    if decision.decided_at_ms < approval.consent.granted_at_ms {
+        return Err("decision is earlier than the approval");
+    }
+    if previous.is_some_and(|p| decision.decided_at_ms < p.decided_at_ms) {
+        return Err("decision is earlier than the one it corrects");
     }
     validate_review(digest, &replay(packet)?.submitted, &decision.review)
 }

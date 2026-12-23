@@ -277,6 +277,18 @@ fn approval_is_bound_to_one_preview() {
     assert_eq!(validate_approval(&p, &capture_only), Err("consent does not cover review submission"));
 }
 
+/// The fixture's last capture ends at minute 60.
+#[test]
+fn approval_cannot_come_before_the_capture_it_covers() {
+    let p = packet();
+    let mut approved = approval(&p);
+    approved.consent.granted_at_ms = at(60);
+    assert_eq!(validate_approval(&p, &approved), Ok(()));
+
+    approved.consent.granted_at_ms = at(60) - 1;
+    assert_eq!(validate_approval(&p, &approved), Err("approval is earlier than the capture"));
+}
+
 #[test]
 fn a_new_packet_revision_names_the_one_it_replaces() {
     let first = packet();
@@ -290,11 +302,8 @@ fn a_new_packet_revision_names_the_one_it_replaces() {
     assert_eq!(validate_successor(&first, &second), Err("not the next packet revision"));
 }
 
-#[test]
-fn decisions_are_exact_ranges_of_the_approved_claim() {
-    let p = packet();
-    let approved = approval(&p);
-    let first = Decision {
+fn decision(approved: &Approval) -> Decision {
+    Decision {
         number: 1,
         rubric_version: "draft-1".into(),
         decided_at_ms: at(100),
@@ -303,7 +312,36 @@ fn decisions_are_exact_ranges_of_the_approved_claim() {
             accepted: vec![range(0, 10), range(32, 40)],
             reason: "matches the recording".into(),
         },
-    };
+    }
+}
+
+/// The approval is given at minute 90.
+#[test]
+fn decisions_follow_the_approval_and_each_other() {
+    let p = packet();
+    let approved = approval(&p);
+    let mut first = decision(&approved);
+    first.decided_at_ms = at(90);
+    assert_eq!(validate_decision(&p, &approved, None, &first), Ok(()));
+
+    first.decided_at_ms = at(90) - 1;
+    assert_eq!(validate_decision(&p, &approved, None, &first), Err("decision is earlier than the approval"));
+
+    let first = decision(&approved);
+    let mut correction = first.clone();
+    correction.number = 2;
+    correction.decided_at_ms = at(100) - 1;
+    assert_eq!(
+        validate_decision(&p, &approved, Some(&first), &correction),
+        Err("decision is earlier than the one it corrects")
+    );
+}
+
+#[test]
+fn decisions_are_exact_ranges_of_the_approved_claim() {
+    let p = packet();
+    let approved = approval(&p);
+    let first = decision(&approved);
     assert_eq!(validate_decision(&p, &approved, None, &first), Ok(()));
 
     let mut correction = first.clone();
