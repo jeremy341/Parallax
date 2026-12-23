@@ -1,6 +1,7 @@
 pub mod account;
 pub mod brand;
 pub mod credit;
+pub mod day;
 pub mod evidence;
 pub mod episodes;
 pub mod reconciliation;

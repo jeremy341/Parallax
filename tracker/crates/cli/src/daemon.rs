@@ -4,7 +4,7 @@ use std::time::Duration;
 use anyhow::{bail, Context, Result};
 use chrono::{Local, TimeZone};
 use parallax_core::credit::{total_credit_secs, Rule};
-use parallax_core::event::load_events;
+use parallax_core::day;
 use parallax_core::paths::{self, API_PORT};
 use reqwest::blocking::{Client, Response};
 use serde::Deserialize;
@@ -123,21 +123,9 @@ fn clock(ts: f64) -> String {
 }
 
 fn offline_today_secs() -> f64 {
-    let now = Local::now();
-    let path = paths::log_path(&now.date_naive().to_string());
-    let Ok(events) = load_events(&path) else { return 0.0 };
-    let midnight = now.date_naive().and_hms_opt(0, 0, 0).and_then(|m| Local.from_local_datetime(&m).earliest());
-    let start = midnight.map_or(0.0, |m| m.timestamp() as f64);
-    let credits: Vec<_> = Rule::CURRENT
-        .apply(&events)
-        .into_iter()
-        .filter(|c| c.end > start)
-        .map(|mut c| {
-            c.start = c.start.max(start);
-            c
-        })
-        .collect();
-    total_credit_secs(&credits)
+    let today = Local::now().date_naive();
+    let Ok(events) = day::load(&paths::data_dir(), today) else { return 0.0 };
+    total_credit_secs(&day::clip(Rule::CURRENT.apply(&events), today))
 }
 
 pub fn print_status() -> Result<()> {

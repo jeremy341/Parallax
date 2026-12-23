@@ -4,10 +4,10 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use chrono::{Local, NaiveDate, TimeZone};
+use chrono::{Local, NaiveDate};
 use parallax_core::credit::{total_credit_secs, Rule};
 use parallax_core::event::{input_bits, load_events, log_files, Event, Kind, INPUT_WINDOW_SECS};
-use parallax_core::paths;
+use parallax_core::day;
 
 use crate::diag::diag;
 use crate::log::Log;
@@ -46,39 +46,29 @@ pub struct Recorder {
 
 struct Today {
     date: NaiveDate,
+    // The day's events and what came before it that still bears on it (`parallax_core::day`).
     events: Vec<Event>,
 }
 
 impl Today {
-    fn load(date: NaiveDate) -> Today {
-        let path = paths::log_path(&date.to_string());
-        let events = if path.exists() { load_events(&path).unwrap_or_default() } else { Vec::new() };
-        Today { date, events }
+    fn load(dir: &Path, date: NaiveDate) -> Today {
+        Today { date, events: day::load(dir, date).unwrap_or_default() }
+    }
+
+    fn roll(&mut self, date: NaiveDate) {
+        if date != self.date {
+            self.date = date;
+            self.events = day::around(std::mem::take(&mut self.events), date);
+        }
     }
 
     fn push(&mut self, e: Event) {
-        let date = Local::now().date_naive();
-        if date != self.date {
-            *self = Today { date, events: Vec::new() };
-        }
+        self.roll(Local::now().date_naive());
         self.events.push(e);
     }
 
     fn credited_secs(&self) -> f64 {
-        let start = Local
-            .from_local_datetime(&self.date.and_hms_opt(0, 0, 0).unwrap_or_default())
-            .earliest()
-            .map_or(0.0, |t| t.timestamp() as f64);
-        let credits: Vec<_> = Rule::CURRENT
-            .apply(&self.events)
-            .into_iter()
-            .filter(|c| c.end > start)
-            .map(|mut c| {
-                c.start = c.start.max(start);
-                c
-            })
-            .collect();
-        total_credit_secs(&credits)
+        total_credit_secs(&day::clip(Rule::CURRENT.apply(&self.events), self.date))
     }
 }
 
@@ -208,7 +198,7 @@ impl Recorder {
             paused_until,
             pauses: Pauses::load(dir),
             held_focus: None,
-            today: Today::load(Local::now().date_naive()),
+            today: Today::load(dir, Local::now().date_naive()),
             next_status: Instant::now(),
         })
     }
@@ -231,6 +221,8 @@ impl Recorder {
     }
 
     fn publish(&mut self) {
+        // With nothing recorded since midnight, the last day's total would still show.
+        self.today.roll(Local::now().date_naive());
         let secs = self.today.credited_secs();
         let paused_until = self.paused_until;
         status::set(&self.status, |s| {
@@ -707,6 +699,44 @@ mod tests {
         };
         rec.handle(Msg::Event(Event::new(now(), Some("late-commit".into()), commit(at - 400.0))));
         assert_eq!(projects(&rec), ["before", "between", "after"]);
+    }
+
+    #[test]
+    fn today_counts_from_the_window_that_was_in_front_before_midnight() {
+        let dir = std::env::temp_dir().join(format!("parallax-recorder-{}-midnight", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let today = Local::now().date_naive();
+        let start = parallax_core::day::bounds(today).0;
+        let journal = |day: NaiveDate, events: &[Event]| {
+            let text: String = events.iter().map(|e| serde_json::to_string(e).unwrap() + "\n").collect();
+            std::fs::write(dir.join(format!("events-{day}.jsonl")), text).unwrap();
+        };
+        let focus = Kind::Focus { class: parallax_core::event::Class::Editor, app: None };
+        // In front since long before midnight and never changed. parallaxd restarted after it, so today's log has no copy.
+        journal(today.pred_opt().unwrap(), &[Event::new(start - 6.0 * 3600.0, Some("demo/project".into()), focus)]);
+        let typed = |i: u32| Event::new(start + 60.0 * f64::from(i), None, Kind::Present { input: Some("fffffffffffffff".into()) });
+        journal(today, &(1..=5).map(typed).collect::<Vec<_>>());
+
+        let rec = Recorder::open(&dir, status::shared(), false, Arc::new(Tracking::open(dir.clone()))).unwrap();
+        let _guard = TestDir(dir);
+        let secs = rec.today.credited_secs();
+        assert!((secs - 300.0).abs() < 1.0, "{secs}");
+    }
+
+    #[test]
+    fn running_over_midnight_keeps_the_window_that_was_in_front() {
+        let (mut rec, _dir) = recorder("rollover");
+        let today = Local::now().date_naive();
+        let start = parallax_core::day::bounds(today).0;
+        let focus = Kind::Focus { class: parallax_core::event::Class::Editor, app: None };
+        let events = vec![Event::new(start - 600.0, Some("demo/project".into()), focus)];
+        rec.today = Today { date: today.pred_opt().unwrap(), events };
+        for i in 1..=5 {
+            rec.today.push(Event::new(start + 60.0 * f64::from(i), None, Kind::Present { input: Some("fffffffffffffff".into()) }));
+        }
+        let secs = rec.today.credited_secs();
+        assert!((secs - 300.0).abs() < 1.0, "{secs}");
     }
 
     #[test]
