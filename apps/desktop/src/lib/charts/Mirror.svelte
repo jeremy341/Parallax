@@ -2,6 +2,7 @@
 	// "Seen twice": the same stretch of time as two views on one scale. Your counted time grows up from the middle
 	// line, agent runtime grows down from it. The two are never stacked or added.
 	import { duration } from '$lib/data/format';
+	import './charts.css';
 
 	export interface MirrorColumn {
 		id: string;
@@ -30,6 +31,9 @@
 	let { columns, max, label, unit, height = 200 }: Props = $props();
 
 	let selected = $state<number | null>(null);
+	let pointer = $state(false);
+	/** Axis label for a full half: "1h", "6h 45m". */
+	const full = (s: number) => duration(s).replace(/ 0+m$/, '');
 	const scale = $derived(Math.max(1, max));
 	const pct = (s: number) => (s <= 0 ? 0 : Math.max(2, Math.min(100, (s / scale) * 100)));
 	const anyAgent = $derived(columns.some((c) => c.down !== undefined));
@@ -52,25 +56,27 @@
 		if (next === null) return;
 		e.preventDefault();
 		selected = next;
+		pointer = false;
 	}
 </script>
 
-<figure class="mirror">
+<figure class="pxc mirror">
 	<div class="frame">
 		<div class="sides" aria-hidden="true" style:height="{height}px">
-			<span>You</span>
-			<span>Agent</span>
+			<span><small>{full(scale)}</small>You</span>
+			<span>Agent<small>{full(scale)}</small></span>
 		</div>
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 		<div
 			class="plot"
 			class:few={columns.length <= 10}
-			role="application"
+			role="group"
 			aria-label="{label}. Counted time above the line, agent runtime below, per {unit}. Use the arrow keys to read each {unit}."
 			tabindex="0"
 			{onkeydown}
 			onpointerleave={() => (selected = null)}
+			onblur={() => !pointer && (selected = null)}
 		>
 			{#each columns as c, i (c.id)}
 				<div
@@ -78,7 +84,7 @@
 					class:sel={selected === i}
 					class:future={c.future}
 					role="presentation"
-					onpointerenter={() => (selected = i)}
+					onpointerenter={() => ((selected = i), (pointer = true))}
 				>
 					<div class="half up" style:height="{height / 2}px"><i style:height="{pct(c.up)}%"></i></div>
 					<div class="half down" style:height="{height / 2}px">
@@ -90,33 +96,32 @@
 		</div>
 	</div>
 
-	<p class="readout" aria-live="polite">
+	<p class="pxc-readout readout">
 		{#if selected !== null}
 			{say(columns[selected])}
 		{:else}
-			Each column is one {unit}. A full half is {duration(scale)}.{anyAgent ? '' : ' Agent runtime is not reported.'}
+			Each column is one {unit}. Both halves use the same scale.{anyAgent ? '' : ' Agent runtime is not reported.'}
 		{/if}
 	</p>
+	<p class="pxc-sr" aria-live="polite">{selected !== null && !pointer ? say(columns[selected]) : ''}</p>
 
-	<details>
-		<summary>Show as a table</summary>
-		<table>
-			<caption class="sr-only">{label}</caption>
-			<thead><tr><th scope="col">{unit}</th><th scope="col">Counted</th><th scope="col">Agent runtime</th></tr></thead>
-			<tbody>
-				{#each columns.filter((c) => !c.future && (c.up > 0 || (c.down ?? 0) > 0)) as c (c.id)}
-					<tr><th scope="row">{c.name}</th><td>{duration(c.up)}</td><td>{c.down === undefined ? 'Not reported' : duration(c.down)}</td></tr>
-				{/each}
-			</tbody>
-		</table>
+	<details class="pxc-table">
+		<summary>Show these numbers as a table</summary>
+		<div class="scroll" tabindex="-1">
+			<table>
+				<caption class="pxc-sr">{label}</caption>
+				<thead><tr><th scope="col" class="unit">{unit}</th><th scope="col" class="n">Counted</th><th scope="col" class="n">Agent runtime</th></tr></thead>
+				<tbody>
+					{#each columns.filter((c) => !c.future && (c.up > 0 || (c.down ?? 0) > 0)) as c (c.id)}
+						<tr><th scope="row">{c.name}</th><td class="n">{duration(c.up)}</td><td class="n">{c.down === undefined ? 'Not reported' : duration(c.down)}</td></tr>
+					{/each}
+				</tbody>
+			</table>
+		</div>
 	</details>
 </figure>
 
 <style>
-	.mirror {
-		margin: 0;
-		min-width: 0;
-	}
 	.frame {
 		display: flex;
 		gap: var(--s-3);
@@ -124,18 +129,29 @@
 	.sides {
 		display: grid;
 		grid-template-rows: 1fr 1fr;
-		width: 40px;
+		width: 48px;
 		flex: none;
 		font-size: var(--text-xs);
 		color: var(--muted);
 	}
+	.sides span {
+		display: flex;
+		flex-direction: column;
+		justify-content: space-between;
+		min-height: 0;
+		color: var(--ink);
+		font-weight: 500;
+	}
 	.sides span:first-child {
-		align-self: end;
 		padding-bottom: 4px;
 	}
 	.sides span:last-child {
-		align-self: start;
 		padding-top: 4px;
+	}
+	.sides small {
+		color: var(--muted);
+		font-size: inherit;
+		font-weight: 400;
 	}
 	.plot {
 		flex: 1;
@@ -151,14 +167,15 @@
 	.col {
 		display: flex;
 		flex-direction: column;
-		padding-inline: 2px;
 		min-width: 0;
 	}
 	.col.sel {
 		background: var(--surface);
 	}
+	/* The padding sits inside each half, so the centre line and the full-scale lines run unbroken. */
 	.half {
 		display: flex;
+		padding-inline: 2px;
 	}
 	.half i {
 		width: 100%;
@@ -175,6 +192,7 @@
 	}
 	.up {
 		align-items: flex-end;
+		border-top: 1px solid var(--grid);
 		border-bottom: 1px solid var(--ink);
 	}
 	.up i {
@@ -183,11 +201,11 @@
 	}
 	.down {
 		align-items: flex-start;
+		border-bottom: 1px solid var(--grid);
 	}
 	.down i {
 		border-radius: 0 0 var(--r-bar) var(--r-bar);
-		background-color: var(--faint);
-		background-image: repeating-linear-gradient(135deg, var(--hatch) 0 2px, transparent 2px 6px);
+		background: var(--hatch-fill);
 	}
 	.future .up {
 		border-bottom-color: var(--line-strong);
@@ -201,35 +219,13 @@
 		font-variant-numeric: tabular-nums;
 	}
 	.readout {
-		margin: var(--s-2) 0 0 52px;
-		font-size: var(--text-sm);
-		color: var(--muted);
+		margin-left: 60px;
 		min-height: 1.4em;
 	}
-	details {
-		margin: var(--s-2) 0 0 52px;
-		font-size: var(--text-sm);
-		color: var(--muted);
+	.pxc-table {
+		margin-left: 60px;
 	}
-	summary {
-		cursor: pointer;
-		width: fit-content;
-	}
-	table {
-		margin-top: var(--s-2);
-		border-collapse: collapse;
-		font-variant-numeric: tabular-nums;
-	}
-	th,
-	td {
-		padding: 4px var(--s-5) 4px 0;
-		text-align: left;
-		font-weight: 400;
-		border-bottom: 1px solid var(--line);
-	}
-	thead th {
-		color: var(--ink);
-		font-weight: 500;
+	.unit {
 		text-transform: capitalize;
 	}
 	@media (forced-colors: active) {

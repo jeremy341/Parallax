@@ -38,6 +38,7 @@
 	{#if rows.length === 0}
 		<p class="pxc-readout">{empty}</p>
 	{:else}
+		<div class="ranks">
 		<ol class="rank" aria-label={title}>
 			{#each rows as r (r.id)}
 				<li title="{r.label}: {exactDuration(r.seconds)}">
@@ -51,10 +52,14 @@
 				</li>
 			{/each}
 		</ol>
+		</div>
 	{/if}
 </ChartFrame>
 
 <style>
+	.ranks {
+		container-type: inline-size;
+	}
 	.rank {
 		display: grid;
 		gap: 12px;
@@ -107,12 +112,15 @@
 		text-align: right;
 		color: var(--pxc-dim);
 	}
-	@media (max-width: 520px) {
+	/* In a narrow card the bar drops under the name, so it keeps a readable length. */
+	@container (max-width: 420px) {
 		li {
-			grid-template-columns: minmax(5rem, 8rem) 1fr auto;
+			grid-template-columns: minmax(0, 1fr) auto auto;
+			row-gap: 4px;
 		}
-		.pct {
-			display: none;
+		.track {
+			grid-column: 1 / -1;
+			grid-row: 2;
 		}
 	}
 </style>

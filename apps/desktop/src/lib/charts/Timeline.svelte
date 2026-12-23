@@ -4,7 +4,6 @@
 	import {
 		activityDomain,
 		activityTicks,
-		KIND_COLOUR,
 		LANES,
 		momentAt,
 		stretchAround,
@@ -44,8 +43,9 @@
 	const ticks = $derived(activityTicks(d0, d1));
 	const hasCounted = $derived(timeline.counted.length > 0);
 	const uid = $props.id();
-	/** Counted lanes are the accent; agent runtime is hatched neutral and never the accent. */
-	const colourOf = (lane: string) => (lane === 'agent' ? `url(#${uid}-hatch)` : 'var(--pxc-counted)');
+	/** Counted lanes are orange, deeper where an agent's work was part of it; agent runtime is hatched neutral. */
+	const colourOf = (lane: string) =>
+		lane === 'agent' ? `url(#${uid}-hatch)` : lane === 'assisted' ? 'var(--pxc-assisted)' : 'var(--pxc-counted)';
 
 	const selHour = $derived(sel === null ? undefined : sel / 60);
 	const moment = $derived(selHour === undefined ? undefined : momentAt(timeline, selHour));
@@ -202,22 +202,29 @@
 	.seg {
 		display: inline-flex;
 		gap: 2px;
-		padding: 2px;
-		border-radius: 8px;
-		background: var(--pxc-track);
+		padding: 3px;
+		border-radius: var(--r-control);
+		background: var(--surface);
+		box-shadow: inset 0 0 0 1px var(--line);
 	}
 	.seg button {
-		padding: 4px 12px;
+		height: var(--control-h-sm);
+		padding: 0 var(--s-3);
 		border: 0;
-		border-radius: 8px;
+		border-radius: 7px;
 		background: none;
 		color: var(--pxc-dim);
 		font: inherit;
-		font-size: 12px;
+		font-size: var(--text-xs);
+		font-weight: 500;
 		cursor: pointer;
 	}
+	.seg button:hover {
+		color: var(--pxc-ink);
+	}
 	.seg button[aria-pressed='true'] {
-		background: var(--raised, #fff);
+		background: var(--raised);
+		box-shadow: 0 0 0 1px var(--line-strong);
 		color: var(--pxc-ink);
 	}
 	.seg button:focus-visible {

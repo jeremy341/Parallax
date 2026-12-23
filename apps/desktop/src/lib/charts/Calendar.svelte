@@ -125,9 +125,9 @@
 		font-size: 12px;
 	}
 	.key i {
-		width: 1.1rem;
-		height: 0.8rem;
-		border-radius: 6px;
+		width: 12px;
+		height: 12px;
+		border-radius: 3px;
 	}
 	.key span:last-child {
 		margin-left: 0.3rem;

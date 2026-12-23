@@ -33,7 +33,9 @@
 	.bar {
 		display: flex;
 		gap: 2px;
-		height: 28px;
+		height: 14px;
+		overflow: hidden;
+		border-radius: var(--r-bar);
 	}
 	.bar i {
 		flex-basis: 0;
@@ -60,6 +62,7 @@
 		width: 10px;
 		height: 10px;
 		flex: none;
+		border-radius: 4px;
 	}
 	.name {
 		flex: 1;

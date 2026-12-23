@@ -1,6 +1,6 @@
 /* Shared look of every chart (class prefix .pxc). Colours come from the design tokens only (see DESIGN.md):
    accent = counted time, ink = your own effort, hatched neutral = agent runtime (never counted, never added).
-   Flat fills, no borders, no shadows, no chart chrome. Fallbacks are the light theme. */
+   Flat fills, no chart chrome. Fallbacks are the light theme. */
 .pxc {
 	--pxc-ink: var(--ink, #111111);
 	--pxc-dim: var(--muted, #6b6b6b);
@@ -12,6 +12,7 @@
 	--pxc-track: var(--line, #e2e2e2);
 	--pxc-surface: var(--bg, #ffffff);
 	--pxc-counted: var(--accent, #d9702f);
+	--pxc-assisted: var(--accent-deep, #9c4510);
 	--pxc-you: var(--ink, #111111);
 	--pxc-focus: var(--accent, #d9702f);
 	--pxc-tip-bg: var(--field, #151517);
@@ -46,7 +47,7 @@
 .pxc-capt b {
 	flex: 0 0 100%;
 	color: var(--pxc-ink);
-	font-size: 15px;
+	font-size: var(--text-card, 15px);
 	font-weight: 600;
 	line-height: 1.3;
 }
@@ -61,7 +62,7 @@
 }
 .pxc svg text {
 	fill: var(--pxc-dim);
-	font-size: 11px;
+	font-size: 12px;
 	font-family: inherit;
 }
 
@@ -76,13 +77,14 @@
 	outline-offset: 2px;
 }
 
-/* A small dark chip, no border, no shadow. */
+/* A small dark chip. The hairline keeps it apart from a dark card. */
 .pxc-tip {
 	position: absolute;
 	z-index: 5;
 	min-width: 8.5rem;
 	max-width: 17rem;
 	padding: 8px 10px;
+	border: 1px solid var(--field-line, #2e2e2e);
 	border-radius: 8px;
 	background: var(--pxc-tip-bg);
 	color: var(--pxc-tip-ink);
@@ -148,6 +150,10 @@
 .pxc-legend button {
 	cursor: pointer;
 }
+/* The legend rows already space their parts with a gap. */
+.pxc-legend .pxc-sw {
+	margin-right: 0;
+}
 .pxc-legend button:hover,
 .pxc-legend button[data-on='true'] {
 	background: var(--pxc-track);
@@ -188,11 +194,28 @@
 	color: var(--pxc-dim);
 }
 .pxc-table summary {
-	display: inline-block;
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
 	padding: 2px 4px;
 	margin-left: -4px;
 	border-radius: 6px;
+	list-style: none;
 	cursor: pointer;
+}
+.pxc-table summary::-webkit-details-marker {
+	display: none;
+}
+.pxc-table summary::before {
+	content: '';
+	width: 5px;
+	height: 5px;
+	border: solid currentColor;
+	border-width: 1.5px 1.5px 0 0;
+	transform: rotate(45deg);
+}
+.pxc-table[open] summary::before {
+	transform: rotate(135deg);
 }
 .pxc-table summary:hover {
 	color: var(--pxc-ink);
@@ -230,7 +253,7 @@
 .pxc-table thead th {
 	position: sticky;
 	top: 0;
-	background: var(--surface, #f4f4f4);
+	background: var(--pxc-surface);
 	color: var(--pxc-dim);
 }
 

@@ -10,8 +10,17 @@
 		/** "counted" or "agent runtime": said in the caption and the reading. */
 		what: string;
 		height?: number;
+		/** Draw the bars hatched: agent runtime. Defaults to whether `what` names it. */
+		hatched?: boolean;
 	}
-	let { title, days, colour, rangeLabel, what, height = 150 }: Props = $props();
+	let { title, days, colour, rangeLabel, what, height = 150, hatched = what.startsWith('agent') }: Props = $props();
+	const uid = $props.id();
+
+	/** A bar with rounded top corners, standing on the baseline. */
+	function bar(x: number, top: number, w: number, h: number) {
+		const r = Math.min(5, w / 2, h);
+		return `M${x},${top + h}V${top + r}a${r},${r} 0 0 1 ${r},${-r}H${x + w - r}a${r},${r} 0 0 1 ${r},${r}V${top + h}Z`;
+	}
 
 	const M = { top: 8, right: 6, bottom: 24, left: 44 };
 	let width = $state(720);
@@ -60,6 +69,14 @@
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -- one tab stop, arrow keys inside, a live readout: the composite-widget pattern -->
 		<div class="pxc-plot rel" role="group" tabindex="0" aria-label="{title}. Use the left and right arrow keys to read each day." onkeydown={onKey} onblur={() => !pointer && (active = null)}>
 			<svg viewBox="0 0 {width} {height}" {height} aria-hidden="true" onpointermove={onMove} onpointerleave={() => ((active = null), (pointer = false))}>
+				{#if hatched}
+					<defs>
+						<pattern id="{uid}-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+							<rect width="6" height="6" style="fill: var(--pxc-faint)" />
+							<line x1="0" y1="0" x2="0" y2="6" stroke-width="3" style="stroke: var(--pxc-hatch)" />
+						</pattern>
+					</defs>
+				{/if}
 				{#each axis.ticks as t (t)}
 					<line x1={M.left} x2={M.left + plotW} y1={y(t)} y2={y(t)} stroke="var(--pxc-grid)" />
 					<text x={M.left - 8} y={y(t) + 4} text-anchor="end">{t} h</text>
@@ -67,7 +84,7 @@
 				{#each days as x, i (x.date)}
 					{@const h = y(0) - y(x.seconds / 3600)}
 					{#if x.seconds > 0}
-						<rect data-anim x={M.left + band * i + (band - barW) / 2} y={y(x.seconds / 3600)} width={barW} height={Math.max(1, h)} rx={Math.min(6, barW / 2)} fill={colour} style:opacity={active !== null && active !== i ? 0.45 : 1} />
+						<path data-anim d={bar(M.left + band * i + (band - barW) / 2, y(0) - Math.max(1, h), barW, Math.max(1, h))} fill={hatched ? `url(#${uid}-hatch)` : colour} style:opacity={active !== null && active !== i ? 0.45 : 1} />
 					{/if}
 					{#if i % every === 0}
 						<text x={M.left + band * i + band / 2} y={height - 6} text-anchor="middle">{shortDate(x.date)}</text>

@@ -49,7 +49,7 @@
 		return out;
 	}
 	function path(x: number, top: number, w: number, h: number, round: boolean) {
-		const r = round ? Math.min(8, w / 2, h) : 0;
+		const r = round ? Math.min(5, w / 2, h) : 0;
 		return `M${x},${top + h}V${top + r}${r ? `a${r},${r} 0 0 1 ${r},${-r}H${x + w - r}a${r},${r} 0 0 1 ${r},${r}` : `H${x + w}`}V${top + h}Z`;
 	}
 

@@ -21,7 +21,9 @@
 	const step = $derived((width - LABEL_W) / 24 < MIN_CELL ? 2 : 1);
 	const cols = $derived(24 / step);
 	const data = $derived(step === 1 ? grid : mergeHours(grid, step));
-	const cell = $derived(Math.min(34, Math.max(MIN_CELL, Math.floor((width - LABEL_W) / cols))));
+	// Columns share the whole width; rows stop growing so the chart stays short.
+	const colW = $derived(Math.max(MIN_CELL, (width - LABEL_W) / cols));
+	const cell = $derived(Math.min(30, colW));
 	const gap = 2;
 	const max = $derived(Math.max(0, ...data.flat()));
 	const total = $derived(data.flat().reduce((s, v) => s + v, 0));
@@ -60,7 +62,7 @@
 		pointer = false;
 	}
 	const tip = $derived(
-		active ? { x: LABEL_W + active.c * cell + cell / 2, y: 20 + active.r * cell, ...active } : undefined
+		active ? { x: LABEL_W + active.c * colW + colW / 2, y: 20 + active.r * cell, ...active } : undefined
 	);
 	const hourTicks = $derived(Array.from({ length: cols }, (_, c) => c).filter((c) => (step === 1 ? c % 3 === 0 : c % 2 === 0)));
 
@@ -95,15 +97,15 @@
 			>
 				<svg viewBox="0 0 {width} {H}" height={H} aria-hidden="true" onpointerleave={() => ((active = null), (pointer = false))}>
 					{#each hourTicks as c (c)}
-						<text x={LABEL_W + c * cell + (step === 1 ? 0 : 0)} y="11">{hh(c * step)}</text>
+						<text x={LABEL_W + c * colW} y="11">{hh(c * step)}</text>
 					{/each}
 					{#each data as row, r (r)}
 						<text x={LABEL_W - 8} y={20 + r * cell + cell / 2 + 4} text-anchor="end">{DAYS[r]}</text>
 						{#each row as v, c (c)}
 							<rect
-								x={LABEL_W + c * cell + gap / 2}
+								x={LABEL_W + c * colW + gap / 2}
 								y={20 + r * cell + gap / 2}
-								width={cell - gap}
+								width={colW - gap}
 								height={cell - gap}
 								rx="5"
 								fill={fill(v)}
@@ -146,9 +148,9 @@
 		font-size: 12px;
 	}
 	.key i {
-		width: 1.1rem;
-		height: 0.8rem;
-		border-radius: 6px;
+		width: 14px;
+		height: 14px;
+		border-radius: 5px;
 	}
 	.key span:last-child {
 		margin-left: 0.3rem;
