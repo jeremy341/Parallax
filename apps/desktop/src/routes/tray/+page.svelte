@@ -1,13 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Button, Dialog, Icon, Toggle, formatAgo, splitDuration, toast } from '$lib/ui';
+  import { Button, Dialog, formatAgo, splitDuration, toast } from '$lib/ui';
   import { daemon } from '$lib/stores/daemon.svelte';
   import { hideTrayWindow, onActionError, openMainWindow, quitApp } from '$lib/ipc';
   import StatusDot from '$lib/shell/StatusDot.svelte';
+  import TrackerControls from '$lib/pages/TrackerControls.svelte';
 
   const s = $derived(daemon.status);
   const reachable = $derived(!!s?.reachable);
-  const paused = $derived(daemon.phase === 'paused');
 
   // The first issue the user can act on gets its button right under the status sentence.
   const primary = $derived(daemon.issues.find((i) => i.action && i.tone === 'danger') ?? daemon.issues.find((i) => i.action));
@@ -28,15 +28,6 @@
     const line = parts.join(', ') + '.';
     return line.charAt(0).toUpperCase() + line.slice(1);
   });
-
-  let on = $state(true);
-  $effect(() => {
-    on = !(s?.tracking_off ?? false);
-  });
-
-  async function setTracking(v: boolean) {
-    if (!(await daemon.setTracking(v))) on = !v;
-  }
 
   async function open(page = 'today') {
     try {
@@ -120,20 +111,7 @@
           >{a.label}</Button
         >
       {/if}
-      {#if !reachable}
-        <p class="quiet">Pause and tracking controls come back once the app can reach the tracker.</p>
-      {:else}
-        {#if paused}
-          <Button variant="primary" block icon="play" loading={daemon.busy} onclick={() => daemon.resume()}>Resume tracking</Button>
-        {:else}
-          <div class="seg" role="group" aria-label="Pause tracking">
-            <Button size="sm" disabled={daemon.busy || daemon.phase === 'off'} onclick={() => daemon.pause('half_hour')}>Pause 30 min</Button>
-            <Button size="sm" disabled={daemon.busy || daemon.phase === 'off'} onclick={() => daemon.pause('hour')}>1 hour</Button>
-            <Button size="sm" disabled={daemon.busy || daemon.phase === 'off'} onclick={() => daemon.pause('tomorrow')}>Until tomorrow</Button>
-          </div>
-        {/if}
-        <Toggle bind:checked={on} label="Tracking" description={on ? undefined : 'Off. Nothing is recorded.'} disabled={daemon.busy} onchange={setTracking} />
-      {/if}
+      <TrackerControls />
     </section>
 
     <ul class="lines" aria-label="Notices">
@@ -264,19 +242,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--s-3);
-  }
-  .quiet {
-    margin: 0;
-    font-size: 13px;
-    color: var(--muted);
-  }
-  .seg {
-    display: grid;
-    grid-template-columns: 1.3fr 1fr 1.4fr;
-    gap: 6px;
-  }
-  .seg :global(.btn) {
-    padding: 0 6px;
   }
   .lines {
     list-style: none;
