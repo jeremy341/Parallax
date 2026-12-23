@@ -20,6 +20,8 @@ const PRESENT_EVERY: Duration = Duration::from_secs(60);
 const STATUS_EVERY: Duration = Duration::from_secs(10);
 // Reuse the existing signed Pause/Resume event protocol so the server also breaks the active span.
 const INDEFINITE: f64 = 253_402_300_799.0; // UTC 9999-12-31; never used as a timer.
+// How far back timed pauses are remembered after a restart: agent logs, queued heartbeats and commits can turn up days late.
+const PAUSE_LOG_DAYS: usize = 14;
 
 pub struct Recorder {
     log: Log,
@@ -33,6 +35,7 @@ pub struct Recorder {
     tracks_input: bool,
     inputs: Vec<f64>,
     paused_until: Option<f64>,
+    pauses: Pauses,
     // The newest focus seen while paused, written when tracking resumes so credit starts from the
     // window that is actually in front.
     held_focus: Option<Event>,
@@ -116,6 +119,54 @@ fn pending_pause(dir: &Path) -> Option<f64> {
     until.filter(|u| *u > now())
 }
 
+/// The timed pauses, so activity from inside one is left out however late it arrives. Off keeps its own, in `Tracking`.
+#[derive(Default)]
+struct Pauses(Vec<(f64, f64)>);
+
+impl Pauses {
+    fn load(dir: &Path) -> Pauses {
+        let files = log_files(dir);
+        let mut pauses = Pauses::default();
+        for path in &files[files.len().saturating_sub(PAUSE_LOG_DAYS)..] {
+            let text = std::fs::read_to_string(path).unwrap_or_default();
+            for line in text.lines().filter(|l| l.contains("\"pause\"") || l.contains("\"resume\"")) {
+                match serde_json::from_str::<Event>(line) {
+                    Ok(Event { ts, kind: Kind::Pause { until }, .. }) if until != INDEFINITE => pauses.begin(ts, until),
+                    Ok(Event { ts, kind: Kind::Pause { .. } | Kind::Resume {}, .. }) => pauses.end(ts),
+                    _ => {}
+                }
+            }
+        }
+        pauses
+    }
+
+    fn begin(&mut self, at: f64, until: f64) {
+        match self.0.last_mut() {
+            Some(last) if last.1 > at => last.1 = until,
+            _ => self.0.push((at, until)),
+        }
+    }
+
+    fn end(&mut self, at: f64) {
+        if let Some(last) = self.0.last_mut() {
+            last.1 = last.1.min(at);
+        }
+    }
+
+    fn contain(&self, at: f64) -> bool {
+        self.0.iter().any(|&(start, end)| at >= start && at < end)
+    }
+}
+
+/// When the activity an event reports happened. Heartbeats and commits are stamped when parallaxd got them.
+fn happened_at(e: &Event) -> f64 {
+    match &e.kind {
+        Kind::Heartbeat { at, .. } | Kind::AiHeartbeat { at, .. } => *at,
+        Kind::Commit { committed: Some(at), .. } => *at as f64,
+        _ => e.ts,
+    }
+}
+
 fn describe(e: &Event) -> String {
     let mut s = e.kind.name().to_string();
     match &e.kind {
@@ -153,6 +204,7 @@ impl Recorder {
             tracks_input: false,
             inputs: Vec::new(),
             paused_until,
+            pauses: Pauses::load(dir),
             held_focus: None,
             today: Today::load(Local::now().date_naive()),
             next_status: Instant::now(),
@@ -188,6 +240,11 @@ impl Recorder {
         !self.tracking.active() || self.paused_until.is_some()
     }
 
+    /// Whether this happened while tracking was Off or paused, whenever it arrives.
+    fn left_out(&self, at: f64) -> bool {
+        !self.tracking.allows(at) || self.pauses.contain(at)
+    }
+
     fn set_backends(&mut self, b: &Backends) {
         status::set(&self.status, |s| {
             s.focus = b.focus;
@@ -209,6 +266,7 @@ impl Recorder {
         }
         self.flush_pending_input(at);
         self.paused_until = Some(until);
+        self.pauses.begin(at, until);
         self.next_present = None;
         self.write(Event::new(at, None, Kind::Pause { until }));
         self.publish();
@@ -220,7 +278,9 @@ impl Recorder {
         }
         self.paused_until = None;
         if explicit {
-            self.write(Event::new(now(), None, Kind::Resume {}));
+            let at = now();
+            self.pauses.end(at);
+            self.write(Event::new(at, None, Kind::Resume {}));
         }
         if let Some(mut f) = self.held_focus.take() {
             f.ts = now();
@@ -252,6 +312,7 @@ impl Recorder {
         self.inputs.clear();
         self.held_focus = None;
         self.paused_until = None;
+        self.pauses.end(at);
         self.log.forget_focus();
         if enabled {
             self.write(Event::new(at, None, Kind::Resume {}));
@@ -265,12 +326,13 @@ impl Recorder {
 
     fn handle(&mut self, msg: Msg) -> bool {
         match msg {
-            Msg::Event(e) | Msg::Hook(e) if !self.tracking.allows(e.ts) => {}
+            Msg::Event(e) | Msg::Hook(e) if !self.tracking.allows(e.ts) || !self.tracking.allows(happened_at(&e)) => {}
             Msg::Event(e) | Msg::Hook(e) if self.paused() => {
                 if matches!(e.kind, Kind::Focus { .. }) {
                     self.held_focus = Some(e);
                 }
             }
+            Msg::Event(e) | Msg::Hook(e) if self.pauses.contain(e.ts) || self.pauses.contain(happened_at(&e)) => {}
             Msg::Event(mut e) => {
                 if matches!(&e.kind, Kind::EditorDocument { key: Some(_) }) && !corroborated_document(&self.today.events, &e) {
                     e.project = None;
@@ -291,7 +353,7 @@ impl Recorder {
             }
             Msg::InputReady => self.tracks_input = true,
             Msg::Input(t) => {
-                if self.tracks_input && !self.paused() && self.tracking.allows(t) {
+                if self.tracks_input && !self.paused() && !self.left_out(t) {
                     self.inputs.retain(|&s| s >= t - INPUT_WINDOW_SECS);
                     self.inputs.push(t);
                 }
@@ -553,6 +615,81 @@ mod tests {
         rec.handle(Msg::Resume);
         rec.write_present(1000.0);
         assert_eq!(last_present_input(&rec).as_deref(), Some("000000000000000"));
+    }
+
+    fn save(ts: f64, project: &str) -> Event {
+        Event::new(ts, Some(project.into()), Kind::FileSave { count: 1, paths: vec![] })
+    }
+
+    fn projects(rec: &Recorder) -> Vec<&str> {
+        rec.today.events.iter().filter_map(|e| e.project.as_deref()).collect()
+    }
+
+    #[test]
+    fn activity_from_a_timed_pause_that_arrives_after_resume_is_not_kept() {
+        let (mut rec, _dir) = recorder("late-after-pause");
+        rec.handle(Msg::PresenceReady);
+        rec.handle(Msg::InputReady);
+        rec.handle(Msg::Pause(now() + 1000.0));
+        std::thread::sleep(Duration::from_millis(5));
+        let during = now();
+        std::thread::sleep(Duration::from_millis(5));
+        rec.handle(Msg::Resume);
+        std::thread::sleep(Duration::from_millis(5));
+
+        rec.handle(Msg::Event(save(during, "late-save")));
+        let beat = Kind::AiHeartbeat {
+            at: during,
+            sent: false,
+            agent: None,
+            path: Some("src/a.rs".into()),
+            language: None,
+            write: true,
+            ai_lines: None,
+        };
+        // parallaxd stamps a heartbeat with the time it got it, `at` says when it happened.
+        rec.handle(Msg::Event(Event::new(now(), Some("late-heartbeat".into()), beat)));
+        rec.handle(Msg::Input(during));
+        assert!(rec.inputs.is_empty(), "input seen during the pause is not kept");
+        assert_eq!(projects(&rec), Vec::<&str>::new());
+        rec.handle(Msg::Event(save(now(), "after")));
+        assert_eq!(projects(&rec), ["after"]);
+    }
+
+    #[test]
+    fn a_pause_that_ended_before_a_restart_still_keeps_its_activity_out() {
+        let dir = std::env::temp_dir().join(format!("parallax-recorder-{}-old-pause", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let at = now().floor();
+        let journal = [
+            Event::new(at - 600.0, None, Kind::Pause { until: at + 600.0 }),
+            Event::new(at - 300.0, None, Kind::Resume {}),
+            Event::new(at - 200.0, None, Kind::Pause { until: at - 100.0 }),
+        ];
+        let text: String = journal.iter().map(|e| serde_json::to_string(e).unwrap() + "\n").collect();
+        std::fs::write(dir.join(format!("events-{}.jsonl", Local::now().date_naive())), text).unwrap();
+        let mut rec = Recorder::open(&dir, status::shared(), false, Arc::new(Tracking::open(dir.clone()))).unwrap();
+        rec.today = Today { date: Local::now().date_naive(), events: Vec::new() };
+        let _guard = TestDir(dir);
+
+        for (ts, project) in [(at - 601.0, "before"), (at - 450.0, "first"), (at - 250.0, "between"), (at - 150.0, "second"), (at - 50.0, "after")] {
+            rec.handle(Msg::Event(save(ts, project)));
+        }
+        let commit = |when: f64| Kind::Commit {
+            sha: "a".repeat(40),
+            files: 1,
+            added: 1,
+            removed: 0,
+            authored: None,
+            committed: Some(when as i64),
+            via: None,
+            changes: vec![],
+            replaces: None,
+            not_before: None,
+        };
+        rec.handle(Msg::Event(Event::new(now(), Some("late-commit".into()), commit(at - 400.0))));
+        assert_eq!(projects(&rec), ["before", "between", "after"]);
     }
 
     #[test]
