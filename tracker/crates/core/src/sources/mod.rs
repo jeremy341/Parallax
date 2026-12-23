@@ -45,6 +45,10 @@ pub trait Source: Send {
         self.harness()
     }
     fn poll(&mut self) -> Vec<Found>;
+    /// Folders sessions were working in during the last polls, whether or not anything they did there was reported.
+    fn folders(&mut self) -> Vec<PathBuf> {
+        Vec::new()
+    }
     fn state(&self) -> Value;
     fn restore(&mut self, state: &Value);
 }

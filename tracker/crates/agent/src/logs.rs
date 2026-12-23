@@ -143,6 +143,14 @@ fn locate(
     (rel.len() <= MAX_PATH_LEN).then_some((project, rel))
 }
 
+// Commits are only recorded from when git starts following a repo, so it has to hear of one as soon as anything works
+// there: a session another program prompts may report only edits, or nothing at all.
+fn follow(p: &Project, watch: &Sender<Watch>) {
+    if p.root.join(".git").exists() {
+        let _ = watch.send(Watch::Root(p.root.clone(), p.id.clone()));
+    }
+}
+
 // What a harness fact becomes. Nothing from a session in an excluded folder, and no edit of an
 // excluded file, even when the session itself is somewhere else.
 fn event_of(
@@ -170,6 +178,7 @@ fn event_of(
                 |dir| cached_project(projects, &dir.to_path_buf()).filter(|p| !ex.covers(&p.root)),
             );
             let (p, path) = found?;
+            follow(&p, watch);
             (
                 Some(p),
                 Kind::AgentEdit {
@@ -260,6 +269,11 @@ pub fn spawn(
                     // Read after the poll: anything it found was written before this, so a folder
                     // excluded in the meantime is already on the list.
                     let ex = excluded.current();
+                    for dir in s.folders().into_iter().filter(|d| !ex.covers(d)) {
+                        if let Some(p) = cached_project(&mut projects, &dir).filter(|p| !ex.covers(&p.root)) {
+                            follow(&p, &watch);
+                        }
+                    }
                     for f in found.into_iter().filter(|f| tracking.allows(f.ts)) {
                         if let (Some(session), Some(cwd)) = (f.kind.session(), f.cwd.as_deref()) {
                             sessions.note(session, cwd);
@@ -353,6 +367,24 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), "{}");
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_agent_edit_has_its_repo_followed() {
+        let repo = std::env::temp_dir().join(format!("parallax-logs-edit-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&repo);
+        fs::create_dir_all(repo.join(".git")).unwrap();
+        let (watch, roots) = mpsc::channel();
+        let edit = Found {
+            ts: 1.0,
+            cwd: None,
+            kind: Kind::AgentEdit { session: "s".into(), path: repo.join("a.rs").to_string_lossy().into_owned(), added: 1, removed: 0 },
+        };
+
+        assert!(event_of(edit, "claude-code", &Exclusions::default(), &mut Lookups::new(), &watch).is_some());
+        let followed: Vec<PathBuf> = roots.try_iter().filter_map(|w| if let Watch::Root(root, _) = w { Some(root) } else { None }).collect();
+        assert_eq!(followed, std::slice::from_ref(&repo));
+        let _ = fs::remove_dir_all(&repo);
     }
 
     fn project(id: &str, root: &str) -> Project {

@@ -170,6 +170,7 @@ pub struct Claude {
     history: History,
     t3: T3Code,
     seen: Seen,
+    folders: BTreeSet<PathBuf>,
 }
 
 impl Claude {
@@ -178,7 +179,7 @@ impl Claude {
     }
 
     fn with_t3(roots: Vec<PathBuf>, t3: T3Code) -> Claude {
-        Claude { history: History::new(&roots), tail: Tail::new(roots, "jsonl", skip), turns: HashMap::new(), t3, seen: Seen::default() }
+        Claude { history: History::new(&roots), tail: Tail::new(roots, "jsonl", skip), turns: HashMap::new(), t3, seen: Seen::default(), folders: BTreeSet::new() }
     }
 }
 
@@ -475,7 +476,7 @@ impl Source for Claude {
 
     fn poll(&mut self) -> Vec<Found> {
         let mut out = Vec::new();
-        let (turns, t3, seen) = (&mut self.turns, &mut self.t3, &mut self.seen);
+        let (turns, t3, seen, folders) = (&mut self.turns, &mut self.t3, &mut self.seen, &mut self.folders);
         self.tail.poll(|path, line| {
             let Ok(e) = serde_json::from_str::<Value>(line) else { return };
             // `/branch` copies a session's lines into a new one, each saying what it was forked from. Skipping them
@@ -487,6 +488,8 @@ impl Source for Claude {
                 .entry(path.to_path_buf())
                 .or_insert_with(|| Turn { folder: cowork_folder(path), started: started_name(path), sub: subagent(path), ..Turn::default() });
             let id = e.get("uuid").and_then(Value::as_str);
+            // The line's own folder, not the session's start folder: the agent may have moved to a worktree since.
+            folders.extend(turn.folder.clone().or_else(|| e.get("cwd").and_then(Value::as_str).map(PathBuf::from)));
             let from = out.len();
             feed(turn, &e, t3, &mut out);
             match id {
@@ -501,6 +504,10 @@ impl Source for Claude {
         self.history.attach(&mut out);
         out.sort_by(|a, b| a.ts.total_cmp(&b.ts));
         out
+    }
+
+    fn folders(&mut self) -> Vec<PathBuf> {
+        std::mem::take(&mut self.folders).into_iter().collect()
     }
 
     fn state(&self) -> Value {
@@ -555,6 +562,27 @@ mod tests {
         assert_eq!(other_config_dir_in(&home, &usual, "../../.claude-work/projects/-w-p/work"), None);
         assert_eq!(other_config_dir_in(&home, &home.join(".claude-work"), "main"), Some(usual), "parallaxd itself was pointed at another");
         std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn a_session_that_reports_nothing_still_says_where_it_works() {
+        let root = std::env::temp_dir().join(format!("parallax-claude-folders-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let project = root.join("-w-p");
+        std::fs::create_dir_all(project.join("s1/subagents")).unwrap();
+        let mut claude = Claude::with_t3(vec![root.clone()], T3Code::new(Vec::new()));
+        assert!(claude.poll().is_empty());
+        // A quiet commit: nothing to report, from the session and from a subagent in a worktree of its own.
+        let quiet = |cwd: &str| {
+            let call = r#"{"type":"assistant","cwd":"CWD","timestamp":"2026-11-19T10:00:05Z","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"git commit -qm x && git log --oneline"}}]}}"#;
+            format!("{}\n", call.replace("CWD", cwd))
+        };
+        std::fs::write(project.join("s1.jsonl"), quiet("/w/p")).unwrap();
+        std::fs::write(project.join("s1/subagents/agent-a.jsonl"), quiet("/w/trees/a")).unwrap();
+        assert!(claude.poll().is_empty());
+        assert_eq!(claude.folders(), [PathBuf::from("/w/p"), PathBuf::from("/w/trees/a")]);
+        assert!(claude.folders().is_empty());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
