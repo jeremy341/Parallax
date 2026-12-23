@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Button, EmptyState, ErrorState, PageHeader, Skeleton, formatAgo, formatDuration } from '$lib/ui';
+  import { Button, EmptyState, ErrorState, InfoButton, PageHeader, Skeleton, formatAgo, formatDuration } from '$lib/ui';
   import { extraSource, osName, type Computer } from '$lib/data/extra';
   import { daemon } from '$lib/stores/daemon.svelte';
   import { Loader } from './loader.svelte';
@@ -21,20 +21,20 @@
 
 <svelte:head><title>Computers · Parallax</title></svelte:head>
 
-<div class="page narrow">
-  <PageHeader
-    title="Computers"
-    description="The computers linked to your account that send time to Parallax, and this one."
-    {sample}
-  />
+<div class="page">
+  <PageHeader title="Computers" {sample}>
+    {#snippet actions()}
+      <InfoButton label="About Computers" text={['The computers linked to your account that send time to Parallax, and this one.']} />
+    {/snippet}
+  </PageHeader>
 
   <section class="sec box" aria-labelledby="this-h">
     <div class="head">
-      <div>
-        <h2 id="this-h">This computer</h2>
-        <p class="sub">Read from the tracker running on this computer, not from the server.</p>
+      <h2 id="this-h">This computer</h2>
+      <div class="tools">
+        {#if daemon.status}<span class="status"><i class={daemon.tone} aria-hidden="true"></i>{daemon.headline}</span>{/if}
+        <InfoButton label="About This computer" text={['Read from the tracker running on this computer, not from the server.']} />
       </div>
-      {#if daemon.status}<span class="status"><i class={daemon.tone} aria-hidden="true"></i>{daemon.headline}</span>{/if}
     </div>
     {#if !status}
       <div aria-busy={daemon.phase === 'loading'}>
@@ -48,9 +48,6 @@
     {:else}
       <p class="lead">{daemon.detail}</p>
       <dl class="facts">
-        <div><dt>System</dt><dd>{info ? `${osName(info.os)} · ${archLabel(info.arch)}` : 'Not available'}</dd></div>
-        <div><dt>Tracker version</dt><dd class="mono">{status.version ?? 'Not available'}</dd></div>
-        <div><dt>App version</dt><dd class="mono">{info?.app_version ?? 'Not available'}</dd></div>
         <div>
           <dt>Counted today, this device only</dt>
           <dd class="num">{status.reachable ? formatDuration(status.today_secs) : 'Not available'}</dd>
@@ -74,22 +71,31 @@
           </dd>
         </div>
       </dl>
+      <details>
+        <summary>System and versions</summary>
+        <dl class="facts">
+          <div><dt>System</dt><dd>{info ? `${osName(info.os)} · ${archLabel(info.arch)}` : 'Not available'}</dd></div>
+          <div><dt>Tracker version</dt><dd class="mono">{status.version ?? 'Not available'}</dd></div>
+          <div><dt>App version</dt><dd class="mono">{info?.app_version ?? 'Not available'}</dd></div>
+        </dl>
+      </details>
     {/if}
   </section>
 
   <section aria-labelledby="linked-h" class="sec box">
     <div class="head">
-      <div>
-        <h2 id="linked-h">Linked computers</h2>
-        <p class="sub">“Online” means the server heard from it in the last 10 minutes.</p>
+      <h2 id="linked-h">Linked computers</h2>
+      <div class="tools">
+        <Button size="sm" icon="external" onclick={() => void openWebsite('/app/settings/#devices')}>Manage computers on the website</Button>
+        <InfoButton
+          label="About Linked computers"
+          text={[
+            '“Online” means the server heard from it in the last 10 minutes.',
+            'Renaming and unlinking are not available in the app yet. Do both on the website.',
+            'The tracker does not tell the server which entry is this computer, so none is marked. The section above is this computer.'
+          ]}
+        />
       </div>
-    </div>
-
-    <div class="manage">
-      <p class="sub">
-        <strong>Renaming and unlinking are not available in the app yet.</strong> Do both on the website.
-      </p>
-      <Button size="sm" icon="external" onclick={() => void openWebsite('/app/settings/#devices')}>Manage computers on the website</Button>
     </div>
 
     {#if sample}<SampleNote what="The computers, versions and event counts" />{/if}
@@ -119,19 +125,12 @@
             <li><ComputerCard computer={c} /></li>
           {/each}
         </ul>
-        <p class="foot">
-          The tracker does not tell the server which entry is this computer, so none is marked. The section above is this computer.
-        </p>
       {/if}
     </div>
   </section>
 </div>
 
 <style>
-  .narrow {
-    max-width: 960px;
-    gap: var(--s-4);
-  }
   .sec {
     display: flex;
     flex-direction: column;
@@ -139,33 +138,23 @@
   }
   .head {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
-    gap: var(--s-4);
+    gap: var(--s-2) var(--s-4);
     flex-wrap: wrap;
+  }
+  .tools {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--s-2) var(--s-3);
+    margin-left: auto;
   }
   h2 {
     font-family: var(--font);
     font-size: var(--text-card);
     font-weight: 600;
     letter-spacing: -0.02em;
-  }
-  .sub {
-    margin-top: 2px;
-    font-size: 13px;
-    color: var(--muted);
-    max-width: 68ch;
-  }
-  .manage {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--s-2) var(--s-4);
-  }
-  .manage strong {
-    color: var(--ink);
-    font-weight: 600;
   }
   .status {
     display: inline-flex;
@@ -195,29 +184,28 @@
   }
   .facts {
     margin: 0;
-    display: flex;
-    flex-direction: column;
-  }
-  .facts > div {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: var(--s-1) var(--s-6);
-    min-height: 48px;
-    padding: var(--s-3) 0;
-    border-top: 1px solid var(--line);
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+    gap: var(--s-3) var(--s-5);
     font-size: 14px;
   }
   dt {
-    color: var(--ink);
-    font-weight: 500;
+    font-size: var(--text-xs);
+    color: var(--muted);
   }
   dd {
-    margin: 0;
-    color: var(--muted);
-    text-align: right;
+    margin: 2px 0 0;
+    color: var(--ink);
     overflow-wrap: anywhere;
+  }
+  summary {
+    font-size: var(--text-sm);
+    font-weight: 500;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  details .facts {
+    margin-top: var(--s-3);
   }
   .list {
     list-style: none;
@@ -231,10 +219,5 @@
   }
   .list > li.skel {
     padding: var(--s-3) 0;
-  }
-  .foot {
-    font-size: 13px;
-    color: var(--muted);
-    max-width: 78ch;
   }
 </style>

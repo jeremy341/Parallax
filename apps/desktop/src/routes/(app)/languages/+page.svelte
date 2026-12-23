@@ -4,11 +4,11 @@
 	import { select, view } from '$lib/data/view.svelte';
 	import { totalsBy, type Total } from '$lib/data/analytics';
 	import { duration, kindInfo, projectName, systemName, unreported } from '$lib/data/format';
-	import { RankedBars, type RankedRow } from '$lib/charts';
-	import { PageHeader } from '$lib/ui';
+	import type { RankedRow } from '$lib/charts';
+	import { InfoButton, PageHeader } from '$lib/ui';
 	import PageState from '$lib/charts/page/PageState.svelte';
 	import Filters from '$lib/pages/projects/Filters.svelte';
-	import Figures from '$lib/pages/projects/Figures.svelte';
+	import ShortRanked from '$lib/pages/ShortRanked.svelte';
 	import NoResults from '$lib/pages/projects/NoResults.svelte';
 	import Section from '$lib/pages/projects/Section.svelte';
 
@@ -17,11 +17,6 @@
 		dashboard.ensure(page.url);
 		view.attach(page.url, PATH);
 	});
-
-	const top = (totals: Total[], label: (n: string) => string) => {
-		const t = totals.find((x) => x.name !== '' && x.counted_s > 0);
-		return t ? { value: label(t.name), note: `${duration(t.counted_s)} counted` } : { value: 'None', note: 'None reported with counted time' };
-	};
 
 	/** One neutral fill for every row: the printed time and share carry the ranking, not a colour. */
 	const rowsOf = (items: { id: string; label: string; seconds: number }[]): RankedRow[] =>
@@ -33,7 +28,11 @@
 <svelte:head><title>Languages &amp; Tools · Parallax</title></svelte:head>
 
 <div class="page">
-	<PageHeader title="Languages & Tools" description="Shares of your counted time. Agent runtime is not split by language or editor." sample={dashboard.isSample} />
+	<PageHeader title="Languages & Tools" sample={dashboard.isSample}>
+		{#snippet actions()}
+			<InfoButton label="About Languages & Tools" text={['Shares of your counted time. Agent runtime is not split by language or editor.']} />
+		{/snippet}
+	</PageHeader>
 
 	<PageState state={dashboard.state} onretry={() => dashboard.retry()} what="languages and tools">
 		{#snippet children(data)}
@@ -44,14 +43,14 @@
 				{@const kinds = rowsOf(data.classes.map((c) => ({ id: c.id, label: kindInfo(c.id).label, seconds: c.seconds })))}
 				<p class="note">Last 30 days, across all projects. The language filter narrows the language list only.</p>
 				{#if !view.filters.language?.length}
-					<Figures items={[{ label: 'Counted time', value: duration(data.days.reduce((n, d) => n + d.counted_s, 0)), counted: true, note: 'Last 30 days' }]} />
+					<p class="total"><b class="num">{duration(data.days.reduce((n, d) => n + d.counted_s, 0))}</b> counted · Last 30 days</p>
 				{/if}
 				<div class="grid2">
 					<Section>
-						<RankedBars title="Languages" meta={['Last 30 days']} notes={['Counted time only.']} rows={langs} shareOf={sumOf(langs)} empty="No editor plugin reported a language in the last 30 days." />
+						<ShortRanked title="Languages" meta={['Last 30 days']} notes={['Counted time only.']} rows={langs} shareOf={sumOf(langs)} empty="No editor plugin reported a language in the last 30 days." />
 					</Section>
 					<Section>
-						<RankedBars title="Kinds of counted time" meta={['Last 30 days']} notes={['Counted time only.']} rows={kinds} shareOf={sumOf(kinds)} empty="No counted time by kind in the last 30 days." />
+						<ShortRanked title="Kinds of counted time" meta={['Last 30 days']} notes={['Counted time only.']} rows={kinds} shareOf={sumOf(kinds)} empty="No counted time by kind in the last 30 days." />
 					</Section>
 				</div>
 				<p class="note">Which editor or system the time was in cannot be told from this server’s totals. That needs the detailed history.</p>
@@ -64,29 +63,20 @@
 				{#if projects.every((p) => p.counted_s === 0)}
 					<NoResults path={PATH} title="Nothing counted in this range" description="No counted time matches this range and these filters." />
 				{:else}
-					{@const tl = top(langs, unreported)}
-					{@const te = top(eds, unreported)}
-					{@const to = top(oss, systemName)}
-					{@const tp = top(projects, projectName)}
+					{@const tp = projects.find((p) => p.name !== '' && p.counted_s > 0)}
 					{@const lists = [
 						{ title: 'Languages', rows: fromTotals(langs, unreported), none: 'No counted time in this range has a language.' },
 						{ title: 'Editors', rows: fromTotals(eds, unreported), none: 'No counted time in this range has an editor.' },
 						{ title: 'Operating systems', rows: fromTotals(oss, systemName), none: 'No counted time in this range has a system.' },
 						{ title: 'Kinds of counted time', rows: fromTotals(kinds, (n) => kindInfo(n).label), none: 'No counted time by kind in this range.' }
 					]}
-					<Figures
-						items={[
-							{ label: 'Counted time', value: duration(sumOf(fromTotals(kinds, (n) => n))), counted: true, note: view.rangeLabel },
-							{ label: 'Top project', value: tp.value, note: tp.note },
-							{ label: 'Top language', value: tl.value, note: tl.note },
-							{ label: 'Top editor', value: te.value, note: te.note },
-							{ label: 'Top system', value: to.value, note: to.note }
-						]}
-					/>
+					<p class="total">
+						<b class="num">{duration(sumOf(fromTotals(kinds, (n) => n)))}</b> counted · {view.rangeLabel}{tp ? ` · Top project: ${projectName(tp.name)}, ${duration(tp.counted_s)}` : ''}
+					</p>
 					<div class="grid2">
 						{#each lists as d (d.title)}
 							<Section>
-								<RankedBars title={d.title} meta={[view.rangeLabel]} notes={['Counted time only.']} rows={d.rows} shareOf={sumOf(d.rows)} empty={d.none} />
+								<ShortRanked title={d.title} meta={[view.rangeLabel]} notes={['Counted time only.']} rows={d.rows} shareOf={sumOf(d.rows)} empty={d.none} />
 							</Section>
 						{/each}
 					</div>
@@ -106,6 +96,18 @@
 		margin: 0;
 		color: var(--muted);
 		font-size: 12px;
+	}
+	.total {
+		margin: 0;
+		color: var(--muted);
+		overflow-wrap: anywhere;
+	}
+	.total b {
+		margin-right: 2px;
+		font-size: var(--text-2xl);
+		font-weight: 600;
+		letter-spacing: -0.02em;
+		color: var(--accent);
 	}
 	/* Two cards only while each keeps room for its bars: the sidebar takes part of the window. */
 	.grid2 {

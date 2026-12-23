@@ -5,13 +5,17 @@
    * The tracker's local API has no command that starts a sign-in, so these two buttons stay off and the real
    * routes are written out (tracker/crates/cli/src/account.rs, tray/menu.rs).
    */
+  type Props = { buttons?: boolean };
+  let { buttons = true }: Props = $props();
 </script>
 
 <div class="help">
-  <div class="btns">
-    <Button variant="primary" icon="browser" disabled>Connect in browser</Button>
-    <Button icon="key" disabled>Pair a device</Button>
-  </div>
+  {#if buttons}
+    <div class="btns">
+      <Button variant="primary" icon="browser" disabled>Connect in browser</Button>
+      <Button icon="key" disabled>Pair a device</Button>
+    </div>
+  {/if}
   <p><strong>Not available in the app yet.</strong> Start the sign-in from the tracker instead, in one of these ways:</p>
   <ul>
     <li>The tracker has its own tray icon, separate from this app's. Choose <strong>Sign in…</strong> in its menu.</li>

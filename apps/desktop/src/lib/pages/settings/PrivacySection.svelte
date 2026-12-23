@@ -13,40 +13,39 @@
   const sample = extraSource.kind === 'sample';
 </script>
 
-<SettingsSection id="privacy" title="Privacy" description="What Parallax records on this computer, and how to limit it.">
+<SettingsSection id="privacy" title="Privacy" about={['What Parallax records on this computer, and how to limit it.']}>
   <PrivacyChoices />
+</SettingsSection>
 
-  <div class="set-sub">
-    <h3 class="set-h">What is recorded</h3>
-    <div class="set-two">
-      <div>
-        <h4 class="set-h">In the log</h4>
-        <ul class="set-list">
-          <li>Times of events.</li>
-          <li>The class of the front window, and a recognized agent app when there is one.</li>
-          <li>Project names.</li>
-          <li>Paths of saved, edited and committed files, relative to the project.</li>
-          <li>Line counts, commit ids and git's commit dates.</li>
-          <li>Word counts for prompts, answers and replies.</li>
-          <li>Model and agent names, and session ids, where the agent's log has them.</li>
-          <li>Which seconds had input (keyboard and mouse together, not the keys).</li>
-        </ul>
-      </div>
-      <div>
-        <h4 class="set-h">Not in the log</h4>
-        <ul class="set-list">
-          <li>Your code.</li>
-          <li>The text of your prompts or of the agent's replies.</li>
-          <li>Window titles and web addresses.</li>
-          <li>Screenshots or recordings. Recording does not exist yet; see the Recording page.</li>
-        </ul>
-      </div>
+<SettingsSection id="recorded" title="What is recorded">
+  <div class="set-two">
+    <div>
+      <h3 class="set-h">In the log</h3>
+      <ul class="set-list">
+        <li>Times of events.</li>
+        <li>The class of the front window, and a recognized agent app when there is one.</li>
+        <li>Project names.</li>
+        <li>Paths of saved, edited and committed files, relative to the project.</li>
+        <li>Line counts, commit ids and git's commit dates.</li>
+        <li>Word counts for prompts, answers and replies.</li>
+        <li>Model and agent names, and session ids, where the agent's log has them.</li>
+        <li>Which seconds had input (keyboard and mouse together, not the keys).</li>
+      </ul>
     </div>
-    <p class="set-hint">
-      Project names and file paths can still reveal what you are working on. Treat the log as private.
-      <button type="button" class="set-link" onclick={() => void openWebsite('/docs/privacy/')}>Read the full privacy page</button>
-    </p>
+    <div>
+      <h3 class="set-h">Not in the log</h3>
+      <ul class="set-list">
+        <li>Your code.</li>
+        <li>The text of your prompts or of the agent's replies.</li>
+        <li>Window titles and web addresses.</li>
+        <li>Screenshots or recordings. Recording does not exist yet; see the Recording page.</li>
+      </ul>
+    </div>
   </div>
+  <p class="set-hint">
+    Project names and file paths can still reveal what you are working on. Treat the log as private.
+    <button type="button" class="set-link" onclick={() => void openWebsite('/docs/privacy/')}>Read the full privacy page</button>
+  </p>
 
   <div class="set-sub">
     <h3 class="set-h">Optional signals</h3>
@@ -71,5 +70,4 @@
       <Button size="sm" icon="external" onclick={() => void openWebsite('/app/settings/#tracking')}>Change on the website</Button>
     </div>
   </div>
-
 </SettingsSection>

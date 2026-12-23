@@ -7,19 +7,20 @@
 /* ---- Layout: tabs above one section at a time ------------------------------------------------------------------ */
 
 .set-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
   max-width: 720px;
-  padding-top: var(--s-5);
   min-width: 0;
 }
 
-/* ---- Section: heading, then plain rows --------------------------------------------------------------------- */
+/* ---- Section: one card with its title, then plain rows ------------------------------------------------------ */
 
 .set-section {
   display: flex;
   flex-direction: column;
-  gap: var(--s-3);
+  gap: var(--s-4);
   min-width: 0;
-  scroll-margin-top: var(--s-4);
   padding: var(--s-5);
   border-radius: var(--r-card);
   background: var(--surface);
@@ -27,48 +28,27 @@
 
 .set-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: var(--s-4);
-}
-
-.set-titles {
-  min-width: 0;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-4);
 }
 
 .set-title {
-  /* The tab already names the section; keep the heading for screen readers only. */
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.set-title:focus {
-  outline: none;
-}
-
-.set-title:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 6px;
-}
-
-.set-desc {
   margin: 0;
-  font-size: 14px;
-  color: var(--muted);
-  max-width: 62ch;
+  font-family: var(--font);
+  font-size: var(--text-card);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--ink);
 }
 
 .set-head-actions {
   flex: none;
   display: flex;
   align-items: center;
-  gap: var(--s-2);
+  gap: var(--s-3);
+  margin-left: auto;
   font-size: 13px;
   color: var(--muted);
 }
@@ -268,22 +248,7 @@
 }
 
 .set-list li {
-  padding: 8px 0;
-  border-top: 1px solid var(--line);
-}
-
-.set-list li:first-child {
-  border-top: 0;
-}
-
-.set-list.cols {
-  display: block;
-  columns: 200px 2;
-  column-gap: var(--s-6);
-}
-
-.set-list.cols li {
-  break-inside: avoid;
+  padding: 3px 0;
 }
 
 /* A quiet muted line with an icon; the lead-in is ink. */
@@ -320,15 +285,6 @@
 
 .set-link:hover {
   color: var(--muted);
-}
-
-.set-code {
-  padding: 1px 6px;
-  background: var(--well);
-  border-radius: 6px;
-  font-family: var(--mono);
-  font-size: 0.92em;
-  color: var(--ink);
 }
 
 /* Segmented control (appearance). One track in a well, the chosen option a chip in it. */
@@ -426,11 +382,6 @@
 
 .set-status i.danger {
   background: var(--off);
-}
-
-/* A Toggle inside a row fills the row: label left, switch right. */
-.set-row > .toggle {
-  flex: 1 1 100%;
 }
 
 .set-rows > .set-hint,

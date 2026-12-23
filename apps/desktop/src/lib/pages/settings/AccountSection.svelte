@@ -98,38 +98,37 @@
     {#if account.needsSignIn}
       <div class="set-sub">
         <h3 class="set-h">How to sign in</h3>
-        <SignInHelp />
+        <SignInHelp buttons={false} />
       </div>
     {/if}
   {/if}
+</SettingsSection>
 
-  <div class="set-sub">
-    <h3 class="set-h">Your profile on the server</h3>
-    {#if sample}<SampleNote what="The profile details below" />{/if}
-    <div aria-busy={profile.state.status === 'loading'}>
-      {#if profile.state.status === 'loading'}
-        <span class="sr-only" role="status">Loading profile</span>
-        <Skeleton lines={3} />
-      {:else if profile.state.status === 'error'}
-        <ErrorState
-          compact
-          title="Your profile could not be loaded"
-          message="The server details did not arrive. The sign-in state above comes from the tracker and is not affected."
-          detail={profile.state.message}
-          onretry={() => void profile.load()}
-        />
-      {:else}
-        {@const p = profile.state.data.profile}
-        <dl class="set-facts">
-          <div><dt>Display name</dt><dd>{p.display_name || 'None'}</dd></div>
-          <div><dt>Public profile</dt><dd>{p.is_public ? 'Visible to others' : 'Private'}</dd></div>
-          <div><dt>Time zone</dt><dd>{p.timezone}</dd></div>
-          <div><dt>Verification</dt><dd>{verification(p.verification_status)}</dd></div>
-        </dl>
-      {/if}
-    </div>
-    <div class="set-actions">
-      <Button size="sm" icon="external" onclick={() => void openWebsite('/app/settings/')}>Edit profile on the website</Button>
-    </div>
+<SettingsSection id="profile" title="Your profile on the server">
+  {#if sample}<SampleNote what="The profile details below" />{/if}
+  <div aria-busy={profile.state.status === 'loading'}>
+    {#if profile.state.status === 'loading'}
+      <span class="sr-only" role="status">Loading profile</span>
+      <Skeleton lines={3} />
+    {:else if profile.state.status === 'error'}
+      <ErrorState
+        compact
+        title="Your profile could not be loaded"
+        message="The server details did not arrive. The sign-in state above comes from the tracker and is not affected."
+        detail={profile.state.message}
+        onretry={() => void profile.load()}
+      />
+    {:else}
+      {@const p = profile.state.data.profile}
+      <dl class="set-facts">
+        <div><dt>Display name</dt><dd>{p.display_name || 'None'}</dd></div>
+        <div><dt>Public profile</dt><dd>{p.is_public ? 'Visible to others' : 'Private'}</dd></div>
+        <div><dt>Time zone</dt><dd>{p.timezone}</dd></div>
+        <div><dt>Verification</dt><dd>{verification(p.verification_status)}</dd></div>
+      </dl>
+    {/if}
+  </div>
+  <div class="set-actions">
+    <Button size="sm" icon="external" onclick={() => void openWebsite('/app/settings/')}>Edit profile on the website</Button>
   </div>
 </SettingsSection>

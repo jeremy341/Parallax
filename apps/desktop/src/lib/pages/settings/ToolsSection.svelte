@@ -29,7 +29,10 @@
 <SettingsSection
   id="tools"
   title="Tools"
-  description="The editors Parallax has names for and the agent apps it can read. The app cannot detect them yet, so none is shown as connected."
+  about={[
+    'The editors Parallax has names for and the agent apps it can read. The app cannot detect them yet, so none is shown as connected.',
+    'Editor plugins that send WakaTime-compatible heartbeats need an editor key.'
+  ]}
 >
   <div class="set-note" role="note">
     <Icon name="info" size={15} />
@@ -48,9 +51,7 @@
 
   <div class="set-sub">
     <h3 class="set-h">Editor key</h3>
-    <p class="set-text">
-      Editor plugins that send WakaTime-compatible heartbeats need an editor key. The website creates the key and shows it once. Any earlier key stops working when a new one is made.
-    </p>
+    <p class="set-text">The website creates the key and shows it once. Any earlier key stops working when a new one is made.</p>
     <div class="set-actions">
       <Button size="sm" icon="external" onclick={() => void openWebsite('/app/settings/#editor')}>Manage the editor key on the website</Button>
     </div>

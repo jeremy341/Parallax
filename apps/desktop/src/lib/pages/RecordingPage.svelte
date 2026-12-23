@@ -1,21 +1,21 @@
 <script lang="ts">
-  import { PageHeader } from '$lib/ui';
+  import { InfoButton, PageHeader } from '$lib/ui';
   import { CONTROLS, NEVER, PLAN_STEPS } from './recording-plan';
+  import MoreButton from './MoreButton.svelte';
   import ReviewWillShow from './recording/ReviewWillShow.svelte';
+
+  /** What exists in the project for each step, opened for the whole list at once. */
+  let showToday = $state(false);
 </script>
 
 <svelte:head><title>Recording (TBA) · Parallax</title></svelte:head>
 
 <div class="page narrow">
-  <PageHeader
-    title="Recording"
-    badge="TBA"
-    description="An explanation of something that does not exist yet. There is nothing here to switch on."
-  />
+  <PageHeader title="Recording" badge="TBA" />
 
   <section class="status" aria-labelledby="status-h">
     <h2 id="status-h" class="sr-only">Status</h2>
-    <p class="state"><i aria-hidden="true"></i>TBA — no capture code exists yet</p>
+    <p class="state"><i aria-hidden="true"></i>TBA — no capture code exists yet. There is nothing here to switch on.</p>
     <p class="big">
       Recording is not available yet. When it arrives it will only be used to back up time you submit, never for private analysis.
     </p>
@@ -24,12 +24,26 @@
     </p>
   </section>
 
+  <div class="box two">
+    <section aria-labelledby="ctl-h">
+      <h2 id="ctl-h">What you will control</h2>
+      <ul class="list">
+        {#each CONTROLS as c (c)}<li>{c}</li>{/each}
+      </ul>
+    </section>
+    <section aria-labelledby="nvr-h">
+      <h2 id="nvr-h">What will never happen</h2>
+      <ul class="list">
+        {#each NEVER as n (n)}<li>{n}</li>{/each}
+      </ul>
+    </section>
+  </div>
+
   <section aria-labelledby="chain-h" class="sec box">
-    <div class="sec-head">
+    <div class="head">
       <h2 id="chain-h">The plan, step by step</h2>
-      <p class="sub">
-        Each step builds on the one before. None of them is built for recording. “Today” says what exists in the project now.
-      </p>
+      <InfoButton label="About The plan" text={['Each step builds on the one before. “Today” says what exists in the project now.']} />
+      <p class="sub">All planned. None of these steps is built for recording.</p>
     </div>
 
     <ol class="chain">
@@ -40,32 +54,18 @@
             <div class="step-head">
               <h3>{step.title}</h3>
               <span class="code mono">{step.code}</span>
-              <span class="planned">Planned</span>
             </div>
             <p class="what">{step.what}</p>
-            <p class="today"><span class="tag">Today</span> {step.today}</p>
+            {#if showToday}<p class="today"><span class="tag">Today</span> {step.today}</p>{/if}
           </div>
         </li>
       {/each}
     </ol>
+
+    <MoreButton open={showToday} more="Show what exists today" less="Hide what exists today" onclick={() => (showToday = !showToday)} />
   </section>
 
   <ReviewWillShow />
-
-  <div class="two">
-    <section class="sec box" aria-labelledby="ctl-h">
-      <h2 id="ctl-h">What you will control</h2>
-      <ul class="list">
-        {#each CONTROLS as c (c)}<li>{c}</li>{/each}
-      </ul>
-    </section>
-    <section class="sec box" aria-labelledby="nvr-h">
-      <h2 id="nvr-h">What will never happen</h2>
-      <ul class="list">
-        {#each NEVER as n (n)}<li>{n}</li>{/each}
-      </ul>
-    </section>
-  </div>
 
   <p class="foot">
     This is the plan as written on 15 December 2026, and it can still change. No date is promised. This page will describe recording as it really is once something exists.
@@ -81,16 +81,18 @@
     display: flex;
     flex-direction: column;
     gap: var(--s-3);
+    margin-bottom: var(--s-2);
   }
   .state {
-    display: inline-flex;
-    align-items: center;
+    display: flex;
+    align-items: baseline;
     gap: 8px;
     margin: 0;
     font-size: 13px;
     color: var(--muted);
   }
   .state i {
+    flex: none;
     width: 8px;
     height: 8px;
     border-radius: 50%;
@@ -108,6 +110,11 @@
     color: var(--muted);
     max-width: 62ch;
   }
+  .two {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s-5);
+  }
   .sec {
     display: flex;
     flex-direction: column;
@@ -119,11 +126,27 @@
     font-weight: 600;
     letter-spacing: -0.02em;
   }
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2px var(--s-3);
+  }
   .sub {
+    flex-basis: 100%;
     font-size: 13px;
     color: var(--muted);
-    margin-top: 2px;
-    max-width: 62ch;
+  }
+  .list {
+    list-style: none;
+    margin: var(--s-3) 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-2);
+    color: var(--muted);
+    font-size: 14px;
   }
   .chain {
     list-style: none;
@@ -134,7 +157,7 @@
     display: grid;
     grid-template-columns: 28px minmax(0, 1fr);
     gap: var(--s-3);
-    padding: var(--s-4) 0;
+    padding: var(--s-3) 0;
     border-top: 1px solid var(--line);
   }
   .chain li:first-child {
@@ -164,47 +187,20 @@
     color: var(--muted);
     font-size: 12px;
   }
-  .planned {
-    margin-left: auto;
+  .what {
+    margin-top: 2px;
     font-size: 13px;
     color: var(--muted);
-  }
-  .what {
-    margin-top: 4px;
-    color: var(--ink);
-    max-width: 62ch;
   }
   .today {
     margin-top: 6px;
     font-size: 13px;
     color: var(--muted);
-    max-width: 62ch;
   }
   .tag {
     margin-right: 6px;
     font-weight: 600;
     color: var(--ink);
-  }
-  .two {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--s-4);
-    align-items: stretch;
-  }
-  .list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    color: var(--muted);
-    font-size: 14px;
-  }
-  .list li {
-    padding: var(--s-3) 0;
-    border-top: 1px solid var(--line);
-  }
-  .list li:first-child {
-    border-top: 0;
-    padding-top: 0;
   }
   .foot {
     font-size: 13px;

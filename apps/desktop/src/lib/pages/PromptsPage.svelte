@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Card, EmptyState, ErrorState, PageHeader, Select, Skeleton } from '$lib/ui';
-  import Figures from '$lib/pages/projects/Figures.svelte';
+  import { Card, EmptyState, ErrorState, InfoButton, PageHeader, Select, Skeleton } from '$lib/ui';
   import { extraSource, shortDate, type Prompts } from '$lib/data/extra';
   import { Loader } from './loader.svelte';
   import PerDayBars from './PerDayBars.svelte';
+  import MoreButton from './MoreButton.svelte';
+  import Summary from './Summary.svelte';
 
   type Range = '7' | '14' | '30';
   const RANGES: { value: Range; label: string }[] = [
@@ -23,31 +24,35 @@
   const count = (n: number) => n.toLocaleString('en-US');
   const rangeLabel = (p: Prompts) => `${shortDate(p.from)} to ${shortDate(p.to)}`;
   const busy = $derived(loader.state.status === 'loading');
+
+  const SHOWN = 5;
+  let allTools = $state(false);
 </script>
 
 <svelte:head><title>Prompts · Parallax</title></svelte:head>
 
-<div class="page narrow">
+<div class="page">
   <PageHeader
     title="Prompts"
-    description="How many prompts you sent to your AI tools, and how long they were. Counts and word counts only. Parallax does not keep the text of a prompt."
+    description="Counts and word counts only. Parallax does not keep the text of a prompt."
     {sample}
   >
     {#snippet actions()}
-      <Select label="Range" bind:value={range} options={RANGES} onchange={() => void loader.reload(read)} disabled={busy} />
+      <Select label="Range" hideLabel bind:value={range} options={RANGES} onchange={() => void loader.reload(read)} disabled={busy} />
+      <InfoButton
+        label="About Prompts"
+        text={[
+          'How many prompts you sent to your AI tools, and how long they were.',
+          'Only prompts that a connected tool reported are counted, so prompts from other tools or computers cannot be told. Counted time is not shown or changed here.'
+        ]}
+      />
     {/snippet}
   </PageHeader>
 
   <div aria-busy={busy}>
     {#if loader.state.status === 'loading'}
       <span class="sr-only" role="status">Loading prompts</span>
-      <div class="stats">
-        {#each [0, 1, 2] as i (i)}
-          <div><Skeleton width="40%" height="12px" /><div class="gap"></div><Skeleton width="55%" height="36px" /></div>
-        {/each}
-      </div>
-      <div class="gap-lg"></div>
-      <Card title="Prompts per day"><Skeleton height="150px" radius="var(--r-bar)" /></Card>
+      <Card title="Prompts per day"><Skeleton height="220px" radius="var(--r-bar)" /></Card>
     {:else if loader.state.status === 'error'}
       <ErrorState
         title="Prompts could not be loaded"
@@ -58,21 +63,6 @@
     {:else}
       {@const data = loader.state.data}
       {@const tools = data.per_tool.filter((t) => t.prompts > 0)}
-      <Figures
-        items={[
-          { label: 'Prompts', value: data.total_prompts === null ? '' : count(data.total_prompts), missing: !data.reported || data.total_prompts === null, note: data.reported ? rangeLabel(data) : 'No prompt data for this range.' },
-          {
-            label: 'Average length',
-            value: data.avg_words === null ? '' : `${(Math.round(data.avg_words * 10) / 10).toLocaleString('en-US')} words`,
-            missing: !data.reported || data.avg_words === null,
-            note: !data.reported ? 'No prompt data for this range.' : data.total_prompts === 0 ? 'No prompts, so there is no average.' : data.avg_words === null ? 'No word counts were reported.' : 'Words per prompt.'
-          },
-          { label: 'Tools that sent prompts', value: String(tools.length), missing: !data.reported, note: data.reported ? undefined : 'No prompt data for this range.' }
-        ]}
-      />
-
-      <div class="gap-lg"></div>
-
       {#if !data.reported}
         <EmptyState level={2}
           icon="prompts"
@@ -82,66 +72,56 @@
       {:else if data.total_prompts === 0}
         <EmptyState level={2} icon="prompts" title="No prompts in this range" description="No tool reported a prompt between {rangeLabel(data)}." />
       {:else}
-        <section class="box" aria-label="Prompts per day">
-          <PerDayBars title="Prompts per day" days={data.per_day} caption="Prompts per day, {rangeLabel(data)}" />
-        </section>
+        <div class="stack-cards">
+          <Summary
+            label="Prompts in numbers"
+            items={[
+              { label: 'Prompts', value: data.total_prompts === null ? '' : count(data.total_prompts), missing: data.total_prompts === null, note: `${rangeLabel(data)}, from connected tools only` },
+              {
+                label: 'Average length',
+                value: data.avg_words === null ? '' : `${(Math.round(data.avg_words * 10) / 10).toLocaleString('en-US')} words`,
+                missing: data.avg_words === null,
+                note: data.avg_words === null ? 'No word counts were reported.' : 'Words per prompt.'
+              }
+            ]}
+          >
+            <PerDayBars title="Prompts per day" days={data.per_day} caption="Prompts per day, {rangeLabel(data)}" />
+          </Summary>
 
-        <div class="gap-lg"></div>
-
-        <section class="tbl box" aria-labelledby="tool-h">
-          <h2 id="tool-h">Prompts per tool</h2>
-          <p class="sub">Largest first.</p>
-          <table>
-            <thead>
-              <tr><th scope="col">Tool</th><th scope="col" class="r">Prompts</th></tr>
-            </thead>
-            <tbody>
-              {#each [...tools].sort((a, b) => b.prompts - a.prompts) as t (t.id)}
-                <tr><th scope="row">{t.name}</th><td class="r num">{count(t.prompts)}</td></tr>
-              {/each}
-            </tbody>
-          </table>
-        </section>
-
+          {#if tools.length}
+            {@const sorted = [...tools].sort((a, b) => b.prompts - a.prompts)}
+            {@const long = sorted.length > SHOWN + 1}
+            <Card title="Prompts per tool">
+              <table>
+                <caption class="sr-only">Prompts per tool, largest first</caption>
+                <thead class="sr-only">
+                  <tr><th scope="col">Tool</th><th scope="col">Prompts</th></tr>
+                </thead>
+                <tbody>
+                  {#each long && !allTools ? sorted.slice(0, SHOWN) : sorted as t (t.id)}
+                    <tr><th scope="row">{t.name}</th><td class="r num">{count(t.prompts)}</td></tr>
+                  {/each}
+                </tbody>
+              </table>
+              {#if long}
+                <MoreButton open={allTools} more="Show {sorted.length - SHOWN} more" onclick={() => (allTools = !allTools)} />
+              {/if}
+            </Card>
+          {/if}
+        </div>
       {/if}
-
-      <p class="foot">
-        Only prompts that a connected tool reported are counted, so prompts from other tools or computers cannot be told. Counted time is not shown or changed here.
-      </p>
     {/if}
   </div>
 </div>
 
 <style>
-  .narrow {
-    max-width: 1040px;
-  }
-  .stats {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
-    gap: var(--s-5) var(--s-6);
-    padding: var(--s-2) var(--s-1);
-  }
-  .gap {
-    height: var(--s-3);
-  }
-  .gap-lg {
-    height: var(--s-4);
-  }
-  .tbl h2 {
-    font-family: var(--font);
-    font-size: var(--text-card);
-    font-weight: 600;
-    letter-spacing: -0.02em;
-  }
-  .sub {
-    margin-top: 2px;
-    font-size: 13px;
-    color: var(--muted);
+  .stack-cards {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-4);
   }
   table {
     width: 100%;
-    margin-top: var(--s-3);
     border-collapse: collapse;
     font-size: 14px;
   }
@@ -152,11 +132,8 @@
     font-weight: 400;
     border-top: 1px solid var(--line);
   }
-  thead th {
+  tbody tr:first-child > * {
     border-top: 0;
-    padding-block: 6px;
-    font-size: 12px;
-    color: var(--muted);
   }
   tbody th {
     color: var(--ink);
@@ -168,11 +145,5 @@
   .r {
     text-align: right;
     font-variant-numeric: tabular-nums;
-  }
-  .foot {
-    margin-top: var(--s-6);
-    font-size: 13px;
-    color: var(--muted);
-    max-width: 78ch;
   }
 </style>
