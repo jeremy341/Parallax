@@ -1,6 +1,6 @@
 use std::fs;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::thread;
@@ -64,25 +64,31 @@ pub(super) enum BridgeError {
     AlreadyRunning,
     PortInUse,
     LaunchFailed,
+    LaunchUnconfirmed,
+    NotSaved,
+    NotConfirmed,
 }
 
 impl std::fmt::Display for BridgeError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let message = match self {
-            Self::Unavailable => "The Parallax daemon is not reachable.",
-            Self::SecretRead => "The Parallax daemon API secret could not be read.",
-            Self::InvalidSecret => "The Parallax daemon API secret is invalid.",
-            Self::Unauthorized => "The Parallax daemon rejected its local API secret.",
-            Self::Forbidden => "The Parallax daemon refused that command.",
+            Self::Unavailable => "The Parallax tracker is not reachable.",
+            Self::SecretRead => "The tracker's local secret file could not be read.",
+            Self::InvalidSecret => "The tracker's local secret file is not valid.",
+            Self::Unauthorized => "The tracker refused this app's local secret. Another account on this computer may be running it.",
+            Self::Forbidden => "The tracker refused that command.",
             Self::Conflict => "Turn tracking on before pausing or resuming.",
-            Self::UnexpectedResponse => "The Parallax daemon returned an unexpected response.",
-            Self::InvalidStatus => "The Parallax daemon returned invalid status data.",
-            Self::ClientInitialization => "The local daemon client could not be initialized.",
+            Self::UnexpectedResponse => "The tracker sent an unexpected response.",
+            Self::InvalidStatus => "The tracker sent a status this app cannot read. The two may be different versions.",
+            Self::ClientInitialization => "The local tracker client could not be initialized.",
             Self::InvalidPauseDuration => "Pause duration must be half_hour, hour, or tomorrow.",
-            Self::MissingDaemon => "Parallax daemon is not installed.",
-            Self::AlreadyRunning => "Parallax daemon is already running.",
-            Self::PortInUse => "Another service is already listening on the Parallax daemon port.",
-            Self::LaunchFailed => "Could not start the Parallax daemon.",
+            Self::MissingDaemon => "The Parallax tracker is not installed.",
+            Self::AlreadyRunning => "The Parallax tracker is already running.",
+            Self::PortInUse => "Another service is already listening on the tracker's port.",
+            Self::LaunchFailed => "Could not start the Parallax tracker.",
+            Self::LaunchUnconfirmed => "The tracker was asked to start but has not answered yet. Check again in a moment.",
+            Self::NotSaved => "The tracker could not carry out the change, so nothing was changed.",
+            Self::NotConfirmed => "The tracker did not confirm the change. Check the status before relying on it.",
         };
         formatter.write_str(message)
     }
@@ -133,6 +139,12 @@ impl BridgeClient {
         }
     }
 
+    /// What the UI shows: a tracker that cannot be read is a state of its own, never "not running".
+    pub fn observe(&self) -> DaemonStatus {
+        self.status()
+            .unwrap_or_else(|error| DaemonStatus::unreadable(self.installed(), error.to_string()))
+    }
+
     pub fn pause(&self, duration: PauseDuration) -> Result<DaemonStatus, BridgeError> {
         self.mutate("/v1/pause", Some(duration.body()))
     }
@@ -161,47 +173,38 @@ impl BridgeClient {
         let executable = paths::daemon_path(self.os, self.environment.as_ref())
             .filter(|path| path.is_file())
             .ok_or(BridgeError::MissingDaemon)?;
-        let mut command = Command::new(executable);
-        command
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const DETACHED_PROCESS: u32 = 0x0000_0008;
-            const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
+        if !self.start_through_service_manager() {
+            spawn_detached(&executable).map_err(|_| BridgeError::LaunchFailed)?;
         }
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            command.process_group(0);
-        }
-        command.spawn().map_err(|_| BridgeError::LaunchFailed)?;
+        wait_for_daemon(|| self.fetch_status(), START_WAIT)
+    }
 
-        let deadline = Instant::now() + START_WAIT;
-        let mut saw_unauthorized = false;
-        while Instant::now() < deadline {
-            match self.fetch_status() {
-                Ok(status) => return Ok(status),
-                Err(BridgeError::Unavailable) => {}
-                Err(BridgeError::Unauthorized) => saw_unauthorized = true,
-                Err(error) => return Err(error),
-            }
-            thread::sleep(Duration::from_millis(100));
+    /// Where the installer registered a service, start that: it restarts the tracker after an update
+    /// and keeps it outside the app's process tree. A custom data folder is not what it would use.
+    fn start_through_service_manager(&self) -> bool {
+        if self.environment.value("PARALLAX_DIR").is_some() {
+            return false;
         }
-        if saw_unauthorized {
-            return Err(BridgeError::PortInUse);
-        }
-        Ok(DaemonStatus::unavailable(self.installed()))
+        service_start(self.os).is_some_and(|(program, args)| {
+            Command::new(program)
+                .args(args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success())
+        })
     }
 
     fn mutate(&self, path: &str, body: Option<&[u8]>) -> Result<DaemonStatus, BridgeError> {
         let response = self.request(Method::POST, path, body)?;
-        ensure_success(response.status)?;
-        self.status()
+        ensure_success(response.status).map_err(|error| match response.status.as_u16() {
+            500 => BridgeError::NotSaved,
+            503 => BridgeError::NotConfirmed,
+            _ => error,
+        })?;
+        // The change was accepted. Failing to read it back must not report the command as failed.
+        Ok(self.observe())
     }
 
     fn fetch_status(&self) -> Result<DaemonStatus, BridgeError> {
@@ -267,6 +270,83 @@ impl BridgeClient {
             Ok(Some(secret))
         }
     }
+}
+
+/// The names the installer registers (tracker/crates/core/src/paths.rs). Windows uses a Run key,
+/// which cannot be asked to start anything, so the program is started directly there.
+pub(super) fn service_start(
+    os: OperatingSystem,
+) -> Option<(&'static str, &'static [&'static str])> {
+    match os {
+        OperatingSystem::Linux => Some(("systemctl", &["--user", "start", "parallaxd.service"])),
+        OperatingSystem::MacOS => Some(("launchctl", &["start", "dev.parallax.parallaxd"])),
+        OperatingSystem::Windows => None,
+    }
+}
+
+/// Starts a program that keeps running when this app closes, crashes or is killed.
+pub(super) fn spawn_detached(executable: &Path) -> std::io::Result<()> {
+    let mut command = Command::new(executable);
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(unix)]
+    let mut child = {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0).spawn()?
+    };
+    #[cfg(windows)]
+    let mut child = {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const ERROR_ACCESS_DENIED: i32 = 5;
+        let flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW;
+        // Some launchers put the app in a job object that ends every member with it.
+        match command
+            .creation_flags(flags | CREATE_BREAKAWAY_FROM_JOB)
+            .spawn()
+        {
+            // The job does not allow leaving it.
+            Err(error) if error.raw_os_error() == Some(ERROR_ACCESS_DENIED) => {
+                command.creation_flags(flags).spawn()?
+            }
+            result => result?,
+        }
+    };
+    // Collect the exit status so an early exit does not linger as a zombie.
+    thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+pub(super) fn wait_for_daemon(
+    mut fetch: impl FnMut() -> Result<DaemonStatus, BridgeError>,
+    wait: Duration,
+) -> Result<DaemonStatus, BridgeError> {
+    let deadline = Instant::now() + wait;
+    let mut saw_unauthorized = false;
+    loop {
+        match fetch() {
+            Ok(status) => return Ok(status),
+            Err(BridgeError::Unavailable) => {}
+            Err(BridgeError::Unauthorized) => saw_unauthorized = true,
+            Err(error) => return Err(error),
+        }
+        if Instant::now() >= deadline {
+            break;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    Err(if saw_unauthorized {
+        BridgeError::PortInUse
+    } else {
+        BridgeError::LaunchUnconfirmed
+    })
 }
 
 fn read_response(response: Response) -> Result<HttpResponse, BridgeError> {

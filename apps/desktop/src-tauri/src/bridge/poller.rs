@@ -18,6 +18,7 @@ struct PollerControl {
     visible: AtomicBool,
     stop: AtomicBool,
     started: AtomicBool,
+    woken: AtomicBool,
     wait_lock: Mutex<()>,
     wake: Condvar,
 }
@@ -29,6 +30,7 @@ impl PollerControl {
             visible: AtomicBool::new(false),
             stop: AtomicBool::new(false),
             started: AtomicBool::new(false),
+            woken: AtomicBool::new(false),
             wait_lock: Mutex::new(()),
             wake: Condvar::new(),
         }
@@ -70,7 +72,18 @@ pub fn spawn_status_poller(app: AppHandle) {
 
 pub fn set_tray_visible(visible: bool) {
     let control = control();
-    control.visible.store(visible, Ordering::Release);
+    // A window that just opened must not wait out the slow hidden interval.
+    if !control.visible.swap(visible, Ordering::AcqRel) && visible {
+        poll_now(control);
+    }
+}
+
+fn poll_now(control: &PollerControl) {
+    let _guard = control
+        .wait_lock
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    control.woken.store(true, Ordering::Release);
     control.wake.notify_all();
 }
 
@@ -79,6 +92,8 @@ pub(super) fn emit_status(status: &DaemonStatus) {
     if let Some(app) = app {
         let _ = app.emit(STATUS_EVENT, status);
     }
+    // The poller remembers what it last sent, so let it see the change too.
+    poll_now(control());
 }
 
 fn stop_poller() {
@@ -97,10 +112,8 @@ fn poll(app: AppHandle) {
             break;
         }
 
-        let client = BridgeClient::new();
-        let status = client
-            .status()
-            .unwrap_or_else(|_| DaemonStatus::unavailable(client.installed()));
+        control.woken.store(false, Ordering::Release);
+        let status = BridgeClient::new().observe();
         let visible = control.visible.load(Ordering::Acquire);
         if should_emit(visible, previous.as_ref(), &status) {
             let _ = app.emit(STATUS_EVENT, &status);
@@ -149,7 +162,9 @@ fn wait(control: &PollerControl, interval: Duration) {
         .unwrap_or_else(|error| error.into_inner());
     let _ = control
         .wake
-        .wait_timeout_while(guard, interval, |_| !control.stop.load(Ordering::Acquire))
+        .wait_timeout_while(guard, interval, |_| {
+            !control.stop.load(Ordering::Acquire) && !control.woken.load(Ordering::Acquire)
+        })
         .unwrap_or_else(|error| error.into_inner());
 }
 
@@ -171,5 +186,16 @@ mod tests {
         assert!(should_emit(false, None, &status));
         assert!(!should_emit(false, Some(&status), &status));
         assert!(should_emit(true, Some(&status), &status));
+    }
+
+    #[test]
+    fn a_wake_up_ends_the_wait_early() {
+        let control = std::sync::Arc::new(PollerControl::new());
+        let waker = control.clone();
+        let started = std::time::Instant::now();
+        let thread = thread::spawn(move || poll_now(&waker));
+        wait(&control, Duration::from_secs(30));
+        thread.join().unwrap();
+        assert!(started.elapsed() < Duration::from_secs(10));
     }
 }

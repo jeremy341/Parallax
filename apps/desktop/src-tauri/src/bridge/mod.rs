@@ -30,7 +30,7 @@ async fn run_state_change(
 
 #[tauri::command]
 pub async fn daemon_status() -> Result<DaemonStatus, String> {
-    run_command(|| BridgeClient::new().status()).await
+    run_command(|| Ok(BridgeClient::new().observe())).await
 }
 
 #[tauri::command]
