@@ -1,7 +1,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use super::claude_history::History;
 use super::t3code::T3Code;
@@ -62,6 +62,8 @@ fn other_config_dir_in(home: &Path, usual: &Path, session: &str) -> Option<PathB
 
 const SHOWN_CAP: usize = 2000;
 const SEEN_CAP: usize = 2000;
+// The agent answers a wake-up within seconds; long after one, a line belongs to something else.
+const WAKE_WAIT: f64 = 600.0;
 const COWORK: &str = "local-agent-mode-sessions";
 
 pub(crate) fn skip(p: &Path) -> bool {
@@ -111,9 +113,76 @@ struct Turn {
     restoring: HashMap<String, ()>,
     asks: HashMap<String, (f64, Option<Ask>, usize)>,
     t3_prompt: Option<f64>,
+    // The last prompt was one a person typed. When a background task they had the agent start finishes after its reply,
+    // the agent is woken for a turn nobody typed, and `woke` says when. In a session a program or another agent
+    // prompts, it isn't.
+    resumable: bool,
+    woke: Option<f64>,
 }
 
 impl Turn {
+    fn new(log: &Path) -> Turn {
+        Turn { folder: cowork_folder(log), started: started_name(log), sub: subagent(log), ..Turn::default() }
+    }
+
+    // What a restart must not lose: a turn whose reply is still to come, whether the agent can be woken, and the last
+    // prompt T3 Code sent.
+    fn state(&self) -> Value {
+        let mut state = json!({ "session": self.session, "cwd": self.cwd, "resumable": self.resumable, "woke": self.woke, "t3_prompt": self.t3_prompt });
+        if self.open {
+            state["open"] = json!({
+                "armed": self.armed, "last_ts": self.last_ts, "reply_words": self.reply_words, "tools": self.tools, "files": self.files, "model": self.model,
+            });
+        }
+        state
+    }
+
+    fn restore(log: &Path, state: &Value) -> Turn {
+        let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+        let mut turn = Turn {
+            session: text(state, "session").unwrap_or_default(),
+            cwd: text(state, "cwd").map(PathBuf::from),
+            resumable: state.get("resumable").and_then(Value::as_bool) == Some(true),
+            woke: state.get("woke").and_then(Value::as_f64),
+            t3_prompt: state.get("t3_prompt").and_then(Value::as_f64),
+            ..Turn::new(log)
+        };
+        if let Some(open) = state.get("open") {
+            let count = |k: &str| open.get(k).and_then(Value::as_u64).unwrap_or(0) as usize;
+            turn.open = true;
+            turn.armed = open.get("armed").and_then(Value::as_bool) == Some(true);
+            turn.last_ts = open.get("last_ts").and_then(Value::as_f64).unwrap_or(0.0);
+            (turn.reply_words, turn.tools) = (count("reply_words"), count("tools"));
+            turn.files = open.get("files").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
+            turn.model = text(open, "model");
+        }
+        turn
+    }
+
+    // Opens a turn, keeping what belongs to the log rather than to the turn before.
+    fn begin(&mut self, session: String, ts: f64) {
+        *self = Turn {
+            session,
+            cwd: self.cwd.take(),
+            folder: self.folder.take(),
+            started: self.started.take(),
+            commands: std::mem::take(&mut self.commands),
+            restoring: std::mem::take(&mut self.restoring),
+            asks: std::mem::take(&mut self.asks),
+            t3_prompt: self.t3_prompt,
+            resumable: self.resumable,
+            open: true,
+            last_ts: ts,
+            ..Turn::default()
+        };
+    }
+
+    fn wake(&mut self, ts: f64) {
+        if !self.open && self.resumable {
+            self.woke = Some(ts);
+        }
+    }
+
     // A log's cwd follows the agent's `cd`, while the window it was typed in stays where it was started. Claude Code names
     // the log's folder after that start folder, so turns are filed there when the cwd is inside it.
     fn start(&self) -> Option<PathBuf> {
@@ -183,15 +252,19 @@ impl Claude {
     }
 }
 
-// A prompt T3 Code handed to Claude Code that its own store says nobody typed in the app. What the store does not show
-// stays a prompt.
-fn sent_by_t3(turn: &mut Turn, e: &Value, ts: f64, t3: &mut T3Code) -> bool {
-    if e.get("entrypoint").and_then(Value::as_str) != Some("t3-code") {
-        return false;
+fn from_t3(e: &Value) -> bool {
+    e.get("entrypoint").and_then(Value::as_str) == Some("t3-code")
+}
+
+// Whether T3 Code's own store says a person typed the prompt it handed to Claude Code in the app. `None` when the store
+// does not show it, or the prompt is not from T3 Code.
+fn typed_in_t3(turn: &mut Turn, e: &Value, ts: f64, t3: &mut T3Code) -> Option<bool> {
+    if !from_t3(e) {
+        return None;
     }
     let session = e.get("sessionId").and_then(Value::as_str).unwrap_or_default();
     let before = turn.t3_prompt.replace(ts);
-    t3.typed(session, before, ts) == Some(false)
+    t3.typed(session, before, ts)
 }
 
 // Edit tools (and shell commands, as `bashEditDiff`) put the patch in `toolUseResult`; a commit is a Bash call whose own output printed the sha.
@@ -335,30 +408,26 @@ fn feed(turn: &mut Turn, e: &Value, t3: &mut T3Code, out: &mut Vec<Found>) {
         UserLine::Prompt(text) => {
             let last = turn.last_ts;
             turn.close(last.min(ts), out);
+            turn.woke = None;
             // sdk-cli (`claude -p`), sdk-ts and sdk-py sessions are driven by programs, not typed.
             if e.get("entrypoint").and_then(Value::as_str).is_some_and(|p| p.starts_with("sdk")) {
+                turn.resumable = false;
                 return;
             }
-            if sent_by_t3(turn, e, ts, t3) {
+            // T3 Code keeps no message for the prompt it wakes a thread with, so this is not one of its messages.
+            if from_t3(e) && super::t3code::wakes_thread(&text) {
+                turn.wake(ts);
+                return;
+            }
+            if typed_in_t3(turn, e, ts, t3) == Some(false) {
+                turn.resumable = false;
                 return;
             }
             let session = e.get("sessionId").and_then(Value::as_str).unwrap_or_default().to_string();
             let (words, pasted) = prompt_stats(&text);
             let shape = Some(prompt_shape(&text));
-            *turn = Turn {
-                session: session.clone(),
-                cwd: turn.cwd.take(),
-                folder: turn.folder.take(),
-                started: turn.started.take(),
-                commands: std::mem::take(&mut turn.commands),
-                restoring: std::mem::take(&mut turn.restoring),
-                asks: std::mem::take(&mut turn.asks),
-                t3_prompt: turn.t3_prompt,
-                armed: true,
-                open: true,
-                last_ts: ts,
-                ..Turn::default()
-            };
+            turn.begin(session.clone(), ts);
+            (turn.armed, turn.resumable) = (true, true);
             out.push(Found {
                 ts,
                 cwd: turn.start(),
@@ -368,12 +437,23 @@ fn feed(turn: &mut Turn, e: &Value, t3: &mut T3Code, out: &mut Vec<Found>) {
         }
         UserLine::Interrupt => {
             turn.close(ts, out);
+            turn.woke = None;
             return;
         }
+        UserLine::Wake => turn.wake(ts),
         UserLine::Other => {}
     }
     if ty == "attachment" {
-        if let Some(text) = queued_prompt(e).filter(|_| !sent_by_t3(turn, e, ts, t3)).map(unwrap_pastes) {
+        if let Some((text, human)) = queued_prompt(e) {
+            // Not one of T3 Code's messages, and the agent is already working.
+            if from_t3(e) && super::t3code::wakes_thread(&text) {
+                return;
+            }
+            let typed = typed_in_t3(turn, e, ts, t3);
+            if typed == Some(false) || (!human && typed.is_none()) {
+                return;
+            }
+            let text = unwrap_pastes(&text);
             let session = e.get("sessionId").and_then(Value::as_str).unwrap_or_default().to_string();
             let (words, pasted) = prompt_stats(&text);
             let shape = Some(prompt_shape(&text));
@@ -384,6 +464,13 @@ fn feed(turn: &mut Turn, e: &Value, t3: &mut T3Code, out: &mut Vec<Found>) {
             });
         }
         return;
+    }
+    // Claude Code writes its own notices, API errors among them, as this model: they are not the agent answering.
+    let answers = ty == "assistant" && e.pointer("/message/model").and_then(Value::as_str) != Some("<synthetic>");
+    if let Some(woke) = turn.woke.take_if(|_| answers && !turn.open).filter(|woke| ts - woke <= WAKE_WAIT) {
+        let session = e.get("sessionId").and_then(Value::as_str).map_or_else(|| turn.session.clone(), str::to_string);
+        turn.begin(session.clone(), ts);
+        out.push(Found { ts: woke, cwd: turn.start(), kind: Kind::AgentStart { session } });
     }
     if !turn.open {
         return;
@@ -457,12 +544,25 @@ fn typed_in_desktop(e: &Value, origin: &str) -> Option<App> {
     (desktop && e.pointer(origin).and_then(Value::as_str) == Some("human")).then_some(App::ClaudeDesktop)
 }
 
-fn queued_prompt(e: &Value) -> Option<&str> {
+// A prompt sent while the agent worked, and whether its line says a person typed it. T3 Code's lines have no origin, so
+// only its store can say. With an image the prompt is a list of blocks.
+fn queued_prompt(e: &Value) -> Option<(String, bool)> {
     let a = e.get("attachment")?;
-    let human = a.get("type").and_then(Value::as_str) == Some("queued_command")
-        && a.get("commandMode").and_then(Value::as_str) == Some("prompt")
-        && a.pointer("/origin/kind").and_then(Value::as_str) == Some("human");
-    human.then(|| a.get("prompt").and_then(Value::as_str)).flatten()
+    let is = |k: &str, v: &str| a.get(k).and_then(Value::as_str) == Some(v);
+    if !is("type", "queued_command") || !is("commandMode", "prompt") {
+        return None;
+    }
+    let origin = a.pointer("/origin/kind").and_then(Value::as_str);
+    let human = origin == Some("human");
+    if !human && (origin.is_some() || !from_t3(e)) {
+        return None;
+    }
+    let text = match a.get("prompt")? {
+        Value::String(s) => s.clone(),
+        Value::Array(blocks) => blocks.iter().filter_map(|b| b.get("text").and_then(Value::as_str)).collect::<Vec<_>>().join(" "),
+        _ => return None,
+    };
+    Some((text, human))
 }
 
 impl Source for Claude {
@@ -486,7 +586,7 @@ impl Source for Claude {
             }
             let turn = turns
                 .entry(path.to_path_buf())
-                .or_insert_with(|| Turn { folder: cowork_folder(path), started: started_name(path), sub: subagent(path), ..Turn::default() });
+                .or_insert_with(|| Turn::new(path));
             let id = e.get("uuid").and_then(Value::as_str);
             // The line's own folder, not the session's start folder: the agent may have moved to a worktree since.
             folders.extend(turn.folder.clone().or_else(|| e.get("cwd").and_then(Value::as_str).map(PathBuf::from)));
@@ -514,6 +614,9 @@ impl Source for Claude {
         let mut state = self.tail.state();
         if let Some(m) = state.as_object_mut() {
             m.insert("seen".into(), json!(self.seen.order));
+            let kept = self.turns.iter().filter(|(_, t)| t.open || t.resumable || t.t3_prompt.is_some());
+            let turns: Map<String, Value> = kept.map(|(p, t)| (p.to_string_lossy().into_owned(), t.state())).collect();
+            m.insert("turns".into(), Value::Object(turns));
         }
         state
     }
@@ -522,6 +625,11 @@ impl Source for Claude {
         self.tail.restore(state);
         for id in state.get("seen").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
             self.seen.add(id);
+        }
+        for (path, turn) in state.get("turns").and_then(Value::as_object).into_iter().flatten() {
+            let path = PathBuf::from(path);
+            let turn = Turn::restore(&path, turn);
+            self.turns.insert(path, turn);
         }
     }
 }
@@ -860,6 +968,177 @@ mod tests {
         assert_eq!(out.len(), 1);
     }
 
+    // A line as Claude Code writes it for T3 Code, `s` seconds past the time the test store counts from.
+    fn t3_line(line: &str, s: u32) -> String {
+        let mut v: Value = serde_json::from_str(line).unwrap();
+        v["entrypoint"] = json!("t3-code");
+        v["sessionId"] = json!("s1");
+        v["timestamp"] = json!(format!("2026-11-07T05:{:02}:{:02}Z", s / 60, s % 60));
+        v.to_string()
+    }
+
+    fn prompt_line(text: &str) -> String {
+        json!({"type": "user", "cwd": "/w/p", "message": {"role": "user", "content": text}}).to_string()
+    }
+
+    fn queued(prompt: Value) -> String {
+        json!({"type": "attachment", "attachment": {"type": "queued_command", "prompt": prompt, "commandMode": "prompt"}}).to_string()
+    }
+
+    fn run_in_t3(t3: &mut T3Code, lines: &[String]) -> Vec<Found> {
+        let (mut t, mut out) = (Turn::default(), Vec::new());
+        lines.iter().for_each(|l| feed(&mut t, &serde_json::from_str(l).unwrap(), t3, &mut out));
+        out
+    }
+
+    fn kinds(out: &[Found]) -> Vec<&'static str> {
+        out.iter().map(|f| f.kind.name()).collect()
+    }
+
+    #[test]
+    fn a_prompt_t3_code_sent_mid_turn_has_no_origin_and_counts_only_when_its_store_shows_it_typed() {
+        let store = |tag: &str, by: &str, source: &str| {
+            let mut s = super::super::t3code::tests::store(&format!("queued-{tag}"));
+            s.thread("p1", "s1");
+            s.message("p1", 10, "user", "web", "");
+            s.message("p1", 30, by, source, "");
+            s
+        };
+        let text = queued(json!("also update the docs please"));
+        let image = queued(json!([{"type": "text", "text": "look at this one"}, {"type": "image", "source": {}}]));
+        let lines = |q: &str| [t3_line(P, 11), t3_line(TOOL, 15), t3_line(q, 31), t3_line(DONE, 40)];
+
+        let typed = store("typed", "user", "web");
+        let mut t3 = T3Code::new(vec![typed.path.clone()]);
+        for (q, n) in [(&text, 5), (&image, 4)] {
+            let out = run_in_t3(&mut t3, &lines(q));
+            assert_eq!(kinds(&out), ["prompt", "agent_start", "prompt", "reply_done"]);
+            assert!(matches!(&out[2].kind, Kind::Prompt { words, session, .. } if *words == n && session == "s1"), "{out:?}");
+        }
+        let agent = store("agent", "agent", "mcp");
+        let left_out = ["prompt", "agent_start", "reply_done"];
+        assert_eq!(kinds(&run_in_t3(&mut T3Code::new(vec![agent.path.clone()]), &lines(&text))), left_out);
+        assert_eq!(kinds(&run_in_t3(&mut T3Code::new(Vec::new()), &lines(&text))), left_out, "nothing says a person typed it");
+        assert_eq!(kinds(&run(&[P, TOOL, &text, DONE])), left_out, "nor outside T3 Code");
+    }
+
+    #[test]
+    fn a_mid_turn_prompt_does_not_vouch_for_one_t3_code_writes_later_nor_spoil_one_typed_later() {
+        let mut s = super::super::t3code::tests::store("queued-then");
+        s.thread("p1", "s1");
+        s.message("p1", 10, "user", "web", "");
+        s.message("p1", 30, "user", "web", "");
+        let q = queued(json!("also update the docs please"));
+        // T3 Code keeps no message for a prompt it writes itself.
+        let own = prompt_line("Update on something the app watches for you");
+        let out = run_in_t3(&mut T3Code::new(vec![s.path.clone()]), &[t3_line(P, 11), t3_line(&q, 31), t3_line(DONE, 40), t3_line(&own, 60), t3_line(DONE, 70)]);
+        assert_eq!(kinds(&out), ["prompt", "prompt", "reply_done"]);
+
+        let mut s = super::super::t3code::tests::store("queued-phone");
+        s.thread("p1", "s1");
+        s.message("p1", 10, "user", "web", "");
+        s.message("p1", 30, "user", "mobile", "");
+        s.message("p1", 60, "user", "web", "");
+        let out = run_in_t3(&mut T3Code::new(vec![s.path.clone()]), &[t3_line(P, 11), t3_line(&q, 31), t3_line(DONE, 40), t3_line(P, 61), t3_line(DONE, 70)]);
+        assert_eq!(kinds(&out), ["prompt", "reply_done", "prompt", "reply_done"]);
+    }
+
+    fn at(line: &str, time: &str) -> String {
+        let mut v: Value = serde_json::from_str(line).unwrap();
+        v["timestamp"] = json!(format!("2026-11-19T{time}Z"));
+        v.to_string()
+    }
+
+    const NOTE: &str = r#"{"type":"user","sessionId":"s1","cwd":"/w/p","timestamp":"2026-11-19T10:03:00Z","origin":{"kind":"task-notification"},"message":{"role":"user","content":"<task-notification>\n<status>completed</status>\n</task-notification>"}}"#;
+
+    #[test]
+    fn a_background_task_that_ends_after_the_reply_wakes_the_agent_for_another_one() {
+        let answer = at(DONE, "10:03:20");
+        let out = run(&[P, TOOL, RES, DONE, DUR, NOTE, &answer, &at(DUR, "10:03:21")]);
+        assert_eq!(kinds(&out), ["prompt", "agent_start", "reply_done", "agent_start", "reply_done"], "and no prompt");
+        assert_eq!((out[3].ts, out[4].ts), (base("10:03:00"), base("10:03:20")));
+        assert!(out[3..].iter().all(|f| f.kind.session() == Some("s1") && f.cwd.as_deref() == Some(Path::new("/w/p"))));
+        assert!(matches!(&out[4].kind, Kind::ReplyDone { reply_words: 4, tools: 0, files_changed: 0, .. }), "only what this turn did: {out:?}");
+
+        let again = run(&[P, DONE, NOTE, &answer, &at(NOTE, "10:05:00"), &at(TOOL, "10:05:05"), &at(DONE, "10:05:30")]);
+        assert_eq!(kinds(&again), ["prompt", "reply_done", "agent_start", "reply_done", "agent_start", "reply_done"]);
+    }
+
+    #[test]
+    fn a_wake_up_nobody_is_behind_or_the_agent_does_not_answer_is_no_turn() {
+        let answer = at(DONE, "10:03:20");
+        assert_eq!(kinds(&run(&[P, TOOL, &at(NOTE, "10:00:20"), DONE])), ["prompt", "agent_start", "reply_done"], "still in the turn");
+        assert!(run(&[NOTE, &answer]).is_empty(), "no prompt was seen");
+        let sdk = P.replace(r#""type":"user","#, r#""type":"user","entrypoint":"sdk-cli","#);
+        assert!(run(&[&sdk, DONE, NOTE, &answer]).is_empty(), "a program prompts this session");
+        let late = at(DONE, "10:20:00");
+        assert_eq!(kinds(&run(&[P, DONE, NOTE, &late])), ["prompt", "reply_done"]);
+        let notice = answer.replace("claude-opus-5-5", "<synthetic>");
+        assert_eq!(kinds(&run(&[P, DONE, NOTE, &notice])), ["prompt", "reply_done"]);
+        let stopped = at(&prompt_line("[Request interrupted by user]"), "10:03:05");
+        assert_eq!(kinds(&run(&[P, DONE, NOTE, &stopped, &answer])), ["prompt", "reply_done"]);
+    }
+
+    #[test]
+    fn a_delegated_task_that_ends_wakes_a_t3_code_thread_without_a_prompt() {
+        let mut s = super::super::t3code::tests::store("delegated");
+        s.thread("p1", "s1");
+        s.message("p1", 10, "user", "web", "");
+        s.message("p1", 90, "user", "web", "");
+        let ended = prompt_line("Delegated task node:1 finished. Read its result.");
+        let lines = [t3_line(P, 11), t3_line(DONE, 20), t3_line(&ended, 60), t3_line(DONE, 70), t3_line(P, 91), t3_line(DONE, 99)];
+        let out = run_in_t3(&mut T3Code::new(vec![s.path.clone()]), &lines);
+        assert_eq!(kinds(&out), ["prompt", "reply_done", "agent_start", "reply_done", "prompt", "reply_done"]);
+
+        // Mid-turn it wakes nobody, and a message still waiting in the queue is not taken for it.
+        let mut s = super::super::t3code::tests::store("delegated-queued");
+        s.thread("p1", "s1");
+        s.message("p1", 10, "user", "web", "");
+        s.message("p1", 30, "user", "web", "");
+        let told = queued(json!("Delegated task node:1 finished. Read its result."));
+        let typed = queued(json!("also update the docs please"));
+        let lines_queued = [t3_line(P, 11), t3_line(&told, 31), t3_line(&typed, 32), t3_line(DONE, 40)];
+        let out = run_in_t3(&mut T3Code::new(vec![s.path.clone()]), &lines_queued);
+        assert_eq!(kinds(&out), ["prompt", "prompt", "reply_done"]);
+        assert!(matches!(&out[1].kind, Kind::Prompt { words: 5, .. }), "{out:?}");
+
+        // A thread another agent prompts.
+        let mut s = super::super::t3code::tests::store("delegated-agent");
+        s.thread("p1", "s1");
+        s.message("p1", 10, "agent", "mcp", "");
+        assert!(run_in_t3(&mut T3Code::new(vec![s.path.clone()]), &lines[..4]).is_empty());
+    }
+
+    #[test]
+    fn a_restart_keeps_the_open_turn_the_wake_up_and_the_last_t3_code_prompt() {
+        let dir = std::env::temp_dir().join(format!("parallax-claude-restart-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("-w")).unwrap();
+        let mut s = super::super::t3code::tests::store("restart");
+        s.thread("p1", "s1");
+        s.message("p1", 10, "user", "web", "");
+        let f = dir.join("-w/s1.jsonl");
+        std::fs::write(&f, "").unwrap();
+        let new = || Claude::with_t3(vec![dir.clone()], T3Code::new(vec![s.path.clone()]));
+        let mut src = new();
+        assert!(src.poll().is_empty());
+        // Restarted after every line.
+        let own = prompt_line("Continue where you left off");
+        let lines = [t3_line(P, 11), t3_line(TOOL, 15), t3_line(DONE, 20), t3_line(NOTE, 60), t3_line(DONE, 70), t3_line(&own, 80), t3_line(DONE, 90)];
+        let mut out = Vec::new();
+        for l in lines {
+            append(&f, &[l]);
+            out.extend(src.poll());
+            let state = src.state();
+            src = new();
+            src.restore(&serde_json::from_str(&state.to_string()).unwrap());
+        }
+        assert_eq!(kinds(&out), ["prompt", "agent_start", "reply_done", "agent_start", "reply_done"], "a prompt T3 Code wrote is still not one");
+        assert!(matches!(&out[2].kind, Kind::ReplyDone { reply_words: 4, tools: 1, files_changed: 1, model: Some(m), .. } if m == "claude-opus-5-5"), "{out:?}");
+        assert!(out.iter().all(|f| f.cwd.as_deref() == Some(Path::new("/w")) && f.kind.session() == Some("s1")), "{out:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn cowork_sessions_use_the_picked_folder_and_skip_audit_logs() {
         let dir = std::env::temp_dir().join(format!("parallax-claude-cowork-{}", std::process::id()));
@@ -885,8 +1164,8 @@ mod tests {
         assert!(again.poll().is_empty());
         std::fs::write(&f, format!("{p}\n{}\n", p.replace("10:00:00", "10:05:00"))).unwrap();
         let out = again.poll();
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].cwd.as_deref(), Some(Path::new("/w/picked")));
+        assert_eq!(out.iter().map(|f| f.kind.name()).collect::<Vec<_>>(), ["reply_done", "prompt"], "the turn open at the restart ends too");
+        assert!(out.iter().all(|f| f.cwd.as_deref() == Some(Path::new("/w/picked"))));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

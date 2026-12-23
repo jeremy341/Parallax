@@ -53,6 +53,18 @@ Ported the upstream changes through `34d9f23b4401ff2c52c60ce65fefedfc76d28670`, 
 
 The server applies the commit-attribution and token migrations after Parallax's existing tool-word migration. Docker and Compose configuration support a local self-hosted server.
 
+## Claude Code reader: missed prompts and replies (2026-12-23)
+
+Compared with Kairos over one day of the same sessions, the reader missed 22 prompts and 48 replies, and counted 2 prompts T3 Code wrote itself. `crates/core/src/sources/claude.rs`, `crates/core/src/sources/t3code.rs` and `crates/core/src/parse.rs` now:
+
+- Count a prompt sent from T3 Code while the agent works. Its line has no origin, so it counts only when T3 Code's store shows a person typed it. Reading it also stops it from vouching for a prompt T3 Code writes itself, or from spoiling the next typed one.
+- Report the reply, and the start of the work, when a finished background task or a task T3 Code delegated wakes the agent after its reply. There is no prompt for it. Only after a prompt a person typed. `credit_v11` already gives such a reply no thinking time.
+- Keep an open turn, a pending wake-up and the time of the last T3 Code prompt over a restart of `parallaxd`.
+- Leave the `/compact` T3 Code sends to an idle thread out of the check on the prompt typed after it. Kairos drops that prompt.
+- Look up T3 Code's store without a temporary index, which took minutes on a store of several GB and held up every agent log meanwhile.
+
+Not taken over from Kairos: turns started by a slash command or by text a hook adds, and closing a turn 60 seconds after an API error (it closes at the next prompt).
+
 ## `credit_v11`: Kairos's current rule (2026-12-23)
 
 Adapted from Kairos v0.1.63 at `7c5c88797e601d613f35d4344474afab9f846c59`, whose live rule is `credit_v17`. Our V9 is Kairos's V9. V11 adds to it, from the Kairos rules named here:
