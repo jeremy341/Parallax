@@ -1,4 +1,5 @@
 mod bridge;
+mod recorder;
 mod tray;
 
 use serde::Serialize;
@@ -229,12 +230,27 @@ pub fn run() {
             window_minimize,
             window_toggle_maximize,
             window_close_to_tray,
-            quit_app
+            quit_app,
+            recorder::recording_status,
+            recorder::recording_sources,
+            recorder::recording_start,
+            recorder::recording_pause,
+            recorder::recording_resume,
+            recorder::recording_stop,
+            recorder::recording_dismiss,
+            recorder::recording_list,
+            recorder::recording_open,
+            recorder::recording_frame,
+            recorder::recording_delete
         ])
         .on_window_event(|window, event| match event {
             // Neither window is ever destroyed by closing it: the app stays in the tray.
             WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
+                // The recorder decides when its indicator goes away.
+                if window.label() == recorder::INDICATOR_LABEL {
+                    return;
+                }
                 let _ = window.hide();
                 set_poll_visibility(window.app_handle());
             }
@@ -244,6 +260,7 @@ pub fn run() {
             _ => {}
         })
         .setup(|app| {
+            recorder::init(app.handle())?;
             tray::build_tray(app.handle())?;
             bridge::spawn_status_poller(app.handle().clone());
             if let Err(error) = show_main_window(app.handle(), None) {
@@ -263,6 +280,7 @@ fn handle_run_event(app: &AppHandle, event: RunEvent) {
         RunEvent::ExitRequested {
             code: None, api, ..
         } => api.prevent_exit(),
+        RunEvent::Exit => recorder::shutdown(app),
         // A Dock click while every window is hidden.
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => {
@@ -270,9 +288,7 @@ fn handle_run_event(app: &AppHandle, event: RunEvent) {
                 eprintln!("parallax-desktop: {error}");
             }
         }
-        _ => {
-            let _ = app;
-        }
+        _ => {}
     }
 }
 

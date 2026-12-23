@@ -117,17 +117,17 @@ class DaemonStore {
       case 'unknown':
         return this.ipcError ?? 'The app could not read the tracker.';
       case 'unreadable':
-        return `Whether it is recording is not known. ${this.status!.problem}`;
+        return `Whether it is tracking is not known. ${this.status!.problem}`;
       case 'missing':
-        return 'Parallax cannot find the tracker on this computer, so nothing is being recorded.';
+        return 'Parallax cannot find the tracker on this computer, so nothing is being tracked.';
       case 'down':
-        return 'The tracker is not running, so nothing is being recorded.';
+        return 'The tracker is not running, so nothing is being tracked.';
       case 'update-required':
-        return 'This version is too old to record. Nothing is recorded until it is updated.';
+        return 'This version is too old to track. Nothing is tracked until it is updated.';
       case 'off':
-        return 'Nothing is recorded while tracking is off.';
+        return 'No time is tracked while this is off.';
       case 'paused':
-        return 'Nothing is recorded while paused. A commit made in that time is dropped.';
+        return 'No time is tracked while paused. A commit made in that time is dropped.';
       case 'error':
         return 'The tracker could not read or save its tracking setting.';
       case 'rejected':
@@ -140,8 +140,8 @@ class DaemonStore {
         return 'Time stays on this device. Nothing is uploaded.';
       default:
         return this.status?.upload_error
-          ? 'Recording on this device. The last upload failed.'
-          : 'Recording on this device and uploading to your account.';
+          ? 'Tracking on this device. The last upload failed.'
+          : 'Tracking on this device and uploading to your account.';
     }
   });
 
@@ -200,14 +200,14 @@ class DaemonStore {
         id: 'missing',
         tone: 'danger',
         title: 'The tracker is not installed',
-        body: 'Parallax cannot find parallaxd in its install folder, so nothing is being recorded. Reinstall Parallax to restore it.'
+        body: 'Parallax cannot find parallaxd in its install folder, so nothing is being tracked. Reinstall Parallax to restore it.'
       });
     } else if (!s.reachable) {
       out.push({
         id: 'down',
         tone: 'danger',
         title: 'The tracker is not running',
-        body: 'Nothing is being recorded. Closing this app never stops the tracker, but it can stop on its own or after a restart.',
+        body: 'No time is being tracked. Closing this app never stops the tracker, but it can stop on its own or after a restart.',
         action: { kind: 'start-tracker', label: 'Start tracker' }
       });
     }
@@ -218,7 +218,7 @@ class DaemonStore {
         id: 'update-required',
         tone: 'danger',
         title: 'Update required',
-        body: `Version ${s.version ?? 'unknown'} is older than the minimum${min} and cannot record.${latest}`,
+        body: `Version ${s.version ?? 'unknown'} is older than the minimum${min} and cannot track.${latest}`,
         action: { kind: 'retry', label: 'Check again' }
       });
     } else if (s.update) {

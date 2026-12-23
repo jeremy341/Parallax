@@ -222,7 +222,7 @@
         <ul>
           <li>Whether time was well spent, or whether you were paying attention.</li>
           <li>Anything on a computer it is not running on.</li>
-          <li>What is on your screen. It does not record it. Recording is planned, not built, and would need your consent.</li>
+          <li>What is on your screen. Tracking never looks at it. Recording the screen is separate, and only runs when you start it.</li>
         </ul>
       </div>
       <p class="hint">

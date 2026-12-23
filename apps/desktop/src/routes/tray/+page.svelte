@@ -2,6 +2,9 @@
   import { onMount } from 'svelte';
   import { Button, Dialog, formatAgo, splitDuration, toast } from '$lib/ui';
   import { daemon } from '$lib/stores/daemon.svelte';
+  import { recorder } from '$lib/stores/recorder.svelte';
+  import RecordingDot from '$lib/recording/RecordingDot.svelte';
+  import { END_WORDS, GAP_WORDS, stopwatch } from '$lib/recording/words';
   import { hideTrayWindow, onActionError, openMainWindow, quitApp } from '$lib/ipc';
   import StatusDot from '$lib/shell/StatusDot.svelte';
   import TrackerControls from '$lib/pages/TrackerControls.svelte';
@@ -82,6 +85,35 @@
 
 <div class="tray">
   <main bind:this={main}>
+    {#if recorder.active || recorder.ended}
+      <section class="rec" aria-label="Screen recording">
+        <p role="status">
+          <RecordingDot />
+          <span>
+            {#if recorder.ended}
+              Recording over. {END_WORDS[recorder.ended.reason]}.
+            {:else if recorder.phase === 'paused'}
+              Screen recording paused
+            {:else if recorder.gap}
+              Screen recording is on. {GAP_WORDS[recorder.gap]}.
+            {:else}
+              Recording the screen, <span class="num">{stopwatch(recorder.captured)}</span>
+            {/if}
+          </span>
+        </p>
+        {#if recorder.ended}
+          <Button size="sm" onclick={recorder.dismiss}>OK</Button>
+        {:else}
+          {#if recorder.phase === 'paused'}
+            <Button size="sm" icon="play" onclick={recorder.resume}>Resume</Button>
+          {:else}
+            <Button size="sm" icon="pause" onclick={recorder.pause}>Pause</Button>
+          {/if}
+          <Button size="sm" icon="stop" onclick={recorder.stop}>Stop</Button>
+        {/if}
+      </section>
+    {/if}
+
     <!-- One dark field: status and today's time -->
     <section class="field" aria-label="Status">
       <div class="head">
@@ -144,7 +176,9 @@
 <Dialog
   bind:open={quitOpen}
   title="Quit Parallax?"
-  description="Tracking keeps running in the background. Only this app closes."
+  description={recorder.active
+    ? 'Your screen recording stops and is saved. Tracking keeps running in the background.'
+    : 'Tracking keeps running in the background. Only this app closes.'}
 >
   {#snippet actions()}
     <Button variant="secondary" onclick={() => (quitOpen = false)}>Cancel</Button>
@@ -169,6 +203,20 @@
     flex-direction: column;
     gap: var(--s-3);
     padding: var(--s-3) var(--s-3) 0;
+  }
+  .rec {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    font-size: 13px;
+  }
+  .rec p {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
   }
   .field {
     flex: none;

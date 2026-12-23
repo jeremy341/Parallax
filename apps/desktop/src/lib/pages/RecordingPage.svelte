@@ -1,114 +1,74 @@
 <script lang="ts">
   import { InfoButton, PageHeader } from '$lib/ui';
+  import RecorderPanel from '$lib/recording/RecorderPanel.svelte';
+  import Recordings from '$lib/recording/Recordings.svelte';
   import { CONTROLS, NEVER, PLAN_STEPS } from './recording-plan';
   import MoreButton from './MoreButton.svelte';
   import ReviewWillShow from './recording/ReviewWillShow.svelte';
 
-  /** What exists in the project for each step, opened for the whole list at once. */
-  let showToday = $state(false);
+  let showPlan = $state(false);
 </script>
 
-<svelte:head><title>Recording (TBA) · Parallax</title></svelte:head>
+<svelte:head><title>Recording · Parallax</title></svelte:head>
 
 <div class="page narrow">
-  <PageHeader title="Recording" badge="TBA" />
+  <PageHeader title="Recording" description="A timelapse of one screen or window, kept on this computer." />
 
-  <section class="status" aria-labelledby="status-h">
-    <h2 id="status-h" class="sr-only">Status</h2>
-    <p class="state"><i aria-hidden="true"></i>TBA — no capture code exists yet. There is nothing here to switch on.</p>
-    <p class="big">
-      Recording is not available yet. When it arrives it will only be used to back up time you submit, never for private analysis.
-    </p>
-    <p class="body">
-      Nothing is recorded without your explicit consent, and you will see and cut what is shared before anyone else does. Personal analytics, which is every other page in this app, works without recording.
-    </p>
-  </section>
+  <RecorderPanel />
+  <Recordings />
 
   <div class="box two">
     <section aria-labelledby="ctl-h">
-      <h2 id="ctl-h">What you will control</h2>
+      <h2 id="ctl-h">What you control</h2>
       <ul class="list">
         {#each CONTROLS as c (c)}<li>{c}</li>{/each}
       </ul>
     </section>
     <section aria-labelledby="nvr-h">
-      <h2 id="nvr-h">What will never happen</h2>
+      <h2 id="nvr-h">What it does not do</h2>
       <ul class="list">
         {#each NEVER as n (n)}<li>{n}</li>{/each}
       </ul>
     </section>
   </div>
 
-  <section aria-labelledby="chain-h" class="sec box">
-    <div class="head">
-      <h2 id="chain-h">The plan, step by step</h2>
-      <InfoButton label="About The plan" text={['Each step builds on the one before. “Today” says what exists in the project now.']} />
-      <p class="sub">All planned. None of these steps is built for recording.</p>
-    </div>
+  <div>
+    <MoreButton open={showPlan} more="Show the plan for submitting recordings" less="Hide the plan" onclick={() => (showPlan = !showPlan)} />
+  </div>
 
-    <ol class="chain">
-      {#each PLAN_STEPS as step, i (step.code)}
-        <li>
-          <span class="n num" aria-hidden="true">{i + 1}</span>
-          <div class="step">
-            <div class="step-head">
-              <h3>{step.title}</h3>
-              <span class="code mono">{step.code}</span>
+  {#if showPlan}
+    <section aria-labelledby="chain-h" class="sec box">
+      <div class="head">
+        <h2 id="chain-h">The plan, step by step</h2>
+        <InfoButton label="About The plan" text={['Each step builds on the one before. “Today” says what exists in the project now.']} />
+        <p class="sub">Recordings are meant to back up time you submit. Only the first part of capture is built. No date is promised.</p>
+      </div>
+
+      <ol class="chain">
+        {#each PLAN_STEPS as step, i (step.code)}
+          <li>
+            <span class="n num" aria-hidden="true">{i + 1}</span>
+            <div class="step">
+              <div class="step-head">
+                <h3>{step.title}</h3>
+                <span class="code mono">{step.code}</span>
+              </div>
+              <p class="what">{step.what}</p>
+              <p class="today"><span class="tag">Today</span> {step.today}</p>
             </div>
-            <p class="what">{step.what}</p>
-            {#if showToday}<p class="today"><span class="tag">Today</span> {step.today}</p>{/if}
-          </div>
-        </li>
-      {/each}
-    </ol>
+          </li>
+        {/each}
+      </ol>
+    </section>
 
-    <MoreButton open={showToday} more="Show what exists today" less="Hide what exists today" onclick={() => (showToday = !showToday)} />
-  </section>
-
-  <ReviewWillShow />
-
-  <p class="foot">
-    This is the plan as written on 15 December 2026, and it can still change. No date is promised. This page will describe recording as it really is once something exists.
-  </p>
+    <ReviewWillShow />
+  {/if}
 </div>
 
 <style>
   .narrow {
     max-width: 760px;
     gap: var(--s-4);
-  }
-  .status {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s-3);
-    margin-bottom: var(--s-2);
-  }
-  .state {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    margin: 0;
-    font-size: 13px;
-    color: var(--muted);
-  }
-  .state i {
-    flex: none;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--warn);
-  }
-  .big {
-    font-size: 20px;
-    font-weight: 500;
-    line-height: 1.4;
-    letter-spacing: -0.01em;
-    max-width: 44ch;
-    text-wrap: pretty;
-  }
-  .body {
-    color: var(--muted);
-    max-width: 62ch;
   }
   .two {
     display: grid;
@@ -201,11 +161,6 @@
     margin-right: 6px;
     font-weight: 600;
     color: var(--ink);
-  }
-  .foot {
-    font-size: 13px;
-    color: var(--muted);
-    max-width: 78ch;
   }
   @media (max-width: 820px) {
     .two {

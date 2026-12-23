@@ -1,5 +1,6 @@
 /**
- * What the Recording page says: the recording plan (phases W1 to W9, activity bookmarks), checked 15 December 2026.
+ * What the Recording page says: how the recorder behaves today, and the plan for using recordings as evidence (phases
+ * W1 to W9, activity bookmarks), checked 23 December 2026.
  * It states only what is planned and what exists today.
  * Nothing here is a promise of a date, a platform or a feature that the plan has not fixed.
  */
@@ -14,7 +15,7 @@ export interface PlanStep {
   today: string;
 }
 
-/** The chain, in the order the report gives it (section 8), plus the pilot (W9). Every step is "planned". */
+/** The chain, in the order the report gives it (section 8), plus the pilot (W9). Only part of W2 is built. */
 export const PLAN_STEPS: PlanStep[] = [
   {
     code: 'W1',
@@ -26,7 +27,7 @@ export const PLAN_STEPS: PlanStep[] = [
     code: 'W2',
     title: 'Capture on your computer, local archive',
     what: 'Only surfaces you pick are captured, with a visible indicator and an immediate pause. The first recorder keeps everything local.',
-    today: 'No capture code, recorder, encoder or archive exists.'
+    today: 'Partly built. On Windows you can record one screen or window and keep it on this computer. There is no lookback, encryption or expiry, and nothing for macOS or Linux.'
   },
   {
     code: 'W3',
@@ -50,7 +51,7 @@ export const PLAN_STEPS: PlanStep[] = [
     code: 'W6',
     title: 'Preview, private cuts and independent review',
     what: 'You see what would be shared, cut what you want private and remove optional metadata. A reviewer sees exactly what you approved, nothing else.',
-    today: 'A review console for tracked time exists. There is no preview, playback or recording packet.'
+    today: 'A review console for tracked time exists. The app can play back your own recordings, but there are no cuts, no preview for a reviewer and no recording packet.'
   },
   {
     code: 'W7 to W8',
@@ -66,18 +67,19 @@ export const PLAN_STEPS: PlanStep[] = [
   }
 ];
 
+/** How the recorder behaves. Every line is true of the code in src-tauri/src/recorder. */
 export const CONTROLS: string[] = [
-  'Whether anything is recorded at all. Personal analytics work without recording.',
-  'Which surfaces are captured, with a visible indicator and an immediate pause.',
-  'What is cut. You preview the result and the recalculated claim before anyone else sees it.',
-  'Whether optional metadata stays in. Masking pixels or removing metadata does not change time by itself.'
+  'Nothing is captured until you pick a screen or a window and press Start. The choice is not remembered.',
+  'Pause and Stop take effect at once: here, in the small window that stays on top, and in the tray menu.',
+  'After a restart, a crash or ten minutes with nothing to capture, it waits for you instead of carrying on.',
+  'You can play back and delete every recording here. Time that was not captured is shown as a gap.'
 ];
 
 export const NEVER: string[] = [
-  'No AI model, vision model, AI SDK or inference service is used for any feature. Bookmarks are deterministic rules, not interpretation of footage.',
-  'Recording is not a private analytics or monitoring feature. It only backs up time you submit for review.',
-  'No always-on screen recording as a product feature. Nothing is recorded without your explicit consent.',
-  'Counted time and agent runtime are never added together, and a marker never adds or removes time.'
+  'Nothing is uploaded or shared. The pictures stay in a folder on this computer, and they are not encrypted.',
+  'No sound, no camera, no keys, and no AI model looks at the pictures.',
+  'Recording does not change counted time, and tracking neither starts nor stops it.',
+  'It is not smooth video. Anything that shows for less than ten seconds can be missed.'
 ];
 
 /** Review markers from the recording plan. Planned: no bookmark engine exists. */

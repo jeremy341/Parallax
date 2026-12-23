@@ -21,7 +21,7 @@
     {#if daemon.phase === 'down'}
       <div><Button size="sm" loading={daemon.busy} onclick={() => daemon.startTracker()}>Start tracker</Button></div>
     {/if}
-    <p class="desc">While paused or off, nothing is recorded, and a commit made in that time is dropped.</p>
+    <p class="desc">While paused or off, no activity is logged, and a commit made in that time is dropped.</p>
   </section>
 
   <section aria-labelledby="{uid}-folders">
