@@ -65,6 +65,11 @@
   .titles {
     min-width: 0;
   }
+  .pad-md > header,
+  .pad-sm > header {
+    padding-bottom: var(--s-3);
+    border-bottom: 1px solid var(--line);
+  }
   .title {
     font-size: var(--text-card);
     font-weight: 600;

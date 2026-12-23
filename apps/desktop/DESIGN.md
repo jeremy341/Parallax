@@ -6,11 +6,12 @@ their logo, fonts, colours, copy and name are not ours. Behaviour, IPC and data 
 
 ## The system
 
-- **Canvas and cards.** The window is `--canvas`; cards are `--bg` with a 1 px `--line` border and a 16 px radius. The
+- **Canvas and cards.** The window is `--canvas`; cards are `--bg` with a 1 px `--line` border and a 14 px radius. The
   sidebar is `--bg` too, but it is part of the window frame, not a card.
-- **Not everything is a card.** A card (`.box`) holds a chart, a table or a form. Page titles, headline numbers, filters,
-  notes and explanations sit straight on the canvas.
-- **Rounded.** Cards 16 px, controls 10 px, bars 5 px (top corners only on upright bars), buttons and toggles are pills.
+- **Everything sits in a box.** Charts, tables, forms, filters and each headline number have their own `.box`. A box's
+  title is a header strip with a rule under it; a chart's table toggle is a footer strip. Only the page title sits on the
+  canvas, closed off by a rule. Related boxes sit two to a row where the window allows.
+- **Rounded.** Cards 14 px, controls 10 px, bars 5 px (top corners only on upright bars), buttons and toggles are pills.
 - **Current page** in the sidebar: orange tint with `--accent-text`.
 - **Seen twice.** A parallax is one thing seen from two places. The signature chart (`lib/charts/Mirror.svelte`) draws
   counted time above a centre line and agent runtime below it, on the same scale, so they can be compared and are never

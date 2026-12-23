@@ -64,7 +64,7 @@
 			{@const days = dayColumns(p.days)}
 			<Figures
 				items={[
-					{ label: 'Counted time, all time', value: duration(p.total_counted_s), counted: true, lead: true, note: `First seen ${unixDate(p.first_seen)}, last seen ${unixDate(p.last_seen)}. Agent runtime for all time is not reported.` },
+					{ label: 'Counted time, all time', value: duration(p.total_counted_s), counted: true, note: `First seen ${unixDate(p.first_seen)}, last seen ${unixDate(p.last_seen)}. Agent runtime for all time is not reported.` },
 					{ label: 'Counted, last 7 days', value: duration(p.week_counted_s) },
 					{ label: 'Agent runtime, last 7 days', value: duration(p.week_agent_s), note: 'Not added to counted time' },
 					{ label: 'Commits seen', value: String(p.commit_count), note: 'Context only. They add no time.' }

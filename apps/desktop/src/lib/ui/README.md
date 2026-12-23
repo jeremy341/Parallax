@@ -11,7 +11,6 @@ colour and never added to counted time. Icons are Lucide (2 px, `currentColor`).
 Theme: `import { theme } from '$lib/theme.svelte'`; `theme.mode` ('system'|'light'|'dark'), `theme.resolved`, `theme.setMode(m)`.
 
 ```ts
-import { Button, IconButton, Card, Pill, Stat, Tabs, Toggle, Select, Dialog, Toast, Skeleton,
          EmptyState, ErrorState, PageHeader, Icon, toast,
          formatDuration, splitDuration, formatClock, formatUntil, formatAgo } from '$lib/ui';
 import type { IconName } from '$lib/ui';
@@ -23,7 +22,6 @@ import type { IconName } from '$lib/ui';
 | `IconButton` | `icon` **req**, `label` **req** (aria-label + tooltip), `variant: 'ghost'\|'secondary'`, `size: 'sm'\|'md'`, `pressed`, `disabled`, `onclick` | |
 | `Card` | `title`, `description`, `level: 2\|3\|4` (heading level, default 2), `padding: 'none'\|'sm'\|'md'`, `tone: 'default'\|'inset'`, snippets `actions`, `children` | `--bg`, 1 px `--line`, 16 px radius, 24 px padding, no shadow. `inset` = a `--raised` well. Prefer a heading + whitespace over a card per group. Header right side = `actions` snippet. |
 | `Pill` | `tone: 'neutral'\|'ok'\|'warn'\|'danger'\|'brand'\|'counted'\|'agent'\|'you'`, `icon`, `size: 'sm'\|'md'`, `children` **req** | Quiet status: a dot (or `icon`) and a word, no capsule. `counted`/`brand` = accent, `agent` = hatched grey, `you` = ink. Prefer plain text; use only for a status. |
-| `Stat` | `label` **req**, `value` **req** (pre-formatted string), `note`, `tone: 'neutral'\|'counted'(accent)\|'agent'(muted)\|'you'(ink)`, `size: 'md'\|'lg'\|'xl'`, `missing` (shows "Not reported", never 0), snippet `extra` | `"4h 07m"` is drawn with small units. |
 | `Tabs<T extends string>` | `items: {id:T,label,count?,disabled?}[]` **req**, `value` **req** (`bind:`), `label` **req** (aria), `variant: 'underline'\|'segmented'`, `idPrefix`, `onchange(id)` | Roving tabindex, arrows/Home/End. Panels are yours: `id="{idPrefix}-panel"`, `aria-labelledby="{idPrefix}-tab-{id}"`. |
 | `Toggle` | `checked` **req** (`bind:`), `label` **req**, `description`, `disabled`, `onchange(checked)` | Native `role="switch"` checkbox. |
 | `Select<T extends string>` | `value` **req** (`bind:`), `options: {value:T,label,disabled?}[]` **req**, `label` **req**, `hideLabel`, `size: 'sm'\|'md'`, `disabled`, `onchange(v)` | Native `<select>`, styled. |

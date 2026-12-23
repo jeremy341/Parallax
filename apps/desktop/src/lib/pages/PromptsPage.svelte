@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Card, EmptyState, ErrorState, PageHeader, Select, Skeleton, Stat } from '$lib/ui';
+  import { Card, EmptyState, ErrorState, PageHeader, Select, Skeleton } from '$lib/ui';
+  import Figures from '$lib/pages/projects/Figures.svelte';
   import { extraSource, shortDate, type Prompts } from '$lib/data/extra';
   import { Loader } from './loader.svelte';
   import PerDayBars from './PerDayBars.svelte';
@@ -57,29 +58,18 @@
     {:else}
       {@const data = loader.state.data}
       {@const tools = data.per_tool.filter((t) => t.prompts > 0)}
-      <div class="stats">
-        <div class="lead">
-          <Stat
-            label="Prompts"
-            size="xl"
-            value={data.total_prompts === null ? '' : count(data.total_prompts)}
-            missing={!data.reported || data.total_prompts === null}
-            note={data.reported ? rangeLabel(data) : 'No prompt data for this range.'}
-          />
-        </div>
-        <Stat
-          label="Average length"
-          value={data.avg_words === null ? '' : `${(Math.round(data.avg_words * 10) / 10).toLocaleString('en-US')} words`}
-          missing={!data.reported || data.avg_words === null}
-          note={!data.reported ? 'No prompt data for this range.' : data.total_prompts === 0 ? 'No prompts, so there is no average.' : data.avg_words === null ? 'No word counts were reported.' : 'Words per prompt.'}
-        />
-        <Stat
-          label="Tools that sent prompts"
-          value={String(tools.length)}
-          missing={!data.reported}
-          note={data.reported ? undefined : 'No prompt data for this range.'}
-        />
-      </div>
+      <Figures
+        items={[
+          { label: 'Prompts', value: data.total_prompts === null ? '' : count(data.total_prompts), missing: !data.reported || data.total_prompts === null, note: data.reported ? rangeLabel(data) : 'No prompt data for this range.' },
+          {
+            label: 'Average length',
+            value: data.avg_words === null ? '' : `${(Math.round(data.avg_words * 10) / 10).toLocaleString('en-US')} words`,
+            missing: !data.reported || data.avg_words === null,
+            note: !data.reported ? 'No prompt data for this range.' : data.total_prompts === 0 ? 'No prompts, so there is no average.' : data.avg_words === null ? 'No word counts were reported.' : 'Words per prompt.'
+          },
+          { label: 'Tools that sent prompts', value: String(tools.length), missing: !data.reported, note: data.reported ? undefined : 'No prompt data for this range.' }
+        ]}
+      />
 
       <div class="gap-lg"></div>
 
@@ -131,9 +121,6 @@
     grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
     gap: var(--s-5) var(--s-6);
     padding: var(--s-2) var(--s-1);
-  }
-  .lead {
-    grid-column: 1 / -1;
   }
   .gap {
     height: var(--s-3);

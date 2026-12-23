@@ -76,7 +76,7 @@
 	});
 </script>
 
-<ChartFrame {title} meta={[`${withYear(firstSunday)} to ${withYear(end)}, weeks start on Sunday`, 'Unit: counted time per day, whatever the date range above', ...(maxWeeks < 53 ? ['Only the newest weeks are shown so the squares stay readable'] : [])]} {table}>
+<ChartFrame {title} meta={[`${withYear(firstSunday)} to ${withYear(end)}, weeks start on Sunday`, 'Unit: counted time per day. Follows the filters, not the date range', ...(maxWeeks < 53 ? ['Only the newest weeks are shown so the squares stay readable'] : [])]} {table}>
 	<div bind:clientWidth={width}>
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -- one tab stop, arrow keys inside, a live readout: the composite-widget pattern -->
 		<div class="pxc-plot rel" role="group" tabindex="0" aria-label="{title}. Use the arrow keys to read each day." onkeydown={onKey} onblur={() => !pointer && (active = null)}>

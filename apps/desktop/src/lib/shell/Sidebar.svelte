@@ -145,7 +145,9 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 0 var(--s-3);
+    padding: var(--s-2) var(--s-3);
+    border: 1px solid var(--line);
+    border-radius: var(--r-card);
   }
   .avatar {
     position: relative;
@@ -240,6 +242,7 @@
     .who {
       justify-content: center;
       padding: 0;
+      border: 0;
     }
   }
   @media (forced-colors: active) {

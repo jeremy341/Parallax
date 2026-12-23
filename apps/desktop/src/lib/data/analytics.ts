@@ -185,7 +185,8 @@ export function rhythm(dates: string[], seconds: Map<string, number>) {
  * on the card colour for contrast and colour-blind separation between neighbours in this order. Every chart using
  * them also names its slices in a legend. They only tell names apart: blue or pink here does not mean the agent or you.
  */
-export const CATEGORY = ['#d9702f', '#8a8a8a', '#eab08a', '#b0b0b0', '#a94d14', '#6e6e6e', '#f2cfb6', '#9c6a4a'];
+// Oranges first, so the projects with the most history are never the grey ones.
+export const CATEGORY = ['#d9702f', '#8f3f0e', '#eea56f', '#b85a1e', '#f5cba9', '#6f6f73', '#a8a8ac', '#9c6a4a'];
 export const OTHER_COLOUR = '#c8c8c8'; // "Other" is grey: it is not one thing
 export const MAX_SLICES = 6; // past this many names, the largest five are shown and the rest become "Other"
 export const TOP_SLICES = 5;

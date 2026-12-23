@@ -35,6 +35,8 @@
 
 <style>
   .ph {
+    padding-bottom: var(--s-4);
+    border-bottom: 1px solid var(--line);
     display: flex;
     justify-content: space-between;
     align-items: flex-end;

@@ -14,12 +14,12 @@
 :root {
   color-scheme: light;
 
-  --canvas: #f5f3f1; /* the window behind the cards */
+  --canvas: #f3f1ef; /* the window behind the boxes */
   --bg: #ffffff; /* cards, sidebar, dialogs */
   --surface: #f2efed;
   --raised: #ffffff;
-  --line: #e9e5e2;
-  --line-strong: #d9d3cf;
+  --line: #e1dcd8; /* box edges and the rules inside them */
+  --line-strong: #cfc8c3;
   --grid: #ebe7e4;
   --ink: #17191d;
   --muted: #6b6b6b; /* 5.0:1 on --bg, 4.6:1 on --surface */
@@ -66,7 +66,7 @@
   /* Shape */
   --r-bar: 5px;
   --r-control: 10px;
-  --r-card: 16px;
+  --r-card: 14px;
 
   /* Controls: one recipe for secondary buttons, selects and filters, on the canvas and on cards */
   --control-bg: var(--bg);
@@ -117,8 +117,8 @@
   --bg: #191718;
   --surface: #242122;
   --raised: #2d292a;
-  --line: #2e2a2b;
-  --line-strong: #403b3c;
+  --line: #353031;
+  --line-strong: #474142;
   --grid: #2e2a2b;
   --ink: #f1f1f2;
   --muted: #9b9ba1;
@@ -148,13 +148,33 @@
   --scrim: rgb(0 0 0 / 0.55);
 }
 
-/* A card holds a chart, a table or a form. Headline numbers and words sit straight on the canvas. */
+/* Everything on a page sits in a box. A box's title is a header strip with a rule under it, and a chart's table
+   toggle is a footer strip with a rule over it. The doubled class beats the components' own margins. */
 .box {
+  --pad: var(--s-5);
   min-width: 0;
-  padding: var(--s-5);
+  padding: var(--pad);
   border: 1px solid var(--line);
   border-radius: var(--r-card);
   background: var(--bg);
+}
+
+.box.box > header,
+.box.box > .head:first-child,
+.box.box > h2.sr-only + .pxc > .pxc-cap,
+.box.box > h2:first-child,
+.box.box > .pxc:first-child > .pxc-cap:not(.pxc-sr),
+.box.box > .body:first-child > .pxc:first-child > .pxc-cap:not(.pxc-sr) {
+  margin: calc(-1 * var(--pad)) calc(-1 * var(--pad)) var(--s-4);
+  padding: var(--s-3) var(--pad);
+  border-bottom: 1px solid var(--line);
+}
+
+.box.box > .pxc:last-child > .pxc-table:last-child,
+.box.box > .body:last-child > .pxc:last-child > .pxc-table:last-child {
+  margin: var(--s-4) calc(-1 * var(--pad)) calc(-1 * var(--pad));
+  padding: var(--s-3) var(--pad);
+  border-top: 1px solid var(--line);
 }
 
 *,

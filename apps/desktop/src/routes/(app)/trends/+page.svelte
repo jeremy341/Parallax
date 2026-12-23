@@ -62,7 +62,7 @@
 				{/if}
 				<Figures
 					items={[
-						{ label: 'Counted time', value: duration(sum.counted_s), counted: true, lead: true, note: view.rangeLabel },
+						{ label: 'Counted time', value: duration(sum.counted_s), counted: true, note: view.rangeLabel },
 						{ label: 'Agent runtime', value: duration(sum.agent_s), note: 'Shown separately, never added' },
 						{ label: 'Average counted per day', value: duration(sum.counted_s / days.length), note: `Across all ${days.length} days, days off included` },
 						{ label: 'Days with counted time', value: `${active} of ${days.length}` },
@@ -85,20 +85,22 @@
 					{@const order = totalsBy(data.history ?? [], 'project').map((t) => t.name)}
 					{@const byProject = weeksByProject(s.entries, s.dates, order)}
 					{@const kinds = totalsBy(s.entries, 'kind').filter((t) => t.counted_s > 0)}
-					{#if byProject}
+					<div class="grid2">
+						{#if byProject}
+							<Section>
+								<WeeklyBars series={byProject.series} weeks={byProject.weeks} rangeLabel={view.rangeLabel} />
+							</Section>
+						{/if}
 						<Section>
-							<WeeklyBars series={byProject.series} weeks={byProject.weeks} rangeLabel={view.rangeLabel} />
+							<RankedBars
+								title="How your time was counted"
+								meta={[view.rangeLabel, 'counted time']}
+								rows={kinds.map((t) => ({ id: t.name, label: kindInfo(t.name).label, seconds: t.counted_s, colour: 'var(--neutral)' }))}
+								shareOf={kinds.reduce((n, t) => n + t.counted_s, 0)}
+								empty="No counted time in this range."
+							/>
 						</Section>
-					{/if}
-					<Section>
-						<RankedBars
-							title="How your time was counted"
-							meta={[view.rangeLabel, 'counted time']}
-							rows={kinds.map((t) => ({ id: t.name, label: kindInfo(t.name).label, seconds: t.counted_s, colour: 'var(--neutral)' }))}
-							shareOf={kinds.reduce((n, t) => n + t.counted_s, 0)}
-							empty="No counted time in this range."
-						/>
-					</Section>
+					</div>
 				{:else}
 					<p class="muted">The split by project and by kind of counted time needs the detailed history, which this server does not send.</p>
 				{/if}
@@ -112,6 +114,11 @@
 		display: grid;
 		gap: var(--s-4);
 		align-content: start;
+	}
+	.grid2 {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
+		gap: var(--s-4);
 	}
 	.muted {
 		margin: 0;

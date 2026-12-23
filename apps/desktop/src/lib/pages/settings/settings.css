@@ -31,6 +31,9 @@
   align-items: baseline;
   justify-content: space-between;
   gap: var(--s-4);
+  margin: 0 calc(-1 * var(--s-5));
+  padding: 0 var(--s-5) var(--s-3);
+  border-bottom: 1px solid var(--line);
 }
 
 .set-titles {

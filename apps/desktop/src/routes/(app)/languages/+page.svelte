@@ -44,7 +44,7 @@
 				{@const kinds = rowsOf(data.classes.map((c) => ({ id: c.id, label: kindInfo(c.id).label, seconds: c.seconds })))}
 				<p class="note">Last 30 days, across all projects. The language filter narrows the language list only.</p>
 				{#if !view.filters.language?.length}
-					<Figures items={[{ label: 'Counted time', value: duration(data.days.reduce((n, d) => n + d.counted_s, 0)), counted: true, lead: true, note: 'Last 30 days' }]} />
+					<Figures items={[{ label: 'Counted time', value: duration(data.days.reduce((n, d) => n + d.counted_s, 0)), counted: true, note: 'Last 30 days' }]} />
 				{/if}
 				<div class="grid2">
 					<Section>
@@ -76,7 +76,7 @@
 					]}
 					<Figures
 						items={[
-							{ label: 'Counted time', value: duration(sumOf(fromTotals(kinds, (n) => n))), counted: true, lead: true, note: view.rangeLabel },
+							{ label: 'Counted time', value: duration(sumOf(fromTotals(kinds, (n) => n))), counted: true, note: view.rangeLabel },
 							{ label: 'Top project', value: tp.value, note: tp.note },
 							{ label: 'Top language', value: tl.value, note: tl.note },
 							{ label: 'Top editor', value: te.value, note: te.note },

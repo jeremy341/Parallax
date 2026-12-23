@@ -178,13 +178,16 @@
 	.wrap {
 		display: grid;
 		gap: var(--s-2);
+		padding: var(--s-2) var(--s-3);
+		border: 1px solid var(--line);
+		border-radius: var(--r-card);
+		background: var(--bg);
 	}
 	.bar {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--s-1);
-		margin-left: calc(var(--s-2) * -1);
 	}
 	.menu {
 		position: relative;

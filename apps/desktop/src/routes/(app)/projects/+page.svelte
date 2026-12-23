@@ -92,7 +92,7 @@
 			{:else}
 				<Figures
 					items={[
-						{ label: 'Counted time', value: duration(sum.counted_s), counted: true, lead: true, note: `${rangeText}, for the projects shown` },
+						{ label: 'Counted time', value: duration(sum.counted_s), counted: true, note: `${rangeText}, for the projects shown` },
 						{ label: 'Agent runtime', value: duration(sum.agent_s), missing: !agentReported, note: 'Shown separately from counted time' },
 						{ label: 'Projects with time', value: String(rows.filter((r) => r.name !== '' && (r.counted_s > 0 || (r.agent_s ?? 0) > 0)).length), note: rangeText }
 					]}

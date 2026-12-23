@@ -24,7 +24,7 @@
 	/** The figures that need only daily totals. */
 	function figures(r: ReturnType<typeof rhythm>, streak: number): Figure[] {
 		return [
-			{ label: 'Counted in range', value: duration(r.total_s), counted: true, lead: true, note: view.rangeLabel },
+			{ label: 'Counted in range', value: duration(r.total_s), counted: true, note: view.rangeLabel },
 			{ label: 'Busiest weekday', value: r.busiest === undefined ? 'None' : WEEKDAYS[r.busiest], note: r.busiest === undefined ? undefined : `${duration(r.busiest_average_s)} on an average ${WEEKDAYS[r.busiest]}` },
 			{ label: 'Average on days you worked', value: r.worked ? duration(r.worked_average_s) : 'None', note: `${plural(r.worked)} with counted time` },
 			{ label: 'Longest streak in range', value: plural(r.longest), note: 'Days in a row with counted time' },
@@ -68,7 +68,6 @@
 				{/if}
 				<Section>
 					<Calendar seconds={countedByDate(s.lastYear)} end={data.today.date} since={data.history?.map((e) => e.date).sort()[0]} />
-					<p class="muted">The calendar follows the filters but not the date range.</p>
 				</Section>
 			{/if}
 		{/snippet}
