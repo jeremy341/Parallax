@@ -128,14 +128,15 @@ export function Gate<T>({ load, children }: { load: Load<T>; children: (data: T)
         <p className="mt-2 text-dim">{text[1]}</p>
       </div>
       {load.state === "signed-out" && <a className={buttonClass("primary", "lg")} href={`/auth/login?next=${encodeURIComponent(next)}`}>Sign in</a>}
-      {load.state === "error" && (
+      {load.state === "error" && <div className="flex flex-wrap justify-center gap-2">
+        <button type="button" className={buttonClass("primary", "lg")} onClick={() => window.location.reload()}>Try again</button>
         <a
           className={buttonClass("quiet", "lg")}
           href={typeof window === "undefined" ? "?demo=1" : `?${new URLSearchParams([...new URLSearchParams(window.location.search), ["demo", "1"]])}`}
         >
           See the page with sample data
         </a>
-      )}
+      </div>}
     </div>
   );
 }
