@@ -1,29 +1,33 @@
 <script lang="ts">
+  import type { HTMLButtonAttributes } from 'svelte/elements';
   import Icon from './Icon.svelte';
   import type { IconName } from './icons';
 
-  type Props = {
+  type Props = Omit<HTMLButtonAttributes, 'type' | 'class' | 'title' | 'aria-label' | 'children'> & {
     icon: IconName;
     /** Required. Becomes the accessible name and the tooltip. */
     label: string;
+    /** A shorter tooltip when the accessible name has to say more. */
+    tooltip?: string;
     variant?: 'ghost' | 'secondary';
     size?: 'sm' | 'md';
     pressed?: boolean;
-    disabled?: boolean;
-    onclick?: (e: MouseEvent) => void;
+    /** The button element, for placing things against it. */
+    element?: HTMLButtonElement;
   };
 
-  let { icon, label, variant = 'ghost', size = 'md', pressed, disabled = false, onclick }: Props = $props();
+  let { icon, label, tooltip, variant = 'ghost', size = 'md', pressed, disabled = false, element = $bindable(), ...rest }: Props = $props();
 </script>
 
 <button
+  {...rest}
+  bind:this={element}
   type="button"
   class="ib {variant} {size}"
-  title={label}
+  title={tooltip ?? label}
   aria-label={label}
   aria-pressed={pressed}
   {disabled}
-  {onclick}
 >
   <Icon name={icon} size={size === 'sm' ? 16 : 18} />
 </button>
@@ -58,15 +62,16 @@
   }
   @media (hover: hover) and (pointer: fine) {
     .ib:hover:not(:disabled) {
-      background: var(--surface);
+      background: var(--hover);
       color: var(--ink);
     }
     .secondary:hover:not(:disabled) {
       background: var(--control-hover);
     }
   }
-  .ib[aria-pressed='true'] {
-    background: var(--surface);
+  .ib[aria-pressed='true'],
+  .ib[aria-expanded='true'] {
+    background: var(--well);
     color: var(--ink);
   }
   .ib:disabled {

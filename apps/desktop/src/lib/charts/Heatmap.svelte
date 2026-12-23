@@ -75,10 +75,12 @@
 
 <ChartFrame
 	{title}
-	meta={[
-		`${rangeLabel}, hours in your local time`,
-		'Unit: counted time, summed over the range',
-		...(step === 2 ? ['Each column is two hours, so the cells stay readable'] : [])
+	meta={[rangeLabel]}
+	notes={[
+		'Each square is counted time, summed over the range. Darker means more.',
+		'Hours are in your local time.',
+		...(step === 2 ? ['Each column is two hours, so the squares stay readable.'] : []),
+		'Hover a square, or focus the chart and use the arrow keys, to read it.'
 	]}
 	{table}
 >

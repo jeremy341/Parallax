@@ -135,7 +135,7 @@
   .sec {
     display: flex;
     flex-direction: column;
-    gap: var(--s-3);
+    gap: var(--s-4);
   }
   .head {
     display: flex;
@@ -146,9 +146,9 @@
   }
   h2 {
     font-family: var(--font);
-    font-size: 15px;
+    font-size: var(--text-card);
     font-weight: 600;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.02em;
   }
   .sub {
     margin-top: 2px;

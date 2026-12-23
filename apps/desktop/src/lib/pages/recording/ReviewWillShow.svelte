@@ -57,9 +57,9 @@
   }
   h2 {
     font-family: var(--font);
-    font-size: 15px;
+    font-size: var(--text-card);
     font-weight: 600;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.02em;
   }
   .state {
     display: inline-flex;

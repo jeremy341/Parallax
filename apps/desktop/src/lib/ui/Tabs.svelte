@@ -101,10 +101,9 @@
     font-size: var(--text-xs);
     color: var(--muted);
   }
-  /* underline: a hairline under the row, a 2 px ink bar under the current tab */
+  /* underline: no rule under the row, only a 2 px ink bar under the current tab */
   .underline {
     gap: var(--s-4);
-    box-shadow: inset 0 -1px 0 var(--line);
   }
   .underline button {
     border-radius: 0;
@@ -119,10 +118,9 @@
     height: 2px;
     background: var(--ink);
   }
-  /* segmented: a surface track, the current tab is a raised chip */
+  /* segmented: a well, the current tab is a chip in it */
   .segmented {
-    background: var(--surface);
-    box-shadow: inset 0 0 0 1px var(--line);
+    background: var(--well);
     border-radius: var(--r-control);
     padding: 3px;
     gap: 2px;
@@ -133,12 +131,12 @@
     padding: 0 var(--s-3);
   }
   .segmented button[aria-selected='true'] {
-    background: var(--raised);
-    box-shadow: 0 0 0 1px var(--line-strong);
+    background: var(--well-on);
+    font-weight: 600;
   }
   button:active:not(:disabled) {
     color: var(--ink);
-    background: var(--accent-tint);
+    background: var(--hover);
   }
   @media (forced-colors: active) {
     .underline button[aria-selected='true']::after {

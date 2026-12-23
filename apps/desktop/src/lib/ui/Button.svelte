@@ -119,7 +119,7 @@
       background: var(--control-hover);
     }
     .ghost:hover:not(:disabled) {
-      background: var(--surface);
+      background: var(--hover);
       color: var(--ink);
     }
     .danger:hover:not(:disabled) {

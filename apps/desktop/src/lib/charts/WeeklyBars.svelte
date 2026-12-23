@@ -92,10 +92,11 @@
 
 <ChartFrame
 	{title}
-	meta={[
-		rangeLabel + ', weeks start on Monday',
-		'Unit: hours of counted time',
-		...(partial.length ? [`${partial.length === 1 ? 'One week is' : `${partial.length} weeks are`} only partly in the range`] : [])
+	meta={[rangeLabel]}
+	notes={[
+		'Each bar is one week of counted time in hours, split by project. Weeks start on Monday.',
+		...(partial.length ? [`${partial.length === 1 ? 'One week is' : `${partial.length} weeks are`} only partly in the range.`] : []),
+		'Hover a week, or focus the chart and use the left and right arrow keys, to read it.'
 	]}
 	{table}
 >
@@ -111,7 +112,7 @@
 		>
 			<svg viewBox="0 0 {width} {HEIGHT}" height={HEIGHT} aria-hidden="true" onpointermove={onMove} onpointerleave={() => ((active = null), (pointer = false))}>
 				{#each axis.ticks as t (t)}
-					<line x1={M.left} x2={M.left + plotW} y1={y(t)} y2={y(t)} stroke="var(--pxc-grid)" stroke-width="1" />
+					{#if t === 0}<line x1={M.left} x2={M.left + plotW} y1={y(t)} y2={y(t)} stroke="var(--line-strong)" stroke-width="1" />{/if}
 					<text x={M.left - 8} y={y(t) + 4} text-anchor="end">{t} h</text>
 				{/each}
 				{#each weeks as w, i (w.monday)}

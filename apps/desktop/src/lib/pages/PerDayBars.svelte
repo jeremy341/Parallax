@@ -1,25 +1,36 @@
 <script lang="ts">
+  import ChartFrame from '$lib/charts/ChartFrame.svelte';
   import { shortDate } from '$lib/data/extra';
 
   type Day = { date: string; prompts: number };
-  type Props = { days: Day[]; caption: string };
-  let { days, caption }: Props = $props();
+  type Props = { title: string; days: Day[]; caption: string };
+  let { title, days, caption }: Props = $props();
 
   const max = $derived(Math.max(1, ...days.map((d) => d.prompts)));
   const first = $derived(days[0]?.date);
   const last = $derived(days[days.length - 1]?.date);
   const count = (n: number) => n.toLocaleString('en-US');
   const prompts = (n: number) => `${count(n)} ${n === 1 ? 'prompt' : 'prompts'}`;
+
+  const table = $derived({
+    caption,
+    columns: ['Date', 'Prompts'],
+    rows: [...days].reverse().map((d) => [shortDate(d.date), count(d.prompts)])
+  });
 </script>
 
-<figure>
-  <figcaption class="sr-only">{caption}</figcaption>
+<ChartFrame
+  {title}
+  heading={2}
+  notes={['Every day in the range, oldest first. A flat line is a day with none.', 'Hover a bar to read one day. The table button lists them all.']}
+  {table}
+>
   <div class="chart">
     <div class="axis" aria-hidden="true">
       <span class="num">{count(max)}</span>
       <span class="num">0</span>
     </div>
-    <div class="bars" role="img" aria-label="{caption}. Most in one day: {count(Math.max(0, ...days.map((d) => d.prompts)))}. A table with every day follows.">
+    <div class="bars" role="img" aria-label="{caption}. Most in one day: {count(Math.max(0, ...days.map((d) => d.prompts)))}. The table button lists every day.">
       {#each days as d (d.date)}
         <span class="slot" title="{shortDate(d.date)}: {prompts(d.prompts)}">
           <i class="bar" class:zero={d.prompts === 0} style:height="{(d.prompts / max) * 100}%"></i>
@@ -31,27 +42,9 @@
     <span>{first ? shortDate(first) : ''}</span>
     <span>{last ? shortDate(last) : ''}</span>
   </div>
-  <details>
-    <summary>Show as a table</summary>
-    <table>
-      <caption class="sr-only">{caption}</caption>
-      <thead><tr><th scope="col">Date</th><th scope="col">Prompts</th></tr></thead>
-      <tbody>
-        {#each [...days].reverse() as d (d.date)}
-          <tr><th scope="row">{shortDate(d.date)}</th><td>{count(d.prompts)}</td></tr>
-        {/each}
-      </tbody>
-    </table>
-  </details>
-</figure>
+</ChartFrame>
 
 <style>
-  figure {
-    margin: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--s-2);
-  }
   .chart {
     display: flex;
     gap: var(--s-2);
@@ -72,8 +65,7 @@
     display: flex;
     align-items: stretch;
     gap: 3px;
-    border-bottom: 1px solid var(--line);
-    background: repeating-linear-gradient(to top, transparent 0, transparent calc(25% - 1px), var(--grid) calc(25% - 1px), var(--grid) 25%);
+    border-bottom: 1px solid var(--line-strong);
   }
   .slot {
     flex: 1;
@@ -100,29 +92,10 @@
   .x {
     display: flex;
     justify-content: space-between;
+    margin-top: var(--s-2);
     padding-left: calc(2.2ch + var(--s-2));
     font-size: 12px;
     color: var(--muted);
-  }
-  details {
-    font-size: var(--text-sm);
-    color: var(--muted);
-  }
-  summary {
-    cursor: pointer;
-    width: fit-content;
-  }
-  table {
-    margin-top: var(--s-2);
-    border-collapse: collapse;
-    font-variant-numeric: tabular-nums;
-  }
-  th,
-  td {
-    padding: 4px var(--s-5) 4px 0;
-    text-align: left;
-    font-weight: 400;
-    border-bottom: 1px solid var(--line);
   }
   @media (forced-colors: active) {
     .bar {

@@ -63,7 +63,7 @@
   .shell {
     height: 100dvh;
     display: flex;
-    background: var(--canvas);
+    background: var(--bg);
     color: var(--ink);
     min-width: 0;
   }

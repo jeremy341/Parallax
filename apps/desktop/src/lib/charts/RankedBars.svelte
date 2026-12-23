@@ -19,12 +19,14 @@
 		title: string;
 		rows: RankedRow[];
 		meta?: string[];
+		/** Explanations, behind the info button. */
+		notes?: string[];
 		/** When set, each row also shows its share of this total. Use counted time only. */
 		shareOf?: number;
 		/** Shown when there are no rows. */
 		empty?: string;
 	}
-	let { title, rows, meta = [], shareOf, empty = 'Nothing in this range.' }: Props = $props();
+	let { title, rows, meta = [], notes = [], shareOf, empty = 'Nothing in this range.' }: Props = $props();
 
 	const max = $derived(Math.max(1, ...rows.map((r) => r.seconds)));
 	const table = $derived({
@@ -34,7 +36,7 @@
 	});
 </script>
 
-<ChartFrame {title} {meta} table={rows.length ? table : undefined}>
+<ChartFrame {title} {meta} {notes} table={rows.length ? table : undefined}>
 	{#if rows.length === 0}
 		<p class="pxc-readout">{empty}</p>
 	{:else}

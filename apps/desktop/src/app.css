@@ -1,9 +1,10 @@
 /*
   Parallax desktop: design tokens and base. Binding spec: apps/desktop/DESIGN.md.
 
-  Flat and quiet. Light is the default, dark is a real second theme (`data-theme` on <html> is always `light` or
-  `dark`: app.html resolves "system" before first paint, src/lib/theme.svelte.ts keeps it live).
-  Accent (logo orange) = primary action, counted time, current nav item. Ink = your own effort.
+  Flat and quiet: a white page, flat grey cards with no border and no shadow. Light is the default, dark is a real
+  second theme (`data-theme` on <html> is always `light` or `dark`: app.html resolves "system" before first paint,
+  src/lib/theme.svelte.ts keeps it live).
+  Accent (logo orange) = counted time, the primary action and the active item, nothing else. Ink = your own effort.
   Agent runtime with nobody there = hatched grey (`.hatched`), never a colour, never credit.
   No shadows except --shadow-pop on overlays. No decorative gradients. No glow.
 */
@@ -14,20 +15,19 @@
 :root {
   color-scheme: light;
 
-  --canvas: #f3f1ef; /* the window behind the boxes */
-  --bg: #ffffff; /* cards, sidebar, dialogs */
-  --surface: #f2efed;
-  --raised: #ffffff;
-  --line: #e1dcd8; /* box edges and the rules inside them */
-  --line-strong: #cfc8c3;
-  --grid: #ebe7e4;
+  --bg: #ffffff; /* the page, the sidebar, dialogs */
+  --surface: #f5f4f3; /* cards */
+  --raised: #ffffff; /* a white well inside a card: inputs, tracks, segmented controls */
+  --line: #e4e1de; /* table and list row separators */
+  --line-strong: #cfcbc7;
+  --grid: #e9e7e5;
   --ink: #17191d;
-  --muted: #6b6b6b; /* 5.0:1 on --bg, 4.6:1 on --surface */
+  --muted: #6b6b6b; /* 5.3:1 on --bg, 4.8:1 on --surface */
   --faint: #d8d4d1; /* empty bars, hatch ground */
   --neutral: #8a8a8a; /* single-series bars that are neither counted nor yours */
 
   /* Logo orange. Fills and marks. Text on it is --accent-ink (dark: 5.7:1). For orange *text* on --bg/--surface use
-     --accent-text (4.9:1 / 4.5:1), because #d9702f itself is only 3.3:1 on white. */
+     --accent-text (5.6:1 / 5.1:1), because #d9702f itself is only 3.3:1 on white. */
   --accent: #d9702f;
   --accent-hover: #c4601f;
   --accent-ink: #111111;
@@ -45,6 +45,15 @@
   --field-line: #2e2e2e;
   --field-button: #ffffff;
   --field-button-ink: #111111;
+
+  /* Names told apart in shares and weekly bars (lib/data/analytics.ts): three oranges and two neutrals, then a pale
+     "Other". Always printed with a legend, so colour is never the only key. */
+  --cat-1: #d9702f;
+  --cat-2: #86390b;
+  --cat-3: #f2b384;
+  --cat-4: #4f4c4a;
+  --cat-5: #9c9793;
+  --cat-other: #d5d1ce;
 
   /* Status: small dots and words only */
   --ok: #1a7f45;
@@ -66,12 +75,11 @@
   /* Shape */
   --r-bar: 5px;
   --r-control: 10px;
-  --r-card: 14px;
+  --r-card: 16px;
 
-  /* Controls: one recipe for secondary buttons, selects and filters, on the canvas and on cards */
-  --control-bg: var(--bg);
-  --control-line: var(--line-strong);
-  --control-hover: var(--surface);
+  /* Controls have no border: a fill that steps away from what they sit on (see the two scopes below) */
+  --control-line: transparent;
+  --hover: color-mix(in oklab, var(--ink) 3%, transparent); /* rows and ghost buttons; muted text stays 4.5:1 */
 
   /* Type */
   --font: 'Geist Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
@@ -80,11 +88,11 @@
   --text-xs: 0.75rem; /* 12 */
   --text-sm: 0.8125rem; /* 13 */
   --text-md: 0.875rem; /* 14 */
-  --text-card: 0.9375rem; /* 15: card, chart and empty-state titles */
+  --text-card: 1.25rem; /* 20: card, chart and empty-state titles */
   --text-lg: 1rem; /* 16 */
   --text-xl: 1.25rem; /* 20 */
   --text-2xl: 1.75rem; /* 28 */
-  --text-title: 2rem; /* 32: the page h1 */
+  --text-title: 2.5rem; /* 40: the page h1 */
   --text-3xl: 2.5rem; /* 40 */
   --text-4xl: 3.5rem; /* 56 */
 
@@ -113,13 +121,12 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --canvas: #0f0e0e;
-  --bg: #191718;
-  --surface: #242122;
-  --raised: #2d292a;
-  --line: #353031;
+  --bg: #111011;
+  --surface: #1c1a1b;
+  --raised: #292627;
+  --line: #322e2f;
   --line-strong: #474142;
-  --grid: #2e2a2b;
+  --grid: #2c292a;
   --ink: #f1f1f2;
   --muted: #9b9ba1;
   --faint: #3d393a;
@@ -132,6 +139,13 @@
   --accent-tint: rgb(232 133 74 / 0.22);
   --accent-deep: #b4561a;
   --hatch: rgb(241 241 242 / 0.36);
+
+  --cat-1: #e8854a;
+  --cat-2: #a94e19;
+  --cat-3: #f8cba9;
+  --cat-4: #d6d2cf;
+  --cat-5: #7e7976;
+  --cat-other: #4b4748;
 
   --field: #26262a;
   --field-ink: #ffffff;
@@ -148,33 +162,41 @@
   --scrim: rgb(0 0 0 / 0.55);
 }
 
-/* Everything on a page sits in a box. A box's title is a header strip with a rule under it, and a chart's table
-   toggle is a footer strip with a rule over it. The doubled class beats the components' own margins. */
+/* What a control or a track is drawn with depends on what it sits on. On the white page (and on overlays) wells are
+   grey; inside a grey card they are white. `.on-page` puts an overlay back on the page's side. */
+:root,
+dialog,
+.on-page {
+  --panel-bg: var(--bg); /* the background underneath */
+  --well: var(--surface); /* inputs, tracks, segmented controls, secondary buttons */
+  --well-on: var(--raised); /* the chosen part inside a well */
+  --control-bg: var(--well);
+  --control-hover: color-mix(in oklab, var(--well), var(--ink) 6%);
+}
+
+.box,
+.card,
+.set-section,
+.fig {
+  --panel-bg: var(--surface);
+  --well: var(--raised);
+  --well-on: color-mix(in oklab, var(--raised), var(--ink) 9%);
+  --control-bg: var(--well);
+  --control-hover: color-mix(in oklab, var(--well), var(--ink) 6%);
+}
+
+/* A card: flat grey, 16 px radius, 24 px padding, no border, no shadow and no ruled header. */
 .box {
   --pad: var(--s-5);
   min-width: 0;
   padding: var(--pad);
-  border: 1px solid var(--line);
   border-radius: var(--r-card);
-  background: var(--bg);
+  background: var(--surface);
 }
 
-.box.box > header,
-.box.box > .head:first-child,
-.box.box > h2.sr-only + .pxc > .pxc-cap,
-.box.box > h2:first-child,
-.box.box > .pxc:first-child > .pxc-cap:not(.pxc-sr),
-.box.box > .body:first-child > .pxc:first-child > .pxc-cap:not(.pxc-sr) {
-  margin: calc(-1 * var(--pad)) calc(-1 * var(--pad)) var(--s-4);
-  padding: var(--s-3) var(--pad);
-  border-bottom: 1px solid var(--line);
-}
-
-.box.box > .pxc:last-child > .pxc-table:last-child,
-.box.box > .body:last-child > .pxc:last-child > .pxc-table:last-child {
-  margin: var(--s-4) calc(-1 * var(--pad)) calc(-1 * var(--pad));
-  padding: var(--s-3) var(--pad);
-  border-top: 1px solid var(--line);
+/* The space under a card's own heading. The doubled class beats the components' own margins. */
+.box.box > h2:first-child {
+  margin-bottom: var(--s-4);
 }
 
 *,
@@ -190,7 +212,7 @@ body {
 }
 
 body {
-  background: var(--canvas);
+  background: var(--bg);
   color: var(--ink);
   font-family: var(--font);
   font-size: var(--text-md);
@@ -252,17 +274,17 @@ svg {
 }
 
 a {
-  color: var(--accent-text);
+  color: var(--ink);
   text-decoration-thickness: 1px;
   text-underline-offset: 2px;
 }
 
 a:hover {
-  color: var(--ink);
+  color: var(--muted);
 }
 
 ::selection {
-  background: var(--accent-tint);
+  background: color-mix(in oklab, var(--ink) 16%, transparent);
   color: var(--ink);
 }
 
@@ -338,7 +360,7 @@ a:hover {
   margin-inline: auto;
   display: flex;
   flex-direction: column;
-  gap: var(--s-5);
+  gap: var(--s-4);
 }
 
 .row {

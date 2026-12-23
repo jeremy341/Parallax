@@ -21,14 +21,17 @@
 		/** The sum of the items (they are shares of this). Never includes agent runtime. */
 		total: number;
 		meta?: string[];
+		/** Explanations, behind the info button. */
+		notes?: string[];
 		/** Legend headings in order. Items without a group come last. */
 		groups?: string[];
-		/** What is shown when nothing is selected. */
+		/** How to use the legend. Behind the info button. */
 		hint?: string;
 		/** Show the title as a visible heading. Off by default: the page usually has its own. */
 		showTitle?: boolean;
+		heading?: 2 | 3;
 	}
-	let { title, items, total, meta = [], groups, showTitle = false, hint = 'Hover, focus or press a category to see what it includes.' }: Props = $props();
+	let { title, items, total, meta = [], notes = [], groups, showTitle = false, heading, hint = 'Hover, focus or press a category to see what it includes.' }: Props = $props();
 
 	let pressed = $state<string | null>(null);
 	let focus = $state<string | null>(null);
@@ -53,7 +56,7 @@
 	});
 </script>
 
-<ChartFrame {title} {meta} {table} hideTitle={!showTitle}>
+<ChartFrame {title} {heading} {meta} notes={[...notes, hint]} {table} hideTitle={!showTitle}>
 	<div class="bar" role="presentation" onmouseleave={() => (hover = null)}>
 		{#each items as item (item.id)}
 			<span
@@ -101,12 +104,10 @@
 			</div>
 		{/each}
 	</div>
-	<p class="pxc-readout" aria-live="polite">
+	<p class="pxc-readout idle" aria-live="polite">
 		{#if selected}
 			<b>{selected.label} · {exactDuration(selected.seconds)} · {share(selected.seconds)}% of counted time.</b>
 			{selected.note ?? ''}
-		{:else}
-			{hint}
 		{/if}
 	</p>
 </ChartFrame>

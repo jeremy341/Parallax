@@ -35,8 +35,7 @@
 
 <style>
   .ph {
-    padding-bottom: var(--s-4);
-    border-bottom: 1px solid var(--line);
+    margin-bottom: var(--s-2);
     display: flex;
     justify-content: space-between;
     align-items: flex-end;
@@ -57,9 +56,9 @@
   }
   h1 {
     font-size: var(--text-title);
-    font-weight: 600;
-    letter-spacing: -0.03em;
-    line-height: 1.15;
+    font-weight: 500;
+    letter-spacing: -0.04em;
+    line-height: 1.1;
   }
   .badge {
     font-size: var(--text-sm);

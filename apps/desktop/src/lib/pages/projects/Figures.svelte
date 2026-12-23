@@ -28,7 +28,7 @@
 	{#each items as f (f.label)}
 		<div class="fig">
 			<dt>{#if f.swatch}<span class="key {f.swatch}" aria-hidden="true"></span>{/if}{f.label}</dt>
-			<dd class="v" class:counted={f.counted} class:missing={f.missing} class:long={f.value.length > 10 && !/^\d/.test(f.value)}>
+			<dd class="v" class:counted={f.counted} class:missing={f.missing} class:long={f.value.length > 8 && !/^\d/.test(f.value)}>
 				{#if f.missing}Not reported{:else}{#each parts(f.value) as p, i (i)}{#if /^\d+$/.test(p) || parts(f.value).length === 1}{p}{:else}<span class="u">{p}</span>{/if}{/each}{/if}
 			</dd>
 			{#if f.note}<dd class="n">{f.note}</dd>{/if}
@@ -44,7 +44,7 @@
 	.figs {
 		display: grid;
 		grid-template-columns: repeat(4, minmax(0, 1fr));
-		gap: var(--s-3);
+		gap: var(--s-4);
 		margin: 0;
 	}
 	.figs.three {
@@ -68,10 +68,9 @@
 		gap: 6px;
 		align-content: start;
 		min-width: 0;
-		padding: var(--s-4);
-		border: 1px solid var(--line);
+		padding: var(--s-5);
 		border-radius: var(--r-card);
-		background: var(--bg);
+		background: var(--surface);
 	}
 	.key {
 		display: inline-block;

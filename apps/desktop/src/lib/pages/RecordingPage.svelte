@@ -115,9 +115,9 @@
   }
   h2 {
     font-family: var(--font);
-    font-size: 15px;
+    font-size: var(--text-card);
     font-weight: 600;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.02em;
   }
   .sub {
     font-size: 13px;
@@ -143,7 +143,7 @@
   }
   .n {
     font-size: 14px;
-    color: var(--faint);
+    color: var(--muted);
     padding-top: 1px;
   }
   .step {

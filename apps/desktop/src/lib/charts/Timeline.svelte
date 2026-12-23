@@ -109,10 +109,11 @@
 
 <ChartFrame
 	{title}
-	meta={[
-		`Local time${timeline.clock.timezone ? ` (${timeline.clock.timezone})` : ''}, ${full ? 'the full day' : 'around counted work and agent runs'}`,
-		'Unit: clock time, minute by minute',
-		...(nowHour !== undefined ? [`Dashed line: data up to ${clock(nowHour)}`] : [])
+	notes={[
+		`Local time${timeline.clock.timezone ? ` (${timeline.clock.timezone})` : ''}, minute by minute, ${full ? 'for the full day' : 'around counted work and agent runs'}.`,
+		'Agent runtime runs on its own lane and is never added to counted time.',
+		...(nowHour !== undefined ? [`Dashed line: data up to ${clock(nowHour)}.`] : []),
+		'Hover, or focus the chart and use the arrow keys, to read a minute.'
 	]}
 	{table}
 >
@@ -185,12 +186,8 @@
 			</svg>
 		</div>
 	</div>
-	<p class="pxc-readout" aria-live="polite">
-		{#if sel === null}
-			Hover or use the arrow keys to read a minute. Agent runtime runs on its own lane and is never added to counted time.
-		{:else}
-			{reading}
-		{/if}
+	<p class="pxc-readout idle" aria-live="polite">
+		{sel === null ? '' : reading}
 	</p>
 	<p class="pxc-sr">
 		Counted {duration(timeline.counted_s)}.
@@ -204,8 +201,8 @@
 		gap: 2px;
 		padding: 3px;
 		border-radius: var(--r-control);
-		background: var(--surface);
-		box-shadow: inset 0 0 0 1px var(--line);
+		background: var(--well);
+		margin-right: var(--s-2);
 	}
 	.seg button {
 		height: var(--control-h-sm);
@@ -223,9 +220,9 @@
 		color: var(--pxc-ink);
 	}
 	.seg button[aria-pressed='true'] {
-		background: var(--raised);
-		box-shadow: 0 0 0 1px var(--line-strong);
+		background: var(--well-on);
 		color: var(--pxc-ink);
+		font-weight: 600;
 	}
 	.seg button:focus-visible {
 		outline: 2px solid var(--pxc-focus);

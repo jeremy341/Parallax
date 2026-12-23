@@ -40,7 +40,7 @@
     height: 40px;
     margin-bottom: var(--s-1);
     border-radius: 50%;
-    background: var(--surface);
+    background: var(--well);
     color: var(--muted);
   }
   .title {

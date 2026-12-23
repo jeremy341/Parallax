@@ -35,8 +35,7 @@
     align-items: flex-start;
     gap: var(--s-3);
     padding: var(--s-5);
-    background: var(--bg);
-    border: 1px solid var(--line);
+    background: var(--well);
     border-radius: var(--r-card);
     flex-wrap: wrap;
   }
@@ -51,7 +50,7 @@
     width: 32px;
     height: 32px;
     border-radius: 50%;
-    background: color-mix(in oklab, var(--off) 12%, var(--bg));
+    background: color-mix(in oklab, var(--off) 12%, transparent);
     color: var(--off);
   }
   .compact .ico {
@@ -77,15 +76,16 @@
     font-size: var(--text-xs);
     overflow-wrap: anywhere;
   }
+  /* The panel is itself a well, so its button takes the step beyond it. */
   .act {
+    --control-bg: var(--well-on);
+    --control-hover: color-mix(in oklab, var(--well-on), var(--ink) 6%);
     flex: none;
-  }
-  .act {
     align-self: center;
   }
   @media (forced-colors: active) {
     .err {
-      border-color: CanvasText;
+      border: 1px solid CanvasText;
     }
   }
 </style>

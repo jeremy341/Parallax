@@ -67,7 +67,7 @@
 		transition: background var(--m-in) var(--ease);
 	}
 	tbody tr:hover:not(.blank) {
-		background: var(--surface);
+		background: var(--hover);
 	}
 	tbody th {
 		font-weight: 600;

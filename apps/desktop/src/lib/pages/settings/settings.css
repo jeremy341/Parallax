@@ -1,6 +1,6 @@
 /*
  * Settings page: shared pieces for the sections in this folder. Every class has a `set-` prefix so it cannot collide
- * with other pages. One box per section, rows inside divided by hairlines. No capsules.
+ * with other pages. One flat card per section, rows inside divided by hairlines. No capsules.
  * Colours, radii and spacing come from the tokens in app.css only.
  */
 
@@ -21,9 +21,8 @@
   min-width: 0;
   scroll-margin-top: var(--s-4);
   padding: var(--s-5);
-  border: 1px solid var(--line);
   border-radius: var(--r-card);
-  background: var(--bg);
+  background: var(--surface);
 }
 
 .set-head {
@@ -31,9 +30,6 @@
   align-items: baseline;
   justify-content: space-between;
   gap: var(--s-4);
-  margin: 0 calc(-1 * var(--s-5));
-  padding: 0 var(--s-5) var(--s-3);
-  border-bottom: 1px solid var(--line);
 }
 
 .set-titles {
@@ -316,32 +312,32 @@
   border: 0;
   background: none;
   font: inherit;
-  color: var(--accent);
+  color: var(--ink);
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;
 }
 
 .set-link:hover {
-  color: var(--accent-hover);
+  color: var(--muted);
 }
 
 .set-code {
   padding: 1px 6px;
-  background: var(--surface);
+  background: var(--well);
   border-radius: 6px;
   font-family: var(--mono);
   font-size: 0.92em;
   color: var(--ink);
 }
 
-/* Segmented control (appearance). One track on --surface, the chosen option raised. */
+/* Segmented control (appearance). One track in a well, the chosen option a chip in it. */
 .set-seg {
   display: inline-flex;
   gap: 2px;
   padding: 3px;
   border-radius: var(--r-control);
-  background: var(--surface);
+  background: var(--well);
 }
 
 .set-seg button {
@@ -362,7 +358,7 @@
 }
 
 .set-seg button[aria-checked='true'] {
-  background: var(--raised);
+  background: var(--well-on);
   color: var(--ink);
   font-weight: 600;
 }

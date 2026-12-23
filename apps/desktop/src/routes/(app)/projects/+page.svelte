@@ -189,7 +189,7 @@
 		padding: 0 var(--s-3);
 		border: 0;
 		border-radius: var(--r-control);
-		background: var(--surface);
+		background: var(--well);
 		color: var(--ink);
 		font: inherit;
 		font-size: 14px;

@@ -82,9 +82,9 @@
       {:else if data.total_prompts === 0}
         <EmptyState level={2} icon="prompts" title="No prompts in this range" description="No tool reported a prompt between {rangeLabel(data)}." />
       {:else}
-        <Card title="Prompts per day" description="Every day in the range, oldest first. A flat line is a day with none.">
-          <PerDayBars days={data.per_day} caption="Prompts per day, {rangeLabel(data)}" />
-        </Card>
+        <section class="box" aria-label="Prompts per day">
+          <PerDayBars title="Prompts per day" days={data.per_day} caption="Prompts per day, {rangeLabel(data)}" />
+        </section>
 
         <div class="gap-lg"></div>
 
@@ -130,9 +130,9 @@
   }
   .tbl h2 {
     font-family: var(--font);
-    font-size: 15px;
+    font-size: var(--text-card);
     font-weight: 600;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.02em;
   }
   .sub {
     margin-top: 2px;
@@ -163,7 +163,7 @@
     overflow-wrap: anywhere;
   }
   tbody tr:hover {
-    background: var(--surface);
+    background: var(--hover);
   }
   .r {
     text-align: right;

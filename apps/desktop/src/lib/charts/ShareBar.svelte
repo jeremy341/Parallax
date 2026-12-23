@@ -56,7 +56,6 @@
 		align-items: center;
 		gap: var(--s-2);
 		padding: 7px 0;
-		border-bottom: 1px solid var(--line);
 	}
 	.key {
 		width: 10px;

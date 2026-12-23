@@ -47,6 +47,7 @@ import SettingsIcon from '@lucide/svelte/icons/settings';
 import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 import SquareIcon from '@lucide/svelte/icons/square';
 import SunIcon from '@lucide/svelte/icons/sun';
+import TableIcon from '@lucide/svelte/icons/table';
 import TerminalIcon from '@lucide/svelte/icons/terminal';
 import TimerIcon from '@lucide/svelte/icons/timer';
 import Trash2Icon from '@lucide/svelte/icons/trash-2';
@@ -118,7 +119,8 @@ export const icons = {
   terminal: TerminalIcon,
   browser: GlobeIcon,
   gauge: GaugeIcon,
-  rows: Rows3Icon
+  rows: Rows3Icon,
+  table: TableIcon
 } satisfies Record<string, Component<any>>;
 
 export type IconName = keyof typeof icons;

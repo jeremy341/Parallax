@@ -178,10 +178,6 @@
 	.wrap {
 		display: grid;
 		gap: var(--s-2);
-		padding: var(--s-2) var(--s-3);
-		border: 1px solid var(--line);
-		border-radius: var(--r-card);
-		background: var(--bg);
 	}
 	.bar {
 		display: flex;
@@ -210,6 +206,9 @@
 	.ctl:hover:not(:disabled) {
 		background: var(--control-hover);
 	}
+	.ctl:hover:not(:disabled) .k {
+		color: var(--ink);
+	}
 	.ctl:disabled {
 		opacity: 0.5;
 		cursor: not-allowed;
@@ -223,7 +222,7 @@
 		outline-offset: 2px;
 	}
 	.ctl :global(svg) {
-		color: var(--faint);
+		color: var(--muted);
 	}
 	.v,
 	select,
@@ -299,7 +298,7 @@
 		cursor: pointer;
 	}
 	.panel label:hover {
-		background: var(--surface);
+		background: var(--hover);
 	}
 	.panel label input {
 		accent-color: var(--accent);

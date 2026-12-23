@@ -71,8 +71,8 @@
 				]}
 			/>
 
-			<Section title="Last 30 days" note="Your counted time above the line, agent runtime below, on one scale. The two are never added.">
-				<Mirror columns={days} max={tallest(days)} label="Counted time and agent runtime per day" unit="day" height={180} />
+			<Section>
+				<Mirror columns={days} max={tallest(days)} label="Counted time and agent runtime per day" unit="day" height={180} title="Last 30 days" heading={2} />
 			</Section>
 
 			<Section title="Project settings" note="Until this app is connected to your account, changes here only change sample data.">
@@ -105,7 +105,8 @@
 				<Section>
 					<RankedBars
 						title="Languages"
-						meta={['Last 30 days, counted time']}
+						meta={['Last 30 days']}
+						notes={['Counted time only.']}
 						rows={p.languages.map((l) => ({ id: l.name, label: unreported(l.name), seconds: l.seconds, colour: 'var(--neutral)' }))}
 						shareOf={p.languages.reduce((s, l) => s + l.seconds, 0)}
 						empty="No editor plugin reported a language."
@@ -197,7 +198,7 @@
 		border-top: 1px solid var(--line);
 	}
 	tbody tr:hover {
-		background: var(--surface);
+		background: var(--hover);
 	}
 	tbody th {
 		font-weight: 500;

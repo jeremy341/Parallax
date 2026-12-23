@@ -60,7 +60,7 @@
     position: relative;
     height: 118px;
     border-radius: var(--r-card);
-    background: var(--surface);
+    background: var(--well);
   }
   .lane {
     position: absolute;
@@ -73,7 +73,7 @@
     top: 50%;
     height: 26px;
     translate: 0 -50%;
-    background: var(--raised);
+    background: var(--well-on);
     border-radius: var(--r-bar);
   }
   .pt {

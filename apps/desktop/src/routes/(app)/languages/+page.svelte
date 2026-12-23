@@ -48,10 +48,10 @@
 				{/if}
 				<div class="grid2">
 					<Section>
-						<RankedBars title="Languages" meta={['Last 30 days, counted time']} rows={langs} shareOf={sumOf(langs)} empty="No editor plugin reported a language in the last 30 days." />
+						<RankedBars title="Languages" meta={['Last 30 days']} notes={['Counted time only.']} rows={langs} shareOf={sumOf(langs)} empty="No editor plugin reported a language in the last 30 days." />
 					</Section>
 					<Section>
-						<RankedBars title="Kinds of counted time" meta={['Last 30 days, counted time']} rows={kinds} shareOf={sumOf(kinds)} empty="No counted time by kind in the last 30 days." />
+						<RankedBars title="Kinds of counted time" meta={['Last 30 days']} notes={['Counted time only.']} rows={kinds} shareOf={sumOf(kinds)} empty="No counted time by kind in the last 30 days." />
 					</Section>
 				</div>
 				<p class="note">Which editor or system the time was in cannot be told from this server’s totals. That needs the detailed history.</p>
@@ -86,7 +86,7 @@
 					<div class="grid2">
 						{#each lists as d (d.title)}
 							<Section>
-								<RankedBars title={d.title} meta={[view.rangeLabel, 'counted time']} rows={d.rows} shareOf={sumOf(d.rows)} empty={d.none} />
+								<RankedBars title={d.title} meta={[view.rangeLabel]} notes={['Counted time only.']} rows={d.rows} shareOf={sumOf(d.rows)} empty={d.none} />
 							</Section>
 						{/each}
 					</div>

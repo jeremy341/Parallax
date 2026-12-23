@@ -87,45 +87,47 @@
 						</EmptyState>
 					</div>
 				{:else}
-					<section class="section box" aria-labelledby="hour-h">
-						<h2 id="hour-h">Today by hour</h2>
+					<section class="section box" aria-label="Today by hour">
+						<Mirror columns={hourColumns(m.timeline, m.nowHour)} max={3600} label="Today by hour" unit="hour" title="Today by hour" heading={2} />
 						{#if m.timeline.agent_s === undefined}<p class="cap">The server did not say when the agent ran, so no agent times are drawn.</p>{/if}
-						<Mirror columns={hourColumns(m.timeline, m.nowHour)} max={3600} label="Today by hour" unit="hour" />
 					</section>
 				{/if}
 
 				{#if !nothingYet}
 				<div class="grid2">
 					<div class="col">
-						<section class="section box" aria-labelledby="week-h">
-							<h2 id="week-h">The last seven days</h2>
-							<Mirror columns={week} max={Math.max(1, ...week.map((d) => Math.max(d.up, d.down)))} label="The last seven days" unit="day" height={140} />
+						<section class="section box" aria-label="The last seven days">
+							<Mirror columns={week} max={Math.max(1, ...week.map((d) => Math.max(d.up, d.down)))} label="The last seven days" unit="day" height={140} title="The last seven days" heading={2} />
 						</section>
 						<section class="section box">
 							<Usual weekday={weekdayOf(data.today.date)} todaySeconds={counted} usual={m.usual} />
 						</section>
 					</div>
-					<section class="section box" aria-labelledby="split-h">
-						<h2 id="split-h">Where today's counted time went</h2>
+					<section class="section box" aria-label="Where today's counted time went">
 						{#if m.breakdown.rows.length > 0 && !m.breakdown.overlaps}
 							<StackedBar
-								title="Counted time today by kind"
+								title="Where today's counted time went"
+								showTitle
+								heading={2}
 								items={split.map((r, i) => ({ id: r.id, label: r.label, seconds: r.seconds, colour: shade(i), note: r.note, group: KIND_GROUPS[kindInfo(r.id).group] }))}
 								total={m.breakdown.seconds}
 								groups={['Observed', 'Estimated', 'Joined gaps', 'Other']}
-								meta={['Share of counted time today. Gaps and unobserved time are not shown.']}
+								notes={['Share of counted time today. Gaps and unobserved time are not shown.']}
 							/>
 							{#if Math.abs(counted - m.breakdown.seconds) > 1}
 								<p class="cap">
 									{counted > m.breakdown.seconds ? `The split covers ${duration(m.breakdown.seconds)} of the counted total.` : 'The timed split and the daily total do not match in this report.'}
 								</p>
 							{/if}
-						{:else if m.breakdown.overlaps}
-							<Empty title="No reliable split" text="This report puts some seconds in two categories, so the split is not drawn." />
-						{:else if counted > 0}
-							<Empty title="Total only" text="The daily total is available, but the timed categories are not reported." />
 						{:else}
-							<Empty title="No counted activity yet today" text="Your first counted minutes will show up here." />
+							<h2>Where today's counted time went</h2>
+							{#if m.breakdown.overlaps}
+								<Empty title="No reliable split" text="This report puts some seconds in two categories, so the split is not drawn." />
+							{:else if counted > 0}
+								<Empty title="Total only" text="The daily total is available, but the timed categories are not reported." />
+							{:else}
+								<Empty title="No counted activity yet today" text="Your first counted minutes will show up here." />
+							{/if}
 						{/if}
 					</section>
 				</div>
@@ -143,7 +145,7 @@
 							{#if data.today_detail?.projects}
 								<RankedBars
 									title="Counted time today by project"
-									meta={['Agent runtime by project is not mixed in.']}
+									notes={['Agent runtime by project is not mixed in.']}
 									rows={data.today_detail.projects.filter((p) => p.seconds > 0).map((p) => ({ id: p.name, label: projectName(p.name), seconds: p.seconds, colour: 'var(--accent)', href: p.name && p.linkable !== false ? `/projects/${encodeURIComponent(p.name)}` : undefined }))}
 									empty="No counted time on a project yet today."
 								/>
@@ -183,8 +185,8 @@
 		gap: var(--s-4);
 	}
 	.section > h2 {
-		font-size: 15px;
-		font-weight: 600;
+		font-size: var(--text-card);
+		letter-spacing: -0.02em;
 	}
 	/* Two cards only while each keeps room for its bars: the sidebar takes part of the window. */
 	.grid2 {
@@ -218,8 +220,5 @@
 	}
 	.cant li {
 		padding: var(--s-2) 0;
-	}
-	.cant li + li {
-		border-top: 1px solid var(--line);
 	}
 </style>

@@ -1,8 +1,9 @@
 <script lang="ts">
 	// "Seen twice": the same stretch of time as two views on one scale. Your counted time grows up from the middle
 	// line, agent runtime grows down from it. The two are never stacked or added.
+	import type { Snippet } from 'svelte';
 	import { duration } from '$lib/data/format';
-	import './charts.css';
+	import ChartFrame from './ChartFrame.svelte';
 
 	export interface MirrorColumn {
 		id: string;
@@ -27,8 +28,15 @@
 		/** What one column is: "hour", "day". */
 		unit: string;
 		height?: number;
+		/** A visible card heading. Without it the frame's title is `label`, for screen readers only. */
+		title?: string;
+		heading?: 2 | 3;
+		/** Explanations added to the chart's own, behind the info button. */
+		notes?: string[];
+		/** Controls on the right of the title row. */
+		actions?: Snippet;
 	}
-	let { columns, max, label, unit, height = 200 }: Props = $props();
+	let { columns, max, label, unit, height = 200, title, heading, notes = [], actions }: Props = $props();
 
 	let selected = $state<number | null>(null);
 	let pointer = $state(false);
@@ -37,6 +45,16 @@
 	const scale = $derived(Math.max(1, max));
 	const pct = (s: number) => (s <= 0 ? 0 : Math.max(2, Math.min(100, (s / scale) * 100)));
 	const anyAgent = $derived(columns.some((c) => c.down !== undefined));
+	/** The column being read. The columns can change under a selection (days to weeks). */
+	const picked = $derived(selected === null ? undefined : columns[selected]);
+
+	const table = $derived({
+		caption: label,
+		columns: [unit.charAt(0).toUpperCase() + unit.slice(1), 'Counted', 'Agent runtime'],
+		rows: columns
+			.filter((c) => !c.future && (c.up > 0 || (c.down ?? 0) > 0))
+			.map((c) => [c.name, duration(c.up), c.down === undefined ? 'Not reported' : duration(c.down)])
+	});
 
 	function say(c: MirrorColumn) {
 		if (c.future) return `${c.name}: not yet.`;
@@ -60,7 +78,18 @@
 	}
 </script>
 
-<figure class="pxc mirror">
+<ChartFrame
+	title={title ?? label}
+	hideTitle={title === undefined}
+	{heading}
+	{actions}
+	{table}
+	notes={[
+		...notes,
+		`Each column is one ${unit}. Counted time grows up from the line, agent runtime down, on the same scale. The two are never added.`,
+		`Hover a column, or focus the chart and use the arrow keys, to read one ${unit}.`
+	]}
+>
 	<div class="frame">
 		<div class="sides" aria-hidden="true" style:height="{height}px">
 			<span><small>{full(scale)}</small>You</span>
@@ -96,30 +125,15 @@
 		</div>
 	</div>
 
-	<p class="pxc-readout readout">
-		{#if selected !== null}
-			{say(columns[selected])}
-		{:else}
-			Each column is one {unit}. Both halves use the same scale.{anyAgent ? '' : ' Agent runtime is not reported.'}
+	<p class="pxc-readout readout" class:idle={anyAgent}>
+		{#if picked}
+			{say(picked)}
+		{:else if !anyAgent}
+			Agent runtime is not reported.
 		{/if}
 	</p>
-	<p class="pxc-sr" aria-live="polite">{selected !== null && !pointer ? say(columns[selected]) : ''}</p>
-
-	<details class="pxc-table">
-		<summary>Show these numbers as a table</summary>
-		<div class="scroll" tabindex="-1">
-			<table>
-				<caption class="pxc-sr">{label}</caption>
-				<thead><tr><th scope="col" class="unit">{unit}</th><th scope="col" class="n">Counted</th><th scope="col" class="n">Agent runtime</th></tr></thead>
-				<tbody>
-					{#each columns.filter((c) => !c.future && (c.up > 0 || (c.down ?? 0) > 0)) as c (c.id)}
-						<tr><th scope="row">{c.name}</th><td class="n">{duration(c.up)}</td><td class="n">{c.down === undefined ? 'Not reported' : duration(c.down)}</td></tr>
-					{/each}
-				</tbody>
-			</table>
-		</div>
-	</details>
-</figure>
+	<p class="pxc-sr" aria-live="polite">{picked && !pointer ? say(picked) : ''}</p>
+</ChartFrame>
 
 <style>
 	.frame {
@@ -170,9 +184,9 @@
 		min-width: 0;
 	}
 	.col.sel {
-		background: var(--surface);
+		background: var(--hover);
 	}
-	/* The padding sits inside each half, so the centre line and the full-scale lines run unbroken. */
+	/* The padding sits inside each half, so the centre line runs unbroken. */
 	.half {
 		display: flex;
 		padding-inline: 2px;
@@ -192,8 +206,7 @@
 	}
 	.up {
 		align-items: flex-end;
-		border-top: 1px solid var(--grid);
-		border-bottom: 1px solid var(--ink);
+		border-bottom: 1px solid var(--neutral);
 	}
 	.up i {
 		border-radius: var(--r-bar) var(--r-bar) 0 0;
@@ -201,14 +214,12 @@
 	}
 	.down {
 		align-items: flex-start;
-		border-bottom: 1px solid var(--grid);
 	}
 	.down i {
 		border-radius: 0 0 var(--r-bar) var(--r-bar);
 		background: var(--hatch-fill);
 	}
 	.future .up {
-		border-bottom-color: var(--line-strong);
 		border-bottom-style: dashed;
 	}
 	.tick {
@@ -221,12 +232,6 @@
 	.readout {
 		margin-left: 60px;
 		min-height: 1.4em;
-	}
-	.pxc-table {
-		margin-left: 60px;
-	}
-	.unit {
-		text-transform: capitalize;
 	}
 	@media (forced-colors: active) {
 		.up i {

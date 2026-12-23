@@ -93,9 +93,7 @@
     gap: 2px;
   }
   li.group {
-    margin-top: var(--s-2);
-    padding-top: var(--s-2);
-    border-top: 1px solid var(--line);
+    margin-top: var(--s-4);
   }
   nav a {
     display: flex;
@@ -112,7 +110,7 @@
       color var(--m-out) var(--ease);
   }
   nav a:hover {
-    background: var(--surface);
+    background: var(--hover);
     color: var(--ink);
   }
   nav a:active {
@@ -146,8 +144,6 @@
     align-items: center;
     gap: 10px;
     padding: var(--s-2) var(--s-3);
-    border: 1px solid var(--line);
-    border-radius: var(--r-card);
   }
   .avatar {
     position: relative;
@@ -242,7 +238,6 @@
     .who {
       justify-content: center;
       padding: 0;
-      border: 0;
     }
   }
   @media (forced-colors: active) {

@@ -211,7 +211,7 @@
 		padding: 0 var(--s-3);
 		border: 0;
 		border-radius: var(--r-control);
-		background: var(--surface);
+		background: var(--well);
 		color: var(--ink);
 		font-family: var(--mono);
 		font-size: 13px;

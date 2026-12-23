@@ -70,15 +70,14 @@
 					]}
 				/>
 
-				<Section title={weekly ? 'Week by week' : 'Day by day'} note="Your counted time above the line, agent runtime below, on one scale.">
-					{#snippet actions()}
-						{#if choice}
-							<Tabs variant="segmented" label="Bar length" items={UNITS} value={weekly ? 'week' : 'day'} onchange={(v) => (picked = v)} />
-						{/if}
-					{/snippet}
-					{#key weekly}
-						<Mirror {columns} max={tallest(columns)} label={weekly ? 'Time per week' : 'Time per day'} unit={weekly ? 'week' : 'day'} />
-					{/key}
+				<Section>
+					<Mirror {columns} max={tallest(columns)} label={weekly ? 'Time per week' : 'Time per day'} unit={weekly ? 'week' : 'day'} title={weekly ? 'Week by week' : 'Day by day'} heading={2}>
+						{#snippet actions()}
+							{#if choice}
+								<Tabs variant="segmented" label="Bar length" items={UNITS} value={weekly ? 'week' : 'day'} onchange={(v) => (picked = v)} />
+							{/if}
+						{/snippet}
+					</Mirror>
 				</Section>
 
 				{#if s.entries}
@@ -94,7 +93,8 @@
 						<Section>
 							<RankedBars
 								title="How your time was counted"
-								meta={[view.rangeLabel, 'counted time']}
+								meta={[view.rangeLabel]}
+								notes={['Counted time only.']}
 								rows={kinds.map((t) => ({ id: t.name, label: kindInfo(t.name).label, seconds: t.counted_s, colour: 'var(--neutral)' }))}
 								shareOf={kinds.reduce((n, t) => n + t.counted_s, 0)}
 								empty="No counted time in this range."

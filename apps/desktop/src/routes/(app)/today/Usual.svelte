@@ -20,7 +20,13 @@
 
 <ChartFrame
 	title="Compared with a usual {weekday}"
-	meta={['Unit: counted time, both bars on one scale']}
+	notes={[
+		'Counted time, both bars on one scale.',
+		...(usual.weeks > 0 && usual.average_s > 0
+			? [`The usual is the average of the previous ${usual.weeks} ${weekday}${usual.weeks === 1 ? '' : 's'}, days with nothing counted as zero. Today isn't over.`]
+			: []),
+		...(usual.average_s > 0 && usual.weeks < USUAL_WEEKS ? [`Your history starts on ${shortDate(usual.since)}, so only ${usual.weeks} of the last ${USUAL_WEEKS} are used.`] : [])
+	]}
 	table={{ caption: `Today so far and a usual ${weekday}`, columns: ['', 'Counted'], rows: [['Today so far', duration(todaySeconds)], [`Usual ${weekday}`, usual.weeks ? duration(usual.average_s) : 'Not enough history']] }}
 >
 	{#if usual.weeks === 0}
@@ -39,8 +45,6 @@
 		</div>
 		<p class="pxc-readout">
 			<b>{diff === 0 ? 'About your usual day so far.' : `${duration(Math.abs(diff) * 60)} ${diff > 0 ? 'more' : 'less'} than usual so far.`}</b>
-			The usual is the average of the previous {usual.weeks} {weekday}{usual.weeks === 1 ? '' : 's'}, days with nothing counted as zero. Today isn't over.
-			{#if usual.weeks < USUAL_WEEKS}Your history starts on {shortDate(usual.since)}, so only {usual.weeks} of the last {USUAL_WEEKS} are used.{/if}
 		</p>
 	{/if}
 </ChartFrame>

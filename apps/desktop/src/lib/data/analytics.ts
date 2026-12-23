@@ -181,25 +181,25 @@ export function rhythm(dates: string[], seconds: Map<string, number>) {
 }
 
 /**
- * Colours that tell names apart in donuts and weekly bars: the website's eight `CATEGORY` colours, checked there
- * on the card colour for contrast and colour-blind separation between neighbours in this order. Every chart using
- * them also names its slices in a legend. They only tell names apart: blue or pink here does not mean the agent or you.
+ * Colours that tell names apart in share bars and weekly bars: three oranges, then two neutrals, set per theme in
+ * app.css. Every chart using them also names its slices in a legend.
  */
-// Oranges first, so the projects with the most history are never the grey ones.
-export const CATEGORY = ['#d9702f', '#8f3f0e', '#eea56f', '#b85a1e', '#f5cba9', '#6f6f73', '#a8a8ac', '#9c6a4a'];
-export const OTHER_COLOUR = '#c8c8c8'; // "Other" is grey: it is not one thing
+export const CATEGORY = ['var(--cat-1)', 'var(--cat-2)', 'var(--cat-3)', 'var(--cat-4)', 'var(--cat-5)'];
+const ORANGES = 3; // the first places of CATEGORY; the rest are neutrals
+export const OTHER_COLOUR = 'var(--cat-other)'; // "Other" is pale: it is not one thing
 export const MAX_SLICES = 6; // past this many names, the largest five are shown and the rest become "Other"
 export const TOP_SLICES = 5;
 
 /**
- * One colour per shown name. A name takes its place in `order` (from the whole history), so changing a filter or
- * range does not repaint it. A name past the eighth place takes the first colour nothing shown is using.
+ * One colour per shown name, `shown` being largest first. A name takes its place in `order` (from the whole
+ * history), so changing a filter or range does not repaint it. A name past the last place takes the first colour
+ * nothing shown is using. The largest shown name is never a neutral: it trades places with an orange.
  */
 export function colourMap(shown: string[], order: string[]): Map<string, string> {
-	const out = new Map<string, string>();
+	const slots = new Map<string, number>();
 	const used = new Set<number>();
 	const take = (name: string, slot: number) => {
-		out.set(name, CATEGORY[slot]);
+		slots.set(name, slot);
 		used.add(slot);
 	};
 	const waiting: string[] = [];
@@ -212,7 +212,16 @@ export function colourMap(shown: string[], order: string[]): Map<string, string>
 		const slot = CATEGORY.findIndex((_, i) => !used.has(i));
 		take(name, Math.max(slot, 0));
 	}
-	return out;
+
+	const largest = shown[0];
+	const own = largest === undefined ? 0 : slots.get(largest)!;
+	if (own >= ORANGES) {
+		const orange = [...Array(ORANGES).keys()].find((slot) => !used.has(slot)) ?? 0;
+		const holder = shown.find((name) => slots.get(name) === orange);
+		if (holder !== undefined) slots.set(holder, own);
+		slots.set(largest, orange);
+	}
+	return new Map([...slots].map(([name, slot]) => [name, CATEGORY[slot]]));
 }
 
 /** The Monday that starts the week of a date. */
