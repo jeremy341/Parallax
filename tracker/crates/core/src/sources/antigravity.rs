@@ -8,6 +8,7 @@ use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Map, Value};
 
 use super::{uri_path, work, words, Found, Source, Tail};
+use crate::stat;
 use crate::event::Kind;
 use crate::{prompt_shape, prompt_stats};
 
@@ -497,8 +498,8 @@ impl Source for Antigravity {
                 self.models.insert(path.clone(), m.clone());
             }
         }
-        self.convs.retain(|p, _| p.exists());
-        self.models.retain(|p, _| p.exists());
+        self.convs.retain(|p, _| self.tail.lists(p) || stat::exists(p));
+        self.models.retain(|p, _| self.tail.lists(p) || stat::exists(p));
         out.sort_by(|a, b| a.ts.total_cmp(&b.ts));
         out
     }

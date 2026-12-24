@@ -7,6 +7,7 @@ use serde_json::{json, Map, Value};
 use super::Found;
 use crate::event::Kind;
 use crate::shape::Shape;
+use crate::stat;
 
 // Turns older than this are never emitted, so per-session progress can be forgotten after it.
 const KEEP: f64 = 14.0 * 86400.0;
@@ -75,8 +76,8 @@ impl Snapshots {
         let cutoff = self.cutoff();
         let mut out = Vec::new();
         for p in paths {
-            let Ok(m) = std::fs::metadata(&p) else { continue };
-            let key = (mtime(&m), m.len());
+            let Some(m) = stat::stat(&p) else { continue };
+            let key = (m.mtime, m.len);
             if self.files.insert(p.clone(), key) == Some(key) || self.since.is_none() || key.0 < cutoff - 5.0 {
                 continue;
             }
@@ -175,7 +176,7 @@ impl Snapshots {
         self.since.get_or_insert(started);
         let cutoff = self.cutoff();
         self.seen.retain(|_, s| s.u > cutoff || s.w > cutoff);
-        self.files.retain(|p, _| p.exists());
+        self.files.retain(|p, _| stat::exists(p));
     }
 
     pub fn state(&self) -> Value {
