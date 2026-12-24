@@ -4,7 +4,7 @@ use tauri::ipc::Response;
 use tauri::{AppHandle, State};
 
 use super::edit::{Change, Edited};
-use super::{change, lock, Shared};
+use super::{change_written, lock, Shared};
 
 /// The edits of a kept recording, and what a reviewer would get of it.
 #[tauri::command(async)]
@@ -13,18 +13,22 @@ pub fn recording_edits(shared: State<'_, Shared>, id: String) -> Result<Edited, 
 }
 
 #[tauri::command(async)]
-pub fn recording_edit(
-    shared: State<'_, Shared>,
-    id: String,
-    change: Change,
-) -> Result<Edited, String> {
-    lock(&shared.inner).recorder.edit(&id, change)
+pub fn recording_edit(app: AppHandle, id: String, change: Change) -> Result<Edited, String> {
+    let (edited, _, written) = change_written(&app, |inner| inner.recorder.edit(&id, change));
+    if !written {
+        return Err("Could not save the change to the disk. It is tried again.".to_string());
+    }
+    edited
 }
 
 /// Deletes the pictures inside the cuts of a recording for good.
 #[tauri::command(async)]
 pub fn recording_erase_cut(app: AppHandle, id: String) -> Result<Edited, String> {
-    change(&app, |inner| inner.recorder.erase_cut(&id)).0
+    let (edited, _, written) = change_written(&app, |inner| inner.recorder.erase_cut(&id));
+    if !written {
+        return Err("Some pictures could not be deleted yet. It is tried again.".to_string());
+    }
+    edited
 }
 
 /// One picture as a reviewer would get it, found by its source time. The page keeps it in memory only.

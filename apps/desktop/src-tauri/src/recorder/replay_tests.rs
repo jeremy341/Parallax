@@ -1,7 +1,11 @@
+use std::fs::{self, File};
+use std::io::Write;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 use super::super::footage::{Cover, SurfaceKind};
-use super::super::kept::{KeptKind, Recording, Unwritten, EXPIRE_MS};
+use super::super::kept::{KeptKind, Recording, EXPIRE_MS};
+use super::super::writer::QUEUED_PICTURES;
 use super::*;
 
 const MINUTE: u64 = 60;
@@ -91,18 +95,25 @@ impl Bench {
         self.wall += secs as i64 * 1000;
     }
 
-    fn tick(&mut self, grab: Grab) {
+    /// One picture, which the writer has not got to yet.
+    fn take(&mut self, grab: Grab) {
         if let Some(tick) = self.rec.begin_tick(self.now, self.wall) {
             let saved = tick.save(&grab);
             self.rec.end_tick(tick, grab, saved);
         }
+    }
+
+    fn tick(&mut self, grab: Grab) {
+        self.take(grab);
         self.house();
     }
 
-    /// Writes what is on its way to the disk, as the house does.
+    /// What the writer and the house do in the app, at once.
     fn house(&mut self) {
-        drop(self.rec.take_unsynced());
-        self.rec.write_unwritten();
+        self.rec.disk.retry();
+        self.rec.disk.run_pending();
+        self.rec.disk.let_go();
+        self.rec.settle(self.now);
     }
 
     /// Lives through some time the way the app does: pictures when they are due, housekeeping every two seconds.
@@ -138,6 +149,7 @@ impl Bench {
 
     fn stop(&mut self) {
         self.rec.stop(End::User, self.now);
+        self.house();
     }
 
     /// The app goes away without a word and starts again after `secs`.
@@ -147,6 +159,12 @@ impl Bench {
     }
 
     fn restart(&mut self) {
+        self.rec.disk.run_pending();
+        self.forget_and_start_again();
+    }
+
+    /// Whatever the writer has not got to is gone, as in a crash.
+    fn forget_and_start_again(&mut self) {
         self.rec = Recorder::new(self.root.clone(), LABELLED, LIMIT_BYTES, BUFFER_MS);
         self.rec.load(self.now, self.wall);
     }
@@ -189,6 +207,7 @@ impl Bench {
     }
 
     fn files(&self) -> Vec<PathBuf> {
+        self.rec.disk.run_pending();
         fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
             for (_, path) in children(dir) {
                 if path.is_dir() {
@@ -451,7 +470,6 @@ fn a_picture_taken_before_a_pause_or_stop_is_thrown_away() {
         assert!(!b.rec.wants(&tick));
         b.rec.end_tick(tick, picture, saved);
         assert_eq!(b.pictures(), 0);
-        assert!(!b.files().iter().any(|path| path.ends_with(NEXT)));
         assert!(b.save(15).is_err());
     }
 }
@@ -562,7 +580,8 @@ fn a_crash_leaves_what_was_captured_and_no_more() {
     b.capture(2 * MINUTE);
     let run = b.rec.runs.last().unwrap();
     let log = run.log_path(run.segments.last().unwrap().seq);
-    let unlogged = [run.dir.join(NEXT), run.picture(900).0];
+    // The first is what an earlier version could leave.
+    let unlogged = [run.dir.join("next.tmp"), run.picture(900).0];
     // Cut off in the middle of a line, with pictures no line speaks of.
     let mut file = File::options().append(true).open(log).unwrap();
     file.write_all(&[90, 0, 0, 0, 1, 2, 3]).unwrap();
@@ -1229,62 +1248,6 @@ fn pictures_whose_content_never_reached_the_disk_are_not_claimed() {
 }
 
 #[test]
-fn every_file_on_its_way_can_be_forced_to_the_disk() {
-    let mut b = Bench::on();
-    let tick = b.rec.begin_tick(b.now, b.wall).unwrap();
-    let grab = frame();
-    let saved = tick.save(&grab);
-    b.rec.end_tick(tick, grab, saved);
-    // The picture, then its log
-    let files = b.rec.take_unsynced();
-    assert_eq!(files.len(), 2);
-    for file in files {
-        file.sync_data().unwrap();
-    }
-    assert!(!b.rec.has_unsynced());
-    assert!(b.rec.take_unsynced().is_empty());
-}
-
-#[test]
-fn a_change_to_what_is_kept_is_written_by_the_house() {
-    let mut b = Bench::on();
-    b.capture(30);
-    assert!(b.work("project"));
-    let file = children(&b.root.join("kept")).pop().unwrap().1;
-    let written = fs::read(&file).unwrap();
-    // A second project, while an older change is still on its way
-    b.rec.work("other", b.wall, b.now, b.wall);
-    let older = b.rec.take_unwritten();
-    b.rec.work("third", b.wall, b.now, b.wall);
-    assert!(b
-        .rec
-        .put_in_place(older.into_iter().map(Unwritten::write).collect()));
-    assert_eq!(fs::read(&file).unwrap(), written);
-    assert!(b.rec.has_unsynced());
-    b.house();
-    assert_ne!(fs::read(&file).unwrap(), written);
-    assert_eq!(children(&b.root.join("kept")).len(), 1);
-    b.restart();
-    assert_eq!(b.only().projects, ["other", "project", "third"]);
-}
-
-#[test]
-fn the_house_hears_of_a_kept_file_that_cannot_be_written() {
-    let mut b = Bench::on();
-    b.capture(30);
-    assert!(b.work("project"));
-    // A folder where the file belongs, so that nothing can take its place
-    let file = children(&b.root.join("kept")).pop().unwrap().1;
-    fs::remove_file(&file).unwrap();
-    fs::create_dir(&file).unwrap();
-    b.rec.work("other", b.wall, b.now, b.wall);
-    let changed = b.rec.take_unwritten();
-    let written = changed.into_iter().map(Unwritten::write).collect();
-    assert!(!b.rec.put_in_place(written));
-    assert!(b.rec.has_unsynced());
-}
-
-#[test]
 fn a_picture_that_does_not_match_its_digest_is_not_shown() {
     let mut b = Bench::on();
     b.capture(10);
@@ -1437,4 +1400,313 @@ fn footage_from_before_there_were_digests_can_still_be_read() {
     assert_eq!(b.rec.picture(&clip.id, 2).unwrap().open().unwrap(), [7; 50]);
     let json = serde_json::to_value(&play.frames[0]).unwrap();
     assert_eq!(json, serde_json::json!({"n": 1, "t_ms": 0}));
+}
+
+/// What the logs on the disk name, and whether each of those pictures is there
+fn logged_pictures(b: &Bench) -> Vec<bool> {
+    let runs = b.rec.runs.iter();
+    runs.flat_map(|run| {
+        let logs = run.segments.iter().map(|s| run.read(s.seq, LABELLED));
+        let entries: Vec<Entry> = logs.flat_map(|s| s.entries).collect();
+        let named = entries.into_iter().filter_map(|entry| match entry {
+            Entry::Frame { n, .. } => Some(run.picture(n).0.is_file()),
+            // Read back as lost: it was named, and its file is not there.
+            Entry::Miss {
+                reason: Miss::Lost, ..
+            } => Some(false),
+            _ => None,
+        });
+        named.collect::<Vec<_>>()
+    })
+    .collect()
+}
+
+#[test]
+fn nothing_waits_for_a_disk_that_answers_nothing_and_quitting_waits_only_so_long() {
+    let mut b = Bench::on();
+    b.house();
+    let disk = b.rec.disk();
+    let writer = disk.clone();
+    let writer = std::thread::spawn(move || writer.serve());
+    let stalled = disk.stall();
+    let began = std::time::Instant::now();
+    assert!(b.rec.hold(true, b.now, b.wall).is_ok());
+    for _ in 0..3 {
+        b.pass(10_000);
+        b.take(frame());
+    }
+    b.rec.save(60_000, b.now, b.wall).unwrap();
+    b.rec.pause(b.now);
+    assert!(b.rec.active(b.now).unwrap().paused);
+    b.rec.resume(b.now);
+    b.rec.stop(End::AppQuit, b.now);
+    b.rec.discard();
+    assert!(began.elapsed() < Duration::from_secs(2), "{began:?}");
+    assert!(!disk.finish(Duration::from_millis(100)));
+    let folder = b.root.join(FOOTAGE);
+    let written = |folder: &Path| -> Vec<PathBuf> {
+        let runs = children(folder).into_iter();
+        runs.flat_map(|(_, run)| children(&run))
+            .map(|(_, path)| path)
+            .filter(|path| path.extension().is_some_and(|e| e == "pic"))
+            .collect()
+    };
+    assert!(written(&folder).is_empty(), "nothing got there yet");
+
+    drop(stalled);
+    assert!(disk.finish(Duration::from_secs(30)));
+    disk.close();
+    writer.join().unwrap();
+    // What was kept is there with its pictures.
+    assert_eq!(written(&folder).len(), 3);
+    assert_eq!(logged_pictures(&b), [true; 3]);
+    b.restart();
+    assert_eq!(b.list().len(), 2);
+    assert!(b.list().iter().all(|kept| kept.end != Some(End::Damaged)));
+}
+
+#[test]
+fn a_picture_the_disk_has_no_time_for_is_a_gap_and_not_captured_time() {
+    let mut b = Bench::on();
+    let taken = QUEUED_PICTURES + 3;
+    for _ in 0..taken {
+        b.take(frame());
+        b.pass(10_000);
+    }
+    assert!(b.rec.active(b.now).is_some(), "capture goes on");
+    assert_eq!(b.missing(), Some(Miss::Lost));
+    assert_eq!(b.pictures(), QUEUED_PICTURES);
+    // The disk caught up.
+    b.tick(frame());
+    assert_eq!(b.missing(), None);
+    b.save(15).unwrap();
+    let clip = b.only();
+    let queued = QUEUED_PICTURES as u64;
+    assert_eq!(clip.captured_ms, (queued - 1) * 10_000);
+    assert_eq!(
+        b.cover(&clip.id),
+        [
+            ((queued - 1) * 10, Cover::Captured),
+            (40, Cover::Missing(Miss::Lost))
+        ]
+    );
+    assert_eq!(b.rec.used(), b.footage_bytes());
+    b.restart();
+    assert_eq!(b.only().captured_ms, clip.captured_ms);
+}
+
+#[test]
+fn what_the_writer_had_not_got_to_at_a_crash_is_not_claimed() {
+    let mut b = Bench::on();
+    b.capture(30);
+    b.save(15).unwrap();
+    b.house();
+    let (pictures, before) = (b.pictures(), b.only().captured_ms);
+    for _ in 0..3 {
+        b.pass(10_000);
+        b.take(frame());
+    }
+    b.forget_and_start_again();
+    assert_eq!(b.pictures(), pictures);
+    assert_eq!(b.only().captured_ms, before);
+    assert!(logged_pictures(&b).iter().all(|there| *there));
+}
+
+#[test]
+fn a_picture_that_cannot_be_written_ends_capture_and_is_never_logged() {
+    let mut b = Bench::on();
+    b.capture(30);
+    b.save(15).unwrap();
+    b.house();
+    let before = b.only().captured_ms;
+    let frames = b.rec.active(b.now).unwrap().frames;
+    // A folder where the next picture belongs
+    let (path, _) = b.rec.runs[0].picture(frames + 1);
+    fs::create_dir(&path).unwrap();
+    b.pass(10_000);
+    b.take(frame());
+    b.pass(10_000);
+    // Taken before anyone knew. It is written all the same, and it is real.
+    b.take(frame());
+    b.house();
+    assert!(b.rec.active(b.now).is_none());
+    assert_eq!(b.rec.ended(), Some(End::WriteFailed));
+    fs::remove_dir(&path).unwrap();
+    // The line that says it is lost is a little shorter than the one that was counted for it.
+    assert!((b.footage_bytes()..b.footage_bytes() + 1_000).contains(&b.rec.used()));
+    b.save(15).unwrap();
+    let cover = b.cover(&b.list()[0].id);
+    assert!(
+        cover.contains(&(20, Cover::Missing(Miss::Lost))),
+        "{cover:?}"
+    );
+    assert!(b.list().iter().all(|kept| kept.captured_ms == before));
+    b.restart();
+    assert!(b.list().iter().all(|kept| kept.captured_ms == before));
+    assert!(b.rec.picture(&b.list()[0].id, frames + 1).is_err());
+}
+
+#[test]
+fn a_log_that_cannot_be_added_to_ends_capture_and_leaves_no_picture_behind() {
+    let mut b = Bench::on();
+    b.capture(30);
+    let pictures = b.pictures();
+    let log = b.rec.runs[0].log_path(1);
+    let written = fs::read(&log).unwrap();
+    fs::remove_file(&log).unwrap();
+    fs::create_dir(&log).unwrap();
+    b.pass(10_000);
+    b.take(frame());
+    b.pass(10_000);
+    b.take(frame());
+    b.house();
+    assert_eq!(b.rec.ended(), Some(End::WriteFailed));
+    assert_eq!(b.pictures(), pictures);
+    fs::remove_dir(&log).unwrap();
+    fs::write(&log, written).unwrap();
+    b.restart();
+    assert!(logged_pictures(&b).iter().all(|there| *there));
+}
+
+#[test]
+fn what_is_deleted_stays_deleted_whatever_was_still_queued() {
+    let mut b = Bench::on();
+    b.capture(30);
+    b.save(15).unwrap();
+    for _ in 0..3 {
+        b.pass(10_000);
+        b.take(frame());
+    }
+    b.rec.delete(&b.only().id).unwrap();
+    b.rec.discard();
+    b.house();
+    assert_eq!((b.pictures(), b.rec.used()), (0, 0));
+    assert!(b.list().is_empty());
+    assert!(children(&b.root.join("kept")).is_empty());
+}
+
+#[test]
+fn a_change_to_what_is_kept_is_written_after_the_ones_before_it() {
+    let mut b = Bench::on();
+    b.capture(30);
+    assert!(b.work("project"));
+    b.rec.work("other", b.wall, b.now, b.wall);
+    b.rec.work("third", b.wall, b.now, b.wall);
+    b.house();
+    assert_eq!(children(&b.root.join("kept")).len(), 1);
+    b.restart();
+    assert_eq!(b.only().projects, ["other", "project", "third"]);
+}
+
+/// A folder where the file of the one kept thing belongs, so that nothing can take its place
+fn block_kept(b: &Bench) -> PathBuf {
+    let file = children(&b.root.join("kept")).pop().unwrap().1;
+    fs::remove_file(&file).unwrap();
+    fs::create_dir(&file).unwrap();
+    file
+}
+
+#[test]
+fn a_kept_file_that_cannot_be_written_ends_capture_and_is_tried_again() {
+    let mut b = Bench::on();
+    b.capture(30);
+    assert!(b.work("project"));
+    let file = block_kept(&b);
+    let from = b.rec.disk.mark();
+    b.rec.work("other", b.wall, b.now, b.wall);
+    let to = b.rec.disk.mark();
+    b.house();
+    assert!(!b.rec.disk.wait(from, to));
+    assert_eq!(b.rec.ended(), Some(End::WriteFailed));
+    assert!(b.rec.disk.is_busy(), "the house keeps coming back to it");
+    fs::remove_dir(&file).unwrap();
+    b.house();
+    assert!(!b.rec.disk.is_busy());
+    b.restart();
+    assert_eq!(b.only().projects, ["other", "project"]);
+}
+
+#[test]
+fn a_write_that_is_tried_again_does_not_bring_back_what_was_deleted() {
+    let mut b = Bench::on();
+    b.capture(30);
+    assert!(b.work("project"));
+    let file = block_kept(&b);
+    b.rec.work("other", b.wall, b.now, b.wall);
+    b.rec.disk.run_pending();
+    b.rec.delete(&b.only().id).unwrap();
+    fs::remove_dir(&file).unwrap();
+    b.house();
+    assert!(children(&b.root.join("kept")).is_empty());
+}
+
+#[cfg(windows)]
+#[test]
+fn a_deletion_that_fails_still_counts_towards_the_limit_and_is_tried_again() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let mut b = Bench::on();
+    b.capture(30);
+    b.save(15).unwrap();
+    b.stop();
+    let (path, _) = b.rec.runs[0].picture(1);
+    // Nobody else may touch it while this is open.
+    let held = File::options()
+        .read(true)
+        .share_mode(0)
+        .open(&path)
+        .unwrap();
+    let from = b.rec.disk.mark();
+    b.rec.delete(&b.only().id).unwrap();
+    let to = b.rec.disk.mark();
+    b.rec.disk.run_pending();
+    assert!(!b.rec.disk.wait(from, to));
+    assert!(b.rec.disk.stuck_bytes() >= PICTURE as u64);
+    drop(held);
+    b.house();
+    assert_eq!((b.rec.disk.stuck_bytes(), b.pictures()), (0, 0));
+}
+
+#[test]
+fn what_was_written_stays_due_until_it_is_forced_to_the_disk() {
+    let mut b = Bench::on();
+    b.take(frame());
+    b.rec.disk.run_pending();
+    assert!(b.rec.disk.is_busy());
+    assert!(b.rec.disk.sync());
+    assert!(!b.rec.disk.is_busy());
+}
+
+#[test]
+fn a_disk_that_takes_nothing_ends_capture_with_a_reason() {
+    let mut b = Bench::new(LIMIT_BYTES);
+    fs::create_dir_all(&b.root).unwrap();
+    // A file where the folder of the footage belongs
+    fs::write(b.root.join(FOOTAGE), b"").unwrap();
+    b.start();
+    b.tick(frame());
+    assert!(b.rec.active(b.now).is_none());
+    assert_eq!(b.rec.ended(), Some(End::WriteFailed));
+    assert_eq!(b.rec.buffered_ms(b.now), 0);
+    assert!(b.save(15).is_err());
+}
+
+#[test]
+fn a_failure_that_came_in_after_capture_ended_does_not_end_the_next_one() {
+    let mut b = Bench::on();
+    b.capture(30);
+    let next = b.rec.active(b.now).unwrap().frames + 1;
+    let (path, _) = b.rec.runs[0].picture(next);
+    fs::create_dir(&path).unwrap();
+    b.pass(10_000);
+    b.take(frame());
+    b.rec.stop(End::User, b.now);
+    // Nobody has heard of the failure yet.
+    b.rec.disk.run_pending();
+    b.pass(10_000);
+    b.start();
+    b.tick(frame());
+    assert!(b.rec.active(b.now).is_some());
+    assert_eq!(b.rec.ended(), None);
+    fs::remove_dir(&path).unwrap();
 }

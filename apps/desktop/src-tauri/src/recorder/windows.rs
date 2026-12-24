@@ -1022,6 +1022,7 @@ mod tests {
             let grab = grab(&target, &[]);
             let saved = tick.save(&grab);
             rec.end_tick(tick, grab, saved);
+            rec.disk().run_pending();
         };
         let began = clock().total_ms;
         while clock().total_ms < began + 5_000 {
@@ -1038,6 +1039,7 @@ mod tests {
             let _ = DestroyWindow(window);
         }
         rec.save(15 * 60_000, clock(), wall()).unwrap();
+        rec.disk().run_pending();
 
         // As after a start of the app.
         let mut rec = new();
@@ -1051,6 +1053,7 @@ mod tests {
             .map(|frame| rec.picture(&list[0].id, frame.n).unwrap().open())
             .collect();
         rec.delete(&list[0].id).unwrap();
+        rec.disk().run_pending();
         let _ = std::fs::remove_dir_all(&folder);
 
         assert!(play.recording.captured_ms >= 4_900, "{play:?}");

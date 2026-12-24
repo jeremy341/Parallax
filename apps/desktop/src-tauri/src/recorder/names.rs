@@ -19,11 +19,7 @@ pub fn new_name(
     create: impl Fn(&Path) -> io::Result<()>,
 ) -> io::Result<(String, PathBuf)> {
     fs::create_dir_all(folder)?;
-    let stamp = Local
-        .timestamp_millis_opt(at_ms)
-        .single()
-        .map(|at| at.format("%Y%m%d-%H%M%S").to_string())
-        .unwrap_or_else(|| at_ms.unsigned_abs().to_string());
+    let stamp = stamp(at_ms);
     let mut id = stamp.clone();
     let mut n = 1;
     loop {
@@ -37,6 +33,26 @@ pub fn new_name(
             Err(error) => return Err(error),
         }
     }
+}
+
+/// A name after the time that is not `taken`, for what the writer creates later.
+pub fn free_name(at_ms: i64, taken: impl Fn(&str) -> bool) -> String {
+    let stamp = stamp(at_ms);
+    let mut id = stamp.clone();
+    let mut n = 1;
+    while taken(&id) {
+        n += 1;
+        id = format!("{stamp}-{n}");
+    }
+    id
+}
+
+fn stamp(at_ms: i64) -> String {
+    Local
+        .timestamp_millis_opt(at_ms)
+        .single()
+        .map(|at| at.format("%Y%m%d-%H%M%S").to_string())
+        .unwrap_or_else(|| at_ms.unsigned_abs().to_string())
 }
 
 /// Name and path of everything in a folder. Nothing if there is no such folder.

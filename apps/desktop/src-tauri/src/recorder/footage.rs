@@ -7,8 +7,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::fs::{self, File};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
@@ -360,14 +360,8 @@ impl Run {
         )
     }
 
-    /// Starts the log of a new segment.
-    pub fn open(&mut self, t: u64, seal: Seal) -> io::Result<(File, u64)> {
-        let seq = self.next_seq;
-        let log = OpenOptions::new()
-            .append(true)
-            .create_new(true)
-            .open(self.log_path(seq))?;
-        self.next_seq += 1;
+    /// Starts a new segment. Returns the first line of its log, which the writer creates with it.
+    pub fn open(&mut self, t: u64, seal: Seal) -> io::Result<Line> {
         let entry = Entry::Open {
             t,
             version: 2,
@@ -380,47 +374,65 @@ impl Run {
             }),
         };
         self.segments.push(Segment {
-            seq,
+            seq: self.next_seq,
             entries: Vec::new(),
             bytes: 0,
         });
-        let bytes = self.append(&log, entry, seal)?;
-        Ok((log, bytes))
+        match self.append(entry, seal) {
+            Ok(line) => {
+                self.next_seq += 1;
+                Ok(line)
+            }
+            Err(error) => {
+                self.segments.pop();
+                Err(error)
+            }
+        }
     }
 
-    /// Adds an entry to the newest segment. The caller forces it to the disk, because that can take seconds.
-    pub fn append(&mut self, mut log: &File, entry: Entry, seal: Seal) -> io::Result<u64> {
+    /// Adds an entry to the newest segment. Returns the line of its log, which the caller has written.
+    pub fn append(&mut self, entry: Entry, seal: Seal) -> io::Result<Line> {
         let Some(segment) = self.segments.last_mut() else {
             return Err(io::ErrorKind::NotFound.into());
         };
         let context = entry_context(&self.id, segment.seq, segment.entries.len());
-        let sealed = (seal.close)(&serde_json::to_vec(&entry)?, &context)?;
-        let mut line = (sealed.len() as u32).to_le_bytes().to_vec();
-        line.extend(sealed);
-        log.write_all(&line)?;
+        let bytes = sealed_line(&entry, &context, seal)?;
         let picture = match entry {
             Entry::Frame { bytes, .. } => bytes,
             _ => 0,
         };
-        segment.bytes += line.len() as u64 + picture;
+        segment.bytes += bytes.len() as u64 + picture;
         segment.entries.push(entry);
-        Ok(line.len() as u64)
+        Ok(Line { bytes, context })
     }
 
-    /// Removes a segment for good. The log goes first: a log without its pictures would claim what is not there.
-    pub fn delete(&mut self, seq: u32) -> io::Result<u64> {
-        let Some(i) = self.segments.iter().position(|s| s.seq == seq) else {
-            return Ok(0);
-        };
-        remove_file(&self.log_path(seq))?;
+    /// Takes a segment out. Returns it with its files, the log first: a log without its pictures would claim what is
+    /// not there.
+    pub fn take(&mut self, seq: u32) -> Option<(Segment, Vec<PathBuf>)> {
+        let i = self.segments.iter().position(|s| s.seq == seq)?;
         let segment = self.segments.remove(i);
-        for (n, _) in segment.frames() {
-            remove_file(&self.picture(n).0)?;
+        let pictures = segment.frames().map(|(n, _)| self.picture(n).0);
+        let files = [self.log_path(seq)].into_iter().chain(pictures).collect();
+        Some((segment, files))
+    }
+
+    /// Takes back pictures that are not on the disk, or are about to be deleted. Returns the bytes this freed.
+    pub fn lose(&mut self, pictures: &[u32]) -> u64 {
+        let mut freed = 0;
+        for segment in &mut self.segments {
+            for entry in &mut segment.entries {
+                let Entry::Frame { t, n, bytes, .. } = *entry else {
+                    continue;
+                };
+                if pictures.contains(&n) {
+                    let reason = Miss::Lost;
+                    *entry = Entry::Miss { t, reason };
+                    segment.bytes = segment.bytes.saturating_sub(bytes);
+                    freed += bytes;
+                }
+            }
         }
-        if !segment.readable() {
-            self.sweep();
-        }
-        Ok(segment.bytes)
+        freed
     }
 
     /// Removes files that no log speaks of, unless they may belong to a log that cannot be read.
@@ -441,16 +453,20 @@ impl Run {
         }
     }
 
-    /// Path and size of the files that no log speaks of
-    fn unknown_files(&self) -> Vec<(PathBuf, u64)> {
-        let known: HashSet<String> = self
-            .segments
+    /// The names of the files that the logs speak of
+    pub fn known_files(&self) -> HashSet<String> {
+        self.segments
             .iter()
             .flat_map(|s| {
                 let pictures = s.frames().map(|(n, _)| picture_name(n));
                 pictures.chain([log_name(s.seq)])
             })
-            .collect();
+            .collect()
+    }
+
+    /// Path and size of the files that no log speaks of
+    fn unknown_files(&self) -> Vec<(PathBuf, u64)> {
+        let known = self.known_files();
         children(&self.dir)
             .into_iter()
             .filter(|(name, _)| !known.contains(name))
@@ -584,6 +600,21 @@ impl Run {
             bytes,
         }
     }
+}
+
+/// One entry of a log as it is written
+pub struct Line {
+    /// Its length and the sealed entry
+    pub bytes: Vec<u8>,
+    /// What it was sealed as, which says where in which log it belongs
+    pub context: String,
+}
+
+pub fn sealed_line(entry: &Entry, context: &str, seal: Seal) -> io::Result<Vec<u8>> {
+    let sealed = (seal.close)(&serde_json::to_vec(entry)?, context)?;
+    let mut line = (sealed.len() as u32).to_le_bytes().to_vec();
+    line.extend(sealed);
+    Ok(line)
 }
 
 /// The size of every file in the folder of a run, by its name.

@@ -25,9 +25,10 @@ mod replay;
 mod seal;
 mod settings;
 mod signals;
+mod writer;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::{mpsc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -42,11 +43,13 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt as _, ShortcutState};
 use crate::bridge;
 pub use edit_commands::*;
 use footage::{End, Miss, Surface, SurfaceKind, Why, FRAME_INTERVAL_MS};
-use kept::{Expiring, Playback, Recording, Unwritten};
+use identity::Identity;
+use kept::{Expiring, Playback, Recording};
 use platform::Target;
-use replay::{Active, Grab, Recorder, Stored, LIMIT_BYTES};
+use replay::{Active, Grab, Recorder, LIMIT_BYTES};
 use settings::Settings;
 use signals::Reader;
+use writer::{Disk, Job};
 
 pub(crate) const INDICATOR_LABEL: &str = "indicator";
 pub(crate) const STATUS_EVENT: &str = "recording://status";
@@ -60,6 +63,8 @@ const HOUSE_IDLE: Duration = Duration::from_secs(3600);
 const CONTEXT_EVERY: Duration = Duration::from_secs(1);
 /// How long saving and turning off wait for a picture of this very moment before they go without.
 const LAST_PICTURE_WAIT: Duration = Duration::from_millis(2500);
+/// How long the end of the app waits for what is still to be written and deleted.
+const QUIT_WAIT: Duration = Duration::from_secs(5);
 
 #[cfg(not(windows))]
 mod platform {
@@ -196,8 +201,8 @@ pub struct Shared {
     /// main thread, because sending waits for it. The same goes for `shortcut`.
     sent: Mutex<u64>,
     shortcut: Mutex<Shortcut>,
-    /// Held while files are forced to the disk.
-    flushing: Mutex<()>,
+    /// The writer of the recorder, to wait for it without holding the recorder.
+    disk: Arc<Disk>,
 }
 
 fn wall_ms() -> i64 {
@@ -245,31 +250,25 @@ impl Shared {
         result
     }
 
-    /// Forces what was written to the disk, and writes what changed of what is kept. Can take seconds on a slow
-    /// disk, so only the house and the end of the app do it, and neither holds the recorder meanwhile. If the disk
-    /// refuses, capture ends, and true says so.
+    /// Tries again what failed and forces what was written to the disk. That can take seconds on a slow disk, so
+    /// only the house does it, without holding the recorder. If the disk refuses to write or keep what capture
+    /// produces, capture ends, and true says so.
     fn flush(&self) -> bool {
-        // One at a time, so that the app does not end while the house still has files on their way.
-        let _flushing = lock(&self.flushing);
-        let (files, kept) = {
-            let mut inner = lock(&self.inner);
-            let files = inner.recorder.take_unsynced();
-            (files, inner.recorder.take_unwritten())
-        };
-        // What is kept goes first: it is small, and until it is there a crash lets go of the newest footage.
-        let mut whole = true;
-        if !kept.is_empty() {
-            let written = kept.into_iter().map(Unwritten::write).collect();
-            whole = lock(&self.inner).recorder.put_in_place(written);
+        self.disk.retry();
+        let synced = self.disk.sync();
+        let now = platform::clock();
+        let mut inner = lock(&self.inner);
+        let was_on = inner.recorder.run_id().is_some();
+        inner.recorder.settle(now);
+        if !synced {
+            inner.recorder.stop(End::WriteFailed, now);
         }
-        for file in files {
-            whole &= file.sync_data().is_ok();
+        let ended = was_on && inner.recorder.run_id().is_none();
+        drop(inner);
+        if ended {
+            self.changed.notify_all();
         }
-        let failed = !whole && lock(&self.inner).recorder.run_id().is_some();
-        if failed {
-            self.update(|inner| inner.recorder.stop(End::WriteFailed, platform::clock()));
-        }
-        failed
+        ended
     }
 }
 
@@ -277,6 +276,11 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
     let root = app.path().app_local_data_dir()?.join("recordings");
     let settings = Settings::load(&root);
     let recorder = Recorder::new(root, seal::OS, LIMIT_BYTES, settings.buffer_ms());
+    let disk = recorder.disk();
+    let writer = disk.clone();
+    std::thread::Builder::new()
+        .name("recorder-writer".to_string())
+        .spawn(move || writer.serve())?;
     app.manage(Shared {
         inner: Mutex::new(Inner {
             recorder,
@@ -287,7 +291,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
         changed: Condvar::new(),
         sent: Mutex::new(0),
         shortcut: Mutex::default(),
-        flushing: Mutex::default(),
+        disk,
     });
     // Opening what is there can take seconds, which would hold up the window. Whoever asks for it meanwhile waits.
     let (locked, wait) = mpsc::channel();
@@ -308,14 +312,16 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
 }
 
 /// Ends capture while the app closes. Nobody would be there to delete the buffer once it is too old, so it goes now.
-/// Runs on the main thread, so it tells nobody.
+/// Waits a few seconds for the disk at most; what that leaves is seen to at the next start. Runs on the main thread,
+/// so it tells nobody.
 pub fn shutdown(app: &AppHandle) {
     if let Some(shared) = app.try_state::<Shared>() {
         shared.update(|inner| {
             inner.recorder.stop(End::AppQuit, platform::clock());
             inner.recorder.discard();
         });
-        shared.flush();
+        shared.disk.retry();
+        shared.disk.finish(QUIT_WAIT);
     }
 }
 
@@ -323,6 +329,20 @@ pub fn shutdown(app: &AppHandle) {
 fn change<T>(app: &AppHandle, apply: impl FnOnce(&mut Inner) -> T) -> (T, Status) {
     let result = app.state::<Shared>().update(apply);
     (result, publish(app))
+}
+
+/// Like `change`, and then waits, without holding the recorder, until what it queued is written and deleted. False
+/// says that not all of it could be; the writer goes on trying.
+fn change_written<T>(app: &AppHandle, apply: impl FnOnce(&mut Inner) -> T) -> (T, Status, bool) {
+    let shared = app.state::<Shared>();
+    let disk = &shared.disk;
+    let (result, from, to) = shared.update(|inner| {
+        let from = disk.mark();
+        let result = apply(inner);
+        (result, from, disk.mark())
+    });
+    let written = disk.wait(from, to);
+    (result, publish(app), written)
 }
 
 pub(crate) fn pause(app: &AppHandle) -> Status {
@@ -365,9 +385,20 @@ fn picture_of_now(app: &AppHandle, why: Why) {
 /// Cuts the last minutes out of the buffer, up to this moment: a picture of now is taken first.
 pub(crate) fn save(app: &AppHandle) -> Status {
     picture_of_now(app, Why::Save);
-    change(app, |inner| {
+    // A picture that does not reach the disk must not be counted as saved.
+    let disk = &app.state::<Shared>().disk;
+    disk.wait(disk.mark(), disk.mark());
+    let (result, _, written) = change_written(app, |inner| {
+        inner.recorder.settle(platform::clock());
         let within_ms = u64::from(inner.settings.save_min) * 60_000;
-        let result = inner.recorder.save(within_ms, platform::clock(), wall_ms());
+        inner.recorder.save(within_ms, platform::clock(), wall_ms())
+    });
+    // Only now is it known whether the clip is on the disk.
+    let result = result.and_then(|captured_ms| match written {
+        true => Ok(captured_ms),
+        false => Err("Could not write the clip to the disk. It is tried again.".to_string()),
+    });
+    change(app, |inner| {
         inner.saved = Some(Saved {
             count: inner.saved.as_ref().map_or(0, |saved| saved.count) + 1,
             captured_ms: *result.as_ref().unwrap_or(&0),
@@ -470,14 +501,9 @@ fn run(app: &AppHandle, id: &str, target: &Target) {
             let picture = catch_unwind(AssertUnwindSafe(|| platform::grab(target, &excluded)))
                 .unwrap_or(Grab::Miss(Miss::Failed));
             let picture = tick.in_time(picture, platform::clock());
-            // After a pause or stop the picture does not even reach the disk.
-            let wanted = lock(&shared.inner).recorder.wants(&tick);
-            let saved = if wanted {
-                tick.save(&picture)
-            } else {
-                Ok(Stored::default())
-            };
-            // Nothing here waits for the disk, which can take seconds and would make the next picture late.
+            let saved = tick.save(&picture);
+            // Nothing here waits for the disk, which can take seconds and would make the next picture late. After a
+            // pause or stop the picture does not reach it at all.
             shared.update(|inner| inner.recorder.end_tick(tick, picture, saved));
         }
         publish(app);
@@ -529,7 +555,7 @@ fn keep_house(app: &AppHandle) {
 
         let inner = lock(&shared.inner);
         // What was written since the flush above would otherwise wait for the next hour.
-        let is_idle = inner.recorder.is_idle() && !inner.recorder.has_unsynced();
+        let is_idle = inner.recorder.is_idle() && !shared.disk.is_busy();
         drop(shared.wait(inner, if is_idle { HOUSE_IDLE } else { HOUSE_EVERY }));
     }
 }
@@ -619,7 +645,16 @@ pub fn recording_start(app: AppHandle, source: String) -> Result<Status, String>
         publish(&app);
         return Err(format!("Could not show the recording indicator: {error}"));
     }
+    // Read before the recorder is held. If that fails, starting reports it.
+    let root = lock(&app.state::<Shared>().inner)
+        .recorder
+        .root()
+        .to_path_buf();
+    let identity = Identity::load(&root, seal::OS);
     let (id, _) = change(&app, |inner| {
+        if let Ok(identity) = identity {
+            inner.recorder.set_identity(identity);
+        }
         inner
             .recorder
             .start(surface, &source, platform::clock(), wall_ms())
@@ -683,24 +718,32 @@ pub fn recording_hold(app: AppHandle, on: bool) -> Result<Status, String> {
     if !on {
         picture_of_now(&app, Why::End);
     }
-    let (result, status) = change(&app, |inner| {
+    let (result, status, written) = change_written(&app, |inner| {
         inner.recorder.hold(on, platform::clock(), wall_ms())
     });
+    if !written {
+        return Err("Could not write that to the disk. It is tried again.".to_string());
+    }
     result.map(|()| status)
 }
 
 /// Deletes what is in the buffer and not kept.
 #[tauri::command(async)]
 pub fn recording_discard(app: AppHandle) -> Status {
-    change(&app, |inner| inner.recorder.discard()).1
+    change_written(&app, |inner| inner.recorder.discard()).1
 }
 
 #[tauri::command(async)]
 pub fn recording_set_settings(app: AppHandle, settings: Settings) -> Result<Status, String> {
-    let (result, status) = change(&app, |inner| {
-        let saved = settings
-            .save(inner.recorder.root())
-            .map_err(|error| format!("Could not save the settings: {error}"))?;
+    let refused = |error: serde_json::Error| format!("Could not save the settings: {error}");
+    let (result, status, written) = change_written(&app, |inner| {
+        let (saved, file, bytes) = settings.encoded(inner.recorder.root()).map_err(refused)?;
+        inner.recorder.disk().push(Job::Replace {
+            file,
+            bytes,
+            ends_capture: false,
+        });
+        // They apply at once, however long the disk takes.
         inner.recorder.set_lookback(saved.buffer_ms());
         if !saved.keep_sessions {
             inner.recorder.end_sessions();
@@ -709,8 +752,11 @@ pub fn recording_set_settings(app: AppHandle, settings: Settings) -> Result<Stat
             inner.recorder.exclusions_changed(platform::clock());
         }
         inner.settings = saved;
-        Ok(())
+        Ok::<_, String>(())
     });
+    if !written {
+        return Err("The settings apply, but could not be saved yet. It is tried again.".into());
+    }
     result.map(|()| status)
 }
 
@@ -737,12 +783,19 @@ pub fn recording_frame(shared: State<'_, Shared>, id: String, n: u32) -> Result<
 /// Whether something stays until the user deletes it, or goes on its date.
 #[tauri::command(async)]
 pub fn recording_set_forever(app: AppHandle, id: String, on: bool) -> Result<Status, String> {
-    let (result, status) = change(&app, |inner| inner.recorder.set_forever(&id, on));
+    let (result, status, written) =
+        change_written(&app, |inner| inner.recorder.set_forever(&id, on));
+    if !written {
+        return Err("Could not write that to the disk. It is tried again.".to_string());
+    }
     result.map(|()| status)
 }
 
 #[tauri::command(async)]
 pub fn recording_delete(app: AppHandle, id: String) -> Result<Status, String> {
-    let (result, status) = change(&app, |inner| inner.recorder.delete(&id));
+    let (result, status, written) = change_written(&app, |inner| inner.recorder.delete(&id));
+    if !written {
+        return Err("Not all of it could be deleted from the disk yet. It is tried again.".into());
+    }
     result.map(|()| status)
 }

@@ -125,7 +125,7 @@ start authentication. Do **not** imply that `open_external` can begin sign-in or
 ## Screen recorder
 
 Rust: `src-tauri/src/recorder/`. `replay.rs` has the rules of the buffer, `kept.rs` what stays, `footage.rs` the files and
-what they cover, `edit*.rs` cuts and covered areas, `old.rs` recordings from before the buffer, `seal.rs` the encryption,
+what they cover, `writer.rs` the one thread that writes and deletes them, `edit*.rs` cuts and covered areas, `old.rs` recordings from before the buffer, `seal.rs` the encryption,
 `identity.rs` the names for where footage is from, `signals.rs` the tracker's log, `private.rs` what is never captured,
 `settings.rs` the choices, `windows.rs` the pictures, and `mod.rs` the commands and threads. Everything but the last two
 runs in tests with a made-up clock.
@@ -225,11 +225,20 @@ Files, in `%LOCALAPPDATA%\app.parallax.desktop\recordings\`:
   has and when it was made is readable, so that it can still expire and be deleted when the keys are gone.
 - Recordings of the first recorder, plain folders in `recordings\`, are encrypted and listed as kept at the next start of
   the app, and the plain files are deleted once that worked.
-- Pictures and logs are forced to the disk right after they are written, without holding up the next picture. After a
-  crash everything that got there can be read, the recording is marked as cut off, and what is still young enough can be
-  saved. A power cut can leave the newest pictures empty; they are looked for at the next start and count as lost. What a
-  kept recording newly holds is written down moments after capture moves on to it. If the disk refuses any of this,
-  capture ends and says so. Quitting the app deletes the buffer.
+- One thread writes and deletes the files, in the order things happened. Capture, Pause and Off do not wait for the
+  disk, and nothing queued earlier comes after a deletion or a cut. At most 8 pictures wait to be written. One taken
+  while they do is not written, and its time is a gap (`lost`). Everything else in the queue is small and always taken.
+- A picture is written before the log line that names it, and forced to the disk right after. After a crash everything
+  that got there can be read, nothing that was still waiting is claimed, the recording is marked as cut off, and what is
+  still young enough can be saved. A power cut can leave the newest pictures empty; they are looked for at the next start
+  and count as lost.
+- If the disk refuses a picture, a log or what is kept, capture ends and says so; a picture that did not arrive is a gap.
+  Replacing and deleting that failed is tried again every two seconds while the app runs. A cut whose pictures stayed
+  behind deletes them at the next start.
+- Saving, keeping, deleting, cutting and the settings answer once their files are done, which can take as long as the
+  disk does, and reject when that failed, although the change already applies while the app runs.
+- Quitting the app deletes the buffer and waits at most 5 s for the disk. What the disk has not done by then has not
+  happened: footage that stayed is like any other at the next start, and a recording deleted just before can be back.
 - Dates are kept by the app: what is due while it is not running goes at its next start. Deleting removes the files; an
   SSD or a backup may still hold their encrypted bytes.
 - Captured time comes from the log alone. Two pictures cover the time between them only when they are close enough
