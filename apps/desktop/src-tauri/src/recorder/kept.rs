@@ -392,7 +392,7 @@ impl Recorder {
         fs::rename(new, path)
     }
 
-    fn position(&self, id: &str) -> Result<usize, String> {
+    pub(super) fn position(&self, id: &str) -> Result<usize, String> {
         let found = self.kept.iter().position(|kept| kept.id == id);
         found.ok_or_else(|| "That recording no longer exists.".to_string())
     }
@@ -450,7 +450,7 @@ impl Recorder {
         }
     }
 
-    fn segments(&self, kept: &Kept) -> (Option<&Run>, Vec<&Segment>) {
+    pub(super) fn segments(&self, kept: &Kept) -> (Option<&Run>, Vec<&Segment>) {
         let run = self.runs.iter().find(|run| run.id == kept.file.run);
         let segments = run.into_iter().flat_map(|run| &run.segments);
         let own = segments.filter(|s| kept.holds(&kept.file.run, s.seq));
