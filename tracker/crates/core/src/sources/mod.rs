@@ -14,6 +14,7 @@ pub mod junie;
 pub mod opencode;
 pub mod pi;
 pub mod qwen;
+pub(crate) mod quiet;
 pub mod t3code;
 pub mod warp;
 mod snapshot;
