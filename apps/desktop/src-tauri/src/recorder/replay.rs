@@ -58,6 +58,7 @@ pub enum Grab {
 }
 
 /// What else is known about a picture once it is taken. See `Shot`.
+#[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Seen {
     /// When the pixels had been read, on the running clock

@@ -10,7 +10,7 @@ use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use image::{DynamicImage, RgbImage};
 use windows::core::{BOOL, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT};
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{
     DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWINDOWATTRIBUTE,
 };
@@ -36,11 +36,11 @@ use windows::Win32::UI::HiDpi::{
     SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, EnumWindows, GetAncestor, GetForegroundWindow, GetWindow,
-    GetWindowDisplayAffinity, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
-    GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible,
-    SetWindowLongPtrW, WindowFromPoint, EDD_GET_DEVICE_INTERFACE_NAME, GA_ROOT, GWL_EXSTYLE,
-    GW_OWNER, PW_RENDERFULLCONTENT, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    EnumChildWindows, EnumWindows, GetForegroundWindow, GetWindow, GetWindowDisplayAffinity,
+    GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow,
+    IsIconic, IsWindow, IsWindowVisible, SetWindowLongPtrW, EDD_GET_DEVICE_INTERFACE_NAME,
+    GWL_EXSTYLE, GW_OWNER, PW_RENDERFULLCONTENT, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    WS_EX_TRANSPARENT,
 };
 
 use super::footage::{Clock, Miss, SurfaceKind};
@@ -562,17 +562,34 @@ fn grab_screen(device: &str, excluded: &[String]) -> Result<(RgbImage, Seen), No
     Ok((canvas.image(whole).ok_or(Miss::Failed)?, seen))
 }
 
-/// How much of `area` belongs to the window as far as the screen shows, in percent. Asks a hundred points of it.
+/// How much of a window can be seen on the screen, in percent. Counts what is in front of it as solid, except what
+/// lets clicks through, because that is how overlays are made.
 fn percent_visible(window: HWND, area: &RECT) -> u8 {
-    let at = |from: i32, to: i32, i: i32| from + (to - from) * (2 * i + 1) / 20;
-    let points = (0..100).map(|i| POINT {
-        x: at(area.left, area.right, i % 10),
-        y: at(area.top, area.bottom, i / 10),
+    // Windows lists them from front to back.
+    let in_front = windows().into_iter().take_while(|other| *other != window);
+    let solid = in_front.filter(|other| {
+        // SAFETY: reads the style, which is 0 for a window that is gone.
+        let style = unsafe { GetWindowLongPtrW(*other, GWL_EXSTYLE) } as u32;
+        style & WS_EX_TRANSPARENT.0 == 0
     });
-    // SAFETY: both calls only look a window up.
-    let is_ours =
-        |point: &POINT| unsafe { GetAncestor(WindowFromPoint(*point), GA_ROOT) } == window;
-    points.filter(is_ours).count() as u8
+    let covers: Vec<RECT> = solid.filter_map(visible_area).collect();
+    let screens: Vec<RECT> = monitors().into_iter().map(|m| m.area).collect();
+    percent_left(area, &covers, &screens)
+}
+
+/// Asks a hundred points of `area` whether they are on a screen and under nothing.
+fn percent_left(area: &RECT, covers: &[RECT], screens: &[RECT]) -> u8 {
+    let at = |from: i32, to: i32, i: i32| from + (to - from) * (2 * i + 1) / 20;
+    let points = (0..100).map(|i| {
+        let (x, y) = (i % 10, i / 10);
+        (at(area.left, area.right, x), at(area.top, area.bottom, y))
+    });
+    let is_in = |(x, y): (i32, i32), areas: &[RECT]| {
+        let holds = |a: &RECT| (a.left..a.right).contains(&x) && (a.top..a.bottom).contains(&y);
+        areas.iter().any(holds)
+    };
+    let seen = points.filter(|point| is_in(*point, screens) && !is_in(*point, covers));
+    seen.count() as u8
 }
 
 fn grab_window(window: HWND, excluded: &[String]) -> Result<(RgbImage, Seen), Not> {
@@ -867,6 +884,25 @@ mod tests {
         assert!(!overlap(&area(0, 0), &area(0, -100)));
     }
 
+    #[test]
+    fn what_can_be_seen_leaves_out_what_is_covered_and_off_the_screen() {
+        let area = |left, top, right, bottom| RECT {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let screen = [area(0, 0, 1000, 1000)];
+        let window = area(100, 100, 500, 500);
+        assert_eq!(percent_left(&window, &[], &screen), 100);
+        assert_eq!(percent_left(&window, &screen, &screen), 0);
+        let (left, right) = (area(0, 0, 300, 600), area(200, 0, 300, 600));
+        assert_eq!(percent_left(&window, &[left, right], &screen), 50);
+        let outside = area(800, 0, 1200, 400);
+        assert_eq!(percent_left(&outside, &[], &screen), 50);
+        assert_eq!(percent_left(&outside, &[], &[]), 0);
+    }
+
     /// Takes no picture. Says which programs have windows here, to see that Windows names all of them.
     /// `cargo test -- --ignored --nocapture every_visible_window`
     #[test]
@@ -943,6 +979,17 @@ mod tests {
             name: "Parallax recorder test".to_string(),
             app: None,
         };
+        let pump = || unsafe {
+            let mut message = MSG::default();
+            while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+                DispatchMessageW(&message);
+            }
+        };
+        // Until it has drawn itself
+        for _ in 0..30 {
+            pump();
+            std::thread::sleep(Duration::from_millis(20));
+        }
         let mut rec = new();
         rec.start(surface, "window:test", clock(), wall()).unwrap();
         let id = rec.run_id().unwrap();
@@ -954,12 +1001,7 @@ mod tests {
         };
         let began = clock().total_ms;
         while clock().total_ms < began + 5_000 {
-            let mut message = MSG::default();
-            unsafe {
-                while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
-                    DispatchMessageW(&message);
-                }
-            }
+            pump();
             if rec.next_frame(&id, clock()) == Some(Some(0)) {
                 picture(&mut rec);
             }
@@ -996,6 +1038,7 @@ mod tests {
         assert_eq!(shots.first().unwrap().why, Why::Start);
         assert_eq!(shots.last().unwrap().why, Why::End);
         assert!(shots.iter().all(|shot| shot.took_ms < 1_000));
+        assert!(shots.iter().all(|shot| shot.visible == Some(100)));
         assert!(opened.iter().all(Result::is_ok), "every digest fits");
     }
 

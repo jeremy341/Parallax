@@ -15,6 +15,7 @@ mod old;
 #[cfg(windows)]
 #[path = "windows.rs"]
 mod platform;
+#[cfg_attr(not(windows), allow(dead_code))]
 mod private;
 mod replay;
 mod seal;
@@ -76,7 +77,7 @@ mod platform {
         Vec::new()
     }
 
-    pub fn context(target: &Target) {
+    pub fn context(target: &Target) -> u8 {
         match *target {}
     }
 
@@ -598,8 +599,13 @@ pub fn recording_start(app: AppHandle, source: String) -> Result<Status, String>
         name: picked.name,
         app: picked.app,
     };
-    // No picture is taken before the indicator is on the screen.
+    // No picture is taken before the indicator is on the screen. Showing it can take seconds, so capture begins after
+    // that: otherwise its first seconds would have no picture.
     let window = indicator(&app)?;
+    if let Err(error) = show_indicator(&window) {
+        publish(&app);
+        return Err(format!("Could not show the recording indicator: {error}"));
+    }
     let (id, _) = change(&app, |inner| {
         inner
             .recorder
@@ -607,9 +613,12 @@ pub fn recording_start(app: AppHandle, source: String) -> Result<Status, String>
             .map(|()| inner.recorder.run_id().unwrap_or_default())
     });
     let id = id?;
-    let running = show_indicator(&window)
+    // Something else may have hidden it meanwhile, because capture was still off.
+    let running = window
+        .show()
         .map_err(|error| format!("Could not show the recording indicator: {error}"))
         .and_then(|()| {
+            platform::show_on_every_desktop(&window);
             let app = app.clone();
             std::thread::Builder::new()
                 .name("recorder".to_string())
