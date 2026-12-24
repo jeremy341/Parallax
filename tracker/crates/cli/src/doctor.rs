@@ -214,6 +214,7 @@ pub fn doctor() -> Result<()> {
     let secret = std::fs::read_to_string(paths::data_dir().join("local-api.secret")).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     let mut req = Client::builder()
         .no_proxy()
+        .tls_built_in_root_certs(false)
         .timeout(Duration::from_secs(3))
         .build()?
         .get(format!("http://127.0.0.1:{}/v1/status", paths::API_PORT));
