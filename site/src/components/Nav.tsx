@@ -1,44 +1,16 @@
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import Logo from "./Logo";
 import { REPO } from "./ui";
 
 const links = [["what", "What it is"], ["views", "Two views"], ["limits", "Limits"], ["features", "Features"], ["privacy", "Privacy"], ["faq", "FAQ"]];
 
 // The floating nav appears once the hero has scrolled away and marks the section being read.
+// Rendered hidden at build time; landing/behaviour.ts shows it.
 export default function Nav({ githubIcon }: { githubIcon: ReactNode }) {
-  const [shown, setShown] = useState(false);
-  const [active, setActive] = useState<string | null>(null);
-
-  useEffect(() => {
-    let frame: number | undefined;
-    const update = () => {
-      frame = undefined;
-      setShown(window.scrollY > window.innerHeight * 0.6);
-      const line = window.innerHeight * 0.4;
-      let current: string | null = null;
-      for (const [id] of links) {
-        const section = document.getElementById(id);
-        if (section && section.getBoundingClientRect().top <= line) current = id;
-      }
-      setActive(current);
-    };
-    const queueUpdate = () => {
-      frame ??= requestAnimationFrame(update);
-    };
-    window.addEventListener("scroll", queueUpdate, { passive: true });
-    window.addEventListener("resize", queueUpdate);
-    update();
-    return () => {
-      window.removeEventListener("scroll", queueUpdate);
-      window.removeEventListener("resize", queueUpdate);
-      if (frame !== undefined) cancelAnimationFrame(frame);
-    };
-  }, []);
-
   return (
     <nav
       aria-label="Sections"
-      className={`pointer-events-none fixed inset-x-0 top-3 z-50 flex justify-center px-3 transition-[opacity,translate,visibility] duration-200 ease-[cubic-bezier(.23,1,.32,1)] motion-reduce:transition-none ${shown ? "visible translate-y-0 opacity-100" : "invisible -translate-y-2 opacity-0"}`}
+      className="pointer-events-none fixed inset-x-0 top-3 z-50 flex justify-center px-3 transition-[opacity,translate,visibility] duration-200 ease-[cubic-bezier(.23,1,.32,1)] motion-reduce:transition-none invisible -translate-y-2 opacity-0"
     >
       <div className="pointer-events-auto relative flex max-w-full items-center gap-1 rounded-full border border-line bg-card/90 p-[7px] backdrop-blur-[14px]">
         <a className="mr-1.5 grid h-[34px] place-items-center border-r border-line pr-3 pl-2.5 max-[861px]:mr-0 max-[861px]:border-0" href="#top" aria-label="Back to top">
@@ -48,7 +20,7 @@ export default function Nav({ githubIcon }: { githubIcon: ReactNode }) {
           <a
             key={id}
             href={`#${id}`}
-            aria-current={active === id ? "location" : undefined}
+            data-section={id}
             className="rounded-full px-3 py-[7px] text-[14px] font-medium whitespace-nowrap text-dim transition-colors duration-150 hover:text-ink aria-[current=location]:bg-accent-tint aria-[current=location]:text-accent-text motion-reduce:transition-none max-[861px]:hidden"
           >
             {text}
