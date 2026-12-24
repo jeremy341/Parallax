@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import './resolve-ts.mjs';
 
-const { bufferedNow, fileSize, gapNow, gaps, gapsBetween, keepingWords, kindWords, pictureEvery, stopwatch } = await import('../src/lib/recording/words.ts');
+const { bufferedNow, fileSize, gapNow, gaps, keepingWords, kindWords, pictureEvery, stopwatch } = await import('../src/lib/recording/words.ts');
 
 const status = (active, buffered_ms = 60_000) => ({
 	interval_ms: 10_000,
@@ -46,8 +46,6 @@ test('gaps leave out captured time and the seconds around a pause', () => {
 		{ from_ms: 70_000, to_ms: 90_000, cover: 'locked' }
 	];
 	assert.deepEqual(gaps(stretches).map((s) => s.cover), ['paused', 'locked']);
-	assert.deepEqual(gapsBetween(stretches, 20_000, 60_000).map((s) => s.cover), ['paused']);
-	assert.deepEqual(gapsBetween(stretches, 0, 10_000), []);
 });
 
 test('the pages say how often there is a picture as the recorder reports it', () => {

@@ -97,6 +97,10 @@ recording_open(id: string): Playback                // frames and what is covere
 recording_frame(id: string, n: number): ArrayBuffer // one JPEG, decrypted in memory
 recording_set_forever(id: string, on: boolean): RecordingStatus
 recording_delete(id: string): RecordingStatus       // with its footage, except what something else kept shares
+recording_edits(id: string): Edited                 // cuts and covered areas, and what a reviewer would get
+recording_edit(id: string, change: Change): Edited  // cut, uncut, cover or uncover
+recording_erase_cut(id: string): Edited             // deletes the cut pictures for good, wherever they are kept
+recording_review_frame(id: string, atMs: number): ArrayBuffer // one JPEG as a reviewer would get it; rejects for anything cut
 ```
 
 Events (backend → frontend, `listen()` from `@tauri-apps/api/event`):
@@ -120,7 +124,7 @@ start authentication. Do **not** imply that `open_external` can begin sign-in or
 ## Screen recorder
 
 Rust: `src-tauri/src/recorder/`. `replay.rs` has the rules of the buffer, `kept.rs` what stays, `footage.rs` the files and
-what they cover, `old.rs` recordings from before the buffer, `seal.rs` the encryption, `signals.rs` the tracker's log, `settings.rs` the choices, `windows.rs` the
+what they cover, `edit*.rs` cuts and covered areas, `old.rs` recordings from before the buffer, `seal.rs` the encryption, `signals.rs` the tracker's log, `settings.rs` the choices, `windows.rs` the
 pictures, and `mod.rs` the commands and threads. Everything but the last two runs in tests with a made-up clock.
 
 Capture:
@@ -158,6 +162,21 @@ What stays (`recordings/kept/<id>.json` names the segments; no footage is copied
   event. Signs that follow each other extend one session, so its start stays however long it gets. Events while the
   tracker says nobody is there do not count. Sessions are deleted 7 days after they end, unless the user keeps them.
   Without the tracker no session is recognized, and the page says so.
+
+Cuts and covered areas (`recordings/edits/<run>.bin`, encrypted like the logs):
+
+- They belong to the footage, not to one kept recording. A clip and a session that share a minute share its cuts too.
+- Times are Unix ms of the moment on the screen, half-open. The names follow `tracker/docs/submission-contract-v2.md`.
+- Covered time lies between two pictures that follow each other. A cut therefore reaches from the last picture that stays
+  before it to the first one after it, and overlapping cuts count once. A picture never stands in for a removed one.
+- An area is painted over in the pixels, grown to whole blocks of 16, and the JPEG is made anew. It takes no time away. A
+  picture of another size than the one it was drawn on, or with nothing left to see, is left out like a cut one.
+- The preview is made from `Edited.review` and `recording_review_frame` alone: pictures by time, covered time, cuts, areas
+  and gaps. It has no window title, app, project, file name or picture number, and no reason for a gap inside a cut.
+- A cut can be undone until its pictures are deleted for good. The user's own pictures are never painted over, so what is
+  under an area stays on this computer until that time is cut and deleted, or the recording is.
+- When the edits cannot be read there is no preview at all.
+- Covered time is not counted time, and nothing here is sent anywhere. Digests, packets and submitting are not built.
 
 Files, in `%LOCALAPPDATA%\app.parallax.desktop\recordings\`:
 

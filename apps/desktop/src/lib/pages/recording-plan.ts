@@ -39,7 +39,7 @@ export const PLAN_STEPS: PlanStep[] = [
     code: 'W4',
     title: 'Accounting: coverage and time cuts',
     what: 'One ledger of counted time. Only time covered by what you approve can be submitted, and a cut removes that time from the claim.',
-    today: 'The counted-time ledger exists. The cut maths is tested but used by no server, app or website code.'
+    today: 'The counted-time ledger exists. The app works out how much covered time a cut leaves in a recording. No claim is made from it, and no server or website code uses it.'
   },
   {
     code: 'W5',
@@ -51,7 +51,7 @@ export const PLAN_STEPS: PlanStep[] = [
     code: 'W6',
     title: 'Preview, private cuts and independent review',
     what: 'You see what would be shared, cut what you want private and remove optional metadata. A reviewer sees exactly what you approved, nothing else.',
-    today: 'A review console for tracked time exists. The app can play back your own recordings, but there are no cuts, no preview for a reviewer and no recording packet.'
+    today: 'A review console for tracked time exists. In the app you can cut time, cover areas of the picture and preview what a reviewer would get. There is no packet, nothing can be sent, and no reviewer has seen one.'
   },
   {
     code: 'W7 to W8',
@@ -72,7 +72,7 @@ export const CONTROLS: string[] = [
   'Nothing is captured until you pick a screen or a window and press Start. The choice is not remembered.',
   'Pause and Turn off take effect at once: here, in the small window that stays on top, and in the tray menu.',
   'After a restart or a crash capture stays off until you turn it on. Closing Parallax deletes what you have not saved.',
-  'You can play back and delete everything kept here. Time that was not captured is shown as a gap.'
+  'You can play back and delete everything kept here, cut time out of it and cover parts of the picture. Time that was not captured is shown as a gap.'
 ];
 
 export const NEVER: string[] = [

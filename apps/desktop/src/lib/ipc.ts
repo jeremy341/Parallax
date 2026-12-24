@@ -12,7 +12,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { mockRecorder } from './recording/mock';
-import type { Playback, RecorderSettings, Recording, RecordingSource, RecordingStatus } from './recording/types';
+import type { Change, Edited, Playback, RecorderSettings, Recording, RecordingSource, RecordingStatus } from './recording/types';
 
 export type DaemonStatus = {
   reachable: boolean;
@@ -397,6 +397,26 @@ export async function recordingSetForever(id: string, on: boolean): Promise<Reco
 
 export async function recordingDelete(id: string): Promise<RecordingStatus> {
   return isMock ? mockRecorder.delete(id) : call('recording_delete', { id });
+}
+
+/** The cuts and covered areas of a recording, and what a reviewer would get of it. Sends nothing. */
+export async function recordingEdits(id: string): Promise<Edited> {
+  return isMock ? mockRecorder.edits(id) : call('recording_edits', { id });
+}
+
+export async function recordingEdit(id: string, change: Change): Promise<Edited> {
+  return isMock ? mockRecorder.edit(id, change) : call('recording_edit', { id, change });
+}
+
+/** Deletes the pictures inside the cuts for good. */
+export async function recordingEraseCut(id: string): Promise<Edited> {
+  return isMock ? mockRecorder.eraseCut(id) : call('recording_erase_cut', { id });
+}
+
+/** A picture as a reviewer would get it, by its time. One that was cut is refused. */
+export async function recordingReviewFrame(id: string, at_ms: number): Promise<Blob> {
+  if (isMock) return mockRecorder.reviewPicture(id, at_ms);
+  return new Blob([await call<ArrayBuffer>('recording_review_frame', { id, atMs: at_ms })], { type: 'image/jpeg' });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
