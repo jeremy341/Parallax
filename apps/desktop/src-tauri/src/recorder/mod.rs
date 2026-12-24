@@ -3,9 +3,13 @@
 //!
 //! It turns on only from `recording_start`, never by itself, and never talks to the network. It reads the tracker's
 //! log to see project work and writes nothing to it. While it is on, a small window that stays on top says so.
-//! `replay.rs` has the rules, `kept.rs` what stays, `footage.rs` the files, `old.rs` those of earlier versions, `seal.rs` their encryption, `signals.rs`
+//! `replay.rs` has the rules, `kept.rs` what stays, `edit.rs` cuts and covered areas, `footage.rs` the files, `old.rs` those of earlier versions, `seal.rs` their encryption, `signals.rs`
 //! the tracker's log and `windows.rs` the pictures.
 
+mod edit;
+mod edit_commands;
+mod edit_picture;
+mod edit_review;
 mod footage;
 mod kept;
 mod names;
@@ -33,6 +37,7 @@ use tauri::{
 use tauri_plugin_global_shortcut::{GlobalShortcutExt as _, ShortcutState};
 
 use crate::bridge;
+pub use edit_commands::*;
 use footage::{End, Miss, Surface, SurfaceKind, FRAME_INTERVAL_MS};
 use kept::{Playback, Recording};
 use platform::Target;

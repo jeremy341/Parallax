@@ -247,7 +247,11 @@ pub fn run() {
             recorder::recording_open,
             recorder::recording_frame,
             recorder::recording_set_forever,
-            recorder::recording_delete
+            recorder::recording_delete,
+            recorder::recording_edits,
+            recorder::recording_edit,
+            recorder::recording_erase_cut,
+            recorder::recording_review_frame
         ])
         .on_window_event(|window, event| match event {
             // Neither window is ever destroyed by closing it: the app stays in the tray.

@@ -1,5 +1,5 @@
 /** The words and small sums of the Recording page. Pure functions, no state. */
-import type { Cover, Gap, Recording, RecordingEnd, RecordingStatus, Stretch, Surface } from './types';
+import type { Area, Cover, Edited, Gap, LeftOut, Recording, RecordingEnd, RecordingStatus, Stretch, Surface, TimeRange } from './types';
 
 /** What the settings offer (settings.rs). */
 export const LENGTHS = [5, 15, 30];
@@ -98,6 +98,77 @@ export function bufferedNow(status: RecordingStatus, since: number): number {
 /** Stretches the recording has no picture for, other than the few seconds around a pause or stop. */
 export const gaps = (stretches: Stretch[]): Stretch[] => stretches.filter((s) => s.cover !== 'captured' && s.cover !== 'edge');
 
-/** The gaps a viewer skips over between two frames. */
-export const gapsBetween = (stretches: Stretch[], from: number, to: number): Stretch[] =>
-  gaps(stretches).filter((s) => s.from_ms >= from && s.to_ms <= to);
+
+export const LEFT_OUT_WORDS: Record<LeftOut, string> = {
+  cut: 'This picture is cut. A reviewer does not get it',
+  covered: 'A reviewer does not get this picture: the covered areas leave nothing to see, or were drawn on a picture of another size. Its time is cut',
+  alone: 'A reviewer does not get this picture: no picture next to it stays, so it shows no captured time'
+};
+
+export const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+/** "10:01:10" */
+export const timeOfDay = (ms: number): string => new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+export const rangeWords = (r: TimeRange): string => {
+  const [from, to] = [timeOfDay(r.start_ms), timeOfDay(r.end_ms)];
+  return from === to ? from : `${from} to ${to}`;
+};
+
+/** The time of the pictures from one to another, whichever is first. The last one is in it. */
+export function pictureRange(times: number[], a: number, b: number): TimeRange {
+  return { start_ms: times[Math.min(a, b)], end_ms: times[Math.max(a, b)] + 1 };
+}
+
+/** Which picture is closest to a moment. */
+export function nearest(times: number[], at: number): number {
+  return times.reduce((best, t, i) => (Math.abs(t - at) < Math.abs(times[best] - at) ? i : best), 0);
+}
+
+/** A part of the timeline. `skip`: too short to tell about, the seconds around a pause or stop. */
+export type Block = { range: TimeRange; kind: 'yes' | 'no' | 'cut'; words: string; skip?: boolean };
+
+const block = (range: TimeRange, cover: Cover): Block => ({ range, kind: cover === 'captured' ? 'yes' : 'no', words: coverWords(cover), skip: cover === 'edge' });
+
+/** The user's own recording. What their cuts take is on top of it. Deleted pictures of a cut are not a gap of their own. */
+export function ownBlocks(stretches: Stretch[], base: number, cuts: TimeRange[]): Block[] {
+  const isDeleted = (s: Stretch) => s.cover === 'lost' && cuts.some((c) => c.start_ms <= base + s.from_ms && base + s.to_ms <= c.end_ms);
+  const own = stretches.filter((s) => !isDeleted(s)).map((s) => block({ start_ms: base + s.from_ms, end_ms: base + s.to_ms }, s.cover));
+  return [...own, ...cuts.map((range): Block => ({ range, kind: 'cut', words: 'Cut' }))];
+}
+
+/** What a reviewer gets, from the review alone. */
+export function reviewBlocks(review: Edited['review']): Block[] {
+  const blocks = [
+    ...review.covered.map((range) => block(range, 'captured')),
+    ...review.gaps.map((g) => block(g.range, g.reason)),
+    ...review.cuts.map((range): Block => ({ range, kind: 'cut', words: 'Cut' }))
+  ];
+  return blocks.sort((a, b) => a.range.start_ms - b.range.start_ms);
+}
+
+/** What a viewer skips over between two pictures. */
+export const skippedBlocks = (blocks: Block[], from: number, to: number): Block[] =>
+  blocks.filter((b) => b.kind !== 'yes' && !b.skip && b.range.start_ms >= from && b.range.end_ms <= to);
+
+/** The rectangle between two corners, in whole pixels inside the picture. */
+export function areaBetween(a: { x: number; y: number }, b: { x: number; y: number }, size: { width: number; height: number }): Area {
+  const side = (p: number, q: number, whole: number) => {
+    const [from, to] = [Math.min(p, q), Math.max(p, q)].map((v) => Math.round(Math.min(whole, Math.max(0, v))));
+    return [from, to - from];
+  };
+  const [x, width] = side(a.x, b.x, size.width);
+  const [y, height] = side(a.y, b.y, size.height);
+  return { x, y, width, height };
+}
+
+/** Arrow keys move an area, with Shift they change its size. It never leaves the picture. */
+export function nudge(area: Area, key: string, resize: boolean, size: { width: number; height: number }, step = 16): Area {
+  const across = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0;
+  const down = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0;
+  const clamp = (v: number, low: number, high: number) => Math.min(Math.max(v, low), Math.max(low, high));
+  if (resize) {
+    return { ...area, width: clamp(area.width + across, step, size.width - area.x), height: clamp(area.height + down, step, size.height - area.y) };
+  }
+  return { ...area, x: clamp(area.x + across, 0, size.width - area.width), y: clamp(area.y + down, 0, size.height - area.height) };
+}

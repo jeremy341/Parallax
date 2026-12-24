@@ -92,7 +92,7 @@
   {:else if !list}
     <div aria-busy="true"><Skeleton lines={3} height="20px" /></div>
   {:else if !list.length}
-    <EmptyState title="Nothing kept yet" description="Clips you save and project sessions show up here. You can play them back and delete them." />
+    <EmptyState title="Nothing kept yet" description="Clips you save and project sessions show up here. You can play them back, make parts private and delete them." />
   {:else}
     <ul>
       {#each list as r (r.id)}
@@ -111,7 +111,7 @@
               </p>
             {/if}
           </div>
-          <Button size="sm" icon="play" disabled={!r.frames} onclick={() => (playing = r.id)}>Play<span class="sr-only"> the recording from {when(r)}</span></Button>
+          <Button size="sm" icon="play" disabled={!r.frames} onclick={() => (playing = r.id)}>Open<span class="sr-only"> the recording from {when(r)}</span></Button>
           <IconButton
             icon="trash"
             size="sm"

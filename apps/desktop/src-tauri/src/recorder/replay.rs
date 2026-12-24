@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use super::edit::{forget_edits, sweep_edits};
 use super::footage::{
     captured_ms, coverage, Clock, End, Entry, Miss, Run, Segment, Surface, FRAME_INTERVAL_MS,
     LATE_MS, SEGMENT_MS,
@@ -174,6 +175,7 @@ impl Recorder {
         self.take_over_old(now, wall_ms);
         self.count_bytes();
         self.expire(now, wall_ms);
+        sweep_edits(&self.root, &self.runs);
     }
 
     pub(super) fn count_bytes(&mut self) {
@@ -594,6 +596,7 @@ impl Recorder {
             let stays = !run.segments.is_empty() || live.as_ref() == Some(&run.id);
             if !stays {
                 let _ = fs::remove_dir_all(&run.dir);
+                forget_edits(&self.root, &run.id);
             }
             stays
         });

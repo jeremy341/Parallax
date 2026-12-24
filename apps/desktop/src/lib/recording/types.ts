@@ -91,3 +91,45 @@ export type Playback = {
   frames: { n: number; t_ms: number }[];
   stretches: Stretch[];
 };
+
+/** Unix milliseconds of the moment on the screen, never of the playback. `end_ms` is the first moment after it. */
+export type TimeRange = { start_ms: number; end_ms: number };
+
+/** Time the user made private. `deleted`: its pictures no longer exist, so it cannot be undone. */
+export type Cut = { range: TimeRange; deleted: boolean };
+
+/** An area that is painted over, in pixels of a picture that is `of_width` × `of_height`. */
+export type Mask = { range: TimeRange; x: number; y: number; width: number; height: number; of_width: number; of_height: number };
+
+/** Everything a reviewer would get. Pictures are known by their time only. */
+export type Review = {
+  span: TimeRange;
+  pictures: { at_ms: number; width: number; height: number }[];
+  /** Captured time that is left. Not counted time. */
+  covered: TimeRange[];
+  covered_ms: number;
+  cuts: TimeRange[];
+  masks: Mask[];
+  gaps: { range: TimeRange; reason: Cover }[];
+};
+
+/** `covered`: nothing is left to see, or an area was drawn on another size. `alone`: no picture beside it stays. */
+export type LeftOut = 'cut' | 'covered' | 'alone';
+
+/** The user's edits as they asked for them, and what they lead to. */
+export type Edited = {
+  cuts: Cut[];
+  masks: Mask[];
+  left_out: { n: number; why: LeftOut }[];
+  captured_ms: number;
+  /** Cut pictures that are still on this computer */
+  cut_pictures: number;
+  /** The largest part of one picture that is covered, in percent */
+  most_covered: number;
+  review: Review;
+};
+
+/** x, y, width and height in pixels of the picture */
+export type Area = { x: number; y: number; width: number; height: number };
+
+export type Change = { do: 'cut' | 'uncut'; range: TimeRange } | ({ do: 'cover'; range: TimeRange; at_ms: number } & Area) | { do: 'uncover'; mask: Mask };

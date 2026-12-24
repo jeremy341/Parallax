@@ -1,0 +1,39 @@
+//! What the page can ask for about edits. Nothing here sends anything anywhere, and nothing writes down what was cut.
+
+use tauri::ipc::Response;
+use tauri::{AppHandle, State};
+
+use super::edit::{Change, Edited};
+use super::{change, lock, Shared};
+
+/// The edits of a kept recording, and what a reviewer would get of it.
+#[tauri::command(async)]
+pub fn recording_edits(shared: State<'_, Shared>, id: String) -> Result<Edited, String> {
+    lock(&shared.inner).recorder.edited(&id)
+}
+
+#[tauri::command(async)]
+pub fn recording_edit(
+    shared: State<'_, Shared>,
+    id: String,
+    change: Change,
+) -> Result<Edited, String> {
+    lock(&shared.inner).recorder.edit(&id, change)
+}
+
+/// Deletes the pictures inside the cuts of a recording for good.
+#[tauri::command(async)]
+pub fn recording_erase_cut(app: AppHandle, id: String) -> Result<Edited, String> {
+    change(&app, |inner| inner.recorder.erase_cut(&id)).0
+}
+
+/// One picture as a reviewer would get it, found by its source time. The page keeps it in memory only.
+#[tauri::command(async)]
+pub fn recording_review_frame(
+    shared: State<'_, Shared>,
+    id: String,
+    at_ms: i64,
+) -> Result<Response, String> {
+    let picture = lock(&shared.inner).recorder.review_picture(&id, at_ms)?;
+    picture.open().map(Response::new)
+}
