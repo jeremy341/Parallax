@@ -33,9 +33,10 @@
         "width": 1280,
         "height": 820,
         "minWidth": 760,
-        "minHeight": 520,
+        "minHeight": 480,
         "decorations": false,
         "center": true,
+        "preventOverflow": true,
         "create": false
       },
       {

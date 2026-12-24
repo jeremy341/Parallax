@@ -21,7 +21,7 @@ Dev: `npm run dev` (Vite on fixed port 1420) or `npm run tauri dev`. Build: `npm
 | label | url | purpose | size |
 |---|---|---|---|
 | `tray` | `/tray` | small status window next to the tray icon, created at its first click (`create: false`), no decorations, always on top, hidden on blur | 360×460, fixed |
-| `main` | `/` | full window, created on demand (`create: false`), custom titlebar (no OS decorations), centered | 1280×820, min 760×520 |
+| `main` | `/` | full window, created on demand (`create: false`), custom titlebar (no OS decorations), centered | 1280×820, min 760×480, kept inside the screen |
 | `indicator` | `/indicator` | says that the replay buffer is on, with Pause and Off, and answers a save made with the shortcut. Always on top, on every virtual desktop, takes no focus, left out of captures (`contentProtected`), created when capture is turned on | 380×56, fixed |
 
 - Closing `main` (X) **hides to tray**; the app keeps running; the daemon keeps running on its own regardless.
