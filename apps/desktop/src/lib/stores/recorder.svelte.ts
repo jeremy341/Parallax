@@ -29,6 +29,7 @@ class RecorderStore {
   private received = 0;
   private now = $state(0);
   private savedAt = $state<number | null>(null);
+  private clock: ReturnType<typeof setInterval> | undefined;
 
   active = $derived(this.status?.active ?? null);
   ended = $derived(this.status?.ended ?? null);
@@ -48,15 +49,33 @@ class RecorderStore {
   });
 
   connect(): () => void {
-    const clock = setInterval(() => {
-      if (this.active || this.justSaved) this.now = performance.now();
-    }, 500);
     const listening = onRecordingStatus((s) => this.accept(s));
+    const shown = () => {
+      this.now = performance.now();
+      this.tick();
+    };
+    document.addEventListener('visibilitychange', shown);
     void this.refresh();
     return () => {
-      clearInterval(clock);
+      document.removeEventListener('visibilitychange', shown);
+      clearInterval(this.clock);
+      this.clock = undefined;
       void listening.then((stop) => stop());
     };
+  }
+
+  /** The clock runs only while something on a visible page counts: the buffer, or the answer to a save. */
+  private tick() {
+    const counting = !document.hidden && (this.active !== null || this.justSaved !== null);
+    if (counting && this.clock === undefined) {
+      this.clock = setInterval(() => {
+        this.now = performance.now();
+        this.tick();
+      }, 500);
+    } else if (!counting && this.clock !== undefined) {
+      clearInterval(this.clock);
+      this.clock = undefined;
+    }
   }
 
   async refresh() {
@@ -83,6 +102,7 @@ class RecorderStore {
     if (this.status && (status.saved?.count ?? 0) > (this.status.saved?.count ?? 0)) this.savedAt = this.now;
     this.status = status;
     this.error = null;
+    this.tick();
   }
 
   private async run(failed: string, action: () => Promise<RecordingStatus>): Promise<boolean> {
