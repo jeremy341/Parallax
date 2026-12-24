@@ -1,5 +1,6 @@
 pub mod account;
 pub mod brand;
+pub mod capture;
 pub mod credit;
 pub mod day;
 pub mod evidence;
