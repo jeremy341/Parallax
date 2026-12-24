@@ -6,6 +6,7 @@ use serde_json::{json, Map, Value};
 use super::claude_history::History;
 use super::t3code::T3Code;
 use super::{string_words, work, words, Found, Source, Tail};
+use crate::stat;
 use crate::event::{App, Ask, Kind};
 use crate::parse::{timestamp, unwrap_pastes, user_line, UserLine};
 use crate::{prompt_shape, prompt_stats};
@@ -598,7 +599,8 @@ impl Source for Claude {
                 _ => {}
             }
         });
-        self.turns.retain(|p, _| p.exists());
+        let tail = &self.tail;
+        self.turns.retain(|p, _| tail.lists(p) || stat::exists(p));
         // After the transcripts, so a prompt just read finds its history line.
         self.history.refresh();
         self.history.attach(&mut out);

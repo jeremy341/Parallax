@@ -4,6 +4,7 @@ mod api;
 mod browser;
 mod classify;
 mod diag;
+mod dirwatch;
 mod exclusions;
 mod focus;
 mod git;

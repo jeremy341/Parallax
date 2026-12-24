@@ -23,6 +23,7 @@ pub mod shape;
 pub mod struggle;
 pub mod submission;
 pub mod sources;
+mod stat;
 pub mod tracking;
 pub mod tokens;
 pub mod update;

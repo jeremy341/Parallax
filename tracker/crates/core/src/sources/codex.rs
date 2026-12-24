@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use walkdir::WalkDir;
 
 use super::{string_words, uri_path, work, words, Found, Source, Tail};
+use crate::stat;
 use crate::event::{App, Ask, Kind};
 use crate::parse::timestamp;
 use crate::{prompt_shape, prompt_stats};
@@ -404,7 +405,7 @@ impl Source for Codex {
         });
         let newest = self.read.values().copied().fold(f64::MIN, f64::max);
         self.read.retain(|_, ts| *ts > newest - READ_KEPT);
-        self.turns.retain(|p, _| p.exists());
+        self.turns.retain(|p, _| self.tail.lists(p) || stat::exists(p));
         out.sort_by(|a, b| a.ts.total_cmp(&b.ts));
         out
     }

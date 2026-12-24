@@ -10,7 +10,7 @@ use parallax_core::event::{Event, Kind, MAX_PATH_LEN};
 use parallax_core::exclude::Exclusions;
 use parallax_core::project::{project_of, Project};
 use parallax_core::sources::{self, Found};
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::exclusions::Excluded;
 use crate::sessions::Sessions;
@@ -246,21 +246,19 @@ pub fn spawn(
         }
         let mut projects = Lookups::new();
         let mut saved_text = String::new();
-        let mut saved_at = Instant::now() - SAVE_EVERY;
+        let mut checked_at = Instant::now() - SAVE_EVERY;
         let mut warned_save = false;
         let mut sessions_saved = Instant::now();
         // Read but not yet written: until it is, nothing more is read and the cursors stay where they were saved.
         let mut pending = Vec::new();
         let mut handed_over = true;
         let mut reported = false;
-        let mut text = String::new();
         loop {
             if !tracking.active() {
                 thread::sleep(EVERY);
                 continue;
             }
             if pending.is_empty() {
-                let mut state = Map::new();
                 for s in &mut srcs {
                     let found = s.poll();
                     if !found.is_empty() {
@@ -286,19 +284,21 @@ pub fn spawn(
                             shadow.nudge(claude);
                         }
                     }
-                    state.insert(s.name().to_string(), s.state());
                 }
-                text = Value::Object(state).to_string();
             }
             if !handed_over {
                 handed_over = hand_over(&mut pending, &tx);
             }
             // What was just reported is saved as read right away, or a restart within the minute would report it again.
-            if handed_over && text != saved_text && (reported || saved_at.elapsed() >= SAVE_EVERY) {
-                match save(&state_path, &text) {
+            // The cursors are written out only when they may be saved: with thousands of logs they are hundreds of KB.
+            // Nothing is polled while events wait, so they are the ones behind what was handed over.
+            if handed_over && (reported || checked_at.elapsed() >= SAVE_EVERY) {
+                let text = Value::Object(srcs.iter().map(|s| (s.name().to_string(), s.state())).collect()).to_string();
+                let saved = if text == saved_text { Ok(()) } else { save(&state_path, &text) };
+                match saved {
                     Ok(()) => {
-                        saved_text = text.clone();
-                        saved_at = Instant::now();
+                        saved_text = text;
+                        checked_at = Instant::now();
                         warned_save = false;
                         reported = false;
                     }

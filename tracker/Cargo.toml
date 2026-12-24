@@ -9,5 +9,10 @@ version = "0.1.21"
 debug = 0
 incremental = false
 
+# One codegen unit and link-time optimisation make the programs smaller and a little faster, at the cost of a slower
+# release build. Symbols are stripped; nothing here reads them.
 [profile.release]
 opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

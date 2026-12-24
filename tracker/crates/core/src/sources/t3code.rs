@@ -5,6 +5,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OpenFlags};
 
+use super::quiet::Quiet;
+
 // T3 Code runs Claude Code through the SDK, so the transcript shows one kind of prompt whether a person typed it in the
 // app or an agent, the `t3 thread` command, a scheduled task or T3 Code itself sent it. T3 Code's own store says which:
 // each message has `createdBy` (user, agent, system) and `creationSource` (web, mobile, mcp, provider, server), and each
@@ -73,6 +75,7 @@ pub struct ReadingOffers {
     dbs: Vec<PathBuf>,
     since: f64,
     seen: std::collections::HashMap<String, f64>,
+    quiet: Vec<Quiet>,
 }
 
 fn unix_now() -> f64 {
@@ -81,23 +84,35 @@ fn unix_now() -> f64 {
 
 impl ReadingOffers {
     pub fn new(dbs: Vec<PathBuf>) -> Self {
-        Self { dbs, since: unix_now(), seen: Default::default() }
+        let quiet = dbs.iter().map(|_| Quiet::default()).collect();
+        Self { dbs, since: unix_now(), seen: Default::default(), quiet }
     }
 
     fn recent(&mut self, now: f64) -> Vec<super::Found> {
         let since = self.since.max(now - READING_OFFER_WINDOW);
         self.seen.retain(|_, at| *at >= since);
         let mut out = Vec::new();
-        for db in &self.dbs {
+        for (db, quiet) in self.dbs.iter().zip(&mut self.quiet) {
+            let Some(pending) = quiet.check(db) else { continue };
             let Ok(conn) = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX) else { continue };
             if conn.busy_timeout(Duration::from_millis(250)).is_err() { continue; }
             let Ok(mut query) = conn.prepare(READING_OFFERS) else { continue };
             let Ok(rows) = query.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?, r.get::<_, String>(2)?))) else { continue };
-            for (id, at, folder) in rows.flatten() {
+            let mut all = true;
+            for row in rows {
+                let Ok((id, at, folder)) = row else {
+                    all = false;
+                    continue;
+                };
                 let id = blake3::hash(id.as_bytes()).to_hex().to_string();
+                // A reply finished after `now` was taken is offered by the next poll.
+                all &= at <= now;
                 if at < since || at > now || folder.is_empty() || self.seen.contains_key(&id) { continue; }
                 self.seen.insert(id, at);
                 out.push(super::Found { ts: at, cwd: Some(PathBuf::from(folder)), kind: crate::event::Kind::ReadingOffer {} });
+            }
+            if all {
+                quiet.done(pending);
             }
         }
         out.sort_by(|a, b| a.ts.total_cmp(&b.ts));
