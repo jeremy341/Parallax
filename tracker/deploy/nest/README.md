@@ -86,6 +86,7 @@ published downloads, manual fallback files, mounted or running releases, and
 failed-artifact markers alone. Use the systemd unit to run deployments so the
 host lock also covers retention. Binary rollback does not reverse database schema
 migrations: maintain a backup and verify migration compatibility before rollout.
+For migrations 0021 and 0022 follow [the V11 deploy and rollback note](../../docs/deploy-v11.md).
 Disable future deploys with `systemctl disable --now parallax-deploy.timer`.
 
 ## Automatic delivery of signed desktop releases
