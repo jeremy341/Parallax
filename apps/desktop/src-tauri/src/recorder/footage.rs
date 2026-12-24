@@ -2,7 +2,7 @@
 //!
 //! A run is one folder. Each segment has a log of what happened in it, and each picture is a file of its own. All of
 //! it is sealed. The logs are the only source for what was captured and what was not. Times are milliseconds since the
-//! run began, on a clock that keeps counting while the computer sleeps.
+//! run began, on a clock that keeps counting while the computer sleeps. Each log says how they map to the time of day.
 //! Nothing here reads the screen or knows about Tauri.
 
 use std::fs::{self, File, OpenOptions};
@@ -64,6 +64,8 @@ pub enum Miss {
     /// Every pixel had the same colour.
     Blank,
     Failed,
+    /// An app the user excluded, or a private browser window, was open there.
+    Private,
     /// The picture was taken, but its file is gone or cut short.
     Lost,
 }
@@ -82,6 +84,62 @@ pub enum End {
     Damaged,
 }
 
+/// Which computer, start of the app and surface the footage is from. All of them are random or salted with something
+/// random that never leaves this computer (`identity.rs`), so they name nobody and nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Origin {
+    pub device_id: String,
+    /// New at every start of the app, and so at every start of the computer. `mono_ms` values only compare under the
+    /// same one.
+    pub boot_id: String,
+    pub surface_id: String,
+    /// What the running clock read when the run began: milliseconds since the computer started, sleep included.
+    pub mono_ms: u64,
+    /// The time between two pictures that was asked for
+    pub interval_ms: u64,
+}
+
+/// How the running clock maps to the time of day. It gets the next number when someone or something sets the clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClockMap {
+    pub revision: u32,
+    /// Unix milliseconds at the time of the entry that holds this
+    pub wall_ms: i64,
+}
+
+/// Why a picture was taken at that moment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Why {
+    Interval,
+    Start,
+    Resume,
+    /// The first of a session of project work
+    Session,
+    /// Another window came to the front, or what was captured became visible again.
+    Context,
+    /// The user saved the last minutes.
+    Save,
+    /// The last one before the user turned capture off, or stopped keeping everything
+    End,
+}
+
+/// What is known about one picture besides its size. Footage from before version 2 has none of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shot {
+    /// What the clock of the computer said, in Unix milliseconds. The time of the entry is the one to count with.
+    pub wall_ms: i64,
+    /// The pixels were read between the time of the entry and this long after it.
+    pub took_ms: u32,
+    pub why: Why,
+    /// `sha256:` and the hash of the JPEG file before it was sealed
+    pub digest: String,
+    /// How much of a captured window was visible on the screen, in percent. Nothing for a whole screen.
+    pub visible: Option<u8>,
+    /// Some window on the screen refuses to be captured, so its place is black or shows what is behind it.
+    pub withheld: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum Entry {
@@ -92,6 +150,10 @@ pub enum Entry {
         /// When the run began, in Unix milliseconds
         started_at: i64,
         surface: Surface,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        origin: Option<Origin>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        clock: Option<ClockMap>,
     },
     Frame {
         t: u64,
@@ -100,6 +162,8 @@ pub enum Entry {
         height: u32,
         /// Size of the sealed file
         bytes: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shot: Option<Shot>,
     },
     /// Holds until the next entry.
     Miss {
@@ -174,6 +238,26 @@ impl Segment {
         !self.entries.is_empty()
     }
 
+    /// The time of day at `t`, in Unix milliseconds, by the clock this segment was written under.
+    pub fn wall(&self, t: u64) -> Option<i64> {
+        match self.entries.first()? {
+            Entry::Open {
+                t: open,
+                clock: Some(clock),
+                ..
+            } => Some(clock.wall_ms + t as i64 - *open as i64),
+            Entry::Open { started_at, .. } => Some(started_at + t as i64),
+            _ => None,
+        }
+    }
+
+    pub fn clock(&self) -> Option<ClockMap> {
+        match self.entries.first()? {
+            Entry::Open { clock, .. } => *clock,
+            _ => None,
+        }
+    }
+
     /// (number, time) of each picture
     pub fn frames(&self) -> impl Iterator<Item = (u32, u64)> + '_ {
         self.entries.iter().filter_map(|entry| match entry {
@@ -242,6 +326,10 @@ pub struct Run {
     pub surface: Surface,
     /// When the run began on this computer's running clock. Before zero if that was before the computer started.
     pub origin_ms: i64,
+    /// Nothing for footage from before version 2
+    pub origin: Option<Origin>,
+    /// The mapping new segments are written under, as its number and the time of day at the start of the run
+    pub clock: Option<(u32, i64)>,
     pub next_seq: u32,
     pub segments: Vec<Segment>,
 }
@@ -272,9 +360,14 @@ impl Run {
         self.next_seq += 1;
         let entry = Entry::Open {
             t,
-            version: 1,
+            version: 2,
             started_at: self.started_at,
             surface: self.surface.clone(),
+            origin: self.origin.clone(),
+            clock: self.clock.map(|(revision, zero)| ClockMap {
+                revision,
+                wall_ms: zero + t as i64,
+            }),
         };
         self.segments.push(Segment {
             seq,
@@ -377,6 +470,8 @@ impl Run {
             started_at: wall_ms,
             surface: Surface::unknown(),
             origin_ms: now.total_ms as i64,
+            origin: None,
+            clock: None,
             next_seq: seqs.last().map_or(1, |last| last + 1),
             segments: Vec::new(),
         };
@@ -385,12 +480,17 @@ impl Run {
             if let Some(Entry::Open {
                 started_at,
                 surface,
+                origin,
                 ..
             }) = segment.entries.first()
             {
                 run.started_at = *started_at;
                 run.surface = surface.clone();
-                run.origin_ms = now.total_ms as i64 - (wall_ms - started_at);
+                run.origin.clone_from(origin);
+                // By the last mapping, because the clock may have been set while the run went on.
+                let began = segment.wall(0).unwrap_or(*started_at);
+                run.clock = segment.clock().map(|clock| (clock.revision, began));
+                run.origin_ms = now.total_ms as i64 - (wall_ms - began);
             }
             run.segments.push(segment);
         }

@@ -75,6 +75,8 @@ impl Recorder {
             started_at,
             surface,
             origin_ms: now.total_ms as i64 - (wall_ms - started_at),
+            origin: None,
+            clock: None,
             next_seq: 1,
             segments: Vec::new(),
         };
@@ -125,6 +127,7 @@ impl Recorder {
                         width,
                         height,
                         bytes,
+                        shot: None,
                     },
                     None => Entry::Miss {
                         t,

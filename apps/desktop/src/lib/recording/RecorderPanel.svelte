@@ -3,7 +3,7 @@
   import { recorder } from '$lib/stores/recorder.svelte';
   import RecordingDot from './RecordingDot.svelte';
   import SourcePicker from './SourcePicker.svelte';
-  import { END_WORDS, GAP_WORDS, minutes, pictureEvery, stopwatch } from './words';
+  import { END_WORDS, expiringWords, minutes, pictureEvery, stopwatch } from './words';
 
   /** The dark panel of the Recording page: whether the replay buffer is on, what it holds, and the switches for it. */
   let picking = $state(false);
@@ -15,6 +15,9 @@
   const settings = $derived(status?.settings);
   const waiting = $derived(!active && recorder.buffered > 0);
   const shortcut = $derived(status?.shortcut_problem ? null : settings?.shortcut);
+
+  const date = (ms: number) => new Date(ms).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const expiring = $derived(status ? expiringWords(status, date) : null);
 
   async function discard() {
     if (await recorder.discard()) discarding = false;
@@ -44,7 +47,7 @@
     {#if active && settings}
       <p class="line" title={active.surface.name}>ready to save, from {active.surface.name}</p>
       {#if recorder.gap}
-        <p class="line strong">{GAP_WORDS[recorder.gap]}. It goes on as soon as there is something to capture.</p>
+        <p class="line strong">{recorder.gapWords}. It goes on as soon as {recorder.gap === 'private' ? 'it is minimized or closed' : 'there is something to capture'}.</p>
       {/if}
       {#if recorder.keeping}
         <p class="line strong">{recorder.keeping}.</p>
@@ -65,6 +68,9 @@
     {/if}
     {#if recorder.ended}
       <p class="line strong">Capture is over. {END_WORDS[recorder.ended]}.</p>
+    {/if}
+    {#if expiring}
+      <p class="line strong">{expiring}</p>
     {/if}
     {#if recorder.justSaved}
       <p class="line strong" role="status">

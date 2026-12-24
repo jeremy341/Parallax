@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import './resolve-ts.mjs';
 
-const { bufferedNow, fileSize, gapNow, gaps, keepingWords, kindWords, pictureEvery, stopwatch } = await import('../src/lib/recording/words.ts');
+const { bufferedNow, expiringWords, fileSize, gapNow, gapWords, gaps, gapsBetween, keepingWords, kindWords, pictureEvery, stopwatch } = await import('../src/lib/recording/words.ts');
 
 const status = (active, buffered_ms = 60_000) => ({
 	interval_ms: 10_000,
@@ -24,6 +24,20 @@ test('an overdue picture is a gap before the recorder says so', () => {
 	assert.equal(gapNow(status({}), 14_000), 'stalled');
 	assert.equal(gapNow(status({ missing: 'locked' }), 0), 'locked');
 	assert.equal(gapNow(status({ paused: true, since_frame_ms: null }), 60_000), null);
+});
+
+test('an app in the way is named, so that it can be closed', () => {
+	const vault = status({ missing: 'private', private_app: 'KeePassXC' });
+	assert.equal(gapWords(vault, gapNow(vault, 0)), 'KeePassXC is open there and is never captured');
+	assert.equal(gapWords(status({ private_app: null }), 'private'), 'An app that is never captured was open there');
+	assert.equal(gapWords(vault, 'locked'), 'The computer was locked or showed a Windows security prompt');
+});
+
+test('sessions about to be deleted are announced', () => {
+	const date = (ms) => `day ${ms}`;
+	assert.equal(expiringWords({ expiring: null }, date), null);
+	assert.match(expiringWords({ expiring: { count: 1, next_at: 7 } }, date), /^A kept session is deleted on day 7\./);
+	assert.match(expiringWords({ expiring: { count: 3, next_at: 7 } }, date), /^3 kept sessions .* the first on day 7\./);
 });
 
 test('what is kept says why', () => {

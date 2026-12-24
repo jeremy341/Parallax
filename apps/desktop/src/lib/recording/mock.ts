@@ -6,10 +6,11 @@ const LIMIT = 4_000_000_000;
 const WEEK = 7 * 24 * 3600_000;
 
 const SOURCES: RecordingSource[] = [
-  { id: 'screen:1', kind: 'screen', name: 'Screen 1', app: null, width: 2560, height: 1440, primary: true, minimized: false },
-  { id: 'screen:2', kind: 'screen', name: 'Screen 2 (right of the main screen)', app: null, width: 1920, height: 1080, primary: false, minimized: false },
-  { id: 'window:1', kind: 'window', name: 'sample-project - Editor', app: 'Editor', width: 1600, height: 900, primary: false, minimized: false },
-  { id: 'window:2', kind: 'window', name: 'Sample notes', app: 'Notes', width: 900, height: 700, primary: false, minimized: true }
+  { id: 'screen:1', kind: 'screen', name: 'Screen 1', app: null, width: 2560, height: 1440, primary: true, minimized: false, excluded: false },
+  { id: 'screen:2', kind: 'screen', name: 'Screen 2 (right of the main screen)', app: null, width: 1920, height: 1080, primary: false, minimized: false, excluded: false },
+  { id: 'window:1', kind: 'window', name: 'sample-project - Editor', app: 'Editor', width: 1600, height: 900, primary: false, minimized: false, excluded: false },
+  { id: 'window:2', kind: 'window', name: 'Sample notes', app: 'Notes', width: 900, height: 700, primary: false, minimized: true, excluded: false },
+  { id: 'window:3', kind: 'window', name: 'Sample vault', app: 'KeePassXC', width: 900, height: 700, primary: false, minimized: false, excluded: true }
 ];
 
 const run = (from: number, to: number) => {
@@ -65,7 +66,8 @@ let status: RecordingStatus = {
   limit_bytes: LIMIT,
   interval_ms: INTERVAL,
   folder: 'Sample folder. Nothing is stored in the browser.',
-  settings: { buffer_min: 15, save_min: 15, shortcut: 'Ctrl+Alt+F10', keep_sessions: true },
+  settings: { buffer_min: 15, save_min: 15, shortcut: 'Ctrl+Alt+F10', keep_sessions: true, exclude_apps: ['1Password', 'Bitwarden', 'KeePassXC'] },
+  expiring: null,
   shortcut_problem: null
 };
 
@@ -209,7 +211,7 @@ export const mockRecorder = {
     const { kind, name, app } = picked;
     clearInterval(timer);
     timer = setInterval(tick, INTERVAL);
-    const active = { id: 'sample', surface: { kind, name, app }, started_at: Date.now(), paused: false, missing: null, frames: 1, since_frame_ms: 0, keeping: [] };
+    const active = { id: 'sample', surface: { kind, name, app }, started_at: Date.now(), paused: false, missing: null, private_app: null, frames: 1, since_frame_ms: 0, keeping: [] };
     return set({ active, ended: null });
   },
   pause: () => setActive({ paused: true, since_frame_ms: null }),

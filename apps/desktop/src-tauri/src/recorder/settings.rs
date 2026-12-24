@@ -1,10 +1,12 @@
 //! What the user can choose about the replay buffer. Kept in one small file beside the footage.
 
-use std::fs;
-use std::io;
+use std::fs::{self, File};
+use std::io::{self, Write};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+
+use super::private::{self, usual_apps};
 
 const FILE: &str = "settings.json";
 pub const LENGTHS: [u32; 3] = [5, 15, 30];
@@ -21,6 +23,8 @@ pub struct Settings {
     pub shortcut: Option<String>,
     /// Keep sessions of project work without being asked.
     pub keep_sessions: bool,
+    /// Names of programs that are never captured. A picture they have a window in is not taken.
+    pub exclude_apps: Vec<String>,
 }
 
 impl Default for Settings {
@@ -30,6 +34,7 @@ impl Default for Settings {
             save_min: 15,
             shortcut: Some(SHORTCUTS[0].to_string()),
             keep_sessions: true,
+            exclude_apps: usual_apps(),
         }
     }
 }
@@ -46,6 +51,7 @@ impl Settings {
         if self.shortcut.as_ref().is_some_and(|keys| !offered(keys)) {
             self.shortcut = standard.shortcut;
         }
+        self.exclude_apps = private::checked(self.exclude_apps);
         self
     }
 
@@ -59,7 +65,11 @@ impl Settings {
         let checked = self.checked();
         fs::create_dir_all(folder)?;
         let new = folder.join("settings.tmp");
-        fs::write(&new, serde_json::to_vec_pretty(&checked)?)?;
+        let mut file = File::create(&new)?;
+        file.write_all(&serde_json::to_vec_pretty(&checked)?)?;
+        // Losing this file to a power cut would capture apps the user excluded.
+        file.sync_data()?;
+        drop(file);
         fs::rename(new, folder.join(FILE))?;
         Ok(checked)
     }
@@ -84,11 +94,13 @@ mod tests {
             save_min: 60,
             shortcut: Some("A".to_string()),
             keep_sessions: false,
+            exclude_apps: vec!["Signal.exe".to_string(), "signal".to_string()],
         };
         let saved = odd.save(&folder).unwrap();
         assert_eq!((saved.buffer_min, saved.save_min), (5, 5));
         assert_eq!(saved.shortcut.as_deref(), Some(SHORTCUTS[0]));
         assert!(!saved.keep_sessions);
+        assert_eq!(saved.exclude_apps, ["Signal"]);
         assert_eq!(Settings::load(&folder), saved);
 
         let endless = Settings {
@@ -98,6 +110,11 @@ mod tests {
         };
         let saved = endless.save(&folder).unwrap();
         assert_eq!((saved.buffer_min, saved.shortcut), (15, None));
+        // From before apps could be excluded, and with the user's own empty list.
+        fs::write(folder.join(FILE), "{\"buffer_min\":5}").unwrap();
+        assert_eq!(Settings::load(&folder).exclude_apps, usual_apps());
+        fs::write(folder.join(FILE), "{\"exclude_apps\":[]}").unwrap();
+        assert!(Settings::load(&folder).exclude_apps.is_empty());
         fs::write(folder.join(FILE), "{\"buffer_min\":").unwrap();
         assert_eq!(Settings::load(&folder), Settings::default());
         let _ = fs::remove_dir_all(&folder);

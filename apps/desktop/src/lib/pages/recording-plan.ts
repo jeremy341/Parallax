@@ -70,7 +70,8 @@ export const PLAN_STEPS: PlanStep[] = [
 /** How the recorder behaves. Every line is true of the code in src-tauri/src/recorder. */
 export const CONTROLS: string[] = [
   'Nothing is captured until you pick a screen or a window and press Start. The choice is not remembered.',
-  'Pause and Turn off take effect at once: here, in the small window that stays on top, and in the tray menu.',
+  'Pause takes effect at once: here, in the small window that stays on top, and in the tray menu. Turn off takes one last picture first, so the end is on the footage too. Pause first if you want none.',
+  'Apps you exclude are never captured. While one is open on the captured screen, no picture is taken.',
   'After a restart or a crash capture stays off until you turn it on. Closing Parallax deletes what you have not saved.',
   'You can play back and delete everything kept here, cut time out of it and cover parts of the picture. Time that was not captured is shown as a gap.'
 ];

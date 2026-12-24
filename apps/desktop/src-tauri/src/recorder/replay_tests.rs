@@ -45,6 +45,7 @@ fn frame() -> Grab {
         jpeg: vec![7; PICTURE],
         width: 4,
         height: 3,
+        seen: Seen::default(),
     }
 }
 
@@ -74,7 +75,9 @@ impl Bench {
     }
 
     fn start(&mut self) {
-        self.rec.start(surface(), self.now, self.wall).unwrap();
+        self.rec
+            .start(surface(), "window:1:2", self.now, self.wall)
+            .unwrap();
     }
 
     fn pass(&mut self, ms: u64) {
@@ -89,7 +92,7 @@ impl Bench {
     }
 
     fn tick(&mut self, grab: Grab) {
-        if let Some(tick) = self.rec.begin_tick(self.now) {
+        if let Some(tick) = self.rec.begin_tick(self.now, self.wall) {
             let saved = tick.save(&grab);
             self.rec.end_tick(tick, grab, saved);
         }
@@ -381,7 +384,7 @@ fn a_pause_is_a_gap_and_nothing_is_captured_in_it() {
     b.pass(4_000);
     b.rec.pause(b.now);
     let pictures = b.pictures();
-    assert!(!b.rec.hurry(b.now), "not even for saving");
+    assert!(!b.rec.hurry(b.now, Why::Save), "not even for saving");
     b.capture(MINUTE);
     assert_eq!(b.pictures(), pictures);
     b.rec.resume(b.now);
@@ -430,7 +433,7 @@ fn a_picture_taken_before_a_pause_or_stop_is_thrown_away() {
     };
     for change in [pause, pause_and_resume, Bench::stop] {
         let mut b = Bench::on();
-        let tick = b.rec.begin_tick(b.now).unwrap();
+        let tick = b.rec.begin_tick(b.now, b.wall).unwrap();
         let picture = frame();
         // Also when it is on the disk by then.
         let saved = tick.save(&picture);
@@ -447,7 +450,7 @@ fn a_picture_taken_before_a_pause_or_stop_is_thrown_away() {
 #[test]
 fn a_picture_that_took_too_long_is_not_kept() {
     let mut b = Bench::on();
-    let tick = b.rec.begin_tick(b.now).unwrap();
+    let tick = b.rec.begin_tick(b.now, b.wall).unwrap();
     b.pass(10_000);
     assert!(matches!(tick.in_time(frame(), b.now), Grab::Frame { .. }));
     b.pass(1_000);
@@ -462,7 +465,7 @@ fn a_picture_that_took_too_long_is_not_kept() {
 fn a_picture_that_cannot_be_saved_ends_capture_and_says_so() {
     let mut b = Bench::on();
     b.capture(20);
-    let tick = b.rec.begin_tick(b.now).unwrap();
+    let tick = b.rec.begin_tick(b.now, b.wall).unwrap();
     b.rec.end_tick(tick, frame(), Err(Unsaved::Failed));
     assert!(b.rec.active(b.now).is_none());
     assert_eq!(b.rec.ended(), Some(End::WriteFailed));
@@ -674,7 +677,7 @@ fn the_buffer_makes_way_at_the_limit_and_what_is_kept_does_not() {
     assert_eq!(kept[0].end, Some(End::StorageFull));
 
     b.rec.expire(b.now, b.wall);
-    assert!(b.rec.start(surface(), b.now, b.wall).is_err());
+    assert!(b.rec.start(surface(), "window:1:2", b.now, b.wall).is_err());
     b.rec.delete(&kept[0].id).unwrap();
     b.start();
 }
@@ -729,6 +732,20 @@ fn a_running_session_can_be_deleted_and_only_what_follows_is_kept() {
     b.work("a");
     let captured = b.only().captured_ms;
     assert!((50_000..=60_000).contains(&captured), "{captured}");
+}
+
+#[test]
+fn a_picture_asked_for_before_keeping_began_can_still_be_listed() {
+    let mut b = Bench::on();
+    b.capture(MINUTE);
+    b.pass(10_000);
+    let tick = b.rec.begin_tick(b.now, b.wall).unwrap();
+    b.pass(100);
+    b.rec.hold(true, b.now, b.wall).unwrap();
+    let grab = frame();
+    let saved = tick.save(&grab);
+    b.rec.end_tick(tick, grab, saved);
+    assert_eq!(b.rec.list(b.now).len(), 1);
 }
 
 #[test]
@@ -833,7 +850,7 @@ fn ids_cannot_reach_outside_and_pictures_only_come_from_their_recording() {
         b.rec.picture(&id, 1).is_err(),
         "that one is only in the buffer"
     );
-    assert!(b.rec.start(surface(), b.now, b.wall).is_err());
+    assert!(b.rec.start(surface(), "window:1:2", b.now, b.wall).is_err());
 }
 
 #[test]
@@ -856,7 +873,7 @@ fn saving_can_wait_for_a_picture_of_this_moment() {
     let mut b = Bench::on();
     b.capture(35);
     let asked = b.now;
-    assert!(b.rec.hurry(asked));
+    assert!(b.rec.hurry(asked, Why::Save));
     assert!(!b.rec.is_settled(asked));
     b.pass(50);
     b.tick(frame());
@@ -1020,4 +1037,312 @@ fn an_old_recording_that_cannot_be_sealed_stays_as_it_was() {
     assert!(rec.list(b.now).is_empty());
     assert!(dir.join("000001.jpg").exists());
     assert_eq!((b.pictures(), rec.used()), (0, 0));
+}
+
+/// Every picture with the reason it was taken for, and when, in seconds since the first
+fn shots(b: &Bench, id: &str) -> Vec<(u64, Why)> {
+    let frames = b.rec.playback(id, b.now).unwrap().frames.into_iter();
+    frames
+        .map(|frame| (frame.t_ms / 1000, frame.shot.unwrap().why))
+        .collect()
+}
+
+#[test]
+fn the_beginning_a_resume_and_the_end_have_their_own_pictures() {
+    let mut b = Bench::on();
+    b.capture(14);
+    b.rec.pause(b.now);
+    let paused = b.pictures();
+    b.pass(30_000);
+    assert_eq!(b.pictures(), paused, "a pause takes none");
+    b.rec.resume(b.now);
+    b.capture(13);
+    // What the app does before it turns capture off.
+    assert!(b.rec.hurry(b.now, Why::End));
+    b.tick(frame());
+    b.stop();
+    b.save(15).unwrap();
+    let clip = b.only();
+    let shots = shots(&b, &clip.id);
+    let special: Vec<(u64, Why)> = shots
+        .into_iter()
+        .filter(|(_, why)| *why != Why::Interval)
+        .collect();
+    assert_eq!(
+        special,
+        [(0, Why::Start), (44, Why::Resume), (57, Why::End)]
+    );
+    assert_eq!(clip.end, Some(End::User));
+    assert_eq!(b.cover(&clip.id).last(), Some(&(13, Cover::Captured)));
+}
+
+#[test]
+fn another_window_in_front_is_seen_soon_and_never_left_out() {
+    let mut b = Bench::on();
+    b.capture(33);
+    let before = b.pictures();
+    // Three changes in a row: the last one is still on the screen when its picture is taken.
+    for _ in 0..3 {
+        b.rec.context_changed(b.now);
+        b.capture(1);
+    }
+    b.capture(3);
+    let taken = b.pictures() - before;
+    assert!((2..=3).contains(&taken), "{taken}");
+    b.save(15).unwrap();
+    let id = b.only().id;
+    let context = shots(&b, &id).into_iter().filter(|s| s.1 == Why::Context);
+    let context: Vec<u64> = context.map(|s| s.0).collect();
+    assert!(context.windows(2).all(|w| w[1] - w[0] >= 2), "{context:?}");
+    assert!(context.contains(&33), "the first one at once: {context:?}");
+
+    // A window that changes all the time costs at most a picture every two seconds.
+    let before = b.pictures();
+    for _ in 0..60 {
+        b.rec.context_changed(b.now);
+        b.capture(1);
+    }
+    assert!(b.pictures() - before <= 31, "{}", b.pictures() - before);
+
+    b.rec.pause(b.now);
+    let before = b.pictures();
+    b.rec.context_changed(b.now);
+    b.capture(20);
+    assert_eq!(b.pictures(), before, "not while paused");
+}
+
+#[test]
+fn a_change_does_not_take_the_place_of_a_picture_someone_waits_for() {
+    let mut b = Bench::on();
+    b.capture(35);
+    b.rec.hurry(b.now, Why::Save);
+    b.rec.context_changed(b.now);
+    assert_eq!(b.rec.begin_tick(b.now, b.wall).unwrap().why, Why::Save);
+}
+
+#[test]
+fn nothing_is_captured_while_an_excluded_app_is_there() {
+    let mut b = Bench::on();
+    b.capture(20);
+    b.pass(1_000);
+    b.live(30, || Grab::Private("Signal".to_string()));
+    let active = b.rec.active(b.now).unwrap();
+    assert_eq!(active.missing, Some(Miss::Private));
+    assert_eq!(active.private_app.as_deref(), Some("Signal"));
+    // Which app it was is only told, never written down.
+    let written = b.files().into_iter().map(|path| fs::read(path).unwrap());
+    assert!(!written
+        .flatten()
+        .collect::<Vec<u8>>()
+        .windows(6)
+        .any(|w| w == b"Signal"));
+    b.pass(1_000);
+    b.capture(20);
+    assert_eq!(b.rec.active(b.now).unwrap().private_app, None);
+    b.save(15).unwrap();
+    let kinds: Vec<Cover> = b.cover(&b.only().id).iter().map(|c| c.1).collect();
+    let private = Cover::Missing(Miss::Private);
+    assert_eq!(kinds, [Cover::Captured, private, Cover::Captured]);
+
+    // One that is excluded while a picture is being taken is not in the footage either.
+    let pictures = b.pictures();
+    let tick = b.rec.begin_tick(b.now, b.wall).unwrap();
+    let saved = tick.save(&frame());
+    b.rec.exclusions_changed(b.now);
+    b.rec.end_tick(tick, frame(), saved);
+    assert_eq!(b.pictures(), pictures);
+}
+
+#[test]
+fn a_clock_that_is_set_gets_a_new_mapping_and_changes_no_length() {
+    let mut b = Bench::on();
+    let began = b.wall;
+    b.capture(30);
+    b.wall -= 3_600_000;
+    b.capture(30);
+    // Small corrections happen all the time and are not worth a new one.
+    b.wall += 300;
+    b.capture(30);
+    b.save(15).unwrap();
+    let clip = b.only();
+    assert_eq!((clip.length_ms, clip.captured_ms), (90_000, 90_000));
+    assert_eq!(clip.started_at, Some(began));
+
+    let check = |b: &Bench| {
+        let play = b.rec.playback(&b.only().id, b.now).unwrap();
+        let source = play.source.unwrap();
+        let clocks: Vec<(u64, u32, i64)> = source
+            .clocks
+            .iter()
+            .map(|c| (c.t_ms, c.map.revision, c.map.wall_ms))
+            .collect();
+        assert_eq!(clocks.len(), 2, "{clocks:?}");
+        assert_eq!(clocks[0], (0, 1, began));
+        let (t, revision, wall) = clocks[1];
+        assert_eq!((revision, wall), (2, began + t as i64 - 3_600_000));
+        assert_eq!(source.origin.mono_ms, 5_000_000);
+        let last = play.frames.last().unwrap().clone();
+        let shot = last.shot.unwrap();
+        assert_eq!(shot.wall_ms, began + 90_000 - 3_600_000 + 300);
+    };
+    check(&b);
+    // The footage is as old as it is, whatever the clock said when it began.
+    b.crash(MINUTE);
+    check(&b);
+    assert_eq!(b.buffered_secs(), 90);
+}
+
+#[test]
+fn a_picture_that_does_not_match_its_digest_is_not_shown() {
+    let mut b = Bench::on();
+    b.capture(10);
+    b.save(15).unwrap();
+    let id = b.only().id;
+    let play = b.rec.playback(&id, b.now).unwrap();
+    let digest = play.frames[0].shot.clone().unwrap().digest;
+    assert_eq!(digest, super::digest(&[7; PICTURE]));
+    // Sealed the right way for its place, as a program of the same user could, and of the same size.
+    let (path, context) = b.rec.runs[0].picture(1);
+    fs::write(path, (LABELLED.close)(&[8; PICTURE], &context).unwrap()).unwrap();
+    assert!(b.rec.picture(&id, 1).unwrap().open().is_err());
+    assert!(b.rec.picture(&id, 2).unwrap().open().is_ok());
+}
+
+#[test]
+fn where_footage_is_from_has_the_same_name_for_the_same_screen() {
+    let mut b = Bench::new(LIMIT_BYTES);
+    let capture = |b: &mut Bench, source: &str| {
+        b.rec.start(surface(), source, b.now, b.wall).unwrap();
+        b.capture(5);
+        b.stop();
+        b.rec.runs.last().unwrap().origin.clone().unwrap()
+    };
+    let first = capture(&mut b, "screen:a");
+    let again = capture(&mut b, "screen:a");
+    let other = capture(&mut b, "screen:b");
+    b.restart();
+    let later = capture(&mut b, "screen:a");
+    assert_eq!(first.surface_id, again.surface_id);
+    assert_eq!(first.surface_id, later.surface_id);
+    assert_ne!(first.surface_id, other.surface_id);
+    assert_eq!(first.boot_id, again.boot_id);
+    assert_ne!(first.boot_id, later.boot_id);
+    assert_eq!(first.device_id, later.device_id);
+    let named = b.files().into_iter().any(|path| {
+        let bytes = fs::read(path).unwrap();
+        bytes.windows(8).any(|w| w == b"screen:a")
+    });
+    assert!(!named, "what was picked is not written down");
+}
+
+#[test]
+fn health_adds_up_to_the_length() {
+    let mut b = Bench::on();
+    let seen = |visible, withheld, took| {
+        let read_ms = b.now.total_ms + took;
+        Grab::Frame {
+            jpeg: vec![7; PICTURE],
+            width: 4,
+            height: 3,
+            seen: Seen {
+                read_ms,
+                visible,
+                withheld,
+            },
+        }
+    };
+    let (covered, black) = (seen(Some(20), false, 40), seen(None, true, 250));
+    b.tick(covered);
+    b.tick(black);
+    b.capture(30);
+    b.pass(3_000);
+    b.rec.pause(b.now);
+    b.capture(MINUTE);
+    b.rec.resume(b.now);
+    b.capture(20);
+    b.pass(1_000);
+    b.live(40, || Grab::Miss(Miss::Locked));
+    b.save(15).unwrap();
+    let play = b.rec.playback(&b.only().id, b.now).unwrap();
+    let (health, recording) = (play.health, play.recording);
+    assert_eq!((health.covered, health.withheld), (1, 1));
+    assert_eq!(health.slowest_ms, 250);
+    assert_eq!((health.paused_ms, health.longest_gap_ms), (60_000, 60_000));
+    assert_eq!(
+        recording.captured_ms + health.paused_ms + health.edge_ms + health.missing_ms,
+        recording.length_ms
+    );
+}
+
+#[test]
+fn sessions_that_go_within_a_day_are_announced() {
+    let mut b = Bench::on();
+    b.work("a");
+    b.capture(MINUTE);
+    b.save(15).unwrap();
+    assert_eq!(b.rec.expiring(b.now, b.wall), None, "still going on");
+    b.stop();
+    b.pass(5 * 24 * 3_600_000);
+    assert_eq!(b.rec.expiring(b.now, b.wall), None);
+    b.pass(24 * 3_600_000);
+    let soon = b.rec.expiring(b.now, b.wall).unwrap();
+    assert_eq!(soon.count, 1, "not the clip, which stays");
+    let session = b.list().into_iter().find(|r| r.expires_at.is_some());
+    let session = session.unwrap();
+    assert_eq!(Some(soon.next_at), session.expires_at);
+    b.rec.set_forever(&session.id, true).unwrap();
+    assert_eq!(b.rec.expiring(b.now, b.wall), None);
+}
+
+#[test]
+fn saving_while_capture_is_off_gives_what_was_captured_or_says_it_was_off() {
+    let mut b = Bench::on();
+    b.capture(3 * MINUTE);
+    b.stop();
+    b.capture(5 * MINUTE);
+    assert_eq!(b.save(15).unwrap(), 180_000);
+    let clip = b.only();
+    let last = clip.started_at.unwrap() + clip.length_ms as i64;
+    assert_eq!(last, b.wall - 300_000, "nothing from the time it was off");
+    b.capture(20 * MINUTE);
+    let problem = b.save(15).unwrap_err();
+    assert!(problem.contains("Capture was off"), "{problem}");
+    assert_eq!(b.list().len(), 1);
+}
+
+#[test]
+fn footage_from_before_there_were_digests_can_still_be_read() {
+    let mut b = Bench::new(LIMIT_BYTES);
+    let id = "20270115-080000";
+    let dir = b.root.join(FOOTAGE).join(id);
+    fs::create_dir_all(&dir).unwrap();
+    let began = b.wall - 60_000;
+    let lines = [
+        format!(
+            r#"{{"event":"open","t":0,"version":1,"started_at":{began},"surface":{{"kind":"screen","name":"Screen 1","app":null}}}}"#
+        ),
+        r#"{"event":"frame","t":0,"n":1,"width":4,"height":3,"bytes":BYTES}"#.to_string(),
+        r#"{"event":"frame","t":10000,"n":2,"width":4,"height":3,"bytes":BYTES}"#.to_string(),
+    ];
+    let mut log = Vec::new();
+    let sealed = |n: u32| (LABELLED.close)(&[7; 50], &format!("{id}/{n}.pic")).unwrap();
+    for (i, line) in lines.iter().enumerate() {
+        let line = line.replace("BYTES", &sealed(1).len().to_string());
+        let line = (LABELLED.close)(line.as_bytes(), &format!("{id}/1.log/{i}")).unwrap();
+        log.extend((line.len() as u32).to_le_bytes());
+        log.extend(line);
+    }
+    fs::write(dir.join("000001.log"), log).unwrap();
+    for n in 1..=2 {
+        fs::write(dir.join(format!("{n:06}.pic")), sealed(n)).unwrap();
+    }
+    b.restart();
+    assert_eq!(b.save(15).unwrap(), 10_000);
+    let clip = b.only();
+    assert_eq!(clip.started_at, Some(began));
+    let play = b.rec.playback(&clip.id, b.now).unwrap();
+    assert!(play.source.is_none() && play.frames[0].shot.is_none());
+    assert_eq!(b.rec.picture(&clip.id, 2).unwrap().open().unwrap(), [7; 50]);
+    let json = serde_json::to_value(&play.frames[0]).unwrap();
+    assert_eq!(json, serde_json::json!({"n": 1, "t_ms": 0}));
 }

@@ -1,7 +1,7 @@
 /** What the recorder says (src-tauri/src/recorder). Times ending in `_ms` count from the start of the recording. */
 
 /** Why there is no picture for a stretch that should have had one. */
-export type Gap = 'asleep' | 'stalled' | 'locked' | 'hidden' | 'blocked' | 'not_responding' | 'screen_missing' | 'blank' | 'failed' | 'lost';
+export type Gap = 'asleep' | 'stalled' | 'locked' | 'hidden' | 'blocked' | 'not_responding' | 'screen_missing' | 'blank' | 'failed' | 'private' | 'lost';
 
 /** `edge`: before the first picture, or between the last one and a pause or stop. `dropped`: captured, but deleted since. */
 export type Cover = 'captured' | 'paused' | 'edge' | 'dropped' | Gap;
@@ -16,6 +16,8 @@ export type RecordingSource = Surface & {
   height: number;
   primary: boolean;
   minimized: boolean;
+  /** An app that is never captured, or a private browser window. It cannot be picked. */
+  excluded: boolean;
 };
 
 /** `clip`: saved out of the buffer. `manual`: "keep everything from now on". `session`: project work the tracker saw. */
@@ -29,6 +31,8 @@ export type RecorderSettings = {
   /** One of `SHORTCUTS` in words.ts; null when it is off */
   shortcut: string | null;
   keep_sessions: boolean;
+  /** Programs that are never captured, by name without ".exe" */
+  exclude_apps: string[];
 };
 
 export type RecordingStatus = {
@@ -43,6 +47,8 @@ export type RecordingStatus = {
     started_at: number;
     paused: boolean;
     missing: Gap | null;
+    /** Which app is in the way while `missing` is `private` */
+    private_app: string | null;
     frames: number;
     since_frame_ms: number | null;
     /** What is kept while it happens. */
@@ -61,6 +67,8 @@ export type RecordingStatus = {
   interval_ms: number;
   folder: string;
   settings: RecorderSettings;
+  /** Kept sessions that are deleted within a day. `next_at`: when the first one goes, unix milliseconds */
+  expiring: { count: number; next_at: number } | null;
   shortcut_problem: string | null;
 };
 
@@ -86,10 +94,60 @@ export type Recording = {
 
 export type Stretch = { from_ms: number; to_ms: number; cover: Cover };
 
+/** Why a picture was taken at that moment. `context`: another window came to the front, or the captured one came back. */
+export type Why = 'interval' | 'start' | 'resume' | 'session' | 'context' | 'save' | 'end';
+
+/** Everything after `t_ms` is missing for footage from before it was written down. */
+export type Frame = {
+  n: number;
+  t_ms: number;
+  /** What the clock of the computer said, unix milliseconds. `t_ms` is the one to count with. */
+  wall_ms?: number;
+  /** The pixels were read between `t_ms` and this long after it. */
+  took_ms?: number;
+  why?: Why;
+  /** `sha256:` and the hash of the JPEG that `recording_frame` returns */
+  digest?: string;
+  /** How much of a captured window was visible on the screen, in percent; null for a whole screen */
+  visible?: number | null;
+  /** A window on the screen refuses to be captured, so its place is black or shows what is behind it. */
+  withheld?: boolean;
+};
+
+/** Where the footage is from. A picture was taken at `mono_ms + offset_ms + t_ms` on the running clock of the computer. */
+export type FootageSource = {
+  capture_id: string;
+  offset_ms: number;
+  device_id: string;
+  /** `mono_ms` values only compare under the same one. */
+  boot_id: string;
+  surface_id: string;
+  mono_ms: number;
+  interval_ms: number;
+  /** From `t_ms` on it was `wall_ms`. More than one if the clock of the computer was set meanwhile. */
+  clocks: { t_ms: number; revision: number; wall_ms: number }[];
+};
+
+/** With `captured_ms` the first three add up to the length. */
+export type Health = {
+  paused_ms: number;
+  edge_ms: number;
+  missing_ms: number;
+  longest_gap_ms: number;
+  slowest_ms: number;
+  /** Pictures of a window that was less than half visible */
+  covered: number;
+  /** Pictures in which a window that refuses capture was left out */
+  withheld: number;
+};
+
 export type Playback = {
   recording: Recording;
-  frames: { n: number; t_ms: number }[];
+  frames: Frame[];
   stretches: Stretch[];
+  /** null for footage from before this was written down */
+  source?: FootageSource | null;
+  health?: Health;
 };
 
 /** Unix milliseconds of the moment on the screen, never of the playback. `end_ms` is the first moment after it. */

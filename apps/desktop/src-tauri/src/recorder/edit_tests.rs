@@ -2,7 +2,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::super::footage::{Clock, Cover, End, Surface, SurfaceKind};
 use super::super::kept::KeptKind;
-use super::super::replay::{Grab, LIMIT_BYTES};
+use super::super::replay::{Grab, Seen, LIMIT_BYTES};
 use super::*;
 
 /// The tracker's own cut math, so that both sides cannot drift apart unnoticed.
@@ -71,7 +71,8 @@ impl Bench {
             name: "Letter to my doctor".to_string(),
             app: Some("Secretwriter".to_string()),
         };
-        rec.start(surface, now, 1_800_000_000_000).unwrap();
+        rec.start(surface, "window:1:2", now, 1_800_000_000_000)
+            .unwrap();
         Self {
             rec,
             now,
@@ -88,7 +89,7 @@ impl Bench {
     }
 
     fn tick(&mut self, grab: Grab) {
-        let tick = self.rec.begin_tick(self.now).unwrap();
+        let tick = self.rec.begin_tick(self.now, self.wall).unwrap();
         let saved = tick.save(&grab);
         self.rec.end_tick(tick, grab, saved);
     }
@@ -104,6 +105,7 @@ impl Bench {
                 jpeg: draw(n),
                 width,
                 height,
+                seen: Seen::default(),
             });
         }
     }
@@ -502,13 +504,16 @@ fn whatever_is_cut_the_rest_agrees_with_the_tracker_and_holds_nothing_private() 
         let outcome = source.review(&edits);
         let review = &outcome.review;
 
-        let claim = evidence::preview_recorded_claim(
-            &theirs(&[span]),
-            &theirs(&[span]),
-            &theirs(&[span]),
-            &theirs(&source.captured()),
-            &theirs(&review.cuts),
-        );
+        let (span, captured) = (theirs(&[span]), theirs(&source.captured()));
+        let claim = evidence::preview_recorded_claim(&evidence::ClaimInput {
+            supported_human: &span,
+            project: &span,
+            selection: &span,
+            captured: &captured,
+            shown: &captured,
+            cuts: &theirs(&review.cuts),
+            ..Default::default()
+        });
         assert_eq!(claim.submitted, theirs(&review.covered));
         assert_eq!(claim.submitted_ms, review.covered_ms);
         assert_eq!(claim.eligible_ms - claim.uncovered_ms, source.captured_ms());

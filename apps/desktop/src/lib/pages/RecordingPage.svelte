@@ -1,6 +1,7 @@
 <script lang="ts">
   import { InfoButton, PageHeader } from '$lib/ui';
   import BufferSettings from '$lib/recording/BufferSettings.svelte';
+  import Exclusions from '$lib/recording/Exclusions.svelte';
   import RecorderPanel from '$lib/recording/RecorderPanel.svelte';
   import Recordings from '$lib/recording/Recordings.svelte';
   import { CONTROLS, NEVER, PLAN_STEPS } from './recording-plan';
@@ -18,6 +19,7 @@
   <RecorderPanel />
   <Recordings />
   <BufferSettings />
+  <Exclusions />
 
   <div class="box two">
     <section aria-labelledby="ctl-h">

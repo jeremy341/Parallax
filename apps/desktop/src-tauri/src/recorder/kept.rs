@@ -11,8 +11,10 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use super::footage::{
-    captured_ms, coverage, remove_file, Clock, End, Entry, Miss, Run, Segment, Stretch, Surface,
+    captured_ms, coverage, remove_file, Clock, ClockMap, Cover, End, Entry, Miss, Origin, Run,
+    Segment, Shot, Stretch, Surface,
 };
+use super::identity::digest;
 use super::names::{children, new_name, valid_id};
 use super::replay::{recent, Recorder};
 use super::seal::Seal;
@@ -22,6 +24,8 @@ use super::seal::Seal;
 pub(super) const AROUND_WORK_MS: i64 = 10 * 60_000;
 /// Sessions are kept without anyone asking, so they go after a week unless the user says otherwise.
 pub(super) const EXPIRE_MS: i64 = 7 * 24 * 3_600_000;
+/// How long before that the user is told.
+pub(super) const WARN_MS: i64 = 24 * 3_600_000;
 const KEPT: &str = "kept";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,6 +79,14 @@ pub struct Keeping {
     pub projects: Vec<String>,
 }
 
+/// Sessions that are deleted soon unless the user keeps them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Expiring {
+    pub count: u32,
+    /// When the first of them goes, in Unix milliseconds
+    pub next_at: i64,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Recording {
     pub id: String,
@@ -99,6 +111,47 @@ pub struct Recording {
 pub struct Frame {
     pub n: u32,
     pub t_ms: u64,
+    /// What else the log says about it. Nothing for footage from before that was written down.
+    #[serde(flatten)]
+    pub shot: Option<Shot>,
+}
+
+/// Where the footage is from and how its times map to the clocks, for checking a claim against it later.
+#[derive(Debug, Clone, Serialize)]
+pub struct Source {
+    /// Which switching on of capture it is from. Things kept from the same one share pictures.
+    pub capture_id: String,
+    /// The start of this recording, in milliseconds since that switching on
+    pub offset_ms: u64,
+    /// `mono_ms` in it is when capture was switched on, so a picture is at `mono_ms + offset_ms + t_ms`.
+    #[serde(flatten)]
+    pub origin: Origin,
+    pub clocks: Vec<ClockAt>,
+}
+
+/// From `t_ms` on this mapping holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ClockAt {
+    pub t_ms: u64,
+    #[serde(flatten)]
+    pub map: ClockMap,
+}
+
+/// How well capture went. With `Recording::captured_ms` the first three add up to the length.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Health {
+    pub paused_ms: u64,
+    /// Around a start, pause or stop, where only one side has a picture
+    pub edge_ms: u64,
+    /// Every other gap. The stretches say why.
+    pub missing_ms: u64,
+    pub longest_gap_ms: u64,
+    /// The longest it took to read the pixels of a picture
+    pub slowest_ms: u32,
+    /// Pictures of a window that was less than half visible on the screen
+    pub covered: u32,
+    /// Pictures in which a window that refuses capture was left out
+    pub withheld: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -106,20 +159,29 @@ pub struct Playback {
     pub recording: Recording,
     pub frames: Vec<Frame>,
     pub stretches: Vec<Stretch>,
+    pub source: Option<Source>,
+    pub health: Health,
 }
 
 /// A sealed picture and what it takes to open it, so that opening it does not hold the recorder.
 pub struct Picture {
     file: PathBuf,
     context: String,
+    digest: Option<String>,
     seal: Seal,
 }
 
 impl Picture {
     pub fn open(&self) -> Result<Vec<u8>, String> {
-        fs::read(&self.file)
+        let jpeg = fs::read(&self.file)
             .and_then(|sealed| (self.seal.open)(&sealed, &self.context))
-            .map_err(|_| "This picture is missing or cannot be opened.".to_string())
+            .map_err(|_| "This picture is missing or cannot be opened.".to_string())?;
+        match &self.digest {
+            Some(known) if *known != digest(&jpeg) => {
+                Err("This is not the picture that was taken: it does not match the log.".into())
+            }
+            _ => Ok(jpeg),
+        }
     }
 }
 
@@ -221,9 +283,12 @@ impl Recorder {
             }
         }
         if found.is_empty() {
-            return Err(
-                "Nothing was captured in that time, so there is nothing to save.".to_string(),
-            );
+            let why = if self.live.is_some() {
+                "Nothing was captured in that time, so there is nothing to save."
+            } else {
+                "Capture was off in that time, so there is nothing to save."
+            };
+            return Err(why.to_string());
         }
         let mut captured = 0;
         for (run, segments, ms) in found {
@@ -474,12 +539,21 @@ impl Recorder {
         if kept.file.forever {
             return None;
         }
-        let (run, segments) = self.segments(kept);
+        let (_, segments) = self.segments(kept);
         let last = segments.iter().rfind(|s| s.readable());
-        let ended_at = run
-            .zip(last)
-            .map(|(run, segment)| run.started_at + segment.end() as i64);
+        let ended_at = last.and_then(|segment| segment.wall(segment.end()));
         Some(ended_at.unwrap_or(kept.file.created_at) + EXPIRE_MS)
+    }
+
+    /// What is deleted within a day. A session that still goes on moves its date with it.
+    pub fn expiring(&self, now: Clock, wall_ms: i64) -> Option<Expiring> {
+        let ended = self.kept.iter().filter(|kept| !self.is_ongoing(kept, now));
+        let dates = ended.filter_map(|kept| self.expires_at(kept));
+        let soon: Vec<i64> = dates.filter(|at| at - wall_ms <= WARN_MS).collect();
+        Some(Expiring {
+            count: soon.len() as u32,
+            next_at: *soon.iter().min()?,
+        })
     }
 
     /// Everything kept, newest first.
@@ -498,19 +572,28 @@ impl Recorder {
         let (run, all) = self.segments(kept);
         let segments: Vec<&Segment> = all.iter().copied().filter(|s| s.readable()).collect();
         let start = segments.first().map_or(0, |s| s.start());
-        let length_ms = segments.last().map_or(0, |s| s.end()) - start;
+        let length_ms = segments.last().map_or(0, |s| s.end()).saturating_sub(start);
         let frames: Vec<Frame> = segments
             .iter()
-            .flat_map(|s| s.frames())
-            .map(|(n, t)| Frame { n, t_ms: t - start })
+            .flat_map(|s| &s.entries)
+            .filter_map(|entry| match entry {
+                Entry::Frame { t, n, shot, .. } => Some(Frame {
+                    n: *n,
+                    // A picture asked for just before this footage began is stamped before it.
+                    t_ms: t.saturating_sub(start),
+                    shot: shot.clone(),
+                }),
+                _ => None,
+            })
             .collect();
         let mut stretches = coverage(segments.iter().copied());
         for stretch in &mut stretches {
-            stretch.from_ms -= start;
-            stretch.to_ms -= start;
+            stretch.from_ms = stretch.from_ms.saturating_sub(start);
+            stretch.to_ms = stretch.to_ms.saturating_sub(start);
         }
         let known = run.filter(|_| !segments.is_empty());
         let is_live = self.live_run().is_some_and(|live| live.id == kept.file.run);
+        let source = known.and_then(|run| source(run, &segments));
         let end = match segments.last().and_then(|s| s.entries.last()) {
             None => Some(End::Damaged),
             Some(Entry::Stop { reason, .. }) => Some(*reason),
@@ -521,7 +604,7 @@ impl Recorder {
                 id: kept.id.clone(),
                 kind: kept.file.kind,
                 projects: kept.projects.iter().cloned().collect(),
-                started_at: known.map(|run| run.started_at + start as i64),
+                started_at: segments.first().and_then(|s| s.wall(start)),
                 surface: known.map(|run| run.surface.clone()),
                 frames: frames.len() as u32,
                 length_ms,
@@ -531,23 +614,72 @@ impl Recorder {
                 ongoing: self.is_ongoing(kept, now),
                 end,
             },
+            health: health(&frames, &stretches),
             frames,
             stretches,
+            source,
         }
     }
 
     /// Ids and numbers come from the page, so only a picture of that very recording is found.
     pub fn picture(&self, id: &str, n: u32) -> Result<Picture, String> {
         let (run, segments) = self.segments(&self.kept[self.position(id)?]);
-        let is_in = |s: &&Segment| s.frames().any(|(known, _)| known == n);
-        let (file, context) = run
-            .filter(|_| segments.iter().any(is_in))
-            .map(|run| run.picture(n))
+        let shot = segments
+            .iter()
+            .flat_map(|s| &s.entries)
+            .find_map(|entry| match entry {
+                Entry::Frame { n: known, shot, .. } if *known == n => Some(shot),
+                _ => None,
+            });
+        let (run, shot) = run
+            .zip(shot)
             .ok_or_else(|| "That picture does not exist.".to_string())?;
+        let (file, context) = run.picture(n);
         Ok(Picture {
             file,
             context,
+            digest: shot.as_ref().map(|shot| shot.digest.clone()),
             seal: self.seal,
         })
     }
+}
+
+fn source(run: &Run, segments: &[&Segment]) -> Option<Source> {
+    let start = segments.first()?.start();
+    let mut clocks: Vec<ClockAt> = Vec::new();
+    for segment in segments {
+        let Some(map) = segment.clock() else {
+            continue;
+        };
+        if clocks.last().map(|last| last.map.revision) != Some(map.revision) {
+            let t_ms = segment.start() - start;
+            clocks.push(ClockAt { t_ms, map });
+        }
+    }
+    Some(Source {
+        capture_id: run.id.clone(),
+        offset_ms: start,
+        origin: run.origin.clone()?,
+        clocks,
+    })
+}
+
+fn health(frames: &[Frame], stretches: &[Stretch]) -> Health {
+    let mut health = Health::default();
+    for stretch in stretches {
+        let ms = stretch.to_ms - stretch.from_ms;
+        match stretch.cover {
+            Cover::Captured => continue,
+            Cover::Paused => health.paused_ms += ms,
+            Cover::Edge => health.edge_ms += ms,
+            Cover::Dropped | Cover::Missing(_) => health.missing_ms += ms,
+        }
+        health.longest_gap_ms = health.longest_gap_ms.max(ms);
+    }
+    for shot in frames.iter().filter_map(|frame| frame.shot.as_ref()) {
+        health.slowest_ms = health.slowest_ms.max(shot.took_ms);
+        health.covered += u32::from(shot.visible.is_some_and(|percent| percent < 50));
+        health.withheld += u32::from(shot.withheld);
+    }
+    health
 }

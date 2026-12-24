@@ -14,9 +14,10 @@ use serde::{Deserialize, Serialize};
 
 use super::edit::{forget_edits, sweep_edits};
 use super::footage::{
-    captured_ms, coverage, Clock, End, Entry, Miss, Run, Segment, Surface, FRAME_INTERVAL_MS,
-    LATE_MS, SEGMENT_MS,
+    captured_ms, coverage, Clock, End, Entry, Miss, Origin, Run, Segment, Shot, Surface, Why,
+    FRAME_INTERVAL_MS, LATE_MS, SEGMENT_MS,
 };
+use super::identity::{digest, new_boot_id, Identity};
 use super::kept::{Keeping, Kept};
 use super::names::{children, new_name, valid_id};
 use super::seal::Seal;
@@ -35,6 +36,8 @@ pub const LIMIT_BYTES: u64 = 4_000_000_000;
 const ROOM_BYTES: u64 = 8_000_000;
 /// Footage dated later than this from now was made under another clock, so its age means nothing.
 const CLOCK_SLACK_MS: i64 = 60_000;
+/// The time of day may drift this far from the running clock before the mapping gets a new number.
+const CLOCK_STEP_MS: i64 = 1_000;
 
 pub(super) const FOOTAGE: &str = "footage";
 /// A picture on its way to the disk. It gets its number once it is known to belong to the run.
@@ -46,16 +49,33 @@ pub enum Grab {
         jpeg: Vec<u8>,
         width: u32,
         height: u32,
+        seen: Seen,
     },
     Miss(Miss),
+    /// No picture, because this app is not to be captured and has a window there.
+    Private(String),
     /// The surface no longer exists.
     Gone,
+}
+
+/// What else is known about a picture once it is taken. See `Shot`.
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Seen {
+    /// When the pixels had been read, on the running clock
+    pub read_ms: u64,
+    pub visible: Option<u8>,
+    pub withheld: bool,
 }
 
 pub(super) struct Live {
     log: Option<Arc<File>>,
     paused: bool,
     missing: Option<Miss>,
+    /// The app that is in the way while `missing` is `Private`. Shown to the user and never written down.
+    private_app: Option<String>,
+    /// Why the next picture is taken early
+    why: Option<Why>,
     frames: u32,
     /// The last picture, while nothing has come between it and the next one.
     run_ms: Option<u64>,
@@ -71,10 +91,21 @@ pub(super) struct Live {
 pub struct Tick {
     epoch: u64,
     now: Clock,
+    wall_ms: i64,
+    pub why: Why,
     file: PathBuf,
     context: String,
     room: u64,
     seal: Seal,
+}
+
+/// A picture that is on the disk
+#[derive(Debug, Default)]
+pub struct Stored {
+    /// Its size once sealed
+    pub bytes: u64,
+    /// Of the JPEG file before that
+    pub digest: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,10 +124,9 @@ impl Tick {
         }
     }
 
-    /// The size of the sealed picture.
-    pub fn save(&self, grab: &Grab) -> Result<u64, Unsaved> {
+    pub fn save(&self, grab: &Grab) -> Result<Stored, Unsaved> {
         let Grab::Frame { jpeg, .. } = grab else {
-            return Ok(0);
+            return Ok(Stored::default());
         };
         let sealed = (self.seal.close)(jpeg, &self.context).map_err(|_| Unsaved::Failed)?;
         if sealed.len() as u64 > self.room {
@@ -107,7 +137,10 @@ impl Tick {
                 file.write_all(&sealed)?;
                 file.sync_data()
             })
-            .map(|()| sealed.len() as u64)
+            .map(|()| Stored {
+                bytes: sealed.len() as u64,
+                digest: digest(jpeg),
+            })
             .map_err(|_| Unsaved::Failed)
     }
 }
@@ -120,6 +153,9 @@ pub struct Active {
     pub paused: bool,
     /// Why no picture is being taken right now, although capture is on.
     pub missing: Option<Miss>,
+    /// Which app is in the way when `missing` is `private`.
+    #[serde(default)]
+    pub private_app: Option<String>,
     pub frames: u32,
     /// Time since the last picture, when it still counts towards the next one.
     pub since_frame_ms: Option<u64>,
@@ -143,6 +179,7 @@ pub struct Recorder {
     /// Why capture ended without the user asking for it.
     ended: Option<End>,
     unsynced: Vec<Arc<File>>,
+    boot_id: String,
 }
 
 impl Recorder {
@@ -160,6 +197,7 @@ impl Recorder {
             kept_rev: 0,
             ended: None,
             unsynced: Vec::new(),
+            boot_id: new_boot_id(),
         }
     }
 
@@ -252,6 +290,7 @@ impl Recorder {
             started_at: run.started_at,
             paused: live.paused,
             missing: live.missing,
+            private_app: live.private_app.clone(),
             frames: live.frames,
             since_frame_ms: live.run_ms.map(|last| t.saturating_sub(last)),
             keeping: self.keeping(now),
@@ -266,7 +305,14 @@ impl Recorder {
             .sum()
     }
 
-    pub fn start(&mut self, surface: Surface, now: Clock, started_at: i64) -> Result<(), String> {
+    /// `source` is what the user picked, as the platform names it. Only a salted hash of it is written down.
+    pub fn start(
+        &mut self,
+        surface: Surface,
+        source: &str,
+        now: Clock,
+        started_at: i64,
+    ) -> Result<(), String> {
         if self.live.is_some() {
             return Err("Capture is already on.".to_string());
         }
@@ -277,6 +323,14 @@ impl Recorder {
             );
         }
         let refused = |error: io::Error| format!("Could not start the buffer: {error}");
+        let identity = Identity::load(&self.root, self.seal).map_err(refused)?;
+        let origin = Origin {
+            device_id: identity.device(),
+            boot_id: self.boot_id.clone(),
+            surface_id: identity.surface(source, &self.boot_id),
+            mono_ms: now.total_ms,
+            interval_ms: FRAME_INTERVAL_MS,
+        };
         let folder = self.root.join(FOOTAGE);
         let (id, dir) =
             new_name(&folder, started_at, "", |path| fs::create_dir(path)).map_err(refused)?;
@@ -286,6 +340,8 @@ impl Recorder {
             started_at,
             surface,
             origin_ms: now.total_ms as i64,
+            origin: Some(origin),
+            clock: Some((1, started_at)),
             next_seq: 1,
             segments: Vec::new(),
         });
@@ -295,6 +351,8 @@ impl Recorder {
             log: None,
             paused: false,
             missing: None,
+            private_app: None,
+            why: Some(Why::Start),
             frames: 0,
             run_ms: None,
             last_tick: now,
@@ -322,6 +380,7 @@ impl Recorder {
         if let Some(live) = self.write(Entry::Pause { t }) {
             live.paused = true;
             live.missing = None;
+            live.private_app = None;
             live.run_ms = None;
             self.cut();
         }
@@ -336,7 +395,7 @@ impl Recorder {
         if let Some(live) = self.write(Entry::Resume { t }) {
             live.paused = false;
             live.last_tick = now;
-            live.hurry(now);
+            live.hurry(now, Why::Resume);
         }
     }
 
@@ -420,9 +479,34 @@ impl Recorder {
     }
 
     /// Asks for a picture of this moment. False if none can be taken.
-    pub fn hurry(&mut self, now: Clock) -> bool {
+    pub fn hurry(&mut self, now: Clock, why: Why) -> bool {
         let live = self.live.as_mut().filter(|live| !live.paused);
-        live.map(|live| live.due_ms = now.total_ms).is_some()
+        live.map(|live| {
+            live.due_ms = now.total_ms;
+            live.why = Some(why);
+        })
+        .is_some()
+    }
+
+    /// Something else is on the screen than a moment ago, so a picture of it is taken early: at once, or if there just
+    /// was one, a little later. It is put off and never left out, so what stays on the screen is always seen.
+    pub fn context_changed(&mut self, now: Clock) {
+        let Some(live) = self.live.as_mut().filter(|live| !live.paused) else {
+            return;
+        };
+        let after_last = live.done_ms.map_or(0, |done| done + BURST_INTERVAL_MS);
+        let due = now.total_ms.max(after_last);
+        if due < live.due_ms {
+            live.due_ms = due;
+            // A picture the user is waiting for, or the first of a stretch, is still that.
+            live.why.get_or_insert(Why::Context);
+        }
+    }
+
+    /// Other apps are not to be captured from now on. A picture being taken under the old choice is thrown away.
+    pub fn exclusions_changed(&mut self, now: Clock) {
+        self.epoch += 1;
+        self.context_changed(now);
     }
 
     /// Whether the picture asked for at `asked` is in, or will not come.
@@ -431,12 +515,31 @@ impl Recorder {
         !waiting.is_some_and(|live| live.done_ms < Some(asked.total_ms))
     }
 
+    /// Notices that the clock of the computer was set. The next entry then begins a new segment, whose first line has
+    /// the new mapping, so times before and after stay right.
+    fn check_clock(&mut self, now: Clock, wall_ms: i64) {
+        let t = self.live_at(now) as i64;
+        let Some(run) = self.runs.last_mut() else {
+            return;
+        };
+        let zero = wall_ms - t;
+        if let Some((revision, mapped)) = run.clock {
+            if (zero - mapped).abs() >= CLOCK_STEP_MS {
+                run.clock = Some((revision + 1, zero));
+                self.cut();
+            }
+        }
+    }
+
     /// Call before reading the screen. Returns what `end_tick` needs, or nothing if no picture may be taken.
-    pub fn begin_tick(&mut self, now: Clock) -> Option<Tick> {
+    pub fn begin_tick(&mut self, now: Clock, wall_ms: i64) -> Option<Tick> {
+        self.live.as_ref().filter(|live| !live.paused)?;
+        self.check_clock(now, wall_ms);
         let live = self.live.as_mut().filter(|live| !live.paused)?;
         let passed = now.total_ms.saturating_sub(live.last_tick.total_ms);
         let awake = now.awake_ms.saturating_sub(live.last_tick.awake_ms);
         live.last_tick = now;
+        let why = live.why.take().unwrap_or(Why::Interval);
         let step = if now.total_ms < live.burst_until_ms {
             BURST_INTERVAL_MS
         } else {
@@ -459,6 +562,8 @@ impl Recorder {
         Some(Tick {
             epoch: self.epoch,
             now,
+            wall_ms,
+            why,
             file: run.dir.join(NEXT),
             context: run.picture(live.frames + 1).1,
             room: self.limit.saturating_sub(self.used),
@@ -473,12 +578,23 @@ impl Recorder {
 
     /// Keeps a picture, unless capture was paused, resumed or stopped after `begin_tick`. `saved` is what `Tick::save`
     /// returned.
-    pub fn end_tick(&mut self, tick: Tick, grab: Grab, saved: Result<u64, Unsaved>) {
+    pub fn end_tick(&mut self, tick: Tick, grab: Grab, saved: Result<Stored, Unsaved>) {
         if self.wants(&tick) {
             match grab {
                 Grab::Miss(reason) => self.miss(reason, tick.now),
+                Grab::Private(app) => {
+                    self.miss(Miss::Private, tick.now);
+                    if let Some(live) = &mut self.live {
+                        live.private_app = Some(app);
+                    }
+                }
                 Grab::Gone => self.stop(End::WindowClosed, tick.now),
-                Grab::Frame { width, height, .. } => self.keep(&tick, width, height, saved),
+                Grab::Frame {
+                    width,
+                    height,
+                    seen,
+                    ..
+                } => self.keep(&tick, (width, height), seen, saved),
             }
             if let Some(live) = &mut self.live {
                 live.done_ms = Some(tick.now.total_ms);
@@ -496,17 +612,24 @@ impl Recorder {
         let t = self.live_at(now);
         if let Some(live) = self.write(Entry::Miss { t, reason }) {
             live.missing = Some(reason);
+            live.private_app = None;
             live.run_ms = None;
         }
     }
 
-    fn keep(&mut self, tick: &Tick, width: u32, height: u32, saved: Result<u64, Unsaved>) {
+    fn keep(
+        &mut self,
+        tick: &Tick,
+        (width, height): (u32, u32),
+        seen: Seen,
+        saved: Result<Stored, Unsaved>,
+    ) {
         let Some((live, run)) = self.live.as_ref().zip(self.runs.last()) else {
             return;
         };
         let (t, n) = (run.at(tick.now), live.frames + 1);
-        let bytes = match saved {
-            Ok(bytes) => bytes,
+        let Stored { bytes, digest } = match saved {
+            Ok(stored) => stored,
             Err(Unsaved::NoRoom) => return self.stop(End::StorageFull, tick.now),
             Err(Unsaved::Failed) => return self.stop(End::WriteFailed, tick.now),
         };
@@ -514,15 +637,25 @@ impl Recorder {
             return self.stop(End::WriteFailed, tick.now);
         }
         self.used += bytes;
+        let took = seen.read_ms.saturating_sub(tick.now.total_ms);
         if let Some(live) = self.write(Entry::Frame {
             t,
             n,
             width,
             height,
             bytes,
+            shot: Some(Shot {
+                wall_ms: tick.wall_ms,
+                took_ms: u32::try_from(took).unwrap_or(u32::MAX),
+                why: tick.why,
+                digest,
+                visible: seen.visible,
+                withheld: seen.withheld,
+            }),
         }) {
             live.frames = n;
             live.missing = None;
+            live.private_app = None;
             live.run_ms = Some(t);
         }
     }
@@ -605,14 +738,15 @@ impl Recorder {
     /// Makes the first seconds of a session show up, however short it is.
     pub(super) fn burst(&mut self, now: Clock) {
         if let Some(live) = self.live.as_mut().filter(|live| !live.paused) {
-            live.hurry(now);
+            live.hurry(now, Why::Session);
         }
     }
 }
 
 impl Live {
-    fn hurry(&mut self, now: Clock) {
+    fn hurry(&mut self, now: Clock, why: Why) {
         self.due_ms = now.total_ms;
+        self.why = Some(why);
         self.burst_until_ms = now.total_ms + BURST_MS;
     }
 }
