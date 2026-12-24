@@ -337,7 +337,7 @@ pub fn spawn(dir: PathBuf, excluded: Arc<Excluded>, tracking: Arc<crate::trackin
                 continue;
             }
             if client.is_none() {
-                client = match Client::builder().timeout(Duration::from_secs(30)).user_agent(concat!("parallaxd/", env!("CARGO_PKG_VERSION"))).build() {
+                client = match crate::http::following() {
                     Ok(c) => Some(c),
                     Err(e) => return diag!("parallaxd: token stats disabled: {e}"),
                 };

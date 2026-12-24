@@ -279,17 +279,20 @@ fn serve_forever(addr: (&str, u16), ctx: &Arc<Ctx>, retry: Duration) {
 }
 
 fn serve(server: Arc<Server>, ctx: &Arc<Ctx>) {
-    let workers: Vec<_> = (0..WORKERS)
+    let work = |server: &Server, ctx: &Ctx| {
+        while let Ok(request) = server.recv() {
+            handle_request(ctx, request);
+        }
+    };
+    // This thread is one of the workers.
+    let others: Vec<_> = (1..WORKERS)
         .map(|_| {
             let (server, ctx) = (server.clone(), ctx.clone());
-            thread::spawn(move || {
-                while let Ok(request) = server.recv() {
-                    handle_request(&ctx, request);
-                }
-            })
+            thread::spawn(move || work(&server, &ctx))
         })
         .collect();
-    for w in workers {
+    work(&server, ctx);
+    for w in others {
         let _ = w.join();
     }
 }

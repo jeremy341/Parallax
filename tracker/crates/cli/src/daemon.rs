@@ -13,8 +13,8 @@ use serde_json::{json, Value};
 const NOT_RUNNING: &str = "parallaxd is not running";
 
 fn client() -> Result<Client> {
-    // Localhost only: never go through a proxy from the environment.
-    Client::builder().no_proxy().timeout(Duration::from_secs(3)).build().context("building the http client")
+    // Localhost only, over plain HTTP: never go through a proxy from the environment, and don't load certificates.
+    Client::builder().no_proxy().tls_built_in_root_certs(false).timeout(Duration::from_secs(3)).build().context("building the http client")
 }
 
 fn url(path: &str) -> String {
