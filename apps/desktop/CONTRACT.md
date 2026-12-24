@@ -228,6 +228,8 @@ Files, in `%LOCALAPPDATA%\app.parallax.desktop\recordings\`:
 - One thread writes and deletes the files, in the order things happened. Capture, Pause and Off do not wait for the
   disk, and nothing queued earlier comes after a deletion or a cut. At most 8 pictures wait to be written. One taken
   while they do is not written, and its time is a gap (`lost`). Everything else in the queue is small and always taken.
+- A picture counts as captured once it is on the disk: until then the status, the list, playback and a review leave it
+  out. Cuts and deletions reach it all the same.
 - A picture is written before the log line that names it, and forced to the disk right after. After a crash everything
   that got there can be read, nothing that was still waiting is claimed, the recording is marked as cut off, and what is
   still young enough can be saved. A power cut can leave the newest pictures empty; they are looked for at the next start

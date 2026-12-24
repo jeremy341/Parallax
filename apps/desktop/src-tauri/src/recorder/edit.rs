@@ -235,21 +235,33 @@ impl Recorder {
         self.used = self.used.saturating_sub(freed);
     }
 
+    /// Every picture that was taken, also those still on their way to the disk, so that edits reach them too.
     fn source(&self, id: &str) -> Result<(&Run, Source), String> {
         let (run, segments) = self.segments(&self.kept[self.position(id)?]);
         run.and_then(|run| Some((run, source(run, &segments)?)))
             .ok_or_else(|| "This recording cannot be read, so it cannot be edited.".to_string())
     }
 
-    fn outcome(&self, id: &str) -> Result<(Source, Edits, Outcome), String> {
-        let (run, source) = self.source(id)?;
+    /// `source` as far as it is on the disk, which is all a reviewer can get.
+    fn written_source(&self, id: &str) -> Result<(&Run, Source), String> {
+        let (run, segments) = self.segments(&self.kept[self.position(id)?]);
+        run.and_then(|run| {
+            let readable = segments.into_iter().filter(|s| s.readable());
+            let written = self.on_disk(&run.id, readable.collect());
+            let written: Vec<&Segment> = written.iter().map(|segment| &**segment).collect();
+            Some((run, source(run, &written)?))
+        })
+        .ok_or_else(|| "This recording cannot be read, so it cannot be edited.".to_string())
+    }
+
+    fn review_of(&self, (run, source): (&Run, Source)) -> Result<(Source, Edits, Outcome), String> {
         let edits = self.edits_of(&run.id)?;
         let outcome = source.review(&edits);
         Ok((source, edits, outcome))
     }
 
     pub fn edited(&self, id: &str) -> Result<Edited, String> {
-        let (source, edits, outcome) = self.outcome(id)?;
+        let (source, edits, outcome) = self.review_of(self.written_source(id)?)?;
         // The same footage can be in another kept recording, with edits this one has nothing to do with. The last
         // picture is at the very end of the span, so that moment counts too.
         let is_here = |range: &Range| {
@@ -348,7 +360,7 @@ impl Recorder {
     /// Deletes the pictures inside the cuts of this recording for good, also for every other kept recording that shares
     /// them and for the buffer.
     pub fn erase_cut(&mut self, id: &str) -> Result<Edited, String> {
-        let (source, mut edits, outcome) = self.outcome(id)?;
+        let (source, mut edits, outcome) = self.review_of(self.source(id)?)?;
         let cut = outcome.left_out.iter().filter(|(_, why)| *why == Why::Cut);
         let doomed: Vec<u32> = cut.map(|(n, _)| *n).collect();
         let run = self.source(id)?.0.id.clone();
@@ -368,7 +380,7 @@ impl Recorder {
 
     /// The only way to a picture as a reviewer would get it. One that was cut is not found, whatever time is asked for.
     pub fn review_picture(&self, id: &str, at_ms: i64) -> Result<ReviewPicture, String> {
-        let (_, edits, outcome) = self.outcome(id)?;
+        let (_, edits, outcome) = self.review_of(self.written_source(id)?)?;
         let shot = outcome.sent.into_iter().find(|shot| shot.at_ms == at_ms);
         let shot = shot.ok_or_else(|| "A reviewer would not get that picture.".to_string())?;
         Ok(ReviewPicture {

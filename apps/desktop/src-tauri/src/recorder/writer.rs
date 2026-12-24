@@ -76,6 +76,9 @@ struct State {
     pushed: u64,
     done: u64,
     pictures: usize,
+    /// Run and number of the pictures that are not known to be on the disk: queued, being written, or failed and not
+    /// yet heard of
+    unwritten: Vec<(String, u32)>,
     /// Numbers of the jobs that failed, the latest ones
     failed: VecDeque<u64>,
     news: Vec<Failure>,
@@ -90,7 +93,10 @@ struct State {
 
 impl State {
     fn queue(&mut self, job: Job) {
-        self.pictures += usize::from(matches!(job, Job::Picture(_)));
+        if let Job::Picture(picture) = &job {
+            self.pictures += 1;
+            self.unwritten.push((picture.run.clone(), picture.n));
+        }
         self.pushed += 1;
         self.jobs.push_back(job);
     }
@@ -119,6 +125,13 @@ impl Disk {
         lock(&self.state).pictures < QUEUED_PICTURES
     }
 
+    /// The first picture of a run that may not be on the disk. What was queued after it is not there either.
+    pub fn first_unwritten(&self, run: &str) -> Option<u32> {
+        let state = lock(&self.state);
+        let of_run = state.unwritten.iter().filter(|(id, _)| id == run);
+        of_run.map(|(_, n)| *n).min()
+    }
+
     /// Bytes of files that were to be deleted and are still there
     pub fn stuck_bytes(&self) -> u64 {
         lock(&self.state).stuck.iter().map(|(_, bytes)| bytes).sum()
@@ -137,8 +150,24 @@ impl Disk {
         !state.failed.iter().any(|&job| job > from && job <= to)
     }
 
+    /// Like `wait`, but gives up after `within`, for who only wants to tell the latest if the disk is quick.
+    pub fn catch_up(&self, within: Duration) {
+        let to = self.mark();
+        let state = lock(&self.state);
+        let behind = |state: &mut State| state.done < to;
+        drop(self.changed.wait_timeout_while(state, within, behind));
+    }
+
+    /// What could not be written. The caller takes those pictures back before it lets go of the recorder.
     pub fn take_news(&self) -> Vec<Failure> {
-        mem::take(&mut lock(&self.state).news)
+        let mut state = lock(&self.state);
+        let news = mem::take(&mut state.news);
+        for failure in &news {
+            if let Failure::Picture { run, n } = failure {
+                state.unwritten.retain(|(id, k)| (id, k) != (run, n));
+            }
+        }
+        news
     }
 
     /// Something is still to be written, deleted, forced to the disk or told.
@@ -228,12 +257,21 @@ impl Disk {
         let broken = state.broken.clone();
         drop(state);
 
-        let is_picture = matches!(job, Job::Picture(_));
+        let picture = match &job {
+            Job::Picture(picture) => Some((picture.run.clone(), picture.n)),
+            _ => None,
+        };
         let done = job.run(&broken);
 
         let mut state = lock(&self.state);
         state.done += 1;
-        state.pictures -= usize::from(is_picture);
+        if let Some(picture) = picture {
+            state.pictures -= 1;
+            // One that failed stays on the list until the recorder has heard of it.
+            if !done.failed {
+                state.unwritten.retain(|known| *known != picture);
+            }
+        }
         state.unsynced.extend(done.written);
         state.broken.extend(done.broke);
         if done.failed {

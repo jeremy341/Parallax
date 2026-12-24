@@ -63,6 +63,8 @@ const HOUSE_IDLE: Duration = Duration::from_secs(3600);
 const CONTEXT_EVERY: Duration = Duration::from_secs(1);
 /// How long saving and turning off wait for a picture of this very moment before they go without.
 const LAST_PICTURE_WAIT: Duration = Duration::from_millis(2500);
+/// How long the status waits for the picture just taken, so that it counts it. A busy disk is not waited for.
+const PUBLISH_WAIT: Duration = Duration::from_millis(250);
 /// How long the end of the app waits for what is still to be written and deleted.
 const QUIT_WAIT: Duration = Duration::from_secs(5);
 
@@ -385,20 +387,19 @@ fn picture_of_now(app: &AppHandle, why: Why) {
 /// Cuts the last minutes out of the buffer, up to this moment: a picture of now is taken first.
 pub(crate) fn save(app: &AppHandle) -> Status {
     picture_of_now(app, Why::Save);
-    // A picture that does not reach the disk must not be counted as saved.
-    let disk = &app.state::<Shared>().disk;
-    disk.wait(disk.mark(), disk.mark());
-    let (result, _, written) = change_written(app, |inner| {
+    // The clip is decided at once, so that it ends here however long the disk takes.
+    let (clips, _, written) = change_written(app, |inner| {
         inner.recorder.settle(platform::clock());
         let within_ms = u64::from(inner.settings.save_min) * 60_000;
         inner.recorder.save(within_ms, platform::clock(), wall_ms())
     });
-    // Only now is it known whether the clip is on the disk.
-    let result = result.and_then(|captured_ms| match written {
-        true => Ok(captured_ms),
-        false => Err("Could not write the clip to the disk. It is tried again.".to_string()),
-    });
     change(app, |inner| {
+        // Only now is it known how much of the clip is on the disk.
+        inner.recorder.settle(platform::clock());
+        let result = clips.and_then(|clips| match written {
+            true => Ok(inner.recorder.captured_in(&clips, platform::clock())),
+            false => Err("Could not write the clip to the disk. It is tried again.".to_string()),
+        });
         inner.saved = Some(Saved {
             count: inner.saved.as_ref().map_or(0, |saved| saved.count) + 1,
             captured_ms: *result.as_ref().unwrap_or(&0),
@@ -505,6 +506,7 @@ fn run(app: &AppHandle, id: &str, target: &Target) {
             // Nothing here waits for the disk, which can take seconds and would make the next picture late. After a
             // pause or stop the picture does not reach it at all.
             shared.update(|inner| inner.recorder.end_tick(tick, picture, saved));
+            shared.disk.catch_up(PUBLISH_WAIT);
         }
         publish(app);
     }

@@ -144,7 +144,9 @@ impl Bench {
     }
 
     fn save(&mut self, minutes: u64) -> Result<u64, String> {
-        self.rec.save(minutes * 60_000, self.now, self.wall)
+        let clips = self.rec.save(minutes * 60_000, self.now, self.wall)?;
+        self.house();
+        Ok(self.rec.captured_in(&clips, self.now))
     }
 
     fn stop(&mut self) {
@@ -1493,6 +1495,30 @@ fn a_picture_the_disk_has_no_time_for_is_a_gap_and_not_captured_time() {
     assert_eq!(b.rec.used(), b.footage_bytes());
     b.restart();
     assert_eq!(b.only().captured_ms, clip.captured_ms);
+}
+
+#[test]
+fn a_picture_still_on_its_way_does_not_count_until_it_is_on_the_disk() {
+    let mut b = Bench::on();
+    b.capture(30);
+    b.save(15).unwrap();
+    b.house();
+    let id = b.only().id;
+    let (buffered, frames) = (b.buffered_secs(), b.only().frames);
+    for _ in 0..3 {
+        b.pass(10_000);
+        b.take(frame());
+    }
+    let clips = b.rec.save(60_000, b.now, b.wall).unwrap();
+    assert_eq!(b.buffered_secs(), buffered);
+    assert_eq!(
+        b.rec.playback(&id, b.now).unwrap().frames.len() as u32,
+        frames
+    );
+    let early = b.rec.captured_in(&clips, b.now);
+    b.house();
+    assert!(b.buffered_secs() >= buffered + 20);
+    assert!(b.rec.captured_in(&clips, b.now) >= early + 20_000);
 }
 
 #[test]

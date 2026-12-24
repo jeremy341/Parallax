@@ -5,6 +5,7 @@
 //! project work that the tracker saw.
 //! Nothing here reads the screen or knows about Tauri.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -315,11 +316,39 @@ impl Recorder {
         })
     }
 
+    /// Segments of one run, in order, as far as they are on the disk. What is still on its way there, or did not get
+    /// there, is not captured.
+    pub(super) fn on_disk<'a>(
+        &self,
+        run: &str,
+        segments: Vec<&'a Segment>,
+    ) -> Vec<Cow<'a, Segment>> {
+        let first = self.disk.first_unwritten(run);
+        let mut out = Vec::new();
+        for segment in segments {
+            let cut = segment.entries.iter().position(
+                |entry| matches!(entry, Entry::Frame { n, .. } if first.is_some_and(|k| *n >= k)),
+            );
+            let Some(cut) = cut else {
+                out.push(Cow::Borrowed(segment));
+                continue;
+            };
+            let mut segment = segment.clone();
+            segment.entries.truncate(cut);
+            out.push(Cow::Owned(segment));
+            break;
+        }
+        out
+    }
+
     /// How much could be saved right now.
     pub fn buffered_ms(&self, now: Clock) -> u64 {
         self.runs
             .iter()
-            .map(|run| captured_ms(&coverage(recent(run, self.lookback_ms, now))))
+            .map(|run| {
+                let segments = self.on_disk(&run.id, recent(run, self.lookback_ms, now));
+                captured_ms(&coverage(segments.iter().map(|segment| &**segment)))
+            })
             .sum()
     }
 

@@ -267,11 +267,24 @@ impl Recorder {
         }
     }
 
-    /// Cuts the last `within_ms` out of the buffer. Returns how much of it was captured.
+    /// How much of these kept things is captured and on the disk.
+    pub fn captured_in(&self, ids: &[String], now: Clock) -> u64 {
+        let kept = self.kept.iter().filter(|kept| ids.contains(&kept.id));
+        kept.map(|kept| self.describe(kept, now).recording.captured_ms)
+            .sum()
+    }
+
+    /// Cuts the last `within_ms` out of the buffer. Returns the ids of the clips, for `captured_in` once they are
+    /// written.
     ///
     /// Whole segments are kept, so a clip can begin up to a minute earlier than asked. It ends now. Capture that was
     /// turned off and on again in that time makes one clip for each.
-    pub fn save(&mut self, within_ms: u64, now: Clock, wall_ms: i64) -> Result<u64, String> {
+    pub fn save(
+        &mut self,
+        within_ms: u64,
+        now: Clock,
+        wall_ms: i64,
+    ) -> Result<Vec<String>, String> {
         self.cut();
         let mut found = Vec::new();
         for run in &self.runs {
@@ -279,8 +292,7 @@ impl Recorder {
             let mut with_pictures = segments.iter().filter(|s| s.frames().next().is_some());
             if let Some(first) = with_pictures.next() {
                 let last = with_pictures.next_back().unwrap_or(first);
-                let captured = captured_ms(&coverage(segments.iter().copied()));
-                found.push((run.id.clone(), (first.seq, last.seq), captured));
+                found.push((run.id.clone(), (first.seq, last.seq)));
             }
         }
         if found.is_empty() {
@@ -291,13 +303,12 @@ impl Recorder {
             };
             return Err(why.to_string());
         }
-        let mut captured = 0;
-        for (run, segments, ms) in found {
-            self.add_kept(KeptKind::Clip, run, segments, None, None, wall_ms)
-                .map_err(|error| format!("Could not save the clip: {error}"))?;
-            captured += ms;
+        let mut clips = Vec::new();
+        for (run, segments) in found {
+            let clip = self.add_kept(KeptKind::Clip, run, segments, None, None, wall_ms);
+            clips.push(clip.map_err(|error| format!("Could not save the clip: {error}"))?);
         }
-        Ok(captured)
+        Ok(clips)
     }
 
     /// Keeps everything from now on, until it is turned off again or capture stops.
@@ -590,7 +601,9 @@ impl Recorder {
 
     fn describe(&self, kept: &Kept, now: Clock) -> Playback {
         let (run, all) = self.segments(kept);
-        let segments: Vec<&Segment> = all.iter().copied().filter(|s| s.readable()).collect();
+        let readable = all.iter().copied().filter(|s| s.readable());
+        let written = self.on_disk(&kept.file.run, readable.collect());
+        let segments: Vec<&Segment> = written.iter().map(|segment| &**segment).collect();
         let start = segments.first().map_or(0, |s| s.start());
         let length_ms = segments.last().map_or(0, |s| s.end()).saturating_sub(start);
         let frames: Vec<Frame> = segments

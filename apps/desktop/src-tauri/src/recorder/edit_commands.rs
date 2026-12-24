@@ -1,7 +1,7 @@
 //! What the page can ask for about edits. Nothing here sends anything anywhere, and nothing writes down what was cut.
 
 use tauri::ipc::Response;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 use super::edit::{Change, Edited};
 use super::{change_written, lock, Shared};
@@ -18,7 +18,9 @@ pub fn recording_edit(app: AppHandle, id: String, change: Change) -> Result<Edit
     if !written {
         return Err("Could not save the change to the disk. It is tried again.".to_string());
     }
-    edited
+    edited?;
+    // Again, now that the pictures taken before are on the disk.
+    lock(&app.state::<Shared>().inner).recorder.edited(&id)
 }
 
 /// Deletes the pictures inside the cuts of a recording for good.
@@ -28,7 +30,8 @@ pub fn recording_erase_cut(app: AppHandle, id: String) -> Result<Edited, String>
     if !written {
         return Err("Some pictures could not be deleted yet. It is tried again.".to_string());
     }
-    edited
+    edited?;
+    lock(&app.state::<Shared>().inner).recorder.edited(&id)
 }
 
 /// One picture as a reviewer would get it, found by its source time. The page keeps it in memory only.

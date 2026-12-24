@@ -430,6 +430,8 @@ fn pictures_cut_while_still_on_their_way_are_not_written_afterwards() {
         .map(|r| r.id.clone())
         .max()
         .unwrap();
+    // Alone on the disk, the first one has no time beside it that could be shown.
+    assert!(b.rec.edited(&id).unwrap().review.pictures.is_empty());
     b.cut(&id, start + 1_000, start + STEP * 3 + 1);
     b.rec.erase_cut(&id).unwrap();
     // Only the one from before the cut is left.
