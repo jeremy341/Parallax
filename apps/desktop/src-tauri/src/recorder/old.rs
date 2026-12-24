@@ -46,14 +46,26 @@ impl Recorder {
     /// and the next start of the app tries again.
     pub(super) fn take_over_old(&mut self, now: Clock, wall_ms: i64) {
         for (id, dir) in children(&self.root) {
-            if valid_id(&id) && dir.is_dir() && self.take_over(&dir, now, wall_ms).is_ok() {
+            if !valid_id(&id) || !dir.is_dir() {
+                continue;
+            }
+            let from = self.disk.mark();
+            let Ok(kept) = self.take_over(&dir, now, wall_ms) else {
+                continue;
+            };
+            // The old one may only go once the new one is complete.
+            self.disk.run_pending();
+            if self.disk.wait(from, self.disk.mark()) {
                 let _ = fs::remove_dir_all(dir);
+            } else {
+                let _ = self.delete(&kept);
             }
         }
         self.runs.sort_by_key(|run| run.origin_ms);
     }
 
-    fn take_over(&mut self, old: &Path, now: Clock, wall_ms: i64) -> io::Result<()> {
+    /// Returns the id of the kept recording it became.
+    fn take_over(&mut self, old: &Path, now: Clock, wall_ms: i64) -> io::Result<String> {
         let log = fs::read(old.join("log.jsonl")).unwrap_or_default();
         let log = String::from_utf8_lossy(&log);
         // A line cut short by a crash ends it.
@@ -107,7 +119,7 @@ impl Recorder {
         lines: impl Iterator<Item = Line>,
     ) -> io::Result<bool> {
         let mut ended = false;
-        let (mut log, _) = run.open(0, self.seal)?;
+        let mut log = self.open_now(run, 0)?;
         for line in lines {
             let entry = match line {
                 Line::Start { .. } => break,
@@ -139,12 +151,19 @@ impl Recorder {
             let start = run.segments.last().map_or(0, |segment| segment.start());
             if entry.t() >= start + SEGMENT_MS {
                 log.sync_data()?;
-                log = run.open(entry.t(), self.seal)?.0;
+                log = self.open_now(run, entry.t())?;
             }
-            run.append(&log, entry, self.seal)?;
+            log.write_all(&run.append(entry, self.seal)?.bytes)?;
         }
         log.sync_data()?;
         Ok(ended)
+    }
+
+    /// Creates the log of a new segment here and now. Capture cannot be on yet, so nobody waits for this.
+    fn open_now(&self, run: &mut Run, t: u64) -> io::Result<File> {
+        let mut log = File::create_new(run.log_path(run.next_seq))?;
+        log.write_all(&run.open(t, self.seal)?.bytes)?;
+        Ok(log)
     }
 
     /// Without its log a recording cannot be played, but it can still be seen in the list and deleted.

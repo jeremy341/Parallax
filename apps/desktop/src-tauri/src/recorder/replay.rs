@@ -5,22 +5,25 @@
 //! project work that the tracker saw.
 //! Nothing here reads the screen or knows about Tauri.
 
-use std::fs::{self, File};
-use std::io::{self, Write};
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use super::edit::{forget_edits, sweep_edits};
+use super::edit::edits_path;
+use super::edit_review::Edits;
 use super::footage::{
     captured_ms, coverage, load_runs, Clock, End, Entry, Miss, Origin, Run, Segment, Shot, Surface,
     Why, FRAME_INTERVAL_MS, LATE_MS, SEGMENT_MS,
 };
 use super::identity::{digest, new_boot_id, Identity};
 use super::kept::{Keeping, Kept};
-use super::names::{children, new_name, valid_id};
+use super::names::{children, free_name, valid_id};
 use super::seal::Seal;
+use super::writer::{Disk, Failure, Job, Picture};
 
 /// Right after capture starts or a session begins, pictures come faster, so that a few seconds of work show up.
 const BURST_INTERVAL_MS: u64 = if FRAME_INTERVAL_MS < 2_000 {
@@ -40,8 +43,6 @@ const CLOCK_SLACK_MS: i64 = 60_000;
 const CLOCK_STEP_MS: i64 = 1_000;
 
 pub(super) const FOOTAGE: &str = "footage";
-/// A picture on its way to the disk. It gets its number once it is known to belong to the run.
-const NEXT: &str = "next.tmp";
 
 #[cfg_attr(not(windows), allow(dead_code))]
 pub enum Grab {
@@ -69,9 +70,8 @@ pub struct Seen {
 }
 
 pub(super) struct Live {
-    log: Option<Arc<File>>,
-    /// The log has lines that may not be on the disk yet.
-    unsaved: bool,
+    /// The log of the segment being written
+    log: Option<PathBuf>,
     paused: bool,
     missing: Option<Miss>,
     /// The app that is in the way while `missing` is `Private`. Shown to the user and never written down.
@@ -88,28 +88,24 @@ pub(super) struct Live {
     burst_until_ms: u64,
 }
 
-/// One picture being taken. It is sealed and saved without holding the recorder, because a busy disk can take seconds
-/// and a pause or stop must not wait for it.
+/// One picture being taken. It is taken and sealed without holding the recorder and written by the writer, so that a
+/// pause or stop waits neither for it nor for the disk.
 pub struct Tick {
     epoch: u64,
     now: Clock,
     wall_ms: i64,
     pub why: Why,
-    file: PathBuf,
     context: String,
     room: u64,
     seal: Seal,
 }
 
-/// A picture that is on the disk
+/// A picture ready to be written
 #[derive(Debug, Default)]
 pub struct Stored {
-    /// Its size once sealed
-    pub bytes: u64,
+    pub sealed: Vec<u8>,
     /// Of the JPEG file before that
     pub digest: String,
-    /// The picture, to force it to the disk later. That can take seconds, and the next picture must not wait for it.
-    pub file: Option<File>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,17 +132,10 @@ impl Tick {
         if sealed.len() as u64 > self.room {
             return Err(Unsaved::NoRoom);
         }
-        File::create(&self.file)
-            .and_then(|mut file| {
-                file.write_all(&sealed)?;
-                Ok(file)
-            })
-            .map(|file| Stored {
-                bytes: sealed.len() as u64,
-                digest: digest(jpeg),
-                file: Some(file),
-            })
-            .map_err(|_| Unsaved::Failed)
+        Ok(Stored {
+            sealed,
+            digest: digest(jpeg),
+        })
     }
 }
 
@@ -183,9 +172,12 @@ pub struct Recorder {
     pub(super) kept_rev: u64,
     /// Why capture ended without the user asking for it.
     ended: Option<End>,
-    /// Pictures and closed logs that may not be on the disk yet
-    unsynced: Vec<Arc<File>>,
     boot_id: String,
+    identity: Option<Identity>,
+    /// Writes and deletes every file.
+    pub(super) disk: Arc<Disk>,
+    /// Cuts and covered areas of the runs that have some, or why they cannot be read
+    pub(super) edits: HashMap<String, Result<Edits, String>>,
 }
 
 impl Recorder {
@@ -202,9 +194,37 @@ impl Recorder {
             kept: Vec::new(),
             kept_rev: 0,
             ended: None,
-            unsynced: Vec::new(),
             boot_id: new_boot_id(),
+            identity: None,
+            disk: Arc::default(),
+            edits: HashMap::new(),
         }
+    }
+
+    pub fn disk(&self) -> Arc<Disk> {
+        self.disk.clone()
+    }
+
+    /// Reading it can wait for the disk, so the app does that before it holds the recorder.
+    pub fn set_identity(&mut self, identity: Identity) {
+        self.identity = Some(identity);
+    }
+
+    /// Hears from the writer what it could not write. Capture ends then, and a picture that is not on the disk is not
+    /// claimed.
+    pub fn settle(&mut self, now: Clock) {
+        let news = self.disk.take_news();
+        if news.is_empty() {
+            return;
+        }
+        for failure in news {
+            if let Failure::Picture { run, n } = failure {
+                if let Some(run) = self.runs.iter_mut().find(|r| r.id == run) {
+                    self.used = self.used.saturating_sub(run.lose(&[n]));
+                }
+            }
+        }
+        self.stop(End::WriteFailed, now);
     }
 
     /// Reads back what an earlier start of the app left, whether it was closed or crashed. Capture stays off.
@@ -218,7 +238,7 @@ impl Recorder {
         self.take_over_old(now, wall_ms);
         self.count_bytes();
         self.expire(now, wall_ms);
-        sweep_edits(&self.root, &self.runs);
+        self.load_edits();
     }
 
     pub(super) fn count_bytes(&mut self) {
@@ -273,22 +293,6 @@ impl Recorder {
         self.live.is_none() && self.loose().next().is_none()
     }
 
-    /// Files that may not be on the disk yet, pictures before the logs that name them. Force them there without
-    /// holding the recorder.
-    pub fn take_unsynced(&mut self) -> Vec<Arc<File>> {
-        let live = self.live.as_mut();
-        let open =
-            live.and_then(|live| std::mem::take(&mut live.unsaved).then(|| live.log.clone()));
-        self.unsynced.drain(..).chain(open.flatten()).collect()
-    }
-
-    /// Something is still on its way to the disk, which the house has to see to.
-    pub fn has_unsynced(&self) -> bool {
-        !self.unsynced.is_empty()
-            || self.live.as_ref().is_some_and(|live| live.unsaved)
-            || self.has_unwritten()
-    }
-
     /// The segments that nothing kept needs.
     fn loose(&self) -> impl Iterator<Item = (&Run, &Segment)> {
         let runs = self.runs.iter();
@@ -312,11 +316,39 @@ impl Recorder {
         })
     }
 
+    /// Segments of one run, in order, as far as they are on the disk. What is still on its way there, or did not get
+    /// there, is not captured.
+    pub(super) fn on_disk<'a>(
+        &self,
+        run: &str,
+        segments: Vec<&'a Segment>,
+    ) -> Vec<Cow<'a, Segment>> {
+        let first = self.disk.first_unwritten(run);
+        let mut out = Vec::new();
+        for segment in segments {
+            let cut = segment.entries.iter().position(
+                |entry| matches!(entry, Entry::Frame { n, .. } if first.is_some_and(|k| *n >= k)),
+            );
+            let Some(cut) = cut else {
+                out.push(Cow::Borrowed(segment));
+                continue;
+            };
+            let mut segment = segment.clone();
+            segment.entries.truncate(cut);
+            out.push(Cow::Owned(segment));
+            break;
+        }
+        out
+    }
+
     /// How much could be saved right now.
     pub fn buffered_ms(&self, now: Clock) -> u64 {
         self.runs
             .iter()
-            .map(|run| captured_ms(&coverage(recent(run, self.lookback_ms, now))))
+            .map(|run| {
+                let segments = self.on_disk(&run.id, recent(run, self.lookback_ms, now));
+                captured_ms(&coverage(segments.iter().map(|segment| &**segment)))
+            })
             .sum()
     }
 
@@ -331,6 +363,8 @@ impl Recorder {
         if self.live.is_some() {
             return Err("Capture is already on.".to_string());
         }
+        // What the writer could not write before is not a reason to end this capture.
+        self.settle(now);
         if !self.make_room() {
             return Err(
                 "What you kept fills the space set aside for it. Delete something first."
@@ -338,7 +372,10 @@ impl Recorder {
             );
         }
         let refused = |error: io::Error| format!("Could not start the buffer: {error}");
-        let identity = Identity::load(&self.root, self.seal).map_err(refused)?;
+        let identity = match self.identity.take() {
+            Some(identity) => identity,
+            None => Identity::load(&self.root, self.seal).map_err(refused)?,
+        };
         let origin = Origin {
             device_id: identity.device(),
             boot_id: self.boot_id.clone(),
@@ -346,9 +383,9 @@ impl Recorder {
             mono_ms: now.total_ms,
             interval_ms: FRAME_INTERVAL_MS,
         };
-        let folder = self.root.join(FOOTAGE);
-        let (id, dir) =
-            new_name(&folder, started_at, "", |path| fs::create_dir(path)).map_err(refused)?;
+        self.identity = Some(identity);
+        let id = free_name(started_at, |id| self.runs.iter().any(|run| run.id == id));
+        let dir = self.root.join(FOOTAGE).join(&id);
         self.runs.push(Run {
             id,
             dir,
@@ -364,7 +401,6 @@ impl Recorder {
         self.ended = None;
         self.live = Some(Live {
             log: None,
-            unsaved: false,
             paused: false,
             missing: None,
             private_app: None,
@@ -378,10 +414,7 @@ impl Recorder {
         });
         if let Err(error) = self.new_segment(0) {
             self.live = None;
-            if let Some(run) = self.runs.pop() {
-                let _ = fs::remove_dir_all(run.dir);
-            }
-            self.count_bytes();
+            self.runs.pop();
             return Err(refused(error));
         }
         Ok(())
@@ -438,10 +471,7 @@ impl Recorder {
     /// Ends the current segment, so that what comes next is in a new one.
     pub(super) fn cut(&mut self) {
         if let Some(live) = &mut self.live {
-            let log = live.log.take();
-            if std::mem::take(&mut live.unsaved) {
-                self.unsynced.extend(log);
-            }
+            live.log = None;
         }
     }
 
@@ -450,10 +480,15 @@ impl Recorder {
         let Some((live, run)) = self.live.as_mut().zip(self.runs.last_mut()) else {
             return Ok(());
         };
-        let (log, bytes) = run.open(t, self.seal)?;
-        live.log = Some(Arc::new(log));
-        live.unsaved = true;
-        self.used += bytes;
+        let log = run.log_path(run.next_seq);
+        let line = run.open(t, self.seal)?.bytes;
+        self.used += line.len() as u64;
+        live.log = Some(log.clone());
+        self.disk.push(Job::Line {
+            log,
+            line,
+            first: true,
+        });
         self.keep_new_segment(t);
         Ok(())
     }
@@ -472,6 +507,11 @@ impl Recorder {
 
     /// Adds an entry. If that fails capture is over: the buffer could not say what it holds.
     fn write(&mut self, entry: Entry) -> Option<&mut Live> {
+        self.write_with(entry, None)
+    }
+
+    /// Like `write`, for a picture with its sealed file, which the writer puts there before the entry that names it.
+    fn write_with(&mut self, entry: Entry, sealed: Option<Vec<u8>>) -> Option<&mut Live> {
         let t = entry.t();
         let open = self.live.as_ref()?.log.is_some();
         let segment = self.runs.last().and_then(|run| run.segments.last());
@@ -482,18 +522,42 @@ impl Recorder {
             self.new_segment(t)
         };
         let log = self.live.as_ref()?.log.clone();
-        let written = ready.and_then(|()| match self.runs.last_mut().zip(log) {
-            Some((run, log)) => run.append(&log, entry, self.seal),
-            None => Err(io::ErrorKind::NotFound.into()),
-        });
-        match written {
-            Ok(bytes) => {
-                self.used += bytes;
-                if let Some(live) = &mut self.live {
-                    live.unsaved = true;
+        let written = ready.and_then(|()| {
+            let (Some(run), Some(log)) = (self.runs.last_mut(), log) else {
+                return Err(io::ErrorKind::NotFound.into());
+            };
+            let n = match entry {
+                Entry::Frame { n, .. } => n,
+                _ => 0,
+            };
+            let line = run.append(entry, self.seal)?;
+            self.used += line.bytes.len() as u64;
+            let job = match sealed {
+                None => Job::Line {
+                    log,
+                    line: line.bytes,
+                    first: false,
+                },
+                Some(sealed) => {
+                    self.used += sealed.len() as u64;
+                    Job::Picture(Box::new(Picture {
+                        file: run.picture(n).0,
+                        sealed,
+                        log,
+                        line: line.bytes,
+                        run: run.id.clone(),
+                        n,
+                        t,
+                        context: line.context,
+                        seal: self.seal,
+                    }))
                 }
-            }
-            Err(_) => self.finish(End::WriteFailed),
+            };
+            self.disk.push(job);
+            Ok(())
+        });
+        if written.is_err() {
+            self.finish(End::WriteFailed);
         }
         self.live.as_mut()
     }
@@ -560,6 +624,7 @@ impl Recorder {
 
     /// Call before reading the screen. Returns what `end_tick` needs, or nothing if no picture may be taken.
     pub fn begin_tick(&mut self, now: Clock, wall_ms: i64) -> Option<Tick> {
+        self.settle(now);
         self.live.as_ref().filter(|live| !live.paused)?;
         self.check_clock(now, wall_ms);
         let live = self.live.as_mut().filter(|live| !live.paused)?;
@@ -591,9 +656,10 @@ impl Recorder {
             now,
             wall_ms,
             why,
-            file: run.dir.join(NEXT),
             context: run.picture(live.frames + 1).1,
-            room: self.limit.saturating_sub(self.used),
+            room: self
+                .limit
+                .saturating_sub(self.used + self.disk.stuck_bytes()),
             seal: self.seal,
         })
     }
@@ -606,6 +672,7 @@ impl Recorder {
     /// Keeps a picture, unless capture was paused, resumed or stopped after `begin_tick`. `saved` is what `Tick::save`
     /// returned.
     pub fn end_tick(&mut self, tick: Tick, grab: Grab, saved: Result<Stored, Unsaved>) {
+        self.settle(tick.now);
         if self.wants(&tick) {
             match grab {
                 Grab::Miss(reason) => self.miss(reason, tick.now),
@@ -627,8 +694,6 @@ impl Recorder {
                 live.done_ms = Some(tick.now.total_ms);
             }
         }
-        // Still there when the picture was not kept.
-        let _ = fs::remove_file(&tick.file);
     }
 
     fn miss(&mut self, reason: Miss, now: Clock) {
@@ -655,22 +720,18 @@ impl Recorder {
             return;
         };
         let (t, n) = (run.at(tick.now), live.frames + 1);
-        let Stored {
-            bytes,
-            digest,
-            file,
-        } = match saved {
+        let Stored { sealed, digest } = match saved {
             Ok(stored) => stored,
             Err(Unsaved::NoRoom) => return self.stop(End::StorageFull, tick.now),
             Err(Unsaved::Failed) => return self.stop(End::WriteFailed, tick.now),
         };
-        if fs::rename(&tick.file, run.picture(n).0).is_err() {
-            return self.stop(End::WriteFailed, tick.now);
+        // The disk has not taken the last ones yet. This one is let go, and its time is a gap.
+        if !self.disk.has_room_for_a_picture() {
+            return self.miss(Miss::Lost, tick.now);
         }
-        self.used += bytes;
-        self.unsynced.extend(file.map(Arc::new));
+        let bytes = sealed.len() as u64;
         let took = seen.read_ms.saturating_sub(tick.now.total_ms);
-        if let Some(live) = self.write(Entry::Frame {
+        let entry = Entry::Frame {
             t,
             n,
             width,
@@ -684,7 +745,8 @@ impl Recorder {
                 visible: seen.visible,
                 withheld: seen.withheld,
             }),
-        }) {
+        };
+        if let Some(live) = self.write_with(entry, Some(sealed)) {
             live.frames = n;
             live.missing = None;
             live.private_app = None;
@@ -694,7 +756,8 @@ impl Recorder {
 
     /// Deletes the oldest of the buffer until there is room for another picture. Never touches anything kept.
     fn make_room(&mut self) -> bool {
-        while self.used + ROOM_BYTES.min(self.limit / 4) > self.limit {
+        let room = ROOM_BYTES.min(self.limit / 4);
+        while self.used + self.disk.stuck_bytes() + room > self.limit {
             let writing = self.live.as_ref().is_some_and(|live| live.log.is_some());
             let newest = self.live_run().filter(|_| writing);
             let newest = newest.map(|run| (run.id.clone(), run.next_seq - 1));
@@ -719,9 +782,19 @@ impl Recorder {
         let Some(run) = self.runs.iter_mut().find(|r| r.id == run) else {
             return false;
         };
-        let deleted = run.delete(seq);
-        self.used -= deleted.as_ref().map_or(0, |bytes| *bytes).min(self.used);
-        deleted.is_ok()
+        let Some((segment, files)) = run.take(seq) else {
+            return true;
+        };
+        self.used = self.used.saturating_sub(segment.bytes);
+        self.disk.push(Job::Delete(files));
+        // What belonged to a log that could not be read is only known to be left over once that one is gone.
+        if !segment.readable() && run.segments.iter().all(Segment::readable) {
+            self.disk.push(Job::Sweep {
+                dir: run.dir.clone(),
+                known: run.known_files(),
+            });
+        }
+        true
     }
 
     /// Deletes what is older than the buffer is long and what has reached its date. True if anything went.
@@ -760,8 +833,10 @@ impl Recorder {
         self.runs.retain(|run| {
             let stays = !run.segments.is_empty() || live.as_ref() == Some(&run.id);
             if !stays {
-                let _ = fs::remove_dir_all(&run.dir);
-                forget_edits(&self.root, &run.id);
+                // The edits only go once the footage is gone, never before.
+                let edits = edits_path(&self.root, &run.id);
+                self.disk.push(Job::Delete(vec![run.dir.clone(), edits]));
+                self.edits.remove(&run.id);
             }
             stays
         });

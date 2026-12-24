@@ -1,8 +1,7 @@
 //! What the user can choose about the replay buffer. Kept in one small file beside the footage.
 
-use std::fs::{self, File};
-use std::io::{self, Write};
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -61,17 +60,12 @@ impl Settings {
         read.checked()
     }
 
-    pub fn save(self, folder: &Path) -> io::Result<Self> {
+    /// What is to be written, and where. Whoever writes it forces it to the disk: losing this file to a power cut
+    /// would capture apps the user excluded.
+    pub fn encoded(self, folder: &Path) -> serde_json::Result<(Self, PathBuf, Vec<u8>)> {
         let checked = self.checked();
-        fs::create_dir_all(folder)?;
-        let new = folder.join("settings.tmp");
-        let mut file = File::create(&new)?;
-        file.write_all(&serde_json::to_vec_pretty(&checked)?)?;
-        // Losing this file to a power cut would capture apps the user excluded.
-        file.sync_data()?;
-        drop(file);
-        fs::rename(new, folder.join(FILE))?;
-        Ok(checked)
+        let json = serde_json::to_vec_pretty(&checked)?;
+        Ok((checked, folder.join(FILE), json))
     }
 
     pub fn buffer_ms(&self) -> u64 {
@@ -96,7 +90,13 @@ mod tests {
             keep_sessions: false,
             exclude_apps: vec!["Signal.exe".to_string(), "signal".to_string()],
         };
-        let saved = odd.save(&folder).unwrap();
+        fs::create_dir_all(&folder).unwrap();
+        let save = |settings: Settings| {
+            let (saved, file, json) = settings.encoded(&folder).unwrap();
+            fs::write(file, json).unwrap();
+            saved
+        };
+        let saved = save(odd);
         assert_eq!((saved.buffer_min, saved.save_min), (5, 5));
         assert_eq!(saved.shortcut.as_deref(), Some(SHORTCUTS[0]));
         assert!(!saved.keep_sessions);
@@ -108,7 +108,7 @@ mod tests {
             shortcut: None,
             ..Settings::default()
         };
-        let saved = endless.save(&folder).unwrap();
+        let saved = save(endless);
         assert_eq!((saved.buffer_min, saved.shortcut), (15, None));
         // From before apps could be excluded, and with the user's own empty list.
         fs::write(folder.join(FILE), "{\"buffer_min\":5}").unwrap();

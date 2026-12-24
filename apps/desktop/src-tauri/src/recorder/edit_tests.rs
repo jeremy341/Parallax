@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use super::super::footage::{Clock, Cover, End, Surface, SurfaceKind};
+use super::super::footage::{Clock, Cover, End, Miss, Surface, SurfaceKind};
 use super::super::kept::KeptKind;
 use super::super::replay::{Grab, Seen, LIMIT_BYTES};
 use super::*;
@@ -92,6 +92,7 @@ impl Bench {
         let tick = self.rec.begin_tick(self.now, self.wall).unwrap();
         let saved = tick.save(&grab);
         self.rec.end_tick(tick, grab, saved);
+        self.rec.disk.run_pending();
     }
 
     fn shoot(&mut self, pictures: u32, draw: impl Fn(u32) -> Vec<u8>) {
@@ -117,6 +118,7 @@ impl Bench {
     }
 
     fn restart(&mut self) {
+        self.rec.disk.run_pending();
         self.rec = Recorder::new(self.root.clone(), LABELLED, LIMIT_BYTES, 30 * 60_000);
         self.rec.load(self.now, self.wall);
     }
@@ -142,12 +144,14 @@ impl Bench {
     }
 
     fn picture_files(&self) -> usize {
+        self.rec.disk.run_pending();
         let runs = children(&self.root.join("footage"));
         let files = runs.iter().flat_map(|(_, dir)| children(dir));
         files.filter(|(name, _)| name.ends_with(".pic")).count()
     }
 
     fn edit_files(&self) -> usize {
+        self.rec.disk.run_pending();
         children(&self.root.join(EDITS)).len()
     }
 }
@@ -346,6 +350,7 @@ fn edits_outlive_a_restart_and_go_with_the_footage() {
 fn edits_that_cannot_be_read_show_nothing_rather_than_everything() {
     let (mut b, id, start) = Bench::new(4);
     b.cut(&id, start + 20_000, start + 21_000);
+    b.rec.disk.run_pending();
     let file = edits_path(&b.root, &b.rec.runs[0].id);
     let good = fs::read(&file).unwrap();
     let newer = String::from_utf8(good.clone()).unwrap();
@@ -357,6 +362,7 @@ fn edits_that_cannot_be_read_show_nothing_rather_than_everything() {
         newer.as_bytes(),
     ] {
         fs::write(&file, bad).unwrap();
+        b.restart();
         assert!(b.rec.edited(&id).is_err());
         assert!(b.rec.review_picture(&id, start).is_err());
         assert!(b.rec.erase_cut(&id).is_err());
@@ -364,6 +370,7 @@ fn edits_that_cannot_be_read_show_nothing_rather_than_everything() {
         assert!(b.rec.edit(&id, Change::Cut { range }).is_err());
     }
     fs::write(&file, good).unwrap();
+    b.restart();
     assert_eq!(b.rec.edited(&id).unwrap().cuts.len(), 1);
 }
 
@@ -397,6 +404,66 @@ fn deleting_what_was_cut_removes_the_files_and_the_review_stays_the_same() {
         let has = |n| file.windows(11).any(|part| part == &marked(n)[..]);
         assert!(!has(3) && !has(4), "{name}");
     }
+}
+
+#[test]
+fn pictures_cut_while_still_on_their_way_are_not_written_afterwards() {
+    let (mut b, _, start) = Bench::new(1);
+    // Three the writer has not got to.
+    for n in 2..=4 {
+        b.pass(STEP);
+        let tick = b.rec.begin_tick(b.now, b.wall).unwrap();
+        let grab = Grab::Frame {
+            jpeg: marked(n),
+            width: SIZE.0,
+            height: SIZE.1,
+            seen: Seen::default(),
+        };
+        let saved = tick.save(&grab);
+        b.rec.end_tick(tick, grab, saved);
+    }
+    b.rec.save(30 * 60_000, b.now, b.wall).unwrap();
+    let id = b
+        .rec
+        .list(b.now)
+        .iter()
+        .map(|r| r.id.clone())
+        .max()
+        .unwrap();
+    // Alone on the disk, the first one has no time beside it that could be shown.
+    assert!(b.rec.edited(&id).unwrap().review.pictures.is_empty());
+    b.cut(&id, start + 1_000, start + STEP * 3 + 1);
+    b.rec.erase_cut(&id).unwrap();
+    // Only the one from before the cut is left.
+    assert_eq!(b.picture_files(), 1);
+}
+
+#[cfg(windows)]
+#[test]
+fn a_cut_picture_that_could_not_be_deleted_goes_at_the_next_start() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let (mut b, id, start) = Bench::new(7);
+    b.cut(&id, start + 20_000, start + 31_000);
+    let (path, _) = b.rec.runs[0].picture(3);
+    // The writer lets go of its own handles once the files are on the disk.
+    b.rec.disk.let_go();
+    let held = fs::File::options()
+        .read(true)
+        .share_mode(0)
+        .open(&path)
+        .unwrap();
+    let from = b.rec.disk.mark();
+    b.rec.erase_cut(&id).unwrap();
+    let to = b.rec.disk.mark();
+    b.rec.disk.run_pending();
+    assert!(!b.rec.disk.wait(from, to));
+    assert_eq!(b.picture_files(), 6);
+    drop(held);
+    // The app goes away before it tries again.
+    b.restart();
+    assert_eq!(b.picture_files(), 5);
+    assert!(b.rec.edited(&id).unwrap().cuts[0].deleted);
 }
 
 #[test]

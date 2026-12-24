@@ -4,20 +4,21 @@
 //! Keeping something copies no footage. It names segments, and `replay.rs` leaves those alone.
 
 use std::collections::BTreeSet;
-use std::fs::{self, File};
-use std::io::{self, Write};
+use std::fs;
+use std::io;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
 use super::footage::{
-    captured_ms, coverage, remove_file, Clock, ClockMap, Cover, End, Entry, Miss, Origin, Run,
-    Segment, Shot, Stretch, Surface,
+    captured_ms, coverage, Clock, ClockMap, Cover, End, Entry, Miss, Origin, Run, Segment, Shot,
+    Stretch, Surface,
 };
 use super::identity::digest;
-use super::names::{children, new_name, valid_id};
+use super::names::{children, free_name, valid_id};
 use super::replay::{recent, Recorder};
 use super::seal::Seal;
+use super::writer::Job;
 
 /// A session is kept from this long before the first sign of project work until this long after the last one. The
 /// counting rule looks ten minutes around an event too, so the time it counts is on the footage.
@@ -64,37 +65,11 @@ pub(super) struct Kept {
     projects: BTreeSet<String>,
     /// Segments that begin up to this time of the run belong to it too.
     until_ms: i64,
-    /// `kept_rev` at its last change, so that an older copy on its way to the disk does not replace a newer one.
-    version: u64,
-    /// Its file does not say the latest yet. The house writes it.
-    unwritten: bool,
 }
 
 impl Kept {
     fn holds(&self, run: &str, seq: u32) -> bool {
         self.file.run == run && (self.file.first..=self.file.last).contains(&seq)
-    }
-}
-
-/// The file of a kept thing that changed while capture went on. Writing it can take seconds, so the house does that
-/// without holding the recorder, and then puts it in place.
-pub struct Unwritten {
-    id: String,
-    version: u64,
-    tmp: PathBuf,
-    bytes: Vec<u8>,
-    written: bool,
-}
-
-impl Unwritten {
-    /// Onto the disk, beside the file it will replace.
-    pub fn write(mut self) -> Self {
-        let write = File::create(&self.tmp).and_then(|mut file| {
-            file.write_all(&self.bytes)?;
-            file.sync_data()
-        });
-        self.written = write.is_ok();
-        self
     }
 }
 
@@ -233,8 +208,6 @@ impl Recorder {
                     .unwrap_or_default(),
                 until_ms: last.map_or(0, |segment| segment.end() as i64),
                 file,
-                version: 0,
-                unwritten: false,
             });
         }
     }
@@ -273,7 +246,7 @@ impl Recorder {
             } else {
                 kept.file.open = false;
             }
-            self.change_later(i);
+            self.change(i);
         }
     }
 
@@ -289,18 +262,29 @@ impl Recorder {
             let is_growing = self.kept[i].file.open && Some(&self.kept[i].file.run) == id.as_ref();
             if is_growing {
                 self.kept[i].file.open = false;
-            }
-            if is_growing || self.kept[i].unwritten {
-                let _ = self.write_kept(i);
+                self.change(i);
             }
         }
     }
 
-    /// Cuts the last `within_ms` out of the buffer. Returns how much of it was captured.
+    /// How much of these kept things is captured and on the disk.
+    pub fn captured_in(&self, ids: &[String], now: Clock) -> u64 {
+        let kept = self.kept.iter().filter(|kept| ids.contains(&kept.id));
+        kept.map(|kept| self.describe(kept, now).recording.captured_ms)
+            .sum()
+    }
+
+    /// Cuts the last `within_ms` out of the buffer. Returns the ids of the clips, for `captured_in` once they are
+    /// written.
     ///
     /// Whole segments are kept, so a clip can begin up to a minute earlier than asked. It ends now. Capture that was
     /// turned off and on again in that time makes one clip for each.
-    pub fn save(&mut self, within_ms: u64, now: Clock, wall_ms: i64) -> Result<u64, String> {
+    pub fn save(
+        &mut self,
+        within_ms: u64,
+        now: Clock,
+        wall_ms: i64,
+    ) -> Result<Vec<String>, String> {
         self.cut();
         let mut found = Vec::new();
         for run in &self.runs {
@@ -308,8 +292,7 @@ impl Recorder {
             let mut with_pictures = segments.iter().filter(|s| s.frames().next().is_some());
             if let Some(first) = with_pictures.next() {
                 let last = with_pictures.next_back().unwrap_or(first);
-                let captured = captured_ms(&coverage(segments.iter().copied()));
-                found.push((run.id.clone(), (first.seq, last.seq), captured));
+                found.push((run.id.clone(), (first.seq, last.seq)));
             }
         }
         if found.is_empty() {
@@ -320,13 +303,12 @@ impl Recorder {
             };
             return Err(why.to_string());
         }
-        let mut captured = 0;
-        for (run, segments, ms) in found {
-            self.add_kept(KeptKind::Clip, run, segments, None, None, wall_ms)
-                .map_err(|error| format!("Could not save the clip: {error}"))?;
-            captured += ms;
+        let mut clips = Vec::new();
+        for (run, segments) in found {
+            let clip = self.add_kept(KeptKind::Clip, run, segments, None, None, wall_ms);
+            clips.push(clip.map_err(|error| format!("Could not save the clip: {error}"))?);
         }
-        Ok(captured)
+        Ok(clips)
     }
 
     /// Keeps everything from now on, until it is turned off again or capture stops.
@@ -385,7 +367,7 @@ impl Recorder {
                     && first <= kept.file.last + 1
                     && last + 1 >= kept.file.first
             });
-            // If it cannot be written, the footage is still in the buffer and the house tries again.
+            // If it cannot be written, the footage is still in the buffer and writing is tried again.
             if let Some(k) = goes_on_from {
                 let kept = &mut self.kept[k];
                 let before = kept.file.clone();
@@ -395,12 +377,12 @@ impl Recorder {
                 kept.file.open |= is_live;
                 let is_new = kept.projects.insert(project.to_string());
                 if is_new || kept.file != before {
-                    self.change_later(k);
+                    self.change(k);
                 }
             } else {
                 let until = is_live.then_some(until);
                 let segments = (first, last);
-                let added = self.new_kept(
+                self.new_kept(
                     KeptKind::Session,
                     id,
                     segments,
@@ -408,10 +390,8 @@ impl Recorder {
                     Some(project),
                     wall_ms,
                 );
-                if added.is_ok() {
-                    self.change_later(self.kept.len() - 1);
-                    began |= is_live;
-                }
+                self.change(self.kept.len() - 1);
+                began |= is_live;
             }
         }
         if began {
@@ -425,13 +405,13 @@ impl Recorder {
         for i in 0..self.kept.len() {
             if self.kept[i].file.kind == KeptKind::Session && self.kept[i].file.open {
                 self.kept[i].file.open = false;
-                let _ = self.write_kept(i);
+                self.change(i);
             }
         }
         self.cut();
     }
 
-    /// `until_ms`: set while it goes on growing. It is on the disk when this returns.
+    /// `until_ms`: set while it goes on growing. Its file is queued when this returns its id.
     pub(super) fn add_kept(
         &mut self,
         kind: KeptKind,
@@ -440,17 +420,18 @@ impl Recorder {
         until_ms: Option<i64>,
         project: Option<&str>,
         wall_ms: i64,
-    ) -> io::Result<()> {
-        let path = self.new_kept(kind, run, segments, until_ms, project, wall_ms)?;
-        let written = self.write_kept(self.kept.len() - 1);
-        if written.is_err() {
-            self.kept.pop();
-            let _ = fs::remove_file(path);
+    ) -> io::Result<String> {
+        self.new_kept(kind, run, segments, until_ms, project, wall_ms);
+        let i = self.kept.len() - 1;
+        match self.write_kept(i) {
+            Ok(()) => Ok(self.kept[i].id.clone()),
+            Err(error) => {
+                self.kept.pop();
+                Err(error)
+            }
         }
-        written
     }
 
-    /// Adds it with an empty file, which says which id is taken. A crash before it is filled leaves nothing.
     fn new_kept(
         &mut self,
         kind: KeptKind,
@@ -459,11 +440,8 @@ impl Recorder {
         until_ms: Option<i64>,
         project: Option<&str>,
         wall_ms: i64,
-    ) -> io::Result<PathBuf> {
-        let folder = self.root.join(KEPT);
-        let (id, path) = new_name(&folder, wall_ms, ".json", |path| {
-            File::create_new(path).map(drop)
-        })?;
+    ) {
+        let id = free_name(wall_ms, |id| self.kept.iter().any(|kept| kept.id == id));
         self.kept.push(Kept {
             id,
             file: KeptFile {
@@ -479,10 +457,7 @@ impl Recorder {
             },
             projects: project.into_iter().map(str::to_string).collect(),
             until_ms: until_ms.unwrap_or(0),
-            version: 0,
-            unwritten: false,
         });
-        Ok(path)
     }
 
     fn kept_path(&self, id: &str) -> PathBuf {
@@ -499,82 +474,23 @@ impl Recorder {
         Ok(serde_json::to_vec(&kept.file)?)
     }
 
-    /// Replaces the file in one step, so that a crash leaves the old one or the new one.
+    /// Queues its file, which the writer replaces in one step.
     fn write_kept(&mut self, i: usize) -> io::Result<()> {
         self.kept_rev += 1;
-        self.kept[i].version = self.kept_rev;
-        let path = self.kept_path(&self.kept[i].id);
+        let file = self.kept_path(&self.kept[i].id);
         let bytes = self.kept_bytes(i)?;
-        let new = path.with_extension("tmp");
-        let mut file = File::create(&new)?;
-        file.write_all(&bytes)?;
-        file.sync_data()?;
-        drop(file);
-        fs::rename(new, path)?;
-        self.kept[i].unwritten = false;
+        self.disk.push(Job::Replace {
+            file,
+            bytes,
+            ends_capture: true,
+        });
         Ok(())
     }
 
-    /// Like `write_kept`, but left to the house, so that capture does not wait for the disk.
-    fn change_later(&mut self, i: usize) {
-        self.kept_rev += 1;
-        self.kept[i].version = self.kept_rev;
-        self.kept[i].unwritten = true;
-    }
-
-    pub(super) fn has_unwritten(&self) -> bool {
-        self.kept.iter().any(|kept| kept.unwritten)
-    }
-
-    /// The changed files. Write each without holding the recorder, then give them to `put_in_place`.
-    pub fn take_unwritten(&mut self) -> Vec<Unwritten> {
-        let mut out = Vec::new();
-        for i in 0..self.kept.len() {
-            if !self.kept[i].unwritten {
-                continue;
-            }
-            if let Ok(bytes) = self.kept_bytes(i) {
-                let kept = &self.kept[i];
-                let name = format!("{}.{}.tmp", kept.id, kept.version);
-                out.push(Unwritten {
-                    id: kept.id.clone(),
-                    version: kept.version,
-                    tmp: self.root.join(KEPT).join(name),
-                    bytes,
-                    written: false,
-                });
-            }
-        }
-        out
-    }
-
-    /// Only the latest version of something still kept takes the place of its file. What failed is tried again, and
-    /// false says that something did.
-    pub fn put_in_place(&mut self, written: Vec<Unwritten>) -> bool {
-        let mut whole = true;
-        for file in written {
-            whole &= file.written;
-            let latest = |kept: &Kept| kept.id == file.id && kept.version == file.version;
-            let i = self.kept.iter().position(latest).filter(|_| file.written);
-            match i {
-                Some(i) if fs::rename(&file.tmp, self.kept_path(&file.id)).is_ok() => {
-                    self.kept[i].unwritten = false;
-                }
-                found => {
-                    whole &= found.is_none();
-                    let _ = fs::remove_file(file.tmp);
-                }
-            }
-        }
-        whole
-    }
-
-    /// What the house does with them, at once.
-    #[cfg(test)]
-    pub fn write_unwritten(&mut self) {
-        let written = self.take_unwritten().into_iter().map(Unwritten::write);
-        let written = written.collect();
-        assert!(self.put_in_place(written));
+    /// Like `write_kept`, where nobody waits for an answer. It can only fail to be sealed, and then capture, which
+    /// seals the same way, ends by itself.
+    fn change(&mut self, i: usize) {
+        let _ = self.write_kept(i);
     }
 
     pub(super) fn position(&self, id: &str) -> Result<usize, String> {
@@ -592,10 +508,11 @@ impl Recorder {
     }
 
     /// Stops keeping something. Its footage is then like any other in the buffer.
-    fn forget(&mut self, i: usize) -> io::Result<Kept> {
+    fn forget(&mut self, i: usize) -> Kept {
         self.kept_rev += 1;
-        remove_file(&self.kept_path(&self.kept[i].id))?;
-        Ok(self.kept.remove(i))
+        let file = self.kept_path(&self.kept[i].id);
+        self.disk.push(Job::Delete(vec![file]));
+        self.kept.remove(i)
     }
 
     /// Forgets what has reached its date and what never got a picture. True if anything went.
@@ -605,7 +522,8 @@ impl Recorder {
             let kept = &self.kept[i];
             let is_due = self.expires_at(kept).is_some_and(|at| at <= wall_ms);
             if !self.is_ongoing(kept, now) && (is_due || self.is_empty(kept)) {
-                changed |= self.forget(i).is_ok();
+                self.forget(i);
+                changed = true;
             }
         }
         changed
@@ -614,25 +532,18 @@ impl Recorder {
     /// Deletes a kept thing with its footage at once, also what the buffer would still hold. Footage that something
     /// else kept shares stays.
     pub fn delete(&mut self, id: &str) -> Result<(), String> {
-        let kept = self
-            .forget(self.position(id)?)
-            .map_err(|error| format!("Could not delete the recording: {error}"))?;
-        let mut whole = true;
+        let kept = self.forget(self.position(id)?);
         for seq in kept.file.first..=kept.file.last {
             let there = self
                 .runs
                 .iter()
                 .any(|run| run.id == kept.file.run && run.segments.iter().any(|s| s.seq == seq));
             if there && !self.is_kept(&kept.file.run, seq) {
-                whole &= self.delete_segment(&kept.file.run, seq);
+                self.delete_segment(&kept.file.run, seq);
             }
         }
         self.drop_empty_runs();
-        if whole {
-            Ok(())
-        } else {
-            Err("Some of its pictures are in use. They are deleted with the buffer.".to_string())
-        }
+        Ok(())
     }
 
     pub(super) fn segments(&self, kept: &Kept) -> (Option<&Run>, Vec<&Segment>) {
@@ -690,7 +601,9 @@ impl Recorder {
 
     fn describe(&self, kept: &Kept, now: Clock) -> Playback {
         let (run, all) = self.segments(kept);
-        let segments: Vec<&Segment> = all.iter().copied().filter(|s| s.readable()).collect();
+        let readable = all.iter().copied().filter(|s| s.readable());
+        let written = self.on_disk(&kept.file.run, readable.collect());
+        let segments: Vec<&Segment> = written.iter().map(|segment| &**segment).collect();
         let start = segments.first().map_or(0, |s| s.start());
         let length_ms = segments.last().map_or(0, |s| s.end()).saturating_sub(start);
         let frames: Vec<Frame> = segments
