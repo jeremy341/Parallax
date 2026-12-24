@@ -447,7 +447,12 @@ export async function onRecordingStatus(cb: (s: RecordingStatus) => void): Promi
 /** `app://action-error`: a tray menu command failed, and the menu has no place to say so. */
 export async function onActionError(cb: (title: string, message: string) => void): Promise<UnlistenFn> {
   if (isMock) return () => {};
-  return listen<{ title: string; message: string }>('app://action-error', (e) => cb(e.payload.title, e.payload.message));
+  type ActionError = { title: string; message: string };
+  const stop = await listen<ActionError>('app://action-error', (e) => cb(e.payload.title, e.payload.message));
+  // The failure that opened this window happened before it could listen.
+  const missed = await call<ActionError | null>('take_action_error').catch(() => null);
+  if (missed) cb(missed.title, missed.message);
+  return stop;
 }
 
 /** `app://navigate`: the tray menu or a second launch asks the main window to show a page, e.g. "settings". */

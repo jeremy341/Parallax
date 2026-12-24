@@ -20,11 +20,16 @@ Dev: `npm run dev` (Vite on fixed port 1420) or `npm run tauri dev`. Build: `npm
 
 | label | url | purpose | size |
 |---|---|---|---|
-| `tray` | `/tray` | small status window next to the tray icon, no decorations, always on top, hidden on blur | 360×460, fixed |
+| `tray` | `/tray` | small status window next to the tray icon, created at its first click (`create: false`), no decorations, always on top, hidden on blur | 360×460, fixed |
 | `main` | `/` | full window, created on demand (`create: false`), custom titlebar (no OS decorations), centered | 1280×820, min 760×520 |
 | `indicator` | `/indicator` | says that the replay buffer is on, with Pause and Off, and answers a save made with the shortcut. Always on top, on every virtual desktop, takes no focus, left out of captures (`contentProtected`), created when capture is turned on | 380×56, fixed |
 
 - Closing `main` (X) **hides to tray**; the app keeps running; the daemon keeps running on its own regardless.
+- A hidden or minimized `main` or `tray` has its webview hidden too, so its page stops drawing and its timers slow down.
+  One that stayed hidden (not merely minimized) for 5 minutes is closed, and built again when asked for. `main` comes
+  back on the same address, at the same place and size; what only the page held (scroll position, open dialogs, unsent
+  form input) starts over. With no webview left, the WebView2 processes end; the tray icon, the tracker poller and the
+  recorder carry on. See `src-tauri/src/webviews.rs`.
 - Tray icon click: toggle `tray` window. Tray menu: a status line, Open Parallax, Pause tracking (30 min / 1 h / until
   tomorrow), Resume tracking, Turn tracking off / on, a recording line with Save the last minutes, Pause, Resume and
   Turn recording off, Quit. Capture cannot be turned on from the tray. The icon has a red dot while capture is on, an
@@ -78,6 +83,7 @@ open_external(url: string): void                    // https only, allow-list in
 window_minimize(): void
 window_toggle_maximize(): void
 window_close_to_tray(): void
+take_action_error(): { title, message } | null      // tray only: the failure that happened before the page listened
 quit_app(): void                                    // quits the app, NOT the daemon; ends capture and deletes the buffer
 
 // Screen recorder. The types are in src/lib/recording/types.ts.
@@ -107,10 +113,11 @@ recording_review_frame(id: string, atMs: number): ArrayBuffer // one JPEG as a r
 Events (backend → frontend, `listen()` from `@tauri-apps/api/event`):
 
 - `daemon://status` payload `DaemonStatus`. The backend polls every 2 s while a window is visible and every 15 s while
-  hidden. Consecutive failures back off up to 60 s. Visible polling emits every result; hidden polling emits only when
+  none is, also with every window closed. Consecutive failures back off up to 60 s. Visible polling emits every result; hidden polling emits only when
   status changes. Commands that change state emit a status after succeeding.
 - `app://navigate` payload `{ page: string }` (e.g. `"settings"`).
-- `app://action-error` payload `{ title: string, message: string }`: a tray menu command failed.
+- `app://action-error` payload `{ title: string, message: string }`: a tray menu command failed. If the tray window did
+  not exist yet, its page fetches the same value with `take_action_error` once it listens.
 - `recording://status` payload `RecordingStatus`, after every picture and every change. `rev` grows; drop a lower one.
 
 Daemon bridge rules: the daemon's local API is loopback, authenticated by the `X-Parallax-Secret` header whose value is the
