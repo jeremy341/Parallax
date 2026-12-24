@@ -2,7 +2,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -98,6 +98,24 @@ pub(super) struct BridgeClient {
     environment: Arc<dyn Environment>,
     os: OperatingSystem,
     port: u16,
+}
+
+/// One client for the life of the app: a blocking client brings its own thread and runtime, far too much to
+/// build for every poll. It keeps no connection open, as the tracker may restart between two requests.
+fn http_client() -> Result<&'static HttpClient, BridgeError> {
+    static CLIENT: OnceLock<HttpClient> = OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client);
+    }
+    let client = HttpClient::builder()
+        .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(REQUEST_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .pool_max_idle_per_host(0)
+        .build()
+        .map_err(|_| BridgeError::ClientInitialization)?;
+    Ok(CLIENT.get_or_init(|| client))
 }
 
 struct HttpResponse {
@@ -222,13 +240,7 @@ impl BridgeClient {
         body: Option<&[u8]>,
     ) -> Result<HttpResponse, BridgeError> {
         let secret = self.read_secret()?;
-        let client = HttpClient::builder()
-            .connect_timeout(CONNECT_TIMEOUT)
-            .timeout(REQUEST_TIMEOUT)
-            .redirect(reqwest::redirect::Policy::none())
-            .no_proxy()
-            .build()
-            .map_err(|_| BridgeError::ClientInitialization)?;
+        let client = http_client()?;
 
         let url = format!("http://127.0.0.1:{}{path}", self.port);
         let mut builder = client
