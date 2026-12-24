@@ -64,11 +64,37 @@ pub(super) struct Kept {
     projects: BTreeSet<String>,
     /// Segments that begin up to this time of the run belong to it too.
     until_ms: i64,
+    /// `kept_rev` at its last change, so that an older copy on its way to the disk does not replace a newer one.
+    version: u64,
+    /// Its file does not say the latest yet. The house writes it.
+    unwritten: bool,
 }
 
 impl Kept {
     fn holds(&self, run: &str, seq: u32) -> bool {
         self.file.run == run && (self.file.first..=self.file.last).contains(&seq)
+    }
+}
+
+/// The file of a kept thing that changed while capture went on. Writing it can take seconds, so the house does that
+/// without holding the recorder, and then puts it in place.
+pub struct Unwritten {
+    id: String,
+    version: u64,
+    tmp: PathBuf,
+    bytes: Vec<u8>,
+    written: bool,
+}
+
+impl Unwritten {
+    /// Onto the disk, beside the file it will replace.
+    pub fn write(mut self) -> Self {
+        let write = File::create(&self.tmp).and_then(|mut file| {
+            file.write_all(&self.bytes)?;
+            file.sync_data()
+        });
+        self.written = write.is_ok();
+        self
     }
 }
 
@@ -207,6 +233,8 @@ impl Recorder {
                     .unwrap_or_default(),
                 until_ms: last.map_or(0, |segment| segment.end() as i64),
                 file,
+                version: 0,
+                unwritten: false,
             });
         }
     }
@@ -231,9 +259,9 @@ impl Recorder {
     }
 
     /// Whatever is still being kept at `t` keeps the newest segment too, and what is not has ended.
-    pub(super) fn keep_new_segment(&mut self, t: u64) -> io::Result<()> {
+    pub(super) fn keep_new_segment(&mut self, t: u64) {
         let Some((id, seq)) = self.newest() else {
-            return Ok(());
+            return;
         };
         for i in 0..self.kept.len() {
             let kept = &mut self.kept[i];
@@ -245,9 +273,8 @@ impl Recorder {
             } else {
                 kept.file.open = false;
             }
-            self.write_kept(i)?;
+            self.change_later(i);
         }
-        Ok(())
     }
 
     fn newest(&self) -> Option<(String, u32)> {
@@ -259,8 +286,11 @@ impl Recorder {
     pub(super) fn settle_kept(&mut self) {
         let id = self.run_id();
         for i in 0..self.kept.len() {
-            if self.kept[i].file.open && Some(&self.kept[i].file.run) == id.as_ref() {
+            let is_growing = self.kept[i].file.open && Some(&self.kept[i].file.run) == id.as_ref();
+            if is_growing {
                 self.kept[i].file.open = false;
+            }
+            if is_growing || self.kept[i].unwritten {
                 let _ = self.write_kept(i);
             }
         }
@@ -355,7 +385,7 @@ impl Recorder {
                     && first <= kept.file.last + 1
                     && last + 1 >= kept.file.first
             });
-            // If it cannot be written, the footage is still in the buffer and the next sign tries again.
+            // If it cannot be written, the footage is still in the buffer and the house tries again.
             if let Some(k) = goes_on_from {
                 let kept = &mut self.kept[k];
                 let before = kept.file.clone();
@@ -365,12 +395,12 @@ impl Recorder {
                 kept.file.open |= is_live;
                 let is_new = kept.projects.insert(project.to_string());
                 if is_new || kept.file != before {
-                    let _ = self.write_kept(k);
+                    self.change_later(k);
                 }
             } else {
                 let until = is_live.then_some(until);
                 let segments = (first, last);
-                let added = self.add_kept(
+                let added = self.new_kept(
                     KeptKind::Session,
                     id,
                     segments,
@@ -378,7 +408,10 @@ impl Recorder {
                     Some(project),
                     wall_ms,
                 );
-                began |= is_live && added.is_ok();
+                if added.is_ok() {
+                    self.change_later(self.kept.len() - 1);
+                    began |= is_live;
+                }
             }
         }
         if began {
@@ -398,8 +431,27 @@ impl Recorder {
         self.cut();
     }
 
-    /// `until_ms`: set while it goes on growing.
+    /// `until_ms`: set while it goes on growing. It is on the disk when this returns.
     pub(super) fn add_kept(
+        &mut self,
+        kind: KeptKind,
+        run: String,
+        segments: (u32, u32),
+        until_ms: Option<i64>,
+        project: Option<&str>,
+        wall_ms: i64,
+    ) -> io::Result<()> {
+        let path = self.new_kept(kind, run, segments, until_ms, project, wall_ms)?;
+        let written = self.write_kept(self.kept.len() - 1);
+        if written.is_err() {
+            self.kept.pop();
+            let _ = fs::remove_file(path);
+        }
+        written
+    }
+
+    /// Adds it with an empty file, which says which id is taken. A crash before it is filled leaves nothing.
+    fn new_kept(
         &mut self,
         kind: KeptKind,
         run: String,
@@ -407,7 +459,7 @@ impl Recorder {
         until_ms: Option<i64>,
         project: Option<&str>,
         wall_ms: i64,
-    ) -> io::Result<()> {
+    ) -> io::Result<PathBuf> {
         let folder = self.root.join(KEPT);
         let (id, path) = new_name(&folder, wall_ms, ".json", |path| {
             File::create_new(path).map(drop)
@@ -427,34 +479,102 @@ impl Recorder {
             },
             projects: project.into_iter().map(str::to_string).collect(),
             until_ms: until_ms.unwrap_or(0),
+            version: 0,
+            unwritten: false,
         });
-        let written = self.write_kept(self.kept.len() - 1);
-        if written.is_err() {
-            self.kept.pop();
-            let _ = fs::remove_file(path);
-        }
-        written
+        Ok(path)
     }
 
     fn kept_path(&self, id: &str) -> PathBuf {
         self.root.join(KEPT).join(format!("{id}.json"))
     }
 
-    /// Replaces the file in one step, so that a crash leaves the old one or the new one.
-    fn write_kept(&mut self, i: usize) -> io::Result<()> {
-        self.kept_rev += 1;
-        let path = self.kept_path(&self.kept[i].id);
+    /// What goes into the file of a kept thing.
+    fn kept_bytes(&mut self, i: usize) -> io::Result<Vec<u8>> {
         let kept = &mut self.kept[i];
         if !kept.projects.is_empty() {
             let names = serde_json::to_vec(&kept.projects)?;
             kept.file.projects = (self.seal.close)(&names, &kept.id)?;
         }
+        Ok(serde_json::to_vec(&kept.file)?)
+    }
+
+    /// Replaces the file in one step, so that a crash leaves the old one or the new one.
+    fn write_kept(&mut self, i: usize) -> io::Result<()> {
+        self.kept_rev += 1;
+        self.kept[i].version = self.kept_rev;
+        let path = self.kept_path(&self.kept[i].id);
+        let bytes = self.kept_bytes(i)?;
         let new = path.with_extension("tmp");
         let mut file = File::create(&new)?;
-        file.write_all(&serde_json::to_vec(&kept.file)?)?;
+        file.write_all(&bytes)?;
         file.sync_data()?;
         drop(file);
-        fs::rename(new, path)
+        fs::rename(new, path)?;
+        self.kept[i].unwritten = false;
+        Ok(())
+    }
+
+    /// Like `write_kept`, but left to the house, so that capture does not wait for the disk.
+    fn change_later(&mut self, i: usize) {
+        self.kept_rev += 1;
+        self.kept[i].version = self.kept_rev;
+        self.kept[i].unwritten = true;
+    }
+
+    pub(super) fn has_unwritten(&self) -> bool {
+        self.kept.iter().any(|kept| kept.unwritten)
+    }
+
+    /// The changed files. Write each without holding the recorder, then give them to `put_in_place`.
+    pub fn take_unwritten(&mut self) -> Vec<Unwritten> {
+        let mut out = Vec::new();
+        for i in 0..self.kept.len() {
+            if !self.kept[i].unwritten {
+                continue;
+            }
+            if let Ok(bytes) = self.kept_bytes(i) {
+                let kept = &self.kept[i];
+                let name = format!("{}.{}.tmp", kept.id, kept.version);
+                out.push(Unwritten {
+                    id: kept.id.clone(),
+                    version: kept.version,
+                    tmp: self.root.join(KEPT).join(name),
+                    bytes,
+                    written: false,
+                });
+            }
+        }
+        out
+    }
+
+    /// Only the latest version of something still kept takes the place of its file. What failed is tried again, and
+    /// false says that something did.
+    pub fn put_in_place(&mut self, written: Vec<Unwritten>) -> bool {
+        let mut whole = true;
+        for file in written {
+            whole &= file.written;
+            let latest = |kept: &Kept| kept.id == file.id && kept.version == file.version;
+            let i = self.kept.iter().position(latest).filter(|_| file.written);
+            match i {
+                Some(i) if fs::rename(&file.tmp, self.kept_path(&file.id)).is_ok() => {
+                    self.kept[i].unwritten = false;
+                }
+                found => {
+                    whole &= found.is_none();
+                    let _ = fs::remove_file(file.tmp);
+                }
+            }
+        }
+        whole
+    }
+
+    /// What the house does with them, at once.
+    #[cfg(test)]
+    pub fn write_unwritten(&mut self) {
+        let written = self.take_unwritten().into_iter().map(Unwritten::write);
+        let written = written.collect();
+        assert!(self.put_in_place(written));
     }
 
     pub(super) fn position(&self, id: &str) -> Result<usize, String> {

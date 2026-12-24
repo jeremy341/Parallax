@@ -26,9 +26,8 @@ mod seal;
 mod settings;
 mod signals;
 
-use std::fs::File;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{mpsc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -43,7 +42,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt as _, ShortcutState};
 use crate::bridge;
 pub use edit_commands::*;
 use footage::{End, Miss, Surface, SurfaceKind, Why, FRAME_INTERVAL_MS};
-use kept::{Expiring, Playback, Recording};
+use kept::{Expiring, Playback, Recording, Unwritten};
 use platform::Target;
 use replay::{Active, Grab, Recorder, Stored, LIMIT_BYTES};
 use settings::Settings;
@@ -197,6 +196,8 @@ pub struct Shared {
     /// main thread, because sending waits for it. The same goes for `shortcut`.
     sent: Mutex<u64>,
     shortcut: Mutex<Shortcut>,
+    /// Held while files are forced to the disk.
+    flushing: Mutex<()>,
 }
 
 fn wall_ms() -> i64 {
@@ -205,13 +206,6 @@ fn wall_ms() -> i64 {
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// Forces the logs to the disk. Can take seconds, so never while holding the recorder.
-fn sync(files: Vec<Arc<File>>) {
-    for file in files {
-        let _ = file.sync_data();
-    }
 }
 
 impl Shared {
@@ -244,19 +238,38 @@ impl Shared {
         }
     }
 
-    /// Applies a change. The house forces its log lines to the disk within seconds.
+    /// Applies a change. That wakes the house, which forces its log lines to the disk at once.
     fn update<T>(&self, change: impl FnOnce(&mut Inner) -> T) -> T {
         let result = change(&mut lock(&self.inner));
         self.changed.notify_all();
         result
     }
 
-    /// Applies a change and forces its log lines to the disk.
-    fn apply<T>(&self, change: impl FnOnce(&mut Inner) -> T) -> T {
-        let result = self.update(change);
-        let files = lock(&self.inner).recorder.take_unsynced();
-        sync(files);
-        result
+    /// Forces what was written to the disk, and writes what changed of what is kept. Can take seconds on a slow
+    /// disk, so only the house and the end of the app do it, and neither holds the recorder meanwhile. If the disk
+    /// refuses, capture ends, and true says so.
+    fn flush(&self) -> bool {
+        // One at a time, so that the app does not end while the house still has files on their way.
+        let _flushing = lock(&self.flushing);
+        let (files, kept) = {
+            let mut inner = lock(&self.inner);
+            let files = inner.recorder.take_unsynced();
+            (files, inner.recorder.take_unwritten())
+        };
+        // What is kept goes first: it is small, and until it is there a crash lets go of the newest footage.
+        let mut whole = true;
+        if !kept.is_empty() {
+            let written = kept.into_iter().map(Unwritten::write).collect();
+            whole = lock(&self.inner).recorder.put_in_place(written);
+        }
+        for file in files {
+            whole &= file.sync_data().is_ok();
+        }
+        let failed = !whole && lock(&self.inner).recorder.run_id().is_some();
+        if failed {
+            self.update(|inner| inner.recorder.stop(End::WriteFailed, platform::clock()));
+        }
+        failed
     }
 }
 
@@ -274,6 +287,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
         changed: Condvar::new(),
         sent: Mutex::new(0),
         shortcut: Mutex::default(),
+        flushing: Mutex::default(),
     });
     // Opening what is there can take seconds, which would hold up the window. Whoever asks for it meanwhile waits.
     let (locked, wait) = mpsc::channel();
@@ -297,16 +311,17 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
 /// Runs on the main thread, so it tells nobody.
 pub fn shutdown(app: &AppHandle) {
     if let Some(shared) = app.try_state::<Shared>() {
-        shared.apply(|inner| {
+        shared.update(|inner| {
             inner.recorder.stop(End::AppQuit, platform::clock());
             inner.recorder.discard();
         });
+        shared.flush();
     }
 }
 
 /// Applies a change and tells the windows and the tray. Must not be called on the main thread.
 fn change<T>(app: &AppHandle, apply: impl FnOnce(&mut Inner) -> T) -> (T, Status) {
-    let result = app.state::<Shared>().apply(apply);
+    let result = app.state::<Shared>().update(apply);
     (result, publish(app))
 }
 
@@ -451,7 +466,6 @@ fn run(app: &AppHandle, id: &str, target: &Target) {
         let excluded = inner.settings.exclude_apps.clone();
         drop(inner);
         if let Some(tick) = tick {
-            let is_boundary = matches!(tick.why, Why::Start | Why::Resume | Why::Session);
             // The lock is free meanwhile, so a pause never waits for a picture or for the disk.
             let picture = catch_unwind(AssertUnwindSafe(|| platform::grab(target, &excluded)))
                 .unwrap_or(Grab::Miss(Miss::Failed));
@@ -463,14 +477,8 @@ fn run(app: &AppHandle, id: &str, target: &Target) {
             } else {
                 Ok(Stored::default())
             };
-            // The picture is on the disk by now. Waiting for its log line too could make the next picture late, so
-            // only the first one of a stretch does. The house sees to the others within seconds.
-            let end = |inner: &mut Inner| inner.recorder.end_tick(tick, picture, saved);
-            if is_boundary {
-                shared.apply(end);
-            } else {
-                shared.update(end);
-            }
+            // Nothing here waits for the disk, which can take seconds and would make the next picture late.
+            shared.update(|inner| inner.recorder.end_tick(tick, picture, saved));
         }
         publish(app);
     }
@@ -508,20 +516,20 @@ fn keep_house(app: &AppHandle) {
         let expired = inner.recorder.expire(now, wall);
         let kept_now = inner.recorder.keeping(now);
         let soon = inner.recorder.expiring(now, wall);
-        let files = inner.recorder.take_unsynced();
         drop(inner);
-        sync(files);
+        let failed = shared.flush();
         if began {
             shared.changed.notify_all();
         }
-        if expired || kept_now != keeping || soon != expiring {
+        if failed || expired || kept_now != keeping || soon != expiring {
             keeping = kept_now;
             expiring = soon;
             publish(app);
         }
 
         let inner = lock(&shared.inner);
-        let is_idle = inner.recorder.is_idle();
+        // What was written since the flush above would otherwise wait for the next hour.
+        let is_idle = inner.recorder.is_idle() && !inner.recorder.has_unsynced();
         drop(shared.wait(inner, if is_idle { HOUSE_IDLE } else { HOUSE_EVERY }));
     }
 }

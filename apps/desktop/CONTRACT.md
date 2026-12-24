@@ -225,9 +225,11 @@ Files, in `%LOCALAPPDATA%\app.parallax.desktop\recordings\`:
   has and when it was made is readable, so that it can still expire and be deleted when the keys are gone.
 - Recordings of the first recorder, plain folders in `recordings\`, are encrypted and listed as kept at the next start of
   the app, and the plain files are deleted once that worked.
-- A picture is forced to the disk before the log speaks of it, and the log within a few seconds. After a crash
-  everything up to then can be read, the recording is marked
-  as cut off, and what is still young enough can be saved. Quitting the app deletes the buffer.
+- Pictures and logs are forced to the disk right after they are written, without holding up the next picture. After a
+  crash everything that got there can be read, the recording is marked as cut off, and what is still young enough can be
+  saved. A power cut can leave the newest pictures empty; they are looked for at the next start and count as lost. What a
+  kept recording newly holds is written down moments after capture moves on to it. If the disk refuses any of this,
+  capture ends and says so. Quitting the app deletes the buffer.
 - Dates are kept by the app: what is due while it is not running goes at its next start. Deleting removes the files; an
   SSD or a backup may still hold their encrypted bytes.
 - Captured time comes from the log alone. Two pictures cover the time between them only when they are close enough
