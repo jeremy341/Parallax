@@ -108,6 +108,16 @@ fn recording_label(light: Light) -> Option<&'static str> {
     }
 }
 
+/// The recording line of the menu. While capture is off there is room to say what is about to be deleted.
+fn recording_line(light: Light, expiring: u32) -> String {
+    match (recording_label(light), expiring) {
+        (Some(label), _) => label.to_string(),
+        (None, 0) => "Not recording the screen".to_string(),
+        (None, 1) => "A kept session is deleted within a day".to_string(),
+        (None, n) => format!("{n} kept sessions are deleted within a day"),
+    }
+}
+
 /// A copy of the icon with a dot in its lower right corner, large enough to survive scaling to 16 px.
 fn with_dot(icon: &Image, colour: [u8; 3]) -> Image<'static> {
     let (width, height) = (icon.width(), icon.height());
@@ -404,8 +414,8 @@ fn show_tooltip(tray: &Tray, change: impl FnOnce(&mut (String, Light))) {
 fn apply_recording(tray: &Tray, status: &recorder::Status) {
     let items = &tray.items;
     let light = status.light();
-    let label = recording_label(light).unwrap_or("Not recording the screen");
-    let _ = items.recording.set_text(label);
+    let line = recording_line(light, status.expiring());
+    let _ = items.recording.set_text(line);
     let _ = items.save_recording.set_enabled(status.can_save());
     let running = matches!(light, Light::On | Light::Keeping | Light::Waiting);
     let _ = items.pause_recording.set_enabled(running);
@@ -661,6 +671,14 @@ mod tests {
         ] {
             assert!(recording_label(light).unwrap().starts_with("Recording"));
         }
+    }
+
+    #[test]
+    fn the_menu_says_when_kept_sessions_are_about_to_go() {
+        assert_eq!(recording_line(Light::Off, 0), "Not recording the screen");
+        assert!(recording_line(Light::Off, 1).starts_with("A kept session"));
+        assert!(recording_line(Light::Off, 3).starts_with("3 kept sessions"));
+        assert_eq!(recording_line(Light::On, 3), "Recording the screen");
     }
 
     #[test]

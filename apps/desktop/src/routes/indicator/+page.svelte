@@ -2,13 +2,13 @@
   import { Button } from '$lib/ui';
   import { recorder } from '$lib/stores/recorder.svelte';
   import RecordingDot from '$lib/recording/RecordingDot.svelte';
-  import { END_WORDS, GAP_WORDS, stopwatch } from '$lib/recording/words';
+  import { END_WORDS, stopwatch } from '$lib/recording/words';
 
   /** The small window that stays on top of everything for as long as the replay buffer is on. Drag it by its words. */
   const line = $derived.by(() => {
     if (recorder.justSaved) return recorder.justSaved.problem ?? `${stopwatch(recorder.justSaved.captured_ms)} of captured time`;
     if (recorder.ended) return END_WORDS[recorder.ended];
-    if (recorder.gap) return GAP_WORDS[recorder.gap];
+    if (recorder.gapWords) return recorder.gapWords;
     return recorder.keeping ?? recorder.active?.surface.name ?? '';
   });
   const head = $derived.by(() => {

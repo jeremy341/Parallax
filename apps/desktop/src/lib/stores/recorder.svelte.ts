@@ -12,7 +12,7 @@ import {
   recordingStatus,
   recordingStop
 } from '$lib/ipc';
-import { bufferedNow, gapNow, keepingWords } from '$lib/recording/words';
+import { bufferedNow, gapNow, gapWords, keepingWords } from '$lib/recording/words';
 import type { RecorderSettings, RecordingStatus } from '$lib/recording/types';
 import { toast } from '$lib/ui/toasts.svelte';
 
@@ -34,6 +34,7 @@ class RecorderStore {
   ended = $derived(this.status?.ended ?? null);
   private since = $derived(Math.max(0, this.now - this.received));
   gap = $derived(this.status ? gapNow(this.status, this.since) : null);
+  gapWords = $derived(this.status && this.gap ? gapWords(this.status, this.gap) : null);
   buffered = $derived(this.status ? bufferedNow(this.status, this.since) : 0);
   keeping = $derived(this.status ? keepingWords(this.status) : null);
   holding = $derived(this.active?.keeping.some((k) => k.kind === 'manual') ?? false);

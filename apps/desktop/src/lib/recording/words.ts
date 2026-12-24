@@ -15,6 +15,7 @@ export const GAP_WORDS: Record<Gap, string> = {
   screen_missing: 'The screen was disconnected',
   blank: 'The picture came back blank',
   failed: 'Windows did not return a picture',
+  private: 'An app that is never captured was open there',
   lost: 'The picture was taken, but its file is missing or cut short'
 };
 
@@ -36,6 +37,29 @@ const COVER_WORDS: Partial<Record<Cover, string>> = {
 };
 
 export const coverWords = (cover: Cover): string => COVER_WORDS[cover] ?? GAP_WORDS[cover as Gap];
+
+/** Why there is no picture right now. Names the app that is in the way, so that it can be closed. */
+export function gapWords(status: RecordingStatus, gap: Gap): string {
+  const app = status.active?.private_app;
+  return gap === 'private' && app ? `${app} is open there and is never captured` : GAP_WORDS[gap];
+}
+
+/** Sessions about to be deleted, or null. `date` turns unix milliseconds into words. */
+export function expiringWords(status: RecordingStatus, date: (ms: number) => string): string | null {
+  const soon = status.expiring;
+  if (!soon) return null;
+  return soon.count === 1
+    ? `A kept session is deleted on ${date(soon.next_at)}. Keep it in the list below if you need it.`
+    : `${soon.count} kept sessions are deleted within a day, the first on ${date(soon.next_at)}. Keep them in the list below if you need them.`;
+}
+
+/** What leaving apps out cannot promise. Every line is true of src-tauri/src/recorder/windows.rs and private.rs. */
+export const EXCLUSION_LIMITS = [
+  'Apps are known by the name of their program. A website is not an app: Discord in a browser is part of that browser.',
+  'An excluded app that is open behind other windows stops the pictures too, because what shines through cannot be told. Minimize it to go on.',
+  'Notifications, the taskbar and previews of windows belong to Windows and are captured with the screen.',
+  'Capturing a single window is safer than capturing a screen: nothing else is in the picture.'
+];
 
 /** 754000 → "12:34", 3754000 → "1:02:34". */
 export function stopwatch(ms: number): string {

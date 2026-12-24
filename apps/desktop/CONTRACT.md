@@ -86,7 +86,8 @@ recording_sources(): RecordingSource[]              // screens and windows to pi
 recording_start(source: string): RecordingStatus    // the only way capture is turned on
 recording_pause(): RecordingStatus
 recording_resume(): RecordingStatus
-recording_stop(): RecordingStatus                   // turns capture off; the buffer can be saved until it is too old
+recording_stop(): RecordingStatus                   // takes one last picture unless paused, then turns capture off; the
+                                                    // buffer can be saved until it is too old
 recording_dismiss(): RecordingStatus                // the user has read why capture ended by itself
 recording_save(): RecordingStatus                   // the last `save_min` minutes; rejects when there is nothing to save
 recording_hold(on: boolean): RecordingStatus        // keeps everything from now on, or stops doing that
@@ -120,22 +121,38 @@ start authentication. Do **not** imply that `open_external` can begin sign-in or
 ## Screen recorder
 
 Rust: `src-tauri/src/recorder/`. `replay.rs` has the rules of the buffer, `kept.rs` what stays, `footage.rs` the files and
-what they cover, `old.rs` recordings from before the buffer, `seal.rs` the encryption, `signals.rs` the tracker's log, `settings.rs` the choices, `windows.rs` the
-pictures, and `mod.rs` the commands and threads. Everything but the last two runs in tests with a made-up clock.
+what they cover, `old.rs` recordings from before the buffer, `seal.rs` the encryption, `identity.rs` the names for where
+footage is from, `signals.rs` the tracker's log, `private.rs` what is never captured, `settings.rs` the choices,
+`windows.rs` the pictures, and `mod.rs` the commands and threads. Everything but the last two runs in tests with a made-up clock.
 
 Capture:
 
 - One picture every 10 s of the picked screen or window, as JPEG, longest side at most 1920 px. The frame rate is one
   setting, `FRAME_INTERVAL_MS` in `footage.rs`; it does not compile faster than one picture a second, the most the
   capture plan allows for. The pages read it from `interval_ms`. For 10 s after capture
-  is turned on, after a resume and when a session begins it is one every 2 s, so a few seconds of work show up. It is a
-  timelapse, not video. No sound, no camera, no network, no video encoder. The mouse pointer is not drawn.
+  is turned on, after a resume and when a session begins it is one every 2 s, so a few seconds of work show up. There is
+  also one at once when the user saves, turns capture off or stops keeping everything, and when something else is on the
+  screen: another window came to the front, a captured window came back, the computer was unlocked. That is looked for
+  once a second. Such a picture is put off until 2 s after the last one, never left out. It is a timelapse, not video. No sound, no camera, no network, no video encoder. The mouse pointer is not drawn.
 - The indicator has loaded and is on the screen before the first picture is taken; if it cannot be shown, nothing is
-  captured. Pause and off take effect at once: a picture that was being taken at that moment is thrown away.
+  captured. Pause takes effect at once: a picture that was being taken at that moment is thrown away. Turning off first
+  waits up to 2.5 s for its last picture. While paused there is none, so pausing first ends capture without one.
 - A screen is known by its device, not its number. A picture is dropped when screens are rearranged while it is taken.
   A window is drawn by itself: other windows on top of it are not in the picture, and it is captured while covered.
 - A window that refuses capture is not captured when picked itself. In a capture of a whole screen it is black or
-  missing, and that is not reported as a gap.
+  missing. That is not a gap, but the picture says so (`withheld`).
+- Never captured: the apps in `exclude_apps` (at first password managers and the password prompt of Windows) and browser
+  windows whose title says that they are private. A screen is not captured at all while one of them has a window on it that
+  is not minimized, also behind others, because what shines through cannot be told. It is looked for before the picture,
+  0.3 s later when closing windows have faded out, and once more after it. The gap is called `private`; the app's name is
+  shown while it lasts and not written down. A window without a program that Windows can name counts as excluded. An
+  excluded window cannot be picked. A changed list applies at once, also to a picture being taken.
+- Limits of that, which the page states: Edge names its private windows and Firefox is said to, but **Chrome and Brave do
+  not**, neither in the title nor in any other property of the window (tried in December 2026), so they have to be excluded
+  as a whole. A website is not an app. Notifications, the taskbar and window previews belong to Windows. A window that
+  opens and closes again within the milliseconds of a picture is missed.
+- Windows has no permission for this kind of capture that a user could take away. What comes closest is handled as a gap:
+  a locked or disconnected session, a security prompt, a window that refuses capture, a screen that is gone.
 - While the computer is locked or asleep there is nothing to capture. It goes on afterwards, however long that took; the
   first recorder paused after ten minutes without a picture, which would have ended project sessions. Closing the captured window
   ends capture. After a start of the app, capture is always off.
@@ -146,6 +163,8 @@ The buffer:
 - Footage is written in segments of a minute: a log and its pictures. A segment that ended longer ago than the buffer is
   long (5, 15 or 30 min, default 15) is deleted, whether capture is on, paused or off. So the buffer never holds more
   than its length and one segment, and turning capture off leaves the rest savable until it is too old.
+- Saving while capture is off gives what is still in the buffer, and says that capture was off when there is nothing. The
+  shortcut does nothing then, because it is not registered.
 - Saving first takes a picture of that moment, then keeps the segments of the last minutes. Whole segments are kept, so a
   clip can begin up to a minute earlier than asked. Nothing from before capture was turned on is in it.
 - The shortcut (default `Ctrl+Alt+F10`) is registered only while capture is on. If another program has it, the page says so.
@@ -157,7 +176,24 @@ What stays (`recordings/kept/<id>.json` names the segments; no footage is copied
   only) keeps the footage from 10 min before it to 10 min after it, the same reach the counting rule has around an
   event. Signs that follow each other extend one session, so its start stays however long it gets. Events while the
   tracker says nobody is there do not count. Sessions are deleted 7 days after they end, unless the user keeps them.
+  On the last day the page and, while capture is off, the tray menu say so (`expiring`). There is no notification.
   Without the tracker no session is recognized, and the page says so.
+
+What is known about every picture, for checking a claim against it later:
+
+- In its log entry: `t`, milliseconds since the run began on the running clock of the computer, sleep included; `n`; size;
+  bytes of the sealed file; and `shot`: `wall_ms` (what the clock of the computer said), `took_ms` (the pixels were read
+  between `t` and that long after it), `why` (`interval`, `start`, `resume`, `session`, `context`, `save`, `end`), `digest`
+  (`sha256:` of the JPEG before it was sealed), `visible` (percent of a captured window that other windows left visible)
+  and `withheld`. Opening a picture checks the digest.
+- In the first entry of every segment: when the run began, the surface, `origin` (device, boot and surface id, the running
+  clock at the beginning, the interval that was asked for) and `clock` (revision and time of day). When the clock of the
+  computer is set by a second or more, a new segment with the next revision begins.
+- The ids are random or salted hashes. The salt is sealed in `recordings\identity`. Windows has no documented boot id, so
+  `boot_id` is new at every start of the app. A window has another `surface_id` after that, a screen keeps its own.
+- `recording_open` adds these to `frames`, and `source` (ids and clock mappings) and `health` (paused, missing and edge
+  time, longest gap, slowest picture, covered and withheld pictures). All of it is missing for footage from before.
+- **None of it proves anything to somebody else.** A program that runs as the user can write a log with matching digests.
 
 Files, in `%LOCALAPPDATA%\app.parallax.desktop\recordings\`:
 
@@ -172,9 +208,11 @@ Files, in `%LOCALAPPDATA%\app.parallax.desktop\recordings\`:
 - A picture is forced to the disk before the log speaks of it, and the log within a few seconds. After a crash
   everything up to then can be read, the recording is marked
   as cut off, and what is still young enough can be saved. Quitting the app deletes the buffer.
+- Dates are kept by the app: what is due while it is not running goes at its next start. Deleting removes the files; an
+  SSD or a backup may still hold their encrypted bytes.
 - Captured time comes from the log alone. Two pictures cover the time between them only when they are close enough
   together; everything else is a gap with its reason: asleep, locked, window hidden, capture refused by the window,
-  window not responding, screen disconnected, blank picture, picture failed, late or lost since. A gap is never filled in.
+  something excluded on the screen, window not responding, screen disconnected, blank picture, picture failed, late or lost since. A gap is never filled in.
 
 Where the idea comes from: Hack Club's [Lapse](https://github.com/hackclub/lapse) (MIT, read at `2b4b57f`) and the
 [Lookout](https://github.com/hackclub/lookout) recorder it uses (AGPL-3.0, read at `b4e3b7d`). The 10 s between pictures

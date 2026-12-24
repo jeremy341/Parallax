@@ -36,13 +36,13 @@
   }
 
   const about = (s: RecordingSource) =>
-    [s.kind === 'screen' ? `${s.width} × ${s.height}` : s.app, s.primary && 'main screen', s.minimized && 'minimized'].filter(Boolean).join(', ');
+    [s.kind === 'screen' ? `${s.width} × ${s.height}` : s.app, s.primary && 'main screen', s.minimized && 'minimized', s.excluded && 'never captured'].filter(Boolean).join(', ');
 </script>
 
 <Dialog
   bind:open
   title="What should the replay buffer capture?"
-  description="Everything visible there is captured, including messages, names and passwords on show. A window is captured even while others cover it. Nothing from before you press Start is in the buffer."
+  description="Everything visible there is captured, including messages, names and passwords on show. While an app you excluded is on a captured screen, no picture is taken. A window is captured even while others cover it. Nothing from before you press Start is in the buffer."
 >
   {#if error}
     <ErrorState compact message={error} onretry={load} />
@@ -55,7 +55,7 @@
           <legend>{g.title}</legend>
           {#each g.items as s (s.id)}
             <label>
-              <input type="radio" name="{uid}-source" value={s.id} bind:group={picked} />
+              <input type="radio" name="{uid}-source" value={s.id} disabled={s.excluded} bind:group={picked} />
               <Icon name={s.kind === 'screen' ? 'monitor' : 'layers'} size={16} />
               <span class="name" title={s.name}>{s.name}</span>
               <span class="about">{about(s)}</span>
@@ -103,6 +103,10 @@
   }
   label:hover {
     background: var(--hover);
+  }
+  label:has(:disabled) {
+    background: none;
+    color: var(--muted);
   }
   label:has(:checked) {
     background: var(--accent-tint);
