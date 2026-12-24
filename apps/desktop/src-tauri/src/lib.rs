@@ -1,16 +1,15 @@
 mod bridge;
 mod recorder;
 mod tray;
+mod webviews;
 
 use serde::Serialize;
-use tauri::{
-    AppHandle, Emitter, Manager, RunEvent, WebviewWindow, WebviewWindowBuilder, WindowEvent,
-};
+use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
 use tauri_plugin_autostart::ManagerExt as _;
 use url::Url;
 
-pub(crate) const TRAY_LABEL: &str = "tray";
-const MAIN_LABEL: &str = "main";
+use webviews::{MAIN_LABEL, TRAY_LABEL};
+
 const EXTERNAL_HTTPS_HOSTS: &[&str] = &["parallax.dino.icu"];
 
 #[derive(Debug, Serialize)]
@@ -62,70 +61,14 @@ fn app_info_for(app: &AppHandle) -> Result<AppInfo, String> {
     })
 }
 
-fn ensure_main_window(app: &AppHandle) -> Result<WebviewWindow, String> {
-    if let Some(window) = app.get_webview_window(MAIN_LABEL) {
-        return Ok(window);
-    }
-
-    let config = app
-        .config()
-        .app
-        .windows
-        .iter()
-        .find(|window| window.label == MAIN_LABEL)
-        .ok_or_else(|| "The main window is missing from the Tauri configuration".to_string())?;
-
-    WebviewWindowBuilder::from_config(app, config)
-        .map_err(|error| format!("Could not prepare the main window: {error}"))?
-        .build()
-        .map_err(|error| format!("Could not create the main window: {error}"))
-}
-
-pub(crate) fn set_poll_visibility(app: &AppHandle) {
-    let visible = [TRAY_LABEL, MAIN_LABEL].into_iter().any(|label| {
-        app.get_webview_window(label)
-            .map(|window| {
-                window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false)
-            })
-            .unwrap_or(false)
-    });
-    bridge::set_tray_visible(visible);
-}
-
-fn hide_window(window: &WebviewWindow) -> Result<(), String> {
-    window
-        .hide()
-        .map_err(|error| format!("Could not hide the window: {error}"))?;
-    set_poll_visibility(window.app_handle());
-    Ok(())
-}
-
-pub(crate) fn show_main_window(app: &AppHandle, page: Option<&str>) -> Result<(), String> {
-    let window = ensure_main_window(app)?;
-    if window.is_minimized().unwrap_or(false) {
-        window
-            .unminimize()
-            .map_err(|error| format!("Could not restore the main window: {error}"))?;
-    }
-    window
-        .show()
-        .map_err(|error| format!("Could not show the main window: {error}"))?;
-    window
-        .set_focus()
-        .map_err(|error| format!("Could not focus the main window: {error}"))?;
-
-    if let Some(page) = page {
-        app.emit("app://navigate", serde_json::json!({ "page": page }))
-            .map_err(|error| format!("Could not navigate the main window: {error}"))?;
-    }
-
-    if let Some(tray) = app.get_webview_window(TRAY_LABEL) {
-        if tray.is_visible().unwrap_or(false) {
-            let _ = tray.hide();
+/// Shows the main window from a place that runs on the main thread, where a window must not be created.
+pub(crate) fn show_main_window_later(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(error) = webviews::open_main(&app, None) {
+            eprintln!("parallax-desktop: {error}");
         }
-    }
-    set_poll_visibility(app);
-    Ok(())
+    });
 }
 
 #[tauri::command]
@@ -145,17 +88,14 @@ fn set_autostart(app: AppHandle, on: bool) -> Result<AppInfo, String> {
     app_info_for(&app)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn open_main_window(app: AppHandle, page: Option<String>) -> Result<(), String> {
-    show_main_window(&app, page.as_deref())
+    webviews::open_main(&app, page.as_deref())
 }
 
 #[tauri::command]
 fn hide_tray_window(app: AppHandle) -> Result<(), String> {
-    let window = app
-        .get_webview_window(TRAY_LABEL)
-        .ok_or_else(|| "The tray window is unavailable".to_string())?;
-    hide_window(&window)
+    webviews::hide(&app, TRAY_LABEL)
 }
 
 #[tauri::command]
@@ -172,7 +112,7 @@ fn window_minimize(app: AppHandle) -> Result<(), String> {
     window
         .minimize()
         .map_err(|error| format!("Could not minimize the main window: {error}"))?;
-    set_poll_visibility(&app);
+    webviews::sync(&app, MAIN_LABEL);
     Ok(())
 }
 
@@ -191,10 +131,7 @@ fn window_toggle_maximize(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 fn window_close_to_tray(app: AppHandle) -> Result<(), String> {
-    let window = app
-        .get_webview_window(MAIN_LABEL)
-        .ok_or_else(|| "The main window is unavailable".to_string())?;
-    hide_window(&window)
+    webviews::hide(&app, MAIN_LABEL)
 }
 
 #[tauri::command]
@@ -207,9 +144,7 @@ fn quit_app(app: AppHandle) -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Err(error) = show_main_window(app, None) {
-                eprintln!("parallax-desktop: {error}");
-            }
+            show_main_window_later(app);
         }))
         .plugin(
             tauri_plugin_autostart::Builder::new()
@@ -232,6 +167,7 @@ pub fn run() {
             window_toggle_maximize,
             window_close_to_tray,
             quit_app,
+            tray::take_action_error,
             recorder::recording_status,
             recorder::recording_sources,
             recorder::recording_start,
@@ -261,22 +197,24 @@ pub fn run() {
                 if window.label() == recorder::INDICATOR_LABEL {
                     return;
                 }
-                let _ = window.hide();
-                set_poll_visibility(window.app_handle());
+                let _ = webviews::hide(window.app_handle(), window.label());
             }
             WindowEvent::Focused(false) if window.label() == TRAY_LABEL => {
                 tray::hide_on_blur(window);
+            }
+            // Minimizing and restoring, also from the taskbar, arrive as a change of size.
+            WindowEvent::Resized(_) | WindowEvent::Focused(true) => {
+                webviews::sync(window.app_handle(), window.label());
             }
             _ => {}
         })
         .setup(|app| {
             recorder::init(app.handle())?;
             tray::build_tray(app.handle())?;
-            bridge::spawn_status_poller(app.handle().clone());
-            if let Err(error) = show_main_window(app.handle(), None) {
+            if let Err(error) = webviews::open_first(app.handle()) {
                 eprintln!("parallax-desktop: {error}");
             }
-            set_poll_visibility(app.handle());
+            bridge::spawn_status_poller(app.handle().clone(), webviews::discard_idle);
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -293,11 +231,7 @@ fn handle_run_event(app: &AppHandle, event: RunEvent) {
         RunEvent::Exit => recorder::shutdown(app),
         // A Dock click while every window is hidden.
         #[cfg(target_os = "macos")]
-        RunEvent::Reopen { .. } => {
-            if let Err(error) = show_main_window(app, None) {
-                eprintln!("parallax-desktop: {error}");
-            }
-        }
+        RunEvent::Reopen { .. } => show_main_window_later(app),
         _ => {}
     }
 }

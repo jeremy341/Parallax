@@ -3,7 +3,7 @@ use std::sync::{Condvar, Mutex, OnceLock};
 use std::thread;
 use std::time::Duration;
 
-use tauri::{AppHandle, Emitter, Listener, Manager};
+use tauri::{AppHandle, Emitter};
 
 use super::client::BridgeClient;
 use super::types::DaemonStatus;
@@ -16,7 +16,6 @@ const MAX_INTERVAL: Duration = Duration::from_secs(60);
 struct PollerControl {
     app: Mutex<Option<AppHandle>>,
     visible: AtomicBool,
-    stop: AtomicBool,
     started: AtomicBool,
     woken: AtomicBool,
     wait_lock: Mutex<()>,
@@ -28,7 +27,6 @@ impl PollerControl {
         Self {
             app: Mutex::new(None),
             visible: AtomicBool::new(false),
-            stop: AtomicBool::new(false),
             started: AtomicBool::new(false),
             woken: AtomicBool::new(false),
             wait_lock: Mutex::new(()),
@@ -43,24 +41,21 @@ fn control() -> &'static PollerControl {
     CONTROL.get_or_init(PollerControl::new)
 }
 
-pub fn spawn_status_poller(app: AppHandle) {
+/// Polls for as long as the app runs, windows or none: the tray menu shows the status too.
+/// `after_poll` runs on the poller's thread after every round.
+pub fn spawn_status_poller(app: AppHandle, after_poll: fn(&AppHandle)) {
     let control = control();
     if let Ok(mut slot) = control.app.lock() {
         *slot = Some(app.clone());
     }
-    control.stop.store(false, Ordering::Release);
     if control.started.swap(true, Ordering::AcqRel) {
         return;
-    }
-
-    if let Some(tray) = app.get_webview_window("tray") {
-        let _ = tray.listen("tauri://destroyed", |_| stop_poller());
     }
 
     let app_for_thread = app.clone();
     if thread::Builder::new()
         .name("daemon-status-poller".into())
-        .spawn(move || poll(app_for_thread))
+        .spawn(move || poll(app_for_thread, after_poll))
         .is_err()
     {
         control.started.store(false, Ordering::Release);
@@ -96,22 +91,12 @@ pub(super) fn emit_status(status: &DaemonStatus) {
     poll_now(control());
 }
 
-fn stop_poller() {
-    let control = control();
-    control.stop.store(true, Ordering::Release);
-    control.wake.notify_all();
-}
-
-fn poll(app: AppHandle) {
+fn poll(app: AppHandle, after_poll: fn(&AppHandle)) {
     let control = control();
     let mut previous: Option<DaemonStatus> = None;
     let mut failures = 0u32;
 
     loop {
-        if control.stop.load(Ordering::Acquire) {
-            break;
-        }
-
         control.woken.store(false, Ordering::Release);
         let status = BridgeClient::new().observe();
         let visible = control.visible.load(Ordering::Acquire);
@@ -126,17 +111,9 @@ fn poll(app: AppHandle) {
             failures = failures.saturating_add(1);
         }
 
-        if app.webview_windows().is_empty() {
-            stop_poller();
-            break;
-        }
+        after_poll(&app);
 
         wait(control, poll_interval(visible, failures));
-    }
-
-    control.started.store(false, Ordering::Release);
-    if let Ok(mut slot) = control.app.lock() {
-        *slot = None;
     }
 }
 
@@ -162,9 +139,7 @@ fn wait(control: &PollerControl, interval: Duration) {
         .unwrap_or_else(|error| error.into_inner());
     let _ = control
         .wake
-        .wait_timeout_while(guard, interval, |_| {
-            !control.stop.load(Ordering::Acquire) && !control.woken.load(Ordering::Acquire)
-        })
+        .wait_timeout_while(guard, interval, |_| !control.woken.load(Ordering::Acquire))
         .unwrap_or_else(|error| error.into_inner());
 }
 

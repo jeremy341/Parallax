@@ -17,6 +17,7 @@
         "label": "tray",
         "title": "Parallax",
         "url": "/tray",
+        "create": false,
         "width": 360,
         "height": 460,
         "decorations": false,

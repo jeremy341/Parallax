@@ -1,7 +1,7 @@
 //! The tray icon, its menu and the small status window beside it.
 
 use std::future::Future;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Local, Utc};
@@ -9,11 +9,11 @@ use serde::Serialize;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Listener, Manager, PhysicalPosition, Window, Wry};
+use tauri::{AppHandle, Emitter, Listener, Manager, PhysicalPosition, WebviewWindow, Window, Wry};
 
 use crate::bridge::{self, DaemonStatus};
 use crate::recorder::{self, Light};
-use crate::{set_poll_visibility, show_main_window, TRAY_LABEL};
+use crate::webviews::{self, TRAY_LABEL};
 
 const ACTION_ERROR_EVENT: &str = "app://action-error";
 const POPUP_MARGIN: i32 = 8;
@@ -64,9 +64,53 @@ enum MenuAction {
 }
 
 #[derive(Debug, Clone, Serialize)]
-struct ActionError {
+pub struct ActionError {
     title: &'static str,
     message: String,
+}
+
+/// The tray page as far as failures go: whether it hears events yet, and what it has still to be told.
+struct TrayPage {
+    listening: bool,
+    unseen: Option<ActionError>,
+}
+
+impl TrayPage {
+    const CLOSED: Self = Self {
+        listening: false,
+        unseen: None,
+    };
+
+    /// Keeps a failure for a page that does not listen yet. Gives it back when an event will reach the page.
+    fn tell(&mut self, error: ActionError) -> Option<ActionError> {
+        if self.listening {
+            return Some(error);
+        }
+        self.unseen = Some(error);
+        None
+    }
+
+    /// The page asks this once it listens.
+    fn heard(&mut self) -> Option<ActionError> {
+        self.listening = true;
+        self.unseen.take()
+    }
+}
+
+static TRAY_PAGE: Mutex<TrayPage> = Mutex::new(TrayPage::CLOSED);
+
+fn tray_page() -> MutexGuard<'static, TrayPage> {
+    TRAY_PAGE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[tauri::command]
+pub fn take_action_error() -> Option<ActionError> {
+    tray_page().heard()
+}
+
+/// The tray window was closed, so the next failure waits for its next page.
+pub(crate) fn page_closed() {
+    tray_page().listening = false;
 }
 
 struct MenuItems {
@@ -262,10 +306,9 @@ fn point_from_physical(x: f64, y: f64) -> PopupPoint {
     }
 }
 
-fn show_tray_window(app: &AppHandle, position: PopupPoint) -> Result<(), String> {
-    let window = app
-        .get_webview_window(TRAY_LABEL)
-        .ok_or_else(|| "The tray window is missing from the Tauri configuration".to_string())?;
+/// Puts the tray window beside `position`.
+fn place_tray_window(window: &WebviewWindow, position: PopupPoint) -> Result<(), String> {
+    let app = window.app_handle();
     let size = window
         .outer_size()
         .map_err(|error| format!("Could not read the tray window size: {error}"))?;
@@ -293,15 +336,17 @@ fn show_tray_window(app: &AppHandle, position: PopupPoint) -> Result<(), String>
 
     window
         .set_position(PhysicalPosition::new(point.x, point.y))
-        .map_err(|error| format!("Could not position the tray window: {error}"))?;
-    window
-        .show()
-        .map_err(|error| format!("Could not show the tray window: {error}"))?;
-    window
-        .set_focus()
-        .map_err(|error| format!("Could not focus the tray window: {error}"))?;
-    set_poll_visibility(app);
-    Ok(())
+        .map_err(|error| format!("Could not position the tray window: {error}"))
+}
+
+fn show_tray_window(app: &AppHandle, position: PopupPoint) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let shown = webviews::open_tray(&app, |window| place_tray_window(window, position));
+        if let Err(error) = shown {
+            eprintln!("parallax-desktop: {error}");
+        }
+    });
 }
 
 fn click_opens(visible: bool, since_blur_hide: Option<Duration>) -> bool {
@@ -316,40 +361,37 @@ pub(crate) fn hide_on_blur(window: &Window) {
     if let Ok(mut hidden_at) = BLUR_HIDDEN_AT.lock() {
         *hidden_at = Some(Instant::now());
     }
-    let _ = window.hide();
-    set_poll_visibility(window.app_handle());
+    let _ = webviews::hide(window.app_handle(), TRAY_LABEL);
 }
 
 fn toggle_tray_window(app: &AppHandle, position: PopupPoint) {
-    let Some(window) = app.get_webview_window(TRAY_LABEL) else {
-        return;
-    };
-    let visible = window.is_visible().unwrap_or(false);
+    let visible = app
+        .get_webview_window(TRAY_LABEL)
+        .is_some_and(|window| window.is_visible().unwrap_or(false));
     let since_blur_hide = BLUR_HIDDEN_AT
         .lock()
         .ok()
         .and_then(|hidden_at| hidden_at.map(|at| at.elapsed()));
     if click_opens(visible, since_blur_hide) {
-        if let Err(error) = show_tray_window(app, position) {
-            eprintln!("parallax-desktop: {error}");
-        }
+        show_tray_window(app, position);
     } else if visible {
-        let _ = window.hide();
-        set_poll_visibility(app);
+        let _ = webviews::hide(app, TRAY_LABEL);
     }
 }
 
 /// A menu has nowhere to put an error, so the tray window opens and says what failed.
 fn report_failure(app: &AppHandle, title: &'static str, message: String) {
     eprintln!("parallax-desktop: {title}: {message}");
-    let _ = app.emit(ACTION_ERROR_EVENT, ActionError { title, message });
+    // Taken out first, so that the lock is not held while the event is sent.
+    let heard = tray_page().tell(ActionError { title, message });
+    if let Some(error) = heard {
+        let _ = app.emit(ACTION_ERROR_EVENT, error);
+    }
     let anchor = app
         .cursor_position()
         .map(|cursor| point_from_physical(cursor.x, cursor.y))
         .unwrap_or(PopupPoint { x: 0, y: 0 });
-    if let Err(error) = show_tray_window(app, anchor) {
-        eprintln!("parallax-desktop: {error}");
-    }
+    show_tray_window(app, anchor);
 }
 
 fn run_daemon_action(
@@ -368,9 +410,12 @@ fn run_daemon_action(
 fn handle_menu(app: &AppHandle, event: MenuEvent) {
     match menu_action(event.id().as_ref()) {
         Some(MenuAction::Open) => {
-            if let Err(message) = show_main_window(app, None) {
-                report_failure(app, "Could not open Parallax", message);
-            }
+            let app = app.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                if let Err(message) = webviews::open_main(&app, None) {
+                    report_failure(&app, "Could not open Parallax", message);
+                }
+            });
         }
         Some(MenuAction::Pause(duration)) => run_daemon_action(
             app,
@@ -696,6 +741,19 @@ mod tests {
         assert!(click_opens(false, Some(Duration::from_secs(1))));
         assert!(!click_opens(false, Some(Duration::from_millis(50))));
         assert!(!click_opens(true, None));
+    }
+
+    #[test]
+    fn a_failure_waits_until_the_tray_page_listens() {
+        let failure = || ActionError {
+            title: "Could not pause tracking",
+            message: "no answer".to_string(),
+        };
+        let mut page = TrayPage::CLOSED;
+        assert!(page.tell(failure()).is_none());
+        assert!(page.heard().is_some());
+        assert!(page.heard().is_none());
+        assert!(page.tell(failure()).is_some());
     }
 
     #[test]
