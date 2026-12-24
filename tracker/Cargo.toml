@@ -16,3 +16,28 @@ opt-level = 3
 lto = true
 codegen-units = 1
 strip = true
+
+# Optimised for size: code parallaxd and the CLI lean on that does no heavy work. What reads logs and other apps' stores
+# (parallax-core, serde_json, SQLite) and what serves the server's requests stays at 3.
+[profile.release.package]
+parallax-agent.opt-level = "s"
+parallax-cli.opt-level = "s"
+reqwest.opt-level = "s"
+hyper-rustls.opt-level = "s"
+rustls.opt-level = "s"
+rustls-webpki.opt-level = "s"
+rustls-native-certs.opt-level = "s"
+url.opt-level = "s"
+idna.opt-level = "s"
+icu_collections.opt-level = "s"
+icu_normalizer.opt-level = "s"
+icu_properties.opt-level = "s"
+icu_provider.opt-level = "s"
+icu_locale_core.opt-level = "s"
+tiny_http.opt-level = "s"
+notify.opt-level = "s"
+tray-icon.opt-level = "s"
+muda.opt-level = "s"
+ed25519-dalek.opt-level = "s"
+curve25519-dalek.opt-level = "s"
+semver.opt-level = "s"
