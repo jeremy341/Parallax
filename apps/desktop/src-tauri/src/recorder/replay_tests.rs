@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::super::footage::{Cover, SurfaceKind};
-use super::super::kept::{KeptKind, Recording, EXPIRE_MS};
+use super::super::kept::{KeptKind, Recording, Unwritten, EXPIRE_MS};
 use super::*;
 
 const MINUTE: u64 = 60;
@@ -96,6 +96,13 @@ impl Bench {
             let saved = tick.save(&grab);
             self.rec.end_tick(tick, grab, saved);
         }
+        self.house();
+    }
+
+    /// Writes what is on its way to the disk, as the house does.
+    fn house(&mut self) {
+        drop(self.rec.take_unsynced());
+        self.rec.write_unwritten();
     }
 
     /// Lives through some time the way the app does: pictures when they are due, housekeeping every two seconds.
@@ -120,7 +127,9 @@ impl Bench {
 
     /// The tracker reports work on a project, now.
     fn work(&mut self, project: &str) -> bool {
-        self.rec.work(project, self.wall, self.now, self.wall)
+        let began = self.rec.work(project, self.wall, self.now, self.wall);
+        self.house();
+        began
     }
 
     fn save(&mut self, minutes: u64) -> Result<u64, String> {
@@ -1190,6 +1199,89 @@ fn a_clock_that_is_set_gets_a_new_mapping_and_changes_no_length() {
     b.crash(MINUTE);
     check(&b);
     assert_eq!(b.buffered_secs(), 90);
+}
+
+#[test]
+fn pictures_whose_content_never_reached_the_disk_are_not_claimed() {
+    let mut b = Bench::on();
+    b.capture(60);
+    b.save(15).unwrap();
+    let id = b.only().id;
+    let before = b.only();
+    let run = &b.rec.runs[0];
+    let last = run
+        .segments
+        .iter()
+        .flat_map(Segment::frames)
+        .last()
+        .unwrap()
+        .0;
+    // A power cut can leave a file with its length and only zeros where the data should be.
+    let path = run.picture(last).0;
+    let length = fs::metadata(&path).unwrap().len();
+    fs::write(&path, vec![0; length as usize]).unwrap();
+    b.crash(10);
+    let after = b.only();
+    assert_eq!(after.frames, before.frames - 1);
+    assert!(after.captured_ms < before.captured_ms);
+    assert_eq!(b.cover(&id).last().unwrap().1, Cover::Missing(Miss::Lost));
+    assert!(b.rec.picture(&id, last).is_err());
+}
+
+#[test]
+fn every_file_on_its_way_can_be_forced_to_the_disk() {
+    let mut b = Bench::on();
+    let tick = b.rec.begin_tick(b.now, b.wall).unwrap();
+    let grab = frame();
+    let saved = tick.save(&grab);
+    b.rec.end_tick(tick, grab, saved);
+    // The picture, then its log
+    let files = b.rec.take_unsynced();
+    assert_eq!(files.len(), 2);
+    for file in files {
+        file.sync_data().unwrap();
+    }
+    assert!(!b.rec.has_unsynced());
+    assert!(b.rec.take_unsynced().is_empty());
+}
+
+#[test]
+fn a_change_to_what_is_kept_is_written_by_the_house() {
+    let mut b = Bench::on();
+    b.capture(30);
+    assert!(b.work("project"));
+    let file = children(&b.root.join("kept")).pop().unwrap().1;
+    let written = fs::read(&file).unwrap();
+    // A second project, while an older change is still on its way
+    b.rec.work("other", b.wall, b.now, b.wall);
+    let older = b.rec.take_unwritten();
+    b.rec.work("third", b.wall, b.now, b.wall);
+    assert!(b
+        .rec
+        .put_in_place(older.into_iter().map(Unwritten::write).collect()));
+    assert_eq!(fs::read(&file).unwrap(), written);
+    assert!(b.rec.has_unsynced());
+    b.house();
+    assert_ne!(fs::read(&file).unwrap(), written);
+    assert_eq!(children(&b.root.join("kept")).len(), 1);
+    b.restart();
+    assert_eq!(b.only().projects, ["other", "project", "third"]);
+}
+
+#[test]
+fn the_house_hears_of_a_kept_file_that_cannot_be_written() {
+    let mut b = Bench::on();
+    b.capture(30);
+    assert!(b.work("project"));
+    // A folder where the file belongs, so that nothing can take its place
+    let file = children(&b.root.join("kept")).pop().unwrap().1;
+    fs::remove_file(&file).unwrap();
+    fs::create_dir(&file).unwrap();
+    b.rec.work("other", b.wall, b.now, b.wall);
+    let changed = b.rec.take_unwritten();
+    let written = changed.into_iter().map(Unwritten::write).collect();
+    assert!(!b.rec.put_in_place(written));
+    assert!(b.rec.has_unsynced());
 }
 
 #[test]

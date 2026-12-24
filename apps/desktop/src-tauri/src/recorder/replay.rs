@@ -14,8 +14,8 @@ use serde::{Deserialize, Serialize};
 
 use super::edit::{forget_edits, sweep_edits};
 use super::footage::{
-    captured_ms, coverage, Clock, End, Entry, Miss, Origin, Run, Segment, Shot, Surface, Why,
-    FRAME_INTERVAL_MS, LATE_MS, SEGMENT_MS,
+    captured_ms, coverage, load_runs, Clock, End, Entry, Miss, Origin, Run, Segment, Shot, Surface,
+    Why, FRAME_INTERVAL_MS, LATE_MS, SEGMENT_MS,
 };
 use super::identity::{digest, new_boot_id, Identity};
 use super::kept::{Keeping, Kept};
@@ -70,6 +70,8 @@ pub struct Seen {
 
 pub(super) struct Live {
     log: Option<Arc<File>>,
+    /// The log has lines that may not be on the disk yet.
+    unsaved: bool,
     paused: bool,
     missing: Option<Miss>,
     /// The app that is in the way while `missing` is `Private`. Shown to the user and never written down.
@@ -106,6 +108,8 @@ pub struct Stored {
     pub bytes: u64,
     /// Of the JPEG file before that
     pub digest: String,
+    /// The picture, to force it to the disk later. That can take seconds, and the next picture must not wait for it.
+    pub file: Option<File>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,11 +139,12 @@ impl Tick {
         File::create(&self.file)
             .and_then(|mut file| {
                 file.write_all(&sealed)?;
-                file.sync_data()
+                Ok(file)
             })
-            .map(|()| Stored {
+            .map(|file| Stored {
                 bytes: sealed.len() as u64,
                 digest: digest(jpeg),
+                file: Some(file),
             })
             .map_err(|_| Unsaved::Failed)
     }
@@ -178,6 +183,7 @@ pub struct Recorder {
     pub(super) kept_rev: u64,
     /// Why capture ended without the user asking for it.
     ended: Option<End>,
+    /// Pictures and closed logs that may not be on the disk yet
     unsynced: Vec<Arc<File>>,
     boot_id: String,
 }
@@ -203,11 +209,10 @@ impl Recorder {
 
     /// Reads back what an earlier start of the app left, whether it was closed or crashed. Capture stays off.
     pub fn load(&mut self, now: Clock, wall_ms: i64) {
-        for (id, dir) in children(&self.root.join(FOOTAGE)) {
-            if valid_id(&id) {
-                self.runs.push(Run::load(dir, id, self.seal, now, wall_ms));
-            }
-        }
+        let folders = children(&self.root.join(FOOTAGE));
+        let folders = folders.into_iter().filter(|(id, _)| valid_id(id));
+        self.runs
+            .extend(load_runs(folders.collect(), self.seal, now, wall_ms));
         self.runs.sort_by_key(|run| run.origin_ms);
         self.load_kept();
         self.take_over_old(now, wall_ms);
@@ -268,10 +273,20 @@ impl Recorder {
         self.live.is_none() && self.loose().next().is_none()
     }
 
-    /// Files whose last lines may not be on the disk yet. Force them there without holding the recorder.
+    /// Files that may not be on the disk yet, pictures before the logs that name them. Force them there without
+    /// holding the recorder.
     pub fn take_unsynced(&mut self) -> Vec<Arc<File>> {
-        let open = self.live.as_ref().and_then(|live| live.log.clone());
-        self.unsynced.drain(..).chain(open).collect()
+        let live = self.live.as_mut();
+        let open =
+            live.and_then(|live| std::mem::take(&mut live.unsaved).then(|| live.log.clone()));
+        self.unsynced.drain(..).chain(open.flatten()).collect()
+    }
+
+    /// Something is still on its way to the disk, which the house has to see to.
+    pub fn has_unsynced(&self) -> bool {
+        !self.unsynced.is_empty()
+            || self.live.as_ref().is_some_and(|live| live.unsaved)
+            || self.has_unwritten()
     }
 
     /// The segments that nothing kept needs.
@@ -349,6 +364,7 @@ impl Recorder {
         self.ended = None;
         self.live = Some(Live {
             log: None,
+            unsaved: false,
             paused: false,
             missing: None,
             private_app: None,
@@ -421,8 +437,12 @@ impl Recorder {
 
     /// Ends the current segment, so that what comes next is in a new one.
     pub(super) fn cut(&mut self) {
-        let log = self.live.as_mut().and_then(|live| live.log.take());
-        self.unsynced.extend(log);
+        if let Some(live) = &mut self.live {
+            let log = live.log.take();
+            if std::mem::take(&mut live.unsaved) {
+                self.unsynced.extend(log);
+            }
+        }
     }
 
     pub(super) fn new_segment(&mut self, t: u64) -> io::Result<()> {
@@ -432,8 +452,10 @@ impl Recorder {
         };
         let (log, bytes) = run.open(t, self.seal)?;
         live.log = Some(Arc::new(log));
+        live.unsaved = true;
         self.used += bytes;
-        self.keep_new_segment(t)
+        self.keep_new_segment(t);
+        Ok(())
     }
 
     /// Says again why there are no pictures, for a segment that has to make sense without the ones before it.
@@ -465,7 +487,12 @@ impl Recorder {
             None => Err(io::ErrorKind::NotFound.into()),
         });
         match written {
-            Ok(bytes) => self.used += bytes,
+            Ok(bytes) => {
+                self.used += bytes;
+                if let Some(live) = &mut self.live {
+                    live.unsaved = true;
+                }
+            }
             Err(_) => self.finish(End::WriteFailed),
         }
         self.live.as_mut()
@@ -628,7 +655,11 @@ impl Recorder {
             return;
         };
         let (t, n) = (run.at(tick.now), live.frames + 1);
-        let Stored { bytes, digest } = match saved {
+        let Stored {
+            bytes,
+            digest,
+            file,
+        } = match saved {
             Ok(stored) => stored,
             Err(Unsaved::NoRoom) => return self.stop(End::StorageFull, tick.now),
             Err(Unsaved::Failed) => return self.stop(End::WriteFailed, tick.now),
@@ -637,6 +668,7 @@ impl Recorder {
             return self.stop(End::WriteFailed, tick.now);
         }
         self.used += bytes;
+        self.unsynced.extend(file.map(Arc::new));
         let took = seen.read_ms.saturating_sub(tick.now.total_ms);
         if let Some(live) = self.write(Entry::Frame {
             t,

@@ -6,9 +6,6 @@ use std::path::Path;
 use std::ptr::null_mut;
 use std::time::Duration;
 
-use image::codecs::jpeg::JpegEncoder;
-use image::imageops::FilterType;
-use image::{DynamicImage, RgbImage};
 use windows::core::{BOOL, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{
@@ -43,16 +40,18 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_TRANSPARENT,
 };
 
+use encode::{jpeg, Pixels};
+
 use super::footage::{Clock, Miss, SurfaceKind};
 use super::private::in_the_way;
 use super::replay::{Grab, Seen};
 use super::Source;
 
+#[path = "encode.rs"]
+mod encode;
+
 pub const SUPPORTED: bool = true;
 
-/// Frames are scaled down to fit this, so a 4K screen does not fill the space four times as fast.
-const MAX_EDGE: u32 = 1920;
-const JPEG_QUALITY: u8 = 80;
 const MONITORINFOF_PRIMARY: u32 = 1;
 /// A window that is closed or minimized fades out for a quarter of a second, and Windows says it is gone from the start.
 const FADE: Duration = Duration::from_millis(300);
@@ -503,7 +502,10 @@ pub fn grab(target: &Target, excluded: &[String]) -> Grab {
     if locked() {
         return Grab::Miss(Miss::Locked);
     }
-    let encoded = shot.and_then(|(image, seen)| Ok(encode(image, seen)?));
+    let encoded = shot.and_then(|shot| {
+        let pixels = shot.canvas.pixels(shot.area).ok_or(Miss::Failed)?;
+        Ok(keep(&pixels, shot.seen)?)
+    });
     encoded.unwrap_or_else(|not| match not {
         Not::Miss(reason) => Grab::Miss(reason),
         Not::Private(app) => Grab::Private(app),
@@ -517,7 +519,14 @@ fn screen_area(device: &str) -> Option<RECT> {
     found.next().is_none().then_some(area)
 }
 
-fn grab_screen(device: &str, excluded: &[String]) -> Result<(RgbImage, Seen), Not> {
+/// What was read, and the part of it that shows.
+struct Shot {
+    canvas: Canvas,
+    area: RECT,
+    seen: Seen,
+}
+
+fn grab_screen(device: &str, excluded: &[String]) -> Result<Shot, Not> {
     let area = screen_area(device).ok_or(Miss::ScreenMissing)?;
     // Twice, so that a window that was just closed has faded out when the picture is taken.
     check_windows(&area, excluded)?;
@@ -559,7 +568,11 @@ fn grab_screen(device: &str, excluded: &[String]) -> Result<(RgbImage, Seen), No
         visible: None,
         withheld,
     };
-    Ok((canvas.image(whole).ok_or(Miss::Failed)?, seen))
+    Ok(Shot {
+        canvas,
+        area: whole,
+        seen,
+    })
 }
 
 /// How much of a window can be seen on the screen, in percent. Counts what is in front of it as solid, except what
@@ -592,7 +605,7 @@ fn percent_left(area: &RECT, covers: &[RECT], screens: &[RECT]) -> u8 {
     seen.count() as u8
 }
 
-fn grab_window(window: HWND, excluded: &[String]) -> Result<(RgbImage, Seen), Not> {
+fn grab_window(window: HWND, excluded: &[String]) -> Result<Shot, Not> {
     let check = || match in_the_way(excluded, &programs(window), &title_of(window)) {
         Some(app) => Err(Not::Private(app)),
         None => Ok(()),
@@ -635,7 +648,11 @@ fn grab_window(window: HWND, excluded: &[String]) -> Result<(RgbImage, Seen), No
         right: (frame.right - area.left).min(canvas.width),
         bottom: (frame.bottom - area.top).min(canvas.height),
     };
-    Ok((canvas.image(visible).ok_or(Miss::Failed)?, seen))
+    Ok(Shot {
+        canvas,
+        area: visible,
+        seen,
+    })
 }
 
 /// A bitmap in memory that GDI can draw into.
@@ -690,26 +707,25 @@ impl Canvas {
     }
 
     /// The part of the bitmap inside `area`, which must lie within it.
-    fn image(&self, area: RECT) -> Option<RgbImage> {
+    fn pixels(&self, area: RECT) -> Option<Pixels<'_>> {
         let (width, height) = (area.right - area.left, area.bottom - area.top);
         if width <= 0 || height <= 0 {
             return None;
         }
         let stride = self.width as usize * 4;
-        // SAFETY: a 32-bit bitmap has no padding, and GdiFlush finishes any drawing still queued.
+        // SAFETY: a 32-bit bitmap has no padding, and GdiFlush finishes any drawing still queued. The bitmap lives as
+        // long as `self`, which the pixels borrow, and nothing draws into it meanwhile.
         let pixels = unsafe {
             let _ = GdiFlush();
             std::slice::from_raw_parts(self.pixels, stride * self.height as usize)
         };
-        let (left, right) = (area.left as usize * 4, area.right as usize * 4);
-        let rows = pixels.chunks_exact(stride);
-        let rgb = rows
-            .skip(area.top as usize)
-            .take(height as usize)
-            .flat_map(|row| row[left..right].chunks_exact(4))
-            .flat_map(|bgr| [bgr[2], bgr[1], bgr[0]])
-            .collect();
-        RgbImage::from_raw(width as u32, height as u32, rgb)
+        let from = area.top as usize * stride + area.left as usize * 4;
+        Some(Pixels {
+            bytes: pixels.get(from..)?,
+            stride,
+            width: width as u32,
+            height: height as u32,
+        })
     }
 }
 
@@ -724,40 +740,48 @@ impl Drop for Canvas {
     }
 }
 
-fn encode(image: RgbImage, seen: Seen) -> Result<Grab, Miss> {
-    let first = image.get_pixel(0, 0);
-    if image.pixels().all(|pixel| pixel == first) {
+/// The picture as it is kept, unless all of it has one colour.
+fn keep(pixels: &Pixels<'_>, seen: Seen) -> Result<Grab, Miss> {
+    if pixels.is_blank() {
         return Err(Miss::Blank);
     }
-    let mut image = DynamicImage::ImageRgb8(image);
-    if image.width().max(image.height()) > MAX_EDGE {
-        image = image.resize(MAX_EDGE, MAX_EDGE, FilterType::CatmullRom);
-    }
-    let mut jpeg = Vec::new();
-    image
-        .write_with_encoder(JpegEncoder::new_with_quality(&mut jpeg, JPEG_QUALITY))
-        .map_err(|_| Miss::Failed)?;
+    let (width, height) = pixels.kept_size();
+    let jpeg = jpeg(&pixels.bgr(width, height), width, height).map_err(|_| Miss::Failed)?;
     Ok(Grab::Frame {
         jpeg,
-        width: image.width(),
-        height: image.height(),
+        width,
+        height,
         seen,
     })
 }
 
 #[cfg(test)]
 mod tests {
+    use image::RgbImage;
+
     use super::*;
+
+    /// The picture as GDI would have drawn it, and what is kept of it.
+    fn keep_image(image: &RgbImage) -> Result<Grab, Miss> {
+        let bytes: Vec<u8> = image
+            .pixels()
+            .flat_map(|p| [p.0[2], p.0[1], p.0[0], 0])
+            .collect();
+        let pixels = Pixels {
+            bytes: &bytes,
+            stride: image.width() as usize * 4,
+            width: image.width(),
+            height: image.height(),
+        };
+        keep(&pixels, Seen::default())
+    }
 
     #[test]
     fn a_picture_with_one_colour_is_not_kept() {
         let mut image = RgbImage::from_pixel(40, 30, image::Rgb([0, 0, 0]));
-        assert!(matches!(
-            encode(image.clone(), Seen::default()),
-            Err(Miss::Blank)
-        ));
+        assert!(matches!(keep_image(&image), Err(Miss::Blank)));
         image.put_pixel(39, 29, image::Rgb([1, 0, 0]));
-        assert!(encode(image, Seen::default()).is_ok());
+        assert!(keep_image(&image).is_ok());
     }
 
     #[test]
@@ -769,7 +793,7 @@ mod tests {
                 width,
                 height,
                 ..
-            }) = encode(image, Seen::default())
+            }) = keep_image(&image)
             else {
                 panic!("no picture");
             };

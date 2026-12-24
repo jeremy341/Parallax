@@ -5,9 +5,13 @@
 //! run began, on a clock that keeps counting while the computer sleeps. Each log says how they map to the time of day.
 //! Nothing here reads the screen or knows about Tauri.
 
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 
 use serde::{Deserialize, Serialize};
 
@@ -24,6 +28,12 @@ const _: () = assert!(FRAME_INTERVAL_MS >= FASTEST_INTERVAL_MS);
 pub const LATE_MS: u64 = FRAME_INTERVAL_MS * 3 / 2;
 /// Segments are deleted whole, so this is how exactly the buffer keeps to its length.
 pub const SEGMENT_MS: u64 = 60_000;
+/// Every log entry is decrypted on its own, which takes most of the time of reading footage back, so a few threads
+/// share the segments. More than this gains little and takes from what else starts with the computer.
+const READERS: usize = 4;
+/// How many of the newest pictures of a run are looked into when it is read back. A picture is forced to the disk after
+/// its log line is written, so a power cut can leave one that has its full length and nothing in it.
+const CHECKED: usize = 30;
 
 /// `total_ms` counts while the computer sleeps, `awake_ms` does not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -340,12 +350,12 @@ impl Run {
     }
 
     pub fn log_path(&self, seq: u32) -> PathBuf {
-        self.dir.join(format!("{seq:06}.log"))
+        self.dir.join(log_name(seq))
     }
 
     pub fn picture(&self, n: u32) -> (PathBuf, String) {
         (
-            self.dir.join(format!("{n:06}.pic")),
+            self.dir.join(picture_name(n)),
             format!("{}/{n}.pic", self.id),
         )
     }
@@ -433,38 +443,41 @@ impl Run {
 
     /// Path and size of the files that no log speaks of
     fn unknown_files(&self) -> Vec<(PathBuf, u64)> {
-        let known: Vec<PathBuf> = self
+        let known: HashSet<String> = self
             .segments
             .iter()
             .flat_map(|s| {
-                let pictures = s.frames().map(|(n, _)| self.picture(n).0);
-                pictures.chain([self.log_path(s.seq)])
+                let pictures = s.frames().map(|(n, _)| picture_name(n));
+                pictures.chain([log_name(s.seq)])
             })
             .collect();
         children(&self.dir)
             .into_iter()
-            .map(|(_, path)| path)
-            .filter(|path| !known.contains(path))
-            .map(|path| {
+            .filter(|(name, _)| !known.contains(name))
+            .map(|(_, path)| {
                 let bytes = fs::metadata(&path).map_or(0, |file| file.len());
                 (path, bytes)
             })
             .collect()
     }
 
-    /// Reads a run back as far as its logs can be read.
-    pub fn load(dir: PathBuf, id: String, seal: Seal, now: Clock, wall_ms: i64) -> Run {
-        let mut seqs: Vec<u32> = fs::read_dir(&dir)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|file| {
-                let name = file.file_name().into_string().ok()?;
-                name.strip_suffix(".log")?.parse().ok()
-            })
-            .collect();
+    /// A run of which nothing is known yet, with the numbers of its logs.
+    fn found(dir: PathBuf, id: String, now: Clock, wall_ms: i64) -> (Run, Vec<u32>, Sizes) {
+        let mut seqs = Vec::new();
+        let mut sizes = Sizes::new();
+        // The listing has the size of every file, which spares asking for each picture on its own.
+        for file in fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let name = file.file_name();
+            let log = name.to_str().and_then(|name| name.strip_suffix(".log"));
+            if let Some(seq) = log.and_then(|seq| seq.parse().ok()) {
+                seqs.push(seq);
+            }
+            if let Ok(known) = file.metadata() {
+                sizes.insert(name, known.len());
+            }
+        }
         seqs.sort_unstable();
-        let mut run = Run {
+        let run = Run {
             id,
             dir,
             started_at: wall_ms,
@@ -475,32 +488,59 @@ impl Run {
             next_seq: seqs.last().map_or(1, |last| last + 1),
             segments: Vec::new(),
         };
-        for seq in seqs {
-            let segment = run.read(seq, seal);
-            if let Some(Entry::Open {
-                started_at,
-                surface,
-                origin,
-                ..
-            }) = segment.entries.first()
-            {
-                run.started_at = *started_at;
-                run.surface = surface.clone();
-                run.origin.clone_from(origin);
-                // By the last mapping, because the clock may have been set while the run went on.
-                let began = segment.wall(0).unwrap_or(*started_at);
-                run.clock = segment.clock().map(|clock| (clock.revision, began));
-                run.origin_ms = now.total_ms as i64 - (wall_ms - began);
-            }
-            run.segments.push(segment);
+        (run, seqs, sizes)
+    }
+
+    /// Takes a segment that was read, in order of its number.
+    fn add(&mut self, segment: Segment, now: Clock, wall_ms: i64) {
+        if let Some(Entry::Open {
+            started_at,
+            surface,
+            origin,
+            ..
+        }) = segment.entries.first()
+        {
+            self.started_at = *started_at;
+            self.surface = surface.clone();
+            self.origin.clone_from(origin);
+            // By the last mapping, because the clock may have been set while the run went on.
+            let began = segment.wall(0).unwrap_or(*started_at);
+            self.clock = segment.clock().map(|clock| (clock.revision, began));
+            self.origin_ms = now.total_ms as i64 - (wall_ms - began);
         }
-        run.sweep();
-        run.count_unreadable();
-        run
+        self.segments.push(segment);
+    }
+
+    /// Takes back the newest pictures whose content never reached the disk, so that nothing claims to show them.
+    fn check_newest(&mut self) {
+        let mut left = CHECKED;
+        for i in (0..self.segments.len()).rev() {
+            for k in (0..self.segments[i].entries.len()).rev() {
+                let Entry::Frame { t, n, bytes, .. } = self.segments[i].entries[k] else {
+                    continue;
+                };
+                if left == 0 {
+                    return;
+                }
+                left -= 1;
+                if ends_in_zeros(&self.picture(n).0) {
+                    let segment = &mut self.segments[i];
+                    segment.bytes -= bytes;
+                    segment.entries[k] = Entry::Miss {
+                        t,
+                        reason: Miss::Lost,
+                    };
+                }
+            }
+        }
     }
 
     /// Reads one log. A crash can cut its last entry short, which ends it there.
     pub fn read(&self, seq: u32, seal: Seal) -> Segment {
+        self.read_listed(seq, seal, &Sizes::new())
+    }
+
+    fn read_listed(&self, seq: u32, seal: Seal, sizes: &Sizes) -> Segment {
         let log = fs::read(self.log_path(seq)).unwrap_or_default();
         let mut entries = Vec::new();
         let mut bytes = log.len() as u64;
@@ -521,8 +561,11 @@ impl Run {
                 Entry::Frame {
                     t, n, bytes: size, ..
                 } => {
-                    let there = fs::metadata(self.picture(n).0).map_or(0, |file| file.len());
-                    if there == size {
+                    // The listing can lag behind after a power cut, so the file itself has the last word.
+                    let listed = sizes.get(&OsString::from(picture_name(n)));
+                    let is_whole = listed == Some(&size)
+                        || fs::metadata(self.picture(n).0).map_or(0, |file| file.len()) == size;
+                    if is_whole {
                         bytes += size;
                         entry
                     } else {
@@ -541,6 +584,84 @@ impl Run {
             bytes,
         }
     }
+}
+
+/// The size of every file in the folder of a run, by its name.
+type Sizes = HashMap<OsString, u64>;
+
+fn log_name(seq: u32) -> String {
+    format!("{seq:06}.log")
+}
+
+fn picture_name(n: u32) -> String {
+    format!("{n:06}.pic")
+}
+
+/// Reads runs back as far as their logs can be read. Each is given as its id and folder.
+pub fn load_runs(
+    folders: Vec<(String, PathBuf)>,
+    seal: Seal,
+    now: Clock,
+    wall_ms: i64,
+) -> Vec<Run> {
+    let mut found: Vec<(Run, Vec<u32>, Sizes)> = folders
+        .into_iter()
+        .map(|(id, dir)| Run::found(dir, id, now, wall_ms))
+        .collect();
+    let logs: Vec<(usize, u32)> = found
+        .iter()
+        .enumerate()
+        .flat_map(|(i, (_, seqs, _))| seqs.iter().map(move |seq| (i, *seq)))
+        .collect();
+    let next = AtomicUsize::new(0);
+    let read = || {
+        let mut read = Vec::new();
+        while let Some(&(i, seq)) = logs.get(next.fetch_add(1, Ordering::Relaxed)) {
+            let (run, _, sizes) = &found[i];
+            read.push((i, run.read_listed(seq, seal, sizes)));
+        }
+        read
+    };
+    let threads = thread::available_parallelism().map_or(1, |n| n.get().min(READERS));
+    let mut segments: Vec<(usize, Segment)> = thread::scope(|scope| {
+        let others: Vec<_> = (1..threads)
+            .filter_map(|_| thread::Builder::new().spawn_scoped(scope, read).ok())
+            .collect();
+        let mut all = read();
+        for other in others {
+            all.extend(
+                other
+                    .join()
+                    .unwrap_or_else(|p| std::panic::resume_unwind(p)),
+            );
+        }
+        all
+    });
+    segments.sort_unstable_by_key(|(i, segment)| (*i, segment.seq));
+    for (i, segment) in segments {
+        found[i].0.add(segment, now, wall_ms);
+    }
+    found
+        .into_iter()
+        .map(|(mut run, _, _)| {
+            run.check_newest();
+            run.sweep();
+            run.count_unreadable();
+            run
+        })
+        .collect()
+}
+
+/// Data that was never written reads as zeros up to the end of the file, and sealed data does not end like that. A
+/// file that cannot be looked into right now is left alone.
+fn ends_in_zeros(path: &Path) -> bool {
+    let tail = File::open(path).and_then(|mut file| {
+        let mut tail = vec![0; file.metadata()?.len().min(32) as usize];
+        file.seek(SeekFrom::End(-(tail.len() as i64)))?;
+        file.read_exact(&mut tail)?;
+        Ok(tail)
+    });
+    tail.is_ok_and(|tail| tail.iter().all(|byte| *byte == 0))
 }
 
 fn entry_context(run: &str, seq: u32, i: usize) -> String {
