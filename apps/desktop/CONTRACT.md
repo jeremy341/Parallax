@@ -55,6 +55,7 @@ type DaemonStatus = {
   paused_until: number | null;   // unix seconds
   tracking_off: boolean;
   tracking_error: boolean;
+  save_error: string | null;     // why the daemon cannot write its log, while it cannot
   username: string | null;
   server: string | null;
   last_upload: number | null;    // unix seconds

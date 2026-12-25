@@ -28,7 +28,7 @@ export type Phase =
   | 'update-required'
   | 'off'
   | 'paused'
-  | 'error' // tracking error
+  | 'error' // the tracker cannot save, or cannot read its tracking setting
   | 'rejected' // server refused this device's token
   | 'signed-out'
   | 'local'
@@ -67,6 +67,7 @@ class DaemonStore {
     if (!s.installed && !s.reachable) return 'missing';
     if (!s.reachable) return 'down';
     if (s.update_required) return 'update-required';
+    if (s.save_error) return 'error';
     if (s.tracking_off) return 'off';
     if (s.paused_until != null) return 'paused';
     if (s.tracking_error) return 'error';
@@ -129,7 +130,9 @@ class DaemonStore {
       case 'paused':
         return 'No time is tracked while paused. A commit made in that time is dropped.';
       case 'error':
-        return 'The tracker could not read or save its tracking setting.';
+        return this.status?.save_error
+          ? `Can't save, ${this.status.save_error}. Nothing new is on disk until this is fixed.`
+          : 'The tracker could not read or save its tracking setting.';
       case 'rejected':
         return 'The server no longer accepts this device. Time is not being uploaded.';
       case 'signed-out':
@@ -236,6 +239,14 @@ class DaemonStore {
         title: 'The server rejected this device',
         body: 'Its sign-in is no longer valid, so time is not being uploaded. Sign in again to continue.',
         action: { kind: 'sign-in', label: 'How to sign in again' }
+      });
+    }
+    if (s.reachable && s.save_error) {
+      out.push({
+        id: 'save-error',
+        tone: 'danger',
+        title: `Can't save, ${s.save_error}`,
+        body: 'What the tracker records is held in memory and written once saving works again. It is lost if the tracker stops before then.'
       });
     }
     if (s.reachable && s.tracking_error) {

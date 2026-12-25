@@ -126,6 +126,12 @@
   .pop:popover-open {
     animation: pop-in var(--m-pop) var(--ease);
   }
+  /* A webview without popovers (before Safari 17) would leave every explanation lying open on the page. */
+  @supports not selector(:popover-open) {
+    .pop {
+      display: none;
+    }
+  }
   .pop.above {
     --pop-y: 4px;
     transform-origin: bottom right;

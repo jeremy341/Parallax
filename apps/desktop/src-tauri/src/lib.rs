@@ -1,6 +1,8 @@
 mod bridge;
 mod recorder;
 mod tray;
+#[cfg(any(target_os = "linux", test))]
+mod webkit;
 mod webviews;
 
 use serde::Serialize;
@@ -142,6 +144,9 @@ fn quit_app(app: AppHandle) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    webkit::guard_blank_window();
+
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main_window_later(app);

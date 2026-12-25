@@ -87,10 +87,11 @@ impl Log {
                 }
             }
         }
-        if matches!(e.kind, Kind::Focus { .. }) {
-            self.last_focus = Some(e.clone());
+        let written = self.write(e)?;
+        if matches!(written.kind, Kind::Focus { .. }) {
+            self.last_focus = Some(written.clone());
         }
-        self.write(e)
+        Ok(written)
     }
 
     fn write(&mut self, mut e: Event) -> Result<Event> {

@@ -26,6 +26,7 @@ Set these GitHub Actions settings before publishing a release:
 | Variable `PARALLAX_PUBLIC_URL` | `https://parallax.dino.icu` |
 | Variable `PARALLAX_RELEASE_PUBKEY` | The public Ed25519 release verification key |
 | Secret `PARALLAX_SIGNING_KEY` | The matching private release signing seed |
+| Secret `PARALLAX_P256_SIGNING_KEY` | The installers' private key, once [INSTALLER-KEY.md](../../docs/INSTALLER-KEY.md) has been followed |
 
 Run the **release** workflow as a dry run first. To publish, dispatch it with publishing enabled at the tag that matches the tracker version. The updater uses the public key compiled into the official binaries. The `nest-build.yml` workflow currently requires `PARALLAX_RELEASE_PUBKEY` for every server artifact so the install page can recognize the signed manifest.
 

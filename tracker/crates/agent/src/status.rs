@@ -31,6 +31,8 @@ pub struct Status {
     pub paused_until: Option<f64>,
     pub tracking_off: bool,
     pub tracking_error: bool,
+    /// Why the event log can't be written, while it can't.
+    pub save_error: Option<String>,
     pub username: Option<String>,
     pub server: Option<String>,
     pub last_upload: Option<f64>,
@@ -54,6 +56,7 @@ impl std::fmt::Debug for Status {
             .field("paused_until", &self.paused_until)
             .field("tracking_off", &self.tracking_off)
             .field("tracking_error", &self.tracking_error)
+            .field("save_error", &self.save_error)
             .field("username", &self.username)
             .field("server", &self.server)
             .field("last_upload", &self.last_upload)

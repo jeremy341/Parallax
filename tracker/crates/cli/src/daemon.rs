@@ -67,6 +67,8 @@ struct Live {
     tracking_off: bool,
     #[serde(default)]
     tracking_error: bool,
+    #[serde(default)]
+    save_error: Option<String>,
     extension_seen_secs_ago: Option<u64>,
     upload_error: Option<String>,
     update: Option<String>,
@@ -133,6 +135,10 @@ pub fn print_status() -> Result<()> {
         Some(s) => {
             println!("parallaxd  running {}", s.version);
             println!("today    {} of focus time", focus_time(s.today_secs));
+            if let Some(why) = &s.save_error {
+                println!("saving   Can't save, {why}");
+                println!("         activity is held in memory and written once saving works again");
+            }
             if s.tracking_off {
                 println!("tracking off on this computer");
             } else if let Some(until) = s.paused_until {
@@ -264,6 +270,7 @@ mod tests {
         let s: Live = serde_json::from_str(text).unwrap();
         assert_eq!((s.version.as_str(), s.extension_seen_secs_ago), ("0.1.0", Some(4)));
         assert!(s.update_required);
+        assert_eq!(s.save_error, None, "an older parallaxd sends none");
         assert_eq!(s.update_min_version.as_deref(), Some("0.1.1"));
         assert_eq!(s.update_latest_version.as_deref(), Some("0.1.2"));
         let notice = update_notice(s).unwrap();

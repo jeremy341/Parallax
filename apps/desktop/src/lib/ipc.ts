@@ -27,6 +27,8 @@ export type DaemonStatus = {
   paused_until: number | null;
   tracking_off: boolean;
   tracking_error: boolean;
+  /** Why the tracker cannot write its log, while it cannot. */
+  save_error: string | null;
   username: string | null;
   server: string | null;
   /** unix seconds */
@@ -105,6 +107,7 @@ function baseMock(): DaemonStatus {
     paused_until: null,
     tracking_off: false,
     tracking_error: false,
+    save_error: null,
     username: 'sample-user',
     server: 'https://parallax.example',
     last_upload: nowSecs() - 95,

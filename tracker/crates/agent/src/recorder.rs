@@ -1,3 +1,5 @@
+use std::collections::VecDeque;
+use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -22,10 +24,20 @@ const STATUS_EVERY: Duration = Duration::from_secs(10);
 const INDEFINITE: f64 = 253_402_300_799.0; // UTC 9999-12-31; never used as a timer.
 // How far back timed pauses are remembered after a restart: agent logs, queued heartbeats and commits can turn up days late.
 const PAUSE_LOG_DAYS: usize = 14;
+// How much is kept in memory while the log can't be written. Events are a few hundred bytes, so this is days of
+// ordinary work.
+const MAX_HELD_BYTES: usize = 4 * 1024 * 1024;
+const RETRY_EVERY: Duration = Duration::from_secs(5);
 
 pub struct Recorder {
     log: Log,
     write_failed: bool,
+    held: Held,
+    // Why the log can't be written, while it can't.
+    save_failure: Option<String>,
+    next_retry: Instant,
+    // Set while taking events from agent logs: those are read again if not written, so they are not held here.
+    reading_logs: bool,
     opened_at: f64,
     status: Shared,
     tracking: Arc<Tracking>,
@@ -42,6 +54,63 @@ pub struct Recorder {
     held_focus: Option<Event>,
     today: Today,
     next_status: Instant,
+}
+
+/// Events the log would not take (a full disk, say), oldest first, until it does.
+#[derive(Default)]
+struct Held {
+    events: VecDeque<(Event, usize)>,
+    bytes: usize,
+    // Once full, no more is kept. The newest window in front is still remembered, so that what follows the gap is
+    // counted from the right one.
+    focus: Option<Event>,
+    lost: u64,
+}
+
+impl Held {
+    fn is_empty(&self) -> bool {
+        self.events.is_empty() && self.focus.is_none()
+    }
+
+    fn push(&mut self, e: Event, max_bytes: usize) {
+        let size = serde_json::to_string(&e).map_or(0, |s| s.len());
+        // Pause and Resume are small and rare, and without them time the person left out would count.
+        let boundary = matches!(e.kind, Kind::Pause { .. } | Kind::Resume {});
+        if !boundary && self.bytes + size > max_bytes {
+            self.lost += 1;
+            if matches!(e.kind, Kind::Focus { .. }) {
+                self.focus = Some(e);
+            }
+            return;
+        }
+        if let Some(focus) = self.focus.take() {
+            self.events.push_back((focus, 0));
+        }
+        self.bytes += size;
+        self.events.push_back((e, size));
+    }
+
+    fn front(&mut self) -> Option<Event> {
+        if self.events.is_empty() {
+            self.events.extend(self.focus.take().map(|f| (f, 0)));
+        }
+        self.events.front().map(|(e, _)| e.clone())
+    }
+
+    fn pop(&mut self) {
+        if let Some((_, size)) = self.events.pop_front() {
+            self.bytes -= size;
+        }
+    }
+}
+
+/// What stopped the log being written, in words for the tray and `parallax status`.
+fn save_reason(err: &anyhow::Error) -> String {
+    match err.downcast_ref::<std::io::Error>().map(std::io::Error::kind) {
+        Some(ErrorKind::StorageFull) => "disk full".into(),
+        Some(ErrorKind::QuotaExceeded) => "disk quota reached".into(),
+        _ => err.to_string(),
+    }
 }
 
 struct Today {
@@ -188,6 +257,10 @@ impl Recorder {
             tracking,
             log,
             write_failed: false,
+            held: Held::default(),
+            save_failure: None,
+            next_retry: Instant::now(),
+            reading_logs: false,
             opened_at: now(),
             status,
             hooks,
@@ -208,16 +281,66 @@ impl Recorder {
         if !self.tracking.active() && !matches!(&e.kind, Kind::Pause { until } if *until == INDEFINITE) {
             return;
         }
-        match self.log.append(e) {
-            Ok(written) => {
-                diag!("parallaxd: {}", describe(&written));
-                self.today.push(written);
-            }
-            Err(err) => {
-                self.write_failed = true;
-                diag!("parallaxd: write failed: {err}");
+        // Oldest first, so the log and its hash chain stay in the order things happened.
+        if self.flush() {
+            match self.log.append(e.clone()) {
+                Ok(written) => return self.written(written),
+                Err(err) => self.save_failed(&err),
             }
         }
+        self.write_failed = true;
+        if !self.reading_logs {
+            self.held.push(e, MAX_HELD_BYTES);
+            self.report_saving();
+        }
+    }
+
+    /// Writes what is held. True once none is left.
+    fn flush(&mut self) -> bool {
+        while let Some(e) = self.held.front() {
+            match self.log.append(e) {
+                Ok(written) => {
+                    self.held.pop();
+                    self.written(written);
+                }
+                Err(err) => {
+                    self.save_failed(&err);
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    fn written(&mut self, e: Event) {
+        diag!("parallaxd: {}", describe(&e));
+        self.today.push(e);
+        if self.save_failure.is_some() && self.held.is_empty() {
+            match std::mem::take(&mut self.held.lost) {
+                0 => diag!("parallaxd: saving again"),
+                n => diag!("parallaxd: saving again, {n} events did not fit in memory and are lost"),
+            }
+            self.save_failure = None;
+            self.report_saving();
+        }
+    }
+
+    fn save_failed(&mut self, err: &anyhow::Error) {
+        let reason = save_reason(err);
+        if self.save_failure.is_none() {
+            diag!("parallaxd: can't save, {reason}. Events are held in memory and tried again");
+        }
+        self.save_failure = Some(reason);
+        self.next_retry = Instant::now() + RETRY_EVERY;
+        self.report_saving();
+    }
+
+    fn report_saving(&self) {
+        let error = self.save_failure.as_ref().map(|reason| match self.held.lost {
+            0 => reason.clone(),
+            _ => format!("{reason}; memory is full, newer activity is being lost"),
+        });
+        status::set(&self.status, |s| s.save_error = error);
     }
 
     fn publish(&mut self) {
@@ -344,6 +467,7 @@ impl Recorder {
             }
             Msg::Logs(events, done) => {
                 let mut taken = 0;
+                self.reading_logs = true;
                 for e in events {
                     self.write_failed = false;
                     self.handle(Msg::Event(e));
@@ -352,6 +476,7 @@ impl Recorder {
                     }
                     taken += 1;
                 }
+                self.reading_logs = false;
                 let _ = done.send((taken, self.log.sync().is_ok()));
             }
             Msg::PresenceReady => {
@@ -398,6 +523,9 @@ impl Recorder {
             }
             Msg::Quit => {
                 self.flush_pending_input(now());
+                if !self.flush() {
+                    diag!("parallaxd: quitting with {} events that could not be saved", self.held.events.len());
+                }
                 return false;
             }
             Msg::Backends(b) => self.set_backends(&b),
@@ -434,6 +562,9 @@ impl Recorder {
                 self.next_present = Some((t + PRESENT_EVERY).max(Instant::now()));
             }
         }
+        if !self.held.is_empty() && Instant::now() >= self.next_retry && self.flush() {
+            self.publish();
+        }
         if Instant::now() >= self.next_status {
             self.publish();
         }
@@ -443,6 +574,9 @@ impl Recorder {
         let mut wake = self.next_status;
         if let Some(t) = self.next_present {
             wake = wake.min(t);
+        }
+        if !self.held.is_empty() {
+            wake = wake.min(self.next_retry);
         }
         let mut d = wake.saturating_duration_since(Instant::now());
         if let Some(u) = self.paused_until {
@@ -764,6 +898,105 @@ mod tests {
         assert_eq!(all.iter().filter_map(|e| e.project.as_deref()).collect::<Vec<_>>(), ["before", "after"]);
         assert!(matches!(all[1].kind, Kind::Pause { until: INDEFINITE }));
         assert!(matches!(all[2].kind, Kind::Resume {}));
+    }
+
+    /// Puts a folder where today's log belongs, so that every write fails as it does on a full disk.
+    fn block(dir: &Path) -> std::path::PathBuf {
+        let log = dir.join(format!("events-{}.jsonl", Local::now().format("%Y-%m-%d")));
+        std::fs::create_dir_all(&log).unwrap();
+        log
+    }
+
+    #[test]
+    fn events_that_could_not_be_saved_are_held_and_written_in_order() {
+        let (mut rec, dir) = recorder("held");
+        let log = block(&dir.0);
+
+        rec.handle(Msg::Event(save(now(), "first")));
+        rec.handle(Msg::Event(save(now(), "second")));
+        rec.handle(Msg::Pause(now() + 1000.0));
+        assert!(rec.status.read().unwrap().save_error.is_some());
+        assert_eq!(projects(&rec), Vec::<&str>::new(), "nothing counts until it is on disk");
+        assert!(rec.next_wake() <= RETRY_EVERY);
+
+        std::fs::remove_dir(&log).unwrap();
+        rec.next_retry = Instant::now();
+        rec.tick();
+        assert_eq!(rec.status.read().unwrap().save_error, None);
+        assert!(rec.held.is_empty() && rec.held.bytes == 0);
+        let events = load_events(&log).unwrap();
+        assert_eq!(events.iter().filter_map(|e| e.project.as_deref()).collect::<Vec<_>>(), ["first", "second"]);
+        assert!(matches!(events.last().unwrap().kind, Kind::Pause { .. }));
+        let text = std::fs::read_to_string(&log).unwrap();
+        parallax_core::event::verify_chain(text.lines(), None).unwrap();
+    }
+
+    #[test]
+    fn the_next_write_that_works_clears_the_error_without_waiting() {
+        let (mut rec, dir) = recorder("cleared");
+        let log = block(&dir.0);
+        rec.handle(Msg::Event(save(now(), "first")));
+        assert!(rec.status.read().unwrap().save_error.is_some());
+        std::fs::remove_dir(&log).unwrap();
+        rec.handle(Msg::Event(save(now(), "second")));
+        assert_eq!(rec.status.read().unwrap().save_error, None);
+        assert_eq!(projects(&rec), ["first", "second"]);
+    }
+
+    #[test]
+    fn events_from_agent_logs_are_left_for_the_reader_to_send_again() {
+        let (mut rec, dir) = recorder("from-logs");
+        block(&dir.0);
+        let (done, answer) = std::sync::mpsc::sync_channel(1);
+        rec.handle(Msg::Logs(vec![save(now(), "from-a-log")], done));
+        assert_eq!(answer.recv().unwrap().0, 0);
+        assert!(rec.held.is_empty(), "held here too, it would be written twice");
+        assert!(rec.status.read().unwrap().save_error.is_some());
+    }
+
+    #[test]
+    fn what_is_held_is_bounded_and_keeps_pauses_and_the_window_in_front() {
+        let focus = |project: &str| {
+            Event::new(1.0, Some(project.into()), Kind::Focus { class: parallax_core::event::Class::Editor, app: None })
+        };
+        let mut held = Held::default();
+        let max = 3 * serde_json::to_string(&save(1.0, "p0")).unwrap().len();
+        for i in 0..50 {
+            held.push(save(1.0, &format!("p{}", i % 10)), max);
+        }
+        held.push(focus("old"), max);
+        held.push(focus("new"), max);
+        assert_eq!(held.events.len(), 3);
+        assert!(held.bytes <= max);
+        assert_eq!(held.lost, 49);
+        held.push(Event::new(2.0, None, Kind::Pause { until: 3.0 }), max);
+
+        let mut written = Vec::new();
+        while let Some(e) = held.front() {
+            written.push((e.kind.name().to_string(), e.project));
+            held.pop();
+        }
+        let names: Vec<_> = written.iter().map(|(kind, project)| (kind.as_str(), project.as_deref())).collect();
+        assert_eq!(
+            names,
+            [("file_save", Some("p0")), ("file_save", Some("p1")), ("file_save", Some("p2")), ("focus", Some("new")), ("pause", None)]
+        );
+        assert!(held.is_empty() && held.bytes == 0);
+    }
+
+    #[test]
+    fn a_full_disk_is_named_and_other_errors_are_shown_as_they_are() {
+        let full = anyhow::Error::from(std::io::Error::from(ErrorKind::StorageFull));
+        assert_eq!(save_reason(&full), "disk full");
+        #[cfg(windows)]
+        let codes = [39, 112];
+        #[cfg(unix)]
+        let codes = [28];
+        for code in codes {
+            assert_eq!(save_reason(&std::io::Error::from_raw_os_error(code).into()), "disk full", "os error {code}");
+        }
+        let denied = anyhow::Error::from(std::io::Error::from(ErrorKind::PermissionDenied));
+        assert_eq!(save_reason(&denied), denied.to_string());
     }
 
     #[test]
