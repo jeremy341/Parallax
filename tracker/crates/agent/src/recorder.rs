@@ -1,13 +1,15 @@
+use std::collections::VecDeque;
+use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use chrono::{Local, NaiveDate, TimeZone};
+use chrono::{Local, NaiveDate};
 use parallax_core::credit::{total_credit_secs, Rule};
 use parallax_core::event::{input_bits, load_events, log_files, Event, Kind, INPUT_WINDOW_SECS};
-use parallax_core::paths;
+use parallax_core::day;
 
 use crate::diag::diag;
 use crate::log::Log;
@@ -20,9 +22,22 @@ const PRESENT_EVERY: Duration = Duration::from_secs(60);
 const STATUS_EVERY: Duration = Duration::from_secs(10);
 // Reuse the existing signed Pause/Resume event protocol so the server also breaks the active span.
 const INDEFINITE: f64 = 253_402_300_799.0; // UTC 9999-12-31; never used as a timer.
+// How far back timed pauses are remembered after a restart: agent logs, queued heartbeats and commits can turn up days late.
+const PAUSE_LOG_DAYS: usize = 14;
+// How much is kept in memory while the log can't be written. Events are a few hundred bytes, so this is days of
+// ordinary work.
+const MAX_HELD_BYTES: usize = 4 * 1024 * 1024;
+const RETRY_EVERY: Duration = Duration::from_secs(5);
 
 pub struct Recorder {
     log: Log,
+    write_failed: bool,
+    held: Held,
+    // Why the log can't be written, while it can't.
+    save_failure: Option<String>,
+    next_retry: Instant,
+    // Set while taking events from agent logs: those are read again if not written, so they are not held here.
+    reading_logs: bool,
     opened_at: f64,
     status: Shared,
     tracking: Arc<Tracking>,
@@ -33,6 +48,7 @@ pub struct Recorder {
     tracks_input: bool,
     inputs: Vec<f64>,
     paused_until: Option<f64>,
+    pauses: Pauses,
     // The newest focus seen while paused, written when tracking resumes so credit starts from the
     // window that is actually in front.
     held_focus: Option<Event>,
@@ -40,41 +56,88 @@ pub struct Recorder {
     next_status: Instant,
 }
 
+/// Events the log would not take (a full disk, say), oldest first, until it does.
+#[derive(Default)]
+struct Held {
+    events: VecDeque<(Event, usize)>,
+    bytes: usize,
+    // Once full, no more is kept. The newest window in front is still remembered, so that what follows the gap is
+    // counted from the right one.
+    focus: Option<Event>,
+    lost: u64,
+}
+
+impl Held {
+    fn is_empty(&self) -> bool {
+        self.events.is_empty() && self.focus.is_none()
+    }
+
+    fn push(&mut self, e: Event, max_bytes: usize) {
+        let size = serde_json::to_string(&e).map_or(0, |s| s.len());
+        // Pause and Resume are small and rare, and without them time the person left out would count.
+        let boundary = matches!(e.kind, Kind::Pause { .. } | Kind::Resume {});
+        if !boundary && self.bytes + size > max_bytes {
+            self.lost += 1;
+            if matches!(e.kind, Kind::Focus { .. }) {
+                self.focus = Some(e);
+            }
+            return;
+        }
+        if let Some(focus) = self.focus.take() {
+            self.events.push_back((focus, 0));
+        }
+        self.bytes += size;
+        self.events.push_back((e, size));
+    }
+
+    fn front(&mut self) -> Option<Event> {
+        if self.events.is_empty() {
+            self.events.extend(self.focus.take().map(|f| (f, 0)));
+        }
+        self.events.front().map(|(e, _)| e.clone())
+    }
+
+    fn pop(&mut self) {
+        if let Some((_, size)) = self.events.pop_front() {
+            self.bytes -= size;
+        }
+    }
+}
+
+/// What stopped the log being written, in words for the tray and `parallax status`.
+fn save_reason(err: &anyhow::Error) -> String {
+    match err.downcast_ref::<std::io::Error>().map(std::io::Error::kind) {
+        Some(ErrorKind::StorageFull) => "disk full".into(),
+        Some(ErrorKind::QuotaExceeded) => "disk quota reached".into(),
+        _ => err.to_string(),
+    }
+}
+
 struct Today {
     date: NaiveDate,
+    // The day's events and what came before it that still bears on it (`parallax_core::day`).
     events: Vec<Event>,
 }
 
 impl Today {
-    fn load(date: NaiveDate) -> Today {
-        let path = paths::log_path(&date.to_string());
-        let events = if path.exists() { load_events(&path).unwrap_or_default() } else { Vec::new() };
-        Today { date, events }
+    fn load(dir: &Path, date: NaiveDate) -> Today {
+        Today { date, events: day::load(dir, date).unwrap_or_default() }
+    }
+
+    fn roll(&mut self, date: NaiveDate) {
+        if date != self.date {
+            self.date = date;
+            self.events = day::around(std::mem::take(&mut self.events), date);
+        }
     }
 
     fn push(&mut self, e: Event) {
-        let date = Local::now().date_naive();
-        if date != self.date {
-            *self = Today { date, events: Vec::new() };
-        }
+        self.roll(Local::now().date_naive());
         self.events.push(e);
     }
 
     fn credited_secs(&self) -> f64 {
-        let start = Local
-            .from_local_datetime(&self.date.and_hms_opt(0, 0, 0).unwrap_or_default())
-            .earliest()
-            .map_or(0.0, |t| t.timestamp() as f64);
-        let credits: Vec<_> = Rule::CURRENT
-            .apply(&self.events)
-            .into_iter()
-            .filter(|c| c.end > start)
-            .map(|mut c| {
-                c.start = c.start.max(start);
-                c
-            })
-            .collect();
-        total_credit_secs(&credits)
+        total_credit_secs(&day::clip(Rule::CURRENT.apply(&self.events), self.date))
     }
 }
 
@@ -116,6 +179,54 @@ fn pending_pause(dir: &Path) -> Option<f64> {
     until.filter(|u| *u > now())
 }
 
+/// The timed pauses, so activity from inside one is left out however late it arrives. Off keeps its own, in `Tracking`.
+#[derive(Default)]
+struct Pauses(Vec<(f64, f64)>);
+
+impl Pauses {
+    fn load(dir: &Path) -> Pauses {
+        let files = log_files(dir);
+        let mut pauses = Pauses::default();
+        for path in &files[files.len().saturating_sub(PAUSE_LOG_DAYS)..] {
+            let text = std::fs::read_to_string(path).unwrap_or_default();
+            for line in text.lines().filter(|l| l.contains("\"pause\"") || l.contains("\"resume\"")) {
+                match serde_json::from_str::<Event>(line) {
+                    Ok(Event { ts, kind: Kind::Pause { until }, .. }) if until != INDEFINITE => pauses.begin(ts, until),
+                    Ok(Event { ts, kind: Kind::Pause { .. } | Kind::Resume {}, .. }) => pauses.end(ts),
+                    _ => {}
+                }
+            }
+        }
+        pauses
+    }
+
+    fn begin(&mut self, at: f64, until: f64) {
+        match self.0.last_mut() {
+            Some(last) if last.1 > at => last.1 = until,
+            _ => self.0.push((at, until)),
+        }
+    }
+
+    fn end(&mut self, at: f64) {
+        if let Some(last) = self.0.last_mut() {
+            last.1 = last.1.min(at);
+        }
+    }
+
+    fn contain(&self, at: f64) -> bool {
+        self.0.iter().any(|&(start, end)| at >= start && at < end)
+    }
+}
+
+/// When the activity an event reports happened. Heartbeats and commits are stamped when parallaxd got them.
+fn happened_at(e: &Event) -> f64 {
+    match &e.kind {
+        Kind::Heartbeat { at, .. } | Kind::AiHeartbeat { at, .. } => *at,
+        Kind::Commit { committed: Some(at), .. } => *at as f64,
+        _ => e.ts,
+    }
+}
+
 fn describe(e: &Event) -> String {
     let mut s = e.kind.name().to_string();
     match &e.kind {
@@ -145,6 +256,11 @@ impl Recorder {
         Ok(Recorder {
             tracking,
             log,
+            write_failed: false,
+            held: Held::default(),
+            save_failure: None,
+            next_retry: Instant::now(),
+            reading_logs: false,
             opened_at: now(),
             status,
             hooks,
@@ -153,8 +269,9 @@ impl Recorder {
             tracks_input: false,
             inputs: Vec::new(),
             paused_until,
+            pauses: Pauses::load(dir),
             held_focus: None,
-            today: Today::load(Local::now().date_naive()),
+            today: Today::load(dir, Local::now().date_naive()),
             next_status: Instant::now(),
         })
     }
@@ -164,16 +281,71 @@ impl Recorder {
         if !self.tracking.active() && !matches!(&e.kind, Kind::Pause { until } if *until == INDEFINITE) {
             return;
         }
-        match self.log.append(e) {
-            Ok(written) => {
-                diag!("parallaxd: {}", describe(&written));
-                self.today.push(written);
+        // Oldest first, so the log and its hash chain stay in the order things happened.
+        if self.flush() {
+            match self.log.append(e.clone()) {
+                Ok(written) => return self.written(written),
+                Err(err) => self.save_failed(&err),
             }
-            Err(err) => diag!("parallaxd: write failed: {err}"),
+        }
+        self.write_failed = true;
+        if !self.reading_logs {
+            self.held.push(e, MAX_HELD_BYTES);
+            self.report_saving();
         }
     }
 
+    /// Writes what is held. True once none is left.
+    fn flush(&mut self) -> bool {
+        while let Some(e) = self.held.front() {
+            match self.log.append(e) {
+                Ok(written) => {
+                    self.held.pop();
+                    self.written(written);
+                }
+                Err(err) => {
+                    self.save_failed(&err);
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    fn written(&mut self, e: Event) {
+        diag!("parallaxd: {}", describe(&e));
+        self.today.push(e);
+        if self.save_failure.is_some() && self.held.is_empty() {
+            match std::mem::take(&mut self.held.lost) {
+                0 => diag!("parallaxd: saving again"),
+                n => diag!("parallaxd: saving again, {n} events did not fit in memory and are lost"),
+            }
+            self.save_failure = None;
+            self.report_saving();
+        }
+    }
+
+    fn save_failed(&mut self, err: &anyhow::Error) {
+        let reason = save_reason(err);
+        if self.save_failure.is_none() {
+            diag!("parallaxd: can't save, {reason}. Events are held in memory and tried again");
+        }
+        self.save_failure = Some(reason);
+        self.next_retry = Instant::now() + RETRY_EVERY;
+        self.report_saving();
+    }
+
+    fn report_saving(&self) {
+        let error = self.save_failure.as_ref().map(|reason| match self.held.lost {
+            0 => reason.clone(),
+            _ => format!("{reason}; memory is full, newer activity is being lost"),
+        });
+        status::set(&self.status, |s| s.save_error = error);
+    }
+
     fn publish(&mut self) {
+        // With nothing recorded since midnight, the last day's total would still show.
+        self.today.roll(Local::now().date_naive());
         let secs = self.today.credited_secs();
         let paused_until = self.paused_until;
         status::set(&self.status, |s| {
@@ -186,6 +358,11 @@ impl Recorder {
 
     fn paused(&self) -> bool {
         !self.tracking.active() || self.paused_until.is_some()
+    }
+
+    /// Whether this happened while tracking was Off or paused, whenever it arrives.
+    fn left_out(&self, at: f64) -> bool {
+        !self.tracking.allows(at) || self.pauses.contain(at)
     }
 
     fn set_backends(&mut self, b: &Backends) {
@@ -209,6 +386,7 @@ impl Recorder {
         }
         self.flush_pending_input(at);
         self.paused_until = Some(until);
+        self.pauses.begin(at, until);
         self.next_present = None;
         self.write(Event::new(at, None, Kind::Pause { until }));
         self.publish();
@@ -220,7 +398,9 @@ impl Recorder {
         }
         self.paused_until = None;
         if explicit {
-            self.write(Event::new(now(), None, Kind::Resume {}));
+            let at = now();
+            self.pauses.end(at);
+            self.write(Event::new(at, None, Kind::Resume {}));
         }
         if let Some(mut f) = self.held_focus.take() {
             f.ts = now();
@@ -252,6 +432,7 @@ impl Recorder {
         self.inputs.clear();
         self.held_focus = None;
         self.paused_until = None;
+        self.pauses.end(at);
         self.log.forget_focus();
         if enabled {
             self.write(Event::new(at, None, Kind::Resume {}));
@@ -265,12 +446,13 @@ impl Recorder {
 
     fn handle(&mut self, msg: Msg) -> bool {
         match msg {
-            Msg::Event(e) | Msg::Hook(e) if !self.tracking.allows(e.ts) => {}
+            Msg::Event(e) | Msg::Hook(e) if !self.tracking.allows(e.ts) || !self.tracking.allows(happened_at(&e)) => {}
             Msg::Event(e) | Msg::Hook(e) if self.paused() => {
                 if matches!(e.kind, Kind::Focus { .. }) {
                     self.held_focus = Some(e);
                 }
             }
+            Msg::Event(e) | Msg::Hook(e) if self.pauses.contain(e.ts) || self.pauses.contain(happened_at(&e)) => {}
             Msg::Event(mut e) => {
                 if matches!(&e.kind, Kind::EditorDocument { key: Some(_) }) && !corroborated_document(&self.today.events, &e) {
                     e.project = None;
@@ -283,6 +465,20 @@ impl Recorder {
                     self.write(e)
                 }
             }
+            Msg::Logs(events, done) => {
+                let mut taken = 0;
+                self.reading_logs = true;
+                for e in events {
+                    self.write_failed = false;
+                    self.handle(Msg::Event(e));
+                    if self.write_failed {
+                        break;
+                    }
+                    taken += 1;
+                }
+                self.reading_logs = false;
+                let _ = done.send((taken, self.log.sync().is_ok()));
+            }
             Msg::PresenceReady => {
                 diag!("parallaxd: presence detection active");
                 self.active = true;
@@ -291,7 +487,7 @@ impl Recorder {
             }
             Msg::InputReady => self.tracks_input = true,
             Msg::Input(t) => {
-                if self.tracks_input && !self.paused() && self.tracking.allows(t) {
+                if self.tracks_input && !self.paused() && !self.left_out(t) {
                     self.inputs.retain(|&s| s >= t - INPUT_WINDOW_SECS);
                     self.inputs.push(t);
                 }
@@ -327,6 +523,9 @@ impl Recorder {
             }
             Msg::Quit => {
                 self.flush_pending_input(now());
+                if !self.flush() {
+                    diag!("parallaxd: quitting with {} events that could not be saved", self.held.events.len());
+                }
                 return false;
             }
             Msg::Backends(b) => self.set_backends(&b),
@@ -363,6 +562,9 @@ impl Recorder {
                 self.next_present = Some((t + PRESENT_EVERY).max(Instant::now()));
             }
         }
+        if !self.held.is_empty() && Instant::now() >= self.next_retry && self.flush() {
+            self.publish();
+        }
         if Instant::now() >= self.next_status {
             self.publish();
         }
@@ -372,6 +574,9 @@ impl Recorder {
         let mut wake = self.next_status;
         if let Some(t) = self.next_present {
             wake = wake.min(t);
+        }
+        if !self.held.is_empty() {
+            wake = wake.min(self.next_retry);
         }
         let mut d = wake.saturating_duration_since(Instant::now());
         if let Some(u) = self.paused_until {
@@ -555,6 +760,119 @@ mod tests {
         assert_eq!(last_present_input(&rec).as_deref(), Some("000000000000000"));
     }
 
+    fn save(ts: f64, project: &str) -> Event {
+        Event::new(ts, Some(project.into()), Kind::FileSave { count: 1, paths: vec![] })
+    }
+
+    fn projects(rec: &Recorder) -> Vec<&str> {
+        rec.today.events.iter().filter_map(|e| e.project.as_deref()).collect()
+    }
+
+    #[test]
+    fn activity_from_a_timed_pause_that_arrives_after_resume_is_not_kept() {
+        let (mut rec, _dir) = recorder("late-after-pause");
+        rec.handle(Msg::PresenceReady);
+        rec.handle(Msg::InputReady);
+        rec.handle(Msg::Pause(now() + 1000.0));
+        std::thread::sleep(Duration::from_millis(5));
+        let during = now();
+        std::thread::sleep(Duration::from_millis(5));
+        rec.handle(Msg::Resume);
+        std::thread::sleep(Duration::from_millis(5));
+
+        rec.handle(Msg::Event(save(during, "late-save")));
+        let beat = Kind::AiHeartbeat {
+            at: during,
+            sent: false,
+            agent: None,
+            path: Some("src/a.rs".into()),
+            language: None,
+            write: true,
+            ai_lines: None,
+        };
+        // parallaxd stamps a heartbeat with the time it got it, `at` says when it happened.
+        rec.handle(Msg::Event(Event::new(now(), Some("late-heartbeat".into()), beat)));
+        rec.handle(Msg::Input(during));
+        assert!(rec.inputs.is_empty(), "input seen during the pause is not kept");
+        assert_eq!(projects(&rec), Vec::<&str>::new());
+        rec.handle(Msg::Event(save(now(), "after")));
+        assert_eq!(projects(&rec), ["after"]);
+    }
+
+    #[test]
+    fn a_pause_that_ended_before_a_restart_still_keeps_its_activity_out() {
+        let dir = std::env::temp_dir().join(format!("parallax-recorder-{}-old-pause", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let at = now().floor();
+        let journal = [
+            Event::new(at - 600.0, None, Kind::Pause { until: at + 600.0 }),
+            Event::new(at - 300.0, None, Kind::Resume {}),
+            Event::new(at - 200.0, None, Kind::Pause { until: at - 100.0 }),
+        ];
+        let text: String = journal.iter().map(|e| serde_json::to_string(e).unwrap() + "\n").collect();
+        std::fs::write(dir.join(format!("events-{}.jsonl", Local::now().date_naive())), text).unwrap();
+        let mut rec = Recorder::open(&dir, status::shared(), false, Arc::new(Tracking::open(dir.clone()))).unwrap();
+        rec.today = Today { date: Local::now().date_naive(), events: Vec::new() };
+        let _guard = TestDir(dir);
+
+        for (ts, project) in [(at - 601.0, "before"), (at - 450.0, "first"), (at - 250.0, "between"), (at - 150.0, "second"), (at - 50.0, "after")] {
+            rec.handle(Msg::Event(save(ts, project)));
+        }
+        let commit = |when: f64| Kind::Commit {
+            sha: "a".repeat(40),
+            files: 1,
+            added: 1,
+            removed: 0,
+            authored: None,
+            committed: Some(when as i64),
+            via: None,
+            changes: vec![],
+            replaces: None,
+            not_before: None,
+        };
+        rec.handle(Msg::Event(Event::new(now(), Some("late-commit".into()), commit(at - 400.0))));
+        assert_eq!(projects(&rec), ["before", "between", "after"]);
+    }
+
+    #[test]
+    fn today_counts_from_the_window_that_was_in_front_before_midnight() {
+        let dir = std::env::temp_dir().join(format!("parallax-recorder-{}-midnight", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let today = Local::now().date_naive();
+        let start = parallax_core::day::bounds(today).0;
+        let journal = |day: NaiveDate, events: &[Event]| {
+            let text: String = events.iter().map(|e| serde_json::to_string(e).unwrap() + "\n").collect();
+            std::fs::write(dir.join(format!("events-{day}.jsonl")), text).unwrap();
+        };
+        let focus = Kind::Focus { class: parallax_core::event::Class::Editor, app: None };
+        // In front since long before midnight and never changed. parallaxd restarted after it, so today's log has no copy.
+        journal(today.pred_opt().unwrap(), &[Event::new(start - 6.0 * 3600.0, Some("demo/project".into()), focus)]);
+        let typed = |i: u32| Event::new(start + 60.0 * f64::from(i), None, Kind::Present { input: Some("fffffffffffffff".into()) });
+        journal(today, &(1..=5).map(typed).collect::<Vec<_>>());
+
+        let rec = Recorder::open(&dir, status::shared(), false, Arc::new(Tracking::open(dir.clone()))).unwrap();
+        let _guard = TestDir(dir);
+        let secs = rec.today.credited_secs();
+        assert!((secs - 300.0).abs() < 1.0, "{secs}");
+    }
+
+    #[test]
+    fn running_over_midnight_keeps_the_window_that_was_in_front() {
+        let (mut rec, _dir) = recorder("rollover");
+        let today = Local::now().date_naive();
+        let start = parallax_core::day::bounds(today).0;
+        let focus = Kind::Focus { class: parallax_core::event::Class::Editor, app: None };
+        let events = vec![Event::new(start - 600.0, Some("demo/project".into()), focus)];
+        rec.today = Today { date: today.pred_opt().unwrap(), events };
+        for i in 1..=5 {
+            rec.today.push(Event::new(start + 60.0 * f64::from(i), None, Kind::Present { input: Some("fffffffffffffff".into()) }));
+        }
+        let secs = rec.today.credited_secs();
+        assert!((secs - 300.0).abs() < 1.0, "{secs}");
+    }
+
     #[test]
     fn tracking_off_keeps_history_and_blocks_events_and_timed_resume() {
         let (mut rec, dir) = recorder("tracking-off");
@@ -580,6 +898,105 @@ mod tests {
         assert_eq!(all.iter().filter_map(|e| e.project.as_deref()).collect::<Vec<_>>(), ["before", "after"]);
         assert!(matches!(all[1].kind, Kind::Pause { until: INDEFINITE }));
         assert!(matches!(all[2].kind, Kind::Resume {}));
+    }
+
+    /// Puts a folder where today's log belongs, so that every write fails as it does on a full disk.
+    fn block(dir: &Path) -> std::path::PathBuf {
+        let log = dir.join(format!("events-{}.jsonl", Local::now().format("%Y-%m-%d")));
+        std::fs::create_dir_all(&log).unwrap();
+        log
+    }
+
+    #[test]
+    fn events_that_could_not_be_saved_are_held_and_written_in_order() {
+        let (mut rec, dir) = recorder("held");
+        let log = block(&dir.0);
+
+        rec.handle(Msg::Event(save(now(), "first")));
+        rec.handle(Msg::Event(save(now(), "second")));
+        rec.handle(Msg::Pause(now() + 1000.0));
+        assert!(rec.status.read().unwrap().save_error.is_some());
+        assert_eq!(projects(&rec), Vec::<&str>::new(), "nothing counts until it is on disk");
+        assert!(rec.next_wake() <= RETRY_EVERY);
+
+        std::fs::remove_dir(&log).unwrap();
+        rec.next_retry = Instant::now();
+        rec.tick();
+        assert_eq!(rec.status.read().unwrap().save_error, None);
+        assert!(rec.held.is_empty() && rec.held.bytes == 0);
+        let events = load_events(&log).unwrap();
+        assert_eq!(events.iter().filter_map(|e| e.project.as_deref()).collect::<Vec<_>>(), ["first", "second"]);
+        assert!(matches!(events.last().unwrap().kind, Kind::Pause { .. }));
+        let text = std::fs::read_to_string(&log).unwrap();
+        parallax_core::event::verify_chain(text.lines(), None).unwrap();
+    }
+
+    #[test]
+    fn the_next_write_that_works_clears_the_error_without_waiting() {
+        let (mut rec, dir) = recorder("cleared");
+        let log = block(&dir.0);
+        rec.handle(Msg::Event(save(now(), "first")));
+        assert!(rec.status.read().unwrap().save_error.is_some());
+        std::fs::remove_dir(&log).unwrap();
+        rec.handle(Msg::Event(save(now(), "second")));
+        assert_eq!(rec.status.read().unwrap().save_error, None);
+        assert_eq!(projects(&rec), ["first", "second"]);
+    }
+
+    #[test]
+    fn events_from_agent_logs_are_left_for_the_reader_to_send_again() {
+        let (mut rec, dir) = recorder("from-logs");
+        block(&dir.0);
+        let (done, answer) = std::sync::mpsc::sync_channel(1);
+        rec.handle(Msg::Logs(vec![save(now(), "from-a-log")], done));
+        assert_eq!(answer.recv().unwrap().0, 0);
+        assert!(rec.held.is_empty(), "held here too, it would be written twice");
+        assert!(rec.status.read().unwrap().save_error.is_some());
+    }
+
+    #[test]
+    fn what_is_held_is_bounded_and_keeps_pauses_and_the_window_in_front() {
+        let focus = |project: &str| {
+            Event::new(1.0, Some(project.into()), Kind::Focus { class: parallax_core::event::Class::Editor, app: None })
+        };
+        let mut held = Held::default();
+        let max = 3 * serde_json::to_string(&save(1.0, "p0")).unwrap().len();
+        for i in 0..50 {
+            held.push(save(1.0, &format!("p{}", i % 10)), max);
+        }
+        held.push(focus("old"), max);
+        held.push(focus("new"), max);
+        assert_eq!(held.events.len(), 3);
+        assert!(held.bytes <= max);
+        assert_eq!(held.lost, 49);
+        held.push(Event::new(2.0, None, Kind::Pause { until: 3.0 }), max);
+
+        let mut written = Vec::new();
+        while let Some(e) = held.front() {
+            written.push((e.kind.name().to_string(), e.project));
+            held.pop();
+        }
+        let names: Vec<_> = written.iter().map(|(kind, project)| (kind.as_str(), project.as_deref())).collect();
+        assert_eq!(
+            names,
+            [("file_save", Some("p0")), ("file_save", Some("p1")), ("file_save", Some("p2")), ("focus", Some("new")), ("pause", None)]
+        );
+        assert!(held.is_empty() && held.bytes == 0);
+    }
+
+    #[test]
+    fn a_full_disk_is_named_and_other_errors_are_shown_as_they_are() {
+        let full = anyhow::Error::from(std::io::Error::from(ErrorKind::StorageFull));
+        assert_eq!(save_reason(&full), "disk full");
+        #[cfg(windows)]
+        let codes = [39, 112];
+        #[cfg(unix)]
+        let codes = [28];
+        for code in codes {
+            assert_eq!(save_reason(&std::io::Error::from_raw_os_error(code).into()), "disk full", "os error {code}");
+        }
+        let denied = anyhow::Error::from(std::io::Error::from(ErrorKind::PermissionDenied));
+        assert_eq!(save_reason(&denied), denied.to_string());
     }
 
     #[test]

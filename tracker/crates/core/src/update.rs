@@ -31,6 +31,9 @@ pub const TARGETS: &[&str] = &[
 
 pub const MANIFEST: &str = "manifest.json";
 pub const SIGNATURE: &str = "manifest.json.sig";
+/// A second signature over the same manifest, ECDSA P-256, for the first-install scripts: stock Windows and macOS can
+/// check it, not Ed25519. Updates don't read it.
+pub const SIGNATURE_P256: &str = "manifest.json.p256.sig";
 pub const SUMS: &str = "SHA256SUMS";
 
 #[cfg(feature = "client")]
@@ -130,7 +133,7 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 

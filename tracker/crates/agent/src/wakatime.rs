@@ -114,6 +114,14 @@ pub fn heartbeats(
     (events, answers)
 }
 
+/// Whether a heartbeat is about something in an excluded folder: what it names, or the folder its agent session ran in.
+/// Such a heartbeat is neither recorded nor passed on.
+pub fn in_excluded_folder(h: &Value, session: impl Fn(&str) -> Option<PathBuf>, ex: &Exclusions) -> bool {
+    let ran_in = h.get("ai_session").and_then(Value::as_str).and_then(session);
+    let entity = h.get("entity").and_then(Value::as_str).map(Path::new).filter(|p| p.is_absolute());
+    ran_in.is_some_and(|cwd| ex.covers(&cwd)) || entity.is_some_and(|p| ex.covers(p))
+}
+
 fn heartbeat(
     h: &Value,
     user_agent: Option<&str>,
@@ -127,19 +135,16 @@ fn heartbeat(
     if !agent && via == Via::Shadow {
         return Ok(None);
     }
-    let ran_in = h.get("ai_session").and_then(Value::as_str).filter(|_| agent).and_then(session);
-    if ran_in.as_deref().is_some_and(|cwd| ex.covers(cwd)) {
+    if in_excluded_folder(h, session, ex) {
         return Ok(None);
     }
+    let ran_in = h.get("ai_session").and_then(Value::as_str).filter(|_| agent).and_then(session);
     let text = |k: &str| {
         let s: String = h.get(k)?.as_str()?.trim().chars().filter(|c| !c.is_control()).take(MAX_TEXT).collect();
         (!s.is_empty()).then_some(s)
     };
     let file = h.get("type").and_then(Value::as_str).is_none_or(|t| t == "file");
     let entity = h.get("entity").and_then(Value::as_str).filter(|_| file).map(Path::new).filter(|p| p.is_absolute());
-    if entity.is_some_and(|p| ex.covers(p)) {
-        return Ok(None);
-    }
     let found = entity.and_then(|p| Some((project(p)?, p)));
     let path = found
         .as_ref()

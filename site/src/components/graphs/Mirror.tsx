@@ -1,6 +1,6 @@
 // The "seen twice" chart: the same stretch of time as two
 // views on one scale. You grow up from the middle line, the agent grows down from it. They are never added.
-import { useState, type KeyboardEvent } from "react";
+// Rendered at build time; landing/behaviour.ts reads out the column under the pointer or the arrow keys.
 import { duration } from "../../app/format";
 
 export interface MirrorColumn {
@@ -28,25 +28,8 @@ interface Props {
 }
 
 export default function Mirror({ columns, max, label, unit, height = 240 }: Props) {
-  const [selected, setSelected] = useState<number | null>(null);
   const pct = (seconds: number) => (seconds <= 0 ? 0 : Math.max(2, Math.min(100, (seconds / max) * 100)));
   const half = height / 2;
-
-  function onKeyDown(event: KeyboardEvent) {
-    const last = columns.length - 1;
-    const next =
-      event.key === "ArrowRight" ? (selected === null ? 0 : Math.min(last, selected + 1))
-      : event.key === "ArrowLeft" ? (selected === null ? last : Math.max(0, selected - 1))
-      : event.key === "Home" ? 0
-      : event.key === "End" ? last
-      : null;
-    if (event.key === "Escape") setSelected(null);
-    if (next === null) return;
-    event.preventDefault();
-    setSelected(next);
-  }
-
-  const at = selected === null ? undefined : columns[selected];
 
   return (
     <figure className="m-0 min-w-0">
@@ -60,15 +43,12 @@ export default function Mirror({ columns, max, label, unit, height = 240 }: Prop
           role="application"
           aria-label={`${label} You are above the line, the agent below it. Use the arrow keys to read each ${unit}.`}
           tabIndex={0}
-          onKeyDown={onKeyDown}
-          onPointerLeave={() => setSelected(null)}
         >
-          {columns.map((c, i) => (
+          {columns.map((c) => (
             <div
               key={c.name}
-              className={`flex min-w-0 flex-col px-0.5 max-[641px]:px-px ${selected === i ? "bg-card-2" : ""}`}
-              onPointerEnter={() => setSelected(i)}
-              onPointerDown={() => setSelected(i)}
+              className="flex min-w-0 flex-col px-0.5 max-[641px]:px-px"
+              data-readout={`${c.name}: you active ${duration(c.up)}, agent running ${duration(c.down)}, both at once ${duration(c.both)}.`}
             >
               <div className="flex flex-col justify-end border-b border-ink" style={{ height: half }}>
                 {c.up > c.both && (
@@ -94,9 +74,7 @@ export default function Mirror({ columns, max, label, unit, height = 240 }: Prop
       </div>
 
       <p className="mt-2 ml-[52px] min-h-[2.8em] text-[13px] leading-[1.4] text-dim max-[481px]:ml-12" aria-live="polite">
-        {at
-          ? `${at.name}: you active ${duration(at.up)}, agent running ${duration(at.down)}, both at once ${duration(at.both)}.`
-          : `Each column is one ${unit}. A full half is ${duration(max)}.`}
+        {`Each column is one ${unit}. A full half is ${duration(max)}.`}
       </p>
 
       <details className="ml-[52px] text-[13px] text-dim max-[481px]:ml-12">

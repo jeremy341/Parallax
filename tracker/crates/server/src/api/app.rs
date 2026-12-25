@@ -13,7 +13,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use chrono::{Days, NaiveDate};
 use chrono_tz::Tz;
-use parallax_core::credit::{credit_v10_with_reading_review, Rule};
+use parallax_core::credit::{reading_review_gaps, Rule};
 use parallax_core::event::{Event, Kind};
 use parallax_core::union;
 use serde::{Deserialize, Serialize};
@@ -22,7 +22,7 @@ use crate::aliases::{self, canon_commits, canon_projects};
 use crate::api::project_management::shown_repo;
 use crate::api::stats::{languages, load_agent_runs, load_carved, load_spans};
 use crate::auth::{MaybeSignedIn, Session};
-use crate::credit::{day_start, local_day, MAX_SPAN};
+use crate::credit::{day_start, local_day, offsets, MAX_SPAN};
 use crate::live;
 use crate::streak;
 use crate::util::{err, now, Res};
@@ -243,15 +243,18 @@ async fn dashboard_history(
     through: f64,
 ) -> Res<Vec<HistoryEntry>> {
     let start = day_start(tz, first);
-    let zone = tz.name().to_string();
+    let (zone_from, zone_to, zone_east) = offsets(tz, start, through);
     let c = st.pool.get().await?;
     let rows = c.query(
         r#"
-        WITH RECURSIVE raw AS (
+        WITH RECURSIVE zone AS (
+            SELECT * FROM unnest($4::float8[], $8::float8[], $9::float8[]) AS z(from_ts, to_ts, east_s)
+        ),
+        raw AS (
             SELECT 0::int AS stream, s.device_id,
                    COALESCE(a.canonical, s.project, '')::text AS project,
                    s.class::text AS class,
-                   CASE WHEN s.rule IN ('credit_v1', 'credit_v3', 'credit_v4', 'credit_v5', 'credit_v6', 'credit_v7', 'credit_v8', 'credit_v9') THEN
+                   CASE WHEN s.rule IN ('credit_v1', 'credit_v3', 'credit_v4', 'credit_v5', 'credit_v6', 'credit_v7', 'credit_v8', 'credit_v9', 'credit_v11') THEN
                        CASE s.class
                            WHEN 'typing' THEN 0 WHEN 'editing' THEN 1 WHEN 'terminal' THEN 2 WHEN 'testing' THEN 3
                            WHEN 'reading' THEN 4 WHEN 'bridge' THEN 5 WHEN 'trip' THEN 6 ELSE 7
@@ -281,25 +284,27 @@ async fn dashboard_history(
             WHERE s.user_id = $1 AND s.start_ts >= $2::float8 - $5::float8
               AND s.start_ts < $3::float8 AND s.end_ts > $2::float8
         ),
-        split(stream, device_id, project, class, priority, source_end, segment_start, segment_end) AS (
+        split(stream, device_id, project, class, priority, source_end, segment_start, segment_end, local_start) AS (
             SELECT r.stream, r.device_id, r.project, r.class, r.priority, r.end_ts, r.start_ts,
-                   LEAST(r.end_ts,
-                       EXTRACT(EPOCH FROM date_trunc('hour', to_timestamp(r.start_ts), $4::text) + interval '1 hour')::float8)
+                   LEAST(r.end_ts, z.to_ts, (floor((r.start_ts + z.east_s) / 3600) + 1) * 3600 - z.east_s),
+                   to_timestamp(r.start_ts + z.east_s) AT TIME ZONE 'UTC'
             FROM raw r
+            JOIN zone z ON r.start_ts >= z.from_ts AND r.start_ts < z.to_ts
             WHERE r.end_ts > r.start_ts
 
             UNION ALL
 
             SELECT s.stream, s.device_id, s.project, s.class, s.priority, s.source_end, s.segment_end,
-                   LEAST(s.source_end,
-                       EXTRACT(EPOCH FROM date_trunc('hour', to_timestamp(s.segment_end), $4::text) + interval '1 hour')::float8)
+                   LEAST(s.source_end, z.to_ts, (floor((s.segment_end + z.east_s) / 3600) + 1) * 3600 - z.east_s),
+                   to_timestamp(s.segment_end + z.east_s) AT TIME ZONE 'UTC'
             FROM split s
+            JOIN zone z ON s.segment_end >= z.from_ts AND s.segment_end < z.to_ts
             WHERE s.segment_end < s.source_end
         ),
         hourly AS (
             SELECT s.*,
-                   (to_timestamp(s.segment_start) AT TIME ZONE $4::text)::date AS local_date,
-                   EXTRACT(HOUR FROM to_timestamp(s.segment_start) AT TIME ZONE $4::text)::int AS local_hour
+                   s.local_start::date AS local_date,
+                   EXTRACT(HOUR FROM s.local_start)::int AS local_hour
             FROM split s
             WHERE s.segment_end > s.segment_start
         ),
@@ -353,7 +358,7 @@ async fn dashboard_history(
         FROM capped
         ORDER BY local_date, local_hour, project COLLATE "C", kind
         "#,
-        &[&user_id, &start, &through, &zone, &MAX_SPAN, &DASHBOARD_HISTORY_ROW_BUDGET, &recent_first],
+        &[&user_id, &start, &through, &zone_from, &MAX_SPAN, &DASHBOARD_HISTORY_ROW_BUDGET, &recent_first, &zone_to, &zone_east],
     ).await?;
     Ok(rows.iter().map(|r| HistoryEntry {
         date: r.get::<_, NaiveDate>(0).to_string(),
@@ -453,13 +458,10 @@ fn tracking_comparison_totals(
     let mut intervals = Vec::new();
     let mut flagged = Vec::new();
     for events in devices.values() {
-        let spans = if rule == Rule::V10 {
-            let (spans, flags) = credit_v10_with_reading_review(events);
-            flagged.extend(flags);
-            spans
-        } else {
-            rule.apply(events)
-        };
+        let spans = rule.apply(events);
+        if rule == Rule::CURRENT {
+            flagged.extend(reading_review_gaps(events, &spans).into_iter().map(|gap| (gap.start, gap.end)));
+        }
         intervals.extend(spans.into_iter().map(|s| (s.start, s.end)));
     }
     let clipped_seconds = |spans: Vec<(f64, f64)>| {
@@ -497,13 +499,15 @@ async fn tracking_comparison_body(
         "v8" => Rule::V8,
         "v9" => Rule::V9,
         "v10" => Rule::V10,
-        _ => return Err(err(StatusCode::BAD_REQUEST, "Choose V8, V9, or V10.")),
+        "v11" => Rule::V11,
+        _ => return Err(err(StatusCode::BAD_REQUEST, "Choose V8, V9, V10, or V11.")),
     };
     crate::limits::check(st, crate::limits::Bucket::TrackingComparison, &u.id.to_string())?;
 
     let (start, end) = local_day_bounds(tz, day);
     // A day plus rule context. Seed focus and the latest pause/resume state
     // even when that state precedes the window; tracking off can be indefinite.
+    // Up to V10 the pause with the latest deadline holds, in V11 the one written last.
     let from = start - 28.0 * 3600.0;
     let to = end + 3600.0;
     const MAX_EVENTS: i64 = 25_000;
@@ -528,6 +532,9 @@ async fn tracking_comparison_body(
               AND NOT EXISTS (SELECT 1 FROM events r WHERE r.device_id = e.device_id AND r.kind = 'resume'
                               AND r.ts < $2 AND (r.ts, r.seq) > (e.ts, e.seq))
               ORDER BY (e.body->>'until')::numeric DESC LIMIT 1)
+             UNION ALL
+             (SELECT seq, body FROM events WHERE device_id = d.id AND ts < $2 AND kind IN ('pause', 'resume')
+              ORDER BY ts DESC, seq DESC LIMIT 1)
              UNION ALL
              (SELECT h.seq, h.body FROM events h WHERE h.device_id = d.id AND h.ts < $2 AND h.kind = 'heartbeat'
                AND h.project IS NOT NULL AND COALESCE(h.body->>'path', '') <> ''
@@ -559,8 +566,8 @@ async fn tracking_comparison_body(
     drop(c);
     // Rule replay is CPU work. Keep it off the async request executor.
     let (counted_s, current_s, reading_review_s) = tokio::task::spawn_blocking(move || {
-        let (current, review) = tracking_comparison_totals(&devices, Rule::V10, start, end);
-        let counted = if rule == Rule::V10 { current } else {
+        let (current, review) = tracking_comparison_totals(&devices, Rule::CURRENT, start, end);
+        let counted = if rule == Rule::CURRENT { current } else {
             tracking_comparison_totals(&devices, rule, start, end).0
         };
         (counted, current, review)
@@ -569,7 +576,7 @@ async fn tracking_comparison_body(
     Ok(TrackingComparison {
         date: day.to_string(),
         timezone: tz.name().to_string(),
-        rule: match rule { Rule::V8 => "v8", Rule::V9 => "v9", _ => "v10" },
+        rule: match rule { Rule::V8 => "v8", Rule::V9 => "v9", Rule::V10 => "v10", _ => "v11" },
         counted_s,
         current_s,
         reading_review_s,

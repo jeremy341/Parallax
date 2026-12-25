@@ -27,7 +27,7 @@
 <style>
 	.sec {
 		display: grid;
-		gap: var(--s-3);
+		gap: var(--s-4);
 		align-content: start;
 	}
 	header {
@@ -40,8 +40,9 @@
 	h2,
 	h3 {
 		margin: 0;
-		font-size: 15px;
+		font-size: var(--text-card);
 		font-weight: 600;
+		letter-spacing: -0.02em;
 		color: var(--ink);
 	}
 	.t p {

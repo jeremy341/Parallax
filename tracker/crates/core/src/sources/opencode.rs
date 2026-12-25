@@ -1,10 +1,11 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, OpenFlags};
 use serde_json::{json, Map, Value};
 
+use super::quiet::Quiet;
 use super::{work, words, Found, Source};
 use crate::event::{App, Kind};
 use crate::{prompt_shape, prompt_stats};
@@ -155,6 +156,9 @@ struct WorkRow {
     state: Value,
 }
 
+// The newest time written, then each session's id, folder and whether it is a subagent's.
+type Touched = (Option<i64>, Vec<(String, Option<String>, bool)>);
+
 impl Schema {
     pub(crate) fn detect(c: &Connection) -> Option<Schema> {
         let has = |t: &str| {
@@ -183,27 +187,47 @@ impl Schema {
         c.query_row(sql, [], |r| Ok((r.get(0)?, r.get(1)?)))
     }
 
-    // Every session with something new, subagent (child) sessions included: only their edits and commits count.
-    fn touched(self, c: &Connection, cursor: i64) -> rusqlite::Result<Vec<(String, Option<String>, bool)>> {
-        let sql = match self {
-            Schema::Legacy => {
-                "SELECT s.id, s.directory, s.parent_id IS NOT NULL FROM session s WHERE (
-                    EXISTS (SELECT 1 FROM message m WHERE m.session_id = s.id AND m.time_updated > ?1)
-                    OR EXISTS (SELECT 1 FROM part p WHERE p.session_id = s.id AND p.time_updated > ?1))"
-            }
-            Schema::V2 { rows: false } => {
-                "SELECT s.id, s.directory, s.parent_id IS NOT NULL FROM session_v2 s WHERE
-                    EXISTS (SELECT 1 FROM session_message m WHERE m.session_id = s.id AND m.time_updated > ?1)"
-            }
-            Schema::V2 { rows: true } => {
-                "SELECT s.id, s.directory, s.parent_id IS NOT NULL FROM session_v2 s WHERE (
-                    EXISTS (SELECT 1 FROM session_message m WHERE m.session_id = s.id AND m.time_updated > ?1)
-                    OR EXISTS (SELECT 1 FROM session_part p WHERE p.session_id = s.id AND p.time_updated > ?1))"
-            }
+    // The newest time written, and every session with something new since `cursor`, subagent (child) sessions
+    // included: only their edits and commits count. Nothing indexes the times, so each table is read through once.
+    fn touched(self, c: &Connection, cursor: i64) -> rusqlite::Result<Touched> {
+        // 1.x gives the newest time of its messages alone, though a newer part still marks its session.
+        let tables: &[(&str, bool)] = match self {
+            Schema::Legacy => &[("message", true), ("part", false)],
+            Schema::V2 { rows: false } => &[("session_message", true)],
+            Schema::V2 { rows: true } => &[("session_message", true), ("session_part", true)],
         };
-        let mut st = c.prepare(sql)?;
-        let rows = st.query_map([cursor], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-        rows.collect()
+        // One snapshot of every table, or a write between two of them could move the cursor past a row not yet read.
+        let snapshot = c.unchecked_transaction()?;
+        let c = &*snapshot;
+        let mut updated: Option<i64> = None;
+        let mut new: HashSet<String> = HashSet::new();
+        for &(table, dated) in tables {
+            let mut st = c.prepare(&format!("SELECT session_id, MAX(time_updated) FROM {table} NOT INDEXED GROUP BY session_id"))?;
+            let mut rows = st.query([])?;
+            while let Some(r) = rows.next()? {
+                let (sid, newest): (Option<String>, Option<i64>) = (r.get(0)?, r.get(1)?);
+                if dated {
+                    updated = updated.max(newest);
+                }
+                if let Some(sid) = sid.filter(|_| newest.is_some_and(|t| t > cursor)) {
+                    new.insert(sid);
+                }
+            }
+        }
+        if new.is_empty() {
+            return Ok((updated, Vec::new()));
+        }
+        let table = if self == Schema::Legacy { "session" } else { "session_v2" };
+        let mut st = c.prepare(&format!("SELECT id, directory, parent_id IS NOT NULL FROM {table}"))?;
+        let mut rows = st.query([])?;
+        let mut out = Vec::new();
+        while let Some(r) = rows.next()? {
+            let sid: String = r.get(0)?;
+            if new.contains(&sid) {
+                out.push((sid, r.get(1)?, r.get(2)?));
+            }
+        }
+        Ok((updated, out))
     }
 
     // T3 Code names a thread or writes a commit message in a session of its own, titled "T3 Code generate...", which
@@ -477,6 +501,7 @@ pub struct OpenCode {
     since: Option<i64>,
     cursor: i64,
     progress: HashMap<String, Progress>,
+    quiet: Quiet,
 }
 
 impl OpenCode {
@@ -485,7 +510,7 @@ impl OpenCode {
     }
 
     pub fn named(name: &'static str, harness: &'static str, db: PathBuf) -> OpenCode {
-        OpenCode { name, harness, db, since: None, cursor: 0, progress: HashMap::new() }
+        OpenCode { name, harness, db, since: None, cursor: 0, progress: HashMap::new(), quiet: Quiet::default() }
     }
 
     fn replay(&mut self, sid: &str, cwd: Option<PathBuf>, version: Option<String>, msgs: &[Msg], since: i64, out: &mut Vec<Found>) {
@@ -561,8 +586,8 @@ impl OpenCode {
     }
 
     fn scan(&mut self, c: &Connection, schema: Schema, since: i64, out: &mut Vec<Found>) -> rusqlite::Result<()> {
-        let (_, updated) = schema.baseline(c)?;
-        for (sid, dir, child) in schema.touched(c, self.cursor)? {
+        let (updated, touched) = schema.touched(c, self.cursor)?;
+        for (sid, dir, child) in touched {
             if schema.side_job(c, &sid) {
                 continue;
             }
@@ -596,6 +621,7 @@ impl Source for OpenCode {
 
     fn poll(&mut self) -> Vec<Found> {
         let mut out = Vec::new();
+        let Some(pending) = self.quiet.check(&self.db) else { return out };
         let Some(c) = open(&self.db) else { return out };
         let Some(schema) = Schema::detect(&c) else { return out };
         let Some(since) = self.since else {
@@ -606,8 +632,9 @@ impl Source for OpenCode {
             }
             return out;
         };
-        if self.scan(&c, schema, since, &mut out).is_err() {
-            out.clear();
+        match self.scan(&c, schema, since, &mut out) {
+            Ok(()) => self.quiet.done(pending),
+            Err(_) => out.clear(),
         }
         out.sort_by(|a, b| a.ts.total_cmp(&b.ts));
         out

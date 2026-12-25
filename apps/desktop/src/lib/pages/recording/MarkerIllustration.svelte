@@ -60,7 +60,7 @@
     position: relative;
     height: 118px;
     border-radius: var(--r-card);
-    background: var(--surface);
+    background: var(--well);
   }
   .lane {
     position: absolute;
@@ -73,7 +73,7 @@
     top: 50%;
     height: 26px;
     translate: 0 -50%;
-    background: var(--raised);
+    background: var(--well-on);
     border-radius: var(--r-bar);
   }
   .pt {
@@ -96,7 +96,7 @@
     height: 26px;
     translate: 0 -50%;
     border-radius: var(--r-bar);
-    background: repeating-linear-gradient(135deg, var(--hatch) 0 2px, transparent 2px 7px), var(--faint);
+    background: var(--hatch-fill);
   }
   .lbl {
     position: absolute;

@@ -3,12 +3,12 @@
 import { Bar } from "@/components/charts/bar";
 import { BarChart } from "@/components/charts/bar-chart";
 import { BarXAxis } from "@/components/charts/bar-x-axis";
-import { Grid } from "@/components/charts/grid";
 import { ChartTooltip } from "@/components/charts/tooltip";
 import type { ViewProps } from "./AnalyticsFrame";
 import { usePrompts } from "./api";
 import { shortDate } from "./format";
 import { Gate } from "./Shell";
+import { countTicks, ValueTicks } from "./stack";
 import type { Prompts as PromptsData } from "./types";
 import { EmptyState } from "./ui/EmptyState";
 import { StatTile } from "./ui/StatTile";
@@ -81,8 +81,8 @@ function PerDay({ data }: { data: PromptsData }) {
     <div className="grid min-w-0 gap-2">
       <p className="flex items-center gap-2 ui-caption"><i className="size-2.5 rounded-sm bg-counted" aria-hidden="true" />Prompts</p>
       <div className="h-[240px]" role="img" aria-label={`Prompts per day from ${shortDate(data.from)} to ${shortDate(data.to)}. The most in one day is ${count(most)}.`}>
-        <BarChart data={rows} xDataKey="day" aspectRatio="auto" className="h-full" barGap={0.25} margin={{ top: 8, right: 0, bottom: 28, left: 0 }}>
-          <Grid horizontal numTicksRows={4} />
+        <BarChart data={rows} xDataKey="day" aspectRatio="auto" className="h-full" barGap={0.25} margin={{ top: 8, right: 0, bottom: 28, left: 44 }}>
+          <ValueTicks format={count} values={countTicks(most)} />
           <Bar dataKey="prompts" fill="var(--counted)" lineCap={4} />
           <BarXAxis maxLabels={6} />
           <ChartTooltip

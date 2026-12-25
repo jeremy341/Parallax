@@ -29,7 +29,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--s-2);
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   select {
@@ -40,6 +40,6 @@
     border: 0;
     border-radius: 6px;
     color: var(--ink);
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
 </style>

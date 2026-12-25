@@ -295,7 +295,7 @@ export const extraSource: ExtraSource = sampleExtraSource;
 export const WEBSITE = 'https://parallax.dino.icu';
 
 // ---------------------------------------------------------------------------------------------------------------
-// H5: management actions (Computers: rename, unlink, revoke. Projects: archive, repository)
+// Project management actions: archive and repository link
 //
 // Nothing here reaches the server yet. The sample manager keeps its changes in memory for this session only, and the
 // pages say so ("Sample data: nothing was changed on the server."). While the app is not connected, every change
@@ -305,15 +305,7 @@ export const WEBSITE = 'https://parallax.dino.icu';
 export const SAMPLE_NOTICE = 'Sample data: nothing was changed on the server.';
 export const NOT_CONNECTED_YET = 'Not connected yet. The app cannot reach your Parallax account, so nothing was changed.';
 
-export const COMPUTER_NAME_MAX = 64;
 export const REPOSITORY_URL_MAX = 2048;
-
-/** How a linked computer stands on the server. "unlinked" and "revoked" are final in the app. */
-export type ComputerLink = 'linked' | 'unlinked' | 'revoked';
-
-export interface ManagedComputer extends Computer {
-  link: ComputerLink;
-}
 
 /** The settings the app can change for one project. `name` is the project id. */
 export interface ProjectSettings {
@@ -326,15 +318,6 @@ export interface ProjectSettings {
 }
 
 export type Checked<T> = { ok: true; value: T } | { ok: false; message: string };
-
-/** A computer name: trimmed, 1 to 64 characters, plain text on one line. */
-export function checkComputerName(raw: string): Checked<string> {
-  const name = raw.trim();
-  if (!name) return { ok: false, message: 'Enter a name for this computer.' };
-  if (name.length > COMPUTER_NAME_MAX) return { ok: false, message: `Use ${COMPUTER_NAME_MAX} characters or fewer.` };
-  if (/[\u0000-\u001f\u007f]/.test(name)) return { ok: false, message: 'Use plain text on one line.' };
-  return { ok: true, value: name };
-}
 
 /** A repository link: trimmed, https only, no username or password, no query or fragment, 2048 characters at most. */
 export function checkRepositoryUrl(raw: string): Checked<string> {
@@ -355,21 +338,10 @@ export function checkRepositoryUrl(raw: string): Checked<string> {
 }
 
 export interface ManageSource {
-  /** The linked computers, with their state on the server. Rejects with the reason when the list cannot be read. */
-  computers(): Promise<ManagedComputer[]>;
-  /** Rejects with a user-readable message when the name is invalid or the change fails. */
-  renameComputer(id: number, name: string): Promise<ManagedComputer>;
-  unlinkComputer(id: number): Promise<ManagedComputer>;
-  revokeComputer(id: number): Promise<ManagedComputer>;
   projectSettings(): Promise<ProjectSettings[]>;
   setArchived(name: string, archived: boolean): Promise<ProjectSettings>;
   setRepository(name: string, url: string | null): Promise<ProjectSettings>;
 }
-
-type ComputerOverlay = { name?: string; link?: ComputerLink };
-
-/** Sample changes only. Lost when the app restarts, by design. */
-const sampleComputerChanges = new Map<number, ComputerOverlay>();
 
 const SAMPLE_PROJECTS: ProjectSettings[] = [
   { name: 'tracker-daemon', archived: false, repo_url: 'https://git.example.com/sample/tracker-daemon', repo_suggested: false },
@@ -386,17 +358,6 @@ const requireSample = (): void => {
   if (extraSource.kind !== 'sample') throw new Error(NOT_CONNECTED_YET);
 };
 
-const applyComputerChanges = (c: Computer): ManagedComputer => {
-  const change = sampleComputerChanges.get(c.id);
-  return { ...c, name: change?.name ?? c.name, link: change?.link ?? 'linked' };
-};
-
-async function baseComputer(id: number): Promise<Computer> {
-  const found = (await extraSource.computers()).find((c) => c.id === id);
-  if (!found) throw new Error('This computer is no longer in your list. Refresh the page to see the current list.');
-  return found;
-}
-
 const projectCopy = (s: ProjectSettings): ProjectSettings => ({ ...s });
 
 function projectNow(name: string): ProjectSettings {
@@ -405,26 +366,6 @@ function projectNow(name: string): ProjectSettings {
 }
 
 export const manageSource: ManageSource = {
-  async computers() {
-    return (await extraSource.computers()).map(applyComputerChanges);
-  },
-  async renameComputer(id, name) {
-    requireSample();
-    const checked = checkComputerName(name);
-    if (!checked.ok) throw new Error(checked.message);
-    const found = await baseComputer(id);
-    if (applyComputerChanges(found).link !== 'linked') throw new Error('An unlinked or revoked computer cannot be renamed.');
-    sampleComputerChanges.set(id, { ...sampleComputerChanges.get(id), name: checked.value });
-    return applyComputerChanges(found);
-  },
-  async unlinkComputer(id) {
-    requireSample();
-    return setSampleLink(id, 'unlinked');
-  },
-  async revokeComputer(id) {
-    requireSample();
-    return setSampleLink(id, 'revoked');
-  },
   async projectSettings() {
     requireSample();
     await wait(150);
@@ -453,10 +394,3 @@ export const manageSource: ManageSource = {
     return projectCopy(next);
   }
 };
-
-async function setSampleLink(id: number, link: 'unlinked' | 'revoked'): Promise<ManagedComputer> {
-  const found = await baseComputer(id);
-  if (applyComputerChanges(found).link !== 'linked') throw new Error('This computer is already unlinked or revoked.');
-  sampleComputerChanges.set(id, { ...sampleComputerChanges.get(id), link });
-  return applyComputerChanges(found);
-}

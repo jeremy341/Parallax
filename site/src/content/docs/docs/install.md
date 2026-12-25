@@ -3,6 +3,12 @@ title: "Install and uninstall"
 description: "One-line setup, Hack Club sign-in, and what installing changes on your computer."
 ---
 
+## Systems
+
+- **Windows:** Windows 10 or later, 64-bit. On ARM computers it needs Windows 11.
+- **macOS:** macOS 12 (Monterey) or later, Intel or Apple silicon.
+- **Linux:** x86_64 or ARM64.
+
 ## Download installers
 
 The one-line setup scripts are hosted. Each script still needs a published, signed release for your computer before it can install the tracker. The download status above shows which systems have a signed release. If yours is unavailable, [build from source](/docs/build-from-source/) instead.

@@ -13,10 +13,26 @@ $ProgressPreference = 'SilentlyContinue'
 $server = 'https://parallax.example'
 if ($env:PARALLAX_SERVER) { $server = $env:PARALLAX_SERVER.TrimEnd('/') }
 $releasePubkey = '__PARALLAX_RELEASE_PUBKEY__'
+$releaseP256Pubkey = '__PARALLAX_RELEASE_P256_PUBKEY__'
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('parallax-' + [guid]::NewGuid().ToString('N'))
 $tempCreated = $false
 
 try {
+    # Checked before anything is downloaded: the released programs do not run on these.
+    if ([Environment]::OSVersion.Version.Major -lt 10) {
+        throw 'Parallax needs Windows 10 or later.'
+    }
+    # The computer's own architecture. A program running under emulation is told a different one.
+    $machine = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' -ErrorAction SilentlyContinue).PROCESSOR_ARCHITECTURE
+    if (-not $machine) { $machine = $env:PROCESSOR_ARCHITEW6432 }
+    if (-not $machine) { $machine = $env:PROCESSOR_ARCHITECTURE }
+    if ($machine -eq 'x86') {
+        throw 'Parallax needs a 64-bit version of Windows.'
+    }
+    if ($machine -eq 'ARM64' -and [Environment]::OSVersion.Version.Build -lt 22000) {
+        throw 'Parallax does not run on Windows 10 for ARM. It runs on ARM computers with Windows 11.'
+    }
+
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
     $serverUri = $null
@@ -33,63 +49,113 @@ try {
     if ($hostName -eq 'parallax.example' -or $hostName.EndsWith('.example') -or $hostName -eq 'example.com' -or $hostName.EndsWith('.example.com')) {
         throw 'PARALLAX_SERVER is still an example placeholder. Set it to the server that receives Parallax data.'
     }
-    if ($env:PROCESSOR_ARCHITECTURE -eq 'x86' -and -not $env:PROCESSOR_ARCHITEW6432) {
-        throw 'Parallax needs a 64-bit version of Windows.'
-    }
-    # Windows on ARM runs the x64 build through emulation.
+    # Windows 11 on ARM runs the x64 build through emulation.
     $target = 'windows-x86_64'
 
     New-Item -ItemType Directory -Path $tmp -ErrorAction Stop | Out-Null
     $tempCreated = $true
     Write-Host 'Looking up the latest Parallax...'
-    if ([string]::IsNullOrWhiteSpace($releasePubkey) -or $releasePubkey -notmatch '^[A-Za-z0-9+/=]{44}$') {
+    $ed25519Pinned = $releasePubkey -cmatch '^[A-Za-z0-9+/]{43}=$'
+    # A P-256 public key in the form openssl writes it, with its fixed beginning.
+    $p256Pinned = $releaseP256Pubkey -cmatch '^MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE[A-Za-z0-9+/]{86}==$'
+    if (-not $ed25519Pinned -and -not $p256Pinned) {
         throw 'this installer has no pinned release key, so it cannot verify downloads.'
     }
     $manifestFile = Join-Path $tmp 'manifest.json'
-    $manifestSigFile = Join-Path $tmp 'manifest.json.sig'
     try {
         Invoke-WebRequest -UseBasicParsing -Uri "$server/download/latest/manifest.json" -OutFile $manifestFile
     } catch {
         throw "Parallax could not reach $server. Check your internet connection and try again."
     }
-    try {
-        Invoke-WebRequest -UseBasicParsing -Uri "$server/download/latest/manifest.json.sig" -OutFile $manifestSigFile
-    } catch {
-        throw "the release signature could not be downloaded from $server, so nothing was installed."
-    }
-    $sigText = (Get-Content -Raw $manifestSigFile).Trim()
-    try { $sigBytes = [Convert]::FromBase64String($sigText) } catch { throw 'the release signature from the server is not valid.' }
-    if ($sigBytes.Length -ne 64) { throw 'the release signature from the server is not valid.' }
-    $pubBytes = [Convert]::FromBase64String($releasePubkey)
-    if ($pubBytes.Length -ne 32) { throw 'this installer has an invalid pinned release key, so it cannot verify downloads.' }
     $manifestBytes = [IO.File]::ReadAllBytes($manifestFile)
+    $unsigned = 'the release manifest is not signed by a trusted Parallax key, so nothing was installed.'
     $verified = $false
-    $attempted = $false
-    $openssl = Get-Command openssl -ErrorAction SilentlyContinue
-    if ($openssl) {
-        $attempted = $true
+
+    # P-256 first: Windows checks it by itself.
+    if ($p256Pinned) {
+        $p256SigFile = Join-Path $tmp 'manifest.json.p256.sig'
+        $downloaded = $true
+        try {
+            Invoke-WebRequest -UseBasicParsing -Uri "$server/download/latest/manifest.json.p256.sig" -OutFile $p256SigFile
+        } catch {
+            $downloaded = $false
+        }
+        if ($downloaded) {
+            try { $der = [Convert]::FromBase64String((Get-Content -Raw $p256SigFile).Trim()) } catch { throw 'the release signature from the server is not valid.' }
+            # The signature is two numbers in DER. Windows takes them as 32 bytes each, side by side.
+            $raw = New-Object byte[] 64
+            $at = 2
+            $wellFormed = $der.Length -ge 8 -and $der[0] -eq 0x30 -and $der[1] -eq ($der.Length - 2)
+            foreach ($offset in 0, 32) {
+                if (-not $wellFormed -or ($at + 2) -gt $der.Length -or $der[$at] -ne 0x02) { $wellFormed = $false; break }
+                $length = [int]$der[$at + 1]
+                $start = $at + 2
+                $at = $start + $length
+                if ($length -lt 1 -or $at -gt $der.Length) { $wellFormed = $false; break }
+                while ($length -gt 1 -and $der[$start] -eq 0) { $start++; $length-- }
+                if ($length -gt 32) { $wellFormed = $false; break }
+                [Array]::Copy($der, $start, $raw, $offset + 32 - $length, $length)
+            }
+            if (-not $wellFormed -or $at -ne $der.Length) { throw 'the release signature from the server is not valid.' }
+            # A CNG public key: "ECS1", the size of a coordinate, then the two coordinates.
+            $blob = New-Object byte[] 72
+            [Array]::Copy([byte[]](0x45, 0x43, 0x53, 0x31, 32, 0, 0, 0), $blob, 8)
+            [Array]::Copy([Convert]::FromBase64String($releaseP256Pubkey), 27, $blob, 8, 64)
+            $key = [Security.Cryptography.CngKey]::Import($blob, [Security.Cryptography.CngKeyBlobFormat]::EccPublicBlob)
+            $ecdsa = New-Object Security.Cryptography.ECDsaCng($key)
+            $sha = [Security.Cryptography.SHA256]::Create()
+            try {
+                $verified = $ecdsa.VerifyHash($sha.ComputeHash($manifestBytes), $raw)
+            } finally {
+                $sha.Dispose()
+                $ecdsa.Dispose()
+                $key.Dispose()
+            }
+            if (-not $verified) { throw $unsigned }
+        }
+    }
+
+    # Otherwise the Ed25519 signature, which takes OpenSSL 3.
+    if (-not $verified) {
+        $manifestSigFile = Join-Path $tmp 'manifest.json.sig'
+        if (-not $ed25519Pinned) { throw "the release signature could not be downloaded from $server, so nothing was installed." }
+        try {
+            Invoke-WebRequest -UseBasicParsing -Uri "$server/download/latest/manifest.json.sig" -OutFile $manifestSigFile
+        } catch {
+            throw "the release signature could not be downloaded from $server, so nothing was installed."
+        }
+        try { $sigBytes = [Convert]::FromBase64String((Get-Content -Raw $manifestSigFile).Trim()) } catch { throw 'the release signature from the server is not valid.' }
+        if ($sigBytes.Length -ne 64) { throw 'the release signature from the server is not valid.' }
+
+        # The one on PATH, or else the one Git for Windows carries.
+        $candidates = @(Get-Command openssl -CommandType Application -ErrorAction SilentlyContinue | ForEach-Object { $_.Source })
+        $gitRoots = @()
+        $git = Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($git) { $gitRoots += Split-Path (Split-Path $git.Source) }
+        foreach ($base in $env:ProgramW6432, $env:ProgramFiles, ${env:ProgramFiles(x86)}) {
+            if ($base) { $gitRoots += Join-Path $base 'Git' }
+        }
+        if ($env:LOCALAPPDATA) { $gitRoots += Join-Path $env:LOCALAPPDATA 'Programs\Git' }
+        foreach ($root in $gitRoots) {
+            $candidates += Join-Path $root 'mingw64\bin\openssl.exe'
+            $candidates += Join-Path $root 'usr\bin\openssl.exe'
+        }
+        $openssl = $null
+        foreach ($candidate in $candidates) {
+            if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }
+            # openssl writes to stderr, which Windows PowerShell would otherwise treat as a failure.
+            $help = & { $ErrorActionPreference = 'Continue'; & $candidate pkeyutl -help 2>&1 | Out-String }
+            if ($help -match '-rawin') { $openssl = $candidate; break }
+        }
+        if (-not $openssl) {
+            throw 'this computer cannot check the release signature: that takes OpenSSL 3, which Git for Windows includes. Nothing was installed.'
+        }
         $pubPem = Join-Path $tmp 'release.pub.pem'
         $sigBin = Join-Path $tmp 'manifest.json.sig.bin'
         [IO.File]::WriteAllText($pubPem, "-----BEGIN PUBLIC KEY-----`nMCowBQYDK2VwAyEA$releasePubkey`n-----END PUBLIC KEY-----`n")
         [IO.File]::WriteAllBytes($sigBin, $sigBytes)
-        & $openssl.Source pkeyutl -verify -pubin -inkey $pubPem -rawin -in $manifestFile -sigfile $sigBin *> $null
-        if ($LASTEXITCODE -eq 0) { $verified = $true }
-    }
-    if (-not $verified) {
-        $ed25519 = [Type]::GetType('System.Security.Cryptography.Ed25519')
-        if ($ed25519) {
-            $pk = $ed25519.GetMethod('ImportPublicKey')
-            $v = $ed25519.GetMethod('VerifyData', [Type[]]@([byte[]],[byte[]],[byte[]]))
-            if ($pk -and $v) {
-                $attempted = $true
-                $keyObj = $pk.Invoke($null, @($pubBytes))
-                try { $verified = [bool]$v.Invoke($null, @($manifestBytes, $sigBytes, $pubBytes)) } finally { if ($keyObj -is [IDisposable]) { $keyObj.Dispose() } }
-            }
-        }
-    }
-    if (-not $verified) {
-        if ($attempted) { throw 'the release manifest is not signed by a trusted Parallax key, so nothing was installed.' }
-        throw 'this installer could not verify the release signature (needs openssl or PowerShell 7+), so nothing was installed.'
+        & { $ErrorActionPreference = 'Continue'; & $openssl pkeyutl -verify -pubin -inkey $pubPem -rawin -in $manifestFile -sigfile $sigBin *> $null }
+        if ($LASTEXITCODE -ne 0) { throw $unsigned }
     }
     try {
         $manifest = Get-Content -Raw $manifestFile | ConvertFrom-Json -ErrorAction Stop

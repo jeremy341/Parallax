@@ -39,7 +39,7 @@
   }
 </script>
 
-<SettingsSection id="data" title="Your data" description="Export a copy of your data, or delete your account. Both are done on the website.">
+<SettingsSection id="data" title="Your data" about={['Export a copy of your data, or delete your account. Both are done on the website.']}>
   <div class="set-rows">
     <div class="set-row block">
       <h3 class="set-h">Export my data</h3>
@@ -48,7 +48,6 @@
       </p>
       <div class="set-actions">
         <Button icon="external" onclick={() => void openWebsite('/app/settings/#data')}>Export my data</Button>
-        <span class="set-inline-hint">Opens the website in your browser.</span>
       </div>
     </div>
 

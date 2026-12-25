@@ -4,7 +4,7 @@ use std::time::Duration;
 use anyhow::{bail, Context, Result};
 use chrono::{Local, TimeZone};
 use parallax_core::credit::{total_credit_secs, Rule};
-use parallax_core::event::load_events;
+use parallax_core::day;
 use parallax_core::paths::{self, API_PORT};
 use reqwest::blocking::{Client, Response};
 use serde::Deserialize;
@@ -13,8 +13,8 @@ use serde_json::{json, Value};
 const NOT_RUNNING: &str = "parallaxd is not running";
 
 fn client() -> Result<Client> {
-    // Localhost only: never go through a proxy from the environment.
-    Client::builder().no_proxy().timeout(Duration::from_secs(3)).build().context("building the http client")
+    // Localhost only, over plain HTTP: never go through a proxy from the environment, and don't load certificates.
+    Client::builder().no_proxy().tls_built_in_root_certs(false).timeout(Duration::from_secs(3)).build().context("building the http client")
 }
 
 fn url(path: &str) -> String {
@@ -67,6 +67,8 @@ struct Live {
     tracking_off: bool,
     #[serde(default)]
     tracking_error: bool,
+    #[serde(default)]
+    save_error: Option<String>,
     extension_seen_secs_ago: Option<u64>,
     upload_error: Option<String>,
     update: Option<String>,
@@ -123,21 +125,9 @@ fn clock(ts: f64) -> String {
 }
 
 fn offline_today_secs() -> f64 {
-    let now = Local::now();
-    let path = paths::log_path(&now.date_naive().to_string());
-    let Ok(events) = load_events(&path) else { return 0.0 };
-    let midnight = now.date_naive().and_hms_opt(0, 0, 0).and_then(|m| Local.from_local_datetime(&m).earliest());
-    let start = midnight.map_or(0.0, |m| m.timestamp() as f64);
-    let credits: Vec<_> = Rule::CURRENT
-        .apply(&events)
-        .into_iter()
-        .filter(|c| c.end > start)
-        .map(|mut c| {
-            c.start = c.start.max(start);
-            c
-        })
-        .collect();
-    total_credit_secs(&credits)
+    let today = Local::now().date_naive();
+    let Ok(events) = day::load(&paths::data_dir(), today) else { return 0.0 };
+    total_credit_secs(&day::clip(Rule::CURRENT.apply(&events), today))
 }
 
 pub fn print_status() -> Result<()> {
@@ -145,6 +135,10 @@ pub fn print_status() -> Result<()> {
         Some(s) => {
             println!("parallaxd  running {}", s.version);
             println!("today    {} of focus time", focus_time(s.today_secs));
+            if let Some(why) = &s.save_error {
+                println!("saving   Can't save, {why}");
+                println!("         activity is held in memory and written once saving works again");
+            }
             if s.tracking_off {
                 println!("tracking off on this computer");
             } else if let Some(until) = s.paused_until {
@@ -276,6 +270,7 @@ mod tests {
         let s: Live = serde_json::from_str(text).unwrap();
         assert_eq!((s.version.as_str(), s.extension_seen_secs_ago), ("0.1.0", Some(4)));
         assert!(s.update_required);
+        assert_eq!(s.save_error, None, "an older parallaxd sends none");
         assert_eq!(s.update_min_version.as_deref(), Some("0.1.1"));
         assert_eq!(s.update_latest_version.as_deref(), Some("0.1.2"));
         let notice = update_notice(s).unwrap();

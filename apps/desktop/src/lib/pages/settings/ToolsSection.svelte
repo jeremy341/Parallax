@@ -1,10 +1,11 @@
 <script lang="ts">
   import { Button, Icon } from '$lib/ui';
+  import { AGENT_APPS } from '../agent-apps';
   import SettingsSection from './SettingsSection.svelte';
   import { openWebsite } from './site';
 
-  // Names Parallax knows, taken from the tracker's own lists (editor detection and the tool-name table).
-  // Nothing here reports whether one is installed or in use: the app cannot detect them yet.
+  // Editor names from the tracker's editor detection. Nothing here reports whether one is installed or in use:
+  // the app cannot ask the tracker that yet.
   const EDITORS = [
     'VS Code',
     'Cursor',
@@ -23,34 +24,19 @@
     'DataGrip',
     'Rider'
   ];
-  const AGENT_APPS = [
-    'Claude Code',
-    'Codex',
-    'Cursor',
-    'GitHub Copilot',
-    'Copilot CLI',
-    'Antigravity',
-    'Gemini CLI',
-    'Cline',
-    'Roo Code',
-    'Kilo',
-    'opencode',
-    'Qwen Code',
-    'Pi',
-    'Oh My Pi',
-    'Hermes',
-    'Amp'
-  ];
 </script>
 
 <SettingsSection
   id="tools"
   title="Tools"
-  description="The editors and agent apps Parallax has names for. The app cannot detect them yet, so none is shown as connected."
+  about={[
+    'The editors Parallax has names for and the agent apps it can read. The app cannot detect them yet, so none is shown as connected.',
+    'Editor plugins that send WakaTime-compatible heartbeats need an editor key.'
+  ]}
 >
   <div class="set-note" role="note">
     <Icon name="info" size={15} />
-    <span><strong>Detection not available in the app yet.</strong> The app does not check which of these are installed or in use. Nothing below is connected.</span>
+    <span><strong>Detection not available in the app yet.</strong> The app does not check which of these are installed or in use. The tracker reads agent logs on its own, except in local mode.</span>
   </div>
 
   <div class="set-sub">
@@ -65,9 +51,7 @@
 
   <div class="set-sub">
     <h3 class="set-h">Editor key</h3>
-    <p class="set-text">
-      Editor plugins that send WakaTime-compatible heartbeats need an editor key. The website creates the key and shows it once. Any earlier key stops working when a new one is made.
-    </p>
+    <p class="set-text">The website creates the key and shows it once. Any earlier key stops working when a new one is made.</p>
     <div class="set-actions">
       <Button size="sm" icon="external" onclick={() => void openWebsite('/app/settings/#editor')}>Manage the editor key on the website</Button>
     </div>

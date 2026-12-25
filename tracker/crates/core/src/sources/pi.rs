@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::{snapshot, uri_path, work, words, Found, Source, Tail};
+use crate::stat;
 use crate::event::Kind;
 use crate::parse::timestamp;
 use crate::{prompt_shape, prompt_stats};
@@ -377,7 +378,7 @@ impl Source for Pi {
         for t in self.turns.values_mut() {
             t.settle(now, &mut out);
         }
-        self.turns.retain(|p, _| p.exists());
+        self.turns.retain(|p, _| self.tail.lists(p) || stat::exists(p));
         out.sort_by(|a, b| a.ts.total_cmp(&b.ts));
         out
     }

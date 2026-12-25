@@ -2,17 +2,22 @@
   import { page } from '$app/state';
   import { Icon } from '$lib/ui';
   import { daemon } from '$lib/stores/daemon.svelte';
+  import { recorder } from '$lib/stores/recorder.svelte';
   import { NAV } from './nav';
   import Logo from './Logo.svelte';
   import MockBadge from './MockBadge.svelte';
+  import ThemeSwitch from './ThemeSwitch.svelte';
 
   const active = (href: string) => page.url.pathname === href || page.url.pathname.startsWith(href + '/');
+
+  const recording = $derived(recorder.phase === 'on' ? 'On' : recorder.phase === 'paused' ? 'Paused' : null);
 
   const s = $derived(daemon.status);
   const name = $derived(s?.username ?? (daemon.phase === 'loading' ? '' : 'Not signed in'));
   // Only a problem earns a second line; when all is well the name stands alone.
   const problem = $derived.by(() => {
     if (!s) return null;
+    if (s.problem) return 'Cannot read the tracker';
     if (!s.reachable) return 'Tracker not running';
     if (s.token_rejected) return 'Sign-in expired';
     if (!s.username) return null;
@@ -31,11 +36,13 @@
   <nav aria-label="Main">
     <ul>
       {#each NAV as item, i (item.id)}
-        <li>
+        <!-- Your time first, then this computer and the app. The order itself is fixed. -->
+        <li class:group={item.id === 'computers'}>
           <a href={item.href} aria-current={active(item.href) ? 'page' : undefined} title={i < 9 ? `${item.label} (Ctrl+${i + 1})` : item.label} aria-keyshortcuts={i < 9 ? `Control+${i + 1} Meta+${i + 1}` : undefined}>
             <Icon name={item.icon} size={18} />
             <span class="lbl">{item.label}</span>
             {#if item.note}<span class="note">{item.note}</span>{/if}
+            {#if item.id === 'recording' && recording}<span class="rec" class:on={recorder.phase === 'on'}><i aria-hidden="true"></i>{recording}</span>{/if}
           </a>
         </li>
       {/each}
@@ -44,8 +51,9 @@
 
   <div class="foot">
     <MockBadge />
-    <div class="who" title={s?.server ?? undefined}>
-      <span class="avatar" aria-hidden="true">{(s?.username ?? '?').slice(0, 1).toUpperCase()}</span>
+    <ThemeSwitch />
+    <div class="who" title={problem ?? s?.server ?? undefined}>
+      <span class="avatar" class:flag={problem} aria-hidden="true">{(s?.username ?? '?').slice(0, 1).toUpperCase()}</span>
       <span class="wt">
         <span class="un">{name || ' '}</span>
         {#if problem}
@@ -59,7 +67,7 @@
 
 <style>
   .side {
-    width: 220px;
+    width: var(--rail-w);
     flex: none;
     display: flex;
     flex-direction: column;
@@ -90,6 +98,9 @@
     flex-direction: column;
     gap: 2px;
   }
+  li.group {
+    margin-top: var(--s-4);
+  }
   nav a {
     display: flex;
     align-items: center;
@@ -99,14 +110,17 @@
     border-radius: var(--r-control);
     color: var(--muted);
     text-decoration: none;
-    font-size: 14px;
+    font-size: var(--text-md);
     transition:
       background-color var(--m-out) var(--ease),
       color var(--m-out) var(--ease);
   }
   nav a:hover {
-    background: color-mix(in srgb, var(--surface) 55%, transparent);
+    background: var(--hover);
     color: var(--ink);
+  }
+  nav a:active {
+    background: var(--line);
   }
   nav a[aria-current='page'] {
     background: var(--accent-tint);
@@ -121,9 +135,26 @@
     white-space: nowrap;
   }
   .note {
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 400;
     color: var(--muted);
+  }
+  .rec {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .rec i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--warn);
+  }
+  .rec.on i {
+    background: var(--off);
   }
   .foot {
     margin-top: auto;
@@ -135,9 +166,10 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 0 var(--s-3);
+    padding: var(--s-2) var(--s-3);
   }
   .avatar {
+    position: relative;
     flex: none;
     width: 28px;
     height: 28px;
@@ -155,7 +187,7 @@
     min-width: 0;
   }
   .un {
-    font-size: 14px;
+    font-size: var(--text-md);
     font-weight: 600;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -165,7 +197,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .problem i {
@@ -177,14 +209,14 @@
   }
   .ver {
     padding: 0 var(--s-3);
-    font-size: 11px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
 
   /* Narrow window (760 min): icons only. Labels stay as accessible names and tooltips. */
   @media (max-width: 899px) {
     .side {
-      width: 60px;
+      width: var(--rail-w-narrow);
       padding-inline: 6px;
       align-items: stretch;
     }
@@ -201,7 +233,8 @@
       position: relative;
     }
     .lbl,
-    .note {
+    .note,
+    .wt {
       position: absolute;
       width: 1px;
       height: 1px;
@@ -209,10 +242,28 @@
       clip-path: inset(50%);
       flex: none;
     }
-    .wt,
     .ver,
     .foot :global(.mock) {
       display: none;
+    }
+    /* Only the dot fits, on the icon's corner. */
+    .rec {
+      position: absolute;
+      top: 7px;
+      right: 9px;
+      font-size: 0;
+    }
+    /* No room for the words, so the avatar carries a dot and the words stay for screen readers. */
+    .avatar.flag::after {
+      content: '';
+      position: absolute;
+      top: -1px;
+      right: -1px;
+      width: 9px;
+      height: 9px;
+      border: 2px solid var(--bg);
+      border-radius: 50%;
+      background: var(--off);
     }
     .who {
       justify-content: center;

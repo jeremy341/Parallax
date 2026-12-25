@@ -18,8 +18,56 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 open = "5.4.5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
+uuid = { version = "1", features = ["v4"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["blocking"] }
-tauri = { version = "2", features = ["tray-icon", "linux-ksni", "image-png"] }
+# The defaults without `dynamic-acl`: this app never adds permissions while it runs.
+tauri = { version = "2", default-features = false, features = [
+    "wry",
+    "compression",
+    "common-controls-v6",
+    "x11",
+    "dbus",
+    "tray-icon",
+    "linux-ksni",
+    "image-png",
+] }
 tauri-plugin-autostart = "2"
+tauri-plugin-global-shortcut = "2.4"
 tauri-plugin-single-instance = "2"
 url = "2"
+
+# The replay buffer reads one screen or window and keeps it as JPEG, sealed with DPAPI.
+[target.'cfg(windows)'.dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Imaging",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_Xps",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_StationsAndDesktops",
+    "Win32_System_Threading",
+    "Win32_System_WindowsProgramming",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# Smaller and faster to load. `panic` stays "unwind": the recorder catches a panic while taking a picture.
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true
+
+# Scaling a 4K screen takes seconds without optimization, which would make every frame late.
+[profile.dev.package.image]
+opt-level = 3
+
+# The recorder scales large screens itself, which also takes too long without optimization.
+[profile.dev.package.parallax-desktop]
+opt-level = 2

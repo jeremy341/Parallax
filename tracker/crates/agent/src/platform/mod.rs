@@ -1,7 +1,7 @@
 //! Backends only report facts. Classification happens once, in `focus::Tracker`.
 
 use std::sync::mpsc::Sender;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::Msg;
 
@@ -29,6 +29,8 @@ pub use windows::{classify, process_cwd, spawn};
 /// Turns idle-time readings into the instant of the newest input, once for each reading that shows new input.
 #[derive(Default)]
 pub struct InputWatch {
+    started: Option<Instant>,
+    // When the newest input seen happened, on a clock that never steps.
     last: Option<f64>,
 }
 
@@ -43,10 +45,17 @@ impl InputWatch {
     }
 
     pub fn observe(&mut self, now: f64, idle_secs: f64) -> Option<f64> {
-        let at = now - idle_secs;
-        self.last.is_none_or(|last| at > last + Self::MARGIN).then(|| {
-            self.last = Some(at);
-            at
+        let monotonic = self.started.get_or_insert_with(Instant::now).elapsed().as_secs_f64();
+        self.observe_at(monotonic, now, idle_secs)
+    }
+
+    /// Whether the input is new is judged on `monotonic`: the wall clock can be stepped either way, which would report
+    /// one input twice or hide the next ones until it caught up.
+    fn observe_at(&mut self, monotonic: f64, now: f64, idle_secs: f64) -> Option<f64> {
+        let input = monotonic - idle_secs;
+        self.last.is_none_or(|last| input > last + Self::MARGIN).then(|| {
+            self.last = Some(input);
+            now - idle_secs
         })
     }
 }
@@ -89,13 +98,23 @@ mod tests {
     #[test]
     fn reports_an_input_once_and_the_next_one_when_it_comes() {
         let mut w = InputWatch::default();
-        assert_eq!(w.observe(100.0, 0.4), Some(99.6));
-        assert_eq!(w.observe(101.0, 1.4), None);
-        assert_eq!(w.observe(102.0005, 2.4), None);
-        assert_eq!(w.observe(103.0, 3.4), None);
-        assert_eq!(w.observe(104.0, 0.2), Some(103.8));
-        assert_eq!(w.observe(105.0, 0.9), Some(104.1));
-        assert_eq!(w.observe(106.0, 1.9), None);
+        assert_eq!(w.observe_at(100.0, 100.0, 0.4), Some(99.6));
+        assert_eq!(w.observe_at(101.0, 101.0, 1.4), None);
+        assert_eq!(w.observe_at(102.0005, 102.0005, 2.4), None);
+        assert_eq!(w.observe_at(103.0, 103.0, 3.4), None);
+        assert_eq!(w.observe_at(104.0, 104.0, 0.2), Some(103.8));
+        assert_eq!(w.observe_at(105.0, 105.0, 0.9), Some(104.1));
+        assert_eq!(w.observe_at(106.0, 106.0, 1.9), None);
+    }
+
+    #[test]
+    fn a_wall_clock_step_neither_repeats_nor_drops_an_input() {
+        let mut w = InputWatch::default();
+        assert_eq!(w.observe_at(5.0, 10_000.0, 0.5), Some(9_999.5));
+        // The clock steps half a minute ahead between two readings 0.2 s apart: still the same input.
+        assert_eq!(w.observe_at(5.2, 10_030.2, 0.7), None);
+        // And an hour back: a new input is new, though its time of day is before the last one's.
+        assert_eq!(w.observe_at(7.0, 6_432.0, 0.5), Some(6_431.5));
     }
 
     // Seconds that had a keystroke but no reported input, typing 4 to 6 keys a second for ten minutes while the readings
@@ -116,7 +135,7 @@ mod tests {
         let mut at = 1000.0 + rand();
         while at < 1600.0 {
             if let Some(last) = keys.iter().rev().find(|&&k| k <= at) {
-                if let Some(t) = watch.observe(at, at - last) {
+                if let Some(t) = watch.observe_at(at, at, at - last) {
                     seen.insert(t.floor() as i64);
                 }
             }
@@ -139,7 +158,7 @@ mod tests {
 
     #[test]
     fn an_input_found_on_the_first_reading_is_reported_with_its_own_time() {
-        assert_eq!(InputWatch::default().observe(100.0, 30.0), Some(70.0));
+        assert_eq!(InputWatch::default().observe_at(100.0, 100.0, 30.0), Some(70.0));
     }
 }
 

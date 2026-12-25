@@ -66,4 +66,7 @@
     .counted-today-legend button { min-height: 40px; }
     .counted-today-detail { min-height: 32px; }
   }
+  @media (max-width: 430px) {
+    .counted-today-legend { grid-template-columns: minmax(0, 1fr); }
+  }
 }

@@ -14,7 +14,7 @@ description: "What goes into the log, what never does, and where it goes."
 - Model and agent names where the agent's log has them, and session ids.
 - Which seconds had input (keyboard and mouse together, not actual keys).
 - For supported T3 Code installs, a completed reply marker with a project and time, not message text, titles, IDs, or file content. The reader opens the local database read-only. Reading estimates can use already-recorded relative file paths; no new tab history is collected.
-- If **Estimate quiet Markdown reading** is enabled, a project-scoped document fingerprint may be recorded. The title and filename are not stored.
+- If **Note quiet Markdown reading** is enabled, a project-scoped document fingerprint may be recorded. The title and filename are not stored.
 - When a supported agent log records an answer, its type, timing, and word counts may be stored; the answer text is not.
 - With the optional extension documentation context enabled, only a coarse `docs` class. The URL, title and page text stay in the browser.
 
@@ -35,11 +35,11 @@ The tracker reads agents' own log files to get its counts. It does not copy the 
 
 This experimental option is not part of the standard install. In a development build of the browser add-on, the switch is **off by default**. To opt in, open its popup and check **Include documentation-tab context**. Uncheck it to stop future documentation classification. The choice is local to that browser profile; [dashboard Settings → Time tracking](/app/settings/#tracking) explains where to find it but cannot switch it on remotely.
 
-On supported documentation sites, the extension labels the active tab as `docs`. It does not send the URL, hostname, title, or page contents. A docs label does not award time by itself: V10 still needs observed input and project association. Localhost testing is separate. This option is not screen recording or general browsing telemetry.
+On supported documentation sites, the extension labels the active tab as `docs`. It does not send the URL, hostname, title, or page contents. The current counting rule gives documentation tabs no time. V10, which you can still compare, needs observed input and a project as well. Localhost testing is separate. This option is not screen recording or general browsing telemetry.
 
 ## Optional Markdown reading
 
-Open [Dashboard Settings → Time tracking](/app/settings/#tracking) and turn on **Estimate quiet Markdown reading**. It defaults to off, is account-wide, and requires a linked device running a compatible tracker. No new editor extension is needed. Allow up to about 30 seconds for devices to pick up changes. If a device cannot refresh the setting, it stops collecting this evidence; changing the option does not erase earlier activity.
+Open [Dashboard Settings → Time tracking](/app/settings/#tracking) and turn on **Note quiet Markdown reading**. The current counting rule does not count it; it can show up as **Reading or thinking to review**, and V10 can count it. It defaults to off, is account-wide, and requires a linked device running a compatible tracker. No new editor extension is needed. Allow up to about 30 seconds for devices to pick up changes. If a device cannot refresh the setting, it stops collecting this evidence; changing the option does not erase earlier activity.
 
 The native foreground observer looks only for a Markdown filename in the identified editor window and project. It keeps a project-scoped fingerprint only when it matches one recent, already-recorded agent edit. It keeps neither the raw title nor the filename from the window. Fingerprints are not anonymous and can sync as normal tracking metadata. It does not capture text, screens, selections, keys, or mouse coordinates. The estimate needs input before and after the gap and skips ambiguous names, missing window metadata, and projects with relevant exclusions. An editor that does not expose which document is active cannot supply this evidence, and a title does not show every split-pane or sidebar focus change.
 

@@ -18,8 +18,8 @@ class ToastStore {
   show(t: Omit<ToastItem, 'id' | 'tone'> & { tone?: ToastTone; duration?: number }): number {
     const id = nextId++;
     const { duration, tone = 'info', ...rest } = t;
-    // Errors stay until dismissed; everything else leaves by itself.
-    const ms = duration ?? (tone === 'danger' ? 0 : 5000);
+    // Errors stay until dismissed; everything else leaves by itself, slower when there is something to press.
+    const ms = duration ?? (tone === 'danger' ? 0 : rest.action ? 10_000 : 5000);
     this.items = [...this.items.slice(-3), { id, tone, ...rest }];
     if (ms > 0) setTimeout(() => this.dismiss(id), ms);
     return id;

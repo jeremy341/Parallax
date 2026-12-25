@@ -892,6 +892,23 @@ fn oversize_json_array(body: &[u8], max: usize) -> bool {
     false
 }
 
+/// The body to pass on without the heartbeats from excluded folders: as it came when none is, none when all are.
+fn without_excluded(ctx: &Ctx, beats: &serde_json::Value, body: &[u8]) -> Option<Vec<u8>> {
+    let ex = ctx.excluded.current();
+    let excluded = |h: &serde_json::Value| wakatime::in_excluded_folder(h, |s| ctx.sessions.cwd(s), &ex);
+    let serde_json::Value::Array(list) = beats else {
+        return (!excluded(beats)).then(|| body.to_vec());
+    };
+    let kept: Vec<&serde_json::Value> = list.iter().filter(|h| !excluded(h)).collect();
+    if kept.len() == list.len() {
+        return Some(body.to_vec());
+    }
+    if kept.is_empty() {
+        return None;
+    }
+    serde_json::to_vec(&kept).ok()
+}
+
 /// Answered even while tracking is paused and the recorder drops them: a plugin keeps heartbeats it got no
 /// answer for and sends them again later. Relayed ones are passed on, and wakatime-cli just ran, so the shadow
 /// runs too.
@@ -933,13 +950,15 @@ fn heartbeats(ctx: &Ctx, body: &[u8], req: &Req, via: Via) -> Resp {
         ctx.shadow.nudge(None);
     }
     let path = req.path.split('?').next().unwrap_or_default();
-    (ctx.pass_on)(Entry {
-        bulk: path.ends_with(".bulk"),
-        user_agent: req.user_agent.map(str::to_string),
-        machine_name: req.machine_name.map(str::to_string),
-        timezone: req.timezone.map(str::to_string),
-        body: body.to_vec(),
-    });
+    if let Some(body) = without_excluded(ctx, &beats, body) {
+        (ctx.pass_on)(Entry {
+            bulk: path.ends_with(".bulk"),
+            user_agent: req.user_agent.map(str::to_string),
+            machine_name: req.machine_name.map(str::to_string),
+            timezone: req.timezone.map(str::to_string),
+            body,
+        });
+    }
     Resp::json(202, &serde_json::json!({ "responses": responses }))
 }
 
@@ -2056,6 +2075,56 @@ mod tests {
         };
         assert!(matches!(e.kind, Kind::Heartbeat { at, .. } if at == 1_700_000_001.0));
         assert!(rx.try_recv().is_err());
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn heartbeats_from_excluded_folders_are_never_queued_to_be_passed_on() {
+        let data = std::env::temp_dir().join(format!("parallax-api-relay-excluded-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let secret = data.join("secret");
+        parallax_core::exclude::add(&data, &secret).unwrap();
+        let (tx, _rx) = mpsc::channel();
+        let queued = Arc::new(Mutex::new(Vec::<Entry>::new()));
+        let log = queued.clone();
+        let waka = waka();
+        waka.sessions.note("hidden", &secret);
+        let ctx = Ctx::with_lookups(
+            PORT,
+            SECRET.to_string(),
+            status::shared(),
+            Arc::new(BrowserState::default()),
+            Arc::new(Excluded::new(data.clone())),
+            tx,
+            Box::new(|_| None),
+            Box::new(|| Some(KEY.to_string())),
+            Box::new(move |entry| log.lock().unwrap().push(entry)),
+            waka,
+        );
+        let basic = format!("Basic {}", BASE64.encode(KEY));
+        let bulk = "/wakatime/v1/users/current/heartbeats.bulk";
+        let single = "/wakatime/v1/users/current/heartbeats";
+        let file = json!({ "entity": secret.join("keys.rs"), "type": "file", "time": 1.0, "project": "hush" });
+        let session = json!({ "entity": "Claude hidden", "type": "app", "ai_session": "hidden", "time": 2.0, "project": "hush" });
+        let open = json!({ "entity": data.join("open").join("a.rs"), "type": "file", "time": 3.0 });
+        let post = |path, body: &Value| {
+            let resp = handle(&ctx, &plugin("POST", path, Some(&basic)), body.to_string().as_bytes());
+            assert_eq!(resp.status, 202);
+            json_of(&resp)["responses"].as_array().unwrap().len()
+        };
+        let passed_on = || std::mem::take(&mut *queued.lock().unwrap());
+
+        for off in [false, true] {
+            status::set(&ctx.status, |s| s.tracking_off = off);
+            assert_eq!(post(bulk, &json!([file.clone(), open.clone(), session.clone()])), 3, "each is answered");
+            let entries = passed_on();
+            assert_eq!(entries.len(), 1);
+            assert_eq!(serde_json::from_slice::<Value>(&entries[0].body).unwrap(), json!([open.clone()]));
+            post(bulk, &json!([file.clone(), session.clone()]));
+            post(single, &file);
+            post(single, &session);
+            assert_eq!(passed_on(), Vec::<Entry>::new(), "nothing is left to pass on");
+        }
         let _ = std::fs::remove_dir_all(&data);
     }
 

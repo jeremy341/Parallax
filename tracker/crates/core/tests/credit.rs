@@ -666,10 +666,39 @@ fn pinned_v9_events() -> Vec<Event> {
 
 #[test]
 fn stored_credit_is_pinned_to_the_revision() {
-    let events = pinned_v9_events();
-    let out = format!("{:?}{:?}", Rule::V9.apply(&events), agent_turns(&events));
-    assert_eq!(blake3::hash(out.as_bytes()).to_hex().to_string(), "07cf41417da66853b139b0cbfd098f7d8307fe141d76ef77314e2774c30eaafa", "{out}");
-    assert_eq!(REVISION, 15);
+    let events = pinned_v11_events();
+    let out = format!("{:?}{:?}", Rule::CURRENT.apply(&events), agent_turns(&events));
+    assert_eq!(blake3::hash(out.as_bytes()).to_hex().to_string(), "b10c6b4204683f6dcf4003abdab1a33848429618ddb9d2bc020dbfcfe9dd7868", "{out}");
+    assert_eq!(REVISION, 16);
+}
+
+// pinned_v9_events plus what only v11 reads: a prompt typed in an agent terminal that shows no project, and a pause that
+// shortens the one before it.
+fn pinned_v11_events() -> Vec<Event> {
+    let mut events = pinned_v9_events();
+    let mut cli = in_the_codex_app(14000.0, App::CodexApp, None, 100);
+    cli[0] = focus(14000.0, Class::AgentTerminal, None);
+    if let Kind::Prompt { via, .. } = &mut cli[11].kind {
+        *via = None;
+    }
+    events.extend(cli);
+    events.extend([ev(16000.0, None, Kind::Pause { until: 20000.0 }), ev(16100.0, None, Kind::Pause { until: 16200.0 }), focus(16000.0, Class::Terminal, Some("x/y"))]);
+    events.extend(presents(16060.0, 16600.0));
+    events.sort_by(|a, b| a.ts.total_cmp(&b.ts));
+    events
+}
+
+#[test]
+fn every_replayable_rule_is_pinned() {
+    let events = pinned_v11_events();
+    let digest = |rule: Rule| blake3::hash(format!("{:?}", rule.apply(&events)).as_bytes()).to_hex()[..16].to_string();
+    let rules = [Rule::V1, Rule::V3, Rule::V4, Rule::V5, Rule::V6, Rule::V7, Rule::V8, Rule::V9, Rule::V10, Rule::V11];
+    // V1 to V10 as they were before V11 was added.
+    let pinned = [
+        "6cbb67fc0e225ea9", "86d7d1a9186e89a0", "5ee9b4db59b69a3f", "bf94a798f655a71b", "e3a9ff3f71af2616",
+        "59a81df43ba1fedf", "43ae921c6f18924f", "cf4fb3473d412eb3", "4e484387105c08e1", "d9377421bf01396f",
+    ];
+    assert_eq!(rules.map(digest), pinned);
 }
 
 fn secs_in(credits: &[Credit], class: CreditClass, lo: f64, hi: f64) -> f64 {
@@ -685,7 +714,7 @@ fn reply_of(ts: f64, session: &str, project: Option<&str>, reply_words: usize) -
 }
 
 #[test]
-fn v10_is_live_and_v9_remains_replayable() {
+fn v11_is_live_and_earlier_rules_remain_replayable() {
     assert_eq!(Rule::parse("v6"), Some(Rule::V6));
     assert_eq!(Rule::parse("credit_v6"), Some(Rule::V6));
     assert_eq!(Rule::V6.name(), "credit_v6");
@@ -697,7 +726,7 @@ fn v10_is_live_and_v9_remains_replayable() {
     assert_eq!(Rule::V9.name(), "credit_v9");
     assert_eq!(Rule::parse("v10"), Some(Rule::V10));
     assert_eq!(Rule::V10.name(), "credit_v10");
-    assert_eq!(Rule::CURRENT, Rule::V10);
+    assert_eq!(Rule::CURRENT, Rule::V11);
     let events = vec![focus(0.0, Class::Editor, Some("o/r")), present(60.0), present(120.0)];
     assert_eq!(Rule::V6.apply(&events), credit_v6(&events));
     assert_eq!(credit_v6_with(&events, &V6Params::default()), credit_v6(&events));

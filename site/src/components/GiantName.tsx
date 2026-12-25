@@ -1,4 +1,5 @@
-import { useId, useRef, type PointerEvent } from "react";
+// Rendered at build time; landing/behaviour.ts draws the trail under the pointer.
+import { useId } from "react";
 import Logo from "./Logo";
 
 const timeline = [
@@ -11,38 +12,6 @@ const timeline = [
 
 export default function GiantName() {
   const id = useId();
-  const points = useRef<DOMPoint[]>([]);
-  const trail = useRef<SVGPolylineElement>(null);
-  const tip = useRef<SVGCircleElement>(null);
-
-  const move = (event: PointerEvent<SVGSVGElement>) => {
-    if (event.pointerType === "touch" || !window.matchMedia("(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)").matches) return;
-
-    const svg = event.currentTarget;
-    const screen = svg.getScreenCTM();
-    if (!screen) return;
-
-    const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(screen.inverse());
-    const previous = points.current.at(-1);
-    if (previous) {
-      const distance = Math.hypot(point.x - previous.x, point.y - previous.y);
-      if (distance < 7) return;
-      if (distance > 65) points.current = [];
-    }
-    points.current.push(point);
-    if (points.current.length > 6) points.current.shift();
-
-    trail.current?.setAttribute("points", points.current.map(({ x, y }) => `${x},${y}`).join(" "));
-    tip.current?.setAttribute("cx", String(point.x));
-    tip.current?.setAttribute("cy", String(point.y));
-    svg.setAttribute("data-revealing", "");
-  };
-
-  const leave = (event: PointerEvent<SVGSVGElement>) => {
-    points.current = [];
-    event.currentTarget.removeAttribute("data-revealing");
-  };
-
   return (
     <div id="closing-wordmark" className="flex items-center gap-[3vw] select-none">
       <Logo className="w-[20%] flex-none" />
@@ -51,9 +20,6 @@ export default function GiantName() {
         viewBox="-10 0 520 112"
         role="img"
         aria-label="Parallax"
-        onPointerMove={move}
-        onPointerLeave={leave}
-        onPointerCancel={leave}
       >
         <defs>
           <clipPath id={`${id}-letters`}>
@@ -64,8 +30,8 @@ export default function GiantName() {
           </filter>
           <mask id={`${id}-trail`} maskUnits="userSpaceOnUse" x="-10" y="0" width="520" height="112">
             <g filter={`url(#${id}-soften)`}>
-              <polyline ref={trail} fill="none" stroke="white" strokeWidth="30" strokeLinecap="round" strokeLinejoin="round" />
-              <circle ref={tip} r="27" fill="white" />
+              <polyline fill="none" stroke="white" strokeWidth="30" strokeLinecap="round" strokeLinejoin="round" />
+              <circle r="27" fill="white" />
             </g>
           </mask>
         </defs>

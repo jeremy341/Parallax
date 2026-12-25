@@ -79,7 +79,7 @@ function ImportRow({ source, range }: { source: TrackerSource; range: DateRange 
               if (file) void read(file);
             }}
           />
-          <Button aria-label={(snapshot ? "Replace " : "Choose ") + label + " export"} onClick={() => input.current?.click()} disabled={reading}>
+          <Button aria-label={(snapshot ? "Replace file" : "Choose file") + ": " + label + " export"} onClick={() => input.current?.click()} disabled={reading}>
             {snapshot ? "Replace file" : "Choose file"}
           </Button>
           {snapshot && (

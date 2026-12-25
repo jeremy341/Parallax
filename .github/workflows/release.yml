@@ -189,20 +189,37 @@ jobs:
           set -eu
           dry_seed=$(printf 'parallax-dry-run-%s-%s' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" | sha256sum | cut -d ' ' -f 1 | xxd -r -p | base64 -w0)
           export PARALLAX_SIGNING_KEY="$dry_seed"
+          # A throwaway installer key too, so a dry run proves the P-256 signature the way install.sh checks it.
+          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$RUNNER_TEMP/p256.pem"
+          PARALLAX_P256_SIGNING_KEY="$(cat "$RUNNER_TEMP/p256.pem")"
+          export PARALLAX_P256_SIGNING_KEY
           test "$(find dist -mindepth 1 -maxdepth 1 -type d | wc -l)" = 5
           chmod +x dist/*/parallax dist/*/parallaxd
           target/release/parallax-release sign --dist dist --version "$VERSION"
-          target/release/parallax-release verify --dist dist --version "$VERSION" --pubkey "$PARALLAX_RELEASE_PUBKEY"
+          p256_pubkey=$(target/release/parallax-release p256-pubkey)
+          target/release/parallax-release verify --dist dist --version "$VERSION" --pubkey "$PARALLAX_RELEASE_PUBKEY" --p256-pubkey "$p256_pubkey"
+          openssl pkey -in "$RUNNER_TEMP/p256.pem" -pubout -out "$RUNNER_TEMP/p256.pub.pem"
+          base64 -d dist/manifest.json.p256.sig > "$RUNNER_TEMP/p256.sig"
+          openssl dgst -sha256 -verify "$RUNNER_TEMP/p256.pub.pem" -signature "$RUNNER_TEMP/p256.sig" dist/manifest.json
       - name: sign and verify with configured release key
         if: needs.version.outputs.dry == 'false'
         env:
           PARALLAX_SIGNING_KEY: ${{ secrets.PARALLAX_SIGNING_KEY }}
+          PARALLAX_P256_SIGNING_KEY: ${{ secrets.PARALLAX_P256_SIGNING_KEY }}
         run: |
           set -eu
           test "$(find dist -mindepth 1 -maxdepth 1 -type d | wc -l)" = 5
           chmod +x dist/*/parallax dist/*/parallaxd
+          # The installers' public key is pinned in the repository (docs/INSTALLER-KEY.md). Until it is there, only the
+          # Ed25519 signature is made.
+          p256_pubkey=$(grep -v '^#' packaging/release-p256.pub | tr -d ' \r\n\t' || true)
+          if [ -n "$p256_pubkey" ]; then
+            [ -n "$PARALLAX_P256_SIGNING_KEY" ] || { echo "packaging/release-p256.pub is filled in, so the secret PARALLAX_P256_SIGNING_KEY is required"; exit 1; }
+          else
+            unset PARALLAX_P256_SIGNING_KEY
+          fi
           target/release/parallax-release sign --dist dist --version "$VERSION"
-          target/release/parallax-release verify --dist dist --version "$VERSION" --pubkey "$PARALLAX_RELEASE_PUBKEY"
+          target/release/parallax-release verify --dist dist --version "$VERSION" --pubkey "$PARALLAX_RELEASE_PUBKEY" ${p256_pubkey:+--p256-pubkey "$p256_pubkey"}
       - name: archive release
         run: tar -czf "parallax-dist-$VERSION.tar.gz" -C dist .
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -276,7 +293,8 @@ jobs:
           rm -rf dist-verify
           mkdir -p dist-verify
           tar -xzf "release-artifact/parallax-dist-$VERSION.tar.gz" -C dist-verify
-          target/release/parallax-release verify --dist dist-verify --version "$VERSION" --pubkey "$PARALLAX_RELEASE_PUBKEY"
+          p256_pubkey=$(grep -v '^#' packaging/release-p256.pub | tr -d ' \r\n\t' || true)
+          target/release/parallax-release verify --dist dist-verify --version "$VERSION" --pubkey "$PARALLAX_RELEASE_PUBKEY" ${p256_pubkey:+--p256-pubkey "$p256_pubkey"}
       - name: download optional browser extension packages
         if: needs.extensions.outputs.has_zips == 'true'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4

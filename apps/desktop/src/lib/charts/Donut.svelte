@@ -1,131 +1,109 @@
 <script lang="ts">
-	import ChartFrame from './ChartFrame.svelte';
-	import { duration, exactDuration, percentText } from '$lib/data/format';
-	import type { Slice } from '$lib/data/analytics';
+	// A ring of parts with room for a figure in the middle. It is a picture only: whoever uses it prints the numbers.
+	import type { Snippet } from 'svelte';
+	import { intro } from './motion';
+	import './charts.css';
 
 	interface Props {
-		title: string;
-		slices: Slice[];
-		/** Counted time of all the slices. Shares are of this, never of counted plus agent time. */
-		total: number;
-		rangeLabel: string;
+		parts: { id: string; value: number; colour: string }[];
+		/** The part being pointed at; the others step back. */
+		active?: string | null;
 		size?: number;
+		thickness?: number;
+		children?: Snippet;
 	}
-	let { title, slices, total, rangeLabel, size = 176 }: Props = $props();
+	let { parts, active = $bindable(null), size = 200, thickness = 12, children }: Props = $props();
+	const uid = $props.id();
 
-	const R = $derived(size / 2);
-	const INNER = $derived(R * 0.64);
-	let hover = $state<string | null>(null);
-	let focus = $state<string | null>(null);
-	const current = $derived(slices.find((s) => s.id === (hover ?? focus)));
-
-	/** Arc paths, with a small gap between slices. A single slice is a full ring. */
+	const total = $derived(parts.reduce((n, p) => n + Math.max(0, p.value), 0));
+	/** Each part as a stretch of a circle 100 long, a small gap left between neighbours. */
 	const arcs = $derived.by(() => {
-		let start = -Math.PI / 2;
-		const pad = slices.length > 1 ? 0.02 : 0;
-		return slices.map((s) => {
-			const sweep = Math.min((s.seconds / total) * Math.PI * 2, Math.PI * 2 - 0.0001);
-			const a0 = start + pad / 2;
-			const a1 = start + sweep - pad / 2;
-			start += sweep;
-			const large = a1 - a0 > Math.PI ? 1 : 0;
-			const p = (a: number, r: number) => `${R + r * Math.cos(a)} ${R + r * Math.sin(a)}`;
-			return {
-				id: s.id,
-				d: `M${p(a0, R - 1)}A${R - 1} ${R - 1} 0 ${large} 1 ${p(a1, R - 1)}L${p(a1, INNER)}A${INNER} ${INNER} 0 ${large} 0 ${p(a0, INNER)}Z`
-			};
+		let at = 0;
+		const shown = parts.filter((p) => p.value > 0);
+		return shown.map((p) => {
+			const length = (p.value / total) * 100;
+			const gap = shown.length > 1 ? Math.min(0.8, length / 3) : 0;
+			const arc = { ...p, start: at, length: length - gap };
+			at += length;
+			return arc;
 		});
-	});
-
-	const table = $derived({
-		caption: `${title}, ${rangeLabel}`,
-		columns: ['Name', 'Counted time', 'Share'],
-		rows: slices.map((s) => [s.label, exactDuration(s.seconds), percentText(s.percent)])
 	});
 </script>
 
-<ChartFrame {title} meta={[`${rangeLabel}`, 'Shares of counted time only. Agent runtime is not a slice.']} {table}>
-	<div class="layout">
-		<svg class="donut" viewBox="0 0 {size} {size}" width={size} height={size} role="img" aria-label="{title}: {slices.map((s) => `${s.label} ${duration(s.seconds)}, ${percentText(s.percent)}`).join('; ')}." onpointerleave={() => (hover = null)}>
+<div class="donut" style:width="{size}px" style:--t="{thickness}">
+	<svg viewBox="0 0 {size} {size}" aria-hidden="true" {@attach intro}>
+		<circle class="track" cx={size / 2} cy={size / 2} r={(size - thickness) / 2} />
+		<!-- The entrance: a ring-shaped window over the parts, opened clockwise from the top. -->
+		<mask id="{uid}-sweep" maskUnits="userSpaceOnUse" x="0" y="0" width={size} height={size}>
+			<circle
+				class="sweep"
+				data-grow="sweep"
+				cx={size / 2}
+				cy={size / 2}
+				r={(size - thickness) / 2}
+				pathLength="100"
+				style:stroke-width={thickness + 4}
+				transform="rotate(-90 {size / 2} {size / 2})"
+			/>
+		</mask>
+		<g mask="url(#{uid}-sweep)">
 			{#each arcs as a (a.id)}
-				<path
-					d={a.d}
-					fill={slices.find((s) => s.id === a.id)!.colour}
-					data-anim
-					style:opacity={current && current.id !== a.id ? 0.35 : 1}
-					onpointerenter={() => (hover = a.id)}
+				<circle
+					data-mark
+					data-dim={active !== null && active !== a.id ? '' : undefined}
+					cx={size / 2}
+					cy={size / 2}
+					r={(size - thickness) / 2}
+					stroke={a.colour}
+					pathLength="100"
+					stroke-dasharray="{a.length} {100 - a.length}"
+					stroke-dashoffset={-a.start}
+					transform="rotate(-90 {size / 2} {size / 2})"
 					role="presentation"
+					onpointerenter={() => (active = a.id)}
+					onpointerleave={() => (active = null)}
 				/>
 			{/each}
-			<g text-anchor="middle" pointer-events="none">
-				{#if current}
-					<text x={R} y={R - 12} style="fill: var(--pxc-dim); font-size: 12px">{current.label.length > 16 ? current.label.slice(0, 15) + '…' : current.label}</text>
-					<text x={R} y={R + 10} style="fill: var(--pxc-ink); font-size: 20px; font-weight: 600">{duration(current.seconds)}</text>
-					<text x={R} y={R + 28} style="fill: var(--pxc-dim); font-size: 12px">{percentText(current.percent)}</text>
-				{:else}
-					<text x={R} y={R - 4} style="fill: var(--pxc-dim); font-size: 12px">Counted</text>
-					<text x={R} y={R + 20} style="fill: var(--pxc-ink); font-size: 20px; font-weight: 600">{duration(total)}</text>
-				{/if}
-			</g>
-		</svg>
-		<ul class="pxc-legend list" aria-label="{title}, counted time and share">
-			{#each slices as s (s.id)}
-				<li>
-					<button
-						type="button"
-						data-on={current?.id === s.id}
-						aria-label="{s.label}: {exactDuration(s.seconds)}, {percentText(s.percent)} of counted time"
-						onfocus={() => (focus = s.id)}
-						onblur={() => (focus = null)}
-						onpointerenter={() => (hover = s.id)}
-						onpointerleave={() => (hover = null)}
-					>
-						<i class="pxc-sw" style:background={s.colour} aria-hidden="true"></i>
-						<span class="name">{s.label}</span>
-						<span class="t">{duration(s.seconds)}</span>
-						<span class="t pct">{percentText(s.percent)}</span>
-					</button>
-				</li>
-			{/each}
-		</ul>
-	</div>
-</ChartFrame>
+		</g>
+	</svg>
+	{#if children}<div class="centre">{@render children()}</div>{/if}
+</div>
 
 <style>
-	.layout {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 1rem 1.75rem;
-	}
 	.donut {
+		position: relative;
+		max-width: 100%;
+		aspect-ratio: 1;
 		flex: none;
-		width: auto;
 	}
-	.list {
-		flex: 1 1 15rem;
-		flex-direction: column;
-		gap: 0.1rem;
-		margin: 0;
-		min-width: 0;
-	}
-	.list li {
+	svg {
 		display: block;
-	}
-	.list button {
 		width: 100%;
-		cursor: default;
+		height: 100%;
 	}
-	.name {
-		flex: 1;
-		min-width: 0;
-		overflow: hidden;
-		font-weight: 500;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+	circle {
+		fill: none;
+		stroke-width: var(--t);
 	}
-	.pct {
-		width: 2.6rem;
-		text-align: right;
+	.track {
+		stroke: var(--well);
+	}
+	.sweep {
+		stroke: #fff;
+	}
+	.centre {
+		position: absolute;
+		inset: calc(var(--t) * 1px + 4px);
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		text-align: center;
+		pointer-events: none;
+	}
+	@media (forced-colors: active) {
+		circle:not(.track):not(.sweep) {
+			stroke: CanvasText;
+		}
 	}
 </style>

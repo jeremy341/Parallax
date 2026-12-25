@@ -1,7 +1,7 @@
 mod common;
 
 use axum::http::{header, StatusCode};
-use chrono::{DateTime, Days, Offset, Utc};
+use chrono::{DateTime, Days, Offset, Timelike, Utc};
 use common::{upload, user_id, Browser, Chain, Resp, TestApp};
 use parallax_core::event::Kind;
 use parallax_server::{credit, util::now};
@@ -276,6 +276,51 @@ async fn history_splits_repeated_and_skipped_dst_hours_by_local_wall_hour() {
         "the skipped local hour has no entry");
     assert_eq!(d["all_time_counted_s"], 7_200.0);
     assert_eq!(d["history"].as_array().unwrap().iter().map(|entry| entry["counted_s"].as_f64().unwrap()).sum::<f64>(), 7_200.0);
+    app.finish().await;
+}
+
+/// Settings takes every name chrono-tz knows. Postgres may reject some (`Asia/Calcutta` on the Debian
+/// image) or read one as a fixed abbreviation (`CET`), so history must not depend on its time zones.
+#[tokio::test]
+async fn history_works_in_time_zones_postgres_does_not_know_or_reads_differently() {
+    let app = TestApp::new().await;
+    let mut ada = app.browser();
+    ada.sign_in("Ada Lovelace", "ada@example.com").await;
+    ada.pair("zones").await;
+    let user = user_id(&app, "ada").await;
+    let today = credit::local_day(chrono_tz::UTC, now());
+    // A summer day, when `CET` is two hours ahead and its abbreviation says one.
+    let summer = (3..360)
+        .filter_map(|back| today.checked_sub_days(Days::new(back)))
+        .find(|&d| offset_at(chrono_tz::CET, credit::day_start(chrono_tz::UTC, d) as i64 + 43_200) == 7_200)
+        .unwrap();
+    // 90 minutes from 10:00 UTC cross a local hour boundary at both whole and half-hour offsets.
+    let at = credit::day_start(chrono_tz::UTC, summer) + 10.0 * 3600.0;
+    insert_span(&app, user, "zones", at, at + 5_400.0, "ada/site", "editing").await;
+
+    for name in ["Asia/Calcutta", "US/Pacific", "Europe/Kiev", "CET"] {
+        let csrf = ada.csrf().await;
+        let saved = ada.post("/settings/profile", &[("csrf", &csrf), ("username", "ada"), ("timezone", name)]).await;
+        assert_eq!(saved.status, StatusCode::SEE_OTHER, "{name}: {}", saved.body);
+        let r = ada.get("/api/app/dashboard").await;
+        assert_eq!(r.status, StatusCode::OK, "{name}: {}", r.body);
+        let d = r.json();
+        let zone: chrono_tz::Tz = name.parse().unwrap();
+        let mut expected = std::collections::BTreeMap::new();
+        for minute in 0..90 {
+            let local = DateTime::from_timestamp(at as i64 + minute * 60, 0).unwrap().with_timezone(&zone);
+            *expected.entry((local.date_naive().to_string(), u64::from(local.hour()))).or_insert(0.0) += 60.0;
+        }
+        let got: std::collections::BTreeMap<_, _> = d["history"].as_array().unwrap().iter()
+            .map(|e| ((e["date"].as_str().unwrap().to_string(), e["hour"].as_u64().unwrap()), e["counted_s"].as_f64().unwrap()))
+            .collect();
+        assert_eq!(got, expected, "{name}");
+    }
+
+    // A value stored before today is read the same way, with no save in between.
+    app.exec("UPDATE users SET timezone = 'US/Eastern' WHERE username = 'ada'").await;
+    let r = ada.get("/api/app/dashboard").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     app.finish().await;
 }
 

@@ -1,17 +1,19 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { domId, type SectionId } from './sections';
+  import { InfoButton } from '$lib/ui';
+  import { domId } from './sections';
 
   type Props = {
-    id: SectionId;
+    id: string;
     title: string;
-    description?: string;
+    /** Explanations, behind the info button. */
+    about?: string[];
     /** Right side of the heading, e.g. a status Pill. */
     actions?: Snippet;
     children: Snippet;
   };
 
-  let { id, title, description, actions, children }: Props = $props();
+  let { id, title, about, actions, children }: Props = $props();
 
   // A named region per section, so screen readers list the sections as landmarks by name.
   const titleId = $derived(`${domId(id)}-title`);
@@ -19,11 +21,13 @@
 
 <section id={domId(id)} class="set-section" aria-labelledby={titleId}>
   <header class="set-head">
-    <div class="set-titles">
-      <h2 id={titleId} class="set-title" tabindex="-1">{title}</h2>
-      {#if description}<p class="set-desc">{description}</p>{/if}
-    </div>
-    {#if actions}<div class="set-head-actions">{@render actions()}</div>{/if}
+    <h2 id={titleId} class="set-title">{title}</h2>
+    {#if actions || about}
+      <div class="set-head-actions">
+        {@render actions?.()}
+        {#if about}<InfoButton label="About {title}" text={about} />{/if}
+      </div>
+    {/if}
   </header>
   <div class="set-body">{@render children()}</div>
 </section>

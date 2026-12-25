@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { duration, projectName } from '$lib/data/format';
+	import { duration, percentText, projectName } from '$lib/data/format';
 	import { viewQuery } from '$lib/data/view.svelte';
 	import type { ProjectRow } from './rows';
 
@@ -7,8 +7,10 @@
 		rows: ProjectRow[];
 		caption: string;
 		empty: string;
+		/** Counted seconds of every project listed for this range: what a row's share is a share of. */
+		total: number;
 	}
-	let { rows, caption, empty }: Props = $props();
+	let { rows, caption, empty, total }: Props = $props();
 </script>
 
 <div class="scroll">
@@ -18,6 +20,7 @@
 			<tr>
 				<th scope="col">Project</th>
 				<th scope="col" class="n">Counted</th>
+				<th scope="col" class="share">Share</th>
 				<th scope="col" class="n">Agent ran</th>
 				<th scope="col" class="lang">Main language</th>
 			</tr>
@@ -29,11 +32,19 @@
 						{#if r.name}<a href="/projects/{encodeURIComponent(r.name)}{viewQuery()}">{r.name}</a>{:else}{projectName(r.name)}{/if}
 					</th>
 					<td class="n counted">{duration(r.counted_s)}</td>
+					<td class="share">
+						{#if total > 0}
+							<span class="meter">
+								<span class="track" aria-hidden="true"><i style:width="{(r.counted_s / total) * 100}%"></i></span>
+								<span class="pct">{percentText((r.counted_s / total) * 100)}</span>
+							</span>
+						{:else}–{/if}
+					</td>
 					<td class="n agent">{r.agent_s === undefined ? 'Not reported' : duration(r.agent_s)}</td>
 					<td class="lang">{r.language || 'Not reported'}</td>
 				</tr>
 			{:else}
-				<tr class="blank"><td colspan="4">{empty}</td></tr>
+				<tr class="blank"><td colspan="5">{empty}</td></tr>
 			{/each}
 		</tbody>
 	</table>
@@ -41,6 +52,7 @@
 
 <style>
 	.scroll {
+		container-type: inline-size;
 		overflow-x: auto;
 	}
 	table {
@@ -67,11 +79,15 @@
 		transition: background var(--m-in) var(--ease);
 	}
 	tbody tr:hover:not(.blank) {
-		background: var(--surface);
+		background: var(--hover);
 	}
 	tbody th {
 		font-weight: 600;
 		color: var(--ink);
+		/* A long project name wraps, so the time columns stay in view in a narrow window. */
+		white-space: normal;
+		overflow-wrap: anywhere;
+		min-width: 9rem;
 	}
 	tbody th a {
 		color: inherit;
@@ -87,7 +103,58 @@
 		border-radius: 6px;
 	}
 	.n {
+		width: 7rem;
 		text-align: right;
+	}
+	.share {
+		width: 11rem;
+	}
+	.lang {
+		width: 9rem;
+	}
+	.meter {
+		display: flex;
+		align-items: center;
+		gap: var(--s-3);
+	}
+	.track {
+		flex: 1;
+		height: 6px;
+		overflow: hidden;
+		border-radius: var(--r-bar);
+		background: var(--well);
+	}
+	.track i {
+		display: block;
+		height: 100%;
+		border-radius: var(--r-bar);
+		background: var(--accent);
+	}
+	.pct {
+		width: 4ch;
+		margin-left: auto;
+		text-align: right;
+		color: var(--muted);
+	}
+	/* A narrow card keeps the percentage and drops the bar. */
+	@container (max-width: 40rem) {
+		.track {
+			display: none;
+		}
+		.n,
+		.share,
+		.lang {
+			width: auto;
+		}
+		th,
+		td {
+			padding-inline: var(--s-2);
+		}
+	}
+	@media (forced-colors: active) {
+		.track i {
+			background: CanvasText;
+		}
 	}
 	.counted {
 		color: var(--ink);

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::{work, words, Found, Source, Tail};
+use crate::stat;
 use crate::event::Kind;
 use crate::parse::timestamp;
 use crate::{prompt_shape, prompt_stats};
@@ -316,7 +317,7 @@ impl Source for CopilotCli {
                 feed(s, &e, &mut out);
             }
         });
-        self.sessions.retain(|p, _| p.exists());
+        self.sessions.retain(|p, _| self.tail.lists(p) || stat::exists(p));
         out.sort_by(|a, b| a.ts.total_cmp(&b.ts));
         out
     }

@@ -7,6 +7,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use deadpool_postgres::GenericClient;
+use parallax_core::credit::{PAUSE_MAX_SECS, TRACKING_OFF_UNTIL};
 use parallax_core::event::{verify_chain, MAX_CHANGES, MAX_PATH_LEN};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -69,7 +70,9 @@ fn client_fields_error(v: &Value, ts: f64, limit: f64) -> Option<&'static str> {
         }
         "pause" => {
             let until = v.get("until").and_then(Value::as_f64).filter(|t| t.is_finite());
-            until.filter(|t| *t > ts && *t <= ts + parallax_core::credit::PAUSE_MAX_SECS).is_none().then_some("bad_pause_until")
+            // Tracking off is written as a pause with no deadline. A refused batch would stop the device from syncing for good.
+            let fits = |t: &f64| *t > ts && (*t <= ts + PAUSE_MAX_SECS || *t == TRACKING_OFF_UNTIL);
+            until.filter(fits).is_none().then_some("bad_pause_until")
         }
         "answered" => {
             let asked = v.get("asked").and_then(Value::as_f64).filter(|t| t.is_finite());

@@ -8,8 +8,10 @@ runtime, and Geist. It follows the system's light or dark setting. There is no t
 ## Stack
 
 - **React with Tailwind CSS** for every section (`src/components/*.tsx`). Shared class strings are in `ui.tsx`.
-- **Astro** builds the landing page and docs to static HTML. Landing components ship JavaScript only where they have a
-  `client:` directive: the nav, hero mark, interactive timeline, footer wordmark and views chart.
+- **Astro** builds the landing page and docs to static HTML. The landing page sends no React: its components are
+  rendered at build time, and the nav, hero mark, interactive timeline, footer wordmark and views chart are moved by
+  the plain scripts in `src/components/landing/`. Keep it that way; add no `client:` directive to it.
+- **Do not import from `@astrojs/starlight/components` outside `/docs/`.** It brings the docs stylesheet with it.
 - **Tokens** are in `src/styles/tokens.css`, shared by every page. `src/styles/app.css` exposes them as utilities such
   as `bg-card` and `text-dim`.
 - **Charts use Bklit UI** (React and d3, source copied into `src/components/charts/` through the `@bklit` registry).

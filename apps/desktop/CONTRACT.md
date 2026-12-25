@@ -6,10 +6,13 @@ The seams between the Rust side (`src-tauri/`) and the frontend (`src/`). Looks 
 
 - The app is a shell around the existing daemon. It does not change the counting rules, the daemon, the server or the database.
 - Stack: Tauri 2 + SvelteKit (Svelte 5 runes, `adapter-static`, SPA mode, Vite, TypeScript strict).
-- No AI models or inference. Counted time and agent time are never added. Recording is planned, not built: no capture code.
+- No AI models or inference. Counted time and agent time are never added.
 - Every state that can fail (daemon missing, not signed in, token rejected, server unreachable, update required, tracking
   error) has a visible, worded state. No numbers that are not real outside clearly labelled sample data.
-- Navigation, in order: Today, Projects, Trends, Languages & Tools, Habits, Prompts, Computers, Settings, Recording (TBA).
+- The screen recorder is a replay buffer. It is off until the user picks a screen or window and presses Start. What it
+  captures stays on this computer, never changes counted time, and it works on Windows only. See
+  [Screen recorder](#screen-recorder).
+- Navigation, in order: Today, Projects, Trends, Languages & Tools, Habits, Prompts, Computers, Settings, Recording.
 
 Dev: `npm run dev` (Vite on fixed port 1420) or `npm run tauri dev`. Build: `npm run build`, output in `build/`.
 
@@ -17,11 +20,20 @@ Dev: `npm run dev` (Vite on fixed port 1420) or `npm run tauri dev`. Build: `npm
 
 | label | url | purpose | size |
 |---|---|---|---|
-| `tray` | `/tray` | small status window next to the tray icon, no decorations, always on top, hidden on blur | 360×460, fixed |
-| `main` | `/` | full window, created on demand (`create: false`), custom titlebar (no OS decorations), centered | 1280×820, min 760×520 |
+| `tray` | `/tray` | small status window next to the tray icon, created at its first click (`create: false`), no decorations, always on top, hidden on blur | 360×460, fixed |
+| `main` | `/` | full window, created on demand (`create: false`), custom titlebar (no OS decorations), centered | 1280×820, min 760×480, kept inside the screen |
+| `indicator` | `/indicator` | says that the replay buffer is on, with Pause and Off, and answers a save made with the shortcut. Always on top, on every virtual desktop, takes no focus, left out of captures (`contentProtected`), created when capture is turned on | 380×56, fixed |
 
 - Closing `main` (X) **hides to tray**; the app keeps running; the daemon keeps running on its own regardless.
-- Tray icon click: toggle `tray` window. Tray menu: Open Parallax, Pause (30 min / 1 h / until tomorrow), Resume, Quit.
+- A hidden or minimized `main` or `tray` has its webview hidden too, so its page stops drawing and its timers slow down.
+  One that stayed hidden (not merely minimized) for 5 minutes is closed, and built again when asked for. `main` comes
+  back on the same address, at the same place and size; what only the page held (scroll position, open dialogs, unsent
+  form input) starts over. With no webview left, the WebView2 processes end; the tray icon, the tracker poller and the
+  recorder carry on. See `src-tauri/src/webviews.rs`.
+- Tray icon click: toggle `tray` window. Tray menu: a status line, Open Parallax, Pause tracking (30 min / 1 h / until
+  tomorrow), Resume tracking, Turn tracking off / on, a recording line with Save the last minutes, Pause, Resume and
+  Turn recording off, Quit. Capture cannot be turned on from the tray. The icon has a red dot while capture is on, an
+  amber one while paused or after it ended by itself. A tracker command that fails opens the tray window with the reason.
 - Single instance. A second launch focuses `main`.
 - Titlebar is drawn by the frontend (`data-tauri-drag-region`); backend grants the window permissions and exposes
   `window_minimize`, `window_toggle_maximize`, `window_close_to_tray` commands.
@@ -43,6 +55,7 @@ type DaemonStatus = {
   paused_until: number | null;   // unix seconds
   tracking_off: boolean;
   tracking_error: boolean;
+  save_error: string | null;     // why the daemon cannot write its log, while it cannot
   username: string | null;
   server: string | null;
   last_upload: number | null;    // unix seconds
@@ -53,6 +66,7 @@ type DaemonStatus = {
   update_min_version: string | null;
   update_latest_version: string | null;
   signin: unknown;               // pass through the daemon's `signin` value untouched
+  problem?: string | null;       // the tracker answered in a way the app cannot read; not the same as not running
 };
 type AppInfo = { app_version: string; os: 'windows'|'macos'|'linux'; arch: string; autostart: boolean; install_dir: string | null };
 
@@ -60,7 +74,8 @@ daemon_status(): DaemonStatus                       // never rejects when the da
 daemon_pause(duration: 'half_hour'|'hour'|'tomorrow'): DaemonStatus
 daemon_resume(): DaemonStatus
 daemon_set_tracking(on: boolean): DaemonStatus
-daemon_start(): DaemonStatus                  // start parallaxd detached from the app (it must outlive the app); returns fresh status
+daemon_start(): DaemonStatus                  // start through the installed service (systemd, launchd), otherwise detached
+                                              // from the app; rejects if the tracker does not answer in time
 app_info(): AppInfo
 set_autostart(on: boolean): AppInfo
 open_main_window(page?: string): void               // show/create `main`, emit `app://navigate` with the page
@@ -69,15 +84,42 @@ open_external(url: string): void                    // https only, allow-list in
 window_minimize(): void
 window_toggle_maximize(): void
 window_close_to_tray(): void
-quit_app(): void                                    // quits the app, NOT the daemon
+take_action_error(): { title, message } | null      // tray only: the failure that happened before the page listened
+quit_app(): void                                    // quits the app, NOT the daemon; ends capture and deletes the buffer
+
+// Screen recorder. The types are in src/lib/recording/types.ts.
+recording_status(): RecordingStatus
+recording_sources(): RecordingSource[]              // screens and windows to pick from; rejects outside Windows
+recording_start(source: string): RecordingStatus    // the only way capture is turned on
+recording_pause(): RecordingStatus
+recording_resume(): RecordingStatus
+recording_stop(): RecordingStatus                   // takes one last picture unless paused, then turns capture off; the
+                                                    // buffer can be saved until it is too old
+recording_dismiss(): RecordingStatus                // the user has read why capture ended by itself
+recording_save(): RecordingStatus                   // the last `save_min` minutes; rejects when there is nothing to save
+recording_hold(on: boolean): RecordingStatus        // keeps everything from now on, or stops doing that
+recording_discard(): RecordingStatus                // deletes what is in the buffer and not kept
+recording_set_settings(settings: RecorderSettings): RecordingStatus
+recording_list(): Recording[]                       // what is kept; read again when `kept_rev` changes
+recording_open(id: string): Playback                // frames and what is covered, read from the log
+recording_frame(id: string, n: number): ArrayBuffer // one JPEG, decrypted in memory
+recording_set_forever(id: string, on: boolean): RecordingStatus
+recording_delete(id: string): RecordingStatus       // with its footage, except what something else kept shares
+recording_edits(id: string): Edited                 // cuts and covered areas, and what a reviewer would get
+recording_edit(id: string, change: Change): Edited  // cut, uncut, cover or uncover
+recording_erase_cut(id: string): Edited             // deletes the cut pictures for good, wherever they are kept
+recording_review_frame(id: string, atMs: number): ArrayBuffer // one JPEG as a reviewer would get it; rejects for anything cut
 ```
 
 Events (backend → frontend, `listen()` from `@tauri-apps/api/event`):
 
 - `daemon://status` payload `DaemonStatus`. The backend polls every 2 s while a window is visible and every 15 s while
-  hidden. Consecutive failures back off up to 60 s. Visible polling emits every result; hidden polling emits only when
+  none is, also with every window closed. Consecutive failures back off up to 60 s. Visible polling emits every result; hidden polling emits only when
   status changes. Commands that change state emit a status after succeeding.
 - `app://navigate` payload `{ page: string }` (e.g. `"settings"`).
+- `app://action-error` payload `{ title: string, message: string }`: a tray menu command failed. If the tray window did
+  not exist yet, its page fetches the same value with `take_action_error` once it listens.
+- `recording://status` payload `RecordingStatus`, after every picture and every change. `rev` grows; drop a lower one.
 
 Daemon bridge rules: the daemon's local API is loopback, authenticated by the `X-Parallax-Secret` header whose value is the
 content of `local-api.secret` in the daemon's data dir. The API port and data directory are defined in
@@ -87,6 +129,135 @@ Sign-in: the frontend reads the daemon's `signin` value and displays an idle, wa
 app currently has no command or URL from the daemon to start sign-in. The welcome page's "Connect in browser" and
 "Pair a device" buttons are disabled; the Settings link routes to the app's local `/welcome?reauth=1` page and does not
 start authentication. Do **not** imply that `open_external` can begin sign-in or invent a daemon endpoint.
+
+## Screen recorder
+
+Rust: `src-tauri/src/recorder/`. `replay.rs` has the rules of the buffer, `kept.rs` what stays, `footage.rs` the files and
+what they cover, `writer.rs` the one thread that writes and deletes them, `edit*.rs` cuts and covered areas, `old.rs` recordings from before the buffer, `seal.rs` the encryption,
+`identity.rs` the names for where footage is from, `signals.rs` the tracker's log, `private.rs` what is never captured,
+`settings.rs` the choices, `windows.rs` the pictures, and `mod.rs` the commands and threads. Everything but the last two
+runs in tests with a made-up clock.
+
+Capture:
+
+- One picture every 10 s of the picked screen or window, as JPEG, longest side at most 1920 px. The frame rate is one
+  setting, `FRAME_INTERVAL_MS` in `footage.rs`; it does not compile faster than one picture a second, the most the
+  capture plan allows for. The pages read it from `interval_ms`. For 10 s after capture
+  is turned on, after a resume and when a session begins it is one every 2 s, so a few seconds of work show up. There is
+  also one at once when the user saves, turns capture off or stops keeping everything, and when something else is on the
+  screen: another window came to the front, a captured window came back, the computer was unlocked. That is looked for
+  once a second. Such a picture is put off until 2 s after the last one, never left out. It is a timelapse, not video. No sound, no camera, no network, no video encoder. The mouse pointer is not drawn.
+- The indicator has loaded and is on the screen before the first picture is taken; if it cannot be shown, nothing is
+  captured. Pause takes effect at once: a picture that was being taken at that moment is thrown away. Turning off first
+  waits up to 2.5 s for its last picture. While paused there is none, so pausing first ends capture without one.
+- A screen is known by its device, not its number. A picture is dropped when screens are rearranged while it is taken.
+  A window is drawn by itself: other windows on top of it are not in the picture, and it is captured while covered.
+- A window that refuses capture is not captured when picked itself. In a capture of a whole screen it is black or
+  missing. That is not a gap, but the picture says so (`withheld`).
+- Never captured: the apps in `exclude_apps` (at first password managers and the password prompt of Windows) and browser
+  windows whose title says that they are private. A screen is not captured at all while one of them has a window on it that
+  is not minimized, also behind others, because what shines through cannot be told. It is looked for before the picture,
+  0.3 s later when closing windows have faded out, and once more after it. The gap is called `private`; the app's name is
+  shown while it lasts and not written down. A window without a program that Windows can name counts as excluded. An
+  excluded window cannot be picked. A changed list applies at once, also to a picture being taken.
+- Limits of that, which the page states: Edge names its private windows and Firefox is said to, but **Chrome and Brave do
+  not**, neither in the title nor in any other property of the window (tried in December 2026), so they have to be excluded
+  as a whole. A website is not an app. Notifications, the taskbar and window previews belong to Windows. A window that
+  opens and closes again within the milliseconds of a picture is missed.
+- Windows has no permission for this kind of capture that a user could take away. What comes closest is handled as a gap:
+  a locked or disconnected session, a security prompt, a window that refuses capture, a screen that is gone.
+- While the computer is locked or asleep there is nothing to capture. It goes on afterwards, however long that took; the
+  first recorder paused after ten minutes without a picture, which would have ended project sessions. Closing the captured window
+  ends capture. After a start of the app, capture is always off.
+- macOS and Linux: `supported` is false and the page says so.
+
+The buffer:
+
+- Footage is written in segments of a minute: a log and its pictures. A segment that ended longer ago than the buffer is
+  long (5, 15 or 30 min, default 15) is deleted, whether capture is on, paused or off. So the buffer never holds more
+  than its length and one segment, and turning capture off leaves the rest savable until it is too old.
+- Saving while capture is off gives what is still in the buffer, and says that capture was off when there is nothing. The
+  shortcut does nothing then, because it is not registered.
+- Saving first takes a picture of that moment, then keeps the segments of the last minutes. Whole segments are kept, so a
+  clip can begin up to a minute earlier than asked. Nothing from before capture was turned on is in it.
+- The shortcut (default `Ctrl+Alt+F10`) is registered only while capture is on. If another program has it, the page says so.
+
+What stays (`recordings/kept/<id>.json` names the segments; no footage is copied):
+
+- Clips and "keep everything from now on" stay until the user deletes them.
+- Sessions: with `keep_sessions` on, every event of project work in the tracker's local log (`events-*.jsonl`, read
+  only) keeps the footage from 10 min before it to 10 min after it, the same reach the counting rule has around an
+  event. Signs that follow each other extend one session, so its start stays however long it gets. Events while the
+  tracker says nobody is there do not count. Sessions are deleted 7 days after they end, unless the user keeps them.
+  On the last day the page and, while capture is off, the tray menu say so (`expiring`). There is no notification.
+  Without the tracker no session is recognized, and the page says so.
+
+What is known about every picture, for checking a claim against it later:
+
+- In its log entry: `t`, milliseconds since the run began on the running clock of the computer, sleep included; `n`; size;
+  bytes of the sealed file; and `shot`: `wall_ms` (what the clock of the computer said), `took_ms` (the pixels were read
+  between `t` and that long after it), `why` (`interval`, `start`, `resume`, `session`, `context`, `save`, `end`), `digest`
+  (`sha256:` of the JPEG before it was sealed), `visible` (percent of a captured window that other windows left visible)
+  and `withheld`. Opening a picture checks the digest.
+- In the first entry of every segment: when the run began, the surface, `origin` (device, boot and surface id, the running
+  clock at the beginning, the interval that was asked for) and `clock` (revision and time of day). When the clock of the
+  computer is set by a second or more, a new segment with the next revision begins.
+- The ids are random or salted hashes. The salt is sealed in `recordings\identity`. Windows has no documented boot id, so
+  `boot_id` is new at every start of the app. A window has another `surface_id` after that, a screen keeps its own.
+- `recording_open` adds these to `frames`, and `source` (ids and clock mappings) and `health` (paused, missing and edge
+  time, longest gap, slowest picture, covered and withheld pictures). All of it is missing for footage from before.
+- **None of it proves anything to somebody else.** A program that runs as the user can write a log with matching digests.
+
+Cuts and covered areas (`recordings/edits/<run>.bin`, encrypted like the logs):
+
+- They belong to the footage, not to one kept recording. A clip and a session that share a minute share its cuts too.
+- Times are Unix ms of the moment on the screen, half-open. The names follow `tracker/docs/submission-contract-v2.md`.
+- Covered time lies between two pictures that follow each other. A cut therefore reaches from the last picture that stays
+  before it to the first one after it, and overlapping cuts count once. A picture never stands in for a removed one.
+- An area is painted over in the pixels, grown to whole blocks of 16, and the JPEG is made anew. It takes no time away. A
+  picture of another size than the one it was drawn on, or with nothing left to see, is left out like a cut one.
+- The preview is made from `Edited.review` and `recording_review_frame` alone: pictures by time, covered time, cuts, areas
+  and gaps. It has no window title, app, project, file name or picture number, and no reason for a gap inside a cut.
+- A cut can be undone until its pictures are deleted for good. The user's own pictures are never painted over, so what is
+  under an area stays on this computer until that time is cut and deleted, or the recording is.
+- When the edits cannot be read there is no preview at all.
+- Covered time is not counted time, and nothing here is sent anywhere. Digests, packets and submitting are not built.
+
+Files, in `%LOCALAPPDATA%\app.parallax.desktop\recordings\`:
+
+- The buffer and what is kept may use 4 GB together. When that is full the oldest of the buffer goes first, then capture
+  ends and says why. Nothing kept is deleted to make room.
+- Pictures, logs and project names are encrypted with Windows DPAPI for the user's account. Windows holds the keys, and
+  each entry is bound to its place, so moving or changing files does not go unnoticed. This keeps out other accounts and
+  whoever has only the disk. It does **not** keep out programs the user runs themselves. Which segments a kept thing
+  has and when it was made is readable, so that it can still expire and be deleted when the keys are gone.
+- Recordings of the first recorder, plain folders in `recordings\`, are encrypted and listed as kept at the next start of
+  the app, and the plain files are deleted once that worked.
+- One thread writes and deletes the files, in the order things happened. Capture, Pause and Off do not wait for the
+  disk, and nothing queued earlier comes after a deletion or a cut. At most 8 pictures wait to be written. One taken
+  while they do is not written, and its time is a gap (`lost`). Everything else in the queue is small and always taken.
+- A picture counts as captured once it is on the disk: until then the status, the list, playback and a review leave it
+  out. Cuts and deletions reach it all the same.
+- A picture is written before the log line that names it, and forced to the disk right after. After a crash everything
+  that got there can be read, nothing that was still waiting is claimed, the recording is marked as cut off, and what is
+  still young enough can be saved. A power cut can leave the newest pictures empty; they are looked for at the next start
+  and count as lost.
+- If the disk refuses a picture, a log or what is kept, capture ends and says so; a picture that did not arrive is a gap.
+  Replacing and deleting that failed is tried again every two seconds while the app runs. A cut whose pictures stayed
+  behind deletes them at the next start.
+- Saving, keeping, deleting, cutting and the settings answer once their files are done, which can take as long as the
+  disk does, and reject when that failed, although the change already applies while the app runs.
+- Quitting the app deletes the buffer and waits at most 5 s for the disk. What the disk has not done by then has not
+  happened: footage that stayed is like any other at the next start, and a recording deleted just before can be back.
+- Dates are kept by the app: what is due while it is not running goes at its next start. Deleting removes the files; an
+  SSD or a backup may still hold their encrypted bytes.
+- Captured time comes from the log alone. Two pictures cover the time between them only when they are close enough
+  together; everything else is a gap with its reason: asleep, locked, window hidden, capture refused by the window,
+  something excluded on the screen, window not responding, screen disconnected, blank picture, picture failed, late or lost since. A gap is never filled in.
+
+Where the idea comes from: Hack Club's [Lapse](https://github.com/hackclub/lapse) (MIT, read at `2b4b57f`) and the
+[Lookout](https://github.com/hackclub/lookout) recorder it uses (AGPL-3.0, read at `b4e3b7d`). The 10 s between pictures
+and a minute played in a second follow Lookout. No code was copied from either.
 
 ## Data for the pages
 

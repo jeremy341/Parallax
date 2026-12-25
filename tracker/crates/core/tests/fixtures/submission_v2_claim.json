@@ -1,0 +1,32 @@
+{
+  "preview_digest": "sha256:9dbdd64549621b7e23d41039ea5eb952d9fbeed360f14b340aa9d1afd97d72d7",
+  "claim": {
+    "eligible": [
+      {"start_ms": 1800000000000, "end_ms": 1800000300000},
+      {"start_ms": 1800000360000, "end_ms": 1800000660000}
+    ],
+    "uncovered": [{"start_ms": 1800000420000, "end_ms": 1800000540000}],
+    "unshown": [
+      {"start_ms": 1800000090000, "end_ms": 1800000095000},
+      {"start_ms": 1800000185000, "end_ms": 1800000190000},
+      {"start_ms": 1800000270000, "end_ms": 1800000280000}
+    ],
+    "submitted": [
+      {"start_ms": 1800000000000, "end_ms": 1800000090000},
+      {"start_ms": 1800000190000, "end_ms": 1800000225000},
+      {"start_ms": 1800000228000, "end_ms": 1800000270000},
+      {"start_ms": 1800000360000, "end_ms": 1800000420000},
+      {"start_ms": 1800000540000, "end_ms": 1800000660000}
+    ],
+    "pending": [
+      {"start_ms": 1800000310000, "end_ms": 1800000360000},
+      {"start_ms": 1800000690000, "end_ms": 1800000720000}
+    ],
+    "eligible_ms": 600000,
+    "uncovered_ms": 120000,
+    "cut_ms": 113000,
+    "unshown_ms": 20000,
+    "submitted_ms": 347000,
+    "pending_ms": 80000
+  }
+}

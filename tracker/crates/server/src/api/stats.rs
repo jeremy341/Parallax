@@ -103,7 +103,7 @@ async fn load_stored_spans(st: &St, user_id: i64, start: f64, end: f64) -> Res<V
                 class: r.get(3),
                 device_id: r.get(4),
             },
-            credit::legacy_rule(r.get(5)),
+            credit::typing_first_rule(r.get(5)),
         ))
         .collect())
 }
@@ -114,7 +114,7 @@ pub async fn load_carved(st: &St, user_id: i64, start: f64, end: f64) -> Res<Vec
         .await?
         .into_iter()
         .filter(|(s, _)| s.end > s.start)
-        .map(|(s, legacy)| (s.device_id, credit::Piece { start: s.start, end: s.end, project: s.project, class: s.class, legacy }))
+        .map(|(s, typing_first)| (s.device_id, credit::Piece { start: s.start, end: s.end, project: s.project, class: s.class, typing_first }))
         .collect();
     Ok(credit::carve(pieces, credit::credit_rank)
         .into_iter()

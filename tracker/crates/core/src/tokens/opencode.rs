@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use rusqlite::Connection;
 
 use super::{keep, Counts, Reader, Use};
+use crate::sources::quiet::Quiet;
 use crate::sources::opencode::{open, Schema};
 
 // What to look back past the newest row seen, for one written a moment after it. Reading a row twice is harmless.
@@ -11,11 +12,12 @@ const OVERLAP_MS: i64 = 5000;
 pub struct OpenCode {
     db: PathBuf,
     cursor: Option<i64>,
+    quiet: Quiet,
 }
 
 impl OpenCode {
     pub fn new(db: PathBuf) -> OpenCode {
-        OpenCode { db, cursor: None }
+        OpenCode { db, cursor: None, quiet: Quiet::default() }
     }
 }
 
@@ -58,12 +60,14 @@ fn query(c: &Connection, schema: Schema, since: f64, from_ms: i64) -> rusqlite::
 
 impl Reader for OpenCode {
     fn read(&mut self, since: f64) -> Vec<Use> {
+        let Some(pending) = self.quiet.check(&self.db) else { return Vec::new() };
         let Some(c) = open(&self.db) else { return Vec::new() };
         let Some(schema) = Schema::detect(&c) else { return Vec::new() };
         let from = self.cursor.unwrap_or((since * 1000.0) as i64);
         match query(&c, schema, since, from) {
             Ok((out, newest)) => {
                 self.cursor = Some(from.max(newest - OVERLAP_MS));
+                self.quiet.done(pending);
                 out
             }
             Err(_) => Vec::new(),

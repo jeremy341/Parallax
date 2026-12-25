@@ -32,9 +32,9 @@ The [installation guide](https://parallax.dino.icu/docs/install/) explains what 
 
 ## What counts
 
-V10 counts observed input in eligible foreground windows. Project-linked editor heartbeats can preserve editor and project attribution for those same observed seconds; they do not add time. V10 can also count short pauses between observed inputs and make a capped estimate of quiet reading or thinking when supported by specific evidence. Agent runtime by itself adds no human time. A review flag does not add credit or imply fraud.
+The current rule, V11, counts the way [Kairos](https://github.com/hackclub/kairos) does. It counts the prompts you type, the replies you read while at the computer, your own editing, terminal and testing time, and short gaps between them. Typing and reading are estimates from word counts. Input in an agent window beyond that adds nothing, and agent runtime by itself adds no human time. Pauses are never counted. A review flag does not add credit or imply fraud.
 
-Open **Activity timeline** on the [Today page](https://parallax.dino.icu/app/) to inspect human work, AI-assisted work, and agent runtime on one clock. Expand **Show tracking evidence** to see raw input. In [**Settings → Time tracking**](https://parallax.dino.icu/app/settings/#tracking), replay a synced day using V8, V9 or V10 without changing your saved totals. See [the counting rule](https://parallax.dino.icu/docs/counting-rule/) for evidence, caps and known gaps.
+Open **Activity timeline** on the [Today page](https://parallax.dino.icu/app/) to inspect human work, AI-assisted work, and agent runtime on one clock. Expand **Show tracking evidence** to see raw input. In [**Settings → Time tracking**](https://parallax.dino.icu/app/settings/#tracking), replay a synced day using V8, V9, V10 or V11 without changing your saved totals. See [the counting rule](https://parallax.dino.icu/docs/counting-rule/) for evidence, caps and known gaps.
 
 ## Keep the log on your computer
 

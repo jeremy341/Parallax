@@ -67,7 +67,7 @@ function DashboardView({ data }: { data: Dashboard }) {
       </header>
       <DayView data={data} />
       <p className="ui-caption !text-subtle">
-        Counted work time includes manual editor activity, observed input, and separately labeled estimates for short work pauses or quiet reading. Agent runtime and unsupported gaps are not added.{" "}
+        Counted work time includes editor, terminal and testing activity, and separately labeled estimates for writing prompts, reading replies and short work pauses. Agent runtime and unsupported gaps are not added.{" "}
         <a className="underline underline-offset-4 hover:text-ink" href="/docs/limitations/">Limitations</a>
       </p>
     </div>

@@ -83,6 +83,13 @@ async fn store(st: &St, uid: i64, ua: Option<&str>, beats: &[Value]) -> Res<Vec<
         out.push((json!({ "data": { "id": format!("{uid}-{time}"), "time": time } }), 201));
     }
     if !times.is_empty() {
+        // The same lock as a device upload, so a profile save either sees these heartbeats or has already set the preference.
+        let hide: bool = tx.query_one("SELECT hide_projects FROM users WHERE id = $1 FOR NO KEY UPDATE", &[&uid]).await?.get(0);
+        if hide {
+            let seen: Vec<(String, f64, f64)> =
+                projects.iter().zip(&times).filter_map(|(p, &t): (&Option<String>, &f64)| Some((p.clone()?, t, t))).collect();
+            crate::aliases::hide_unlisted(&tx, uid, &seen).await?;
+        }
         tx.execute(
             "INSERT INTO heartbeats (user_id, time, entity_hash, project, language, editor, branch, category, is_write)
              SELECT $1, * FROM UNNEST($2::float8[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::bool[])

@@ -6,7 +6,7 @@ import { getSource, setSource, sourceFromQuery, type DataSource } from './source
 const SAMPLE_KEY = 'parallax.sample';
 
 /** `?sample=<state>` on any address chooses a sample state and keeps it for the session; `?sample=off` clears it. */
-function applySampleFromAddress(url: URL): boolean {
+function applySampleFromAddress(url: URL): void {
 	let wanted = url.searchParams.get('sample');
 	try {
 		if (wanted === 'off') sessionStorage.removeItem(SAMPLE_KEY);
@@ -16,11 +16,13 @@ function applySampleFromAddress(url: URL): boolean {
 		/* Storage can be unavailable: the query still works for this page. */
 	}
 	if (wanted === 'off') wanted = null;
-	const next = sourceFromQuery(new URLSearchParams(wanted ? { sample: wanted } : {}));
-	const changed = next !== getSource();
-	if (changed) setSource(next);
-	return changed;
+	// sourceFromQuery builds a new source each time, so compare the wanted state: otherwise every change of
+	// address (each filter tick) would swap the source and reload the page from scratch.
+	if (wanted === applied) return;
+	applied = wanted;
+	setSource(sourceFromQuery(new URLSearchParams(wanted ? { sample: wanted } : {})));
 }
+let applied: string | null = null;
 
 class DashboardStore {
 	#loader = new Loader((signal) => getSource().dashboard(signal));

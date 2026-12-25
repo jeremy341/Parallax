@@ -15,7 +15,6 @@ use base64::Engine;
 use parallax_core::wakatime::{self, Upstream, RELAY_EXT};
 use reqwest::blocking::Client;
 use reqwest::header::{HeaderName, HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_TYPE, RETRY_AFTER, USER_AGENT};
-use reqwest::redirect::Policy;
 use serde::{Deserialize, Serialize};
 
 use crate::diag::diag;
@@ -185,7 +184,7 @@ fn text_header(value: &Option<String>) -> Option<HeaderValue> {
     value.as_deref().and_then(|v| HeaderValue::from_str(v).ok())
 }
 
-fn send(client: &Client, to: &Upstream, entry: &Entry) -> Outcome {
+fn send(client: &Client, to: &Upstream, entry: &Entry, timeout: Duration) -> Outcome {
     let Ok(mut auth) = HeaderValue::from_str(&format!("Basic {}", BASE64.encode(&to.key))) else {
         return Outcome::Refused("the saved api key can't be used".into());
     };
@@ -193,12 +192,13 @@ fn send(client: &Client, to: &Upstream, entry: &Entry) -> Outcome {
     let url = format!("{}/users/current/heartbeats{}", to.url, if entry.bulk { ".bulk" } else { "" });
     let mut request = client
         .post(url)
+        .timeout(timeout)
         .header(AUTHORIZATION, auth)
         .header(CONTENT_TYPE, "application/json")
         .header(ACCEPT, "application/json")
         .body(entry.body.clone());
     for (name, value) in [
-        (USER_AGENT, text_header(&entry.user_agent)),
+        (USER_AGENT, text_header(&entry.user_agent).or_else(|| Some(HeaderValue::from_static(crate::http::USER_AGENT)))),
         (HeaderName::from_static("x-machine-name"), text_header(&entry.machine_name)),
         (HeaderName::from_static("timezone"), text_header(&entry.timezone)),
     ] {
@@ -231,7 +231,6 @@ struct Told {
 struct Worker {
     data: PathBuf,
     spool: Arc<Spool>,
-    client: Client,
     timing: Timing,
     failures: u32,
     told: Told,
@@ -262,7 +261,18 @@ impl Worker {
             let Some((seq, entry)) = self.spool.front() else {
                 return Next::Idle;
             };
-            match send(&self.client, &to, &entry) {
+            // Built only now that there is something to pass on.
+            let client = match crate::http::direct() {
+                Ok(c) => c,
+                Err(e) => {
+                    if !self.told.failing {
+                        diag!("parallaxd: not passing editor heartbeats on: {e}");
+                        self.told.failing = true;
+                    }
+                    return Next::After(self.backoff(None));
+                }
+            };
+            match send(&client, &to, &entry, self.timing.timeout) {
                 Outcome::Sent => {
                     if self.told.failing || self.told.refused.is_some() {
                         diag!("parallaxd: editor heartbeats are reaching {} again", to.host());
@@ -329,19 +339,8 @@ pub fn spawn(data: PathBuf) -> Relay {
 fn start(data: PathBuf, timing: Timing, max_requests: usize, max_bytes: u64) -> Relay {
     let spool = Arc::new(Spool::open(wakatime::relay_dir(&data), max_requests, max_bytes));
     let (wake, woken) = mpsc::sync_channel(1);
-    let client = Client::builder()
-        .timeout(timing.timeout)
-        .connect_timeout(timing.timeout.min(Duration::from_secs(10)))
-        .redirect(Policy::none())
-        .user_agent(concat!("parallaxd/", env!("CARGO_PKG_VERSION")))
-        .build();
-    match client {
-        Ok(client) => {
-            let worker = Worker { data: data.clone(), spool: spool.clone(), client, timing, failures: 0, told: Told::default() };
-            thread::Builder::new().name("relay".into()).spawn(move || worker.run(woken)).map_or_else(|e| diag!("parallaxd: not passing editor heartbeats on: {e}"), drop);
-        }
-        Err(e) => diag!("parallaxd: not passing editor heartbeats on: {e}"),
-    }
+    let worker = Worker { data: data.clone(), spool: spool.clone(), timing, failures: 0, told: Told::default() };
+    thread::Builder::new().name("relay".into()).spawn(move || worker.run(woken)).map_or_else(|e| diag!("parallaxd: not passing editor heartbeats on: {e}"), drop);
     Relay { data, spool, wake, told_full: AtomicBool::new(false), told_write: AtomicBool::new(false) }
 }
 

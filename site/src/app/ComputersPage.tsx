@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { Gate, Shell } from "./Shell";
+import { Icon } from "./ui/icons";
 import { isDemo, useDashboard, useLocation, useMe } from "./api";
 import { withRequestTimeout } from "./request-timeout";
 import { ago, osName } from "./format";
@@ -150,8 +151,11 @@ function ComputerCard({ device, name, csrf, demo, pending, error, onRename, onUn
         <div><dt className="ui-caption">Windows and input</dt><dd className="mt-1">{blind ? "Some activity may be missing" : "Windows and input available"}</dd></div>
       </dl>
 
-      <details className="rounded-[var(--radius-control)] border border-line bg-card px-3">
-        <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium text-dim hover:text-ink">About window and input status</summary>
+      <details className="group rounded-[var(--radius-control)] border border-line bg-card px-3">
+        <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-sm font-medium text-dim hover:text-ink">
+          About window and input status
+          <Icon name="down" className="group-open:rotate-180" />
+        </summary>
         <p className="pb-3 text-sm leading-relaxed text-dim">
           {blind
             ? "This computer does not report both the active window and input signals, so Parallax may miss some activity."
@@ -159,7 +163,7 @@ function ComputerCard({ device, name, csrf, demo, pending, error, onRename, onUn
         </p>
       </details>
 
-      {(renameError || error) && <p role="alert" className="text-sm text-red-300">{renameError || error}</p>}
+      {(renameError || error) && <p role="alert" className="text-sm text-off">{renameError || error}</p>}
       {notice && <p role="status" className="text-sm text-dim" aria-live="polite">{notice}</p>}
     </li>
   );

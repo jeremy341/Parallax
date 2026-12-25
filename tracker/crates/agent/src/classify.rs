@@ -349,6 +349,23 @@ fn titled_project<P: Procs>(p: &P, pid: u32, title: &str, g: &Guard) -> Option<P
     }
 }
 
+// The project of a T3 Code window its store could not name. The processes it started are every thread's agents, so one in an
+// excluded folder doesn't say that project is the open one: only a title that names it hides the window. Nor is the open
+// project known then, so the window gets none.
+fn t3_project<P: Procs>(p: &P, pid: u32, title: &str, g: &Guard) -> Option<Project> {
+    let first = title.split(" / ").next().unwrap_or_default().trim();
+    if g.ex.roots.iter().any(|r| r.file_name().is_some_and(|n| first.eq_ignore_ascii_case(&n.to_string_lossy()))) {
+        g.hit.set(true);
+        return None;
+    }
+    let titled = titled_project(p, pid, title, g);
+    if titled.is_some() || g.hit.get() {
+        return titled;
+    }
+    let agents = Guard { ex: g.ex, hit: Cell::new(false) };
+    editor_project(p, pid, &agents).filter(|_| !agents.hit.get())
+}
+
 /// Names a window title may give its folder: each part between the separators editors use ("● main.rs - parallax - Visual
 /// Studio Code", "parallax – main.rs"), and of a part ending in brackets ("app (Workspace)", "parallax [~/src/parallax]") what
 /// comes before them, what is in them and that path's last folder.
@@ -459,6 +476,7 @@ fn classify_parts<P: Procs>(p: &P, pid: u32, name: &str, wclass: &str, title: &s
             if let Some(folder) = t3code::titled_folder(title, &t3_projects()) {
                 return (Class::AgentApp, g.project(folder));
             }
+            return (Class::AgentApp, t3_project(p, pid, title, g));
         }
         if is_opencode_desktop(name, &wclass) {
             return (Class::AgentApp, opencode::desktop_folder(&opencode::desktop_dirs()).and_then(|f| g.project(&f)));
@@ -927,6 +945,37 @@ mod tests {
         let ex = excluding(&base, &[shown.clone()]);
         assert_eq!(project("main.rs - shown - Visual Studio Code", &ex), (Class::Other, None));
         assert_eq!(project("main.rs - launched - Visual Studio Code", &ex), (Class::Editor, Some(launched.clone())));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn t3_code_running_an_excluded_projects_agent_is_hidden_only_when_its_title_names_that_project() {
+        let base = std::env::temp_dir().join(format!("parallax-classify-t3-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        for name in ["t3-hidden", "t3-open"] {
+            std::fs::create_dir_all(base.join(name).join(".git")).unwrap();
+        }
+        let base = base.canonicalize().unwrap();
+        let (hidden, open) = (base.join("t3-hidden"), base.join("t3-open"));
+        let ex = excluding(&base, &[hidden.clone()]);
+        // One window, with a thread's agent running in each project.
+        let both = Fake::new(&[(1, 0, "T3 Code (Beta).exe"), (2, 1, "claude.exe"), (3, 1, "codex.exe")]).cwd(2, &hidden).cwd(3, &open);
+        let result = |f: &Fake, title: &str| {
+            let c = super::classify_with(f, 1, "", title, &ex);
+            (c.class, c.project.map(|p| p.root))
+        };
+        for title in ["", "T3 Code (Beta)", "unlisted-project / fix the login"] {
+            assert_eq!(result(&both, title), (Class::AgentApp, None), "{title:?}: which project is open is not known");
+        }
+        assert_eq!(result(&both, "fix the login - t3-open"), (Class::AgentApp, Some(open.clone())));
+        for title in ["fix the login - t3-hidden", "t3-hidden / fix the login"] {
+            assert_eq!(result(&both, title), (Class::Other, None), "{title:?}");
+        }
+        let one = Fake::new(&[(1, 0, "T3 Code (Beta).exe"), (3, 1, "codex.exe")]).cwd(3, &open);
+        assert_eq!(result(&one, "T3 Code (Beta)"), (Class::AgentApp, Some(open)), "no excluded folder in sight");
+        // The Codex app's title never says which project is open, so an excluded one it runs still hides the window.
+        let codex = Fake::new(&[(1, 0, "Codex.exe"), (2, 1, "codex.exe")]).cwd(2, &hidden);
+        assert_eq!(result(&codex, "Codex"), (Class::Other, None));
         let _ = std::fs::remove_dir_all(&base);
     }
 

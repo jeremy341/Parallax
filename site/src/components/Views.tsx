@@ -23,7 +23,7 @@ export default function Views({ children }: { children?: ReactNode }) {
             <p className="font-mono text-[12px] text-subtle">Elapsed time · {hm(day.spanSeconds)}</p>
           </div>
           <div className="min-h-[420px] min-w-0 max-[481px]:min-h-[440px]">{children}</div>
-          <p className="max-w-[78em] border-t border-line pt-4 text-[13px] leading-relaxed text-subtle">
+          <p className="border-t border-line pt-4 text-[13px] leading-relaxed text-subtle">
             Running time is not hours of work. “Active” means keyboard or mouse input. It doesn't prove anyone was watching. The {day.rule.toUpperCase()} report counted {hm(day.countedSeconds)}.
           </p>
         </div>

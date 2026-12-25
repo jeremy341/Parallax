@@ -23,7 +23,7 @@ export default function Features() {
             <li key={c.title} className={`flex flex-col gap-2.5 rounded-lg border border-line bg-card p-6 max-[901px]:col-span-6 ${c.wide ? "col-span-4" : "col-span-2"}`}>
               <h3 className="text-[19px] font-bold tracking-[-.015em]">{c.title}</h3>
               <p className="text-[15px] text-dim">{c.text}</p>
-              <pre className="mt-auto overflow-x-auto rounded-sm bg-card-2 px-4 py-3.5 [scrollbar-width:thin]">
+              <pre className="mt-auto rounded-sm bg-card-2 px-4 py-3.5 break-words whitespace-pre-wrap">
                 <code className="font-mono text-[12.5px] leading-[1.9] text-ink">{c.lines.join("\n")}</code>
               </pre>
             </li>

@@ -260,7 +260,8 @@ export function buildSampleDashboard(today: string, scenario: Scenario = 'full')
 
 /** A sample project page, derived from the same history. Commits are invented (no link, no repository). */
 export function buildSampleProject(name: string, today: string, scenario: Scenario = 'full'): Project | undefined {
-	const dash = buildSampleDashboard(today, scenario);
+	// The project endpoint does not depend on the dashboard sending history, so "no-history" keeps its projects.
+	const dash = buildSampleDashboard(today, scenario === 'no-history' ? 'full' : scenario);
 	const rows = (dash.history ?? []).filter((e) => e.project === name);
 	if (!dash.history || rows.length === 0 || name === '') return undefined;
 	const dates30 = dash.days.map((d) => d.date);

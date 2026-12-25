@@ -1,5 +1,5 @@
 ---
-import { Icon } from "@astrojs/starlight/components";
+import GithubIcon from "./GithubIcon.astro";
 import Base from "../layouts/Base.astro";
 import Nav from "./Nav";
 import Hero from "./Hero";
@@ -25,19 +25,19 @@ const showMark = !customWordmark && (!heroVariant || heroVariant === "large" || 
 ---
 <Base>
   <HatchDefs />
-  <Nav client:load>
-    <Icon slot="githubIcon" name="github" size="18px" />
+  <Nav>
+    <GithubIcon slot="githubIcon" size="18px" />
   </Nav>
   <Hero variant={heroVariant} customWordmark={customWordmark}>
-    <Icon slot="githubIcon" name="github" size="20px" />
+    <GithubIcon slot="githubIcon" size="20px" />
     {customWordmark && <slot name="wordmark" />}
     {heroVariant === "bricolage" && <HeroDisplayWordmark client:load />}
-    {showMark && <HeroMark client:load />}
+    {showMark && <HeroMark />}
   </Hero>
   <main class="[--card-radius:var(--radius-lg)]">
-    <Overview client:visible />
+    <Overview />
     <Views>
-      <ViewsChart client:only="react" />
+      <ViewsChart />
     </Views>
     <Limits />
     <Features />
@@ -46,6 +46,22 @@ const showMark = !customWordmark && (!heroVariant || heroVariant === "large" || 
     <Faq />
   </main>
   <Closing>
-    <GiantName client:visible />
+    <GiantName />
   </Closing>
 </Base>
+
+<style is:global>
+  /* What the docs stylesheet used to add to this page while it was still loaded here. */
+  @layer starlight {
+    html { accent-color: var(--accent); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+    p, h1, h2, h3, h4, h5, h6, code { overflow-wrap: break-word; }
+  }
+  html { scroll-padding-top: 80px; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+
+<script>
+  // Everything on this page is plain HTML; these two add its movement, without React.
+  import "./landing/behaviour";
+  import "./landing/overview-timeline";
+</script>

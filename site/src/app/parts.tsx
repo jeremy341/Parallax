@@ -2,10 +2,10 @@
 import { Bar } from "@/components/charts/bar";
 import { BarChart } from "@/components/charts/bar-chart";
 import { BarXAxis } from "@/components/charts/bar-x-axis";
-import { Grid } from "@/components/charts/grid";
 import { ChartTooltip } from "@/components/charts/tooltip";
 import { Tip } from "../components/graphs/Tip";
 import { duration, shortDate } from "./format";
+import { minuteTicks, minutesText, ValueTicks } from "./stack";
 import type { DayTotal } from "./types";
 
 export interface Row {
@@ -42,6 +42,7 @@ export function BarList({ rows, empty }: { rows: Row[]; empty: string }) {
 export function DaysChart({ days }: { days: DayTotal[] }) {
   const data = days.map((d) => ({ day: shortDate(d.date), counted: Math.round(d.counted_s / 60), agent: Math.round(d.agent_s / 60) }));
   const best = Math.max(...data.map((d) => d.counted));
+  const top = Math.max(best, ...data.map((d) => d.agent));
   // The bar chart cannot draw a series that is zero on every day, so say it in words.
   if (data.every((d) => d.counted === 0 && d.agent === 0)) {
     return <p className="text-[14px] text-dim">Nothing in the last {data.length} days.</p>;
@@ -53,10 +54,11 @@ export function DaysChart({ days }: { days: DayTotal[] }) {
         <span className="flex items-center gap-2"><i className="size-2.5 rounded-sm" style={{ background: "var(--hatch-fill)" }} />Agent running (not added)</span>
       </div>
       <div className="h-[240px]" role="img" aria-label={`Counted time and agent runtime for the last ${data.length} days. The most counted time in one day is ${duration(best * 60)}.`}>
-        <BarChart data={data} xDataKey="day" aspectRatio="auto" className="h-full" barGap={0.25} margin={{ top: 8, right: 0, bottom: 28, left: 0 }}>
-          <Grid horizontal numTicksRows={4} />
-          <Bar dataKey="counted" fill="var(--counted)" lineCap={4} />
-          <Bar dataKey="agent" fill="url(#px-hatch)" lineCap={4} />
+        <BarChart data={data} xDataKey="day" aspectRatio="auto" className="h-full" barGap={0.2} margin={{ top: 8, right: 0, bottom: 28, left: 44 }}>
+          <ValueTicks format={minutesText} values={minuteTicks(top)} />
+          {/* A 1px gap inside each pair keeps the bars visible when a month is drawn on a phone. */}
+          <Bar dataKey="counted" fill="var(--counted)" lineCap={2} groupGap={1} />
+          <Bar dataKey="agent" fill="url(#px-hatch)" lineCap={2} groupGap={1} />
           <BarXAxis maxLabels={6} />
           <ChartTooltip
             showDatePill={false}

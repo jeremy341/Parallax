@@ -13,7 +13,7 @@ export const NAV: NavItem[] = [
   { id: 'prompts', label: 'Prompts', href: '/prompts', icon: 'prompts' },
   { id: 'computers', label: 'Computers', href: '/computers', icon: 'computers' },
   { id: 'settings', label: 'Settings', href: '/settings', icon: 'settings' },
-  { id: 'recording', label: 'Recording', href: '/recording', icon: 'recording', note: 'TBA' }
+  { id: 'recording', label: 'Recording', href: '/recording', icon: 'recording' }
 ];
 
 export const SIGN_IN_HREF = '/welcome?reauth=1';

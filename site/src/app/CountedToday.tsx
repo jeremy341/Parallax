@@ -65,7 +65,7 @@ export function CountedToday({ daily, breakdown }: { daily: number; breakdown: C
             {selected ? (
               <span><b>{selected.label} · {secondsLabel(selected.seconds)}</b> <span>{selected.description}</span></span>
             ) : (
-              <span>{hasEstimates ? "Reading, thinking, and legacy typing estimates are labeled separately." : "The bar shows how counted time was split."}</span>
+              <span>{hasEstimates ? "Reading, thinking and prompt writing are estimates and are labeled separately." : "The bar shows how counted time was split."}</span>
             )}
           </div>
           {Math.abs(difference) > 1 && (

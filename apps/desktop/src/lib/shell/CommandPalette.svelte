@@ -27,7 +27,6 @@
   };
 
   const base = 'command-palette';
-  const NOT_RUNNING = 'Tracker not running';
 
   let open = $state(false);
   let query = $state('');
@@ -38,6 +37,7 @@
 
   const reachable = $derived(daemon.status?.reachable === true);
   const paused = $derived(daemon.status?.paused_until != null);
+  const unavailable = $derived(daemon.status?.problem ? 'Cannot read the tracker' : 'Tracker not running');
 
   async function pauseFor(d: PauseDuration, confirm: string) {
     if (await daemon.pause(d)) toast.ok(confirm);
@@ -66,7 +66,7 @@
         id: 'pause-30',
         kind: 'Action',
         label: 'Pause for 30 minutes',
-        note: reachable ? undefined : NOT_RUNNING,
+        note: reachable ? undefined : unavailable,
         icon: 'pause',
         keywords: 'pause stop half hour 30 min',
         disabled: !reachable || daemon.busy,
@@ -76,7 +76,7 @@
         id: 'pause-60',
         kind: 'Action',
         label: 'Pause for 1 hour',
-        note: reachable ? undefined : NOT_RUNNING,
+        note: reachable ? undefined : unavailable,
         icon: 'pause',
         keywords: 'pause stop hour 60 min',
         disabled: !reachable || daemon.busy,
@@ -86,7 +86,7 @@
         id: 'pause-tomorrow',
         kind: 'Action',
         label: 'Pause until tomorrow',
-        note: reachable ? undefined : NOT_RUNNING,
+        note: reachable ? undefined : unavailable,
         icon: 'pause',
         keywords: 'pause stop until tomorrow day',
         disabled: !reachable || daemon.busy,
@@ -96,7 +96,7 @@
         id: 'resume',
         kind: 'Action',
         label: 'Resume tracking',
-        note: !reachable ? NOT_RUNNING : paused ? undefined : 'Not paused',
+        note: !reachable ? unavailable : paused ? undefined : 'Not paused',
         icon: 'play',
         keywords: 'resume unpause start continue',
         disabled: !reachable || !paused || daemon.busy,
@@ -307,12 +307,13 @@
   .scrim {
     position: fixed;
     inset: 0;
-    z-index: 40;
+    z-index: var(--z-dialog);
     display: flex;
     justify-content: center;
     align-items: flex-start;
     padding: 12vh 16px 16px;
-    background: color-mix(in srgb, var(--ink) 40%, transparent);
+    background: var(--scrim);
+    animation: fade-in var(--m-pop) var(--ease);
   }
   .palette {
     width: min(560px, 100%);
@@ -321,20 +322,12 @@
     flex-direction: column;
     background: var(--bg);
     color: var(--ink);
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-card);
     box-shadow: var(--shadow-pop);
     overflow: hidden;
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    .palette {
-      animation: palette-in var(--m-in) var(--ease);
-    }
-  }
-  @keyframes palette-in {
-    from {
-      opacity: 0;
-      transform: translateY(4px);
-    }
+    animation: pop-in var(--m-pop) var(--ease);
+    transform-origin: top center;
   }
   .field {
     padding: var(--s-3) var(--s-4);
@@ -350,9 +343,12 @@
     font: inherit;
     font-size: 16px;
   }
+  /* The input always has focus while the palette is open, so the rule under it says so instead of a ring. */
   input:focus-visible {
-    outline-offset: 4px;
-    border-radius: 6px;
+    outline: none;
+  }
+  .field:focus-within {
+    border-bottom: 2px solid var(--accent);
   }
   input::placeholder {
     color: var(--muted);
@@ -376,7 +372,7 @@
     padding: 0 var(--s-3);
     border-radius: var(--r-control);
     color: var(--muted);
-    font-size: 14px;
+    font-size: var(--text-md);
     cursor: pointer;
   }
   .list li[aria-selected='true'] {
@@ -401,7 +397,7 @@
   }
   .note,
   .kind {
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .empty {
@@ -415,12 +411,12 @@
     margin: 0;
     padding: var(--s-2) var(--s-4);
     border-top: 1px solid var(--line);
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   kbd {
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: var(--text-xs);
     padding: 1px 5px;
     background: var(--surface);
     border-radius: 6px;
@@ -428,7 +424,10 @@
   }
   @media (forced-colors: active) {
     .palette {
-      border: 1px solid CanvasText;
+      border-color: CanvasText;
+    }
+    .field:focus-within {
+      border-bottom-color: Highlight;
     }
     .list li[aria-selected='true'] {
       outline: 2px solid Highlight;

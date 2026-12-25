@@ -48,8 +48,8 @@
     width: 100%;
     height: var(--control-h);
     padding: 0 32px 0 var(--s-3);
-    background: var(--bg);
-    border: 1px solid var(--line-strong);
+    background: var(--control-bg);
+    border: 1px solid var(--control-line);
     border-radius: var(--r-control);
     font-size: var(--text-md);
     color: var(--ink);
@@ -61,7 +61,7 @@
   }
   @media (hover: hover) and (pointer: fine) {
     select:hover:not(:disabled) {
-      background: var(--line);
+      background: var(--control-hover);
     }
   }
   select:disabled {

@@ -12,7 +12,7 @@ parallax exclude
 parallax exclude ./client-work
 ```
 
-From then on, Parallax records nothing from that folder: no prompts, edits, commits, file names or time spent there. **What it recorded before stays in the log.**
+From then on, Parallax records nothing from that folder: no prompts, edits, commits, file names or time spent there. **What it recorded before stays in the log.** When Parallax passes your editor heartbeats on to WakaTime or Hackatime, it leaves out the ones from that folder.
 
 ```sh
 parallax exclude --list
@@ -41,4 +41,4 @@ parallax pause tomorrow
 parallax resume
 ```
 
-With no value, the pause lasts 30 minutes. You can give minutes or hours, such as `45m` or `3h`, or `tomorrow`. A pause lasts at most 25 hours in the counting rule. These commands talk to the background program, so `parallaxd` must be running.
+With no value, the pause lasts 30 minutes. You can give minutes or hours, such as `45m` or `3h`, or `tomorrow`. A new pause replaces the one before it, so you can shorten a pause and the time after its new end counts again. A pause lasts at most 25 hours in the counting rule; tracking off lasts until you turn it on. These commands talk to the background program, so `parallaxd` must be running.

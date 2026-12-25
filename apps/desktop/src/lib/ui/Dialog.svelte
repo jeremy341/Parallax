@@ -50,7 +50,7 @@
 <style>
   dialog {
     padding: 0;
-    border: 0;
+    border: 1px solid var(--line-strong);
     border-radius: var(--r-card);
     background: var(--bg);
     color: var(--ink);
@@ -63,13 +63,11 @@
     background: var(--scrim);
   }
   dialog[open] {
-    animation: pop var(--m-in) var(--ease);
+    --pop-y: 4px;
+    animation: pop-in var(--m-pop) var(--ease);
   }
-  @keyframes pop {
-    from {
-      opacity: 0;
-      transform: translateY(4px);
-    }
+  dialog[open]::backdrop {
+    animation: fade-in var(--m-pop) var(--ease);
   }
   .panel {
     padding: var(--s-5);
@@ -90,13 +88,14 @@
   }
   .actions {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: var(--s-2);
     margin-top: var(--s-3);
   }
   @media (forced-colors: active) {
     dialog {
-      border: 1px solid CanvasText;
+      border-color: CanvasText;
     }
   }
 </style>

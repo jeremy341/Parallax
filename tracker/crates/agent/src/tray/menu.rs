@@ -59,6 +59,9 @@ pub fn menu_model(s: &Status, now: f64) -> Vec<Item> {
 pub fn tooltip(s: &Status) -> String {
     if s.update_required {
         "Parallax: Update required".into()
+    } else if let Some(why) = &s.save_error {
+        // Windows cuts a tooltip off at 127 characters.
+        format!("Parallax: can't save, {}", why.chars().take(90).collect::<String>())
     } else if s.tracking_off {
         "Parallax: tracking off".into()
     } else {
@@ -106,6 +109,9 @@ fn model_in<Tz: TimeZone>(s: &Status, now: f64, tz: &Tz) -> Vec<Item> {
 fn status_line<Tz: TimeZone>(s: &Status, now: f64, tz: &Tz) -> String {
     if s.update_required {
         return "Update required".into();
+    }
+    if let Some(why) = &s.save_error {
+        return format!("Can't save, {why}");
     }
     if s.tracking_off {
         return "Tracking off".into();
@@ -253,6 +259,19 @@ mod tests {
         let s = Status { update_required: true, upload_error: Some("other failure".into()), ..signed_in() };
         assert_eq!(labels(&model(&s))[1], "Update required");
         assert_eq!(tooltip(&s), "Parallax: Update required");
+    }
+
+    #[test]
+    fn not_being_able_to_save_is_shown_even_when_off_or_paused() {
+        let full = Status { save_error: Some("disk full".into()), upload_error: Some("x".into()), ..signed_in() };
+        for s in [
+            full.clone(),
+            Status { tracking_off: true, ..full.clone() },
+            Status { paused_until: Some(NOW + 60.0), ..full.clone() },
+        ] {
+            assert_eq!(labels(&model(&s))[1], "Can't save, disk full");
+            assert_eq!(tooltip(&s), "Parallax: can't save, disk full");
+        }
     }
 
     #[test]

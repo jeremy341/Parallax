@@ -1,5 +1,6 @@
 /**
- * What the Recording page says: the recording plan (phases W1 to W9, activity bookmarks), checked 15 December 2026.
+ * What the Recording page says: how the recorder behaves today, and the plan for using recordings as evidence (phases
+ * W1 to W9, activity bookmarks), checked 23 December 2026.
  * It states only what is planned and what exists today.
  * Nothing here is a promise of a date, a platform or a feature that the plan has not fixed.
  */
@@ -14,19 +15,19 @@ export interface PlanStep {
   today: string;
 }
 
-/** The chain, in the order the report gives it (section 8), plus the pilot (W9). Every step is "planned". */
+/** The chain, in the order the report gives it (section 8), plus the pilot (W9). Only part of W2 is built. */
 export const PLAN_STEPS: PlanStep[] = [
   {
     code: 'W1',
     title: 'Policy, consent and receipt',
     what: 'You agree to recording for one purpose, and you get a receipt of exactly what you agreed to.',
-    today: 'No consent flow or recording contract exists. Interval and permission helpers are tested library code that nothing calls.'
+    today: 'No consent flow exists. A draft contract for submissions and helpers for intervals and permissions are tested library code that nothing calls.'
   },
   {
     code: 'W2',
     title: 'Capture on your computer, local archive',
     what: 'Only surfaces you pick are captured, with a visible indicator and an immediate pause. The first recorder keeps everything local.',
-    today: 'No capture code, recorder, encoder or archive exists.'
+    today: 'Partly built. On Windows a replay buffer holds the last minutes of one screen or window, encrypted, and keeps clips and project sessions on this computer. There is no smooth video, and nothing for macOS or Linux.'
   },
   {
     code: 'W3',
@@ -38,7 +39,7 @@ export const PLAN_STEPS: PlanStep[] = [
     code: 'W4',
     title: 'Accounting: coverage and time cuts',
     what: 'One ledger of counted time. Only time covered by what you approve can be submitted, and a cut removes that time from the claim.',
-    today: 'The counted-time ledger exists. The cut maths is tested but used by no server, app or website code.'
+    today: 'The counted-time ledger exists. The app works out how much covered time a cut leaves in a recording. No claim is made from it, and no server or website code uses it.'
   },
   {
     code: 'W5',
@@ -50,7 +51,7 @@ export const PLAN_STEPS: PlanStep[] = [
     code: 'W6',
     title: 'Preview, private cuts and independent review',
     what: 'You see what would be shared, cut what you want private and remove optional metadata. A reviewer sees exactly what you approved, nothing else.',
-    today: 'A review console for tracked time exists. There is no preview, playback or recording packet.'
+    today: 'A review console for tracked time exists. In the app you can cut time, cover areas of the picture and preview what a reviewer would get. There is no packet, nothing can be sent, and no reviewer has seen one.'
   },
   {
     code: 'W7 to W8',
@@ -66,18 +67,20 @@ export const PLAN_STEPS: PlanStep[] = [
   }
 ];
 
+/** How the recorder behaves. Every line is true of the code in src-tauri/src/recorder. */
 export const CONTROLS: string[] = [
-  'Whether anything is recorded at all. Personal analytics work without recording.',
-  'Which surfaces are captured, with a visible indicator and an immediate pause.',
-  'What is cut. You preview the result and the recalculated claim before anyone else sees it.',
-  'Whether optional metadata stays in. Masking pixels or removing metadata does not change time by itself.'
+  'Nothing is captured until you pick a screen or a window and press Start. The choice is not remembered.',
+  'Pause takes effect at once: here, in the small window that stays on top, and in the tray menu. Turn off takes one last picture first, so the end is on the footage too. Pause first if you want none.',
+  'Apps you exclude are never captured. While one is open on the captured screen, no picture is taken.',
+  'After a restart or a crash capture stays off until you turn it on. Closing Parallax deletes what you have not saved.',
+  'You can play back and delete everything kept here, cut time out of it and cover parts of the picture. Time that was not captured is shown as a gap.'
 ];
 
 export const NEVER: string[] = [
-  'No AI model, vision model, AI SDK or inference service is used for any feature. Bookmarks are deterministic rules, not interpretation of footage.',
-  'Recording is not a private analytics or monitoring feature. It only backs up time you submit for review.',
-  'No always-on screen recording as a product feature. Nothing is recorded without your explicit consent.',
-  'Counted time and agent runtime are never added together, and a marker never adds or removes time.'
+  'Nothing is uploaded or shared. The pictures stay on this computer, encrypted for your Windows account.',
+  'No sound, no camera, no keys, and no AI model looks at the pictures.',
+  'Recording and saved clips do not change counted time, and tracking never turns capture on or off.',
+  'It is not smooth video. Anything that shows only between two pictures can be missed.'
 ];
 
 /** Review markers from the recording plan. Planned: no bookmark engine exists. */

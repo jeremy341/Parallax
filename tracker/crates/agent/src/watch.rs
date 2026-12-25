@@ -9,10 +9,10 @@ use parallax_core::event::{Event, Kind, MAX_PATHS, MAX_PATH_LEN};
 use parallax_core::exclude::Exclusions;
 use parallax_core::project::{project_of, Project};
 use notify::event::{EventKind, ModifyKind};
-use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use walkdir::WalkDir;
 
 use crate::diag::diag;
+use crate::dirwatch::DirWatcher;
 use crate::exclusions::Excluded;
 use crate::git;
 use crate::project_ids::ProjectIds;
@@ -51,7 +51,7 @@ fn atomic_write(name: &str) -> bool {
 }
 
 struct State {
-    watcher: RecommendedWatcher,
+    watcher: DirWatcher,
     roots: Vec<(PathBuf, String)>,
     dirs: HashSet<PathBuf>,
     warned: bool,
@@ -71,7 +71,7 @@ impl State {
                 return;
             }
             if self.dirs.insert(entry.path().to_path_buf()) {
-                let _ = self.watcher.watch(entry.path(), RecursiveMode::NonRecursive);
+                self.watcher.add(entry.path());
             }
         }
     }
@@ -80,7 +80,7 @@ impl State {
         let covered: Vec<PathBuf> = self.dirs.iter().filter(|d| ex.covers(d)).cloned().collect();
         for dir in covered {
             self.dirs.remove(&dir);
-            let _ = self.watcher.unwatch(&dir);
+            self.watcher.remove(&dir);
         }
         let mut ids = Vec::new();
         self.roots.retain(|(root, id)| {
@@ -416,15 +416,13 @@ pub fn spawn(
 ) {
     thread::spawn(move || {
         let gate = tracking.clone();
-        let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+        let watcher = DirWatcher::new(move |ev| {
             let epoch = gate.epoch();
-            if let Ok(ev) = res {
-                if gate.active() {
-                    let _ = tx_self.send(Watch::Fs(ev, epoch));
-                }
+            if gate.active() {
+                let _ = tx_self.send(Watch::Fs(ev, epoch));
             }
         });
-        let Ok(watcher) = watcher else {
+        let Some(watcher) = watcher else {
             diag!("parallaxd: warning: file watcher unavailable, emitting no file_save events");
             return;
         };

@@ -5,6 +5,7 @@ set -eu
 server="${PARALLAX_SERVER:-https://parallax.example}"
 server="${server%/}"
 release_pubkey="__PARALLAX_RELEASE_PUBKEY__"
+release_p256_pubkey="__PARALLAX_RELEASE_P256_PUBKEY__"
 
 fail() {
     echo "Sorry, $1" >&2
@@ -59,6 +60,17 @@ case "$(uname -s)-$(uname -m)" in
     *) fail "Parallax does not have a download for $(uname -s) on $(uname -m) yet." ;;
 esac
 
+# The released programs do not start on an older macOS, so say so before downloading them.
+case "$target" in
+    macos-*)
+        os_version="$(sw_vers -productVersion 2>/dev/null || true)"
+        case "${os_version%%.*}" in
+            '' | *[!0-9]*) ;;
+            *) [ "${os_version%%.*}" -ge 12 ] || fail "Parallax needs macOS 12 (Monterey) or later, and this Mac has macOS $os_version." ;;
+        esac
+        ;;
+esac
+
 validate_server
 
 if command -v curl >/dev/null 2>&1; then
@@ -96,23 +108,68 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
 echo "Looking up the latest Parallax..."
-case "$release_pubkey" in
-    ''|*[!A-Za-z0-9+/=]*)
-        fail "this installer has no pinned release key, so it cannot verify downloads."
-        ;;
-esac
-[ "${#release_pubkey}" -eq 44 ] || fail "this installer has no pinned release key, so it cannot verify downloads."
-command -v openssl >/dev/null 2>&1 || fail "this needs openssl to verify the release signature, and it is not installed."
+# A pinned key is base64 of a set length. Anything else, such as an unfilled placeholder, counts as none.
+pinned() {
+    case "$1" in '' | *[!A-Za-z0-9+/=]*) return 1 ;; esac
+    [ "${#1}" -eq "$2" ]
+}
+ed25519_key=""
+p256_key=""
+if pinned "$release_pubkey" 44; then ed25519_key=$release_pubkey; fi
+if pinned "$release_p256_pubkey" 124; then p256_key=$release_p256_pubkey; fi
+[ -n "$ed25519_key$p256_key" ] || fail "this installer has no pinned release key, so it cannot verify downloads."
+
+# Any openssl checks the P-256 signature. The Ed25519 one takes OpenSSL 3, which macOS does not ship, so look for one
+# that Homebrew or MacPorts put in as well.
+any_openssl=""
+ed25519_openssl=""
+for candidate in openssl /opt/homebrew/opt/openssl@3/bin/openssl /usr/local/opt/openssl@3/bin/openssl \
+    /home/linuxbrew/.linuxbrew/opt/openssl@3/bin/openssl /opt/homebrew/bin/openssl /usr/local/bin/openssl /opt/local/bin/openssl; do
+    command -v "$candidate" >/dev/null 2>&1 || continue
+    [ -n "$any_openssl" ] || any_openssl=$candidate
+    case "$("$candidate" pkeyutl -help 2>&1 </dev/null)" in
+        *-rawin*) ed25519_openssl=$candidate; break ;;
+    esac
+done
+[ -n "$any_openssl" ] || fail "this needs openssl to verify the release signature, and it is not installed."
+if [ -z "$p256_key" ] && [ -z "$ed25519_openssl" ]; then
+    fail "this needs OpenSSL 3 to verify the release signature, and this computer has an older one (on a Mac: brew install openssl@3)."
+fi
+
 fetch "$server/download/latest/manifest.json" "$tmp/manifest.json" ||
     fail "Parallax could not reach $server. Check your internet connection and try again."
-fetch "$server/download/latest/manifest.json.sig" "$tmp/manifest.json.sig" ||
-    fail "the release signature could not be downloaded from $server, so nothing was installed."
-printf '%s\n' "-----BEGIN PUBLIC KEY-----" "MCowBQYDK2VwAyEA${release_pubkey}" "-----END PUBLIC KEY-----" > "$tmp/release.pub.pem"
-tr -d '\r\n \t' < "$tmp/manifest.json.sig" > "$tmp/manifest.json.sig.b64"
-openssl base64 -d -A -in "$tmp/manifest.json.sig.b64" -out "$tmp/manifest.json.sig.bin" >/dev/null 2>&1 ||
-    fail "the release signature from $server is not valid."
-openssl pkeyutl -verify -pubin -inkey "$tmp/release.pub.pem" -rawin -in "$tmp/manifest.json" -sigfile "$tmp/manifest.json.sig.bin" >/dev/null 2>&1 ||
-    fail "the release manifest is not signed by a trusted Parallax key, so nothing was installed."
+
+# Turns a downloaded base64 signature into the bytes openssl reads.
+decode_signature() {
+    tr -d '\r\n \t' < "$1" > "$1.b64"
+    "$any_openssl" base64 -d -A -in "$1.b64" -out "$1.bin" >/dev/null 2>&1 && [ -s "$1.bin" ] ||
+        fail "the release signature from $server is not valid."
+}
+unsigned="the release manifest is not signed by a trusted Parallax key, so nothing was installed."
+
+verified=""
+if [ -n "$p256_key" ] &&
+    fetch "$server/download/latest/manifest.json.p256.sig" "$tmp/manifest.json.p256.sig" 2>/dev/null; then
+    {
+        echo "-----BEGIN PUBLIC KEY-----"
+        printf '%s\n' "$p256_key" | fold -w 64
+        echo "-----END PUBLIC KEY-----"
+    } > "$tmp/release.p256.pem"
+    decode_signature "$tmp/manifest.json.p256.sig"
+    "$any_openssl" dgst -sha256 -verify "$tmp/release.p256.pem" -signature "$tmp/manifest.json.p256.sig.bin" \
+        "$tmp/manifest.json" >/dev/null 2>&1 || fail "$unsigned"
+    verified=1
+fi
+if [ -z "$verified" ]; then
+    [ -n "$ed25519_key" ] && [ -n "$ed25519_openssl" ] ||
+        fail "there is no release signature from $server that this computer can check, so nothing was installed."
+    fetch "$server/download/latest/manifest.json.sig" "$tmp/manifest.json.sig" ||
+        fail "the release signature could not be downloaded from $server, so nothing was installed."
+    printf '%s\n' "-----BEGIN PUBLIC KEY-----" "MCowBQYDK2VwAyEA${ed25519_key}" "-----END PUBLIC KEY-----" > "$tmp/release.pub.pem"
+    decode_signature "$tmp/manifest.json.sig"
+    "$ed25519_openssl" pkeyutl -verify -pubin -inkey "$tmp/release.pub.pem" -rawin -in "$tmp/manifest.json" \
+        -sigfile "$tmp/manifest.json.sig.bin" >/dev/null 2>&1 || fail "$unsigned"
+fi
 version="$(manifest "$tmp/manifest.json" "" "")"
 printf '%s\n' "$version" | awk '
     $0 ~ /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/ { valid = 1 }

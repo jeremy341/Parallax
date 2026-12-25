@@ -124,6 +124,8 @@
   .ui-table tbody tr:nth-child(even) { background: color-mix(in srgb, var(--ink) 2%, transparent); }
   .ui-table tbody tr:hover { background: var(--f-row); }
   .ui-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .ui-table tbody .num { white-space: nowrap; }
+  @media (max-width: 480px) { .ui-table th, .ui-table td { padding-inline: 10px; } }
   .ui-sort { display: inline-flex; min-height: var(--h-sm); align-items: center; justify-content: flex-end; gap: 4px; border-radius: var(--r-sm); font-weight: 550; color: var(--dim); text-align: right; }
   .ui-sort:hover { color: var(--ink); }
   th[aria-sort="ascending"] .ui-sort, th[aria-sort="descending"] .ui-sort { color: var(--ink); }
@@ -159,8 +161,8 @@
   .app-main-column { flex: 1; min-width: 0; }
   .app-shell-header { position: sticky; top: 0; z-index: 20; background: var(--canvas); }
   .app-shell-header-inner { display: flex; align-items: center; gap: 14px; min-height: 76px; max-width: 1280px; margin: auto; padding: 12px clamp(20px, 3vw, 40px); }
-  .app-header-title { display: grid; gap: 2px; min-width: 0; }
-  .app-header-title strong { font-size: 28px; font-weight: 600; letter-spacing: -.02em; line-height: 34px; }
+  /* The page's own heading names the page, so the narrow top bar only says whose app this is. */
+  .app-header-brand { display: inline-flex; align-items: center; gap: 10px; min-width: 0; min-height: 44px; border-radius: var(--r-sm); font-size: 17px; font-weight: 600; letter-spacing: -.02em; }
   .app-header-action { margin-left: auto; padding: 8px 14px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--card); color: var(--dim); font-size: 13px; font-weight: 600; white-space: nowrap; }
   .app-header-action:hover { background: var(--f-hover); color: var(--ink); }
   .app-content { padding: 12px clamp(20px, 3vw, 40px) 48px; }

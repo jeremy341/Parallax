@@ -1733,8 +1733,10 @@ name = "parallax-release"
 version = "0.1.21"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "chrono",
  "parallax-core",
+ "ring",
 ]
 
 [[package]]

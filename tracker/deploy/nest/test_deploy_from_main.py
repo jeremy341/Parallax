@@ -1,4 +1,6 @@
+import hashlib
 import io
+import os
 import re
 import stat
 import tempfile
@@ -199,6 +201,71 @@ class RetentionTest(unittest.TestCase):
                     deploy.promote(staging, candidate)
             self.assertEqual(launcher.resolve(), candidate / "parallax-server")
             self.assertTrue(older.exists())
+
+
+class RetryTest(unittest.TestCase):
+    """A rebuild of a commit whose first promotion failed has the same commit but different bytes."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name).resolve()
+        self.versions = root / "deploy"
+        self.versions.mkdir()
+        old = self.versions / ("b" * 40)
+        old.mkdir()
+        deploy.unpack(bundle(head=old.name), old, old.name)
+        self.old = old / "parallax-server"
+        self.launcher = root / "parallax-server"
+        self.launcher.symlink_to(self.old)
+        self.candidate = self.versions / HEAD
+
+    def run_deploy(self, build, health, pins=()):
+        data = bundle([("site/build.txt", build)])
+        item = {"id": int(build), "digest": "sha256:" + hashlib.sha256(data).hexdigest()}
+        lstat = Path.lstat
+
+        def root_owned(path):
+            info = lstat(path)
+            if path != self.versions:
+                return info
+            fields = list(info)
+            fields[stat.ST_UID] = 0
+            return os.stat_result(fields)
+
+        with patch.object(deploy, "VERSIONS", self.versions), patch.object(deploy, "LAUNCHER", self.launcher), \
+                patch.object(Path, "lstat", root_owned), patch.object(deploy.os, "geteuid", return_value=0), \
+                patch.object(deploy, "service", return_value=True), patch.object(deploy, "healthy", side_effect=health), \
+                patch.object(deploy, "read_token", return_value="token"), patch.object(deploy, "main_head", return_value=HEAD), \
+                patch.object(deploy, "select_artifact", return_value=item), patch.object(deploy, "download", return_value=data), \
+                patch.object(deploy, "release_pins", return_value=set(pins)), patch.object(deploy, "prune_releases"):
+            deploy.deploy()
+
+    def fail_first_promotion(self):
+        with self.assertRaisesRegex(deploy.DeployError, "previous launcher restored"):
+            self.run_deploy("1", [True, False, True])
+        self.assertEqual(self.launcher.resolve(), self.old)
+
+    def test_rebuilt_artifact_replaces_the_bundle_that_failed_promotion(self):
+        self.fail_first_promotion()
+        self.run_deploy("2", [True, True])
+        self.assertEqual(self.launcher.resolve(), self.candidate / "parallax-server")
+        self.assertEqual((self.candidate / "site/build.txt").read_text(), "2")
+        self.assertEqual(sorted(p.name for p in self.versions.iterdir() if p.name.startswith(".deploy-")), [])
+
+    def test_retained_bundle_in_use_is_left_alone(self):
+        self.fail_first_promotion()
+        with self.assertRaisesRegex(deploy.DeployError, "does not match"):
+            self.run_deploy("2", [True], pins=[self.candidate / "parallax-server"])
+        self.assertEqual((self.candidate / "site/build.txt").read_text(), "1")
+        self.assertEqual(self.launcher.resolve(), self.old)
+
+    def test_unmanaged_retained_directory_is_left_alone(self):
+        self.fail_first_promotion()
+        (self.candidate / "commit").chmod(0o666)
+        with self.assertRaisesRegex(deploy.DeployError, "does not match"):
+            self.run_deploy("2", [True])
+        self.assertEqual((self.candidate / "site/build.txt").read_text(), "1")
 
 
 class WorkflowSecurityTest(unittest.TestCase):

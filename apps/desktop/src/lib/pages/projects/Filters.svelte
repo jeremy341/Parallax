@@ -28,12 +28,30 @@
 			.sort((a, b) => a.label.localeCompare(b.label));
 	const labelOf = (key: FilterKey, value: string, none: string) => (value === '' ? none : key === 'os' ? osName(value) : value);
 
+	const PANEL_PX = 256; // the panel's width
+	const backwards = $derived(view.range === 'custom' && defaults.from > defaults.to);
+
+	/** A date input reports every keystroke of a year, so only a date inside the history is taken. */
+	function setDate(which: 'from' | 'to', value: string) {
+		if (value && (value < earliest || value > data.today.date)) return;
+		const next = { ...defaults, [which]: value };
+		view.setRange('custom', next.from, next.to, path);
+	}
+
 	let openKey = $state<FilterKey | null>(null);
 	let query = $state('');
 	let root: HTMLDivElement | undefined = $state();
 	let search: HTMLInputElement | undefined = $state();
 
+	/** Opens towards the left when the panel would run past the right edge of the bar. */
+	let flip = $state(false);
+	function place(key: FilterKey) {
+		const at = root?.querySelector<HTMLElement>(`[data-key="${key}"]`)?.getBoundingClientRect();
+		const bar = root?.getBoundingClientRect();
+		flip = !!at && !!bar && at.left + PANEL_PX > bar.right && at.right - PANEL_PX >= bar.left;
+	}
 	async function show(key: FilterKey) {
+		place(key);
 		openKey = key;
 		query = '';
 		await tick();
@@ -45,9 +63,11 @@
 		query = '';
 		if (refocus && key) root?.querySelector<HTMLButtonElement>(`[data-key="${key}"]`)?.focus();
 	}
-	function toggle(key: FilterKey, value: string) {
+	async function toggle(key: FilterKey, value: string) {
 		const now = view.filters[key] ?? [];
 		view.setFilter(key, now.includes(value) ? now.filter((v) => v !== value) : [...now, value], path);
+		await tick();
+		place(key); // the button's new summary can move it to another line
 	}
 	function onWindowPointer(e: PointerEvent) {
 		if (openKey && root && !root.contains(e.target as Node)) close(false);
@@ -82,11 +102,11 @@
 			{#if view.range === 'custom'}
 				<label class="ctl">
 					<span class="k">From</span>
-					<input type="date" min={earliest} max={data.today.date} value={defaults.from} onchange={(e) => view.setRange('custom', e.currentTarget.value, defaults.to, path)} />
+					<input type="date" min={earliest} max={data.today.date} value={defaults.from} onchange={(e) => setDate('from', e.currentTarget.value)} />
 				</label>
 				<label class="ctl">
 					<span class="k">To</span>
-					<input type="date" min={earliest} max={data.today.date} value={defaults.to} onchange={(e) => view.setRange('custom', defaults.from, e.currentTarget.value, path)} />
+					<input type="date" min={earliest} max={data.today.date} value={defaults.to} onchange={(e) => setDate('to', e.currentTarget.value)} />
 				</label>
 			{/if}
 		{/if}
@@ -110,7 +130,7 @@
 				</button>
 				{#if openKey === key}
 					{@const shown = choices(key, none).filter((c) => c.label.toLowerCase().includes(query.trim().toLowerCase()))}
-					<div class="panel" id="{uid}-{key}" role="group" aria-label="{label} filter">
+					<div class="panel" class:flip id="{uid}-{key}" role="group" aria-label="{label} filter">
 						<input bind:this={search} class="search" type="search" placeholder="Search {label.toLowerCase()}" aria-label="Search {label.toLowerCase()}" bind:value={query} />
 						<ul>
 							{#each shown as c (c.value)}
@@ -145,10 +165,12 @@
 	{/if}
 
 	{#if !hasHistory}
-		<p class="note">This server sends daily totals only. Editor and system filters, hourly charts and weekly project bars need the detailed history.</p>
+		<p class="note">This server sends daily totals only, so some filters and breakdowns are not available.</p>
 	{/if}
-	{#if !noRange && view.range === 'custom'}
-		<p class="note">Custom range, up to 12 months back{view.from && view.to ? `: ${shortDate(view.from)} to ${shortDate(view.to)}` : ''}.</p>
+	{#if !noRange && backwards}
+		<p class="note warn" role="alert">“From” is after “To”, so no days are selected.</p>
+	{:else if !noRange && view.range === 'custom'}
+		<p class="note">Custom range, up to 12 months back: {shortDate(defaults.from)} to {shortDate(defaults.to)}.</p>
 	{/if}
 </div>
 
@@ -162,7 +184,6 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--s-1);
-		margin-left: calc(var(--s-2) * -1);
 	}
 	.menu {
 		position: relative;
@@ -171,11 +192,11 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
-		height: 32px;
+		height: var(--control-h);
 		padding: 0 var(--s-3);
-		border: 1px solid var(--line);
+		border: 1px solid var(--control-line);
 		border-radius: 999px;
-		background: var(--bg);
+		background: var(--control-bg);
 		color: var(--muted);
 		font: inherit;
 		font-size: 13px;
@@ -183,7 +204,10 @@
 		transition: background var(--m-in) var(--ease);
 	}
 	.ctl:hover:not(:disabled) {
-		background: var(--surface);
+		background: var(--control-hover);
+	}
+	.ctl:hover:not(:disabled) .k {
+		color: var(--ink);
 	}
 	.ctl:disabled {
 		opacity: 0.5;
@@ -198,7 +222,7 @@
 		outline-offset: 2px;
 	}
 	.ctl :global(svg) {
-		color: var(--faint);
+		color: var(--muted);
 	}
 	.v,
 	select,
@@ -239,8 +263,12 @@
 		background: var(--raised);
 		box-shadow: 0 0 0 1px var(--line), var(--shadow-pop, 0 8px 24px rgb(0 0 0 / 0.14));
 	}
+	.panel.flip {
+		left: auto;
+		right: 0;
+	}
 	.search {
-		height: 32px;
+		height: var(--control-h);
 		padding: 0 var(--s-3);
 		border: 0;
 		border-radius: var(--r-control);
@@ -270,7 +298,7 @@
 		cursor: pointer;
 	}
 	.panel label:hover {
-		background: var(--surface);
+		background: var(--hover);
 	}
 	.panel label input {
 		accent-color: var(--accent);
@@ -326,5 +354,8 @@
 		margin: 0;
 		color: var(--muted);
 		font-size: 12px;
+	}
+	.note.warn {
+		color: var(--warn);
 	}
 </style>

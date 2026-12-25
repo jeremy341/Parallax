@@ -3,18 +3,18 @@
 import { CLASSES } from './format';
 import type { ClassId, Period, TodayDetail, TodaySpan } from './types';
 
-/** Colours of the kinds of counted time in the category bar (the website's `COUNTED_LANES`). */
+/** Colours of the kinds of counted time, one per group (observed, estimated, joined), as in app.css. */
 export const KIND_COLOUR: Record<ClassId, string> = {
-	interaction: '#ffdd65',
-	docs: '#a6e6ff',
-	typing: '#fbd17d',
-	reading: '#70e7ba',
-	bridge: '#c5ed78',
-	trip: '#cbaeff',
-	editing: '#ff81b3',
-	testing: '#90caff',
-	terminal: '#ff9d6e',
-	other: '#ece9dc'
+	interaction: 'var(--cat-1)',
+	docs: 'var(--cat-1)',
+	typing: 'var(--cat-2)',
+	reading: 'var(--cat-2)',
+	bridge: 'var(--cat-3)',
+	trip: 'var(--cat-3)',
+	editing: 'var(--cat-1)',
+	testing: 'var(--cat-1)',
+	terminal: 'var(--cat-1)',
+	other: 'var(--cat-other)'
 };
 export const KIND_ORDER = Object.keys(KIND_COLOUR) as ClassId[];
 
@@ -65,13 +65,18 @@ export interface Breakdown {
 
 /** Counted time by kind from today's spans. The API carves overlaps into single-category periods. */
 export function countedBreakdown(spans: TodaySpan[], dayHours: number): Breakdown {
-	const rows = KIND_ORDER.flatMap((id) => {
-		const seconds = secondsIn(mergePeriods(spans.filter((p) => p.class === id), 0, dayHours));
+	// Compare unrounded seconds: rounding each kind first can push the sum past the union and look like an overlap.
+	const exact = (list: Period[]) => list.reduce((s, p) => s + (p.end_h - p.start_h) * 3600, 0);
+	// A kind added by a newer server is still counted time: it goes to "Other" rather than out of the split.
+	const kindOf = (id: string): ClassId => (Object.hasOwn(CLASSES, id) ? (id as ClassId) : 'other');
+	const measured = KIND_ORDER.flatMap((id) => {
+		const seconds = exact(mergePeriods(spans.filter((p) => kindOf(p.class) === id), 0, dayHours));
 		return seconds > 0 ? [{ id, label: CLASSES[id].label, note: CLASSES[id].note, colour: KIND_COLOUR[id], seconds }] : [];
 	});
-	const seconds = rows.reduce((total, row) => total + row.seconds, 0);
-	const union = secondsIn(mergePeriods(spans, 0, dayHours));
-	return { rows, seconds, overlaps: seconds - union > 1 };
+	const sum = measured.reduce((total, row) => total + row.seconds, 0);
+	const union = exact(mergePeriods(spans, 0, dayHours));
+	const rows = measured.map((row) => ({ ...row, seconds: Math.round(row.seconds) }));
+	return { rows, seconds: Math.round(sum), overlaps: sum - union > 0.01 };
 }
 
 export interface Clock {

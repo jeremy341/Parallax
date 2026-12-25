@@ -17,6 +17,8 @@ ROOT = Path("/srv/parallax/downloads")
 PUBKEY = Path("/etc/parallax/release.pub")
 TARGETS = {"linux-aarch64", "linux-x86_64", "macos-aarch64", "macos-x86_64", "windows-x86_64"}
 META = {"manifest.json", "manifest.json.sig"}
+# The signature the first-install scripts check. Releases made before that key exists do not have it.
+OPTIONAL = {"manifest.json.p256.sig"}
 MAX_ARCHIVE = 128 * 1024 * 1024
 MAX_ARCHIVE_ENTRIES = 4096
 MAX_BUNDLE = 256 * 1024 * 1024
@@ -77,7 +79,7 @@ def candidate(release):
 
 def allowed(parts):
     if len(parts) == 1:
-        return parts[0] in TARGETS or parts[0] in META
+        return parts[0] in TARGETS or parts[0] in META | OPTIONAL
     return (len(parts) == 2 and parts[0] in TARGETS and NAME.fullmatch(parts[1])
             and parts[1] not in {".", ".."})
 
@@ -99,7 +101,7 @@ def extract(archive, dest):
             path = dest.joinpath(*parts)
             if member.isdir() and len(parts) == 1 and name in TARGETS:
                 path.mkdir(exist_ok=True)
-            elif member.isfile() and ((len(parts) == 1 and name in META) or len(parts) == 2):
+            elif member.isfile() and ((len(parts) == 1 and name in META | OPTIONAL) or len(parts) == 2):
                 total += member.size
                 if total > MAX_BUNDLE:
                     raise ValueError("unpacked release exceeds its limit")
@@ -116,6 +118,9 @@ def validate(dist, work, version, pubkey):
     sidecar = dist / "manifest.json.sig"
     if not 0 < manifest.stat().st_size <= 262144 or not 0 < sidecar.stat().st_size <= 1024:
         raise ValueError("invalid signature or manifest size")
+    for extra in (dist / name for name in OPTIONAL):
+        if extra.exists() and not 0 < extra.stat().st_size <= 1024:
+            raise ValueError("invalid signature size")
     key = base64.b64decode(pubkey.read_bytes().strip(), validate=True)
     sig = base64.b64decode(sidecar.read_bytes().strip(), validate=True)
     if len(key) != 32 or len(sig) != 64:
@@ -131,7 +136,7 @@ def validate(dist, work, version, pubkey):
     document = json.loads(manifest.read_bytes())
     targets = document["targets"]
     if (document["version"] != version or document.get("expires_at") is not None
-            or set(targets) != TARGETS or {p.name for p in dist.iterdir()} != TARGETS | META):
+            or set(targets) != TARGETS or {p.name for p in dist.iterdir()} - OPTIONAL != TARGETS | META):
         raise ValueError("wrong release version, expiry, or incomplete platform coverage")
     for target, info in targets.items():
         folder = dist / target

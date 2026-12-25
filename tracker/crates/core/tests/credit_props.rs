@@ -31,6 +31,7 @@ const FULL: Profile = Profile {
     long_pauses: true,
     hostile: false,
     wild: false,
+    parent_folder: false,
 };
 const HOSTILE: Profile = Profile { hostile: true, ..FULL };
 const WILD: Profile = Profile { hostile: true, wild: true, ..FULL };

@@ -1,0 +1,44 @@
+// Run from apps/desktop: node --test tests/*.test.mjs (Node 24; no extra packages).
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import './resolve-ts.mjs';
+
+const { byWeek, datesIn, rhythm } = await import('../src/lib/data/analytics.ts');
+const { countedBreakdown } = await import('../src/lib/data/activity.ts');
+
+test('the busiest weekday is by average, so a fifth Monday does not win it', () => {
+	const dates = datesIn('custom', '2026-12-28', '2026-11-30', '2026-12-28'); // five Mondays, four Tuesdays
+	const seconds = new Map();
+	for (const d of ['2026-11-30', '2026-12-07', '2026-12-14', '2026-12-21', '2026-12-28']) seconds.set(d, 3600);
+	for (const d of ['2026-12-01', '2026-12-08', '2026-12-15', '2026-12-22']) seconds.set(d, 4200);
+	const r = rhythm(dates, seconds);
+	assert.equal(r.busiest, 1); // Tuesday, although Monday has the larger total
+	assert.equal(r.busiest_average_s, 4200);
+});
+
+test('streaks and averages only look at days with counted time', () => {
+	const dates = ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04'];
+	const r = rhythm(dates, new Map([['2026-12-01', 60], ['2026-12-02', 120], ['2026-12-04', 60]]));
+	assert.deepEqual([r.longest, r.worked, r.worked_average_s], [2, 3, 80]);
+	assert.equal(rhythm(dates, new Map()).busiest, undefined);
+});
+
+test('weeks start on Monday, keep agent time apart and say how many days they hold', () => {
+	const day = (date) => ({ date, counted_s: 10, agent_s: 3 });
+	assert.deepEqual(byWeek(['2026-12-19', '2026-12-20', '2026-12-21'].map(day)), [
+		{ date: '2026-12-19', counted_s: 20, agent_s: 6, days: 2 },
+		{ date: '2026-12-21', counted_s: 10, agent_s: 3, days: 1 }
+	]);
+});
+
+test('rounding each kind does not read as an overlap', () => {
+	const s = 1 / 3600;
+	const kinds = ['interaction', 'docs', 'typing', 'reading', 'editing', 'testing'];
+	const spans = kinds.map((kind, i) => ({ start_h: i * 10.6 * s, end_h: (i + 1) * 10.6 * s, class: kind }));
+	assert.equal(countedBreakdown(spans, 24).overlaps, false);
+});
+
+test('a kind from a newer server stays in the split as Other', () => {
+	const b = countedBreakdown([{ start_h: 1, end_h: 2, class: 'future_kind' }], 24);
+	assert.deepEqual(b.rows.map((r) => [r.id, r.seconds]), [['other', 3600]]);
+});

@@ -17,7 +17,7 @@ Local mode records foreground and input activity and uses the local log for repo
 
 ## Run with integrations
 
-Start `parallaxd` without `--local` to use the agent log readers and configured editor and browser integrations. The default rule is V10. Run `parallax report --rule v8` or `--rule v9` to compare a day against an older rule.
+Start `parallaxd` without `--local` to use the agent log readers and configured editor and browser integrations. The default rule is V11, which counts the way Kairos does. Run `parallax report --rule v10`, `--rule v9` or `--rule v8` to compare a day against an older rule.
 
 With an account connected to a Parallax server, token stats can be enabled in account settings. Supported readers collect token counts and model names. Public token stats are a separate setting. The server's dashboard and project pages display the collected totals.
 

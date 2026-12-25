@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{self, Sender};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -10,7 +10,7 @@ use parallax_core::event::{Event, Kind, MAX_PATH_LEN};
 use parallax_core::exclude::Exclusions;
 use parallax_core::project::{project_of, Project};
 use parallax_core::sources::{self, Found};
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::exclusions::Excluded;
 use crate::sessions::Sessions;
@@ -143,6 +143,14 @@ fn locate(
     (rel.len() <= MAX_PATH_LEN).then_some((project, rel))
 }
 
+// Commits are only recorded from when git starts following a repo, so it has to hear of one as soon as anything works
+// there: a session another program prompts may report only edits, or nothing at all.
+fn follow(p: &Project, watch: &Sender<Watch>) {
+    if p.root.join(".git").exists() {
+        let _ = watch.send(Watch::Root(p.root.clone(), p.id.clone()));
+    }
+}
+
 // What a harness fact becomes. Nothing from a session in an excluded folder, and no edit of an
 // excluded file, even when the session itself is somewhere else.
 fn event_of(
@@ -170,6 +178,7 @@ fn event_of(
                 |dir| cached_project(projects, &dir.to_path_buf()).filter(|p| !ex.covers(&p.root)),
             );
             let (p, path) = found?;
+            follow(&p, watch);
             (
                 Some(p),
                 Kind::AgentEdit {
@@ -191,6 +200,19 @@ fn event_of(
     let mut e = Event::new(f.ts, proj.map(|p| p.id), kind);
     e.harness = Some(harness.to_string());
     Some(e)
+}
+
+/// Hands the events read to the recorder. True once the cursor can move past them.
+fn hand_over(pending: &mut Vec<Event>, tx: &Sender<Msg>) -> bool {
+    let (done, answer) = mpsc::sync_channel(1);
+    if tx.send(Msg::Logs(pending.clone(), done)).is_err() {
+        return false;
+    }
+    let Ok((taken, on_disk)) = answer.recv() else {
+        return false;
+    };
+    pending.drain(..taken.min(pending.len()));
+    pending.is_empty() && on_disk
 }
 
 /// The config folder a Claude Code turn's hooks run with, when it isn't the one parallaxd's own wakatime-cli would read.
@@ -224,46 +246,61 @@ pub fn spawn(
         }
         let mut projects = Lookups::new();
         let mut saved_text = String::new();
-        let mut saved_at = Instant::now() - SAVE_EVERY;
+        let mut checked_at = Instant::now() - SAVE_EVERY;
         let mut warned_save = false;
         let mut sessions_saved = Instant::now();
+        // Read but not yet written: until it is, nothing more is read and the cursors stay where they were saved.
+        let mut pending = Vec::new();
+        let mut handed_over = true;
+        let mut reported = false;
         loop {
             if !tracking.active() {
                 thread::sleep(EVERY);
                 continue;
             }
-            let mut state = Map::new();
-            let mut reported = false;
-            for s in &mut srcs {
-                let found = s.poll();
-                reported |= !found.is_empty();
-                // Read after the poll: anything it found was written before this, so a folder
-                // excluded in the meantime is already on the list.
-                let ex = excluded.current();
-                for f in found.into_iter().filter(|f| tracking.allows(f.ts)) {
-                    if let (Some(session), Some(cwd)) = (f.kind.session(), f.cwd.as_deref()) {
-                        sessions.note(session, cwd);
+            if pending.is_empty() {
+                for s in &mut srcs {
+                    let found = s.poll();
+                    if !found.is_empty() {
+                        (reported, handed_over) = (true, false);
                     }
-                    let harness = s.harness_of(&f);
-                    let turn_ended = matches!(f.kind, Kind::ReplyDone { .. })
-                        .then(|| claude_dir(harness, &f.kind));
-                    if let Some(e) = event_of(f, harness, &ex, &mut projects, &watch) {
-                        let _ = tx.send(Msg::Event(e));
+                    // Read after the poll: anything it found was written before this, so a folder
+                    // excluded in the meantime is already on the list.
+                    let ex = excluded.current();
+                    for dir in s.folders().into_iter().filter(|d| !ex.covers(d)) {
+                        if let Some(p) = cached_project(&mut projects, &dir).filter(|p| !ex.covers(&p.root)) {
+                            follow(&p, &watch);
+                        }
                     }
-                    if let Some(claude) = turn_ended {
-                        shadow.nudge(claude);
+                    for f in found.into_iter().filter(|f| tracking.allows(f.ts)) {
+                        if let (Some(session), Some(cwd)) = (f.kind.session(), f.cwd.as_deref()) {
+                            sessions.note(session, cwd);
+                        }
+                        let harness = s.harness_of(&f);
+                        let turn_ended = matches!(f.kind, Kind::ReplyDone { .. })
+                            .then(|| claude_dir(harness, &f.kind));
+                        pending.extend(event_of(f, harness, &ex, &mut projects, &watch));
+                        if let Some(claude) = turn_ended {
+                            shadow.nudge(claude);
+                        }
                     }
                 }
-                state.insert(s.name().to_string(), s.state());
             }
-            let text = Value::Object(state).to_string();
+            if !handed_over {
+                handed_over = hand_over(&mut pending, &tx);
+            }
             // What was just reported is saved as read right away, or a restart within the minute would report it again.
-            if text != saved_text && (reported || saved_at.elapsed() >= SAVE_EVERY) {
-                match save(&state_path, &text) {
+            // The cursors are written out only when they may be saved: with thousands of logs they are hundreds of KB.
+            // Nothing is polled while events wait, so they are the ones behind what was handed over.
+            if handed_over && (reported || checked_at.elapsed() >= SAVE_EVERY) {
+                let text = Value::Object(srcs.iter().map(|s| (s.name().to_string(), s.state())).collect()).to_string();
+                let saved = if text == saved_text { Ok(()) } else { save(&state_path, &text) };
+                match saved {
                     Ok(()) => {
                         saved_text = text;
-                        saved_at = Instant::now();
+                        checked_at = Instant::now();
                         warned_save = false;
+                        reported = false;
                     }
                     Err(e) if !warned_save => {
                         crate::diag::diag!("parallaxd: could not save agent log cursors: {e}");
@@ -286,6 +323,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_cursor_stays_until_the_recorder_has_written_the_events() {
+        use parallax_core::event::{load_events, Class};
+
+        let dir = std::env::temp_dir().join(format!("parallax-logs-handover-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let tracking = Arc::new(Tracking::open(dir.clone()));
+        let recorder = crate::recorder::Recorder::open(&dir, crate::status::shared(), false, tracking).unwrap();
+        // A folder where today's log belongs: every write fails, as it does on a full disk.
+        let log = dir.join(format!("events-{}.jsonl", chrono::Local::now().format("%Y-%m-%d")));
+        fs::create_dir(&log).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let running = thread::spawn(move || recorder.run(crate::platform::Backends::NONE, rx));
+        let event = |ts| Event::new(ts, Some("o/r".into()), Kind::Focus { class: Class::Editor, app: None });
+        let mut pending = vec![event(crate::now())];
+
+        assert!(!hand_over(&mut pending, &tx), "the cursor must not move past an event that was not written");
+        assert_eq!(pending.len(), 1);
+        fs::remove_dir(&log).unwrap();
+        assert!(hand_over(&mut pending, &tx));
+        assert!(pending.is_empty());
+        let written = load_events(&log).unwrap();
+        assert_eq!(written.iter().filter(|e| matches!(e.kind, Kind::Focus { .. })).count(), 1);
+
+        drop(tx);
+        running.join().unwrap().unwrap();
+        let (gone, _) = std::sync::mpsc::channel();
+        assert!(!hand_over(&mut vec![event(crate::now())], &gone), "nor when the recorder has stopped");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_failed_cursor_save_can_be_retried() {
         let dir = std::env::temp_dir().join(format!("parallax-logs-save-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -299,6 +367,24 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), "{}");
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_agent_edit_has_its_repo_followed() {
+        let repo = std::env::temp_dir().join(format!("parallax-logs-edit-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&repo);
+        fs::create_dir_all(repo.join(".git")).unwrap();
+        let (watch, roots) = mpsc::channel();
+        let edit = Found {
+            ts: 1.0,
+            cwd: None,
+            kind: Kind::AgentEdit { session: "s".into(), path: repo.join("a.rs").to_string_lossy().into_owned(), added: 1, removed: 0 },
+        };
+
+        assert!(event_of(edit, "claude-code", &Exclusions::default(), &mut Lookups::new(), &watch).is_some());
+        let followed: Vec<PathBuf> = roots.try_iter().filter_map(|w| if let Watch::Root(root, _) = w { Some(root) } else { None }).collect();
+        assert_eq!(followed, std::slice::from_ref(&repo));
+        let _ = fs::remove_dir_all(&repo);
     }
 
     fn project(id: &str, root: &str) -> Project {

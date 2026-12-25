@@ -49,7 +49,11 @@
     aria-busy={loading || undefined}
     {onclick}
   >
-    {#if icon}<Icon name={icon} size={size === 'sm' ? 16 : 18} />{/if}
+    {#if loading}
+      <span class="spin" aria-hidden="true"></span>
+    {:else if icon}
+      <Icon name={icon} size={size === 'sm' ? 16 : 18} />
+    {/if}
     <span class="txt">{@render children()}</span>
     {#if iconEnd}<Icon name={iconEnd} size={size === 'sm' ? 16 : 18} />{/if}
   </button>
@@ -63,7 +67,7 @@
     gap: var(--s-2);
     height: var(--control-h);
     padding: 0 var(--s-4);
-    border: 0;
+    border: 1px solid transparent;
     border-radius: 999px;
     font-size: var(--text-md);
     font-weight: 500;
@@ -73,7 +77,8 @@
     transition:
       background-color var(--m-out) var(--ease),
       color var(--m-out) var(--ease),
-      transform var(--m-press) var(--ease);
+      translate var(--m-out) var(--ease),
+      scale var(--m-out) var(--ease);
   }
   .btn.sm {
     height: var(--control-h-sm);
@@ -84,18 +89,14 @@
     display: flex;
     width: 100%;
   }
-  .btn:active:not(:disabled) {
-    transform: scale(0.98);
-  }
-
   .primary {
     background: var(--accent);
     color: var(--accent-ink);
     font-weight: 600;
   }
   .secondary {
-    background: var(--bg);
-    border: 1px solid var(--line-strong);
+    background: var(--control-bg);
+    border-color: var(--control-line);
     color: var(--ink);
   }
   .ghost {
@@ -112,10 +113,10 @@
       background: var(--accent-hover);
     }
     .secondary:hover:not(:disabled) {
-      background: var(--line);
+      background: var(--control-hover);
     }
     .ghost:hover:not(:disabled) {
-      background: var(--surface);
+      background: var(--hover);
       color: var(--ink);
     }
     .danger:hover:not(:disabled) {
@@ -123,11 +124,47 @@
     }
   }
 
+  @media (prefers-reduced-motion: no-preference) {
+    @media (hover: hover) and (pointer: fine) {
+      .btn:hover:not(:disabled) {
+        translate: 0 -1px;
+        transition-duration: var(--m-in);
+      }
+    }
+    .btn:active:not(:disabled) {
+      translate: none;
+      scale: 0.97;
+      transition-duration: var(--m-press);
+    }
+  }
+
   .btn:disabled {
     opacity: 0.45;
   }
+  /* Busy, not unavailable: full strength, with a ring turning where the icon sits. */
+  .btn.loading:disabled {
+    opacity: 1;
+  }
   .loading .txt {
-    opacity: 0.6;
+    opacity: 0.7;
+  }
+  .spin {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .spin {
+      animation: spin 0.8s linear infinite;
+    }
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(1turn);
+    }
   }
 
   @media (forced-colors: active) {

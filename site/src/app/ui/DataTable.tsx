@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 
 export function DataTable({ caption, dense, children }: { caption: string; dense?: boolean; children: ReactNode }) {
   return (
-    <div className="ui-table-wrap ui-scroll">
+    <div className="ui-table-wrap ui-scroll" role="region" aria-label={`${caption}, scrollable`} tabIndex={0}>
       <table className={`ui-table ${dense ? "ui-table-dense" : ""}`}>
         <caption className="sr-only">{caption}</caption>
         {children}

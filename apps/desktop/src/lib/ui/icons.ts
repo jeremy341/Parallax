@@ -42,11 +42,14 @@ import PlusIcon from '@lucide/svelte/icons/plus';
 import PowerIcon from '@lucide/svelte/icons/power';
 import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 import Rows3Icon from '@lucide/svelte/icons/rows-3';
+import ScissorsIcon from '@lucide/svelte/icons/scissors';
 import SearchIcon from '@lucide/svelte/icons/search';
 import SettingsIcon from '@lucide/svelte/icons/settings';
 import ShieldCheckIcon from '@lucide/svelte/icons/shield-check';
 import SquareIcon from '@lucide/svelte/icons/square';
+import SquareDashedIcon from '@lucide/svelte/icons/square-dashed';
 import SunIcon from '@lucide/svelte/icons/sun';
+import TableIcon from '@lucide/svelte/icons/table';
 import TerminalIcon from '@lucide/svelte/icons/terminal';
 import TimerIcon from '@lucide/svelte/icons/timer';
 import Trash2Icon from '@lucide/svelte/icons/trash-2';
@@ -94,6 +97,7 @@ export const icons = {
   pencil: PencilIcon,
   pause: PauseIcon,
   play: PlayIcon,
+  stop: SquareIcon,
   power: PowerIcon,
   sun: SunIcon,
   moon: MoonIcon,
@@ -118,7 +122,10 @@ export const icons = {
   terminal: TerminalIcon,
   browser: GlobeIcon,
   gauge: GaugeIcon,
-  rows: Rows3Icon
+  rows: Rows3Icon,
+  table: TableIcon,
+  cut: ScissorsIcon,
+  area: SquareDashedIcon
 } satisfies Record<string, Component<any>>;
 
 export type IconName = keyof typeof icons;

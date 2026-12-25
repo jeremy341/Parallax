@@ -210,7 +210,7 @@ fn input_quality(i: &Inputs, dense: bool) -> Option<Signal> {
          &i.facts.dense_input)
     } else {
         ("missing_input", "Input coverage unavailable",
-         "At least five consecutive presence samples lack a usable input mask. That is missing evidence, not inactivity or fraud, and does not create V10 credit.",
+         "At least five consecutive presence samples lack a usable input mask. That is missing evidence, not inactivity or fraud, and adds no counted time by itself.",
          &i.facts.missing_input)
     };
     let evidence = spans.iter().map(|p| Evidence {

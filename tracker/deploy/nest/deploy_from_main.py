@@ -247,6 +247,16 @@ def managed_bundle(path, owner):
         return False
 
 
+def replaceable(candidate):
+    """A retained bundle may give way to a rebuild only if it is ours and nothing is using it."""
+    return (
+        managed_bundle(candidate, VERSIONS.stat().st_uid)
+        and candidate.stat().st_dev == VERSIONS.stat().st_dev
+        and not LAUNCHER.resolve().is_relative_to(candidate)
+        and not any(pin.is_relative_to(candidate) for pin in release_pins())
+    )
+
+
 def prune_releases(candidate, previous_binary):
     # The systemd unit holds the same host lock for promotion and retention.
     current_binary = candidate / "parallax-server"
@@ -351,15 +361,20 @@ def deploy():
         for directory, _, _ in os.walk(stage):
             Path(directory).chmod(0o755)
         if candidate.exists():
-            # An earlier attempt may have staged this version. Re-verify those
-            # bytes against the artifact before pointing the service at it.
+            # An earlier attempt may have staged this version. Point the service
+            # at those bytes only if they match this verified artifact.
             previous = {p.relative_to(candidate): p for p in candidate.rglob("*") if p.is_file()}
             verified = {p.relative_to(stage): p for p in stage.rglob("*") if p.is_file()}
             if previous.keys() != verified.keys() or any(
                 p.is_symlink() or file_hash(p) != file_hash(verified[name])
                 for name, p in previous.items()
             ):
-                raise DeployError("Previously staged version does not match the verified artifact")
+                # A rebuild of the same commit differs. The retained bundle is
+                # discarded with the staging directory, never merged or trusted.
+                if not replaceable(candidate):
+                    raise DeployError("Previously staged version does not match the verified artifact")
+                candidate.rename(staging / "replaced")
+                stage.rename(candidate)
         else:
             stage.rename(candidate)
         try:

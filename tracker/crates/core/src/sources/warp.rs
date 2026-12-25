@@ -5,6 +5,7 @@ use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
 
 use super::{Found, Source};
+use super::quiet::Quiet;
 use crate::event::Kind;
 use crate::{prompt_shape, prompt_stats};
 
@@ -32,11 +33,12 @@ pub struct Warp {
     db: PathBuf,
     // The last row id read. None until the first successful poll, which only records where the table ends.
     last: Option<i64>,
+    quiet: Quiet,
 }
 
 impl Warp {
     pub fn new(db: PathBuf) -> Warp {
-        Warp { db, last: None }
+        Warp { db, last: None, quiet: Quiet::default() }
     }
 
     fn open(&self) -> Option<Connection> {
@@ -55,6 +57,7 @@ impl Source for Warp {
     }
 
     fn poll(&mut self) -> Vec<Found> {
+        let Some(pending) = self.quiet.check(&self.db) else { return Vec::new() };
         let Some(conn) = self.open() else { return Vec::new() };
         let Some(last) = self.last else {
             if let Ok(max) = conn.query_row("SELECT COALESCE(MAX(id), 0) FROM ai_queries", [], |r| r.get::<_, i64>(0)) {
@@ -80,8 +83,12 @@ impl Source for Warp {
         let Ok(rows) = rows else { return Vec::new() };
         let mut out = Vec::new();
         let mut newest = last;
-        for row in rows.flatten() {
-            let (id, session, start, input, cwd, model) = row;
+        let mut all = true;
+        for row in rows {
+            let Ok((id, session, start, input, cwd, model)) = row else {
+                all = false;
+                continue;
+            };
             newest = newest.max(id);
             let (Some(text), Some(ts)) = (prompt_text(&input), seconds(&start)) else { continue };
             let (words, pasted) = prompt_stats(&text);
@@ -103,6 +110,9 @@ impl Source for Warp {
             });
         }
         self.last = Some(newest);
+        if all {
+            self.quiet.done(pending);
+        }
         out
     }
 

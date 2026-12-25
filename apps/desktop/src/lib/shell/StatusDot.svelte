@@ -9,7 +9,7 @@
 
 <style>
   .dot {
-    --c: var(--faint);
+    --c: var(--neutral);
     flex: none;
     width: 8px;
     height: 8px;

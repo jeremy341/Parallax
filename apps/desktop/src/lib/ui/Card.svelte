@@ -35,8 +35,7 @@
 
 <style>
   .card {
-    background: var(--bg);
-    border: 1px solid var(--line);
+    background: var(--surface);
     border-radius: var(--r-card);
     min-width: 0;
     display: flex;
@@ -44,6 +43,10 @@
     gap: var(--s-4);
   }
   .inset {
+    --well: var(--surface);
+    --well-on: var(--raised);
+    --control-bg: var(--surface);
+    --control-hover: color-mix(in oklab, var(--surface), var(--ink) 6%);
     background: var(--raised);
   }
   .pad-none {
@@ -66,9 +69,10 @@
     min-width: 0;
   }
   .title {
-    font-size: 15px;
+    font-size: var(--text-card);
     font-weight: 600;
-    letter-spacing: -0.01em;
+    line-height: 1.25;
+    letter-spacing: -0.02em;
     color: var(--ink);
   }
   .desc {

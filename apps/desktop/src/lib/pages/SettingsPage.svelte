@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { afterNavigate, replaceState } from '$app/navigation';
   import { onMount } from 'svelte';
   import { PageHeader, Tabs } from '$lib/ui';
   import { extraSource, type SettingsSummary } from '$lib/data/extra';
   import { Loader } from './loader.svelte';
-  import { SECTIONS, type SectionId } from './settings/sections';
+  import { MOVED, SECTIONS, type SectionId } from './settings/sections';
   import AppSection from './settings/AppSection.svelte';
   import AccountSection from './settings/AccountSection.svelte';
   import PrivacySection from './settings/PrivacySection.svelte';
@@ -21,18 +22,19 @@
   // from elsewhere in the app lands on the same section.
   const ids = SECTIONS.map((s) => s.id);
   const fromAddress = (): SectionId => {
-    const t = new URLSearchParams(location.search).get('tab') as SectionId | null;
-    return t && ids.includes(t) ? t : 'app';
+    const t = new URLSearchParams(location.search).get('tab') ?? '';
+    return ids.includes(t as SectionId) ? (t as SectionId) : (MOVED[t] ?? 'app');
   };
   let tab = $state<SectionId>('app');
-  onMount(() => {
+  // Also runs when the tray sends an already open Settings page to another section.
+  afterNavigate(() => {
     tab = fromAddress();
   });
   function onTab(id: SectionId) {
     const url = new URL(location.href);
     if (id === 'app') url.searchParams.delete('tab');
     else url.searchParams.set('tab', id);
-    history.replaceState(history.state, '', url);
+    replaceState(url, {});
   }
 </script>
 
@@ -49,13 +51,16 @@
     onchange={onTab}
   />
 
-  <div class="set-panel" role="tabpanel" id="settings-panel" aria-labelledby={`settings-tab-${tab}`}>
-    {#if tab === 'app'}<AppSection />
-    {:else if tab === 'account'}<AccountSection {profile} />
-    {:else if tab === 'privacy'}<PrivacySection {profile} />
-    {:else if tab === 'tools'}<ToolsSection />
-    {:else if tab === 'tracking'}<TrackingSection />
-    {:else if tab === 'data'}<DataSection />
-    {:else}<AboutSection />{/if}
+  <div role="tabpanel" id="settings-panel" aria-labelledby={`settings-tab-${tab}`}>
+    <!-- Keyed, so the section that takes over fades up. -->
+    {#key tab}
+      <div class="set-panel">
+        {#if tab === 'app'}<AppSection /><AboutSection />
+        {:else if tab === 'account'}<AccountSection {profile} />
+        {:else if tab === 'privacy'}<PrivacySection {profile} />
+        {:else if tab === 'tools'}<ToolsSection />
+        {:else}<TrackingSection /><DataSection />{/if}
+      </div>
+    {/key}
   </div>
 </div>
