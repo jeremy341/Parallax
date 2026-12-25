@@ -6,7 +6,9 @@ use axum::extract::{Path, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use parallax_core::account::SERVER_PLACEHOLDER;
-use parallax_core::update::{binaries, plain_name, trusted_keys, Release, VerifyingKey, MANIFEST, SIGNATURE, SUMS, TARGETS};
+use parallax_core::update::{
+    binaries, plain_name, trusted_keys, Release, VerifyingKey, MANIFEST, SIGNATURE, SIGNATURE_P256, SUMS, TARGETS,
+};
 
 use crate::util::{err, AppError, Res};
 use crate::St;
@@ -16,11 +18,19 @@ const SHORT: &str = "public, max-age=60";
 const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 
 const RELEASE_PUBKEY_PLACEHOLDER: &str = "__PARALLAX_RELEASE_PUBKEY__";
+const P256_PUBKEY_PLACEHOLDER: &str = "__PARALLAX_RELEASE_P256_PUBKEY__";
+const P256_PUBKEY_FILE: &str = include_str!("../../../packaging/release-p256.pub");
+
+/// The key in a pinned key file: its first line that is not a comment, or nothing.
+fn pinned_key(file: &str) -> &str {
+    file.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#')).unwrap_or("")
+}
 
 fn script(text: &str, public_url: &str) -> String {
     let key = parallax_core::update::RELEASE_PUBKEY.unwrap_or("");
     text.replace(SERVER_PLACEHOLDER, public_url)
         .replace(RELEASE_PUBKEY_PLACEHOLDER, key)
+        .replace(P256_PUBKEY_PLACEHOLDER, pinned_key(P256_PUBKEY_FILE))
 }
 
 pub async fn install_ps1(State(app): State<St>) -> impl IntoResponse {
@@ -36,7 +46,7 @@ pub async fn install_sh(State(app): State<St>) -> impl IntoResponse {
 fn content_type(file: &str) -> &'static str {
     match file {
         MANIFEST => "application/json",
-        SIGNATURE | SUMS => TEXT,
+        SIGNATURE | SIGNATURE_P256 | SUMS => TEXT,
         f if f.ends_with(".exe") => "application/vnd.microsoft.portable-executable",
         _ => "application/octet-stream",
     }
@@ -59,7 +69,7 @@ fn release_file(root: &FsPath, version: &str, target: &str, file: &str) -> Optio
 }
 
 fn latest_file(root: &FsPath, file: &str) -> Option<PathBuf> {
-    if !matches!(file, MANIFEST | SIGNATURE) {
+    if !matches!(file, MANIFEST | SIGNATURE | SIGNATURE_P256) {
         return None;
     }
     Some(root.join(latest_version(root)?).join(file))
@@ -200,6 +210,7 @@ mod tests {
         assert_eq!(latest_version(&root).as_deref(), Some("1.2.0"));
         assert_eq!(latest_file(&root, "manifest.json"), Some(root.join("1.2.0/manifest.json")));
         assert_eq!(latest_file(&root, "manifest.json.sig"), Some(root.join("1.2.0/manifest.json.sig")));
+        assert_eq!(latest_file(&root, "manifest.json.p256.sig"), Some(root.join("1.2.0/manifest.json.p256.sig")));
         assert_eq!(latest_file(&root, "parallaxd"), None);
         std::fs::remove_file(root.join("latest")).unwrap();
         std::os::unix::fs::symlink("/etc", root.join("latest")).unwrap();
@@ -226,8 +237,15 @@ mod tests {
         assert_eq!(content_type("parallaxd.exe"), "application/vnd.microsoft.portable-executable");
         assert_eq!(content_type("manifest.json"), "application/json");
         assert_eq!(content_type("manifest.json.sig"), TEXT);
+        assert_eq!(content_type("manifest.json.p256.sig"), TEXT);
         assert_eq!(content_type("SHA256SUMS"), TEXT);
         assert_eq!(content_type("parallax"), "application/octet-stream");
+    }
+
+    #[test]
+    fn a_pinned_key_file_holds_one_key_or_none() {
+        assert_eq!(pinned_key("# about\n# more\n"), "");
+        assert_eq!(pinned_key("# about\r\n\r\nMFkw==\r\n"), "MFkw==");
     }
 
     #[test]
@@ -237,6 +255,8 @@ mod tests {
             let s = script(text, "https://example.test");
             assert!(!s.contains(SERVER_PLACEHOLDER));
             assert!(!s.contains(RELEASE_PUBKEY_PLACEHOLDER));
+            assert!(text.contains(P256_PUBKEY_PLACEHOLDER));
+            assert!(!s.contains(P256_PUBKEY_PLACEHOLDER));
             assert!(s.contains("https://example.test"));
         }
     }

@@ -1,11 +1,13 @@
 /*
   Parallax desktop: design tokens and base. Binding spec: apps/desktop/DESIGN.md.
 
-  Flat and quiet. Light is the default, dark is a real second theme (`data-theme` on <html> is always `light` or
-  `dark`: app.html resolves "system" before first paint, src/lib/theme.svelte.ts keeps it live).
-  Accent (logo orange) = primary action, counted time, current nav item. Ink = your own effort.
+  Flat and quiet: a white page, flat grey cards with no border and no shadow. Light is the default, dark is a real
+  second theme (`data-theme` on <html> is always `light` or `dark`: app.html resolves "system" before first paint,
+  src/lib/theme.svelte.ts keeps it live).
+  Accent (logo orange) = counted time, the primary action and the active item, nothing else. Ink = your own effort.
+  Everything else is black, white and grey.
   Agent runtime with nobody there = hatched grey (`.hatched`), never a colour, never credit.
-  No shadows except --shadow-pop on dialogs. No gradients. No glow.
+  No shadows except --shadow-pop on overlays. No decorative gradients. No glow.
 */
 
 @import '@fontsource-variable/geist';
@@ -14,26 +16,28 @@
 :root {
   color-scheme: light;
 
-  --canvas: #f5f3f1; /* the window behind the cards */
-  --bg: #ffffff; /* cards, sidebar, dialogs */
-  --surface: #f2efed;
-  --raised: #ffffff;
-  --line: #e9e5e2;
-  --line-strong: #d9d3cf;
-  --grid: #eeebe8;
+  --bg: #ffffff; /* the page, the sidebar, dialogs */
+  --surface: #f5f4f3; /* cards */
+  --raised: #ffffff; /* a white well inside a card: inputs, tracks, segmented controls */
+  --line: #e4e1de; /* table and list row separators */
+  --line-strong: #cfcbc7;
+  --grid: #e9e7e5;
   --ink: #17191d;
-  --muted: #6b6b6b; /* 5.0:1 on --bg, 4.6:1 on --surface */
+  --muted: #6b6b6b; /* 5.3:1 on --bg, 4.8:1 on --surface */
   --faint: #d8d4d1; /* empty bars, hatch ground */
   --neutral: #8a8a8a; /* single-series bars that are neither counted nor yours */
 
   /* Logo orange. Fills and marks. Text on it is --accent-ink (dark: 5.7:1). For orange *text* on --bg/--surface use
-     --accent-text (4.9:1 / 4.5:1), because #d9702f itself is only 3.3:1 on white. */
+     --accent-text (5.6:1 / 5.1:1), because #d9702f itself is only 3.3:1 on white. */
   --accent: #d9702f;
   --accent-hover: #c4601f;
   --accent-ink: #111111;
   --accent-text: #a94d14;
   --accent-tint: rgb(217 112 47 / 0.16);
-  --hatch: rgb(17 17 17 / 0.22);
+  --accent-deep: var(--accent); /* counted while an agent's work was part of it: counted, so the same orange */
+  --hatch: rgb(17 17 17 / 0.38); /* strong enough that the pattern itself reads at 3:1 on a card */
+  /* Agent runtime as a `background` value. */
+  --hatch-fill: repeating-linear-gradient(135deg, var(--hatch) 0 1.5px, transparent 1.5px 6px), var(--faint);
 
   /* The one dark panel per screen */
   --field: #17191d;
@@ -42,6 +46,15 @@
   --field-line: #2e2e2e;
   --field-button: #ffffff;
   --field-button-ink: #111111;
+
+  /* Names told apart in shares and weekly bars (lib/data/analytics.ts): the orange for the largest, then black and
+     three greys, then a pale "Other". Always printed with a legend, so colour is never the only key. */
+  --cat-1: var(--accent);
+  --cat-2: #222224;
+  --cat-3: #626265;
+  --cat-4: #939396;
+  --cat-5: #bbbbbe;
+  --cat-other: #dcdcde;
 
   /* Status: small dots and words only */
   --ok: #1a7f45;
@@ -65,28 +78,38 @@
   --r-control: 10px;
   --r-card: 16px;
 
+  /* Controls have no border: a fill that steps away from what they sit on (see the two scopes below) */
+  --control-line: transparent;
+  --hover: color-mix(in oklab, var(--ink) 3%, transparent); /* rows and ghost buttons; muted text stays 4.5:1 */
+
   /* Type */
   --font: 'Geist Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   --mono: 'Geist Mono Variable', ui-monospace, 'Cascadia Mono', Consolas, monospace;
 
-  --text-xs: 0.75rem; /* 12 */
+  --text-xs: 0.78125rem; /* 12.5: the smallest caption */
   --text-sm: 0.8125rem; /* 13 */
-  --text-md: 0.875rem; /* 14 */
+  --text-md: 0.9375rem; /* 15: body */
+  --text-card: 1.25rem; /* 20: card, chart and empty-state titles */
   --text-lg: 1rem; /* 16 */
   --text-xl: 1.25rem; /* 20 */
   --text-2xl: 1.75rem; /* 28 */
+  --text-title: 2.5rem; /* 40: the page h1 */
   --text-3xl: 2.5rem; /* 40 */
   --text-4xl: 3.5rem; /* 56 */
 
-  /* Motion: feedback only */
+  /* Motion: feedback only. In over --m-in, out over --m-out, pressed in --m-press, things that open over --m-pop. */
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --m-in: 150ms;
   --m-out: 120ms;
   --m-press: 90ms;
+  --m-pop: 140ms;
 
   /* Layout metrics used by the shell */
-  --titlebar-h: 40px;
-  --rail-w: 232px;
+  --titlebar-h: 36px;
+  --rail-w: 220px;
+  --rail-w-narrow: 60px;
+  --page-w: 1040px;
+  --page-pad: 40px;
   --control-h: 36px;
   --control-h-sm: 28px;
 
@@ -100,13 +123,12 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --canvas: #0f0e0e;
-  --bg: #191718;
-  --surface: #242122;
-  --raised: #2d292a;
-  --line: #2e2a2b;
-  --line-strong: #403b3c;
-  --grid: #262324;
+  --bg: #111011;
+  --surface: #1c1a1b;
+  --raised: #292627;
+  --line: #322e2f;
+  --line-strong: #474142;
+  --grid: #2c292a;
   --ink: #f1f1f2;
   --muted: #9b9ba1;
   --faint: #3d393a;
@@ -117,7 +139,13 @@
   --accent-ink: #111111;
   --accent-text: #ee9559;
   --accent-tint: rgb(232 133 74 / 0.22);
-  --hatch: rgb(241 241 242 / 0.24);
+  --hatch: rgb(241 241 242 / 0.36);
+
+  --cat-2: #eeeef0;
+  --cat-3: #b1b1b6;
+  --cat-4: #808086;
+  --cat-5: #5b5b60;
+  --cat-other: #404043;
 
   --field: #26262a;
   --field-ink: #ffffff;
@@ -134,13 +162,41 @@
   --scrim: rgb(0 0 0 / 0.55);
 }
 
-/* A card holds a chart, a table or a form. Headline numbers and words sit straight on the canvas. */
+/* What a control or a track is drawn with depends on what it sits on. On the white page (and on overlays) wells are
+   grey; inside a grey card they are white. `.on-page` puts an overlay back on the page's side. */
+:root,
+dialog,
+.on-page {
+  --panel-bg: var(--bg); /* the background underneath */
+  --well: var(--surface); /* inputs, tracks, segmented controls, secondary buttons */
+  --well-on: var(--raised); /* the chosen part inside a well */
+  --control-bg: var(--well);
+  --control-hover: color-mix(in oklab, var(--well), var(--ink) 6%);
+}
+
+.box,
+.card,
+.set-section,
+.fig {
+  --panel-bg: var(--surface);
+  --well: var(--raised);
+  --well-on: color-mix(in oklab, var(--raised), var(--ink) 9%);
+  --control-bg: var(--well);
+  --control-hover: color-mix(in oklab, var(--well), var(--ink) 6%);
+}
+
+/* A card: flat grey, 16 px radius, 24 px padding, no border, no shadow and no ruled header. */
 .box {
+  --pad: var(--s-5);
   min-width: 0;
-  padding: var(--s-5);
-  border: 1px solid var(--line);
+  padding: var(--pad);
   border-radius: var(--r-card);
-  background: var(--bg);
+  background: var(--surface);
+}
+
+/* The space under a card's own heading. The doubled class beats the components' own margins. */
+.box.box > h2:first-child {
+  margin-bottom: var(--s-4);
 }
 
 *,
@@ -156,7 +212,7 @@ body {
 }
 
 body {
-  background: var(--canvas);
+  background: var(--bg);
   color: var(--ink);
   font-family: var(--font);
   font-size: var(--text-md);
@@ -198,23 +254,37 @@ button {
   cursor: default;
 }
 
+/* The parts the browser draws still belong to the palette. */
+input,
+textarea,
+select {
+  accent-color: var(--accent);
+  caret-color: var(--accent);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
 img,
 svg {
   display: block;
 }
 
 a {
-  color: var(--accent-text);
+  color: var(--ink);
   text-decoration-thickness: 1px;
   text-underline-offset: 2px;
 }
 
 a:hover {
-  color: var(--ink);
+  color: var(--muted);
 }
 
 ::selection {
-  background: var(--accent-tint);
+  background: color-mix(in oklab, var(--ink) 16%, transparent);
   color: var(--ink);
 }
 
@@ -252,9 +322,7 @@ a:hover {
 
 /* Agent runtime: hatched grey over --faint. Never a colour, never credit. */
 .hatched {
-  background:
-    repeating-linear-gradient(135deg, var(--hatch) 0 1.5px, transparent 1.5px 6px),
-    var(--faint);
+  background: var(--hatch-fill);
 }
 
 :focus-visible {
@@ -288,11 +356,11 @@ a:hover {
 /* Page container used by every (app) page. The shell supplies padding and scrolling. */
 .page {
   width: 100%;
-  max-width: 1040px;
+  max-width: var(--page-w);
   margin-inline: auto;
   display: flex;
   flex-direction: column;
-  gap: var(--s-5);
+  gap: var(--s-4);
 }
 
 .row {
@@ -307,11 +375,117 @@ a:hover {
   gap: var(--s-3);
 }
 
+@media (max-width: 899px) {
+  :root {
+    --page-pad: var(--s-5);
+  }
+}
+
 /* Small muted label. Not uppercase: use sentence case. */
 .label {
   font-size: var(--text-xs);
   font-weight: 500;
   color: var(--muted);
+}
+
+/* ---- Motion --------------------------------------------------------------------------------------------------
+   Anything that opens fades up from slightly small: `animation: pop-in var(--m-pop) var(--ease)`, with `--pop-y` for
+   the side it comes from and `transform-origin` for the corner it grows from. Movement is written with `translate`
+   and `scale`, not `transform`, so it composes with positioning. */
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    scale: 0.97;
+    translate: 0 var(--pop-y, -4px);
+  }
+}
+
+/* A panel that replaced another: tabs. */
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The indicator of a tab list or segmented control (`use:slideSelected` from $lib/ui). Each control gives it a look. */
+[data-ind]::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--ind-w);
+  height: var(--ind-h);
+  translate: var(--ind-x) var(--ind-y);
+  pointer-events: none;
+}
+
+[data-ind='live']::before {
+  transition:
+    translate var(--m-in) var(--ease),
+    width var(--m-in) var(--ease),
+    height var(--m-in) var(--ease);
+}
+
+/* Filter menus of the Projects page. */
+.menu > .panel {
+  animation: pop-in var(--m-pop) var(--ease);
+  transform-origin: top left;
+}
+
+.menu > .panel.flip {
+  transform-origin: top right;
+}
+
+/* Press and lift for the pill buttons that are not `Button`: filters, chip removal, chart switches. */
+@media (prefers-reduced-motion: no-preference) {
+  :root :is(button.ctl, label.ctl, .chips button, .seg > button) {
+    transition:
+      background-color var(--m-out) var(--ease),
+      color var(--m-out) var(--ease),
+      translate var(--m-out) var(--ease),
+      scale var(--m-out) var(--ease);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    :root :is(button.ctl:not(:disabled), label.ctl):hover {
+      translate: 0 -1px;
+      transition-duration: var(--m-in);
+    }
+  }
+
+  :root :is(button.ctl, label.ctl, .chips button, .seg > button):active:not(:disabled) {
+    translate: none;
+    scale: 0.97;
+    transition-duration: var(--m-press);
+  }
+}
+
+/* ---- Card tools ----------------------------------------------------------------------------------------------
+   The info and table buttons in a card's header show when the card is pointed at or has focus, and while open. They
+   are only transparent, so they stay in the tab order. On touch screens they are always shown. */
+@media (hover: hover) {
+  :where(.box, .card, .set-section, .fig) {
+    --card-tools: 0;
+  }
+
+  :where(.box, .card, .set-section, .fig):is(:hover, :focus-within) {
+    --card-tools: 1;
+  }
+
+  :where(header, .head, .set-head, .pxc-tools) :is(.info, .card-tool) > .ib {
+    opacity: var(--card-tools, 1);
+  }
+
+  :where(header, .head, .set-head, .pxc-tools) :is(.info, .card-tool) > .ib:is([aria-expanded='true'], :focus-visible) {
+    opacity: 1;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

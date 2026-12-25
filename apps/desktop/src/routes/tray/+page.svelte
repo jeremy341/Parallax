@@ -1,16 +1,26 @@
 <script lang="ts">
-  import { Button, Dialog, Icon, Toggle, formatAgo, splitDuration, toast } from '$lib/ui';
+  import { onMount } from 'svelte';
+  import { Button, Dialog, formatAgo, splitDuration, toast } from '$lib/ui';
   import { daemon } from '$lib/stores/daemon.svelte';
-  import { hideTrayWindow, openMainWindow, quitApp } from '$lib/ipc';
+  import { recorder } from '$lib/stores/recorder.svelte';
+  import RecordingDot from '$lib/recording/RecordingDot.svelte';
+  import { END_WORDS, GAP_WORDS, minutes, stopwatch } from '$lib/recording/words';
+  import { hideTrayWindow, onActionError, openMainWindow, quitApp } from '$lib/ipc';
   import StatusDot from '$lib/shell/StatusDot.svelte';
+  import TrackerControls from '$lib/pages/TrackerControls.svelte';
 
   const s = $derived(daemon.status);
   const reachable = $derived(!!s?.reachable);
-  const paused = $derived(daemon.phase === 'paused');
 
   // The first issue the user can act on gets its button right under the status sentence.
   const primary = $derived(daemon.issues.find((i) => i.action && i.tone === 'danger') ?? daemon.issues.find((i) => i.action));
-  const notices = $derived(daemon.issues.filter((i) => i.id === 'upload-error' || i.id === 'update'));
+  const notices = $derived(daemon.issues.filter((i) => ['tracking-error', 'upload-error', 'update'].includes(i.id)));
+
+  // A command from the native tray menu that failed: Rust opens this window and says why.
+  onMount(() => {
+    const stop = onActionError((title, message) => toast.error(title, message));
+    return () => void stop.then((un) => un());
+  });
 
   // Required update: only the numbers the daemon reports, so the user can see how far behind this copy is.
   const requiredFacts = $derived.by(() => {
@@ -21,15 +31,6 @@
     const line = parts.join(', ') + '.';
     return line.charAt(0).toUpperCase() + line.slice(1);
   });
-
-  let on = $state(true);
-  $effect(() => {
-    on = !(s?.tracking_off ?? false);
-  });
-
-  async function setTracking(v: boolean) {
-    if (!(await daemon.setTracking(v))) on = !v;
-  }
 
   async function open(page = 'today') {
     try {
@@ -84,6 +85,44 @@
 
 <div class="tray">
   <main bind:this={main}>
+    {#if recorder.active || recorder.ended}
+      <section class="rec" aria-label="Screen recording">
+        <p role="status">
+          <RecordingDot />
+          <span>
+            {#if recorder.ended}
+              Capture is over. {END_WORDS[recorder.ended]}.
+            {:else if recorder.phase === 'paused'}
+              Screen recording paused
+            {:else if recorder.gap}
+              Screen recording is on. {GAP_WORDS[recorder.gap]}.
+            {:else}
+              {recorder.keeping ?? 'Recording the screen'}, <span class="num">{stopwatch(recorder.buffered)}</span> ready to save
+            {/if}
+          </span>
+        </p>
+        {#if recorder.ended}
+          <Button size="sm" onclick={recorder.dismiss}>OK</Button>
+        {:else}
+          {#if recorder.phase === 'paused'}
+            <Button size="sm" icon="play" onclick={recorder.resume}>Resume</Button>
+          {:else}
+            <Button size="sm" icon="pause" onclick={recorder.pause}>Pause</Button>
+          {/if}
+          <Button size="sm" icon="stop" onclick={recorder.stop}>Turn off</Button>
+        {/if}
+      </section>
+      {#if recorder.status && recorder.active}
+        <Button size="sm" icon="download" disabled={recorder.busy || !recorder.buffered} onclick={recorder.save}>
+          {#if recorder.justSaved}
+            {recorder.justSaved.problem ? 'Not saved' : `Saved ${stopwatch(recorder.justSaved.captured_ms)}`}
+          {:else}
+            Save the last {minutes(recorder.status.settings.save_min)}
+          {/if}
+        </Button>
+      {/if}
+    {/if}
+
     <!-- One dark field: status and today's time -->
     <section class="field" aria-label="Status">
       <div class="head">
@@ -109,24 +148,11 @@
     <section class="controls" aria-label="Tracking controls">
       {#if primary?.action}
         {@const a = primary.action}
-        <Button variant="primary" block loading={daemon.busy} onclick={() => daemon.act(a, () => open('settings'))}
-          >{a.kind === 'sign-in' ? 'Open settings' : a.label}</Button
+        <Button variant="primary" block loading={daemon.busy} onclick={() => daemon.act(a, () => open('settings?tab=account'))}
+          >{a.label}</Button
         >
       {/if}
-      {#if !reachable}
-        <p class="quiet">Pause and tracking controls come back once the tracker is running.</p>
-      {:else}
-        {#if paused}
-          <Button variant="primary" block icon="play" loading={daemon.busy} onclick={() => daemon.resume()}>Resume tracking</Button>
-        {:else}
-          <div class="seg" role="group" aria-label="Pause tracking">
-            <Button size="sm" disabled={daemon.busy || daemon.phase === 'off'} onclick={() => daemon.pause('half_hour')}>Pause 30 min</Button>
-            <Button size="sm" disabled={daemon.busy || daemon.phase === 'off'} onclick={() => daemon.pause('hour')}>1 hour</Button>
-            <Button size="sm" disabled={daemon.busy || daemon.phase === 'off'} onclick={() => daemon.pause('tomorrow')}>Until tomorrow</Button>
-          </div>
-        {/if}
-        <Toggle bind:checked={on} label="Tracking" description={on ? undefined : 'Off. Nothing is recorded.'} disabled={daemon.busy} onchange={setTracking} />
-      {/if}
+      <TrackerControls />
     </section>
 
     <ul class="lines" aria-label="Notices">
@@ -138,7 +164,7 @@
       {/each}
       <li class="when">
         {#if !reachable}
-          <span>No data while the tracker is off</span>
+          <span>Upload status not available</span>
         {:else if s?.last_upload}
           <span>Last upload {formatAgo(s.last_upload)}</span>
         {:else if s?.local_only}
@@ -159,7 +185,9 @@
 <Dialog
   bind:open={quitOpen}
   title="Quit Parallax?"
-  description="Tracking keeps running in the background. Only this app closes."
+  description={recorder.active || recorder.buffered
+    ? 'Screen recording turns off and the minutes you have not saved are deleted. What is kept stays. Tracking keeps running in the background.'
+    : 'Tracking keeps running in the background. Only this app closes.'}
 >
   {#snippet actions()}
     <Button variant="secondary" onclick={() => (quitOpen = false)}>Cancel</Button>
@@ -184,6 +212,20 @@
     flex-direction: column;
     gap: var(--s-3);
     padding: var(--s-3) var(--s-3) 0;
+  }
+  .rec {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    font-size: 13px;
+  }
+  .rec p {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
   }
   .field {
     flex: none;
@@ -257,19 +299,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--s-3);
-  }
-  .quiet {
-    margin: 0;
-    font-size: 13px;
-    color: var(--muted);
-  }
-  .seg {
-    display: grid;
-    grid-template-columns: 1.3fr 1fr 1.4fr;
-    gap: 6px;
-  }
-  .seg :global(.btn) {
-    padding: 0 6px;
   }
   .lines {
     list-style: none;

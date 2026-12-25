@@ -72,7 +72,7 @@ export function datesIn(range: RangeId, today: string, from?: string, to?: strin
 		last = to ? fromIso(to) : end;
 		if (last > end) last = end;
 		if (first < addDays(end, -364)) first = addDays(end, -364);
-		if (first > last) first = last;
+		// From after To selects nothing, as on the website; the filter bar says so.
 	}
 	const out: string[] = [];
 	for (let d = first; d <= last; d = addDays(d, 1)) out.push(iso(d));
@@ -123,25 +123,83 @@ export function perDay(entries: Entry[], dates: string[]): DayTotal[] {
 export const sumTotals = (list: { counted_s: number; agent_s: number }[]) =>
 	list.reduce((sum, e) => ({ counted_s: sum.counted_s + e.counted_s, agent_s: sum.agent_s + e.agent_s }), { counted_s: 0, agent_s: 0 });
 
+/** Counted seconds per date. */
+export function countedByDate(entries: Entry[]): Map<string, number> {
+	const out = new Map<string, number>();
+	for (const e of entries) out.set(e.date, (out.get(e.date) ?? 0) + e.counted_s);
+	return out;
+}
+
+/** One row per Monday-start week. `days` is how many of the given days it holds; `date` is the first of them. */
+export function byWeek(days: DayTotal[]): (DayTotal & { days: number })[] {
+	const out: (DayTotal & { days: number })[] = [];
+	let monday = '';
+	for (const d of days) {
+		if (weekStart(d.date) !== monday) {
+			monday = weekStart(d.date);
+			out.push({ date: d.date, counted_s: 0, agent_s: 0, days: 0 });
+		}
+		const week = out[out.length - 1];
+		week.counted_s += d.counted_s;
+		week.agent_s += d.agent_s;
+		week.days++;
+	}
+	return out;
+}
+
 /**
- * Colours that tell names apart in donuts and weekly bars: the website's eight `CATEGORY` colours, checked there
- * on the card colour for contrast and colour-blind separation between neighbours in this order. Every chart using
- * them also names its slices in a legend. They only tell names apart: blue or pink here does not mean the agent or you.
+ * How the days of a range went, as the website's Habits page reads them. A weekday's average is its counted total
+ * divided by how often that weekday occurs in `dates`, so a range with five Mondays does not favour Monday.
  */
-export const CATEGORY = ['#d9702f', '#8a8a8a', '#eab08a', '#b0b0b0', '#a94d14', '#6e6e6e', '#f2cfb6', '#9c6a4a'];
-export const OTHER_COLOUR = '#c8c8c8'; // "Other" is grey: it is not one thing
+export function rhythm(dates: string[], seconds: Map<string, number>) {
+	const totals = Array.from({ length: 7 }, () => 0);
+	const occurs = Array.from({ length: 7 }, () => 0);
+	let total = 0;
+	let worked = 0;
+	let run = 0;
+	let longest = 0;
+	for (const date of dates) {
+		const s = seconds.get(date) ?? 0;
+		totals[weekdayIndex(date)] += s;
+		occurs[weekdayIndex(date)]++;
+		total += s;
+		if (s > 0) worked++;
+		run = s > 0 ? run + 1 : 0;
+		longest = Math.max(longest, run);
+	}
+	const averages = totals.map((s, i) => (occurs[i] ? s / occurs[i] : 0));
+	const top = Math.max(...averages);
+	return {
+		total_s: total,
+		worked,
+		longest,
+		worked_average_s: worked ? total / worked : 0,
+		/** 0 = Monday. undefined when nothing was counted. */
+		busiest: top > 0 ? averages.indexOf(top) : undefined,
+		busiest_average_s: top
+	};
+}
+
+/**
+ * Colours that tell names apart in share bars and weekly bars: the orange, then black and three greys, set per theme
+ * in app.css. Every chart using them also names its slices in a legend.
+ */
+export const CATEGORY = ['var(--cat-1)', 'var(--cat-2)', 'var(--cat-3)', 'var(--cat-4)', 'var(--cat-5)'];
+const ORANGES = 1; // the first places of CATEGORY; the rest are neutrals
+export const OTHER_COLOUR = 'var(--cat-other)'; // "Other" is pale: it is not one thing
 export const MAX_SLICES = 6; // past this many names, the largest five are shown and the rest become "Other"
 export const TOP_SLICES = 5;
 
 /**
- * One colour per shown name. A name takes its place in `order` (from the whole history), so changing a filter or
- * range does not repaint it. A name past the eighth place takes the first colour nothing shown is using.
+ * One colour per shown name, `shown` being largest first. A name takes its place in `order` (from the whole
+ * history), so changing a filter or range does not repaint it. A name past the last place takes the first colour
+ * nothing shown is using. The largest shown name is never a neutral: it trades places with the orange.
  */
 export function colourMap(shown: string[], order: string[]): Map<string, string> {
-	const out = new Map<string, string>();
+	const slots = new Map<string, number>();
 	const used = new Set<number>();
 	const take = (name: string, slot: number) => {
-		out.set(name, CATEGORY[slot]);
+		slots.set(name, slot);
 		used.add(slot);
 	};
 	const waiting: string[] = [];
@@ -154,7 +212,16 @@ export function colourMap(shown: string[], order: string[]): Map<string, string>
 		const slot = CATEGORY.findIndex((_, i) => !used.has(i));
 		take(name, Math.max(slot, 0));
 	}
-	return out;
+
+	const largest = shown[0];
+	const own = largest === undefined ? 0 : slots.get(largest)!;
+	if (own >= ORANGES) {
+		const orange = [...Array(ORANGES).keys()].find((slot) => !used.has(slot)) ?? 0;
+		const holder = shown.find((name) => slots.get(name) === orange);
+		if (holder !== undefined) slots.set(holder, own);
+		slots.set(largest, orange);
+	}
+	return new Map([...slots].map(([name, slot]) => [name, CATEGORY[slot]]));
 }
 
 /** The Monday that starts the week of a date. */
@@ -261,6 +328,20 @@ export function usualDay(history: Entry[], today: string): { weeks: number; aver
 		sum += seconds.get(date) ?? 0;
 	}
 	return { weeks, average_s: weeks ? sum / weeks : 0, since };
+}
+
+/** Counted seconds in each hour of one day. */
+export function hoursOf(history: Entry[], date: string): number[] {
+	const hours = Array.from({ length: 24 }, () => 0);
+	for (const e of history) if (e.date === date && e.hour >= 0 && e.hour < 24) hours[e.hour] += e.counted_s;
+	return hours;
+}
+
+/** The same hours averaged over the weekdays `usualDay` uses. undefined when it uses none. */
+export function usualHours(history: Entry[], today: string, weeks: number): number[] | undefined {
+	if (weeks === 0) return undefined;
+	const days = Array.from({ length: weeks }, (_, k) => hoursOf(history, shiftIso(today, -7 * (k + 1))));
+	return days[0].map((_, h) => days.reduce((sum, d) => sum + d[h], 0) / weeks);
 }
 
 /** A conservative fallback for servers that send daily totals but no hourly history. */

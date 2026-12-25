@@ -1,4 +1,6 @@
 <script lang="ts" generics="T extends string">
+  import { slideSelected } from './slide';
+
   type Item = { id: T; label: string; count?: number | string; disabled?: boolean };
 
   type Props = {
@@ -37,7 +39,7 @@
   }
 </script>
 
-<div class="tabs {variant}" role="tablist" aria-label={label} bind:this={list} {onkeydown} tabindex="-1">
+<div class="tabs {variant}" role="tablist" aria-label={label} bind:this={list} use:slideSelected {onkeydown} tabindex="-1">
   {#each items as item (item.id)}
     <button
       type="button"
@@ -56,8 +58,18 @@
 
 <style>
   .tabs {
+    position: relative;
     display: inline-flex;
+    max-width: 100%;
+    overflow-x: auto;
     gap: var(--s-1);
+  }
+  button {
+    flex: none;
+  }
+  /* The list scrolls when narrow, so the focus ring has to stay inside it. */
+  button:focus-visible {
+    outline-offset: -2px;
   }
   .tabs:focus {
     outline: none;
@@ -74,7 +86,8 @@
     border-radius: var(--r-control);
     transition:
       color var(--m-out) var(--ease),
-      background-color var(--m-out) var(--ease);
+      background-color var(--m-out) var(--ease),
+      scale var(--m-out) var(--ease);
   }
   @media (hover: hover) and (pointer: fine) {
     button:hover:not(:disabled) {
@@ -92,16 +105,21 @@
     font-size: var(--text-xs);
     color: var(--muted);
   }
-  /* underline: a hairline under the row, a 2 px ink bar under the current tab */
+  /* underline: no rule under the row, only a 2 px ink bar under the current tab */
   .underline {
     gap: var(--s-4);
-    box-shadow: inset 0 -1px 0 var(--line);
   }
   .underline button {
     border-radius: 0;
     padding: 0 2px;
   }
-  .underline button[aria-selected='true']::after {
+  /* The bar slides along the bottom of the list; until it is placed the chosen tab draws its own. */
+  .underline:global([data-ind])::before {
+    height: 2px;
+    translate: var(--ind-x) calc(var(--ind-y) + var(--ind-h) - 2px);
+    background: var(--ink);
+  }
+  .underline:not(:global([data-ind])) button[aria-selected='true']::after {
     content: '';
     position: absolute;
     left: 0;
@@ -110,9 +128,9 @@
     height: 2px;
     background: var(--ink);
   }
-  /* segmented: a surface track, the current tab is a raised chip */
+  /* segmented: a well, the current tab is a chip in it */
   .segmented {
-    background: var(--surface);
+    background: var(--well);
     border-radius: var(--r-control);
     padding: 3px;
     gap: 2px;
@@ -122,12 +140,30 @@
     border-radius: calc(var(--r-control) - 3px);
     padding: 0 var(--s-3);
   }
+  .segmented:global([data-ind])::before {
+    border-radius: calc(var(--r-control) - 3px);
+    background: var(--well-on);
+  }
   .segmented button[aria-selected='true'] {
-    background: var(--raised);
-    box-shadow: 0 0 0 1px var(--line);
+    font-weight: 600;
+  }
+  .segmented:not(:global([data-ind])) button[aria-selected='true'] {
+    background: var(--well-on);
+  }
+  button:active:not(:disabled):not([aria-selected='true']) {
+    color: var(--ink);
+    background: var(--hover);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    button:active:not(:disabled) {
+      scale: 0.97;
+      transition-duration: var(--m-press);
+    }
   }
   @media (forced-colors: active) {
+    .underline:global([data-ind])::before,
     .underline button[aria-selected='true']::after {
+      forced-color-adjust: none;
       background: Highlight;
     }
     .segmented button[aria-selected='true'] {

@@ -135,9 +135,11 @@ async fn tracking_comparison_replays_only_the_signed_in_accounts_day() {
     json(anonymous.get(&path).await, StatusCode::UNAUTHORIZED);
     let owner_result = json(owner.get(&path).await, StatusCode::OK);
     assert_eq!(owner_result["rule"], "v9");
-    assert_eq!(owner_result["current_s"].as_f64(), Some(42.0));
+    assert_eq!(owner_result["current_s"].as_f64(), Some(0.0));
     assert_eq!(owner_result["reading_review_s"].as_f64(), Some(50.0));
     assert!(!owner_result.to_string().contains("private-project"));
+    let v11 = json(owner.get(&path.replace("v9", "v11")).await, StatusCode::OK);
+    assert_eq!((v11["rule"].as_str(), v11["counted_s"].as_f64()), (Some("v11"), Some(0.0)), "input in an agent window with no prompt or reply");
     let other_result = json(other.get(&path).await, StatusCode::OK);
     assert!(other_result["counted_s"].is_null());
     assert!(other_result["current_s"].is_null());
@@ -150,6 +152,31 @@ async fn tracking_comparison_replays_only_the_signed_in_accounts_day() {
     assert!(!filtered["signals"].as_array().unwrap().iter().any(|s| s["id"] == "reading-pilot"));
     let invalid = path.replace("v9", "v2");
     json(owner.get(&invalid).await, StatusCode::BAD_REQUEST);
+    app.finish().await;
+}
+
+// A pause from days before the compared day, shortened before it: up to V10 the first deadline holds, V11 goes by the last.
+#[tokio::test]
+async fn tracking_comparison_knows_the_pause_in_force_before_the_day() {
+    use common::{upload, Chain};
+    use parallax_core::event::{Class, Kind};
+    let app = TestApp::new().await;
+    let mut owner = app.browser();
+    owner.sign_in("Owner Demo", "owner@example.test").await;
+    let token = owner.pair("Notebook").await;
+    let date = chrono::Utc::now().date_naive().pred_opt().unwrap();
+    let start = date.and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp() as f64;
+    let compare = |rule: &str| format!("/api/app/settings/tracking-comparison?date={date}&rule={rule}");
+    let mut events = Chain::default();
+    // Both pauses are more than the 28 hours of context before the day.
+    events.push(start - 40.0 * 3600.0, Some("app"), Kind::Focus { class: Class::Terminal, app: None });
+    events.push(start - 39.0 * 3600.0, None, Kind::Pause { until: 253_402_300_799.0 });
+    for m in 1..=10 {
+        events.push(start + 3600.0 + 60.0 * f64::from(m), None, Kind::Present { input: Some("f".repeat(15)) });
+    }
+    assert_eq!(upload(&app, &token, events.take()).await.status, StatusCode::OK);
+    assert_eq!(json(owner.get(&compare("v11")).await, StatusCode::OK)["counted_s"].as_f64(), Some(0.0), "tracking is still off");
+    assert_eq!(json(owner.get(&compare("v10")).await, StatusCode::OK)["counted_s"].as_f64(), Some(600.0), "V10 stops holding it after 25 hours");
     app.finish().await;
 }
 
@@ -195,7 +222,7 @@ async fn dashboard_shows_observed_input_separately_from_counted_work() {
     events.push(day0 + 20.0, None, Kind::Present { input: Some(input_bits(day0 + 20.0, &[day0 + 5.0, day0 + 10.0])) });
     assert_eq!(upload(&app, &token, events.take()).await.status, StatusCode::OK);
     let owner_today = json(owner.get("/api/app/dashboard").await, StatusCode::OK);
-    assert_eq!(owner_today["today"]["counted_s"].as_f64(), Some(1.0));
+    assert_eq!(owner_today["today"]["counted_s"].as_f64(), Some(12.0), "the editor in front from second 8 to 20, not the two seconds of input");
     assert_eq!(owner_today["today_detail"]["you"].as_array().unwrap().len(), 2);
     let other_today = json(other.get("/api/app/dashboard").await, StatusCode::OK);
     assert!(other_today["today_detail"].get("you").is_none());

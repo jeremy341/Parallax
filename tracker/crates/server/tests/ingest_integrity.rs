@@ -166,6 +166,21 @@ async fn wakatime_and_device_heartbeat_paths_share_the_deduplication_key() {
 }
 
 #[tokio::test]
+async fn tracking_off_uploads_and_the_device_keeps_syncing() {
+    let app = TestApp::new().await;
+    let (mut browser, _, _) = signed_in(&app).await;
+    let token = browser.pair("ada-laptop").await;
+    let t = util::now() - 600.0;
+    let mut chain = Chain::default();
+    chain.push(t, None, Kind::Pause { until: parallax_core::credit::TRACKING_OFF_UNTIL });
+    assert_eq!(upload(&app, &token, chain.take()).await.status, StatusCode::OK);
+    chain.push(t + 60.0, None, Kind::Resume {});
+    chain.editing("acme/app", t + 120.0, t + 240.0);
+    assert_eq!(upload(&app, &token, chain.take()).await.status, StatusCode::OK);
+    app.finish().await;
+}
+
+#[tokio::test]
 async fn event_ingest_rejects_invalid_client_times_and_reply_word_counts() {
     let app = TestApp::new().await;
     let (mut browser, uid, _) = signed_in(&app).await;
@@ -173,6 +188,7 @@ async fn event_ingest_rejects_invalid_client_times_and_reply_word_counts() {
     let t = util::now() - 60.0;
     let invalid = [
         ("bad_pause_until", Kind::Pause { until: t }),
+        ("bad_pause_until", Kind::Pause { until: t + parallax_core::credit::PAUSE_MAX_SECS + 60.0 }),
         (
             "bad_asked",
             Kind::Answered {

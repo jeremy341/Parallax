@@ -1,10 +1,11 @@
 <script lang="ts">
 	import ChartFrame from './ChartFrame.svelte';
+	import Readout from './Readout.svelte';
+	import { intro, softFade, stagger } from './motion';
 	import { duration, exactDuration, kindInfo } from '$lib/data/format';
 	import {
 		activityDomain,
 		activityTicks,
-		KIND_COLOUR,
 		LANES,
 		momentAt,
 		stretchAround,
@@ -44,12 +45,19 @@
 	const ticks = $derived(activityTicks(d0, d1));
 	const hasCounted = $derived(timeline.counted.length > 0);
 	const uid = $props.id();
-	/** Counted lanes are the accent; agent runtime is hatched neutral and never the accent. */
-	const colourOf = (lane: string) => (lane === 'agent' ? `url(#${uid}-hatch)` : 'var(--pxc-counted)');
+	/** Counted lanes are orange, deeper where an agent's work was part of it; agent runtime is hatched neutral. */
+	const colourOf = (lane: string) =>
+		lane === 'agent' ? `url(#${uid}-hatch)` : lane === 'assisted' ? 'var(--pxc-assisted)' : 'var(--pxc-counted)';
 
 	const selHour = $derived(sel === null ? undefined : sel / 60);
 	const moment = $derived(selHour === undefined ? undefined : momentAt(timeline, selHour));
 	const stretch = $derived(selHour === undefined ? undefined : stretchAround(timeline, selHour));
+	/** The stretches under the selected minute. Others step back, unless the minute is empty. */
+	const under = (p: { start_h: number; end_h: number }) => selHour !== undefined && p.start_h <= selHour && selHour < p.end_h;
+	const onStretch = $derived([...timeline.counted, ...(timeline.agent ?? [])].some(under));
+	// The cursor stays where it was while it fades out.
+	let kept: number | undefined;
+	const cursor = $derived.by(() => (kept = selHour === undefined ? kept : x(selHour)));
 
 	function hourOf(clientX: number, el: Element) {
 		const box = el.getBoundingClientRect();
@@ -109,10 +117,11 @@
 
 <ChartFrame
 	{title}
-	meta={[
-		`Local time${timeline.clock.timezone ? ` (${timeline.clock.timezone})` : ''}, ${full ? 'the full day' : 'around counted work and agent runs'}`,
-		'Unit: clock time, minute by minute',
-		...(nowHour !== undefined ? [`Dashed line: data up to ${clock(nowHour)}`] : [])
+	notes={[
+		`Local time${timeline.clock.timezone ? ` (${timeline.clock.timezone})` : ''}, minute by minute, ${full ? 'for the full day' : 'around counted work and agent runs'}.`,
+		'Agent runtime runs on its own lane and is never added to counted time.',
+		...(nowHour !== undefined ? [`Dashed line: data up to ${clock(nowHour)}.`] : []),
+		'Hover, or focus the chart and use the arrow keys, to read a minute.'
 	]}
 	{table}
 >
@@ -143,6 +152,7 @@
 						<line x1="0" y1="0" x2="0" y2="6" stroke-width="2" style="stroke: var(--pxc-hatch)" />
 					</pattern>
 				</defs>
+				<g {@attach intro}>
 				{#each LANES as lane, i (lane.id)}
 					{@const y = laneY(i)}
 					<text x={M.left} y={y - 5} style="fill: var(--pxc-ink); font-size: 12px; font-weight: 500">{lane.label}</text>
@@ -153,22 +163,27 @@
 					{:else if lane.id !== 'agent' && !hasCounted}
 						<text x={M.left + plotW / 2} y={y + LANE_H / 2 + 4} text-anchor="middle">No counted time yet</text>
 					{:else}
-						{#each lane.id === 'agent' ? (timeline.agent ?? []) : timeline.counted.filter((p) => p.lane === lane.id) as p, k (lane.id + k)}
-							{#if p.end_h > d0 && p.start_h < d1}
-								{@const a = Math.max(d0, p.start_h)}
-								{@const b = Math.min(d1, p.end_h)}
-								<rect
-									x={x(a)}
-									{y}
-									width={Math.max(2, x(b) - x(a) - 1)}
-									height={LANE_H}
-									rx="5"
-									fill={colourOf(lane.id)}
-								/>
-							{/if}
-						{/each}
+						<g data-grow="wipe" style:--d={stagger(i, LANES.length)}>
+							{#each lane.id === 'agent' ? (timeline.agent ?? []) : timeline.counted.filter((p) => p.lane === lane.id) as p, k (lane.id + k)}
+								{#if p.end_h > d0 && p.start_h < d1}
+									{@const a = Math.max(d0, p.start_h)}
+									{@const b = Math.min(d1, p.end_h)}
+									<rect
+										data-mark
+										data-dim={onStretch && !under(p) ? '' : undefined}
+										x={x(a)}
+										{y}
+										width={Math.max(2, x(b) - x(a) - 1)}
+										height={LANE_H}
+										rx="5"
+										fill={colourOf(lane.id)}
+									/>
+								{/if}
+							{/each}
+						</g>
 					{/if}
 				{/each}
+				</g>
 
 				{#each ticks as t (t)}
 					<line x1={x(t)} x2={x(t)} y1={axisY - 6} y2={axisY - 2} stroke="var(--pxc-grid)" />
@@ -179,19 +194,15 @@
 					<line x1={x(nowHour)} x2={x(nowHour)} y1={laneY(0)} y2={axisY - 6} stroke="var(--pxc-dim)" stroke-dasharray="3 3" />
 				{/if}
 
-				{#if sel !== null && selHour !== undefined}
-					<line x1={x(selHour)} x2={x(selHour)} y1={laneY(0)} y2={axisY - 6} stroke="var(--pxc-ink)" stroke-width="1.5" />
+				{#if sel !== null}
+					<g transition:softFade>
+						<line class="pxc-glide" y1={laneY(0)} y2={axisY - 6} stroke="var(--pxc-ink)" stroke-width="1.5" style:transform="translate({cursor}px, 0)" />
+					</g>
 				{/if}
 			</svg>
 		</div>
 	</div>
-	<p class="pxc-readout" aria-live="polite">
-		{#if sel === null}
-			Hover or use the arrow keys to read a minute. Agent runtime runs on its own lane and is never added to counted time.
-		{:else}
-			{reading}
-		{/if}
-	</p>
+	<Readout idle live text={sel === null ? '' : reading} />
 	<p class="pxc-sr">
 		Counted {duration(timeline.counted_s)}.
 		{timeline.agent_s === undefined ? 'Agent runtime not reported.' : `Agent runtime ${duration(timeline.agent_s)}, not added.`}
@@ -202,23 +213,30 @@
 	.seg {
 		display: inline-flex;
 		gap: 2px;
-		padding: 2px;
-		border-radius: 8px;
-		background: var(--pxc-track);
+		padding: 3px;
+		border-radius: var(--r-control);
+		background: var(--well);
+		margin-right: var(--s-2);
 	}
 	.seg button {
-		padding: 4px 12px;
+		height: var(--control-h-sm);
+		padding: 0 var(--s-3);
 		border: 0;
-		border-radius: 8px;
+		border-radius: 7px;
 		background: none;
 		color: var(--pxc-dim);
 		font: inherit;
-		font-size: 12px;
+		font-size: var(--text-xs);
+		font-weight: 500;
 		cursor: pointer;
 	}
-	.seg button[aria-pressed='true'] {
-		background: var(--raised, #fff);
+	.seg button:hover {
 		color: var(--pxc-ink);
+	}
+	.seg button[aria-pressed='true'] {
+		background: var(--well-on);
+		color: var(--pxc-ink);
+		font-weight: 600;
 	}
 	.seg button:focus-visible {
 		outline: 2px solid var(--pxc-focus);

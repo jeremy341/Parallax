@@ -1,7 +1,19 @@
 <script lang="ts">
+  import { goto } from '$app/navigation';
+  import { onMount } from 'svelte';
+  import { onNavigate } from '$lib/ipc';
   import Titlebar from '$lib/shell/Titlebar.svelte';
+  import { WELCOME_DONE_KEY } from '$lib/shell/nav';
 
   let { children } = $props();
+
+  // Once the first run is done, the tray may send this window to a page from here too.
+  onMount(() => {
+    const stop = onNavigate((page) => {
+      if (localStorage.getItem(WELCOME_DONE_KEY) === '1') void goto('/' + page.replace(/^\//, ''));
+    });
+    return () => void stop.then((un) => un());
+  });
 </script>
 
 <div class="frame">

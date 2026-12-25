@@ -4,9 +4,11 @@ mod api;
 mod browser;
 mod classify;
 mod diag;
+mod dirwatch;
 mod exclusions;
 mod focus;
 mod git;
+mod http;
 #[cfg(unix)]
 mod ingest;
 mod instance;
@@ -51,6 +53,9 @@ use crate::shadow::Shadow;
 pub enum Msg {
     Event(Event),
     Hook(Event),
+    /// Events read from agent logs. Answered with how many of them, from the start, are dealt with (written, or left
+    /// out on purpose) and whether the log is on disk, so the log cursors only move past what was kept.
+    Logs(Vec<Event>, mpsc::SyncSender<(usize, bool)>),
     PresenceReady,
     /// Sent right after `PresenceReady` by backends that report `Input`, so a recorder never writes made-up input bits for one that doesn't.
     InputReady,

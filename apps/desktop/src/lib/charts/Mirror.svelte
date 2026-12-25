@@ -1,7 +1,11 @@
 <script lang="ts">
 	// "Seen twice": the same stretch of time as two views on one scale. Your counted time grows up from the middle
 	// line, agent runtime grows down from it. The two are never stacked or added.
+	import type { Snippet } from 'svelte';
 	import { duration } from '$lib/data/format';
+	import ChartFrame from './ChartFrame.svelte';
+	import Readout from './Readout.svelte';
+	import { intro, stagger } from './motion';
 
 	export interface MirrorColumn {
 		id: string;
@@ -26,13 +30,33 @@
 		/** What one column is: "hour", "day". */
 		unit: string;
 		height?: number;
+		/** A visible card heading. Without it the frame's title is `label`, for screen readers only. */
+		title?: string;
+		heading?: 2 | 3;
+		/** Explanations added to the chart's own, behind the info button. */
+		notes?: string[];
+		/** Controls on the right of the title row. */
+		actions?: Snippet;
 	}
-	let { columns, max, label, unit, height = 200 }: Props = $props();
+	let { columns, max, label, unit, height = 200, title, heading, notes = [], actions }: Props = $props();
 
 	let selected = $state<number | null>(null);
+	let pointer = $state(false);
+	/** Axis label for a full half: "1h", "6h 45m". Nothing when there is nothing to measure. */
+	const full = (s: number) => (s < 60 ? '' : duration(s).replace(/ 0+m$/, ''));
 	const scale = $derived(Math.max(1, max));
 	const pct = (s: number) => (s <= 0 ? 0 : Math.max(2, Math.min(100, (s / scale) * 100)));
 	const anyAgent = $derived(columns.some((c) => c.down !== undefined));
+	/** The column being read. The columns can change under a selection (days to weeks). */
+	const picked = $derived(selected === null ? undefined : columns[selected]);
+
+	const table = $derived({
+		caption: label,
+		columns: [unit.charAt(0).toUpperCase() + unit.slice(1), 'Counted', 'Agent runtime'],
+		rows: columns
+			.filter((c) => !c.future && (c.up > 0 || (c.down ?? 0) > 0))
+			.map((c) => [c.name, duration(c.up), c.down === undefined ? 'Not reported' : duration(c.down)])
+	});
 
 	function say(c: MirrorColumn) {
 		if (c.future) return `${c.name}: not yet.`;
@@ -52,37 +76,53 @@
 		if (next === null) return;
 		e.preventDefault();
 		selected = next;
+		pointer = false;
 	}
 </script>
 
-<figure class="mirror">
+<ChartFrame
+	title={title ?? label}
+	hideTitle={title === undefined}
+	{heading}
+	{actions}
+	{table}
+	notes={[
+		...notes,
+		`Each column is one ${unit}. Counted time grows up from the line, agent runtime down, on the same scale. The two are never added.`,
+		`Hover a column, or focus the chart and use the arrow keys, to read one ${unit}.`
+	]}
+>
 	<div class="frame">
 		<div class="sides" aria-hidden="true" style:height="{height}px">
-			<span>You</span>
-			<span>Agent</span>
+			<span><small>{full(scale)}</small>You</span>
+			<span>Agent<small>{full(scale)}</small></span>
 		</div>
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 		<div
 			class="plot"
 			class:few={columns.length <= 10}
-			role="application"
+			role="group"
 			aria-label="{label}. Counted time above the line, agent runtime below, per {unit}. Use the arrow keys to read each {unit}."
 			tabindex="0"
 			{onkeydown}
 			onpointerleave={() => (selected = null)}
+			onblur={() => !pointer && (selected = null)}
+			{@attach intro}
 		>
 			{#each columns as c, i (c.id)}
+				{@const dim = picked && selected !== i ? '' : undefined}
 				<div
 					class="col"
 					class:sel={selected === i}
 					class:future={c.future}
 					role="presentation"
-					onpointerenter={() => (selected = i)}
+					onpointerenter={() => ((selected = i), (pointer = true))}
+					style:--d={stagger(i, columns.length)}
 				>
-					<div class="half up" style:height="{height / 2}px"><i style:height="{pct(c.up)}%"></i></div>
+					<div class="half up" style:height="{height / 2}px"><i data-mark data-grow="up" data-dim={dim} style:height="{pct(c.up)}%"></i></div>
 					<div class="half down" style:height="{height / 2}px">
-						{#if c.down !== undefined}<i style:height="{pct(c.down)}%"></i>{/if}
+						{#if c.down !== undefined}<i data-mark data-grow="down" data-dim={dim} style:height="{pct(c.down)}%"></i>{/if}
 					</div>
 					<span class="tick">{c.tick}</span>
 				</div>
@@ -90,33 +130,13 @@
 		</div>
 	</div>
 
-	<p class="readout" aria-live="polite">
-		{#if selected !== null}
-			{say(columns[selected])}
-		{:else}
-			Each column is one {unit}. A full half is {duration(scale)}.{anyAgent ? '' : ' Agent runtime is not reported.'}
-		{/if}
-	</p>
-
-	<details>
-		<summary>Show as a table</summary>
-		<table>
-			<caption class="sr-only">{label}</caption>
-			<thead><tr><th scope="col">{unit}</th><th scope="col">Counted</th><th scope="col">Agent runtime</th></tr></thead>
-			<tbody>
-				{#each columns.filter((c) => !c.future && (c.up > 0 || (c.down ?? 0) > 0)) as c (c.id)}
-					<tr><th scope="row">{c.name}</th><td>{duration(c.up)}</td><td>{c.down === undefined ? 'Not reported' : duration(c.down)}</td></tr>
-				{/each}
-			</tbody>
-		</table>
-	</details>
-</figure>
+	<div class="readout">
+		<Readout text={picked ? say(picked) : anyAgent ? '' : 'Agent runtime is not reported.'} idle={anyAgent} />
+	</div>
+	<p class="pxc-sr" aria-live="polite">{picked && !pointer ? say(picked) : ''}</p>
+</ChartFrame>
 
 <style>
-	.mirror {
-		margin: 0;
-		min-width: 0;
-	}
 	.frame {
 		display: flex;
 		gap: var(--s-3);
@@ -124,18 +144,29 @@
 	.sides {
 		display: grid;
 		grid-template-rows: 1fr 1fr;
-		width: 40px;
+		width: 48px;
 		flex: none;
 		font-size: var(--text-xs);
 		color: var(--muted);
 	}
+	.sides span {
+		display: flex;
+		flex-direction: column;
+		justify-content: space-between;
+		min-height: 0;
+		color: var(--ink);
+		font-weight: 500;
+	}
 	.sides span:first-child {
-		align-self: end;
 		padding-bottom: 4px;
 	}
 	.sides span:last-child {
-		align-self: start;
 		padding-top: 4px;
+	}
+	.sides small {
+		color: var(--muted);
+		font-size: inherit;
+		font-weight: 400;
 	}
 	.plot {
 		flex: 1;
@@ -151,14 +182,20 @@
 	.col {
 		display: flex;
 		flex-direction: column;
-		padding-inline: 2px;
 		min-width: 0;
 	}
 	.col.sel {
-		background: var(--surface);
+		background: var(--hover);
 	}
+	@media (prefers-reduced-motion: no-preference) {
+		.col {
+			transition: background-color var(--m-out) var(--ease);
+		}
+	}
+	/* The padding sits inside each half, so the centre line runs unbroken. */
 	.half {
 		display: flex;
+		padding-inline: 2px;
 	}
 	.half i {
 		width: 100%;
@@ -175,7 +212,7 @@
 	}
 	.up {
 		align-items: flex-end;
-		border-bottom: 1px solid var(--ink);
+		border-bottom: 1px solid var(--neutral);
 	}
 	.up i {
 		border-radius: var(--r-bar) var(--r-bar) 0 0;
@@ -186,11 +223,9 @@
 	}
 	.down i {
 		border-radius: 0 0 var(--r-bar) var(--r-bar);
-		background-color: var(--faint);
-		background-image: repeating-linear-gradient(135deg, var(--hatch) 0 2px, transparent 2px 6px);
+		background: var(--hatch-fill);
 	}
 	.future .up {
-		border-bottom-color: var(--line-strong);
 		border-bottom-style: dashed;
 	}
 	.tick {
@@ -201,36 +236,10 @@
 		font-variant-numeric: tabular-nums;
 	}
 	.readout {
-		margin: var(--s-2) 0 0 52px;
-		font-size: var(--text-sm);
-		color: var(--muted);
+		margin-left: 60px;
+	}
+	.readout :global(.pxc-readout) {
 		min-height: 1.4em;
-	}
-	details {
-		margin: var(--s-2) 0 0 52px;
-		font-size: var(--text-sm);
-		color: var(--muted);
-	}
-	summary {
-		cursor: pointer;
-		width: fit-content;
-	}
-	table {
-		margin-top: var(--s-2);
-		border-collapse: collapse;
-		font-variant-numeric: tabular-nums;
-	}
-	th,
-	td {
-		padding: 4px var(--s-5) 4px 0;
-		text-align: left;
-		font-weight: 400;
-		border-bottom: 1px solid var(--line);
-	}
-	thead th {
-		color: var(--ink);
-		font-weight: 500;
-		text-transform: capitalize;
 	}
 	@media (forced-colors: active) {
 		.up i {

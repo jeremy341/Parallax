@@ -26,6 +26,7 @@ Set these GitHub Actions settings before publishing a release:
 | Variable `PARALLAX_PUBLIC_URL` | `https://parallax.dino.icu` |
 | Variable `PARALLAX_RELEASE_PUBKEY` | The public Ed25519 release verification key |
 | Secret `PARALLAX_SIGNING_KEY` | The matching private release signing seed |
+| Secret `PARALLAX_P256_SIGNING_KEY` | The installers' private key, once [INSTALLER-KEY.md](../../docs/INSTALLER-KEY.md) has been followed |
 
 Run the **release** workflow as a dry run first. To publish, dispatch it with publishing enabled at the tag that matches the tracker version. The updater uses the public key compiled into the official binaries. The `nest-build.yml` workflow currently requires `PARALLAX_RELEASE_PUBKEY` for every server artifact so the install page can recognize the signed manifest.
 
@@ -76,13 +77,16 @@ The helper looks only at the current `main` SHA and its successful
 the binary and bundled site together. It leaves OAuth, downloads, and the
 unrelated port 8787 untouched. On a failed local health check it restores the
 previous launcher and stops retrying that same artifact. A new workflow run
-produces a new artifact. After a successful promotion with a managed rollback,
+produces a new artifact, which replaces the failed bundle of that commit once it
+has passed the same checks, unless something is still running from or mounted in
+that bundle. After a successful promotion with a managed rollback,
 the helper keeps the live bundle and the previous launcher’s bundle, and prunes
 only older managed commit bundles under `/srv/parallax/deploy`. It leaves
 published downloads, manual fallback files, mounted or running releases, and
 failed-artifact markers alone. Use the systemd unit to run deployments so the
 host lock also covers retention. Binary rollback does not reverse database schema
 migrations: maintain a backup and verify migration compatibility before rollout.
+For migrations 0021 and 0022 follow [the V11 deploy and rollback note](../../docs/deploy-v11.md).
 Disable future deploys with `systemctl disable --now parallax-deploy.timer`.
 
 ## Automatic delivery of signed desktop releases

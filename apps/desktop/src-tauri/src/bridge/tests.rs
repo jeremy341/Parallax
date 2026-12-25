@@ -3,13 +3,16 @@ use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{mpsc, Arc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use super::client::{BridgeClient, PauseDuration};
+use super::client::{
+    service_start, spawn_detached, wait_for_daemon, BridgeClient, BridgeError, PauseDuration,
+};
 use super::paths::{data_dir_for, install_dir_for, Environment, OperatingSystem};
 
 const SECRET: &str = "test-local-api-secret";
@@ -127,10 +130,12 @@ fn read_request(stream: &mut TcpStream) -> String {
 }
 
 fn client(port: u16, extra_env: &[(&str, &str)]) -> (BridgeClient, PathBuf) {
+    // Tests that expect no server share a port, and each removes its folder when it is done.
+    static NEXT: AtomicU32 = AtomicU32::new(0);
     let data = std::env::temp_dir().join(format!(
         "parallax-desktop-bridge-test-{}-{}",
         std::process::id(),
-        port
+        NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     let _ = std::fs::remove_dir_all(&data);
     std::fs::create_dir_all(&data).unwrap();
@@ -507,4 +512,104 @@ fn invalid_secret_data_does_not_escape_into_errors() {
     assert!(!error.contains("sensitive"));
     assert!(!error.contains("X-Evil"));
     let _ = std::fs::remove_dir_all(data);
+}
+
+#[test]
+fn a_tracker_that_refuses_the_app_is_not_reported_as_stopped() {
+    let server = FakeServer::new(vec![(401, "local API secret required".into())]);
+    let (client, data) = client(server.port, &[]);
+
+    let status = client.observe();
+
+    assert!(!status.reachable);
+    let problem = status.problem.expect("a refused secret is a problem");
+    assert!(problem.contains("refused"));
+    assert!(!problem.contains(SECRET));
+    let _ = server.finish();
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[test]
+fn a_stopped_tracker_has_no_problem_to_report() {
+    let (client, data) = client(0, &[]);
+    assert_eq!(client.observe().problem, None);
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[test]
+fn failed_changes_say_that_nothing_was_changed() {
+    for (code, expected) in [(500, "nothing was changed"), (503, "did not confirm")] {
+        let server = FakeServer::new(vec![(code, "{}".into())]);
+        let (client, data) = client(server.port, &[]);
+        let error = client.set_tracking(false).unwrap_err().to_string();
+        assert!(error.contains(expected), "{code}: {error}");
+        let _ = server.finish();
+        let _ = std::fs::remove_dir_all(data);
+    }
+}
+
+#[test]
+fn an_accepted_change_succeeds_even_if_the_status_cannot_be_read_back() {
+    let server = FakeServer::new(vec![(200, "{}".into()), (200, "not json".into())]);
+    let (client, data) = client(server.port, &[]);
+
+    let status = client.pause(PauseDuration::Hour).unwrap();
+
+    assert!(status.problem.is_some());
+    let _ = server.finish();
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[test]
+fn a_start_is_only_reported_once_the_tracker_answers() {
+    let brief = Duration::from_millis(30);
+    assert_eq!(
+        wait_for_daemon(|| Err(BridgeError::Unavailable), brief),
+        Err(BridgeError::LaunchUnconfirmed)
+    );
+    assert_eq!(
+        wait_for_daemon(|| Err(BridgeError::Unauthorized), brief),
+        Err(BridgeError::PortInUse)
+    );
+    let mut calls = 0;
+    let started = wait_for_daemon(
+        || {
+            calls += 1;
+            if calls < 2 {
+                Err(BridgeError::Unavailable)
+            } else {
+                Ok(Default::default())
+            }
+        },
+        Duration::from_secs(2),
+    );
+    assert!(started.is_ok());
+}
+
+#[test]
+fn start_uses_the_registered_service_where_the_installer_makes_one() {
+    assert_eq!(
+        service_start(OperatingSystem::Linux),
+        Some((
+            "systemctl",
+            ["--user", "start", "parallaxd.service"].as_slice()
+        ))
+    );
+    assert_eq!(
+        service_start(OperatingSystem::MacOS),
+        Some(("launchctl", ["start", "dev.parallax.parallaxd"].as_slice()))
+    );
+    assert_eq!(service_start(OperatingSystem::Windows), None);
+}
+
+#[test]
+fn a_detached_program_starts_and_a_missing_one_fails() {
+    // Any program that exits at once.
+    let present = if cfg!(windows) {
+        PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32/whoami.exe")
+    } else {
+        PathBuf::from("/bin/true")
+    };
+    assert!(spawn_detached(&present).is_ok());
+    assert!(spawn_detached(&present.with_file_name("parallax-no-such-program")).is_err());
 }

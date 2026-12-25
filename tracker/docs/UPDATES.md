@@ -12,6 +12,8 @@ The updater is enabled only when the executable was built with a valid **PARALLA
 
 The **release** GitHub Actions workflow is manually dispatched and defaults to a dry run. It checks that the CLI, core, release tool and agent package versions agree. A real publication must use an existing **vX.Y.Z** tag matching that version, set **dry_run** to false, and provide both the repository variable **PARALLAX_RELEASE_PUBKEY** and the matching **PARALLAX_SIGNING_KEY** secret. The workflow fails the production path if either is missing. The dry run derives a throwaway key and publishes nothing.
 
+A release can also carry **manifest.json.p256.sig**, an ECDSA P-256 signature over the same manifest, for the first-install scripts. The workflow makes it once [packaging/release-p256.pub](../packaging/release-p256.pub) holds the public key and the **PARALLAX_P256_SIGNING_KEY** secret holds the private one; [INSTALLER-KEY.md](INSTALLER-KEY.md) has the steps. A dry run signs with a throwaway key of each kind.
+
 The platform jobs build and upload target folders. The package job merges them into one **dist** tree and runs the release tool. From the tracker directory, the commands are:
 
     PARALLAX_SIGNING_KEY=<base64-encoded 32-byte seed> cargo run --locked -p parallax-release -- sign --dist dist --version X.Y.Z
@@ -33,7 +35,9 @@ The updater rejects an absent or untrusted signature before it downloads binarie
 
 The client does not fetch **SHA256SUMS**. It verifies the signature over **manifest.json**, then streams the two selected binaries from the versioned paths and checks each byte count and SHA-256 against the signed manifest. It limits the manifest to 256 KiB, the signature to 1 KiB, and each binary to 512 MiB. The release tool and workflow verify the **SHA256SUMS** files and the full release tree before publication.
 
-The first-install scripts in [packaging/install.ps1](../packaging/install.ps1) and [packaging/install.sh](../packaging/install.sh) are a separate bootstrap path. They check binary size and SHA-256 against the downloaded manifest, but they do not verify **manifest.json.sig**. Their integrity therefore depends on HTTPS and the integrity of the manifest delivered by the download host. Once installed, the compiled updater key provides an additional signature check for self-updates.
+The first-install scripts in [packaging/install.ps1](../packaging/install.ps1) and [packaging/install.sh](../packaging/install.sh) are a separate bootstrap path. The server writes its pinned public keys into them, and they verify the manifest before they check each binary's size and SHA-256 against it. With a P-256 key pinned and **manifest.json.p256.sig** published, they use what the system has (Windows itself, or any **openssl**). Otherwise they verify **manifest.json.sig**, which takes OpenSSL 3; they look for the copy Git for Windows, Homebrew or MacPorts installed as well as the one on **PATH**. A computer that can check neither installs nothing. The scripts themselves arrive over HTTPS, so their integrity depends on the server that serves them.
+
+They refuse a system the release does not run on before downloading the programs: Windows older than 10, 32-bit Windows, Windows 10 on ARM, and macOS older than 12. Windows 11 on ARM runs the x64 programs.
 
 ## Installing an update
 

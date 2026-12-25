@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct DaemonStatus {
     pub reachable: bool,
     pub installed: bool,
@@ -13,6 +13,8 @@ pub struct DaemonStatus {
     pub paused_until: Option<f64>,
     pub tracking_off: bool,
     pub tracking_error: bool,
+    /// Why the tracker can't write its log, while it can't.
+    pub save_error: Option<String>,
     pub username: Option<String>,
     pub server: Option<String>,
     pub last_upload: Option<f64>,
@@ -23,6 +25,9 @@ pub struct DaemonStatus {
     pub update_min_version: Option<String>,
     pub update_latest_version: Option<String>,
     pub signin: Value,
+    /// Set when something answered, or should have, but the app could not read it. Not the same as
+    /// "not running": the tracker may well be recording.
+    pub problem: Option<String>,
 }
 
 impl DaemonStatus {
@@ -30,6 +35,13 @@ impl DaemonStatus {
         Self {
             installed,
             ..Self::default()
+        }
+    }
+
+    pub fn unreadable(installed: bool, problem: String) -> Self {
+        Self {
+            problem: Some(problem),
+            ..Self::unavailable(installed)
         }
     }
 }
@@ -44,6 +56,7 @@ pub(super) struct DaemonWireStatus {
     paused_until: Option<f64>,
     tracking_off: bool,
     tracking_error: bool,
+    save_error: Option<String>,
     username: Option<String>,
     server: Option<String>,
     last_upload: Option<f64>,
@@ -70,6 +83,7 @@ impl DaemonWireStatus {
             paused_until: self.paused_until,
             tracking_off: self.tracking_off,
             tracking_error: self.tracking_error,
+            save_error: self.save_error,
             username: self.username,
             server: self.server,
             last_upload: self.last_upload,
@@ -80,6 +94,7 @@ impl DaemonWireStatus {
             update_min_version: self.update_min_version,
             update_latest_version: self.update_latest_version,
             signin: self.signin,
+            problem: None,
         }
     }
 }

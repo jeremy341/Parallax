@@ -1,6 +1,8 @@
 pub mod account;
 pub mod brand;
+pub mod capture;
 pub mod credit;
+pub mod day;
 pub mod evidence;
 pub mod episodes;
 pub mod reconciliation;
@@ -19,7 +21,9 @@ pub mod pkce;
 pub mod project;
 pub mod shape;
 pub mod struggle;
+pub mod submission;
 pub mod sources;
+mod stat;
 pub mod tracking;
 pub mod tokens;
 pub mod update;

@@ -109,6 +109,9 @@ fn daemon_line(status: &Value) -> String {
     if let Some(s) = status["today_secs"].as_f64() {
         parts.push(format!("today {}", duration(s)));
     }
+    if let Some(why) = text("save_error") {
+        parts.push(format!("Can't save, {why}"));
+    }
     if status["paused_until"].is_number() {
         parts.push("paused".into());
     }
@@ -132,7 +135,7 @@ fn daemon_line(status: &Value) -> String {
 
 fn is_warning(line: &str) -> bool {
     let l = line.to_lowercase();
-    ["warning", "failed", "error", "could not", "stopped", "disabled", "panicked"].iter().any(|w| l.contains(w))
+    ["warning", "failed", "error", "could not", "can't save", "stopped", "disabled", "panicked"].iter().any(|w| l.contains(w))
 }
 
 fn recent_warnings(data: &Path) -> Vec<String> {
@@ -214,6 +217,7 @@ pub fn doctor() -> Result<()> {
     let secret = std::fs::read_to_string(paths::data_dir().join("local-api.secret")).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     let mut req = Client::builder()
         .no_proxy()
+        .tls_built_in_root_certs(false)
         .timeout(Duration::from_secs(3))
         .build()?
         .get(format!("http://127.0.0.1:{}/v1/status", paths::API_PORT));

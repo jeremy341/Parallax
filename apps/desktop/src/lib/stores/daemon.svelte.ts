@@ -11,7 +11,7 @@ import {
   daemonStatus,
   isMock,
   onDaemonStatus,
-  openExternal,
+  readSignin,
   type AppInfo,
   type DaemonStatus,
   type PauseDuration
@@ -22,12 +22,13 @@ import { toast } from '$lib/ui/toasts.svelte';
 export type Phase =
   | 'loading'
   | 'unknown' // the app could not even ask
+  | 'unreadable' // something answered, or should have, and the app could not read it
   | 'missing' // tracker not installed
   | 'down' // installed, not running
   | 'update-required'
   | 'off'
   | 'paused'
-  | 'error' // tracking error
+  | 'error' // the tracker cannot save, or cannot read its tracking setting
   | 'rejected' // server refused this device's token
   | 'signed-out'
   | 'local'
@@ -38,9 +39,7 @@ export type Tone = 'ok' | 'warn' | 'danger' | 'neutral';
 export type IssueAction =
   | { kind: 'start-tracker'; label: string }
   | { kind: 'retry'; label: string }
-  | { kind: 'sign-in'; label: string }
-  | { kind: 'restart-tracking'; label: string }
-  | { kind: 'open-url'; label: string; url: string };
+  | { kind: 'sign-in'; label: string };
 
 export type Issue = {
   id: string;
@@ -64,9 +63,11 @@ class DaemonStore {
   phase = $derived.by<Phase>(() => {
     const s = this.status;
     if (!s) return this.ipcError ? 'unknown' : 'loading';
+    if (s.problem) return 'unreadable';
     if (!s.installed && !s.reachable) return 'missing';
     if (!s.reachable) return 'down';
     if (s.update_required) return 'update-required';
+    if (s.save_error) return 'error';
     if (s.tracking_off) return 'off';
     if (s.paused_until != null) return 'paused';
     if (s.tracking_error) return 'error';
@@ -84,6 +85,8 @@ class DaemonStore {
         return 'Checking the tracker';
       case 'unknown':
         return 'Status unavailable';
+      case 'unreadable':
+        return 'Cannot read the tracker';
       case 'missing':
         return 'Tracker not installed';
       case 'down':
@@ -114,26 +117,34 @@ class DaemonStore {
         return '';
       case 'unknown':
         return this.ipcError ?? 'The app could not read the tracker.';
+      case 'unreadable':
+        return `Whether it is tracking is not known. ${this.status!.problem}`;
       case 'missing':
-        return 'Parallax cannot find the tracker on this computer, so nothing is being recorded.';
+        return 'Parallax cannot find the tracker on this computer, so nothing is being tracked.';
       case 'down':
-        return 'The tracker is not running, so nothing is being recorded.';
+        return 'The tracker is not running, so nothing is being tracked.';
       case 'update-required':
-        return 'This version is too old to record. Nothing is recorded until it is updated.';
+        return 'This version is too old to track. Nothing is tracked until it is updated.';
       case 'off':
-        return 'Nothing is recorded while tracking is off.';
+        return 'No time is tracked while this is off.';
       case 'paused':
-        return 'Nothing is recorded while paused. A commit made in that time is dropped.';
+        return 'No time is tracked while paused. A commit made in that time is dropped.';
       case 'error':
-        return 'The tracker reported an error. Time may be missing from today.';
+        return this.status?.save_error
+          ? `Can't save, ${this.status.save_error}. Nothing new is on disk until this is fixed.`
+          : 'The tracker could not read or save its tracking setting.';
       case 'rejected':
         return 'The server no longer accepts this device. Time is not being uploaded.';
       case 'signed-out':
-        return 'Not signed in, so nothing can be uploaded.';
+        return readSignin(this.status?.signin).kind === 'waiting'
+          ? 'Waiting for you to approve the sign-in in your browser.'
+          : 'Not signed in, so nothing can be uploaded.';
       case 'local':
         return 'Time stays on this device. Nothing is uploaded.';
       default:
-        return 'Recording on this device and uploading to your account.';
+        return this.status?.upload_error
+          ? 'Tracking on this device. The last upload failed.'
+          : 'Tracking on this device and uploading to your account.';
     }
   });
 
@@ -153,6 +164,7 @@ class DaemonStore {
       case 'error':
       case 'rejected':
       case 'unknown':
+      case 'unreadable':
         return 'danger';
       default:
         return 'neutral';
@@ -178,19 +190,27 @@ class DaemonStore {
       }
       return out;
     }
-    if (!s.installed && !s.reachable) {
+    if (s.problem) {
+      out.push({
+        id: 'unreadable',
+        tone: 'danger',
+        title: 'The app cannot read the tracker',
+        body: s.problem,
+        action: { kind: 'retry', label: 'Try again' }
+      });
+    } else if (!s.installed && !s.reachable) {
       out.push({
         id: 'missing',
         tone: 'danger',
         title: 'The tracker is not installed',
-        body: 'Parallax cannot find parallaxd in its install folder, so nothing is being recorded. Reinstall Parallax to restore it.'
+        body: 'Parallax cannot find parallaxd in its install folder, so nothing is being tracked. Reinstall Parallax to restore it.'
       });
     } else if (!s.reachable) {
       out.push({
         id: 'down',
         tone: 'danger',
         title: 'The tracker is not running',
-        body: 'Nothing is being recorded. Closing this app never stops the tracker, but it can stop on its own or after a restart.',
+        body: 'No time is being tracked. Closing this app never stops the tracker, but it can stop on its own or after a restart.',
         action: { kind: 'start-tracker', label: 'Start tracker' }
       });
     }
@@ -201,7 +221,7 @@ class DaemonStore {
         id: 'update-required',
         tone: 'danger',
         title: 'Update required',
-        body: `Version ${s.version ?? 'unknown'} is older than the minimum${min} and cannot record.${latest}`,
+        body: `Version ${s.version ?? 'unknown'} is older than the minimum${min} and cannot track.${latest}`,
         action: { kind: 'retry', label: 'Check again' }
       });
     } else if (s.update) {
@@ -218,16 +238,23 @@ class DaemonStore {
         tone: 'danger',
         title: 'The server rejected this device',
         body: 'Its sign-in is no longer valid, so time is not being uploaded. Sign in again to continue.',
-        action: { kind: 'sign-in', label: 'Sign in again' }
+        action: { kind: 'sign-in', label: 'How to sign in again' }
+      });
+    }
+    if (s.reachable && s.save_error) {
+      out.push({
+        id: 'save-error',
+        tone: 'danger',
+        title: `Can't save, ${s.save_error}`,
+        body: 'What the tracker records is held in memory and written once saving works again. It is lost if the tracker stops before then.'
       });
     }
     if (s.reachable && s.tracking_error) {
       out.push({
         id: 'tracking-error',
         tone: 'danger',
-        title: 'Tracking hit an error',
-        body: 'Time on this device may be missing. Turning tracking off and on again clears most errors.',
-        action: { kind: 'restart-tracking', label: 'Restart tracking' }
+        title: 'The tracking setting could not be saved',
+        body: 'The tracker could not read or save it, so a change may not have taken effect. Check the status after changing it.'
       });
     }
     if (s.reachable && s.upload_error && !s.token_rejected) {
@@ -244,7 +271,7 @@ class DaemonStore {
         tone: 'info',
         title: 'You are not signed in',
         body: 'Nothing can be uploaded until you sign in.',
-        action: { kind: 'sign-in', label: 'Sign in' }
+        action: { kind: 'sign-in', label: 'How to sign in' }
       });
     }
     return out;
@@ -283,13 +310,11 @@ class DaemonStore {
     }
   }
 
-  private async run(fn: () => Promise<DaemonStatus | void>, failTitle: string): Promise<boolean> {
+  private async run(fn: () => Promise<DaemonStatus>, failTitle: string): Promise<boolean> {
     if (this.busy) return false;
     this.busy = true;
     try {
-      const next = await fn();
-      if (next) this.status = next;
-      else await this.refresh();
+      this.status = await fn();
       return true;
     } catch (e) {
       toast.error(failTitle, e instanceof Error ? e.message : undefined);
@@ -311,14 +336,6 @@ class DaemonStore {
     return this.run(() => daemonSetTracking(on), on ? 'Could not turn tracking on' : 'Could not turn tracking off');
   }
 
-  /** Off, then on again: the only reset the daemon's local API offers. */
-  restartTracking() {
-    return this.run(async () => {
-      await daemonSetTracking(false);
-      return daemonSetTracking(true);
-    }, 'Could not restart tracking');
-  }
-
   startTracker() {
     return this.run(() => daemonStart(), 'Could not start the tracker');
   }
@@ -332,10 +349,6 @@ class DaemonStore {
         return this.refresh();
       case 'sign-in':
         return signIn();
-      case 'restart-tracking':
-        return this.restartTracking();
-      case 'open-url':
-        return openExternal(a.url);
     }
   }
 }

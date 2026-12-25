@@ -1,76 +1,56 @@
 /*
  * Settings page: shared pieces for the sections in this folder. Every class has a `set-` prefix so it cannot collide
- * with other pages. One box per section, rows inside divided by hairlines. No capsules.
+ * with other pages. One flat card per section, rows inside divided by hairlines. No capsules.
  * Colours, radii and spacing come from the tokens in app.css only.
  */
 
 /* ---- Layout: tabs above one section at a time ------------------------------------------------------------------ */
 
 .set-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
   max-width: 720px;
-  padding-top: var(--s-5);
   min-width: 0;
+  animation: fade-up var(--m-in) var(--ease);
 }
 
-/* ---- Section: heading, then plain rows --------------------------------------------------------------------- */
+/* ---- Section: one card with its title, then plain rows ------------------------------------------------------ */
 
 .set-section {
   display: flex;
   flex-direction: column;
-  gap: var(--s-3);
+  gap: var(--s-4);
   min-width: 0;
-  scroll-margin-top: var(--s-4);
   padding: var(--s-5);
-  border: 1px solid var(--line);
   border-radius: var(--r-card);
-  background: var(--bg);
+  background: var(--surface);
 }
 
 .set-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: var(--s-4);
-}
-
-.set-titles {
-  min-width: 0;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-4);
 }
 
 .set-title {
-  /* The tab already names the section; keep the heading for screen readers only. */
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.set-title:focus {
-  outline: none;
-}
-
-.set-title:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 6px;
-}
-
-.set-desc {
   margin: 0;
-  font-size: 14px;
-  color: var(--muted);
-  max-width: 62ch;
+  font-family: var(--font);
+  font-size: var(--text-card);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--ink);
 }
 
 .set-head-actions {
   flex: none;
   display: flex;
   align-items: center;
-  gap: var(--s-2);
-  font-size: 13px;
+  gap: var(--s-3);
+  margin-left: auto;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 
@@ -115,13 +95,13 @@
 }
 
 .set-label {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 500;
   color: var(--ink);
 }
 
 .set-row-hint {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
   max-width: 56ch;
 }
@@ -136,7 +116,7 @@
 }
 
 .set-value {
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--muted);
   text-align: right;
   overflow-wrap: anywhere;
@@ -152,14 +132,14 @@
 
 .set-h {
   font-family: var(--font);
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
   color: var(--ink);
   margin: 0 0 var(--s-2);
 }
 
 .set-text {
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--muted);
   max-width: 68ch;
 }
@@ -170,19 +150,19 @@
 
 .set-hint {
   margin-top: var(--s-3);
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
   max-width: 68ch;
 }
 
 .set-inline-hint {
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 
 .set-err {
   margin-top: var(--s-2);
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--off);
 }
 
@@ -202,7 +182,7 @@
   min-height: 48px;
   padding: var(--s-3) 0;
   border-top: 1px solid var(--line);
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 
 .set-facts > div:first-child {
@@ -231,7 +211,7 @@
   margin: var(--s-3) 0 0;
   padding-left: var(--s-3);
   border-left: 2px solid var(--off);
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--muted);
 }
 
@@ -264,27 +244,12 @@
   list-style: none;
   display: flex;
   flex-direction: column;
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--muted);
 }
 
 .set-list li {
-  padding: 8px 0;
-  border-top: 1px solid var(--line);
-}
-
-.set-list li:first-child {
-  border-top: 0;
-}
-
-.set-list.cols {
-  display: block;
-  columns: 200px 2;
-  column-gap: var(--s-6);
-}
-
-.set-list.cols li {
-  break-inside: avoid;
+  padding: 3px 0;
 }
 
 /* A quiet muted line with an icon; the lead-in is ink. */
@@ -294,7 +259,7 @@
   gap: var(--s-2);
   max-width: 68ch;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .set-note svg {
@@ -313,45 +278,40 @@
   border: 0;
   background: none;
   font: inherit;
-  color: var(--accent);
+  color: var(--ink);
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;
 }
 
 .set-link:hover {
-  color: var(--accent-hover);
+  color: var(--muted);
 }
 
-.set-code {
-  padding: 1px 6px;
-  background: var(--surface);
-  border-radius: 6px;
-  font-family: var(--mono);
-  font-size: 0.92em;
-  color: var(--ink);
-}
-
-/* Segmented control (appearance). One track on --surface, the chosen option raised. */
+/* Segmented control (appearance). One track in a well, the chosen option a chip in it. */
 .set-seg {
+  position: relative;
   display: inline-flex;
   gap: 2px;
   padding: 3px;
   border-radius: var(--r-control);
-  background: var(--surface);
+  background: var(--well);
 }
 
 .set-seg button {
+  position: relative;
   min-height: 30px;
   padding: 0 14px;
   border: 0;
   border-radius: 8px;
   background: transparent;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   cursor: pointer;
-  transition: background-color var(--m-in) var(--ease), color var(--m-in) var(--ease);
+  transition:
+    color var(--m-out) var(--ease),
+    scale var(--m-out) var(--ease);
 }
 
 .set-seg button:hover {
@@ -359,9 +319,22 @@
 }
 
 .set-seg button[aria-checked='true'] {
-  background: var(--raised);
   color: var(--ink);
   font-weight: 600;
+}
+
+/* The chosen chip slides; until it is placed the button draws it. */
+.set-seg[data-ind]::before,
+.set-seg:not([data-ind]) button[aria-checked='true'] {
+  border-radius: 8px;
+  background: var(--well-on);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .set-seg button:active {
+    scale: 0.97;
+    transition-duration: var(--m-press);
+  }
 }
 
 .set-seg button:focus-visible {
@@ -377,7 +350,7 @@
 
 /* Dialog body text */
 .set-dialog-text {
-  font-size: 14px;
+  font-size: var(--text-md);
   color: var(--muted);
   max-width: 60ch;
 }
@@ -406,7 +379,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 
@@ -429,11 +402,6 @@
   background: var(--off);
 }
 
-/* A Toggle inside a row fills the row: label left, switch right. */
-.set-row > .toggle {
-  flex: 1 1 100%;
-}
-
 .set-rows > .set-hint,
 .set-rows > .set-err {
   margin: 0;
@@ -449,7 +417,7 @@
 .set-names {
   margin: 0;
   max-width: 62ch;
-  font-size: 14px;
+  font-size: var(--text-md);
   line-height: 1.7;
   color: var(--muted);
 }

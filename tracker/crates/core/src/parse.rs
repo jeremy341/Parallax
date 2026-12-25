@@ -229,6 +229,8 @@ pub(crate) fn timestamp(e: &Value) -> Option<f64> {
 pub(crate) enum UserLine {
     Prompt(String),
     Interrupt,
+    /// Claude Code telling the agent that a background task or subagent finished.
+    Wake,
     Other,
 }
 
@@ -236,7 +238,15 @@ pub(crate) fn user_line(e: &Value) -> UserLine {
     match classify(e) {
         Kind::Prompt(t) => UserLine::Prompt(t),
         Kind::Interrupt => UserLine::Interrupt,
-        Kind::Other => UserLine::Other,
+        Kind::Other => {
+            let content = e.pointer("/message/content").filter(|_| e.get("type").and_then(Value::as_str) == Some("user"));
+            let text = content.and_then(|c| c.as_str().or_else(|| c.pointer("/0/text")?.as_str())).unwrap_or("");
+            if strip_reminders(text).trim_start().starts_with("<task-notification>") {
+                UserLine::Wake
+            } else {
+                UserLine::Other
+            }
+        }
     }
 }
 

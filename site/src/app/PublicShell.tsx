@@ -22,7 +22,7 @@ export function PublicShell({ title, children }: { title: string; children: Reac
           </nav>
         </div>
       </header>
-      <p className="public-banner">Public profile</p>
+      <aside className="public-banner" aria-label="Page type">Public profile</aside>
       <main id="what" className="public-main">
         <div className="public-column">
           <h1 className="public-title">{title}</h1>

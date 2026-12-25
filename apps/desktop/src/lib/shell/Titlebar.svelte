@@ -49,7 +49,7 @@
     z-index: 20;
     display: flex;
     align-items: stretch;
-    height: 36px;
+    height: var(--titlebar-h);
     flex: none;
     background: transparent;
   }

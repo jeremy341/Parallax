@@ -25,7 +25,7 @@ export default function LeaderboardPage() {
       <div className="grid min-w-0 gap-5">
         <h1 className="ui-page-title">Leaderboard</h1>
         <Gate load={load}>{(rows) => (
-          <Widget title="Leaderboard" meta="Ranked by counted work time. Agent runtime is not added."
+          <Widget title="Rankings" meta="Ranked by counted work time. Agent runtime is not added."
             actions={<nav className="ui-segmented" aria-label="Leaderboard period">
               {periods.map(([id, label]) => <a className="ui-segment inline-flex items-center" aria-current={id === period ? "page" : undefined}
                 key={id} href={switchPeriod(id)} onClick={navigateWithinApp}>{label}</a>)}

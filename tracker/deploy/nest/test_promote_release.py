@@ -34,6 +34,25 @@ class PromoteTest(unittest.TestCase):
                         p.extract(root / "test.tar.gz", root)
             self.assertFalse((root / "LATEST").exists())
 
+    def test_accepts_the_installer_signature_and_nothing_else_beside_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name, accepted in (("manifest.json.p256.sig", True), ("manifest.json.other.sig", False)):
+                with self.subTest(name=name):
+                    archive = root / f"{name}.tar.gz"
+                    with tarfile.open(archive, "w:gz") as tar:
+                        entry = tarfile.TarInfo(f"./{name}")
+                        entry.size = 3
+                        tar.addfile(entry, io.BytesIO(b"sig"))
+                    stage = root / f"stage-{name}"
+                    stage.mkdir()
+                    if accepted:
+                        p.extract(archive, stage)
+                        self.assertEqual((stage / name).read_bytes(), b"sig")
+                    else:
+                        with self.assertRaises(ValueError):
+                            p.extract(archive, stage)
+
     def test_rejects_archives_with_too_many_entries(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

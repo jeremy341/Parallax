@@ -9,14 +9,16 @@
     icon?: IconName;
     /** Say how to fill it: put the one next action here as a Button. */
     children?: Snippet;
+    /** Heading level of `title`: 2 when it stands directly under the page h1. */
+    level?: 2 | 3;
   };
 
-  let { title, description, icon, children }: Props = $props();
+  let { title, description, icon, children, level = 3 }: Props = $props();
 </script>
 
 <div class="empty">
   {#if icon}<span class="ico"><Icon name={icon} size={20} /></span>{/if}
-  <h3>{title}</h3>
+  <svelte:element this={`h${level}`} class="title">{title}</svelte:element>
   {#if description}<p>{description}</p>{/if}
   {#if children}<div class="act">{@render children()}</div>{/if}
 </div>
@@ -32,11 +34,18 @@
     color: var(--muted);
   }
   .ico {
-    color: var(--muted);
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
     margin-bottom: var(--s-1);
+    border-radius: 50%;
+    background: var(--well);
+    color: var(--muted);
   }
-  h3 {
-    font-size: 15px;
+  .title {
+    margin: 0;
+    font-size: var(--text-card);
     font-weight: 600;
     color: var(--ink);
   }

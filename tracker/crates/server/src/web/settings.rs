@@ -296,6 +296,13 @@ pub async fn profile(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, outp
     .await?;
     // Enabling this preference hides all existing projects once. Per-project choices remain independent afterward.
     if f.hide_projects.is_some() && !was_hiding {
+        let editor_only: Vec<(String, f64, f64)> = tx
+            .query("SELECT project, min(time), max(time) FROM heartbeats WHERE user_id = $1 AND project <> '' GROUP BY project", &[&s.user.id])
+            .await?
+            .iter()
+            .map(|r| (r.get(0), r.get(1), r.get(2)))
+            .collect();
+        aliases::hide_unlisted(&tx, s.user.id, &editor_only).await?;
         tx.execute("UPDATE projects SET hidden = TRUE WHERE user_id = $1", &[&s.user.id]).await?;
     }
     if old_tz != tz {

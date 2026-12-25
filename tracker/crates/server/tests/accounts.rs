@@ -339,3 +339,97 @@ async fn banned_admins_and_reviewers_cannot_use_staff_routes() {
     assert_eq!(reviewer.get("/api/app/review").await.status, StatusCode::UNAUTHORIZED);
     app.finish().await;
 }
+
+async fn set_hide_projects(b: &mut Browser<'_>, on: bool) {
+    let csrf = b.csrf().await;
+    let mut form = vec![("csrf", csrf.as_str()), ("username", "ada"), ("timezone", "UTC"), ("is_public", "on")];
+    if on {
+        form.push(("hide_projects", "on"));
+    }
+    let res = b.post("/settings/profile", &form).await;
+    assert_eq!(res.status, StatusCode::SEE_OTHER, "{}", res.body);
+}
+
+async fn editor_beat(app: &TestApp, key: &str, project: &str, ago: f64) {
+    let time = parallax_server::util::now().floor() - ago;
+    let body = json!({ "time": time, "entity": format!("/home/ada/{project}/main.rs"), "project": project });
+    assert_eq!(post_heartbeat(app, key, body).await, StatusCode::CREATED);
+}
+
+/// The project names a signed-out reader gets from the public read API, checked against its per-project routes.
+async fn public_projects(app: &TestApp) -> Vec<String> {
+    let mut visitor = app.browser();
+    let names = |v: Value| -> Vec<String> {
+        v["projects"].as_array().unwrap().iter().map(|p| p["name"].as_str().or(p.as_str()).unwrap().to_string()).collect()
+    };
+    let listed = names(visitor.get("/api/v1/users/ada/projects").await.json());
+    let mut detailed = names(visitor.get("/api/v1/users/ada/projects/details").await.json());
+    detailed.sort();
+    assert_eq!(listed, detailed);
+    for name in ["early", "late", "acme/late"] {
+        let one = visitor.get(&format!("/api/v1/users/ada/project/{name}")).await.status;
+        let expected = if listed.iter().any(|n| n == name) { StatusCode::OK } else { StatusCode::NOT_FOUND };
+        assert_eq!(one, expected, "{name}");
+    }
+    listed
+}
+
+#[tokio::test]
+async fn projects_seen_only_by_the_editor_follow_the_hide_preference() {
+    let app = TestApp::new().await;
+    let mut b = app.browser();
+    b.sign_in("Ada Lovelace", "ada@example.com").await;
+    let key = editor_key(&mut b).await;
+    set_hide_projects(&mut b, false).await;
+    editor_beat(&app, &key, "early", 600.0).await;
+    assert_eq!(public_projects(&app).await, ["early"], "shown while the preference is off");
+
+    // Turning it on hides what the editor already reported, and what it reports next.
+    set_hide_projects(&mut b, true).await;
+    assert_eq!(public_projects(&app).await, Vec::<String>::new(), "enabling hides earlier editor projects");
+    editor_beat(&app, &key, "acme/late", 500.0).await;
+    assert_eq!(public_projects(&app).await, Vec::<String>::new(), "new editor projects start hidden");
+    let own = app.api(Method::GET, "/api/v1/users/ada/projects", None, Some(&key)).await.json();
+    assert_eq!(own["projects"], json!(["acme/late", "early"]), "the owner still sees them");
+
+    // Each one can be shown again, and the next heartbeat keeps that choice.
+    let csrf = b.csrf().await;
+    let shown = b.post("/settings/projects", &[("csrf", &csrf), ("project", "acme/late"), ("hidden", "0")]).await;
+    assert_eq!(shown.status, StatusCode::SEE_OTHER, "{}", shown.body);
+    editor_beat(&app, &key, "acme/late", 400.0).await;
+    assert_eq!(public_projects(&app).await, ["acme/late"]);
+    let seen = app.st.pool.get().await.unwrap()
+        .query_one("SELECT last_seen - first_seen FROM projects WHERE id = 'acme/late'", &[])
+        .await
+        .unwrap();
+    // The two beats are stamped 100 seconds apart, plus however long the requests between them took.
+    assert!(seen.get::<_, f64>(0) >= 100.0, "the row follows the editor's later sightings");
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn upgrading_hides_editor_projects_already_stored_for_people_who_hide_new_ones() {
+    let app = TestApp::new().await;
+    let mut b = app.browser();
+    b.sign_in("Ada Lovelace", "ada@example.com").await;
+    let key = editor_key(&mut b).await;
+    set_hide_projects(&mut b, false).await;
+    editor_beat(&app, &key, "early", 600.0).await;
+    editor_beat(&app, &key, "acme/late", 500.0).await;
+    // As an older server left it: the preference on, and no project rows for what only the editor saw.
+    app.exec("UPDATE users SET hide_projects = TRUE").await;
+    let upgrade = include_str!("../migrations/0022_hide_editor_projects.sql");
+    app.st.pool.get().await.unwrap().batch_execute(upgrade).await.unwrap();
+
+    assert_eq!(public_projects(&app).await, Vec::<String>::new());
+    let c = app.st.pool.get().await.unwrap();
+    let rows: Vec<(String, Option<String>, bool)> = c
+        .query("SELECT id, repo_url, hidden FROM projects ORDER BY id", &[])
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| (r.get(0), r.get(1), r.get(2)))
+        .collect();
+    assert_eq!(rows, [("acme/late".into(), Some("https://github.com/acme/late".into()), true), ("early".into(), None, true)]);
+    app.finish().await;
+}

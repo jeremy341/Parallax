@@ -5,7 +5,7 @@ const items = [
   ["Is it free?", "Yes. It is licensed AGPL-3.0."],
   ["Does it use AI to judge my work?", "No. There is no model in the tracker. It records events and applies a written rule."],
   ["Does it know I was really working?", "No. It can show that input happened, that agents ran and that files changed. It cannot tell whether the time was well spent."],
-  ["Can an agent running alone add time?", "No. V10 does not credit agent runtime by itself. It counts observed input in an eligible project window; short gaps need continuous input coverage, and reading estimates need separate evidence. A mouse movement is input, but it does not prove attention."],
+  ["Can an agent running alone add time?", "No. Agent runtime is shown separately and never added. The rule counts prompts you typed, replies you had in front of you while at the computer, your own editing, and terminal and testing time. Typing and reading are estimates from word counts, and being at the computer does not prove attention."],
   ["Is Parallax an official Hack Club product?", "No. Parallax is an independent project."],
 ];
 

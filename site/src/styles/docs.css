@@ -4,7 +4,13 @@
 @import "./tokens.css";
 @import "@astrojs/starlight-tailwind";
 @import "tailwindcss/theme.css" layer(theme);
-@import "tailwindcss/utilities.css" layer(utilities);
+/* Only the classes the docs use. Scanning the whole site would send every page's utilities to each docs page. */
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "../components/docs";
+@source "../content/docs";
+@source "../pages/docs";
+/* Starlight hides text with this class and expects the utility's full rule. */
+@source inline("sr-only");
 @import "@fontsource-variable/geist/index.css";
 @import "@fontsource-variable/geist-mono/index.css";
 

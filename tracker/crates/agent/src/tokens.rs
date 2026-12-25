@@ -319,10 +319,8 @@ fn answer(req: RequestBuilder) -> Result<bool, Fail> {
 /// Counts the harnesses logged for each reply, sent by the hour to the server while the person has token stats on.
 pub fn spawn(dir: PathBuf, excluded: Arc<Excluded>, tracking: Arc<crate::tracking::Tracking>) {
     thread::spawn(move || {
-        let client = match Client::builder().timeout(Duration::from_secs(30)).user_agent(concat!("parallaxd/", env!("CARGO_PKG_VERSION"))).build() {
-            Ok(c) => c,
-            Err(e) => return diag!("parallaxd: token stats disabled: {e}"),
-        };
+        // As for uploads: no client until an account is linked.
+        let mut client = None;
         let mut state = Tokens::new(dir.clone(), excluded, Box::new(tokens::all));
         state.tracking = Some(tracking.clone());
         let mut halted: Option<Account> = None;
@@ -338,7 +336,14 @@ pub fn spawn(dir: PathBuf, excluded: Arc<Excluded>, tracking: Arc<crate::trackin
             if halted.as_ref() == Some(&acct) {
                 continue;
             }
-            match state.tick(&acct, &client, now()) {
+            if client.is_none() {
+                client = match crate::http::following() {
+                    Ok(c) => Some(c),
+                    Err(e) => return diag!("parallaxd: token stats disabled: {e}"),
+                };
+            }
+            let Some(client) = &client else { continue };
+            match state.tick(&acct, client, now()) {
                 Ok(()) => told = None,
                 Err(Fail::Retry(e)) => {
                     if told.as_ref() != Some(&e) {

@@ -4,8 +4,24 @@ A Tauri 2 and SvelteKit shell around the Parallax daemon.
 
 - No workflow in this repository builds or publishes the desktop app. Tauri bundling is enabled for local builds, but
   the app has no configured updater.
-- It runs on labelled sample data by default. Daemon status is live. The Recording page is a plan only.
+- It runs on labelled sample data by default. Daemon status is live. The screen recorder is real: a replay
+  buffer of the last minutes, Windows only, that keeps everything on this computer.
 - Seams between the Rust side and the frontend are in [CONTRACT.md](CONTRACT.md). Looks are in [DESIGN.md](DESIGN.md).
+
+## Systems
+
+- **macOS 12 or later** (`bundle.macOS.minimumSystemVersion`, the same floor as the tracker). The frontend needs a
+  Monterey that has had its updates: it uses web features from Safari 15.4 on, and the explanation popovers need
+  Safari 17. Not tried on a macOS 12 machine.
+- **Windows 10 or later.** The installer carries the small WebView2 bootstrapper and fetches the runtime only where it
+  is missing, which needs a connection. For a machine that is offline and has no WebView2, set
+  `bundle.windows.webviewInstallMode.type` to `offlineInstaller` for that build; it adds well over 100 MB.
+- **Linux:** build the bundles on Ubuntu 22.04. A bundle needs at least the glibc it was built against, and 22.04 is
+  the oldest release with the `webkit2gtk-4.1` packages Tauri uses. With NVIDIA's driver or in a virtual machine the
+  app sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` against blank windows, unless that variable is already set. Not tried on
+  such a machine.
+
+## Run
 
 ```
 npm ci

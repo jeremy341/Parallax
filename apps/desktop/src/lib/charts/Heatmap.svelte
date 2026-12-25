@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ChartFrame from './ChartFrame.svelte';
+	import Tip from './Tip.svelte';
 	import { duration, exactDuration } from '$lib/data/format';
 	import { mergeHours } from '$lib/data/analytics';
 
@@ -21,7 +22,9 @@
 	const step = $derived((width - LABEL_W) / 24 < MIN_CELL ? 2 : 1);
 	const cols = $derived(24 / step);
 	const data = $derived(step === 1 ? grid : mergeHours(grid, step));
-	const cell = $derived(Math.min(34, Math.max(MIN_CELL, Math.floor((width - LABEL_W) / cols))));
+	// Columns share the whole width; rows stop growing so the chart stays short.
+	const colW = $derived(Math.max(MIN_CELL, (width - LABEL_W) / cols));
+	const cell = $derived(Math.min(30, colW));
 	const gap = 2;
 	const max = $derived(Math.max(0, ...data.flat()));
 	const total = $derived(data.flat().reduce((s, v) => s + v, 0));
@@ -60,7 +63,14 @@
 		pointer = false;
 	}
 	const tip = $derived(
-		active ? { x: LABEL_W + active.c * cell + cell / 2, y: 20 + active.r * cell, ...active } : undefined
+		active && data[active.r]?.[active.c] !== undefined
+			? {
+					x: Math.max(90, Math.min(width - 90, LABEL_W + active.c * colW + colW / 2)),
+					y: 20 + active.r * cell,
+					name: `${DAY_LONG[active.r]} ${span(active.c)}`,
+					counted: data[active.r][active.c] > 0 ? duration(data[active.r][active.c]) : 'none'
+				}
+			: undefined
 	);
 	const hourTicks = $derived(Array.from({ length: cols }, (_, c) => c).filter((c) => (step === 1 ? c % 3 === 0 : c % 2 === 0)));
 
@@ -73,10 +83,12 @@
 
 <ChartFrame
 	{title}
-	meta={[
-		`${rangeLabel}, hours in your local time`,
-		'Unit: counted time, summed over the range',
-		...(step === 2 ? ['Each column is two hours, so the cells stay readable'] : [])
+	meta={[rangeLabel]}
+	notes={[
+		'Each square is counted time, summed over the range. Darker means more.',
+		'Hours are in your local time.',
+		...(step === 2 ? ['Each column is two hours, so the squares stay readable.'] : []),
+		'Hover a square, or focus the chart and use the arrow keys, to read it.'
 	]}
 	{table}
 >
@@ -93,17 +105,19 @@
 				onkeydown={onKey}
 				onblur={() => !pointer && (active = null)}
 			>
-				<svg viewBox="0 0 {width} {H}" height={H} aria-hidden="true" onpointerleave={() => ((active = null), (pointer = false))}>
+				<svg class="pxc-grid" viewBox="0 0 {width} {H}" height={H} aria-hidden="true" onpointerleave={() => ((active = null), (pointer = false))}>
 					{#each hourTicks as c (c)}
-						<text x={LABEL_W + c * cell + (step === 1 ? 0 : 0)} y="11">{hh(c * step)}</text>
+						<text x={LABEL_W + c * colW} y="11">{hh(c * step)}</text>
 					{/each}
 					{#each data as row, r (r)}
 						<text x={LABEL_W - 8} y={20 + r * cell + cell / 2 + 4} text-anchor="end">{DAYS[r]}</text>
 						{#each row as v, c (c)}
 							<rect
-								x={LABEL_W + c * cell + gap / 2}
+								data-mark
+								data-dim={active && (active.r !== r || active.c !== c) ? '' : undefined}
+								x={LABEL_W + c * colW + gap / 2}
 								y={20 + r * cell + gap / 2}
-								width={cell - gap}
+								width={colW - gap}
 								height={cell - gap}
 								rx="5"
 								fill={fill(v)}
@@ -115,12 +129,12 @@
 						{/each}
 					{/each}
 				</svg>
-				{#if tip}
-					<div class="pxc-tip" aria-hidden="true" style:left="clamp(90px, {tip.x}px, calc(100% - 90px))" style:top="{tip.y}px">
-						<b>{DAY_LONG[tip.r]} {span(tip.c)}</b>
-						<div class="row"><span>Counted</span><strong>{data[tip.r][tip.c] > 0 ? duration(data[tip.r][tip.c]) : 'none'}</strong></div>
-					</div>
-				{/if}
+				<Tip at={tip}>
+					{#snippet children(t)}
+						<b>{t.name}</b>
+						<div class="row"><span>Counted</span><strong>{t.counted}</strong></div>
+					{/snippet}
+				</Tip>
 				<p class="pxc-sr" aria-live="polite">{active && !pointer ? read(active.r, active.c) : ''}</p>
 			</div>
 			<div class="key" aria-hidden="true">
@@ -146,9 +160,9 @@
 		font-size: 12px;
 	}
 	.key i {
-		width: 1.1rem;
-		height: 0.8rem;
-		border-radius: 6px;
+		width: 14px;
+		height: 14px;
+		border-radius: 5px;
 	}
 	.key span:last-child {
 		margin-left: 0.3rem;

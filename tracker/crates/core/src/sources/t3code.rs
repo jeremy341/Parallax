@@ -5,6 +5,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OpenFlags};
 
+use super::quiet::Quiet;
+
 // T3 Code runs Claude Code through the SDK, so the transcript shows one kind of prompt whether a person typed it in the
 // app or an agent, the `t3 thread` command, a scheduled task or T3 Code itself sent it. T3 Code's own store says which:
 // each message has `createdBy` (user, agent, system) and `creationSource` (web, mobile, mcp, provider, server), and each
@@ -73,6 +75,7 @@ pub struct ReadingOffers {
     dbs: Vec<PathBuf>,
     since: f64,
     seen: std::collections::HashMap<String, f64>,
+    quiet: Vec<Quiet>,
 }
 
 fn unix_now() -> f64 {
@@ -81,23 +84,35 @@ fn unix_now() -> f64 {
 
 impl ReadingOffers {
     pub fn new(dbs: Vec<PathBuf>) -> Self {
-        Self { dbs, since: unix_now(), seen: Default::default() }
+        let quiet = dbs.iter().map(|_| Quiet::default()).collect();
+        Self { dbs, since: unix_now(), seen: Default::default(), quiet }
     }
 
     fn recent(&mut self, now: f64) -> Vec<super::Found> {
         let since = self.since.max(now - READING_OFFER_WINDOW);
         self.seen.retain(|_, at| *at >= since);
         let mut out = Vec::new();
-        for db in &self.dbs {
+        for (db, quiet) in self.dbs.iter().zip(&mut self.quiet) {
+            let Some(pending) = quiet.check(db) else { continue };
             let Ok(conn) = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX) else { continue };
             if conn.busy_timeout(Duration::from_millis(250)).is_err() { continue; }
             let Ok(mut query) = conn.prepare(READING_OFFERS) else { continue };
             let Ok(rows) = query.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?, r.get::<_, String>(2)?))) else { continue };
-            for (id, at, folder) in rows.flatten() {
+            let mut all = true;
+            for row in rows {
+                let Ok((id, at, folder)) = row else {
+                    all = false;
+                    continue;
+                };
                 let id = blake3::hash(id.as_bytes()).to_hex().to_string();
+                // A reply finished after `now` was taken is offered by the next poll.
+                all &= at <= now;
                 if at < since || at > now || folder.is_empty() || self.seen.contains_key(&id) { continue; }
                 self.seen.insert(id, at);
                 out.push(super::Found { ts: at, cwd: Some(PathBuf::from(folder)), kind: crate::event::Kind::ReadingOffer {} });
+            }
+            if all {
+                quiet.done(pending);
             }
         }
         out.sort_by(|a, b| a.ts.total_cmp(&b.ts));
@@ -125,8 +140,8 @@ const ITEMS: &str = "
            json_extract(m.payload_json, '$.creationSource'),
            COALESCE(json_type(m.payload_json, '$.scheduledTaskId'), json_type(i.payload_json, '$.scheduledTaskId'),
                     json_type(m.payload_json, '$.senderThreadId'), json_type(i.payload_json, '$.senderThreadId'),
-                    json_type(m.payload_json, '$.linkedSender'), json_type(i.payload_json, '$.linkedSender'),
-                    json_type(m.payload_json, '$.idleCompaction'), json_type(i.payload_json, '$.idleCompaction'))
+                    json_type(m.payload_json, '$.linkedSender'), json_type(i.payload_json, '$.linkedSender')),
+           COALESCE(json_type(m.payload_json, '$.idleCompaction'), json_type(i.payload_json, '$.idleCompaction'))
     FROM orchestration_v2_projection_provider_threads p
     LEFT JOIN orchestration_v2_projection_turn_items i ON i.provider_thread_id = p.provider_thread_id AND i.type = 'user_message'
     LEFT JOIN orchestration_v2_projection_messages m ON m.message_id = json_extract(i.payload_json, '$.messageId')
@@ -174,24 +189,37 @@ impl T3Code {
     }
 }
 
+fn open_store(db: &Path) -> Option<Connection> {
+    let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX).ok()?;
+    conn.busy_timeout(Duration::from_millis(250)).ok()?;
+    // Turn items have no index on their provider thread. Left to itself SQLite builds one for every query, a copy of
+    // every item's payload, which took minutes on a store of a few GB. T3 Code's index of user messages is small to scan.
+    conn.pragma_update(None, "automatic_index", false).ok()?;
+    Some(conn)
+}
+
 // The user messages T3 Code sent into the Claude Code session `session`, oldest first. `None` when it has no such session.
 fn items(db: &Path, session: &str) -> Option<Vec<Item>> {
     if !db.exists() {
         return None;
     }
-    let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX).ok()?;
-    conn.busy_timeout(Duration::from_millis(250)).ok()?;
+    let conn = open_store(db)?;
     let mut stmt = conn.prepare(ITEMS).ok()?;
     let rows = stmt
         .query_map([session], |r| {
-            Ok((r.get::<_, Option<f64>>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?))
+            Ok((r.get::<_, Option<f64>>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<String>>(4)?))
         })
         .ok()?;
     let mut known = false;
     let mut out = Vec::new();
     for row in rows {
-        let (at, by, source, other) = row.ok()?;
+        let (at, by, source, other, compaction) = row.ok()?;
         known = true;
+        // T3 Code compacts a thread left idle by sending `/compact` ahead of the prompt the person typed next. Claude Code
+        // logs a command for it and no prompt, so it says nothing about the prompt that follows.
+        if compaction.is_some() {
+            continue;
+        }
         // A provider thread with no user message yet comes back as one row of nulls.
         let Some(at) = at else { continue };
         let typed = match (by.as_deref(), source.as_deref()) {
@@ -202,6 +230,11 @@ fn items(db: &Path, session: &str) -> Option<Vec<Item>> {
     }
     out.sort_by(|a, b| a.at.total_cmp(&b.at));
     known.then_some(out)
+}
+
+/// When a task it delegated ends, T3 Code wakes the thread with a prompt that starts like this.
+pub(crate) fn wakes_thread(prompt: &str) -> bool {
+    prompt.trim_start().starts_with("Delegated task node:")
 }
 
 // The message behind a prompt was sent before `ts` and after the prompt before it, unless it waited in the queue behind
@@ -314,6 +347,29 @@ pub(crate) mod tests {
         assert_eq!(s.typed("s1", None, 11), Some(true));
         s.message("p1", 60, "user", "web", "");
         assert_eq!(s.typed("s1", Some(11), 61), Some(true));
+    }
+
+    #[test]
+    fn looking_up_a_session_does_not_index_the_whole_store() {
+        let s = store("plan");
+        s.conn.execute_batch("CREATE INDEX user_messages ON orchestration_v2_projection_turn_items(turn_item_id) WHERE type = 'user_message'").unwrap();
+        let conn = open_store(&s.path).unwrap();
+        let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {ITEMS}")).unwrap();
+        let plan: Vec<String> = stmt.query_map(["s1"], |r| r.get(3)).unwrap().map(Result::unwrap).collect();
+        assert!(plan.iter().any(|p| p.contains("user_messages")) && !plan.iter().any(|p| p.contains("AUTOMATIC")), "{plan:?}");
+    }
+
+    #[test]
+    fn the_compaction_t3_code_sends_ahead_of_a_typed_message_does_not_hide_it() {
+        let mut s = store("compaction");
+        s.thread("p1", "s1");
+        s.message("p1", 10, "user", "web", "");
+        s.message("p1", 60, "user", "web", r#","idleCompaction":{"reason":"idle"}"#);
+        assert_eq!(s.typed("s1", Some(11), 65), Some(false), "it is no prompt itself");
+        s.message("p1", 90, "user", "web", "");
+        assert_eq!(s.typed("s1", Some(11), 91), Some(true));
+        s.message("p1", 120, "agent", "mcp", "");
+        assert_eq!(s.typed("s1", Some(11), 121), Some(false));
     }
 
     #[test]

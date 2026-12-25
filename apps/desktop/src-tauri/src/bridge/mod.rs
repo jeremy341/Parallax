@@ -11,6 +11,14 @@ pub use types::DaemonStatus;
 
 use client::{BridgeClient, BridgeError, PauseDuration};
 
+/// Where the tracker keeps its log on this computer.
+pub fn data_dir() -> std::path::PathBuf {
+    paths::data_dir_for(
+        paths::OperatingSystem::current(),
+        &paths::ProcessEnvironment,
+    )
+}
+
 async fn run_command(
     operation: impl FnOnce() -> Result<DaemonStatus, BridgeError> + Send + 'static,
 ) -> Result<DaemonStatus, String> {
@@ -30,7 +38,7 @@ async fn run_state_change(
 
 #[tauri::command]
 pub async fn daemon_status() -> Result<DaemonStatus, String> {
-    run_command(|| BridgeClient::new().status()).await
+    run_command(|| Ok(BridgeClient::new().observe())).await
 }
 
 #[tauri::command]

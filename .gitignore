@@ -9,10 +9,8 @@ PARALLAX_RESEARCH_HANDOFF_V5.md
 # stale partial prototype from interrupted builders
 prototype/
 
-# site mockups: keep only the current page; the rest are scratch, screenshots or derived from a private session log
-site-mockup/*
-!site-mockup/site-v3.template.html
-!site-mockup/site-v3.html
+# old site mockups: local scratch, some derived from a private session log
+site-mockup/
 
 # local research clones
 parallax-research-clones/

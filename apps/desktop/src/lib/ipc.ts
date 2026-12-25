@@ -5,11 +5,14 @@
  * `window.__TAURI_INTERNALS__` is missing and a MOCK DAEMON answers instead. The mock is deliberately loud:
  * `isMock` is true, the shell shows a "Mock daemon" badge, and nothing here talks to a real tracker.
  *
- * Pick a mock state with `?mock=ok|down|missing|paused|off|signedout|local|rejected|update|required|error|uploaderr`.
+ * Pick a mock state with
+ * `?mock=ok|down|missing|refused|paused|off|signedout|pairing|local|rejected|update|required|error|uploaderr`.
  * It is remembered in sessionStorage so client-side navigation keeps it.
  */
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { mockRecorder } from './recording/mock';
+import type { Change, Edited, Playback, RecorderSettings, Recording, RecordingSource, RecordingStatus } from './recording/types';
 
 export type DaemonStatus = {
   reachable: boolean;
@@ -24,6 +27,8 @@ export type DaemonStatus = {
   paused_until: number | null;
   tracking_off: boolean;
   tracking_error: boolean;
+  /** Why the tracker cannot write its log, while it cannot. */
+  save_error: string | null;
   username: string | null;
   server: string | null;
   /** unix seconds */
@@ -36,6 +41,8 @@ export type DaemonStatus = {
   update_latest_version: string | null;
   /** The daemon's own value, passed through untouched: "idle" | { waiting: { code } } | { failed: { reason } } */
   signin: unknown;
+  /** Something should have answered but could not be read. The tracker may well be running. */
+  problem?: string | null;
 };
 
 export type AppInfo = {
@@ -59,9 +66,11 @@ export const MOCK_STATES = [
   'ok',
   'down',
   'missing',
+  'refused',
   'paused',
   'off',
   'signedout',
+  'pairing',
   'local',
   'rejected',
   'update',
@@ -98,6 +107,7 @@ function baseMock(): DaemonStatus {
     paused_until: null,
     tracking_off: false,
     tracking_error: false,
+    save_error: null,
     username: 'sample-user',
     server: 'https://parallax.example',
     last_upload: nowSecs() - 95,
@@ -118,12 +128,19 @@ function mockFor(name: MockName): DaemonStatus {
       return { ...s, reachable: false, version: null, focus: null, today_secs: 0, last_upload: null };
     case 'missing':
       return { ...s, reachable: false, installed: false, version: null, focus: null, today_secs: 0, last_upload: null };
+    case 'refused':
+      return {
+        ...mockFor('down'),
+        problem: "The tracker refused this app's local secret. Another account on this computer may be running it."
+      };
     case 'paused':
       return { ...s, paused_until: nowSecs() + 27 * 60 };
     case 'off':
       return { ...s, tracking_off: true };
     case 'signedout':
       return { ...s, username: null, server: null, last_upload: null, signin: 'idle' };
+    case 'pairing':
+      return { ...s, username: null, server: null, last_upload: null, signin: { waiting: { code: 'SAMPLE-CODE' } } };
     case 'local':
       return { ...s, local_only: true, username: null, server: null, last_upload: null };
     case 'rejected':
@@ -138,7 +155,7 @@ function mockFor(name: MockName): DaemonStatus {
         update_latest_version: '0.1.24'
       };
     case 'error':
-      return { ...s, tracking_error: true };
+      return { ...s, tracking_off: true, tracking_error: true };
     case 'uploaderr':
       return { ...s, upload_error: 'The server did not answer (timeout after 30 s).', last_upload: nowSecs() - 41 * 60 };
     default:
@@ -187,7 +204,7 @@ function pauseUntil(d: PauseDuration): number {
   if (d === 'hour') return now.getTime() / 1000 + 60 * 60;
   const t = new Date(now);
   t.setDate(t.getDate() + 1);
-  t.setHours(6, 0, 0, 0); // sample rule for the mock only; the real boundary is the daemon's
+  t.setHours(0, 0, 0, 0); // the tracker ends this pause at the next local midnight
   return t.getTime() / 1000;
 }
 
@@ -216,6 +233,7 @@ export async function daemonPause(duration: PauseDuration): Promise<DaemonStatus
   if (isMock) {
     mockInit();
     if (!mockStatus.reachable) throw new Error('The tracker is not running.');
+    if (mockStatus.tracking_off) throw new Error('Turn tracking on before pausing or resuming.');
     mockStatus = { ...mockStatus, paused_until: pauseUntil(duration) };
     mockEmit();
     return { ...mockStatus };
@@ -245,15 +263,15 @@ export async function daemonSetTracking(on: boolean): Promise<DaemonStatus> {
   return call<DaemonStatus>('daemon_set_tracking', { on });
 }
 
-export async function daemonStart(): Promise<void> {
+export async function daemonStart(): Promise<DaemonStatus> {
   if (isMock) {
     mockInit();
     if (!mockStatus.installed) throw new Error('The tracker is not installed on this computer.');
-    mockStatus = { ...mockFor('ok'), ...{ reachable: true } };
+    mockStatus = mockFor('ok');
     mockEmit();
-    return;
+    return { ...mockStatus };
   }
-  return call<void>('daemon_start');
+  return call<DaemonStatus>('daemon_start');
 }
 
 export async function appInfo(): Promise<AppInfo> {
@@ -310,6 +328,101 @@ export async function quitApp(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Screen recorder. Nothing here turns capture on except `recordingStart`, which needs a source the user picked.
+// ---------------------------------------------------------------------------------------------------------------
+
+export async function recordingStatus(): Promise<RecordingStatus> {
+  return isMock ? mockRecorder.status() : call('recording_status');
+}
+
+/** Screens and windows by name. Takes no picture. */
+export async function recordingSources(): Promise<RecordingSource[]> {
+  return isMock ? mockRecorder.sources() : call('recording_sources');
+}
+
+export async function recordingStart(source: string): Promise<RecordingStatus> {
+  return isMock ? mockRecorder.start(source) : call('recording_start', { source });
+}
+
+export async function recordingPause(): Promise<RecordingStatus> {
+  return isMock ? mockRecorder.pause() : call('recording_pause');
+}
+
+export async function recordingResume(): Promise<RecordingStatus> {
+  return isMock ? mockRecorder.resume() : call('recording_resume');
+}
+
+export async function recordingStop(): Promise<RecordingStatus> {
+  return isMock ? mockRecorder.stop() : call('recording_stop');
+}
+
+export async function recordingDismiss(): Promise<RecordingStatus> {
+  return isMock ? mockRecorder.dismiss() : call('recording_dismiss');
+}
+
+/** Saves the last minutes out of the buffer, as many as the settings say. */
+export async function recordingSave(): Promise<RecordingStatus> {
+  return isMock ? mockRecorder.save() : call('recording_save');
+}
+
+/** Keeps everything from now on, or stops doing that. */
+export async function recordingHold(on: boolean): Promise<RecordingStatus> {
+  return isMock ? mockRecorder.hold(on) : call('recording_hold', { on });
+}
+
+/** Deletes what is in the buffer and not kept. */
+export async function recordingDiscard(): Promise<RecordingStatus> {
+  return isMock ? mockRecorder.discard() : call('recording_discard');
+}
+
+export async function recordingSetSettings(settings: RecorderSettings): Promise<RecordingStatus> {
+  return isMock ? mockRecorder.setSettings(settings) : call('recording_set_settings', { settings });
+}
+
+/** Everything kept, newest first. */
+export async function recordingList(): Promise<Recording[]> {
+  return isMock ? mockRecorder.list() : call('recording_list');
+}
+
+export async function recordingOpen(id: string): Promise<Playback> {
+  return isMock ? mockRecorder.open(id) : call('recording_open', { id });
+}
+
+export async function recordingFrame(id: string, n: number): Promise<Blob> {
+  if (isMock) return mockRecorder.picture(id, n);
+  return new Blob([await call<ArrayBuffer>('recording_frame', { id, n })], { type: 'image/jpeg' });
+}
+
+/** Whether a recording stays until it is deleted, or goes on its date. */
+export async function recordingSetForever(id: string, on: boolean): Promise<RecordingStatus> {
+  return isMock ? mockRecorder.setForever(id, on) : call('recording_set_forever', { id, on });
+}
+
+export async function recordingDelete(id: string): Promise<RecordingStatus> {
+  return isMock ? mockRecorder.delete(id) : call('recording_delete', { id });
+}
+
+/** The cuts and covered areas of a recording, and what a reviewer would get of it. Sends nothing. */
+export async function recordingEdits(id: string): Promise<Edited> {
+  return isMock ? mockRecorder.edits(id) : call('recording_edits', { id });
+}
+
+export async function recordingEdit(id: string, change: Change): Promise<Edited> {
+  return isMock ? mockRecorder.edit(id, change) : call('recording_edit', { id, change });
+}
+
+/** Deletes the pictures inside the cuts for good. */
+export async function recordingEraseCut(id: string): Promise<Edited> {
+  return isMock ? mockRecorder.eraseCut(id) : call('recording_erase_cut', { id });
+}
+
+/** A picture as a reviewer would get it, by its time. One that was cut is refused. */
+export async function recordingReviewFrame(id: string, at_ms: number): Promise<Blob> {
+  if (isMock) return mockRecorder.reviewPicture(id, at_ms);
+  return new Blob([await call<ArrayBuffer>('recording_review_frame', { id, atMs: at_ms })], { type: 'image/jpeg' });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Events
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -326,6 +439,23 @@ export async function onDaemonStatus(cb: (s: DaemonStatus) => void): Promise<Unl
     };
   }
   return listen<DaemonStatus>('daemon://status', (e) => cb(e.payload));
+}
+
+/** `recording://status`: after every frame and every change of the recorder. */
+export async function onRecordingStatus(cb: (s: RecordingStatus) => void): Promise<UnlistenFn> {
+  if (isMock) return mockRecorder.listen(cb);
+  return listen<RecordingStatus>('recording://status', (e) => cb(e.payload));
+}
+
+/** `app://action-error`: a tray menu command failed, and the menu has no place to say so. */
+export async function onActionError(cb: (title: string, message: string) => void): Promise<UnlistenFn> {
+  if (isMock) return () => {};
+  type ActionError = { title: string; message: string };
+  const stop = await listen<ActionError>('app://action-error', (e) => cb(e.payload.title, e.payload.message));
+  // The failure that opened this window happened before it could listen.
+  const missed = await call<ActionError | null>('take_action_error').catch(() => null);
+  if (missed) cb(missed.title, missed.message);
+  return stop;
 }
 
 /** `app://navigate`: the tray menu or a second launch asks the main window to show a page, e.g. "settings". */

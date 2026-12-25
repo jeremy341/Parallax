@@ -44,8 +44,8 @@ class ViewState {
 		if (has) {
 			const r = url.searchParams.get('range');
 			this.range = isRangeId(r) ? r : DEFAULT_RANGE;
-			this.from = url.searchParams.get('from') ?? '';
-			this.to = url.searchParams.get('to') ?? '';
+			this.from = isoDate(url.searchParams.get('from'));
+			this.to = isoDate(url.searchParams.get('to'));
 			this.filters = filtersFrom(url.searchParams);
 			this.named = structuredClone($state.snapshot(this.filters));
 		} else if (this.range !== DEFAULT_RANGE || Object.values(this.filters).some((v) => v?.length)) {
@@ -88,6 +88,9 @@ class ViewState {
 		void goto(url, { replaceState: true, keepFocus: true, noScroll: true });
 	}
 }
+
+/** "" unless the address holds a plain YYYY-MM-DD date. */
+const isoDate = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '');
 
 export const view = new ViewState();
 

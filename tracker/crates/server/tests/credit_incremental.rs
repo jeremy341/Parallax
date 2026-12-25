@@ -31,6 +31,7 @@ const REALISTIC: Profile = Profile {
     long_pauses: false,
     hostile: false,
     wild: false,
+    parent_folder: false,
 };
 
 fn sealed(es: &[Event], prev: &mut String) -> Vec<Value> {
@@ -332,8 +333,19 @@ fn incremental_equals_full_with_long_pauses() {
     check("long_pauses", 40, Profile { long_pauses: true, ..REALISTIC }, false, false);
 }
 
-// Uploaded as they happen: a three-hour agent turn whose project's only events in between are hours apart, then a
-// 12-hour pause followed by two short ones, with an upload six hours in.
+// Agents started outside any project: their edits, some of them hours after, name the project of what was typed and read.
+#[test]
+fn incremental_equals_full_with_agents_started_in_a_parent_folder() {
+    check("parent_folder", 60, Profile { parent_folder: true, projectless_replies: true, ..REALISTIC }, false, true);
+}
+
+#[test]
+fn incremental_equals_full_with_parent_folder_agents_long_turns_and_long_pauses() {
+    check("parent_folder_long", 40, Profile { parent_folder: true, long_turns: true, crashed_turns: true, gaps_of_days: true, long_pauses: true, ..REALISTIC }, false, true);
+}
+
+// Uploaded as they happen: a three-hour agent turn whose project's only events in between are hours apart, then two
+// short pauses followed by a 12-hour one, with an upload six hours in.
 #[test]
 fn incremental_equals_full_for_a_long_turn_and_a_long_pause_uploaded_as_they_happen() {
     let h = 3600.0;
@@ -350,9 +362,9 @@ fn incremental_equals_full_for_a_long_turn_and_a_long_pause_uploaded_as_they_hap
         vec![at(t0 + 2.0 * h, p, Kind::Focus { class: Class::Editor, app: None })],
         vec![at(t0 + 3.0 * h, p, Kind::ReplyDone { session: "s1".into(), reply_words: 40, tools: 3, files_changed: 1, model: None })],
         vec![
-            at(t0 + 4.0 * h, None, Kind::Pause { until: t0 + 16.0 * h }),
-            at(t0 + 4.0 * h + 60.0, None, Kind::Pause { until: t0 + 4.0 * h + 360.0 }),
-            at(t0 + 4.0 * h + 120.0, None, Kind::Pause { until: t0 + 4.0 * h + 420.0 }),
+            at(t0 + 4.0 * h, None, Kind::Pause { until: t0 + 4.0 * h + 360.0 }),
+            at(t0 + 4.0 * h + 60.0, None, Kind::Pause { until: t0 + 4.0 * h + 420.0 }),
+            at(t0 + 4.0 * h + 120.0, None, Kind::Pause { until: t0 + 16.0 * h }),
         ],
         vec![at(t0 + 10.0 * h, p, Kind::Focus { class: Class::Terminal, app: None })],
         vec![at(t0 + 17.0 * h, p, Kind::Focus { class: Class::Terminal, app: None })],
@@ -376,6 +388,43 @@ fn incremental_equals_full_for_a_long_turn_and_a_long_pause_uploaded_as_they_hap
         assert!(credits.iter().all(|c| c.0 >= t0 + 17.0 * h || c.1 <= t0 + 4.0 * h), "the pause holds until its end: {credits:?}");
         assert!(credits.iter().any(|c| c.0 >= t0 + 17.0 * h));
         matches_full_rebuild(&app, user, &[(ids[0], all)], true).await
+    });
+    rt.block_on(app.finish());
+    if let Err(e) = result {
+        panic!("{e}");
+    }
+}
+
+// The pause in force can begin days before an upload: tracking off holds until tracking is on again, and a pause that
+// shortened a longer one is the one that counts, whichever has the later deadline.
+#[test]
+fn incremental_equals_full_for_tracking_off_and_a_shortened_pause_long_before() {
+    let h = 3600.0;
+    let t0 = BASE + h;
+    let at = |ts: f64, kind: Kind| Event::new(ts, Some("ada/site".into()), kind);
+    let work = |from: f64| {
+        let mut b = vec![at(from, Kind::Focus { class: Class::Terminal, app: None })];
+        b.extend((1..=10).map(|i| Event::new(from + 60.0 * f64::from(i), None, Kind::Present { input: Some("fffffffffffffff".into()) })));
+        b
+    };
+    let pause = |ts: f64, until: f64| vec![Event::new(ts, None, Kind::Pause { until })];
+    let shortened = [work(t0), pause(t0 + h, t0 + 24.0 * h), pause(t0 + 2.0 * h, t0 + 3.0 * h), work(t0 + 12.0 * h)];
+    let off = [work(t0), pause(t0 + h, 253_402_300_799.0), work(t0 + 60.0 * h), vec![Event::new(t0 + 70.0 * h, None, Kind::Resume {})], work(t0 + 80.0 * h)];
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let app = rt.block_on(TestApp::new());
+    let result = rt.block_on(async {
+        for batches in [&shortened[..], &off[..]] {
+            let (user, tokens, ids) = account(&app, "UTC", 1).await;
+            let mut prev = GENESIS.to_string();
+            for b in batches {
+                let up = upload(&app, &tokens[0], sealed(b, &mut prev)).await;
+                assert_eq!(up.status, axum::http::StatusCode::OK, "{}", up.body);
+            }
+            let all: Vec<Event> = batches.concat();
+            assert_eq!(reference(&all).0.iter().map(|c| c.1 - c.0).sum::<f64>(), 1200.0, "the first and the last ten minutes");
+            matches_full_rebuild(&app, user, &[(ids[0], all)], true).await?;
+        }
+        Ok::<(), String>(())
     });
     rt.block_on(app.finish());
     if let Err(e) = result {

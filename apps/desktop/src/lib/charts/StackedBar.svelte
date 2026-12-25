@@ -13,7 +13,10 @@
 
 <script lang="ts">
 	import ChartFrame from './ChartFrame.svelte';
+	import Readout from './Readout.svelte';
 	import { duration, exactDuration } from '$lib/data/format';
+	import { intro } from './motion';
+	import { Picking } from './picking.svelte';
 
 	interface Props {
 		title: string;
@@ -21,19 +24,20 @@
 		/** The sum of the items (they are shares of this). Never includes agent runtime. */
 		total: number;
 		meta?: string[];
+		/** Explanations, behind the info button. */
+		notes?: string[];
 		/** Legend headings in order. Items without a group come last. */
 		groups?: string[];
-		/** What is shown when nothing is selected. */
+		/** How to use the legend. Behind the info button. */
 		hint?: string;
 		/** Show the title as a visible heading. Off by default: the page usually has its own. */
 		showTitle?: boolean;
+		heading?: 2 | 3;
 	}
-	let { title, items, total, meta = [], groups, showTitle = false, hint = 'Hover, focus or press a category to see what it includes.' }: Props = $props();
+	let { title, items, total, meta = [], notes = [], groups, showTitle = false, heading, hint = 'Hover, focus or press a category to see what it includes.' }: Props = $props();
 
-	let pressed = $state<string | null>(null);
-	let focus = $state<string | null>(null);
-	let hover = $state<string | null>(null);
-	const selected = $derived(items.find((i) => i.id === (hover ?? focus ?? pressed)));
+	const pick = new Picking();
+	const selected = $derived(items.find((i) => i.id === pick.id));
 	const sections = $derived.by(() => {
 		const names = groups ?? [...new Set(items.map((i) => i.group ?? ''))];
 		return names
@@ -43,7 +47,6 @@
 			})
 			.filter((s) => s.rows.length);
 	});
-	const toggle = (id: string) => (pressed = pressed === id ? null : id);
 	const share = (s: number) => (total > 0 ? Math.round((s / total) * 100) : 0);
 
 	const table = $derived({
@@ -53,17 +56,18 @@
 	});
 </script>
 
-<ChartFrame {title} {meta} {table} hideTitle={!showTitle}>
-	<div class="bar" role="presentation" onmouseleave={() => (hover = null)}>
+<ChartFrame {title} {heading} {meta} notes={[...notes, hint]} {table} hideTitle={!showTitle}>
+	<div class="bar" role="presentation" data-grow="wipe" onpointerleave={() => (pick.hover = null)} {@attach intro}>
 		{#each items as item (item.id)}
 			<span
 				class="seg"
-				data-dim={selected && selected.id !== item.id ? 'yes' : undefined}
+				data-mark
+				data-dim={selected && selected.id !== item.id ? '' : undefined}
 				style:flex-grow={item.seconds}
 				style:background={item.colour}
 				role="presentation"
-				onmouseenter={() => (hover = item.id)}
-				onclick={() => toggle(item.id)}
+				onpointerenter={() => (pick.hover = item.id)}
+				onclick={() => pick.toggle(item.id)}
 			></span>
 		{/each}
 	</div>
@@ -74,22 +78,20 @@
 				{#if section.name}
 					<p class="gh">{section.name}<span>{duration(section.seconds)}</span></p>
 				{/if}
-				<ul class="pxc-legend" aria-label={section.name ? undefined : title} onmouseleave={() => (hover = null)}>
+				<ul class="pxc-legend" aria-label={section.name ? undefined : title} onpointerleave={() => (pick.hover = null)}>
 					{#each section.rows as item (item.id)}
 						<li>
 							<button
 								type="button"
-								aria-pressed={pressed === item.id}
+								aria-pressed={pick.pinned === item.id}
 								data-on={selected?.id === item.id}
-								onfocus={() => (focus = item.id)}
-								onblur={() => (focus = null)}
-								onmouseenter={() => (hover = item.id)}
-								onclick={() => toggle(item.id)}
-								onkeydown={(e) => {
-									if (e.key === 'Escape') pressed = hover = focus = null;
-								}}
+								onfocus={() => (pick.focus = item.id)}
+								onblur={() => (pick.focus = null)}
+								onpointerenter={() => (pick.hover = item.id)}
+								onclick={() => pick.toggle(item.id)}
+								onkeydown={(e) => e.key === 'Escape' && pick.clear()}
 							>
-								<i class="pxc-sw" style:background={item.colour} aria-hidden="true"></i>
+								<i class="pxc-sw" style:background={item.colour} aria-hidden="true" data-mark data-dim={selected && selected.id !== item.id ? '' : undefined}></i>
 								<span>{item.label}</span>
 								<b>{duration(item.seconds)}</b>
 								<span class="pct" aria-hidden="true">{share(item.seconds)}%</span>
@@ -101,14 +103,12 @@
 			</div>
 		{/each}
 	</div>
-	<p class="pxc-readout" aria-live="polite">
-		{#if selected}
-			<b>{selected.label} · {exactDuration(selected.seconds)} · {share(selected.seconds)}% of counted time.</b>
-			{selected.note ?? ''}
-		{:else}
-			{hint}
-		{/if}
-	</p>
+	<Readout
+		idle
+		live
+		lead={selected ? `${selected.label} · ${exactDuration(selected.seconds)} · ${share(selected.seconds)}% of counted time.` : ''}
+		text={selected?.note ?? ''}
+	/>
 </ChartFrame>
 
 <style>
@@ -123,14 +123,6 @@
 		min-width: 2px;
 		flex-basis: 0;
 		cursor: pointer;
-	}
-	@media (prefers-reduced-motion: no-preference) {
-		.seg {
-			transition: opacity var(--m-in, 150ms) ease-out;
-		}
-	}
-	.seg[data-dim='yes'] {
-		opacity: 0.35;
 	}
 	.groups {
 		display: flex;

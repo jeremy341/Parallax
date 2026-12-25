@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 use std::fs;
 
-use parallax_core::credit::{agent_runtime, credit_v6_with, credit_v7_with, credit_v8_with, credit_v9_with, total_credit_secs, unattributed_ai_secs, CreditClass, Rule, V6Params};
+use parallax_core::credit::{agent_runtime, credit_v6_with, credit_v7_with, credit_v8_with, credit_v9_with, credit_v11_with, total_credit_secs, unattributed_ai_secs, CreditClass, Rule, V6Params};
 use parallax_core::event::{load_events, log_files, verify_chain, Event, GENESIS};
-use parallax_core::{paths, total_secs};
+use parallax_core::{day, paths};
 use anyhow::{bail, Context, Result};
 use chrono::{Local, NaiveDate};
 use serde::Serialize;
@@ -49,7 +49,7 @@ fn parse(args: &[String], allow_json: bool) -> Result<Opts> {
             "--spans" if allow_json => o.spans = true,
             "--rule" if allow_json => {
                 let v = inline.or_else(|| it.next().cloned()).context("--rule needs a value")?;
-                o.rule = Rule::parse(&v).context("--rule must be v1, v3, v4, v5, v6, v7, v8, v9 or v10")?;
+                o.rule = Rule::parse(&v).context("--rule must be v1, v3, v4, v5, v6, v7, v8, v9, v10 or v11")?;
             }
             "--tune" if allow_json => {
                 let v = inline.or_else(|| it.next().cloned()).context("--tune needs key=value")?;
@@ -60,11 +60,11 @@ fn parse(args: &[String], allow_json: bool) -> Result<Opts> {
                 let v = inline.or_else(|| it.next().cloned()).context("--date needs a value")?;
                 o.date = Some(NaiveDate::parse_from_str(&v, "%Y-%m-%d").context("--date must be YYYY-MM-DD")?);
             }
-            other => bail!("unknown argument {other:?}\nusage: parallax report [--date YYYY-MM-DD] [--rule v1|v3|v4|v5|v6|v7|v8|v9|v10] [--json [--spans [--tune KEY=VALUE]...]] | parallax verify [--date YYYY-MM-DD]"),
+            other => bail!("unknown argument {other:?}\nusage: parallax report [--date YYYY-MM-DD] [--rule v1|v3|v4|v5|v6|v7|v8|v9|v10|v11] [--json [--spans [--tune KEY=VALUE]...]] | parallax verify [--date YYYY-MM-DD]"),
         }
     }
-    if tuned && !(o.spans && matches!(o.rule, Rule::V6 | Rule::V7 | Rule::V8 | Rule::V9)) {
-        bail!("--tune needs --spans and the v6, v7, v8 or v9 rule");
+    if tuned && !(o.spans && matches!(o.rule, Rule::V6 | Rule::V7 | Rule::V8 | Rule::V9 | Rule::V11)) {
+        bail!("--tune needs --spans and the v6, v7, v8, v9 or v11 rule");
     }
     Ok(o)
 }
@@ -119,8 +119,9 @@ struct Summary {
     event_counts: BTreeMap<String, usize>,
 }
 
-fn summarize(date: String, events: &[Event], rule: Rule) -> Summary {
-    let credits = rule.apply(events);
+fn summarize(date: NaiveDate, events: &[Event], rule: Rule) -> Summary {
+    let credits = day::clip(rule.apply(events), date);
+    let (start, end) = day::bounds(date);
     let mut by_class = ClassSecs::default();
     let mut projects: BTreeMap<String, ClassSecs> = BTreeMap::new();
     for c in &credits {
@@ -147,17 +148,18 @@ fn summarize(date: String, events: &[Event], rule: Rule) -> Summary {
         .collect();
     by_project.sort_by(|a, b| b.active_secs.total_cmp(&a.active_secs).then_with(|| a.project.cmp(&b.project)));
     let mut event_counts = BTreeMap::new();
-    for e in events {
+    let on_the_day: Vec<Event> = events.iter().filter(|e| e.ts >= start && e.ts < end).cloned().collect();
+    for e in &on_the_day {
         *event_counts.entry(e.kind.name().to_string()).or_default() += 1;
     }
     Summary {
-        date,
+        date: date.to_string(),
         rule: rule.name(),
         active_secs: total_credit_secs(&credits),
         by_class,
         by_project,
-        unattributed_ai_secs: (rule == Rule::V3).then(|| unattributed_ai_secs(events)),
-        agent_runtime_secs: total_secs(&agent_runtime(events)).abs(),
+        unattributed_ai_secs: (rule == Rule::V3).then(|| unattributed_ai_secs(&on_the_day)),
+        agent_runtime_secs: agent_runtime(events).iter().map(|&(s, e)| (e.min(end) - s.max(start)).max(0.0)).sum(),
         event_counts,
     }
 }
@@ -172,13 +174,14 @@ fn hours(secs: f64) -> String {
 }
 
 fn print_spans(o: &Opts) -> Result<()> {
-    let files = match o.date {
-        Some(d) => vec![paths::log_path(&d.to_string())],
-        None => log_files(&paths::data_dir()),
-    };
     let mut events = Vec::new();
-    for f in files.iter().filter(|f| f.exists()) {
-        events.extend(load_events(f).with_context(|| format!("reading {}", f.display()))?);
+    match o.date {
+        Some(d) => events = day::load(&paths::data_dir(), d).context("reading the event logs")?,
+        None => {
+            for f in log_files(&paths::data_dir()) {
+                events.extend(load_events(&f).with_context(|| format!("reading {}", f.display()))?);
+            }
+        }
     }
     events.sort_by(|a, b| a.ts.total_cmp(&b.ts));
     let credits = match o.rule {
@@ -186,7 +189,12 @@ fn print_spans(o: &Opts) -> Result<()> {
         Rule::V7 => credit_v7_with(&events, &o.tune),
         Rule::V8 => credit_v8_with(&events, &o.tune),
         Rule::V9 => credit_v9_with(&events, &o.tune),
+        Rule::V11 => credit_v11_with(&events, &o.tune),
         rule => rule.apply(&events),
+    };
+    let credits = match o.date {
+        Some(d) => day::clip(credits, d),
+        None => credits,
     };
     println!("{}", serde_json::to_string(&credits)?);
     Ok(())
@@ -197,13 +205,8 @@ pub fn report(args: &[String]) -> Result<()> {
     if o.spans {
         return print_spans(&o);
     }
-    let date = o.date.unwrap_or_else(|| Local::now().date_naive()).to_string();
-    let path = paths::log_path(&date);
-    let events = if path.exists() {
-        load_events(&path).with_context(|| format!("reading {}", path.display()))?
-    } else {
-        Vec::new()
-    };
+    let date = o.date.unwrap_or_else(|| Local::now().date_naive());
+    let events = day::load(&paths::data_dir(), date).context("reading the event logs")?;
     let s = summarize(date, &events, o.rule);
     if o.json {
         println!("{}", serde_json::to_string_pretty(&s)?);
@@ -292,6 +295,8 @@ fn no_logs_message() -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use parallax_core::event::Kind;
+
     use super::*;
 
     fn args(a: &[&str]) -> Vec<String> {
@@ -316,12 +321,29 @@ mod tests {
         assert!(parse(&args(&["--tune", "think_secs=x", "--spans", "--rule", "v6"]), true).is_err());
         assert!(parse(&args(&["--tune", "type_wpm=0", "--spans", "--rule", "v6"]), true).is_err());
         assert!(parse(&args(&["--tune", "think_secs=90", "--rule", "v6"]), true).is_err());
-        assert!(parse(&args(&["--tune", "think_secs=90", "--spans"]), true).is_err(), "V10 has no unobserved speed knobs");
+        assert!(parse(&args(&["--tune", "think_secs=90", "--spans", "--rule", "v10"]), true).is_err(), "V10 has no unobserved speed knobs");
         assert_eq!(parse(&args(&["--tune", "think_secs=90", "--spans", "--rule", "v9"]), true).unwrap().tune.think_secs, 90.0);
+        assert_eq!(parse(&args(&["--tune", "think_secs=90", "--spans", "--rule", "v11"]), true).unwrap().rule, Rule::V11);
         let o = parse(&args(&["--tune", "answer_window_secs=900", "--tune", "read_expiry_secs=3600", "--spans", "--rule", "v9"]), true).unwrap();
         assert_eq!((o.tune.answer_window_secs, o.tune.read_expiry_secs), (900.0, 3600.0));
         assert!(parse(&args(&["--tune", "think_secs=90", "--spans", "--rule", "v5"]), true).is_err());
         assert!(parse(&args(&["--tune", "think_secs=90"]), false).is_err());
+    }
+
+    #[test]
+    fn a_day_is_counted_across_midnight_and_nothing_outside_it() {
+        let today = NaiveDate::from_ymd_opt(2026, 11, 20).unwrap();
+        let start = parallax_core::day::bounds(today).0;
+        let focus = Kind::Focus { class: parallax_core::event::Class::Editor, app: None };
+        let mut events = vec![Event::new(start - 600.0, Some("demo/project".into()), focus)];
+        // Typing without a break from five minutes before midnight to five minutes after it.
+        events.extend((-4..=5).map(|i| Event::new(start + 60.0 * f64::from(i), None, Kind::Present { input: Some("fffffffffffffff".into()) })));
+        // The present stamped at midnight holds the last minute before it, but is an event of the new day.
+        for (date, presents) in [(today, 6), (today.pred_opt().unwrap(), 4)] {
+            let s = summarize(date, &events, Rule::CURRENT);
+            assert!((s.active_secs - 300.0).abs() < 1.0, "{date}: {}", s.active_secs);
+            assert_eq!(s.event_counts["present"], presents, "{date}");
+        }
     }
 
     #[test]
