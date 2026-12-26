@@ -9,15 +9,15 @@
 	--pxc-line: var(--line, #e2e2e2);
 	--pxc-grid: var(--grid, #e8e8e8);
 	/* The empty part of a bar, an unfilled heatmap cell: a well in whatever the chart sits on. */
-	--pxc-track: var(--well, #ffffff);
+	--pxc-track: var(--track, #f0eeeb);
 	--pxc-surface: var(--panel-bg, #f5f4f3);
 	--pxc-counted: var(--accent, #d9702f);
-	--pxc-assisted: var(--accent-deep, #9c4510);
+	--pxc-assisted: var(--talk, #f0b083);
 	--pxc-you: var(--ink, #111111);
 	--pxc-focus: var(--accent, #d9702f);
-	--pxc-tip-bg: var(--field, #151517);
-	--pxc-tip-ink: var(--field-ink, #f4f4f5);
-	--pxc-tip-dim: var(--field-muted, #a4a4ab);
+	--pxc-tip-bg: var(--surface, #ffffff);
+	--pxc-tip-ink: var(--ink, #1b1a18);
+	--pxc-tip-dim: var(--muted, #66635e);
 
 	position: relative;
 	margin: 0;
@@ -48,10 +48,9 @@
 	flex: 0 0 100%;
 	margin: 0;
 	color: var(--pxc-ink);
-	font-size: var(--text-card, 20px);
-	font-weight: 700;
-	line-height: 1.25;
-	letter-spacing: -0.03em;
+	font-size: var(--text-card, 14px);
+	font-weight: 600;
+	line-height: 20px;
 }
 .pxc-tools {
 	display: flex;
@@ -84,17 +83,17 @@
 	outline-offset: 2px;
 }
 
-/* A small dark chip. The hairline keeps it apart from a dark card. */
+/* A small card that floats over the chart. */
 .pxc-tip {
-	box-shadow: 3px 3px 0 var(--accent);
+	box-shadow: var(--shadow-pop);
 	position: absolute;
 	z-index: 5;
 	width: max-content;
 	min-width: 8.5rem;
 	max-width: 17rem;
 	padding: 8px 10px;
-	border: 1px solid var(--field-line, #2e2e2e);
-	border-radius: 0;
+	border: 0;
+	border-radius: 10px;
 	background: var(--pxc-tip-bg);
 	color: var(--pxc-tip-ink);
 	font-size: 12px;
@@ -125,9 +124,9 @@
 .pxc-sw {
 	display: inline-block;
 	flex: none;
-	width: 10px;
-	height: 10px;
-	border-radius: 0;
+	width: 8px;
+	height: 8px;
+	border-radius: 2px;
 	margin-right: 6px;
 	vertical-align: -1px;
 }
@@ -150,7 +149,7 @@
 	padding: 4px 6px;
 	margin: 0 -6px;
 	border: 0;
-	border-radius: 0;
+	border-radius: 6px;
 	background: none;
 	color: inherit;
 	font: inherit;

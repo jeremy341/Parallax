@@ -55,7 +55,6 @@
     font-family: var(--font);
     font-size: var(--text-card);
     font-weight: 600;
-    letter-spacing: -0.02em;
   }
   .head {
     display: flex;
@@ -78,6 +77,7 @@
   .state i {
     width: 8px;
     height: 8px;
+    border-radius: 50%;
     background: var(--warn);
   }
   .sub {

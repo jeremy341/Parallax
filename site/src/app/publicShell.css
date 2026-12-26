@@ -26,7 +26,7 @@
   .public-links { display: flex; gap: 6px; margin-left: auto; }
   .public-link {
     display: inline-flex; align-items: center; min-height: var(--h); padding: 0 12px;
-    border: 1px solid var(--line-2); border-radius: 999px; background: var(--card);
+    border: 1px solid var(--line-2); border-radius: var(--r); background: var(--card);
     color: var(--dim); font-size: 13px; line-height: 16px; font-weight: 600; white-space: nowrap;
   }
   .public-link:hover { background: var(--f-hover); color: var(--ink); }

@@ -63,6 +63,7 @@
   .shell {
     height: 100dvh;
     display: flex;
+    font-size: var(--text-md);
     background: var(--bg);
     color: var(--ink);
     min-width: 0;
@@ -75,38 +76,31 @@
     display: flex;
     flex-direction: column;
   }
-  /* The title bar lies over the top of the column, so a page's orange field can run up under the window buttons. */
+  /* The title bar lies over the top of the column; once content runs under it, it takes the page's colour. */
   .column > :global(.bar) {
     position: absolute;
     inset: 0 0 auto;
   }
   .scroll {
-    --page-top: calc(var(--titlebar-h) + var(--s-2));
-    /* Positioned, so visually hidden (absolute) text stays inside the scroller and cannot make the window scroll.
-       A size container, so a field can measure the column (100cqw) and reach both its edges. */
+    --page-top: var(--titlebar-h);
+    /* Positioned, so visually hidden (absolute) text stays inside the scroller and cannot make the window scroll. */
     position: relative;
-    container-type: inline-size;
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: var(--page-top) var(--page-pad) var(--s-7);
+    padding: var(--page-top) var(--page-pad) var(--s-6);
     scroll-padding-top: var(--titlebar-h);
   }
-  /* Once content runs under the title bar, the bar takes the page's colour and a hard rule. */
   .column:has(> .scroll.scrolled) > :global(.bar) {
     background: var(--bg);
-    border-bottom: 2px solid var(--ink);
-  }
-  /* Over an orange field the window buttons are drawn in the field's ink. */
-  :global(.column:not(:has(> .banners)):has(> .scroll:not(.scrolled) .hero) > .bar button:not(:hover)) {
-    color: var(--hero-ink);
+    border-bottom: 1px solid var(--line);
   }
   /* Notices take their own place under the window buttons, and the page starts under them. */
   .column > :global(.banners) {
     margin-top: var(--titlebar-h);
   }
   :global(.column > .banners + .scroll) {
-    --page-top: var(--s-5);
+    --page-top: var(--s-4);
     scroll-padding-top: 0;
   }
   :global(.column:has(> .banners) > .bar) {

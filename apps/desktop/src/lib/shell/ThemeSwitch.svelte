@@ -23,8 +23,8 @@
     display: flex;
     gap: 2px;
     margin: 0 var(--s-1);
-    padding: 2px;
-    border: 2px solid var(--line-strong);
+    padding: 3px;
+    background: var(--surface);
     border-radius: var(--r-control);
   }
   button {
@@ -34,7 +34,7 @@
     place-items: center;
     height: 26px;
     border: 0;
-    border-radius: 2px;
+    border-radius: 8px;
     background: none;
     color: var(--muted);
     cursor: pointer;
@@ -46,12 +46,12 @@
     color: var(--ink);
   }
   button[aria-pressed='true'] {
-    color: var(--surface);
+    color: var(--ink);
   }
   .theme:global([data-ind])::before,
   .theme:not(:global([data-ind])) button[aria-pressed='true'] {
-    border-radius: 2px;
-    background: var(--ink);
+    border-radius: 8px;
+    background: var(--raised);
   }
   @media (prefers-reduced-motion: no-preference) {
     button:active {

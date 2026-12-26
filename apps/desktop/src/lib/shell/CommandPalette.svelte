@@ -322,8 +322,8 @@
     flex-direction: column;
     background: var(--surface);
     color: var(--ink);
-    border: 2px solid var(--ink);
-    box-shadow: 9px 9px 0 var(--accent);
+    border-radius: var(--r-card);
+    box-shadow: var(--shadow-pop);
     overflow: hidden;
     animation: pop-in var(--m-pop) var(--ease);
     transform-origin: top center;
@@ -347,7 +347,7 @@
     outline: none;
   }
   .field:focus-within {
-    border-bottom: 2px solid var(--accent);
+    border-bottom: 1px solid var(--line-strong);
   }
   input::placeholder {
     color: var(--muted);
@@ -375,12 +375,9 @@
     cursor: pointer;
   }
   .list li[aria-selected='true'] {
-    background: var(--accent);
-    color: var(--accent-ink);
-    font-weight: 700;
-  }
-  .list li[aria-selected='true'] :is(.note, .kind, .side) {
-    color: var(--accent-ink);
+    background: var(--raised);
+    color: var(--ink);
+    font-weight: 600;
   }
   .list li[aria-disabled='true'] {
     opacity: 0.55;

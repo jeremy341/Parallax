@@ -53,15 +53,13 @@ const languageOf = new Map(PROJECTS.map((p) => [p.name, p]));
 // Hour-of-day weights: a late-morning peak, a dip after lunch, a second peak mid-afternoon, a small evening tail.
 const HOUR_WEIGHT = [0, 0, 0, 0, 0, 0, 0.05, 0.25, 0.8, 1.6, 2.4, 2.6, 1.2, 1.1, 2.0, 2.4, 2.0, 1.2, 0.5, 0.35, 0.7, 0.8, 0.4, 0.1];
 const KINDS: [ClassId, number][] = [
-	['interaction', 0.34],
-	['editing', 0.2],
-	['reading', 0.13],
-	['bridge', 0.12],
-	['typing', 0.07],
-	['testing', 0.05],
-	['terminal', 0.05],
-	['docs', 0.025],
-	['trip', 0.015]
+	['editing', 0.36],
+	['reading', 0.2],
+	['typing', 0.12],
+	['terminal', 0.14],
+	['testing', 0.07],
+	['bridge', 0.08],
+	['trip', 0.03]
 ];
 
 function pick<T>(items: [T, number][], r: number): T {
@@ -126,20 +124,20 @@ const m = (h: number, min: number) => h * 60 + min;
 /** The sample day in progress, authored in whole minutes: [start, end, kind, project]. */
 const TODAY_SPANS: [number, number, ClassId, string][] = [
 	[m(8, 52), m(9, 6), 'terminal', 'tracker-daemon'],
-	[m(9, 6), m(9, 41), 'interaction', 'tracker-daemon'],
+	[m(9, 6), m(9, 41), 'editing', 'tracker-daemon'],
 	[m(9, 41), m(10, 12), 'editing', 'tracker-daemon'],
 	[m(10, 12), m(10, 19), 'bridge', 'tracker-daemon'],
 	[m(10, 19), m(10, 52), 'reading', 'web-dashboard'],
-	[m(10, 52), m(11, 38), 'interaction', 'web-dashboard'],
-	[m(11, 38), m(11, 54), 'typing', 'web-dashboard'],
+	[m(10, 52), m(11, 38), 'typing', 'web-dashboard'],
+	[m(11, 38), m(11, 54), 'reading', 'web-dashboard'],
 	[m(11, 54), m(12, 31), 'editing', 'desktop-shell'],
-	[m(13, 34), m(14, 2), 'docs', 'desktop-shell'],
-	[m(14, 2), m(14, 29), 'interaction', 'desktop-shell'],
+	[m(13, 34), m(14, 2), 'reading', 'desktop-shell'],
+	[m(14, 2), m(14, 29), 'editing', 'desktop-shell'],
 	[m(14, 29), m(14, 36), 'trip', 'desktop-shell'],
 	[m(14, 36), m(15, 8), 'reading', 'desktop-shell'],
 	[m(15, 8), m(15, 40), 'editing', 'desktop-shell'],
 	[m(15, 40), m(15, 52), 'testing', 'desktop-shell'],
-	[m(15, 52), m(16, 21), 'interaction', 'desktop-shell'],
+	[m(15, 52), m(16, 21), 'terminal', 'desktop-shell'],
 	[m(16, 21), m(16, 40), 'typing', 'desktop-shell']
 ];
 /** When an agent turn ran today (it overlaps counted time in places and runs alone in others). */

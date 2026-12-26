@@ -212,8 +212,8 @@
 	.seg {
 		display: inline-flex;
 		gap: 2px;
-		padding: 2px;
-		border: 2px solid var(--line-strong);
+		padding: 3px;
+		background: var(--well);
 		border-radius: var(--r-control);
 		margin-right: var(--s-2);
 	}
@@ -221,7 +221,7 @@
 		height: 24px;
 		padding: 0 var(--s-3);
 		border: 0;
-		border-radius: 2px;
+		border-radius: 8px;
 		background: none;
 		color: var(--pxc-dim);
 		font: inherit;
@@ -233,8 +233,8 @@
 		color: var(--pxc-ink);
 	}
 	.seg button[aria-pressed='true'] {
-		background: var(--pxc-ink);
-		color: var(--surface);
+		background: var(--well-on);
+		color: var(--pxc-ink);
 		font-weight: 600;
 	}
 	.seg button:focus-visible {

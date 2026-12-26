@@ -1,6 +1,4 @@
 @layer components {
-  .today-timeline-widget { gap: 14px; }
-
   .activity-timeline { display: grid; gap: 14px; min-width: 0; }
   .activity-timeline-window, .activity-timeline-summary { display: flex; flex-wrap: wrap; align-items: center; }
   .activity-timeline-window { justify-content: space-between; gap: 10px 16px; }
@@ -23,18 +21,17 @@
   [data-activity="assisted"] .activity-timeline-swatch { transform: rotate(45deg); }
   [data-activity="agent"] .activity-timeline-swatch { border-radius: 50%; }
   .activity-timeline-plot {
-    position: relative; isolation: isolate; background: var(--card);
-    box-shadow: inset 0 0 0 1px var(--line); cursor: crosshair;
-    touch-action: pan-y; overflow: hidden; border-radius: var(--r-card);
+    position: relative; isolation: isolate; background: var(--track); cursor: crosshair;
+    touch-action: pan-y; overflow: hidden; border-radius: 8px;
   }
   .activity-timeline-plot:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
   .activity-timeline-rule, .activity-timeline-selection { position: absolute; top: 0; bottom: 0; width: 1px; pointer-events: none; }
   .activity-timeline-rule { background: var(--line); }
   .activity-timeline-selection { background: color-mix(in srgb, var(--ink) 82%, transparent); z-index: 4; }
   .activity-timeline-selection::after { content: ""; position: absolute; width: 5px; height: 7px; bottom: 0; left: -2px; border-radius: 1px; background: var(--ink); }
-  .activity-timeline-row { position: relative; height: var(--activity-row); border-bottom: 1px solid var(--line); pointer-events: none; --lane-fill: var(--you); }
+  .activity-timeline-row { position: relative; height: var(--activity-row); border-bottom: 1px solid var(--line); pointer-events: none; --lane-fill: var(--edit); }
   .activity-timeline-row:last-of-type { border-bottom-color: transparent; }
-  .activity-timeline-row[data-activity="assisted"] { --lane-fill: var(--counted); }
+  .activity-timeline-row[data-activity="assisted"] { --lane-fill: var(--talk); }
   .activity-timeline-row[data-activity="agent"] { --lane-fill: var(--agent); }
   .activity-timeline-row[data-activity="agent"] .activity-timeline-interval { background: var(--hatch-fill); }
   .activity-timeline-row[data-activity="input"] { --lane-fill: var(--dim); }
@@ -57,7 +54,7 @@
   .activity-timeline-axis [data-edge="end"] { transform: translateX(-100%); }
   .activity-timeline-reading {
     display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center;
-    padding: 9px 11px; border: 1px solid var(--line); border-radius: var(--r);
+    padding: 9px 11px; border-radius: var(--r);
     background: var(--f-row); font-size: 13px; line-height: 16px;
   }
   .activity-timeline-reading-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
@@ -94,24 +91,4 @@
     .activity-timeline-plot, .activity-timeline-interval, .activity-timeline-status { border: 1px solid CanvasText; }
     .activity-timeline-interval[data-selected], .activity-timeline-selection { background: Highlight; forced-color-adjust: none; }
   }
-}
-
-@layer components {
-  .activity-projects { display: grid; gap: 0; list-style: none; }
-  .activity-project {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: 12px;
-    row-gap: 4px;
-    align-items: center;
-    padding: 7px 0 9px;
-  }
-  .activity-project + .activity-project { border-top: 1px solid var(--line); }
-  .activity-project-info { min-width: 0; display: flex; align-items: center; gap: 3px; font-weight: 550; min-height: 28px; }
-  .activity-project-time { font-weight: 650; font-variant-numeric: tabular-nums; }
-  .activity-project-repo { display: grid; place-items: center; color: var(--dim); border-radius: var(--r); height: 36px; width: 36px; }
-  .activity-project-repo:hover { color: var(--ink); background: var(--f-hover); }
-  .activity-project-track { grid-column: 1 / -1; display: block; height: 3px; border-radius: 2px; overflow: hidden; background: var(--f-control); }
-  .activity-project-track i { display: block; height: 100%; border-radius: 2px; background: var(--counted); }
-  @media (pointer: coarse) { .activity-project-repo { width: 44px; height: 44px; } }
 }

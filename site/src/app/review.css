@@ -60,7 +60,7 @@ div.review-day > :first-child { padding-inline-start: 13px; }
 .review-evidence-link { display: block; border-radius: 8px; padding: 9px 12px; color: var(--dim); font-size: 13px; font-weight: 600; text-decoration: none; }
 .review-evidence-link:hover { color: var(--ink); background: var(--card-2); }
 .review-evidence-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.review-status { display: inline-flex; align-items: center; padding: 3px 8px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--card-2); color: var(--ink); font-size: 11px; font-weight: 600; line-height: 1.3; }
+.review-status { display: inline-flex; align-items: center; padding: 3px 8px; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--card-2); color: var(--ink); font-size: 11px; font-weight: 600; line-height: 1.3; }
 @media (max-width: 760px) {
   .review-detail-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .review-evidence-nav { position: static; display: flex; flex-wrap: wrap; gap: 4px; }

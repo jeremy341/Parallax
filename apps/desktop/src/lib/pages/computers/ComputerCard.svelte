@@ -71,6 +71,7 @@
     flex: none;
     width: 8px;
     height: 8px;
+    border-radius: 50%;
     background: var(--faint);
   }
   .st i.ok {

@@ -70,9 +70,9 @@
   }
   .title {
     font-size: var(--text-card);
-    font-weight: 700;
+    font-weight: 600;
     line-height: 1.25;
-    letter-spacing: -0.03em;
+    letter-spacing: -0.02em;
     color: var(--ink);
   }
   .desc {

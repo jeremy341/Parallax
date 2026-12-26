@@ -36,15 +36,11 @@
     gap: var(--s-3);
     padding: var(--s-5);
     background: var(--surface);
-    border: 2px solid var(--ink);
-    box-shadow: 6px 6px 0 var(--off);
+    border-radius: var(--r-card);
     flex-wrap: wrap;
-    /* The block's side needs its own room. */
-    margin: 0 6px 6px 0;
   }
   .compact {
     padding: var(--s-3) var(--s-4);
-    box-shadow: 4px 4px 0 var(--off);
   }
   .ico {
     display: grid;
@@ -52,6 +48,7 @@
     flex: none;
     width: 32px;
     height: 32px;
+    border-radius: var(--r-control);
     background: color-mix(in oklab, var(--off) 12%, transparent);
     color: var(--off);
   }
@@ -65,8 +62,7 @@
   }
   h3 {
     font-size: var(--text-lg);
-    font-weight: 800;
-    letter-spacing: -0.02em;
+    font-weight: 600;
   }
   p {
     margin-top: 2px;

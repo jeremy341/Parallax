@@ -7,7 +7,7 @@ import { withRequestTimeout } from "./request-timeout";
 import { SettingsForm, useSettingsData, type SettingsData, type SettingsProfile } from "./settings-api";
 import { Button, buttonClass } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
-import { PageHead } from "./ui/Hero";
+import { PageHead } from "./ui/calm";
 import { Skeleton } from "./ui/Skeleton";
 import { Widget } from "./ui/Widget";
 import "./settings.css";

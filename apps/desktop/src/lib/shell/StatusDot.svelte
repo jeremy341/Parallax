@@ -13,6 +13,7 @@
     flex: none;
     width: 9px;
     height: 9px;
+    border-radius: var(--r-dot, 50%);
     background: var(--c);
   }
   .ok {

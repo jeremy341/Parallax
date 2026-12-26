@@ -110,8 +110,8 @@
     max-height: calc(100vh - 16px);
     overflow: auto;
     padding: var(--s-3) var(--s-4);
-    border: 2px solid var(--ink);
-    border-radius: 0;
+    border: 1px solid transparent;
+    border-radius: 12px;
     background: var(--surface);
     color: var(--ink);
     box-shadow: var(--shadow-pop);

@@ -4,7 +4,7 @@ import { isDemo, useLocation, useMe, type Load } from "./api";
 import { Button, buttonClass } from "./ui/Button";
 import { DataTable as BaseTable } from "./ui/DataTable";
 import { EmptyState } from "./ui/EmptyState";
-import { PageHead } from "./ui/Hero";
+import { PageHead } from "./ui/calm";
 import { StatTile } from "./ui/StatTile";
 import { Widget } from "./ui/Widget";
 import type { Breakdown, ReviewDay, ReviewGitHub, ReviewHome, ReviewPerson } from "./review-types";

@@ -29,7 +29,7 @@
 <!-- Runs to the top of the window, so its empty areas move the window like the title bar does. -->
 <aside class="side" data-tauri-drag-region>
   <a class="brand" href="/today" aria-label="Parallax, Today">
-    <Logo size={28} />
+    <Logo size={20} />
     <span>Parallax</span>
   </a>
 
@@ -74,7 +74,7 @@
     gap: var(--s-5);
     padding: var(--s-4) var(--s-3);
     border-right: 1px solid var(--line);
-    background: var(--surface);
+    background: var(--bg);
     min-height: 0;
     overflow-y: auto;
   }
@@ -85,9 +85,9 @@
     padding: 0 var(--s-2);
     color: var(--ink);
     text-decoration: none;
-    font-size: 21px;
-    font-weight: 800;
-    letter-spacing: -0.04em;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
     border-radius: var(--r-control);
   }
   ul {
@@ -105,28 +105,24 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    min-height: 38px;
+    min-height: 34px;
     padding: 0 var(--s-3);
     border-radius: var(--r-control);
     color: var(--muted);
     text-decoration: none;
     font-size: var(--text-md);
     font-weight: 500;
+    transition: background-color var(--m-out) var(--ease), color var(--m-out) var(--ease);
   }
-  /* Pointing at a page lays the dither under it, as pointing at a question does on the website. */
   nav a:hover {
-    background: var(--dither);
+    background: var(--hover);
     color: var(--ink);
   }
-  nav a:active {
-    translate: 0 2px;
-  }
-  /* The current page is a slab: the same raised block as the logo's, its side in deep orange. */
+  /* The current page is a quiet card. */
   nav a[aria-current='page'] {
-    background: var(--accent);
-    box-shadow: 0 3px 0 var(--accent-deep);
-    color: var(--accent-ink);
-    font-weight: 700;
+    background: var(--surface);
+    color: var(--ink);
+    font-weight: 600;
   }
   .lbl {
     flex: 1;
@@ -140,9 +136,6 @@
     font-weight: 400;
     color: var(--muted);
   }
-  nav a[aria-current='page'] :is(.note, .rec) {
-    color: var(--accent-ink);
-  }
   .rec {
     display: flex;
     align-items: center;
@@ -154,10 +147,8 @@
   .rec i {
     width: 8px;
     height: 8px;
+    border-radius: 50%;
     background: var(--warn);
-  }
-  nav a[aria-current='page'] .rec i {
-    outline: 2px solid var(--hero-paper);
   }
   .rec.on i {
     background: var(--off);
@@ -181,9 +172,10 @@
     height: 28px;
     display: grid;
     place-items: center;
-    background: var(--ink);
-    color: var(--bg);
-    font-size: 13px;
+    border-radius: 50%;
+    background: var(--raised);
+    color: var(--ink);
+    font-size: 12px;
     font-weight: 600;
   }
   .wt {
@@ -208,6 +200,7 @@
   .problem i {
     width: 6px;
     height: 6px;
+    border-radius: 50%;
     background: var(--off);
     flex: none;
   }
@@ -265,7 +258,8 @@
       right: -1px;
       width: 9px;
       height: 9px;
-      border: 2px solid var(--surface);
+      border: 2px solid var(--bg);
+      border-radius: 50%;
       background: var(--off);
     }
     .who {
@@ -283,7 +277,7 @@
       gap: 2px;
     }
     nav a {
-      min-height: 34px;
+      min-height: 32px;
     }
     li.group {
       margin-top: var(--s-2);

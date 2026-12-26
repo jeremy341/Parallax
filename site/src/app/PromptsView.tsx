@@ -10,6 +10,7 @@ import { shortDate } from "./format";
 import { Gate } from "./Shell";
 import { countTicks, ValueTicks } from "./stack";
 import type { Prompts as PromptsData } from "./types";
+import { SeriesList } from "./ui/calm";
 import { EmptyState } from "./ui/EmptyState";
 import { StatTile } from "./ui/StatTile";
 import { Widget } from "./ui/Widget";
@@ -114,20 +115,5 @@ function PerTool({ data }: { data: PromptsData }) {
   if (!data.reported) return <EmptyState title={NOT_REPORTED} text="Tool totals will appear when a connected editor reports prompt counts." />;
   const rows = [...data.per_tool].sort((a, b) => b.prompts - a.prompts);
   if (rows.length === 0) return <p className="text-[14px] text-dim">No tool sent prompts in this range.</p>;
-  const max = Math.max(...rows.map((r) => r.prompts), 1);
-  return (
-    <ul className="grid gap-3">
-      {rows.map((r) => (
-        <li key={r.id}>
-          <div className="flex items-baseline justify-between gap-3 text-[14px]">
-            <span className="truncate font-semibold">{r.name}</span>
-            <span className="shrink-0 font-mono text-[13px] text-dim tabular-nums">{count(r.prompts)}</span>
-          </div>
-          <div className="mt-1.5 h-1.5 rounded-full bg-card-2">
-            <div className="h-full rounded-full" style={{ width: `${(r.prompts / max) * 100}%`, background: "var(--counted)" }} />
-          </div>
-        </li>
-      ))}
-    </ul>
-  );
+  return <SeriesList rows={rows.map((r) => ({ key: r.id, label: r.name, value: r.prompts, text: count(r.prompts) }))} empty="" />;
 }

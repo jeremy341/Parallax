@@ -40,19 +40,16 @@
 
 <style>
   main {
-    --control-bg: var(--field-button);
-    --control-hover: color-mix(in oklab, var(--field-button), var(--field) 12%);
     height: 100dvh;
     display: flex;
     align-items: center;
     gap: var(--s-2);
     padding: 0 var(--s-3);
-    background: var(--field);
-    color: var(--field-ink);
+    background: var(--surface);
+    color: var(--ink);
   }
   main :global(.btn) {
     flex: none;
-    color: var(--field-button-ink);
   }
   .words {
     flex: 1;
@@ -65,14 +62,13 @@
     white-space: nowrap;
   }
   .head {
-    font-size: 14px;
-    font-weight: 800;
-    letter-spacing: -0.02em;
+    font-size: var(--text-md);
+    font-weight: 600;
     line-height: 1.3;
   }
   .line {
     font-size: 12px;
     line-height: 1.3;
-    color: var(--field-muted);
+    color: var(--muted);
   }
 </style>

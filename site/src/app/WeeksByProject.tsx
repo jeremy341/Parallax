@@ -55,7 +55,7 @@ export function WeeksByProject({ entries, dates, order }: { entries: Entry[]; da
             type="button"
             aria-pressed={active === s.id}
             onClick={() => setOnly(active === s.id ? null : s.id)}
-            className="inline-flex min-h-8 max-w-full items-center gap-2 rounded-[10px] bg-card-2 px-2.5 text-[13px] leading-4 hover:bg-line aria-pressed:bg-accent-tint aria-pressed:shadow-[inset_0_0_0_1px_var(--line-2)] max-sm:min-h-10 pointer-coarse:min-h-10"
+            className="inline-flex min-h-7 max-w-full items-center gap-2 rounded-[8px] px-2 text-[12px] leading-4 hover:bg-card-2 aria-pressed:bg-card-2 max-sm:min-h-10 pointer-coarse:min-h-10"
           >
             <i aria-hidden="true" className={`size-2.5 flex-none rounded-[3px] ${active !== null && active !== s.id ? "opacity-30" : ""}`} style={{ background: s.colour }} />
             <span className={`min-w-0 truncate ${active !== null && active !== s.id ? "text-dim" : ""}`}>{projectName(s.name)}</span>

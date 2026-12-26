@@ -68,7 +68,7 @@
     height: var(--control-h);
     padding: 0 var(--s-4);
     border: 1px solid transparent;
-    border-radius: 999px;
+    border-radius: var(--r-button, var(--r-control));
     font-size: var(--text-md);
     font-weight: 600;
     line-height: 1;
@@ -92,7 +92,7 @@
   .primary {
     background: var(--accent);
     color: var(--accent-ink);
-    font-weight: 700;
+    font-weight: 600;
   }
   .secondary {
     background: var(--control-bg);
@@ -127,7 +127,7 @@
   @media (prefers-reduced-motion: no-preference) {
     @media (hover: hover) and (pointer: fine) {
       .btn:hover:not(:disabled) {
-        translate: 0 -1px;
+        translate: var(--lift, none);
         transition-duration: var(--m-in);
       }
     }

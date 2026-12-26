@@ -61,7 +61,7 @@
     flex: none;
     width: 40px;
     height: 22px;
-    border-radius: 3px;
+    border-radius: var(--r-toggle, 999px);
     background: var(--neutral);
     position: relative;
     transition:
@@ -80,7 +80,7 @@
     left: 3px;
     width: 16px;
     height: 16px;
-    border-radius: 1px;
+    border-radius: var(--r-knob, 50%);
     background: #ffffff;
     transition: transform var(--m-in) var(--ease);
   }

@@ -8,7 +8,7 @@
     radius?: string;
   };
 
-  let { width = '100%', height = '14px', lines = 1, radius = 'var(--r-bar)' }: Props = $props();
+  let { width = '100%', height = '14px', lines = 1, radius = 'var(--r-block)' }: Props = $props();
 </script>
 
 <!-- Decorative: the surrounding region should carry aria-busy="true" while loading. -->
@@ -26,8 +26,7 @@
   }
   span {
     display: block;
-    /* The website's checker dither, so waiting looks like the rest of the app. */
-    background: conic-gradient(var(--line-strong) 25%, transparent 0 50%, var(--line-strong) 0 75%, transparent 0) 0 0 / 6px 6px;
+    background: var(--raised);
     max-width: 100%;
   }
   @media (prefers-reduced-motion: no-preference) {

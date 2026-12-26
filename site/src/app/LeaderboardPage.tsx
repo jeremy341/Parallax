@@ -3,7 +3,7 @@ import { duration } from "./format";
 import { Gate, Shell, navigateWithinApp } from "./Shell";
 import { DataTable } from "./ui/DataTable";
 import { EmptyState } from "./ui/EmptyState";
-import { PageHero } from "./ui/Hero";
+import { PageHead } from "./ui/calm";
 import { Widget } from "./ui/Widget";
 import { sampleLeaderboard, type SampleLeaderboardRow } from "./sample";
 
@@ -24,20 +24,13 @@ export default function LeaderboardPage() {
   const caption = period === "week" ? "Leaderboard for the last seven days" : "Leaderboard for today";
   return (
     <Shell>
-      <div className="grid min-w-0 gap-5">
-        <PageHero>
-          <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
-            <div>
-              <h1 className="hero-title">Leaderboard</h1>
-              <p className="hero-line">Ranked by counted work time. Agent runtime is not added.</p>
-            </div>
-            <nav className="hero-switch" aria-label="Leaderboard period">
-              {periods.map(([id, label]) => <a aria-current={id === period ? "page" : undefined}
-                key={id} href={switchPeriod(id)} onClick={navigateWithinApp}>{label}</a>)}
-            </nav>
-          </div>
-          {load.state === "ready" && load.data.length > 0 && <Podium rows={load.data.slice(0, 3)} />}
-        </PageHero>
+      <div className="grid min-w-0 gap-3">
+        <PageHead title="Leaderboard" actions={
+          <nav className="ui-segmented" aria-label="Leaderboard period">
+            {periods.map(([id, label]) => <a className="ui-segment" aria-current={id === period ? "page" : undefined}
+              key={id} href={switchPeriod(id)} onClick={navigateWithinApp}>{label}</a>)}
+          </nav>
+        }>Ranked by counted work time. Agent runtime is not added.</PageHead>
         <Gate load={load}>{(rows) => (
           <Widget title="Rankings">
             {rows.length ? (
@@ -47,7 +40,9 @@ export default function LeaderboardPage() {
                   {rows.map(row => <tr key={row.username}>
                     <td className="tabular-nums text-dim">{row.rank}</td>
                     <th scope="row">{demo ? row.name : <a className="underline-offset-4 hover:underline" href={"/@" + encodeURIComponent(row.username)}>{row.name}</a>}</th>
-                    <td className="num font-semibold">{duration(row.counted_s)}</td>
+                    <td className="num">
+                      <span className="leader-time"><span className="series-track" aria-hidden="true"><i style={{ width: `${(row.counted_s / Math.max(...rows.map((r) => r.counted_s), 1)) * 100}%` }} /></span>{duration(row.counted_s)}</span>
+                    </td>
                     <td className="num text-dim">{row.streak_days ? row.streak_days + "d" : "–"}</td>
                   </tr>)}
                 </tbody>
@@ -58,21 +53,5 @@ export default function LeaderboardPage() {
         )}</Gate>
       </div>
     </Shell>
-  );
-}
-
-/** The first three as slabs, each as tall as its counted time against the first. The table below says the same. */
-function Podium({ rows }: { rows: SampleLeaderboardRow[] }) {
-  const most = Math.max(...rows.map((row) => row.counted_s), 1);
-  return (
-    <ol className="podium" aria-hidden="true">
-      {rows.map((row) => (
-        <li key={row.username}>
-          <span className="podium-time">{duration(row.counted_s)}</span>
-          <span className="podium-slab" style={{ height: `${Math.max(8, (row.counted_s / most) * 120)}px` }}>{row.rank}</span>
-          <span className="podium-name">{row.name}</span>
-        </li>
-      ))}
-    </ol>
   );
 }

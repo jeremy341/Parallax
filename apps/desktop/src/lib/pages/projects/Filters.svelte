@@ -194,7 +194,7 @@
 		gap: 6px;
 		height: var(--control-h);
 		padding: 0 var(--s-3);
-		border: 2px solid var(--line-strong);
+		border: 1px solid transparent;
 		border-radius: var(--r-control);
 		background: var(--surface);
 		color: var(--muted);
@@ -202,11 +202,9 @@
 		font-size: 13px;
 		cursor: pointer;
 	}
-	/* The website's chip: pointed at or open, it takes an ink frame and lifts off an orange block. */
 	.ctl:hover:not(:disabled),
 	.menu:has(> .panel) > .ctl {
-		border-color: var(--ink);
-		box-shadow: 3px 3px 0 var(--accent);
+		border-color: var(--line-strong);
 	}
 	.ctl:hover:not(:disabled) .k {
 		color: var(--ink);
@@ -261,7 +259,7 @@
 		width: 16rem;
 		max-width: 80vw;
 		padding: var(--s-2);
-		border: 2px solid var(--ink);
+		border-radius: 12px;
 		background: var(--surface);
 		box-shadow: var(--shadow-pop);
 	}

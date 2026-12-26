@@ -3,7 +3,7 @@
 A landing page, the docs, public profiles, and the signed-in pages under `/app/` (`src/app/`, in progress).
 
 The look: a warm light canvas, white rounded cards, the logo's orange as the one accent, grey hatching for agent
-runtime, and Geist. It follows the system's light or dark setting. There is no theme switch.
+runtime, and Geist. It follows the system's light or dark setting. There is no theme switch. The signed-in pages use the calm system below.
 
 ## Stack
 
@@ -16,8 +16,8 @@ runtime, and Geist. It follows the system's light or dark setting. There is no t
   as `bg-card` and `text-dim`.
 - **Charts use Bklit UI** (React and d3, source copied into `src/components/charts/` through the `@bklit` registry).
   Add charts with `npx shadcn@latest add @bklit/<name>`; do not hand-draw them in the app. Our grey text token is `--dim`
-  because Bklit uses `--muted` for a surface. The exceptions are the mirror chart (plain elements, as in the app), the
-  home page's figures, and in the app Today's hour chart (`today/HourChart.tsx`) and the leaderboard's top three.
+  because Bklit uses `--muted` for a surface. The exceptions are the home page's figures (the mirror chart among them),
+  and in the app the split bars, lists, day columns and day strip, which are plain elements.
 
 ## Docs
 
@@ -71,7 +71,7 @@ agent grows down, never added. Each column is a half hour and each slice about a
 which the agent ran too is dithered orange and deep orange. A handle lays the agent's view over yours (overlapped,
 never stacked). Hover, drag or the arrow keys read one half hour.
 
-## System
+## System (home page and docs)
 
 - **Grounds:** one `--canvas` for the whole page. The home page is the exception: each of its sections is a flat field.
 - **Surfaces:** white `--card` with a 1px `--line` border; `--card-2` for insets. Not everything sits in a card:
@@ -91,122 +91,108 @@ never stacked). Hover, drag or the arrow keys read one half hour.
 - **Motion:** on the home page, the hero's canvas and the answers to what the visitor does. It stops off screen and
   under reduced motion.
 
+## The calm system (signed-in web and desktop)
+
+One design for the signed-in website (`/app/`, public profiles) and the desktop app. It replaces the orange field, the
+large logo art, the dither, hard block shadows, ink frames and heavy headings in both. Those stay on the home page, the
+docs header art and the signing-in and first-run screens.
+
+**Rules**
+
+- Neutral surfaces, flat rounded cards: no border, no shadow. Only popovers and dialogs cast one.
+- One big number with one split bar. Up to four plain facts beside it (under it on narrow windows).
+- Projects and lists reuse that split-bar language. A list of one measure (languages, editors, tools) is neutral grey.
+- Colour is only for data, plus the accent for the primary action and focus.
+- Cards sit two to a row where both halves have something to say; one column under 900 px or so.
+- Little text. Explanations are behind an info button; sample data, errors, "not reported" and anything that changes what
+  a number means stay visible.
+
+**The split.** Counted time only, from the server's counted kinds, in this order. The parts add up to the counted total.
+
+| Group | Kinds | Dark | Light |
+|---|---|---|---|
+| Editing | `editing` | #e8813f | #d9702f |
+| Prompting, reading (estimates) | `typing`, `reading` | #f3b58a | #f0b083 |
+| Terminal, testing | `terminal`, `testing` | #8f4a22 | #8f4a22 |
+| Short gaps | `bridge`, `trip` | #55555c | #b6b2ac |
+| Other (only when not zero) | anything else | #85838a | #7f7b75 |
+| Striped | agent runtime, or an agent working alone: never counted | #6a6a72 | #a29e97 |
+
+A split per project comes from the history entries and is drawn only when they account for the project's total (within
+the larger of a minute and 2%). Otherwise the bar is one neutral piece. Agent runtime is never added to counted time.
+
+**Tokens** (web `app/app-ui.css` under `.app-ui`, desktop `apps/desktop/src/app.css`; `styles/tokens.css` is not changed)
+
+| | Dark | Light |
+|---|---|---|
+| Canvas | #0e0e0f | #f5f4f2 |
+| Card | #19191b | #ffffff |
+| Raised (inputs, segmented controls) | #232326 | #efedea |
+| Bar track | #121214 | #f0eeeb |
+| Line | #29292d | #e7e4e0 |
+| Ink / muted | #f4f2ee / #9b9993 | #1b1a18 / #66635e |
+
+- Radius: card 16, control 10, block 6, bar 3. Spacing from 4, 8, 12, 16, 24, 32, 48; cards are 12 apart.
+- Type: Geist, body 13; page title 24 at 650; card title 14 at 600; big number 56 at 600, tracking
+  -0.04em; a fact 20 at 600. Geist Mono for dates and small numbers. Figures are tabular.
+- Motion: 90 to 150 ms transitions on `cubic-bezier(.23, 1, .32, 1)`; bars grow once (700 ms, 12 ms stagger); pointing at
+  a row, block or column dims the others. Under reduced motion nothing grows or slides. Forced colours outline every mark.
+- Theme: the web follows the system; the desktop keeps its System, Light and Dark setting. Same layout in both.
+
+**Parts** (web `app/ui/calm.tsx`, `ui/DayColumns.tsx`, `today/DayStrip.tsx`, rules in `split.ts`; desktop `lib/calm/`,
+`lib/data/split.ts`)
+
+| Part | Rule |
+|---|---|
+| Hero card | Label, the number, the split bar and a key with each group's time; facts on the other side |
+| Split rows | Name, split bar (its length is the time), time |
+| Series list | Name, neutral bar on a track, value |
+| Day columns | One per day or week: counted groups stacked, agent runtime striped beside them on the same scale |
+| Day strip | One clock. Counted blocks take their main group's colour (pieces under 4 minutes merge); an agent working alone is striped. Blocks carry their length where it fits, and are read by pointing, or focusing and using the arrow keys. The stretches are listed under it, then a few counts |
+| Page heading | A mono line (date or range) over a quiet title; status on the right |
+| States | Loading: flat blocks in the page's shape. Empty: title, a sentence, the next action. Error: a card saying what failed, with "Try again" |
+
 ## The dashboard (`/app/`)
 
 A sidebar docked to the left edge (a drawer on narrow windows) holds Today, Insights, Projects, Computers and
 Leaderboard, then Settings and Docs. Insights holds Trends, Habits, Languages & tools and Prompts. On a wide window
 there is no top bar: each page has its own heading.
 
-### Counted time and exact timeline (Today)
+### Today and the exact timeline
 
-Today opens on the orange field: the date, the counted total, agent runtime marked "not added" with the time both
-overlapped, the streak and usual-day pills, and the hour chart. A horizontal stacked bar of the credited categories
-follows. Category durations are visible below the bar; hovering, tapping or focusing a category shows what it includes. Agent runtime is separate
-and is never a share of the credited bar. The bar does not show gaps or unobserved time.
+Today: the hero card for today (agent runtime marked "not added", the usual same weekday, last seven days, days in a
+row), the day strip, then Projects beside "What it was". The strip only presents `today_spans` and
+`today_detail.agent`.
 
-The activity timeline groups precise intervals on one local clock: orange Human work, deeper orange AI-assisted human
-work, and hatched grey Agent runtime. Each lane also has its own marker shape. AI-assisted segments use agent-linked
-credit classes, not overlap with agent runtime. Only the server's credited time contributes to the total; agent runtime
-can overlap either work lane and never adds to it. The timeline opens around counted work and agent runs; Full day
-includes the edges. Select by hover, tap or keyboard to see a minute-level range, actual reported duration and known
-overlap. Nearby intervals in the same lane may share one bar at the current zoom without filling gaps in the totals.
-Show tracking evidence restores individual segments, exact timestamps, raw input and uncredited input. Missing
-timestamps are indicated rather than rendered as zero work.
-
-The hour chart (`today/HourChart.tsx`) has counted time growing up in paper bars and agent runtime growing down,
-hatched: two views on one clock, never stacked or totalled. Point at it, or focus it and use the arrow keys, to read one
-hour. It only presents `today_spans` and `today_detail.agent`, and is not drawn when nothing has a time.
-
-### Shared look
-
-The app carries the home page's identity into a page used every day: one bold moment, then quiet surfaces that are easy
-to read. **Another client (the desktop app) can copy from this table.**
-
-| Pattern | Rule | Where |
-| --- | --- | --- |
-| Hero tokens | `--hero` #d9702f, `--hero-deep` #8f4312, `--hero-ink` #111111, `--hero-paper` #fffaf6; the same in light and dark. Paper is for large type only, small type is ink | `styles/tokens.css` |
-| Orange hero | At most one per page: Today, a project, the leaderboard, the profile, and a page that cannot load. Flat fill, rounded top, a pixel edge into the canvas | `PageHero`, `ui/hero.css` |
-| Page heading | Every other page: the same heavy type on the canvas, clamp(34px, 4.4vw, 52px), 800, -.045em | `PageHead` |
-| Dither | 8×8 Bayer. A pixel edge under a hero and over an empty state, a checkerboard on skeletons and nav hover. Never behind text being read | `ui/dither.tsx` |
-| Pointer field | Behind a hero only: the pointer stirs it, a press sends a ring. Stops when nothing moves; off for touch and reduced motion | `DitherField` |
-| Large logo | Must read as the logo (`brand/parallax-mark.svg`): small ink block, gap, long bar; long bar, gap, fainter small block. Long bars aligned, real proportions (bars 24×13, blocks 12×13, gap 2, row gap 6), whole mark visible, solid faces, dither only on the extrusion, a slight tilt at most. The home hero keeps its own drawing | `HeroMark` |
-| Slabs | Solid blocks with a deep-orange (or darker own colour) side: bars, the current nav row, the one featured tile, the avatar | `.ui-slab`, `.ui-tile-feature` |
-| Stat tiles | Open on the canvas under a 6px rule: ink, orange for counted, hatched for agent. One per row may be a solid orange slab | `ui/StatTile.tsx` |
-| Choices | The chosen segment or tab is ink with canvas text, over a 2px ink rule for page tabs. On orange, the chosen one is paper | `SegmentedControl`, `.hero-switch` |
-| Buttons | Pills, 700. On orange: ink first, paper second | `.ui-btn`, `.hero-btn` |
-| Tables | 2px ink rule under the head, accent-tint row hover, no zebra | `.ui-table` |
-| Donuts | Slice and legend row light up together | `ui/DonutShare.tsx` |
-
-Motion: bars grow from their baseline once (300 to 450ms, `cubic-bezier(.23, 1, .32, 1)`), a press scales to .97, the
-drawer slides in 260ms. Under reduced motion nothing slides or grows (popovers only fade). Under forced colours the field and edges are removed and
-slabs keep a border or system fill.
-
-### The three-category summaries
-
-The landing page uses the two-view `Mirror` chart. The three-category Bklit bars belong to the dashboard's “Day by day”
-and “Week by week” views. Bottom to top:
-
-| Category | Meaning | Colour | Counts? |
-|---|---|---|---|
-| You, no agent | counted while no agent turn was running | orange (`--you`) | yes |
-| You, agent running | counted while an agent turn was running | deep orange (`--accent-deep`) | yes |
-| Agent only | an agent turn ran and none of that time was counted for you | hatched grey | no |
-
-- Counted = the first two. Agent ran = the last two. The three are never totalled.
-- Deep orange only means the two happened at the same time. Never call it "worked with the agent".
-- The legend is grouped "Counts" and "Doesn't count", with totals. Pressing an item shows only that category.
-- Input that was not counted is not a category. Today may mention it in a note under the graph, when reported.
-- If the split is not reported, the dashboard's day charts show counted time and agent runtime side by side. `together_s`
-  is not sent for historic daily totals yet. The landing page's `Mirror` chart is separate from this fallback.
+"Exact timeline and evidence" opens the precise view: intervals on one local clock in lanes for human work, AI-assisted
+human work and hatched agent runtime, each with its own marker shape. AI-assisted segments use agent-linked credit
+classes, not overlap with agent runtime. Only the server's credited time contributes to the total; agent runtime can
+overlap either work lane and never adds to it. The timeline opens around counted work and agent runs; Full day includes
+the edges. Select by hover, tap or keyboard to see a minute-level range, actual reported duration and known overlap.
+Nearby intervals in the same lane may share one bar at the current zoom without filling gaps in the totals. Show
+tracking evidence restores individual segments, exact timestamps, raw input and uncredited input. Missing timestamps are
+indicated rather than rendered as zero work.
 
 ### Pages
 
-- **The other analytics pages** share a date range and filters for project, language, editor and system, kept in the address.
+- **The analytics pages** share a date range and filters for project, language, editor and system, kept in the address.
   The range's arrows move by its own length and are kept as a custom range.
-- **Filters take several choices** (`ui/MultiSelect.tsx`: a Radix Popover with a search box, real checkbox rows and Clear). Choices
-  inside one filter are OR, between filters AND, and none ticked means All. The address repeats the parameter
-  (`project=a&project=b`); `project=` is the value "no project", and an old single-value link still works.
-- **Weeks by project** (Trends) stacks counted time per Monday-start week for the five projects with the most counted time,
-  and the rest as grey "Other". Colours come from `colourMap` over the whole history: the first eight names keep a stable colour;
-  later names can use an unused colour from the visible set. It says when the first or last week is only partly in the range.
-- **When you work** (Habits) is Bklit's heatmap with the hours as columns and weekdays Monday to Sunday as rows. Its date axis and
-  ghost cells are not used (the dates in it are placeholders). Where 24 columns would make cells under 16px, each column is two hours
-  and the card says so. Hours are in the user's timezone.
-- **Compared with a usual weekday** (Today) is two bars on one scale: today so far, and the average of up to 8 previous
-  same weekdays in available history, counting zero-time days after the first observed activity. Older servers without detailed
-  history use recent daily totals and may provide fewer weeks. It says how many weeks were used, and that today isn't over.
-- With detailed history, the activity calendar is Bklit's heatmap, with Sunday-first weeks. It follows the filters but not the
-  date range. It shows the last 12 months, or only the newest weeks where cells would get too small, and says which date it starts on.
-  Without detailed history, it shows an interactive strip for the most recent 30 days of daily totals.
-- **Counted and agent time are never added.** Shares (donuts) are of counted time only.
-- **Languages, editors and systems** use their familiar colours (`brand.ts`), in donuts, top cards and language lists.
-- **Other donut slices** use the eight `CATEGORY` colours in `analytics.ts` (oranges, greys and browns), with "Other" in
-  light grey. Names among the first eight in whole-history order keep their colour when filters change. Later names take an
-  unused colour from the visible set, so their colour can change with the filters. These colours only tell names apart: here
-  grey does not mean the agent. The calendar stays one orange ramp, because it shows how much.
+- **Filters take several choices** (`ui/MultiSelect.tsx`: a Radix Popover with a search box, real checkbox rows and
+  Clear). Choices inside one filter are OR, between filters AND, and none ticked means All. The address repeats the
+  parameter (`project=a&project=b`); `project=` is the value "no project", and an old single-value link still works.
+- **Weeks by project** (Trends) stacks counted time per Monday-start week for the five projects with the most counted
+  time, and the rest as grey "Other". Colours come from `colourMap` over the whole history (`CATEGORY` in
+  `analytics.ts`); they only tell names apart, and grey here does not mean the agent. It says when the first or last week
+  is only partly in the range.
+- **When you work** (Habits) is Bklit's heatmap with the hours as columns and weekdays Monday to Sunday as rows. Where 24
+  columns would make cells under 16px, each column is two hours and the card says so. Hours are in the user's timezone.
+- With detailed history, the activity calendar is Bklit's heatmap, with Sunday-first weeks. It follows the filters but
+  not the date range, shows the last 12 months or only the newest weeks where cells would get too small, and says which
+  date it starts on. Without detailed history, it shows a strip for the most recent 30 days of daily totals.
+- **Counted and agent time are never added.** Shares are of counted time only.
 - **Not reported is not zero.** A figure the server does not send says "Not reported".
-- Standard analytics cards and notices have no coloured edges or warning notices. The Review audit notice and Settings danger
-  section use semantic accents. A small colour square beside a label says which side a number belongs to.
-
-### Parts and measures
-
-The geometry follows Orchard's dashboard, in our colours. Tokens are in `src/styles/tokens.css`, part styles in
-`src/app/app-ui.css`, under `.app-ui` (the Shell root, and portalled popovers) or `ui-` classes. They must not change the
-landing page or docs. The parts are in `src/app/ui/`: Widget, StatTile, Button, MultiSelect and DateRange (Radix),
-SegmentedControl, DataTable, EmptyState and Skeleton.
-
-| | |
-|---|---|
-| Radius | control 10, card and widget 16, buttons and filters pill |
-| Height | control 32 (28, 40), nav row 36, table row 44 (dense 36), table header 36. At least 40 for controls on touch and phones |
-| Spacing | base widget padding `clamp(18px, 2vw, 24px)` and gap 20; Settings and Review override it; popover padding 6; page gaps vary by view |
-| Fills | mixes of `--ink` into the surface, so they work in light and dark |
-| Type | page title 800, widget title 18/23 750, body 14/20 450, labels 550, caption 12/16, tile figure clamp(27px, 7.6vw, 34px) 800 tabular |
-| Motion | popover in 250ms, out 110ms; button press scales to .97; see "Shared look". Reduced motion: popovers only fade |
-| Focus | 2px visible outline; standard controls use the accent, with ink outlines on selected Settings controls |
-
-The home page's “One day, seen twice” chart uses aggregate data from
-`src/data/day.json`.
+- The server does not send `together_s` for daily totals, so there is no chart splitting a day into "you", "both" and
+  "agent only".
 
 ## Rules for copy
 
@@ -220,6 +206,8 @@ The home page's “One day, seen twice” chart uses aggregate data from
 4. Do not reuse another product's headlines or product rules.
 
 ## Data
+
+The home page's “One day, seen twice” chart uses aggregate data from `src/data/day.json`.
 
 `src/data/day.json` holds one real day as totals, the `rule` used for its counted total, 10-minute bins, and the two views
 as minutes per half hour. It has no project names, clock times or text.

@@ -5,7 +5,7 @@ import { osName } from "./format";
 import type { Dashboard, Entry } from "./types";
 import { DateRange, type RangeValue } from "./ui/DateRange";
 import { MultiSelect } from "./ui/MultiSelect";
-import { PageHead } from "./ui/Hero";
+import { PageHead } from "./ui/calm";
 import "./insights/insights.css";
 
 export interface ViewProps {
@@ -76,7 +76,7 @@ export default function AnalyticsFrame({ title, data, children }: { title: strin
   };
 
   return (
-    <div className="analytics-frame grid min-w-0 gap-5">
+    <div className="analytics-frame grid min-w-0 gap-3">
       <PageHead title={title} />
       <div className="insights-controls flex flex-wrap items-center gap-2 max-sm:grid max-sm:grid-cols-2" role="group" aria-label="Date range and filters">
           <div className="min-w-0 max-sm:col-span-2">

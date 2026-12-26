@@ -1,51 +1,6 @@
-// The three categories of the time graphs: their names, colours, legend and scale labels.
-// (1) and (2) count. (3) does not. Counted = 1 + 2. Agent ran = 2 + 3. The three are never totalled.
+// Value labels and tick steps for the Bklit charts.
 import { useChartStable } from "@/components/charts/chart-context";
-import { COLOURS, duration } from "./format";
-
-export type StackKey = "solo" | "together" | "agentOnly";
-
-// `colour` fills the SVG bars; `swatch` is the same look for HTML.
-export const STACK: { key: StackKey; label: string; colour: string; swatch?: string; counts: boolean }[] = [
-  // In stack order, bottom to top.
-  { key: "solo", label: "You, no agent", colour: COLOURS.you, counts: true },
-  { key: "together", label: "You, agent running", colour: "var(--accent-deep)", counts: true },
-  { key: "agentOnly", label: "Agent only", colour: "url(#px-hatch)", swatch: "var(--hatch-fill)", counts: false },
-];
-
-export const OVERLAP_NOTE = "“Agent running” only means an agent turn ran during that counted time.";
-
-/** A grouped legend. Pressing an item shows only that category; pressing it again shows everything. */
-export function StackLegend({ seconds, only, onChange }: { seconds: Record<StackKey, number>; only: StackKey | null; onChange: (next: StackKey | null) => void }) {
-  return (
-    <div className="flex flex-wrap items-end gap-x-5 gap-y-2">
-      {[true, false].map((counts) => {
-        const title = counts ? "Counts" : "Doesn't count";
-        return (
-          <div key={title} role="group" aria-label={title} className="min-w-0">
-            <p className="mb-1 text-[12px] leading-4 text-subtle">{title}</p>
-            <div className="flex flex-wrap gap-1.5">
-              {STACK.filter((s) => s.counts === counts).map((s) => (
-                <button
-                  key={s.key}
-                  type="button"
-                  aria-pressed={only === s.key}
-                  disabled={seconds[s.key] === 0 && only !== s.key}
-                  onClick={() => onChange(only === s.key ? null : s.key)}
-                  className="inline-flex min-h-8 items-center gap-2 rounded-[10px] bg-card-2 px-2.5 text-[13px] leading-4 hover:bg-line disabled:cursor-default disabled:hover:bg-card-2 aria-pressed:bg-accent-tint aria-pressed:shadow-[inset_0_0_0_1px_var(--line-2)] max-sm:min-h-10 pointer-coarse:min-h-10"
-                >
-                  <i aria-hidden="true" className={`size-2.5 flex-none rounded-[3px] ${only !== null && only !== s.key ? "opacity-30" : ""}`} style={{ background: s.swatch ?? s.colour }} />
-                  <span className={only !== null && only !== s.key ? "text-dim" : ""}>{s.label}</span>
-                  <b className="font-semibold tabular-nums">{duration(seconds[s.key])}</b>
-                </button>
-              ))}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
+import { duration } from "./format";
 
 // Steps that read well on a time scale: whole minutes up to half an hour, then whole hours.
 const TIME_STEPS = [1, 2, 5, 10, 15, 30, ...[1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 40, 50, 100, 200, 250, 500, 1000, 2000].map((h) => h * 60)];

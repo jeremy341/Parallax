@@ -6,9 +6,8 @@ import { withRequestTimeout } from "./request-timeout";
 import { ago, osName } from "./format";
 import type { Device } from "./types";
 import { EmptyState } from "./ui/EmptyState";
-import { Widget } from "./ui/Widget";
 import { buttonClass } from "./ui/Button";
-import { PageHead } from "./ui/Hero";
+import { PageHead } from "./ui/calm";
 
 /** True when a computer cannot report which window is in front, or any input. */
 const isBlind = (d: Device) => !d.focus_backend || d.focus_backend === "none" || !d.idle_backend || d.idle_backend === "none";
@@ -107,10 +106,10 @@ function ComputerCard({ device, name, csrf, demo, pending, error, onRename, onUn
   }
 
   return (
-    <li className="grid min-w-0 gap-4 rounded-[var(--radius-card)] border border-line bg-card p-4 sm:p-5">
+    <li className="ui-widget">
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
-          <span className={`grid size-12 flex-none place-items-center ${device.online ? "computer-on" : "bg-card-2"}`}>
+          <span className={`grid size-11 flex-none place-items-center rounded-[10px] bg-card-2 ${device.online ? "text-ink" : "text-dim"}`}>
             <OperatingSystemIcon os={device.os} />
           </span>
           <div className="min-w-0">
@@ -122,7 +121,7 @@ function ComputerCard({ device, name, csrf, demo, pending, error, onRename, onUn
                 <button className={buttonClass("quiet", "sm") + " min-h-11"} type="button" disabled={saving} onClick={() => { setEditing(false); setDraft(name); setRenameError(""); }}>Cancel</button>
               </form>
             ) : (
-              <p className="break-words text-[22px] leading-tight font-extrabold tracking-[-.035em]">{name}</p>
+              <p className="break-words text-[16px] leading-6 font-semibold">{name}</p>
             )}
             <p className="mt-1 text-sm text-dim">{osName(device.os)}{device.version && ` · version ${device.version}`} · {device.events.toLocaleString("en-US")} events</p>
             <p className="mt-2 flex min-h-6 items-center gap-2 text-sm" role="status">
@@ -152,7 +151,7 @@ function ComputerCard({ device, name, csrf, demo, pending, error, onRename, onUn
         <div><dt className="ui-caption">Windows and input</dt><dd className="mt-1">{blind ? "Some activity may be missing" : "Windows and input available"}</dd></div>
       </dl>
 
-      <details className="group rounded-[var(--radius-control)] border border-line bg-card px-3">
+      <details className="group rounded-[var(--radius-control)] bg-card-2 px-3">
         <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-sm font-medium text-dim hover:text-ink">
           About window and input status
           <Icon name="down" className="group-open:rotate-180" />
@@ -226,16 +225,16 @@ function Computers({ devices, csrf, demo }: { devices: Device[]; csrf: string; d
   if (!visibleDevices.length) return (
     <div className="grid gap-4">
       <EmptyState title="Connect your first computer" text="Install Parallax on the computer you build on to start tracking activity." />
-      <div className="grid gap-3 rounded-[var(--radius-card)] border border-line bg-card p-4 sm:p-5">
+      <div className="ui-widget">
         <p className="ui-label">Install from a terminal</p>
-        <pre className="overflow-x-auto rounded-[var(--radius-control)] border border-line bg-canvas p-3 text-[12px] leading-relaxed text-ink"><code>curl -fsSL https://parallax.dino.icu/install.sh | sh</code></pre>
+        <pre className="overflow-x-auto rounded-[var(--radius-control)] bg-card-2 p-3 text-[12px] leading-relaxed text-ink"><code>curl -fsSL https://parallax.dino.icu/install.sh | sh</code></pre>
         <a className="min-h-11 inline-flex w-fit items-center rounded-[var(--radius-control)] px-2 text-sm font-semibold text-accent-text underline underline-offset-4 hover:text-ink" href="/docs/install/">Read the install guide</a>
       </div>
     </div>
   );
 
   return (
-    <ul className="grid min-w-0 gap-3">
+    <ul className="two-up !items-start">
       {visibleDevices.map((device) => (
         <ComputerCard
           key={device.id}
@@ -263,11 +262,9 @@ export default function ComputersPage() {
         {(data) => (
           <Gate load={account}>
             {({ csrf }) => (
-              <div className="grid w-full max-w-[900px] gap-5">
-                <PageHead title="Your computers">See what each one can report. Rename it, or unlink it to stop it sending.</PageHead>
-                <Widget title="Connected computers" meta="Unlinking stops future activity from being sent. Past activity is kept.">
-                  <Computers devices={data.devices} csrf={csrf} demo={demo} />
-                </Widget>
+              <div className="grid w-full gap-3">
+                <PageHead title="Computers">See what each one can report. Rename it, or unlink it to stop it sending. Past activity is kept.</PageHead>
+                <Computers devices={data.devices} csrf={csrf} demo={demo} />
               </div>
             )}
           </Gate>

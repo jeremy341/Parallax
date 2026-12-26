@@ -43,30 +43,31 @@
     width: min(360px, calc(100vw - 32px));
     pointer-events: none;
   }
-  /* A small --field chip, like chart tooltips. */
+  /* A small raised card, like chart tooltips. */
   .toast {
-    --c: var(--field-ink);
+    --c: var(--ink);
     pointer-events: auto;
     display: grid;
     grid-template-columns: auto 1fr auto;
     gap: var(--s-3);
     align-items: start;
     padding: var(--s-3) var(--s-3) var(--s-3) var(--s-4);
-    background: var(--field);
-    color: var(--field-ink);
-    box-shadow: 5px 5px 0 var(--accent);
+    border-radius: var(--r-card);
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: var(--shadow-pop);
     --pop-y: 6px;
     animation: pop-in var(--m-pop) var(--ease);
     transform-origin: bottom right;
   }
   .ok {
-    --c: #5bd08a;
+    --c: var(--ok);
   }
   .warn {
-    --c: #f0b64f;
+    --c: var(--warn);
   }
   .danger {
-    --c: #ff8a80;
+    --c: var(--off);
   }
   .ico {
     color: var(--c);
@@ -78,7 +79,7 @@
   }
   .text {
     font-size: var(--text-sm);
-    color: var(--field-muted);
+    color: var(--muted);
     margin-top: 2px;
     user-select: text;
   }
@@ -87,7 +88,7 @@
     padding: 0;
     background: none;
     border: 0;
-    color: var(--field-ink);
+    color: var(--ink);
     font-weight: 600;
     font-size: var(--text-sm);
     text-decoration: underline;
@@ -102,18 +103,18 @@
     border: 0;
     border-radius: 6px;
     background: transparent;
-    color: var(--field-muted);
+    color: var(--muted);
   }
   @media (hover: hover) and (pointer: fine) {
     .x:hover {
-      color: var(--field-ink);
-      background: var(--field-line);
+      color: var(--ink);
+      background: var(--hover);
     }
   }
   .toast :global(:focus-visible),
   .x:focus-visible,
   .act:focus-visible {
-    outline-color: var(--field-ink);
+    outline-color: var(--ink);
   }
   @media (prefers-reduced-motion: no-preference) {
     .act,

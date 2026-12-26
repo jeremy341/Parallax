@@ -1,18 +1,17 @@
-// "Today" for the signed-in dashboard: the counted total on the orange field, then activity aligned on one clock,
-// with counted time separate from agent runtime.
-import { useMemo } from "react";
+// "Today": the counted total and its split, the facts beside it, the day on one strip, and what it went on.
+// Agent runtime is always shown apart and never added.
+import { useMemo, useState } from "react";
 import { fromIso, USUAL_WEEKS, usualDay } from "./analytics";
 import { projectHref } from "./api";
 import { ActivityTimeline } from "./ActivityTimeline";
-import { CountedToday } from "./CountedToday";
-import { activityClock, activityWindows, countedBreakdown, secondsIn } from "./activity";
-import { HourChart } from "./today/HourChart";
+import { activityClock, countedBreakdown } from "./activity";
 import { usualDayFromDays } from "./today/usual-day";
-import { COLOURS, duration, shortDate } from "./format";
-import { BarList } from "./parts";
+import { duration, shortDate } from "./format";
+import { accountsFor, projectSplits, splitOf, splitParts, type GroupId } from "./split";
+import { DayStrip } from "./today/DayStrip";
 import type { Dashboard } from "./types";
+import { Facts, GroupKey, PageHead, SeriesList, SplitRows, SplitWithKey, type Fact } from "./ui/calm";
 import { EmptyState } from "./ui/EmptyState";
-import { PageHero } from "./ui/Hero";
 import { Icon } from "./ui/icons";
 import { Widget } from "./ui/Widget";
 import "./today/today.css";
@@ -20,117 +19,169 @@ import "./today/today.css";
 /** A date like "Saturday, December 26". */
 const longDate = (date: string) => fromIso(date).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
 
+const ESTIMATED = new Set(["typing", "reading"]);
+const PART_NOTES: Record<GroupId, string> = {
+  edit: "Time in an editor window with evidence that you edited.",
+  talk: "Writing prompts and reading replies. Both are estimates.",
+  term: "Time in a terminal or testing window.",
+  gap: "Short joined pauses and short visits to another window.",
+  other: "Counted by an older rule, or with no category.",
+};
+
 export default function DayView({ data }: { data: Dashboard }) {
   const detail = data.today_detail;
-  const projects = detail?.projects;
-  const { breakdown, overlap } = useMemo(() => {
-    const hours = activityClock(detail).hours;
-    return {
-      breakdown: countedBreakdown(data.today_spans, hours),
-      overlap: activityWindows(data.today_spans, hours, detail?.you, detail?.agent).overlap,
-    };
-  }, [data.today_spans, detail]);
-  const hasCountedTime = data.today.counted_s > 0;
-  const hasTodayActivity = data.today.counted_s > 0 || data.today.agent_s > 0 || data.today_spans.length > 0;
+  const breakdown = useMemo(() => countedBreakdown(data.today_spans, activityClock(detail).hours), [data.today_spans, detail]);
+  const split = useMemo(() => splitOf(breakdown.rows.map((r) => ({ kind: r.id, seconds: r.seconds }))), [breakdown]);
+  const counted = data.today.counted_s;
+  const hasCountedTime = counted > 0;
+  const available = breakdown.rows.length > 0 && !breakdown.overlaps;
+  const online = data.devices.filter((d) => d.online).length;
 
-  const overlapSeconds = overlap === undefined ? undefined : secondsIn(overlap);
   const history = data.history;
   const usual = history === undefined ? usualDayFromDays(data.days, data.today.date) : usualDay(history, data.today.date);
-  const difference = Math.floor(data.today.counted_s / 60) - (usual.weeks > 0 ? Math.floor(usual.average_s / 60) : 0);
-  const streak = data.streak_days;
+  const weekday = fromIso(data.today.date).toLocaleDateString("en-US", { weekday: "long" });
+  // Whole minutes, as both figures are shown, so the difference matches what is written beside it.
+  const difference = Math.floor(counted / 60) - Math.floor(usual.average_s / 60);
+  const hasUsual = usual.weeks > 0 && usual.average_s > 0;
+
+  const facts: Fact[] = [
+    { label: "Agent runtime", value: duration(data.today.agent_s), note: "not added", striped: true },
+    hasUsual
+      ? {
+          label: `Usual ${weekday}`,
+          value: duration(usual.average_s),
+          note: (
+            <span title={`The average counted time of the previous ${usual.weeks === 1 ? weekday : `${usual.weeks} ${weekday}s`}, counting any with none. Today isn't over yet.${usual.weeks < USUAL_WEEKS ? ` Your history starts on ${shortDate(usual.since)}, so only ${usual.weeks} of the last ${USUAL_WEEKS} are used.` : ""}`}>
+              {difference === 0 ? "about the same so far" : `${duration(Math.abs(difference) * 60)} ${difference > 0 ? "over" : "under"} so far`}
+            </span>
+          ),
+        }
+      : { label: `Usual ${weekday}`, value: "Not enough history", missing: true },
+    { label: "Last 7 days", value: duration(data.week.counted_s), note: "counted" },
+    { label: "Days in a row", value: String(data.streak_days), note: "with counted time" },
+  ];
 
   return (
-    <div className="grid min-w-0 gap-5">
-      <PageHero mark={!hasTodayActivity} className="today-hero">
-        <div className={hasTodayActivity ? "today-hero-grid" : "today-hero-empty"}>
-          <div className="min-w-0">
-            <p className="today-hero-date">{longDate(data.today.date)}</p>
-            {hasCountedTime ? (
-              <h1 className="today-hero-total"><span className="today-hero-figure">{duration(data.today.counted_s)}</span> <span className="today-hero-unit">counted today</span></h1>
-            ) : (
-              <>
-                <h1 className="hero-title">Nothing counted yet today</h1>
-                <p className="hero-line">Install Parallax, then start a project to begin counting activity.</p>
-                <a className="hero-btn mt-5" href="/docs/install/">Get started with Parallax <span aria-hidden="true">→</span></a>
-              </>
-            )}
-            {hasTodayActivity && (
-              <div className="today-hero-agent">
-                <p><i aria-hidden="true" className="today-hero-hatch" /><b>{duration(data.today.agent_s)}</b> agent runtime, not added</p>
-                <p className="today-hero-overlap">{overlapSeconds === undefined ? "Time counted while an agent ran is not reported" : `${duration(overlapSeconds)} counted while an agent ran, already in the total`}</p>
-              </div>
-            )}
-            {(streak > 0 || (hasCountedTime && usual.weeks > 0)) && (
-              <div className="hero-pills" aria-label="Today at a glance">
-                {streak > 0 && <span className="hero-pill">{streak} {streak === 1 ? "day" : "days"} in a row</span>}
-                {usual.weeks > 0 && <span className="hero-pill hero-pill-line">{difference === 0 ? "About your usual day so far" : `${duration(Math.abs(difference) * 60)} ${difference > 0 ? "more" : "less"} than usual so far`}</span>}
-              </div>
-            )}
-          </div>
-          {hasTodayActivity && <HourChart spans={data.today_spans} detail={detail} />}
-        </div>
-      </PageHero>
-
-      {hasCountedTime && <CountedToday daily={data.today.counted_s} breakdown={breakdown} />}
-
-      <Widget title="Activity timeline" meta="One clock for your work and your agents." className="today-timeline-widget">
-        <ActivityTimeline spans={data.today_spans} detail={detail} agentTotal={data.today.agent_s} countedTotal={data.today.counted_s} />
-      </Widget>
-
-      <Widget title="Projects today" meta={projects?.length ? "How your counted time was allocated today." : undefined}>
-        {projects === undefined ? (
-          <EmptyState title="Project breakdown unavailable" text="This server version does not report today's project details." />
-        ) : projects.length === 0 ? (
-          <EmptyState title="No projects counted today" />
-        ) : (
-          <ul className="activity-projects" aria-label="Projects ranked by counted time">
-            {projects.map((p) => (
-              <li key={p.name} className="activity-project">
-                <div className="activity-project-info">
-                  {p.name && p.linkable !== false ? (
-                    <a href={projectHref(p.name)} className="truncate underline-offset-4 hover:underline focus-visible:underline" title={p.name}>{p.name}</a>
-                  ) : (
-                    <span className="truncate text-dim" title={p.name || undefined}>{p.name || "Unassigned"}</span>
-                  )}
-                  {p.repo_url && <a href={p.repo_url} className="activity-project-repo" target="_blank" rel="noopener noreferrer" aria-label={`Open ${p.repo_suggested === false ? "repository" : "suggested repository"} for ${p.name} in a new tab`} title={p.repo_suggested === false ? "Repository" : "Suggested repository"}><Icon name="external" /></a>}
-                </div>
-                <b className="activity-project-time">{duration(p.seconds)}</b>
-                <span className="activity-project-track" aria-hidden="true"><i style={{ width: `${Math.min(100, (p.seconds / Math.max(1, data.today.counted_s)) * 100)}%` }} /></span>
-              </li>
-            ))}
-          </ul>
+    <div className="grid min-w-0 gap-3">
+      <PageHead
+        title="Today"
+        line={longDate(data.today.date)}
+        actions={data.devices.length > 0 && (
+          <span className="page-head-status" data-on={online > 0 || undefined}>
+            <i aria-hidden="true" />
+            {online > 0 ? `${online} ${online === 1 ? "computer" : "computers"} online` : "No computer online"}
+          </span>
         )}
+      />
+
+      <section className="hero-card" aria-label="Counted today">
+        <div className="hero-main">
+          <p className="hero-label">Counted today</p>
+          <p className="hero-total">{duration(counted)}</p>
+          {available ? (
+            <>
+              <SplitWithKey label="Counted time by activity" parts={splitParts(split).map((p) => ({ ...p, note: PART_NOTES[p.id] }))} />
+              {Math.abs(counted - breakdown.seconds) > 1 && (
+                <p className="ui-caption">
+                  {counted > breakdown.seconds ? `The split covers ${duration(breakdown.seconds)} of the counted total.` : "The timed split and the daily total don’t match in this report."}
+                </p>
+              )}
+            </>
+          ) : hasCountedTime ? (
+            <p className="ui-caption">{breakdown.overlaps ? "A reliable split isn’t available for this report." : "The total is available, but timed categories aren’t reported."}</p>
+          ) : (
+            <p className="hero-note !mt-0">
+              Your first counted minutes show up here. <a className="ui-link" href="/docs/install/">Get started with Parallax</a>
+            </p>
+          )}
+        </div>
+        <Facts items={facts} />
+      </section>
+
+      <Widget title="Your day" hint="Point at a block">
+        <DayStrip spans={data.today_spans} detail={detail} agentTotal={data.today.agent_s} />
+        <ExactTimeline data={data} />
       </Widget>
 
-      <Usual data={data} />
+      <div className="two-up">
+        <Projects data={data} />
+        <Widget title="What it was" hint="Today">
+          {available ? (
+            <SeriesList
+              share
+              empty=""
+              rows={[...breakdown.rows].sort((a, b) => b.seconds - a.seconds).map((r) => ({
+                key: r.id,
+                label: <span title={r.description}>{r.label}</span>,
+                note: ESTIMATED.has(r.id) ? "estimate" : undefined,
+                value: r.seconds,
+              }))}
+            />
+          ) : (
+            <EmptyState title="No categories yet" />
+          )}
+        </Widget>
+      </div>
+
+      <p className="ui-caption">
+        Counted work time includes editor, terminal and testing activity, and separately labelled estimates for writing prompts, reading replies and short work pauses. Agent runtime and unsupported gaps are not added.{" "}
+        <a className="ui-link" href="/docs/limitations/">Limitations</a>
+      </p>
     </div>
   );
 }
 
-/** Today so far beside the usual whole day for this weekday. Two bars on one scale, and a plain sentence. */
-function Usual({ data }: { data: Dashboard }) {
-  const weekday = fromIso(data.today.date).toLocaleDateString("en-US", { weekday: "long" });
-  const title = `Compared with a usual ${weekday}`;
-  const history = data.history;
-  const { weeks, average_s, since } = history === undefined ? usualDayFromDays(data.days, data.today.date) : usualDay(history, data.today.date);
-  if (weeks === 0 || average_s === 0) return null;
-  const today = data.today.counted_s;
-  // Whole minutes, as the two figures are shown, so that the difference matches what is written beside it.
-  const diff = Math.floor(today / 60) - Math.floor(average_s / 60);
-  const previous = weeks === 1 ? `previous ${weekday}` : `previous ${weeks} ${weekday}s`;
+/** The three lanes to the second, with the tracking evidence. Built only once it is opened. */
+function ExactTimeline({ data }: { data: Dashboard }) {
+  const [open, setOpen] = useState(false);
   return (
-    <Widget title={title} meta={diff === 0 ? "About the same as usual so far." : `${duration(Math.abs(diff) * 60)} ${diff > 0 ? "more" : "less"} than usual so far.`}>
-      <BarList
-        rows={[
-          { key: "today", label: "Today so far", seconds: today, color: COLOURS.counted },
-          { key: "usual", label: `Usual ${weekday}, whole day`, seconds: average_s, color: "var(--chart-scale-03)" },
-        ]}
-        empty=""
-      />
-      <p className="ui-caption mt-3 !text-subtle">
-        Today isn't over yet, and the usual figure covers whole days. It is the average counted time of the {previous}, counting any with none.
-        {weeks < USUAL_WEEKS && ` Your history starts on ${shortDate(since)}, so only ${weeks} of the last ${USUAL_WEEKS} are used.`}
-      </p>
+    <details className="disclosure" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>Exact timeline and evidence</summary>
+      {open && (
+        <div>
+          <ActivityTimeline spans={data.today_spans} detail={data.today_detail} agentTotal={data.today.agent_s} countedTotal={data.today.counted_s} />
+        </div>
+      )}
+    </details>
+  );
+}
+
+function Projects({ data }: { data: Dashboard }) {
+  const projects = data.today_detail?.projects;
+  // Today's split per project comes from the hourly history; it is drawn only where it adds up to the project's total.
+  const splits = useMemo(() => projectSplits(data.history ?? [], new Set([data.today.date])), [data.history, data.today.date]);
+  const rows = (projects ?? []).filter((p) => p.seconds > 0).map((p) => {
+    const split = splits.get(p.name);
+    return {
+      key: p.name,
+      seconds: p.seconds,
+      split: split && accountsFor(split, p.seconds) ? split : undefined,
+      name: (
+        <>
+          {p.name && p.linkable !== false ? (
+            <a href={projectHref(p.name)} className="hover:underline" title={p.name}>{p.name}</a>
+          ) : (
+            <span className="text-dim" title={p.name || undefined}>{p.name || "Unassigned"}</span>
+          )}
+          {p.repo_url && (
+            <a href={p.repo_url} className="project-repo" target="_blank" rel="noopener noreferrer" aria-label={`Open ${p.repo_suggested === false ? "repository" : "suggested repository"} for ${p.name} in a new tab`} title={p.repo_suggested === false ? "Repository" : "Suggested repository"}><Icon name="external" /></a>
+          )}
+        </>
+      ),
+    };
+  });
+  return (
+    <Widget title="Projects" hint="Today">
+      {projects === undefined ? (
+        <EmptyState title="Project breakdown unavailable" text="This server version does not report today's project details." />
+      ) : rows.length === 0 ? (
+        <EmptyState title="No projects counted today" />
+      ) : (
+        <>
+          {rows.some((r) => r.split) && <GroupKey />}
+          <SplitRows rows={rows} label="Projects by counted time today" />
+        </>
+      )}
     </Widget>
   );
 }

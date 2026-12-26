@@ -1,55 +1,63 @@
+/* Today: the day strip, the list of its stretches and its counts. */
+@layer theme, base, components, utilities;
+
 @layer components {
-  /* The counted total on the orange field, and the day hour by hour beside it. */
-  .today-hero-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); align-items: end; gap: 24px 40px; }
-  .today-hero-empty { max-width: 640px; }
-  .today-hero-date { margin-bottom: 10px; font-size: 14px; font-weight: 700; }
-  .today-hero-total { display: grid; justify-items: start; }
-  .today-hero-figure { color: var(--hero-paper); font-size: clamp(58px, 7.4vw, 108px); font-weight: 800; line-height: .92; letter-spacing: -.055em; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .today-hero-unit { margin-top: 10px; font-size: clamp(18px, 1.8vw, 22px); line-height: 1.2; font-weight: 750; letter-spacing: -.025em; }
-  .today-hero-agent { margin-top: 18px; border-top: 2px solid var(--hero-ink); padding-top: 12px; font-size: 14px; font-weight: 550; }
-  .today-hero-agent b { font-size: 20px; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
-  .today-hero-overlap { margin-top: 3px; font-size: 13px; }
-  .today-hero-hatch, .hour-chart-agent { display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -1px; }
-  .today-hero-hatch, .hour-chart-agent, .hour-chart-down i {
-    background: repeating-linear-gradient(135deg, rgb(17 17 17 / .5) 0 1.5px, transparent 1.5px 4px), #d8d4d1;
+  .day { display: flex; min-width: 0; flex-direction: column; }
+  .day-strip { position: relative; height: 44px; border-radius: 8px; background: var(--track); }
+  .day-block { position: absolute; top: 0; bottom: 0; min-width: 2px; overflow: hidden; border-radius: 4px; container-type: inline-size; cursor: pointer; transition: opacity .15s var(--ease-pop), transform .15s var(--ease-pop); }
+  .day-block span { display: none; color: var(--accent-ink); font: 11px/1 var(--mono); white-space: nowrap; }
+  .day-block[data-group="term"] span, .day-block[data-group="gap"] span, .day-block[data-group="other"] span { color: #fff; }
+  .day-block[data-group="gap"] span { color: var(--ink); }
+  @container (min-width: 52px) { .day-block span { display: inline; } }
+  .day-strip[data-picked] .day-block { opacity: .45; }
+  .day-strip .day-block:is([data-on], :focus-visible) { opacity: 1; }
+  .day-strip .day-block:focus-visible { z-index: 1; }
+  @media (hover: hover) and (pointer: fine) {
+    .day-strip .day-block:hover, .day-strip .day-block:focus-visible { transform: scaleY(1.14); }
   }
+  .day-axis { position: relative; height: 14px; margin-top: 8px; color: var(--dim); font: 11px/14px var(--mono); }
+  .day-axis span { position: absolute; top: 0; translate: -50% 0; white-space: nowrap; }
+  .day-axis span[data-edge="start"] { translate: none; }
+  .day-axis span[data-edge="end"] { translate: -100% 0; }
+  .day-reading { min-height: 19px; margin-top: 10px; color: var(--dim); }
+  .day-reading b { color: var(--ink); font-weight: 600; }
 
-  .hour-chart { min-width: 0; margin: 0; }
-  .hour-chart-reading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; min-height: 40px; margin-bottom: 10px; font-size: 13px; font-weight: 550; }
-  .hour-chart-reading > span { font: 600 13px/20px var(--mono); }
-  .hour-chart-reading b { font-weight: 750; font-variant-numeric: tabular-nums; }
-  .hour-chart-you, .hour-chart-agent { width: 11px; height: 11px; margin-right: 6px; vertical-align: -1px; }
-  .hour-chart-you { display: inline-block; background: var(--hero-paper); }
-  .hour-chart-columns { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; column-gap: 3px; cursor: crosshair; touch-action: pan-y; user-select: none; }
-  .hour-chart-column { display: flex; min-width: 0; flex-direction: column; }
-  .hour-chart-column[data-on] { background: rgb(17 17 17 / .14); box-shadow: inset 0 3px 0 var(--hero-ink), inset 0 -3px 0 var(--hero-ink); }
-  .hour-chart-up, .hour-chart-down { display: flex; flex-direction: column; }
-  .hour-chart-up { height: 92px; justify-content: flex-end; padding-top: 6px; border-bottom: 2px solid var(--hero-ink); }
-  .hour-chart-down { height: 70px; padding-bottom: 6px; }
-  .hour-chart-up i, .hour-chart-down i { display: block; flex: none; }
-  .hour-chart-up i { background: var(--hero-paper); animation: hour-rise .3s cubic-bezier(.23, 1, .32, 1) backwards; }
-  .hour-chart-down i { animation: hour-fall .3s cubic-bezier(.23, 1, .32, 1) backwards; }
-  .hour-chart-axis { position: relative; height: 18px; margin-top: 6px; font: 600 11px/18px var(--mono); }
-  .hour-chart-axis span { position: absolute; top: 0; white-space: nowrap; }
+  .day-list { margin: 12px 0 0; padding: 0; list-style: none; }
+  .day-list li { display: grid; grid-template-columns: 8px auto minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 36px; border-top: 1px solid var(--line); }
+  .day-list li[data-alone] { color: var(--dim); }
+  .day-list-time { color: var(--dim); }
+  .day-list-what { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 
-  @media (max-width: 1100px) {
-    .today-hero-grid { grid-template-columns: minmax(0, 1fr); }
-  }
+  .day-counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 12px 0 0; border-top: 1px solid var(--line); padding-top: 14px; }
+  .day-counts > div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
+  .day-counts dd { margin: 0; font-size: 18px; line-height: 24px; font-weight: 600; letter-spacing: -.02em; }
+  .day-counts dt { color: var(--dim); font-size: 11px; line-height: 15px; }
+
+  .project-repo { display: grid; width: 28px; height: 28px; flex: none; place-items: center; border-radius: var(--r-sm); color: var(--dim); }
+  .project-repo:hover { background: var(--f-hover); color: var(--ink); }
+  .project-repo svg { width: 13px; height: 13px; }
+
   @media (max-width: 640px) {
-    .hour-chart-columns { column-gap: 2px; }
-    .hour-chart-up { height: 72px; }
-    .hour-chart-down { height: 52px; }
-    .hour-chart-reading { min-height: 62px; }
+    .day-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .day-list li { grid-template-columns: 8px auto minmax(0, 1fr) auto; gap: 8px; }
+    .day-list-time { font-size: 11px; }
+  }
+  @media (pointer: coarse) { .project-repo { width: 44px; height: 44px; } }
+  @media (prefers-reduced-motion: no-preference) {
+    .day-block { animation: day-grow .7s var(--ease-pop) backwards; }
+    .day-block:nth-child(2) { animation-delay: 12ms; }
+    .day-block:nth-child(3) { animation-delay: 24ms; }
+    .day-block:nth-child(4) { animation-delay: 36ms; }
+    .day-block:nth-child(5) { animation-delay: 48ms; }
+    .day-block:nth-child(n+6) { animation-delay: 60ms; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .hour-chart-up i, .hour-chart-down i { animation: none; }
+    .day-block { transition: none; }
+    .day-strip .day-block:is(:hover, :focus-visible) { transform: none; }
   }
   @media (forced-colors: active) {
-    .hour-chart-up i, .hour-chart-you { background: CanvasText; }
-    .hour-chart-down i, .hour-chart-agent, .today-hero-hatch { background: GrayText; }
-    .hour-chart-column[data-on] { outline: 2px solid Highlight; }
+    .day-block, .day-list .swatch { border: 1px solid CanvasText; }
   }
 }
 
-@keyframes hour-rise { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0 0 0 0); } }
-@keyframes hour-fall { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes day-grow { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }

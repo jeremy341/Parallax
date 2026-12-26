@@ -36,19 +36,18 @@
   .ico {
     display: grid;
     place-items: center;
-    width: 44px;
-    height: 44px;
-    margin-bottom: var(--s-3);
-    background: var(--accent);
-    box-shadow: 5px 5px 0 var(--accent-deep);
-    color: var(--accent-ink);
+    width: 40px;
+    height: 40px;
+    margin-bottom: var(--s-2);
+    border-radius: var(--r-control);
+    background: var(--raised);
+    color: var(--muted);
   }
   .title {
     margin: 0;
-    font-size: var(--text-2xl);
-    font-weight: 800;
-    line-height: 1.1;
-    letter-spacing: -0.04em;
+    font-size: var(--text-card);
+    font-weight: 600;
+    line-height: 20px;
     color: var(--ink);
   }
   p {

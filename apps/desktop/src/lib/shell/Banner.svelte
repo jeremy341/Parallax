@@ -39,7 +39,7 @@
     z-index: var(--z-banner);
     flex: none;
     background: var(--surface);
-    border-block: 2px solid var(--ink);
+    border-block: 1px solid var(--line-strong);
   }
   .b {
     display: flex;

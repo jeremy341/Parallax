@@ -36,17 +36,13 @@ function DashboardView({ data }: { data: Dashboard }) {
   }
   const connection = new URLSearchParams(window.location.search);
   return (
-    <div className="grid min-w-0 gap-5">
+    <div className="grid min-w-0 gap-3">
       {connection.get("connected") === "1" && (
-        <p role="status" className="rounded-(--r-card) bg-card px-4 py-3 text-sm text-dim">
+        <p role="status" className="rounded-(--r-card) bg-card px-4 py-3 text-dim">
           This computer is connected{connection.get("hackatime") === "1" ? " and Hackatime is set up" : ""}. Parallax tracks in the background.
         </p>
       )}
       <DayView data={data} />
-      <p className="ui-caption !text-subtle">
-        Counted work time includes editor, terminal and testing activity, and separately labeled estimates for writing prompts, reading replies and short work pauses. Agent runtime and unsupported gaps are not added.{" "}
-        <a className="underline underline-offset-4 hover:text-ink" href="/docs/limitations/">Limitations</a>
-      </p>
     </div>
   );
 }

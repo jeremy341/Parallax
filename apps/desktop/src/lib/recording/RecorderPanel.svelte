@@ -5,7 +5,7 @@
   import SourcePicker from './SourcePicker.svelte';
   import { END_WORDS, expiringWords, minutes, pictureEvery, stopwatch } from './words';
 
-  /** The dark panel of the Recording page: whether the replay buffer is on, what it holds, and the switches for it. */
+  /** The first card of the Recording page: whether the replay buffer is on, what it holds, and the switches for it. */
   let picking = $state(false);
   let discarding = $state(false);
 
@@ -24,7 +24,7 @@
   }
 </script>
 
-<section class="field" aria-labelledby="rec-h">
+<section class="panel" aria-labelledby="rec-h">
   <div class="words">
     <h2 id="rec-h" role="status">
       <RecordingDot />
@@ -128,23 +128,15 @@
 </Dialog>
 
 <style>
-  .field {
-    --control-bg: var(--field-button);
-    --control-hover: color-mix(in oklab, var(--field-button), var(--field) 12%);
+  .panel {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--s-4) var(--s-5);
-    padding: var(--s-6) var(--s-5);
+    padding: var(--s-5);
     border-radius: var(--r-card);
-    background: var(--field);
-    color: var(--field-ink);
-  }
-  /* White buttons on the dark panel, in both themes. */
-  .act :global(.btn.secondary),
-  .more :global(.btn.secondary) {
-    color: var(--field-button-ink);
+    background: var(--surface);
   }
   .words {
     flex: 1 1 320px;
@@ -154,29 +146,27 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    font-size: 24px;
-    font-weight: 800;
-    line-height: 1.15;
-    letter-spacing: -0.035em;
+    font-size: var(--text-card);
+    font-weight: 600;
+    line-height: 20px;
   }
   .time {
     margin-top: var(--s-2);
-    font-size: 72px;
-    font-weight: 800;
-    line-height: 1;
-    letter-spacing: -0.055em;
+    font-size: var(--text-4xl);
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: -0.04em;
   }
   .line {
     margin-top: var(--s-2);
     max-width: 62ch;
-    font-size: 14px;
-    color: var(--field-muted);
+    color: var(--muted);
     overflow: hidden;
     text-overflow: ellipsis;
     text-wrap: pretty;
   }
   .strong {
-    color: var(--field-ink);
+    color: var(--ink);
   }
   .act {
     display: flex;
@@ -192,6 +182,11 @@
   }
   .more .line {
     margin: 0 0 0 var(--s-2);
-    font-size: 13px;
+    font-size: var(--text-xs);
+  }
+  @media (forced-colors: active) {
+    .panel {
+      border: 1px solid CanvasText;
+    }
   }
 </style>

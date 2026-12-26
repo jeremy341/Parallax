@@ -1,19 +1,19 @@
+// Projects: search and sort, grouped by when each was last worked on. Each row has its weeks, its counted time
+// with the split, and when it was last active. Agent runtime is printed beside it and never added.
 import { useId, useState } from "react";
-import type { PieData } from "@/components/charts/pie-context";
-import { OTHER_ID, shareSlices, total, totalsBy, type Slice } from "./analytics";
+import { addDays, fromIso, iso, total, totalsBy, weekStart } from "./analytics";
 import { isDemo, projectHref, useLocation, useMe } from "./api";
 import { navigateWithinApp } from "./Shell";
 import type { ViewProps } from "./AnalyticsFrame";
-import { COLOURS, duration } from "./format";
-import { BarList } from "./parts";
+import { duration, shortDate } from "./format";
 import type { Entry } from "./types";
 import { ArchiveAction, RepositoryLink, useProjectCatalog } from "./project-management";
+import { accountsFor, projectSplits, splitParts, type Split } from "./split";
 import { Button } from "./ui/Button";
-import { DataTable, SortHeader } from "./ui/DataTable";
-import { DonutShare } from "./ui/DonutShare";
+import { GroupKey, SplitBar } from "./ui/calm";
 import { EmptyState } from "./ui/EmptyState";
+import { SegmentedControl } from "./ui/SegmentedControl";
 import { Widget } from "./ui/Widget";
-import { StatTile } from "./ui/StatTile";
 import "./projects/projects.css";
 
 /** One project's row. `agent_s` undefined is "not reported", and `language` undefined is "not reported" too. */
@@ -25,13 +25,29 @@ interface ProjectRow {
   repo_url?: string | null;
   repo_suggested?: boolean;
   archived?: boolean;
+  split?: Split;
 }
 
 const projectName = (name: string) => (name === "" ? "No project" : name);
-const pieSlices = (slices: Slice[]): PieData[] =>
-  slices.map((s) => ({ label: s.name === OTHER_ID ? "Other" : projectName(s.name), value: s.seconds, color: s.colour }));
+const WEEKS = 12;
 
-export default function ProjectsView({ data, entries }: ViewProps) {
+/** Counted time per week for the last twelve weeks, and the last day with any, from all of the history. */
+function activity(history: Entry[], today: string) {
+  const starts: string[] = [];
+  for (let i = WEEKS - 1; i >= 0; i--) starts.push(weekStart(iso(addDays(fromIso(today), -7 * i))));
+  const out = new Map<string, { weeks: number[]; last: string }>();
+  for (const e of history) {
+    if (e.counted_s <= 0) continue;
+    let item = out.get(e.project);
+    if (!item) out.set(e.project, (item = { weeks: Array.from({ length: WEEKS }, () => 0), last: e.date }));
+    if (e.date > item.last) item.last = e.date;
+    const week = starts.indexOf(weekStart(e.date));
+    if (week >= 0) item.weeks[week] += e.counted_s;
+  }
+  return out;
+}
+
+export default function ProjectsView({ data, entries, dates, rangeLabel }: ViewProps) {
   const location = useLocation();
   const demo = isDemo(location);
   const { load, retry, setArchived } = useProjectCatalog(!demo);
@@ -48,205 +64,142 @@ export default function ProjectsView({ data, entries }: ViewProps) {
     setMessage("");
   };
 
-  if (demo && entries !== undefined) return <ProjectsHistory entries={entries} order={totalsBy(data.history ?? [], "project").map((t) => t.name)} />;
+  const history = data.history ?? [];
   if (demo) {
-    const rows = data.projects.map((p) => ({ name: p.name, counted_s: p.seconds, agent_s: p.agent_s }));
-    return <Widget title="Sample projects">
-      {rows.length ? <ProjectTable rows={rows} /> : <EmptyState title="No sample projects" />}
-    </Widget>;
+    const splits = projectSplits(entries ?? []);
+    const rows: ProjectRow[] = entries === undefined
+      ? data.projects.map((p) => ({ name: p.name, counted_s: p.seconds, agent_s: p.agent_s }))
+      : totalsBy(entries, "project").map((t) => ({ name: t.name, counted_s: t.counted_s, agent_s: t.agent_s, language: mainLanguage(entries.filter((e) => e.project === t.name)), split: splits.get(t.name) }));
+    if (entries !== undefined && total(entries).counted_s === 0 && total(entries).agent_s === 0) {
+      return <EmptyState title="Nothing in this range" text="No time matches this range and these filters." />;
+    }
+    return (
+      <Widget title="Sample projects" meta={entries === undefined ? "Counted time for the last 30 days." : `Counted time, ${rangeLabel.toLowerCase()}.`}>
+        {rows.length ? <ProjectList rows={rows} history={history} today={data.today.date} /> : <EmptyState title="No sample projects" />}
+      </Widget>
+    );
   }
 
   const archived = status === "archived";
-  const rows: ProjectRow[] = load.state === "ready" ? load.data.filter(row => row.archived === archived) : [];
-  const unassigned = data.projects.find(p => p.name === "");
-  if (!archived && unassigned && load.state === "ready") rows.push({ name: "", counted_s: unassigned.seconds, agent_s: unassigned.agent_s });
+  // The list and its totals are the last 30 days, whatever range the other pages show.
+  const recent = new Set(Array.from({ length: 30 }, (_, i) => iso(addDays(fromIso(data.today.date), -i))));
+  const splits = projectSplits(history, recent);
+  const withSplit = (row: ProjectRow): ProjectRow => {
+    const split = splits.get(row.name);
+    return { ...row, split: split && accountsFor(split, row.counted_s) ? split : undefined };
+  };
+  const rows: ProjectRow[] = load.state === "ready" ? load.data.filter((row) => row.archived === archived).map(withSplit) : [];
+  const unassigned = data.projects.find((p) => p.name === "");
+  if (!archived && unassigned && load.state === "ready") rows.push(withSplit({ name: "", counted_s: unassigned.seconds, agent_s: unassigned.agent_s }));
   const csrf = account.state === "ready" ? account.data.csrf : undefined;
-  return <div className="projects-view grid min-w-0 gap-5">
-    {load.state === "ready" && <ProjectStats rows={rows} label={archived ? "Archived projects" : "Active projects"} />}
-    <ProjectStatusTabs status={status} onChange={choose} />
-    {load.state === "ready" && <ProjectShare rows={rows} />}
+
+  return (
     <Widget
-    title={archived ? "Archived projects" : "Active projects"}
-    meta="Time for the last 30 days. Archiving changes this list only. It doesn't stop tracking or change public visibility."
-  >
-    {message && <p className="ui-caption" role="status">{message}</p>}
-    {load.state === "loading" ? <div className="ui-skeleton mt-2 h-24 rounded-xl" aria-label="Loading projects" aria-busy="true" /> :
-      load.state === "signed-out" ? <EmptyState title="Sign in to see your projects" /> :
-      load.state !== "ready" ? <div className="grid justify-items-start gap-2">
-        <p className="ui-caption" role="alert">Couldn't load the project list.</p><Button onClick={retry}>Try again</Button>
-      </div> :
-      rows.length ? <ProjectTable key={status} rows={rows} csrf={csrf} onChanged={(name, next) => {
-        if (!load.data.some(p => p.name === name)) retry();
-        else setArchived(name, next);
-        setMessage(next ? `${name} moved to Archived.` : `${name} restored to Active.`);
-      }} /> :
-      <EmptyState title={archived ? "No archived projects" : "No active projects"} text={archived ? "Projects you archive will appear here." : "Projects appear here when Parallax records them. You can also restore projects from Archived."} />}
-    </Widget>
-  </div>;
-}
-
-function ProjectStats({ rows, label }: { rows: ProjectRow[]; label: string }) {
-  const counted = rows.reduce((sum, row) => sum + row.counted_s, 0);
-  const agentReported = rows.length > 0 && rows.every((row) => row.agent_s !== undefined);
-  const agent = rows.reduce((sum, row) => sum + (row.agent_s ?? 0), 0);
-  return <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-    <StatTile label={label} value={rows.filter((row) => row.name !== "").length.toLocaleString("en-US")} />
-    <StatTile label="Counted time" value={duration(counted)} colour={COLOURS.counted} note="For the projects shown" feature />
-    <StatTile label="Agent runtime" value={agentReported ? duration(agent) : "Not reported"} colour={COLOURS.agent} note="Shown separately from counted time" />
-  </div>;
-}
-
-function ProjectStatusTabs({ status, onChange }: { status: "active" | "archived"; onChange: (next: "active" | "archived") => void }) {
-  return (
-    <div className="project-status-tabs" role="group" aria-label="Project status">
-      {(["active", "archived"] as const).map((value) => (
-        <button key={value} type="button" className="project-status-tab" aria-pressed={status === value} onClick={() => onChange(value)}>
-          {value === "active" ? "Active projects" : "Archived projects"}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function ProjectShare({ rows }: { rows: ProjectRow[] }) {
-  const ranked = [...rows].sort((a, b) => b.counted_s - a.counted_s).map((row) => ({ name: row.name, counted_s: row.counted_s }));
-  const slices = pieSlices(shareSlices(ranked, rows.map((row) => row.name)));
-
-  return (
-    <Widget title="Counted time by project" meta="Distribution across the projects shown, for the last 30 days.">
-      {slices.length === 0 ? <EmptyState title="No counted time in this list" text="Project activity will appear here after Parallax records time." /> : <DonutShare slices={slices} label="Counted" />}
+      title={archived ? "Archived projects" : "Active projects"}
+      meta="Time for the last 30 days. Archiving changes this list only. It doesn't stop tracking or change public visibility."
+      actions={<SegmentedControl label="Project status" value={status} options={[["active", "Active"], ["archived", "Archived"]] as const} onChange={choose} />}
+    >
+      {message && <p className="ui-caption mb-2" role="status">{message}</p>}
+      {load.state === "loading" ? <div className="ui-skeleton h-24 !bg-card-2" aria-label="Loading projects" aria-busy="true" /> :
+        load.state === "signed-out" ? <EmptyState title="Sign in to see your projects" /> :
+        load.state !== "ready" ? <div className="grid justify-items-start gap-2">
+          <p className="ui-caption" role="alert">Couldn't load the project list.</p><Button onClick={retry}>Try again</Button>
+        </div> :
+        rows.length ? <ProjectList key={status} rows={rows} history={history} today={data.today.date} csrf={csrf} onChanged={(name, next) => {
+          if (!load.data.some((p) => p.name === name)) retry();
+          else setArchived(name, next);
+          setMessage(next ? `${name} moved to Archived.` : `${name} restored to Active.`);
+        }} /> :
+        <EmptyState title={archived ? "No archived projects" : "No active projects"} text={archived ? "Projects you archive will appear here." : "Projects appear here when Parallax records them. You can also restore projects from Archived."} />}
     </Widget>
   );
 }
 
 /** The language with the most counted time in a project. "" means not reported, so it is skipped. */
-function mainLanguage(list: Entry[]): string {
+function mainLanguage(list: Entry[]): string | undefined {
   const seconds = new Map<string, number>();
   for (const e of list) {
     if (e.language) seconds.set(e.language, (seconds.get(e.language) ?? 0) + e.counted_s);
   }
-  let best = "";
-  let bestSeconds = 0;
-  for (const [language, s] of seconds) {
-    if (s > bestSeconds) {
-      best = language;
-      bestSeconds = s;
-    }
-  }
-  return best || "Not reported";
+  return [...seconds].sort((a, b) => b[1] - a[1])[0]?.[0];
 }
 
-function ProjectsHistory({ entries, order }: { entries: Entry[]; order: string[] }) {
-  const sum = total(entries);
-  if (sum.counted_s === 0 && sum.agent_s === 0) {
-    return <EmptyState title="Nothing in this range" text="No time matches this range and these filters." />;
-  }
+type Sort = "recent" | "time" | "agent" | "name";
+const SORTS = [["recent", "Recent"], ["time", "Most time"], ["agent", "Agent ran"], ["name", "A–Z"]] as const;
 
-  const byProject = new Map<string, Entry[]>();
-  for (const e of entries) {
-    const list = byProject.get(e.project);
-    if (list) list.push(e);
-    else byProject.set(e.project, [e]);
-  }
-  const rows: ProjectRow[] = totalsBy(entries, "project").map((t) => ({
-    name: t.name,
-    counted_s: t.counted_s,
-    agent_s: t.agent_s,
-    language: mainLanguage(byProject.get(t.name) ?? []),
-  }));
-
-  const counted = rows.filter((r) => r.counted_s > 0);
-  const slices = pieSlices(shareSlices(rows, order));
-
-  const agentRows = rows
-    .filter((r) => (r.agent_s ?? 0) > 0)
-    .sort((a, b) => (b.agent_s ?? 0) - (a.agent_s ?? 0))
-    .map((r) => ({ key: r.name, label: projectName(r.name), seconds: r.agent_s ?? 0, color: "var(--hatch-fill)" }));
-
-  return (
-    <div className="grid min-w-0 gap-5">
-      <ProjectStats rows={rows} label="Projects in range" />
-      <Widget title="Share of your counted time" meta="Past six projects, the smaller ones are put together as Other.">
-        {counted.length === 0 ? <EmptyState title="No counted time in this range" /> : <DonutShare slices={slices} label="Total" />}
-      </Widget>
-
-      <Widget title="Agent runtime by project" meta="Shown on its own. Never added to counted time.">
-        <BarList rows={agentRows} empty="No agent runtime in this range." />
-      </Widget>
-
-      <Widget title="All projects" meta="Counted time and agent runtime for this range. Pick a time column to sort.">
-        <ProjectTable rows={rows} />
-      </Widget>
-    </div>
-  );
-}
-
-type SortKey = "counted_s" | "agent_s";
-
-function ProjectTable({ rows, csrf, onChanged }: { rows: ProjectRow[]; csrf?: string; onChanged?: (name: string, archived: boolean) => void }) {
+function ProjectList({ rows, history, today, csrf, onChanged }: { rows: ProjectRow[]; history: Entry[]; today: string; csrf?: string; onChanged?: (name: string, archived: boolean) => void }) {
   const searchId = useId();
-  const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "counted_s", dir: "desc" });
+  const known = activity(history, today);
+  const dated = known.size > 0;
+  const [picked, setPicked] = useState<Sort | null>(null);
+  const sort: Sort = picked ?? (dated ? "recent" : "time");
   const [query, setQuery] = useState("");
 
-  const pick = (key: SortKey) =>
-    setSort((s) => (s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: "desc" }));
-
-  // Rows with no agent figure always sort last; ties go by name so the order does not depend on the input.
+  const byName = (a: ProjectRow, b: ProjectRow) => a.name.localeCompare(b.name);
   const sorted = [...rows].sort((a, b) => {
-    const x = a[sort.key];
-    const y = b[sort.key];
-    const diff = x === undefined || y === undefined ? Number(x === undefined) - Number(y === undefined) : sort.dir === "asc" ? x - y : y - x;
-    return diff || a.name.localeCompare(b.name);
+    if (sort === "name") return byName(a, b);
+    if (sort === "agent") return (b.agent_s ?? -1) - (a.agent_s ?? -1) || byName(a, b);
+    if (sort === "recent") return (known.get(b.name)?.last ?? "").localeCompare(known.get(a.name)?.last ?? "") || b.counted_s - a.counted_s || byName(a, b);
+    return b.counted_s - a.counted_s || byName(a, b);
   });
   const needle = query.trim().toLocaleLowerCase();
   const visible = needle ? sorted.filter((row) => `${projectName(row.name)} ${row.language ?? ""} ${row.repo_url ?? ""}`.toLocaleLowerCase().includes(needle)) : sorted;
 
-  const timeHead = (key: SortKey, label: string) => (
-    <SortHeader label={label} dir={sort.key === key ? sort.dir : undefined} onSort={() => pick(key)} />
-  );
+  const ago = (days: number) => iso(addDays(fromIso(today), -days));
+  const groups: [string, ProjectRow[]][] = sort === "recent"
+    ? ([
+        ["Last 7 days", visible.filter((r) => (known.get(r.name)?.last ?? "") >= ago(6))],
+        ["Last 30 days", visible.filter((r) => { const last = known.get(r.name)?.last ?? ""; return last < ago(6) && last >= ago(29); })],
+        ["Earlier", visible.filter((r) => (known.get(r.name)?.last ?? "") < ago(29))],
+      ] as [string, ProjectRow[]][]).filter(([, list]) => list.length)
+    : [["", visible]];
 
   return (
     <>
-    <div className="project-table-tools">
-      <label className="project-search-label" htmlFor={searchId}>Search projects
-        <input id={searchId} className="project-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, language, or repository" aria-describedby={`${searchId}-count`} />
-      </label>
-      <p className="ui-caption" id={`${searchId}-count`} aria-live="polite">Showing {visible.length} of {rows.length} {rows.length === 1 ? "project" : "projects"}</p>
-    </div>
-    <p className="project-table-scroll-hint ui-caption">Swipe or scroll horizontally to see all columns.</p>
-    <DataTable caption="Projects, with counted time, agent runtime and main language">
-      <thead>
-        <tr>
-          <th scope="col">Project</th>
-          {timeHead("counted_s", "Your counted time")}
-          {timeHead("agent_s", "Agent ran")}
-          <th scope="col">Main language</th>
-          {onChanged && <th scope="col">Actions</th>}
-        </tr>
-      </thead>
-      <tbody>
-        {visible.length === 0 ? (
-          <tr><td className="project-table-no-results" colSpan={onChanged ? 5 : 4}>No projects match “{query.trim()}”.</td></tr>
-        ) : visible.map((r) => (
-          <tr key={r.name}>
-            <th scope="row">
-              {r.name ? (
-                <div className="grid justify-items-start gap-1 py-1">
-                  <a className="underline underline-offset-4 break-words" href={projectHref(r.name)} onClick={navigateWithinApp}>{r.name}</a>
-                  <RepositoryLink href={r.repo_url} name={r.name} suggested={r.repo_suggested} />
-                </div>
-              ) : (
-                projectName(r.name)
-              )}
-            </th>
-            <td className="num">{duration(r.counted_s)}</td>
-            <td className="num">{r.agent_s === undefined ? "Not reported" : duration(r.agent_s)}</td>
-            <td>{r.language || "Not reported"}</td>
-            {onChanged && <td>{r.name && csrf && <ArchiveAction name={r.name} archived={!!r.archived} csrf={csrf} onChanged={onChanged} />}</td>}
-          </tr>
-        ))}
-      </tbody>
-    </DataTable>
+      <div className="project-tools">
+        <label className="sr-only" htmlFor={searchId}>Search projects</label>
+        <input id={searchId} className="project-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, language or repository" aria-describedby={`${searchId}-count`} />
+        <SegmentedControl label="Sort by" value={sort} options={dated ? SORTS : SORTS.slice(1)} onChange={setPicked} />
+      </div>
+      <p className="sr-only" id={`${searchId}-count`} aria-live="polite">Showing {visible.length} of {rows.length} {rows.length === 1 ? "project" : "projects"}</p>
+      {rows.some((r) => r.split) && <GroupKey />}
+      {visible.length === 0 && <p className="py-6 text-center text-dim">No projects match “{query.trim()}”.</p>}
+      {groups.map(([title, list]) => (
+        <section key={title || "all"} aria-label={title || "Projects"}>
+          {title && <h3 className="project-group">{title} <span>{list.length}</span></h3>}
+          <ul className="project-list">
+            {list.map((row) => {
+              const seen = known.get(row.name);
+              const most = Math.max(...(seen?.weeks ?? [0]), 1);
+              return (
+                <li key={row.name} className="project-row">
+                  <div className="project-what">
+                    {row.name
+                      ? <a className="project-name hover:underline" href={projectHref(row.name)} onClick={navigateWithinApp}>{row.name}</a>
+                      : <span className="project-name text-dim">{projectName(row.name)}</span>}
+                    <p className="ui-caption">{row.language ?? (seen ? `Last active ${shortDate(seen.last)}` : "")}</p>
+                    <RepositoryLink href={row.repo_url} name={row.name} suggested={row.repo_suggested} />
+                  </div>
+                  <span className="project-weeks" role="img" aria-label={seen ? `Counted time over the last ${WEEKS} weeks, ${duration(seen.weeks.reduce((s, w) => s + w, 0))} in all` : "No weekly history"}>
+                    {(seen?.weeks ?? []).map((w, i) => <i key={i} data-empty={w <= 0 || undefined} data-now={i === WEEKS - 1 || undefined} style={w > 0 ? { height: `${Math.max(12, (w / most) * 100)}%` } : undefined} />)}
+                  </span>
+                  <span className="project-total">
+                    <b>{duration(row.counted_s)}</b>
+                    <SplitBar parts={row.split ? splitParts(row.split) : [{ id: "total", label: "Counted", colour: "var(--series)", seconds: row.counted_s }]} />
+                  </span>
+                  <span className="project-agent">
+                    <b>{row.agent_s === undefined ? "–" : duration(row.agent_s)}</b>
+                    <small>{row.agent_s === undefined ? "agent not reported" : "agent ran"}</small>
+                  </span>
+                  <span className="project-action">
+                    {onChanged && row.name && csrf && <ArchiveAction name={row.name} archived={!!row.archived} csrf={csrf} onChanged={onChanged} />}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
     </>
   );
 }

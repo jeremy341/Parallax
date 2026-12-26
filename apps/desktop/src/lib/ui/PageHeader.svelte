@@ -6,6 +6,8 @@
   type Props = {
     title: string;
     description?: string;
+    /** A small mono line over the title: the date, or where you are. */
+    line?: string;
     /** Explanation behind an info button next to the title. */
     help?: string[];
     /** Marks the whole page as sample data (mock source). Honest labelling, see CONTRACT. */
@@ -18,11 +20,12 @@
     actions?: Snippet;
   };
 
-  let { title, description, help, sample = false, badge, meta, actions }: Props = $props();
+  let { title, description, line, help, sample = false, badge, meta, actions }: Props = $props();
 </script>
 
 <header class="ph">
   <div class="main">
+    {#if line}<p class="over mono">{line}</p>{/if}
     <div class="line">
       <h1>{title}</h1>
       {#if help}<span class="help"><InfoButton label={`About ${title}`} text={help} /></span>{/if}
@@ -39,7 +42,6 @@
 
 <style>
   .ph {
-    margin-bottom: var(--s-2);
     display: flex;
     justify-content: space-between;
     align-items: flex-end;
@@ -58,11 +60,15 @@
     gap: var(--s-3);
     flex-wrap: wrap;
   }
+  .over {
+    font-size: var(--text-xs);
+    color: var(--muted);
+  }
   h1 {
     font-size: var(--text-title);
-    font-weight: 800;
-    letter-spacing: -0.048em;
-    line-height: 1.02;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    line-height: 28px;
     overflow-wrap: anywhere;
   }
   .help {

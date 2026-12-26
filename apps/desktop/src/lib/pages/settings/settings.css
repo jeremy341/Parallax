@@ -39,8 +39,7 @@
   margin: 0;
   font-family: var(--font);
   font-size: var(--text-card);
-  font-weight: 700;
-  letter-spacing: -0.03em;
+  font-weight: 600;
   color: var(--ink);
 }
 
@@ -293,8 +292,8 @@
   position: relative;
   display: inline-flex;
   gap: 2px;
-  padding: 2px;
-  border: 2px solid var(--line-strong);
+  padding: 3px;
+  background: var(--well);
   border-radius: var(--r-control);
 }
 
@@ -303,7 +302,7 @@
   min-height: 28px;
   padding: 0 14px;
   border: 0;
-  border-radius: 2px;
+  border-radius: 8px;
   background: transparent;
   color: var(--muted);
   font-size: var(--text-sm);
@@ -319,15 +318,15 @@
 }
 
 .set-seg button[aria-checked='true'] {
-  color: var(--surface);
+  color: var(--ink);
   font-weight: 600;
 }
 
 /* The chosen chip slides; until it is placed the button draws it. */
 .set-seg[data-ind]::before,
 .set-seg:not([data-ind]) button[aria-checked='true'] {
-  border-radius: 2px;
-  background: var(--ink);
+  border-radius: 8px;
+  background: var(--well-on);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -386,6 +385,7 @@
 .set-status i {
   width: 8px;
   height: 8px;
+  border-radius: 50%;
   background: var(--faint);
 }
 

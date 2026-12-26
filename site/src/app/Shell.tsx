@@ -7,7 +7,6 @@ import { sidebarHref, sidebarSection, SIDEBAR } from "./dashboard-navigation";
 import { profileHref, settingsHref } from "./api";
 import { buttonClass } from "./ui/Button";
 import { Icon } from "./ui/icons";
-import { PageHero } from "./ui/Hero";
 import { PageSkeleton } from "./ui/Skeleton";
 import { ConnectedMoment } from "./signup/ConnectedMoment";
 import { SignedOut } from "./signup/SignedOut";
@@ -119,16 +118,14 @@ export function Shell({ children, staffPage, profilePage, settingsPage, account 
 function PageProblem({ message }: { message?: string }) {
   const sample = typeof window === "undefined" ? "?demo=1" : `?${new URLSearchParams([...new URLSearchParams(window.location.search), ["demo", "1"]])}`;
   return (
-    <PageHero mark className="min-h-[320px]">
-      <div className="max-w-[560px]">
-        <h1 className="hero-title">{message === undefined ? "Nothing here" : "Can't load this page"}</h1>
-        <p className="hero-line">{message ?? "The server has nothing at this address."}</p>
-        {message !== undefined && <div className="mt-6 flex flex-wrap gap-2">
-          <button type="button" className="hero-btn" onClick={() => window.location.reload()}>Try again</button>
-          <a className="hero-btn hero-btn-paper" href={sample}>See the page with sample data</a>
-        </div>}
-      </div>
-    </PageHero>
+    <section className="ui-widget problem" role={message === undefined ? undefined : "alert"}>
+      <h1 className="ui-page-title">{message === undefined ? "Nothing here" : "Can't load this page"}</h1>
+      <p className="problem-line">{message ?? "The server has nothing at this address."}</p>
+      {message !== undefined && <div className="problem-actions">
+        <button type="button" className={buttonClass("primary")} onClick={() => window.location.reload()}>Try again</button>
+        <a className={buttonClass()} href={sample}>See the page with sample data</a>
+      </div>}
+    </section>
   );
 }
 
