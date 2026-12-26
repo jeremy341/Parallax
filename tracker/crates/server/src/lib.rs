@@ -17,6 +17,7 @@ pub mod jobs;
 pub mod leaderboard;
 pub mod limits;
 pub mod live;
+pub mod outbound;
 pub mod prices;
 pub mod programs;
 pub mod security;
@@ -27,6 +28,7 @@ pub mod tokens;
 pub mod util;
 pub mod wakatime;
 pub mod web;
+pub mod webhooks;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -116,6 +118,7 @@ pub fn router(st: St) -> Router {
         .route("/me/live", get(live::stream))
         .route("/me/timezone", post(web::settings::browser_timezone))
         .route("/api/app/me", get(api::app::me))
+        .route("/api/app/activity", get(api::activity::activity))
         .route("/api/app/settings", get(web::settings::data))
         .route("/api/app/settings/tracking-comparison", get(api::app::tracking_comparison))
         .route("/api/app/dashboard", get(api::app::dashboard))
@@ -123,6 +126,11 @@ pub fn router(st: St) -> Router {
         .route("/api/app/projects", get(api::project_management::list))
         .route("/api/app/projects/archive", post(api::project_management::archive))
         .route("/api/app/projects/repository", post(api::project_management::repository))
+        .route("/api/app/tokens", get(api::api_tokens::list).post(api::api_tokens::create))
+        .route("/api/app/tokens/revoke", post(api::api_tokens::revoke))
+        .route("/api/app/webhooks", get(api::webhooks::list).post(api::webhooks::create))
+        .route("/api/app/webhooks/delete", post(api::webhooks::delete))
+        .route("/api/app/webhooks/test", post(api::webhooks::test))
         .route("/api/app/prompts", get(api::app::prompts))
         .route("/api/app/devices/unlink", post(web::settings::unlink_device))
         .route("/api/app/review", get(web::review::home))
