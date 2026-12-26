@@ -13,6 +13,7 @@ use parallax_core::{total_secs, union, Interval};
 use serde_json::{json, Value};
 
 use crate::aliases;
+use crate::api::api_tokens;
 use crate::api::stats::{by, clamp_window, hidden_projects, languages, load_carved, Span};
 use crate::auth::{User, USER_COLUMNS};
 use crate::credit::MAX_SPAN;
@@ -137,17 +138,28 @@ pub enum Caller {
     Anonymous,
     User(i64),
     Program(Key),
+    /// A personal read-only token: its owner's own data and nothing else.
+    Token(i64),
 }
 
 async fn authenticate(st: &St, h: &HeaderMap, ext: &Extensions, p: &P) -> Res<Caller> {
     let ip_key = limits::check_ip(st, Bucket::ApiLookup, ext, h)?;
-    let key = bearer(h).or_else(|| p.get("api_key").map(String::from)).filter(|k| !k.is_empty());
+    let header_key = bearer(h).filter(|k| !k.is_empty());
+    let key = header_key.clone().or_else(|| p.get("api_key").map(String::from)).filter(|k| !k.is_empty());
     let supplied_key = key.is_some();
     let caller = match key {
         None => Caller::Anonymous,
         Some(k) if k.starts_with(programs::KEY_PREFIX) => programs::key_by_token(st, &k)
             .await?
             .map_or(Caller::Anonymous, Caller::Program),
+        // Tokens are accepted only in the Authorization header. A URL is logged and shared in ways a header is not.
+        Some(k) if k.starts_with(api_tokens::PREFIX) => {
+            if header_key.as_deref() != Some(k.as_str()) {
+                Caller::Anonymous
+            } else {
+                api_tokens::user_for_token(st, &k).await?.map_or(Caller::Anonymous, Caller::Token)
+            }
+        }
         Some(k) => match accounts::editor_key_user(st, &k).await? {
             Some(uid) => Caller::User(uid),
             None => Caller::Anonymous,
@@ -158,7 +170,8 @@ async fn authenticate(st: &St, h: &HeaderMap, ext: &Extensions, p: &P) -> Res<Ca
     }
     match &caller {
         Caller::Program(k) => limits::check(st, Bucket::Program, &k.id.to_string())?,
-        Caller::User(user_id) => limits::check(st, Bucket::ApiKey, &user_id.to_string())?,
+        // A personal token draws on its owner's ordinary API budget, the same one their editor key uses.
+        Caller::User(user_id) | Caller::Token(user_id) => limits::check(st, Bucket::ApiKey, &user_id.to_string())?,
         Caller::Anonymous => limits::check(st, Bucket::Api, &ip_key)?,
     }
     Ok(caller)
@@ -210,7 +223,7 @@ impl Access {
 
 async fn open(st: &St, caller: &Caller, ident: &str, endpoint: &str) -> Res<(Target, Access)> {
     let found = match (ident, caller) {
-        ("my", Caller::User(id)) => find(st, &id.to_string()).await?,
+        ("my", Caller::User(id) | Caller::Token(id)) => find(st, &id.to_string()).await?,
         ("my", _) => None,
         _ => find(st, ident).await?,
     };
@@ -232,6 +245,9 @@ async fn open(st: &St, caller: &Caller, ident: &str, endpoint: &str) -> Res<(Tar
             }
         }
         Caller::User(id) if *id == t.user.id => Access { owner: true, program: false },
+        // A token is for its owner's data only. Anyone else's account looks the same as a missing one.
+        Caller::Token(id) if *id == t.user.id => Access { owner: true, program: false },
+        Caller::Token(_) => return Err(err(StatusCode::NOT_FOUND, "User not found")),
         _ if t.user.is_public => Access { owner: false, program: false },
         _ => return Err(err(StatusCode::NOT_FOUND, "User not found")),
     };
@@ -945,7 +961,10 @@ async fn board(
     period: Period,
 ) -> Res<Json<Value>> {
     let p = P(q);
-    authenticate(&st, &h, &ext, &p).await?;
+    // The leaderboard is everyone's data, which a personal token never reads.
+    if matches!(authenticate(&st, &h, &ext, &p).await?, Caller::Token(_)) {
+        return Err(err(StatusCode::FORBIDDEN, "API tokens read only their owner's data"));
+    }
     let limit = p.get("limit").map_or(1000, to_i).clamp(1, 200);
     let c = st.pool.get().await?;
     let entries = leaderboard::top(&c, period, limit).await?;

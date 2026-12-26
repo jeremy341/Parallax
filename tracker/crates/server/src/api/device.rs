@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use crate::audit;
 use crate::limits::{self, Bucket};
 use crate::util::{bearer, clean, err, hash, random_token, user_code, Res};
+use crate::webhooks;
 use crate::St;
 
 const CODE_SECS: f64 = 900.0;
@@ -110,21 +111,28 @@ async fn mint(tx: &tokio_postgres::Transaction<'_>, user_id: i64, new: New<'_>) 
         )
         .await?;
     }
+    // Queued for signed webhooks in this transaction, so the event exists only if the sign-in commits.
+    webhooks::queue_for_user(tx, user_id, "device.connected", json!({ "device": { "name": new.name, "os": new.os } })).await?;
     // Locked after this computer's device row, the order an upload takes them in, so two sign-ins can't both fit under the
     // limit. A device that is uploading right now holds its own row and is skipped rather than waited for.
     tx.execute("SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE", &[&user_id]).await?;
     let retired = tx
-        .execute(
+        .query(
             "UPDATE devices SET revoked_at = now() WHERE id IN (
                 SELECT id FROM devices WHERE id IN (
                     SELECT id FROM devices WHERE user_id = $1 AND revoked_at IS NULL AND token_hash <> $2
                     ORDER BY COALESCE(last_seen_at, created_at) DESC, id DESC OFFSET $3)
-                FOR UPDATE SKIP LOCKED)",
+                FOR UPDATE SKIP LOCKED)
+             RETURNING name, os",
             &[&user_id, &token_hash, &(MAX_ACTIVE_DEVICES - 1)],
         )
         .await?;
-    if retired > 0 {
-        audit::log(tx, Some(user_id), "device.retire", Some(user_id), json!({ "count": retired, "limit": MAX_ACTIVE_DEVICES })).await?;
+    if !retired.is_empty() {
+        audit::log(tx, Some(user_id), "device.retire", Some(user_id), json!({ "count": retired.len(), "limit": MAX_ACTIVE_DEVICES })).await?;
+        for device in &retired {
+            let (name, os): (String, String) = (device.get(0), device.get(1));
+            webhooks::queue_for_user(tx, user_id, "device.retired", json!({ "device": { "name": name, "os": os } })).await?;
+        }
     }
     let username: String = tx.query_one("SELECT username FROM users WHERE id = $1", &[&user_id]).await?.get(0);
     Ok(Minted { token, username, resumed })
@@ -250,8 +258,14 @@ pub async fn exchange(State(st): State<St>, h: HeaderMap, ext: axum::http::Exten
 /// it signs in again.
 pub async fn logout(State(st): State<St>, h: HeaderMap) -> Res<Json<Value>> {
     let d = auth(&st, &h).await?;
-    let c = st.pool.get().await?;
-    c.execute("UPDATE devices SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL", &[&d.id]).await?;
+    let mut c = st.pool.get().await?;
+    let tx = c.transaction().await?;
+    let gone = tx.query_opt("UPDATE devices SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL RETURNING user_id, name, os", &[&d.id]).await?;
+    if let Some(row) = gone {
+        let (user_id, name, os): (i64, String, String) = (row.get(0), row.get(1), row.get(2));
+        webhooks::queue_for_user(&tx, user_id, "device.retired", json!({ "device": { "name": name, "os": os } })).await?;
+    }
+    tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
 }
 
