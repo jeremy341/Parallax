@@ -127,7 +127,7 @@ pub fn router(st: St) -> Router {
         .route("/api/app/leaderboard", get(web::leaderboards::data))
         .route("/extension", get(|| async { StatusCode::GONE }))
         .route("/extension/", get(|| async { StatusCode::GONE }))
-        .route("/device", get(web::device::page))
+        .route("/device", get(web::device::page).post(web::device::lookup))
         .route("/device/approve", post(web::device::approve))
         .route("/device/connect", get(web::device::connect).post(web::device::confirm_connect))
         .route("/settings", get(web::settings::page))

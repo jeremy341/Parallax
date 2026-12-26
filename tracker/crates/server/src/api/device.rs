@@ -120,7 +120,9 @@ pub async fn start(State(st): State<St>, h: HeaderMap, ext: axum::http::Extensio
     Ok(Json(json!({
         "user_code": code,
         "poll_token": poll,
-        "verify_url": format!("{}/device?code={code}", st.config.public_url),
+        // No code in the link: the person types the one their own computer shows, so a link someone else sends them can't
+        // pre-fill a stranger's.
+        "verify_url": format!("{}/device", st.config.public_url),
         "interval": 3,
         "expires_in": CODE_SECS as u64,
     })))

@@ -298,7 +298,7 @@ async fn an_empty_server_renders_its_pages() {
     app.exec("INSERT INTO projects (user_id, id, first_seen, last_seen) SELECT id, 'solo', 1, 2 FROM users WHERE username = 'newbie'").await;
     shots.ok("settings-one-project", &newbie.get("/settings").await);
     assert_eq!(newbie.get("/api/app/profile?username=newbie").await.status, StatusCode::OK, "profile-new");
-    shots.ok("device-expired", &newbie.get("/device?code=NOPE").await);
+    shots.ok("device-expired", &newbie.look_up("NOPE").await);
     assert_eq!(newbie.get("/api/app/profile?username=nobody").await.status, StatusCode::NOT_FOUND, "not-found-signed-in");
     let csrf = newbie.csrf().await;
     shots.page("forbidden", StatusCode::FORBIDDEN, &newbie.post("/settings/key", &[("csrf", "wrong")]).await);
@@ -381,7 +381,7 @@ async fn a_busy_server_renders_its_pages() {
 
     let started = app.api(Method::POST, "/api/v1/device/start", Some(json!({ "name": "ada-new", "os": "macos" })), None).await.json();
     let code = started["user_code"].as_str().unwrap().to_string();
-    let pending = ada.get(&format!("/device?code={code}")).await;
+    let pending = ada.look_up(&code).await;
     shots.ok("device-pending", &pending);
     shots.ok("device-approved", &ada.post("/device/approve", &[("code", &code), ("csrf", &pending.csrf())]).await);
 
