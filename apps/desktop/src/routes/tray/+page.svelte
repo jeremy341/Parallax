@@ -276,10 +276,10 @@
   }
   .mark {
     position: absolute;
-    right: -10px;
+    right: var(--s-2);
     bottom: 40px;
-    width: 138px;
-    aspect-ratio: 3 / 2;
+    width: 168px;
+    aspect-ratio: 56 / 36;
     pointer-events: none;
   }
   .head,

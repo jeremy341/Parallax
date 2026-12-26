@@ -36,7 +36,6 @@
 	.hero {
 		--edge: 44px;
 		position: relative;
-		/* The logo runs off the right edge. */
 		overflow: clip;
 		margin: calc(-1 * var(--page-top, 0px)) calc((100% - 100cqw) / 2 - var(--page-pad)) 0;
 		background: var(--hero);
@@ -61,13 +60,15 @@
 		left: 0;
 		image-rendering: pixelated;
 	}
-	/* 60 by 40 logo units, running a little off the right edge as on the website. */
+	/* 56 by 36 logo units, lined up with the column's right edge and clear of the window buttons. The whole mark stays
+	   inside the field. */
 	.mark {
 		position: absolute;
-		top: 40px;
-		right: -2%;
-		width: clamp(260px, 42%, 480px);
-		aspect-ratio: 3 / 2;
+		top: calc(var(--page-top, var(--s-5)) + var(--s-1));
+		right: max(var(--page-pad), (100% - var(--page-w)) / 2);
+		/* Never so wide that it reaches the lines under the title. */
+		width: clamp(224px, min(47%, 100% - 408px), 452px);
+		aspect-ratio: 56 / 36;
 		pointer-events: none;
 	}
 	.in {
@@ -94,12 +95,6 @@
 		align-items: center;
 		gap: 6px;
 		font-size: var(--text-sm);
-	}
-	@media (max-width: 859px) {
-		.mark {
-			width: 30%;
-			min-width: 190px;
-		}
 	}
 	@media (forced-colors: active) {
 		.hero {

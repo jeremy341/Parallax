@@ -46,7 +46,10 @@ A small 2D canvas with the website's drawing: put `{@attach dither(...)}` on a `
 `data-dither-host`, with an empty box marked `data-dither-mark` where the logo goes.
 
 - It only draws while something moves (first appearance, pointer, click ring, the trail dying away). No idle loop.
-- The pointer stirs the field and turns the mark; a click on empty field sends a ring. Buttons and links keep their click.
+- The mark is `brand/parallax-mark.svg` seen straight on: solid faces at its exact proportions, the two long bars lined
+  up, both gaps open, the lower small block fainter. Only the extrusion behind it is dithered, and it is whole inside its
+  box (56 by 36 logo units). Never turn the faces, crop the mark or draw its two rows at different depths.
+- The pointer stirs the field and tilts the extrusion a little; a click on empty field sends a ring. Buttons and links keep their click.
 - The intro plays once per run of the app. Reduced motion: one still frame, no pointer effect. Forced colours: nothing.
 - Text over the field must be above the canvas, and a control next to very large type needs `position: relative;
   z-index: 1`: the letters' own boxes reach past a tight line height and take its clicks.

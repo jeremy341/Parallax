@@ -45,15 +45,17 @@
   }
   .mark {
     position: absolute;
-    right: -3%;
-    top: 12%;
-    width: 40%;
-    aspect-ratio: 3 / 2;
+    top: 0;
+    bottom: 72px;
+    right: clamp(24px, 7vw, 96px);
+    margin-block: auto;
+    width: min(38%, 452px);
+    aspect-ratio: 56 / 36;
     pointer-events: none;
   }
   .in {
     position: relative;
-    max-width: min(100%, 30rem);
+    max-width: min(54%, 30rem);
   }
   h1 {
     font-size: clamp(2.5rem, 7vw, 4.5rem);
@@ -78,6 +80,9 @@
   @media (max-width: 640px) {
     .mark {
       display: none;
+    }
+    .in {
+      max-width: 100%;
     }
   }
   @media (forced-colors: active) {

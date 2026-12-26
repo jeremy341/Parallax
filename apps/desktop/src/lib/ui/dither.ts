@@ -1,13 +1,17 @@
-// The website's orange field for the app: the logo in big pixels with an ordered (Bayer) dither, a pixel edge that lets
-// the page's own colour into the orange, a stir under the pointer and a ring on a click. The same drawing as
-// site/src/components/landing/dither.ts, on a small 2D canvas with no library.
+// The website's orange field for the app: the logo in big pixels, a pixel edge (ordered Bayer dither) that lets the
+// page's own colour into the orange, a stir under the pointer and a ring on a click. On a small 2D canvas, no library.
 //
-// One difference matters here: the app sits open all day beside a tracker, so nothing loops. A frame is only drawn
-// while something is still moving (the first appearance, the pointer, a ring, the trail dying away), then it stops.
-// Under reduced motion there is one still frame and no pointer effect.
+// The mark is brand/parallax-mark.svg, seen straight on: its faces are solid and keep the logo's exact proportions, and
+// only the extrusion behind them is dithered. The pointer tilts that extrusion a little. One logo unit is a whole number
+// of canvas pixels, so the gaps and the line-up of the two long bars survive the pixel grid.
+//
+// The app sits open all day beside a tracker, so nothing loops. A frame is only drawn while something is still moving
+// (the first appearance, the pointer, a ring, the trail dying away), then it stops. Under reduced motion there is one
+// still frame and no pointer effect.
 //
 // Put it on a canvas inside an element marked `data-dither-host`. An empty box marked `data-dither-mark` in the same
-// host says where the logo goes (60 by 40 logo units). The edge takes the page colour from `--bg`.
+// host, 56 by 36 logo units (the mark and room for its tilt), says where the logo goes. The edge takes the page colour
+// from `--bg`.
 
 export interface DitherOptions {
 	/** Height of the dithered edge along the bottom, in CSS pixels. */
@@ -21,29 +25,23 @@ const PAPER = 0xfff6faff;
 const ORANGE = 0xff2f70d9;
 const DEEP = 0xff12438f;
 const INK = 0xff111111;
+// The logo's faded block: its ink at 35%, on the orange.
+const FADED = 0xff295295;
 
-// Dark to light. A face's brightness picks a place on its ramp; the dither mixes the two nearest colours.
-const RAMPS = { paper: [DEEP, ORANGE, PAPER], ink: [INK, DEEP, ORANGE], faded: [INK, DEEP, ORANGE] };
-// Brightness of each side before the light: front, top, bottom, left, right.
-const TONES = { paper: [0.99, 0.74, 0.05, 0.14, 0.04], ink: [0.0, 0.62, 0.2, 0.46, 0.34], faded: [0.26, 0.74, 0.14, 0.42, 0.3] };
-
-// The logo's blocks around its centre, in logo units. `z` is how near each row stands.
+// The logo's four blocks around its centre, in logo units (the SVG's numbers less 32). All are 13 high.
+const HEIGHT = 13;
 const BLOCKS = [
-	{ x: -26, y: -16, w: 12, h: 13, z: 3, kind: 'ink' },
-	{ x: -12, y: -16, w: 24, h: 13, z: 3, kind: 'paper' },
-	{ x: -12, y: 3, w: 24, h: 13, z: -11, kind: 'paper' },
-	{ x: 14, y: 3, w: 12, h: 13, z: -11, kind: 'faded' }
+	{ x: -26, y: -16, w: 12, kind: 'ink' },
+	{ x: -12, y: -16, w: 24, kind: 'paper' },
+	{ x: -12, y: 3, w: 24, kind: 'paper' },
+	{ x: 14, y: 3, w: 12, kind: 'faded' }
 ] as const;
-const DEPTH = 9;
-const CAMERA = 150;
-// Corners are numbered by bits: x (1), y (2), z (4). Each side lists its corners and its outward normal.
-const SIDES = [
-	{ corners: [4, 5, 7, 6], normal: [0, 0, 1] },
-	{ corners: [0, 1, 5, 4], normal: [0, -1, 0] },
-	{ corners: [2, 3, 7, 6], normal: [0, 1, 0] },
-	{ corners: [0, 2, 6, 4], normal: [-1, 0, 0] },
-	{ corners: [1, 3, 7, 5], normal: [1, 0, 0] }
-];
+// Each block's solid face, then the two faces of its extrusion as [darker, lighter, share of the darker].
+const PAINT = {
+	paper: { front: PAPER, below: [DEEP, ORANGE, 0.8], beside: [DEEP, ORANGE, 0.45] },
+	ink: { front: INK, below: [INK, DEEP, 0.3], beside: [INK, DEEP, 0.6] },
+	faded: { front: FADED, below: [DEEP, ORANGE, 0.5], beside: [DEEP, ORANGE, 0.25] }
+} as const;
 
 const LIMITS = (() => {
 	let bayer = [[0]];
@@ -56,12 +54,10 @@ const LIMITS = (() => {
 })();
 const limit = (col: number, row: number) => LIMITS[(row & 7) * 8 + (col & 7)];
 
-/** The viewpoint at rest. */
-const REST = { yaw: -0.5, pitch: 0.34 };
+/** How far the extrusion reaches at rest, in logo units right and down: a slight tilt. */
+const REST = { x: 0.6, y: 1.5 };
 /** Set once the intro has played, so coming back to a page does not replay it. */
 let played = false;
-
-type Point = [number, number];
 
 export function dither(options: DitherOptions = {}) {
 	return (canvas: HTMLCanvasElement) => {
@@ -73,10 +69,11 @@ export function dither(options: DitherOptions = {}) {
 		const forced = matchMedia('(forced-colors: active)');
 		const edge = options.edge ?? 40;
 
-		let cols = 0, rows = 0, cell = 5, unit = 0, centreX = 0, centreY = 0, width = 0, height = 0, ground = 0;
+		// `per` is the number of canvas pixels in one logo unit, 0 without a mark.
+		let cols = 0, rows = 0, cell = 5, per = 0, centreX = 0, centreY = 0, width = 0, height = 0, ground = 0;
 		let image: ImageData, pixels: Uint32Array, heat: Float32Array;
-		// Current values ease towards their targets. yaw and pitch are the viewpoint.
-		const now = { ...REST, x: 0, y: 0 };
+		// The extrusion's reach, easing towards where the pointer wants it.
+		const now = { ...REST };
 		let pointer: { x: number; y: number } | null = null;
 		let previous: { x: number; y: number } | null = null;
 		let rings: { x: number; y: number; born: number }[] = [];
@@ -95,7 +92,26 @@ export function dither(options: DitherOptions = {}) {
 			width = host.clientWidth;
 			height = host.clientHeight;
 			if (!width || !height) return;
+			// The layout leaves a box for the mark; the drawing goes where that box is.
+			const box = host.querySelector<HTMLElement>('[data-dither-mark]')?.getBoundingClientRect();
+			const own = host.getBoundingClientRect();
 			cell = width < 640 ? 4 : 5;
+			per = 0;
+			if (box?.width) {
+				centreX = box.left - own.left + box.width / 2;
+				centreY = box.top - own.top + box.height / 2;
+				// The biggest logo unit that fits and is a whole number of canvas pixels.
+				const room = Math.floor(Math.min(box.width / 56, box.height / 36));
+				let best = 0;
+				for (let dot = 5; dot >= 2; dot--) {
+					const count = Math.floor(room / dot);
+					if (count * dot > best) {
+						best = count * dot;
+						cell = dot;
+						per = count;
+					}
+				}
+			}
 			cols = Math.ceil(width / cell);
 			rows = Math.ceil(height / cell);
 			canvas.width = cols;
@@ -106,95 +122,60 @@ export function dither(options: DitherOptions = {}) {
 			pixels = new Uint32Array(image.data.buffer);
 			heat = new Float32Array(cols * rows);
 			warmest = 0;
-			// The layout leaves a box for the mark; the drawing goes where that box is.
-			const box = host.querySelector<HTMLElement>('[data-dither-mark]')?.getBoundingClientRect();
-			const own = host.getBoundingClientRect();
-			unit = box?.width ? box.width / 60 : 0;
-			if (box) {
-				centreX = box.left - own.left + box.width / 2;
-				centreY = box.top - own.top + box.height / 2;
-			}
-			now.x = centreX - unit * 10;
-			now.y = centreY - unit * 12;
 			readGround();
 		};
 
-		const fill = (quad: Point[], paint: (col: number, row: number, x: number, y: number) => void) => {
-			const xs = quad.map((p) => p[0]);
-			const ys = quad.map((p) => p[1]);
-			const right = Math.min(cols - 1, Math.ceil(Math.max(...xs) / cell));
-			const bottom = Math.min(rows - 1, Math.ceil(Math.max(...ys) / cell));
-			for (let row = Math.max(0, Math.floor(Math.min(...ys) / cell)); row <= bottom; row++) {
-				const y = (row + 0.5) * cell;
-				for (let col = Math.max(0, Math.floor(Math.min(...xs) / cell)); col <= right; col++) {
-					const x = (col + 0.5) * cell;
-					let turn = 0;
-					let inside = true;
-					for (let e = 0; e < 4 && inside; e++) {
-						const [ax, ay] = quad[e];
-						const [bx, by] = quad[(e + 1) & 3];
-						const cross = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
-						if (cross !== 0) {
-							if (turn && cross > 0 !== turn > 0) inside = false;
-							turn = cross;
-						}
+		// The mark: every block's extrusion first, then every solid face, so no side ever covers a neighbour.
+		const drawMark = (appear: number) => {
+			if (!per) return;
+			const originCol = Math.round(centreX / cell);
+			const originRow = Math.round(centreY / cell);
+			// Sideways it stays well inside the two-unit gap.
+			const reach = Math.floor(0.6 * per);
+			const dx = Math.max(-reach, Math.min(reach, Math.round(now.x * per)));
+			const dy = Math.max(1, Math.round(now.y * per));
+			const steps = Math.max(Math.abs(dx), dy);
+			const put = (col: number, row: number, colour: number) => {
+				if (col < 0 || row < 0 || col >= cols || row >= rows) return;
+				if (appear < 1 && limit(col + 3, row + 5) > appear) return;
+				pixels[row * cols + col] = colour;
+			};
+			const rects = BLOCKS.map((block) => {
+				const left = originCol + block.x * per;
+				const top = originRow + block.y * per;
+				return { left, top, right: left + block.w * per, bottom: top + HEIGHT * per, paint: PAINT[block.kind] };
+			});
+			for (const { left, top, right, bottom, paint } of rects) {
+				const covers = (col: number, row: number) => col >= left && col < right && row >= top && row < bottom;
+				for (let row = top; row < bottom + dy; row++) {
+					for (let col = left + Math.min(0, dx); col < right + Math.max(0, dx); col++) {
+						if (covers(col, row)) continue;
+						let behind = false;
+						for (let i = 1; i <= steps && !behind; i++) behind = covers(col - Math.round((dx * i) / steps), row - Math.round((dy * i) / steps));
+						if (!behind) continue;
+						const across = dx > 0 ? col - right + 1 : dx < 0 ? left - col : 0;
+						const down = row - bottom + 1;
+						const [dark, light, share] = across > 0 && (down <= 0 || across / Math.abs(dx) > down / dy) ? paint.beside : paint.below;
+						put(col, row, limit(col, row) < share ? dark : light);
 					}
-					if (inside) paint(col, row, x, y);
 				}
+			}
+			for (const { left, top, right, bottom, paint } of rects) {
+				for (let row = top; row < bottom; row++) for (let col = left; col < right; col++) put(col, row, paint.front);
 			}
 		};
 
-		// The mark: each block's eight corners turned to the viewpoint, then its visible sides, far to near.
-		const drawMark = (appear: number) => {
-			if (!unit) return;
-			const cy = Math.cos(now.yaw), sy = Math.sin(now.yaw);
-			const cp = Math.cos(now.pitch), sp = Math.sin(now.pitch);
-			const turn = (x: number, y: number, z: number) => {
-				const z1 = -x * sy + z * cy;
-				return [x * cy + z * sy, y * cp - z1 * sp, y * sp + z1 * cp];
-			};
-			const solids = BLOCKS.map((block) => {
-				const turned = Array.from({ length: 8 }, (_, i) =>
-					turn(block.x + (i & 1) * block.w, block.y + ((i >> 1) & 1) * block.h, block.z + (i >> 2) * DEPTH)
-				);
-				const screen: Point[] = turned.map(([px, py, pz]) => {
-					const scale = (CAMERA / (CAMERA - pz)) * unit;
-					return [centreX + px * scale, centreY + py * scale];
-				});
-				return { kind: block.kind, turned, screen };
-			});
-
-			// Light comes from where the pointer is.
-			const lightX = (now.x - centreX) / Math.max(1, width);
-			const lightY = (now.y - centreY) / Math.max(1, height);
-			const length = Math.hypot(lightX * 2, lightY * 2, 0.8);
-			const light = [(lightX * 2) / length, (lightY * 2) / length, 0.8 / length];
-			const faces: { quad: Point[]; depth: number; level: number; kind: (typeof BLOCKS)[number]['kind']; front: boolean }[] = [];
-			for (const { kind, turned, screen } of solids) {
-				SIDES.forEach(({ corners, normal }, i) => {
-					const facing = turn(normal[0], normal[1], normal[2]);
-					const middle = [0, 1, 2].map((axis) => corners.reduce((sum, c) => sum + turned[c][axis], 0) / 4);
-					if (-facing[0] * middle[0] - facing[1] * middle[1] + facing[2] * (CAMERA - middle[2]) <= 0) return;
-					const lit = facing[0] * light[0] + facing[1] * light[1] + facing[2] * light[2];
-					faces.push({ quad: corners.map((c) => screen[c]), depth: middle[2], level: TONES[kind][i] + (i ? 0.2 * (lit - 0.25) : 0), kind, front: i === 0 });
-				});
-			}
-			faces.sort((a, b) => a.depth - b.depth);
-
-			const reach = unit * 30;
-			for (const { quad, level, kind, front } of faces) {
-				const ramp = RAMPS[kind];
-				fill(quad, (col, row, x, y) => {
-					if (appear < 1 && limit(col + 3, row + 5) > appear) return;
-					const glow = Math.max(0, 1 - Math.hypot(x - now.x, y - now.y) / reach);
-					let value = level + glow * (front ? 0.2 : 0.12);
-					// Front faces fade a little away from the light, so the dither shows without turning to noise.
-					if (front && kind === 'paper') value -= (1 - glow) * 0.08;
-					if (kind === 'ink' && front) value = glow * 0.2;
-					const step = Math.max(0, Math.min(0.999, value)) * (ramp.length - 1);
-					const low = Math.floor(step);
-					pixels[row * cols + col] = step - low > limit(col, row) ? ramp[low + 1] : ramp[low];
-				});
+		// The two gaps between a small block and its bar stay clean, whatever the pointer stirs up around them.
+		const clearGaps = () => {
+			if (!per) return;
+			const originCol = Math.round(centreX / cell);
+			const originRow = Math.round(centreY / cell);
+			for (const [x, y] of [[-14, -16], [12, 3]]) {
+				for (let row = originRow + y * per; row < originRow + (y + HEIGHT) * per; row++) {
+					for (let col = originCol + x * per; col < originCol + (x + 2) * per; col++) {
+						if (col >= 0 && row >= 0 && col < cols && row < rows) pixels[row * cols + col] = 0;
+					}
+				}
 			}
 		};
 
@@ -204,7 +185,8 @@ export function dither(options: DitherOptions = {}) {
 			for (let i = 0, row = 0; row < rows; row++) {
 				for (let col = 0; col < cols; col++, i++) {
 					const warm = heat[i];
-					if (warm <= 0.02) continue;
+					// The faintest trace is dropped, so the last frame is the clean mark.
+					if (warm <= 0.04) continue;
 					heat[i] = warm * 0.9;
 					if (warm > warmest) warmest = warm;
 					if (warm * 0.72 > limit(col, row)) pixels[i] = DEEP;
@@ -246,22 +228,22 @@ export function dither(options: DitherOptions = {}) {
 			pixels.fill(0);
 			if (!forced.matches) {
 				drawField(time);
+				clearGaps();
 				drawMark(appear);
 				drawEdge();
 			}
 			context.putImageData(image, 0, 0);
 		};
 
-		/** Where the viewpoint and the light want to be. */
-		const goal = () =>
-			pointer
-				? {
-						yaw: -0.22 + Math.max(-0.6, Math.min(0.6, ((pointer.x - centreX) / Math.max(1, width)) * 1.5)),
-						pitch: 0.2 + Math.max(-0.4, Math.min(0.4, ((centreY - pointer.y) / Math.max(1, height)) * 1.1)),
-						x: pointer.x,
-						y: pointer.y
-					}
-				: { ...REST, x: centreX - unit * 10, y: centreY - unit * 12 };
+		/** Where the extrusion wants to reach: towards the side the pointer is on. */
+		const goal = () => {
+			if (!pointer || !per) return { ...REST };
+			const span = per * cell * 30;
+			return {
+				x: 0.6 * Math.max(-1, Math.min(1, (pointer.x - centreX) / span)),
+				y: REST.y + 0.8 * Math.max(-1, Math.min(1, (pointer.y - centreY) / span))
+			};
+		};
 
 		const tick = (stamp: number) => {
 			frame = undefined;
@@ -270,10 +252,8 @@ export function dither(options: DitherOptions = {}) {
 			last = stamp;
 			const time = stamp / 1000;
 			const to = goal();
-			now.yaw += (to.yaw - now.yaw) * 0.16;
-			now.pitch += (to.pitch - now.pitch) * 0.16;
-			now.x += (to.x - now.x) * 0.22;
-			now.y += (to.y - now.y) * 0.22;
+			now.x += (to.x - now.x) * 0.16;
+			now.y += (to.y - now.y) * 0.16;
 			let appear = 1;
 			if (intro) {
 				if (!began) {
@@ -285,9 +265,9 @@ export function dither(options: DitherOptions = {}) {
 				played = true;
 			}
 			draw(time, appear);
-			const moving =
-				Math.abs(to.yaw - now.yaw) > 0.004 || Math.abs(to.pitch - now.pitch) > 0.004 || Math.hypot(to.x - now.x, to.y - now.y) > 2;
-			if (moving || intro || rings.length || warmest > 0.03) wake();
+			const moving = Math.hypot(to.x - now.x, to.y - now.y) > 0.08;
+			if (moving || intro || rings.length || warmest > 0) wake();
+			else Object.assign(now, to);
 		};
 
 		function wake() {
