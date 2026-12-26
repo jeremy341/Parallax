@@ -36,9 +36,7 @@ const ASLEEP_MS: u64 = 2_000;
 /// The pixels of a picture have to be read this soon after it was asked for, or it does not show that moment.
 const READ_LIMIT_MS: u64 = 3_000;
 /// Everything together. At the limit capture stops; nothing kept is deleted to make room.
-pub const LIMIT_BYTES: u64 = 3_000_000_000;
-/// It was this while pictures were larger. Someone who holds more than the limit from then keeps the former one.
-pub const FORMER_LIMIT_BYTES: u64 = 4_000_000_000;
+pub const LIMIT_BYTES: u64 = 4_000_000_000;
 /// More than one picture can take. The oldest of the buffer makes way for it.
 const ROOM_BYTES: u64 = 8_000_000;
 /// Footage dated later than this from now was made under another clock, so its age means nothing.
@@ -252,20 +250,6 @@ impl Recorder {
     pub(super) fn count_bytes(&mut self) {
         let segments = self.runs.iter().flat_map(|run| &run.segments);
         self.used = segments.map(|segment| segment.bytes).sum();
-    }
-
-    /// Goes back to the former limit for someone who holds more than this one allows, which only footage from then
-    /// can. Without that the next picture would delete their buffer, and capture would end as full. Asked after `load`.
-    /// Log lines take a full disk a little past its limit, so it has to be past it by more than a picture.
-    pub fn allow_for_what_is_held(&mut self, former: u64) {
-        if self.used > self.limit.saturating_add(self.picture_room()) {
-            self.limit = former;
-        }
-    }
-
-    /// What is left free for the next picture.
-    fn picture_room(&self) -> u64 {
-        ROOM_BYTES.min(self.limit / 4)
     }
 
     pub fn root(&self) -> &Path {
@@ -778,7 +762,7 @@ impl Recorder {
 
     /// Deletes the oldest of the buffer until there is room for another picture. Never touches anything kept.
     fn make_room(&mut self) -> bool {
-        let room = self.picture_room();
+        let room = ROOM_BYTES.min(self.limit / 4);
         while self.used + self.disk.stuck_bytes() + room > self.limit {
             let writing = self.live.as_ref().is_some_and(|live| live.log.is_some());
             let newest = self.live_run().filter(|_| writing);

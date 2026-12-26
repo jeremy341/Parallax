@@ -989,47 +989,6 @@ fn footage_that_no_longer_opens_still_counts_towards_the_limit() {
     assert_eq!((b.pictures(), b.rec.used()), (0, 0));
 }
 
-/// The limit was higher in earlier versions. Someone who holds more than the new one loses nothing to it.
-#[test]
-fn what_is_held_above_a_lowered_limit_neither_stops_capture_nor_goes() {
-    let mut b = Bench::on();
-    b.rec.hold(true, b.now, b.wall).unwrap();
-    b.capture(3 * MINUTE);
-    b.stop();
-    let (held, pictures) = (b.rec.used(), b.pictures());
-    // A later version starts, with a limit below what is held.
-    b.rec.disk.run_pending();
-    b.rec = Recorder::new(b.root.clone(), LABELLED, held / 2, BUFFER_MS);
-    b.rec.load(b.now, b.wall);
-    b.rec.allow_for_what_is_held(held * 4);
-    assert_eq!(b.rec.limit(), held * 4);
-    b.start();
-    b.capture(MINUTE);
-    b.stop();
-    assert_eq!(b.rec.ended(), None);
-    assert!(b.pictures() > pictures);
-}
-
-/// Otherwise the limit would rise with every start of the app, up to the former one.
-#[test]
-fn filling_up_to_the_limit_does_not_raise_it_at_the_next_start() {
-    let limit = 20 * PICTURE as u64;
-    let mut b = Bench::new(limit);
-    b.start();
-    b.rec.hold(true, b.now, b.wall).unwrap();
-    b.capture(5 * MINUTE);
-    assert_eq!(b.rec.ended(), Some(End::StorageFull));
-    // A log line or two past it.
-    assert!(b.rec.used() > limit);
-    for _ in 0..3 {
-        b.rec.disk.run_pending();
-        b.rec = Recorder::new(b.root.clone(), LABELLED, limit, BUFFER_MS);
-        b.rec.load(b.now, b.wall);
-        b.rec.allow_for_what_is_held(limit * 2);
-        assert_eq!(b.rec.limit(), limit);
-    }
-}
-
 /// A recording as the recorder left it before there was a buffer: plain pictures and one log.
 fn old_recording(b: &Bench, id: &str, lines: &[&str], pictures: u32) -> PathBuf {
     let dir = b.root.join(id);

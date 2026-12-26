@@ -49,7 +49,7 @@ use grabber::Grabber;
 use identity::Identity;
 use kept::{Expiring, Playback, Recording};
 use platform::Target;
-use replay::{Active, Grab, Recorder, FORMER_LIMIT_BYTES, LIMIT_BYTES};
+use replay::{Active, Grab, Recorder, LIMIT_BYTES};
 use settings::Settings;
 use signals::Reader;
 use writer::{Disk, Job};
@@ -318,7 +318,6 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
             let mut inner = lock(&shared.inner);
             let _ = locked.send(());
             inner.recorder.load(platform::clock(), wall_ms());
-            inner.recorder.allow_for_what_is_held(FORMER_LIMIT_BYTES);
             drop(inner);
             publish(&house);
             keep_house(&house);

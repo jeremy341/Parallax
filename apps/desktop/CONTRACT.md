@@ -232,9 +232,8 @@ Cuts and covered areas (`recordings/edits/<run>.bin`, encrypted like the logs):
 
 Files, in `%LOCALAPPDATA%\app.parallax.desktop\recordings\`:
 
-- The buffer and what is kept may use 3 GB together. When that is full the oldest of the buffer goes first, then capture
-  ends and says why. Nothing kept is deleted to make room. The limit was 4 GB while pictures were larger: who holds more
-  than 3 GB when the app starts keeps the limit of 4 GB until it closes.
+- The buffer and what is kept may use 4 GB together. When that is full the oldest of the buffer goes first, then capture
+  ends and says why. Nothing kept is deleted to make room.
 - Pictures, logs and project names are encrypted with Windows DPAPI for the user's account. Windows holds the keys, and
   each entry is bound to its place, so moving or changing files does not go unnoticed. This keeps out other accounts and
   whoever has only the disk. It does **not** keep out programs the user runs themselves. Which segments a kept thing
