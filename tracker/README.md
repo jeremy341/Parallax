@@ -51,7 +51,9 @@ When account sync is configured and enabled, Parallax sends times, counts, proje
 
 ## Account activity
 
-Signed-in users can read what happened to their own account at `GET /api/app/activity`: editor key creation and replacement, computers signed out at the device limit, project merges and splits, role changes, and program reads of their data, shown with the program's name. The feed is newest first. Pages hold up to 50 rows; pass `before` set to the previous response's `next_before` for the next page. The server reads only the actions listed in `crates/server/src/api/activity.rs`, with only the fields each one shows, so staff identities, review notes, trust changes and their reasons, IP addresses and key prefixes never appear. Staff review views and trust changes are not shown until the product decides whether users may see them.
+Signed-in users can read what happened to their own account at `GET /api/app/activity`: editor key creation and replacement, computers signed out at the device limit, project merges and splits, role changes, API tokens created or revoked, webhooks added or deleted, and program reads of their data, shown with the program's name. The feed is newest first. Pages hold up to 50 rows; pass `before` set to the previous response's `next_before` for the next page. The server reads only the actions listed in `crates/server/src/api/activity.rs`, with only the fields each one shows, so staff identities, review notes, trust changes and their reasons, IP addresses and key prefixes never appear. Staff review views and trust changes are not shown until the product decides whether users may see them.
+
+Signed webhooks for device and day-summary events are described in [the server README](crates/server/README.md).
 
 ## For programs
 

@@ -31,6 +31,10 @@ pub const SHOWN: &[&str] = &[
     "project.unmerge",
     "role.change",
     "program.read",
+    "api_token.create",
+    "api_token.revoke",
+    "webhook.create",
+    "webhook.delete",
 ];
 
 #[derive(Deserialize)]
@@ -116,6 +120,19 @@ pub fn describe(row: &Row) -> Option<Item> {
             let program = row.program_name.as_deref().unwrap_or(slug);
             let data = data_label(text(d, "endpoint"));
             (format!("{program} read your {data}"), json!({ "program": program, "data": data }))
+        }
+        "api_token.create" => {
+            let name = text(d, "name")?;
+            (format!("API token {name} created"), json!({ "name": name }))
+        }
+        "api_token.revoke" => ("API token revoked".to_string(), json!({})),
+        "webhook.create" => {
+            let host = text(d, "host")?;
+            (format!("Webhook to {host} added"), json!({ "host": host }))
+        }
+        "webhook.delete" => {
+            let host = text(d, "host")?;
+            (format!("Webhook to {host} deleted"), json!({ "host": host }))
         }
         _ => return None,
     };
@@ -204,7 +221,7 @@ mod tests {
             }
         }
         for action in SHOWN {
-            let probe = row(1, action, json!({ "from": "x", "into": "y", "to": "z", "count": 1, "limit": 2, "program": "p" }));
+            let probe = row(1, action, json!({ "from": "x", "into": "y", "to": "z", "count": 1, "limit": 2, "program": "p", "name": "n", "host": "h.example.com" }));
             assert!(describe(&probe).is_some(), "SHOWN action {action} must be described");
         }
     }

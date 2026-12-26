@@ -210,6 +210,18 @@ async fn test_for(st: &St, s: Option<Session>, req: EndpointRequest) -> Res<Valu
         return Err(err(StatusCode::CONFLICT, "This webhook was switched off after repeated failures. Delete it and add it again."));
     }
     let tx = c.transaction().await?;
+    // One test at a time, so a slow receiver can't be loaded with tests that hold up everyone else's deliveries.
+    // The row lock makes two requests at once take turns.
+    tx.execute("SELECT 1 FROM webhook_endpoints WHERE id = $1 FOR NO KEY UPDATE", &[&req.id]).await?;
+    let waiting = tx
+        .query_opt(
+            "SELECT 1 FROM webhook_deliveries WHERE endpoint_id = $1 AND event = $2 AND state = 'pending'",
+            &[&req.id, &TEST_EVENT],
+        )
+        .await?;
+    if waiting.is_some() {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "A test is already waiting for this webhook. Try again after it is sent."));
+    }
     let queued = webhooks::queue_for_endpoint(
         &tx,
         user_id,
