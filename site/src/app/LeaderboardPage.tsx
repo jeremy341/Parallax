@@ -3,6 +3,7 @@ import { duration } from "./format";
 import { Gate, Shell, navigateWithinApp } from "./Shell";
 import { DataTable } from "./ui/DataTable";
 import { EmptyState } from "./ui/EmptyState";
+import { PageHero } from "./ui/Hero";
 import { Widget } from "./ui/Widget";
 import { sampleLeaderboard, type SampleLeaderboardRow } from "./sample";
 
@@ -20,18 +21,27 @@ export default function LeaderboardPage() {
     if (demo) next.set("demo", params.get("demo") || "1");
     return "/app/leaderboard/" + (next.size ? "?" + next : "");
   };
+  const caption = period === "week" ? "Leaderboard for the last seven days" : "Leaderboard for today";
   return (
     <Shell>
       <div className="grid min-w-0 gap-5">
-        <h1 className="ui-page-title">Leaderboard</h1>
-        <Gate load={load}>{(rows) => (
-          <Widget title="Rankings" meta="Ranked by counted work time. Agent runtime is not added."
-            actions={<nav className="ui-segmented" aria-label="Leaderboard period">
-              {periods.map(([id, label]) => <a className="ui-segment inline-flex items-center" aria-current={id === period ? "page" : undefined}
+        <PageHero>
+          <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
+            <div>
+              <h1 className="hero-title">Leaderboard</h1>
+              <p className="hero-line">Ranked by counted work time. Agent runtime is not added.</p>
+            </div>
+            <nav className="hero-switch" aria-label="Leaderboard period">
+              {periods.map(([id, label]) => <a aria-current={id === period ? "page" : undefined}
                 key={id} href={switchPeriod(id)} onClick={navigateWithinApp}>{label}</a>)}
-            </nav>}>
+            </nav>
+          </div>
+          {load.state === "ready" && load.data.length > 0 && <Podium rows={load.data.slice(0, 3)} />}
+        </PageHero>
+        <Gate load={load}>{(rows) => (
+          <Widget title="Rankings">
             {rows.length ? (
-              <DataTable caption={period === "week" ? "Leaderboard for the last seven days" : "Leaderboard for today"}>
+              <DataTable caption={caption}>
                 <thead><tr><th scope="col">Rank</th><th scope="col">Participant</th><th scope="col" className="num">Counted time</th><th scope="col" className="num">Streak</th></tr></thead>
                 <tbody>
                   {rows.map(row => <tr key={row.username}>
@@ -48,5 +58,21 @@ export default function LeaderboardPage() {
         )}</Gate>
       </div>
     </Shell>
+  );
+}
+
+/** The first three as slabs, each as tall as its counted time against the first. The table below says the same. */
+function Podium({ rows }: { rows: SampleLeaderboardRow[] }) {
+  const most = Math.max(...rows.map((row) => row.counted_s), 1);
+  return (
+    <ol className="podium" aria-hidden="true">
+      {rows.map((row) => (
+        <li key={row.username}>
+          <span className="podium-time">{duration(row.counted_s)}</span>
+          <span className="podium-slab" style={{ height: `${Math.max(8, (row.counted_s / most) * 120)}px` }}>{row.rank}</span>
+          <span className="podium-name">{row.name}</span>
+        </li>
+      ))}
+    </ol>
   );
 }

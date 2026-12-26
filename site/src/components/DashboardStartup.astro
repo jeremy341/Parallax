@@ -11,7 +11,8 @@
 <script>
   const notice = document.querySelector<HTMLElement>("[data-dashboard-startup]");
   if (notice) {
-    const pending = "astro-island[ssr][component-export='default'][component-url*='/AppPage.']";
+    // The app's island is the only one on an /app/ page.
+    const pending = "astro-island[ssr]";
     const timer = window.setTimeout(() => {
       if (document.querySelector(pending)) notice.hidden = false;
     }, 12_000);

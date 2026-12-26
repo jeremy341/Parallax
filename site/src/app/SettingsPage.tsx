@@ -6,6 +6,7 @@ import { withRequestTimeout } from "./request-timeout";
 import { SettingsForm, useSettingsData, type SettingsData, type SettingsProfile } from "./settings-api";
 import { Button, buttonClass } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
+import { PageHead } from "./ui/Hero";
 import { Skeleton } from "./ui/Skeleton";
 import { Widget } from "./ui/Widget";
 import "./settings.css";
@@ -112,10 +113,7 @@ export default function SettingsPage() {
 
   return <Shell settingsPage account={freshAccount}>
     <div className="settings-page">
-      <header className="settings-page-header">
-        <h1 className="ui-page-title">Settings</h1>
-        <p className={caption}>Manage your profile, privacy, connected computers, and data.</p>
-      </header>
+      <PageHead title="Settings">Your profile, privacy, connected computers and data.</PageHead>
       {demo || account.state === "signed-out" || load.state === "signed-out" ? <SignIn location={location} /> :
         <Gate load={account}>
           {({ csrf }) => load.state === "ready" ? <Settings data={load.data} csrf={csrf} refresh={refresh} refreshError={refreshError} /> :
@@ -306,7 +304,7 @@ function TrackingSettings({ timezone, data, csrf, refresh }: Actions & { timezon
       {pending => <>
         <SwitchField key={String(data.markdown_reading)} name="enabled" value="1" defaultChecked={data.markdown_reading === true} disabled={pending}
           label="Note quiet Markdown reading"
-          description="Off by default. Supported computers can note when a Markdown document an agent edited is in the foreground. The current rule does not count it; it can appear as reading to review. Turning this off stops new notes after the preference syncs but keeps old activity." />
+          description="Off by default. Supported computers can note when a Markdown document an agent edited is in the foreground. The current rule does not count it; it can appear as reading to review. Turning this on can take about five minutes to reach your computers. Turning this off stops new notes after the preference syncs but keeps old activity." />
         <div className={buttonRow}><Submit pending={pending}>Save reading preference</Submit></div>
       </>}
     </SettingsForm>

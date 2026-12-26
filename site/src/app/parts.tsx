@@ -1,4 +1,5 @@
 // A ranked list and the 30-day chart of counted time beside agent runtime.
+import type * as React from "react";
 import { Bar } from "@/components/charts/bar";
 import { BarChart } from "@/components/charts/bar-chart";
 import { BarXAxis } from "@/components/charts/bar-x-axis";
@@ -28,8 +29,8 @@ export function BarList({ rows, empty }: { rows: Row[]; empty: string }) {
             <span className="truncate font-semibold">{r.label}</span>
             <span className="shrink-0 font-mono text-[13px] text-dim">{duration(r.seconds)}</span>
           </div>
-          <div className="mt-1.5 h-1.5 rounded-full bg-card-2">
-            <div className="h-full rounded-full" style={{ width: `${(r.seconds / max) * 100}%`, background: r.color ?? "var(--counted)" }} />
+          <div className="ui-slab-track">
+            <div className="ui-slab" style={{ width: `${(r.seconds / max) * 100}%`, "--slab": r.color ?? "var(--counted)" } as React.CSSProperties} />
           </div>
           {r.note && <p className="mt-1 text-[12px] text-subtle">{r.note}</p>}
         </li>

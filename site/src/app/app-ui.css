@@ -43,22 +43,31 @@
   /* surfaces and type */
   .ui-widget { display: flex; flex-direction: column; gap: 20px; min-width: 0; padding: clamp(18px, 2vw, 24px); border: 1px solid var(--line); border-radius: var(--r-card); background: var(--card); }
   .ui-widget-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; }
-  .ui-widget-title { font-size: 16px; line-height: 22px; font-weight: 600; letter-spacing: -.015em; }
-  .ui-page-title { font-size: 20px; line-height: 26px; font-weight: 600; letter-spacing: -.015em; overflow-wrap: anywhere; }
+  .ui-widget-title { font-size: 18px; line-height: 23px; font-weight: 750; letter-spacing: -.025em; }
+  .ui-page-title { font-size: 24px; line-height: 28px; font-weight: 800; letter-spacing: -.035em; overflow-wrap: anywhere; }
   .ui-caption { font-size: 12px; line-height: 16px; color: var(--dim); }
   .ui-label { font-weight: 550; }
-  /* headline numbers sit on the page, not in a card */
-  .ui-tile { min-width: 0; padding: 8px 4px; }
-  .ui-tile-value { margin-top: 6px; font-size: 28px; line-height: 34px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-  .ui-empty { padding: 32px 20px; border: 1px dashed var(--line-2); border-radius: 14px; background: var(--card); text-align: center; }
+  /* Headline numbers sit on the page, not in a card. The rule above each says which side it is on: orange is your
+     counted time, hatched grey is the agent's runtime, ink is anything else. */
+  .ui-tile { min-width: 0; padding: 0 4px 4px 0; }
+  .ui-tile-rule { display: block; height: 6px; margin-bottom: 10px; background: var(--ink); }
+  .ui-tile-value { margin-top: 4px; font-size: clamp(27px, 7.6vw, 34px); line-height: 1.12; font-weight: 800; letter-spacing: -.04em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  /* one tile per page may be a solid orange slab, the same solid as the logo's */
+  .ui-tile-feature { padding: 14px 16px 12px; background: var(--hero); color: var(--hero-ink); box-shadow: 0 6px 0 var(--hero-deep); margin-bottom: 6px; }
+  .ui-tile-feature .ui-caption { color: var(--hero-ink); font-weight: 600; }
+  .ui-tile-feature .ui-tile-rule { display: none; }
+
+  .ui-empty { position: relative; overflow: hidden; padding: 58px 20px 30px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); text-align: center; }
+  .ui-empty > svg { position: absolute; top: 0; left: 0; display: block; }
+  .ui-empty .ui-label { font-size: 17px; font-weight: 750; letter-spacing: -.02em; }
 
   /* buttons */
   .ui-btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: var(--h); padding: 0 12px;
-    border: 1px solid transparent; border-radius: 999px; font-size: 14px; font-weight: 600; white-space: nowrap; user-select: none;
+    border: 1px solid transparent; border-radius: 999px; font-size: 14px; font-weight: 700; white-space: nowrap; user-select: none;
     transition: background-color .12s ease, color .12s ease, scale .12s ease;
   }
-  .ui-btn:active:not(:disabled) { scale: .96; }
+  .ui-btn:active:not(:disabled) { scale: .97; }
   .ui-btn:disabled { opacity: .4; cursor: not-allowed; }
   .ui-btn-sm { height: var(--h-sm); padding: 0 12px; }
   .ui-btn-lg { height: var(--h-lg); padding: 0 20px; }
@@ -110,19 +119,19 @@
   .ui-segmented { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--f-control); }
   .ui-segment { height: var(--h-segment); padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 550; color: var(--dim); }
   .ui-segment:hover { color: var(--ink); }
-  .ui-segment:is([aria-pressed="true"], [aria-current="page"]) { background: var(--card); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+  .ui-segment:is([aria-pressed="true"], [aria-current="page"]) { background: var(--ink); color: var(--canvas); }
 
   /* tables */
-  .ui-table-wrap { overflow: auto; max-height: 36rem; border: 1px solid var(--line); border-radius: var(--r-lg); }
+  .ui-table-wrap { position: relative; overflow: auto; max-height: 36rem; border: 1px solid var(--line); border-radius: var(--r-lg); }
   .ui-table { width: 100%; border-collapse: collapse; font-size: 14px; }
   .ui-table th, .ui-table td { padding: 10px 12px; text-align: left; vertical-align: middle; overflow-wrap: break-word; }
-  .ui-table thead th { position: sticky; top: 0; z-index: 1; background: var(--card-2); height: var(--h-head); font-size: 12px; line-height: 16px; font-weight: 550; color: var(--dim); border-bottom: 1px solid var(--line); }
+  .ui-table thead th { position: sticky; top: 0; z-index: 1; background: var(--card); height: var(--h-head); font-size: 12px; line-height: 16px; font-weight: 700; color: var(--dim); box-shadow: inset 0 -2px 0 var(--ink); }
   .ui-table tbody th, .ui-table tbody td { height: var(--h-row); font-weight: 450; border-bottom: 1px solid var(--line); }
   .ui-table tbody th { font-weight: 550; overflow-wrap: anywhere; min-width: 96px; }
   .ui-table-dense tbody th, .ui-table-dense tbody td { height: var(--h-row-dense); padding-top: 6px; padding-bottom: 6px; }
   .ui-table tbody tr:last-child > * { border-bottom: 0; }
-  .ui-table tbody tr:nth-child(even) { background: color-mix(in srgb, var(--ink) 2%, transparent); }
-  .ui-table tbody tr:hover { background: var(--f-row); }
+  .ui-table tbody tr { transition: background-color .12s ease; }
+  @media (hover: hover) { .ui-table tbody tr:hover { background: var(--accent-tint); } }
   .ui-table .num { text-align: right; font-variant-numeric: tabular-nums; }
   .ui-table tbody .num { white-space: nowrap; }
   @media (max-width: 480px) { .ui-table th, .ui-table td { padding-inline: 10px; } }
@@ -131,14 +140,20 @@
   th[aria-sort="ascending"] .ui-sort, th[aria-sort="descending"] .ui-sort { color: var(--ink); }
 
   /* navigation */
-  .ui-nav-row { display: flex; flex: none; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; border-radius: var(--r); font-size: 15px; font-weight: 550; color: var(--dim); white-space: nowrap; }
+  .ui-nav-row { display: flex; flex: none; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; border-radius: 6px; font-size: 15px; font-weight: 600; color: var(--dim); white-space: nowrap; }
   .ui-nav-row svg { width: 19px; height: 19px; }
-  .ui-nav-row:hover { background: var(--f-hover); color: var(--ink); }
-  .ui-nav-row[aria-current="page"] { background: var(--accent-tint); color: var(--accent-text); font-weight: 600; }
+  /* Pointing lays the dither under a row; the chosen row is a solid orange slab. */
+  @media (hover: hover) {
+    .ui-nav-row:hover { background: conic-gradient(var(--accent-tint) 25%, transparent 0 50%, var(--accent-tint) 0 75%, transparent 0) 0 0 / 6px 6px; color: var(--ink); }
+  }
+  .ui-nav-row[aria-current="page"] { background: var(--accent); box-shadow: 0 3px 0 var(--accent-deep); color: var(--accent-ink); font-weight: 750; }
+  .app-ui .ui-nav-row[aria-current="page"]:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 
   /* The workspace frame: the sidebar is docked to the window edge; content sits on the page. */
   .app-shell { font-family: var(--sans); }
-  .app-demo-banner { padding: 9px 20px; border-bottom: 1px solid var(--line); background: var(--card-2); text-align: center; font-weight: 600; }
+  .app-demo-banner { padding: 9px 20px; background: var(--ink); color: var(--canvas); text-align: center; font-size: 13px; font-weight: 650; }
+  /* an inverted strip would glare on the dark canvas */
+  @media (prefers-color-scheme: dark) { .app-demo-banner { background: var(--card-2); color: var(--ink); } }
   .app-shell-layout { display: flex; min-height: 100vh; }
   .app-sidebar { position: sticky; top: 0; width: 15rem; height: 100dvh; flex: none; border-right: 1px solid var(--line); background: var(--card); }
   .app-sidebar > .app-sidebar-inner { padding: 12px 8px; }
@@ -148,13 +163,13 @@
   .app-sidebar .ui-nav-row svg { width: 17px; height: 17px; }
   .app-sidebar .app-account { padding: 12px 8px 4px; }
   .app-sidebar-inner { display: flex; flex-direction: column; height: 100%; min-height: 0; padding: 20px 16px 16px; }
-  .app-brand { display: flex; align-items: center; gap: 12px; padding: 8px 10px 26px; font-size: 17px; font-weight: 600; letter-spacing: -.02em; }
-  .app-sidebar-nav { display: grid; align-content: start; gap: 24px; overflow-y: auto; min-height: 0; }
+  .app-brand { display: flex; align-items: center; gap: 12px; padding: 8px 10px 26px; font-size: 21px; font-weight: 800; letter-spacing: -.035em; }
+  .app-sidebar-nav { display: grid; align-content: start; gap: 24px; overflow-y: auto; min-height: 0; padding-bottom: 4px; }
   .app-nav-group { display: grid; gap: 3px; }
   .app-nav-heading { padding: 0 10px 4px; color: var(--subtle); font-size: 12px; font-weight: 500; }
   .app-account { display: flex; align-items: center; gap: 11px; margin-top: auto; padding: 14px 10px 4px; border-top: 1px solid var(--line); color: var(--dim); }
   .app-account:hover, .app-account[aria-current="page"] { color: var(--ink); }
-  .app-account-avatar { display: grid; width: 32px; height: 32px; flex: none; place-items: center; border-radius: 50%; background: var(--ink); color: var(--card); font-size: 13px; font-weight: 600; }
+  .app-account-avatar { display: grid; width: 32px; height: 32px; flex: none; place-items: center; background: var(--accent); box-shadow: 3px 3px 0 var(--accent-deep); color: var(--accent-ink); font-size: 14px; font-weight: 800; }
   .app-account-name { display: grid; flex: 1; min-width: 0; }
   .app-account-name strong { overflow: hidden; color: var(--ink); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
   .app-account-name small { color: var(--subtle); font-size: 12px; }
@@ -162,7 +177,7 @@
   .app-shell-header { position: sticky; top: 0; z-index: 20; background: var(--canvas); }
   .app-shell-header-inner { display: flex; align-items: center; gap: 14px; min-height: 76px; max-width: 1280px; margin: auto; padding: 12px clamp(20px, 3vw, 40px); }
   /* The page's own heading names the page, so the narrow top bar only says whose app this is. */
-  .app-header-brand { display: inline-flex; align-items: center; gap: 10px; min-width: 0; min-height: 44px; border-radius: var(--r-sm); font-size: 17px; font-weight: 600; letter-spacing: -.02em; }
+  .app-header-brand { display: inline-flex; align-items: center; gap: 10px; min-width: 0; min-height: 44px; border-radius: var(--r-sm); font-size: 19px; font-weight: 800; letter-spacing: -.035em; }
   .app-header-action { margin-left: auto; padding: 8px 14px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--card); color: var(--dim); font-size: 13px; font-weight: 600; white-space: nowrap; }
   .app-header-action:hover { background: var(--f-hover); color: var(--ink); }
   .app-content { padding: 12px clamp(20px, 3vw, 40px) 48px; }
@@ -170,6 +185,9 @@
   .app-menu-button { display: none; }
   .app-drawer { position: fixed; inset: 0 auto 0 0; width: min(18rem, calc(100vw - 48px)); max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; border-right: 1px solid var(--line); background: var(--card); color: var(--ink); box-shadow: var(--shadow-float); }
   .app-drawer::backdrop { background: rgb(17 17 17 / .4); }
+  /* opened by a press, so it slides in; the same curve as an iOS sheet */
+  .app-drawer[open] { transition: translate .26s cubic-bezier(.32, .72, 0, 1); }
+  @starting-style { .app-drawer[open] { translate: -100% 0; } }
   .app-drawer-close { position: absolute; top: 20px; right: 14px; z-index: 1; width: 40px; height: 40px; border-radius: var(--r); color: var(--dim); font-size: 26px; }
   .app-drawer-close:hover { background: var(--f-hover); color: var(--ink); }
   /* On a wide window the docked sidebar already says where you are, and each page has its own heading. */
@@ -187,14 +205,25 @@
   @media (max-width: 420px) { .app-header-action { font-size: 0; } .app-header-action span { font-size: 16px; } }
 
   /* loading */
-  .ui-skeleton { border-radius: var(--r-card); background: var(--f-control); animation: ui-pulse 1.4s ease-in-out infinite; }
+  .ui-skeleton { border-radius: var(--r-card); background: conic-gradient(var(--line) 25%, transparent 0 50%, var(--line) 0 75%, transparent 0) 0 0 / 8px 8px, var(--card); animation: ui-pulse 1.4s ease-in-out infinite; }
+  .ui-skeleton-hero { background: conic-gradient(var(--accent-tint) 25%, transparent 0 50%, var(--accent-tint) 0 75%, transparent 0) 0 0 / 12px 12px, var(--accent-tint); }
+
+  /* a counted bar is a slab; agent runtime keeps its hatch */
+  .ui-slab-track { height: 12px; margin-top: 7px; margin-bottom: 3px; background: var(--card-2); }
+  .ui-slab { display: block; height: 100%; box-shadow: 0 3px 0 color-mix(in srgb, var(--slab) 62%, #000); background: var(--slab); animation: ui-grow .45s var(--ease-pop) backwards; }
 
   @media (prefers-reduced-motion: reduce) {
     .ui-pop[data-state="open"] { animation: ui-fade-in .25s ease; }
     .ui-pop[data-state="closed"] { animation: ui-fade-out .11s ease forwards; }
     .ui-btn { transition: background-color .12s ease, color .12s ease; }
     .ui-btn:active:not(:disabled) { scale: 1; }
-    .ui-skeleton { animation: none; }
+    .ui-skeleton, .ui-slab { animation: none; }
+    .app-drawer[open] { transition: none; }
+    .ui-table tbody tr { transition: none; }
+  }
+  @media (forced-colors: active) {
+    .ui-tile-rule, .ui-slab { background: CanvasText; }
+    .ui-nav-row[aria-current="page"] { border: 2px solid Highlight; }
   }
 }
 
@@ -203,3 +232,4 @@
 @keyframes ui-fade-in { from { opacity: 0; } }
 @keyframes ui-fade-out { to { opacity: 0; } }
 @keyframes ui-pulse { 50% { opacity: .5; } }
+@keyframes ui-grow { from { clip-path: inset(0 100% -4px 0); } to { clip-path: inset(0 0 -4px 0); } }

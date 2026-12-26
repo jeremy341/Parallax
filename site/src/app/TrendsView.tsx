@@ -101,7 +101,7 @@ function History({ entries, dates, order }: { entries: Entry[]; dates: string[];
   return (
     <div className="grid min-w-0 gap-3">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <StatTile label="Counted" value={duration(sum.counted_s)} colour={COLOURS.counted} />
+        <StatTile label="Counted" value={duration(sum.counted_s)} colour={COLOURS.counted} feature />
         <StatTile label="Agent ran" value={duration(sum.agent_s)} colour={COLOURS.agent} note="Not added to counted time." />
         <StatTile
           label="Average counted per day"

@@ -7,11 +7,10 @@ import { isDemo, navHref, useLocation, useMe, useProject } from "./api";
 import { countedClassDisplay, COLOURS, duration, unixDate } from "./format";
 import { BarList, type Row } from "./parts";
 import { TimeByDay } from "./StackedDays";
-import { buttonClass } from "./ui/Button";
 import { DataTable } from "./ui/DataTable";
 import { EmptyState } from "./ui/EmptyState";
 import { Icon } from "./ui/icons";
-import { StatTile } from "./ui/StatTile";
+import { PageHero } from "./ui/Hero";
 import { Widget } from "./ui/Widget";
 import { ArchiveAction, RepositoryEditor, RepositoryLink, safeProjectLink } from "./project-management";
 import type { Project } from "./types";
@@ -40,12 +39,6 @@ export default function ProjectPage() {
           return (
             <div className="project-detail grid min-w-0">
               <ProjectHeader key={name + ":" + p.name} project={p} csrf={csrf} demo={demo} location={location} />
-
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                <StatTile label="All time (counted)" value={duration(p.total_counted_s)} colour={COLOURS.counted} />
-                <StatTile label="Last 7 days (counted)" value={duration(p.week_counted_s)} colour={COLOURS.counted} note={`Agent ran ${duration(p.week_agent_s)}`} />
-                <StatTile label="Commits" value={p.commit_count.toLocaleString("en-US")} />
-              </div>
 
               <Widget title="Last 30 days">
                 <TimeByDay days={p.days} />
@@ -115,30 +108,36 @@ function ProjectHeader({ project: p, csrf, demo, location }: { project: Project;
   const [repo, setRepo] = useState({ url: p.repo_url, suggested: p.repo_suggested ?? true });
   const [message, setMessage] = useState("");
   const back = navHref("projects", location) + (archived ? "&project_status=archived" : "");
-  return <header className="project-detail-header">
-    <a className={buttonClass("ghost", "sm") + " project-detail-back"} href={back} onClick={navigateWithinApp}>
-      <Icon name="left" /> Projects
-    </a>
-    <div className="project-detail-title-row">
-      <h1 className="project-detail-title">{p.name}</h1>
+  return <>
+    <PageHero mark>
+      <a className="project-hero-back" href={back} onClick={navigateWithinApp}>
+        <Icon name="left" /> Projects
+      </a>
+      <h1 className="hero-title">{p.name}</h1>
+      <dl className="project-hero-figures">
+        <div className="project-hero-main"><dt>All time, counted</dt><dd>{duration(p.total_counted_s)}</dd></div>
+        <div><dt>Last 7 days, counted</dt><dd>{duration(p.week_counted_s)}</dd></div>
+        <div><dt>Agent ran, last 7 days</dt><dd>{duration(p.week_agent_s)}</dd></div>
+        <div><dt>Commits</dt><dd>{p.commit_count.toLocaleString("en-US")}</dd></div>
+      </dl>
+      <div className="hero-pills">
+        <span className="hero-pill">First seen {unixDate(p.first_seen)}</span>
+        <span className="hero-pill">Last seen {unixDate(p.last_seen)}</span>
+        {archived && <span className="hero-pill hero-pill-line">Archived</span>}
+        {p.hidden && <span className="hero-pill hero-pill-line">Hidden from your public profile</span>}
+      </div>
+    </PageHero>
+    {(repo.url || (!demo && csrf) || message) && <div className="project-detail-tools">
+      <RepositoryLink href={repo.url} name={p.name} suggested={repo.suggested} />
+      {!demo && csrf && <RepositoryEditor name={p.name} csrf={csrf} value={repo.url} suggested={repo.suggested} onChanged={(url, suggested) => {
+        setRepo({ url, suggested });
+        setMessage(url ? "Repository link saved privately." : "Repository link removed from your dashboard.");
+      }} />}
       {!demo && csrf && <ArchiveAction name={p.name} archived={archived} csrf={csrf} onChanged={(_, next) => {
         setArchived(next);
         setMessage(next ? "Moved to Archived. Tracking and visibility are unchanged." : "Restored to Active.");
       }} />}
-    </div>
-    <div className="project-detail-badges">
-      <RepositoryLink href={repo.url} name={p.name} suggested={repo.suggested} />
-      {archived && <span className="project-detail-badge">Archived</span>}
-      {p.hidden && <span className="project-detail-badge">Hidden from your public profile</span>}
-    </div>
-    <dl className="project-detail-meta">
-      <div><dt>First seen</dt><dd>{unixDate(p.first_seen)}</dd></div>
-      <div><dt>Last seen</dt><dd>{unixDate(p.last_seen)}</dd></div>
-    </dl>
-    {!demo && csrf && <RepositoryEditor name={p.name} csrf={csrf} value={repo.url} suggested={repo.suggested} onChanged={(url, suggested) => {
-      setRepo({ url, suggested });
-      setMessage(url ? "Repository link saved privately." : "Repository link removed from your dashboard.");
-    }} />}
-    {message && <p className="ui-caption" role="status" aria-live="polite">{message}</p>}
-  </header>;
+      {message && <p className="ui-caption" role="status" aria-live="polite">{message}</p>}
+    </div>}
+  </>;
 }
