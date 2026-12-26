@@ -9,6 +9,8 @@ import { buttonClass } from "./ui/Button";
 import { Icon } from "./ui/icons";
 import { PageHero } from "./ui/Hero";
 import { PageSkeleton } from "./ui/Skeleton";
+import { ConnectedMoment } from "./signup/ConnectedMoment";
+import { SignedOut } from "./signup/SignedOut";
 import "./app-ui.css";
 
 export function navigateWithinApp(event: MouseEvent<HTMLAnchorElement>) {
@@ -85,6 +87,7 @@ export function Shell({ children, staffPage, profilePage, settingsPage, account 
   return (
     <div className="app-ui app-shell min-h-screen bg-canvas text-ink">
       <HatchDefs />
+      {user && !demo && <ConnectedMoment />}
       <div className="app-shell-layout">
         <aside className="app-sidebar">{sidebar}</aside>
         <dialog ref={drawer} className="app-drawer" aria-label="Dashboard navigation">
@@ -137,8 +140,8 @@ export function Gate<T>({ load, children }: { load: Load<T>; children: (data: T)
   const broken: boolean = load.state === "missing" || load.state === "error";
   if (broken) return <PageProblem message={load.state === "error" ? load.message : undefined} />;
   const next = typeof window === "undefined" ? "/app/" : window.location.pathname + window.location.search;
+  if (load.state === "signed-out") return <SignedOut next={next} />;
   const text = {
-    "signed-out": ["Sign in to see your time", "Your dashboard is only shown to you."],
     missing: ["Nothing here", "The server has nothing at this address."],
     error: ["Can't load this page", load.state === "error" ? load.message : ""],
   }[load.state];
@@ -148,7 +151,6 @@ export function Gate<T>({ load, children }: { load: Load<T>; children: (data: T)
         <h1 className="ui-page-title">{text[0]}</h1>
         <p className="mt-2 text-dim">{text[1]}</p>
       </div>
-      {load.state === "signed-out" && <a className={buttonClass("primary", "lg")} href={`/auth/login?next=${encodeURIComponent(next)}`}>Sign in</a>}
       {load.state === "error" && <div className="flex flex-wrap justify-center gap-2">
         <button type="button" className={buttonClass("primary", "lg")} onClick={() => window.location.reload()}>Try again</button>
         <a

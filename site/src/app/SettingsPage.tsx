@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ComponentProps, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Gate, Shell } from "./Shell";
+import { SignedOut } from "./signup/SignedOut";
 import { isDemo, useLocation, useMe } from "./api";
 import { RepositoryLink } from "./project-management";
 import { withRequestTimeout } from "./request-timeout";
@@ -78,9 +79,11 @@ function Submit({ pending, children, quiet = false }: { pending: boolean; childr
   </Button>;
 }
 
-function SignIn({ location }: { location: string }) {
+function SignIn({ location, demo }: { location: string; demo: boolean }) {
   const next = new URL(location, "http://parallax.local");
   next.searchParams.delete("demo");
+  // Sample data keeps the dashboard around the card: there is nothing to sign out of, and the way back is in the sidebar.
+  if (!demo) return <SignedOut next={next.pathname + next.search + next.hash} heading="Sign in to manage settings" note="Your settings are only available to you." />;
   return <div className="max-w-[620px]">
     <Widget title="Sign in to manage settings">
       <p className="text-dim">Your settings are only available to you.</p>
@@ -114,7 +117,7 @@ export default function SettingsPage() {
   return <Shell settingsPage account={freshAccount}>
     <div className="settings-page">
       <PageHead title="Settings">Your profile, privacy, connected computers and data.</PageHead>
-      {demo || account.state === "signed-out" || load.state === "signed-out" ? <SignIn location={location} /> :
+      {demo || account.state === "signed-out" || load.state === "signed-out" ? <SignIn location={location} demo={demo} /> :
         <Gate load={account}>
           {({ csrf }) => load.state === "ready" ? <Settings data={load.data} csrf={csrf} refresh={refresh} refreshError={refreshError} /> :
             load.state === "loading" ? <div className="grid gap-3" aria-busy="true"><p className="sr-only" role="status">Loading settings</p><Skeleton className="h-48" /><Skeleton className="h-36" /></div> :
