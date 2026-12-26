@@ -12,6 +12,10 @@ pub async fn cleanup(st: &St) -> anyhow::Result<()> {
     c.execute("DELETE FROM device_codes WHERE expires_at < now() - interval '1 hour'", &[]).await?;
     c.execute("DELETE FROM device_grants WHERE expires_at < now()", &[]).await?;
     c.execute("DELETE FROM upload_usage WHERE day < (now() AT TIME ZONE 'utc')::date - 1", &[]).await?;
+    // A webhook still pending after a week is dropped; finished ones are kept for a week, then removed.
+    c.execute("UPDATE webhook_deliveries SET state = 'dropped', leased_until = NULL, finished_at = now()
+               WHERE state = 'pending' AND created_at < now() - interval '7 days'", &[]).await?;
+    c.execute("DELETE FROM webhook_deliveries WHERE finished_at < now() - interval '7 days'", &[]).await?;
     if let Some(m) = &st.mock {
         m.cleanup();
     }
@@ -20,6 +24,7 @@ pub async fn cleanup(st: &St) -> anyhow::Result<()> {
 
 pub fn spawn(st: St) {
     crate::prices::spawn(st.clone());
+    tokio::spawn(crate::webhooks::run(st.clone()));
     let pool = st.pool.clone();
     tokio::spawn(async move {
         match crate::credit::rebuild_stale(&pool).await {
