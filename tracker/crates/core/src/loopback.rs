@@ -128,6 +128,11 @@ fn visit(mut stream: TcpStream, port: u16, path: &str, state: &str) -> Option<Vi
 }
 
 impl Visit {
+    /// Our end of the connection and the browser's, by port.
+    pub fn ends(&self) -> Option<(u16, u16)> {
+        Some((self.stream.local_addr().ok()?.port(), self.stream.peer_addr().ok()?.port()))
+    }
+
     pub fn get(&self, key: &str) -> Option<&str> {
         self.query.get(key).map(String::as_str)
     }

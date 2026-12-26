@@ -1,54 +1,24 @@
 
-use std::time::Duration;
-
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, Result};
 use chrono::{Local, TimeZone};
 use parallax_core::credit::{total_credit_secs, Rule};
 use parallax_core::day;
-use parallax_core::paths::{self, API_PORT};
-use reqwest::blocking::{Client, Response};
+use parallax_core::paths;
+use reqwest::Method;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-const NOT_RUNNING: &str = "parallaxd is not running";
+use crate::local_api::{self, Failed, Reply};
 
-fn client() -> Result<Client> {
-    // Localhost only, over plain HTTP: never go through a proxy from the environment, and don't load certificates.
-    Client::builder().no_proxy().tls_built_in_root_certs(false).timeout(Duration::from_secs(3)).build().context("building the http client")
+fn post(path: &str, body: &Value) -> Result<Reply> {
+    local_api::call(Method::POST, path, Some(body))
 }
 
-fn url(path: &str) -> String {
-    format!("http://127.0.0.1:{API_PORT}{path}")
-}
-
-fn local_api_secret() -> Result<String> {
-    let path = parallax_core::paths::data_dir().join("local-api.secret");
-    let secret = std::fs::read_to_string(&path)
-        .with_context(|| format!("reading {}", path.display()))?
-        .trim()
-        .to_string();
-    anyhow::ensure!(!secret.is_empty(), "local API secret is empty: {}", path.display());
-    Ok(secret)
-}
-
-fn post(path: &str, body: &Value) -> Result<Response> {
-    let secret = local_api_secret()?;
-    client()?
-        .post(url(path))
-        .header("X-Parallax-Client", "cli")
-        .header("X-Parallax-Secret", secret)
-        .json(body)
-        .send()
-        .map_err(|_| anyhow::anyhow!("{NOT_RUNNING}, start it and try again"))
-}
-
-fn checked(res: Response) -> Result<Value> {
-    let ok = res.status().is_success();
-    let body: Value = res.json().unwrap_or(Value::Null);
-    if ok {
-        return Ok(body);
+fn checked(reply: Reply) -> Result<Value> {
+    if reply.ok {
+        return Ok(reply.body);
     }
-    bail!("parallaxd refused: {}", body["error"].as_str().unwrap_or("unknown error"))
+    bail!("parallaxd refused: {}", reply.body["error"].as_str().unwrap_or("unknown error"))
 }
 
 #[derive(Deserialize)]
@@ -82,18 +52,16 @@ struct Live {
     update_latest_version: Option<String>,
 }
 
-fn live() -> Option<Live> {
-    let secret = local_api_secret().ok()?;
-    client()
-        .ok()?
-        .get(url("/v1/status"))
-        .header("X-Parallax-Secret", secret)
-        .send()
-        .ok()?
-        .error_for_status()
-        .ok()?
-        .json()
-        .ok()
+/// The tracker's status, or nothing when none answered; an error when what answered can't be talked to.
+fn live() -> Result<Option<Live>, Failed> {
+    match local_api::call(Method::GET, "/v1/status", None) {
+        Ok(reply) if reply.ok => Ok(serde_json::from_value(reply.body).ok()),
+        Ok(_) => Ok(None),
+        Err(e) => match e.downcast::<Failed>() {
+            Ok(Failed::NotRunning) | Err(_) => Ok(None),
+            Ok(other) => Err(other),
+        },
+    }
 }
 
 fn update_notice(s: Live) -> Option<String> {
@@ -109,7 +77,7 @@ fn update_notice(s: Live) -> Option<String> {
 }
 
 pub(crate) fn update_required_notice() -> Option<String> {
-    update_notice(live()?)
+    update_notice(live().ok()??)
 }
 
 pub fn focus_time(secs: f64) -> String {
@@ -133,7 +101,13 @@ fn offline_today_secs() -> f64 {
 }
 
 pub fn print_status() -> Result<()> {
-    match live() {
+    let live = live();
+    if let Err(why) = &live {
+        println!("parallaxd  {why}");
+        println!("today    {} of focus time (from the local log)", focus_time(offline_today_secs()));
+        return crate::account::status();
+    }
+    match live.ok().flatten() {
         Some(s) => {
             println!("parallaxd  running {}", s.version);
             println!("today    {} of focus time", focus_time(s.today_secs));
