@@ -8,7 +8,7 @@ import type { ViewProps } from "./AnalyticsFrame";
 import { duration, shortDate } from "./format";
 import type { Entry } from "./types";
 import { ArchiveAction, RepositoryLink, useProjectCatalog } from "./project-management";
-import { accountsFor, projectSplits, splitParts, type Split } from "./split";
+import { projectSplits, splitParts, type Split } from "./split";
 import { Button } from "./ui/Button";
 import { GroupKey, SplitBar } from "./ui/calm";
 import { EmptyState } from "./ui/EmptyState";
@@ -47,7 +47,7 @@ function activity(history: Entry[], today: string) {
   return out;
 }
 
-export default function ProjectsView({ data, entries, dates, rangeLabel }: ViewProps) {
+export default function ProjectsView({ data, entries, rangeLabel, filters }: ViewProps) {
   const location = useLocation();
   const demo = isDemo(location);
   const { load, retry, setArchived } = useProjectCatalog(!demo);
@@ -81,22 +81,31 @@ export default function ProjectsView({ data, entries, dates, rangeLabel }: ViewP
   }
 
   const archived = status === "archived";
-  // The list and its totals are the last 30 days, whatever range the other pages show.
-  const recent = new Set(Array.from({ length: 30 }, (_, i) => iso(addDays(fromIso(data.today.date), -i))));
-  const splits = projectSplits(history, recent);
-  const withSplit = (row: ProjectRow): ProjectRow => {
-    const split = splits.get(row.name);
-    return { ...row, split: split && accountsFor(split, row.counted_s) ? split : undefined };
+  // With history, each row's time is the chosen range with the filters applied. A server without it sends
+  // only the last 30 days, and then only the project filter can apply.
+  const filtered = Object.values(filters).some((values) => values?.length);
+  const totals = entries && new Map(totalsBy(entries, "project").map((t) => [t.name, t]));
+  const splits = projectSplits(entries ?? []);
+  const inRange = (row: ProjectRow): ProjectRow => {
+    if (!totals) return row;
+    const sum = totals.get(row.name);
+    return { ...row, counted_s: sum?.counted_s ?? 0, agent_s: sum?.agent_s ?? 0, split: splits.get(row.name) };
   };
-  const rows: ProjectRow[] = load.state === "ready" ? load.data.filter((row) => row.archived === archived).map(withSplit) : [];
-  const unassigned = data.projects.find((p) => p.name === "");
-  if (!archived && unassigned && load.state === "ready") rows.push(withSplit({ name: "", counted_s: unassigned.seconds, agent_s: unassigned.agent_s }));
+  // Filters narrow the list to the projects they match. The range alone only changes the numbers, so that
+  // a project with no time in it can still be opened, archived or restored.
+  const matches = (row: ProjectRow) => totals ? !filtered || totals.has(row.name) : !filters.project?.length || filters.project.includes(row.name);
+  const catalog: ProjectRow[] = load.state === "ready" ? load.data.filter((row) => row.archived === archived) : [];
+  if (!archived && load.state === "ready") {
+    const unassigned = data.projects.find((p) => p.name === "");
+    if (totals ? totals.has("") : unassigned) catalog.push({ name: "", counted_s: unassigned?.seconds ?? 0, agent_s: unassigned?.agent_s });
+  }
+  const rows = catalog.filter(matches).map(inRange);
   const csrf = account.state === "ready" ? account.data.csrf : undefined;
 
   return (
     <Widget
       title={archived ? "Archived projects" : "Active projects"}
-      meta="Time for the last 30 days. Archiving changes this list only. It doesn't stop tracking or change public visibility."
+      meta={`Time for ${entries === undefined ? "the last 30 days" : rangeLabel === "Custom" ? "the chosen dates" : rangeLabel.toLowerCase()}. Archiving changes this list only. It doesn't stop tracking or change public visibility.`}
       actions={<SegmentedControl label="Project status" value={status} options={[["active", "Active"], ["archived", "Archived"]] as const} onChange={choose} />}
     >
       {message && <p className="ui-caption mb-2" role="status">{message}</p>}
@@ -110,6 +119,7 @@ export default function ProjectsView({ data, entries, dates, rangeLabel }: ViewP
           else setArchived(name, next);
           setMessage(next ? `${name} moved to Archived.` : `${name} restored to Active.`);
         }} /> :
+        catalog.length ? <EmptyState title="No matching projects" text="No project has time that matches this range and these filters." /> :
         <EmptyState title={archived ? "No archived projects" : "No active projects"} text={archived ? "Projects you archive will appear here." : "Projects appear here when Parallax records them. You can also restore projects from Archived."} />}
     </Widget>
   );
