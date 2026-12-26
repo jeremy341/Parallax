@@ -139,10 +139,10 @@ pub async fn refresh(tx: &impl GenericClient, user_id: i64) -> Result<bool> {
     Ok(changed)
 }
 
-/// Editor heartbeats make no project row, so nothing would keep their projects off public pages. Under the hide
-/// preference each gets a hidden one, from `(name, first seen, last seen)`; an existing row keeps the person's choice.
+/// Editor heartbeats make project rows here: without one a project is public and can't be hidden. From `(name, first
+/// seen, last seen)`; a new row starts `hidden` as the person's preference says, an existing one keeps their choice.
 /// The caller holds the user row lock.
-pub async fn hide_unlisted(tx: &impl GenericClient, user_id: i64, seen: &[(String, f64, f64)]) -> Result<()> {
+pub async fn list_unlisted(tx: &impl GenericClient, user_id: i64, seen: &[(String, f64, f64)], hidden: bool) -> Result<()> {
     if seen.is_empty() {
         return Ok(());
     }
@@ -153,12 +153,12 @@ pub async fn hide_unlisted(tx: &impl GenericClient, user_id: i64, seen: &[(Strin
     let last_seen: Vec<f64> = seen.iter().map(|s| s.2).collect();
     tx.execute(
         "INSERT INTO projects (user_id, id, repo_url, hidden, first_seen, last_seen)
-         SELECT $1, id, repo_url, TRUE, min(first_seen), max(last_seen)
+         SELECT $1, id, repo_url, $6, min(first_seen), max(last_seen)
          FROM UNNEST($2::text[], $3::text[], $4::float8[], $5::float8[]) AS x(id, repo_url, first_seen, last_seen)
          GROUP BY id, repo_url
          ON CONFLICT (user_id, id) DO UPDATE SET first_seen = LEAST(projects.first_seen, EXCLUDED.first_seen),
             last_seen = GREATEST(projects.last_seen, EXCLUDED.last_seen)",
-        &[&user_id, &ids, &repo_urls, &first_seen, &last_seen],
+        &[&user_id, &ids, &repo_urls, &first_seen, &last_seen, &hidden],
     )
     .await?;
     Ok(())

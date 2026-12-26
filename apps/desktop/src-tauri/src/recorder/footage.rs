@@ -61,7 +61,7 @@ pub struct Surface {
 #[serde(rename_all = "snake_case")]
 pub enum Miss {
     Asleep,
-    /// The app did not get to run in time.
+    /// The app did not get to run, or the picture did not come, in time.
     Stalled,
     /// Locked, or showing a prompt that Windows keeps to itself.
     Locked,
@@ -142,7 +142,7 @@ pub struct Shot {
     /// The pixels were read between the time of the entry and this long after it.
     pub took_ms: u32,
     pub why: Why,
-    /// `sha256:` and the hash of the JPEG file before it was sealed
+    /// `sha256:` and the hash of the picture file before it was sealed
     pub digest: String,
     /// How much of a captured window was visible on the screen, in percent. Nothing for a whole screen.
     pub visible: Option<u8>,

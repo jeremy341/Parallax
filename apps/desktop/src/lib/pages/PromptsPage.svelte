@@ -5,7 +5,8 @@
   import { Loader } from './loader.svelte';
   import PerDayBars from './PerDayBars.svelte';
   import MoreButton from './MoreButton.svelte';
-  import Summary from './Summary.svelte';
+  import Facts from '$lib/calm/Facts.svelte';
+  import SeriesList from '$lib/calm/SeriesList.svelte';
 
   type Range = '7' | '14' | '30';
   const RANGES: { value: Range; label: string }[] = [
@@ -73,9 +74,9 @@
         <EmptyState level={2} icon="prompts" title="No prompts in this range" description="No tool reported a prompt between {rangeLabel(data)}." />
       {:else}
         <div class="stack-cards">
-          <Summary
-            label="Prompts in numbers"
-            items={[
+          <section class="box facts-row" aria-label="Prompts in numbers">
+            <Facts
+              items={[
               { label: 'Prompts', value: data.total_prompts === null ? '' : count(data.total_prompts), missing: data.total_prompts === null, note: `${rangeLabel(data)}, from connected tools only` },
               {
                 label: 'Average length',
@@ -84,25 +85,17 @@
                 note: data.avg_words === null ? 'No word counts were reported.' : 'Words per prompt.'
               }
             ]}
-          >
+            />
+          </section>
+          <section class="box">
             <PerDayBars title="Prompts per day" days={data.per_day} caption="Prompts per day, {rangeLabel(data)}" />
-          </Summary>
+          </section>
 
           {#if tools.length}
             {@const sorted = [...tools].sort((a, b) => b.prompts - a.prompts)}
             {@const long = sorted.length > SHOWN + 1}
             <Card title="Prompts per tool">
-              <table>
-                <caption class="sr-only">Prompts per tool, largest first</caption>
-                <thead class="sr-only">
-                  <tr><th scope="col">Tool</th><th scope="col">Prompts</th></tr>
-                </thead>
-                <tbody>
-                  {#each long && !allTools ? sorted.slice(0, SHOWN) : sorted as t (t.id)}
-                    <tr><th scope="row">{t.name}</th><td class="r num">{count(t.prompts)}</td></tr>
-                  {/each}
-                </tbody>
-              </table>
+              <SeriesList rows={(long && !allTools ? sorted.slice(0, SHOWN) : sorted).map((t) => ({ key: t.id, label: t.name, value: t.prompts, text: count(t.prompts) }))} />
               {#if long}
                 <MoreButton open={allTools} more="Show {sorted.length - SHOWN} more" onclick={() => (allTools = !allTools)} />
               {/if}
@@ -118,32 +111,6 @@
   .stack-cards {
     display: flex;
     flex-direction: column;
-    gap: var(--s-4);
-  }
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 14px;
-  }
-  th,
-  td {
-    padding: 10px 0;
-    text-align: left;
-    font-weight: 400;
-    border-top: 1px solid var(--line);
-  }
-  tbody tr:first-child > * {
-    border-top: 0;
-  }
-  tbody th {
-    color: var(--ink);
-    overflow-wrap: anywhere;
-  }
-  tbody tr:hover {
-    background: var(--hover);
-  }
-  .r {
-    text-align: right;
-    font-variant-numeric: tabular-nums;
+    gap: var(--s-3);
   }
 </style>

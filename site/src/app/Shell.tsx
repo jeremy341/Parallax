@@ -8,6 +8,8 @@ import { profileHref, settingsHref } from "./api";
 import { buttonClass } from "./ui/Button";
 import { Icon } from "./ui/icons";
 import { PageSkeleton } from "./ui/Skeleton";
+import { ConnectedMoment } from "./signup/ConnectedMoment";
+import { SignedOut } from "./signup/SignedOut";
 import "./app-ui.css";
 
 export function navigateWithinApp(event: MouseEvent<HTMLAnchorElement>) {
@@ -84,6 +86,7 @@ export function Shell({ children, staffPage, profilePage, settingsPage, account 
   return (
     <div className="app-ui app-shell min-h-screen bg-canvas text-ink">
       <HatchDefs />
+      {user && !demo && <ConnectedMoment />}
       <div className="app-shell-layout">
         <aside className="app-sidebar">{sidebar}</aside>
         <dialog ref={drawer} className="app-drawer" aria-label="Dashboard navigation">
@@ -111,13 +114,31 @@ export function Shell({ children, staffPage, profilePage, settingsPage, account 
   );
 }
 
+/** A page that failed to load, or has nothing at its address (no `message`). */
+function PageProblem({ message }: { message?: string }) {
+  const sample = typeof window === "undefined" ? "?demo=1" : `?${new URLSearchParams([...new URLSearchParams(window.location.search), ["demo", "1"]])}`;
+  return (
+    <section className="ui-widget problem" role={message === undefined ? undefined : "alert"}>
+      <h1 className="ui-page-title">{message === undefined ? "Nothing here" : "Can't load this page"}</h1>
+      <p className="problem-line">{message ?? "The server has nothing at this address."}</p>
+      {message !== undefined && <div className="problem-actions">
+        <button type="button" className={buttonClass("primary")} onClick={() => window.location.reload()}>Try again</button>
+        <a className={buttonClass()} href={sample}>See the page with sample data</a>
+      </div>}
+    </section>
+  );
+}
+
 /** Renders the page only once its data is there; otherwise says plainly what is wrong. */
 export function Gate<T>({ load, children }: { load: Load<T>; children: (data: T) => ReactNode }) {
   if (load.state === "ready") return <>{children(load.data)}</>;
   if (load.state === "loading") return <PageSkeleton />;
+  // Typed as a plain boolean so that it does not narrow `load` for the signed-out screen below.
+  const broken: boolean = load.state === "missing" || load.state === "error";
+  if (broken) return <PageProblem message={load.state === "error" ? load.message : undefined} />;
   const next = typeof window === "undefined" ? "/app/" : window.location.pathname + window.location.search;
+  if (load.state === "signed-out") return <SignedOut next={next} />;
   const text = {
-    "signed-out": ["Sign in to see your time", "Your dashboard is only shown to you."],
     missing: ["Nothing here", "The server has nothing at this address."],
     error: ["Can't load this page", load.state === "error" ? load.message : ""],
   }[load.state];
@@ -127,7 +148,6 @@ export function Gate<T>({ load, children }: { load: Load<T>; children: (data: T)
         <h1 className="ui-page-title">{text[0]}</h1>
         <p className="mt-2 text-dim">{text[1]}</p>
       </div>
-      {load.state === "signed-out" && <a className={buttonClass("primary", "lg")} href={`/auth/login?next=${encodeURIComponent(next)}`}>Sign in</a>}
       {load.state === "error" && <div className="flex flex-wrap justify-center gap-2">
         <button type="button" className={buttonClass("primary", "lg")} onClick={() => window.location.reload()}>Try again</button>
         <a

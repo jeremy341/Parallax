@@ -10,7 +10,7 @@ import type { ViewProps } from "./AnalyticsFrame";
 import { COLOURS, duration, shortDate } from "./format";
 import { minuteTicks, minutesText, ValueTicks } from "./stack";
 import { EmptyState } from "./ui/EmptyState";
-import { StatTile } from "./ui/StatTile";
+import { Facts } from "./ui/calm";
 import { WeekHourGrid } from "./WeekHourGrid";
 import { Widget } from "./ui/Widget";
 import type { DayTotal } from "./types";
@@ -24,10 +24,6 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const pad = (h: number) => String(h).padStart(2, "0");
 
 export default function HabitsView({ data, entries, dates, lastYear }: ViewProps) {
-  const currentStreak = (
-    <StatTile label="Current streak" value={plural(data.streak_days, "day")} note="Not affected by the range or filters" />
-  );
-
   if (!entries) {
     return <RecentHabits data={data} dates={dates} />;
   }
@@ -65,20 +61,24 @@ export default function HabitsView({ data, entries, dates, lastYear }: ViewProps
   const busiestHour = hourSeconds.indexOf(Math.max(...hourSeconds));
 
   const figures = (
-    <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-      {currentStreak}
-      <StatTile label="Longest streak in this range" value={plural(longest, "day")} note="Days in a row with counted time" />
-      <StatTile
-        label="Average on days you worked"
-        value={workedDays ? duration(rangeTotal / workedDays) : "None"}
-        note={workedDays ? `${plural(workedDays, "day")} with counted time` : "No days with counted time"}
+    <Widget title="Your habits" className="facts-row">
+      <Facts
+        items={[
+          { label: "Current streak", value: plural(data.streak_days, "day"), note: "Not affected by the range or filters" },
+          { label: "Longest in this range", value: plural(longest, "day"), note: "Days in a row with counted time" },
+          {
+            label: "Average day you worked",
+            value: workedDays ? duration(rangeTotal / workedDays) : "None",
+            note: workedDays ? `${plural(workedDays, "day")} with counted time` : "No days with counted time",
+          },
+          {
+            label: "Busiest weekday",
+            value: busiestWeekday >= 0 ? DAY_LONG[busiestWeekday] : "None",
+            note: busiestWeekday >= 0 ? `${duration(weekAvg[busiestWeekday])} on average` : "No counted time",
+          },
+        ]}
       />
-      <StatTile
-        label="Busiest weekday"
-        value={busiestWeekday >= 0 ? DAY_LONG[busiestWeekday] : "None"}
-        note={busiestWeekday >= 0 ? `${duration(weekAvg[busiestWeekday])} on average` : "No counted time"}
-      />
-    </div>
+    </Widget>
   );
 
   if (rangeTotal === 0) {
@@ -198,12 +198,16 @@ function RecentHabits({ data, dates }: Pick<ViewProps, "data" | "dates">) {
 
   return (
     <div className="grid min-w-0 gap-3">
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <StatTile label="Current streak" value={plural(data.streak_days, "day")} note="Not affected by the date range or filters" />
-        <StatTile label="Longest streak in these days" value={plural(longest, "day")} note="Based on the daily totals shown below" />
-        <StatTile label="Average on days you worked" value={active.length ? duration(average) : "None"} note={active.length ? `${plural(active.length, "day")} with counted time across all projects` : "No counted days in this range"} />
-        <StatTile label="Best day" value={best ? shortDate(best.date) : "None"} note={best ? `${duration(best.counted_s)} counted across all projects` : "No counted time in this range"} />
-      </div>
+      <Widget title="Your habits" className="facts-row">
+        <Facts
+          items={[
+            { label: "Current streak", value: plural(data.streak_days, "day"), note: "Not affected by the date range or filters" },
+            { label: "Longest in these days", value: plural(longest, "day"), note: "Based on the daily totals" },
+            { label: "Average day you worked", value: active.length ? duration(average) : "None", note: active.length ? `${plural(active.length, "day")} with counted time, all projects` : "No counted days in this range" },
+            { label: "Best day", value: best ? shortDate(best.date) : "None", note: best ? `${duration(best.counted_s)} counted, all projects` : "No counted time in this range" },
+          ]}
+        />
+      </Widget>
 
       <Widget title="Activity calendar" meta="One square per day, for the most recent 30 days. Focus or tap a square for its total.">
         <ActivityCalendar dailyTotals={data.days} today={data.today.date} />

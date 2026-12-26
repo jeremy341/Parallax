@@ -150,7 +150,6 @@
     font-family: var(--font);
     font-size: var(--text-card);
     font-weight: 600;
-    letter-spacing: -0.02em;
   }
   .status {
     display: inline-flex;

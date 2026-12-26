@@ -26,10 +26,10 @@ openssl pkey -in parallax-installer-key.pem -pubout -outform DER | openssl base6
 
 ## Add the secret
 
-In the GitHub repository, add an Actions secret named `PARALLAX_P256_SIGNING_KEY` with the whole contents of the `.pem` file, including the `BEGIN` and `END` lines:
+In the GitHub repository, create the protected `release` environment described at the top of `.github/workflows/release.yml`, then add an environment secret named `PARALLAX_P256_SIGNING_KEY` with the whole contents of the `.pem` file, including the `BEGIN` and `END` lines:
 
 ```sh
-gh secret set PARALLAX_P256_SIGNING_KEY < parallax-installer-key.pem
+gh secret set PARALLAX_P256_SIGNING_KEY --env release < parallax-installer-key.pem
 ```
 
 Then keep the file somewhere safe and offline, or delete it.

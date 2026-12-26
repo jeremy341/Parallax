@@ -4,6 +4,7 @@ import { isDemo, useLocation, useMe, type Load } from "./api";
 import { Button, buttonClass } from "./ui/Button";
 import { DataTable as BaseTable } from "./ui/DataTable";
 import { EmptyState } from "./ui/EmptyState";
+import { PageHead } from "./ui/calm";
 import { StatTile } from "./ui/StatTile";
 import { Widget } from "./ui/Widget";
 import type { Breakdown, ReviewDay, ReviewGitHub, ReviewHome, ReviewPerson } from "./review-types";
@@ -104,11 +105,10 @@ function ReviewState<T>({ load, children }: { load: Load<T>; children: (data: T)
 }
 
 function PageHeader({ title, children, back }: { title: string; children: ReactNode; back?: ReactNode }) {
-  return <header className="grid gap-1.5 py-1">
-    {back && <div className="ui-caption mb-1">{back}</div>}
-    <h1 className="ui-page-title">{title}</h1>
-    <p className={caption}>{children}</p>
-  </header>;
+  return <div className="grid gap-2">
+    {back && <div className="ui-caption">{back}</div>}
+    <PageHead title={title}>{children}</PageHead>
+  </div>;
 }
 
 function AuditNotice() {

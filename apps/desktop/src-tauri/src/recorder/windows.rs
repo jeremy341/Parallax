@@ -6,8 +6,10 @@ use std::path::Path;
 use std::ptr::null_mut;
 use std::time::Duration;
 
-use windows::core::{BOOL, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
+use windows::core::{w, BOOL, PCWSTR, PWSTR};
+use windows::Win32::Foundation::{
+    CloseHandle, GetLastError, ERROR_TIMEOUT, HWND, LPARAM, RECT, WPARAM,
+};
 use windows::Win32::Graphics::Dwm::{
     DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWINDOWATTRIBUTE,
 };
@@ -17,6 +19,7 @@ use windows::Win32::Graphics::Gdi::{
     BITMAPINFOHEADER, DIB_RGB_COLORS, DISPLAY_DEVICEW, HBITMAP, HDC, HGDIOBJ, HMONITOR,
     MONITORINFO, MONITORINFOEXW, SRCCOPY,
 };
+use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
 use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
 use windows::Win32::System::RemoteDesktop::{
     WTSActive, WTSFreeMemory, WTSQuerySessionInformationW, WTSSessionInfoEx, WTSINFOEXW,
@@ -32,18 +35,20 @@ use windows::Win32::System::WindowsProgramming::{QueryInterruptTime, QueryUnbias
 use windows::Win32::UI::HiDpi::{
     SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
+use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, EnumWindows, GetForegroundWindow, GetWindow, GetWindowDisplayAffinity,
-    GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow,
-    IsIconic, IsWindow, IsWindowVisible, SetWindowLongPtrW, EDD_GET_DEVICE_INTERFACE_NAME,
-    GWL_EXSTYLE, GW_OWNER, PW_RENDERFULLCONTENT, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    EnumChildWindows, EnumWindows, FindWindowExW, GetForegroundWindow, GetWindow,
+    GetWindowDisplayAffinity, GetWindowLongPtrW, GetWindowRect, GetWindowTextW,
+    GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible,
+    SendMessageTimeoutW, SetWindowLongPtrW, EDD_GET_DEVICE_INTERFACE_NAME, GWL_EXSTYLE, GW_OWNER,
+    PW_RENDERFULLCONTENT, SMTO_ABORTIFHUNG, WM_NULL, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
     WS_EX_TRANSPARENT,
 };
 
-use encode::{jpeg, Pixels};
+use encode::{smallest, use_com, Pixels};
 
 use super::footage::{Clock, Miss, SurfaceKind};
-use super::private::in_the_way;
+use super::private::{has_private_app_id, in_the_way};
 use super::replay::{Grab, Seen};
 use super::Source;
 
@@ -55,8 +60,24 @@ pub const SUPPORTED: bool = true;
 const MONITORINFOF_PRIMARY: u32 = 1;
 /// A window that is closed or minimized fades out for a quarter of a second, and Windows says it is gone from the start.
 const FADE: Duration = Duration::from_millis(300);
+/// How long a window has to answer before it is not asked to draw itself.
+const ANSWER_WAIT: Duration = Duration::from_secs(2);
 /// Store apps are drawn by a program of their own inside a window of this one.
 const FRAME_HOST: &str = "ApplicationFrameHost";
+/// Notifications and previews of windows are drawn by Windows itself and can show what an excluded app or a private
+/// window shows. `EnumWindows` leaves most of them out, so they are looked up by class, with the program that has to
+/// own them: `ShellExperienceHost` draws notifications, `explorer` the previews of the taskbar and of Alt+Tab.
+const SHELL_SURFACES: [(PCWSTR, &[&str]); 5] = [
+    (
+        w!("Windows.UI.Core.CoreWindow"),
+        &["ShellExperienceHost", "ShellHost"],
+    ),
+    (w!("XamlExplorerHostIslandWindow"), &["explorer"]),
+    (w!("TaskListThumbnailWnd"), &["explorer"]),
+    (w!("TaskListOverlayWnd"), &["explorer"]),
+    (w!("MultitaskingViewFrame"), &["explorer"]),
+];
+const SHELL_SURFACE: &str = "A Windows notification or preview";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
@@ -252,7 +273,7 @@ fn describe_window(window: HWND, excluded: &[String]) -> Option<(Source, Target)
     let source = Source {
         id: format!("window:{}:{process}", window.0 as isize),
         kind: SurfaceKind::Window,
-        excluded: in_the_way(excluded, &programs, &name).is_some(),
+        excluded: what_is_in_the_way(excluded, window, &programs, &name).is_some(),
         name,
         app: app_name(process),
         width: (area.right - area.left).unsigned_abs(),
@@ -306,6 +327,64 @@ fn programs(window: HWND) -> Vec<String> {
         names.extend(inside.into_iter().filter_map(app_name));
     }
     names
+}
+
+/// The app id a window was given of its own, empty if it has none.
+fn app_id(window: HWND) -> String {
+    // Without COM the property cannot be read, and the title is all there is.
+    let _ = use_com();
+    // SAFETY: reads one property, and fails on a window that is gone.
+    let value = unsafe {
+        SHGetPropertyStoreForWindow::<IPropertyStore>(window)
+            .and_then(|store| store.GetValue(&PKEY_AppUserModel_ID))
+    };
+    value.map(|value| value.to_string()).unwrap_or_default()
+}
+
+fn what_is_in_the_way(
+    excluded: &[String],
+    window: HWND,
+    programs: &[String],
+    title: &str,
+) -> Option<String> {
+    let app_id = if has_private_app_id(programs) {
+        app_id(window)
+    } else {
+        String::new()
+    };
+    in_the_way(excluded, programs, title, &app_id)
+}
+
+/// Every top-level window of a class, also the ones of Windows that `EnumWindows` does not list.
+fn windows_of_class(class: PCWSTR) -> Vec<HWND> {
+    let mut found: Vec<HWND> = Vec::new();
+    // Windows that open and close meanwhile can send this round in circles.
+    while found.len() < 256 {
+        // SAFETY: looks only at classes, so it asks no other program.
+        let next = unsafe { FindWindowExW(None, found.last().copied(), class, PCWSTR::null()) };
+        match next {
+            Ok(window) if !window.is_invalid() => found.push(window),
+            _ => break,
+        }
+    }
+    found
+}
+
+/// Whether a notification or a preview is on this part of the desktop.
+fn shell_surface_on(area: &RECT) -> bool {
+    SHELL_SURFACES.iter().any(|(class, hosts)| {
+        windows_of_class(*class).into_iter().any(|window| {
+            let shows = visible_area(window).is_some_and(|there| {
+                // Windows keeps some of them as a single point while there is nothing to show.
+                let more_than_a_point =
+                    there.right - there.left > 1 && there.bottom - there.top > 1;
+                more_than_a_point && overlap(&there, area)
+            });
+            shows
+                && app_name(process_of(window))
+                    .is_some_and(|name| hosts.iter().any(|host| host.eq_ignore_ascii_case(&name)))
+        })
+    })
 }
 
 fn app_name(process: u32) -> Option<String> {
@@ -459,15 +538,20 @@ impl From<Miss> for Not {
 
 /// Looks at every window on a part of the desktop. Also at those behind others: whether something shines through a
 /// window or past its corners cannot be told, so an excluded app counts as visible until it is minimized or closed.
-/// True if one of them refuses to be captured.
+/// True if one of them refuses to be captured. A notification or preview stops the picture whatever is excluded,
+/// because what it shows cannot be told.
 fn check_windows(area: &RECT, excluded: &[String]) -> Result<bool, Not> {
+    if shell_surface_on(area) {
+        return Err(Not::Private(SHELL_SURFACE.to_string()));
+    }
     let mut withheld = false;
     for window in windows() {
         let there = visible_area(window).is_some_and(|there| overlap(&there, area));
         if !there || process_of(window) == std::process::id() {
             continue;
         }
-        if let Some(app) = in_the_way(excluded, &programs(window), &title_of(window)) {
+        let programs = programs(window);
+        if let Some(app) = what_is_in_the_way(excluded, window, &programs, &title_of(window)) {
             return Err(Not::Private(app));
         }
         withheld |= refuses_capture(window);
@@ -487,17 +571,17 @@ pub fn grab(target: &Target, excluded: &[String]) -> Grab {
     if locked() {
         return Grab::Miss(Miss::Locked);
     }
+    if is_gone(target) {
+        return Grab::Gone;
+    }
     let shot = match target {
         Target::Screen { device } => grab_screen(device, excluded),
-        Target::Window { handle, process } => {
-            let window = HWND(*handle as *mut c_void);
-            // SAFETY: only asks whether the handle still names a window.
-            if !unsafe { IsWindow(Some(window)) }.as_bool() || process_of(window) != *process {
-                return Grab::Gone;
-            }
-            grab_window(window, excluded)
-        }
+        Target::Window { handle, .. } => grab_window(HWND(*handle as *mut c_void), excluded),
     };
+    // It may have closed while it was being drawn.
+    if is_gone(target) {
+        return Grab::Gone;
+    }
     // A lock that arrived in between would leave a black or half-drawn picture.
     if locked() {
         return Grab::Miss(Miss::Locked);
@@ -510,6 +594,37 @@ pub fn grab(target: &Target, excluded: &[String]) -> Grab {
         Not::Miss(reason) => Grab::Miss(reason),
         Not::Private(app) => Grab::Private(app),
     })
+}
+
+/// Whether the window that was picked no longer exists. This asks Windows and not the window, so it never waits.
+pub fn is_gone(target: &Target) -> bool {
+    let Target::Window { handle, process } = target else {
+        return false;
+    };
+    let window = HWND(*handle as *mut c_void);
+    // SAFETY: only asks whether the handle still names a window.
+    !unsafe { IsWindow(Some(window)) }.as_bool() || process_of(window) != *process
+}
+
+/// Drawing a window waits for the thread that owns it, however long that is busy, and Windows calls a window hung only
+/// after five seconds. So it is first sent a message that asks for nothing. False if that is not answered in time.
+fn answers(window: HWND, within: Duration) -> bool {
+    let within = u32::try_from(within.as_millis()).unwrap_or(u32::MAX);
+    // SAFETY: the message carries nothing, and no result is asked for.
+    let sent = unsafe {
+        SendMessageTimeoutW(
+            window,
+            WM_NULL,
+            WPARAM(0),
+            LPARAM(0),
+            SMTO_ABORTIFHUNG,
+            within,
+            None,
+        )
+    };
+    // Another failure, as for a window that may not be sent anything, says nothing about whether it answers.
+    // SAFETY: reads what the call above left.
+    sent.0 != 0 || unsafe { GetLastError() } != ERROR_TIMEOUT
 }
 
 /// Where the screen is right now. Nothing if it is gone, or if two screens go by the same name.
@@ -606,7 +721,8 @@ fn percent_left(area: &RECT, covers: &[RECT], screens: &[RECT]) -> u8 {
 }
 
 fn grab_window(window: HWND, excluded: &[String]) -> Result<Shot, Not> {
-    let check = || match in_the_way(excluded, &programs(window), &title_of(window)) {
+    let check = || match what_is_in_the_way(excluded, window, &programs(window), &title_of(window))
+    {
         Some(app) => Err(Not::Private(app)),
         None => Ok(()),
     };
@@ -623,6 +739,9 @@ fn grab_window(window: HWND, excluded: &[String]) -> Result<Shot, Not> {
         if IsHungAppWindow(window).as_bool() {
             return Err(Miss::NotResponding.into());
         }
+    }
+    if !answers(window, ANSWER_WAIT) {
+        return Err(Miss::NotResponding.into());
     }
     let area = window_area(window).ok_or(Miss::Failed)?;
     // The window's rectangle includes invisible borders for resizing.
@@ -642,6 +761,10 @@ fn grab_window(window: HWND, excluded: &[String]) -> Result<Shot, Not> {
     };
     // A tab or page that became private in between
     check()?;
+    // SAFETY: reads one flag.
+    if unsafe { IsIconic(window) }.as_bool() || !on_screen(window) {
+        return Err(Miss::Hidden.into());
+    }
     let visible = RECT {
         left: (frame.left - area.left).max(0),
         top: (frame.top - area.top).max(0),
@@ -746,9 +869,10 @@ fn keep(pixels: &Pixels<'_>, seen: Seen) -> Result<Grab, Miss> {
         return Err(Miss::Blank);
     }
     let (width, height) = pixels.kept_size();
-    let jpeg = jpeg(&pixels.bgr(width, height), width, height).map_err(|_| Miss::Failed)?;
+    let scaled = (width, height) != (pixels.width, pixels.height);
+    let file = smallest(pixels.bgr(width, height), width, height, scaled);
     Ok(Grab::Frame {
-        jpeg,
+        file: file.map_err(|_| Miss::Failed)?,
         width,
         height,
         seen,
@@ -789,7 +913,7 @@ mod tests {
         let size = |width, height| {
             let image = RgbImage::from_fn(width, height, |x, _| image::Rgb([x as u8, 0, 0]));
             let Ok(Grab::Frame {
-                jpeg,
+                file,
                 width,
                 height,
                 ..
@@ -797,7 +921,7 @@ mod tests {
             else {
                 panic!("no picture");
             };
-            let read = image::load_from_memory(&jpeg).unwrap();
+            let read = image::load_from_memory(&file).unwrap();
             assert_eq!((read.width(), read.height()), (width, height));
             (width, height)
         };
@@ -879,19 +1003,70 @@ mod tests {
         assert_ne!(context(&ours), covered, "it is gone from the screen");
         let closed = grab(&ours, &[]);
 
-        let Grab::Frame { jpeg, seen, .. } = taken else {
+        let Grab::Frame { file, seen, .. } = taken else {
             panic!("no picture");
         };
         assert_eq!(seen.visible, Some(0), "all of it is under the other one");
         assert!(matches!(uncovered, Grab::Frame { seen, .. } if seen.visible == Some(100)));
         assert!(matches!(excluded, Grab::Private(app) if app == own_name));
-        let picture = image::load_from_memory(&jpeg).unwrap().to_luma8();
+        let picture = image::load_from_memory(&file).unwrap().to_luma8();
         assert_eq!(picture.dimensions(), (300, 120));
         let dark = picture.pixels().filter(|p| p.0[0] < 128).count();
         assert!(dark > 0, "the text is there");
         assert!(dark < 300 * 120 / 4, "the black window above it is not");
         assert!(matches!(other_process, Grab::Gone));
         assert!(matches!(closed, Grab::Gone));
+    }
+
+    /// The window is never shown.
+    #[test]
+    fn a_window_that_does_not_answer_is_not_asked_to_draw() {
+        use std::sync::mpsc;
+        use windows::core::w;
+        use windows::Win32::System::Threading::GetCurrentThreadId;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, PostThreadMessageW, MSG,
+            WM_QUIT, WS_EX_NOACTIVATE, WS_POPUP,
+        };
+        let (made, window) = mpsc::channel();
+        let (free, busy) = mpsc::channel::<()>();
+        let owner = std::thread::spawn(move || {
+            let window = unsafe {
+                CreateWindowExW(
+                    WS_EX_NOACTIVATE,
+                    w!("STATIC"),
+                    w!("Parallax recorder test"),
+                    WS_POPUP,
+                    0,
+                    0,
+                    10,
+                    10,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+                .unwrap()
+            };
+            made.send((window.0 as isize, unsafe { GetCurrentThreadId() }))
+                .unwrap();
+            // Like a program at work, which looks at no messages.
+            busy.recv().unwrap();
+            let mut message = MSG::default();
+            while unsafe { GetMessageW(&mut message, None, 0, 0) }.as_bool() {
+                unsafe { DispatchMessageW(&message) };
+            }
+            unsafe { DestroyWindow(window).unwrap() };
+        });
+        let (handle, thread) = window.recv().unwrap();
+        let window = HWND(handle as *mut c_void);
+        let asked = std::time::Instant::now();
+        assert!(!answers(window, Duration::from_millis(200)));
+        assert!(asked.elapsed() < Duration::from_secs(3));
+        free.send(()).unwrap();
+        assert!(answers(window, Duration::from_secs(10)));
+        unsafe { PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0)).unwrap() };
+        owner.join().unwrap();
     }
 
     #[test]
@@ -925,6 +1100,87 @@ mod tests {
         let outside = area(800, 0, 1200, 400);
         assert_eq!(percent_left(&outside, &[], &screen), 50);
         assert_eq!(percent_left(&outside, &[], &[]), 0);
+    }
+
+    /// The window is never shown.
+    #[test]
+    fn the_app_id_of_a_window_is_read_from_the_window() {
+        use windows::core::w;
+        use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, WS_EX_NOACTIVATE, WS_POPUP,
+        };
+        let window = unsafe {
+            CreateWindowExW(
+                WS_EX_NOACTIVATE,
+                w!("STATIC"),
+                w!("Parallax recorder test"),
+                WS_POPUP,
+                0,
+                0,
+                10,
+                10,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap()
+        };
+        assert_eq!(app_id(window), "");
+        let id = "Test;PrivateBrowsingAUMID";
+        unsafe {
+            SHGetPropertyStoreForWindow::<IPropertyStore>(window)
+                .and_then(|store| store.SetValue(&PKEY_AppUserModel_ID, &PROPVARIANT::from(id)))
+                .unwrap();
+        }
+        let read = app_id(window);
+        unsafe { DestroyWindow(window).unwrap() };
+        assert_eq!(read, id);
+    }
+
+    /// Takes no picture. Shows a notification of Windows that says it is a test, and looks for it. Fails while
+    /// notifications are turned off. `cargo test -- --ignored a_notification`
+    #[test]
+    #[ignore = "shows a Windows notification"]
+    fn a_notification_stops_pictures_of_its_screen() {
+        const SHOW: &str = "[void][Windows.UI.Notifications.ToastNotificationManager,Windows.UI.Notifications,ContentType=WindowsRuntime]; \
+            $xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02); \
+            $text = $xml.GetElementsByTagName('text'); \
+            [void]$text.Item(0).AppendChild($xml.CreateTextNode('Parallax test')); \
+            [void]$text.Item(1).AppendChild($xml.CreateTextNode('A test of the recorder. Nothing to do.')); \
+            $app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe'; \
+            [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show((New-Object Windows.UI.Notifications.ToastNotification $xml)); \
+            Start-Sleep 8; [Windows.UI.Notifications.ToastNotificationManager]::History.Clear($app)";
+        use_real_pixels();
+        let main = monitors().into_iter().find(|m| m.primary).unwrap().area;
+        assert!(!shell_surface_on(&main), "something is showing already");
+        // Windows PowerShell, because the newer one cannot reach the notifications of Windows.
+        let mut shower = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-Command", SHOW])
+            .spawn()
+            .unwrap();
+        let asked = std::time::Instant::now();
+        while !shell_surface_on(&main) && asked.elapsed() < Duration::from_secs(8) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let found = check_windows(&main, &[]);
+        shower.wait().unwrap();
+        assert!(matches!(found, Err(Not::Private(app)) if app == SHELL_SURFACE));
+    }
+
+    /// Takes no picture. Says whether the app ids of other programs' windows can be read.
+    /// `cargo test -- --ignored --nocapture app_ids_of_other`
+    #[test]
+    #[ignore = "depends on what is open on this computer"]
+    fn app_ids_of_other_programs_can_be_read() {
+        let others = windows()
+            .into_iter()
+            .filter(|window| visible_area(*window).is_some())
+            .filter(|window| process_of(*window) != std::process::id());
+        let ids: Vec<String> = others.map(app_id).filter(|id| !id.is_empty()).collect();
+        println!("{} app ids read: {ids:?}", ids.len());
+        assert!(!ids.is_empty());
     }
 
     /// Takes no picture. Says which programs have windows here, to see that Windows names all of them.

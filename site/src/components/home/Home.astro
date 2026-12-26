@@ -1,0 +1,33 @@
+---
+import GithubIcon from "../GithubIcon.astro";
+import Base from "../../layouts/Base.astro";
+import Hero from "./Hero";
+import Below from "./Below";
+import "./hero.css";
+import "./below.css";
+---
+<Base>
+  <main id="what">
+    <Hero>
+      <GithubIcon slot="githubIcon" size="20px" />
+    </Hero>
+    <Below />
+  </main>
+</Base>
+
+<style is:global>
+  /* What the docs stylesheet used to add to the landing page while it was still loaded there. */
+  @layer starlight {
+    html { accent-color: var(--accent); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+    p, h1, h2, h3, h4, h5, h6, code { overflow-wrap: break-word; }
+  }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+
+<script>
+  // Everything on this page is plain HTML; these add its movement, without React.
+  // dither.ts draws the hero mark; install.ts runs the command box; day.ts lets the day graph be read.
+  import "../landing/dither";
+  import "../landing/install";
+  import "../landing/day";
+</script>

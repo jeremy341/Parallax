@@ -10,7 +10,7 @@ The updater is enabled only when the executable was built with a valid **PARALLA
 
 ## Building and signing a desktop release
 
-The **release** GitHub Actions workflow is manually dispatched and defaults to a dry run. It checks that the CLI, core, release tool and agent package versions agree. A real publication must use an existing **vX.Y.Z** tag matching that version, set **dry_run** to false, and provide both the repository variable **PARALLAX_RELEASE_PUBKEY** and the matching **PARALLAX_SIGNING_KEY** secret. The workflow fails the production path if either is missing. The dry run derives a throwaway key and publishes nothing.
+The **release** GitHub Actions workflow is manually dispatched and defaults to a dry run. It checks that the CLI, core, release tool and agent package versions agree. A real publication must use an existing **vX.Y.Z** tag matching that version, set **dry_run** to false, and provide both the repository variable **PARALLAX_RELEASE_PUBKEY** and the matching **PARALLAX_SIGNING_KEY** secret (in the protected `release` environment). The workflow fails the production path if either is missing. The dry run derives a throwaway key and publishes nothing.
 
 A release can also carry **manifest.json.p256.sig**, an ECDSA P-256 signature over the same manifest, for the first-install scripts. The workflow makes it once [packaging/release-p256.pub](../packaging/release-p256.pub) holds the public key and the **PARALLAX_P256_SIGNING_KEY** secret holds the private one; [INSTALLER-KEY.md](INSTALLER-KEY.md) has the steps. A dry run signs with a throwaway key of each kind.
 

@@ -38,15 +38,16 @@
     place-items: center;
     width: 40px;
     height: 40px;
-    margin-bottom: var(--s-1);
-    border-radius: 50%;
-    background: var(--well);
+    margin-bottom: var(--s-2);
+    border-radius: var(--r-control);
+    background: var(--raised);
     color: var(--muted);
   }
   .title {
     margin: 0;
     font-size: var(--text-card);
     font-weight: 600;
+    line-height: 20px;
     color: var(--ink);
   }
   p {

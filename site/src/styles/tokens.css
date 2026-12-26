@@ -31,6 +31,13 @@
   --ok: #1a7f45;
   --off: #c4352b;
 
+  /* The flat orange field (home hero, and the app's hero blocks). The same in light and dark. White is for large
+     type only (3.3:1 on the orange); small type is ink (5.7:1). */
+  --hero: #d9702f;
+  --hero-deep: #8f4312;
+  --hero-ink: #111111;
+  --hero-paper: #fffaf6;
+
   --sans: "Geist Variable", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --mono: "Geist Mono Variable", ui-monospace, "Cascadia Mono", Consolas, monospace;
   --radius-control: 10px;

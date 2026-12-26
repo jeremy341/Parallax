@@ -143,7 +143,7 @@
   .bar {
     display: block;
     width: 100%;
-    background: var(--ink);
+    background: var(--series);
     border-radius: var(--r-bar) var(--r-bar) 0 0;
     min-height: 0;
   }

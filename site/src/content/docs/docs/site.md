@@ -19,7 +19,9 @@ The hosted site serves the landing page and docs alongside the [dashboard](/app/
 
 ## Where the numbers come from
 
-The home page shows one real day from the author's log, saved in `site/src/data/day.json`. Its `rule` field names the rule used for the counted total; the two-view chart is calculated separately from input and agent events. The file holds totals and amounts per time bin, with no project names or text. The sample log line on the home page and in these docs does show one real timestamp.
+The home page's day graph and the two figures beside it are a made-up example, labelled as one there. They are in `site/src/lib/example-day.ts`.
+
+`site/src/data/day.json` holds one real day from the author's log, counted under the older V8 rule. Only the previous home page draws it, on the `/hero-preview/` routes that exist during development. The file holds totals and amounts per time bin, with no project names or text. The sample log line in these docs does show one real timestamp.
 
 To make it again, run this from the top of the repository on a **copy** of a log folder:
 

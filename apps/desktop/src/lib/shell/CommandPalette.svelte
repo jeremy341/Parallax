@@ -320,9 +320,8 @@
     max-height: 70vh;
     display: flex;
     flex-direction: column;
-    background: var(--bg);
+    background: var(--surface);
     color: var(--ink);
-    border: 1px solid var(--line-strong);
     border-radius: var(--r-card);
     box-shadow: var(--shadow-pop);
     overflow: hidden;
@@ -348,7 +347,7 @@
     outline: none;
   }
   .field:focus-within {
-    border-bottom: 2px solid var(--accent);
+    border-bottom: 1px solid var(--line-strong);
   }
   input::placeholder {
     color: var(--muted);
@@ -376,8 +375,9 @@
     cursor: pointer;
   }
   .list li[aria-selected='true'] {
-    background: var(--surface);
+    background: var(--raised);
     color: var(--ink);
+    font-weight: 600;
   }
   .list li[aria-disabled='true'] {
     opacity: 0.55;
@@ -418,8 +418,7 @@
     font-family: var(--mono);
     font-size: var(--text-xs);
     padding: 1px 5px;
-    background: var(--surface);
-    border-radius: 6px;
+    background: var(--raised);
     color: var(--ink);
   }
   @media (forced-colors: active) {

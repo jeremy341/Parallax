@@ -4,7 +4,8 @@
 use super::edit_review::Mask;
 
 /// JPEG stores blocks of up to this many pixels each way, and a block carries traces of everything in it. Areas grow
-/// to whole blocks, so that no block outside one was ever stored together with what it hides.
+/// to whole blocks, so that no block outside one was ever stored together with what it hides. PNG has no blocks, and
+/// the same areas serve both.
 pub const BLOCK: u32 = 16;
 #[cfg(windows)]
 const JPEG_QUALITY: u8 = 90;
@@ -19,13 +20,19 @@ pub fn to_blocks(at: u32, length: u32, whole: u32) -> (u32, u32) {
     (from, to.min(whole).saturating_sub(from))
 }
 
-/// `size` is what the log says. A picture of another size means that the areas are not where they should be.
+/// `size` is what the log says. A picture of another size means that the areas are not where they should be. A PNG
+/// comes back as a PNG and a JPEG as a JPEG.
 #[cfg(windows)]
-pub fn paint_over(jpeg: &[u8], size: (u32, u32), masks: &[Mask]) -> Option<Vec<u8>> {
+pub fn paint_over(file: &[u8], size: (u32, u32), masks: &[Mask]) -> Option<Vec<u8>> {
     use image::codecs::jpeg::JpegEncoder;
+    use image::codecs::png::PngEncoder;
     use image::{ImageFormat, Rgb};
 
-    let read = image::load_from_memory_with_format(jpeg, ImageFormat::Jpeg).ok()?;
+    let format = image::guess_format(file).ok()?;
+    if !matches!(format, ImageFormat::Jpeg | ImageFormat::Png) {
+        return None;
+    }
+    let read = image::load_from_memory_with_format(file, format).ok()?;
     let mut picture = read.into_rgb8();
     if picture.dimensions() != size {
         return None;
@@ -38,9 +45,12 @@ pub fn paint_over(jpeg: &[u8], size: (u32, u32), masks: &[Mask]) -> Option<Vec<u
         }
     }
     let mut out = Vec::new();
-    picture
-        .write_with_encoder(JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY))
-        .ok()?;
+    let written = if format == ImageFormat::Png {
+        picture.write_with_encoder(PngEncoder::new(&mut out))
+    } else {
+        picture.write_with_encoder(JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY))
+    };
+    written.ok()?;
     Some(out)
 }
 
@@ -53,7 +63,8 @@ pub fn paint_over(_: &[u8], _: (u32, u32), _: &[Mask]) -> Option<Vec<u8>> {
 #[cfg(all(test, windows))]
 mod tests {
     use image::codecs::jpeg::JpegEncoder;
-    use image::{Rgb, RgbImage};
+    use image::codecs::png::PngEncoder;
+    use image::{ImageFormat, Rgb, RgbImage};
 
     use super::super::edit_review::Range;
     use super::*;
@@ -65,6 +76,18 @@ mod tests {
             .unwrap();
         out
     }
+
+    fn png(picture: &RgbImage) -> Vec<u8> {
+        let mut out = Vec::new();
+        picture
+            .write_with_encoder(PngEncoder::new(&mut out))
+            .unwrap();
+        out
+    }
+
+    type Writer = fn(&RgbImage) -> Vec<u8>;
+    const WRITERS: [(ImageFormat, Writer); 2] =
+        [(ImageFormat::Jpeg, jpeg), (ImageFormat::Png, png)];
 
     fn mask(x: u32, y: u32, width: u32, height: u32) -> Mask {
         Mask {
@@ -103,18 +126,21 @@ mod tests {
         let without = RgbImage::from_fn(100, 70, base);
         let ((x, width), (y, height)) = (to_blocks(20, 25, 100), to_blocks(20, 20, 70));
         let masks = [mask(x, y, width, height)];
-        let painted = paint_over(&jpeg(&with), (100, 70), &masks).unwrap();
-        assert_ne!(jpeg(&with), jpeg(&without));
-        assert_eq!(
-            Some(&painted),
-            paint_over(&jpeg(&without), (100, 70), &masks).as_ref()
-        );
+        for (format, write) in WRITERS {
+            let painted = paint_over(&write(&with), (100, 70), &masks).unwrap();
+            assert_ne!(write(&with), write(&without));
+            assert_eq!(
+                Some(&painted),
+                paint_over(&write(&without), (100, 70), &masks).as_ref()
+            );
 
-        let read = image::load_from_memory(&painted).unwrap().to_rgb8();
-        assert_eq!(read.dimensions(), (100, 70));
-        let dark = |x, y| read.get_pixel(x, y).0.iter().all(|&c| c < 12);
-        assert!((x..x + width).all(|x| (y..y + height).all(|y| dark(x, y))));
-        assert!(!dark(80, 60));
+            assert_eq!(image::guess_format(&painted).unwrap(), format);
+            let read = image::load_from_memory(&painted).unwrap().to_rgb8();
+            assert_eq!(read.dimensions(), (100, 70));
+            let dark = |x, y| read.get_pixel(x, y).0.iter().all(|&c| c < 12);
+            assert!((x..x + width).all(|x| (y..y + height).all(|y| dark(x, y))));
+            assert!(!dark(80, 60));
+        }
     }
 
     /// Nothing but the picture: no notes, no camera data, no small copy of it.
@@ -128,13 +154,25 @@ mod tests {
         let painted = paint_over(&original, (100, 70), &[mask(0, 0, 16, 16)]).unwrap();
         assert!(!painted.windows(6).any(|part| part == b"SECRET"));
         assert!(!painted.windows(2).any(|part| part == b"\xFF\xE1"));
+
+        // A text part of a PNG, after its first part. The sum is that of the name and the text.
+        let mut original = png(&picture);
+        let note = b"\0\0\0\x08tEXtk\0SECRET\x6c\x13\xaf\x01";
+        original.splice(33..33, note.iter().copied());
+        let painted = paint_over(&original, (100, 70), &[mask(0, 0, 16, 16)]).unwrap();
+        assert!(!painted.windows(6).any(|part| part == b"SECRET"));
+        assert!(!painted.windows(4).any(|part| part == b"tEXt"));
     }
 
     #[test]
     fn a_picture_of_another_size_or_a_broken_one_is_refused() {
-        let picture = jpeg(&RgbImage::new(100, 70));
-        assert!(paint_over(&picture, (70, 100), &[mask(0, 0, 16, 16)]).is_none());
-        assert!(paint_over(&picture[..60], (100, 70), &[]).is_none());
+        for (_, write) in WRITERS {
+            let picture = write(&RgbImage::new(100, 70));
+            assert!(paint_over(&picture, (70, 100), &[mask(0, 0, 16, 16)]).is_none());
+            assert!(paint_over(&picture[..60], (100, 70), &[]).is_none());
+        }
         assert!(paint_over(b"", (100, 70), &[]).is_none());
+        // Only the two kinds the recorder writes are read.
+        assert!(paint_over(b"GIF89a", (100, 70), &[]).is_none());
     }
 }

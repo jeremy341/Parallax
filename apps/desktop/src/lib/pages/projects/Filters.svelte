@@ -194,17 +194,17 @@
 		gap: 6px;
 		height: var(--control-h);
 		padding: 0 var(--s-3);
-		border: 1px solid var(--control-line);
-		border-radius: 999px;
-		background: var(--control-bg);
+		border: 1px solid transparent;
+		border-radius: var(--r-control);
+		background: var(--surface);
 		color: var(--muted);
 		font: inherit;
 		font-size: 13px;
 		cursor: pointer;
-		transition: background var(--m-in) var(--ease);
 	}
-	.ctl:hover:not(:disabled) {
-		background: var(--control-hover);
+	.ctl:hover:not(:disabled),
+	.menu:has(> .panel) > .ctl {
+		border-color: var(--line-strong);
 	}
 	.ctl:hover:not(:disabled) .k {
 		color: var(--ink);
@@ -259,9 +259,9 @@
 		width: 16rem;
 		max-width: 80vw;
 		padding: var(--s-2);
-		border-radius: 8px;
-		background: var(--raised);
-		box-shadow: 0 0 0 1px var(--line), var(--shadow-pop, 0 8px 24px rgb(0 0 0 / 0.14));
+		border-radius: 12px;
+		background: var(--surface);
+		box-shadow: var(--shadow-pop);
 	}
 	.panel.flip {
 		left: auto;
@@ -272,7 +272,7 @@
 		padding: 0 var(--s-3);
 		border: 0;
 		border-radius: var(--r-control);
-		background: var(--surface);
+		background: var(--raised);
 		color: var(--ink);
 		font: inherit;
 		font-size: 13px;
@@ -292,7 +292,6 @@
 		gap: var(--s-2);
 		min-height: 32px;
 		padding: 0 var(--s-2);
-		border-radius: 8px;
 		font-size: 13px;
 		color: var(--ink);
 		cursor: pointer;

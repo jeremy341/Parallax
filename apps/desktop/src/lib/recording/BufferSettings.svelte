@@ -53,7 +53,6 @@
   }
   h2 {
     font-size: var(--text-card);
-    letter-spacing: -0.02em;
   }
   .row {
     display: grid;

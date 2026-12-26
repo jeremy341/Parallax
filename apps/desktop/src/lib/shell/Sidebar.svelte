@@ -29,7 +29,7 @@
 <!-- Runs to the top of the window, so its empty areas move the window like the title bar does. -->
 <aside class="side" data-tauri-drag-region>
   <a class="brand" href="/today" aria-label="Parallax, Today">
-    <Logo size={24} />
+    <Logo size={20} />
     <span>Parallax</span>
   </a>
 
@@ -72,7 +72,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--s-5);
-    padding: var(--s-4) var(--s-2);
+    padding: var(--s-4) var(--s-3);
     border-right: 1px solid var(--line);
     background: var(--bg);
     min-height: 0;
@@ -82,10 +82,10 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 0 var(--s-3);
+    padding: 0 var(--s-2);
     color: var(--ink);
     text-decoration: none;
-    font-size: 17px;
+    font-size: 15px;
     font-weight: 600;
     letter-spacing: -0.02em;
     border-radius: var(--r-control);
@@ -96,7 +96,7 @@
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 4px;
   }
   li.group {
     margin-top: var(--s-4);
@@ -105,26 +105,23 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    min-height: 38px;
+    min-height: 34px;
     padding: 0 var(--s-3);
     border-radius: var(--r-control);
     color: var(--muted);
     text-decoration: none;
     font-size: var(--text-md);
-    transition:
-      background-color var(--m-out) var(--ease),
-      color var(--m-out) var(--ease);
+    font-weight: 500;
+    transition: background-color var(--m-out) var(--ease), color var(--m-out) var(--ease);
   }
   nav a:hover {
     background: var(--hover);
     color: var(--ink);
   }
-  nav a:active {
-    background: var(--line);
-  }
+  /* The current page is a quiet card. */
   nav a[aria-current='page'] {
-    background: var(--accent-tint);
-    color: var(--accent-text);
+    background: var(--surface);
+    color: var(--ink);
     font-weight: 600;
   }
   .lbl {
@@ -176,9 +173,9 @@
     display: grid;
     place-items: center;
     border-radius: 50%;
-    background: var(--ink);
-    color: var(--bg);
-    font-size: 13px;
+    background: var(--raised);
+    color: var(--ink);
+    font-size: 12px;
     font-weight: 600;
   }
   .wt {
@@ -217,7 +214,7 @@
   @media (max-width: 899px) {
     .side {
       width: var(--rail-w-narrow);
-      padding-inline: 6px;
+      padding-inline: 8px;
       align-items: stretch;
     }
     .brand {
@@ -268,6 +265,37 @@
     .who {
       justify-content: center;
       padding: 0;
+    }
+  }
+  /* A short window (560 min): close the rows up so the theme switch and the account stay in view. */
+  @media (max-height: 640px) {
+    .side {
+      gap: var(--s-3);
+      padding-block: var(--s-3);
+    }
+    ul {
+      gap: 2px;
+    }
+    nav a {
+      min-height: 32px;
+    }
+    li.group {
+      margin-top: var(--s-2);
+    }
+    .who {
+      padding-block: 0;
+    }
+  }
+  @media (max-height: 520px) {
+    .side {
+      gap: var(--s-2);
+      padding-block: var(--s-2);
+    }
+    nav a {
+      min-height: 30px;
+    }
+    li.group {
+      margin-top: var(--s-1);
     }
   }
   @media (forced-colors: active) {

@@ -172,8 +172,8 @@ export function activityClock(detail?: TodayDetail) {
 /** Presentation groups, not accounting rules. Never infer AI assistance from
  * simultaneous runtime, or add that runtime to a human-work total. */
 export const TIMELINE_LANES = [
-  { id: "human", label: "Human work", colour: "var(--you)" },
-  { id: "assisted", label: "AI-assisted work", colour: "var(--counted)" },
+  { id: "human", label: "Human work", colour: "var(--edit)" },
+  { id: "assisted", label: "AI-assisted work", colour: "var(--talk)" },
   { id: "agent", label: "Agent runtime", colour: "var(--hatch-fill)" },
 ] as const;
 const ASSISTED_CLASSES = new Set<ClassId>(["interaction", "typing", "reading"]);

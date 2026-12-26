@@ -105,9 +105,10 @@
     font-size: var(--text-xs);
     color: var(--muted);
   }
-  /* underline: no rule under the row, only a 2 px ink bar under the current tab */
+  /* underline: a thin rule under the row, and an orange bar on the current tab */
   .underline {
     gap: var(--s-4);
+    border-bottom: 1px solid var(--line);
   }
   .underline button {
     border-radius: 0;
@@ -117,7 +118,7 @@
   .underline:global([data-ind])::before {
     height: 2px;
     translate: var(--ind-x) calc(var(--ind-y) + var(--ind-h) - 2px);
-    background: var(--ink);
+    background: var(--accent);
   }
   .underline:not(:global([data-ind])) button[aria-selected='true']::after {
     content: '';
@@ -126,9 +127,9 @@
     right: 0;
     bottom: 0;
     height: 2px;
-    background: var(--ink);
+    background: var(--accent);
   }
-  /* segmented: a well, the current tab is a chip in it */
+  /* segmented: a well, the current tab a card inside it */
   .segmented {
     background: var(--well);
     border-radius: var(--r-control);
@@ -137,14 +138,15 @@
   }
   .segmented button {
     height: calc(var(--control-h) - 6px);
-    border-radius: calc(var(--r-control) - 3px);
+    border-radius: 8px;
     padding: 0 var(--s-3);
   }
   .segmented:global([data-ind])::before {
-    border-radius: calc(var(--r-control) - 3px);
+    border-radius: 8px;
     background: var(--well-on);
   }
   .segmented button[aria-selected='true'] {
+    color: var(--ink);
     font-weight: 600;
   }
   .segmented:not(:global([data-ind])) button[aria-selected='true'] {

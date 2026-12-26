@@ -8,7 +8,7 @@
     radius?: string;
   };
 
-  let { width = '100%', height = '14px', lines = 1, radius = 'var(--r-bar)' }: Props = $props();
+  let { width = '100%', height = '14px', lines = 1, radius = 'var(--r-block)' }: Props = $props();
 </script>
 
 <!-- Decorative: the surrounding region should carry aria-busy="true" while loading. -->
@@ -26,7 +26,7 @@
   }
   span {
     display: block;
-    background: var(--line);
+    background: var(--raised);
     max-width: 100%;
   }
   @media (prefers-reduced-motion: no-preference) {

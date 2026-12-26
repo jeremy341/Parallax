@@ -1,0 +1,130 @@
+/* The device connect pages: signing a computer in, on the home hero's flat orange. signup.js draws the logo and the
+   pixels on the canvas; without it the flat logo stands there. */
+
+@font-face { font-family: "Geist Sans"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/static/fonts/geist-latin.woff2") format("woff2"); }
+@font-face { font-family: "Geist Code"; font-style: normal; font-weight: 400; font-display: swap; src: url("/static/fonts/geist-mono-latin.woff2") format("woff2"); }
+
+*, *::before, *::after { box-sizing: border-box; }
+body.su { margin: 0; background: #d9702f; font: 400 16px/1.5 "Geist Sans", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+
+.su-stage {
+  --head: #fffaf6;
+  --text: #111111;
+  --go: #111111;
+  --go-ink: #fffaf6;
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  background: #d9702f;
+  color: var(--text);
+}
+.su-stage[data-field="ink"] {
+  --head: #fffaf6;
+  --text: #d9d9dc;
+  --go: #e8854a;
+  --go-ink: #111111;
+  background: #17191d;
+}
+.su h1, .su p { margin: 0; }
+.su a { color: inherit; }
+.su code { font-family: "Geist Code", ui-monospace, monospace; font-size: .92em; }
+.su :focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+.su-ticket :focus-visible { outline-color: #a4490f; }
+.su ::selection { background: #111111; color: #fffaf6; }
+
+.su-field { position: fixed; top: 0; left: 0; z-index: 0; image-rendering: pixelated; pointer-events: none; }
+.su-skip { position: absolute; top: -200px; z-index: 3; border-radius: 999px; background: var(--go); padding: 10px 18px; }
+.su a.su-skip { color: var(--go-ink); }
+.su-skip:focus { top: 12px; left: 12px; }
+.testmode { position: relative; z-index: 2; background: #fffaf6; padding: 8px 16px; color: #111111; font-size: 14px; font-weight: 600; text-align: center; }
+
+.su-top, .su-main { position: relative; z-index: 1; width: 100%; padding-inline: clamp(22px, 6vw, 96px); }
+.su-top { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding-top: 24px; }
+.su-brand, .su-account { display: flex; align-items: center; gap: 12px; }
+.su a.su-brand { color: var(--text); font-size: 23px; font-weight: 700; letter-spacing: -.025em; text-decoration: none; }
+.su-brand svg { width: 40px; }
+.su-account { gap: 18px; font-size: 14px; font-weight: 600; }
+.su-who { max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.su-account form { margin: 0; }
+.su-account button { min-height: 40px; border: 0; background: none; padding: 0; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.su-account a { display: inline-flex; min-height: 40px; align-items: center; text-underline-offset: 4px; }
+
+.su-ink { fill: var(--text); }
+.su-bar { fill: #fffaf6; }
+.su-faded { fill: var(--text); opacity: .35; }
+.su-stage[data-field="ink"] .su-bar { fill: #e8854a; }
+
+.su-main { display: flex; flex: 1 0 auto; align-items: center; padding-block: 28px 6vh; outline: none; }
+.su-copy { display: flex; width: min(620px, 100%); flex-direction: column; gap: 22px; }
+.su-copy > * { animation: su-rise .55s cubic-bezier(.23, 1, .32, 1) both; }
+.su-copy > :nth-child(2) { animation-delay: 70ms; }
+.su-copy > :nth-child(3) { animation-delay: 140ms; }
+.su-copy > :nth-child(4) { animation-delay: 210ms; }
+.su-lines { display: flex; flex-direction: column; gap: 22px; }
+.su h1 { color: var(--head); font-size: clamp(44px, 6.6vw, 92px); font-weight: 800; letter-spacing: -.052em; line-height: .99; text-wrap: balance; }
+.su-lead { max-width: 30em; font-size: clamp(17px, 1.6vw, 21px); font-weight: 500; line-height: 1.45; text-wrap: pretty; }
+.su-fine { max-width: 62ch; font-size: 13px; line-height: 1.6; }
+.su-flag { width: fit-content; border-radius: 999px; background: #e8854a; padding: 5px 14px; color: #111111; font-size: 13px; font-weight: 700; }
+
+.su-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; }
+.su form { margin: 0; }
+.su-go { display: inline-flex; min-height: 58px; align-items: center; justify-content: center; gap: 14px; border: 0; border-radius: 999px; background: var(--go); padding: 0 30px; font: 700 17px/1.2 "Geist Sans", system-ui, sans-serif; text-align: center; text-decoration: none; cursor: pointer; transition: scale 120ms ease-out; }
+.su .su-go { color: var(--go-ink); }
+.su-go span { transition: translate 160ms ease-out; }
+.su-go:active { scale: .97; }
+@media (hover: hover) and (pointer: fine) {
+  .su-go:hover span { translate: 6px 0; }
+}
+.su-alt { font-size: 15px; font-weight: 600; text-underline-offset: 5px; }
+
+/* The code is the thing to look at, on paper. */
+.su-ticket { --text: #17191d; --go: #111111; --go-ink: #fffaf6; display: flex; flex-direction: column; gap: 12px; border-radius: 16px; background: #fffaf6; padding: clamp(18px, 3vw, 28px); color: #17191d; }
+.su-ticket label { color: #66625f; font-size: 13px; font-weight: 700; }
+.su-code { width: 100%; min-height: 84px; border: 0; border-radius: 10px; background: #f3efec; padding: 12px; color: #17191d; font: 400 clamp(24px, 5.4vw, 44px)/1.2 "Geist Code", ui-monospace, monospace; letter-spacing: .16em; text-align: center; text-transform: uppercase; }
+.su-code::placeholder { color: #66625f; opacity: .45; }
+.su-device { color: #66625f; font-size: 14px; overflow-wrap: anywhere; }
+.su-ticket .su-go { width: 100%; }
+
+/* 60 logo units wide; the drawing goes where this box is. */
+.su-mark { position: fixed; top: 50%; right: 2vw; z-index: 0; width: min(42vw, 620px); aspect-ratio: 3 / 2; translate: 0 -50%; pointer-events: none; }
+.su-mark svg { position: absolute; inset: 0; width: 86.6%; height: 100%; margin: auto; }
+.su-stage[data-drawn] .su-mark svg { visibility: hidden; }
+
+/* Shown only if the hand-back to the computer did not happen by itself. */
+.late { visibility: hidden; }
+.su-copy > .late { animation: su-late 0s 5s forwards; }
+@keyframes su-late { to { visibility: visible; } }
+@keyframes su-rise { from { opacity: 0; translate: 0 18px; } }
+
+@media (max-width: 960px) {
+  .su-mark { position: relative; top: auto; right: auto; order: 1; flex: none; width: min(72vw, 360px); margin: 18px 0 0 clamp(14px, 4vw, 80px); translate: none; }
+  .su-top { order: 0; }
+  .su-main { order: 2; align-items: flex-start; padding-block: 8px 36px; }
+}
+@media (max-width: 480px) {
+  .su-brand span { display: none; }
+  .su-go { width: 100%; }
+  .su-code { min-height: 68px; letter-spacing: .1em; }
+}
+/* A short window keeps the logo beside the words, so the code and its button stay in view. */
+@media (max-height: 640px) and (min-width: 620px) {
+  .su-top { padding-top: 12px; }
+  .su-mark { position: fixed; top: 96px; right: 14px; width: 30vw; margin: 0; translate: none; }
+  .su-main { align-items: flex-start; padding-block: 12px 24px; }
+  .su-copy { width: min(620px, 60vw); gap: 12px; }
+  .su h1 { font-size: clamp(34px, 5.2vw, 56px); }
+  .su-ticket { gap: 8px; padding: 14px 18px; }
+  .su-code { min-height: 52px; padding-block: 8px; font-size: 26px; }
+  .su-go { min-height: 46px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .su-copy > * { animation: none; }
+  .su-copy > .late { animation: su-late 0s 5s forwards; }
+}
+@media (forced-colors: active) {
+  .su-field { display: none; }
+  .su-stage[data-drawn] .su-mark svg { visibility: visible; }
+  .su-go, .su-code, .su-ticket { border: 1px solid CanvasText; }
+}

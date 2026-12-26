@@ -119,7 +119,7 @@
 								y={20 + r * cell + gap / 2}
 								width={colW - gap}
 								height={cell - gap}
-								rx="5"
+								rx="0"
 								fill={fill(v)}
 								stroke={active?.r === r && active?.c === c ? 'var(--pxc-ink)' : 'none'}
 								stroke-width="2"
@@ -162,7 +162,7 @@
 	.key i {
 		width: 14px;
 		height: 14px;
-		border-radius: 5px;
+		border-radius: 0;
 	}
 	.key span:last-child {
 		margin-left: 0.3rem;

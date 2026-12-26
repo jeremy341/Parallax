@@ -6,30 +6,30 @@ import { withRequestTimeout } from "./request-timeout";
 import { ago, osName } from "./format";
 import type { Device } from "./types";
 import { EmptyState } from "./ui/EmptyState";
-import { Widget } from "./ui/Widget";
 import { buttonClass } from "./ui/Button";
+import { PageHead } from "./ui/calm";
 
 /** True when a computer cannot report which window is in front, or any input. */
 const isBlind = (d: Device) => !d.focus_backend || d.focus_backend === "none" || !d.idle_backend || d.idle_backend === "none";
 
 function OperatingSystemIcon({ os }: { os: string }) {
   if (os === "windows") return (
-    <svg aria-hidden="true" className="size-7 text-dim" viewBox="0 0 24 24" fill="currentColor">
+    <svg aria-hidden="true" className="size-7" viewBox="0 0 24 24" fill="currentColor">
       <path d="M2.5 5.2 10.4 4v7.1H2.5V5.2Zm9.2-1.4L21.5 2v9.1h-9.8V3.8ZM2.5 12.7h7.9v7.2l-7.9-1.2v-6Zm9.2 0h9.8v9.1l-9.8-1.8v-7.3Z" />
     </svg>
   );
   if (os === "macos") return (
-    <svg aria-hidden="true" className="size-7 text-dim" viewBox="0 0 24 24" fill="currentColor">
+    <svg aria-hidden="true" className="size-7" viewBox="0 0 24 24" fill="currentColor">
       <path d="M18.2 12.5c0-2.1 1.7-3.1 1.8-3.2-1-1.5-2.6-1.7-3.2-1.8-1.3-.1-2.5.8-3.2.8-.7 0-1.7-.8-2.8-.8-1.4 0-2.8.8-3.5 2.1-1.5 2.6-.4 6.6 1.1 8.8.7 1 1.5 2.1 2.6 2.1 1 0 1.4-.7 2.6-.7s1.6.7 2.6.7c1.1 0 1.8-.8 2.5-1.9 1.1-1.7 1.6-3.3 1.6-3.4-.1 0-2.1-.8-2.1-2.7ZM15.5 5.8c.6-.7.9-1.7.8-2.7-.9 0-2 .5-2.6 1.3-.6.7-.9 1.7-.8 2.6 1 .1 2.1-.5 2.6-1.2Z" />
     </svg>
   );
   if (os === "linux") return (
-    <svg aria-hidden="true" className="size-7 text-dim" viewBox="0 0 24 24" fill="currentColor">
+    <svg aria-hidden="true" className="size-7" viewBox="0 0 24 24" fill="currentColor">
       <path d="M12 2.5c-3 0-4.3 2.1-4.3 4.8 0 1.4.3 2.5.9 3.5-1.7 1.1-3 2.9-3 5.3 0 2.2 1.3 3.5 3 3.5.8 0 1.4-.3 2-.8.4.6.8 1.1 1.4 1.1s1-.5 1.4-1.1c.6.5 1.2.8 2 .8 1.7 0 3-1.3 3-3.5 0-2.4-1.3-4.2-3-5.3.6-1 .9-2.1.9-3.5 0-2.7-1.3-4.8-4.3-4.8Zm-2 6.2a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8Zm4 0a.9.9 0 1 1 0-1.8.9.9 0 0 1 0 1.8Zm-2 2.5 1.7 1.3h-3.4l1.7-1.3Zm-5.6 5.2c0-1.1.4-2.1 1.2-2.8.4 1.3 1.2 2.2 2.1 2.8-.6.8-1.2 1.2-1.9 1.2-.8 0-1.4-.4-1.4-1.2Zm11.2 0c0 .8-.6 1.2-1.4 1.2-.7 0-1.3-.4-1.9-1.2.9-.6 1.7-1.5 2.1-2.8.8.7 1.2 1.7 1.2 2.8Z" />
     </svg>
   );
   return (
-    <svg aria-hidden="true" className="size-7 text-dim" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+    <svg aria-hidden="true" className="size-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
       <rect x="3" y="4" width="18" height="13" rx="2" /><path d="M8 21h8M12 17v4" />
     </svg>
   );
@@ -106,10 +106,10 @@ function ComputerCard({ device, name, csrf, demo, pending, error, onRename, onUn
   }
 
   return (
-    <li className="grid min-w-0 gap-4 rounded-[var(--radius-card)] border border-line bg-card p-4 sm:p-5">
+    <li className="ui-widget">
       <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
-          <span className="grid size-12 flex-none place-items-center rounded-[var(--radius-control)] border border-line bg-card-2">
+          <span className={`grid size-11 flex-none place-items-center rounded-[10px] bg-card-2 ${device.online ? "text-ink" : "text-dim"}`}>
             <OperatingSystemIcon os={device.os} />
           </span>
           <div className="min-w-0">
@@ -121,7 +121,7 @@ function ComputerCard({ device, name, csrf, demo, pending, error, onRename, onUn
                 <button className={buttonClass("quiet", "sm") + " min-h-11"} type="button" disabled={saving} onClick={() => { setEditing(false); setDraft(name); setRenameError(""); }}>Cancel</button>
               </form>
             ) : (
-              <p className="break-words text-base font-semibold tracking-[-.015em]">{name}</p>
+              <p className="break-words text-[16px] leading-6 font-semibold">{name}</p>
             )}
             <p className="mt-1 text-sm text-dim">{osName(device.os)}{device.version && ` · version ${device.version}`} · {device.events.toLocaleString("en-US")} events</p>
             <p className="mt-2 flex min-h-6 items-center gap-2 text-sm" role="status">
@@ -151,7 +151,7 @@ function ComputerCard({ device, name, csrf, demo, pending, error, onRename, onUn
         <div><dt className="ui-caption">Windows and input</dt><dd className="mt-1">{blind ? "Some activity may be missing" : "Windows and input available"}</dd></div>
       </dl>
 
-      <details className="group rounded-[var(--radius-control)] border border-line bg-card px-3">
+      <details className="group rounded-[var(--radius-control)] bg-card-2 px-3">
         <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-sm font-medium text-dim hover:text-ink">
           About window and input status
           <Icon name="down" className="group-open:rotate-180" />
@@ -225,16 +225,16 @@ function Computers({ devices, csrf, demo }: { devices: Device[]; csrf: string; d
   if (!visibleDevices.length) return (
     <div className="grid gap-4">
       <EmptyState title="Connect your first computer" text="Install Parallax on the computer you build on to start tracking activity." />
-      <div className="grid gap-3 rounded-[var(--radius-card)] border border-line bg-card p-4 sm:p-5">
+      <div className="ui-widget">
         <p className="ui-label">Install from a terminal</p>
-        <pre className="overflow-x-auto rounded-[var(--radius-control)] border border-line bg-canvas p-3 text-[12px] leading-relaxed text-ink"><code>curl -fsSL https://parallax.dino.icu/install.sh | sh</code></pre>
+        <pre className="overflow-x-auto rounded-[var(--radius-control)] bg-card-2 p-3 text-[12px] leading-relaxed text-ink"><code>curl -fsSL https://parallax.dino.icu/install.sh | sh</code></pre>
         <a className="min-h-11 inline-flex w-fit items-center rounded-[var(--radius-control)] px-2 text-sm font-semibold text-accent-text underline underline-offset-4 hover:text-ink" href="/docs/install/">Read the install guide</a>
       </div>
     </div>
   );
 
   return (
-    <ul className="grid min-w-0 gap-3">
+    <ul className="two-up !items-start">
       {visibleDevices.map((device) => (
         <ComputerCard
           key={device.id}
@@ -262,14 +262,9 @@ export default function ComputersPage() {
         {(data) => (
           <Gate load={account}>
             {({ csrf }) => (
-              <div className="grid w-full max-w-[900px] gap-5">
-                <header className="grid gap-2">
-                  <h1 className="ui-page-title !text-[28px] !leading-tight !tracking-[-.04em] sm:!text-[34px]">Your computers</h1>
-                  <p className="max-w-[640px] text-sm text-dim">See what each computer can report. Rename a device or unlink it when it should stop sending future activity.</p>
-                </header>
-                <Widget title="Connected computers" meta="Unlinking stops future activity from being sent. Past activity is kept.">
-                  <Computers devices={data.devices} csrf={csrf} demo={demo} />
-                </Widget>
+              <div className="grid w-full gap-3">
+                <PageHead title="Computers">See what each one can report. Rename it, or unlink it to stop it sending. Past activity is kept.</PageHead>
+                <Computers devices={data.devices} csrf={csrf} demo={demo} />
               </div>
             )}
           </Gate>

@@ -302,7 +302,7 @@ pub async fn profile(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, outp
             .iter()
             .map(|r| (r.get(0), r.get(1), r.get(2)))
             .collect();
-        aliases::hide_unlisted(&tx, s.user.id, &editor_only).await?;
+        aliases::list_unlisted(&tx, s.user.id, &editor_only, true).await?;
         tx.execute("UPDATE projects SET hidden = TRUE WHERE user_id = $1", &[&s.user.id]).await?;
     }
     if old_tz != tz {

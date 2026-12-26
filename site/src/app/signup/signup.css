@@ -1,0 +1,79 @@
+/* The signed-out screen and the "connected" moment. Their own classes only; the dashboard's tokens are untouched. */
+
+.signed-out {
+  --ink-on: #111111;
+  --paper-on: #fffaf6;
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: auto;
+  background: #d9702f;
+  color: var(--ink-on);
+}
+/* Signed out there is nowhere for the dashboard's navigation to go, so it leaves the tab order too, as does a
+   heading drawn outside the page's gate, with its controls. */
+.app-shell:has(.signed-out) :is(.app-sidebar, .app-shell-header, .page-head) { display: none; }
+
+.signed-out-field { position: fixed; top: 0; left: 0; z-index: 0; image-rendering: pixelated; pointer-events: none; }
+.signed-out :focus-visible { outline: 2px solid var(--ink-on); outline-offset: 3px; }
+.signed-out ::selection { background: var(--ink-on); color: var(--paper-on); }
+
+.signed-out-top,
+.signed-out-body { position: relative; z-index: 1; padding-inline: clamp(22px, 6vw, 96px); }
+.signed-out-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 24px; }
+.signed-out-brand { display: inline-flex; min-height: 44px; align-items: center; gap: 12px; font-size: 23px; font-weight: 700; letter-spacing: -.025em; }
+.signed-out-logo { --ink: var(--ink-on); --accent: var(--paper-on); width: 40px; }
+.signed-out-link { display: inline-flex; min-height: 44px; align-items: center; padding: 0 6px; font-size: 15px; font-weight: 600; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 5px; transition: text-decoration-color 150ms ease-out; }
+.signed-out-link:hover { text-decoration-color: currentColor; }
+
+.signed-out-body { align-self: center; width: min(100%, 760px); padding-block: 32px 8vh; }
+.signed-out .signed-out-body h1 { margin: 0; max-width: 9.5em; color: var(--paper-on); font-size: clamp(46px, 7.6vw, 104px); font-weight: 800; line-height: .99; letter-spacing: -.052em; text-wrap: balance; }
+.signed-out-mask { display: inline-block; overflow: hidden; margin-bottom: -.14em; padding: 0 .04em .14em 0; vertical-align: top; }
+.signed-out-mask > span { display: inline-block; animation: signup-word .7s cubic-bezier(.23, 1, .32, 1) both; }
+.signed-out-note { margin-top: 22px; font-size: clamp(17px, 1.7vw, 22px); font-weight: 500; animation: signup-rise .55s cubic-bezier(.23, 1, .32, 1) .42s both; }
+.signed-out-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; margin-top: 34px; animation: signup-rise .55s cubic-bezier(.23, 1, .32, 1) .5s both; }
+.signed-out-go { display: inline-flex; height: 60px; min-width: 210px; align-items: center; justify-content: center; gap: 14px; border-radius: 999px; background: var(--ink-on); padding: 0 34px; color: var(--paper-on); font-size: 18px; font-weight: 700; transition: scale 120ms ease-out; }
+.signed-out-go > span { transition: translate 160ms ease-out; }
+.signed-out-go:active { scale: .97; }
+@media (hover: hover) and (pointer: fine) {
+  .signed-out-go:hover > span { translate: 6px 0; }
+}
+
+/* 60 logo units wide; the drawing goes where this box is. */
+.signed-out-mark { position: fixed; top: 50%; right: 2vw; width: min(44vw, 640px); aspect-ratio: 3 / 2; translate: 0 -50%; pointer-events: none; }
+.signed-out-still { --ink: var(--ink-on); --accent: var(--paper-on); position: absolute; inset: 0; width: calc(100% * 52 / 60); height: 100%; margin: auto; }
+.signed-out[data-drawn] .signed-out-still { visibility: hidden; }
+
+@keyframes signup-word { from { translate: 0 108%; } }
+@keyframes signup-rise { from { opacity: 0; translate: 0 18px; } }
+
+@media (max-width: 900px) {
+  .signed-out { display: flex; flex-direction: column; }
+  .signed-out-top,
+  .signed-out-body,
+  .signed-out-mark { flex: none; }
+  .signed-out-mark { position: relative; top: auto; right: auto; order: 1; width: min(78vw, 420px); margin: auto 0 -10px clamp(14px, 5vw, 80px); translate: none; }
+  .signed-out-body { order: 2; align-self: stretch; margin-bottom: auto; padding-block: 16px 40px; }
+}
+
+.connected-moment { position: fixed; inset: 0; z-index: 200; background: #d9702f; cursor: pointer; }
+.connected-moment[data-drawn] { background: none; }
+.connected-moment[data-leaving] { animation: connected-out .35s ease-out .32s forwards; pointer-events: none; }
+.connected-mark { position: absolute; top: 42%; left: 50%; width: min(70vw, 560px); aspect-ratio: 3 / 2; translate: -50% -50%; }
+.connected-words { position: absolute; z-index: 1; bottom: 16%; left: 0; width: 100%; color: #fffaf6; font-size: clamp(46px, 8vw, 96px); font-weight: 800; letter-spacing: -.05em; line-height: 1; text-align: center; animation: signup-rise .6s cubic-bezier(.23, 1, .32, 1) 1.45s both; }
+.connected-moment[data-leaving] .connected-words { opacity: 0; transition: opacity 160ms ease-out; animation: none; }
+@keyframes connected-out { to { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .signed-out-mask > span,
+  .signed-out-note,
+  .signed-out-actions { animation: none; }
+}
+@media (forced-colors: active) {
+  .signed-out-field { display: none; }
+  .signed-out[data-drawn] .signed-out-still { visibility: visible; }
+  .signed-out-go { border: 1px solid ButtonText; }
+}

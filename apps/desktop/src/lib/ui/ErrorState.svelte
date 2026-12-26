@@ -35,13 +35,12 @@
     align-items: flex-start;
     gap: var(--s-3);
     padding: var(--s-5);
-    background: var(--well);
+    background: var(--surface);
     border-radius: var(--r-card);
     flex-wrap: wrap;
   }
   .compact {
     padding: var(--s-3) var(--s-4);
-    border-radius: var(--r-control);
   }
   .ico {
     display: grid;
@@ -49,7 +48,7 @@
     flex: none;
     width: 32px;
     height: 32px;
-    border-radius: 50%;
+    border-radius: var(--r-control);
     background: color-mix(in oklab, var(--off) 12%, transparent);
     color: var(--off);
   }
@@ -62,7 +61,7 @@
     min-width: 0;
   }
   h3 {
-    font-size: var(--text-md);
+    font-size: var(--text-lg);
     font-weight: 600;
   }
   p {
@@ -78,8 +77,8 @@
   }
   /* The panel is itself a well, so its button takes the step beyond it. */
   .act {
-    --control-bg: var(--well-on);
-    --control-hover: color-mix(in oklab, var(--well-on), var(--ink) 6%);
+    --control-bg: var(--raised);
+    --control-hover: color-mix(in oklab, var(--raised), var(--ink) 6%);
     flex: none;
     align-self: center;
   }

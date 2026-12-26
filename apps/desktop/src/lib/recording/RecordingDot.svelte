@@ -10,9 +10,8 @@
 <style>
   i {
     flex: none;
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
+    width: 11px;
+    height: 11px;
     background: var(--neutral);
   }
   .on {

@@ -7,12 +7,14 @@
 	import { viewQuery } from '$lib/data/view.svelte';
 	import { duration, kindInfo, unixDate, unreported } from '$lib/data/format';
 	import { manageSource, type ProjectSettings } from '$lib/data/extra';
-	import { RankedBars } from '$lib/charts';
-	import Mirror from '$lib/charts/Mirror.svelte';
+	import DayColumns from '$lib/calm/DayColumns.svelte';
+	import Facts from '$lib/calm/Facts.svelte';
+	import SeriesList from '$lib/calm/SeriesList.svelte';
+	import SplitKey from '$lib/calm/SplitKey.svelte';
+	import { columnsOf } from '$lib/data/day-columns';
+	import { splitOf, splitParts, splitSum } from '$lib/data/split';
 	import { ErrorState, InfoButton, PageHeader, Skeleton } from '$lib/ui';
 	import PageState from '$lib/charts/page/PageState.svelte';
-	import { dayColumns, tallest } from '$lib/pages/columns';
-	import StatStrip from '$lib/pages/projects/StatStrip.svelte';
 	import Section from '$lib/pages/projects/Section.svelte';
 	import ProjectSettingsPanel from '$lib/pages/projects/ProjectSettingsPanel.svelte';
 	import type { Project } from '$lib/data/types';
@@ -66,47 +68,43 @@
 
 	<PageState state={loader.state} onretry={() => void loader.run()} what="this project">
 		{#snippet children(p)}
-			{@const days = dayColumns(p.days)}
-			<section class="box" aria-labelledby="project-time">
-				<h2 id="project-time" class="sr-only">Time on this project</h2>
-				<div class="stats">
-					<StatStrip
-						items={[
-							{ label: 'Counted time, all time', value: duration(p.total_counted_s), counted: true },
-							{ label: 'Counted, last 7 days', value: duration(p.week_counted_s) },
-							{ label: 'Agent runtime, last 7 days', value: duration(p.week_agent_s) }
-						]}
-					/>
+			{@const split = splitOf(p.classes.map((c) => ({ kind: c.id, seconds: c.seconds })))}
+			{@const month = p.days.reduce((sum, d) => sum + d.counted_s, 0)}
+			<p class="seen-line mono">First seen {unixDate(p.first_seen)} · last seen {unixDate(p.last_seen)}</p>
+
+			<section class="hero-card" aria-label="This project">
+				<div class="hero-main">
+					<p class="hero-label">Counted, last 30 days</p>
+					<p class="hero-total num">{duration(month)}</p>
+					{#if splitSum(split) > 0}
+						<SplitKey label="Counted time by activity, last 30 days" parts={splitParts(split)} />
+					{/if}
 				</div>
-				<Mirror
-					columns={days}
-					max={tallest(days)}
-					label="Counted time and agent runtime per day"
-					unit="day"
-					height={180}
-					title="Last 30 days"
-					heading={2}
-					notes={[`First seen ${unixDate(p.first_seen)}, last seen ${unixDate(p.last_seen)}. Agent runtime for all time is not reported.`, 'Agent runtime is not added to counted time.']}
+				<Facts
+					items={[
+						{ label: 'Last 7 days', value: duration(p.week_counted_s), note: 'counted' },
+						{ label: 'Agent runtime', value: duration(p.week_agent_s), note: 'last 7 days, not added', striped: true },
+						{ label: 'All time', value: duration(p.total_counted_s), note: 'counted' },
+						{ label: 'Commits', value: String(p.commit_count) }
+					]}
 				/>
 			</section>
 
-			<section class="box split" aria-label="Counted time by kind and by language">
-				<RankedBars
-					title="Kinds of counted time"
-					meta={['Last 30 days']}
-					rows={p.classes.map((c) => ({ id: c.id, label: kindInfo(c.id).label, seconds: c.seconds, colour: 'var(--neutral)' }))}
-					shareOf={p.classes.reduce((s, c) => s + c.seconds, 0)}
-					empty="No counted time in the last 30 days."
-				/>
-				<RankedBars
-					title="Languages"
-					meta={['Last 30 days']}
-					notes={['Counted time only.']}
-					rows={p.languages.map((l) => ({ id: l.name, label: unreported(l.name), seconds: l.seconds, colour: 'var(--neutral)' }))}
-					shareOf={p.languages.reduce((s, l) => s + l.seconds, 0)}
-					empty="No editor plugin reported a language."
-				/>
+			<section class="box" aria-labelledby="days-h">
+				<div class="card-head"><h2 id="days-h">Last 30 days</h2></div>
+				<DayColumns columns={columnsOf(p.days)} label="Counted time and agent runtime per day" />
 			</section>
+
+			<div class="two-up">
+				<section class="box" aria-labelledby="kinds-h">
+					<div class="card-head"><h2 id="kinds-h">How the time was counted</h2><span class="hint">Last 30 days</span></div>
+					<SeriesList share rows={p.classes.map((c) => ({ key: c.id, label: kindInfo(c.id).label, title: kindInfo(c.id).note, value: c.seconds }))} empty="No counted time in the last 30 days." />
+				</section>
+				<section class="box" aria-labelledby="languages-h">
+					<div class="card-head"><h2 id="languages-h">Languages</h2><span class="hint">Last 30 days</span></div>
+					<SeriesList rows={p.languages.map((l) => ({ key: l.name, label: unreported(l.name), value: l.seconds }))} empty="No editor plugin reported a language." />
+				</section>
+			</div>
 
 			<Section title="Recent commits" note={dashboard.isSample ? 'Invented sample commits: no repository, no link.' : undefined}>
 				{#snippet actions()}
@@ -167,13 +165,16 @@
 <style>
 	.page {
 		display: grid;
-		gap: var(--s-4);
+		gap: var(--s-3);
 		align-content: start;
 	}
 	.crumb {
-		margin-bottom: calc(var(--s-4) * -1);
+		margin-bottom: calc(var(--s-3) * -1);
 	}
+	/* Above the title, whose letters reach past its tight line box. */
 	.back {
+		position: relative;
+		z-index: 1;
 		color: var(--muted);
 		font-size: 13px;
 		text-decoration: none;
@@ -196,14 +197,10 @@
 		align-items: center;
 		gap: var(--s-1);
 	}
-	.stats {
-		margin-bottom: var(--s-6);
-	}
-	.split {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
-		align-items: start;
-		gap: var(--s-6);
+	.seen-line {
+		margin: calc(var(--s-3) * -1) 0 0;
+		color: var(--muted);
+		font-size: var(--text-xs);
 	}
 	.more {
 		margin-top: var(--s-2);
@@ -224,7 +221,7 @@
 	table {
 		width: 100%;
 		border-collapse: collapse;
-		font-size: 14px;
+		font-size: var(--text-md);
 		font-variant-numeric: tabular-nums;
 	}
 	th,
