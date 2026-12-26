@@ -19,6 +19,7 @@ pub mod live;
 pub mod prices;
 pub mod programs;
 pub mod security;
+pub mod serve;
 pub mod signals;
 pub mod streak;
 pub mod tokens;
