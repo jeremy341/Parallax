@@ -144,7 +144,7 @@ fn narrow_row(row: &[u8], across: &[Span], out: &mut [u32]) {
 }
 
 /// Lets every thread of this process use COM from now on, without setting itself up for it.
-fn use_com() -> Result<()> {
+pub(super) fn use_com() -> Result<()> {
     static JOINED: OnceLock<bool> = OnceLock::new();
     // SAFETY: the count is never given back, so there is nothing to keep.
     let joined = JOINED.get_or_init(|| unsafe { CoIncrementMTAUsage() }.is_ok());

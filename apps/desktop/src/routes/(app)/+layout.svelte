@@ -20,10 +20,10 @@
     // so every page stays reachable for screenshots.
     if (!isMock && localStorage.getItem(WELCOME_DONE_KEY) !== '1') void goto('/welcome', { replaceState: true });
 
-    // The tray menu or a second launch asks this window to show a page.
-    let un: (() => void) | undefined;
-    void onNavigate((p) => goto('/' + p.replace(/^\//, ''))).then((u) => (un = u));
-    return () => un?.();
+    // The tray menu or a second launch asks this window to show a page. This layout can be left before listening has
+    // begun (the first run goes to /welcome at once), and a listener that stayed would take that page away again.
+    const stop = onNavigate((p) => goto('/' + p.replace(/^\//, '')));
+    return () => void stop.then((un) => un());
   });
 
   function onShortcut(e: KeyboardEvent) {
