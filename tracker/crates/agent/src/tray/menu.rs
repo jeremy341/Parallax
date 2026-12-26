@@ -113,6 +113,9 @@ fn status_line<Tz: TimeZone>(s: &Status, now: f64, tz: &Tz) -> String {
     if let Some(why) = &s.save_error {
         return format!("Can't save, {why}");
     }
+    if let Some(why) = &s.exclusions_error {
+        return format!("Not recording, {why}");
+    }
     if s.tracking_off {
         return "Tracking off".into();
     }

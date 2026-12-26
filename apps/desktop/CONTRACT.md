@@ -121,8 +121,10 @@ Events (backend → frontend, `listen()` from `@tauri-apps/api/event`):
   not exist yet, its page fetches the same value with `take_action_error` once it listens.
 - `recording://status` payload `RecordingStatus`, after every picture and every change. `rev` grows; drop a lower one.
 
-Daemon bridge rules: the daemon's local API is loopback, authenticated by the `X-Parallax-Secret` header whose value is the
-content of `local-api.secret` in the daemon's data dir. The API port and data directory are defined in
+Daemon bridge rules: the daemon's local API is loopback. The content of `local-api.secret` in the daemon's data dir (new on
+every daemon start) is never sent: the daemon first proves it knows it, then each call is signed and each reply signed back
+(`tracker/crates/core/src/local_auth.rs`). A daemon from before this answers the challenge with 404 and is reported as older.
+The API port and data directory are defined in
 `tracker/crates/core/src/paths.rs`; the daemon creates and checks the secret in `tracker/crates/agent/src/api.rs`; the
 desktop bridge reads it in `apps/desktop/src-tauri/src/bridge/client.rs`. The secret never goes to the frontend or logs.
 Sign-in: the frontend reads the daemon's `signin` value and displays an idle, waiting-code, failed or unknown state. The

@@ -33,6 +33,8 @@ pub struct Status {
     pub tracking_error: bool,
     /// Why the event log can't be written, while it can't.
     pub save_error: Option<String>,
+    /// Why nothing is recorded, while the excluded folders can't be read.
+    pub exclusions_error: Option<String>,
     pub username: Option<String>,
     pub server: Option<String>,
     pub last_upload: Option<f64>,
@@ -57,6 +59,7 @@ impl std::fmt::Debug for Status {
             .field("tracking_off", &self.tracking_off)
             .field("tracking_error", &self.tracking_error)
             .field("save_error", &self.save_error)
+            .field("exclusions_error", &self.exclusions_error)
             .field("username", &self.username)
             .field("server", &self.server)
             .field("last_upload", &self.last_upload)

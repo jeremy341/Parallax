@@ -11,6 +11,7 @@ use reqwest::blocking::Client;
 use serde_json::Value;
 
 use crate::install;
+use crate::local_api::Failed;
 
 const WARNINGS: usize = 12;
 
@@ -214,24 +215,18 @@ pub fn doctor() -> Result<()> {
             Err(e) => format!("unreadable ({})", sanitize_err(format!("{e:#}"))),
         },
     );
-    let secret = std::fs::read_to_string(paths::data_dir().join("local-api.secret")).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-    let mut req = Client::builder()
-        .no_proxy()
-        .tls_built_in_root_certs(false)
-        .timeout(Duration::from_secs(3))
-        .build()?
-        .get(format!("http://127.0.0.1:{}/v1/status", paths::API_PORT));
-    if let Some(secret) = secret {
-        req = req.header("X-Parallax-Secret", secret);
-    }
-    let api = req.send().and_then(|r| r.error_for_status()).and_then(|r| r.json::<Value>());
+    let api = crate::local_api::call(reqwest::Method::GET, "/v1/status", None);
     row(
         "background app",
         match (api, install::daemon_pid(), install::daemon_running()) {
-            (Ok(status), pid, _) => format!("{}{}", daemon_line(&status), pid.map(|p| format!(", pid {p}")).unwrap_or_default()),
-            (Err(_), Some(pid), _) => format!("running (pid {pid}), local API not answering"),
-            (Err(_), None, true) => "running, local API not answering".into(),
-            (Err(_), None, false) => "not running".into(),
+            (Ok(reply), pid, _) if reply.ok => format!("{}{}", daemon_line(&reply.body), pid.map(|p| format!(", pid {p}")).unwrap_or_default()),
+            (Err(e), pid, running) if (pid.is_some() || running) && e.downcast_ref::<Failed>() == Some(&Failed::NotRunning) => {
+                format!("running{}, local API not answering", pid.map(|p| format!(" (pid {p})")).unwrap_or_default())
+            }
+            (Err(e), ..) if matches!(e.downcast_ref::<Failed>(), Some(Failed::Outdated | Failed::Untrusted)) => e.to_string(),
+            (_, Some(pid), _) => format!("running (pid {pid}), local API not answering"),
+            (_, None, true) => "running, local API not answering".into(),
+            (_, None, false) => "not running".into(),
         },
     );
     row("Claude Code", found(claude::default_roots(), Path::is_dir));

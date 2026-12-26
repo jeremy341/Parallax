@@ -11,6 +11,7 @@ use parallax_core::credit::{total_credit_secs, Rule};
 use parallax_core::event::{input_bits, load_events, log_files, Event, Kind, INPUT_WINDOW_SECS};
 use parallax_core::day;
 
+use crate::exclusions::Excluded;
 use crate::diag::diag;
 use crate::log::Log;
 use crate::platform::Backends;
@@ -30,6 +31,7 @@ const MAX_HELD_BYTES: usize = 4 * 1024 * 1024;
 const RETRY_EVERY: Duration = Duration::from_secs(5);
 
 pub struct Recorder {
+    excluded: Option<Arc<Excluded>>,
     log: Log,
     write_failed: bool,
     held: Held,
@@ -254,6 +256,7 @@ impl Recorder {
         let log = Log::open(&dir.to_path_buf())?;
         let paused_until = pending_pause(dir).filter(|u| *u != INDEFINITE);
         Ok(Recorder {
+            excluded: None,
             tracking,
             log,
             write_failed: false,
@@ -276,9 +279,19 @@ impl Recorder {
         })
     }
 
+    /// Records no activity until the excluded folders have been read.
+    pub fn hold_for(mut self, excluded: Arc<Excluded>) -> Recorder {
+        self.excluded = Some(excluded);
+        self
+    }
+
     fn write(&mut self, e: Event) {
         // All recorder output passes here. While Off, only a control boundary may be written.
         if !self.tracking.active() && !matches!(&e.kind, Kind::Pause { until } if *until == INDEFINITE) {
+            return;
+        }
+        // While the excluded folders are unknown, only what says nothing about what was being done.
+        if self.blind() && !matches!(&e.kind, Kind::Start { .. } | Kind::Backends { .. } | Kind::Pause { .. } | Kind::Resume {}) {
             return;
         }
         // Oldest first, so the log and its hash chain stay in the order things happened.
@@ -348,12 +361,18 @@ impl Recorder {
         self.today.roll(Local::now().date_naive());
         let secs = self.today.credited_secs();
         let paused_until = self.paused_until;
+        let blind = self.blind().then(|| "exclusions.json can't be read".to_string());
         status::set(&self.status, |s| {
+            s.exclusions_error = blind;
             s.today_secs = secs;
             s.paused_until = paused_until;
             s.tracking_off = !self.tracking.active();
         });
         self.next_status = Instant::now() + STATUS_EVERY;
+    }
+
+    fn blind(&self) -> bool {
+        self.excluded.as_ref().is_some_and(|excluded| !excluded.known())
     }
 
     fn paused(&self) -> bool {
@@ -446,6 +465,11 @@ impl Recorder {
 
     fn handle(&mut self, msg: Msg) -> bool {
         match msg {
+            Msg::Event(_) | Msg::Hook(_) | Msg::Input(_) if self.blind() => {}
+            // Left with the reader, which hands them over again.
+            Msg::Logs(_, done) if self.blind() => {
+                let _ = done.send((0, true));
+            }
             Msg::Event(e) | Msg::Hook(e) if !self.tracking.allows(e.ts) || !self.tracking.allows(happened_at(&e)) => {}
             Msg::Event(e) | Msg::Hook(e) if self.paused() => {
                 if matches!(e.kind, Kind::Focus { .. }) {
@@ -624,6 +648,31 @@ mod tests {
     use parallax_core::event::{FileChange, Via};
 
     use super::*;
+
+    #[test]
+    fn nothing_is_recorded_until_the_excluded_folders_can_be_read() {
+        let (rec, dir) = recorder("unread-exclusions");
+        std::fs::write(dir.0.join("exclusions.json"), "{ nope").unwrap();
+        let mut rec = rec.hold_for(Arc::new(Excluded::new(dir.0.clone())));
+        let save = |project: &str| Event::new(now(), Some(project.into()), Kind::FileSave { count: 1, paths: vec![] });
+        rec.handle(Msg::PresenceReady);
+        rec.handle(Msg::InputReady);
+        rec.handle(Msg::Event(save("hidden")));
+        rec.handle(Msg::Input(now()));
+        rec.write_present(now());
+        let (done, answer) = std::sync::mpsc::sync_channel(1);
+        rec.handle(Msg::Logs(vec![save("from-a-log")], done));
+        assert_eq!(answer.recv().unwrap(), (0, true), "the reader keeps what was not taken");
+        rec.publish();
+        assert!(rec.today.events.is_empty(), "{:?}", rec.today.events);
+        assert!(rec.status.read().unwrap().exclusions_error.is_some());
+
+        std::fs::remove_file(dir.0.join("exclusions.json")).unwrap();
+        rec.handle(Msg::Event(save("after")));
+        rec.publish();
+        assert_eq!(rec.today.events.len(), 1);
+        assert!(rec.status.read().unwrap().exclusions_error.is_none());
+    }
 
     #[test]
     fn a_pause_holds_across_a_restart_until_it_ends_or_is_resumed() {

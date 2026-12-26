@@ -3,16 +3,17 @@ use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{mpsc, Arc};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::json;
 
 use super::client::{
     service_start, spawn_detached, wait_for_daemon, BridgeClient, BridgeError, PauseDuration,
 };
+use super::local_auth::{self, Exchange};
 use super::paths::{data_dir_for, install_dir_for, Environment, OperatingSystem};
 
 const SECRET: &str = "test-local-api-secret";
@@ -36,68 +37,131 @@ impl Environment for TestEnvironment {
     }
 }
 
+/// The tracker's side of the handshake, then the scripted reply to each signed call.
 struct FakeServer {
     port: u16,
     requests: mpsc::Receiver<String>,
+    challenges: mpsc::Receiver<String>,
+    stop: Arc<AtomicBool>,
     worker: JoinHandle<()>,
+}
+
+/// What the program holding the port is.
+#[derive(Clone, Copy, PartialEq)]
+enum Holder {
+    /// The tracker, whose secret is this.
+    Tracker(&'static str),
+    /// A tracker from before the challenge.
+    Older,
+    /// Passes the challenge but does not sign its replies.
+    Unsigned,
 }
 
 impl FakeServer {
     fn new(responses: Vec<(u16, String)>) -> Self {
-        Self::with_hook(responses, |_, _| {})
+        Self::of(Holder::Tracker(SECRET), responses, |_, _| None)
     }
 
-    fn with_hook<F>(responses: Vec<(u16, String)>, hook: F) -> Self
+    /// `hook` runs on each signed call and may give the tracker a new secret.
+    fn of<F>(holder: Holder, responses: Vec<(u16, String)>, hook: F) -> Self
     where
-        F: Fn(usize, &str) + Send + 'static,
+        F: Fn(usize, &str) -> Option<&'static str> + Send + 'static,
     {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();
         let (send, requests) = mpsc::channel();
+        let (send_challenge, challenges) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = stop.clone();
         let worker = thread::spawn(move || {
-            for (index, (status, body)) in responses.into_iter().enumerate() {
-                let (mut stream, _) = accept_with_timeout(&listener);
+            let mut secret = match holder {
+                Holder::Tracker(secret) => secret,
+                _ => SECRET,
+            };
+            let mut responses = responses.into_iter().enumerate();
+            while !stopped.load(Ordering::SeqCst) {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    thread::sleep(Duration::from_millis(5));
+                    continue;
+                };
                 stream.set_nonblocking(false).unwrap();
                 stream
                     .set_read_timeout(Some(Duration::from_secs(2)))
                     .unwrap();
                 let request = read_request(&mut stream);
-                hook(index, &request);
-                send.send(request).unwrap();
-                let response = format!(
-                    "HTTP/1.1 {status} Fake\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
+                let client_nonce = header(&request, local_auth::CLIENT_NONCE_HEADER);
+                let nonce = "server-nonce-0123456789";
+                if request.starts_with("GET /v1/challenge ") {
+                    send_challenge.send(request).unwrap();
+                    let (status, body) = if holder == Holder::Older {
+                        (404, r#"{"error":"not found"}"#.to_string())
+                    } else {
+                        let proof = local_auth::server_proof(secret, &client_nonce, nonce);
+                        (200, json!({ "nonce": nonce, "proof": proof }).to_string())
+                    };
+                    reply(&mut stream, status, &body, None);
+                    continue;
+                }
+                let exchange = Exchange {
+                    nonce,
+                    client_nonce: &client_nonce,
+                };
+                let mut line = request.split(' ');
+                let (method, path) = (line.next().unwrap(), line.next().unwrap());
+                let body = request.split_once("\r\n\r\n").unwrap().1;
+                assert_eq!(
+                    header(&request, local_auth::AUTH_HEADER),
+                    exchange.sign(secret, method, path, body.as_bytes()),
+                    "the call is signed"
                 );
-                stream.write_all(response.as_bytes()).unwrap();
+                let (index, (status, body)) = responses.next().expect("an unexpected call");
+                let proof = (holder != Holder::Unsigned)
+                    .then(|| exchange.reply_proof(secret, status, body.as_bytes()));
+                let next = hook(index, &request);
+                send.send(request).unwrap();
+                reply(&mut stream, status, &body, proof);
+                secret = next.unwrap_or(secret);
             }
         });
         Self {
             port,
             requests,
+            challenges,
+            stop,
             worker,
         }
     }
 
+    /// The signed calls it got.
     fn finish(self) -> Vec<String> {
+        self.stop.store(true, Ordering::SeqCst);
         self.worker.join().unwrap();
         self.requests.try_iter().collect()
     }
 }
 
-fn accept_with_timeout(listener: &TcpListener) -> (TcpStream, std::net::SocketAddr) {
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        match listener.accept() {
-            Ok(connection) => return connection,
-            Err(error)
-                if error.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < deadline =>
-            {
-                thread::sleep(Duration::from_millis(10));
-            }
-            Err(error) => panic!("fake server did not receive a request: {error}"),
-        }
-    }
+fn reply(stream: &mut TcpStream, status: u16, body: &str, proof: Option<String>) {
+    let proof = proof
+        .map(|proof| format!("{}: {proof}\r\n", local_auth::PROOF_HEADER))
+        .unwrap_or_default();
+    let response = format!(
+        "HTTP/1.1 {status} Fake\r\nContent-Type: application/json\r\n{proof}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    stream.write_all(response.as_bytes()).unwrap();
+}
+
+fn header(request: &str, name: &str) -> String {
+    request
+        .lines()
+        .find_map(|line| {
+            let (found, value) = line.split_once(':')?;
+            found
+                .eq_ignore_ascii_case(name)
+                .then(|| value.trim().to_string())
+        })
+        .unwrap_or_default()
 }
 
 fn read_request(stream: &mut TcpStream) -> String {
@@ -228,7 +292,7 @@ fn daemon_up_maps_status_and_reads_the_install_folder() {
     let requests = server.finish();
     let request = requests[0].to_ascii_lowercase();
     assert!(request.starts_with("get /v1/status http/1.1"));
-    assert!(request.contains(&format!("x-parallax-secret: {SECRET}")));
+    assert!(!request.contains(SECRET), "the secret is never sent");
     let _ = std::fs::remove_dir_all(data);
     let _ = std::fs::remove_dir_all(home);
 }
@@ -287,8 +351,8 @@ fn bridge_reaches_a_real_local_daemon() {
 
 #[test]
 fn wrong_and_missing_secrets_are_rejected_without_leaking_secret_values() {
-    for (secret, expected_header) in [(Some("incorrect-secret"), true), (None, false)] {
-        let server = FakeServer::new(vec![(401, "local API secret required".into())]);
+    for secret in [Some("incorrect-secret"), None] {
+        let server = FakeServer::new(vec![]);
         let data = std::env::temp_dir().join(format!("parallax-bridge-secret-{}", server.port));
         std::fs::create_dir_all(&data).unwrap();
         if let Some(secret) = secret {
@@ -304,13 +368,30 @@ fn wrong_and_missing_secrets_are_rejected_without_leaking_secret_values() {
         assert!(!error.contains("incorrect-secret"));
         assert!(!error.contains(SECRET));
 
-        let requests = server.finish();
-        assert_eq!(
-            requests[0]
-                .to_ascii_lowercase()
-                .contains("x-parallax-secret:"),
-            expected_header
-        );
+        let challenges: Vec<String> = server.challenges.try_iter().collect();
+        assert_eq!(challenges.len(), 1);
+        assert!(!challenges[0].contains("incorrect-secret"));
+        assert!(server.finish().is_empty(), "nothing follows the challenge");
+        let _ = std::fs::remove_dir_all(data);
+    }
+}
+
+#[test]
+fn a_program_that_cannot_prove_itself_gets_no_call_and_is_never_believed() {
+    for (holder, expected, calls) in [
+        (Holder::Tracker("another-accounts-secret"), "refused", 0),
+        (Holder::Older, "older than this app", 0),
+        (Holder::Unsigned, "refused", 1),
+    ] {
+        let server = FakeServer::of(holder, vec![(200, status_json(false))], |_, _| None);
+        let (client, data) = client(server.port, &[]);
+
+        let error = client.status().unwrap_err().to_string();
+
+        assert!(error.contains(expected), "{error}");
+        let sent: Vec<String> = server.challenges.try_iter().collect();
+        assert!(sent.iter().all(|request| !request.contains(SECRET)));
+        assert_eq!(server.finish().len(), calls);
         let _ = std::fs::remove_dir_all(data);
     }
 }
@@ -369,39 +450,24 @@ fn each_request_reads_the_current_secret_from_disk() {
     std::fs::create_dir_all(&data).unwrap();
     std::fs::write(data.join("local-api.secret"), SECRET).unwrap();
     let data_for_hook = data.clone();
-    let server = FakeServer::with_hook(
+    let server = FakeServer::of(
+        Holder::Tracker(SECRET),
         vec![(200, "{}".into()), (200, status_json(false))],
         move |index, _request| {
-            if index == 0 {
+            (index == 0).then(|| {
                 std::fs::write(data_for_hook.join("local-api.secret"), "rotated-secret").unwrap();
-            }
+                "rotated-secret"
+            })
         },
     );
     let data_string = data.to_string_lossy().into_owned();
     let env = Arc::new(TestEnvironment::new(&[("PARALLAX_DIR", &data_string)]));
     let client = BridgeClient::with_environment(env, OperatingSystem::Linux, server.port);
 
-    let result = client.pause(PauseDuration::Hour);
-    let requests = server.requests.try_iter().collect::<Vec<_>>();
-    let first_uses_original = requests.first().is_some_and(|request| {
-        request
-            .to_ascii_lowercase()
-            .contains(&format!("x-parallax-secret: {SECRET}"))
-    });
-    let refresh_uses_rotated = requests.get(1).is_some_and(|request| {
-        request
-            .to_ascii_lowercase()
-            .contains("x-parallax-secret: rotated-secret")
-    });
-    let _ = server.worker.join();
-    assert!(
-        result.is_ok(),
-        "bridge result: {result:?}; requests: {}; original header: {first_uses_original}; rotated refresh header: {refresh_uses_rotated}",
-        requests.len()
-    );
-    assert!(result.unwrap().reachable);
-    assert!(first_uses_original);
-    assert!(refresh_uses_rotated);
+    let status = client.pause(PauseDuration::Hour).unwrap();
+
+    assert!(status.reachable, "{status:?}");
+    assert_eq!(server.finish().len(), 2);
     let _ = std::fs::remove_dir_all(data);
 }
 
