@@ -87,7 +87,7 @@
     {/if}
     {#if signin?.kind === 'waiting'}
       <p class="set-alert info" role="status">
-        <strong>Waiting for you to finish signing in.</strong> The code is <span class="mono selectable">{signin.code}</span>.
+        <strong>Waiting for you to finish signing in.</strong> Type <span class="mono selectable">{signin.code}</span> on the page that opened in your browser.
       </p>
     {:else if signin?.kind === 'failed'}
       <p class="set-alert" role="alert"><strong>Signing in failed.</strong> <span class="selectable">{signin.reason}</span></p>
