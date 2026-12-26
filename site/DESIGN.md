@@ -9,14 +9,15 @@ runtime, and Geist. It follows the system's light or dark setting. There is no t
 
 - **React with Tailwind CSS** for every section (`src/components/*.tsx`). Shared class strings are in `ui.tsx`.
 - **Astro** builds the landing page and docs to static HTML. The landing page sends no React: its components are
-  rendered at build time, and the nav, hero mark, interactive timeline, footer wordmark and views chart are moved by
-  the plain scripts in `src/components/landing/`. Keep it that way; add no `client:` directive to it.
+  rendered at build time, and the hero drawing, install command and the sections' small movements come from the plain
+  scripts in `src/components/landing/`. Keep it that way; add no `client:` directive to it.
 - **Do not import from `@astrojs/starlight/components` outside `/docs/`.** It brings the docs stylesheet with it.
 - **Tokens** are in `src/styles/tokens.css`, shared by every page. `src/styles/app.css` exposes them as utilities such
   as `bg-card` and `text-dim`.
 - **Charts use Bklit UI** (React and d3, source copied into `src/components/charts/` through the `@bklit` registry).
-  Add charts with `npx shadcn@latest add @bklit/<name>`; do not hand-draw them. Our grey text token is `--dim`
-  because Bklit uses `--muted` for a surface. The mirror chart is the one exception: it is plain elements, as in the app.
+  Add charts with `npx shadcn@latest add @bklit/<name>`; do not hand-draw them in the app. Our grey text token is `--dim`
+  because Bklit uses `--muted` for a surface. The exceptions are the mirror chart (plain elements, as in the app) and
+  the home page's figures.
 
 ## Docs
 
@@ -26,33 +27,53 @@ the header, sidebar, site title and page title are in `src/components/docs/`. Th
 They are modelled on Orchard's docs layout. The code is our own. Code blocks use `github-light` or `github-dark` with the
 system setting. The rules for copy below apply to the docs too.
 
+## The home page
+
+`src/pages/index.astro` renders `src/components/home/`. In order: an orange hero, "How it works", one real day seen
+twice, what goes in the log, questions, and install and sign-in. `Homepage.astro` and its sections are the previous
+page, kept for the development-only `/hero-preview/` routes.
+
+Below the hero, each section is one flat field with one headline, at most one short line, and something to do, joined
+by dithered pixel edges (`PixelEdge.tsx`, styles in `sections.css`, behaviour in `landing/sections.ts`). Keep the words
+few: detail waits for hover, focus, a tap, a disclosure or the docs.
+
+| Section | Field | What the visitor does |
+| --- | --- | --- |
+| How an hour gets counted | canvas | Repaints a made-up hour in five-minute blocks and switches the agent on and off; picks an agent by name |
+| One day, seen twice | dark in both themes | Drags the real day's two views apart and together, and reads any half hour |
+| What it writes down | card | Types in a box and sees which seconds would be logged, never the words |
+| Questions | canvas | Opens the large questions |
+| End and footer | the hero's orange | Turns the pixel wordmark with the pointer or arrow keys |
+
+Every control works with mouse, touch and keyboard. The HTML alone is a complete, correct picture, and nothing moves
+by itself under reduced motion. The log demo never reads the box's text, and sends and stores nothing.
+
+**Hero:** one flat field of the logo's orange in both themes (`hero.css`). Headline, one line, the install command (the
+same as `docs/install.md`), and the logo drawn huge in big pixels with an ordered dither (`landing/dither.ts`, a small
+2D canvas, no 3D library). The logo is four slabs with its two rows at different depths, so moving the pointer or
+scrolling shifts one view against the other. The pointer stirs the field, a click sends a ring through it, and the
+bottom edge is a dithered wave. Reduced motion gets one still frame. Without scripts, the flat logo and a static edge show.
+White is for large type on the orange; small type is ink.
+
 ## References
 
-[Orchard](https://orchard.hackclub.com/) for the warm canvas, rounded cards and pill buttons, and on the landing page
-the oversized logo, "Scroll to learn more", the floating section nav, the step player and the bento grid.
-[Hindsight](https://hindsight.mixidthesilly.dev/) for Geist, the closing button and the giant name. Layout patterns are
-borrowed. Their art, mascots, copy and branding are not.
-
-"What is Parallax?" follows Orchard: three steps beside a synthetic interactive timeline, labelled as synthetic activity.
-It is not a screenshot or embedded dashboard. Do not turn it into a sidebar window with one big-number card (that was
-Hindsight's dashboard) or into a data report.
+[Orchard](https://orchard.hackclub.com/) for the warm canvas, rounded cards and pill buttons, and on the home page the
+solid-colour hero, the install command in it, the oversized mark running off one side, the pill over its bottom edge
+and a different flat field for each section. Layout patterns are borrowed. Their art, mascots, copy and branding are not.
 
 ## Personality: the parallax
 
-**Two views that line up when you interact.** It appears in two places only, so that it stays special:
+**Two views of the same thing.** It lives in the hero mark, so that it stays special. Do not add the effect to buttons,
+lists, progress bars or other sections. No mascot.
 
-- **Hero mark:** the logo, drawn large. Its two rows slide apart only while the pointer is over the mark.
-- **Footer name:** the pointer uncovers a strip of timeline inside the letters.
-
-The two-views chart sits under "One day, seen twice." It is the mirror chart (`graphs/Mirror.tsx`): you grow up from the middle line, the agent grows down, hatched.
-The part of your time during which the agent ran too is deep orange. Hover, tap or the arrow keys read one half hour.
-
-Do not add the effect to headings, buttons, lists, progress bars or section edges. The rest of the personality is voice,
-and "What we can't tell" lists the blind spots. No mascot.
+The two views are drawn again under "One day, seen twice." (`home/DayTwice.tsx`): you grow up from the clock, the
+agent grows down, never added. Each column is a half hour and each slice about a minute. The part of your time during
+which the agent ran too is dithered orange and deep orange. A handle lays the agent's view over yours (overlapped,
+never stacked). Hover, drag or the arrow keys read one half hour.
 
 ## System
 
-- **Grounds:** one `--canvas` for the whole page. No waves or alternating bands.
+- **Grounds:** one `--canvas` for the whole page. The home page is the exception: each of its sections is a flat field.
 - **Surfaces:** white `--card` with a 1px `--line` border; `--card-2` for insets. Not everything sits in a card:
   headline figures rest open on the canvas, and cards group charts, lists and tables.
 - **Colour:** orange is the action, counted time, and you. Grey is agent runtime, and it is hatched wherever it is a
@@ -62,10 +83,12 @@ and "What we can't tell" lists the blind spots. No mascot.
 - **Kinds of counted time** are shades of the accent (`activity.ts`). The lightest ones are faint on white, so every
   shade is also named with its time next to it.
 - **Charts:** Bklit components with plain totals, and a hover reading on each. Step curves for binned data. No
-  decorative pixel grids and no ASCII-style art. A calendar of days is allowed, because every square is a real value.
+  decorative pixel grids and no ASCII-style art in charts. A calendar of days is allowed, because every square is a real value.
+  On the home page a square or slice may be drawn only if it stands for a real or clearly illustrative unit of time.
 - **Type:** Geist for app text, Bricolage Grotesque for Settings and profile headings, Geist Mono for data and commands.
 - **Shape:** controls 10 px, cards 16 px, buttons and filters are pills.
-- **Motion:** the tool marquee and the step player. Both stop under reduced motion.
+- **Motion:** on the home page, the hero's canvas and the answers to what the visitor does. It stops off screen and
+  under reduced motion.
 
 ## The dashboard (`/app/`)
 
@@ -152,14 +175,16 @@ SegmentedControl, DataTable, EmptyState and Skeleton.
 | Motion | popover in 250ms, out 110ms; button press scales to .96. Reduced motion: opacity only |
 | Focus | 2px visible outline; standard controls use the accent, with ink outlines on selected Settings controls |
 
-The landing page's “What is Parallax?” timeline is synthetic. The “One day, seen twice” chart uses aggregate data from
+The home page's “One day, seen twice” chart uses aggregate data from
 `src/data/day.json`.
 
 ## Rules for copy
 
 1. Every claim matches something the code does today, or it is labelled prototype or planned.
-2. Numbers in the one-day chart come from `src/data/day.json` or a real log line. The “What is Parallax?” timeline is
-   synthetic and labels itself as such. Signed-in `?demo=1` views use `src/app/sample.ts` and show the Sample data
+2. Numbers in the one-day chart come from `src/data/day.json` or a real log line. The only made-up figures on the home
+   page are in "How an hour gets counted", which says it is made up; keep it true to `docs/counting-rule.md`, including
+   the ten minutes one prompt and the twenty minutes one reply can earn.
+   Signed-in `?demo=1` views use `src/app/sample.ts` and show the Sample data
    banner; keep invented dashboard values in that file.
 3. No install command or download button until there is something to install.
 4. Do not reuse another product's headlines or product rules.
