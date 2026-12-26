@@ -176,10 +176,10 @@ pub fn login(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// Signing in with a code shown here and typed nowhere: the link works from any device, the person checks the code there.
+/// Signing in with a code shown here and typed on the page: the link works from any device.
 pub(crate) fn with_code(server: &str, data: &Path) -> Result<Account> {
     let pairing = Pairing::begin(server)?;
-    println!("Open this link in a browser, on this computer or any other, to connect Parallax to your account:\n  {}\nYour code is {}", pairing.verify_url(), pairing.user_code());
+    println!("Open this link in a browser, on this computer or any other, to connect Parallax to your account:\n  {}\nType this code there: {}", pairing.verify_url(), pairing.user_code());
     if browser_here() {
         open_browser(pairing.verify_url());
     }
