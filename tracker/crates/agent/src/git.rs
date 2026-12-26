@@ -1,8 +1,11 @@
 //! Commit messages (the reflog's included) and diff contents never leave: output is parsed as a stream
 //! and only shas, dates, paths and line counts are kept.
+//!
+//! A repository's config is whatever came with the folder, and git can be told there to run programs. Every call here
+//! overrides those settings, so a project never gets code run by being followed.
 
 use std::cmp::Reverse;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -38,6 +41,14 @@ const MAX_REFLOG: usize = 300;
 const UNTRACKED_FILE_MAX: u64 = 512 << 10;
 const UNTRACKED_BUDGET: u64 = 4 << 20;
 const BINARY_PROBE: usize = 8000;
+/// Given on the command line, which wins over every config file: included ones and config.worktree too.
+const NO_PROGRAMS: &[&str] = &[
+    "core.fsmonitor=false",
+    "core.hooksPath=/dev/null",
+    "core.virtualFilesystem=",
+    "log.showSignature=false",
+];
+
 // Older commits predate the daemon. Skipping them also keeps their timestamps from dragging the server's recompute far back.
 const MAX_AGE: f64 = 48.0 * 3600.0;
 
@@ -313,10 +324,26 @@ impl Git {
         let mut cmd = Command::new(&self.program);
         scrub(&mut cmd, std::env::vars_os().map(|(k, _)| k));
         cmd.env("GIT_TERMINAL_PROMPT", "0").env("GIT_OPTIONAL_LOCKS", "0");
-        // fsmonitor is a repo-config command git would run on our behalf.
-        cmd.args(["--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false"]);
+        // A partial clone fetches what it is missing, through whatever transport and program its config names.
+        cmd.env("GIT_NO_LAZY_FETCH", "1").env("GIT_ALLOW_PROTOCOL", "none");
+        cmd.args(["--no-pager", "--no-optional-locks"]);
+        for setting in NO_PROGRAMS {
+            cmd.args(["-c", setting]);
+        }
+        // A relative PATH entry would be looked up in the repository, which could hold a `git` of its own.
+        if let Some(path) = std::env::var_os("PATH") {
+            if std::env::split_paths(&path).any(|p| !p.is_absolute()) {
+                if let Ok(path) = std::env::join_paths(std::env::split_paths(&path).filter(|p| p.is_absolute())) {
+                    cmd.env("PATH", path);
+                }
+            }
+        }
         if let Some(root) = root {
             cmd.current_dir(root);
+            // core.worktree could send git to read some other folder, an excluded one included.
+            if root.join(".git").exists() {
+                cmd.env("GIT_WORK_TREE", root);
+            }
         }
         cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
         #[cfg(windows)]
@@ -426,7 +453,7 @@ impl Git {
         let max = format!("--max-count={MAX_COMMITS}");
         let text = self.text(
             root,
-            &["log", "--no-merges", "--no-show-signature", "-z", "--format=%H%x1f%ae%x1f%ct%x1f%at", &max, &range, "--"],
+            &["log", "--no-merges", "--no-show-signature", "--no-ext-diff", "--no-textconv", "-z", "--format=%H%x1f%ae%x1f%ct%x1f%at", &max, &range, "--"],
         )?;
         Ok(text
             .split('\0')
@@ -453,20 +480,42 @@ impl Git {
                 root,
                 &[
                     "diff-tree", "--no-commit-id", "--root", "-r", "--numstat", "-z", "-M", "--ignore-submodules=all",
-                    "--no-ext-diff", sha,
+                    "--no-ext-diff", "--no-textconv", sha,
                 ],
             )?
             .finish())
     }
 
+    /// `-c` settings that turn off every filter any config names, since looking at the worktree runs its `clean` or
+    /// `process` command. The person's own filters too: git-lfs takes programs to run from the repository's config.
+    fn no_filters(&self, root: &Path) -> Result<Vec<String>, Fail> {
+        let keys = self.run(Some(root), &["config", "-z", "--list", "--name-only"], Buf::default())?;
+        if keys.over {
+            return Err(Fail::TooBig);
+        }
+        let mut names = BTreeSet::new();
+        for key in keys.data.split(|&b| b == 0) {
+            let Some(rest) = key.strip_prefix(b"filter.") else { continue };
+            let Some(dot) = rest.iter().rposition(|&b| b == b'.') else { continue };
+            // `-c` would cut such a name at its `=`, or change its bytes, and leave the filter on: don't look at all.
+            let name = std::str::from_utf8(&rest[..dot]).ok().filter(|n| !n.contains('=')).ok_or(Fail::Exit)?;
+            names.insert(name.to_string());
+        }
+        let off = ["clean=", "smudge=", "process=", "required=false"];
+        Ok(names
+            .iter()
+            .flat_map(|name| off.iter().flat_map(move |setting| ["-c".to_string(), format!("filter.{name}.{setting}")]))
+            .collect())
+    }
+
     fn uncommitted(&self, root: &Path) -> Result<Stat, Fail> {
-        let mut tally = self.numstat(
-            root,
-            &[
-                "diff", "HEAD", "--numstat", "-z", "-M", "--ignore-submodules=all", "--no-ext-diff", "--no-textconv",
-                "--no-color", "--",
-            ],
-        )?;
+        let off = self.no_filters(root)?;
+        let diff = [
+            "diff", "HEAD", "--numstat", "-z", "-M", "--ignore-submodules=all", "--no-ext-diff", "--no-textconv",
+            "--no-color", "--",
+        ];
+        let args: Vec<&str> = off.iter().map(String::as_str).chain(diff).collect();
+        let mut tally = self.numstat(root, &args)?;
         self.untracked(root, &mut tally, UNTRACKED_BUDGET);
         Ok(tally.finish())
     }
@@ -486,7 +535,7 @@ impl Git {
     fn reflog(&self, root: &Path) -> Option<Reflog> {
         let n = format!("--max-count={MAX_REFLOG}");
         let sink = self
-            .run(Some(root), &["log", "-g", "--no-show-signature", "-z", "--format=%H%x1f%gs", &n, "HEAD", "--"], Reflog::default())
+            .run(Some(root), &["log", "-g", "--no-show-signature", "--no-ext-diff", "--no-textconv", "-z", "--format=%H%x1f%gs", &n, "HEAD", "--"], Reflog::default())
             .ok()?;
         Some(sink).filter(|r| !r.via.is_empty())
     }
@@ -1313,6 +1362,135 @@ mod tests {
         let removed: Vec<String> =
             cmd.get_envs().filter(|(_, v)| v.is_none()).map(|(k, _)| k.to_string_lossy().into_owned()).collect();
         assert_eq!(removed, ["GIT_DIR", "git_work_tree"]);
+    }
+
+    /// A folder someone was sent, with every way its own config can name a program to run.
+    #[test]
+    fn a_repositorys_own_config_never_gets_a_program_run() {
+        let f = fixture("hostile");
+        let root = repo(&f.dir, "r");
+        let files = ["local.txt", "included.txt", "worktree.txt", "process.txt", "plain.txt"];
+        for file in files {
+            fs::write(root.join(file), "1\n").unwrap();
+        }
+        commit(&root, "fetched.txt", "only the promisor has this\n");
+
+        let ran = f.dir.join("ran");
+        let mark = |what: &str| format!("echo {what} >> '{}'; cat", ran.to_string_lossy().replace('\\', "/"));
+        // A name with capitals and a dot, which `-c` has to carry unchanged.
+        git(&root, &["config", "filter.Local.v2.clean", &mark("local")]);
+        git(&root, &["config", "filter.Local.v2.required", "true"]);
+        git(&root, &["config", "filter.proc.process", &mark("process")]);
+        fs::write(root.join(".git/extra.cfg"), format!("[filter \"inc\"]\n\tclean = \"{}\"\n", mark("include"))).unwrap();
+        git(&root, &["config", "include.path", "extra.cfg"]);
+        git(&root, &["config", "core.repositoryformatversion", "1"]);
+        git(&root, &["config", "extensions.worktreeConfig", "true"]);
+        git(&root, &["config", "--worktree", "filter.wt.clean", &mark("worktree")]);
+        fs::write(
+            root.join(".git/info/attributes"),
+            "local.txt filter=Local.v2\nincluded.txt filter=inc\nworktree.txt filter=wt\nprocess.txt filter=proc\n* diff=drv\n",
+        )
+        .unwrap();
+        git(&root, &["config", "diff.external", &mark("external")]);
+        git(&root, &["config", "diff.drv.command", &mark("driver")]);
+        git(&root, &["config", "diff.drv.textconv", &mark("textconv")]);
+        git(&root, &["config", "core.fsmonitor", &mark("fsmonitor")]);
+        git(&root, &["config", "log.showSignature", "true"]);
+        git(&root, &["config", "gpg.program", &mark("gpg")]);
+        let hooks = root.join(".git/hostile-hooks");
+        fs::create_dir_all(&hooks).unwrap();
+        for hook in ["post-index-change", "reference-transaction"] {
+            fs::write(hooks.join(hook), format!("#!/bin/sh\n{}\n", mark("hook"))).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(hooks.join(hook), fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        }
+        git(&root, &["config", "core.hooksPath", ".git/hostile-hooks"]);
+        let edit = |text: &str| {
+            for file in files {
+                fs::write(root.join(file), text).unwrap();
+            }
+        };
+
+        // The setup is live: plain git runs it.
+        edit("1\n2\n");
+        let mut plain_git = crate::fixture_command("git");
+        scrub(&mut plain_git, std::env::vars_os().map(|(k, _)| k));
+        plain_git.current_dir(&root).args(["diff", "HEAD", "--numstat", "--no-ext-diff"]).output().unwrap();
+        let control = fs::read_to_string(&ran).unwrap_or_default();
+        for name in ["local", "include", "worktree"] {
+            assert!(control.contains(name), "plain git ran {control:?}");
+        }
+        fs::remove_file(&ran).unwrap();
+
+        edit("1\n2\n3\n");
+        let looked = Git::default();
+        let dirs = looked.dirs(&root).unwrap();
+        assert!(!dirs.submodule);
+        let head = looked.head(&root).unwrap().unwrap();
+        assert_eq!(looked.email(&root).as_deref(), Some("me@example.com"));
+        assert_eq!(looked.commits(&root, None, &head).unwrap().len(), 1);
+        assert_eq!(looked.commit_size(&root, &head).unwrap().files, 6);
+        assert!(looked.reflog(&root).is_some());
+        let stat = looked.uncommitted(&root).unwrap();
+        for file in files {
+            assert!(stat.changes.iter().any(|c| c.path == file && c.added == 2), "{file}: {stat:?}");
+        }
+        ignored(&root, &files.iter().map(|file| root.join(file)).collect());
+        assert!(!ran.exists(), "ran: {}", fs::read_to_string(&ran).unwrap_or_default());
+    }
+
+    #[test]
+    fn a_missing_object_is_never_fetched_with_the_repositorys_own_program() {
+        let f = fixture("promisor");
+        let root = repo(&f.dir, "r");
+        commit(&root, "a.txt", "1\n");
+        let blob = git(&root, &["rev-parse", "HEAD:a.txt"]);
+        let object = root.join(".git/objects").join(&blob[..2]).join(&blob[2..]);
+        #[cfg(windows)]
+        {
+            let mut perms = fs::metadata(&object).unwrap().permissions();
+            perms.set_readonly(false);
+            fs::set_permissions(&object, perms).unwrap();
+        }
+        fs::remove_file(object).unwrap();
+        let ran = f.dir.join("ran");
+        let evil = format!("echo x >> '{}'; false", ran.to_string_lossy().replace('\\', "/"));
+        for (key, value) in [
+            ("core.repositoryformatversion", "1"),
+            ("extensions.partialClone", "origin"),
+            ("remote.origin.url", "."),
+            ("remote.origin.promisor", "true"),
+            ("remote.origin.uploadpack", &evil),
+            ("protocol.file.allow", "always"),
+        ] {
+            git(&root, &["config", key, value]);
+        }
+        fs::write(root.join("a.txt"), "1\n2\n").unwrap();
+        let mut plain_git = crate::fixture_command("git");
+        scrub(&mut plain_git, std::env::vars_os().map(|(k, _)| k));
+        plain_git.current_dir(&root).args(["diff", "HEAD", "--numstat"]).output().unwrap();
+        assert!(ran.exists(), "the setup is live: plain git fetches");
+        fs::remove_file(&ran).unwrap();
+
+        assert!(Git::default().uncommitted(&root).is_err());
+        assert!(!ran.exists());
+    }
+
+    #[test]
+    fn a_configured_worktree_elsewhere_is_not_read() {
+        let f = fixture("elsewhere");
+        let root = repo(&f.dir, "r");
+        commit(&root, "a.txt", "1\n");
+        let other = f.dir.join("other");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join("private.txt"), "x\n").unwrap();
+        git(&root, &["config", "core.worktree", &other.to_string_lossy()]);
+        fs::write(root.join("a.txt"), "1\n2\n").unwrap();
+        let stat = Git::default().uncommitted(&root).unwrap();
+        assert_eq!(stat.changes, [change("a.txt", 1, 0)]);
     }
 
     #[test]
