@@ -1,16 +1,23 @@
 // Shared /app route island. Keeping dashboard destinations in this tree avoids a document
 // navigation for sidebar links while preserving each route as a directly loadable URL.
+// The page a URL opens with is bundled with its entry in ./entries; the others load when first visited.
+// Every page's styles, in one file and one cascade order whichever page opens first.
+import "./insights/insights.css";
+import "./app-ui.css";
+import "./activity-timeline.css";
+import "./counted-today.css";
+import "./today/today.css";
+import "./projects/projects.css";
+import "./settings-ui.css";
+import "./settings.css";
+import "./staff/admin.css";
+import "./review.css";
+import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
 import { LocationProvider, useLocation } from "./api";
-import DashboardPage from "./DashboardPage";
-import ComputersPage from "./ComputersPage";
-import ProjectPage from "./ProjectPage";
-import ProfilePage from "./ProfilePage";
-import SettingsPage from "./SettingsPage";
-import StaffPage from "./StaffPage";
-import ReviewPage from "./ReviewPage";
-import LeaderboardPage from "./LeaderboardPage";
+import { Gate, Shell } from "./Shell";
+import { PageSkeleton } from "./ui/Skeleton";
 
-type AppRoute = "dashboard" | "computers" | "project" | "profile" | "settings" | "review" | "admin" | "leaderboard";
+export type AppRoute = "dashboard" | "computers" | "project" | "profile" | "settings" | "review" | "admin" | "leaderboard";
 
 const initialPaths: Record<AppRoute, string> = {
   dashboard: "/app/",
@@ -35,18 +42,48 @@ function routeFor(location: string): AppRoute {
   return "dashboard";
 }
 
-export default function AppPage({ initialPage }: { initialPage: AppRoute }) {
+/** The sidebar around a page that isn't there yet. The account is left to the page, which asks for it itself. */
+function Frame({ route, children, account }: { route: AppRoute; children: ReactNode; account?: { state: "loading" } }) {
+  return (
+    <Shell account={account} settingsPage={route === "settings"} profilePage={route === "profile"} staffPage={route === "review" || route === "admin" ? route : undefined}>
+      {children}
+    </Shell>
+  );
+}
+
+// A download can fail when the network drops, or when a newer site has replaced the files this tab was built with.
+function load(route: AppRoute, page: () => Promise<{ default: ComponentType }>) {
+  return lazy(() => page().catch(() => ({
+    default: () => (
+      <Frame route={route}>
+        <Gate load={{ state: "error", message: "Part of the app couldn't be downloaded." }}>{() => null}</Gate>
+      </Frame>
+    ),
+  })));
+}
+
+const pages: Record<AppRoute, ComponentType> = {
+  dashboard: load("dashboard", () => import("./DashboardPage")),
+  computers: load("computers", () => import("./ComputersPage")),
+  project: load("project", () => import("./ProjectPage")),
+  profile: load("profile", () => import("./ProfilePage")),
+  settings: load("settings", () => import("./SettingsPage")),
+  review: load("review", () => import("./ReviewPage")),
+  admin: load("admin", () => import("./StaffPage")),
+  leaderboard: load("leaderboard", () => import("./LeaderboardPage")),
+};
+
+export default function AppPage({ initialPage, Initial }: { initialPage: AppRoute; Initial: ComponentType }) {
   const location = useLocation(initialPaths[initialPage]);
-  let page;
-  switch (routeFor(location)) {
-    case "leaderboard": page = <LeaderboardPage />; break;
-    case "computers": page = <ComputersPage />; break;
-    case "project": page = <ProjectPage />; break;
-    case "profile": page = <ProfilePage />; break;
-    case "settings": page = <SettingsPage />; break;
-    case "review": page = <ReviewPage />; break;
-    case "admin": page = <StaffPage />; break;
-    default: page = <DashboardPage />;
-  }
-  return <LocationProvider location={location}>{page}</LocationProvider>;
+  const route = routeFor(location);
+  const Page = pages[route];
+  return (
+    <LocationProvider location={location}>
+      {route === initialPage ? <Initial /> : (
+        <Suspense fallback={<Frame route={route} account={{ state: "loading" }}><PageSkeleton /></Frame>}>
+          <Page />
+        </Suspense>
+      )}
+    </LocationProvider>
+  );
 }
