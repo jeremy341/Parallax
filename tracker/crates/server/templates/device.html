@@ -1,6 +1,6 @@
 {% extends "signup_base.html" %}
 
-{% block field %}{% if done.is_none() && device.is_none() %}ink{% else %}orange{% endif %}{% endblock %}
+{% block field %}{% if failed %}ink{% else %}orange{% endif %}{% endblock %}
 {% block stage %}{% if done.is_some() %} data-celebrate{% else if device.is_some() %} data-pulse{% endif %}{% endblock %}
 
 {% block body %}
@@ -10,24 +10,29 @@
       <p class="su-lead"><b>{{ name }}</b> is connected. You can close this tab.</p>
     </div>
     <p class="su-actions"><a class="su-go" href="/me" data-align>Open your dashboard <span aria-hidden="true">→</span></a></p>
-  {% else if let Some((name, os)) = device %}
+  {% else if let Some(d) = device %}
     <h1>Connect this computer?</h1>
-    <p class="su-lead" id="device-code-help">Check that this code matches the one in your terminal.</p>
+    <p class="su-lead">If you didn't just run <code>parallax login</code> or choose Sign in on your own computer, close this page.</p>
     <div class="su-ticket">
-      <label for="device-code">Confirmation code</label>
-      <input class="su-code" id="device-code" name="code" type="text" value="{{ code }}" readonly autocomplete="off" spellcheck="false" aria-describedby="device-code-help">
-      <p class="su-device">{{ name }} · {{ os }}</p>
+      <p class="su-device"><b>{{ d.name }}</b> · {{ d.os }} · asked {{ d.asked }}</p>
+      <p class="su-device">Code {{ d.code }}</p>
       <form method="post" action="/device/approve">
         <input type="hidden" name="csrf" value="{{ base.csrf }}">
-        <input type="hidden" name="code" value="{{ code }}">
+        <input type="hidden" name="code" value="{{ d.code }}">
         <button class="su-go" data-align>Connect this computer <span aria-hidden="true">→</span></button>
       </form>
     </div>
     <p class="su-fine">Only connect a computer you are sitting at. Parallax sends times, activity counts, project names, and which project files you worked on. It never sends your code, prompts, screenshots, window titles, or URLs.</p>
   {% else %}
-    <p class="su-flag" role="alert">Code expired or already used</p>
-    <h1>That code doesn't work anymore</h1>
-    <p class="su-lead">The code was already used or has expired. Run <code>parallax login</code> again to get a new one.</p>
-    <p class="su-actions"><a class="su-go" href="/docs/install/" data-align>Install or update Parallax <span aria-hidden="true">→</span></a></p>
+    {% if failed %}<p class="su-flag" role="alert">Code expired or already used</p>{% endif %}
+    <h1>Enter the code</h1>
+    <p class="su-lead" id="device-code-help">Type the code your own computer shows. If you didn't just run <code>parallax login</code> or choose Sign in there, close this page.</p>
+    <form class="su-ticket" method="post" action="/device">
+      <label for="device-code">Confirmation code</label>
+      <input type="hidden" name="csrf" value="{{ base.csrf }}">
+      <input class="su-code" id="device-code" name="code" type="text" required maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH" aria-describedby="device-code-help">
+      <button class="su-go" data-align>Continue <span aria-hidden="true">→</span></button>
+    </form>
+    <p class="su-fine">Never type a code someone else sent you: it would connect their computer to your account.</p>
   {% endif %}
 {% endblock %}

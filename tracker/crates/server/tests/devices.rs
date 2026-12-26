@@ -43,7 +43,7 @@ async fn pairing_approve_poll_once() {
     assert!(!start["poll_token"].as_str().unwrap().starts_with("kp_"), "poll tokens have a separate prefix from program keys");
     let code = start["user_code"].as_str().unwrap().to_string();
     let poll = json!({ "poll_token": start["poll_token"] });
-    assert!(start["verify_url"].as_str().unwrap().ends_with(&format!("/device?code={code}")));
+    assert!(start["verify_url"].as_str().unwrap().ends_with("/device"), "the link never carries the code");
 
     let pending = app.api(Method::POST, "/api/v1/device/poll", Some(poll.clone()), None).await;
     assert_eq!(pending.status, StatusCode::OK);
@@ -54,8 +54,15 @@ async fn pairing_approve_poll_once() {
     assert_eq!(page.status, StatusCode::SEE_OTHER);
     assert!(page.location().starts_with("/auth/login?next="));
 
-    let page = b.get(&format!("/device?code={code}")).await;
-    assert!(page.body.contains("ada-laptop"));
+    let linked = b.get(&format!("/device?code={code}")).await;
+    assert_eq!(linked.status, StatusCode::OK);
+    assert!(!linked.body.contains("ada-laptop") && !linked.body.contains(&code), "a link can't pre-fill a code: {}", linked.body);
+    let forged = b.post("/device", &[("code", &code), ("csrf", "00")]).await;
+    assert_eq!(forged.status, StatusCode::FORBIDDEN);
+    // Typed by hand: lower case and without the dash.
+    let page = b.look_up(&code.to_lowercase().replace('-', "")).await;
+    assert!(page.body.contains("ada-laptop"), "{}", page.body);
+    assert!(page.body.contains("asked just now") && page.body.contains("close this page"), "{}", page.body);
     let bad = b.post("/device/approve", &[("code", &code), ("csrf", "00")]).await;
     assert_eq!(bad.status, StatusCode::FORBIDDEN);
     let ok = b.post("/device/approve", &[("code", &code), ("csrf", &page.csrf())]).await;
@@ -208,8 +215,8 @@ async fn expired_codes_cannot_be_approved_or_polled() {
     let code = start["user_code"].as_str().unwrap().to_string();
     app.exec("UPDATE device_codes SET expires_at = now() - interval '1 second'").await;
 
-    let page = b.get(&format!("/device?code={code}")).await;
-    assert!(page.body.contains("That code doesn't work anymore"), "{}", page.body);
+    let page = b.look_up(&code).await;
+    assert!(page.body.contains("Code expired or already used"), "{}", page.body);
     let csrf = b.csrf().await;
     let res = b.post("/device/approve", &[("code", &code), ("csrf", &csrf)]).await;
     assert!(!res.body.contains("Computer connected"));
@@ -282,7 +289,7 @@ async fn me(app: &TestApp, token: &str) -> common::Resp {
 async fn pair_again(b: &mut common::Browser<'_>, app: &TestApp, last: Option<&str>) -> (String, bool) {
     let s = app.api(Method::POST, "/api/v1/device/start", Some(json!({ "name": "renamed-since", "os": "linux" })), None).await.json();
     let code = s["user_code"].as_str().unwrap().to_string();
-    let page = b.get(&format!("/device?code={code}")).await;
+    let page = b.look_up(&code).await;
     b.post("/device/approve", &[("code", &code), ("csrf", &page.csrf())]).await;
     let p = app.api(Method::POST, "/api/v1/device/poll", Some(json!({ "poll_token": s["poll_token"], "last_hash": last })), None).await.json();
     assert_eq!(p["status"], "approved", "{p}");
@@ -849,7 +856,7 @@ async fn signing_in_twice_before_any_upload_leaves_one_device_connected() {
         let url = app.url.clone();
         let pairing = tokio::task::spawn_blocking(move || Pairing::begin(&url).unwrap()).await.unwrap();
         let code = pairing.user_code().to_string();
-        let page = b.get(&format!("/device?code={code}")).await;
+        let page = b.look_up(&code).await;
         assert!(b.post("/device/approve", &[("code", &code), ("csrf", &page.csrf())]).await.body.contains("Computer connected"));
         let d = dir.clone();
         tokens.push(tokio::task::spawn_blocking(move || pairing.wait(&d).unwrap().token).await.unwrap());

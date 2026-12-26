@@ -17,43 +17,67 @@ const GRANT_SECS: f64 = 120.0;
 #[template(path = "device.html")]
 struct DevicePage {
     base: Base,
-    code: String,
-    device: Option<(String, String)>,
+    device: Option<Waiting>,
     done: Option<String>,
+    /// The code typed matched nothing waiting.
+    failed: bool,
 }
 
+/// A computer waiting to be connected.
+struct Waiting {
+    code: String,
+    name: String,
+    os: String,
+    asked: String,
+}
+
+/// Codes read as `ABCD-EFGH`; people type them with or without the dash, in either case.
 fn normalize(code: &str) -> String {
-    code.trim()
-        .to_uppercase()
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
-        .take(16)
-        .collect()
+    let typed: String = code.chars().filter(char::is_ascii_alphanumeric).take(16).collect::<String>().to_uppercase();
+    match typed.len() {
+        8 => format!("{}-{}", &typed[..4], &typed[4..]),
+        _ => typed,
+    }
+}
+
+fn asked(secs: f64) -> String {
+    match (secs / 60.0) as i64 {
+        ..=0 => "just now".into(),
+        1 => "1 minute ago".into(),
+        n => format!("{n} minutes ago"),
+    }
+}
+
+fn page_with(st: &St, ctx: &Ctx, device: Option<Waiting>, done: Option<String>, failed: bool) -> Res<Response> {
+    render(&DevicePage { base: Base::new(st, ctx, "Connect a computer · Parallax"), device, done, failed })
+}
+
+/// Always asks for the code, whatever the address says: a link someone else sends must not bring up their computer.
+pub async fn page(State(st): State<St>, ctx: Ctx, SignedIn(_): SignedIn) -> Res<Response> {
+    page_with(&st, &ctx, None, None, false)
 }
 
 #[derive(Deserialize)]
-pub struct CodeQ {
-    code: Option<String>,
+pub struct LookupForm {
+    code: String,
+    csrf: String,
 }
 
-pub async fn page(
-    State(st): State<St>,
-    ctx: Ctx,
-    SignedIn(_): SignedIn,
-    Query(q): Query<CodeQ>,
-) -> Res<Response> {
-    let code = normalize(q.code.as_deref().unwrap_or(""));
+/// Shows which computer asked, and when, before anything is connected.
+pub async fn lookup(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form(f): Form<LookupForm>) -> Res<Response> {
+    s.check_csrf(&f.csrf)?;
+    let code = normalize(&f.code);
     let c = st.pool.get().await?;
     let device = c
-        .query_opt("SELECT name, os FROM device_codes WHERE user_code = $1 AND expires_at > now() AND approved_at IS NULL", &[&code])
+        .query_opt(
+            "SELECT name, os, extract(epoch FROM now() - created_at)::float8 FROM device_codes
+             WHERE user_code = $1 AND expires_at > now() AND approved_at IS NULL",
+            &[&code],
+        )
         .await?
-        .map(|r| (r.get(0), r.get(1)));
-    render(&DevicePage {
-        base: Base::new(&st, &ctx, "Connect a computer · Parallax"),
-        code,
-        device,
-        done: None,
-    })
+        .map(|r| Waiting { code, name: r.get(0), os: r.get(1), asked: asked(r.get(2)) });
+    let failed = device.is_none();
+    page_with(&st, &ctx, device, None, failed)
 }
 
 #[derive(Deserialize)]
@@ -78,13 +102,9 @@ pub async fn approve(
             &[&s.user.id, &code],
         )
         .await?;
-    let base = Base::new(&st, &ctx, "Connect a computer · Parallax");
-    render(&DevicePage {
-        base,
-        code,
-        device: None,
-        done: row.map(|r| r.get(0)),
-    })
+    let done: Option<String> = row.map(|r| r.get(0));
+    let failed = done.is_none();
+    page_with(&st, &ctx, None, done, failed)
 }
 
 #[derive(Template)]
