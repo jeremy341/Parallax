@@ -1,8 +1,5 @@
 import { useId, useState } from "react";
-import { PieCenter } from "@/components/charts/pie-center";
-import { PieChart } from "@/components/charts/pie-chart";
 import type { PieData } from "@/components/charts/pie-context";
-import { PieSlice } from "@/components/charts/pie-slice";
 import { OTHER_ID, shareSlices, total, totalsBy, type Slice } from "./analytics";
 import { isDemo, projectHref, useLocation, useMe } from "./api";
 import { navigateWithinApp } from "./Shell";
@@ -13,6 +10,7 @@ import type { Entry } from "./types";
 import { ArchiveAction, RepositoryLink, useProjectCatalog } from "./project-management";
 import { Button } from "./ui/Button";
 import { DataTable, SortHeader } from "./ui/DataTable";
+import { DonutShare } from "./ui/DonutShare";
 import { EmptyState } from "./ui/EmptyState";
 import { Widget } from "./ui/Widget";
 import { StatTile } from "./ui/StatTile";
@@ -93,7 +91,7 @@ function ProjectStats({ rows, label }: { rows: ProjectRow[]; label: string }) {
   const agent = rows.reduce((sum, row) => sum + (row.agent_s ?? 0), 0);
   return <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
     <StatTile label={label} value={rows.filter((row) => row.name !== "").length.toLocaleString("en-US")} />
-    <StatTile label="Counted time" value={duration(counted)} colour={COLOURS.counted} note="For the projects shown" />
+    <StatTile label="Counted time" value={duration(counted)} colour={COLOURS.counted} note="For the projects shown" feature />
     <StatTile label="Agent runtime" value={agentReported ? duration(agent) : "Not reported"} colour={COLOURS.agent} note="Shown separately from counted time" />
   </div>;
 }
@@ -113,37 +111,10 @@ function ProjectStatusTabs({ status, onChange }: { status: "active" | "archived"
 function ProjectShare({ rows }: { rows: ProjectRow[] }) {
   const ranked = [...rows].sort((a, b) => b.counted_s - a.counted_s).map((row) => ({ name: row.name, counted_s: row.counted_s }));
   const slices = pieSlices(shareSlices(ranked, rows.map((row) => row.name)));
-  const countedTotal = slices.reduce((sum, slice) => sum + slice.value, 0);
 
   return (
     <Widget title="Counted time by project" meta="Distribution across the projects shown, for the last 30 days.">
-      {countedTotal === 0 ? <EmptyState title="No counted time in this list" text="Project activity will appear here after Parallax records time." /> : (
-        <div className="project-share-layout">
-          <div className="project-share-chart" role="img" aria-label={`Counted time by project: ${slices.map((slice) => `${slice.label} ${duration(slice.value)}`).join(", ")}.`}>
-            <PieChart data={slices} size={220} innerRadius={68} padAngle={0.025}>
-              {slices.map((_, index) => <PieSlice key={index} index={index} />)}
-              <PieCenter defaultLabel="Counted">
-                {({ label, value }) => (
-                  <div className="grid max-w-[120px] justify-items-center text-center">
-                    <p className="max-w-full break-words text-[12px] text-dim">{label}</p>
-                    <p className="text-[20px] font-semibold tracking-[-.02em] tabular-nums">{duration(value)}</p>
-                  </div>
-                )}
-              </PieCenter>
-            </PieChart>
-          </div>
-          <ol className="project-share-legend" aria-label="Counted time by project details">
-            {slices.map((slice) => (
-              <li key={slice.label}>
-                <i aria-hidden="true" style={{ background: slice.color }} />
-                <span className="project-share-name">{slice.label}</span>
-                <span className="project-share-time">{duration(slice.value)}</span>
-                <span className="project-share-percent">{Math.round((slice.value / countedTotal) * 100)}%</span>
-              </li>
-            ))}
-          </ol>
-        </div>
-      )}
+      {slices.length === 0 ? <EmptyState title="No counted time in this list" text="Project activity will appear here after Parallax records time." /> : <DonutShare slices={slices} label="Counted" />}
     </Widget>
   );
 }
@@ -196,43 +167,7 @@ function ProjectsHistory({ entries, order }: { entries: Entry[]; order: string[]
     <div className="grid min-w-0 gap-5">
       <ProjectStats rows={rows} label="Projects in range" />
       <Widget title="Share of your counted time" meta="Past six projects, the smaller ones are put together as Other.">
-        {counted.length === 0 ? (
-          <EmptyState title="No counted time in this range" />
-        ) : (
-          <div className="flex flex-col items-center gap-6 sm:flex-row">
-            <div
-              className="flex-none"
-              role="img"
-              aria-label={`Counted time by project: ${slices.map((s) => `${s.label} ${duration(s.value)}`).join(", ")}.`}
-            >
-              <PieChart data={slices} size={220} innerRadius={68} padAngle={0.025}>
-                {slices.map((_, i) => (
-                  <PieSlice key={i} index={i} />
-                ))}
-                <PieCenter defaultLabel="Total">
-                  {({ label, value }) => (
-                    <div className="grid max-w-[120px] justify-items-center text-center">
-                      <p className="max-w-full break-words text-[12px] text-dim">{label}</p>
-                      <p className="text-[20px] font-semibold tracking-[-.02em] tabular-nums">{duration(value)}</p>
-                    </div>
-                  )}
-                </PieCenter>
-              </PieChart>
-            </div>
-            <ol className="grid w-full min-w-0 gap-2.5">
-              {slices.map((s) => (
-                <li key={s.label} className="flex items-center gap-2.5 text-[14px]">
-                  <i className="size-2.5 flex-none rounded-[3px]" style={{ background: s.color }} />
-                  <span className="min-w-0 flex-1 break-words font-semibold">{s.label}</span>
-                  <span className="text-[13px] tabular-nums text-dim">{duration(s.value)}</span>
-                  <span className="w-10 text-right text-[13px] tabular-nums text-subtle">
-                    {Math.round((s.value / sum.counted_s) * 100)}%
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </div>
-        )}
+        {counted.length === 0 ? <EmptyState title="No counted time in this range" /> : <DonutShare slices={slices} label="Total" />}
       </Widget>
 
       <Widget title="Agent runtime by project" meta="Shown on its own. Never added to counted time.">

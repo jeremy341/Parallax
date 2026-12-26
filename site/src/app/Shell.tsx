@@ -7,6 +7,7 @@ import { sidebarHref, sidebarSection, SIDEBAR } from "./dashboard-navigation";
 import { profileHref, settingsHref } from "./api";
 import { buttonClass } from "./ui/Button";
 import { Icon } from "./ui/icons";
+import { PageHero } from "./ui/Hero";
 import { PageSkeleton } from "./ui/Skeleton";
 import "./app-ui.css";
 
@@ -111,10 +112,30 @@ export function Shell({ children, staffPage, profilePage, settingsPage, account 
   );
 }
 
+/** A page that failed to load, or has nothing at its address (no `message`). */
+function PageProblem({ message }: { message?: string }) {
+  const sample = typeof window === "undefined" ? "?demo=1" : `?${new URLSearchParams([...new URLSearchParams(window.location.search), ["demo", "1"]])}`;
+  return (
+    <PageHero mark className="min-h-[320px]">
+      <div className="max-w-[560px]">
+        <h1 className="hero-title">{message === undefined ? "Nothing here" : "Can't load this page"}</h1>
+        <p className="hero-line">{message ?? "The server has nothing at this address."}</p>
+        {message !== undefined && <div className="mt-6 flex flex-wrap gap-2">
+          <button type="button" className="hero-btn" onClick={() => window.location.reload()}>Try again</button>
+          <a className="hero-btn hero-btn-paper" href={sample}>See the page with sample data</a>
+        </div>}
+      </div>
+    </PageHero>
+  );
+}
+
 /** Renders the page only once its data is there; otherwise says plainly what is wrong. */
 export function Gate<T>({ load, children }: { load: Load<T>; children: (data: T) => ReactNode }) {
   if (load.state === "ready") return <>{children(load.data)}</>;
   if (load.state === "loading") return <PageSkeleton />;
+  // Typed as a plain boolean so that it does not narrow `load` for the signed-out screen below.
+  const broken: boolean = load.state === "missing" || load.state === "error";
+  if (broken) return <PageProblem message={load.state === "error" ? load.message : undefined} />;
   const next = typeof window === "undefined" ? "/app/" : window.location.pathname + window.location.search;
   const text = {
     "signed-out": ["Sign in to see your time", "Your dashboard is only shown to you."],

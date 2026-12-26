@@ -3,38 +3,27 @@
     display: flex;
     min-width: 0;
     overflow-x: auto;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 2px solid var(--ink);
     scrollbar-width: none;
   }
 
   .project-status-tabs::-webkit-scrollbar { display: none; }
 
   .project-status-tab {
-    position: relative;
     display: inline-flex;
     min-height: 44px;
     flex: none;
     align-items: center;
-    padding: 0 14px;
-    border-radius: var(--radius-control) var(--radius-control) 0 0;
+    padding: 0 16px;
     color: var(--dim);
     font-size: 14px;
-    font-weight: 500;
+    font-weight: 650;
     white-space: nowrap;
     transition: color 120ms ease, background-color 120ms ease;
   }
 
   .project-status-tab:hover { background: var(--f-hover); color: var(--ink); }
-  .project-status-tab[aria-pressed="true"] { color: var(--ink); }
-  .project-status-tab[aria-pressed="true"]::after {
-    position: absolute;
-    right: 10px;
-    bottom: -1px;
-    left: 10px;
-    height: 2px;
-    background: var(--counted);
-    content: "";
-  }
+  .project-status-tab[aria-pressed="true"] { background: var(--ink); color: var(--canvas); }
 
   .project-table-tools {
     display: flex;
@@ -94,6 +83,9 @@
     list-style: none;
   }
 
+  .project-share-legend li[data-on], .share-row[data-on] { background: var(--accent-tint); }
+  .share-row { display: flex; min-height: 30px; align-items: center; gap: 10px; }
+
   .project-share-legend li {
     display: grid;
     grid-template-columns: 10px minmax(0, 1fr) auto 42px;
@@ -101,6 +93,7 @@
     gap: 8px;
     min-height: 40px;
     border-bottom: 1px solid var(--line);
+    padding-inline: 6px;
     font-size: 13px;
   }
 
@@ -113,24 +106,16 @@
 
   .project-detail { gap: 20px; }
 
-  .project-detail-header {
-    display: grid;
-    min-width: 0;
-    gap: 16px;
-    padding: clamp(18px, 3vw, 28px);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-widget);
-    background: var(--card);
-  }
-
-  .project-detail-back { display: inline-flex; width: fit-content; min-height: 44px; align-items: center; gap: 6px; }
-  .project-detail-title-row { display: flex; min-width: 0; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
-  .project-detail-title { min-width: 0; overflow-wrap: anywhere; font-size: clamp(1.5rem, 3vw, 2.2rem); line-height: 1.12; letter-spacing: -.04em; }
-  .project-detail-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: 10px; }
-  .project-detail-meta > div { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-control); background: color-mix(in srgb, var(--canvas) 25%, var(--card)); }
-  .project-detail-meta dt { margin-bottom: 3px; color: var(--subtle); font-size: 11px; font-weight: 650;  }
-  .project-detail-meta dd { color: var(--ink); font-size: 13px; font-variant-numeric: tabular-nums; }
-  .project-detail-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  /* The project's own orange field: its name, then its counted time. */
+  .project-hero-back { display: inline-flex; min-height: 44px; align-items: center; gap: 6px; margin: -10px 0 6px; font-size: 14px; font-weight: 700; }
+  .project-hero-back:hover { text-decoration: underline; text-underline-offset: 4px; }
+  .project-hero-figures { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px clamp(24px, 4vw, 56px); margin-top: 24px; }
+  .project-hero-figures dt { margin-top: 6px; font-size: 13px; font-weight: 650; }
+  .project-hero-figures dd { font-size: clamp(30px, 3.4vw, 40px); line-height: 1; font-weight: 800; letter-spacing: -.045em; font-variant-numeric: tabular-nums; }
+  .project-hero-figures > div { display: flex; flex-direction: column-reverse; }
+  .project-hero-figures .project-hero-main dd { color: var(--hero-paper); font-size: clamp(52px, 7vw, 92px); line-height: .92; letter-spacing: -.055em; }
+  .project-hero-main dt { font-size: 16px; }
+  .project-detail-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
   .project-detail-badge { display: inline-flex; min-height: 30px; align-items: center; border: 1px solid var(--line-2); border-radius: 999px; padding: 5px 10px; color: var(--dim); font-size: 12px; font-weight: 600; }
 
   @media (max-width: 700px) {

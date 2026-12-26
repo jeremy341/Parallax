@@ -16,8 +16,8 @@ runtime, and Geist. It follows the system's light or dark setting. There is no t
   as `bg-card` and `text-dim`.
 - **Charts use Bklit UI** (React and d3, source copied into `src/components/charts/` through the `@bklit` registry).
   Add charts with `npx shadcn@latest add @bklit/<name>`; do not hand-draw them in the app. Our grey text token is `--dim`
-  because Bklit uses `--muted` for a surface. The exceptions are the mirror chart (plain elements, as in the app) and
-  the home page's figures.
+  because Bklit uses `--muted` for a surface. The exceptions are the mirror chart (plain elements, as in the app), the
+  home page's figures, and in the app Today's hour chart (`today/HourChart.tsx`) and the leaderboard's top three.
 
 ## Docs
 
@@ -85,7 +85,8 @@ never stacked). Hover, drag or the arrow keys read one half hour.
 - **Charts:** Bklit components with plain totals, and a hover reading on each. Step curves for binned data. No
   decorative pixel grids and no ASCII-style art in charts. A calendar of days is allowed, because every square is a real value.
   On the home page a square or slice may be drawn only if it stands for a real or clearly illustrative unit of time.
-- **Type:** Geist for app text, Bricolage Grotesque for Settings and profile headings, Geist Mono for data and commands.
+- **Type:** Geist for app text, heavy (800) and tightly tracked for page titles and headline figures; Geist Mono for
+  data and commands.
 - **Shape:** controls 10 px, cards 16 px, buttons and filters are pills.
 - **Motion:** on the home page, the hero's canvas and the answers to what the visitor does. It stops off screen and
   under reduced motion.
@@ -98,8 +99,9 @@ there is no top bar: each page has its own heading.
 
 ### Counted time and exact timeline (Today)
 
-Today opens on the counted total and a horizontal stacked bar of the credited categories. Category durations are
-visible below the bar; hovering, tapping or focusing a category shows what it includes. Agent runtime is separate
+Today opens on the orange field: the date, the counted total, agent runtime marked "not added" with the time both
+overlapped, the streak and usual-day pills, and the hour chart. A horizontal stacked bar of the credited categories
+follows. Category durations are visible below the bar; hovering, tapping or focusing a category shows what it includes. Agent runtime is separate
 and is never a share of the credited bar. The bar does not show gaps or unobserved time.
 
 The activity timeline groups precise intervals on one local clock: orange Human work, deeper orange AI-assisted human
@@ -110,6 +112,34 @@ includes the edges. Select by hover, tap or keyboard to see a minute-level range
 overlap. Nearby intervals in the same lane may share one bar at the current zoom without filling gaps in the totals.
 Show tracking evidence restores individual segments, exact timestamps, raw input and uncredited input. Missing
 timestamps are indicated rather than rendered as zero work.
+
+The hour chart (`today/HourChart.tsx`) has counted time growing up in paper bars and agent runtime growing down,
+hatched: two views on one clock, never stacked or totalled. Point at it, or focus it and use the arrow keys, to read one
+hour. It only presents `today_spans` and `today_detail.agent`, and is not drawn when nothing has a time.
+
+### Shared look
+
+The app carries the home page's identity into a page used every day: one bold moment, then quiet surfaces that are easy
+to read. **Another client (the desktop app) can copy from this table.**
+
+| Pattern | Rule | Where |
+| --- | --- | --- |
+| Hero tokens | `--hero` #d9702f, `--hero-deep` #8f4312, `--hero-ink` #111111, `--hero-paper` #fffaf6; the same in light and dark. Paper is for large type only, small type is ink | `styles/tokens.css` |
+| Orange hero | At most one per page: Today, a project, the leaderboard, the profile, and a page that cannot load. Flat fill, rounded top, a pixel edge into the canvas | `PageHero`, `ui/hero.css` |
+| Page heading | Every other page: the same heavy type on the canvas, clamp(34px, 4.4vw, 52px), 800, -.045em | `PageHead` |
+| Dither | 8×8 Bayer. A pixel edge under a hero and over an empty state, a checkerboard on skeletons and nav hover. Never behind text being read | `ui/dither.tsx` |
+| Pointer field | Behind a hero only: the pointer stirs it, a press sends a ring. Stops when nothing moves; off for touch and reduced motion | `DitherField` |
+| Large logo | Must read as the logo (`brand/parallax-mark.svg`): small ink block, gap, long bar; long bar, gap, fainter small block. Long bars aligned, real proportions (bars 24×13, blocks 12×13, gap 2, row gap 6), whole mark visible, solid faces, dither only on the extrusion, a slight tilt at most. The home hero keeps its own drawing | `HeroMark` |
+| Slabs | Solid blocks with a deep-orange (or darker own colour) side: bars, the current nav row, the one featured tile, the avatar | `.ui-slab`, `.ui-tile-feature` |
+| Stat tiles | Open on the canvas under a 6px rule: ink, orange for counted, hatched for agent. One per row may be a solid orange slab | `ui/StatTile.tsx` |
+| Choices | The chosen segment or tab is ink with canvas text, over a 2px ink rule for page tabs. On orange, the chosen one is paper | `SegmentedControl`, `.hero-switch` |
+| Buttons | Pills, 700. On orange: ink first, paper second | `.ui-btn`, `.hero-btn` |
+| Tables | 2px ink rule under the head, accent-tint row hover, no zebra | `.ui-table` |
+| Donuts | Slice and legend row light up together | `ui/DonutShare.tsx` |
+
+Motion: bars grow from their baseline once (300 to 450ms, `cubic-bezier(.23, 1, .32, 1)`), a press scales to .97, the
+drawer slides in 260ms. Under reduced motion nothing slides or grows (popovers only fade). Under forced colours the field and edges are removed and
+slabs keep a border or system fill.
 
 ### The three-category summaries
 
@@ -171,8 +201,8 @@ SegmentedControl, DataTable, EmptyState and Skeleton.
 | Height | control 32 (28, 40), nav row 36, table row 44 (dense 36), table header 36. At least 40 for controls on touch and phones |
 | Spacing | base widget padding `clamp(18px, 2vw, 24px)` and gap 20; Settings and Review override it; popover padding 6; page gaps vary by view |
 | Fills | mixes of `--ink` into the surface, so they work in light and dark |
-| Type | widget title 16/22 600, body 14/20 450, labels 550, caption 12/16, tile figure 28/34 600 tabular |
-| Motion | popover in 250ms, out 110ms; button press scales to .96. Reduced motion: opacity only |
+| Type | page title 800, widget title 18/23 750, body 14/20 450, labels 550, caption 12/16, tile figure clamp(27px, 7.6vw, 34px) 800 tabular |
+| Motion | popover in 250ms, out 110ms; button press scales to .97; see "Shared look". Reduced motion: popovers only fade |
 | Focus | 2px visible outline; standard controls use the accent, with ink outlines on selected Settings controls |
 
 The home page's “One day, seen twice” chart uses aggregate data from

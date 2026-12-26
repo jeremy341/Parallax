@@ -1,5 +1,6 @@
 // Languages and tools: where counted time went, by language, editor, system and kind of counted time.
 // Every share here is of counted time only. Agent runtime is never added to a slice.
+import { useState } from "react";
 import { PieCenter } from "@/components/charts/pie-center";
 import type { PieData } from "@/components/charts/pie-context";
 import { PieChart } from "@/components/charts/pie-chart";
@@ -59,6 +60,7 @@ function TopTile({ title, totals, label, brand }: { title: string; totals: Total
 /** One panel: a donut of counted time with a legend. Hover shows the name, time and percent in the centre. */
 function SharePanel({ title, totals, label, order, brand }: { title: string; totals: Total[]; label: (name: string) => string; order: string[]; brand?: BrandKind }) {
   const { slices, total } = slicesOf(totals, label, order, brand);
+  const [hover, setHover] = useState<number | null>(null);
   if (total === 0) {
     return (
       <Widget title={title}>
@@ -76,7 +78,7 @@ function SharePanel({ title, totals, label, order, brand }: { title: string; tot
           role="img"
           aria-label={`${title} share of counted time: ${slices.map((s) => `${s.label}, ${duration(s.seconds)}, ${percentText(s.percent)}`).join("; ")}.`}
         >
-          <PieChart size={SIZE} innerRadius={HOLE} data={data} padAngle={0.025}>
+          <PieChart size={SIZE} innerRadius={HOLE} data={data} padAngle={0.025} hoveredIndex={hover} onHoverChange={setHover}>
             {data.map((_, i) => (
               <PieSlice key={i} index={i} />
             ))}
@@ -100,7 +102,7 @@ function SharePanel({ title, totals, label, order, brand }: { title: string; tot
         </div>
         <ul className="grid min-w-0 flex-1 basis-[200px] gap-2.5 text-[14px]">
           {slices.map((s, i) => (
-            <li key={i} className="flex items-center gap-2.5">
+            <li key={i} className="share-row" data-on={hover === i || undefined} onPointerEnter={() => setHover(i)} onPointerLeave={() => setHover(null)}>
               <i className="size-2.5 flex-none rounded-sm" style={{ background: s.color }} />
               <span className="min-w-0 flex-1 truncate font-semibold">{s.label}</span>
               <span className="flex-none text-[13px] text-dim tabular-nums">{duration(s.seconds)}</span>

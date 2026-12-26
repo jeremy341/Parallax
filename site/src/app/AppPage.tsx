@@ -4,6 +4,7 @@
 // Every page's styles, in one file and one cascade order whichever page opens first.
 import "./insights/insights.css";
 import "./app-ui.css";
+import "./ui/hero.css";
 import "./activity-timeline.css";
 import "./counted-today.css";
 import "./today/today.css";

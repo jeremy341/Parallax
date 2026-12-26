@@ -1,90 +1,55 @@
 @layer components {
-  .today-page-heading {
-    display: flex;
-    min-width: 0;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 16px 24px;
+  /* The counted total on the orange field, and the day hour by hour beside it. */
+  .today-hero-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); align-items: end; gap: 24px 40px; }
+  .today-hero-empty { max-width: 640px; }
+  .today-hero-date { margin-bottom: 10px; font-size: 14px; font-weight: 700; }
+  .today-hero-total { display: grid; justify-items: start; }
+  .today-hero-figure { color: var(--hero-paper); font-size: clamp(58px, 7.4vw, 108px); font-weight: 800; line-height: .92; letter-spacing: -.055em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .today-hero-unit { margin-top: 10px; font-size: clamp(18px, 1.8vw, 22px); line-height: 1.2; font-weight: 750; letter-spacing: -.025em; }
+  .today-hero-agent { margin-top: 18px; border-top: 2px solid var(--hero-ink); padding-top: 12px; font-size: 14px; font-weight: 550; }
+  .today-hero-agent b { font-size: 20px; font-weight: 800; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+  .today-hero-overlap { margin-top: 3px; font-size: 13px; }
+  .today-hero-hatch, .hour-chart-agent { display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -1px; }
+  .today-hero-hatch, .hour-chart-agent, .hour-chart-down i {
+    background: repeating-linear-gradient(135deg, rgb(17 17 17 / .5) 0 1.5px, transparent 1.5px 4px), #d8d4d1;
   }
 
-  .today-page-kicker {
-    margin-bottom: 5px;
-    color: var(--subtle);
-    font-size: 12px;
-    font-weight: 500;
+  .hour-chart { min-width: 0; margin: 0; }
+  .hour-chart-reading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; min-height: 40px; margin-bottom: 10px; font-size: 13px; font-weight: 550; }
+  .hour-chart-reading > span { font: 600 13px/20px var(--mono); }
+  .hour-chart-reading b { font-weight: 750; font-variant-numeric: tabular-nums; }
+  .hour-chart-you, .hour-chart-agent { width: 11px; height: 11px; margin-right: 6px; vertical-align: -1px; }
+  .hour-chart-you { display: inline-block; background: var(--hero-paper); }
+  .hour-chart-columns { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; column-gap: 3px; cursor: crosshair; touch-action: pan-y; user-select: none; }
+  .hour-chart-column { display: flex; min-width: 0; flex-direction: column; }
+  .hour-chart-column[data-on] { background: rgb(17 17 17 / .14); box-shadow: inset 0 3px 0 var(--hero-ink), inset 0 -3px 0 var(--hero-ink); }
+  .hour-chart-up, .hour-chart-down { display: flex; flex-direction: column; }
+  .hour-chart-up { height: 92px; justify-content: flex-end; padding-top: 6px; border-bottom: 2px solid var(--hero-ink); }
+  .hour-chart-down { height: 70px; padding-bottom: 6px; }
+  .hour-chart-up i, .hour-chart-down i { display: block; flex: none; }
+  .hour-chart-up i { background: var(--hero-paper); animation: hour-rise .3s cubic-bezier(.23, 1, .32, 1) backwards; }
+  .hour-chart-down i { animation: hour-fall .3s cubic-bezier(.23, 1, .32, 1) backwards; }
+  .hour-chart-axis { position: relative; height: 18px; margin-top: 6px; font: 600 11px/18px var(--mono); }
+  .hour-chart-axis span { position: absolute; top: 0; white-space: nowrap; }
+
+  @media (max-width: 1100px) {
+    .today-hero-grid { grid-template-columns: minmax(0, 1fr); }
   }
-
-  .today-page-title {
-    max-width: 100%;
-    font-size: clamp(1.55rem, 3.5vw, 2.35rem) !important;
-    line-height: 1.08 !important;
-    letter-spacing: -.045em !important;
-    overflow-wrap: anywhere;
-  }
-
-  .today-page-highlights {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .today-highlight {
-    display: inline-flex;
-    min-height: 36px;
-    align-items: center;
-    gap: 7px;
-    padding: 7px 11px;
-    border: 1px solid var(--line-2);
-    border-radius: 999px;
-    background: var(--card);
-    color: var(--ink);
-    font-size: 12px;
-    font-weight: 600;
-    line-height: 16px;
-  }
-
-  .today-highlight-streak {
-    border-color: color-mix(in srgb, var(--counted) 44%, var(--line));
-    background: var(--accent-tint);
-  }
-
-  .today-highlight-streak > span { color: var(--accent-text); font-size: 14px; }
-
-  .today-empty-widget {
-    align-items: flex-start;
-    justify-content: center;
-    min-height: 182px;
-  }
-
-  .today-empty-widget > div:last-child { display: grid; gap: 12px; }
-
-  .today-empty-link {
-    display: inline-flex;
-    width: fit-content;
-    min-height: 44px;
-    align-items: center;
-    gap: 8px;
-    border-radius: 999px;
-    padding: 0 18px;
-    background: var(--accent);
-    color: var(--accent-ink);
-    font-size: 14px;
-    font-weight: 700;
-    text-decoration: none;
-    transition: filter 140ms ease;
-  }
-
-  .today-empty-link:hover { filter: brightness(1.08); }
-
   @media (max-width: 640px) {
-    .today-page-heading { align-items: flex-start; gap: 12px; }
-    .today-page-highlights { width: 100%; }
-    .counted-today-legend button { min-height: 44px; }
+    .hour-chart-columns { column-gap: 2px; }
+    .hour-chart-up { height: 72px; }
+    .hour-chart-down { height: 52px; }
+    .hour-chart-reading { min-height: 62px; }
   }
-
   @media (prefers-reduced-motion: reduce) {
-    .today-empty-link { transition: none; }
+    .hour-chart-up i, .hour-chart-down i { animation: none; }
+  }
+  @media (forced-colors: active) {
+    .hour-chart-up i, .hour-chart-you { background: CanvasText; }
+    .hour-chart-down i, .hour-chart-agent, .today-hero-hatch { background: GrayText; }
+    .hour-chart-column[data-on] { outline: 2px solid Highlight; }
   }
 }
+
+@keyframes hour-rise { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes hour-fall { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }

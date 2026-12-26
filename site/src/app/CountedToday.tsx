@@ -23,8 +23,7 @@ export function CountedToday({ daily, breakdown }: { daily: number; breakdown: C
   const hasEstimates = rows.some((row) => row.id === "typing" || row.id === "reading");
   const toggle = (id: string) => setPressed((active) => active === id ? null : id);
   return (
-    <Widget title="Counted work time" className="counted-today-card">
-      <div className="counted-today-amount" title={daily > 0 ? secondsLabel(daily) : undefined}>{duration(daily)}</div>
+    <Widget title="Counted work time" meta={`${secondsLabel(daily)}, split by what it was spent on.`} className="counted-today-card">
       {available ? (
         <div className="counted-today-breakdown">
           <div className="counted-today-bar" aria-hidden="true" onMouseLeave={() => setHover(null)}>
@@ -79,23 +78,6 @@ export function CountedToday({ daily, breakdown }: { daily: number; breakdown: C
           {overlaps ? "A reliable category split isn’t available for this report." : daily > 0 ? "The daily total is available, but timed categories aren’t reported." : "No counted activity yet today."}
         </p>
       )}
-    </Widget>
-  );
-}
-
-export function AgentToday({ seconds, overlap, colour }: { seconds: number; overlap?: number; colour: string }) {
-  return (
-    <Widget title="Agent runtime" className="counted-agent-card">
-      <div className="counted-agent-metrics">
-        <div>
-          <p className="counted-agent-amount"><span aria-hidden="true" style={{ background: colour }} />{duration(seconds)}</p>
-          <p className="ui-caption">Not added to counted time.</p>
-        </div>
-        <div>
-          <p className="counted-agent-overlap">{overlap === undefined ? "Not reported" : duration(overlap)}</p>
-          <p className="ui-caption">Counted while an agent ran. Already included in the total.</p>
-        </div>
-      </div>
     </Widget>
   );
 }

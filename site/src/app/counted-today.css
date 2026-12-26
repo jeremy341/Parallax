@@ -1,28 +1,10 @@
 @layer components {
-  .counted-today-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(170px, 24%);
-    gap: 12px;
-  }
-  .counted-today-card, .counted-agent-card { gap: 9px; }
-  .counted-today-amount, .counted-agent-amount {
-    font-size: 34px;
-    line-height: 1.13;
-    font-weight: 680;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: -.025em;
-  }
-  .counted-today-breakdown { display: grid; gap: 9px; margin-top: 15px; }
-  .counted-today-bar {
-    display: flex;
-    height: 24px;
-    overflow: hidden;
-    border-radius: 7px;
-  }
-  .counted-today-bar span { display: block; height: 100%; flex-shrink: 0; cursor: pointer; }
-  .counted-today-bar span + span { box-shadow: inset 1px 0 var(--card); }
-  .counted-today-bar [data-highlight="no"] { opacity: .62; }
-  .counted-today-bar [data-highlight="yes"] { box-shadow: inset 0 0 0 2px var(--ink); }
+  .counted-today-breakdown { display: grid; gap: 10px; }
+  .counted-today-bar { display: flex; height: 34px; gap: 2px; margin-bottom: 8px; }
+  /* each kind is a slab; the one being read lifts out of the row */
+  .counted-today-bar span { display: block; height: 100%; min-width: 2px; flex-shrink: 1; box-shadow: 0 6px 0 var(--accent-deep); cursor: pointer; transition: translate .14s cubic-bezier(.23, 1, .32, 1), box-shadow .14s cubic-bezier(.23, 1, .32, 1), opacity .14s ease; }
+  .counted-today-bar [data-highlight="no"] { opacity: .45; }
+  .counted-today-bar [data-highlight="yes"] { translate: 0 -6px; box-shadow: 0 12px 0 var(--accent-deep); }
   .counted-today-legend {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -48,23 +30,23 @@
   }
   .counted-today-legend button:is(:hover, [data-highlight="yes"]) { background: var(--f-hover); }
   .counted-today-legend button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--line-2); }
-  .counted-today-swatch { width: 8px; height: 8px; border-radius: 2px; }
+  .counted-today-swatch { width: 10px; height: 10px; }
   .counted-today-name { overflow-wrap: anywhere; }
   .counted-today-duration { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 650; }
   .counted-today-detail { min-height: 18px; padding: 0 6px; }
   .counted-today-detail b { font-weight: 650; color: var(--ink); }
   .counted-today-empty { margin-top: 9px; }
-  .counted-agent-metrics { display: grid; gap: 13px; }
-  .counted-agent-amount { font-size: 27px; display: flex; align-items: center; gap: 7px; }
-  .counted-agent-amount > span { width: 8px; height: 8px; border-radius: 2px; }
-  .counted-agent-overlap { font-size: 16px; font-weight: 650; font-variant-numeric: tabular-nums; }
-  .counted-agent-metrics .ui-caption { margin-top: 3px; }
   @media (max-width: 700px) {
-    .counted-today-grid { grid-template-columns: minmax(0, 1fr); }
-    .counted-agent-metrics { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 10px; }
     .counted-today-legend { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .counted-today-legend button { min-height: 40px; }
     .counted-today-detail { min-height: 32px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .counted-today-bar span { transition: opacity .14s ease; }
+    .counted-today-bar [data-highlight="yes"] { translate: none; box-shadow: inset 0 0 0 2px var(--ink); }
+  }
+  @media (forced-colors: active) {
+    .counted-today-bar span { border: 1px solid CanvasText; }
   }
   @media (max-width: 430px) {
     .counted-today-legend { grid-template-columns: minmax(0, 1fr); }
