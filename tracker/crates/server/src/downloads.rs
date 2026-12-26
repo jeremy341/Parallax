@@ -2,13 +2,15 @@
 
 use std::path::{Path as FsPath, PathBuf};
 
-use axum::extract::{Path, State};
-use axum::http::{header, StatusCode};
+use axum::body::Body;
+use axum::extract::{Path, Request, State};
+use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use parallax_core::account::SERVER_PLACEHOLDER;
 use parallax_core::update::{
     binaries, plain_name, trusted_keys, Release, VerifyingKey, MANIFEST, SIGNATURE, SIGNATURE_P256, SUMS, TARGETS,
 };
+use tower_http::services::ServeFile;
 
 use crate::util::{err, AppError, Res};
 use crate::St;
@@ -143,15 +145,28 @@ fn root(app: &St) -> Res<PathBuf> {
     app.config.downloads.clone().ok_or_else(not_found)
 }
 
-async fn serve(path: PathBuf, file: &str, cache: &'static str) -> Res<Response> {
-    let bytes = tokio::task::spawn_blocking(move || std::fs::read(path))
-        .await
-        .map_err(|e| anyhow::anyhow!(e))?
-        .map_err(|_| not_found())?;
-    Ok(([(header::CONTENT_TYPE, content_type(file)), (header::CACHE_CONTROL, cache)], bytes).into_response())
+/// Streamed from disk: these files are tens of megabytes and the route is open to anyone.
+async fn serve(path: PathBuf, file: &str, cache: &'static str, request: Request) -> Res<Response> {
+    // ServeFile would answer a folder with a redirect.
+    let found = tokio::task::spawn_blocking({
+        let path = path.clone();
+        move || std::fs::metadata(path).is_ok_and(|m| m.is_file())
+    })
+    .await
+    .map_err(|e| anyhow::anyhow!(e))?;
+    if !found {
+        return Err(not_found());
+    }
+    let mut response = ServeFile::new(path).try_call(request).await.map_err(|e| anyhow::anyhow!(e))?;
+    if response.status().is_success() || response.status() == StatusCode::NOT_MODIFIED {
+        let headers = response.headers_mut();
+        headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type(file)));
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
+    }
+    Ok(response.map(Body::new))
 }
 
-pub async fn latest(State(app): State<St>, Path(file): Path<String>) -> Res<Response> {
+pub async fn latest(State(app): State<St>, Path(file): Path<String>, request: Request) -> Res<Response> {
     let root = root(&app)?;
     let path = tokio::task::spawn_blocking({
         let file = file.clone();
@@ -160,12 +175,12 @@ pub async fn latest(State(app): State<St>, Path(file): Path<String>) -> Res<Resp
     .await
     .map_err(|e| anyhow::anyhow!(e))?
     .ok_or_else(not_found)?;
-    serve(path, &file, SHORT).await
+    serve(path, &file, SHORT, request).await
 }
 
-pub async fn file(State(app): State<St>, Path((version, target, file)): Path<(String, String, String)>) -> Res<Response> {
+pub async fn file(State(app): State<St>, Path((version, target, file)): Path<(String, String, String)>, request: Request) -> Res<Response> {
     let path = release_file(&root(&app)?, &version, &target, &file).ok_or_else(not_found)?;
-    serve(path, &file, IMMUTABLE).await
+    serve(path, &file, IMMUTABLE, request).await
 }
 
 #[cfg(test)]

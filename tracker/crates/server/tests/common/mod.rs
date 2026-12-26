@@ -321,6 +321,12 @@ impl Browser<'_> {
         self.get("/settings").await.csrf()
     }
 
+    /// Types a code into the device page, as the person connecting a computer does.
+    pub async fn look_up(&mut self, code: &str) -> Resp {
+        let csrf = self.get("/device").await.csrf();
+        self.post("/device", &[("code", code), ("csrf", &csrf)]).await
+    }
+
     pub async fn pair(&mut self, name: &str) -> String {
         let start = self
             .app
@@ -335,7 +341,7 @@ impl Browser<'_> {
         let s = start.json();
         let code = s["user_code"].as_str().unwrap().to_string();
         let poll = s["poll_token"].as_str().unwrap().to_string();
-        let page = self.get(&format!("/device?code={code}")).await;
+        let page = self.look_up(&code).await;
         assert!(page.body.contains(&code), "{}", page.body);
         let ok = self
             .post(

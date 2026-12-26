@@ -1,10 +1,22 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Window dragging and status events",
-  "windows": ["tray", "main", "indicator"],
+  "description": "What every window needs: status events, dragging, and the controls of a running recording",
+  "windows": [
+    "tray",
+    "main",
+    "indicator"
+  ],
   "permissions": [
     "core:window:allow-start-dragging",
-    "core:event:allow-listen"
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-daemon-status",
+    "allow-app-info",
+    "allow-recording-status",
+    "allow-recording-pause",
+    "allow-recording-resume",
+    "allow-recording-stop",
+    "allow-recording-dismiss"
   ]
 }

@@ -2,8 +2,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
+use axum::extract::{Request, State};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use deadpool_postgres::GenericClient;
@@ -15,12 +15,14 @@ use serde_json::{json, Value};
 use crate::aliases;
 use crate::api::device;
 use crate::credit;
+use crate::intake::{self, Capped};
 use crate::limits::{self, Bucket};
 use crate::live;
 use crate::util::{err, hash, now, Res};
 use crate::St;
 
 const MAX_BATCH: usize = 5000;
+pub const MAX_BODY: usize = 8 * 1024 * 1024;
 const MAX_PROJECTS_PER_BATCH: usize = 1000;
 const MAX_REPLY_WORDS: u64 = 100_000;
 const FUTURE_SECS: f64 = 300.0;
@@ -30,7 +32,7 @@ const VIA: [&str; 7] = ["commit", "amend", "cherry_pick", "revert", "rebase", "a
 
 #[derive(Deserialize)]
 pub struct Upload {
-    events: Vec<Value>,
+    events: Capped<Value, MAX_BATCH>,
 }
 
 struct Row {
@@ -140,28 +142,35 @@ pub fn repo_url(project: &str) -> Option<String> {
 /// the server work through that much history again, so a device gets to do it only a few times (`Bucket::Rewind`).
 const REWIND_SECS: f64 = 16.0 * 86_400.0;
 
-pub async fn upload(State(st): State<St>, h: HeaderMap, Json(up): Json<Upload>) -> Res<Response> {
-    let dev = device::auth(&st, &h).await?;
-    limits::check(&st, Bucket::Events, &dev.token_hash)?;
+pub async fn upload(State(st): State<St>, request: Request) -> Res<Response> {
+    let h = request.headers().clone();
+    // This guard is before every event, project, heartbeat, and credit write. It leaves already-accepted rows
+    // and their materialized totals unchanged; W1 keeps historical dashboard totals on their original terms.
+    let update = |dev: &device::Device| {
+        crate::agent_version::needs_update(dev.client_version.as_deref(), st.config.min_agent_version.as_deref()).then(|| {
+            (StatusCode::UPGRADE_REQUIRED, Json(json!({
+                "error": "update_required",
+                "min_version": st.config.min_agent_version,
+                "latest_version": st.config.latest_agent_version,
+                "update_command": "parallax update",
+            }))).into_response()
+        })
+    };
+    let accepted = match intake::receive::<Upload>(&st, request, MAX_BODY, "", update).await {
+        Ok(accepted) => accepted,
+        Err(refusal) => return Ok(refusal),
+    };
+    let (dev, up, size) = (&accepted.device, &accepted.data, accepted.bytes);
     let version = device::client_version(&h).or(dev.client_version.as_deref().map(str::to_string));
-    if crate::agent_version::needs_update(dev.client_version.as_deref(), st.config.min_agent_version.as_deref()) {
-        // This guard is before every event, project, heartbeat, and credit write. It leaves already-accepted rows
-        // and their materialized totals unchanged; W1 keeps historical dashboard totals on their original terms.
-        return Ok((StatusCode::UPGRADE_REQUIRED, Json(json!({
-            "error": "update_required",
-            "min_version": st.config.min_agent_version,
-            "latest_version": st.config.latest_agent_version,
-            "update_command": "parallax update",
-        }))).into_response());
-    }
-    if up.events.len() > MAX_BATCH {
+    if up.events.over {
         return Err(err(StatusCode::PAYLOAD_TOO_LARGE, "at most 5000 events per request"));
     }
-    let lines: Vec<String> = up.events.iter().map(Value::to_string).collect();
+    let events = &up.events.items;
+    let lines: Vec<String> = events.iter().map(Value::to_string).collect();
     if let Some(i) = lines.iter().position(|l| l.len() > MAX_EVENT_BYTES) {
         return Ok(bad("too_big", i));
     }
-    if let Some(i) = up.events.iter().position(has_nul) {
+    if let Some(i) = events.iter().position(has_nul) {
         return Ok(bad("bad_text", i));
     }
     if let Err(b) = verify_chain(lines.iter().map(String::as_str), None) {
@@ -169,9 +178,9 @@ pub async fn upload(State(st): State<St>, h: HeaderMap, Json(up): Json<Upload>) 
             .into_response());
     }
     let limit = now() + FUTURE_SECS;
-    let mut rows = Vec::with_capacity(up.events.len());
+    let mut rows = Vec::with_capacity(events.len());
     let mut distinct_projects = HashSet::new();
-    for (i, v) in up.events.iter().enumerate() {
+    for (i, v) in events.iter().enumerate() {
         let Some(ts) = v.get("ts").and_then(Value::as_f64).filter(|t| t.is_finite() && *t > 0.0 && *t <= limit) else {
             return Ok(bad("bad_ts", i));
         };
@@ -195,10 +204,10 @@ pub async fn upload(State(st): State<St>, h: HeaderMap, Json(up): Json<Upload>) 
         .await?
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "unknown or revoked device token"))?;
     let (head, count, last_ts): (Option<String>, i64, Option<f64>) = (r.get(0), r.get(1), r.get(2));
-    if up.events.is_empty() {
+    if events.is_empty() {
         return Ok(Json(json!({ "accepted": 0, "last_hash": head })).into_response());
     }
-    let first_prev = up.events[0].get("prev").and_then(Value::as_str).unwrap_or("").to_string();
+    let first_prev = events[0].get("prev").and_then(Value::as_str).unwrap_or("").to_string();
     if count > 0 && head.as_deref() != Some(first_prev.as_str()) {
         return Ok((StatusCode::CONFLICT, Json(json!({ "error": "chain_mismatch", "last_hash": head }))).into_response());
     }
@@ -226,12 +235,12 @@ pub async fn upload(State(st): State<St>, h: HeaderMap, Json(up): Json<Upload>) 
     tx.execute(
         "INSERT INTO events (device_id, seq, ts, kind, project, body)
          SELECT $1, * FROM UNNEST($2::bigint[], $3::float8[], $4::text[], $5::text[], $6::jsonb[])",
-        &[&dev.id, &seqs, &ts, &kinds, &projects, &up.events],
+        &[&dev.id, &seqs, &ts, &kinds, &projects, events],
     )
     .await?;
 
-    let new_head = up.events.last().and_then(|v| v.get("hash")).and_then(Value::as_str).map(str::to_string);
-    let backends = up.events.iter().rev().find(|v| v.get("kind").and_then(Value::as_str) == Some("backends")).map(|v| {
+    let new_head = events.last().and_then(|v| v.get("hash")).and_then(Value::as_str).map(str::to_string);
+    let backends = events.iter().rev().find(|v| v.get("kind").and_then(Value::as_str) == Some("backends")).map(|v| {
         let s = |k: &str| v.get(k).and_then(Value::as_str).map(|x| x.chars().take(32).collect::<String>());
         json!({ "focus": s("focus"), "idle": s("idle") })
     });
@@ -276,7 +285,7 @@ pub async fn upload(State(st): State<St>, h: HeaderMap, Json(up): Json<Upload>) 
     let date_limit = now() + GIT_DATE_SLACK;
     let mut commits = Vec::<CommitRow>::new();
     let mut commit_indices = HashMap::<(String, String), usize>::new();
-    for (v, r) in up.events.iter().zip(&rows) {
+    for (v, r) in events.iter().zip(&rows) {
         if r.kind != "commit" {
             continue;
         }
@@ -336,11 +345,10 @@ pub async fn upload(State(st): State<St>, h: HeaderMap, Json(up): Json<Upload>) 
         )
         .await?;
     }
-    store_heartbeats(&tx, dev.user_id, &up.events, &rows, limit).await?;
+    store_heartbeats(&tx, dev.user_id, events, &rows, limit).await?;
 
     credit::recompute_device(&tx, dev.id, dev.user_id, lo, hi).await?;
-    let moves: Vec<(String, String, f64)> = up
-        .events
+    let moves: Vec<(String, String, f64)> = events
         .iter()
         .zip(&rows)
         .filter(|(_, r)| r.kind == "project_alias")
@@ -361,6 +369,7 @@ pub async fn upload(State(st): State<St>, h: HeaderMap, Json(up): Json<Upload>) 
             credit::rebuild_all(&tx, dev.user_id, tz).await?;
         }
     }
+    intake::charge(&tx, &st, dev.user_id, events.len(), size).await?;
     tx.commit().await?;
     live::publish(&st, dev.user_id);
     Ok(Json(json!({ "accepted": n, "last_hash": new_head })).into_response())

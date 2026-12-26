@@ -103,7 +103,7 @@ impl Bench {
             let n = self.rec.active(self.now).unwrap().frames + 1;
             let (width, height) = self.size;
             self.tick(Grab::Frame {
-                jpeg: draw(n),
+                file: draw(n),
                 width,
                 height,
                 seen: Seen::default(),
@@ -414,7 +414,7 @@ fn pictures_cut_while_still_on_their_way_are_not_written_afterwards() {
         b.pass(STEP);
         let tick = b.rec.begin_tick(b.now, b.wall).unwrap();
         let grab = Grab::Frame {
-            jpeg: marked(n),
+            file: marked(n),
             width: SIZE.0,
             height: SIZE.1,
             seen: Seen::default(),
@@ -617,20 +617,62 @@ fn whatever_is_cut_the_rest_agrees_with_the_tracker_and_holds_nothing_private() 
 #[cfg(windows)]
 mod covering {
     use image::codecs::jpeg::JpegEncoder;
-    use image::{Rgb, RgbImage};
+    use image::codecs::png::PngEncoder;
+    use image::{ImageFormat, Rgb, RgbImage};
 
     use super::*;
 
     /// Grey, with something bright at the top left.
-    fn draw(_: u32) -> Vec<u8> {
-        let picture = RgbImage::from_fn(SIZE.0, SIZE.1, |x, y| match (x, y) {
+    fn scene() -> RgbImage {
+        RgbImage::from_fn(SIZE.0, SIZE.1, |x, y| match (x, y) {
             (20..=40, 20..=30) => Rgb([255, 255, 255]),
             _ => Rgb([120, 120, 120]),
-        });
+        })
+    }
+
+    /// As JPEG, which is all that earlier versions kept.
+    fn draw(_: u32) -> Vec<u8> {
         let mut out = Vec::new();
         let encoder = JpegEncoder::new_with_quality(&mut out, 80);
-        picture.write_with_encoder(encoder).unwrap();
+        scene().write_with_encoder(encoder).unwrap();
         out
+    }
+
+    fn draw_png(_: u32) -> Vec<u8> {
+        let mut out = Vec::new();
+        scene()
+            .write_with_encoder(PngEncoder::new(&mut out))
+            .unwrap();
+        out
+    }
+
+    /// Footage from before an update and after it can lie in one recording.
+    #[test]
+    fn both_kinds_of_picture_in_one_recording_are_played_cut_and_covered() {
+        let mut b = Bench::empty();
+        let start = b.wall;
+        b.shoot(6, |n| if n < 3 { draw(n) } else { draw_png(n) });
+        let id = b.keep();
+        let kinds = |sent: &[Vec<u8>]| -> Vec<ImageFormat> {
+            sent.iter()
+                .map(|p| image::guess_format(p).unwrap())
+                .collect()
+        };
+        let (jpeg, png) = (ImageFormat::Jpeg, ImageFormat::Png);
+        assert_eq!(kinds(&b.sent(&id)), [jpeg, jpeg, png, png, png, png]);
+
+        let change = cover(start, start + 50_001, start, [20, 20, 21, 11]);
+        b.rec.edit(&id, change).unwrap();
+        b.cut(&id, start + 30_000, start + 30_001);
+        b.restart();
+        let sent = b.sent(&id);
+        assert_eq!(kinds(&sent), [jpeg, jpeg, png, png, png]);
+        assert!(sent.iter().all(|p| brightest(p) < 200));
+
+        b.rec.erase_cut(&id).unwrap();
+        b.restart();
+        assert_eq!(b.picture_files(), 5);
+        assert_eq!(kinds(&b.sent(&id)), [jpeg, jpeg, png, png, png]);
     }
 
     fn brightest(jpeg: &[u8]) -> u8 {

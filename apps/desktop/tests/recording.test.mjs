@@ -29,7 +29,7 @@ test('an overdue picture is a gap before the recorder says so', () => {
 test('an app in the way is named, so that it can be closed', () => {
 	const vault = status({ missing: 'private', private_app: 'KeePassXC' });
 	assert.equal(gapWords(vault, gapNow(vault, 0)), 'KeePassXC is open there and is never captured');
-	assert.equal(gapWords(status({ private_app: null }), 'private'), 'An app that is never captured was open there');
+	assert.equal(gapWords(status({ private_app: null }), 'private'), 'Something that is never captured was on the screen');
 	assert.equal(gapWords(vault, 'locked'), 'The computer was locked or showed a Windows security prompt');
 });
 

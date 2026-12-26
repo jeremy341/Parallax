@@ -47,15 +47,15 @@ export function WeeksByProject({ entries, dates, order }: { entries: Entry[]; da
   const barGap = weeks.length === 1 ? 0.78 : weeks.length < 4 ? 0.55 : 0.25;
 
   return (
-    <div className="grid min-w-0 gap-3">
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Show one project">
+    <div className="grid min-w-0 grid-cols-1 gap-3">
+      <div className="flex min-w-0 flex-wrap gap-1.5" role="group" aria-label="Show one project">
         {series.map((s) => (
           <button
             key={s.key}
             type="button"
             aria-pressed={active === s.id}
             onClick={() => setOnly(active === s.id ? null : s.id)}
-            className="inline-flex min-h-8 max-w-full items-center gap-2 rounded-[10px] bg-card-2 px-2.5 text-[13px] leading-4 hover:bg-line aria-pressed:bg-accent-tint aria-pressed:shadow-[inset_0_0_0_1px_var(--line-2)] max-sm:min-h-10 pointer-coarse:min-h-10"
+            className="inline-flex min-h-7 max-w-full items-center gap-2 rounded-[8px] px-2 text-[12px] leading-4 hover:bg-card-2 aria-pressed:bg-card-2 max-sm:min-h-10 pointer-coarse:min-h-10"
           >
             <i aria-hidden="true" className={`size-2.5 flex-none rounded-[3px] ${active !== null && active !== s.id ? "opacity-30" : ""}`} style={{ background: s.colour }} />
             <span className={`min-w-0 truncate ${active !== null && active !== s.id ? "text-dim" : ""}`}>{projectName(s.name)}</span>

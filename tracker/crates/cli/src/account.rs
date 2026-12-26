@@ -1,6 +1,7 @@
 use std::fmt;
 use std::fs;
 use std::path::Path;
+#[cfg(windows)]
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -18,24 +19,21 @@ pub(crate) const WAIT: Duration = Duration::from_secs(600);
 
 // The link comes from the server. Only a web link is opened, and never through a shell, which would run whatever
 // follows an `&` in it.
+#[cfg(windows)]
 pub(crate) fn open_browser(url: &str) -> bool {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return false;
     }
-    let mut cmd = if cfg!(target_os = "windows") {
-        let mut c = Command::new("rundll32");
-        c.args(["url.dll,FileProtocolHandler", url]);
-        c
-    } else if cfg!(target_os = "macos") {
-        let mut c = Command::new("open");
-        c.arg(url);
-        c
-    } else {
-        let mut c = Command::new("xdg-open");
-        c.arg(url);
-        c
-    };
+    let mut cmd = Command::new("rundll32");
+    cmd.args(["url.dll,FileProtocolHandler", url]);
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok()
+}
+
+// Sign-in links carry a code or state, which other users could read off a command line. The caller stays to see the
+// browser through, as every sign-in does.
+#[cfg(not(windows))]
+pub(crate) fn open_browser(url: &str) -> bool {
+    parallax_core::open_link::open(url).is_ok()
 }
 
 /// Whether a browser opened from here shows up in front of the person: not over SSH, and on Linux only in a desktop session.
@@ -178,10 +176,10 @@ pub fn login(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// Signing in with a code shown here and typed nowhere: the link works from any device, the person checks the code there.
+/// Signing in with a code shown here and typed on the page: the link works from any device.
 pub(crate) fn with_code(server: &str, data: &Path) -> Result<Account> {
     let pairing = Pairing::begin(server)?;
-    println!("Open this link in a browser, on this computer or any other, to connect Parallax to your account:\n  {}\nYour code is {}", pairing.verify_url(), pairing.user_code());
+    println!("Open this link in a browser, on this computer or any other, to connect Parallax to your account:\n  {}\nType this code there: {}", pairing.verify_url(), pairing.user_code());
     if browser_here() {
         open_browser(pairing.verify_url());
     }

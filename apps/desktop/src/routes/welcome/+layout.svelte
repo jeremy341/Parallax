@@ -16,7 +16,7 @@
   });
 </script>
 
-<div class="frame">
+<div class="frame" data-look="bold">
   <Titlebar />
   <div class="plate">
     {@render children()}

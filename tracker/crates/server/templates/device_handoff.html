@@ -1,14 +1,11 @@
-{% extends "public_base.html" %}
+{% extends "signup_base.html" %}
 
 {% block meta %}<meta http-equiv="refresh" content="0;url={{ to }}">{% endblock %}
+{% block stage %} data-pulse{% endblock %}
 
 {% block body %}
-  <div class="solo">
-    <div class="card px">
-      <h1>Connecting this computer</h1>
-      <p>Handing you back to Parallax on this computer.</p>
-      <p class="late">If nothing happened, click continue.</p>
-      <a class="btn px late" href="{{ to }}">Continue</a>
-    </div>
-  </div>
+  <h1>Connecting this computer</h1>
+  <p class="su-lead">Handing you back to Parallax on this computer.</p>
+  <p class="su-lead late">If nothing happened, click continue.</p>
+  <p class="su-actions late"><a class="su-go" href="{{ to }}" data-align>Continue <span aria-hidden="true">→</span></a></p>
 {% endblock %}

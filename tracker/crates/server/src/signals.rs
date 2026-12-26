@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use chrono::{DateTime, Days, NaiveDate};
 use chrono_tz::Tz;
+use tokio_postgres::GenericClient;
 use parallax_core::{total_secs, union, Interval};
 
 use crate::aliases::canon_commits;
@@ -29,6 +30,10 @@ const MIN_SECS: f64 = 60.0;
 const MAX_EVIDENCE: usize = 12;
 const BACKENDS_LOOKBACK: f64 = 92.0 * 86_400.0;
 const MAX_ROWS: i64 = 50_000;
+// Input samples are one a minute, so a heavy quarter year passes MAX_ROWS: they are read in pages. The second figure is
+// past two devices sampling around the clock for a year, and reaching it is told, not silently treated as no evidence.
+const INPUT_PAGE: i64 = 20_000;
+const MAX_INPUT: usize = 1_200_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -120,7 +125,7 @@ pub struct Facts {
     missing_input: Vec<Presence>,
     input: Vec<Interval>,
     input_reported: bool,
-    input_truncated: bool,
+    pub input_truncated: bool,
     pub backends: Vec<Backends>,
     pub late: Vec<LateBatch>,
     pub commits: HashMap<String, i64>,
@@ -144,8 +149,20 @@ impl Inputs<'_> {
 pub fn detect(i: &Inputs) -> Vec<Signal> {
     let mut out: Vec<Signal> =
         [long_day(i), unbroken_input(i), input_quality(i, true), input_quality(i, false), overlap(i), no_output(i), commit_dates(i), blind_device(i), late_upload(i)].into_iter().flatten().collect();
+    out.extend(input_unread(i));
     out.sort_by_key(|s| s.level);
     out
+}
+
+fn input_unread(i: &Inputs) -> Option<Signal> {
+    let evidence = i.facts.input_truncated.then(|| Evidence { day: None, text: "Choose a shorter range to see input evidence.".into() });
+    signal(
+        "input_unread",
+        Level::Notice,
+        "Input evidence not read",
+        "These dates hold more input samples than one view reads, so the input figures and input signals are missing. That is not evidence either way.",
+        evidence.into_iter().collect(),
+    )
 }
 
 pub fn input_seen(facts: &Facts, (start, end): Interval) -> Option<f64> {
@@ -515,9 +532,9 @@ fn commit_dates(i: &Inputs) -> Option<Signal> {
 }
 
 const INPUT_SAMPLES: &str = "
-    SELECT device_id, ts, kind, CASE WHEN kind = 'present' THEN left(body->>'input', 16) ELSE NULL END
+    SELECT device_id, ts, kind, CASE WHEN kind = 'present' THEN left(body->>'input', 16) ELSE NULL END, seq
     FROM events WHERE device_id = ANY($1) AND kind IN ('present', 'idle', 'start', 'pause', 'resume')
-      AND ts >= $2 AND ts < $3 ORDER BY device_id, ts, seq LIMIT $4";
+      AND ts >= $2 AND ts < $3 AND (device_id, ts, seq) > ($4, $5, $6) ORDER BY device_id, ts, seq LIMIT $7";
 
 fn decode_sample(row: &tokio_postgres::Row) -> InputSample {
     InputSample {
@@ -526,13 +543,29 @@ fn decode_sample(row: &tokio_postgres::Row) -> InputSample {
     }
 }
 
+/// Every input sample of these devices from `start` to `end`, in device and time order, or `None` when there are more
+/// than `max`.
+async fn input_samples(c: &impl GenericClient, devices: &[i64], (start, end): (f64, f64), max: usize) -> Result<Option<Vec<InputSample>>, tokio_postgres::Error> {
+    let mut samples = Vec::new();
+    let mut after = (i64::MIN, f64::MIN, i64::MIN);
+    loop {
+        let rows = c.query(INPUT_SAMPLES, &[&devices, &start, &end, &after.0, &after.1, &after.2, &INPUT_PAGE]).await?;
+        samples.extend(rows.iter().map(decode_sample));
+        if samples.len() > max {
+            return Ok(None);
+        }
+        match rows.last() {
+            Some(last) if rows.len() as i64 == INPUT_PAGE => after = (last.get(0), last.get(1), last.get(4)),
+            _ => return Ok(Some(samples)),
+        }
+    }
+}
+
 /// Exact, bounded evidence for the signed-in account's own dashboard.
 pub async fn user_observed_input(st: &St, user_id: i64, start: f64, end: f64) -> Res<Option<Vec<Interval>>> {
     let c = st.pool.get().await?;
     let ids: Vec<i64> = c.query("SELECT id FROM devices WHERE user_id = $1", &[&user_id]).await?.iter().map(|r| r.get(0)).collect();
-    let rows = c.query(INPUT_SAMPLES, &[&ids, &start, &(end + PRESENT_EVERY), &(MAX_ROWS + 1)]).await?;
-    if rows.len() > MAX_ROWS as usize { return Ok(None); }
-    let samples: Vec<_> = rows.iter().map(decode_sample).collect();
+    let Some(samples) = input_samples(&**c, &ids, (start, end + PRESENT_EVERY), MAX_INPUT).await? else { return Ok(None) };
     if !samples.iter().any(|s| s.present && s.mask.is_some()) { return Ok(None); }
     let intervals = clip(&measured_input(&samples), start, end);
     // Do not turn a very fragmented day into thousands of DOM elements.
@@ -572,8 +605,8 @@ const DATED: &str = concat!("
 
 pub async fn load(st: &St, user_id: i64, devices: &[i64], (start, end): (f64, f64)) -> Res<Facts> {
     let c = st.pool.get().await?;
-    let (input_rows, backends, late, saves, commits, dated) = tokio::try_join!(
-        async { c.query(INPUT_SAMPLES, &[&devices, &start, &(end + PRESENT_EVERY), &(MAX_ROWS + 1)]).await },
+    let (samples, backends, late, saves, commits, dated) = tokio::try_join!(
+        input_samples(&**c, devices, (start, end + PRESENT_EVERY), MAX_INPUT),
         async { c.query(BACKENDS, &[&devices, &start, &end, &(start - BACKENDS_LOOKBACK), &MAX_ROWS]).await },
         async { c.query(LATE, &[&devices, &start, &end, &LATE_UPLOAD, &MAX_ROWS]).await },
         async { c.query(SAVES, &[&devices, &start, &end, &user_id]).await },
@@ -582,10 +615,8 @@ pub async fn load(st: &St, user_id: i64, devices: &[i64], (start, end): (f64, f6
             c.query(DATED, &[&user_id, &start, &end, &DATED_BEHIND, &DATED_AHEAD, &MAX_ROWS]).await
         },
     )?;
-    let input_truncated = input_rows.len() > MAX_ROWS as usize;
-    let samples: Vec<_> = if input_truncated { Vec::new() } else {
-        input_rows.iter().map(decode_sample).collect()
-    };
+    let input_truncated = samples.is_none();
+    let samples = samples.unwrap_or_default();
     let input_reported = samples.iter().any(|s| s.present && s.mask.is_some());
     Ok(Facts {
         presence: sample_runs(&samples, 2, |s| s.present && s.mask.is_some_and(|m| m != 0)),
@@ -771,6 +802,14 @@ mod tests {
         let s = run(&days, &facts);
         assert_eq!(ids(&s), ["long_day", "blind_device"]);
         assert_eq!((s[0].evidence.len(), s[0].more), (MAX_EVIDENCE, 20 - MAX_EVIDENCE));
+    }
+
+    #[test]
+    fn unread_input_is_told_to_the_reviewer() {
+        let mut facts = sighted();
+        assert!(!ids(&run(&[], &facts)).contains(&"input_unread"));
+        facts.input_truncated = true;
+        assert_eq!(ids(&run(&[], &facts)), ["input_unread"]);
     }
 
     #[test]

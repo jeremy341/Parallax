@@ -2,6 +2,16 @@ name: release
 
 # Dry run is the safe default. Publishing requires manually dispatching this workflow
 # against an existing vX.Y.Z tag and setting dry_run to false.
+#
+# The repository owner has to set this up once in GitHub; a workflow cannot do it for itself. Until then the job still
+# runs, with no approval, because GitHub creates an unprotected environment the first time one is named.
+#   1. Settings > Environments > New environment "release".
+#   2. Required reviewers: the people allowed to approve a signed release.
+#   3. Deployment branches and tags: "Selected branches and tags", add the tag rule v*.
+#   4. Add PARALLAX_SIGNING_KEY and PARALLAX_P256_SIGNING_KEY as secrets of that environment, then delete the
+#      repository-level secrets of the same names, so no other workflow or branch can read them.
+#   5. Settings > Rules: protect the v* tags so only those people can create them.
+# Dry runs use the separate "release-dry-run" environment, which needs no rules or secrets.
 on:
   workflow_dispatch:
     inputs:
@@ -163,6 +173,8 @@ jobs:
   package:
     needs: [version, linux, windows, macos]
     runs-on: ubuntu-latest
+    # The only job that holds the release signing keys. See the setup steps at the top of this file.
+    environment: ${{ needs.version.outputs.dry == 'false' && 'release' || 'release-dry-run' }}
     permissions:
       contents: read
     env:
@@ -174,7 +186,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      # No build cache here: the program that is handed the signing keys is built from this commit alone.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: dist-*

@@ -1,17 +1,15 @@
 // The page for one project: its totals, the last 30 days, how the time was counted, and recent commits.
 // Counted time and agent runtime are shown apart and are never added together.
 import { useState } from "react";
-import { brandColour } from "./brand";
 import { Gate, Shell, navigateWithinApp } from "./Shell";
 import { isDemo, navHref, useLocation, useMe, useProject } from "./api";
-import { countedClassDisplay, COLOURS, duration, unixDate } from "./format";
-import { BarList, type Row } from "./parts";
-import { TimeByDay } from "./StackedDays";
-import { buttonClass } from "./ui/Button";
+import { countedClassDisplay, duration, unixDate } from "./format";
+import { accountsFor, splitOf, splitParts } from "./split";
+import { Facts, PageHead, SeriesList, SplitWithKey } from "./ui/calm";
 import { DataTable } from "./ui/DataTable";
+import { columnsOf, DayColumns } from "./ui/DayColumns";
 import { EmptyState } from "./ui/EmptyState";
 import { Icon } from "./ui/icons";
-import { StatTile } from "./ui/StatTile";
 import { Widget } from "./ui/Widget";
 import { ArchiveAction, RepositoryEditor, RepositoryLink, safeProjectLink } from "./project-management";
 import type { Project } from "./types";
@@ -30,33 +28,23 @@ export default function ProjectPage() {
     <Shell account={account}>
       <Gate load={load}>
         {(p) => {
-          const classRows: Row[] = p.classes.map((c) => ({
-            key: c.id,
-            seconds: c.seconds,
-            ...countedClassDisplay(c.id),
-          }));
-          const languageRows: Row[] = p.languages.map((l) => ({ key: l.name, label: l.name, seconds: l.seconds, color: brandColour("language", l.name) }));
+          const classRows = p.classes.map((c) => ({ key: c.id, value: c.seconds, label: countedClassDisplay(c.id).label }));
+          const languageRows = p.languages.map((l) => ({ key: l.name, value: l.seconds, label: l.name }));
 
           return (
-            <div className="project-detail grid min-w-0">
+            <div className="project-detail grid min-w-0 gap-3">
               <ProjectHeader key={name + ":" + p.name} project={p} csrf={csrf} demo={demo} location={location} />
 
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                <StatTile label="All time (counted)" value={duration(p.total_counted_s)} colour={COLOURS.counted} />
-                <StatTile label="Last 7 days (counted)" value={duration(p.week_counted_s)} colour={COLOURS.counted} note={`Agent ran ${duration(p.week_agent_s)}`} />
-                <StatTile label="Commits" value={p.commit_count.toLocaleString("en-US")} />
-              </div>
-
               <Widget title="Last 30 days">
-                <TimeByDay days={p.days} />
+                <DayColumns columns={columnsOf(p.days)} label="The last 30 days of this project" />
               </Widget>
 
-              <div className="grid gap-3 lg:grid-cols-2">
-                <Widget title="How the time was counted" meta="Counted time for the last 30 days.">
-                  <BarList rows={classRows} empty="No counted time in the last 30 days." />
+              <div className="two-up">
+                <Widget title="How the time was counted" hint="Last 30 days">
+                  <SeriesList share rows={classRows} empty="No counted time in the last 30 days." />
                 </Widget>
-                <Widget title="Languages" meta="Counted time for the last 30 days.">
-                  <BarList rows={languageRows} empty="No editor plugin has reported a language yet." />
+                <Widget title="Languages" hint="Last 30 days">
+                  <SeriesList share rows={languageRows} empty="No editor plugin has reported a language yet." />
                 </Widget>
               </div>
 
@@ -115,30 +103,46 @@ function ProjectHeader({ project: p, csrf, demo, location }: { project: Project;
   const [repo, setRepo] = useState({ url: p.repo_url, suggested: p.repo_suggested ?? true });
   const [message, setMessage] = useState("");
   const back = navHref("projects", location) + (archived ? "&project_status=archived" : "");
-  return <header className="project-detail-header">
-    <a className={buttonClass("ghost", "sm") + " project-detail-back"} href={back} onClick={navigateWithinApp}>
+  const month = p.days.reduce((sum, d) => sum + d.counted_s, 0);
+  const split = splitOf(p.classes.map((c) => ({ kind: c.id, seconds: c.seconds })));
+  return <>
+    <a className="project-back w-fit" href={back} onClick={navigateWithinApp}>
       <Icon name="left" /> Projects
     </a>
-    <div className="project-detail-title-row">
-      <h1 className="project-detail-title">{p.name}</h1>
+    <PageHead
+      title={p.name}
+      line={`First seen ${unixDate(p.first_seen)} · last seen ${unixDate(p.last_seen)}`}
+      actions={(archived || p.hidden) && <span className="flex flex-wrap gap-2">
+        {archived && <span className="project-detail-badge">Archived</span>}
+        {p.hidden && <span className="project-detail-badge">Hidden from your public profile</span>}
+      </span>}
+    />
+    <section className="hero-card" aria-label="This project">
+      <div className="hero-main">
+        <p className="hero-label">Counted, last 30 days</p>
+        <p className="hero-total">{duration(month)}</p>
+        {month > 0 && accountsFor(split, month)
+          ? <SplitWithKey label="Counted time by activity, last 30 days" parts={splitParts(split)} />
+          : <p className="ui-caption">{month > 0 ? "The split isn’t reported for this time." : "No counted time in the last 30 days."}</p>}
+      </div>
+      <Facts items={[
+        { label: "Last 7 days", value: duration(p.week_counted_s), note: "counted" },
+        { label: "Agent runtime", value: duration(p.week_agent_s), note: "last 7 days, not added", striped: true },
+        { label: "All time", value: duration(p.total_counted_s), note: "counted" },
+        { label: "Commits", value: p.commit_count.toLocaleString("en-US") },
+      ]} />
+    </section>
+    {(repo.url || (!demo && csrf) || message) && <div className="project-detail-tools">
+      <RepositoryLink href={repo.url} name={p.name} suggested={repo.suggested} />
+      {!demo && csrf && <RepositoryEditor name={p.name} csrf={csrf} value={repo.url} suggested={repo.suggested} onChanged={(url, suggested) => {
+        setRepo({ url, suggested });
+        setMessage(url ? "Repository link saved privately." : "Repository link removed from your dashboard.");
+      }} />}
       {!demo && csrf && <ArchiveAction name={p.name} archived={archived} csrf={csrf} onChanged={(_, next) => {
         setArchived(next);
         setMessage(next ? "Moved to Archived. Tracking and visibility are unchanged." : "Restored to Active.");
       }} />}
-    </div>
-    <div className="project-detail-badges">
-      <RepositoryLink href={repo.url} name={p.name} suggested={repo.suggested} />
-      {archived && <span className="project-detail-badge">Archived</span>}
-      {p.hidden && <span className="project-detail-badge">Hidden from your public profile</span>}
-    </div>
-    <dl className="project-detail-meta">
-      <div><dt>First seen</dt><dd>{unixDate(p.first_seen)}</dd></div>
-      <div><dt>Last seen</dt><dd>{unixDate(p.last_seen)}</dd></div>
-    </dl>
-    {!demo && csrf && <RepositoryEditor name={p.name} csrf={csrf} value={repo.url} suggested={repo.suggested} onChanged={(url, suggested) => {
-      setRepo({ url, suggested });
-      setMessage(url ? "Repository link saved privately." : "Repository link removed from your dashboard.");
-    }} />}
-    {message && <p className="ui-caption" role="status" aria-live="polite">{message}</p>}
-  </header>;
+      {message && <p className="ui-caption" role="status" aria-live="polite">{message}</p>}
+    </div>}
+  </>;
 }

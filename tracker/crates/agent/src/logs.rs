@@ -254,7 +254,7 @@ pub fn spawn(
         let mut handed_over = true;
         let mut reported = false;
         loop {
-            if !tracking.active() {
+            if !tracking.active() || !excluded.known() {
                 thread::sleep(EVERY);
                 continue;
             }

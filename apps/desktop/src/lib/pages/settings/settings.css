@@ -40,7 +40,6 @@
   font-family: var(--font);
   font-size: var(--text-card);
   font-weight: 600;
-  letter-spacing: -0.02em;
   color: var(--ink);
 }
 
@@ -294,13 +293,13 @@
   display: inline-flex;
   gap: 2px;
   padding: 3px;
-  border-radius: var(--r-control);
   background: var(--well);
+  border-radius: var(--r-control);
 }
 
 .set-seg button {
   position: relative;
-  min-height: 30px;
+  min-height: 28px;
   padding: 0 14px;
   border: 0;
   border-radius: 8px;

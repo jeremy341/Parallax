@@ -4,14 +4,12 @@
 	import { select, view } from '$lib/data/view.svelte';
 	import { totalsBy, type Total } from '$lib/data/analytics';
 	import { duration, kindInfo, projectName, systemName, unreported } from '$lib/data/format';
-	import type { RankedRow } from '$lib/charts';
+	import SeriesList from '$lib/calm/SeriesList.svelte';
+	import type { SeriesRow } from '$lib/calm/types';
 	import { PageHeader } from '$lib/ui';
 	import PageState from '$lib/charts/page/PageState.svelte';
 	import Filters from '$lib/pages/projects/Filters.svelte';
-	import DonutList from '$lib/charts/DonutList.svelte';
-	import ShortRanked from '$lib/pages/ShortRanked.svelte';
 	import NoResults from '$lib/pages/projects/NoResults.svelte';
-	import Section from '$lib/pages/projects/Section.svelte';
 
 	const PATH = '/languages';
 	$effect(() => {
@@ -19,14 +17,19 @@
 		view.attach(page.url, PATH);
 	});
 
-	/** One neutral fill for every row: the printed time and share carry the ranking, not a colour. */
-	const rowsOf = (items: { id: string; label: string; seconds: number }[]): RankedRow[] =>
-		items.filter((i) => i.seconds > 0).map((i) => ({ ...i, colour: 'var(--neutral)' }));
+	const rowsOf = (items: { id: string; label: string; seconds: number }[]): SeriesRow[] => items.filter((i) => i.seconds > 0).map((i) => ({ key: i.id, label: i.label, value: i.seconds }));
 	const fromTotals = (totals: Total[], label: (n: string) => string) => rowsOf(totals.map((t) => ({ id: t.name, label: label(t.name), seconds: t.counted_s })));
-	const sumOf = (rows: RankedRow[]) => rows.reduce((n, r) => n + r.seconds, 0);
+	const sumOf = (rows: SeriesRow[]) => rows.reduce((n, r) => n + r.value, 0);
 </script>
 
 <svelte:head><title>Languages &amp; Tools · Parallax</title></svelte:head>
+
+{#snippet card(title: string, rows: SeriesRow[], none: string, range: string)}
+	<section class="box">
+		<div class="card-head"><h2>{title}</h2><span class="hint">{range}</span></div>
+		<SeriesList share {rows} empty={none} />
+	</section>
+{/snippet}
 
 <div class="page">
 	<PageHeader title="Languages & Tools" help={['Shares of your counted time. Agent runtime is not split by language or editor.']} sample={dashboard.isSample} />
@@ -42,13 +45,9 @@
 				{#if !view.filters.language?.length}
 					<p class="total"><b class="num">{duration(data.days.reduce((n, d) => n + d.counted_s, 0))}</b> counted · Last 30 days</p>
 				{/if}
-				<div class="grid2">
-					<Section>
-						<ShortRanked title="Languages" shareOf={sumOf(langs)} meta={['Last 30 days']} notes={['Counted time only.']} rows={langs} empty="No editor plugin reported a language in the last 30 days." />
-					</Section>
-					<Section>
-						<ShortRanked title="Kinds of counted time" shareOf={sumOf(kinds)} meta={['Last 30 days']} notes={['Counted time only.']} rows={kinds} empty="No counted time by kind in the last 30 days." />
-					</Section>
+				<div class="two-up">
+					{@render card('Languages', langs, 'No editor plugin reported a language in the last 30 days.', 'Last 30 days')}
+					{@render card('Kinds of counted time', kinds, 'No counted time by kind in the last 30 days.', 'Last 30 days')}
 				</div>
 				<p class="note">Which editor or system the time was in cannot be told from this server’s totals. That needs the detailed history.</p>
 			{:else}
@@ -70,16 +69,9 @@
 					<p class="total">
 						<b class="num">{duration(sumOf(fromTotals(kinds, (n) => n)))}</b> counted · {view.rangeLabel}{tp ? ` · Top project: ${projectName(tp.name)}, ${duration(tp.counted_s)}` : ''}
 					</p>
-					<div class="grid2">
+					<div class="two-up">
 						{#each lists as d (d.title)}
-							<Section>
-								<!-- A ring reads for a few parts of one total; longer lists compare better as bars. -->
-								{#if d.rows.length <= 4}
-									<DonutList title={d.title} meta={[view.rangeLabel]} notes={['Counted time only.']} rows={d.rows} empty={d.none} />
-								{:else}
-									<ShortRanked title={d.title} meta={[view.rangeLabel]} notes={['Counted time only.']} rows={d.rows} shareOf={sumOf(d.rows)} empty={d.none} />
-								{/if}
-							</Section>
+							{@render card(d.title, d.rows, d.none, view.rangeLabel)}
 						{/each}
 					</div>
 				{/if}
@@ -91,7 +83,7 @@
 <style>
 	.page {
 		display: grid;
-		gap: var(--s-4);
+		gap: var(--s-3);
 		align-content: start;
 	}
 	.note {
@@ -109,12 +101,6 @@
 		font-size: var(--text-2xl);
 		font-weight: 600;
 		letter-spacing: -0.02em;
-		color: var(--accent);
-	}
-	/* Two cards only while each keeps room for its bars: the sidebar takes part of the window. */
-	.grid2 {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
-		gap: var(--s-4);
+		color: var(--ink);
 	}
 </style>

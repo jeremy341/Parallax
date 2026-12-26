@@ -306,46 +306,49 @@ async fn windows_are_end_exclusive_and_dates_parse_like_rails() {
     let dev = device(&app, u, "laptop").await;
     span(&app, u, dev, 100.0, 100.0, Some("o/p"), "editing").await;
     let q = |extra: &str| format!("/api/v1/users/edge/stats?total_seconds=true&{extra}");
+    // Exact windows are the owner's: anyone else's are widened to whole days.
+    let key = accounts::new_editor_key(&app.st, u).await.unwrap();
+    assert_eq!(total(&get(&app, &q("start_date=2026-06-01T00:02:30Z"), None).await), 100);
 
     assert_eq!(
-        total(&get(&app, &q("start_date=2026-06-01"), None).await),
+        total(&get(&app, &q("start_date=2026-06-01"), Some(&key)).await),
         100
     );
     assert_eq!(
-        total(&get(&app, &q("start_date=2026-06-01T00:02:30Z"), None).await),
+        total(&get(&app, &q("start_date=2026-06-01T00:02:30Z"), Some(&key)).await),
         50,
         "credit is clipped to the window"
     );
     assert_eq!(
-        total(&get(&app, &q("start_date=2026-06-01T02:02:30%2B02:00"), None).await),
+        total(&get(&app, &q("start_date=2026-06-01T02:02:30%2B02:00"), Some(&key)).await),
         50,
         "offsets are honoured"
     );
     assert_eq!(
-        total(&get(&app, &q("start_date=2026-06-01%2000:02:30"), None).await),
+        total(&get(&app, &q("start_date=2026-06-01%2000:02:30"), Some(&key)).await),
         50,
         "a space works as the separator, as UTC"
     );
     assert_eq!(
-        total(&get(&app, &q("end_date=2026-06-01T00:01:40Z"), None).await),
+        total(&get(&app, &q("end_date=2026-06-01T00:01:40Z"), Some(&key)).await),
         0,
         "the end of the window is exclusive"
     );
     assert_eq!(
-        total(&get(&app, &q("end_date=2026-06-01T00:01:41Z"), None).await),
+        total(&get(&app, &q("end_date=2026-06-01T00:01:41Z"), Some(&key)).await),
         1
     );
     assert_eq!(
-        total(&get(&app, &q("start_date=2026-06-02"), None).await),
+        total(&get(&app, &q("start_date=2026-06-02"), Some(&key)).await),
         0
     );
     assert_eq!(
-        total(&get(&app, &q("end_date=2026-06-01"), None).await),
+        total(&get(&app, &q("end_date=2026-06-01"), Some(&key)).await),
         0,
         "a bare end date is midnight, not the end of that day"
     );
     assert_eq!(
-        total(&get(&app, &q("start_date=&end_date="), None).await),
+        total(&get(&app, &q("start_date=&end_date="), Some(&key)).await),
         100,
         "blank means default"
     );
@@ -362,7 +365,6 @@ async fn windows_are_end_exclusive_and_dates_parse_like_rails() {
         assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{path}");
         assert_eq!(r.json(), json!({ "error": format!("Invalid {param}") }));
     }
-    let key = accounts::new_editor_key(&app.st, u).await.unwrap();
     let r = get(
         &app,
         "/api/v1/users/edge/heartbeats/spans?end_date=x",
@@ -379,7 +381,7 @@ async fn windows_are_end_exclusive_and_dates_parse_like_rails() {
 
     // test_param floors the window to whole seconds like Hackatime's service does, so 0.6 s of credit is lost.
     assert_eq!(
-        total(&get(&app, &q("end_date=2026-06-01T00:01:40.6Z"), None).await),
+        total(&get(&app, &q("end_date=2026-06-01T00:01:40.6Z"), Some(&key)).await),
         1
     );
     assert_eq!(
@@ -387,7 +389,7 @@ async fn windows_are_end_exclusive_and_dates_parse_like_rails() {
             &get(
                 &app,
                 &q("end_date=2026-06-01T00:01:40.6Z&test_param=true"),
-                None
+                Some(&key)
             )
             .await
         ),
@@ -954,8 +956,8 @@ async fn project_endpoints() {
         rows[0],
         json!({
             "name": "acme/app", "total_seconds": 600, "languages": ["Rust", "TypeScript"], "repo_url": "https://github.com/acme/app",
-            "total_heartbeats": 3, "first_heartbeat": "2026-06-01T00:01:40Z", "last_heartbeat": "2026-06-01T00:11:40Z",
-            "most_recent_heartbeat": "2026-06-01T00:11:40Z", "archived": false
+            "total_heartbeats": 3, "first_heartbeat": "2026-06-01T00:00:00Z", "last_heartbeat": "2026-06-01T00:00:00Z",
+            "most_recent_heartbeat": "2026-06-01T00:00:00Z", "archived": false
         })
     );
     assert_eq!(rows[1]["repo_url"], Value::Null);
@@ -971,7 +973,8 @@ async fn project_endpoints() {
             rows[1]["first_heartbeat"].clone(),
             rows[1]["last_heartbeat"].clone()
         ),
-        (json!("2026-06-01T00:16:40Z"), json!("2026-06-01T00:21:40Z"))
+        (json!("2026-06-01T00:00:00Z"), json!("2026-06-01T00:00:00Z")),
+        "a signed-out reader is told the day, not the time"
     );
     assert_eq!(
         (

@@ -388,9 +388,14 @@ export async function recordingOpen(id: string): Promise<Playback> {
   return isMock ? mockRecorder.open(id) : call('recording_open', { id });
 }
 
+/** A picture is a PNG or a JPEG file, told apart by its first byte. */
+function pictureBlob(file: ArrayBuffer): Blob {
+  return new Blob([file], { type: new Uint8Array(file, 0, 1)[0] === 0x89 ? 'image/png' : 'image/jpeg' });
+}
+
 export async function recordingFrame(id: string, n: number): Promise<Blob> {
   if (isMock) return mockRecorder.picture(id, n);
-  return new Blob([await call<ArrayBuffer>('recording_frame', { id, n })], { type: 'image/jpeg' });
+  return pictureBlob(await call<ArrayBuffer>('recording_frame', { id, n }));
 }
 
 /** Whether a recording stays until it is deleted, or goes on its date. */
@@ -419,7 +424,7 @@ export async function recordingEraseCut(id: string): Promise<Edited> {
 /** A picture as a reviewer would get it, by its time. One that was cut is refused. */
 export async function recordingReviewFrame(id: string, at_ms: number): Promise<Blob> {
   if (isMock) return mockRecorder.reviewPicture(id, at_ms);
-  return new Blob([await call<ArrayBuffer>('recording_review_frame', { id, atMs: at_ms })], { type: 'image/jpeg' });
+  return pictureBlob(await call<ArrayBuffer>('recording_review_frame', { id, atMs: at_ms }));
 }
 
 // ---------------------------------------------------------------------------------------------------------------

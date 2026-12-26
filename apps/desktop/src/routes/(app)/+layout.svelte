@@ -20,10 +20,10 @@
     // so every page stays reachable for screenshots.
     if (!isMock && localStorage.getItem(WELCOME_DONE_KEY) !== '1') void goto('/welcome', { replaceState: true });
 
-    // The tray menu or a second launch asks this window to show a page.
-    let un: (() => void) | undefined;
-    void onNavigate((p) => goto('/' + p.replace(/^\//, ''))).then((u) => (un = u));
-    return () => un?.();
+    // The tray menu or a second launch asks this window to show a page. This layout can be left before listening has
+    // begun (the first run goes to /welcome at once), and a listener that stayed would take that page away again.
+    const stop = onNavigate((p) => goto('/' + p.replace(/^\//, '')));
+    return () => void stop.then((un) => un());
   });
 
   function onShortcut(e: KeyboardEvent) {
@@ -63,29 +63,49 @@
   .shell {
     height: 100dvh;
     display: flex;
+    font-size: var(--text-md);
     background: var(--bg);
     color: var(--ink);
     min-width: 0;
   }
   .column {
+    position: relative;
     flex: 1;
     min-width: 0;
     min-height: 0;
     display: flex;
     flex-direction: column;
   }
+  /* The title bar lies over the top of the column; once content runs under it, it takes the page's colour. */
+  .column > :global(.bar) {
+    position: absolute;
+    inset: 0 0 auto;
+  }
   .scroll {
+    --page-top: var(--titlebar-h);
     /* Positioned, so visually hidden (absolute) text stays inside the scroller and cannot make the window scroll. */
     position: relative;
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: var(--s-5) var(--page-pad) var(--s-7);
-    /* A hairline appears once content runs under the title bar. */
-    border-top: 1px solid transparent;
+    padding: var(--page-top) var(--page-pad) var(--s-6);
+    scroll-padding-top: var(--titlebar-h);
   }
-  .scroll.scrolled {
-    border-top-color: var(--line);
+  .column:has(> .scroll.scrolled) > :global(.bar) {
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+  }
+  /* Notices take their own place under the window buttons, and the page starts under them. */
+  .column > :global(.banners) {
+    margin-top: var(--titlebar-h);
+  }
+  :global(.column > .banners + .scroll) {
+    --page-top: var(--s-4);
+    scroll-padding-top: 0;
+  }
+  :global(.column:has(> .banners) > .bar) {
+    background: var(--bg);
+    border-bottom-color: transparent;
   }
   main {
     width: 100%;

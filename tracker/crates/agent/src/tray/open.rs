@@ -24,13 +24,11 @@ fn launch(url: &str) {
     }
 }
 
+// A link may carry the pairing code, so it is kept off the command line.
 #[cfg(not(windows))]
 fn launch(url: &str) {
-    use std::process::{Command, Stdio};
-
-    let program = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-    let child = Command::new(program).arg(url).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
-    match child {
+    let program = if cfg!(target_os = "macos") { "osascript" } else { "xdg-open" };
+    match parallax_core::open_link::open(url) {
         // Waiting keeps the finished opener from lingering as a zombie.
         Ok(mut child) => {
             std::thread::spawn(move || match child.wait() {

@@ -1,4 +1,8 @@
 mod client;
+// The daemon's side of the handshake, shared with it rather than written twice. Parts of it only the daemon uses.
+#[allow(dead_code)]
+#[path = "../../../../../tracker/crates/core/src/local_auth.rs"]
+mod local_auth;
 mod paths;
 mod poller;
 mod types;

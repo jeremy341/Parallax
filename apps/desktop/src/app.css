@@ -1,68 +1,67 @@
 /*
   Parallax desktop: design tokens and base. Binding spec: apps/desktop/DESIGN.md.
 
-  Flat and quiet: a white page, flat grey cards with no border and no shadow. Light is the default, dark is a real
-  second theme (`data-theme` on <html> is always `light` or `dark`: app.html resolves "system" before first paint,
+  The calm system, shared with the signed-in website (site/DESIGN.md): neutral surfaces, flat rounded cards, one big
+  number with one split bar, the same split everywhere, and colour only for data. Dark and light are the same layout
+  (`data-theme` on <html> is always `light` or `dark`: app.html resolves "system" before first paint,
   src/lib/theme.svelte.ts keeps it live).
-  Accent (logo orange) = counted time, the primary action and the active item, nothing else. Ink = your own effort.
-  Everything else is black, white and grey.
-  Agent runtime with nobody there = hatched grey (`.hatched`), never a colour, never credit.
-  No shadows except --shadow-pop on overlays. No decorative gradients. No glow.
+  The first-run screens keep the bolder look; their tokens are at the end of this block, under [data-look='bold'].
 */
 
 @import '@fontsource-variable/geist';
 @import '@fontsource-variable/geist-mono';
+@import './lib/calm/calm.css';
 
 :root {
   color-scheme: light;
 
-  --bg: #ffffff; /* the page, the sidebar, dialogs */
-  --surface: #f5f4f3; /* cards */
-  --raised: #ffffff; /* a white well inside a card: inputs, tracks, segmented controls */
-  --line: #e4e1de; /* table and list row separators */
-  --line-strong: #cfcbc7;
-  --grid: #e9e7e5;
-  --ink: #17191d;
-  --muted: #6b6b6b; /* 5.3:1 on --bg, 4.8:1 on --surface */
-  --faint: #d8d4d1; /* empty bars, hatch ground */
-  --neutral: #8a8a8a; /* single-series bars that are neither counted nor yours */
+  --bg: #f5f4f2; /* the canvas behind the cards */
+  --surface: #ffffff; /* cards and overlays */
+  --raised: #efedea; /* a well inside a card: inputs, segmented controls */
+  --track: #f0eeeb; /* the ground of a bar */
+  --line: #e7e4e0; /* table and list row separators */
+  --line-strong: #d8d4cf;
+  --grid: #ebe8e4;
+  --ink: #1b1a18;
+  --muted: #66635e;
+  --faint: #dedbd6; /* empty bars */
+  --neutral: #8b8882;
 
-  /* Logo orange. Fills and marks. Text on it is --accent-ink (dark: 5.7:1). For orange *text* on --bg/--surface use
-     --accent-text (5.6:1 / 5.1:1), because #d9702f itself is only 3.3:1 on white. */
+  /* Logo orange: the primary action and counted time. Orange *text* on a light ground is --accent-text. */
   --accent: #d9702f;
   --accent-hover: #c4601f;
   --accent-ink: #111111;
-  --accent-text: #a94d14;
-  --accent-tint: rgb(217 112 47 / 0.16);
-  --accent-deep: var(--accent); /* counted while an agent's work was part of it: counted, so the same orange */
-  --hatch: rgb(17 17 17 / 0.38); /* strong enough that the pattern itself reads at 3:1 on a card */
-  /* Agent runtime as a `background` value. */
-  --hatch-fill: repeating-linear-gradient(135deg, var(--hatch) 0 1.5px, transparent 1.5px 6px), var(--faint);
+  --accent-text: #a4490f;
+  --accent-tint: rgb(217 112 47 / 0.13);
+  --accent-deep: #8f4312;
 
-  /* The one dark panel per screen */
-  --field: #17191d;
-  --field-ink: #ffffff;
-  --field-muted: #a3a3a3;
-  --field-line: #2e2e2e;
-  --field-button: #ffffff;
-  --field-button-ink: #111111;
+  /* The split. Every bar, block and list that shows counted time by kind uses these, in this order. */
+  --edit: #d9702f;
+  --talk: #f0b083;
+  --term: #8f4a22;
+  --gap: #b6b2ac;
+  --other: #7f7b75;
+  --series: #9a968f; /* a list of one measure: never a split colour */
+  --stripe: #a29e97;
+  --hatch: var(--stripe);
+  /* Stripes are time an agent ran alone, or agent runtime: never counted. */
+  --hatch-fill: repeating-linear-gradient(135deg, var(--stripe) 0 2px, transparent 2px 5px);
 
-  /* Names told apart in shares and weekly bars (lib/data/analytics.ts): the orange for the largest, then black and
-     three greys, then a pale "Other". Always printed with a legend, so colour is never the only key. */
+  /* Names told apart in weekly bars and shares (lib/data/analytics.ts), always printed with a legend. */
   --cat-1: var(--accent);
-  --cat-2: #222224;
-  --cat-3: #626265;
-  --cat-4: #939396;
-  --cat-5: #bbbbbe;
-  --cat-other: #dcdcde;
+  --cat-2: #f0b083;
+  --cat-3: #8f4a22;
+  --cat-4: #8b8882;
+  --cat-5: #c2beb8;
+  --cat-other: #dedbd6;
 
-  /* Status: small dots and words only */
+  /* Status: small marks and words only */
   --ok: #1a7f45;
   --off: #c4352b;
   --warn: #9a5b00;
 
-  --shadow-pop: 0 1px 2px rgb(0 0 0 / 0.06), 0 12px 32px rgb(0 0 0 / 0.14);
-  --scrim: rgb(17 17 17 / 0.4);
+  --shadow-pop: 0 0 0 1px var(--line), 0 8px 24px rgb(0 0 0 / 0.16);
+  --scrim: rgb(17 17 17 / 0.35);
 
   /* Space */
   --s-1: 4px;
@@ -74,9 +73,156 @@
   --s-7: 48px;
 
   /* Shape */
-  --r-bar: 5px;
+  --r-bar: 3px;
+  --r-block: 6px;
   --r-control: 10px;
   --r-card: 16px;
+
+  --control-line: transparent;
+  --hover: color-mix(in oklab, var(--ink) 4%, transparent); /* rows and ghost buttons */
+
+  /* Type */
+  --font: 'Geist Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --mono: 'Geist Mono Variable', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+
+  --text-xs: 0.75rem; /* 12: captions */
+  --text-sm: 0.75rem;
+  --text-md: 0.8125rem; /* 13: body */
+  --text-card: 0.875rem; /* 14: card, chart and empty-state titles */
+  --text-lg: 0.875rem;
+  --text-xl: 1.125rem; /* 18 */
+  --text-2xl: 1.25rem; /* 20: a fact */
+  --text-title: 1.5rem; /* 24: the page h1 */
+  --text-3xl: 2.5rem;
+  --text-4xl: 3.5rem; /* 56: the one big number */
+
+  /* Motion: feedback only. */
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --m-in: 120ms;
+  --m-out: 120ms;
+  --m-press: 90ms;
+  --m-pop: 140ms;
+
+  /* Layout metrics used by the shell */
+  --titlebar-h: 36px;
+  --rail-w: 208px;
+  --rail-w-narrow: 60px;
+  --page-w: 1040px;
+  --page-pad: 32px;
+  --control-h: 32px;
+  --control-h-sm: 28px;
+
+  --z-banner: 5;
+  --z-rail: 10;
+  --z-titlebar: 20;
+  --z-dialog: 40;
+  --z-toast: 50;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg: #0e0e0f;
+  --surface: #19191b;
+  --raised: #232326;
+  --track: #121214;
+  --line: #29292d;
+  --line-strong: #3a3a40;
+  --grid: #28282c;
+  --ink: #f4f2ee;
+  --muted: #9b9993;
+  --faint: #33333a;
+  --neutral: #7d7d84;
+
+  --accent: #e8813f;
+  --accent-hover: #f09452;
+  --accent-ink: #111111;
+  --accent-text: #f0965a;
+  --accent-tint: rgb(232 129 63 / 0.18);
+  --accent-deep: #a9582a;
+
+  --edit: #e8813f;
+  --talk: #f3b58a;
+  --term: #8f4a22;
+  --gap: #55555c;
+  --other: #85838a;
+  --series: #86848c;
+  --stripe: #6a6a72;
+  --hatch: var(--stripe);
+  --hatch-fill: repeating-linear-gradient(135deg, var(--stripe) 0 2px, transparent 2px 5px);
+
+  --cat-2: #f3b58a;
+  --cat-3: #8f4a22;
+  --cat-4: #86848c;
+  --cat-5: #55555c;
+  --cat-other: #3a3a40;
+
+  --ok: #3dbb72;
+  --off: #ef6a5e;
+  --warn: #e0a043;
+
+  --shadow-pop: 0 0 0 1px var(--line), 0 8px 24px rgb(0 0 0 / 0.45);
+  --scrim: rgb(0 0 0 / 0.55);
+}
+
+/* The first-run screens stay in the website's bold look: the tokens they were drawn with, on their own root. */
+[data-look='bold'] {
+
+  color-scheme: light;
+
+  --bg: #f5f3f1; /* the warm canvas behind the cards */
+  --surface: #ffffff; /* cards, the sidebar */
+  --raised: #f2efed; /* a well inside a card: inputs, tracks, segmented controls */
+  --line: #e9e5e2; /* table and list row separators */
+  --line-strong: #d9d3cf;
+  --grid: #ece8e5;
+  --ink: #17191d;
+  --muted: #66625f; /* 5.4:1 on --bg, 6:1 on --surface */
+  --faint: #d8d4d1; /* empty bars, hatch ground */
+  --neutral: #8a8a8a; /* single-series bars that are neither counted nor yours */
+
+  /* Logo orange. Fills and marks. Text on it is --accent-ink (dark: 5.7:1). For orange *text* on --bg/--surface use
+     --accent-text, because #d9702f itself is only 3.3:1 on white. */
+  --accent: #d9702f;
+  --accent-hover: #c4601f;
+  --accent-ink: #111111;
+  --accent-text: #a4490f;
+  --accent-tint: rgb(217 112 47 / 0.16);
+  --accent-deep: #8f4312; /* counted while an agent's work was part of it; also the side of a raised block */
+  --hatch: rgb(17 17 17 / 0.38); /* strong enough that the pattern itself reads at 3:1 on a card */
+  /* Agent runtime as a `background` value. */
+  --hatch-fill: repeating-linear-gradient(135deg, var(--hatch) 0 1.5px, transparent 1.5px 6px), var(--faint);
+  /* Names told apart in shares and weekly bars (lib/data/analytics.ts): the orange for the largest, then black and
+     three greys, then a pale "Other". Always printed with a legend, so colour is never the only key. */
+  --cat-1: var(--accent);
+  --cat-2: #222224;
+  --cat-3: #626265;
+  --cat-4: #939396;
+  --cat-5: #bbbbbe;
+  --cat-other: #dcdcde;
+
+  /* Status: small marks and words only */
+  --ok: #1a7f45;
+  --off: #c4352b;
+  --warn: #9a5b00;
+
+  /* Depth is a hard block, never a blur. */
+  --shadow-pop: 5px 5px 0 rgb(23 25 29 / 0.18);
+  --scrim: rgb(17 17 17 / 0.45);
+
+  /* Space */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 24px;
+  --s-6: 32px;
+  --s-7: 48px;
+
+  /* Shape */
+  --r-bar: 0px; /* bars are cut square, like the website's slices */
+  --r-control: 4px;
+  --r-card: 6px;
 
   /* Controls have no border: a fill that steps away from what they sit on (see the two scopes below) */
   --control-line: transparent;
@@ -93,44 +239,36 @@
   --text-lg: 1rem; /* 16 */
   --text-xl: 1.25rem; /* 20 */
   --text-2xl: 1.75rem; /* 28 */
-  --text-title: 2.5rem; /* 40: the page h1 */
+  --text-title: clamp(2.5rem, 4.6vw, 3.5rem); /* 40 to 56: the page h1 */
   --text-3xl: 2.5rem; /* 40 */
   --text-4xl: 3.5rem; /* 56 */
 
   /* Motion: feedback only. In over --m-in, out over --m-out, pressed in --m-press, things that open over --m-pop. */
-  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
   --m-in: 150ms;
   --m-out: 120ms;
   --m-press: 90ms;
   --m-pop: 140ms;
-
-  /* Layout metrics used by the shell */
-  --titlebar-h: 36px;
-  --rail-w: 220px;
-  --rail-w-narrow: 60px;
-  --page-w: 1040px;
-  --page-pad: 40px;
-  --control-h: 36px;
-  --control-h-sm: 28px;
-
-  --z-banner: 5;
-  --z-rail: 10;
-  --z-titlebar: 20;
-  --z-dialog: 40;
-  --z-toast: 50;
+  --r-button: 999px;
+  --lift: 0 -1px;
+  --r-toggle: 3px;
+  --r-knob: 1px;
+  --r-dot: 0px;
+  font-size: var(--text-md);
 }
 
-:root[data-theme='dark'] {
+:root[data-theme='dark'] [data-look='bold'] {
+
   color-scheme: dark;
 
-  --bg: #111011;
-  --surface: #1c1a1b;
-  --raised: #292627;
-  --line: #322e2f;
+  --bg: #0f0e0e;
+  --surface: #191718;
+  --raised: #242122;
+  --line: #2e2a2b;
   --line-strong: #474142;
   --grid: #2c292a;
   --ink: #f1f1f2;
-  --muted: #9b9ba1;
+  --muted: #a3a3a9;
   --faint: #3d393a;
   --neutral: #7d7d84;
 
@@ -139,6 +277,7 @@
   --accent-ink: #111111;
   --accent-text: #ee9559;
   --accent-tint: rgb(232 133 74 / 0.22);
+  --accent-deep: #a9582a;
   --hatch: rgb(241 241 242 / 0.36);
 
   --cat-2: #eeeef0;
@@ -147,24 +286,18 @@
   --cat-5: #5b5b60;
   --cat-other: #404043;
 
-  --field: #26262a;
-  --field-ink: #ffffff;
-  --field-muted: #a6a6ac;
-  --field-line: #3a3a3f;
-  --field-button: #ffffff;
-  --field-button-ink: #111111;
-
   --ok: #3dbb72;
   --off: #ef6a5e;
   --warn: #e0a043;
 
-  --shadow-pop: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.5);
-  --scrim: rgb(0 0 0 / 0.55);
+  --shadow-pop: 5px 5px 0 rgb(0 0 0 / 0.6);
+  --scrim: rgb(0 0 0 / 0.6);
 }
 
-/* What a control or a track is drawn with depends on what it sits on. On the white page (and on overlays) wells are
-   grey; inside a grey card they are white. `.on-page` puts an overlay back on the page's side. */
+/* What a control or a track is drawn with depends on what it sits on. On the canvas (and on overlays) wells are
+   white; inside a white card they are warm grey. `.on-page` puts an overlay back on the page's side. */
 :root,
+[data-look='bold'],
 dialog,
 .on-page {
   --panel-bg: var(--bg); /* the background underneath */
@@ -185,7 +318,7 @@ dialog,
   --control-hover: color-mix(in oklab, var(--well), var(--ink) 6%);
 }
 
-/* A card: flat grey, 16 px radius, 24 px padding, no border, no shadow and no ruled header. */
+/* A card: flat, rounded, no border and no shadow. */
 .box {
   --pad: var(--s-5);
   min-width: 0;
@@ -194,9 +327,14 @@ dialog,
   background: var(--surface);
 }
 
+:root .box h2 {
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
 /* The space under a card's own heading. The doubled class beats the components' own margins. */
 .box.box > h2:first-child {
-  margin-bottom: var(--s-4);
+  margin-bottom: var(--s-3);
 }
 
 *,
@@ -237,9 +375,15 @@ p {
 h1,
 h2,
 h3 {
-  font-weight: 600;
-  letter-spacing: -0.015em;
+  font-weight: 700;
+  letter-spacing: -0.022em;
   text-wrap: balance;
+}
+
+/* The signed-in app's headings are quiet; the first-run screens keep the heavy ones above. */
+:where(.shell) :is(h1, h2, h3) {
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 button,
@@ -284,8 +428,8 @@ a:hover {
 }
 
 ::selection {
-  background: color-mix(in oklab, var(--ink) 16%, transparent);
-  color: var(--ink);
+  background: var(--ink);
+  color: var(--bg);
 }
 
 /* Content the user may want to copy */
@@ -343,7 +487,7 @@ a:hover {
 
 ::-webkit-scrollbar-thumb {
   background: var(--line-strong);
-  border-radius: 6px;
+  border-radius: 999px;
   border: 2px solid transparent;
   background-clip: content-box;
 }

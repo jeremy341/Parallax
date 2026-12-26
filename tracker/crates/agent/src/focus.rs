@@ -47,7 +47,9 @@ fn run(reports: &Receiver<Option<Foreground>>, events: &Sender<Msg>, watch: &Sen
             browser.clear();
             epoch = next_epoch;
         }
-        if !tracking.active() {
+        if !tracking.active() || !excluded.known() {
+            // Send fresh focus once collecting starts again.
+            (last, document) = (None, None);
             recheck = RECHECK_HOST;
             continue;
         }

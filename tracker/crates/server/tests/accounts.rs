@@ -417,7 +417,7 @@ async fn upgrading_hides_editor_projects_already_stored_for_people_who_hide_new_
     editor_beat(&app, &key, "early", 600.0).await;
     editor_beat(&app, &key, "acme/late", 500.0).await;
     // As an older server left it: the preference on, and no project rows for what only the editor saw.
-    app.exec("UPDATE users SET hide_projects = TRUE").await;
+    app.exec("UPDATE users SET hide_projects = TRUE; DELETE FROM projects").await;
     let upgrade = include_str!("../migrations/0022_hide_editor_projects.sql");
     app.st.pool.get().await.unwrap().batch_execute(upgrade).await.unwrap();
 

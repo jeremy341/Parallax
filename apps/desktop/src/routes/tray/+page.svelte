@@ -11,7 +11,6 @@
 
   const s = $derived(daemon.status);
   const reachable = $derived(!!s?.reachable);
-
   // The first issue the user can act on gets its button right under the status sentence.
   const primary = $derived(daemon.issues.find((i) => i.action && i.tone === 'danger') ?? daemon.issues.find((i) => i.action));
   const notices = $derived(daemon.issues.filter((i) => ['tracking-error', 'upload-error', 'update'].includes(i.id)));
@@ -123,8 +122,8 @@
       {/if}
     {/if}
 
-    <!-- One dark field: status and today's time -->
-    <section class="field" aria-label="Status">
+    <!-- Status and today's time on one card. -->
+    <section class="status-card" aria-label="Status">
       <div class="head">
         <StatusDot tone={daemon.tone} />
         <h1 id="st" role="status">{daemon.headline}</h1>
@@ -218,7 +217,7 @@
     display: flex;
     align-items: center;
     gap: var(--s-2);
-    font-size: 13px;
+    font-size: var(--text-xs);
   }
   .rec p {
     flex: 1;
@@ -227,15 +226,14 @@
     align-items: center;
     gap: var(--s-2);
   }
-  .field {
+  .status-card {
     flex: none;
     display: flex;
     flex-direction: column;
     gap: 4px;
     padding: var(--s-4);
-    background: var(--field);
-    color: var(--field-ink);
     border-radius: var(--r-card);
+    background: var(--surface);
   }
   .head {
     display: flex;
@@ -243,16 +241,16 @@
     gap: 10px;
   }
   h1 {
-    font-size: 16px;
+    font-size: var(--text-card);
     font-weight: 600;
-    line-height: 1.2;
+    line-height: 20px;
     text-wrap: pretty;
   }
   .detail {
     margin: 0;
     padding-left: 18px;
-    font-size: 13px;
-    color: var(--field-muted);
+    font-size: var(--text-xs);
+    color: var(--muted);
     text-wrap: pretty;
     display: -webkit-box;
     -webkit-line-clamp: 3;
@@ -264,36 +262,34 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    margin-top: var(--s-3);
+    margin-top: var(--s-2);
     padding-top: var(--s-3);
-    border-top: 1px solid var(--field-line);
+    border-top: 1px solid var(--line);
   }
   .label {
-    font-size: 12px;
-    color: var(--field-muted);
+    font-size: var(--text-xs);
+    color: var(--muted);
   }
   .big {
-    font-size: 44px;
+    font-size: var(--text-4xl);
     font-weight: 600;
-    line-height: 1.05;
-    letter-spacing: -0.03em;
-    color: var(--field-ink);
+    line-height: 1.1;
+    letter-spacing: -0.04em;
   }
   .big .u {
-    font-size: 0.36em;
-    font-weight: 500;
-    color: var(--field-muted);
-    margin: 0 0.4em 0 0.1em;
+    font-size: 0.5em;
+    color: var(--muted);
+    letter-spacing: 0;
+    margin: 0 0.25em 0 0.06em;
   }
   .big .u:last-child {
     margin-right: 0;
   }
   .big.miss {
-    font-size: 18px;
-    font-weight: 500;
-    color: var(--field-muted);
+    font-size: var(--text-xl);
+    color: var(--muted);
     letter-spacing: 0;
-    padding: 8px 0;
+    padding: 6px 0;
   }
   .controls {
     display: flex;
@@ -307,7 +303,7 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     color: var(--muted);
   }
   .lines li {
@@ -322,9 +318,6 @@
     color: var(--ink);
     font-weight: 600;
   }
-  .when {
-    padding-left: 0;
-  }
   footer {
     flex: none;
     display: flex;
@@ -333,5 +326,10 @@
     gap: var(--s-3);
     padding: var(--s-3);
     border-top: 1px solid var(--line);
+  }
+  @media (forced-colors: active) {
+    .status-card {
+      border: 1px solid CanvasText;
+    }
   }
 </style>

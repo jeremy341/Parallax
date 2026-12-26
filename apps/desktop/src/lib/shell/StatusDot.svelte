@@ -11,9 +11,9 @@
   .dot {
     --c: var(--neutral);
     flex: none;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
+    width: 9px;
+    height: 9px;
+    border-radius: var(--r-dot, 50%);
     background: var(--c);
   }
   .ok {

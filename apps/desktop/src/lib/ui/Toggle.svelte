@@ -59,9 +59,9 @@
   }
   .track {
     flex: none;
-    width: 38px;
+    width: 40px;
     height: 22px;
-    border-radius: 999px;
+    border-radius: var(--r-toggle, 999px);
     background: var(--neutral);
     position: relative;
     transition:
@@ -80,7 +80,7 @@
     left: 3px;
     width: 16px;
     height: 16px;
-    border-radius: 50%;
+    border-radius: var(--r-knob, 50%);
     background: #ffffff;
     transition: transform var(--m-in) var(--ease);
   }
@@ -88,7 +88,7 @@
     background: var(--accent);
   }
   input:checked + .track .thumb {
-    transform: translateX(16px);
+    transform: translateX(18px);
   }
   input:focus-visible + .track {
     outline: 2px solid var(--accent);

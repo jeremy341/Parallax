@@ -509,9 +509,11 @@ export default function AdminPage() {
 
   return (
     <section className="staff-admin" aria-labelledby="admin-title">
-      <header className="staff-admin-heading">
-        <div><p className="staff-kicker">Operations</p><h1 id="admin-title">Admin</h1></div>
-        <p>Manage accounts, staff access, and program integrations. Views and changes are audited.</p>
+      <header className="page-head">
+        <div className="min-w-0">
+          <h1 id="admin-title" className="ui-page-title page-head-title">Admin</h1>
+          <p className="page-head-note">Accounts, staff access and program integrations. Views and changes are audited.</p>
+        </div>
       </header>
 
       <div className="staff-tabs-scroll">

@@ -1,8 +1,8 @@
 //! Requests are checked before their body is read: `Host` must be ours (DNS rebinding), `Origin` must be a
-//! browser-extension origin, and mutating CLI calls need `X-Parallax-Client: cli` plus the per-install local API
-//! secret, which a web page can't send without a preflight we refuse.
+//! browser-extension origin, and mutating CLI calls need `X-Parallax-Client: cli` plus a signature with this run's local
+//! API secret (`parallax_core::local_auth`), which a web page can't send without a preflight we refuse.
 
-use std::fs;
+use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use chrono::Local;
+use parallax_core::local_auth::{self, Exchange};
 use parallax_core::project::project_of;
 use serde::{Deserialize, Serialize};
 use tiny_http::{Header, Method, Request, Response, Server};
@@ -36,8 +37,9 @@ const WORKERS: usize = 4;
 const RETRY: Duration = Duration::from_secs(60);
 const MAX_PAUSE_MINUTES: u32 = 24 * 60;
 const MAX_IN_FLIGHT: usize = 32;
-const SECRET_HEADER: &str = "X-Parallax-Secret";
 const SECRET_FILE: &str = "local-api.secret";
+/// How long a nonce from the challenge can be signed with.
+const NONCE_TTL: Duration = Duration::from_secs(30);
 /// Extension origin IDs we accept. Chrome Web Store ID is pending publish; keep this list as the single source.
 const ALLOWED_EXTENSION_IDS: &[&str] = &[
     // Firefox AMO / manifest.firefox.json browser_specific_settings.gecko.id
@@ -59,6 +61,9 @@ pub struct Ctx {
     hosts: [String; 2],
     local_only: bool,
     secret: String,
+    started: Instant,
+    /// Nonces signed with in the last `NONCE_TTL`: each counts once.
+    used_nonces: Mutex<HashMap<String, Instant>>,
     status: Shared,
     browser: Arc<BrowserState>,
     excluded: Arc<Excluded>,
@@ -95,7 +100,7 @@ impl Ctx {
         let local_only = relay.is_none();
         status::set(&status, |s| s.local_only = local_only);
         let for_ports = excluded.clone();
-        let secret = load_or_create_secret(&data);
+        let secret = new_secret(&data);
         let mut ctx = Ctx::with_lookups(
             port,
             secret,
@@ -132,6 +137,8 @@ impl Ctx {
             hosts: [format!("127.0.0.1:{port}"), format!("localhost:{port}")],
             local_only: false,
             secret,
+            started: Instant::now(),
+            used_nonces: Mutex::new(HashMap::new()),
             status,
             browser,
             excluded,
@@ -164,54 +171,75 @@ impl Ctx {
             .map(|at| at.elapsed().as_secs())
     }
 
-    fn secret_ok(&self, req: &Req) -> bool {
-        req.secret.is_some_and(|s| s == self.secret)
+    /// A nonce only this run can have made, which carries when it was made: nothing is kept for one never signed with.
+    fn new_nonce(&self) -> Option<String> {
+        let random = parallax_core::loopback::random_state().ok()?;
+        let at = self.started.elapsed().as_millis().to_string();
+        let tag = local_auth::mac(&self.secret, &["nonce", &at, &random]);
+        Some(format!("{at}.{random}.{tag}"))
     }
+
+    fn our_nonce(&self, nonce: &str) -> Option<()> {
+        let (at, rest) = nonce.split_once('.')?;
+        let (random, tag) = rest.split_once('.')?;
+        if !local_auth::same(tag, &local_auth::mac(&self.secret, &["nonce", at, random])) {
+            return None;
+        }
+        let age = self.started.elapsed().as_millis().checked_sub(at.parse().ok()?)?;
+        (age <= NONCE_TTL.as_millis()).then_some(())
+    }
+
+    /// Checks a call's signature, from the headers alone: the body's digest it names is compared once the body is read.
+    fn signed(&self, method: &str, path: &str, nonce: Option<&str>, client_nonce: Option<&str>, auth: Option<&str>) -> Option<Signed> {
+        let (nonce, client_nonce) = (nonce?, client_nonce.filter(|n| local_auth::well_formed_nonce(n))?);
+        let (body, given) = auth?.split_once('.')?;
+        if self.secret.is_empty() || !local_auth::well_formed_nonce(nonce) {
+            return None;
+        }
+        self.our_nonce(nonce)?;
+        let exchange = Exchange { nonce, client_nonce };
+        if !local_auth::same(given, &exchange.request_mac(&self.secret, method, path, body)) {
+            return None;
+        }
+        let mut used = self.used_nonces.lock().ok()?;
+        used.retain(|_, at| at.elapsed() <= NONCE_TTL);
+        used.insert(nonce.to_string(), Instant::now()).is_none().then(|| Signed {
+            nonce: nonce.to_string(),
+            client_nonce: client_nonce.to_string(),
+            body: body.to_string(),
+        })
+    }
+}
+
+/// A call whose signature checked out.
+struct Signed {
+    nonce: String,
+    client_nonce: String,
+    /// The digest its body has to have.
+    body: String,
 }
 
 fn local_api_secret_path(dir: &Path) -> PathBuf {
     dir.join(SECRET_FILE)
 }
 
-fn load_or_create_secret(dir: &Path) -> String {
-    let path = local_api_secret_path(dir);
-    if let Ok(bytes) = fs::read(&path) {
-        if let Ok(s) = String::from_utf8(bytes) {
-            let trimmed = s.trim();
-            if !trimmed.is_empty() {
-                return trimmed.to_string();
-            }
+/// A new secret for this run, so one that got out stops working. Empty when none could be made: then nothing is signed.
+fn new_secret(dir: &Path) -> String {
+    let secret = match parallax_core::wakatime::new_key() {
+        Ok(secret) => secret,
+        Err(e) => {
+            diag!("parallaxd: no local API secret, the parallax command and the app can't reach this run: {e}");
+            return String::new();
         }
-    }
-    let secret =
-        parallax_core::wakatime::new_key().unwrap_or_else(|_| format!("px-{}", std::process::id()));
-    if let Err(e) = write_secret_file(&path, &secret) {
+    };
+    let path = local_api_secret_path(dir);
+    if let Err(e) = parallax_core::account::atomic_write_private(&path, secret.as_bytes()) {
         diag!(
             "parallaxd: could not persist local API secret to {}: {e}",
             path.display()
         );
     }
     secret
-}
-
-fn write_secret_file(path: &Path, secret: &str) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let tmp = path.with_extension("secret.tmp");
-    fs::write(&tmp, secret.as_bytes())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))?;
-    }
-    fs::rename(&tmp, path)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
-    }
-    Ok(())
 }
 
 fn project_for_port(excluded: &Excluded, port: u16) -> Option<String> {
@@ -225,33 +253,7 @@ pub fn spawn(ctx: Ctx, port: u16) {
     thread::spawn(move || serve_forever(("127.0.0.1", port), &ctx, RETRY));
 }
 
-fn probe_other_parallaxd(addr: (&str, u16), secret: &str) -> bool {
-    use std::io::{Read as _, Write as _};
-    use std::net::TcpStream;
-    let Ok(mut s) = TcpStream::connect(addr) else {
-        return false;
-    };
-    let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
-    let _ = s.set_write_timeout(Some(Duration::from_secs(2)));
-    let req = format!(
-        "GET /v1/status HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n{}: {}\r\nConnection: close\r\n\r\n",
-        addr.1, SECRET_HEADER, secret
-    );
-    if s.write_all(req.as_bytes()).is_err() {
-        return false;
-    }
-    let mut out = Vec::new();
-    let _ = s.take(8192).read_to_end(&mut out);
-    let text = String::from_utf8_lossy(&out);
-    let status = text
-        .lines()
-        .next()
-        .and_then(|l| l.split_whitespace().nth(1));
-    status == Some("200")
-}
-
 fn serve_forever(addr: (&str, u16), ctx: &Arc<Ctx>, retry: Duration) {
-    let mut warned = false;
     loop {
         match Server::http(addr) {
             Ok(server) => {
@@ -261,17 +263,12 @@ fn serve_forever(addr: (&str, u16), ctx: &Arc<Ctx>, retry: Duration) {
                 ctx.bound.store(false, Ordering::Relaxed);
                 diag!("parallaxd: local API stopped, rebinding");
             }
+            // The data folder's lock keeps a second parallaxd of this account out, so whatever has the port is not this
+            // one and is told nothing.
             Err(e) => {
-                if probe_other_parallaxd(addr, &ctx.secret) {
-                    if !warned {
-                        diag!("parallaxd: warning: local API port unavailable, retrying every {}s ({e})", retry.as_secs());
-                        warned = true;
-                    }
-                } else {
-                    diag!("parallaxd: local API port {} is held by something that is not this parallaxd; not retrying silently ({e})", addr.1);
-                    ctx.bound.store(false, Ordering::Relaxed);
-                    return;
-                }
+                diag!("parallaxd: local API port {} is held by something that is not this parallaxd; not retrying silently ({e})", addr.1);
+                ctx.bound.store(false, Ordering::Relaxed);
+                return;
             }
         }
         thread::sleep(retry);
@@ -356,7 +353,14 @@ fn handle_request_inner(ctx: &Ctx, request: &mut Request) -> Resp {
         header(request, "X-Machine-Name"),
         header(request, "Timezone"),
     );
-    let secret = header(request, SECRET_HEADER);
+    let client_nonce = header(request, local_auth::CLIENT_NONCE_HEADER);
+    let signed = ctx.signed(
+        method,
+        &url,
+        header(request, local_auth::NONCE_HEADER).as_deref(),
+        client_nonce.as_deref(),
+        header(request, local_auth::AUTH_HEADER).as_deref(),
+    );
     let req = Req {
         method,
         path: &url,
@@ -368,10 +372,11 @@ fn handle_request_inner(ctx: &Ctx, request: &mut Request) -> Resp {
         user_agent: user_agent.as_deref(),
         machine_name: machine_name.as_deref(),
         timezone: timezone.as_deref(),
-        secret: secret.as_deref(),
+        authed: signed.is_some(),
+        client_nonce: client_nonce.as_deref(),
         length: request.body_length(),
     };
-    match check(ctx, &req) {
+    let mut resp = match check(ctx, &req) {
         Err(resp) => resp,
         Ok(route) => {
             let mut body = Vec::new();
@@ -390,13 +395,21 @@ fn handle_request_inner(ctx: &Ctx, request: &mut Request) -> Resp {
                 .and_then(extension_origin)
                 .map(str::to_string);
             match read {
+                Ok(()) if signed.as_ref().is_some_and(|s| !local_auth::same(&s.body, &local_auth::digest(&body))) => {
+                    Resp::error(401, "the body is not the one that was signed").with_cors(cors)
+                }
                 Ok(()) if body.len() <= limit => dispatch(ctx, &req, route, &body).with_cors(cors),
                 Ok(()) => Resp::error(413, "body too large").with_cors(cors),
                 Err(ReadBodyError::TooLarge) => Resp::error(413, "body too large").with_cors(cors),
                 Err(ReadBodyError::Read) => Resp::error(400, "could not read body").with_cors(cors),
             }
         }
+    };
+    if let Some(s) = &signed {
+        let exchange = Exchange { nonce: &s.nonce, client_nonce: &s.client_nonce };
+        resp.proof = Some(exchange.reply_proof(&ctx.secret, resp.status, resp.body.as_bytes()));
     }
+    resp
 }
 
 #[derive(Clone, Copy)]
@@ -411,12 +424,15 @@ struct Req<'a> {
     user_agent: Option<&'a str>,
     machine_name: Option<&'a str>,
     timezone: Option<&'a str>,
-    secret: Option<&'a str>,
+    /// The call was signed with this run's secret.
+    authed: bool,
+    client_nonce: Option<&'a str>,
     length: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Route {
+    Challenge,
     Status,
     Tab,
     Pause,
@@ -442,6 +458,7 @@ struct Resp {
     body: String,
     cors: Option<String>,
     allow: Option<&'static str>,
+    proof: Option<String>,
 }
 
 impl Resp {
@@ -452,6 +469,7 @@ impl Resp {
             body,
             cors: None,
             allow: None,
+            proof: None,
         }
     }
 
@@ -476,6 +494,9 @@ impl Resp {
         add("X-Content-Type-Options", "nosniff");
         if let Some(allow) = self.allow {
             add("Allow", allow);
+        }
+        if let Some(proof) = &self.proof {
+            add(local_auth::PROOF_HEADER, proof);
         }
         if let Some(origin) = &self.cors {
             add("Access-Control-Allow-Origin", origin);
@@ -529,6 +550,7 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
 
     let path = req.path.split('?').next().unwrap_or_default();
     let (route, method) = match path {
+        local_auth::CHALLENGE_PATH => (Route::Challenge, "GET"),
         "/v1/status" => (Route::Status, "GET"),
         "/v1/browser/tab" => (Route::Tab, "POST"),
         "/v1/pause" => (Route::Pause, "POST"),
@@ -547,12 +569,14 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
         route,
         Route::Status | Route::Tab | Route::Pause | Route::Resume | Route::Tracking
     );
-    let secret_ok = ctx.secret_ok(req);
+    if route == Route::Challenge && req.origin.is_some() {
+        return Err(fail(403, "this call is for the parallax CLI"));
+    }
     if ctx.local_only
         && (req.origin.is_some()
             || !matches!(
                 route,
-                Route::Status | Route::Pause | Route::Resume | Route::Tracking
+                Route::Challenge | Route::Status | Route::Pause | Route::Resume | Route::Tracking
             ))
     {
         return Err(Resp::error(404, "not found in local mode"));
@@ -568,18 +592,18 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
         resp.allow = Some(method);
         return Err(resp);
     }
-    if v1 && !secret_ok {
+    if v1 && !req.authed {
         // Extension auth with a per-install token is deferred; allow only extension-origin
         // status/tab requests without the secret, and never expose pairing codes to them.
         let ext_deferred = ext.is_some() && matches!(route, Route::Status | Route::Tab);
         if !ext_deferred {
-            return Err(fail(401, "local API secret required"));
+            return Err(fail(401, "local API secret required: the request has to be signed, so update this program"));
         }
     }
     match route {
         Route::Tab if ext.is_none() => return Err(fail(403, "extension origin required")),
         Route::Pause | Route::Resume | Route::Tracking
-            if req.origin.is_some() || req.client != Some("cli") || !secret_ok =>
+            if req.origin.is_some() || req.client != Some("cli") || !req.authed =>
         {
             return Err(fail(403, "this call is for the parallax CLI"));
         }
@@ -634,8 +658,10 @@ fn dispatch(ctx: &Ctx, req: &Req, route: Route, body: &[u8]) -> Resp {
             body: String::new(),
             cors: None,
             allow: None,
+            proof: None,
         },
-        Route::Status => status(ctx, ctx.secret_ok(req)),
+        Route::Challenge => challenge(ctx, req),
+        Route::Status => status(ctx, req.authed),
         Route::Tab => tab(ctx, body),
         Route::Pause => pause(ctx, body),
         Route::Resume => resume(ctx, body),
@@ -649,6 +675,20 @@ fn dispatch(ctx: &Ctx, req: &Req, route: Route, body: &[u8]) -> Resp {
     }
 }
 
+/// Proves this is the parallaxd that wrote the secret, before a client signs anything with it.
+fn challenge(ctx: &Ctx, req: &Req) -> Resp {
+    let Some(client_nonce) = req.client_nonce.filter(|n| local_auth::well_formed_nonce(n)) else {
+        return Resp::error(400, "a client nonce is needed");
+    };
+    match ctx.new_nonce().filter(|_| !ctx.secret.is_empty()) {
+        Some(nonce) => {
+            let proof = local_auth::server_proof(&ctx.secret, client_nonce, &nonce);
+            Resp::json(200, &serde_json::json!({ "nonce": nonce, "proof": proof }))
+        }
+        None => Resp::error(503, "no local API secret"),
+    }
+}
+
 #[derive(Serialize)]
 struct StatusBody {
     #[serde(flatten)]
@@ -656,13 +696,13 @@ struct StatusBody {
     extension_seen_secs_ago: Option<u64>,
 }
 
-fn status(ctx: &Ctx, secret_ok: bool) -> Resp {
+fn status(ctx: &Ctx, authed: bool) -> Resp {
     let Ok(mut status) = ctx.status.read().map(|s| s.clone()) else {
         return Resp::error(500, "status unavailable");
     };
     // Any installed extension can call us, and whoever approves a pairing code owns the device's
-    // uploads, so the code is only shown to callers that present the per-install secret.
-    if !secret_ok {
+    // uploads, so the code is only shown to signed callers.
+    if !authed {
         if let Signin::Waiting { code } = &mut status.signin {
             code.clear();
         }
@@ -727,7 +767,7 @@ fn tab(ctx: &Ctx, body: &[u8]) -> Resp {
         Ok(r) => r,
         Err(resp) => return resp,
     };
-    if tracking_off(ctx) {
+    if tracking_off(ctx) || !ctx.excluded.known() {
         return Resp::json(200, &serde_json::json!({}));
     }
     let tab = match resolve(ctx, &report) {
@@ -913,6 +953,10 @@ fn without_excluded(ctx: &Ctx, beats: &serde_json::Value, body: &[u8]) -> Option
 /// answer for and sends them again later. Relayed ones are passed on, and wakatime-cli just ran, so the shadow
 /// runs too.
 fn heartbeats(ctx: &Ctx, body: &[u8], req: &Req, via: Via) -> Resp {
+    // Neither recorded nor passed on: the plugin keeps them and sends them again once the list can be read.
+    if !ctx.excluded.known() {
+        return Resp::error(503, "exclusions.json can't be read, so nothing is taken");
+    }
     if oversize_json_array(body, wakatime::MAX_HEARTBEATS) {
         return Resp::error(400, "too many heartbeats");
     }
@@ -1033,7 +1077,8 @@ mod tests {
             user_agent: None,
             machine_name: None,
             timezone: None,
-            secret: None,
+            authed: false,
+            client_nonce: None,
             length: Some(0),
         }
     }
@@ -1057,23 +1102,18 @@ mod tests {
     }
 
     fn post<'a>(path: &'a str, origin: Option<&'a str>, client: Option<&'a str>) -> Req<'a> {
-        let secret = if client == Some("cli") {
-            Some(SECRET)
-        } else {
-            None
-        };
         Req {
             origin,
             client,
             content_type: Some("application/json"),
-            secret,
+            authed: client == Some("cli"),
             ..req("POST", path)
         }
     }
 
     fn authed<'a>(method: &'a str, path: &'a str) -> Req<'a> {
         Req {
-            secret: Some(SECRET),
+            authed: true,
             ..req(method, path)
         }
     }
@@ -1504,7 +1544,7 @@ mod tests {
             401
         );
         let missing_secret = Req {
-            secret: None,
+            authed: false,
             ..post("/v1/pause", None, Some("cli"))
         };
         assert_eq!(handle(&ctx, &missing_secret, minutes).status, 401);
@@ -1797,17 +1837,86 @@ mod tests {
         (status, headers.to_string(), body.to_string())
     }
 
+    /// The signature headers of one call, after checking the server's side of the challenge, as a client does.
+    fn signed_headers(port: u16, secret: &str, method: &str, path: &str, body: &str) -> String {
+        let client_nonce = "client-nonce-0123456789";
+        let hello = format!("GET /v1/challenge HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Parallax-Client-Nonce: {client_nonce}");
+        let (code, _, reply) = raw(port, &hello, "");
+        assert_eq!(code, 200, "{reply}");
+        let reply: Value = serde_json::from_str(&reply).unwrap();
+        let nonce = reply["nonce"].as_str().unwrap();
+        assert_eq!(reply["proof"].as_str(), Some(local_auth::server_proof(SECRET, client_nonce, nonce).as_str()));
+        let auth = Exchange { nonce, client_nonce }.sign(secret, method, path, body.as_bytes());
+        format!("X-Parallax-Nonce: {nonce}\r\nX-Parallax-Client-Nonce: {client_nonce}\r\nX-Parallax-Auth: {auth}")
+    }
+
+    #[test]
+    fn a_signature_counts_once_for_one_call_and_replies_are_signed_back() {
+        let (port, rx) = start();
+        let head = |signature: &str, path: &str| {
+            format!("POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nX-Parallax-Client: cli\r\n{signature}")
+        };
+        let body = r#"{"minutes":5}"#;
+        let signature = signed_headers(port, SECRET, "POST", "/v1/pause", body);
+        let (code, headers, reply) = raw(port, &head(&signature, "/v1/pause"), body);
+        assert_eq!(code, 200);
+        assert!(matches!(rx.try_recv(), Ok(Msg::Pause(_))));
+        let field = |name: &str| signature.lines().find_map(|l| l.strip_prefix(name)).unwrap().to_string();
+        let (nonce, client_nonce) = (field("X-Parallax-Nonce: "), field("X-Parallax-Client-Nonce: "));
+        let proof = Exchange { nonce: &nonce, client_nonce: &client_nonce }.reply_proof(SECRET, 200, reply.as_bytes());
+        assert!(headers.contains(&format!("X-Parallax-Proof: {proof}")), "{headers}");
+
+        assert_eq!(raw(port, &head(&signature, "/v1/pause"), body).0, 401, "a replay");
+        let fresh = |secret, path, body| signed_headers(port, secret, "POST", path, body);
+        assert_eq!(raw(port, &head(&fresh("another-secret", "/v1/pause", body), "/v1/pause"), body).0, 401);
+        assert_eq!(raw(port, &head(&fresh(SECRET, "/v1/resume", body), "/v1/pause"), body).0, 401, "signed for another call");
+        assert_eq!(raw(port, &head(&fresh(SECRET, "/v1/pause", r#"{"minutes":9}"#), "/v1/pause"), body).0, 401, "another body");
+        let raw_secret = format!("X-Parallax-Secret: {SECRET}");
+        assert_eq!(raw(port, &head(&raw_secret, "/v1/pause"), body).0, 401, "the secret itself opens nothing");
+        assert!(rx.try_recv().is_err());
+
+        let from_page = format!("GET /v1/challenge HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: {EXT}\r\nX-Parallax-Client-Nonce: client-nonce-0123456789");
+        assert_eq!(raw(port, &from_page, "").0, 403);
+    }
+
+    #[test]
+    fn a_nonce_from_another_run_or_past_its_time_is_refused() {
+        let (ctx, _rx) = ctx();
+        let (other, _rx2) = ctx_on(PORT);
+        let sign = |nonce: &str| {
+            let auth = Exchange { nonce, client_nonce: "client-nonce-0123456789" }.sign(SECRET, "GET", "/v1/status", b"");
+            ctx.signed("GET", "/v1/status", Some(nonce), Some("client-nonce-0123456789"), Some(&auth)).is_some()
+        };
+        assert!(sign(&ctx.new_nonce().unwrap()));
+        let tag = local_auth::mac("another-runs-secret", &["nonce", "0", "random"]);
+        assert!(!sign(&format!("0.random.{tag}")));
+        let later = other.started.elapsed().as_millis() + NONCE_TTL.as_millis() * 2;
+        let tag = local_auth::mac(SECRET, &["nonce", &later.to_string(), "random"]);
+        assert!(!sign(&format!("{later}.random.{tag}")), "a time it has not reached");
+    }
+
+    #[test]
+    fn each_run_writes_a_new_secret() {
+        let dir = std::env::temp_dir().join(format!("parallax-api-rotate-{}", std::process::id()));
+        let first = new_secret(&dir);
+        assert_eq!(std::fs::read_to_string(local_api_secret_path(&dir)).unwrap(), first);
+        let second = new_secret(&dir);
+        assert_ne!(first, second);
+        assert_eq!(std::fs::read_to_string(local_api_secret_path(&dir)).unwrap(), second);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn end_to_end_over_real_sockets() {
         let (port, rx) = start();
         let host = format!("Host: 127.0.0.1:{port}");
         let ext = format!("Origin: {EXT}");
         let json_type = "Content-Type: application/json";
-        let secret = format!("X-Parallax-Secret: {SECRET}");
+        let signed = |method: &str, path: &str, body: &str| signed_headers(port, SECRET, method, path, body);
 
         let (code, _, body) = raw(
             port,
-            &format!("GET /v1/status HTTP/1.1\r\n{host}\r\n{secret}"),
+            &format!("GET /v1/status HTTP/1.1\r\n{host}\r\n{}", signed("GET", "/v1/status", "")),
             "",
         );
         assert_eq!(code, 200);
@@ -1849,7 +1958,9 @@ mod tests {
             .to_ascii_lowercase()
             .contains("access-control-allow-origin"));
         assert_eq!(raw(port, &format!("OPTIONS /v1/browser/tab HTTP/1.1\r\n{web}\r\nAccess-Control-Request-Method: POST"), "").0, 403);
-        assert_eq!(raw(port, &format!("POST /v1/pause HTTP/1.1\r\n{web}\r\n{json_type}\r\nX-Parallax-Client: cli\r\n{secret}"), r#"{"minutes":5}"#).0, 403);
+        let minutes = r#"{"minutes":5}"#;
+        let from_web = format!("POST /v1/pause HTTP/1.1\r\n{web}\r\n{json_type}\r\nX-Parallax-Client: cli\r\n{}", signed("POST", "/v1/pause", minutes));
+        assert_eq!(raw(port, &from_web, minutes).0, 403);
         assert!(rx.try_recv().is_err());
 
         let (code, headers, _) = raw(port, &format!("OPTIONS /v1/browser/tab HTTP/1.1\r\n{host}\r\n{ext}\r\nAccess-Control-Request-Method: POST"), "");
@@ -1865,7 +1976,7 @@ mod tests {
         assert!(headers.contains(&format!("Access-Control-Allow-Origin: {EXT}")));
         let (_, _, body) = raw(
             port,
-            &format!("GET /v1/status HTTP/1.1\r\n{host}\r\n{secret}"),
+            &format!("GET /v1/status HTTP/1.1\r\n{host}\r\n{}", signed("GET", "/v1/status", "")),
             "",
         );
         assert_eq!(
@@ -1913,21 +2024,12 @@ mod tests {
             .0,
             401
         );
-        let cli = format!("{host}\r\n{json_type}\r\nX-Parallax-Client: cli\r\n{secret}");
-        assert_eq!(
-            raw(
-                port,
-                &format!("POST /v1/pause HTTP/1.1\r\n{cli}"),
-                r#"{"minutes":5}"#
-            )
-            .0,
-            200
-        );
+        let cli = |path: &str, body: &str| {
+            format!("POST {path} HTTP/1.1\r\n{host}\r\n{json_type}\r\nX-Parallax-Client: cli\r\n{}", signed("POST", path, body))
+        };
+        assert_eq!(raw(port, &cli("/v1/pause", minutes), minutes).0, 200);
         assert!(matches!(rx.try_recv(), Ok(Msg::Pause(_))));
-        assert_eq!(
-            raw(port, &format!("POST /v1/resume HTTP/1.1\r\n{cli}"), "").0,
-            200
-        );
+        assert_eq!(raw(port, &cli("/v1/resume", ""), "").0, 200);
         assert!(matches!(rx.try_recv(), Ok(Msg::Resume)));
         assert_eq!(
             raw(port, &format!("GET /v1/nope HTTP/1.1\r\n{host}"), "").0,
@@ -1938,6 +2040,7 @@ mod tests {
     #[test]
     fn a_taken_port_held_by_non_parallaxd_surfaces_clear_error() {
         let held = TcpListener::bind("127.0.0.1:0").unwrap();
+        held.set_nonblocking(true).unwrap();
         let port = held.local_addr().unwrap().port();
         let (ctx, _rx) = ctx_on(port);
         let handle = thread::spawn(move || {
@@ -1945,6 +2048,7 @@ mod tests {
         });
         // serve_forever should detect the port is not our parallaxd and return instead of retrying forever.
         handle.join().expect("serve_forever should return");
+        assert!(held.accept().is_err(), "nothing is sent to whatever holds the port");
         drop(held);
     }
 
@@ -2037,6 +2141,25 @@ mod tests {
             ),
             (200, Some("1 hr 6 mins"))
         );
+    }
+
+    #[test]
+    fn nothing_is_taken_or_passed_on_while_the_excluded_folders_are_unknown() {
+        let data = std::env::temp_dir().join(format!("parallax-api-unread-{}", std::process::id()));
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("exclusions.json"), "{ nope").unwrap();
+        let (mut ctx, rx) = ctx_with(PORT, Arc::new(Excluded::new(data.clone())));
+        let (pass, upstream) = mpsc::channel();
+        Arc::get_mut(&mut ctx).unwrap().pass_on = Box::new(move |entry| pass.send(entry).unwrap());
+        let basic = format!("Basic {}", BASE64.encode(KEY));
+        let beats = br#"[{"entity":"/nowhere/a.rs","type":"file","time":1700000000.25}]"#;
+        let bulk = "/wakatime/v1/users/current/heartbeats.bulk";
+        assert_eq!(handle(&ctx, &plugin("POST", bulk, Some(&basic)), beats).status, 503);
+        let tab = post("/v1/browser/tab", Some(EXT), None);
+        assert_eq!(handle(&ctx, &tab, br#"{"browser":"chrome","kind":"docs"}"#).status, 200);
+        assert_eq!(ctx.browser.current("chrome"), None);
+        assert!(rx.try_recv().is_err() && upstream.try_recv().is_err());
+        let _ = std::fs::remove_dir_all(data);
     }
 
     #[test]

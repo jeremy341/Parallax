@@ -157,7 +157,7 @@
 					{@const y = laneY(i)}
 					<text x={M.left} y={y - 5} style="fill: var(--pxc-ink); font-size: 12px; font-weight: 500">{lane.label}</text>
 					<text x={M.left + plotW} y={y - 5} text-anchor="end">{lane.counted ? 'counted' : 'not counted'}</text>
-					<rect x={M.left} {y} width={plotW} height={LANE_H} rx="8" fill="var(--pxc-track)" />
+					<rect x={M.left} {y} width={plotW} height={LANE_H} fill="var(--pxc-track)" />
 					{#if lane.id === 'agent' && timeline.agent === undefined}
 						<text x={M.left + plotW / 2} y={y + LANE_H / 2 + 4} text-anchor="middle">Not reported: the server did not say when the agent ran</text>
 					{:else if lane.id !== 'agent' && !hasCounted}
@@ -175,7 +175,6 @@
 										{y}
 										width={Math.max(2, x(b) - x(a) - 1)}
 										height={LANE_H}
-										rx="5"
 										fill={colourOf(lane.id)}
 									/>
 								{/if}
@@ -214,15 +213,15 @@
 		display: inline-flex;
 		gap: 2px;
 		padding: 3px;
-		border-radius: var(--r-control);
 		background: var(--well);
+		border-radius: var(--r-control);
 		margin-right: var(--s-2);
 	}
 	.seg button {
-		height: var(--control-h-sm);
+		height: 24px;
 		padding: 0 var(--s-3);
 		border: 0;
-		border-radius: 7px;
+		border-radius: 8px;
 		background: none;
 		color: var(--pxc-dim);
 		font: inherit;

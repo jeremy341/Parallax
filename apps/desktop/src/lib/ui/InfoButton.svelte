@@ -110,9 +110,9 @@
     max-height: calc(100vh - 16px);
     overflow: auto;
     padding: var(--s-3) var(--s-4);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-control);
-    background: var(--bg);
+    border: 1px solid transparent;
+    border-radius: 12px;
+    background: var(--surface);
     color: var(--ink);
     box-shadow: var(--shadow-pop);
     font-size: var(--text-sm);
@@ -139,7 +139,7 @@
   /* Focus lands on the panel so it is read out; a darker edge says so without a second ring. */
   .pop:focus-visible {
     outline: none;
-    border-color: var(--neutral);
+    border-color: var(--accent);
   }
   .pop :global(p + p),
   .pop :global(p + ul),

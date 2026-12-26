@@ -236,6 +236,9 @@ impl Tokens {
     }
 
     fn collect(&mut self, now: f64) {
+        if !self.excluded.known() {
+            return;
+        }
         let since = now - WINDOW;
         let mut uses: Vec<Use> = Vec::new();
         for r in self.readers.iter_mut().flatten() {

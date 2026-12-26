@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="theme-color" content="#d9702f">
+    <title>{{ base.title }}</title>
+    {% block meta %}{% endblock %}
+    <link rel="stylesheet" href="{{ base.signup_css }}">
+    <link rel="icon" type="image/svg+xml" href="/parallax-icon.svg">
+    <script type="module" src="{{ base.signup_js }}"></script>
+  </head>
+  <body class="su">
+    <div class="su-stage" data-stage data-field="{% block field %}orange{% endblock %}"{% block stage %}{% endblock %}>
+      <canvas class="su-field" aria-hidden="true"></canvas>
+      <a class="su-skip" href="#main-content">Skip to content</a>
+      {% include "banner.html" %}
+      <header class="su-top">
+        <a class="su-brand" href="/">
+          <svg viewBox="6 16 52 32" aria-hidden="true"><path class="su-ink" d="M6 16h12v13H6z"/><path class="su-bar" d="M20 16h24v13H20zM20 35h24v13H20z"/><path class="su-faded" d="M46 35h12v13H46z"/></svg>
+          <span>Parallax</span>
+        </a>
+        <div class="su-account">
+          {% if let Some(u) = base.user %}
+            <span class="su-who">@{{ u.username }}</span>
+            <form method="post" action="/auth/logout"><input type="hidden" name="csrf" value="{{ base.csrf }}"><button type="submit">Sign out</button></form>
+          {% endif %}
+          <a href="/docs/">Docs</a>
+        </div>
+      </header>
+      <main id="main-content" class="su-main" tabindex="-1">
+        <div class="su-copy">{% block body %}{% endblock %}</div>
+      </main>
+      <div class="su-mark" data-stage-slot aria-hidden="true">
+        <svg viewBox="6 16 52 32"><path class="su-ink" d="M6 16h12v13H6z"/><path class="su-bar" d="M20 16h24v13H20zM20 35h24v13H20z"/><path class="su-faded" d="M46 35h12v13H46z"/></svg>
+      </div>
+    </div>
+  </body>
+</html>

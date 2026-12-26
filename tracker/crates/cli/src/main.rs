@@ -10,6 +10,7 @@ mod hook_io;
 #[cfg(unix)]
 mod hook;
 mod install;
+mod local_api;
 mod pwsh;
 mod report;
 mod update;

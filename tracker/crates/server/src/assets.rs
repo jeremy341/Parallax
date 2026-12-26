@@ -11,6 +11,7 @@ const FILES: &[(&str, &[u8])] = &[
     ("fonts/bricolage-grotesque-latin.woff2", include_bytes!("../static/fonts/bricolage-grotesque-latin.woff2")),
     ("fonts/plus-jakarta-sans-latin.woff2", include_bytes!("../static/fonts/plus-jakarta-sans-latin.woff2")),
     ("fonts/geist-mono-latin.woff2", include_bytes!("../static/fonts/geist-mono-latin.woff2")),
+    ("fonts/geist-latin.woff2", include_bytes!("../static/fonts/geist-latin.woff2")),
     ("fonts.css", include_bytes!("../static/fonts.css")),
     ("public.css", include_bytes!("../static/public.css")),
     ("parallax.css", include_bytes!("../static/parallax.css")),
@@ -19,6 +20,8 @@ const FILES: &[(&str, &[u8])] = &[
     ("drip.js", include_bytes!("../static/drip.js")),
     ("dash.js", include_bytes!("../static/dash.js")),
     ("settings.js", include_bytes!("../static/settings.js")),
+    ("signup.css", include_bytes!("../static/signup.css")),
+    ("signup.js", include_bytes!("../static/signup.js")),
 ];
 
 struct File {

@@ -73,7 +73,7 @@ pub fn request(repo: &Repo, shas: &[String], history: Option<&History>) -> Value
         vars[format!("s{i}")] = json!(sha);
         body.push_str(&format!(" c{i}: object(expression: $s{i}) {{ ... on Commit {{ {COMMIT_FIELDS} }} }}"));
     }
-    json!({ "query": format!("query({decl}) {{ repository(owner: $owner, name: $name) {{ {body} }} }}"), "variables": vars })
+    json!({ "query": format!("query({decl}) {{ repository(owner: $owner, name: $name) {{ visibility {body} }} }}"), "variables": vars })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,6 +124,11 @@ fn failure(v: &Value) -> String {
 
 pub fn parse(v: &Value, asked: usize) -> Result<Parsed, String> {
     let Some(repo) = v.pointer("/data/repository").filter(|r| r.is_object()) else { return Err(failure(v)) };
+    // The person under review names the repository and the server's token may reach private ones, so only what anyone
+    // could see is shown. A private repository reads the same as a missing one.
+    if repo.get("visibility").and_then(Value::as_str) != Some("PUBLIC") {
+        return Err(UNREADABLE.into());
+    }
     let found = (0..asked).map(|i| repo.get(format!("c{i}")).and_then(commit)).collect();
     let history = repo.pointer("/defaultBranchRef/target/history");
     let nodes = history.and_then(|h| h.get("nodes")).and_then(Value::as_array);
@@ -284,6 +289,7 @@ mod tests {
     #[test]
     fn responses_are_read_in_the_order_asked() {
         let v = json!({ "data": { "repository": {
+            "visibility": "PUBLIC",
             "defaultBranchRef": { "name": "main", "target": { "history": {
                 "pageInfo": { "hasNextPage": true, "endCursor": "next" },
                 "nodes": [node("aaaa1111", 3, 1), { "oid": "not hex" }, node("BBBB2222", 5, 0)] } } },
@@ -307,9 +313,9 @@ mod tests {
 
     #[test]
     fn empty_repos_and_last_pages_have_no_history_or_cursor() {
-        let empty = json!({ "data": { "repository": { "defaultBranchRef": null } } });
+        let empty = json!({ "data": { "repository": { "visibility": "PUBLIC", "defaultBranchRef": null } } });
         assert_eq!(parse(&empty, 0).unwrap(), Parsed { found: vec![], history: vec![], next: None });
-        let last = json!({ "data": { "repository": { "defaultBranchRef": { "target": { "history": { "pageInfo": { "hasNextPage": false, "endCursor": "x" }, "nodes": [] } } } } } });
+        let last = json!({ "data": { "repository": { "visibility": "PUBLIC", "defaultBranchRef": { "target": { "history": { "pageInfo": { "hasNextPage": false, "endCursor": "x" }, "nodes": [] } } } } } });
         assert_eq!(parse(&last, 0).unwrap().next, None);
     }
 
@@ -318,6 +324,17 @@ mod tests {
         let query_page_size = HISTORY_FIELD.split_once("first: ").unwrap().1
             .split_once(',').unwrap().0.parse::<usize>().unwrap();
         assert_eq!(MAX_HISTORY_PAGES * query_page_size, MAX_HISTORY);
+    }
+
+    #[test]
+    fn only_public_repositories_are_read() {
+        for visibility in [json!("PRIVATE"), json!("INTERNAL"), Value::Null] {
+            let v = json!({ "data": { "repository": { "visibility": visibility, "c0": node("abcd", 1, 1) } } });
+            assert_eq!(parse(&v, 1).unwrap_err(), UNREADABLE, "{visibility}");
+        }
+        for body in [request(&repo(), &[], None), request(&repo(), &["abc1234".into()], None)] {
+            assert!(body["query"].as_str().unwrap().contains("visibility"), "every query asks");
+        }
     }
 
     #[test]

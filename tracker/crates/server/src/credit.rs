@@ -106,6 +106,41 @@ fn split(start: f64, end: f64) -> impl Iterator<Item = (f64, f64)> {
     (0..n).map(move |i| (start + step * i as f64, if i + 1 == n { end } else { start + step * (i + 1) as f64 }))
 }
 
+/// What an upload reads again: the state left by the events before `$2`, the agent events from `$3`, the edits from `$4` and
+/// every event from `$2` on, for device `$1`.
+///
+/// State can be arbitrarily old (tracking switched off is a pause with no end), so those lookups have no time bound and
+/// migration 0023's partial indexes keep them from reading the whole history. The heartbeat with the newest `at` is the
+/// one exception: `at` is within 600 s of `ts`, so with `n` the newest heartbeat by `ts` that qualifies, the winner has
+/// `ts >= winner.at - 600 >= n.at - 600 >= n.ts - 1200`. The 1201 leaves room for `ts::numeric` rounding.
+#[doc(hidden)]
+pub const CONTEXT_EVENTS: &str = "(SELECT seq, body FROM events WHERE device_id = $1 AND ts < $2 AND kind = 'focus' ORDER BY ts DESC, seq DESC LIMIT 1)
+             UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts < $2 AND (kind = 'start' OR
+                         (kind = 'backends' AND COALESCE(body->>'focus', '') IN ('', 'none'))) ORDER BY ts DESC, seq DESC LIMIT 1)
+             UNION ALL (SELECT e.seq, e.body FROM events e WHERE e.device_id = $1 AND e.ts < $2 AND e.kind = 'pause'
+                         AND CASE WHEN jsonb_typeof(e.body->'until') = 'number' THEN (e.body->>'until')::numeric END > $2::float8::numeric
+                         AND NOT EXISTS (SELECT 1 FROM events r WHERE r.device_id = e.device_id AND r.kind = 'resume'
+                                         AND r.ts < $2 AND (r.ts, r.seq) > (e.ts, e.seq))
+                         ORDER BY (e.body->>'until')::numeric DESC, e.ts, e.seq LIMIT 1)
+             UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts < $2 AND kind IN ('pause', 'resume') ORDER BY ts DESC, seq DESC LIMIT 1)
+             UNION ALL (SELECT h.seq, h.body FROM events h WHERE h.device_id = $1 AND h.ts < $2 AND h.kind = 'heartbeat'
+                         AND h.project IS NOT NULL AND COALESCE(h.body->>'path', '') <> ''
+                         AND CASE WHEN jsonb_typeof(h.body->'at') = 'number'
+                                  THEN abs(h.ts::numeric - (h.body->>'at')::numeric) <= 600 ELSE false END
+                         AND (COALESCE((h.body->'ai_lines') > '0'::jsonb AND jsonb_typeof(h.body->'ai_lines') = 'number', false) = false
+                              OR COALESCE((h.body->'human_lines') > '0'::jsonb AND jsonb_typeof(h.body->'human_lines') = 'number', false))
+                         AND h.ts >= (SELECT n.ts FROM events n WHERE n.device_id = $1 AND n.ts < $2 AND n.kind = 'heartbeat'
+                         AND n.project IS NOT NULL AND COALESCE(n.body->>'path', '') <> ''
+                         AND CASE WHEN jsonb_typeof(n.body->'at') = 'number'
+                                  THEN abs(n.ts::numeric - (n.body->>'at')::numeric) <= 600 ELSE false END
+                         AND (COALESCE((n.body->'ai_lines') > '0'::jsonb AND jsonb_typeof(n.body->'ai_lines') = 'number', false) = false
+                              OR COALESCE((n.body->'human_lines') > '0'::jsonb AND jsonb_typeof(n.body->'human_lines') = 'number', false))
+                                      ORDER BY n.ts DESC LIMIT 1) - 1201
+                         ORDER BY (h.body->>'at')::numeric DESC, h.seq DESC LIMIT 1)
+             UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $3 AND ts < $2 AND kind IN ('agent_start', 'prompt', 'reply_done'))
+             UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $4 AND ts < $2 AND kind = 'agent_edit')
+             UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $2)";
+
 /// Runs inside the upload transaction, which holds the device row lock.
 pub async fn recompute_device(tx: &Transaction<'_>, device_id: i64, user_id: i64, from: f64, to: f64) -> Result<()> {
     let tz = lock_user(tx, user_id).await?;
@@ -123,28 +158,7 @@ pub async fn recompute_device(tx: &Transaction<'_>, device_id: i64, user_id: i64
     // up to TURN_MAX after it.
     let ctx = cut - CONTEXT.max(TURN_MAX_SECS);
     let rows = tx
-        .query(
-            "(SELECT seq, body FROM events WHERE device_id = $1 AND ts < $2 AND kind = 'focus' ORDER BY ts DESC, seq DESC LIMIT 1)
-             UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts < $2 AND (kind = 'start' OR
-                         (kind = 'backends' AND COALESCE(body->>'focus', '') IN ('', 'none'))) ORDER BY ts DESC, seq DESC LIMIT 1)
-             UNION ALL (SELECT e.seq, e.body FROM events e WHERE e.device_id = $1 AND e.ts < $2 AND e.kind = 'pause'
-                         AND CASE WHEN jsonb_typeof(e.body->'until') = 'number' THEN (e.body->>'until')::numeric END > $2::float8::numeric
-                         AND NOT EXISTS (SELECT 1 FROM events r WHERE r.device_id = e.device_id AND r.kind = 'resume'
-                                         AND r.ts < $2 AND (r.ts, r.seq) > (e.ts, e.seq))
-                         ORDER BY (e.body->>'until')::numeric DESC LIMIT 1)
-             UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts < $2 AND kind IN ('pause', 'resume') ORDER BY ts DESC, seq DESC LIMIT 1)
-             UNION ALL (SELECT h.seq, h.body FROM events h WHERE h.device_id = $1 AND h.ts < $2 AND h.kind = 'heartbeat'
-                         AND h.project IS NOT NULL AND COALESCE(h.body->>'path', '') <> ''
-                         AND CASE WHEN jsonb_typeof(h.body->'at') = 'number'
-                                  THEN abs(h.ts::numeric - (h.body->>'at')::numeric) <= 600 ELSE false END
-                         AND (COALESCE((h.body->'ai_lines') > '0'::jsonb AND jsonb_typeof(h.body->'ai_lines') = 'number', false) = false
-                              OR COALESCE((h.body->'human_lines') > '0'::jsonb AND jsonb_typeof(h.body->'human_lines') = 'number', false))
-                         ORDER BY (h.body->>'at')::numeric DESC, h.seq DESC LIMIT 1)
-             UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $3 AND ts < $2 AND kind IN ('agent_start', 'prompt', 'reply_done'))
-             UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $4 AND ts < $2 AND kind = 'agent_edit')
-             UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $2)",
-            &[&device_id, &ctx, &(ctx - AGENT_CONTEXT), &(ctx - EDIT_CONTEXT)],
-        )
+        .query(CONTEXT_EVENTS, &[&device_id, &ctx, &(ctx - AGENT_CONTEXT), &(ctx - EDIT_CONTEXT)])
         .await?;
     let mut rows: Vec<(i64, Value)> = rows.iter().map(|r| (r.get(0), r.get(1))).collect();
     rows.sort_by_key(|r| r.0);
@@ -162,7 +176,7 @@ pub async fn recompute_device(tx: &Transaction<'_>, device_id: i64, user_id: i64
 
     // A temporary review signal is stored separately and cannot affect counted spans or trust.
     tx.execute("DELETE FROM reading_review_gaps WHERE device_id = $1 AND start_ts >= $2", &[&device_id, &cut]).await?;
-    tx.execute("UPDATE reading_review_gaps SET end_ts = $2 WHERE device_id = $1 AND end_ts > $2", &[&device_id, &cut]).await?;
+    truncate(tx, "reading_review_gaps", device_id, cut).await?;
     let flags: Vec<Piece> = review.into_iter().filter(|flag| flag.end > cut)
         .flat_map(|flag| {
             split(flag.start.max(cut), flag.end).map(move |(start, end)| Piece {
@@ -199,12 +213,15 @@ pub async fn recompute_device(tx: &Transaction<'_>, device_id: i64, user_id: i64
     let mut hi = to.max(cut);
     for (table, cut) in [("spans", cut), ("agent_spans", agent_cut)] {
         let old: Option<f64> = tx
-            .query_one(&format!("SELECT max(end_ts) FROM {table} WHERE device_id = $1 AND end_ts > $2"), &[&device_id, &cut])
+            .query_one(
+                &format!("SELECT max(end_ts) FROM {table} WHERE device_id = $1 AND start_ts >= $3 AND end_ts > $2"),
+                &[&device_id, &cut, &(cut - MAX_SPAN)],
+            )
             .await?
             .get(0);
         hi = hi.max(old.unwrap_or(cut));
         tx.execute(&format!("DELETE FROM {table} WHERE device_id = $1 AND start_ts >= $2"), &[&device_id, &cut]).await?;
-        tx.execute(&format!("UPDATE {table} SET end_ts = $2 WHERE device_id = $1 AND end_ts > $2"), &[&device_id, &cut]).await?;
+        truncate(tx, table, device_id, cut).await?;
     }
 
     let starts: Vec<f64> = credits.iter().map(|p| p.start).collect();
@@ -229,6 +246,17 @@ pub async fn recompute_device(tx: &Transaction<'_>, device_id: i64, user_id: i64
 
     hi = credits.iter().chain(&agents).map(|p| p.end).fold(hi, f64::max);
     rebuild_days(tx, user_id, tz, local_day(tz, agent_cut), local_day(tz, hi)).await
+}
+
+/// Ends at `cut` what runs across it. No stored row is longer than MAX_SPAN (a CHECK on each of these tables), so one that
+/// ends after `cut` starts at `cut - MAX_SPAN` or later, and the (device_id, start_ts) index finds it.
+async fn truncate(tx: &Transaction<'_>, table: &str, device_id: i64, cut: f64) -> Result<()> {
+    tx.execute(
+        &format!("UPDATE {table} SET end_ts = $2 WHERE device_id = $1 AND start_ts >= $3 AND end_ts > $2"),
+        &[&device_id, &cut, &(cut - MAX_SPAN)],
+    )
+    .await?;
+    Ok(())
 }
 
 pub async fn lock_user(tx: &Transaction<'_>, user_id: i64) -> Result<Tz> {

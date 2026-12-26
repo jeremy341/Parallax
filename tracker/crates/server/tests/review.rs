@@ -488,6 +488,7 @@ async fn fake_github() -> (String, Calls) {
             return (StatusCode::OK, Json(json!({ "data": { "repository": null }, "errors": [{ "type": "NOT_FOUND", "message": "nope" }] })));
         }
         let mut repo = serde_json::Map::new();
+        repo.insert("visibility".into(), json!("PUBLIC"));
         if v["name"] == "site" && !v["since"].is_null() {
             let nodes = json!([gh_commit(SHA, 40, 2, "ada"), gh_commit(UNSEEN, 7, 3, "grace")]);
             repo.insert("defaultBranchRef".into(), json!({ "name": "main", "target": { "history": { "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": nodes } } }));

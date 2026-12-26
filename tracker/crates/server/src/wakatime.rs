@@ -1,15 +1,17 @@
 use axum::body::Bytes;
-use axum::extract::{Query, State};
+use axum::extract::{Query, Request, State};
 use axum::http::{header, Extensions, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::intake;
 use crate::util::{bearer, err, now, Res};
 use crate::St;
 
 const MAX_HEARTBEATS: usize = 1000;
+const MAX_BODY: usize = 2 * 1024 * 1024;
 const FUTURE_SECS: f64 = 300.0;
 
 #[derive(Deserialize)]
@@ -41,7 +43,7 @@ fn has_control(v: &Value) -> bool {
     }
 }
 
-async fn store(st: &St, uid: i64, ua: Option<&str>, beats: &[Value]) -> Res<Vec<(Value, u16)>> {
+async fn store(st: &St, uid: i64, ua: Option<&str>, beats: &[Value], size: usize) -> Res<Vec<(Value, u16)>> {
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
     let ed = ua.and_then(parallax_core::wakatime::editor);
@@ -85,11 +87,10 @@ async fn store(st: &St, uid: i64, ua: Option<&str>, beats: &[Value]) -> Res<Vec<
     if !times.is_empty() {
         // The same lock as a device upload, so a profile save either sees these heartbeats or has already set the preference.
         let hide: bool = tx.query_one("SELECT hide_projects FROM users WHERE id = $1 FOR NO KEY UPDATE", &[&uid]).await?.get(0);
-        if hide {
-            let seen: Vec<(String, f64, f64)> =
-                projects.iter().zip(&times).filter_map(|(p, &t): (&Option<String>, &f64)| Some((p.clone()?, t, t))).collect();
-            crate::aliases::hide_unlisted(&tx, uid, &seen).await?;
-        }
+        // Every project an editor reports gets a row, or it would be public and missing from the list that hides it.
+        let seen: Vec<(String, f64, f64)> =
+            projects.iter().zip(&times).filter_map(|(p, &t): (&Option<String>, &f64)| Some((p.clone()?, t, t))).collect();
+        crate::aliases::list_unlisted(&tx, uid, &seen, hide).await?;
         tx.execute(
             "INSERT INTO heartbeats (user_id, time, entity_hash, project, language, editor, branch, category, is_write)
              SELECT $1, * FROM UNNEST($2::float8[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::bool[])
@@ -97,30 +98,52 @@ async fn store(st: &St, uid: i64, ua: Option<&str>, beats: &[Value]) -> Res<Vec<
             &[&uid, &times, &entity_hashes, &projects, &languages, &editors, &branches, &categories, &writes],
         )
         .await?;
+        intake::charge(&tx, st, uid, times.len(), size).await?;
     }
     tx.commit().await?;
     Ok(out)
+}
+
+/// The key is checked before the body is read, so nothing of a stranger's is kept.
+#[allow(clippy::result_large_err)] // The error is the response to send.
+async fn admit(st: &St, request: Request, q: &KeyQ) -> Result<(i64, HeaderMap, Bytes), Response> {
+    let (parts, body) = request.into_parts();
+    let uid = match user_id(st, &parts.headers, &parts.extensions, q).await {
+        Ok(uid) => uid,
+        Err(e) => {
+            intake::discard(body, MAX_BODY).await;
+            return Err(e.into_response());
+        }
+    };
+    let body = intake::read(&parts.headers, body, MAX_BODY).await.map_err(IntoResponse::into_response)?;
+    Ok((uid, parts.headers, body))
 }
 
 fn parse(body: &Bytes) -> Res<Value> {
     serde_json::from_slice(body).map_err(|_| err(StatusCode::BAD_REQUEST, "invalid json"))
 }
 
-pub async fn one(State(st): State<St>, h: HeaderMap, ext: Extensions, Query(q): Query<KeyQ>, body: Bytes) -> Res<Response> {
-    let uid = user_id(&st, &h, &ext, &q).await?;
+pub async fn one(State(st): State<St>, Query(q): Query<KeyQ>, request: Request) -> Res<Response> {
+    let (uid, h, body) = match admit(&st, request, &q).await {
+        Ok(admitted) => admitted,
+        Err(refusal) => return Ok(refusal),
+    };
     let v = parse(&body)?;
     let beats = match v {
         Value::Array(_) => return Ok((StatusCode::BAD_REQUEST, Json(json!({ "error": "expected one heartbeat object" }))).into_response()),
         v => vec![v],
     };
     let ua = h.get(header::USER_AGENT).and_then(|v| v.to_str().ok());
-    let mut res = store(&st, uid, ua, &beats).await?;
+    let mut res = store(&st, uid, ua, &beats, body.len()).await?;
     let (body, code) = res.pop().unwrap_or((json!({}), 201));
     Ok((StatusCode::from_u16(code).unwrap_or(StatusCode::CREATED), Json(body)).into_response())
 }
 
-pub async fn bulk(State(st): State<St>, h: HeaderMap, ext: Extensions, Query(q): Query<KeyQ>, body: Bytes) -> Res<Response> {
-    let uid = user_id(&st, &h, &ext, &q).await?;
+pub async fn bulk(State(st): State<St>, Query(q): Query<KeyQ>, request: Request) -> Res<Response> {
+    let (uid, h, body) = match admit(&st, request, &q).await {
+        Ok(admitted) => admitted,
+        Err(refusal) => return Ok(refusal),
+    };
     let v = parse(&body)?;
     let beats = match v {
         Value::Array(a) if a.len() > MAX_HEARTBEATS => {
@@ -130,7 +153,7 @@ pub async fn bulk(State(st): State<St>, h: HeaderMap, ext: Extensions, Query(q):
         v => vec![v],
     };
     let ua = h.get(header::USER_AGENT).and_then(|v| v.to_str().ok());
-    let res = store(&st, uid, ua, &beats).await?;
+    let res = store(&st, uid, ua, &beats, body.len()).await?;
     let responses: Vec<Value> = res.into_iter().map(|(b, c)| json!([b, c])).collect();
     Ok((StatusCode::ACCEPTED, Json(json!({ "responses": responses }))).into_response())
 }

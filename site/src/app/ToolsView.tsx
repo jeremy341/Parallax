@@ -1,114 +1,31 @@
 // Languages and tools: where counted time went, by language, editor, system and kind of counted time.
-// Every share here is of counted time only. Agent runtime is never added to a slice.
-import { PieCenter } from "@/components/charts/pie-center";
-import type { PieData } from "@/components/charts/pie-context";
-import { PieChart } from "@/components/charts/pie-chart";
-import { PieSlice } from "@/components/charts/pie-slice";
+// Every share here is of counted time only. Agent runtime is never added to a row.
 import type { ViewProps } from "./AnalyticsFrame";
-import { brandColour, type BrandKind } from "./brand";
-import { OTHER_ID, shareSlices, totalsBy, type Total } from "./analytics";
-import { CLASSES, COLOURS, countedClassDisplay, duration, osName } from "./format";
-import { BarList } from "./parts";
+import { totalsBy, type Total } from "./analytics";
+import { countedClassDisplay, duration, osName } from "./format";
+import { SeriesList } from "./ui/calm";
 import { EmptyState } from "./ui/EmptyState";
 import { StatTile } from "./ui/StatTile";
 import { Widget } from "./ui/Widget";
-
-const SIZE = 220; // px, fixed so the chart fits a 360px screen
-const HOLE = 70; // px, inner radius of the donut
 
 const unnamed = (name: string) => (name === "" ? "Not reported" : name);
 const systemName = (os: string) => (os === "" ? "Not reported" : osName(os));
 const kindName = (id: string) => countedClassDisplay(id).label;
 
-function percentText(p: number): string {
-  if (p <= 0) return "0%";
-  if (p < 1) return "<1%";
-  return `${Math.round(p)}%`;
-}
-
-interface Slice {
-  label: string;
-  seconds: number;
-  percent: number;
-  color: string;
-}
-
-/** Counted slices only, with familiar colours where the kind of name has them. */
-function slicesOf(totals: Total[], label: (name: string) => string, order: string[], brand?: BrandKind): { slices: Slice[]; total: number } {
-  const shares = shareSlices(totals, order);
-  const total = shares.reduce((sum, s) => sum + s.seconds, 0);
-  const slices = shares.map((s) => s.name === OTHER_ID
-    ? { label: "Other", seconds: s.seconds, percent: (s.seconds / total) * 100, color: s.colour }
-    : { label: label(s.name), seconds: s.seconds, percent: (s.seconds / total) * 100, color: (brand && brandColour(brand, s.name)) || s.colour });
-  return { slices, total };
-}
-
 /** The name with the most counted time. A blank name means not reported, so it can't be the top one. */
-function TopTile({ title, totals, label, brand }: { title: string; totals: Total[]; label: (name: string) => string; brand?: BrandKind }) {
+function TopTile({ title, totals, label }: { title: string; totals: Total[]; label: (name: string) => string }) {
   const top = totals.find((t) => t.name !== "" && t.counted_s > 0);
-  return (
-    <StatTile
-      label={title}
-      value={top ? label(top.name) : "None"}
-      colour={(brand && top && brandColour(brand, top.name)) || COLOURS.counted}
-      note={top ? `${duration(top.counted_s)} counted` : "None reported with counted time"}
-    />
-  );
+  return <StatTile label={title} value={top ? label(top.name) : "None"} note={top ? `${duration(top.counted_s)} counted` : "None reported with counted time"} />;
 }
 
-/** One panel: a donut of counted time with a legend. Hover shows the name, time and percent in the centre. */
-function SharePanel({ title, totals, label, order, brand }: { title: string; totals: Total[]; label: (name: string) => string; order: string[]; brand?: BrandKind }) {
-  const { slices, total } = slicesOf(totals, label, order, brand);
-  if (total === 0) {
-    return (
-      <Widget title={title}>
-        <EmptyState title="Nothing in this range" text="No counted time matches this range and these filters." />
-      </Widget>
-    );
-  }
-  // The chart is not mounted for zero data: Bklit logs errors on all-zero slices.
-  const data: PieData[] = slices.map((s) => ({ label: s.label, value: s.seconds, color: s.color }));
+const rowsOf = (totals: Total[], label: (name: string) => string) =>
+  totals.filter((t) => t.counted_s > 0).map((t) => ({ key: t.name, label: label(t.name), value: t.counted_s }));
+
+function Panel({ title, totals, label }: { title: string; totals: Total[]; label: (name: string) => string }) {
+  const rows = rowsOf(totals, label);
   return (
     <Widget title={title}>
-      <div className="flex flex-wrap items-center gap-6">
-        <div
-          className="flex-none"
-          role="img"
-          aria-label={`${title} share of counted time: ${slices.map((s) => `${s.label}, ${duration(s.seconds)}, ${percentText(s.percent)}`).join("; ")}.`}
-        >
-          <PieChart size={SIZE} innerRadius={HOLE} data={data} padAngle={0.025}>
-            {data.map((_, i) => (
-              <PieSlice key={i} index={i} />
-            ))}
-            <PieCenter>
-              {({ isHovered, data: hovered }) =>
-                isHovered ? (
-                  <div className="grid max-w-[116px] justify-items-center gap-0.5 text-center">
-                    <p className="line-clamp-2 text-[13px] leading-tight font-semibold">{hovered.label}</p>
-                    <p className="text-[18px] font-semibold tabular-nums">{duration(hovered.value)}</p>
-                    <p className="text-[13px] text-dim tabular-nums">{percentText((hovered.value / total) * 100)}</p>
-                  </div>
-                ) : (
-                  <div className="grid justify-items-center gap-0.5 text-center">
-                    <p className="text-[13px] text-dim">Total</p>
-                    <p className="text-[18px] font-semibold tabular-nums">{duration(total)}</p>
-                  </div>
-                )
-              }
-            </PieCenter>
-          </PieChart>
-        </div>
-        <ul className="grid min-w-0 flex-1 basis-[200px] gap-2.5 text-[14px]">
-          {slices.map((s, i) => (
-            <li key={i} className="flex items-center gap-2.5">
-              <i className="size-2.5 flex-none rounded-sm" style={{ background: s.color }} />
-              <span className="min-w-0 flex-1 truncate font-semibold">{s.label}</span>
-              <span className="flex-none text-[13px] text-dim tabular-nums">{duration(s.seconds)}</span>
-              <span className="w-10 flex-none text-right text-[13px] text-subtle tabular-nums">{percentText(s.percent)}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
+      {rows.length ? <SeriesList share rows={rows} empty="" /> : <EmptyState title="Nothing in this range" text="No counted time matches this range and these filters." />}
     </Widget>
   );
 }
@@ -125,22 +42,20 @@ export default function ToolsView({ data, entries, filters }: ViewProps) {
       <div className="grid min-w-0 gap-3">
         <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
           <TopTile title="Top project" totals={projectTotals} label={unnamed} />
-          <TopTile title="Top language" totals={languageTotals} label={unnamed} brand="language" />
+          <TopTile title="Top language" totals={languageTotals} label={unnamed} />
           <StatTile label="Languages reported" value={String(data.languages.filter((language) => language.name !== "").length)} note="In the last 30 days" />
           <StatTile label="Counted work types" value={String(data.classes.length)} note="In the last 30 days" />
         </div>
-        <div className="grid min-w-0 gap-3 lg:grid-cols-2">
+        <div className="two-up">
           <Widget title="Languages" meta="Last 30 days, across all projects. Use the language filter to narrow this list.">
-            <BarList
-              rows={selectedLanguages.map((l) => ({ key: l.name, label: unnamed(l.name), seconds: l.seconds, color: brandColour("language", l.name) }))}
+            <SeriesList
+              share
+              rows={selectedLanguages.map((l) => ({ key: l.name, label: unnamed(l.name), value: l.seconds }))}
               empty={filters.language?.length ? "No language in this selection has time in the last 30 days." : "No editor plugin reported a language in the last 30 days."}
             />
           </Widget>
           <Widget title="Kinds of counted time" meta="Last 30 days, across all projects.">
-            <BarList
-              rows={data.classes.map((item) => ({ key: item.id, label: kindName(item.id), seconds: item.seconds, color: COLOURS.counted }))}
-              empty="No counted time by work type in the last 30 days."
-            />
+            <SeriesList share rows={data.classes.map((item) => ({ key: item.id, label: kindName(item.id), value: item.seconds }))} empty="No counted time by work type in the last 30 days." />
           </Widget>
           <Widget title="Editors">
             <EmptyState title="Editor totals need more detail" text="This view will show counted time by editor when the activity timeline includes editor names." />
@@ -153,22 +68,20 @@ export default function ToolsView({ data, entries, filters }: ViewProps) {
     );
   }
 
-  const orderOf = (key: "language" | "editor" | "os") => totalsBy(data.history ?? [], key).map((t) => t.name);
-
   return (
     <div className="grid min-w-0 gap-3">
-      <p className="text-dim">These are shares of your counted time. Agent runtime isn't split by language or editor.</p>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <TopTile title="Top project" totals={totalsBy(entries, "project")} label={unnamed} />
-        <TopTile title="Top language" totals={totalsBy(entries, "language")} label={unnamed} brand="language" />
-        <TopTile title="Top editor" totals={totalsBy(entries, "editor")} label={unnamed} brand="editor" />
-        <TopTile title="Top system" totals={totalsBy(entries, "os")} label={systemName} brand="os" />
+        <TopTile title="Top language" totals={totalsBy(entries, "language")} label={unnamed} />
+        <TopTile title="Top editor" totals={totalsBy(entries, "editor")} label={unnamed} />
+        <TopTile title="Top system" totals={totalsBy(entries, "os")} label={systemName} />
       </div>
-      <div className="grid min-w-0 gap-3 lg:grid-cols-2">
-        <SharePanel title="Languages" totals={totalsBy(entries, "language")} label={unnamed} order={orderOf("language")} brand="language" />
-        <SharePanel title="Editors" totals={totalsBy(entries, "editor")} label={unnamed} order={orderOf("editor")} brand="editor" />
-        <SharePanel title="Operating systems" totals={totalsBy(entries, "os")} label={systemName} order={orderOf("os")} brand="os" />
-        <SharePanel title="Kinds of counted time" totals={totalsBy(entries, "kind")} label={kindName} order={Object.keys(CLASSES)} />
+      <p className="ui-caption">Shares of your counted time. Agent runtime isn't split by language or editor.</p>
+      <div className="two-up">
+        <Panel title="Languages" totals={totalsBy(entries, "language")} label={unnamed} />
+        <Panel title="Editors" totals={totalsBy(entries, "editor")} label={unnamed} />
+        <Panel title="Operating systems" totals={totalsBy(entries, "os")} label={systemName} />
+        <Panel title="Kinds of counted time" totals={totalsBy(entries, "kind")} label={kindName} />
       </div>
     </div>
   );

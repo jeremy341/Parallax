@@ -174,14 +174,14 @@ pub struct Picture {
 
 impl Picture {
     pub fn open(&self) -> Result<Vec<u8>, String> {
-        let jpeg = fs::read(&self.file)
+        let picture = fs::read(&self.file)
             .and_then(|sealed| (self.seal.open)(&sealed, &self.context))
             .map_err(|_| "This picture is missing or cannot be opened.".to_string())?;
         match &self.digest {
-            Some(known) if *known != digest(&jpeg) => {
+            Some(known) if *known != digest(&picture) => {
                 Err("This is not the picture that was taken: it does not match the log.".into())
             }
-            _ => Ok(jpeg),
+            _ => Ok(picture),
         }
     }
 }

@@ -22,6 +22,10 @@ anyhow = "=1.0.104"
 blake3 = "=1.8.7"
 tokio = { version = "1.53", features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "form", "tokio", "matched-path"] }
+# The listening loop (serve.rs) sets the timer that axum's own serve leaves off.
+hyper = { version = "1.11", features = ["http1", "server"] }
+hyper-util = { version = "0.1.21", features = ["server-graceful", "tokio"] }
+tower = { version = "0.5", features = ["util"] }
 tokio-postgres = { version = "0.7", features = ["with-serde_json-1", "with-chrono-0_4"] }
 deadpool-postgres = "0.14"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
@@ -38,5 +42,4 @@ tower-http = { version = "0.6", features = ["fs"] }
 
 [dev-dependencies]
 parallax-core = { path = "../core", features = ["client"] }
-tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"

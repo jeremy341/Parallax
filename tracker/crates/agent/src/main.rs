@@ -139,11 +139,18 @@ fn run(replace: Option<u32>, local_only: bool) -> Result<()> {
     #[cfg(unix)]
     if !local_only {
         ingest::listen(paths::socket_path(), tx.clone())?;
-        ingest::drain_spool(&paths::spool_path(), &tx);
+        // Events spooled while parallaxd was down stay in their file until the excluded folders can be read.
+        let (excluded, tx) = (excluded.clone(), tx.clone());
+        thread::spawn(move || {
+            while !excluded.known() {
+                thread::sleep(Duration::from_secs(5));
+            }
+            ingest::drain_spool(&paths::spool_path(), &tx);
+        });
     }
     let hooks = !local_only && std::env::var_os("PARALLAX_HOOKS").is_some();
 
-    let recorder = Recorder::open(&dir, status.clone(), hooks, tracking.clone())?;
+    let recorder = Recorder::open(&dir, status.clone(), hooks, tracking.clone())?.hold_for(excluded.clone());
     let (wtx, wrx) = mpsc::channel();
     let (gtx, grx) = mpsc::channel();
     git::spawn(grx, gtx.clone(), tx.clone(), dir.clone(), excluded.clone(), tracking.clone());

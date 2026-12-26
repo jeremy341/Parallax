@@ -324,6 +324,32 @@ pub fn install(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// Where the desktop app keeps its screen recordings: its local app data, under its own identifier.
+fn desktop_recordings() -> Option<PathBuf> {
+    Some(dirs::data_local_dir()?.join("app.parallax.desktop").join("recordings"))
+}
+
+/// Deletes a folder and what is in it, and says whether there was one. A link in its place is never
+/// followed: what it points to was not put there by Parallax, so it is left for its owner to delete.
+fn purge_folder(dir: &Path) -> Result<bool> {
+    let meta = match fs::symlink_metadata(dir) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => bail!("could not delete {}: {e}", dir.display()),
+    };
+    if meta.file_type().is_symlink() {
+        bail!("did not delete {}: it is a link to another folder, so delete what it points to yourself", dir.display());
+    }
+    // Links inside are removed as links.
+    fs::remove_dir_all(dir).with_context(|| format!("could not delete {}", dir.display()))?;
+    Ok(true)
+}
+
+/// `PARALLAX_DIR` can name any folder. One that holds the home folder, or is only relative to here, is never emptied.
+fn safe_to_purge(data: &Path, home: Option<&Path>) -> bool {
+    data.is_absolute() && data.parent().is_some() && !home.is_some_and(|home| home.starts_with(data))
+}
+
 pub fn uninstall(args: &[String]) -> Result<()> {
     let mut purge = false;
     for a in args {
@@ -372,14 +398,25 @@ pub fn uninstall(args: &[String]) -> Result<()> {
     }
     println!("Parallax was removed and will no longer start when you log in.");
     if purge {
-        match fs::remove_dir_all(&data) {
-            Ok(()) => println!("Deleted your tracked data in {}.", data.display()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => bail!("could not delete {}: {e}", data.display()),
+        // Both are tried, so that trouble with one does not leave the other behind.
+        let recordings = desktop_recordings().map(|dir| (purge_folder(&dir), dir));
+        match &recordings {
+            Some((Ok(true), dir)) => println!("Deleted your screen recordings in {}.", dir.display()),
+            Some((Err(e), _)) => println!("{e:#}. Close the Parallax app and delete the folder yourself."),
+            _ => {}
+        }
+        if !safe_to_purge(&data, dirs::home_dir().as_deref()) {
+            bail!("did not delete {}: PARALLAX_DIR names a folder that holds more than tracked data", data.display());
+        }
+        if purge_folder(&data)? {
+            println!("Deleted your tracked data in {}.", data.display());
+        }
+        if recordings.is_some_and(|(result, _)| result.is_err()) {
+            bail!("your screen recordings were not all deleted");
         }
     } else {
         println!(
-            "Your tracked data stays in {}. Run with --purge to delete it.",
+            "Your tracked data stays in {}. Run with --purge to delete it and your screen recordings.",
             data.display()
         );
     }

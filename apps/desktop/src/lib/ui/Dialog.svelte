@@ -50,7 +50,7 @@
 <style>
   dialog {
     padding: 0;
-    border: 1px solid var(--line-strong);
+    border: 0;
     border-radius: var(--r-card);
     background: var(--bg);
     color: var(--ink);
@@ -78,6 +78,7 @@
   h2 {
     font-size: var(--text-xl);
     font-weight: 600;
+    line-height: 1.3;
   }
   .danger h2 {
     color: var(--off);
@@ -95,7 +96,7 @@
   }
   @media (forced-colors: active) {
     dialog {
-      border-color: CanvasText;
+      border: 1px solid CanvasText;
     }
   }
 </style>

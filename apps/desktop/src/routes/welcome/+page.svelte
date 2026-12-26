@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { goto } from '$app/navigation';
+  import { goto, onNavigate } from '$app/navigation';
   import { page } from '$app/state';
-  import { tick } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { Button, Icon } from '$lib/ui';
   import { daemon } from '$lib/stores/daemon.svelte';
   import { readSignin, setMockState } from '$lib/ipc';
@@ -10,12 +10,15 @@
   import { WELCOME_DONE_KEY } from '$lib/shell/nav';
   import { PrivacyChoices } from '$lib/privacy';
   import StatusDot from '$lib/shell/StatusDot.svelte';
+  import { theme } from '$lib/theme.svelte';
+  import { mountStage, type FieldName, type Stage, type StagePose } from '$lib/signup/stage';
+  import './welcome.css';
 
   const STEPS = [
-    { id: 'signin', title: 'Sign in', short: 'Sign in' },
-    { id: 'tools', title: 'Connect tools', short: 'Tools' },
-    { id: 'privacy', title: 'Choose privacy', short: 'Privacy' },
-    { id: 'counts', title: 'What counts', short: 'What counts' }
+    { id: 'signin', title: 'Sign in.', short: 'Sign in' },
+    { id: 'tools', title: 'Nothing to connect.', short: 'Tools' },
+    { id: 'privacy', title: 'You hold the switch.', short: 'Privacy' },
+    { id: 'counts', title: 'What counts.', short: 'What counts' }
   ] as const;
 
   const STEP_KEY = 'parallax.welcome.step';
@@ -49,14 +52,97 @@
   const signin = $derived(readSignin(s?.signin));
   const signedIn = $derived(!!s?.username && !s.token_rejected);
   const localOnly = $derived(!!s?.reachable && s.local_only);
+  const waiting = $derived(!!s?.reachable && !localOnly && signin.kind === 'waiting');
 
-  async function go(to: number) {
-    step = Math.min(Math.max(to, 0), STEPS.length - 1);
-    await tick();
-    heading?.focus();
+  const stepId = $derived(STEPS[step].id);
+  const connected = $derived(stepId === 'signin' && !!s?.reachable && !localOnly && !waiting && signedIn);
+  const title = $derived(connected ? 'You’re in.' : STEPS[step].title);
+
+  // ---- The stage: one field per step, and the mark travelling between them. --------------------------------------
+
+  const field = $derived<FieldName>(
+    stepId === 'tools' ? 'ink' : stepId === 'privacy' ? (theme.resolved === 'dark' ? 'night' : 'light') : 'orange'
+  );
+
+  /** Pointing at the last button brings the two views together. */
+  let aiming = $state(false);
+
+  const FLAT: StagePose = { leanX: 0, leanY: 0 };
+  const pose = $derived.by<StagePose>(() => {
+    if (stepId === 'tools') return { leanX: -0.6, leanY: 1.4 };
+    if (stepId === 'privacy') return { leanX: -0.6, leanY: -1.2 };
+    if (stepId === 'counts') return aiming ? FLAT : { leanX: 0.4, leanY: 1.5 };
+    if (localOnly || (signedIn && !waiting)) return FLAT;
+    return { leanX: 0.4, leanY: 1.5 };
+  });
+
+  let canvas: HTMLCanvasElement | undefined = $state();
+  let slot: HTMLDivElement | undefined = $state();
+  let stage = $state.raw<Stage>();
+  /** Where the next field colour spreads from: the button that was pressed. */
+  let origin: { x: number; y: number } | null = null;
+
+  onMount(() => {
+    const host = canvas!.closest<HTMLElement>('.frame') ?? canvas!.parentElement!;
+    stage = mountStage(host, { canvas: canvas!, slot, field, ...pose });
+    return () => stage?.destroy();
+  });
+
+  $effect(() => {
+    stage?.set({ field, ...pose, origin });
+  });
+  // The rows slide apart for a moment whenever the mark is sent to another step.
+  let shown: number | null = null;
+  $effect(() => {
+    if (!stage) return;
+    if (shown !== null && step !== shown) stage.set({ travel: true });
+    shown = step;
+  });
+  $effect(() => {
+    stage?.set({ pulse: stepId === 'signin' && waiting });
+  });
+
+  // Celebrate a sign-in that happens while this screen is open, not one that was already there.
+  let wasSignedIn: boolean | null = null;
+  $effect(() => {
+    if (!stage || !s) return;
+    if (wasSignedIn === false && connected) stage.celebrate();
+    wasSignedIn = signedIn;
+  });
+
+  function from(e?: MouseEvent) {
+    const box = (e?.currentTarget as Element | undefined)?.getBoundingClientRect();
+    origin = box ? { x: box.left + box.width / 2, y: box.top + box.height / 2 } : null;
   }
 
-  function finish() {
+  async function go(to: number, e?: MouseEvent) {
+    from(e);
+    aiming = false;
+    step = Math.min(Math.max(to, 0), STEPS.length - 1);
+    await tick();
+    heading?.focus({ preventScroll: true });
+  }
+
+  // Leaving the first run: the app opens out of the button that was pressed, where the webview can do that.
+  let leaving = false;
+  onNavigate((navigation) => {
+    if (!leaving || !document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const root = document.documentElement;
+    root.style.setProperty('--signup-x', `${origin?.x ?? innerWidth / 2}px`);
+    root.style.setProperty('--signup-y', `${origin?.y ?? innerHeight / 2}px`);
+    root.classList.add('signup-leaving');
+    return new Promise((resolve) => {
+      const transition = document.startViewTransition(async () => {
+        resolve();
+        await navigation.complete;
+      });
+      void transition.finished.finally(() => root.classList.remove('signup-leaving'));
+    });
+  });
+
+  function finish(e?: MouseEvent) {
+    from(e);
+    leaving = true;
     localStorage.setItem(WELCOME_DONE_KEY, '1');
     try {
       sessionStorage.removeItem(STEP_KEY);
@@ -72,405 +158,249 @@
   function backToAccount() {
     void goto('/settings?tab=account');
   }
+
+  const lead = $derived.by(() => {
+    if (stepId === 'tools') return 'The tracker reads these on its own.';
+    if (stepId === 'privacy') return 'What you can limit today.';
+    if (stepId === 'counts') return 'Your time and your agent’s, side by side. Never added.';
+    if (reauth && !connected) return 'This computer needs to be signed in again before it can upload time.';
+    if (connected) return 'This computer uploads to your account now.';
+    if (localOnly) return 'Everything stays on this computer.';
+    return 'Your account adds up your counted time, and it is reviewed there.';
+  });
 </script>
 
 <svelte:head><title>Welcome to Parallax</title></svelte:head>
 
-<div class="welcome">
-  {#if !reauth}
-    <ol class="dots" aria-label="Setup steps">
-      {#each STEPS as st, i (st.id)}
-        <li>
-          <button type="button" class:on={i === step} class:done={i < step} aria-current={i === step ? 'step' : undefined} onclick={() => go(i)}>
-            <span class="sr-only">Step {i + 1} of {STEPS.length}: {st.short}</span>
-          </button>
-        </li>
-      {/each}
-    </ol>
-  {/if}
+<div class="welcome" data-step={stepId} data-field={field}>
+  <canvas class="stage" aria-hidden="true" bind:this={canvas}></canvas>
+  <div class="slot" aria-hidden="true" bind:this={slot}></div>
 
   <section class="step" aria-labelledby="stepTitle">
-    <header class="head">
-      <p class="eyebrow">{reauth ? 'Sign in again' : `Step ${step + 1} of ${STEPS.length}`}</p>
-      <h1 id="stepTitle" tabindex="-1" bind:this={heading}>{STEPS[step].title}</h1>
-    </header>
+    {#key stepId}
+      <div class="page">
+        <header class="head">
+          <p class="eyebrow rise" style="--i: 0">{reauth ? 'Sign in again' : `Step ${step + 1} of ${STEPS.length}`}</p>
+          {#key title}
+            <h1 id="stepTitle" tabindex="-1" bind:this={heading}>
+              {#each title.split(' ') as word, i (i)}
+                <span class="mask"><span class="word" style="--i: {i}">{word}</span></span>{' '}
+              {/each}
+            </h1>
+          {/key}
+          <p class="lead rise" style="--i: 2">{lead}</p>
+        </header>
 
-    {#if step === 0}
-      <p class="lead">
-        {reauth
-          ? 'This computer needs to be signed in again before it can upload time.'
-          : 'Your account is where your counted time is added up and reviewed. The tracker on this computer uploads to it once you are signed in.'}
-      </p>
-
-      {#if daemon.phase === 'loading'}
-        <div class="row" role="status"><StatusDot tone="neutral" /><div><strong>Checking the tracker.</strong></div></div>
-      {:else if !s?.reachable}
-        <div class="row" role="alert">
-          <StatusDot tone="danger" />
-          <div>
-            <strong>{daemon.headline}.</strong>
-            <div class="sub">{daemon.detail}</div>
-            {#if daemon.phase === 'down'}
-              <div class="act"><Button size="sm" loading={daemon.busy} onclick={() => daemon.startTracker()}>Start tracker</Button></div>
+        {#if stepId === 'signin'}
+          <div class="body rise" style="--i: 3">
+            {#if daemon.phase === 'loading'}
+              <div class="card paper status" role="status">
+                <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <strong>Checking the tracker.</strong>
+              </div>
+            {:else if !s?.reachable}
+              <div class="card paper status" role="alert">
+                <StatusDot tone="danger" />
+                <div>
+                  <strong>{daemon.headline}.</strong>
+                  <div class="sub">{daemon.detail}</div>
+                  {#if daemon.phase === 'down'}
+                    <div class="act"><Button size="sm" variant="primary" loading={daemon.busy} onclick={() => daemon.startTracker()}>Start tracker</Button></div>
+                  {/if}
+                </div>
+              </div>
+            {:else if localOnly}
+              <div class="card paper status" role="status">
+                <StatusDot tone="neutral" />
+                <div>
+                  <strong>Local mode.</strong>
+                  <div class="sub">The tracker was started with <span class="mono">--local</span>. Nothing is uploaded and there is no account.</div>
+                </div>
+              </div>
+            {:else if signin.kind === 'waiting'}
+              <div class="card paper pairing" role="status">
+                <div class="sub">Pairing code from the tracker</div>
+                <p class="code mono selectable">
+                  <span class="sr-only">{signin.code}</span>
+                  <span aria-hidden="true">
+                    {#each [...signin.code] as letter, i (i)}<span class:gap={letter === '-'} style="--i: {i}">{letter}</span>{/each}
+                  </span>
+                </p>
+                <div class="waiting">
+                  <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                  Waiting for you to approve this code in your account.
+                </div>
+              </div>
+            {:else if signedIn}
+              <div class="card paper done" role="status">
+                <svg class="tick" viewBox="0 0 48 48" aria-hidden="true">
+                  <rect width="48" height="48" rx="14" />
+                  <path d="M13 25.5 21 33 36 16" pathLength="1" />
+                </svg>
+                <div>
+                  <strong>Signed in as <span class="mono">{s?.username}</span></strong>
+                  {#if s?.server}<div class="sub mono">{s.server}</div>{/if}
+                </div>
+              </div>
+            {:else}
+              <div class="card paper">
+                {#if s?.token_rejected}
+                  <div class="status flush" role="alert">
+                    <StatusDot tone="danger" />
+                    <div><strong>The server rejected this computer.</strong><div class="sub">Its earlier sign-in is no longer valid.</div></div>
+                  </div>
+                {:else if signin.kind === 'failed'}
+                  <div class="status flush" role="alert">
+                    <StatusDot tone="danger" />
+                    <div><strong>Sign-in failed.</strong><div class="sub selectable">{signin.reason}</div></div>
+                  </div>
+                {:else}
+                  <div class="status flush" role="status">
+                    <StatusDot tone="neutral" />
+                    <div><strong>Not signed in.</strong><div class="sub">Nothing can be uploaded until you sign in.</div></div>
+                  </div>
+                {/if}
+                <SignInHelp commands />
+              </div>
+              {#if daemon.mock}
+                <p class="hint">
+                  <Icon name="info" size={14} />
+                  <span>
+                    This browser preview has no real tracker.
+                    <button type="button" class="linkish" onclick={() => { setMockState('ok'); void daemon.refresh(); }}>Pretend sign-in worked</button>
+                  </span>
+                </p>
+              {/if}
             {/if}
           </div>
-        </div>
-      {:else if localOnly}
-        <div class="row" role="status">
-          <StatusDot tone="neutral" />
-          <div>
-            <strong>Local mode.</strong>
-            <div class="sub">The tracker was started with <span class="mono">--local</span>. Nothing is uploaded and there is no account.</div>
+        {:else if stepId === 'tools'}
+          <div class="body">
+            <div class="grid tools">
+              <div class="card slate rise" style="--i: 3">
+                <h2>Editors and terminals</h2>
+                <p>Keyboard and mouse input in a recognized one counts without any plugin.</p>
+              </div>
+              <div class="card slate rise" style="--i: 4">
+                <h2>Git</h2>
+                <p>Saves and commits in your projects are noted, with paths relative to the project.</p>
+              </div>
+              <div class="card slate wide rise" style="--i: 5">
+                <h2>Agent apps</h2>
+                <p>Their local logs are read when they are on this computer. Not in local mode.</p>
+                <ul class="names">
+                  {#each AGENT_APPS as app, i (app)}<li style="--n: {i}">{app}</li>{/each}
+                </ul>
+              </div>
+            </div>
+            <details class="more rise" style="--i: 6">
+              <summary>Plugins, and checking what was found</summary>
+              <div>
+                <p>Editor plugins that send WakaTime-compatible heartbeats are set up by the Parallax installer.</p>
+                <p>
+                  The app cannot show what the tracker found on this computer. <span class="mono selectable">parallax doctor</span>
+                  in a terminal reports on the Claude Code, Codex and OpenCode folders and the editor heartbeat route. A reader
+                  does not mean every version of a tool has been tried.
+                </p>
+              </div>
+            </details>
           </div>
-        </div>
-      {:else if signin.kind === 'waiting'}
-        <div class="code" role="status">
-          <div class="sub">Pairing code from the tracker</div>
-          <div class="c mono selectable">{signin.code}</div>
-          <div class="sub">Waiting for you to approve this code in your account.</div>
-        </div>
-      {:else if signedIn}
-        <div class="row" role="status">
-          <StatusDot tone="ok" />
-          <div>
-            <strong>Signed in as <span class="mono">{s?.username}</span></strong>
-            {#if s?.server}<div class="sub mono">{s.server}</div>{/if}
-          </div>
-        </div>
-      {:else}
-        {#if s?.token_rejected}
-          <div class="row" role="alert">
-            <StatusDot tone="danger" />
-            <div><strong>The server rejected this computer.</strong><div class="sub">Its earlier sign-in is no longer valid.</div></div>
-          </div>
-        {:else if signin.kind === 'failed'}
-          <div class="row" role="alert">
-            <StatusDot tone="danger" />
-            <div><strong>Sign-in failed.</strong><div class="sub selectable">{signin.reason}</div></div>
+        {:else if stepId === 'privacy'}
+          <div class="body choose rise" style="--i: 3">
+            <PrivacyChoices />
           </div>
         {:else}
-          <div class="row" role="status">
-            <StatusDot tone="neutral" />
-            <div><strong>Not signed in.</strong><div class="sub">Nothing can be uploaded until you sign in.</div></div>
+          <div class="body">
+            <ul class="legend">
+              <li class="card paper rise" style="--i: 3">
+                <i class="sw counted" aria-hidden="true"></i>
+                <strong>Counted time</strong>
+                <span class="sub">What the counting rule credits to you. It is added up and reviewed.</span>
+              </li>
+              <li class="card paper rise" style="--i: 4">
+                <i class="sw you" aria-hidden="true"></i>
+                <strong>Your input</strong>
+                <span class="sub">Whether a second had keyboard or mouse input, never which keys.</span>
+              </li>
+              <li class="card paper rise" style="--i: 5">
+                <i class="sw agent" aria-hidden="true"></i>
+                <strong>Agent runtime</strong>
+                <span class="sub">How long an agent worked. Shown beside your time, never added.</span>
+              </li>
+            </ul>
+            <div class="details rise" style="--i: 6">
+              <details class="more">
+                <summary>What is counted</summary>
+                <ul>
+                  <li>Time in an editor, terminal or testing window while you are at the computer. Each second once.</li>
+                  <li>Prompts you type and agent replies you read, estimated from their word counts.</li>
+                  <li>Short gaps between counted work. These are estimates too, not measurements.</li>
+                  <li>Your input is one of the signals counted time uses.</li>
+                </ul>
+              </details>
+              <details class="more">
+                <summary>What is not counted</summary>
+                <ul>
+                  <li>An agent running, writing or replying on its own.</li>
+                  <li>Time while paused or off, and anything in an excluded folder.</li>
+                  <li>Unrecognized windows, and time with no input data. Real work can be missed here, such as reading without touching anything.</li>
+                </ul>
+              </details>
+              <details class="more">
+                <summary>What Parallax cannot tell</summary>
+                <ul>
+                  <li>Whether time was well spent, or whether you were paying attention.</li>
+                  <li>Anything on a computer it is not running on.</li>
+                  <li>What is on your screen. Tracking never looks at it. Recording the screen is separate, and only runs when you start it.</li>
+                </ul>
+              </details>
+            </div>
+            <p class="hint rise" style="--i: 7">
+              <Icon name="info" size={14} />
+              <span>The tracker runs on its own. It may already be counting before you finish these steps, and it goes on after you close this window.</span>
+            </p>
           </div>
         {/if}
-        <SignInHelp />
-        {#if daemon.mock}
-          <p class="hint">
-            <Icon name="info" size={14} />
-            <span>
-              This browser preview has no real tracker.
-              <button type="button" class="linkish" onclick={() => { setMockState('ok'); void daemon.refresh(); }}>Pretend sign-in worked</button>
-            </span>
-          </p>
-        {/if}
-      {/if}
-    {:else if step === 1}
-      <p class="lead">There is nothing to connect from this app. This is what the tracker reads.</p>
-
-      <div class="tools">
-        <h2>Editors and terminals</h2>
-        <p>
-          Keyboard and mouse input in a recognized editor or terminal counts without any plugin. Editor plugins that send
-          WakaTime-compatible heartbeats are set up by the Parallax installer.
-        </p>
-
-        <h2>Agent apps</h2>
-        <p>The tracker reads the local logs of these on its own when they are on this computer. It does not in local mode.</p>
-        <p class="names">{AGENT_APPS.join(' · ')}</p>
-
-        <h2>Git</h2>
-        <p>Saves and commits in the git projects you work in are noted, with paths relative to the project.</p>
       </div>
+    {/key}
+  </section>
 
-      <p class="hint">
-        <Icon name="info" size={14} />
-        <span>
-          The app cannot show what the tracker found on this computer. <span class="mono selectable">parallax doctor</span>
-          in a terminal reports on the Claude Code, Codex and OpenCode folders and the editor heartbeat route. A reader
-          does not mean every version of a tool has been tried.
-        </span>
-      </p>
-    {:else if step === 2}
-      <p class="lead">What you can limit today, and how.</p>
-      <PrivacyChoices />
-    {:else}
-      <p class="lead">What the numbers mean, in plain terms.</p>
-      <div class="legend">
-        <div class="lg"><i class="sw counted"></i><div><strong>Counted time</strong><div class="sub">Time the counting rule credits to you. It is the number that is added up and reviewed.</div></div></div>
-        <div class="lg"><i class="sw you"></i><div><strong>Your input</strong><div class="sub">Whether a second had keyboard or mouse input, never which keys. It is one of the signals counted time uses.</div></div></div>
-        <div class="lg"><i class="sw agent"></i><div><strong>Agent runtime</strong><div class="sub">How long an agent app was working. It is shown next to your counted time and is never added to it.</div></div></div>
-      </div>
-      <div class="cant">
-        <h2>What is counted</h2>
-        <ul>
-          <li>Time in an editor, terminal or testing window while you are at the computer. Each second once.</li>
-          <li>Prompts you type and agent replies you read, estimated from their word counts.</li>
-          <li>Short gaps between counted work. These are estimates too, not measurements.</li>
-        </ul>
-      </div>
-      <div class="cant">
-        <h2>What is not counted</h2>
-        <ul>
-          <li>An agent running, writing or replying on its own.</li>
-          <li>Time while paused or off, and anything in an excluded folder.</li>
-          <li>Unrecognized windows, and time with no input data. Real work can be missed here, such as reading without touching anything.</li>
-        </ul>
-      </div>
-      <div class="cant">
-        <h2>What Parallax cannot tell</h2>
-        <ul>
-          <li>Whether time was well spent, or whether you were paying attention.</li>
-          <li>Anything on a computer it is not running on.</li>
-          <li>What is on your screen. Tracking never looks at it. Recording the screen is separate, and only runs when you start it.</li>
-        </ul>
-      </div>
-      <p class="hint">
-        <Icon name="info" size={14} />
-        <span>The tracker runs on its own. It may already be counting before you finish these steps, and it goes on after you close this window.</span>
-      </p>
-    {/if}
-
-    <footer class="foot">
+  <footer class="foot">
+    <div class="actions">
       {#if reauth}
-        <Button variant="primary" onclick={backToAccount}>Done</Button>
+        <button type="button" class="go" onclick={backToAccount}>Done</button>
       {:else}
         {#if isLast}
-          <Button variant="primary" iconEnd="arrow-right" onclick={finish}>Open Parallax</Button>
+          <button
+            type="button"
+            class="go"
+            onclick={finish}
+            onpointerenter={() => (aiming = true)}
+            onpointerleave={() => (aiming = false)}
+            onfocus={() => (aiming = true)}
+            onblur={() => (aiming = false)}
+          >
+            Open Parallax <Icon name="arrow-right" size={18} />
+          </button>
         {:else}
-          <Button variant="primary" iconEnd="arrow-right" onclick={() => go(step + 1)}>
+          <button type="button" class="go" class:quiet={step === 0 && !signedIn && !localOnly} onclick={(e) => go(step + 1, e)}>
             {step === 0 && !signedIn && !localOnly ? 'Continue without signing in' : 'Continue'}
-          </Button>
+            <Icon name="arrow-right" size={18} />
+          </button>
         {/if}
-        <Button variant="ghost" disabled={step === 0} onclick={() => go(step - 1)}>Back</Button>
+        <button type="button" class="back" disabled={step === 0} onclick={(e) => go(step - 1, e)}>Back</button>
       {/if}
-    </footer>
-  </section>
-</div>
+    </div>
 
-<style>
-  .welcome {
-    max-width: 560px;
-    margin: 0 auto;
-    padding: var(--s-5) var(--s-5) var(--s-7);
-    display: flex;
-    flex-direction: column;
-    gap: var(--s-6);
-  }
-  .dots {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    justify-content: center;
-    gap: 4px;
-  }
-  /* The dot is 8 px; the button around it is a 24 px target. */
-  .dots button {
-    width: 24px;
-    height: 24px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-  }
-  .dots button::before {
-    content: '';
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--line-strong);
-    transition: background-color var(--m-in) var(--ease);
-  }
-  .dots button.done::before {
-    background: var(--muted);
-  }
-  .dots button.on::before {
-    background: var(--ink);
-  }
-  .step {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s-5);
-    min-width: 0;
-  }
-  .head {
-    display: grid;
-    justify-items: center;
-    gap: var(--s-2);
-    text-align: center;
-  }
-  .eyebrow {
-    margin: 0;
-    font-size: 13px;
-    color: var(--muted);
-  }
-  h1 {
-    margin: 0;
-    font-size: 40px;
-    font-weight: 600;
-    line-height: 1.08;
-    letter-spacing: -0.035em;
-    text-wrap: balance;
-  }
-  h1:focus {
-    outline: none;
-  }
-  h2 {
-    margin: 0;
-    font-size: 15px;
-    font-weight: 600;
-  }
-  .lead {
-    margin: 0;
-    text-align: center;
-    text-wrap: balance;
-    color: var(--muted);
-    font-size: 16px;
-    line-height: 1.5;
-  }
-  .sub {
-    color: var(--muted);
-    font-size: 13px;
-    font-weight: 400;
-    margin-top: 2px;
-    overflow-wrap: anywhere;
-  }
-  .row {
-    display: flex;
-    gap: var(--s-3);
-    align-items: flex-start;
-    padding: var(--s-4);
-    background: var(--surface);
-    border-radius: var(--r-card);
-    font-size: 14px;
-  }
-  .row :global(.dot) {
-    margin-top: 6px;
-  }
-  .row strong {
-    font-weight: 600;
-  }
-  .code {
-    padding: var(--s-4);
-    background: var(--surface);
-    border-radius: var(--r-card);
-    text-align: center;
-  }
-  .code .c {
-    font-size: 28px;
-    letter-spacing: 0.12em;
-    margin: var(--s-2) 0;
-  }
-  .act {
-    margin-top: var(--s-3);
-  }
-  .hint {
-    display: flex;
-    gap: 8px;
-    align-items: flex-start;
-    margin: 0;
-    font-size: 13px;
-    color: var(--muted);
-  }
-  .hint :global(svg) {
-    margin-top: 2px;
-    flex: none;
-  }
-  .linkish {
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--ink);
-    text-decoration: underline;
-    text-underline-offset: 2px;
-    cursor: pointer;
-  }
-  .tools {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s-2);
-  }
-  .tools h2:not(:first-child) {
-    margin-top: var(--s-3);
-  }
-  .tools p {
-    margin: 0;
-    font-size: 13px;
-    color: var(--muted);
-  }
-  .tools .names {
-    color: var(--ink);
-    font-size: 14px;
-  }
-  .legend {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s-4);
-  }
-  .lg {
-    display: flex;
-    gap: var(--s-3);
-    align-items: flex-start;
-    font-size: 14px;
-  }
-  .lg strong {
-    font-weight: 600;
-  }
-  .sw {
-    flex: none;
-    width: 14px;
-    height: 14px;
-    margin-top: 3px;
-    border-radius: 6px;
-  }
-  .sw.counted {
-    background: var(--accent);
-  }
-  .sw.you {
-    background: var(--ink);
-  }
-  .sw.agent {
-    background: var(--hatch-fill);
-  }
-  .cant {
-    padding: var(--s-4) var(--s-5);
-    background: var(--surface);
-    border-radius: var(--r-card);
-  }
-  .cant h2 {
-    margin-bottom: var(--s-3);
-  }
-  .cant ul {
-    margin: 0;
-    padding-left: 18px;
-    display: flex;
-    flex-direction: column;
-    gap: var(--s-2);
-    color: var(--muted);
-    font-size: 13px;
-    list-style: disc;
-  }
-  .foot {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--s-2);
-    margin-top: var(--s-2);
-  }
-  .foot :global(.btn:first-child) {
-    min-width: 240px;
-  }
-  @media (max-width: 480px) {
-    h1 {
-      font-size: 32px;
-    }
-  }
-  @media (forced-colors: active) {
-    .dots button.on::before {
-      background: Highlight;
-    }
-  }
-</style>
+    {#if !reauth}
+      <ol class="steps" aria-label="Setup steps" style="--at: {step}">
+        {#each STEPS as st, i (st.id)}
+          <li>
+            <button type="button" class:on={i === step} class:past={i < step} aria-current={i === step ? 'step' : undefined} onclick={(e) => go(i, e)}>
+              <span class="sr-only">Step {i + 1} of {STEPS.length}: </span>{st.short}
+            </button>
+          </li>
+        {/each}
+      </ol>
+    {/if}
+  </footer>
+</div>

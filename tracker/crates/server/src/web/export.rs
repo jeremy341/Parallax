@@ -1,7 +1,7 @@
 //! Streamed, so millions of events never sit in memory. Rows come from one repeatable-read snapshot.
 //! Token hashes, sessions and keys are never selected.
 
-use std::{io, time::Duration};
+use std::{future::Future, io, time::Duration};
 
 use anyhow::Result;
 use axum::body::{Body, Bytes};
@@ -20,6 +20,10 @@ use crate::util::{now, Res};
 use crate::St;
 
 const CHUNK: usize = 64 * 1024;
+/// Exports run at once, server-wide. Each holds one of the pool's connections until it is downloaded.
+pub const EXPORTS: usize = 4;
+/// A download slower than this is cut off, so a place and its connection always come back.
+const WITHIN: Duration = Duration::from_secs(30 * 60);
 const CLIENT_WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 
 struct Out {
@@ -159,7 +163,15 @@ fn response_body(rx: mpsc::Receiver<Bytes>, status: oneshot::Receiver<io::Result
     Body::from_stream(data.chain(end))
 }
 
+async fn within(deadline: Duration, work: impl Future<Output = Result<()>>) -> Result<()> {
+    tokio::time::timeout(deadline, work).await.unwrap_or_else(|_| Err(anyhow::anyhow!("export took too long")))
+}
+
 pub async fn export(State(st): State<St>, SignedIn(s): SignedIn) -> Res<Response> {
+    // Before the rate limit, so being told to wait doesn't use up one of the few exports allowed.
+    let Some(slot) = st.exports.try_enter(s.user.id) else {
+        return Err(limits::too_many(60));
+    };
     limits::check(&st, Bucket::Export, &s.user.id.to_string())?;
     let (tx, rx) = mpsc::channel::<Bytes>(8);
     let (done, status) = oneshot::channel();
@@ -167,10 +179,11 @@ pub async fn export(State(st): State<St>, SignedIn(s): SignedIn) -> Res<Response
     let task_st = st.clone();
     tokio::spawn(async move {
         let mut out = Out { buf: String::new(), tx };
-        let result = write(&task_st, user_id, &mut out).await.map_err(|e| {
+        let result = within(WITHIN, write(&task_st, user_id, &mut out)).await.map_err(|e| {
             tracing::warn!(error = format!("{e:#}"), "export stopped");
             io::Error::other("export stopped")
         });
+        drop(slot);
         let _ = done.send(result);
     });
     let filename = format!("attachment; filename=\"parallax-{}.json\"", s.user.username);
@@ -188,6 +201,12 @@ pub async fn export(State(st): State<St>, SignedIn(s): SignedIn) -> Res<Response
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn an_export_past_its_deadline_is_stopped() {
+        assert!(within(Duration::from_millis(10), std::future::pending()).await.is_err());
+        assert!(within(Duration::from_secs(5), async { Ok(()) }).await.is_ok());
+    }
 
     #[tokio::test]
     async fn a_producer_error_is_not_a_clean_end_of_stream() {

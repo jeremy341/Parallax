@@ -8,7 +8,8 @@
 	import { PageHeader } from '$lib/ui';
 	import PageState from '$lib/charts/page/PageState.svelte';
 	import Filters from '$lib/pages/projects/Filters.svelte';
-	import Summary, { type Stat } from '$lib/pages/Summary.svelte';
+	import Facts from '$lib/calm/Facts.svelte';
+	import type { Fact } from '$lib/calm/types';
 	import NoResults from '$lib/pages/projects/NoResults.svelte';
 	import Section from '$lib/pages/projects/Section.svelte';
 
@@ -22,10 +23,10 @@
 	const plural = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;
 
 	/** The figures that need only daily totals. */
-	function figures(r: ReturnType<typeof rhythm>, streak: number): Stat[] {
+	function figures(r: ReturnType<typeof rhythm>, streak: number): Fact[] {
 		const average = r.worked ? `${duration(r.worked_average_s)} on average over ${plural(r.worked)} with counted time` : 'No days with counted time';
 		return [
-			{ label: 'Counted in range', value: duration(r.total_s), counted: true, note: `${view.rangeLabel}. ${average}` },
+			{ label: 'Counted in range', value: duration(r.total_s), note: `${view.rangeLabel}. ${average}` },
 			{ label: 'Busiest weekday', value: r.busiest === undefined ? 'None' : WEEKDAYS[r.busiest], note: r.busiest === undefined ? undefined : `${duration(r.busiest_average_s)} on an average ${WEEKDAYS[r.busiest]}` },
 			{ label: 'Current streak', value: plural(streak), note: `Ignores the range and filters. Longest in range: ${plural(r.longest)}` }
 		];
@@ -33,6 +34,13 @@
 </script>
 
 <svelte:head><title>Habits · Parallax</title></svelte:head>
+
+{#snippet facts(items: Fact[])}
+	<section class="box facts-row" aria-labelledby="habits-h">
+		<div class="card-head"><h2 id="habits-h">Your habits</h2></div>
+		<Facts {items} />
+	</section>
+{/snippet}
 
 <div class="page">
 	<PageHeader title="Habits" help={['When you work: counted time by hour of the day and day of the week.', 'A streak is days in a row with counted time.']} sample={dashboard.isSample} />
@@ -47,7 +55,7 @@
 				{#if days.every((d) => d.counted_s === 0)}
 					<NoResults path={PATH} filtered={false} title="No counted time in these days" description="This server sends totals for the last 30 days only." />
 				{:else}
-					<Summary label="Your habits in numbers" items={figures(rhythm(days.map((d) => d.date), new Map(days.map((d) => [d.date, d.counted_s]))), data.streak_days)} />
+					{@render facts(figures(rhythm(days.map((d) => d.date), new Map(days.map((d) => [d.date, d.counted_s]))), data.streak_days))}
 				{/if}
 				<p class="muted">
 					{days.length < s.dates.length ? `These figures cover ${days.length} of the ${s.dates.length} chosen days: only the last 30 are sent. ` : ''}The hour of the day and the yearly calendar cannot be told from daily totals. They need the detailed history, which this server does not send.
@@ -61,14 +69,16 @@
 					<NoResults path={PATH} title="Nothing counted in this range" description="No counted time matches this range and these filters." />
 				{:else}
 					{@const [total, weekday, streak] = figures(r, data.streak_days)}
-					<Summary label="Your habits in numbers" items={[total, weekday, { label: 'Busiest hour', value: clock(bestHour), note: `To ${clock(bestHour + 1)}, ${duration(byHour[bestHour])} counted in total` }, streak]} />
-					<Section>
-						<Heatmap {grid} rangeLabel={view.rangeLabel} />
-					</Section>
+					{@render facts([total, weekday, { label: 'Busiest hour', value: clock(bestHour), note: `To ${clock(bestHour + 1)}, ${duration(byHour[bestHour])} counted in total` }, streak])}
 				{/if}
 				<Section>
 					<Calendar seconds={countedByDate(s.lastYear)} end={data.today.date} since={data.history?.map((e) => e.date).sort()[0]} />
 				</Section>
+				{#if r.total_s > 0}
+					<Section>
+						<Heatmap {grid} rangeLabel={view.rangeLabel} />
+					</Section>
+				{/if}
 			{/if}
 		{/snippet}
 	</PageState>
@@ -77,7 +87,7 @@
 <style>
 	.page {
 		display: grid;
-		gap: var(--s-4);
+		gap: var(--s-3);
 		align-content: start;
 	}
 	.muted {

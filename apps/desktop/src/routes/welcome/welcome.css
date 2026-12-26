@@ -1,0 +1,817 @@
+/* The first run. Everything here is scoped to .welcome (and to the title bar while it is on screen): the flat fields
+   and the big type are this flow's own, and the rest of the app keeps its tokens. */
+
+.welcome {
+  --edge: clamp(24px, 6vw, 96px);
+  --rise: cubic-bezier(0.23, 1, 0.32, 1);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  color: var(--field-text);
+}
+
+/* One field per step. These colours belong to the field, not the theme, except the pale field of the privacy step. */
+.welcome[data-field='orange'] {
+  --field-head: #fffaf6;
+  --field-text: #111111;
+  --go: #111111;
+  --go-ink: #fffaf6;
+  --track: rgb(17 17 17 / 0.14);
+  --thumb: #fffaf6;
+  --thumb-ink: #111111;
+}
+.welcome[data-field='ink'] {
+  --field-head: #fffaf6;
+  --field-text: #d9d9dc;
+  --go: #e8854a;
+  --go-ink: #111111;
+  --track: rgb(255 255 255 / 0.1);
+  --thumb: #fffaf6;
+  --thumb-ink: #111111;
+}
+.welcome[data-field='light'] {
+  --field-head: #17191d;
+  --field-text: #4d4a47;
+  --go: #d9702f;
+  --go-ink: #111111;
+  --track: rgb(17 17 17 / 0.07);
+  --thumb: #17191d;
+  --thumb-ink: #ffffff;
+}
+.welcome[data-field='night'] {
+  --field-head: #f1f1f2;
+  --field-text: #b4b4ba;
+  --go: #e8854a;
+  --go-ink: #111111;
+  --track: rgb(255 255 255 / 0.09);
+  --thumb: #f1f1f2;
+  --thumb-ink: #111111;
+}
+
+/* The title bar stands on the field too. */
+.frame:has(.welcome[data-field='orange']) > .bar {
+  --ink: #111111;
+  --muted: #111111;
+  --surface: rgb(17 17 17 / 0.12);
+}
+.frame:has(.welcome[data-field='ink']) > .bar,
+.frame:has(.welcome[data-field='night']) > .bar {
+  --ink: #f1f1f2;
+  --muted: #b4b4ba;
+  --surface: rgb(255 255 255 / 0.1);
+}
+.frame:has(.welcome[data-field='light']) > .bar {
+  --ink: #17191d;
+  --muted: #6b6b6b;
+  --surface: rgb(17 17 17 / 0.07);
+}
+.frame:has(.welcome[data-field='orange']) > .bar img {
+  filter: brightness(0);
+}
+.frame:has(.welcome[data-field='ink']) > .bar img {
+  filter: brightness(0) invert(1);
+}
+
+.welcome .stage {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+/* Where the mark stands on each step. The drawing follows this box, so moving it here moves the mark there. */
+.welcome .slot {
+  position: fixed;
+  top: 50%;
+  right: 1.5vw;
+  width: min(48vw, 640px);
+  aspect-ratio: 3 / 2;
+  translate: 0 -54%;
+  pointer-events: none;
+}
+.welcome[data-step='counts'] .slot {
+  right: 0;
+  width: min(38vw, 520px);
+}
+.welcome[data-step='tools'] .slot,
+.welcome[data-step='privacy'] .slot {
+  top: 44px;
+  right: 24px;
+  width: clamp(180px, 22vw, 280px);
+  translate: none;
+}
+
+.welcome .step {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px var(--edge);
+}
+/* Auto margins centre a short step and still let a tall one scroll from its top. */
+.welcome .page {
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  margin: auto 0;
+  padding: 6px 0 10px;
+}
+.welcome[data-step='signin'] .page > * {
+  width: min(500px, 100%);
+}
+.welcome[data-step='counts'] .page > * {
+  width: min(660px, 56vw);
+}
+.welcome[data-step='tools'] .page > *,
+.welcome[data-step='privacy'] .page > * {
+  width: min(1060px, 100%);
+}
+
+.welcome .head {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.welcome .eyebrow {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--field-text);
+}
+.welcome h1 {
+  margin: 0;
+  color: var(--field-head);
+  font-size: clamp(48px, 8.2vw, 108px);
+  font-weight: 800;
+  line-height: 0.98;
+  letter-spacing: -0.052em;
+  text-wrap: balance;
+}
+.welcome[data-step='tools'] h1,
+.welcome[data-step='privacy'] h1 {
+  max-width: calc(100% - clamp(180px, 22vw, 280px));
+  font-size: clamp(42px, 5.6vw, 76px);
+}
+.welcome h1:focus {
+  outline: none;
+}
+.welcome .lead {
+  max-width: 30em;
+  color: var(--field-text);
+  font-size: clamp(16px, 1.6vw, 20px);
+  font-weight: 500;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.welcome[data-step='tools'] .lead,
+.welcome[data-step='privacy'] .lead {
+  max-width: min(30em, calc(100% - clamp(180px, 22vw, 280px)));
+}
+
+/* Each word rises out of its own line, then the rest follows. */
+.welcome .mask {
+  display: inline-block;
+  overflow: hidden;
+  margin-bottom: -0.14em;
+  padding: 0 0.04em 0.14em 0;
+  vertical-align: top;
+}
+.welcome .word {
+  display: inline-block;
+  animation: signup-word 0.7s var(--rise) both;
+  animation-delay: calc(var(--i) * 70ms + 110ms);
+}
+.welcome .rise {
+  animation: signup-rise 0.55s var(--rise) both;
+  animation-delay: calc(var(--i) * 55ms + 90ms);
+}
+@keyframes signup-word {
+  from {
+    translate: 0 108%;
+  }
+}
+@keyframes signup-rise {
+  from {
+    opacity: 0;
+    translate: 0 18px;
+  }
+}
+
+/* ---- Cards ------------------------------------------------------------------------------------------------- */
+
+.welcome .body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.welcome .card {
+  padding: 20px 22px;
+  border-radius: var(--r-card);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 14px;
+}
+/* Paper on the orange and slate on the ink keep their own colours in both themes, as the field does. */
+.welcome .paper {
+  color-scheme: light;
+  --bg: #fffaf6;
+  --surface: #f3efec;
+  --raised: #ffffff;
+  --line: #e9e3df;
+  --line-strong: #cfc8c3;
+  --ink: #17191d;
+  --muted: #66625f;
+  --faint: #d8d4d1;
+  --accent: #d9702f;
+  --accent-hover: #c4601f;
+  --accent-text: #a4490f;
+  --hatch: rgb(17 17 17 / 0.38);
+  --ok: #1a7f45;
+  --off: #c4352b;
+  --well: var(--surface);
+  --well-on: var(--raised);
+  --control-bg: var(--surface);
+  --control-hover: color-mix(in oklab, var(--surface), var(--ink) 6%);
+  --hatch-fill: repeating-linear-gradient(135deg, var(--hatch) 0 1.5px, transparent 1.5px 6px), var(--faint);
+}
+.welcome .slate {
+  color-scheme: dark;
+  --bg: #232428;
+  --surface: #232428;
+  --ink: #f1f1f2;
+  --muted: #aeaeb5;
+}
+.welcome .card strong {
+  font-weight: 650;
+}
+.welcome h2 {
+  margin: 0 0 6px;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.welcome .sub {
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.welcome .status {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.welcome .status.flush {
+  padding-bottom: 14px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.welcome .status .dot {
+  margin-top: 6px;
+}
+.welcome .act {
+  margin-top: 12px;
+}
+
+/* Three squares that take turns: something is being waited for. */
+.welcome .dots {
+  display: inline-flex;
+  flex: none;
+  gap: 3px;
+  margin-top: 7px;
+}
+.welcome .dots i {
+  width: 6px;
+  height: 6px;
+  background: var(--accent);
+  animation: signup-blink 1.2s steps(1) infinite;
+}
+.welcome .dots i:nth-child(2) {
+  animation-delay: 0.4s;
+}
+.welcome .dots i:nth-child(3) {
+  animation-delay: 0.8s;
+}
+@keyframes signup-blink {
+  0% {
+    opacity: 1;
+  }
+  34% {
+    opacity: 0.25;
+  }
+}
+
+/* ---- Sign in ------------------------------------------------------------------------------------------------ */
+
+.welcome .pairing {
+  text-align: center;
+}
+.welcome .code {
+  margin: 12px 0 14px;
+  font-size: clamp(22px, 2.9vw, 32px);
+  font-weight: 600;
+  line-height: 1;
+}
+.welcome .code span[aria-hidden] span {
+  display: inline-block;
+  min-width: 1.12em;
+  margin: 0 1.5px 4px;
+  padding: 0.34em 0;
+  border-radius: 8px;
+  background: var(--surface);
+  text-align: center;
+  animation: signup-tile 0.45s var(--rise) both;
+  animation-delay: calc(var(--i) * 45ms + 260ms);
+}
+.welcome .code span[aria-hidden] span.gap {
+  min-width: 0.7em;
+  background: none;
+}
+@keyframes signup-tile {
+  from {
+    opacity: 0;
+    transform: perspective(300px) rotateX(-85deg);
+  }
+}
+.welcome .waiting {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.welcome .done {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: 16px;
+  animation: signup-pop 0.6s cubic-bezier(0.34, 1.45, 0.64, 1) both;
+  animation-delay: 0.2s;
+}
+.welcome .tick {
+  flex: none;
+  width: 48px;
+  height: 48px;
+}
+.welcome .tick rect {
+  fill: var(--accent);
+}
+.welcome .tick path {
+  fill: none;
+  stroke: #111111;
+  stroke-width: 5;
+  stroke-dasharray: 1;
+  animation: signup-draw 0.4s var(--rise) 0.45s both;
+}
+@keyframes signup-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes signup-pop {
+  from {
+    opacity: 0;
+    scale: 0.92;
+  }
+}
+
+.welcome .hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--field-text);
+  font-size: 13px;
+}
+.welcome .hint svg {
+  flex: none;
+  margin-top: 3px;
+}
+.welcome .linkish {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* ---- Tools -------------------------------------------------------------------------------------------------- */
+
+.welcome .grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.welcome .wide {
+  grid-column: 1 / -1;
+}
+.welcome .slate p {
+  color: var(--muted);
+}
+.welcome .names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.welcome .names li {
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: #34353a;
+  font-weight: 550;
+  white-space: nowrap;
+  animation: signup-pill 0.4s var(--rise) both;
+  animation-delay: calc(var(--n) * 24ms + 380ms);
+  transition:
+    background-color 140ms ease-out,
+    color 140ms ease-out,
+    transform 140ms ease-out;
+}
+@keyframes signup-pill {
+  from {
+    opacity: 0;
+    scale: 0.8;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .welcome .names li:hover {
+    background: #e8854a;
+    color: #111111;
+    transform: translateY(-3px);
+  }
+}
+
+/* ---- Privacy: the shared choices, one card each ------------------------------------------------------------- */
+
+.welcome .choose .choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  gap: 14px;
+}
+.welcome .choose .choices > section {
+  padding: 22px;
+  border-radius: var(--r-card);
+  background: var(--bg);
+}
+:root[data-theme='dark'] .welcome .choose .choices > section {
+  --control-bg: var(--raised);
+  --control-hover: color-mix(in oklab, var(--raised), var(--ink) 8%);
+  --well: var(--raised);
+  background: var(--surface);
+}
+.welcome .choose h3 {
+  font-size: 17px;
+  letter-spacing: -0.02em;
+}
+
+/* ---- What counts -------------------------------------------------------------------------------------------- */
+
+.welcome .legend {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.welcome .legend li {
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+}
+.welcome .sw {
+  height: 26px;
+  margin-bottom: 14px;
+  border-radius: 5px;
+  transform-origin: left;
+  animation: signup-grow 0.7s cubic-bezier(0.77, 0, 0.175, 1) both;
+  animation-delay: 0.55s;
+}
+.welcome .sw.counted {
+  background: var(--accent);
+}
+.welcome .sw.you {
+  background: var(--ink);
+  animation-delay: 0.65s;
+}
+.welcome .sw.agent {
+  background: var(--hatch-fill);
+  animation-delay: 0.75s;
+}
+@keyframes signup-grow {
+  from {
+    scale: 0 1;
+  }
+}
+
+.welcome .details {
+  display: flex;
+  flex-direction: column;
+}
+.welcome .more {
+  border-top: 1px solid var(--track);
+  color: var(--field-text);
+  font-size: 13px;
+}
+.welcome .more:last-child {
+  border-bottom: 1px solid var(--track);
+}
+.welcome .more summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 42px;
+  color: var(--field-head);
+  font-size: 15px;
+  font-weight: 700;
+  list-style: none;
+  cursor: pointer;
+}
+.welcome[data-field='orange'] .more summary {
+  color: var(--field-text);
+}
+.welcome .more summary::-webkit-details-marker {
+  display: none;
+}
+.welcome .more summary::after {
+  content: '+';
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1;
+  transition: rotate 180ms ease-out;
+}
+.welcome .more[open] summary::after {
+  rotate: 45deg;
+}
+.welcome .more > :not(summary) {
+  max-width: 68ch;
+  padding-bottom: 12px;
+  animation: signup-rise 0.25s var(--rise) both;
+}
+.welcome .more p + p {
+  margin-top: 8px;
+}
+.welcome .more ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-left: 18px;
+  list-style: square;
+}
+
+/* ---- Footer: the way on, and where you are ------------------------------------------------------------------ */
+
+.welcome .foot {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  padding: 14px var(--edge) 22px;
+}
+.welcome .actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.welcome .go,
+.welcome .back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  height: 50px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 300ms ease-out,
+    color 300ms ease-out,
+    opacity 160ms ease-out,
+    scale 120ms ease-out;
+}
+.welcome .go {
+  min-width: 190px;
+  padding: 0 26px;
+  background: var(--go);
+  color: var(--go-ink);
+}
+.welcome .go.quiet {
+  background: var(--track);
+  color: var(--field-head);
+}
+.welcome[data-field='orange'] .go.quiet {
+  color: var(--field-text);
+}
+.welcome .go svg {
+  transition: translate 160ms ease-out;
+}
+@media (hover: hover) and (pointer: fine) {
+  .welcome .go:hover svg {
+    translate: 5px 0;
+  }
+  .welcome .back:hover:not(:disabled) {
+    background: var(--track);
+  }
+}
+.welcome .go:active,
+.welcome .back:active:not(:disabled) {
+  scale: 0.97;
+}
+.welcome .back {
+  padding: 0 20px;
+  background: transparent;
+  color: var(--field-text);
+}
+.welcome .back:disabled {
+  opacity: 0;
+}
+
+.welcome .steps {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: min(420px, 100%);
+  margin: 0;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--track);
+  list-style: none;
+  transition: background-color 300ms ease-out;
+}
+/* The block slides from step to step, and can be sent elsewhere halfway. */
+.welcome .steps::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc((100% - 8px) / 4);
+  border-radius: 999px;
+  background: var(--thumb);
+  translate: calc(var(--at) * 100%) 0;
+  transition:
+    translate 420ms cubic-bezier(0.77, 0, 0.175, 1),
+    background-color 300ms ease-out;
+}
+.welcome .steps button {
+  position: relative;
+  width: 100%;
+  height: 36px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--field-text);
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 250ms ease-out;
+}
+.welcome .steps button.on {
+  color: var(--thumb-ink);
+}
+
+.welcome[data-field='orange'] :focus-visible,
+.frame:has(.welcome[data-field='orange']) > .bar :focus-visible {
+  outline-color: #111111;
+}
+.welcome[data-field='orange'] .paper :focus-visible {
+  outline-color: #a4490f;
+}
+
+/* ---- Narrow and short windows ------------------------------------------------------------------------------- */
+
+@media (max-width: 899px) {
+  .welcome .slot,
+  .welcome[data-step='counts'] .slot {
+    top: 46px;
+    right: 14px;
+    width: 30vw;
+    translate: none;
+  }
+  .welcome .slot,
+  .welcome[data-step='tools'] .slot,
+  .welcome[data-step='privacy'] .slot {
+    right: 14px;
+  }
+  .welcome[data-step='signin'] .page > *,
+  .welcome[data-step='counts'] .page > * {
+    width: min(500px, 100%);
+  }
+  .welcome h1 {
+    max-width: 62vw;
+    font-size: clamp(44px, 7.4vw, 64px);
+  }
+  .welcome .legend {
+    grid-template-columns: 1fr;
+  }
+  .welcome .grid {
+    grid-template-columns: 1fr;
+  }
+  .welcome .foot {
+    padding-bottom: 14px;
+  }
+  .welcome .go,
+  .welcome .back {
+    min-width: 0;
+    height: 40px;
+    padding: 0 16px;
+    font-size: 14px;
+  }
+  /* The step list has to fit beside the button, and nothing is behind the first step. */
+  .welcome .back:disabled {
+    display: none;
+  }
+  .welcome .steps {
+    width: min(344px, 100%);
+  }
+  .welcome .steps button {
+    height: 32px;
+    font-size: 12px;
+  }
+}
+@media (max-height: 640px) {
+  .welcome .page {
+    gap: 16px;
+  }
+  .welcome h1,
+  .welcome[data-step='tools'] h1,
+  .welcome[data-step='privacy'] h1 {
+    font-size: clamp(36px, 5.4vw, 60px);
+  }
+  .welcome .foot {
+    padding-top: 10px;
+    padding-bottom: 12px;
+  }
+}
+
+/* ---- Leaving: the app opens out of the button --------------------------------------------------------------- */
+
+html.signup-leaving::view-transition {
+  pointer-events: none;
+}
+html.signup-leaving::view-transition-old(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+html.signup-leaving::view-transition-new(root) {
+  animation: signup-open 0.65s cubic-bezier(0.77, 0, 0.175, 1) both;
+  mix-blend-mode: normal;
+}
+@keyframes signup-open {
+  from {
+    clip-path: circle(0 at var(--signup-x) var(--signup-y));
+  }
+  to {
+    clip-path: circle(160vmax at var(--signup-x) var(--signup-y));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .welcome .word,
+  .welcome .rise,
+  .welcome .names li,
+  .welcome .code span[aria-hidden] span,
+  .welcome .done,
+  .welcome .tick path,
+  .welcome .sw,
+  .welcome .dots i,
+  .welcome .more > :not(summary) {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .welcome .stage,
+  .welcome .slot {
+    display: none;
+  }
+  .welcome .steps button.on {
+    border: 2px solid Highlight;
+  }
+  .welcome .go {
+    border: 1px solid ButtonText;
+  }
+}

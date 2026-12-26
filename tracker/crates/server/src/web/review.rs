@@ -1031,7 +1031,8 @@ pub async fn person_page(
         official: short(official),
         official_secs: official.round() as i64,
         agent: short(agent),
-        input: signals::input_seen(&facts, (f.start, f.end)).map_or_else(|| "Not reported".into(), short),
+        input: signals::input_seen(&facts, (f.start, f.end))
+            .map_or_else(|| if facts.input_truncated { "Not read".into() } else { "Not reported".into() }, short),
         heartbeats: (extra.heartbeats > 0).then(|| (short(extra.heartbeat_secs), extra.heartbeats)),
         not_counted: short(everything - official),
         filtered: !f.projects.is_empty(),

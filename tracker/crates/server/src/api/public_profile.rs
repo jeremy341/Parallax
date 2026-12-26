@@ -253,8 +253,9 @@ async fn project_body(st: &St, ctx: &Ctx, q: ProjectQuery) -> Res<PublicProject>
     let langs = languages(st, u.id, &credited, lo, hi).await?;
 
     Ok(PublicProject {
-        first_seen: stamp(first_seen),
-        last_seen: stamp(last_seen),
+        // Others see the day only: a time to the second says when this person was at work.
+        first_seen: stamp(if own { first_seen } else { (first_seen / 86_400.0).floor() * 86_400.0 }),
+        last_seen: stamp(if own { last_seen } else { (last_seen / 86_400.0).floor() * 86_400.0 }),
         days: last_30(today).into_iter().map(|d| day_total(d, &per_day)).collect(),
         classes: class_list(classes),
         languages: named(langs),

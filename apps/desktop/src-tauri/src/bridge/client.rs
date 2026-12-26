@@ -7,9 +7,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use reqwest::blocking::{Client as HttpClient, Response};
-use reqwest::header::{HeaderValue, CONTENT_TYPE};
+use reqwest::header::CONTENT_TYPE;
 use reqwest::{Method, StatusCode};
 
+use super::local_auth::{self, Exchange};
 use super::paths::{self, Environment, OperatingSystem, ProcessEnvironment};
 use super::types::{DaemonStatus, DaemonWireStatus};
 
@@ -19,7 +20,6 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_RESPONSE_BYTES: u64 = 256 * 1024;
 const START_WAIT: Duration = Duration::from_secs(5);
 const LOCAL_SECRET: &str = "local-api.secret";
-const SECRET_HEADER: &str = "X-Parallax-Secret";
 const CLIENT_HEADER: &str = "X-Parallax-Client";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,6 +54,7 @@ pub(super) enum BridgeError {
     SecretRead,
     InvalidSecret,
     Unauthorized,
+    Outdated,
     Forbidden,
     Conflict,
     UnexpectedResponse,
@@ -76,6 +77,7 @@ impl std::fmt::Display for BridgeError {
             Self::SecretRead => "The tracker's local secret file could not be read.",
             Self::InvalidSecret => "The tracker's local secret file is not valid.",
             Self::Unauthorized => "The tracker refused this app's local secret. Another account on this computer may be running it.",
+            Self::Outdated => "The running Parallax tracker is older than this app. Update Parallax, or restart the tracker.",
             Self::Forbidden => "The tracker refused that command.",
             Self::Conflict => "Turn tracking on before pausing or resuming.",
             Self::UnexpectedResponse => "The tracker sent an unexpected response.",
@@ -118,9 +120,16 @@ fn http_client() -> Result<&'static HttpClient, BridgeError> {
     Ok(CLIENT.get_or_init(|| client))
 }
 
+#[derive(serde::Deserialize)]
+struct Challenge {
+    nonce: String,
+    proof: String,
+}
+
 struct HttpResponse {
     status: StatusCode,
     body: Vec<u8>,
+    proof: Option<String>,
 }
 
 impl BridgeClient {
@@ -241,16 +250,44 @@ impl BridgeClient {
     ) -> Result<HttpResponse, BridgeError> {
         let secret = self.read_secret()?;
         let client = http_client()?;
+        let url = |path: &str| format!("http://127.0.0.1:{}{path}", self.port);
 
-        let url = format!("http://127.0.0.1:{}{path}", self.port);
-        let mut builder = client
-            .request(method.clone(), url)
-            .header("Connection", "close");
-        if let Some(secret) = secret.as_deref() {
-            let header = HeaderValue::from_bytes(secret.as_bytes())
-                .map_err(|_| BridgeError::InvalidSecret)?;
-            builder = builder.header(SECRET_HEADER, header);
+        // The secret is never sent: whatever has the port first shows it knows it, then the call is signed.
+        let client_nonce = uuid::Uuid::new_v4().simple().to_string();
+        let hello = client
+            .get(url(local_auth::CHALLENGE_PATH))
+            .header("Connection", "close")
+            .header(local_auth::CLIENT_NONCE_HEADER, &client_nonce)
+            .send()
+            .map_err(|_| BridgeError::Unavailable)?;
+        let hello = read_response(hello)?;
+        if hello.status == StatusCode::NOT_FOUND {
+            return Err(BridgeError::Outdated);
         }
+        ensure_success(hello.status)?;
+        let secret = secret.ok_or(BridgeError::Unauthorized)?;
+        let hello: Challenge =
+            serde_json::from_slice(&hello.body).map_err(|_| BridgeError::Unauthorized)?;
+        let proven = local_auth::well_formed_nonce(&hello.nonce)
+            && local_auth::same(
+                &hello.proof,
+                &local_auth::server_proof(&secret, &client_nonce, &hello.nonce),
+            );
+        if !proven {
+            return Err(BridgeError::Unauthorized);
+        }
+
+        let exchange = Exchange {
+            nonce: &hello.nonce,
+            client_nonce: &client_nonce,
+        };
+        let signature = exchange.sign(&secret, method.as_str(), path, body.unwrap_or_default());
+        let mut builder = client
+            .request(method.clone(), url(path))
+            .header("Connection", "close")
+            .header(local_auth::NONCE_HEADER, &hello.nonce)
+            .header(local_auth::CLIENT_NONCE_HEADER, &client_nonce)
+            .header(local_auth::AUTH_HEADER, signature);
         if method == Method::POST {
             builder = builder.header(CLIENT_HEADER, "cli");
             if let Some(body) = body {
@@ -263,7 +300,16 @@ impl BridgeClient {
         // All request construction inputs above are fixed or validated. A send failure therefore
         // means the loopback API could not complete an HTTP exchange (including an early close).
         let response = builder.send().map_err(|_| BridgeError::Unavailable)?;
-        read_response(response)
+        let response = read_response(response)?;
+        // A success that is not signed back is not the tracker's.
+        let signed = response.proof.as_deref().is_some_and(|proof| {
+            let expected = exchange.reply_proof(&secret, response.status.as_u16(), &response.body);
+            local_auth::same(proof, &expected)
+        });
+        if response.status.is_success() && !signed {
+            return Err(BridgeError::Unauthorized);
+        }
+        Ok(response)
     }
 
     fn read_secret(&self) -> Result<Option<String>, BridgeError> {
@@ -276,6 +322,9 @@ impl BridgeClient {
         };
         let secret = String::from_utf8(bytes).map_err(|_| BridgeError::InvalidSecret)?;
         let secret = secret.trim().to_owned();
+        if secret.chars().any(char::is_control) {
+            return Err(BridgeError::InvalidSecret);
+        }
         if secret.is_empty() {
             Ok(None)
         } else {
@@ -363,6 +412,11 @@ pub(super) fn wait_for_daemon(
 
 fn read_response(response: Response) -> Result<HttpResponse, BridgeError> {
     let status = response.status();
+    let proof = response
+        .headers()
+        .get(local_auth::PROOF_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned);
     let mut body = Vec::new();
     response
         .take(MAX_RESPONSE_BYTES + 1)
@@ -380,7 +434,11 @@ fn read_response(response: Response) -> Result<HttpResponse, BridgeError> {
     if body.len() as u64 > MAX_RESPONSE_BYTES {
         return Err(BridgeError::UnexpectedResponse);
     }
-    Ok(HttpResponse { status, body })
+    Ok(HttpResponse {
+        status,
+        body,
+        proof,
+    })
 }
 
 fn ensure_success(status: StatusCode) -> Result<(), BridgeError> {

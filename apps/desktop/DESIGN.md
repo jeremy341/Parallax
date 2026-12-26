@@ -1,88 +1,62 @@
 # Parallax desktop: design
 
-Flat, roomy and quiet: a white page, flat grey cards, one orange accent. The layout discipline is that of a good desktop
-time tracker; code, assets, colours and copy are our own. Behaviour, IPC and data seams are in `CONTRACT.md`.
-
-## The system
-
-- **Page and cards.** The page, sidebar and dialogs are `--bg` (white). Cards are `--surface` (light grey): no border, no
-  shadow, 16 px radius, 24 px padding, 16 px between cards. A card's title is just its first line: no header strip, no
-  rule under it, no footer strip.
-- **Wells.** Inputs, tracks, segmented controls and secondary buttons have no border; they are a fill that steps away
-  from what they sit on: grey on the white page, white inside a card. `app.css` sets this with `--well`, `--well-on` (the
-  chosen part) and `--control-bg`, per scope, so components use the tokens and never pick a colour for their parent.
-  Overlays that open from inside a card take the `.on-page` class.
-- **Dark** is the same system: page, card and well step up in lightness.
-- **Hierarchy.** Page title 40 px medium with tight tracking; card titles 20 px semibold; secondary text small and muted.
-  The page title, filters and notices sit on the page itself.
-- **Fewer lines.** No chart gridlines or dividers that carry no information. Lines that stay: table and list row
-  separators, a chart's baseline, time markers, the one hairline beside the sidebar.
-- **Explanations are asked for.** "How to read this", unit notes and hover hints go behind an info button, not under the
-  chart. Sample-data notices, errors, "not reported" and anything that changes what a number means stay visible.
-- **Rounded.** Cards 16 px, controls 10 px, bars 5 px (top corners only on upright bars), buttons and toggles are pills.
-- **Current page** in the sidebar: orange tint with `--accent-text`. The sidebar is otherwise quiet; space, not a rule,
-  separates your time (Today to Prompts) from this computer and the app.
-- **Seen twice.** A parallax is one thing seen from two places. The signature chart (`lib/charts/Mirror.svelte`) draws
-  counted time above a centre line and agent runtime below it, on the same scale, so they can be compared and are never
-  stacked or added. It is used on Today (by hour, last seven days), Trends and a project (last 30 days).
+The calm system, shared with the signed-in website. **`site/DESIGN.md`, "The calm system", is binding here too:** its
+rules, the split and its colours, the tokens, type, motion and parts. This file is what is particular to the app.
+Behaviour, IPC and data seams are in `CONTRACT.md`.
 
 ## Tokens
 
-Defined in `src/app.css`; components only use them.
+Defined in `src/app.css`; components only use them. The names differ from the website's: `--surface` is its card,
+`--raised` its raised surface, `--muted` its muted text.
 
-- **Accent = logo orange** (`--accent #d9702f`, dark `#e8854a`): counted time, the primary action and the active item
-  (current page, focus ring, a switch that is on). Nothing else: links are ink and underlined. Text on the accent is
-  `--accent-ink` (near black). Orange text uses `--accent-text`.
-- **Ink** (`--ink #17191d`, the logo's ink): text and your own effort.
-- **Hatched grey** (`--hatch-fill`, lines of `--hatch` over `--faint`): agent runtime. Never a colour, never credit.
-  The lines, not the pale ground, carry the 3:1 contrast, so do not lighten `--hatch`.
-- `--accent-deep` is the same orange as the accent: AI-assisted time is counted time, and the lane labels tell them apart.
-- **Names in a share or weekly bar:** `--cat-1` (the orange), `--cat-2` to `--cat-5` (black through greys), `--cat-other`.
-  The largest item takes the orange (`colourMap` in `lib/data/analytics.ts`). Always with a legend.
-- `--ok`, `--off`, `--warn`: dots, words and the tinted circle behind an error icon. No decorative gradients, glow or
-  coloured shadows.
-- Type: Geist for everything, Geist Mono for ids, paths and versions. Weights 400/500/600. Figures are tabular.
-  Page title `--text-title` (40), card and chart titles `--text-card` (20), body 15, captions 12.5–13.
-- Spacing from the `--s-*` scale. Page column `--page-w`, its side padding `--page-pad` (40, 24 under 900 px).
-- Motion: feedback in `--m-in` (150 ms), out `--m-out` (120), press `--m-press` (90), things that open `--m-pop` (140).
-  Charts draw in once within half a second and Today fades its cards up once. None under `prefers-reduced-motion`.
-  The busy ring in a button is the one loop.
-- Card info and table buttons show on hover, keyboard focus or while open, and always on touch screens.
-- Today opens with one dark panel: the counted total and four facts.
+- **Accent** (`--accent`, dark `#e8813f`): the primary action, focus and a switch that is on. Text on it is
+  `--accent-ink`; orange text uses `--accent-text`. Links are ink and underlined.
+- **The split:** `--edit`, `--talk`, `--term`, `--gap`, `--other`. `--series` is a list of one measure. `--stripe` and
+  `--hatch-fill` are agent runtime.
+- **Names in weekly bars:** `--cat-1` to `--cat-5` and `--cat-other`, always with a legend (`colourMap` in
+  `lib/data/analytics.ts`).
+- `--ok`, `--off`, `--warn`: dots, words and the tinted square behind an error icon.
+- **Wells.** Inputs, tracks and secondary buttons have no border; they are a fill that steps away from what they sit on.
+  `app.css` sets `--well`, `--well-on` (the chosen part) and `--control-bg` per scope, so components never pick a colour
+  for their parent. Overlays that open from inside a card take the `.on-page` class.
+- A `var()` inside a custom property is resolved where the property is declared: redeclare it in a scope that overrides
+  what it points at.
+
+## First run keeps the bold look
+
+`routes/welcome` puts `data-look="bold"` on its frame. That scope in `app.css` holds the tokens the screens were drawn
+with (warm cards, square bars, pill buttons, hard shadows, heavy headings, 15 px body). Shared parts read
+`--r-button`, `--lift`, `--r-toggle`, `--r-knob` and `--r-dot` with the calm value as their fallback. Do not use the
+scope anywhere else.
 
 ## Layout
 
-- Frameless window with its own thin title bar. The window itself never scrolls; the content column does, and is
-  positioned so hidden text cannot stretch the document.
+- Frameless window with its own thin title bar over the content column; it gets a solid bar and a rule once the page
+  scrolls or a notice is showing. The window itself never scrolls; the content column does, and is positioned so hidden
+  text cannot stretch the document.
 - Docked left sidebar, full window height with a hairline on its right: logo and name, nav items with icon and label,
-  account at the bottom. Under 900 px it is icons only, and a problem shows as a red dot on the avatar. Its empty areas
-  drag the window. The title bar covers the content column only; a hairline appears under it (or under the notices) once
-  the content scrolls. `Ctrl`/`Cmd` + `1`–`9` opens the pages in sidebar order, `Ctrl`/`Cmd` + `K` the command palette.
-- Content: one centred column, max 1040 px. Sample data is one quiet line under the title.
-- Tray window 360 × 460: one dark `--field` panel with status and today's time, plain buttons below.
-- Recording indicator 380 × 56: the dark panel colour, a dot, the time that can be saved and two small buttons. For
-  six seconds after a save it says how that went. Red is on, amber is paused or no picture. The same dot is on the
-  Recording page, in the sidebar and on the tray icon, always next to a word.
+  theme switch and account at the bottom. The current page is a card. Under 900 px it is icons only, and a problem shows
+  as a red mark on the avatar; under 640 and 520 px of height its rows close up. Its empty areas drag the window.
+  `Ctrl`/`Cmd` + `1` to `9` opens the pages in sidebar order, `Ctrl`/`Cmd` + `K` the command palette.
+- Content: one centred column, max `--page-w`, 12 px between cards. Sample data is one quiet line under the title. At the
+  smallest window (760 wide) the facts go under the big number and pairs of cards stack.
+- Tray window: status and today's time on one card, a dot for the state, plain controls below.
+- Recording indicator: a plain surface, a square, the time that can be saved and two small buttons. For six seconds after
+  a save it says how that went. Red is on, amber is paused or no picture. The same mark is on the Recording page, in the
+  sidebar and on the tray icon, always next to a word.
+- The not-found page is one small card with a way back to Today.
 
 ## Components
 
-- Buttons: primary = accent fill, ghost = text only. Secondary buttons and selects are a well with no border. Focus is a
-  2 px `--accent` ring, 2 px offset.
+- `lib/ui`: the primitives (see its README). `lib/calm`: the split bar, key, rows, series list, facts, day columns and
+  your day by the hour (`DayStrip.svelte`: one solid orange column per hour, counted minutes of 60, no agent; the line
+  above it reads an hour on hover, tap or focus). `lib/charts`: the chart frame, weekly bars, calendar, heatmap and exact timeline.
+- Buttons: primary = accent fill, secondary = a well, ghost = text only. Focus is a 2 px `--accent` ring, 2 px offset.
 - Status: a dot and a word. No bordered capsules.
-- Loading: skeleton blocks in the shape of the page. Empty: title, one sentence, the next action. Error: a flat panel
-  with what happened and "Try again" when trying again can help.
 - Tables: hairline row separators, right-aligned tabular numbers, row hover `--hover`.
-- Pick the chart by the question: ranked bars to compare names, one stacked bar for a few parts of a total, columns
-  for up to a month of days, an area line past that, a running line (`PaceLine`) for today against a usual day, a
-  heatmap for when. A ring (`DonutList`) only for four parts or fewer. Light, dark and match-the-system sit in the
-  sidebar (`lib/shell/ThemeSwitch.svelte`) and in Settings.
-- Charts: flat fills, print the numbers or label the scale, give a keyboard reading and a table alternative. A card holds
-  one chart frame (`lib/charts/ChartFrame.svelte`): title on the left; on the right its controls, the info button and a
-  table button ("Show these numbers as a table", with `aria-expanded`). The table opens inside the card. Counted and
-  agent time are never summed, and "Agent only" is not part of the credited bar. Agent runtime is hatched in every chart.
-  Narrow cards reflow (container queries) instead of shrinking the bars.
-- Overlays: `--shadow-pop` is the only raised shadow; dialogs, popovers, toasts and the command palette use it, with a
-  `--line-strong` hairline so they stay visible in dark.
+- Charts: flat fills, print the numbers or label the scale, give a keyboard reading; framed charts also give a table
+  (`ChartFrame`, "Show these numbers as a table"). Agent runtime is striped in every chart and never summed.
+- Card info and table buttons show on hover, keyboard focus or while open, and always on touch screens.
 - Copy: short and plain. No claim of success that did not happen.
 
 ## Done when

@@ -27,7 +27,14 @@ pub struct Config {
     pub self_delete: bool,
     pub min_agent_version: Option<String>,
     pub latest_agent_version: String,
+    /// What one account may store in a UTC day, over all its devices and editors.
+    pub daily_upload_rows: i64,
+    pub daily_upload_bytes: i64,
 }
+
+// A day of heavy use is tens of thousands of rows; these leave room for a computer that sends months of its log at once.
+const DAILY_UPLOAD_ROWS: i64 = 1_000_000;
+const DAILY_UPLOAD_BYTES: i64 = 512 * 1024 * 1024;
 
 impl Config {
     pub fn from_env() -> Result<Config> {
@@ -144,6 +151,14 @@ impl Config {
             }
             None => None,
         };
+        let quota = |key: &str, default: i64| -> Result<i64> {
+            match var(key) {
+                None => Ok(default),
+                Some(v) => v.parse::<i64>().ok().filter(|n| *n > 0).with_context(|| format!("{key} must be a whole number above 0")),
+            }
+        };
+        let daily_upload_rows = quota("PARALLAX_DAILY_UPLOAD_ROWS", DAILY_UPLOAD_ROWS)?;
+        let daily_upload_bytes = quota("PARALLAX_DAILY_UPLOAD_BYTES", DAILY_UPLOAD_BYTES)?;
         Ok(Config {
             database_url,
             public_url,
@@ -160,6 +175,8 @@ impl Config {
             self_delete,
             min_agent_version,
             latest_agent_version: latest.to_string(),
+            daily_upload_rows,
+            daily_upload_bytes,
         })
     }
 
@@ -172,6 +189,14 @@ impl Config {
 
     pub fn https(&self) -> bool {
         self.public_url.starts_with("https://")
+    }
+
+    /// Set when the server is evidently behind a proxy that it was not told about.
+    pub fn proxy_warning(&self) -> Option<&'static str> {
+        (self.https() && self.trusted_proxies.is_empty()).then_some(
+            "PUBLIC_URL uses https but PARALLAX_TRUSTED_PROXY is not set. Behind a proxy every visitor then shares one \
+             rate limit. Set it to the address the proxy connects from (see the deployment notes).",
+        )
     }
 
     pub fn test_mode(&self) -> bool {
@@ -462,6 +487,27 @@ mod tests {
             ("PARALLAX_GITHUB_API", "http://github.example.com/graphql")
         ])
         .is_err());
+    }
+
+    #[test]
+    fn an_https_server_without_a_trusted_proxy_is_warned_about() {
+        let db = ("DATABASE_URL", "postgres://x@localhost/x");
+        let hca = [("HCA_CLIENT_ID", "id"), ("HCA_CLIENT_SECRET", "s")];
+        let public = ("PUBLIC_URL", "https://k.example.com");
+        assert!(cfg(&[db, hca[0], hca[1], public]).unwrap().proxy_warning().is_some());
+        assert!(cfg(&[db, hca[0], hca[1], public, ("PARALLAX_TRUSTED_PROXY", "10.1.2.3")]).unwrap().proxy_warning().is_none());
+        assert!(cfg(&[db, ("PARALLAX_AUTH", "mock")]).unwrap().proxy_warning().is_none(), "plain http on this computer");
+    }
+
+    #[test]
+    fn daily_upload_limits_are_positive_numbers() {
+        let db = ("DATABASE_URL", "postgres://x@localhost/x");
+        let mock = ("PARALLAX_AUTH", "mock");
+        assert_eq!(cfg(&[db, mock]).unwrap().daily_upload_rows, DAILY_UPLOAD_ROWS);
+        assert_eq!(cfg(&[db, mock, ("PARALLAX_DAILY_UPLOAD_BYTES", "7")]).unwrap().daily_upload_bytes, 7);
+        for bad in ["0", "-1", "lots"] {
+            assert!(cfg(&[db, mock, ("PARALLAX_DAILY_UPLOAD_ROWS", bad)]).is_err(), "{bad}");
+        }
     }
 
     #[test]

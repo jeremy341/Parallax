@@ -128,16 +128,18 @@ async fn serve() -> Result<()> {
     if config.test_mode() {
         tracing::warn!("mock auth is on: anyone can sign in as anyone");
     }
+    if let Some(warning) = config.proxy_warning() {
+        tracing::warn!("{warning}");
+    }
     let bind = config.bind.clone();
     let st = App::new(config, pool)?;
     jobs::spawn(st.clone());
     let listener = tokio::net::TcpListener::bind(&bind).await?;
     tracing::info!(bind, "listening");
-    axum::serve(listener, router(st).into_make_service_with_connect_info::<std::net::SocketAddr>())
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
-        .await?;
+    crate::serve::run(listener, router(st), crate::serve::Limits::default(), async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
+    .await;
     Ok(())
 }
 

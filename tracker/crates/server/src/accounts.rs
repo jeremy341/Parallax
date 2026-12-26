@@ -166,7 +166,8 @@ pub async fn editor_key_user(st: &St, key: &str) -> Res<Option<i64>> {
     let c = st.pool.get().await?;
     let Some(r) = c
         .query_opt(
-            "SELECT id, user_id FROM api_keys WHERE token_hash = $1 AND kind = 'editor' AND revoked_at IS NULL",
+            "SELECT k.id, k.user_id FROM api_keys k JOIN users u ON u.id = k.user_id AND u.trust <> 'banned'
+             WHERE k.token_hash = $1 AND k.kind = 'editor' AND k.revoked_at IS NULL",
             &[&hash(key)],
         )
         .await?

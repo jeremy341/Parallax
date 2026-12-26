@@ -1,11 +1,13 @@
 import { useEffect, useId, useRef, useState, type ComponentProps, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Gate, Shell } from "./Shell";
+import { SignedOut } from "./signup/SignedOut";
 import { isDemo, useLocation, useMe } from "./api";
 import { RepositoryLink } from "./project-management";
 import { withRequestTimeout } from "./request-timeout";
 import { SettingsForm, useSettingsData, type SettingsData, type SettingsProfile } from "./settings-api";
 import { Button, buttonClass } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
+import { PageHead } from "./ui/calm";
 import { Skeleton } from "./ui/Skeleton";
 import { Widget } from "./ui/Widget";
 import "./settings.css";
@@ -77,9 +79,11 @@ function Submit({ pending, children, quiet = false }: { pending: boolean; childr
   </Button>;
 }
 
-function SignIn({ location }: { location: string }) {
+function SignIn({ location, demo }: { location: string; demo: boolean }) {
   const next = new URL(location, "http://parallax.local");
   next.searchParams.delete("demo");
+  // Sample data keeps the dashboard around the card: there is nothing to sign out of, and the way back is in the sidebar.
+  if (!demo) return <SignedOut next={next.pathname + next.search + next.hash} heading="Sign in to manage settings" note="Your settings are only available to you." />;
   return <div className="max-w-[620px]">
     <Widget title="Sign in to manage settings">
       <p className="text-dim">Your settings are only available to you.</p>
@@ -112,11 +116,8 @@ export default function SettingsPage() {
 
   return <Shell settingsPage account={freshAccount}>
     <div className="settings-page">
-      <header className="settings-page-header">
-        <h1 className="ui-page-title">Settings</h1>
-        <p className={caption}>Manage your profile, privacy, connected computers, and data.</p>
-      </header>
-      {demo || account.state === "signed-out" || load.state === "signed-out" ? <SignIn location={location} /> :
+      <PageHead title="Settings">Your profile, privacy, connected computers and data.</PageHead>
+      {demo || account.state === "signed-out" || load.state === "signed-out" ? <SignIn location={location} demo={demo} /> :
         <Gate load={account}>
           {({ csrf }) => load.state === "ready" ? <Settings data={load.data} csrf={csrf} refresh={refresh} refreshError={refreshError} /> :
             load.state === "loading" ? <div className="grid gap-3" aria-busy="true"><p className="sr-only" role="status">Loading settings</p><Skeleton className="h-48" /><Skeleton className="h-36" /></div> :
@@ -152,7 +153,8 @@ function Settings({ data, csrf, refresh, refreshError }: Actions & { data: Setti
 function SettingsNavigation() {
   const [active, setActive] = useState<SettingsSectionId>("profile");
   const groups = settingsGroups;
-  const items = groups.flatMap(group => group.items);
+  // The type argument keeps every group's ids: left to infer, TypeScript takes the first group's.
+  const items = groups.flatMap<(typeof settingsGroups)[number]["items"][number]>(group => group.items);
 
   useEffect(() => {
     const targets = items.map(([id]) => document.getElementById(id)).filter((target): target is HTMLElement => Boolean(target));
@@ -306,7 +308,7 @@ function TrackingSettings({ timezone, data, csrf, refresh }: Actions & { timezon
       {pending => <>
         <SwitchField key={String(data.markdown_reading)} name="enabled" value="1" defaultChecked={data.markdown_reading === true} disabled={pending}
           label="Note quiet Markdown reading"
-          description="Off by default. Supported computers can note when a Markdown document an agent edited is in the foreground. The current rule does not count it; it can appear as reading to review. Turning this off stops new notes after the preference syncs but keeps old activity." />
+          description="Off by default. Supported computers can note when a Markdown document an agent edited is in the foreground. The current rule does not count it; it can appear as reading to review. Turning this on can take about five minutes to reach your computers. Turning this off stops new notes after the preference syncs but keeps old activity." />
         <div className={buttonRow}><Submit pending={pending}>Save reading preference</Submit></div>
       </>}
     </SettingsForm>

@@ -106,13 +106,13 @@ pub struct ReviewPicture {
 
 impl ReviewPicture {
     pub fn open(&self) -> Result<Vec<u8>, String> {
-        let jpeg = self.picture.open()?;
+        let file = self.picture.open()?;
         if self.masks.is_empty() {
-            return Ok(jpeg);
+            return Ok(file);
         }
         let size = (self.shot.width, self.shot.height);
         // Never the picture without its covered areas instead.
-        paint_over(&jpeg, size, &self.masks)
+        paint_over(&file, size, &self.masks)
             .ok_or_else(|| "The areas of this picture could not be covered.".to_string())
     }
 }

@@ -57,6 +57,9 @@ pub(super) struct DaemonWireStatus {
     tracking_off: bool,
     tracking_error: bool,
     save_error: Option<String>,
+    /// Why nothing is recorded, shown where a failure to save is: either way nothing new reaches the disk.
+    #[serde(default)]
+    exclusions_error: Option<String>,
     username: Option<String>,
     server: Option<String>,
     last_upload: Option<f64>,
@@ -83,7 +86,7 @@ impl DaemonWireStatus {
             paused_until: self.paused_until,
             tracking_off: self.tracking_off,
             tracking_error: self.tracking_error,
-            save_error: self.save_error,
+            save_error: self.save_error.or(self.exclusions_error),
             username: self.username,
             server: self.server,
             last_upload: self.last_upload,

@@ -38,6 +38,8 @@ pub struct Base {
     pub drip_js: &'static str,
     pub dash_js: &'static str,
     pub settings_js: &'static str,
+    pub signup_css: &'static str,
+    pub signup_js: &'static str,
 }
 
 impl Base {
@@ -61,6 +63,8 @@ impl Base {
             drip_js: url("drip.js"),
             dash_js: url("dash.js"),
             settings_js: url("settings.js"),
+            signup_css: url("signup.css"),
+            signup_js: url("signup.js"),
         }
     }
 }

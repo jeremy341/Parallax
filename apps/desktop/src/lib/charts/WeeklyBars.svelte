@@ -39,7 +39,7 @@
 	const labelEvery = $derived(Math.max(1, Math.ceil(58 / band)));
 	const partial = $derived(weeks.filter((w) => w.days < 7));
 
-	/** A bar's segments, bottom to top, each with its own y and height. The top segment has rounded corners. */
+	/** A bar's segments, bottom to top, each with its own y and height. */
 	function segments(w: ProjectWeek) {
 		let acc = 0;
 		const out: { s: ProjectSeries; seconds: number; y: number; h: number }[] = [];
@@ -52,10 +52,7 @@
 		});
 		return out;
 	}
-	function path(x: number, top: number, w: number, h: number, round: boolean) {
-		const r = round ? Math.min(5, w / 2, h) : 0;
-		return `M${x},${top + h}V${top + r}${r ? `a${r},${r} 0 0 1 ${r},${-r}H${x + w - r}a${r},${r} 0 0 1 ${r},${r}` : `H${x + w}`}V${top + h}Z`;
-	}
+	const path = (x: number, top: number, w: number, h: number) => `M${x},${top + h}V${top}H${x + w}V${top + h}Z`;
 
 	let active = $state<number | null>(null);
 	let pointer = $state(false);
@@ -133,7 +130,7 @@
 								<path
 									data-mark
 									data-dim={project !== null && project !== seg.s.key ? '' : undefined}
-									d={path(xOf(i), seg.y, barW, seg.h, k === segs.length - 1)}
+									d={path(xOf(i), seg.y, barW, seg.h)}
 									fill={seg.s.colour}
 									stroke="var(--pxc-surface)"
 									stroke-width="1"

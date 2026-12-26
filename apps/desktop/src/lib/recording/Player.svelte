@@ -292,7 +292,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: var(--text-card);
-    letter-spacing: -0.02em;
   }
   .left {
     display: flex;
@@ -312,8 +311,8 @@
     height: min(56vh, 480px);
     border-radius: var(--r-control);
     overflow: hidden;
-    background: var(--field);
-    color: var(--field-ink);
+    background: var(--track);
+    color: var(--ink);
   }
   /* Exactly as large as the picture in it, so that an area drawn on it is where it seems to be. */
   .picture {

@@ -1,7 +1,7 @@
 use std::collections::{hash_map::RandomState, HashMap};
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use axum::extract::connect_info::{ConnectInfo, MockConnectInfo};
@@ -9,6 +9,7 @@ use axum::extract::{Request, State};
 use axum::http::{Extensions, HeaderMap, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::config::Cidr;
 use crate::util::AppError;
@@ -121,6 +122,48 @@ impl Limiter {
     }
 }
 
+/// How many of something may run at once: server-wide, and per user so one account can't hold every place.
+pub struct Gate {
+    all: Arc<Semaphore>,
+    per_user: usize,
+    held: Arc<Mutex<HashMap<i64, usize>>>,
+}
+
+/// A place in a `Gate`, given back when dropped.
+pub struct Slot {
+    user_id: i64,
+    held: Arc<Mutex<HashMap<i64, usize>>>,
+    _place: OwnedSemaphorePermit,
+}
+
+impl Gate {
+    pub fn new(total: usize, per_user: usize) -> Gate {
+        Gate { all: Arc::new(Semaphore::new(total)), per_user, held: Arc::default() }
+    }
+
+    pub fn try_enter(&self, user_id: i64) -> Option<Slot> {
+        let mut held = self.held.lock().unwrap_or_else(|p| p.into_inner());
+        if held.get(&user_id).copied().unwrap_or(0) >= self.per_user {
+            return None;
+        }
+        let place = self.all.clone().try_acquire_owned().ok()?;
+        *held.entry(user_id).or_default() += 1;
+        Some(Slot { user_id, held: self.held.clone(), _place: place })
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let mut held = self.held.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(n) = held.get_mut(&self.user_id) {
+            *n -= 1;
+            if *n == 0 {
+                held.remove(&self.user_id);
+            }
+        }
+    }
+}
+
 pub fn too_many(secs: u64) -> AppError {
     let mut e = crate::util::err(StatusCode::TOO_MANY_REQUESTS, "rate_limited");
     e.retry_after = Some(secs);
@@ -180,6 +223,18 @@ pub async fn by_ip(State((st, bucket)): State<(St, Bucket)>, req: Request, next:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_gate_bounds_each_user_and_everyone() {
+        let gate = Gate::new(3, 2);
+        let first = gate.try_enter(1).unwrap();
+        let _second = gate.try_enter(1).unwrap();
+        assert!(gate.try_enter(1).is_none(), "one user can't take a third place");
+        let _third = gate.try_enter(2).unwrap();
+        assert!(gate.try_enter(3).is_none(), "the server has no place left");
+        drop(first);
+        assert!(gate.try_enter(1).is_some());
+    }
 
     #[test]
     fn burst_then_wait() {

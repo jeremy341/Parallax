@@ -1,0 +1,19 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "tray",
+  "description": "The popup at the tray icon",
+  "windows": [
+    "tray"
+  ],
+  "permissions": [
+    "allow-daemon-pause",
+    "allow-daemon-resume",
+    "allow-daemon-set-tracking",
+    "allow-daemon-start",
+    "allow-recording-save",
+    "allow-open-main-window",
+    "allow-hide-tray-window",
+    "allow-quit-app",
+    "allow-take-action-error"
+  ]
+}
