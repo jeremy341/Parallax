@@ -1,0 +1,181 @@
+/* The home hero is one flat field of the logo's orange in both themes, so its colours are fixed here.
+   White is kept for large type only (3.3:1 on the orange); small type is ink (5.7:1). */
+.hero {
+  --hero: #d9702f;
+  --hero-deep: #8f4312;
+  --hero-ink: #111111;
+  --hero-paper: #fffaf6;
+  --edge: 84px;
+  position: relative;
+  display: flex;
+  min-height: clamp(660px, 100svh, 940px);
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: var(--edge);
+  background: var(--hero);
+  color: var(--hero-ink);
+}
+.hero :focus-visible { outline-color: var(--hero-ink); }
+.hero ::selection { background: var(--hero-ink); color: var(--hero-paper); }
+
+.hero-wrap {
+  width: min(calc(1280px + 2 * var(--gut)), 100%);
+  margin-inline: auto;
+  padding-inline: var(--gut);
+}
+
+.hero-logo { --ink: var(--hero-ink); --accent: var(--hero-paper); }
+
+.hero-link, .hero-signin {
+  display: inline-flex;
+  height: 42px;
+  align-items: center;
+  border-radius: 999px;
+  padding: 0 16px;
+  font-size: 15px;
+  font-weight: 600;
+  transition: background-color 160ms ease-out;
+}
+.hero-link:hover { background: rgb(17 17 17 / .1); }
+.hero-link.hero-icon { padding: 0 12px; }
+.hero-signin { margin-left: 6px; background: var(--hero-paper); padding: 0 20px; white-space: nowrap; }
+.hero-signin:hover { background: #fff; }
+
+.hero-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  padding-block: 32px 8px;
+}
+.hero .hero-title {
+  margin: 0;
+  color: var(--hero-paper);
+  font-size: clamp(42px, 6vw, 88px);
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: -.048em;
+}
+.hero-sub {
+  max-width: 27em;
+  margin-top: 22px;
+  font-size: clamp(17px, 1.6vw, 22px);
+  font-weight: 500;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+/* Install tabs: real radios, so the arrow keys work without a script. */
+.install-tab {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  border-bottom: 2px solid transparent;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.install-tab:has(:checked) { border-color: var(--hero-ink); }
+.install-tab:has(:focus-visible) { outline: 2px solid var(--hero-ink); outline-offset: 3px; }
+.install-box {
+  display: flex;
+  min-height: 64px;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  border-radius: var(--radius-control);
+  background: var(--hero-deep);
+  padding: 10px 10px 10px 18px;
+  color: var(--hero-paper);
+}
+.install-box code { min-width: 0; flex: 1; font: 400 13px/1.6 var(--mono); overflow-wrap: break-word; }
+.install-box button {
+  height: 44px;
+  min-width: 76px;
+  flex: none;
+  border-radius: 7px;
+  background: var(--hero-paper);
+  color: var(--hero-ink);
+  font-size: 14px;
+  font-weight: 700;
+  transition: scale 120ms ease-out;
+}
+.install-box button:active { scale: .96; }
+.hero .install-box button:focus-visible { outline-color: var(--hero-paper); }
+.install:has(input[value="windows"]:checked) [data-os="unix"],
+.install:has(input[value="unix"]:checked) [data-os="windows"] { display: none; }
+
+/* The mark, huge and running off the right edge. 60 by 40 logo units with room for the two views to move. */
+.hero-mark {
+  --unit: clamp(9px, .92vw, 17px);
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: max(53vw, 600px);
+  width: calc(var(--unit) * 60);
+  aspect-ratio: 3 / 2;
+  translate: 0 -54%;
+  pointer-events: none;
+}
+.hero-mark svg { width: 100%; height: 100%; }
+.hero-field { position: absolute; top: 0; left: 0; image-rendering: pixelated; pointer-events: none; }
+/* The canvas draws the mark and the edge itself. */
+.hero[data-drawn] .hero-mark svg, .hero[data-drawn] .hero-edge { visibility: hidden; }
+
+.hero-edge { position: absolute; bottom: -1px; left: 0; z-index: 1; display: block; height: var(--edge); }
+
+.hero-more {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  z-index: 3;
+  translate: -50% 0;
+  display: inline-flex;
+  gap: 10px;
+  border-radius: 999px;
+  background: var(--card);
+  padding: 12px 20px;
+  color: var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.hero .hero-more:focus-visible { outline-color: var(--hero-ink); }
+
+/* Narrow windows: the mark moves under the words and keeps running off the right. */
+@media (max-width: 960px) {
+  .hero { min-height: 0; }
+  .hero-body { flex: none; padding-top: 40px; }
+  .hero-mark {
+    --unit: min(2.15vw, 13px);
+    position: relative;
+    top: auto;
+    left: auto;
+    align-self: flex-start;
+    margin: 0 0 -4px calc(var(--gut) - var(--unit) * 4);
+    translate: none;
+  }
+}
+@media (max-width: 640px) {
+  .hero { --edge: 64px; }
+  .hero-more { bottom: 12px; padding-block: 10px; }
+  .hero-title { font-size: clamp(34px, 11vw, 60px) !important; }
+  .hero-body { padding-top: 26px; }
+  .hero-sub { margin-top: 18px; }
+  .hero-mark { --unit: 2vw; margin-top: 18px; }
+  .hero-logo { width: 32px; }
+  .hero-brand { gap: 9px; font-size: 20px; }
+  .hero-link { height: 40px; padding: 0 9px; font-size: 14px; }
+  .hero-link.hero-icon { padding: 0 9px; }
+  .hero-signin { height: 38px; margin-left: 2px; padding: 0 14px; font-size: 14px; }
+  .install-box button { position: absolute; top: 0; right: 0; height: 36px; }
+  .install { margin-top: 18px; }
+  .install-tab { min-height: 42px; }
+  .install-box { padding-left: 14px; }
+  .install-box code { font-size: 11.5px; }
+}
+
+@media (forced-colors: active) {
+  .hero-mark, .hero-edge, .hero-field { display: none; }
+  .install-box { border: 1px solid CanvasText; }
+}
