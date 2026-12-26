@@ -2,29 +2,17 @@
 import GithubIcon from "../GithubIcon.astro";
 import Base from "../../layouts/Base.astro";
 import Hero from "./Hero";
-import HowItWorks from "./HowItWorks";
-import DayTwice from "./DayTwice";
-import Questions from "./Questions";
-import LogSheet from "./LogSheet";
-import PixelEdge from "./PixelEdge";
-import EndCta from "./EndCta";
+import Below from "./Below";
 import "./hero.css";
-import "./sections.css";
+import "./below.css";
 ---
 <Base>
   <main id="what">
     <Hero>
       <GithubIcon slot="githubIcon" size="20px" />
     </Hero>
-    <HowItWorks />
-    <PixelEdge name="day" from="var(--canvas)" to="var(--field-day)" />
-    <DayTwice />
-    <PixelEdge name="log" from="var(--field-day)" to="var(--field-log)" />
-    <LogSheet />
-    <Questions />
-    <PixelEdge name="end" from="var(--field-faq)" to="#d9702f" />
+    <Below />
   </main>
-  <EndCta />
 </Base>
 
 <style is:global>
@@ -38,8 +26,8 @@ import "./sections.css";
 
 <script>
   // Everything on this page is plain HTML; these add its movement, without React.
-  // dither.ts draws the hero mark; install.ts runs the command box; sections.ts makes the sections below respond.
+  // dither.ts draws the hero mark; install.ts runs the command box; day.ts lets the day graph be read.
   import "../landing/dither";
   import "../landing/install";
-  import "../landing/sections";
+  import "../landing/day";
 </script>

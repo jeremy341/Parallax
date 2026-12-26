@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { accountsFor, agentAlone, countedStretches, dayBlocks, projectSplits, splitOf, splitSum, stripDomain, stripTicks } from "../src/app/split.ts";
+import { accountsFor, hourly, projectSplits, splitOf, splitSum } from "../src/app/split.ts";
 
 const span = (from, to, kind) => ({ start_h: from / 60, end_h: to / 60, class: kind });
 const near = (got, want) => assert.ok(Math.abs(got - want) < 0.001, `${got} is not ${want}`);
@@ -27,33 +27,20 @@ test("project splits come from the chosen days only", () => {
   assert.deepEqual(splits.get("a"), { edit: 60, talk: 30, term: 0, gap: 0, other: 0 });
 });
 
-test("a short piece joins its neighbour and the block keeps the mix", () => {
-  const blocks = dayBlocks([span(480, 540, "editing"), span(540, 541, "reading"), span(541, 570, "editing"), span(600, 620, "terminal")], 24);
-  assert.equal(blocks.length, 2);
-  near(blocks[0].seconds, 90 * 60);
-  near(blocks[0].split.talk, 60);
-  near(blocks[1].split.term, 20 * 60);
+test("an interval crossing hours is split at them, and the columns add up to the counted time", () => {
+  const day = hourly([span(9 * 60 + 40, 11 * 60 + 15, "editing"), span(14 * 60, 14 * 60 + 30, "reading")], 24);
+  assert.equal(day.lo, 9);
+  assert.deepEqual(day.seconds, [20 * 60, 60 * 60, 15 * 60, 0, 0, 30 * 60]);
+  assert.equal(day.seconds.reduce((a, b) => a + b), 125 * 60);
 });
 
-test("overlapping devices are not counted twice", () => {
-  const [block] = countedStretches([span(480, 540, "editing"), span(510, 550, "reading")], 24);
-  near(block.seconds, 70 * 60);
-  near(splitSum(block.split), 70 * 60);
+test("overlapping devices count once", () => {
+  const day = hourly([span(480, 540, "editing"), span(510, 550, "reading")], 24);
+  assert.equal(day.seconds.reduce((a, b) => a + b), 70 * 60);
 });
 
-test("a break of more than five minutes starts a new stretch", () => {
-  const stretches = countedStretches([span(480, 500, "editing"), span(504, 520, "editing"), span(530, 540, "editing")], 24);
-  assert.equal(stretches.length, 2);
-  near(stretches[0].seconds, 36 * 60);
-});
-
-test("agent-alone time is what no counted span covers", () => {
-  const alone = agentAlone([{ start_h: 8, end_h: 10 }], [span(510, 540, "editing")], 24);
-  assert.deepEqual(alone, [{ start_h: 8, end_h: 8.5 }, { start_h: 9, end_h: 10 }]);
-});
-
-test("the strip opens on whole hours around the day, at least four wide", () => {
-  assert.deepEqual(stripDomain([{ start_h: 9.2, end_h: 9.8 }], 24), [8, 12]);
-  assert.deepEqual(stripDomain([{ start_h: 22.5, end_h: 23.5 }], 24), [20, 24]);
-  assert.deepEqual(stripTicks(8, 17), [8, 10, 12, 14, 17]);
+test("there are at least six columns, padded back from the last counted hour", () => {
+  assert.equal(hourly([span(22 * 60, 22 * 60 + 5, "editing")], 24).lo, 17);
+  assert.deepEqual(hourly([span(30, 40, "editing")], 24), { lo: 0, seconds: [600, 0, 0, 0, 0, 0] });
+  assert.deepEqual(hourly([], 24), { lo: 0, seconds: [] });
 });

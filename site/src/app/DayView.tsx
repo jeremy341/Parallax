@@ -45,7 +45,7 @@ export default function DayView({ data }: { data: Dashboard }) {
   const hasUsual = usual.weeks > 0 && usual.average_s > 0;
 
   const facts: Fact[] = [
-    { label: "Agent runtime", value: duration(data.today.agent_s), note: "not added", striped: true },
+    { label: "Agent runtime", value: duration(data.today.agent_s), note: "not added" },
     hasUsual
       ? {
           label: `Usual ${weekday}`,
@@ -98,8 +98,8 @@ export default function DayView({ data }: { data: Dashboard }) {
         <Facts items={facts} />
       </section>
 
-      <Widget title="Your day" hint="Point at a block">
-        <DayStrip spans={data.today_spans} detail={detail} agentTotal={data.today.agent_s} />
+      <Widget title="Your day">
+        <DayStrip spans={data.today_spans} detail={detail} />
         <ExactTimeline data={data} />
       </Widget>
 

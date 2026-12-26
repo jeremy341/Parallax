@@ -16,8 +16,8 @@ runtime, and Geist. It follows the system's light or dark setting. There is no t
   as `bg-card` and `text-dim`.
 - **Charts use Bklit UI** (React and d3, source copied into `src/components/charts/` through the `@bklit` registry).
   Add charts with `npx shadcn@latest add @bklit/<name>`; do not hand-draw them in the app. Our grey text token is `--dim`
-  because Bklit uses `--muted` for a surface. The exceptions are the home page's figures (the mirror chart among them),
-  and in the app the split bars, lists, day columns and day strip, which are plain elements.
+  because Bklit uses `--muted` for a surface. The exceptions are the hour-by-hour day graph (`app/ui/HourColumns.tsx`,
+  dashboard and home page) and in the app the split bars, lists and day columns, which are plain elements.
 
 ## Docs
 
@@ -29,24 +29,23 @@ system setting. The rules for copy below apply to the docs too.
 
 ## The home page
 
-`src/pages/index.astro` renders `src/components/home/`. In order: an orange hero, "How it works", one real day seen
-twice, what goes in the log, questions, and install and sign-in. `Homepage.astro` and its sections are the previous
-page, kept for the development-only `/hero-preview/` routes.
+`src/pages/index.astro` renders `src/components/home/`: the orange hero (`Hero.tsx`), then one quiet page under it
+(`Below.tsx`, `below.css`). `Homepage.astro` and its sections are the previous page, kept for the development-only
+`/hero-preview/` routes.
 
-Below the hero, each section is one flat field with one headline, at most one short line, and something to do, joined
-by dithered pixel edges (`PixelEdge.tsx`, styles in `sections.css`, behaviour in `landing/sections.ts`). Keep the words
-few: detail waits for hover, focus, a tap, a disclosure or the docs.
+The hero is the only loud part. Below it: one canvas, modest headings, a lot of room, very few words, and at most about
+three screens on a desktop with the hero included. No pointer effects, sliders, typing demos, wordmarks or pixel edges.
 
-| Section | Field | What the visitor does |
-| --- | --- | --- |
-| How an hour gets counted | canvas | Repaints a made-up hour in five-minute blocks and switches the agent on and off; picks an agent by name |
-| One day, seen twice | dark in both themes | Drags the real day's two views apart and together, and reads any half hour |
-| What it writes down | card | Types in a box and sees which seconds would be logged, never the words |
-| Questions | canvas | Opens the large questions |
-| End and footer | the hero's orange | Turns the pixel wordmark with the pointer or arrow keys |
+| Part | What is there |
+| --- | --- |
+| How it counts | One sentence and one still example of a turn: what counts and what doesn't |
+| Your time beside the agent's | The two figures, never added, and the dashboard's hourly columns for one real day |
+| Privacy | Three statements and a link |
+| Questions | Four disclosures and a link to the FAQ |
+| Footer | One small line of links |
 
-Every control works with mouse, touch and keyboard. The HTML alone is a complete, correct picture, and nothing moves
-by itself under reduced motion. The log demo never reads the box's text, and sends and stores nothing.
+The day graph is the only thing that answers the pointer (`landing/day.ts`): point, tap or use the arrow keys to read an
+hour. Without scripts the columns and both figures are all there.
 
 **Hero:** one flat field of the logo's orange in both themes (`hero.css`). Headline, one line, the install command (the
 same as `docs/install.md`), and the logo drawn huge in big pixels with an ordered dither (`landing/dither.ts`, a small
@@ -58,22 +57,17 @@ White is for large type on the orange; small type is ink.
 ## References
 
 [Orchard](https://orchard.hackclub.com/) for the warm canvas, rounded cards and pill buttons, and on the home page the
-solid-colour hero, the install command in it, the oversized mark running off one side, the pill over its bottom edge
-and a different flat field for each section. Layout patterns are borrowed. Their art, mascots, copy and branding are not.
+solid-colour hero, the install command in it, the oversized mark running off one side and the pill over its bottom edge.
+Layout patterns are borrowed. Their art, mascots, copy and branding are not.
 
 ## Personality: the parallax
 
 **Two views of the same thing.** It lives in the hero mark, so that it stays special. Do not add the effect to buttons,
 lists, progress bars or other sections. No mascot.
 
-The two views are drawn again under "One day, seen twice." (`home/DayTwice.tsx`): you grow up from the clock, the
-agent grows down, never added. Each column is a half hour and each slice about a minute. The part of your time during
-which the agent ran too is dithered orange and deep orange. A handle lays the agent's view over yours (overlapped,
-never stacked). Hover, drag or the arrow keys read one half hour.
-
 ## System (home page and docs)
 
-- **Grounds:** one `--canvas` for the whole page. The home page is the exception: each of its sections is a flat field.
+- **Grounds:** one `--canvas` for the whole page. The home page's hero is the exception: a flat orange field.
 - **Surfaces:** white `--card` with a 1px `--line` border; `--card-2` for insets. Not everything sits in a card:
   headline figures rest open on the canvas, and cards group charts, lists and tables.
 - **Colour:** orange is the action, counted time, and you. Grey is agent runtime, and it is hatched wherever it is a
@@ -84,18 +78,18 @@ never stacked). Hover, drag or the arrow keys read one half hour.
   shade is also named with its time next to it.
 - **Charts:** Bklit components with plain totals, and a hover reading on each. Step curves for binned data. No
   decorative pixel grids and no ASCII-style art in charts. A calendar of days is allowed, because every square is a real value.
-  On the home page a square or slice may be drawn only if it stands for a real or clearly illustrative unit of time.
+  On the home page a drawing is either real data or says it is an example.
 - **Type:** Geist for app text, heavy (800) and tightly tracked for page titles and headline figures; Geist Mono for
   data and commands.
 - **Shape:** controls 10 px, cards 16 px, buttons and filters are pills.
-- **Motion:** on the home page, the hero's canvas and the answers to what the visitor does. It stops off screen and
-  under reduced motion.
+- **Motion:** on the home page, the hero's canvas (it stops off screen) and the day's columns growing once. Neither
+  moves under reduced motion.
 
 ## The calm system (signed-in web and desktop)
 
 One design for the signed-in website (`/app/`, public profiles) and the desktop app. It replaces the orange field, the
-large logo art, the dither, hard block shadows, ink frames and heavy headings in both. Those stay on the home page, the
-docs header art and the signing-in and first-run screens.
+large logo art, the dither, hard block shadows, ink frames and heavy headings in both. Those stay in the home page's hero,
+the docs header art and the signing-in and first-run screens.
 
 **Rules**
 
@@ -139,7 +133,7 @@ the larger of a minute and 2%). Otherwise the bar is one neutral piece. Agent ru
   a row, block or column dims the others. Under reduced motion nothing grows or slides. Forced colours outline every mark.
 - Theme: the web follows the system; the desktop keeps its System, Light and Dark setting. Same layout in both.
 
-**Parts** (web `app/ui/calm.tsx`, `ui/DayColumns.tsx`, `today/DayStrip.tsx`, rules in `split.ts`; desktop `lib/calm/`,
+**Parts** (web `app/ui/calm.tsx`, `ui/DayColumns.tsx`, `ui/HourColumns.tsx`, `today/DayStrip.tsx`, rules in `split.ts`; desktop `lib/calm/`,
 `lib/data/split.ts`)
 
 | Part | Rule |
@@ -148,7 +142,7 @@ the larger of a minute and 2%). Otherwise the bar is one neutral piece. Agent ru
 | Split rows | Name, split bar (its length is the time), time |
 | Series list | Name, neutral bar on a track, value |
 | Day columns | One per day or week: counted groups stacked, agent runtime striped beside them on the same scale |
-| Day strip | One clock. Counted blocks take their main group's colour (pieces under 4 minutes merge); an agent working alone is striped. Blocks carry their length where it fits, and are read by pointing, or focusing and using the arrow keys. The stretches are listed under it, then a few counts |
+| Your day | One column per hour, from the first counted hour to the last (at least six). A column's height is its counted minutes and the faint track behind it is the whole hour. One solid orange: no kinds, no agent, no stripes. Counted intervals are split at the hour, so the columns add up to the counted total. The line above reads an hour on hover, tap or focus (arrow keys move) |
 | Page heading | A mono line (date or range) over a quiet title; status on the right |
 | States | Loading: flat blocks in the page's shape. Empty: title, a sentence, the next action. Error: a card saying what failed, with "Try again" |
 
@@ -161,8 +155,8 @@ there is no top bar: each page has its own heading.
 ### Today and the exact timeline
 
 Today: the hero card for today (agent runtime marked "not added", the usual same weekday, last seven days, days in a
-row), the day strip, then Projects beside "What it was". The strip only presents `today_spans` and
-`today_detail.agent`.
+row), your day by the hour, then Projects beside "What it was". The columns present only `today_spans`; agent runtime
+is the one figure on the hero card.
 
 "Exact timeline and evidence" opens the precise view: intervals on one local clock in lanes for human work, AI-assisted
 human work and hatched agent runtime, each with its own marker shape. AI-assisted segments use agent-linked credit
@@ -197,9 +191,8 @@ indicated rather than rendered as zero work.
 ## Rules for copy
 
 1. Every claim matches something the code does today, or it is labelled prototype or planned.
-2. Numbers in the one-day chart come from `src/data/day.json` or a real log line. The only made-up figures on the home
-   page are in "How an hour gets counted", which says it is made up; keep it true to `docs/counting-rule.md`, including
-   the ten minutes one prompt and the twenty minutes one reply can earn.
+2. Numbers in the home page's day graph and figures come from `src/data/day.json`. The "How it counts" drawing is an
+   example and says so; keep it true to `docs/counting-rule.md`.
    Signed-in `?demo=1` views use `src/app/sample.ts` and show the Sample data
    banner; keep invented dashboard values in that file.
 3. No install command or download button until there is something to install.
@@ -207,11 +200,9 @@ indicated rather than rendered as zero work.
 
 ## Data
 
-The home page's “One day, seen twice” chart uses aggregate data from `src/data/day.json`.
-
 `src/data/day.json` holds one real day as totals, the `rule` used for its counted total, 10-minute bins, and the two views
-as minutes per half hour. It has no project names, clock times or text.
-The one exception on the page is the sample log line in the privacy section, which shows a real timestamp.
+as minutes per half hour. It has no project names, clock times or text. The home page adds the bins up to counted seconds
+per hour (`lib/hours.ts`), numbered from the first counted minute, and prints the counted and agent totals.
 
 To regenerate it, run this on a copy of the log folder:
 

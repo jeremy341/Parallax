@@ -1,63 +1,9 @@
-/* Today: the day strip, the list of its stretches and its counts. */
+/* Today: the project rows' repository link. The day graph is in ui/day-rows.css. */
 @layer theme, base, components, utilities;
 
 @layer components {
-  .day { display: flex; min-width: 0; flex-direction: column; }
-  .day-strip { position: relative; height: 44px; border-radius: 8px; background: var(--track); }
-  .day-block { position: absolute; top: 0; bottom: 0; min-width: 2px; overflow: hidden; border-radius: 4px; container-type: inline-size; cursor: pointer; transition: opacity .15s var(--ease-pop), transform .15s var(--ease-pop); }
-  .day-block span { display: none; color: var(--accent-ink); font: 11px/1 var(--mono); white-space: nowrap; }
-  .day-block[data-group="term"] span, .day-block[data-group="gap"] span, .day-block[data-group="other"] span { color: #fff; }
-  .day-block[data-group="gap"] span { color: var(--ink); }
-  @container (min-width: 52px) { .day-block span { display: inline; } }
-  .day-strip[data-picked] .day-block { opacity: .45; }
-  .day-strip .day-block:is([data-on], :focus-visible) { opacity: 1; }
-  .day-strip .day-block:focus-visible { z-index: 1; }
-  @media (hover: hover) and (pointer: fine) {
-    .day-strip .day-block:hover, .day-strip .day-block:focus-visible { transform: scaleY(1.14); }
-  }
-  .day-axis { position: relative; height: 14px; margin-top: 8px; color: var(--dim); font: 11px/14px var(--mono); }
-  .day-axis span { position: absolute; top: 0; translate: -50% 0; white-space: nowrap; }
-  .day-axis span[data-edge="start"] { translate: none; }
-  .day-axis span[data-edge="end"] { translate: -100% 0; }
-  .day-reading { min-height: 19px; margin-top: 10px; color: var(--dim); }
-  .day-reading b { color: var(--ink); font-weight: 600; }
-
-  .day-list { margin: 12px 0 0; padding: 0; list-style: none; }
-  .day-list li { display: grid; grid-template-columns: 8px auto minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 36px; border-top: 1px solid var(--line); }
-  .day-list li[data-alone] { color: var(--dim); }
-  .day-list-time { color: var(--dim); }
-  .day-list-what { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-
-  .day-counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 12px 0 0; border-top: 1px solid var(--line); padding-top: 14px; }
-  .day-counts > div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
-  .day-counts dd { margin: 0; font-size: 18px; line-height: 24px; font-weight: 600; letter-spacing: -.02em; }
-  .day-counts dt { color: var(--dim); font-size: 11px; line-height: 15px; }
-
   .project-repo { display: grid; width: 28px; height: 28px; flex: none; place-items: center; border-radius: var(--r-sm); color: var(--dim); }
   .project-repo:hover { background: var(--f-hover); color: var(--ink); }
   .project-repo svg { width: 13px; height: 13px; }
-
-  @media (max-width: 640px) {
-    .day-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .day-list li { grid-template-columns: 8px auto minmax(0, 1fr) auto; gap: 8px; }
-    .day-list-time { font-size: 11px; }
-  }
   @media (pointer: coarse) { .project-repo { width: 44px; height: 44px; } }
-  @media (prefers-reduced-motion: no-preference) {
-    .day-block { animation: day-grow .7s var(--ease-pop) backwards; }
-    .day-block:nth-child(2) { animation-delay: 12ms; }
-    .day-block:nth-child(3) { animation-delay: 24ms; }
-    .day-block:nth-child(4) { animation-delay: 36ms; }
-    .day-block:nth-child(5) { animation-delay: 48ms; }
-    .day-block:nth-child(n+6) { animation-delay: 60ms; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .day-block { transition: none; }
-    .day-strip .day-block:is(:hover, :focus-visible) { transform: none; }
-  }
-  @media (forced-colors: active) {
-    .day-block, .day-list .swatch { border: 1px solid CanvasText; }
-  }
 }
-
-@keyframes day-grow { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }

@@ -63,7 +63,7 @@
 					}
 				: { label: `Usual ${weekday}`, value: 'Not enough history', missing: true };
 		return [
-			{ label: 'Agent runtime', value: duration(data.today.agent_s), note: 'not added', striped: true },
+			{ label: 'Agent runtime', value: duration(data.today.agent_s), note: 'not added' },
 			usualFact,
 			{ label: 'Last 7 days', value: duration(data.week.counted_s), note: 'counted' },
 			{ label: 'Days in a row', value: String(data.streak_days), note: 'with counted time' }
@@ -154,9 +154,8 @@
 				<section class="box" aria-labelledby="day-h">
 					<div class="card-head">
 						<h2 id="day-h">Your day</h2>
-						<span class="hint">Point at a block</span>
 					</div>
-					<DayStrip spans={data.today_spans} detail={data.today_detail} agentTotal={data.today.agent_s} />
+					<DayStrip spans={data.today_spans} detail={data.today_detail} />
 					<details class="disclosure" ontoggle={(e) => (exact = e.currentTarget.open)}>
 						<summary>Exact timeline and evidence</summary>
 						{#if exact}

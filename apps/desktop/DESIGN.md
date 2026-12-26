@@ -49,7 +49,8 @@ scope anywhere else.
 ## Components
 
 - `lib/ui`: the primitives (see its README). `lib/calm`: the split bar, key, rows, series list, facts, day columns and
-  day strip. `lib/charts`: the chart frame, weekly bars, calendar, heatmap and exact timeline.
+  your day by the hour (`DayStrip.svelte`: one solid orange column per hour, counted minutes of 60, no agent; the line
+  above it reads an hour on hover, tap or focus). `lib/charts`: the chart frame, weekly bars, calendar, heatmap and exact timeline.
 - Buttons: primary = accent fill, secondary = a well, ghost = text only. Focus is a 2 px `--accent` ring, 2 px offset.
 - Status: a dot and a word. No bordered capsules.
 - Tables: hairline row separators, right-aligned tabular numbers, row hover `--hover`.
