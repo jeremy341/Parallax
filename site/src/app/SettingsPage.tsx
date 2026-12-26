@@ -153,7 +153,8 @@ function Settings({ data, csrf, refresh, refreshError }: Actions & { data: Setti
 function SettingsNavigation() {
   const [active, setActive] = useState<SettingsSectionId>("profile");
   const groups = settingsGroups;
-  const items = groups.flatMap(group => group.items);
+  // The type argument keeps every group's ids: left to infer, TypeScript takes the first group's.
+  const items = groups.flatMap<(typeof settingsGroups)[number]["items"][number]>(group => group.items);
 
   useEffect(() => {
     const targets = items.map(([id]) => document.getElementById(id)).filter((target): target is HTMLElement => Boolean(target));

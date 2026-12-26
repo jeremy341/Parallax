@@ -187,6 +187,9 @@
   /* columns per day: counted parts stacked, agent runtime beside them, striped */
   .columns { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; height: 160px; margin: 0; padding: 0; list-style: none; }
   .columns > li { display: flex; min-width: 0; height: 100%; }
+  /* Months of days, or a year of weeks: the gaps give way, or on a phone nothing is left for the columns. */
+  .columns[data-many] { gap: 1px; }
+  .columns[data-many] .column { gap: 0; }
   .column { display: flex; width: 100%; height: 100%; align-items: flex-end; justify-content: center; gap: 1px; border-radius: var(--r-sm); transition: opacity .12s ease, background-color .12s ease; }
   .column-stack { display: flex; flex: 1; max-width: 26px; height: 100%; flex-direction: column-reverse; gap: 1px; }
   .column-stack i { display: block; min-height: 0; flex: none; border-radius: 2px; }

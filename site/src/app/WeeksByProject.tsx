@@ -47,8 +47,8 @@ export function WeeksByProject({ entries, dates, order }: { entries: Entry[]; da
   const barGap = weeks.length === 1 ? 0.78 : weeks.length < 4 ? 0.55 : 0.25;
 
   return (
-    <div className="grid min-w-0 gap-3">
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Show one project">
+    <div className="grid min-w-0 grid-cols-1 gap-3">
+      <div className="flex min-w-0 flex-wrap gap-1.5" role="group" aria-label="Show one project">
         {series.map((s) => (
           <button
             key={s.key}

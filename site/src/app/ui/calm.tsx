@@ -100,11 +100,12 @@ export function SplitRows({ rows, label }: { rows: readonly SplitRow[]; label: s
   );
 }
 
-/** The key alone, above rows. */
-export function GroupKey({ split }: { split?: Split }) {
+/** The key alone, above rows: the four named parts, and "Other" when a row has some. */
+export function GroupKey({ rows }: { rows: readonly { split?: Split }[] }) {
+  const other = rows.some((r) => (r.split?.other ?? 0) > 0);
   return (
     <p className="chart-key">
-      {GROUPS.filter((g) => (split ? split[g.id] > 0 : g.id !== "other")).map((g) => (
+      {GROUPS.filter((g) => g.id !== "other" || other).map((g) => (
         <span key={g.id}><i aria-hidden="true" className="swatch" style={{ background: g.colour }} />{g.label}</span>
       ))}
     </p>

@@ -18,7 +18,11 @@ export function DayStrip({ spans, detail }: { spans: TodaySpan[]; detail?: Today
 
   const columns: HourColumn[] = day.seconds.map((seconds, i) => {
     const from = day.lo + i;
-    return { seconds, tick: label(from).slice(0, 2), label: `${label(from)} to ${label(Math.min(from + 1, hours))} · ${duration(seconds)} counted` };
+    const start = label(from);
+    const end = label(Math.min(from + 1, hours));
+    // The night the clocks go back, one hour starts and ends on the same clock time.
+    const range = start === end ? `${start} to ${end}, as the clocks go back` : `${start} to ${end}`;
+    return { seconds, tick: start.slice(0, 2), label: `${range} · ${duration(seconds)} counted` };
   });
 
   function key(event: KeyboardEvent, i: number) {

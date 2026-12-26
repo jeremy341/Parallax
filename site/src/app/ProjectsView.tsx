@@ -162,7 +162,7 @@ function ProjectList({ rows, history, today, csrf, onChanged }: { rows: ProjectR
         <SegmentedControl label="Sort by" value={sort} options={dated ? SORTS : SORTS.slice(1)} onChange={setPicked} />
       </div>
       <p className="sr-only" id={`${searchId}-count`} aria-live="polite">Showing {visible.length} of {rows.length} {rows.length === 1 ? "project" : "projects"}</p>
-      {rows.some((r) => r.split) && <GroupKey />}
+      {rows.some((r) => r.split) && <GroupKey rows={rows} />}
       {visible.length === 0 && <p className="py-6 text-center text-dim">No projects match “{query.trim()}”.</p>}
       {groups.map(([title, list]) => (
         <section key={title || "all"} aria-label={title || "Projects"}>

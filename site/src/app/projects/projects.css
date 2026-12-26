@@ -7,7 +7,7 @@
   .project-group { margin-top: 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 600; }
   .project-group span { margin-left: 4px; color: var(--dim); font-weight: 450; }
   .project-list { margin: 0; padding: 0; list-style: none; }
-  .project-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(90px, 1fr) 120px 92px auto; align-items: center; gap: 16px; min-height: 60px; padding-block: 8px; border-bottom: 1px solid var(--line); }
+  .project-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(90px, 1fr) 120px 92px minmax(76px, auto); align-items: center; gap: 16px; min-height: 60px; padding-block: 8px; border-bottom: 1px solid var(--line); }
   .project-row:last-child { border-bottom: 0; }
   .project-what { min-width: 0; }
   .project-name { display: inline-block; max-width: 100%; overflow-wrap: anywhere; font-size: 13px; font-weight: 600; }
@@ -52,4 +52,6 @@
   .leader-time { display: inline-flex; align-items: center; justify-content: flex-end; gap: 10px; }
   .leader-time .series-track { width: clamp(40px, 12vw, 140px); }
   .leader-time .series-track i { background: var(--counted); }
+  /* On a phone the bar would push the streak column out of the card. */
+  @media (max-width: 520px) { .leader-time .series-track { display: none; } }
 }

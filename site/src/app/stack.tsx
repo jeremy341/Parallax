@@ -24,7 +24,8 @@ export const minutesText = (m: number) => (m >= 60 && m % 60 === 0 ? `${m / 60}h
  */
 export function ValueTicks({ format, values }: { format: (value: number) => string; values?: number[] }) {
   const { yScale, innerWidth } = useChartStable();
-  const ticks = values ?? yScale.ticks(4).filter((v) => v > 0);
+  // d3-scale ships no types, so the scale's ticks are stated here.
+  const ticks: number[] = values ?? yScale.ticks(4).filter((v: number) => v > 0);
   return (
     <g aria-hidden="true" pointerEvents="none">
       {ticks.map((v) => (

@@ -117,7 +117,7 @@ function History({ entries, dates, order }: { entries: Entry[]; dates: string[];
 
       <div className="two-up">
         <Widget title="Projects">
-          <GroupKey />
+          <GroupKey rows={projectRows} />
           <SplitRows rows={projectRows} label="Projects by counted time in this range" />
         </Widget>
         <Widget title="What it was">

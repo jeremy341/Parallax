@@ -3,7 +3,7 @@
 import { useRef, useState, type KeyboardEvent } from "react";
 import { weekStart } from "../analytics";
 import { duration, shortDate } from "../format";
-import { emptySplit, groupOf, splitParts, type Split } from "../split";
+import { emptySplit, GROUPS, groupOf, splitParts, type Split } from "../split";
 import type { DayTotal, Entry } from "../types";
 
 export interface Column {
@@ -55,6 +55,9 @@ export function DayColumns({ columns, label, weekly = false }: { columns: Column
   const at = picked !== null && picked < columns.length ? columns[picked] : undefined;
   const tabStop = Math.max(0, Math.min(stop, columns.length - 1));
   const anySplit = columns.some((c) => c.split);
+  // The key names what the columns hold, "Other" (older rules' kinds) included.
+  const all = emptySplit();
+  for (const c of columns) if (c.split) for (const g of GROUPS) all[g.id] += c.split[g.id];
 
   function key(event: KeyboardEvent, i: number) {
     const next = event.key === "ArrowRight" ? i + 1 : event.key === "ArrowLeft" ? i - 1
@@ -68,13 +71,13 @@ export function DayColumns({ columns, label, weekly = false }: { columns: Column
     <div onPointerLeave={() => setPicked(null)}>
       <p className="chart-key">
         {anySplit ? (
-          splitParts(emptySplit()).map((p) => <span key={p.id}><i aria-hidden="true" className="swatch" style={{ background: p.colour }} />{p.label}</span>)
+          splitParts(all).map((p) => <span key={p.id}><i aria-hidden="true" className="swatch" style={{ background: p.colour }} />{p.label}</span>)
         ) : (
           <span><i aria-hidden="true" className="swatch" style={{ background: "var(--counted)" }} />Counted</span>
         )}
         <span><i aria-hidden="true" className="swatch swatch-stripe" />Agent runtime, not added</span>
       </p>
-      <ul className="columns" aria-label={`${label}. Arrow keys move between columns.`}>
+      <ul className="columns" data-many={columns.length > 31 || undefined} aria-label={`${label}. Arrow keys move between columns.`}>
         {columns.map((c, i) => (
           <li key={c.key}>
             <button

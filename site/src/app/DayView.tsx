@@ -178,7 +178,7 @@ function Projects({ data }: { data: Dashboard }) {
         <EmptyState title="No projects counted today" />
       ) : (
         <>
-          {rows.some((r) => r.split) && <GroupKey />}
+          {rows.some((r) => r.split) && <GroupKey rows={rows} />}
           <SplitRows rows={rows} label="Projects by counted time today" />
         </>
       )}

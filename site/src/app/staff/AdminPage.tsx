@@ -512,7 +512,7 @@ export default function AdminPage() {
       <header className="page-head">
         <div className="min-w-0">
           <h1 id="admin-title" className="ui-page-title page-head-title">Admin</h1>
-          <p className="page-head-line">Accounts, staff access and program integrations. Views and changes are audited.</p>
+          <p className="page-head-note">Accounts, staff access and program integrations. Views and changes are audited.</p>
         </div>
       </header>
 

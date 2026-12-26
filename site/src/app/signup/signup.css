@@ -13,8 +13,9 @@
   background: #d9702f;
   color: var(--ink-on);
 }
-/* Signed out there is nowhere for the dashboard's navigation to go, so it leaves the tab order too. */
-.app-shell:has(.signed-out) :is(.app-sidebar, .app-shell-header) { display: none; }
+/* Signed out there is nowhere for the dashboard's navigation to go, so it leaves the tab order too, as does a
+   heading drawn outside the page's gate, with its controls. */
+.app-shell:has(.signed-out) :is(.app-sidebar, .app-shell-header, .page-head) { display: none; }
 
 .signed-out-field { position: fixed; top: 0; left: 0; z-index: 0; image-rendering: pixelated; pointer-events: none; }
 .signed-out :focus-visible { outline: 2px solid var(--ink-on); outline-offset: 3px; }

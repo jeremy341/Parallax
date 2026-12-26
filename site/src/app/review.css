@@ -46,6 +46,8 @@ div.review-day > :first-child { padding-inline-start: 13px; }
   .review-api-row { grid-template-columns: minmax(0, 1fr); justify-items: start; }
   .review-day { grid-template-columns: 92px minmax(0, 1fr) 52px; gap: 5px; padding-inline: 0; }
   .review-scale { margin-inline: 97px 57px; }
+  /* Room for 00, 12 and 24 only: five times run into each other. */
+  .review-scale span:nth-child(even) { display: none; }
 }
 
 /* Evidence navigation keeps the reviewer's place as they inspect a person. */
