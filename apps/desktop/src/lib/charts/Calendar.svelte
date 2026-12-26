@@ -115,7 +115,7 @@
 								y={18 + r * (cell + GAP)}
 								width={cell}
 								height={cell}
-								rx="3"
+								rx="0"
 								fill={d < since ? 'transparent' : fill(seconds.get(d) ?? 0)}
 								stroke={activeDate === d ? 'var(--pxc-ink)' : d < since ? 'var(--pxc-line)' : 'none'}
 								stroke-width={activeDate === d ? 2 : 1}
@@ -155,7 +155,7 @@
 	.key i {
 		width: 12px;
 		height: 12px;
-		border-radius: 3px;
+		border-radius: 0;
 	}
 	.key span:last-child {
 		margin-left: 0.3rem;

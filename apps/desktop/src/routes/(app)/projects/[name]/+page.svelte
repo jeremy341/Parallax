@@ -67,7 +67,7 @@
 	<PageState state={loader.state} onretry={() => void loader.run()} what="this project">
 		{#snippet children(p)}
 			{@const days = dayColumns(p.days)}
-			<section class="box" aria-labelledby="project-time">
+			<section class="box ink-field" aria-labelledby="project-time">
 				<h2 id="project-time" class="sr-only">Time on this project</h2>
 				<div class="stats">
 					<StatStrip
@@ -173,7 +173,10 @@
 	.crumb {
 		margin-bottom: calc(var(--s-4) * -1);
 	}
+	/* Above the title, whose letters reach past its tight line box. */
 	.back {
+		position: relative;
+		z-index: 1;
 		color: var(--muted);
 		font-size: 13px;
 		text-decoration: none;

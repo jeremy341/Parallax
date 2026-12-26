@@ -110,10 +110,9 @@
 		{#if width > 0 && columns.length}
 			<svg viewBox="0 0 {width} {height}" style:height="{height}px" aria-hidden="true">
 				<defs>
-					<linearGradient id="{uid}-g" x1="0" y1="0" x2="0" y2="1">
-						<stop offset="0" stop-color="var(--accent)" stop-opacity="0.55" />
-						<stop offset="1" stop-color="var(--accent)" stop-opacity="0.04" />
-					</linearGradient>
+					<pattern id="{uid}-g" width="4" height="4" patternUnits="userSpaceOnUse">
+						<path d="M0 0h2v2H0zM2 2h2v2H2z" fill="var(--accent)" fill-opacity="0.6" />
+					</pattern>
 					<pattern id="{uid}-h" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
 						<rect width="1.5" height="6" fill="var(--hatch)" />
 					</pattern>

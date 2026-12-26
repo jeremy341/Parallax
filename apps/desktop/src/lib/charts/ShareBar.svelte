@@ -75,7 +75,7 @@
 		margin: 0 -6px;
 		padding: 7px 6px;
 		border: 0;
-		border-radius: 8px;
+		border-radius: 0;
 		background: none;
 		color: inherit;
 		font: inherit;
@@ -94,7 +94,7 @@
 		width: 10px;
 		height: 10px;
 		flex: none;
-		border-radius: 4px;
+		border-radius: 0;
 	}
 	.name {
 		flex: 1;

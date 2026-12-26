@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { Button, Dialog, formatAgo, splitDuration, toast } from '$lib/ui';
   import { daemon } from '$lib/stores/daemon.svelte';
+  import { dither } from '$lib/ui/dither';
   import { recorder } from '$lib/stores/recorder.svelte';
   import RecordingDot from '$lib/recording/RecordingDot.svelte';
   import { END_WORDS, GAP_WORDS, minutes, stopwatch } from '$lib/recording/words';
@@ -11,6 +12,10 @@
 
   const s = $derived(daemon.status);
   const reachable = $derived(!!s?.reachable);
+  // The field is orange only while time is being counted here, so the window says which at a glance.
+  const counting = $derived(
+    !!s?.reachable && !s.problem && !s.tracking_off && !s.tracking_error && !s.update_required && s.paused_until == null
+  );
 
   // The first issue the user can act on gets its button right under the status sentence.
   const primary = $derived(daemon.issues.find((i) => i.action && i.tone === 'danger') ?? daemon.issues.find((i) => i.action));
@@ -123,8 +128,10 @@
       {/if}
     {/if}
 
-    <!-- One dark field: status and today's time -->
-    <section class="field" aria-label="Status">
+    <!-- One flat field: status and today's time. Orange while counting, ink when not. -->
+    <section class="field" class:counting data-dither-host aria-label="Status">
+      <div class="fx" aria-hidden="true"><canvas {@attach dither({ edge: 30 })}></canvas></div>
+      {#if counting}<div class="mark" data-dither-mark aria-hidden="true"></div>{/if}
       <div class="head">
         <StatusDot tone={daemon.tone} />
         <h1 id="st" role="status">{daemon.headline}</h1>
@@ -211,13 +218,16 @@
     display: flex;
     flex-direction: column;
     gap: var(--s-3);
-    padding: var(--s-3) var(--s-3) 0;
+  }
+  main > :global(:not(.field)) {
+    margin-inline: var(--s-3);
   }
   .rec {
     flex: none;
     display: flex;
     align-items: center;
     gap: var(--s-2);
+    padding-top: var(--s-3);
     font-size: 13px;
   }
   .rec p {
@@ -228,14 +238,54 @@
     gap: var(--s-2);
   }
   .field {
+    position: relative;
     flex: none;
     display: flex;
     flex-direction: column;
     gap: 4px;
-    padding: var(--s-4);
+    padding: var(--s-4) var(--s-4) 34px;
+    overflow: hidden;
     background: var(--field);
     color: var(--field-ink);
-    border-radius: var(--r-card);
+    --sub: var(--field-muted);
+    --big: var(--field-ink);
+    --rule: var(--field-line);
+  }
+  /* The website's orange: white for the large time, ink for everything small. */
+  .field.counting {
+    background: var(--hero);
+    color: var(--hero-ink);
+    --sub: var(--hero-ink);
+    --big: var(--hero-paper);
+    --rule: var(--hero-ink);
+  }
+  .counting .head :global(.dot) {
+    background: var(--hero-ink);
+  }
+  .fx {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  canvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    image-rendering: pixelated;
+  }
+  .mark {
+    position: absolute;
+    right: -10px;
+    bottom: 40px;
+    width: 138px;
+    aspect-ratio: 3 / 2;
+    pointer-events: none;
+  }
+  .head,
+  .detail,
+  .today {
+    position: relative;
   }
   .head {
     display: flex;
@@ -243,8 +293,9 @@
     gap: 10px;
   }
   h1 {
-    font-size: 16px;
-    font-weight: 600;
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
     line-height: 1.2;
     text-wrap: pretty;
   }
@@ -252,7 +303,8 @@
     margin: 0;
     padding-left: 18px;
     font-size: 13px;
-    color: var(--field-muted);
+    font-weight: 500;
+    color: var(--sub);
     text-wrap: pretty;
     display: -webkit-box;
     -webkit-line-clamp: 3;
@@ -265,33 +317,34 @@
     flex-direction: column;
     gap: 2px;
     margin-top: var(--s-3);
-    padding-top: var(--s-3);
-    border-top: 1px solid var(--field-line);
+    padding-top: var(--s-2);
+    border-top: 2px solid var(--rule);
   }
   .label {
     font-size: 12px;
-    color: var(--field-muted);
+    font-weight: 500;
+    color: var(--sub);
   }
   .big {
-    font-size: 44px;
-    font-weight: 600;
-    line-height: 1.05;
-    letter-spacing: -0.03em;
-    color: var(--field-ink);
+    font-size: 64px;
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.055em;
+    color: var(--big);
   }
   .big .u {
-    font-size: 0.36em;
-    font-weight: 500;
-    color: var(--field-muted);
-    margin: 0 0.4em 0 0.1em;
+    font-size: 0.42em;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    margin: 0 0.2em 0 0.04em;
   }
   .big .u:last-child {
     margin-right: 0;
   }
   .big.miss {
     font-size: 18px;
-    font-weight: 500;
-    color: var(--field-muted);
+    font-weight: 600;
+    color: var(--sub);
     letter-spacing: 0;
     padding: 8px 0;
   }
@@ -333,5 +386,13 @@
     gap: var(--s-3);
     padding: var(--s-3);
     border-top: 1px solid var(--line);
+  }
+  @media (forced-colors: active) {
+    .field {
+      border-bottom: 1px solid CanvasText;
+    }
+    .fx {
+      display: none;
+    }
   }
 </style>

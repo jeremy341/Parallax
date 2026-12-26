@@ -1,13 +1,13 @@
 /*
   Parallax desktop: design tokens and base. Binding spec: apps/desktop/DESIGN.md.
 
-  Flat and quiet: a white page, flat grey cards with no border and no shadow. Light is the default, dark is a real
-  second theme (`data-theme` on <html> is always `light` or `dark`: app.html resolves "system" before first paint,
-  src/lib/theme.svelte.ts keeps it live).
-  Accent (logo orange) = counted time, the primary action and the active item, nothing else. Ink = your own effort.
-  Everything else is black, white and grey.
+  The website's look, made for daily use: a warm canvas, white square-cut cards, one flat field of the logo's orange
+  where it matters, heavy tight headlines, hard pixel edges and an ordered dither. Light is the default, dark is a
+  real second theme (`data-theme` on <html> is always `light` or `dark`: app.html resolves "system" before first paint,
+  src/lib/theme.svelte.ts keeps it live). The colours are the site's (site/src/styles/tokens.css).
+  Accent (logo orange) = counted time, the primary action and the active item. Ink = your own effort.
   Agent runtime with nobody there = hatched grey (`.hatched`), never a colour, never credit.
-  No shadows except --shadow-pop on overlays. No decorative gradients. No glow.
+  No soft shadows, blur, glow or gradients. Depth is a hard offset block.
 */
 
 @import '@fontsource-variable/geist';
@@ -16,34 +16,43 @@
 :root {
   color-scheme: light;
 
-  --bg: #ffffff; /* the page, the sidebar, dialogs */
-  --surface: #f5f4f3; /* cards */
-  --raised: #ffffff; /* a white well inside a card: inputs, tracks, segmented controls */
-  --line: #e4e1de; /* table and list row separators */
-  --line-strong: #cfcbc7;
-  --grid: #e9e7e5;
+  --bg: #f5f3f1; /* the warm canvas behind the cards */
+  --surface: #ffffff; /* cards, the sidebar */
+  --raised: #f2efed; /* a well inside a card: inputs, tracks, segmented controls */
+  --line: #e9e5e2; /* table and list row separators */
+  --line-strong: #d9d3cf;
+  --grid: #ece8e5;
   --ink: #17191d;
-  --muted: #6b6b6b; /* 5.3:1 on --bg, 4.8:1 on --surface */
+  --muted: #66625f; /* 5.4:1 on --bg, 6:1 on --surface */
   --faint: #d8d4d1; /* empty bars, hatch ground */
   --neutral: #8a8a8a; /* single-series bars that are neither counted nor yours */
 
   /* Logo orange. Fills and marks. Text on it is --accent-ink (dark: 5.7:1). For orange *text* on --bg/--surface use
-     --accent-text (5.6:1 / 5.1:1), because #d9702f itself is only 3.3:1 on white. */
+     --accent-text, because #d9702f itself is only 3.3:1 on white. */
   --accent: #d9702f;
   --accent-hover: #c4601f;
   --accent-ink: #111111;
-  --accent-text: #a94d14;
+  --accent-text: #a4490f;
   --accent-tint: rgb(217 112 47 / 0.16);
-  --accent-deep: var(--accent); /* counted while an agent's work was part of it: counted, so the same orange */
+  --accent-deep: #8f4312; /* counted while an agent's work was part of it; also the side of a raised block */
   --hatch: rgb(17 17 17 / 0.38); /* strong enough that the pattern itself reads at 3:1 on a card */
   /* Agent runtime as a `background` value. */
   --hatch-fill: repeating-linear-gradient(135deg, var(--hatch) 0 1.5px, transparent 1.5px 6px), var(--faint);
+  /* The website's checker dither in pale orange, as a `background` value. */
+  --dither: conic-gradient(var(--accent-tint) 25%, transparent 0 50%, var(--accent-tint) 0 75%, transparent 0) 0 0 / 6px 6px;
 
-  /* The one dark panel per screen */
+  /* The orange field (Today, the tray). The same in both themes, as on the website. White is for large type only
+     (3.3:1); small type on it is --hero-ink (5.7:1). */
+  --hero: #d9702f;
+  --hero-deep: #8f4312;
+  --hero-ink: #111111;
+  --hero-paper: #fffaf6;
+
+  /* The dark field: the recorder, the indicator, toasts. */
   --field: #17191d;
   --field-ink: #ffffff;
-  --field-muted: #a3a3a3;
-  --field-line: #2e2e2e;
+  --field-muted: #a8a6a5;
+  --field-line: #33353a;
   --field-button: #ffffff;
   --field-button-ink: #111111;
 
@@ -56,13 +65,14 @@
   --cat-5: #bbbbbe;
   --cat-other: #dcdcde;
 
-  /* Status: small dots and words only */
+  /* Status: small marks and words only */
   --ok: #1a7f45;
   --off: #c4352b;
   --warn: #9a5b00;
 
-  --shadow-pop: 0 1px 2px rgb(0 0 0 / 0.06), 0 12px 32px rgb(0 0 0 / 0.14);
-  --scrim: rgb(17 17 17 / 0.4);
+  /* Depth is a hard block, never a blur. */
+  --shadow-pop: 5px 5px 0 rgb(23 25 29 / 0.18);
+  --scrim: rgb(17 17 17 / 0.45);
 
   /* Space */
   --s-1: 4px;
@@ -74,9 +84,9 @@
   --s-7: 48px;
 
   /* Shape */
-  --r-bar: 5px;
-  --r-control: 10px;
-  --r-card: 16px;
+  --r-bar: 0px; /* bars are cut square, like the website's slices */
+  --r-control: 4px;
+  --r-card: 6px;
 
   /* Controls have no border: a fill that steps away from what they sit on (see the two scopes below) */
   --control-line: transparent;
@@ -93,12 +103,12 @@
   --text-lg: 1rem; /* 16 */
   --text-xl: 1.25rem; /* 20 */
   --text-2xl: 1.75rem; /* 28 */
-  --text-title: 2.5rem; /* 40: the page h1 */
+  --text-title: clamp(2.5rem, 4.6vw, 3.5rem); /* 40 to 56: the page h1 */
   --text-3xl: 2.5rem; /* 40 */
   --text-4xl: 3.5rem; /* 56 */
 
   /* Motion: feedback only. In over --m-in, out over --m-out, pressed in --m-press, things that open over --m-pop. */
-  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
   --m-in: 150ms;
   --m-out: 120ms;
   --m-press: 90ms;
@@ -123,14 +133,14 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
 
-  --bg: #111011;
-  --surface: #1c1a1b;
-  --raised: #292627;
-  --line: #322e2f;
+  --bg: #0f0e0e;
+  --surface: #191718;
+  --raised: #242122;
+  --line: #2e2a2b;
   --line-strong: #474142;
   --grid: #2c292a;
   --ink: #f1f1f2;
-  --muted: #9b9ba1;
+  --muted: #a3a3a9;
   --faint: #3d393a;
   --neutral: #7d7d84;
 
@@ -139,6 +149,7 @@
   --accent-ink: #111111;
   --accent-text: #ee9559;
   --accent-tint: rgb(232 133 74 / 0.22);
+  --accent-deep: #a9582a;
   --hatch: rgb(241 241 242 / 0.36);
 
   --cat-2: #eeeef0;
@@ -147,10 +158,10 @@
   --cat-5: #5b5b60;
   --cat-other: #404043;
 
-  --field: #26262a;
+  --field: #242122;
   --field-ink: #ffffff;
-  --field-muted: #a6a6ac;
-  --field-line: #3a3a3f;
+  --field-muted: #adabaa;
+  --field-line: #403b3c;
   --field-button: #ffffff;
   --field-button-ink: #111111;
 
@@ -158,12 +169,12 @@
   --off: #ef6a5e;
   --warn: #e0a043;
 
-  --shadow-pop: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.5);
-  --scrim: rgb(0 0 0 / 0.55);
+  --shadow-pop: 5px 5px 0 rgb(0 0 0 / 0.6);
+  --scrim: rgb(0 0 0 / 0.6);
 }
 
-/* What a control or a track is drawn with depends on what it sits on. On the white page (and on overlays) wells are
-   grey; inside a grey card they are white. `.on-page` puts an overlay back on the page's side. */
+/* What a control or a track is drawn with depends on what it sits on. On the canvas (and on overlays) wells are
+   white; inside a white card they are warm grey. `.on-page` puts an overlay back on the page's side. */
 :root,
 dialog,
 .on-page {
@@ -185,13 +196,46 @@ dialog,
   --control-hover: color-mix(in oklab, var(--well), var(--ink) 6%);
 }
 
-/* A card: flat grey, 16 px radius, 24 px padding, no border, no shadow and no ruled header. */
+/* The website's dark field ("One day, seen twice"), for the one chart on a page that is the point of it. It redefines
+   the tokens, so everything inside draws for a dark ground in both themes. */
+.box.ink-field {
+  --bg: var(--field);
+  --surface: var(--field);
+  --panel-bg: var(--field);
+  --ink: #f5f3f1;
+  --muted: #bdb8b4;
+  --faint: #45434a;
+  --neutral: #9a9896;
+  --line: rgb(255 255 255 / 0.14);
+  --line-strong: rgb(255 255 255 / 0.3);
+  --grid: rgb(255 255 255 / 0.1);
+  --hover: rgb(255 255 255 / 0.08);
+  --accent: #e07a35;
+  --accent-text: #ee9559;
+  --hatch: rgb(241 241 242 / 0.45);
+  --hatch-fill: repeating-linear-gradient(135deg, var(--hatch) 0 1.5px, transparent 1.5px 6px), var(--faint);
+  --well: rgb(255 255 255 / 0.1);
+  --well-on: rgb(255 255 255 / 0.18);
+  --control-bg: var(--well);
+  --control-hover: var(--well-on);
+  --raised: #2c2e33;
+  background: var(--field);
+  color: var(--ink);
+}
+
+/* A card: flat white on the canvas, barely rounded, 24 px padding, no border, no shadow and no ruled header. */
 .box {
   --pad: var(--s-5);
   min-width: 0;
   padding: var(--pad);
   border-radius: var(--r-card);
   background: var(--surface);
+}
+
+/* Card titles are heavy and tight, like the website's. */
+:root :is(.box, .card) h2 {
+  font-weight: 700;
+  letter-spacing: -0.03em;
 }
 
 /* The space under a card's own heading. The doubled class beats the components' own margins. */
@@ -237,8 +281,8 @@ p {
 h1,
 h2,
 h3 {
-  font-weight: 600;
-  letter-spacing: -0.015em;
+  font-weight: 700;
+  letter-spacing: -0.022em;
   text-wrap: balance;
 }
 
@@ -284,8 +328,8 @@ a:hover {
 }
 
 ::selection {
-  background: color-mix(in oklab, var(--ink) 16%, transparent);
-  color: var(--ink);
+  background: var(--ink);
+  color: var(--bg);
 }
 
 /* Content the user may want to copy */
@@ -343,7 +387,7 @@ a:hover {
 
 ::-webkit-scrollbar-thumb {
   background: var(--line-strong);
-  border-radius: 6px;
+  border-radius: 0;
   border: 2px solid transparent;
   background-clip: content-box;
 }

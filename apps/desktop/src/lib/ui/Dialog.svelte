@@ -50,13 +50,13 @@
 <style>
   dialog {
     padding: 0;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--r-card);
+    border: 2px solid var(--ink);
+    border-radius: 0;
     background: var(--bg);
     color: var(--ink);
     width: min(440px, calc(100vw - 32px));
     max-height: calc(100vh - 48px);
-    box-shadow: var(--shadow-pop);
+    box-shadow: 9px 9px 0 var(--accent);
     z-index: var(--z-dialog);
   }
   dialog::backdrop {
@@ -76,8 +76,10 @@
     gap: var(--s-3);
   }
   h2 {
-    font-size: var(--text-xl);
-    font-weight: 600;
+    font-size: var(--text-2xl);
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    line-height: 1.1;
   }
   .danger h2 {
     color: var(--off);

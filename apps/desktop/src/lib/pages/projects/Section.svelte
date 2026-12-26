@@ -7,11 +7,13 @@
 		level?: 2 | 3;
 		actions?: Snippet;
 		children: Snippet;
+		/** Draw the card as the dark field (app.css). */
+		ink?: boolean;
 	}
-	let { title, note, level = 2, actions, children }: Props = $props();
+	let { title, note, level = 2, actions, children, ink = false }: Props = $props();
 </script>
 
-<section class="sec box">
+<section class={['sec', 'box', ink && 'ink-field']}>
 	{#if title || actions}
 		<header>
 			<div class="t">
@@ -41,8 +43,8 @@
 	h3 {
 		margin: 0;
 		font-size: var(--text-card);
-		font-weight: 600;
-		letter-spacing: -0.02em;
+		font-weight: 700;
+		letter-spacing: -0.03em;
 		color: var(--ink);
 	}
 	.t p {

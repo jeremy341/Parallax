@@ -63,15 +63,15 @@
     margin: 0;
   }
   .v {
-    font-size: var(--text-2xl);
-    font-weight: 600;
-    line-height: 1.15;
-    letter-spacing: -0.02em;
+    font-size: clamp(1.75rem, 4.4cqw, 2.5rem);
+    font-weight: 800;
+    line-height: 1.05;
+    letter-spacing: -0.045em;
     color: var(--ink);
     overflow-wrap: anywhere;
   }
   .v.counted {
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .v.missing {
     font-size: 15px;

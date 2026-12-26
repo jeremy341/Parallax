@@ -3,12 +3,13 @@
 Import everything from `$lib/ui`. Hand-built Svelte 5 (runes). Tokens live in `src/app.css`. Do not edit this folder from a page
 folder; if something is missing, build a local component in your own folder.
 
-Direction: flat and quiet (see `apps/desktop/DESIGN.md`, binding). Light by default, dark as a second theme. Cards are
-flat `--surface` on the white `--bg`, with no border or shadow; one accent (`--accent`, the logo orange) marks counted
-time, the primary action and the active item; ink (`--ink`) is your own effort; agent runtime is hatched grey (`.hatched`
-or `background: var(--hatch-fill)`), never a colour and never added to counted time. Controls and tracks use `--well`,
-`--well-on` and `--control-bg`, which are grey on the page and white inside a card. Icons are Lucide (2 px,
-`currentColor`). Figures use the `.num` class (tabular).
+Direction: the website's look, made for daily use (see `apps/desktop/DESIGN.md`, binding). Light by default, dark as a
+second theme. Cards are `--surface` on the warm `--bg`, with no border or soft shadow; depth on overlays is a hard block.
+One accent (`--accent`, the logo orange) marks counted time, the primary action and the active item; ink (`--ink`) is
+your own effort; agent runtime is hatched grey (`.hatched` or `background: var(--hatch-fill)`), never a colour and never
+added to counted time. Controls and tracks use `--well`, `--well-on` and `--control-bg`, which are white on the canvas
+and warm grey inside a card. Icons are Lucide (2 px, `currentColor`). Figures use the `.num` class (tabular).
+`dither.ts` draws the orange field (see DESIGN.md).
 Theme: `import { theme } from '$lib/theme.svelte'`; `theme.mode` ('system'|'light'|'dark'), `theme.resolved`, `theme.setMode(m)`.
 
 ```ts
@@ -22,8 +23,8 @@ import type { IconName } from '$lib/ui';
 | `Button` | `variant: 'primary'\|'secondary'(default)\|'ghost'\|'danger'`, `size: 'sm'\|'md'`, `icon`, `iconEnd` (IconName), `href`, `type`, `disabled`, `loading`, `block`, `onclick`, `children` **req** | `href` renders `<a>` (internal paths). For external links use `onclick` + `openExternal` from `$lib/ipc`. |
 | `IconButton` | `icon` **req**, `label` **req** (aria-label + tooltip), `tooltip` (when it should be shorter than the label), `variant: 'ghost'\|'secondary'`, `size: 'sm'\|'md'`, `pressed`, `element` (`bind:`), plus native button attributes (`onclick`, `disabled`, `aria-expanded`, …) | |
 | `InfoButton` | `label` **req** (name of the button and popover, e.g. "About Today by hour"), `text: string[]` (paragraphs), snippet `children` (richer content after them), `size: 'sm'(default)\|'md'` | For explanations only, never for errors or sample-data notices. Opens on click, Enter or Space, not on hover; focus moves into the popover; Escape, a click outside or tabbing away closes it. Charts get it through `ChartFrame`'s `notes`. |
-| `Card` | `title`, `description`, `level: 2\|3\|4` (heading level, default 2), `padding: 'none'\|'sm'\|'md'`, `tone: 'default'\|'inset'`, snippets `actions`, `children` | `--surface`, 16 px radius, 24 px padding, no border or shadow. `inset` = a `--raised` well. Header right side = `actions` snippet. |
-| `Pill` | `tone: 'neutral'\|'ok'\|'warn'\|'danger'\|'brand'\|'counted'\|'agent'\|'you'`, `icon`, `size: 'sm'\|'md'`, `children` **req** | Quiet status: a dot (or `icon`) and a word, no capsule. `counted`/`brand` = accent, `agent` = hatched grey, `you` = ink. Prefer plain text; use only for a status. |
+| `Card` | `title`, `description`, `level: 2\|3\|4` (heading level, default 2), `padding: 'none'\|'sm'\|'md'`, `tone: 'default'\|'inset'`, snippets `actions`, `children` | `--surface`, 6 px radius, 24 px padding, no border or shadow. `inset` = a `--raised` well. Header right side = `actions` snippet. |
+| `Pill` | `tone: 'neutral'\|'ok'\|'warn'\|'danger'\|'brand'\|'counted'\|'agent'\|'you'`, `icon`, `size: 'sm'\|'md'`, `children` **req** | Quiet status: a square mark (or `icon`) and a word, no capsule. `counted`/`brand` = accent, `agent` = hatched grey, `you` = ink. Prefer plain text; use only for a status. |
 | `Tabs<T extends string>` | `items: {id:T,label,count?,disabled?}[]` **req**, `value` **req** (`bind:`), `label` **req** (aria), `variant: 'underline'\|'segmented'`, `idPrefix`, `onchange(id)` | Roving tabindex, arrows/Home/End. Panels are yours: `id="{idPrefix}-panel"`, `aria-labelledby="{idPrefix}-tab-{id}"`. |
 | `Toggle` | `checked` **req** (`bind:`), `label` **req**, `description`, `disabled`, `onchange(checked)` | Native `role="switch"` checkbox. |
 | `Select<T extends string>` | `value` **req** (`bind:`), `options: {value:T,label,disabled?}[]` **req**, `label` **req**, `hideLabel`, `size: 'sm'\|'md'`, `disabled`, `onchange(v)` | Native `<select>`, styled. |
@@ -32,7 +33,7 @@ import type { IconName } from '$lib/ui';
 | `Skeleton` | `width` ('100%'), `height` ('14px'), `lines` (1), `radius` | Decorative, put `aria-busy="true"` on the region. |
 | `EmptyState` | `title` **req**, `description`, `icon`, `level: 2\|3` (default 3; use 2 directly under the page h1), snippet `children` (the next action) | |
 | `ErrorState` | `message` **req**, `title`, `detail` (mono, selectable), `onretry`, `retryLabel`, `compact` | `role="alert"`. |
-| `PageHeader` | `title` **req**, `description`, `help` (`string[]`, info button next to the title), `sample` (one muted line under the title: "Sample data — not connected to your account yet", info icon), `badge` (small muted word after the title, e.g. "TBA"), snippets `meta`, `actions` | Renders the page `<h1>` (40 px). One per page. No logo glyph, no pill. |
+| `PageHeader` | `title` **req**, `description`, `help` (`string[]`, info button next to the title), `sample` (one muted line under the title: "Sample data — not connected to your account yet", info icon), `badge` (small muted word after the title, e.g. "TBA"), snippets `meta`, `actions` | Renders the page `<h1>` (`--text-title`). One per page. No logo glyph, no pill. |
 | `Icon` | `name: IconName` **req**, `size` (16), `weight` (compat; only `bold` changes anything), `label` | Lucide, default size 18. Decorative unless `label` is given. Names (old and Lucide-style): home today calendar habits folder projects bar-chart trends code languages layers message-square prompts monitor desktop computers settings circle-dot recording search plus x close check check-circle chevron-down chevron-up chevron-left chevron-right info alert-triangle warning error external-link external trash pencil pause play power sun moon wifi-off offline clock lock refresh minimize maximize restore arrow-right sign-in plug plug-connected shield key timer cpu download copy terminal browser gauge rows table cut area. Add more in `icons.ts`. |
 
 ## Motion and card tools

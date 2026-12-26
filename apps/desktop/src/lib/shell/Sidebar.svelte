@@ -29,7 +29,7 @@
 <!-- Runs to the top of the window, so its empty areas move the window like the title bar does. -->
 <aside class="side" data-tauri-drag-region>
   <a class="brand" href="/today" aria-label="Parallax, Today">
-    <Logo size={24} />
+    <Logo size={28} />
     <span>Parallax</span>
   </a>
 
@@ -72,9 +72,9 @@
     display: flex;
     flex-direction: column;
     gap: var(--s-5);
-    padding: var(--s-4) var(--s-2);
+    padding: var(--s-4) var(--s-3);
     border-right: 1px solid var(--line);
-    background: var(--bg);
+    background: var(--surface);
     min-height: 0;
     overflow-y: auto;
   }
@@ -82,12 +82,12 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 0 var(--s-3);
+    padding: 0 var(--s-2);
     color: var(--ink);
     text-decoration: none;
-    font-size: 17px;
-    font-weight: 600;
-    letter-spacing: -0.02em;
+    font-size: 21px;
+    font-weight: 800;
+    letter-spacing: -0.04em;
     border-radius: var(--r-control);
   }
   ul {
@@ -96,7 +96,7 @@
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 4px;
   }
   li.group {
     margin-top: var(--s-4);
@@ -111,21 +111,22 @@
     color: var(--muted);
     text-decoration: none;
     font-size: var(--text-md);
-    transition:
-      background-color var(--m-out) var(--ease),
-      color var(--m-out) var(--ease);
+    font-weight: 500;
   }
+  /* Pointing at a page lays the dither under it, as pointing at a question does on the website. */
   nav a:hover {
-    background: var(--hover);
+    background: var(--dither);
     color: var(--ink);
   }
   nav a:active {
-    background: var(--line);
+    translate: 0 2px;
   }
+  /* The current page is a slab: the same raised block as the logo's, its side in deep orange. */
   nav a[aria-current='page'] {
-    background: var(--accent-tint);
-    color: var(--accent-text);
-    font-weight: 600;
+    background: var(--accent);
+    box-shadow: 0 3px 0 var(--accent-deep);
+    color: var(--accent-ink);
+    font-weight: 700;
   }
   .lbl {
     flex: 1;
@@ -139,6 +140,9 @@
     font-weight: 400;
     color: var(--muted);
   }
+  nav a[aria-current='page'] :is(.note, .rec) {
+    color: var(--accent-ink);
+  }
   .rec {
     display: flex;
     align-items: center;
@@ -150,8 +154,10 @@
   .rec i {
     width: 8px;
     height: 8px;
-    border-radius: 50%;
     background: var(--warn);
+  }
+  nav a[aria-current='page'] .rec i {
+    outline: 2px solid var(--hero-paper);
   }
   .rec.on i {
     background: var(--off);
@@ -175,7 +181,6 @@
     height: 28px;
     display: grid;
     place-items: center;
-    border-radius: 50%;
     background: var(--ink);
     color: var(--bg);
     font-size: 13px;
@@ -203,7 +208,6 @@
   .problem i {
     width: 6px;
     height: 6px;
-    border-radius: 50%;
     background: var(--off);
     flex: none;
   }
@@ -217,7 +221,7 @@
   @media (max-width: 899px) {
     .side {
       width: var(--rail-w-narrow);
-      padding-inline: 6px;
+      padding-inline: 8px;
       align-items: stretch;
     }
     .brand {
@@ -261,13 +265,43 @@
       right: -1px;
       width: 9px;
       height: 9px;
-      border: 2px solid var(--bg);
-      border-radius: 50%;
+      border: 2px solid var(--surface);
       background: var(--off);
     }
     .who {
       justify-content: center;
       padding: 0;
+    }
+  }
+  /* A short window (560 min): close the rows up so the theme switch and the account stay in view. */
+  @media (max-height: 640px) {
+    .side {
+      gap: var(--s-3);
+      padding-block: var(--s-3);
+    }
+    ul {
+      gap: 2px;
+    }
+    nav a {
+      min-height: 34px;
+    }
+    li.group {
+      margin-top: var(--s-2);
+    }
+    .who {
+      padding-block: 0;
+    }
+  }
+  @media (max-height: 520px) {
+    .side {
+      gap: var(--s-2);
+      padding-block: var(--s-2);
+    }
+    nav a {
+      min-height: 30px;
+    }
+    li.group {
+      margin-top: var(--s-1);
     }
   }
   @media (forced-colors: active) {

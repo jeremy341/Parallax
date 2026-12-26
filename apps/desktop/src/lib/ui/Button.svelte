@@ -70,7 +70,7 @@
     border: 1px solid transparent;
     border-radius: 999px;
     font-size: var(--text-md);
-    font-weight: 500;
+    font-weight: 600;
     line-height: 1;
     white-space: nowrap;
     text-decoration: none;
@@ -92,7 +92,7 @@
   .primary {
     background: var(--accent);
     color: var(--accent-ink);
-    font-weight: 600;
+    font-weight: 700;
   }
   .secondary {
     background: var(--control-bg);

@@ -77,7 +77,6 @@
 		width: 10px;
 		height: 10px;
 		margin-right: 6px;
-		border-radius: 3px;
 	}
 	.key.counted {
 		background: var(--accent);
@@ -93,16 +92,16 @@
 		margin: 0;
 	}
 	.v {
-		font-size: 30px;
-		font-weight: 600;
-		line-height: 1.1;
-		letter-spacing: -0.02em;
+		font-size: 2.25rem;
+		font-weight: 800;
+		line-height: 1.05;
+		letter-spacing: -0.045em;
 		font-variant-numeric: tabular-nums;
 		color: var(--ink);
 		overflow-wrap: anywhere;
 	}
 	.v.counted {
-		color: var(--accent);
+		color: var(--accent-text);
 	}
 	.v.long {
 		font-size: 20px;

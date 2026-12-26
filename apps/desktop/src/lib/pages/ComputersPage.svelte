@@ -162,7 +162,6 @@
   .status i {
     width: 8px;
     height: 8px;
-    border-radius: 50%;
     background: var(--faint);
   }
   .status i.ok {

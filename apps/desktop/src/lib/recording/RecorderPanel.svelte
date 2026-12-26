@@ -136,7 +136,7 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--s-4) var(--s-5);
-    padding: var(--s-5);
+    padding: var(--s-6) var(--s-5);
     border-radius: var(--r-card);
     background: var(--field);
     color: var(--field-ink);
@@ -154,15 +154,17 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    font-size: 16px;
-    font-weight: 600;
+    font-size: 24px;
+    font-weight: 800;
+    line-height: 1.15;
+    letter-spacing: -0.035em;
   }
   .time {
     margin-top: var(--s-2);
-    font-size: 44px;
-    font-weight: 600;
-    line-height: 1.1;
-    letter-spacing: -0.03em;
+    font-size: 72px;
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.055em;
   }
   .line {
     margin-top: var(--s-2);

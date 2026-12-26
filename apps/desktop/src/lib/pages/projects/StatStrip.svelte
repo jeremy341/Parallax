@@ -38,10 +38,10 @@
 	}
 	dd {
 		margin: 0;
-		font-size: var(--text-2xl);
-		font-weight: 600;
-		line-height: 1.3;
-		letter-spacing: -0.02em;
+		font-size: 2.5rem;
+		font-weight: 800;
+		line-height: 1.1;
+		letter-spacing: -0.045em;
 		font-variant-numeric: tabular-nums;
 		color: var(--ink);
 	}
@@ -52,7 +52,7 @@
 	dd.missing {
 		font-size: var(--text-md);
 		font-weight: 500;
-		line-height: 36px;
+		line-height: 44px;
 		letter-spacing: normal;
 		color: var(--muted);
 	}

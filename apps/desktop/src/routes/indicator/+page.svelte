@@ -66,7 +66,8 @@
   }
   .head {
     font-size: 14px;
-    font-weight: 600;
+    font-weight: 800;
+    letter-spacing: -0.02em;
     line-height: 1.3;
   }
   .line {

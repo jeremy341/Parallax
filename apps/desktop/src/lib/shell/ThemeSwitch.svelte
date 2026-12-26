@@ -22,19 +22,19 @@
     position: relative;
     display: flex;
     gap: 2px;
-    margin: 0 var(--s-2);
-    padding: 3px;
+    margin: 0 var(--s-1);
+    padding: 2px;
+    border: 2px solid var(--line-strong);
     border-radius: var(--r-control);
-    background: var(--surface);
   }
   button {
     position: relative;
     flex: 1;
     display: grid;
     place-items: center;
-    height: 28px;
+    height: 26px;
     border: 0;
-    border-radius: 7px;
+    border-radius: 2px;
     background: none;
     color: var(--muted);
     cursor: pointer;
@@ -46,13 +46,12 @@
     color: var(--ink);
   }
   button[aria-pressed='true'] {
-    color: var(--ink);
+    color: var(--surface);
   }
   .theme:global([data-ind])::before,
   .theme:not(:global([data-ind])) button[aria-pressed='true'] {
-    border-radius: 7px;
-    background: var(--raised);
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+    border-radius: 2px;
+    background: var(--ink);
   }
   @media (prefers-reduced-motion: no-preference) {
     button:active {

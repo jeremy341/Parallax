@@ -60,9 +60,10 @@
   }
   h1 {
     font-size: var(--text-title);
-    font-weight: 500;
-    letter-spacing: -0.04em;
-    line-height: 1.1;
+    font-weight: 800;
+    letter-spacing: -0.048em;
+    line-height: 1.02;
+    overflow-wrap: anywhere;
   }
   .help {
     align-self: center;

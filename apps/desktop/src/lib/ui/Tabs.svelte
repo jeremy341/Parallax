@@ -105,9 +105,10 @@
     font-size: var(--text-xs);
     color: var(--muted);
   }
-  /* underline: no rule under the row, only a 2 px ink bar under the current tab */
+  /* underline: a hard ink rule under the row, and a heavy orange bar on the current tab */
   .underline {
-    gap: var(--s-4);
+    gap: var(--s-5);
+    border-bottom: 2px solid var(--ink);
   }
   .underline button {
     border-radius: 0;
@@ -115,9 +116,9 @@
   }
   /* The bar slides along the bottom of the list; until it is placed the chosen tab draws its own. */
   .underline:global([data-ind])::before {
-    height: 2px;
-    translate: var(--ind-x) calc(var(--ind-y) + var(--ind-h) - 2px);
-    background: var(--ink);
+    height: 5px;
+    translate: var(--ind-x) calc(var(--ind-y) + var(--ind-h) - 5px);
+    background: var(--accent);
   }
   .underline:not(:global([data-ind])) button[aria-selected='true']::after {
     content: '';
@@ -125,30 +126,31 @@
     left: 0;
     right: 0;
     bottom: 0;
-    height: 2px;
-    background: var(--ink);
+    height: 5px;
+    background: var(--accent);
   }
-  /* segmented: a well, the current tab is a chip in it */
+  /* segmented: a hard frame, the current tab solid ink inside it */
   .segmented {
-    background: var(--well);
+    border: 2px solid var(--line-strong);
     border-radius: var(--r-control);
-    padding: 3px;
+    padding: 2px;
     gap: 2px;
   }
   .segmented button {
-    height: calc(var(--control-h) - 6px);
-    border-radius: calc(var(--r-control) - 3px);
+    height: calc(var(--control-h) - 8px);
+    border-radius: 2px;
     padding: 0 var(--s-3);
   }
   .segmented:global([data-ind])::before {
-    border-radius: calc(var(--r-control) - 3px);
-    background: var(--well-on);
+    border-radius: 2px;
+    background: var(--ink);
   }
   .segmented button[aria-selected='true'] {
+    color: var(--surface);
     font-weight: 600;
   }
   .segmented:not(:global([data-ind])) button[aria-selected='true'] {
-    background: var(--well-on);
+    background: var(--ink);
   }
   button:active:not(:disabled):not([aria-selected='true']) {
     color: var(--ink);

@@ -105,10 +105,9 @@
 		{#if width > 0}
 			<svg viewBox="0 0 {width} {H}" style:height="{H}px" aria-hidden="true">
 				<defs>
-					<linearGradient id="{uid}-g" x1="0" y1="0" x2="0" y2="1">
-						<stop offset="0" stop-color="var(--accent)" stop-opacity="0.3" />
-						<stop offset="1" stop-color="var(--accent)" stop-opacity="0.02" />
-					</linearGradient>
+					<pattern id="{uid}-g" width="6" height="6" patternUnits="userSpaceOnUse">
+						<path d="M0 0h3v3H0zM3 3h3v3H3z" fill="var(--accent)" fill-opacity="0.28" />
+					</pattern>
 				</defs>
 				<line class="base" x1="0" x2={width} y1={H} y2={H} />
 				<g data-grow="wipe" {@attach intro}>
@@ -116,7 +115,7 @@
 					{#if theirs}<path class="usual" d={line(theirs)} data-mark data-dim={pick.dims('usual') ? '' : undefined} />{/if}
 					<g data-mark data-dim={dimMine}>
 						<path class="mine" d={line(mine)} />
-						<circle class="dot" cx={x(mine.length)} cy={y(mine.at(-1) ?? 0)} r="4.5" />
+						<rect class="dot" x={x(mine.length) - 5} y={y(mine.at(-1) ?? 0) - 5} width="10" height="10" />
 					</g>
 				</g>
 				{#if selected !== null}
@@ -160,6 +159,8 @@
 	}
 	path.mine {
 		stroke: var(--accent);
+		stroke-width: 3;
+		stroke-linejoin: miter;
 	}
 	path.usual {
 		stroke: var(--neutral);

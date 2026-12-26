@@ -194,17 +194,19 @@
 		gap: 6px;
 		height: var(--control-h);
 		padding: 0 var(--s-3);
-		border: 1px solid var(--control-line);
-		border-radius: 999px;
-		background: var(--control-bg);
+		border: 2px solid var(--line-strong);
+		border-radius: var(--r-control);
+		background: var(--surface);
 		color: var(--muted);
 		font: inherit;
 		font-size: 13px;
 		cursor: pointer;
-		transition: background var(--m-in) var(--ease);
 	}
-	.ctl:hover:not(:disabled) {
-		background: var(--control-hover);
+	/* The website's chip: pointed at or open, it takes an ink frame and lifts off an orange block. */
+	.ctl:hover:not(:disabled),
+	.menu:has(> .panel) > .ctl {
+		border-color: var(--ink);
+		box-shadow: 3px 3px 0 var(--accent);
 	}
 	.ctl:hover:not(:disabled) .k {
 		color: var(--ink);
@@ -259,9 +261,9 @@
 		width: 16rem;
 		max-width: 80vw;
 		padding: var(--s-2);
-		border-radius: 8px;
-		background: var(--raised);
-		box-shadow: 0 0 0 1px var(--line), var(--shadow-pop, 0 8px 24px rgb(0 0 0 / 0.14));
+		border: 2px solid var(--ink);
+		background: var(--surface);
+		box-shadow: var(--shadow-pop);
 	}
 	.panel.flip {
 		left: auto;
@@ -272,7 +274,7 @@
 		padding: 0 var(--s-3);
 		border: 0;
 		border-radius: var(--r-control);
-		background: var(--surface);
+		background: var(--raised);
 		color: var(--ink);
 		font: inherit;
 		font-size: 13px;
@@ -292,7 +294,6 @@
 		gap: var(--s-2);
 		min-height: 32px;
 		padding: 0 var(--s-2);
-		border-radius: 8px;
 		font-size: 13px;
 		color: var(--ink);
 		cursor: pointer;

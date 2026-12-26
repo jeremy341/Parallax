@@ -46,6 +46,14 @@
 	const full = (s: number) => (s < 60 ? '' : duration(s).replace(/ 0+m$/, ''));
 	const scale = $derived(Math.max(1, max));
 	const pct = (s: number) => (s <= 0 ? 0 : Math.max(2, Math.min(100, (s / scale) * 100)));
+	// Each slice of a column is a real stretch of time: an hour of a day, five of a week. Left whole where the slices
+	// would be too thin to read.
+	const SLICE: Record<string, [number, string]> = { day: [3600, 'one hour'], week: [18_000, 'five hours'], hour: [600, 'ten minutes'] };
+	const slice = $derived.by(() => {
+		const [seconds, words] = SLICE[unit] ?? [0, ''];
+		const px = ((height / 2) * seconds) / scale;
+		return px >= 6 ? { px, words } : undefined;
+	});
 	const anyAgent = $derived(columns.some((c) => c.down !== undefined));
 	/** The column being read. The columns can change under a selection (days to weeks). */
 	const picked = $derived(selected === null ? undefined : columns[selected]);
@@ -89,6 +97,7 @@
 	notes={[
 		...notes,
 		`Each column is one ${unit}. Counted time grows up from the line, agent runtime down, on the same scale. The two are never added.`,
+		...(slice ? [`Each slice of a column is ${slice.words}.`] : []),
 		`Hover a column, or focus the chart and use the arrow keys, to read one ${unit}.`
 	]}
 >
@@ -102,6 +111,8 @@
 		<div
 			class="plot"
 			class:few={columns.length <= 10}
+			class:sliced={slice}
+			style:--slice={slice ? `${slice.px}px` : undefined}
 			role="group"
 			aria-label="{label}. Counted time above the line, agent runtime below, per {unit}. Use the arrow keys to read each {unit}."
 			tabindex="0"
@@ -215,15 +226,20 @@
 		border-bottom: 1px solid var(--neutral);
 	}
 	.up i {
-		border-radius: var(--r-bar) var(--r-bar) 0 0;
 		background: var(--accent);
 	}
 	.down {
 		align-items: flex-start;
 	}
 	.down i {
-		border-radius: 0 0 var(--r-bar) var(--r-bar);
 		background: var(--hatch-fill);
+	}
+	/* The gaps between slices, counted from the centre line outwards. */
+	.sliced .up i {
+		mask: linear-gradient(to top, #000 0 calc(var(--slice) - 2px), transparent 0) bottom / 100% var(--slice);
+	}
+	.sliced .down i {
+		mask: linear-gradient(#000 0 calc(var(--slice) - 2px), transparent 0) top / 100% var(--slice);
 	}
 	.future .up {
 		border-bottom-style: dashed;

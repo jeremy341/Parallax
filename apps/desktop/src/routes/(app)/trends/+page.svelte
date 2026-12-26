@@ -80,7 +80,7 @@
 						<Tabs variant="segmented" label="Bar length" items={UNITS} value={weekly ? 'week' : 'day'} onchange={(v) => (picked = v)} />
 					{/if}
 				{/snippet}
-				<Section>
+				<Section ink>
 					<!-- A month of days compares well as columns; past that only the shape reads, so it becomes a line. -->
 					{#if columns.length <= 31}
 						<Mirror {columns} max={tallest(columns)} label={weekly ? 'Time per week' : 'Time per day'} unit={weekly ? 'week' : 'day'} title={heading} heading={2} actions={lengths} />

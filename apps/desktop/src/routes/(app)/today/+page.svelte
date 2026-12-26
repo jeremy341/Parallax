@@ -6,6 +6,7 @@
 	import { fromIso, hoursOf, usualDay, usualDayFromDays, usualHours, USUAL_WEEKS } from '$lib/data/analytics';
 	import type { Dashboard } from '$lib/data/types';
 	import { dayColumns, tallest } from '$lib/pages/columns';
+	import TodayHero from '$lib/pages/today/TodayHero.svelte';
 	import TodayPanel from '$lib/pages/today/TodayPanel.svelte';
 	import { RankedBars, Timeline } from '$lib/charts';
 	import Mirror from '$lib/charts/Mirror.svelte';
@@ -29,7 +30,12 @@
 <svelte:head><title>Today · Parallax</title></svelte:head>
 
 <div class="today">
-	<Header title="Today" />
+	{#if dashboard.state.status === 'error'}
+		<Header title="Today" />
+	{:else if dashboard.state.status === 'loading'}
+		<!-- The same field as the loaded page, so nothing jumps when the numbers arrive. -->
+		<TodayHero sample={dashboard.isSample}><div class="waiting" aria-hidden="true"></div></TodayHero>
+	{/if}
 
 	<PageState state={dashboard.state} onretry={() => dashboard.retry()} what="today">
 		{#snippet children(data)}
@@ -41,6 +47,8 @@
 			{@const nothingYet = data.all_time_counted_s === 0 && data.today.counted_s === 0 && data.today.agent_s === 0}
 			<div class="stack">
 				<TodayPanel
+					date={data.today.date}
+					sample={dashboard.isSample}
 					counted={data.today.counted_s}
 					agent={data.today.agent_s}
 					breakdown={m.breakdown}
@@ -104,8 +112,13 @@
 	/* The same gap under the title as on the other pages, loading blocks included. */
 	.today {
 		display: grid;
-		gap: var(--s-5);
+		grid-template-columns: minmax(0, 1fr);
+		gap: var(--s-4);
 		align-content: start;
+	}
+	/* The height of the figure, the split and the facts. The figure grows with the field, so this does too. */
+	.waiting {
+		height: calc(236px + clamp(4rem, 14cqw, 8.5rem));
 	}
 	.stack {
 		display: grid;
@@ -118,18 +131,18 @@
 		grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr));
 		gap: var(--s-4);
 	}
-	/* A short entrance, top to bottom. None when the system asks for less motion. */
+	/* A short entrance under the field, top to bottom. None when the system asks for less motion. */
 	@media (prefers-reduced-motion: no-preference) {
-		.stack > :global(*) {
+		.stack > :global(:not(:first-child)) {
 			animation: rise 260ms var(--ease) backwards;
 		}
-		.stack > :global(:nth-child(2)) {
+		.stack > :global(:nth-child(3)) {
 			animation-delay: 40ms;
 		}
-		.stack > :global(:nth-child(3)) {
+		.stack > :global(:nth-child(4)) {
 			animation-delay: 80ms;
 		}
-		.stack > :global(:nth-child(4)) {
+		.stack > :global(:nth-child(5)) {
 			animation-delay: 120ms;
 		}
 	}

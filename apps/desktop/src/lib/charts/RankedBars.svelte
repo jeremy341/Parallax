@@ -134,7 +134,7 @@
 		/* Room for the highlight without moving the row. */
 		margin: -4px -6px;
 		padding: 4px 6px;
-		border-radius: 8px;
+		border-radius: 0;
 	}
 	li.on {
 		background: var(--hover);
@@ -163,14 +163,14 @@
 	}
 	.track {
 		height: 8px;
-		border-radius: var(--r-bar, 6px);
+		border-radius: var(--r-bar);
 		background: var(--pxc-track);
 		overflow: hidden;
 	}
 	.track i {
 		display: block;
 		height: 100%;
-		border-radius: var(--r-bar, 6px);
+		border-radius: var(--r-bar);
 	}
 	.val {
 		min-width: 4.2rem;

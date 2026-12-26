@@ -150,7 +150,7 @@
 		align-items: center;
 		gap: var(--s-2);
 		padding: 5px 8px;
-		border-radius: 8px;
+		border-radius: 0;
 	}
 	li.on {
 		background: var(--hover);
@@ -159,7 +159,7 @@
 		width: 10px;
 		height: 10px;
 		flex: none;
-		border-radius: 3px;
+		border-radius: 0;
 	}
 	.name {
 		flex: 1;

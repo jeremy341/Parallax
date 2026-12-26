@@ -38,8 +38,8 @@
     position: relative;
     z-index: var(--z-banner);
     flex: none;
-    background: var(--bg);
-    border-block: 1px solid var(--line);
+    background: var(--surface);
+    border-block: 2px solid var(--ink);
   }
   .b {
     display: flex;

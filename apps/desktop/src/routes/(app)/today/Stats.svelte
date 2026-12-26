@@ -52,12 +52,13 @@
 	}
 	.v {
 		font-size: var(--text-xl);
-		font-weight: 500;
-		letter-spacing: -0.02em;
+		font-weight: 800;
+		letter-spacing: -0.035em;
 	}
 	.large .v {
-		font-size: var(--text-2xl);
-		letter-spacing: -0.03em;
+		font-size: 2rem;
+		line-height: 1.15;
+		letter-spacing: -0.045em;
 	}
 	.v.missing {
 		color: var(--muted);
@@ -69,7 +70,6 @@
 		width: 10px;
 		height: 10px;
 		margin-right: 6px;
-		border-radius: 3px;
 	}
 	i.counted {
 		background: var(--accent);

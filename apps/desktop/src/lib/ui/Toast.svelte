@@ -54,8 +54,7 @@
     padding: var(--s-3) var(--s-3) var(--s-3) var(--s-4);
     background: var(--field);
     color: var(--field-ink);
-    border-radius: var(--r-control);
-    box-shadow: var(--shadow-pop);
+    box-shadow: 5px 5px 0 var(--accent);
     --pop-y: 6px;
     animation: pop-in var(--m-pop) var(--ease);
     transform-origin: bottom right;

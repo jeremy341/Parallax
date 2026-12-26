@@ -26,7 +26,8 @@
   }
   span {
     display: block;
-    background: var(--line);
+    /* The website's checker dither, so waiting looks like the rest of the app. */
+    background: conic-gradient(var(--line-strong) 25%, transparent 0 50%, var(--line-strong) 0 75%, transparent 0) 0 0 / 6px 6px;
     max-width: 100%;
   }
   @media (prefers-reduced-motion: no-preference) {

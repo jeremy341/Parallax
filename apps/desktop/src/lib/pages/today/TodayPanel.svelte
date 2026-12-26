@@ -1,11 +1,17 @@
 <script lang="ts">
-	// Today's one dark panel: the counted total first, what it is made of beside it, then four facts in one row.
+	// What stands on Today's orange field: the counted total in the biggest type in the app, what it is made of, and
+	// four facts.
 	import type { Breakdown } from '$lib/data/activity';
 	import { USUAL_WEEKS } from '$lib/data/analytics';
-	import { duration, exactDuration, KIND_GROUPS, kindInfo, percentText, type KindInfo } from '$lib/data/format';
+	import { duration, exactDuration, KIND_GROUPS, kindInfo, longDate, percentText, type KindInfo } from '$lib/data/format';
 	import { InfoButton } from '$lib/ui';
+	import TodayHero from './TodayHero.svelte';
 
 	interface Props {
+		/** YYYY-MM-DD. */
+		date: string;
+		/** The numbers are sample data: say so under the title. */
+		sample: boolean;
 		/** Today's counted total. */
 		counted: number;
 		/** Today's agent runtime: shown on its own, never added. */
@@ -19,7 +25,7 @@
 		weekday: string;
 		usual: { weeks: number; average_s: number };
 	}
-	let { counted, agent, breakdown, together, streak, week, weekday, usual }: Props = $props();
+	let { date, sample, counted, agent, breakdown, together, streak, week, weekday, usual }: Props = $props();
 
 	/** The parts of counted time. "Other" (a kind from a newer server) appears only when there is some. */
 	const PARTS: KindInfo['group'][] = ['observed', 'estimated', 'joined', 'other'];
@@ -38,8 +44,7 @@
 	const diff = $derived(Math.floor(counted / 60) - Math.floor(usual.average_s / 60));
 </script>
 
-<section class="panel" aria-labelledby="counted-h">
-	<div class="top">
+<TodayHero {date} {sample}>
 		<div class="total">
 			<div class="label">
 				<h2 id="counted-h">Counted today</h2>
@@ -102,9 +107,8 @@
 				<p class="msg">Your first counted minutes will show up here.</p>
 			{/if}
 		</div>
-	</div>
 
-	<dl>
+		<dl>
 		<div>
 			<dt>Usual {weekday}</dt>
 			{#if hasUsual}
@@ -129,90 +133,82 @@
 			<dd class="v num">{streak}</dd>
 			<dd class="n">With counted time</dd>
 		</div>
-	</dl>
-</section>
+		</dl>
+</TodayHero>
 
 <style>
-	/* The panel is dark in both themes, so it takes only the --field tokens for its own text and marks. */
-	.panel {
-		container-type: inline-size;
-		display: grid;
-		gap: var(--s-6);
-		min-width: 0;
-		padding: var(--s-6);
-		border-radius: var(--r-card);
-		background: var(--field);
-		color: var(--field-ink);
+	/* On the orange field (TodayHero): white for the large figure only, small type in ink. */
+	.total {
+		margin-top: var(--s-5);
 	}
-	.top {
-		display: grid;
-		grid-template-columns: auto minmax(0, 1fr);
-		align-items: end;
-		gap: var(--s-4) var(--s-7);
-	}
+	/* Above the figure: its letters reach past its tight line box and would take the info button's clicks. */
 	.label {
+		position: relative;
+		z-index: 1;
 		display: flex;
 		align-items: center;
 		gap: var(--s-1);
-		color: var(--field-muted);
+		color: var(--hero-ink);
 	}
 	h2 {
 		font-size: var(--text-md);
-		font-weight: 500;
+		font-weight: 700;
 		letter-spacing: normal;
 	}
-	/* The info button is drawn for light surfaces; here it needs the panel's colours. */
+	/* The info button is drawn for light surfaces; here it takes the field's ink. */
 	.label :global(.info > button) {
-		color: var(--field-muted);
+		color: var(--hero-ink);
 	}
 	.label :global(.info > button:hover),
 	.label :global(.info > button[aria-expanded='true']) {
-		background: var(--field-line);
-		color: var(--field-ink);
+		background: rgb(17 17 17 / 0.12);
+		color: var(--hero-ink);
 	}
 	.figure {
-		margin-top: var(--s-2);
-		font-size: clamp(3.5rem, 9cqw, 4.75rem);
-		font-weight: 500;
-		line-height: 1;
-		letter-spacing: -0.05em;
+		width: max-content;
+		margin-top: var(--s-1);
+		font-size: clamp(4rem, 14cqw, 8.5rem);
+		font-weight: 800;
+		line-height: 0.92;
+		letter-spacing: -0.058em;
 		white-space: nowrap;
+		color: var(--hero-paper);
 	}
 	.made {
 		min-width: 0;
-		padding-bottom: 6px;
+		margin-top: var(--s-5);
 	}
 	.bar {
 		display: flex;
-		gap: 2px;
-		height: 10px;
+		gap: 3px;
+		height: 20px;
 	}
 	.bar i {
 		flex-basis: 0;
-		min-width: 2px;
-		border-radius: 3px;
+		min-width: 3px;
 	}
+	/* Told apart by fill as well as colour: solid ink, solid paper, checkered. */
 	.observed {
-		background: var(--accent);
+		background: var(--hero-ink);
 	}
 	.estimated {
-		background: #f8cba9;
+		background: var(--hero-paper);
 	}
 	.joined {
-		background: var(--field-muted);
+		background: conic-gradient(var(--hero-ink) 25%, transparent 0 50%, var(--hero-ink) 0 75%, transparent 0) 0 0 / 6px 6px;
 	}
 	.other {
-		background: #6f6e75;
+		background: var(--hero-deep);
 	}
 	.key {
 		display: flex;
 		flex-wrap: wrap;
-		gap: var(--s-1) var(--s-4);
+		gap: var(--s-1) var(--s-5);
 		margin: var(--s-3) 0 0;
 		padding: 0;
 		list-style: none;
-		color: var(--field-muted);
 		font-size: var(--text-sm);
+		font-weight: 500;
 	}
 	.key li {
 		display: flex;
@@ -220,21 +216,15 @@
 		gap: 6px;
 	}
 	.key i {
-		width: 10px;
-		height: 10px;
-		border-radius: 3px;
+		width: 12px;
+		height: 12px;
 	}
 	.key b {
-		color: var(--field-ink);
-		font-weight: 500;
+		font-weight: 800;
 	}
 	.msg {
 		margin-top: var(--s-2);
-		color: var(--field-muted);
 		font-size: var(--text-sm);
-	}
-	.msg b {
-		color: var(--field-ink);
 		font-weight: 500;
 	}
 	/* Always one row: the app's smallest window still leaves each fact about 130 px. */
@@ -242,7 +232,9 @@
 		display: grid;
 		grid-template-columns: repeat(4, minmax(0, 1fr));
 		gap: var(--s-4);
-		margin: 0;
+		margin: var(--s-5) 0 0;
+		padding-top: var(--s-3);
+		border-top: 2px solid var(--hero-ink);
 	}
 	dl > div {
 		display: flex;
@@ -253,8 +245,8 @@
 	dt,
 	.n,
 	.missing {
-		color: var(--field-muted);
 		font-size: var(--text-sm);
+		font-weight: 500;
 	}
 	dt {
 		display: flex;
@@ -268,17 +260,16 @@
 		margin: 0;
 	}
 	.v {
-		font-size: 1.5rem;
-		font-weight: 500;
-		line-height: 1.3;
-		letter-spacing: -0.03em;
+		font-size: clamp(1.5rem, 4cqw, 2rem);
+		font-weight: 800;
+		line-height: 1.2;
+		letter-spacing: -0.04em;
 	}
 	.hatch {
-		width: 10px;
-		height: 10px;
+		width: 12px;
+		height: 12px;
 		flex: none;
-		border-radius: 3px;
-		background: repeating-linear-gradient(135deg, var(--field-ink) 0 1.5px, transparent 1.5px 4px) var(--field-line);
+		background: repeating-linear-gradient(135deg, var(--hero-ink) 0 1.5px, transparent 1.5px 4px) var(--hero-paper);
 	}
 	/* Inside the popover, which is on the page's own colours. The button sits near the top of the page, about
 	   270 px down at most, so this height keeps the whole popover in the window. */
@@ -293,7 +284,7 @@
 		margin: var(--s-2) 0 0;
 		list-style: none;
 	}
-	.panel .categories {
+	.about .categories {
 		padding-left: 0;
 	}
 	.categories li {
@@ -310,15 +301,13 @@
 		color: var(--muted);
 		font-size: var(--text-xs);
 	}
-	@container (max-width: 560px) {
-		.top {
-			grid-template-columns: minmax(0, 1fr);
+	/* A narrow column has no room beside the figure for the logo. */
+	@container (max-width: 520px) {
+		dl {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
 		}
 	}
 	@media (forced-colors: active) {
-		.panel {
-			border: 1px solid CanvasText;
-		}
 		.bar i,
 		.key i,
 		.hatch {

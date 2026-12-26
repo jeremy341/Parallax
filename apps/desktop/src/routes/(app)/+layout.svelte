@@ -68,24 +68,50 @@
     min-width: 0;
   }
   .column {
+    position: relative;
     flex: 1;
     min-width: 0;
     min-height: 0;
     display: flex;
     flex-direction: column;
   }
+  /* The title bar lies over the top of the column, so a page's orange field can run up under the window buttons. */
+  .column > :global(.bar) {
+    position: absolute;
+    inset: 0 0 auto;
+  }
   .scroll {
-    /* Positioned, so visually hidden (absolute) text stays inside the scroller and cannot make the window scroll. */
+    --page-top: calc(var(--titlebar-h) + var(--s-2));
+    /* Positioned, so visually hidden (absolute) text stays inside the scroller and cannot make the window scroll.
+       A size container, so a field can measure the column (100cqw) and reach both its edges. */
     position: relative;
+    container-type: inline-size;
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: var(--s-5) var(--page-pad) var(--s-7);
-    /* A hairline appears once content runs under the title bar. */
-    border-top: 1px solid transparent;
+    padding: var(--page-top) var(--page-pad) var(--s-7);
+    scroll-padding-top: var(--titlebar-h);
   }
-  .scroll.scrolled {
-    border-top-color: var(--line);
+  /* Once content runs under the title bar, the bar takes the page's colour and a hard rule. */
+  .column:has(> .scroll.scrolled) > :global(.bar) {
+    background: var(--bg);
+    border-bottom: 2px solid var(--ink);
+  }
+  /* Over an orange field the window buttons are drawn in the field's ink. */
+  :global(.column:not(:has(> .banners)):has(> .scroll:not(.scrolled) .hero) > .bar button:not(:hover)) {
+    color: var(--hero-ink);
+  }
+  /* Notices take their own place under the window buttons, and the page starts under them. */
+  .column > :global(.banners) {
+    margin-top: var(--titlebar-h);
+  }
+  :global(.column > .banners + .scroll) {
+    --page-top: var(--s-5);
+    scroll-padding-top: 0;
+  }
+  :global(.column:has(> .banners) > .bar) {
+    background: var(--bg);
+    border-bottom-color: transparent;
   }
   main {
     width: 100%;
