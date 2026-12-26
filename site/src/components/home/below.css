@@ -14,7 +14,8 @@
 .turn span { font-weight: 600; }
 .turn small { color: var(--dim); font-size: 12px; }
 
-.pair { display: flex; gap: 40px; margin: 20px 0 0; }
+.below-part > div > .pair-label { margin-top: 20px; font-size: 13px; font-weight: 600; }
+.pair { display: flex; gap: 40px; margin: 6px 0 0; }
 .pair > div { display: flex; flex-direction: column-reverse; }
 .pair dd { margin: 0; font-size: clamp(30px, 3.4vw, 44px); font-weight: 700; line-height: 1.1; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
 .pair dt { color: var(--dim); font-size: 14px; }

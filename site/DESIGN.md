@@ -39,7 +39,7 @@ three screens on a desktop with the hero included. No pointer effects, sliders, 
 | Part | What is there |
 | --- | --- |
 | How it counts | One sentence and one still example of a turn: what counts and what doesn't |
-| Your time beside the agent's | The two figures, never added, and the dashboard's hourly columns for one real day |
+| Your time beside the agent's | The two figures, never added, and the dashboard's hourly columns, for an example day labelled as one |
 | Privacy | Three statements and a link |
 | Questions | Four disclosures and a link to the FAQ |
 | Footer | One small line of links |
@@ -191,8 +191,8 @@ indicated rather than rendered as zero work.
 ## Rules for copy
 
 1. Every claim matches something the code does today, or it is labelled prototype or planned.
-2. Numbers in the home page's day graph and figures come from `src/data/day.json`. The "How it counts" drawing is an
-   example and says so; keep it true to `docs/counting-rule.md`.
+2. The home page's day graph and figures are a made-up day (`src/lib/example-day.ts`) and say so beside the figures and
+   under the graph. The "How it counts" drawing is an example and says so; keep it true to `docs/counting-rule.md`.
    Signed-in `?demo=1` views use `src/app/sample.ts` and show the Sample data
    banner; keep invented dashboard values in that file.
 3. No install command or download button until there is something to install.
@@ -200,9 +200,11 @@ indicated rather than rendered as zero work.
 
 ## Data
 
-`src/data/day.json` holds one real day as totals, the `rule` used for its counted total, 10-minute bins, and the two views
-as minutes per half hour. It has no project names, clock times or text. The home page adds the bins up to counted seconds
-per hour (`lib/hours.ts`), numbered from the first counted minute, and prints the counted and agent totals.
+`src/lib/example-day.ts` is the home page's example: counted minutes per clock hour and one agent figure. It is invented.
+
+`src/data/day.json` holds one real day as totals, the `rule` used for its counted total, 10-minute bins, and the two
+views as minutes per half hour. It has no project names, clock times or text. Only the previous home page, on the
+development-only `/hero-preview/` routes, draws it.
 
 To regenerate it, run this on a copy of the log folder:
 

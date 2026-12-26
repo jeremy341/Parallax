@@ -12,15 +12,9 @@ Parallax is named after the shift you see when you look at one thing from two pl
 
 ## The graph on the home page
 
-The home page draws one real day as a column for each hour: how many of its 60 minutes were **counted** as your work,
-under the older V8 rule. Beside it are two figures, your counted time and the agent's running time. They are never
-added.
-
-- A column is numbered from the day's first counted minute. The exported day has no clock times.
-- The agent's figure counts the time between an agent starting and that session's reply finishing. A turn with no reply
-  is left out, and parallel sessions count once.
-
-These numbers come from [the website's export script](/docs/site/).
+The home page draws an **example** day, not anyone's log: a column for each clock hour, showing how many of its 60
+minutes are counted as your work. Beside it are two figures for the same example, your counted time and the agent's
+running time. They are never added.
 
 ## Where this is going
 

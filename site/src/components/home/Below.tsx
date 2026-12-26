@@ -1,9 +1,9 @@
-// Everything under the hero: how counting works, one real day, privacy, a few questions and the footer. Quiet and
+// Everything under the hero: how counting works, an example day, privacy, a few questions and the footer. Quiet and
 // short on purpose. Markup only; landing/day.ts lets the day graph be read.
 import { duration } from "../../app/format";
 import { HourColumns, type HourColumn } from "../../app/ui/HourColumns";
-import { day, hm } from "../../lib/day";
-import { hourlyBins } from "../../lib/hours";
+import { hm } from "../../lib/day";
+import { exampleAgentSeconds, exampleClock, exampleCountedSeconds, exampleDay } from "../../lib/example-day";
 import { REPO, wrap } from "../ui";
 
 // An example, not anyone's data. The widths are only there to show the order of a turn.
@@ -14,11 +14,10 @@ const turn = [
   { name: "Edit", counted: true, size: 3 },
 ];
 
-// The exported day carries no clock times, so its hours are numbered from the first counted minute.
-const columns: HourColumn[] = hourlyBins(day.bins, day.binSeconds).map((seconds, i) => ({
-  seconds,
-  tick: String(i + 1),
-  label: `Hour ${i + 1} · ${duration(seconds)} counted`,
+const columns: HourColumn[] = exampleDay.minutes.map((minutes, i) => ({
+  seconds: minutes * 60,
+  tick: exampleClock(i).slice(0, 2),
+  label: `${exampleClock(i)} to ${exampleClock(i + 1)} · ${duration(minutes * 60)} counted`,
 }));
 
 const privacy = [
@@ -60,16 +59,19 @@ export default function Below() {
       <section className={`${wrap} below-part`}>
         <div>
           <h2>Your time beside the agent’s</h2>
+          <p className="pair-label">Example day</p>
           <dl className="pair">
-            <div><dt>You</dt><dd>{hm(day.countedSeconds)}</dd></div>
-            <div><dt>Agent</dt><dd>{hm(day.views.agentSeconds)}</dd></div>
+            <div><dt>You</dt><dd>{hm(exampleCountedSeconds)}</dd></div>
+            <div><dt>Agent</dt><dd>{hm(exampleAgentSeconds)}</dd></div>
           </dl>
           <p>Never added together.</p>
         </div>
         <figure className="below-card" data-day>
           <p className="hc-reading">A full column is 60 minutes. Point at or tap an hour.</p>
           <HourColumns columns={columns} />
-          <figcaption>Your counted time on one real day from the author’s log, under the older {day.rule.toUpperCase()} rule.</figcaption>
+          <figcaption>
+            An example day, not anyone’s data: your counted time in each hour from {exampleClock(0)} to {exampleClock(columns.length)}.
+          </figcaption>
         </figure>
       </section>
 
