@@ -6,7 +6,7 @@ Parallax uses `https://parallax.dino.icu` as its public origin. The Nest reverse
 
 The server trusts `X-Forwarded-For` only when the TCP peer matches `PARALLAX_TRUSTED_PROXY`. The setting is unset by default, so forwarded headers are ignored. If the Nest proxy connects to the app from one shared address, requests from all visitors then use the same per-IP rate-limit buckets.
 
-Before configuring production, confirm the exact proxy peer address or CIDR on Nest and put that value in `/etc/parallax/server.env` as `PARALLAX_TRUSTED_PROXY`. Keep port `18787` reachable only from the proxy. The proxy must append the actual connecting address at the right side of `X-Forwarded-For`; the server walks trusted hops from right to left. `Forwarded` is not used. Do not set `loopback` or a broad network range unless the actual peer and ingress rules confirm it is safe.
+Before configuring production, confirm the exact proxy peer address or CIDR on Nest and put that value in `/etc/parallax/server.env` as `PARALLAX_TRUSTED_PROXY`, or run `PARALLAX_TRUSTED_PROXY=<address> sh provision.sh`, which adds it only when the file has none. To see the address the proxy connects from, load `https://parallax.dino.icu/healthz` from outside and run `ss -tn 'sport = :18787'` on the container at once; the peer column holds it. The server logs a warning at startup while the public URL is `https` and the setting is missing. Keep port `18787` reachable only from the proxy. The proxy must append the actual connecting address at the right side of `X-Forwarded-For`; the server walks trusted hops from right to left. `Forwarded` is not used. Do not set `loopback` or a broad network range unless the actual peer and ingress rules confirm it is safe.
 
 ## Server and sign-in
 

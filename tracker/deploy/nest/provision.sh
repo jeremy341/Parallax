@@ -41,8 +41,21 @@ PARALLAX_AUTH=hca
 HCA_CLIENT_ID=
 HCA_CLIENT_SECRET=
 PARALLAX_DOWNLOADS=/srv/parallax/downloads
+# The address the Nest proxy connects from. Unset, every visitor shares one rate limit bucket. See README.md.
+# PARALLAX_TRUSTED_PROXY=
 ENV
     )
+fi
+
+# Never guessed: trusting the wrong address would let anyone claim any client address.
+if ! grep -q '^PARALLAX_TRUSTED_PROXY=.' /etc/parallax/server.env; then
+    if [ -n "${PARALLAX_TRUSTED_PROXY:-}" ]; then
+        printf '\nPARALLAX_TRUSTED_PROXY=%s\n' "$PARALLAX_TRUSTED_PROXY" >> /etc/parallax/server.env
+        echo "PARALLAX_TRUSTED_PROXY added to /etc/parallax/server.env; restart parallax.service if it is running."
+    else
+        echo "Warning: PARALLAX_TRUSTED_PROXY is not set in /etc/parallax/server.env, so all visitors share one rate limit bucket." >&2
+        echo "Find the proxy's address as deploy/nest/README.md describes, then run this again with it set." >&2
+    fi
 fi
 
 if [ ! -e /etc/systemd/system/parallax.service ]; then

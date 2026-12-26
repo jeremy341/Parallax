@@ -128,6 +128,9 @@ async fn serve() -> Result<()> {
     if config.test_mode() {
         tracing::warn!("mock auth is on: anyone can sign in as anyone");
     }
+    if let Some(warning) = config.proxy_warning() {
+        tracing::warn!("{warning}");
+    }
     let bind = config.bind.clone();
     let st = App::new(config, pool)?;
     jobs::spawn(st.clone());

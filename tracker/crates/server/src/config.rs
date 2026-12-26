@@ -174,6 +174,14 @@ impl Config {
         self.public_url.starts_with("https://")
     }
 
+    /// Set when the server is evidently behind a proxy that it was not told about.
+    pub fn proxy_warning(&self) -> Option<&'static str> {
+        (self.https() && self.trusted_proxies.is_empty()).then_some(
+            "PUBLIC_URL uses https but PARALLAX_TRUSTED_PROXY is not set. Behind a proxy every visitor then shares one \
+             rate limit. Set it to the address the proxy connects from (see the deployment notes).",
+        )
+    }
+
     pub fn test_mode(&self) -> bool {
         self.auth == AuthMode::Mock
     }
