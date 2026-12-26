@@ -33,6 +33,8 @@ const BURST_INTERVAL_MS: u64 = if FRAME_INTERVAL_MS < 2_000 {
 };
 const BURST_MS: u64 = 10_000;
 const ASLEEP_MS: u64 = 2_000;
+/// The pixels of a picture have to be read this soon after it was asked for, or it does not show that moment.
+const READ_LIMIT_MS: u64 = 3_000;
 /// Everything together. At the limit capture stops; nothing kept is deleted to make room.
 pub const LIMIT_BYTES: u64 = 4_000_000_000;
 /// More than one picture can take. The oldest of the buffer makes way for it.
@@ -115,11 +117,14 @@ pub enum Unsaved {
 }
 
 impl Tick {
-    /// A window that hangs can hold a picture up for minutes. Such a picture does not show the moment it was asked for.
-    pub fn in_time(&self, grab: Grab, now: Clock) -> Grab {
-        let took = now.total_ms.saturating_sub(self.now.total_ms);
+    /// A busy window or computer can hold a picture up. One read much later does not show the moment it was asked for.
+    pub fn in_time(&self, grab: Grab) -> Grab {
         match grab {
-            Grab::Frame { .. } if took > FRAME_INTERVAL_MS => Grab::Miss(Miss::Stalled),
+            Grab::Frame { seen, .. }
+                if seen.read_ms.saturating_sub(self.now.total_ms) > READ_LIMIT_MS =>
+            {
+                Grab::Miss(Miss::Stalled)
+            }
             grab => grab,
         }
     }

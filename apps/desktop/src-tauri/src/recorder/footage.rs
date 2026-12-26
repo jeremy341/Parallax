@@ -61,7 +61,7 @@ pub struct Surface {
 #[serde(rename_all = "snake_case")]
 pub enum Miss {
     Asleep,
-    /// The app did not get to run in time.
+    /// The app did not get to run, or the picture did not come, in time.
     Stalled,
     /// Locked, or showing a prompt that Windows keeps to itself.
     Locked,

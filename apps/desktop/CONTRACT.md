@@ -150,6 +150,10 @@ Capture:
 - The indicator has loaded and is on the screen before the first picture is taken; if it cannot be shown, nothing is
   captured. Pause takes effect at once: a picture that was being taken at that moment is thrown away. Turning off first
   waits up to 2.5 s for its last picture. While paused there is none, so pausing first ends capture without one.
+- A picture is taken on a thread of its own. Drawing a window waits for the program that owns it, so a window that does
+  not answer within 2 s is not asked to draw (`not_responding`). The pixels have to be read within 3 s of the moment the
+  picture was asked for, and the whole of it is waited for 5 s; otherwise it is dropped and its time is a gap
+  (`stalled`). While such a picture is still held up no other one is started, so there is never more than one.
 - A screen is known by its device, not its number. A picture is dropped when screens are rearranged while it is taken.
   A window is drawn by itself: other windows on top of it are not in the picture, and it is captured while covered.
 - A window that refuses capture is not captured when picked itself. In a capture of a whole screen it is black or

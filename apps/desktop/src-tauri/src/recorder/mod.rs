@@ -5,13 +5,15 @@
 //! log to see project work and writes nothing to it. While it is on, a small window that stays on top says so.
 //! `replay.rs` has the rules, `kept.rs` what stays, `edit.rs` cuts and covered areas, `footage.rs` the files,
 //! `old.rs` those of earlier versions, `seal.rs` their encryption, `identity.rs` the names for where they are from,
-//! `signals.rs` the tracker's log, `private.rs` what is never captured and `windows.rs` the pictures.
+//! `signals.rs` the tracker's log, `private.rs` what is never captured, `windows.rs` the pictures and `grabber.rs` the
+//! thread they are taken on.
 
 mod edit;
 mod edit_commands;
 mod edit_picture;
 mod edit_review;
 mod footage;
+mod grabber;
 mod identity;
 mod kept;
 mod names;
@@ -43,6 +45,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt as _, ShortcutState};
 use crate::bridge;
 pub use edit_commands::*;
 use footage::{End, Miss, Surface, SurfaceKind, Why, FRAME_INTERVAL_MS};
+use grabber::Grabber;
 use identity::Identity;
 use kept::{Expiring, Playback, Recording};
 use platform::Target;
@@ -63,6 +66,8 @@ const HOUSE_IDLE: Duration = Duration::from_secs(3600);
 const CONTEXT_EVERY: Duration = Duration::from_secs(1);
 /// How long saving and turning off wait for a picture of this very moment before they go without.
 const LAST_PICTURE_WAIT: Duration = Duration::from_millis(2500);
+/// How long one picture is waited for. One that takes longer is dropped and its time is a gap.
+const GRAB_LIMIT: Duration = Duration::from_secs(5);
 /// How long the status waits for the picture just taken, so that it counts it. A busy disk is not waited for.
 const PUBLISH_WAIT: Duration = Duration::from_millis(250);
 /// How long the end of the app waits for what is still to be written and deleted.
@@ -75,7 +80,12 @@ mod platform {
     use super::Source;
 
     pub const SUPPORTED: bool = false;
+    #[derive(Clone)]
     pub enum Target {}
+
+    pub fn is_gone(target: &Target) -> bool {
+        match *target {}
+    }
 
     pub fn clock() -> Clock {
         Clock {
@@ -205,6 +215,8 @@ pub struct Shared {
     shortcut: Mutex<Shortcut>,
     /// The writer of the recorder, to wait for it without holding the recorder.
     disk: Arc<Disk>,
+    /// Takes the pictures of every run, so that there is never more than one that is held up.
+    grabber: Grabber,
 }
 
 fn wall_ms() -> i64 {
@@ -294,6 +306,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
         sent: Mutex::new(0),
         shortcut: Mutex::default(),
         disk,
+        grabber: Grabber::default(),
     });
     // Opening what is there can take seconds, which would hold up the window. Whoever asks for it meanwhile waits.
     let (locked, wait) = mpsc::channel();
@@ -499,9 +512,17 @@ fn run(app: &AppHandle, id: &str, target: &Target) {
         drop(inner);
         if let Some(tick) = tick {
             // The lock is free meanwhile, so a pause never waits for a picture or for the disk.
-            let picture = catch_unwind(AssertUnwindSafe(|| platform::grab(target, &excluded)))
-                .unwrap_or(Grab::Miss(Miss::Failed));
-            let picture = tick.in_time(picture, platform::clock());
+            let of = target.clone();
+            let picture = shared.grabber.take(GRAB_LIMIT, move || {
+                catch_unwind(AssertUnwindSafe(|| platform::grab(&of, &excluded)))
+                    .unwrap_or(Grab::Miss(Miss::Failed))
+            });
+            // Nothing came in time. A window that closed meanwhile still ends capture.
+            let picture = picture.unwrap_or_else(|| match platform::is_gone(target) {
+                true => Grab::Gone,
+                false => Grab::Miss(Miss::Stalled),
+            });
+            let picture = tick.in_time(picture);
             let saved = tick.save(&picture);
             // Nothing here waits for the disk, which can take seconds and would make the next picture late. After a
             // pause or stop the picture does not reach it at all.

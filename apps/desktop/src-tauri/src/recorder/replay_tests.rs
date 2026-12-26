@@ -477,13 +477,24 @@ fn a_picture_taken_before_a_pause_or_stop_is_thrown_away() {
 }
 
 #[test]
-fn a_picture_that_took_too_long_is_not_kept() {
+fn a_picture_read_too_long_after_it_was_asked_for_is_not_kept() {
     let mut b = Bench::on();
+    let asked = b.now.total_ms;
+    let read_after = |ms: u64| Grab::Frame {
+        jpeg: vec![7; PICTURE],
+        width: 4,
+        height: 3,
+        seen: Seen {
+            read_ms: asked + ms,
+            ..Seen::default()
+        },
+    };
     let tick = b.rec.begin_tick(b.now, b.wall).unwrap();
-    b.pass(10_000);
-    assert!(matches!(tick.in_time(frame(), b.now), Grab::Frame { .. }));
-    b.pass(1_000);
-    let late = tick.in_time(frame(), b.now);
+    assert!(matches!(
+        tick.in_time(read_after(3_000)),
+        Grab::Frame { .. }
+    ));
+    let late = tick.in_time(read_after(3_001));
     let saved = tick.save(&late);
     b.rec.end_tick(tick, late, saved);
     assert_eq!(b.missing(), Some(Miss::Stalled));
