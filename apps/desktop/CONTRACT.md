@@ -43,6 +43,12 @@ Dev: `npm run dev` (Vite on fixed port 1420) or `npm run tauri dev`. Build: `npm
 All commands return `Result<T, String>` (frontend sees a rejected promise with a plain, user-readable message).
 Field names are `snake_case` on the wire.
 
+Each window may call only what it uses: `build.rs` names every command, and `capabilities/` gives them out (`default.json` to all
+three windows, `tray.json`, `main.json`). The indicator can only read status and pause, resume, stop or dismiss the
+recording; recordings can be read and changed from the main window only. A new command goes in `generate_handler!`, in
+`build.rs` and in one of those files; `tests/security.test.mjs` checks that. The built pages run under the Content
+Security Policy in `tauri.conf.json`: nothing is loaded from anywhere but the app itself.
+
 ```ts
 type DaemonStatus = {
   reachable: boolean;            // false = daemon not running / local API unreachable
