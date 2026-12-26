@@ -1098,7 +1098,7 @@ pub fn spawn(rx: Receiver<Cmd>, tx_self: Sender<Cmd>, out: Sender<Msg>, dir: Pat
                 }
                 epoch = next_epoch;
             }
-            if !tracking.active() {
+            if !tracking.active() || !engine.excluded.known() {
                 continue;
             }
             if !restored {

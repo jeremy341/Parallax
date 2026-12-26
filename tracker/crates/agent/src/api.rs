@@ -727,7 +727,7 @@ fn tab(ctx: &Ctx, body: &[u8]) -> Resp {
         Ok(r) => r,
         Err(resp) => return resp,
     };
-    if tracking_off(ctx) {
+    if tracking_off(ctx) || !ctx.excluded.known() {
         return Resp::json(200, &serde_json::json!({}));
     }
     let tab = match resolve(ctx, &report) {
@@ -913,6 +913,10 @@ fn without_excluded(ctx: &Ctx, beats: &serde_json::Value, body: &[u8]) -> Option
 /// answer for and sends them again later. Relayed ones are passed on, and wakatime-cli just ran, so the shadow
 /// runs too.
 fn heartbeats(ctx: &Ctx, body: &[u8], req: &Req, via: Via) -> Resp {
+    // Neither recorded nor passed on: the plugin keeps them and sends them again once the list can be read.
+    if !ctx.excluded.known() {
+        return Resp::error(503, "exclusions.json can't be read, so nothing is taken");
+    }
     if oversize_json_array(body, wakatime::MAX_HEARTBEATS) {
         return Resp::error(400, "too many heartbeats");
     }
@@ -2126,6 +2130,25 @@ mod tests {
             assert_eq!(passed_on(), Vec::<Entry>::new(), "nothing is left to pass on");
         }
         let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn nothing_is_taken_or_passed_on_while_the_excluded_folders_are_unknown() {
+        let data = std::env::temp_dir().join(format!("parallax-api-unread-{}", std::process::id()));
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("exclusions.json"), "{ nope").unwrap();
+        let (mut ctx, rx) = ctx_with(PORT, Arc::new(Excluded::new(data.clone())));
+        let (pass, upstream) = mpsc::channel();
+        Arc::get_mut(&mut ctx).unwrap().pass_on = Box::new(move |entry| pass.send(entry).unwrap());
+        let basic = format!("Basic {}", BASE64.encode(KEY));
+        let beats = br#"[{"entity":"/nowhere/a.rs","type":"file","time":1700000000.25}]"#;
+        let bulk = "/wakatime/v1/users/current/heartbeats.bulk";
+        assert_eq!(handle(&ctx, &plugin("POST", bulk, Some(&basic)), beats).status, 503);
+        let tab = post("/v1/browser/tab", Some(EXT), None);
+        assert_eq!(handle(&ctx, &tab, br#"{"browser":"chrome","kind":"docs"}"#).status, 200);
+        assert_eq!(ctx.browser.current("chrome"), None);
+        assert!(rx.try_recv().is_err() && upstream.try_recv().is_err());
+        let _ = std::fs::remove_dir_all(data);
     }
 
     #[test]

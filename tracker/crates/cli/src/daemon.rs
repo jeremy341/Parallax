@@ -69,6 +69,8 @@ struct Live {
     tracking_error: bool,
     #[serde(default)]
     save_error: Option<String>,
+    #[serde(default)]
+    exclusions_error: Option<String>,
     extension_seen_secs_ago: Option<u64>,
     upload_error: Option<String>,
     update: Option<String>,
@@ -138,6 +140,9 @@ pub fn print_status() -> Result<()> {
             if let Some(why) = &s.save_error {
                 println!("saving   Can't save, {why}");
                 println!("         activity is held in memory and written once saving works again");
+            }
+            if let Some(why) = &s.exclusions_error {
+                println!("excluded {why}: nothing is recorded until it can");
             }
             if s.tracking_off {
                 println!("tracking off on this computer");

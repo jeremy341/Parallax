@@ -445,7 +445,7 @@ pub fn spawn(
                 first = None;
                 epoch = next_epoch;
             }
-            if !tracking.active() {
+            if !tracking.active() || !excluded.known() {
                 continue;
             }
             let latest = excluded.current();
