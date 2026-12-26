@@ -7,7 +7,9 @@ use std::ptr::null_mut;
 use std::time::Duration;
 
 use windows::core::{BOOL, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
+use windows::Win32::Foundation::{
+    CloseHandle, GetLastError, ERROR_TIMEOUT, HWND, LPARAM, RECT, WPARAM,
+};
 use windows::Win32::Graphics::Dwm::{
     DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWINDOWATTRIBUTE,
 };
@@ -35,12 +37,12 @@ use windows::Win32::UI::HiDpi::{
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GetForegroundWindow, GetWindow, GetWindowDisplayAffinity,
     GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsHungAppWindow,
-    IsIconic, IsWindow, IsWindowVisible, SetWindowLongPtrW, EDD_GET_DEVICE_INTERFACE_NAME,
-    GWL_EXSTYLE, GW_OWNER, PW_RENDERFULLCONTENT, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
-    WS_EX_TRANSPARENT,
+    IsIconic, IsWindow, IsWindowVisible, SendMessageTimeoutW, SetWindowLongPtrW,
+    EDD_GET_DEVICE_INTERFACE_NAME, GWL_EXSTYLE, GW_OWNER, PW_RENDERFULLCONTENT, SMTO_ABORTIFHUNG,
+    WM_NULL, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 
-use encode::{jpeg, Pixels};
+use encode::{smallest, Pixels};
 
 use super::footage::{Clock, Miss, SurfaceKind};
 use super::private::in_the_way;
@@ -55,6 +57,8 @@ pub const SUPPORTED: bool = true;
 const MONITORINFOF_PRIMARY: u32 = 1;
 /// A window that is closed or minimized fades out for a quarter of a second, and Windows says it is gone from the start.
 const FADE: Duration = Duration::from_millis(300);
+/// How long a window has to answer before it is not asked to draw itself.
+const ANSWER_WAIT: Duration = Duration::from_secs(2);
 /// Store apps are drawn by a program of their own inside a window of this one.
 const FRAME_HOST: &str = "ApplicationFrameHost";
 
@@ -487,17 +491,17 @@ pub fn grab(target: &Target, excluded: &[String]) -> Grab {
     if locked() {
         return Grab::Miss(Miss::Locked);
     }
+    if is_gone(target) {
+        return Grab::Gone;
+    }
     let shot = match target {
         Target::Screen { device } => grab_screen(device, excluded),
-        Target::Window { handle, process } => {
-            let window = HWND(*handle as *mut c_void);
-            // SAFETY: only asks whether the handle still names a window.
-            if !unsafe { IsWindow(Some(window)) }.as_bool() || process_of(window) != *process {
-                return Grab::Gone;
-            }
-            grab_window(window, excluded)
-        }
+        Target::Window { handle, .. } => grab_window(HWND(*handle as *mut c_void), excluded),
     };
+    // It may have closed while it was being drawn.
+    if is_gone(target) {
+        return Grab::Gone;
+    }
     // A lock that arrived in between would leave a black or half-drawn picture.
     if locked() {
         return Grab::Miss(Miss::Locked);
@@ -510,6 +514,37 @@ pub fn grab(target: &Target, excluded: &[String]) -> Grab {
         Not::Miss(reason) => Grab::Miss(reason),
         Not::Private(app) => Grab::Private(app),
     })
+}
+
+/// Whether the window that was picked no longer exists. This asks Windows and not the window, so it never waits.
+pub fn is_gone(target: &Target) -> bool {
+    let Target::Window { handle, process } = target else {
+        return false;
+    };
+    let window = HWND(*handle as *mut c_void);
+    // SAFETY: only asks whether the handle still names a window.
+    !unsafe { IsWindow(Some(window)) }.as_bool() || process_of(window) != *process
+}
+
+/// Drawing a window waits for the thread that owns it, however long that is busy, and Windows calls a window hung only
+/// after five seconds. So it is first sent a message that asks for nothing. False if that is not answered in time.
+fn answers(window: HWND, within: Duration) -> bool {
+    let within = u32::try_from(within.as_millis()).unwrap_or(u32::MAX);
+    // SAFETY: the message carries nothing, and no result is asked for.
+    let sent = unsafe {
+        SendMessageTimeoutW(
+            window,
+            WM_NULL,
+            WPARAM(0),
+            LPARAM(0),
+            SMTO_ABORTIFHUNG,
+            within,
+            None,
+        )
+    };
+    // Another failure, as for a window that may not be sent anything, says nothing about whether it answers.
+    // SAFETY: reads what the call above left.
+    sent.0 != 0 || unsafe { GetLastError() } != ERROR_TIMEOUT
 }
 
 /// Where the screen is right now. Nothing if it is gone, or if two screens go by the same name.
@@ -624,6 +659,9 @@ fn grab_window(window: HWND, excluded: &[String]) -> Result<Shot, Not> {
             return Err(Miss::NotResponding.into());
         }
     }
+    if !answers(window, ANSWER_WAIT) {
+        return Err(Miss::NotResponding.into());
+    }
     let area = window_area(window).ok_or(Miss::Failed)?;
     // The window's rectangle includes invisible borders for resizing.
     let frame: RECT = attribute(window, DWMWA_EXTENDED_FRAME_BOUNDS).unwrap_or(area);
@@ -642,6 +680,10 @@ fn grab_window(window: HWND, excluded: &[String]) -> Result<Shot, Not> {
     };
     // A tab or page that became private in between
     check()?;
+    // SAFETY: reads one flag.
+    if unsafe { IsIconic(window) }.as_bool() || !on_screen(window) {
+        return Err(Miss::Hidden.into());
+    }
     let visible = RECT {
         left: (frame.left - area.left).max(0),
         top: (frame.top - area.top).max(0),
@@ -746,9 +788,10 @@ fn keep(pixels: &Pixels<'_>, seen: Seen) -> Result<Grab, Miss> {
         return Err(Miss::Blank);
     }
     let (width, height) = pixels.kept_size();
-    let jpeg = jpeg(&pixels.bgr(width, height), width, height).map_err(|_| Miss::Failed)?;
+    let scaled = (width, height) != (pixels.width, pixels.height);
+    let file = smallest(pixels.bgr(width, height), width, height, scaled);
     Ok(Grab::Frame {
-        jpeg,
+        file: file.map_err(|_| Miss::Failed)?,
         width,
         height,
         seen,
@@ -789,7 +832,7 @@ mod tests {
         let size = |width, height| {
             let image = RgbImage::from_fn(width, height, |x, _| image::Rgb([x as u8, 0, 0]));
             let Ok(Grab::Frame {
-                jpeg,
+                file,
                 width,
                 height,
                 ..
@@ -797,7 +840,7 @@ mod tests {
             else {
                 panic!("no picture");
             };
-            let read = image::load_from_memory(&jpeg).unwrap();
+            let read = image::load_from_memory(&file).unwrap();
             assert_eq!((read.width(), read.height()), (width, height));
             (width, height)
         };
@@ -879,19 +922,70 @@ mod tests {
         assert_ne!(context(&ours), covered, "it is gone from the screen");
         let closed = grab(&ours, &[]);
 
-        let Grab::Frame { jpeg, seen, .. } = taken else {
+        let Grab::Frame { file, seen, .. } = taken else {
             panic!("no picture");
         };
         assert_eq!(seen.visible, Some(0), "all of it is under the other one");
         assert!(matches!(uncovered, Grab::Frame { seen, .. } if seen.visible == Some(100)));
         assert!(matches!(excluded, Grab::Private(app) if app == own_name));
-        let picture = image::load_from_memory(&jpeg).unwrap().to_luma8();
+        let picture = image::load_from_memory(&file).unwrap().to_luma8();
         assert_eq!(picture.dimensions(), (300, 120));
         let dark = picture.pixels().filter(|p| p.0[0] < 128).count();
         assert!(dark > 0, "the text is there");
         assert!(dark < 300 * 120 / 4, "the black window above it is not");
         assert!(matches!(other_process, Grab::Gone));
         assert!(matches!(closed, Grab::Gone));
+    }
+
+    /// The window is never shown.
+    #[test]
+    fn a_window_that_does_not_answer_is_not_asked_to_draw() {
+        use std::sync::mpsc;
+        use windows::core::w;
+        use windows::Win32::System::Threading::GetCurrentThreadId;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, PostThreadMessageW, MSG,
+            WM_QUIT, WS_EX_NOACTIVATE, WS_POPUP,
+        };
+        let (made, window) = mpsc::channel();
+        let (free, busy) = mpsc::channel::<()>();
+        let owner = std::thread::spawn(move || {
+            let window = unsafe {
+                CreateWindowExW(
+                    WS_EX_NOACTIVATE,
+                    w!("STATIC"),
+                    w!("Parallax recorder test"),
+                    WS_POPUP,
+                    0,
+                    0,
+                    10,
+                    10,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+                .unwrap()
+            };
+            made.send((window.0 as isize, unsafe { GetCurrentThreadId() }))
+                .unwrap();
+            // Like a program at work, which looks at no messages.
+            busy.recv().unwrap();
+            let mut message = MSG::default();
+            while unsafe { GetMessageW(&mut message, None, 0, 0) }.as_bool() {
+                unsafe { DispatchMessageW(&message) };
+            }
+            unsafe { DestroyWindow(window).unwrap() };
+        });
+        let (handle, thread) = window.recv().unwrap();
+        let window = HWND(handle as *mut c_void);
+        let asked = std::time::Instant::now();
+        assert!(!answers(window, Duration::from_millis(200)));
+        assert!(asked.elapsed() < Duration::from_secs(3));
+        free.send(()).unwrap();
+        assert!(answers(window, Duration::from_secs(10)));
+        unsafe { PostThreadMessageW(thread, WM_QUIT, WPARAM(0), LPARAM(0)).unwrap() };
+        owner.join().unwrap();
     }
 
     #[test]

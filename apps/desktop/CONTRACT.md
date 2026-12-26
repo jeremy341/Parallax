@@ -102,13 +102,13 @@ recording_discard(): RecordingStatus                // deletes what is in the bu
 recording_set_settings(settings: RecorderSettings): RecordingStatus
 recording_list(): Recording[]                       // what is kept; read again when `kept_rev` changes
 recording_open(id: string): Playback                // frames and what is covered, read from the log
-recording_frame(id: string, n: number): ArrayBuffer // one JPEG, decrypted in memory
+recording_frame(id: string, n: number): ArrayBuffer // one PNG or JPEG, decrypted in memory
 recording_set_forever(id: string, on: boolean): RecordingStatus
 recording_delete(id: string): RecordingStatus       // with its footage, except what something else kept shares
 recording_edits(id: string): Edited                 // cuts and covered areas, and what a reviewer would get
 recording_edit(id: string, change: Change): Edited  // cut, uncut, cover or uncover
 recording_erase_cut(id: string): Edited             // deletes the cut pictures for good, wherever they are kept
-recording_review_frame(id: string, atMs: number): ArrayBuffer // one JPEG as a reviewer would get it; rejects for anything cut
+recording_review_frame(id: string, atMs: number): ArrayBuffer // one PNG or JPEG as a reviewer would get it; rejects for anything cut
 ```
 
 Events (backend → frontend, `listen()` from `@tauri-apps/api/event`):
@@ -140,7 +140,10 @@ runs in tests with a made-up clock.
 
 Capture:
 
-- One picture every 10 s of the picked screen or window, as JPEG, longest side at most 1920 px. The frame rate is one
+- One picture every 10 s of the picked screen or window, longest side at most 1920 px. It is kept as PNG or as JPEG
+  (quality 80, colour of every pixel), whichever file is smaller: as a rule PNG for text and windows, JPEG for
+  photographs. A PNG of a picture at its own size is exact; in one that was scaled down every colour part is rounded to
+  steps of 8. Recordings from before hold JPEG only, and both are played, cut and covered. The frame rate is one
   setting, `FRAME_INTERVAL_MS` in `footage.rs`; it does not compile faster than one picture a second, the most the
   capture plan allows for. The pages read it from `interval_ms`. For 10 s after capture
   is turned on, after a resume and when a session begins it is one every 2 s, so a few seconds of work show up. There is
@@ -150,6 +153,10 @@ Capture:
 - The indicator has loaded and is on the screen before the first picture is taken; if it cannot be shown, nothing is
   captured. Pause takes effect at once: a picture that was being taken at that moment is thrown away. Turning off first
   waits up to 2.5 s for its last picture. While paused there is none, so pausing first ends capture without one.
+- A picture is taken on a thread of its own. Drawing a window waits for the program that owns it, so a window that does
+  not answer within 2 s is not asked to draw (`not_responding`). The pixels have to be read within 3 s of the moment the
+  picture was asked for, and the whole of it is waited for 5 s; otherwise it is dropped and its time is a gap
+  (`stalled`). While such a picture is still held up no other one is started, so there is never more than one.
 - A screen is known by its device, not its number. A picture is dropped when screens are rearranged while it is taken.
   A window is drawn by itself: other windows on top of it are not in the picture, and it is captured while covered.
 - A window that refuses capture is not captured when picked itself. In a capture of a whole screen it is black or
@@ -197,7 +204,7 @@ What is known about every picture, for checking a claim against it later:
 - In its log entry: `t`, milliseconds since the run began on the running clock of the computer, sleep included; `n`; size;
   bytes of the sealed file; and `shot`: `wall_ms` (what the clock of the computer said), `took_ms` (the pixels were read
   between `t` and that long after it), `why` (`interval`, `start`, `resume`, `session`, `context`, `save`, `end`), `digest`
-  (`sha256:` of the JPEG before it was sealed), `visible` (percent of a captured window that other windows left visible)
+  (`sha256:` of the picture file before it was sealed), `visible` (percent of a captured window that other windows left visible)
   and `withheld`. Opening a picture checks the digest.
 - In the first entry of every segment: when the run began, the surface, `origin` (device, boot and surface id, the running
   clock at the beginning, the interval that was asked for) and `clock` (revision and time of day). When the clock of the
@@ -214,7 +221,7 @@ Cuts and covered areas (`recordings/edits/<run>.bin`, encrypted like the logs):
 - Times are Unix ms of the moment on the screen, half-open. The names follow `tracker/docs/submission-contract-v2.md`.
 - Covered time lies between two pictures that follow each other. A cut therefore reaches from the last picture that stays
   before it to the first one after it, and overlapping cuts count once. A picture never stands in for a removed one.
-- An area is painted over in the pixels, grown to whole blocks of 16, and the JPEG is made anew. It takes no time away. A
+- An area is painted over in the pixels, grown to whole blocks of 16, and the picture is made anew in the same format. It takes no time away. A
   picture of another size than the one it was drawn on, or with nothing left to see, is left out like a cut one.
 - The preview is made from `Edited.review` and `recording_review_frame` alone: pictures by time, covered time, cuts, areas
   and gaps. It has no window title, app, project, file name or picture number, and no reason for a gap inside a cut.
