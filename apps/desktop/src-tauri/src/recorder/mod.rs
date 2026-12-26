@@ -49,7 +49,7 @@ use grabber::Grabber;
 use identity::Identity;
 use kept::{Expiring, Playback, Recording};
 use platform::Target;
-use replay::{Active, Grab, Recorder, LIMIT_BYTES};
+use replay::{Active, Grab, Recorder, FORMER_LIMIT_BYTES, LIMIT_BYTES};
 use settings::Settings;
 use signals::Reader;
 use writer::{Disk, Job};
@@ -318,6 +318,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
             let mut inner = lock(&shared.inner);
             let _ = locked.send(());
             inner.recorder.load(platform::clock(), wall_ms());
+            inner.recorder.allow_for_what_is_held(FORMER_LIMIT_BYTES);
             drop(inner);
             publish(&house);
             keep_house(&house);
@@ -796,7 +797,8 @@ pub fn recording_open(shared: State<'_, Shared>, id: String) -> Result<Playback,
         .playback(&id, platform::clock())
 }
 
-/// One picture as JPEG bytes. The page keeps it in memory, so no copy lands in the web view's cache.
+/// One picture as the bytes of its PNG or JPEG file. The page keeps it in memory, so no copy lands in the web view's
+/// cache.
 #[tauri::command(async)]
 pub fn recording_frame(shared: State<'_, Shared>, id: String, n: u32) -> Result<Response, String> {
     let picture = lock(&shared.inner).recorder.picture(&id, n)?;

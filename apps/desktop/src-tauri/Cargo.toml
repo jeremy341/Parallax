@@ -37,9 +37,9 @@ tauri-plugin-global-shortcut = "2.4"
 tauri-plugin-single-instance = "2"
 url = "2"
 
-# The replay buffer reads one screen or window and keeps it as JPEG, sealed with DPAPI.
+# The replay buffer reads one screen or window and keeps it as PNG or JPEG, sealed with DPAPI.
 [target.'cfg(windows)'.dependencies]
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",

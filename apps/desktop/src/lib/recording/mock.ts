@@ -2,7 +2,7 @@
 import type { Change, Edited, KeptKind, Mask, Playback, RecorderSettings, Recording, RecordingSource, RecordingStatus, Stretch, TimeRange } from './types';
 
 const INTERVAL = 10_000;
-const LIMIT = 4_000_000_000;
+const LIMIT = 3_000_000_000;
 const WEEK = 7 * 24 * 3600_000;
 
 const SOURCES: RecordingSource[] = [

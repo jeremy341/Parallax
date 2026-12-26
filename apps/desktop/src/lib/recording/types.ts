@@ -106,7 +106,7 @@ export type Frame = {
   /** The pixels were read between `t_ms` and this long after it. */
   took_ms?: number;
   why?: Why;
-  /** `sha256:` and the hash of the JPEG that `recording_frame` returns */
+  /** `sha256:` and the hash of the picture file that `recording_frame` returns */
   digest?: string;
   /** How much of a captured window was visible on the screen, in percent; null for a whole screen */
   visible?: number | null;

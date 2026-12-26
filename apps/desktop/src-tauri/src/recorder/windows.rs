@@ -42,7 +42,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_NULL, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 
-use encode::{jpeg, Pixels};
+use encode::{smallest, Pixels};
 
 use super::footage::{Clock, Miss, SurfaceKind};
 use super::private::in_the_way;
@@ -788,9 +788,10 @@ fn keep(pixels: &Pixels<'_>, seen: Seen) -> Result<Grab, Miss> {
         return Err(Miss::Blank);
     }
     let (width, height) = pixels.kept_size();
-    let jpeg = jpeg(&pixels.bgr(width, height), width, height).map_err(|_| Miss::Failed)?;
+    let scaled = (width, height) != (pixels.width, pixels.height);
+    let file = smallest(pixels.bgr(width, height), width, height, scaled);
     Ok(Grab::Frame {
-        jpeg,
+        file: file.map_err(|_| Miss::Failed)?,
         width,
         height,
         seen,
@@ -831,7 +832,7 @@ mod tests {
         let size = |width, height| {
             let image = RgbImage::from_fn(width, height, |x, _| image::Rgb([x as u8, 0, 0]));
             let Ok(Grab::Frame {
-                jpeg,
+                file,
                 width,
                 height,
                 ..
@@ -839,7 +840,7 @@ mod tests {
             else {
                 panic!("no picture");
             };
-            let read = image::load_from_memory(&jpeg).unwrap();
+            let read = image::load_from_memory(&file).unwrap();
             assert_eq!((read.width(), read.height()), (width, height));
             (width, height)
         };
@@ -921,13 +922,13 @@ mod tests {
         assert_ne!(context(&ours), covered, "it is gone from the screen");
         let closed = grab(&ours, &[]);
 
-        let Grab::Frame { jpeg, seen, .. } = taken else {
+        let Grab::Frame { file, seen, .. } = taken else {
             panic!("no picture");
         };
         assert_eq!(seen.visible, Some(0), "all of it is under the other one");
         assert!(matches!(uncovered, Grab::Frame { seen, .. } if seen.visible == Some(100)));
         assert!(matches!(excluded, Grab::Private(app) if app == own_name));
-        let picture = image::load_from_memory(&jpeg).unwrap().to_luma8();
+        let picture = image::load_from_memory(&file).unwrap().to_luma8();
         assert_eq!(picture.dimensions(), (300, 120));
         let dark = picture.pixels().filter(|p| p.0[0] < 128).count();
         assert!(dark > 0, "the text is there");
