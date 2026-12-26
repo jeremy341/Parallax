@@ -1,40 +1,91 @@
-import { REPO, card, h2, wrap } from "../ui";
+// A made-up hour the visitor repaints: what you did in each five minutes, and whether the agent was running.
+// The totals follow docs/counting-rule.md in a simplified form, and landing/sections.ts keeps them live.
+// Without the script it is a still, correct picture of the starting hour.
+import { REPO, wrap } from "../ui";
 
-const steps = [
-  ["Build like you always do", "The tracker is made to run in the background and work out the project itself. There is no timer to start."],
-  ["It takes notes", "What kind of window is in front, which seconds had input, and counts from your agent’s log. Your prompts’ text isn’t copied."],
-  ["A written rule counts", "Prompts you type, replies you read at the computer, your own editing, terminal and testing time, and short gaps between them. An agent running alone adds nothing."],
+type Kind = "type" | "read" | "edit" | "away";
+
+const brushes: [Kind, string][] = [
+  ["type", "Typing a prompt"],
+  ["read", "Reading a reply"],
+  ["edit", "Editing"],
+  ["away", "Away or watching"],
 ];
+const word: Record<Kind, string> = { type: "typing", read: "reading", edit: "editing", away: "away" };
+
+// Made up to show the rule. Not anyone's data.
+const start: [Kind, boolean][] = [
+  ["type", false], ["away", true], ["away", true], ["read", false], ["type", false], ["away", true],
+  ["edit", true], ["edit", true], ["away", false], ["read", false], ["type", false], ["away", true],
+];
+const counted = start.filter(([kind]) => kind !== "away").length * 5;
+const ran = start.filter(([, on]) => on).length * 5;
 
 // One entry per log reader in tracker/crates/core/src/sources.
 const tools = ["Claude Code", "Codex", "Cursor", "GitHub Copilot", "Copilot CLI", "Gemini CLI", "opencode", "Cline", "Qwen Code", "Hermes", "Pi", "Amp", "Antigravity", "T3 Code"];
 
-const link = "py-1.5 underline underline-offset-[5px]";
-
 export default function HowItWorks() {
   return (
-    <section id="how" className="py-[clamp(56px,7vw,96px)]">
-      <div className={`${wrap} text-center`}>
-        <h2 className={h2}>How it works</h2>
-        <ol className="mt-10 grid grid-cols-3 gap-4 text-left max-[861px]:grid-cols-1">
-          {steps.map(([title, text]) => (
-            <li key={title} className={`${card} p-[clamp(22px,2.4vw,32px)]`}>
-              <h3 className="text-[20px] font-bold tracking-[-.015em]">{title}</h3>
-              <p className="mt-2 max-w-[40ch] text-dim">{text}</p>
+    <section id="how" className="how">
+      <div className={wrap} data-hour>
+        <h2 className="section-title">How an hour gets counted</h2>
+        <p className="section-line">Tap or drag to repaint this made-up hour.</p>
+
+        <div className="hour-bar">
+          <fieldset className="hour-brushes">
+            <legend className="sr-only">Paint your time with</legend>
+            {brushes.map(([kind, name], i) => (
+              <label key={kind} data-brush={kind}>
+                <input type="radio" name="brush" value={kind} defaultChecked={i === 1} className="sr-only" />
+                <i aria-hidden="true" />
+                {name}
+              </label>
+            ))}
+          </fieldset>
+          <p className="hour-totals" aria-live="polite" aria-atomic="true">
+            <span className="hour-counted">
+              <strong data-counted-total>{counted}</strong> min counted
+            </span>
+            <span className="hour-ran">
+              <strong data-ran-total>{ran}</strong> min <span data-agent-name>agent</span>, not added
+            </span>
+          </p>
+        </div>
+
+        <ol className="hour" aria-label="The hour, in five minute blocks">
+          {start.map(([kind, on], i) => (
+            <li key={i}>
+              <button type="button" className="hour-you" data-you={kind} data-counted={kind !== "away" ? "" : undefined} tabIndex={i ? -1 : 0}
+                aria-label={`Minutes ${i * 5} to ${i * 5 + 5}: ${word[kind]}, ${kind === "away" ? "not counted" : "counted"}`}>
+                <span>{kind === "away" ? "" : word[kind]}</span>
+              </button>
+              <button type="button" className="hour-agent" data-agent={on ? "on" : "off"} aria-pressed={on} tabIndex={i ? -1 : 0}
+                aria-label={`Minutes ${i * 5} to ${i * 5 + 5}: agent running`}>
+                <span>agent</span>
+              </button>
+              <small aria-hidden="true">{i % 3 ? "\u00a0" : i * 5}</small>
             </li>
           ))}
         </ol>
 
-        <p className="mx-auto mt-10 max-w-[78ch] text-[15px] text-balance text-dim">
-          <strong className="font-semibold text-ink">It has log readers for</strong> {tools.slice(0, -1).join(", ")} and {tools.at(-1)}.
-          Not every one has been tried with this build.
+        <p className="hour-foot">
+          <span data-cap aria-live="polite">A simplified illustration.</span>{" "}
+          <a href="/docs/counting-rule/">How time is counted</a>
         </p>
 
-        <p className="mt-5 flex flex-wrap justify-center gap-x-7 gap-y-1 font-semibold">
-          <a className={link} href="/docs/counting-rule/">How time is counted</a>
-          <a className={link} href="/app/?demo=1">Dashboard with sample data</a>
-          <a className={link} href={REPO}>Source on GitHub</a>
-        </p>
+        <div className="tools">
+          <h3>It reads these logs</h3>
+          <ul>
+            {tools.map((tool) => (
+              <li key={tool}>
+                <button type="button" aria-pressed="false" data-tool>{tool}</button>
+              </li>
+            ))}
+          </ul>
+          <p>
+            Not all tried with this build. <a href="/app/?demo=1">Sample dashboard</a> <a href={REPO}>GitHub</a>
+          </p>
+        </div>
       </div>
     </section>
   );

@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { inputHex } from "../lib/day";
 import { band, card, h2, wrap } from "./ui";
 
@@ -19,8 +18,7 @@ const rows = [
   ["Where it goes", "Local mode keeps the event log on this computer. When linked, recorded events also sync to your Parallax server. WakaTime forwarding is a separate route."],
 ];
 
-// `children` sits under the sample line.
-export default function Privacy({ children }: { children?: ReactNode }) {
+export default function Privacy() {
   return (
     <section id="privacy" className={`${band} bg-canvas`}>
       <div className={`${wrap} grid grid-cols-2 items-center gap-[clamp(32px,6vw,96px)] max-[901px]:grid-cols-1`}>
@@ -50,7 +48,6 @@ export default function Privacy({ children }: { children?: ReactNode }) {
               ))}
             </ol>
           </figure>
-          {children}
         </div>
       </div>
     </section>

@@ -1,44 +1,28 @@
 ---
 import GithubIcon from "../GithubIcon.astro";
 import Base from "../../layouts/Base.astro";
-import Privacy from "../Privacy";
-import ViewsChart from "../graphs/ViewsChart";
 import Hero from "./Hero";
 import HowItWorks from "./HowItWorks";
 import DayTwice from "./DayTwice";
 import Questions from "./Questions";
+import LogSheet from "./LogSheet";
+import PixelEdge from "./PixelEdge";
 import EndCta from "./EndCta";
 import "./hero.css";
-
-const commands = [
-  ["Keep a folder out", "parallax exclude ./client-work"],
-  ["Pause tracking", "parallax pause 30m"],
-  ["Check the log yourself", "parallax verify"],
-];
+import "./sections.css";
 ---
 <Base>
-  <main id="what" class="[--card-radius:var(--radius-lg)]">
+  <main id="what">
     <Hero>
       <GithubIcon slot="githubIcon" size="20px" />
     </Hero>
     <HowItWorks />
-    <DayTwice>
-      <ViewsChart />
-    </DayTwice>
-    <div class="border-t border-line [&>section]:!py-[clamp(64px,8vw,104px)]">
-      <Privacy>
-        <dl class="mt-4 grid gap-2">
-          {commands.map(([what, command]) => (
-            <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-              <dt class="text-[14px] text-dim">{what}</dt>
-              <dd class="font-mono text-[12.5px]">{command}</dd>
-            </div>
-          ))}
-        </dl>
-        <p class="mt-4"><a class="font-semibold underline underline-offset-[5px]" href="/docs/privacy/">Everything that is recorded</a></p>
-      </Privacy>
-    </div>
+    <PixelEdge name="day" from="var(--canvas)" to="var(--field-day)" />
+    <DayTwice />
+    <PixelEdge name="log" from="var(--field-day)" to="var(--field-log)" />
+    <LogSheet />
     <Questions />
+    <PixelEdge name="end" from="var(--field-faq)" to="#d9702f" />
   </main>
   <EndCta />
 </Base>
@@ -54,8 +38,8 @@ const commands = [
 
 <script>
   // Everything on this page is plain HTML; these add its movement, without React.
-  // behaviour.ts reads out the day chart; dither.ts draws the hero mark; install.ts runs the command box.
-  import "../landing/behaviour";
+  // dither.ts draws the hero mark; install.ts runs the command box; sections.ts makes the sections below respond.
   import "../landing/dither";
   import "../landing/install";
+  import "../landing/sections";
 </script>

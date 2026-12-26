@@ -1,26 +1,30 @@
-import Logo from "../Logo";
-import { REPO, btn, btnQuiet, wrap } from "../ui";
+// Back to the hero's orange: the last invitation, the small print, and the name as big as the page.
+// landing/sections.ts draws the name in dithered slabs; until then, and without it, it is plain type.
+import { REPO, wrap } from "../ui";
 
 export default function EndCta() {
   return (
-    <footer className="border-t border-line pt-[clamp(64px,8vw,104px)] pb-8">
+    <footer className="end">
       <div className={wrap}>
-        <div className="grid justify-items-center gap-5 text-center">
-          <Logo className="w-[72px]" />
-          <h2 className="text-[clamp(30px,4vw,52px)] leading-[1.1] font-extrabold tracking-[-.035em] text-balance">Try it on your own hour.</h2>
-          <div className="flex flex-wrap justify-center gap-2.5">
-            <a className={btn} href="/docs/install/">Install guide</a>
-            <a className={btnQuiet} href="/auth/login?next=%2Fapp%2F">Sign in</a>
-          </div>
+        <div className="end-call">
+          <h2>Try it on your own hour.</h2>
+          <p>
+            <a className="end-install" href="/docs/install/">Install guide</a>
+            <a className="end-signin" href="/auth/login?next=%2Fapp%2F">Sign in</a>
+          </p>
         </div>
-        <div className="mt-[clamp(56px,7vw,96px)] flex flex-wrap justify-between gap-x-5 gap-y-2 border-t border-line pt-[22px] text-[13px] text-subtle">
+        <div className="end-small">
           <span>AGPL-3.0. Not an official Hack Club product.</span>
-          <span className="flex gap-4">
-            <a className="underline" href="/docs/">Docs</a>
-            <a className="underline" href={REPO}>GitHub</a>
-            <a className="underline" href="/docs/credits/">Licence</a>
+          <span>
+            <a href="/docs/">Docs</a>
+            <a href={REPO}>GitHub</a>
+            <a href="/docs/credits/">Licence</a>
           </span>
         </div>
+      </div>
+      <div className="end-name" data-name>
+        <span aria-hidden="true">Parallax</span>
+        <canvas role="img" aria-label="Parallax in blocks. Arrow keys turn the letters." tabIndex={0} />
       </div>
     </footer>
   );
