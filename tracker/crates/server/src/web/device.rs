@@ -6,7 +6,7 @@ use axum::Form;
 use parallax_core::pkce;
 use serde::Deserialize;
 
-use super::{render, Base, Ctx, Message};
+use super::{render, Base, Ctx};
 use crate::auth::SignedIn;
 use crate::util::{hash, random_token, Res};
 use crate::St;
@@ -133,11 +133,15 @@ impl ConnectQ {
     }
 }
 
+#[derive(Template)]
+#[template(path = "device_invalid.html")]
+struct InvalidConnect {
+    base: Base,
+}
+
 fn invalid_connect(st: &St, ctx: &Ctx) -> Res<Response> {
-    render(&Message {
+    render(&InvalidConnect {
         base: Base::new(st, ctx, "Connect a computer · Parallax"),
-        heading: "That link doesn't work".into(),
-        text: "Run parallax login in a terminal to connect this computer.".into(),
     })
 }
 

@@ -1,0 +1,12 @@
+{% extends "signup_base.html" %}
+
+{% block field %}ink{% endblock %}
+
+{% block body %}
+  <h1>That link doesn't work</h1>
+  <p class="su-lead">Run <code>parallax login</code> in a terminal to connect this computer.</p>
+  <p class="su-actions">
+    <a class="su-go" href="/" data-align>Go home <span aria-hidden="true">→</span></a>
+    {% if base.user.is_some() %}<a class="su-alt" href="/me">Open your dashboard</a>{% else %}<a class="su-alt" href="/auth/login">Sign in</a>{% endif %}
+  </p>
+{% endblock %}

@@ -179,6 +179,63 @@ fn answer(stream: &mut TcpStream, status: &str, body: &str) {
     let _ = stream.write_all(body.as_bytes());
 }
 
+/// The look of the page the browser is left on. It may not load anything, so the style is inline and nothing runs.
+const STYLE: &str = "*{box-sizing:border-box}\
+body{margin:0;min-height:100vh;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:48px 7vw;\
+padding:40px 7vw;background:#d9702f;color:#111;font:500 19px/1.45 system-ui,sans-serif;overflow:hidden}\
+main{max-width:30rem}\
+h1{margin:0 0 20px;color:#fffaf6;font-size:clamp(40px,6vw,76px);font-weight:800;line-height:1;letter-spacing:-.045em}\
+p{margin:0}\
+svg{width:min(80vw,460px);overflow:visible;shape-rendering:crispEdges}\
+h1,p{animation:rise .55s cubic-bezier(.23,1,.32,1) both}p{animation-delay:80ms}\
+.d rect{animation:fly .9s cubic-bezier(.23,1,.32,1) both;animation-delay:var(--d)}\
+.d{animation:out 1ms 1.35s forwards}\
+.s{opacity:0;animation:in .2s ease-out 1.15s forwards}\
+@keyframes fly{from{opacity:0;transform:translate(var(--x),var(--y))}}\
+@keyframes rise{from{opacity:0;transform:translateY(18px)}}\
+@keyframes in{to{opacity:1}}@keyframes out{to{visibility:hidden}}\
+@media (prefers-reduced-motion:reduce){h1,p{animation:none}.d{display:none}.s{opacity:1;animation:none}}";
+
+// The logo's four pieces (brand/parallax-mark.svg): x, width, y, and the fill.
+const PIECES: [(u32, u32, u32, &str); 4] = [
+    (6, 12, 16, "#111"),
+    (20, 24, 16, "#fffaf6"),
+    (20, 24, 35, "#fffaf6"),
+    (46, 12, 35, "#935025"),
+];
+
+/// The logo, assembled from dots that fly in and then give way to the four clean pieces.
+fn mark() -> String {
+    const ROW: f32 = 13.0 / 6.0;
+    let mut dots = String::new();
+    let mut solid = String::new();
+    let mut n: u32 = 0;
+    for (x, w, y, fill) in PIECES {
+        solid.push_str(&format!(
+            "<path fill=\"{fill}\" d=\"M{x} {y}h{w}v13h-{w}z\"/>"
+        ));
+        dots.push_str(&format!("<g fill=\"{fill}\">"));
+        for row in 0..6 {
+            for col in 0..w / 2 {
+                n += 1;
+                // A fixed scatter: the same dots start in the same places every time.
+                let seed = n.wrapping_mul(2_654_435_761);
+                let (dx, dy, delay) = ((seed >> 8) % 61, (seed >> 16) % 49, (seed >> 24) % 40);
+                dots.push_str(&format!(
+                    "<rect x=\"{}\" y=\"{:.2}\" width=\"2.05\" height=\"2.22\" style=\"--x:{}px;--y:{}px;--d:{}ms\"/>",
+                    x + col * 2,
+                    y as f32 + row as f32 * ROW,
+                    dx as i32 - 30,
+                    dy as i32 - 24,
+                    delay * 10
+                ));
+            }
+        }
+        dots.push_str("</g>");
+    }
+    format!("<svg viewBox=\"6 16 52 32\" aria-hidden=\"true\"><g class=d>{dots}</g><g class=s>{solid}</g></svg>")
+}
+
 fn page(heading: &str, text: &str) -> String {
     let esc = |s: &str| {
         s.replace('&', "&amp;")
@@ -187,11 +244,11 @@ fn page(heading: &str, text: &str) -> String {
             .replace('"', "&quot;")
     };
     format!(
-        "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width\"><title>Parallax</title>\
-         <body style=\"font:16px/1.5 system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1rem;background:#16122b;color:#ece9ff\">\
-         <h1 style=\"font-size:1.4rem\">{}</h1><p>{}</p></body>",
+        "<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content=\"width=device-width\"><title>Parallax</title>\
+         <style>{STYLE}</style><body><main><h1>{}</h1><p>{}</p></main>{}</body></html>",
         esc(heading),
-        esc(text)
+        esc(text),
+        mark()
     )
 }
 
