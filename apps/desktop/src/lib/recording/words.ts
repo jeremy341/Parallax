@@ -15,7 +15,7 @@ export const GAP_WORDS: Record<Gap, string> = {
   screen_missing: 'The screen was disconnected',
   blank: 'The picture came back blank',
   failed: 'Windows did not return a picture',
-  private: 'An app that is never captured was open there',
+  private: 'Something that is never captured was on the screen',
   lost: 'The picture was taken, but its file is missing or cut short'
 };
 
@@ -57,7 +57,9 @@ export function expiringWords(status: RecordingStatus, date: (ms: number) => str
 export const EXCLUSION_LIMITS = [
   'Apps are known by the name of their program. A website is not an app: Discord in a browser is part of that browser.',
   'An excluded app that is open behind other windows stops the pictures too, because what shines through cannot be told. Minimize it to go on.',
-  'Notifications, the taskbar and previews of windows belong to Windows and are captured with the screen.',
+  'Windows notifications and previews of windows are recognized by how Windows 11 draws them now, so an update to Windows can change that.',
+  'The taskbar itself is captured, with the names, icons and badges it shows.',
+  'Firefox set to be private at all times is known only by the words in its title. Opera, Vivaldi and Arc may not say that a window is private.',
   'Capturing a single window is safer than capturing a screen: nothing else is in the picture.'
 ];
 

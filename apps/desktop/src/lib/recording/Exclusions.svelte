@@ -43,8 +43,8 @@
       </InfoButton>
     </div>
     <p class="note">
-      When one of these apps, or an Edge or Firefox window that says it is private, has a window on the captured screen, no picture is taken until it is minimized or closed. Chrome and Brave do not say that
-      a window is private: exclude the whole browser, or capture one window instead of a screen.
+      While one of these apps, or a private window of Edge or Firefox, has a window on the captured screen, no picture is taken until it is minimized or closed. A Windows notification or a preview from the
+      taskbar stops pictures while it shows. Chrome and Brave do not say that a window is private: exclude the whole browser, or capture one window instead of a screen.
     </p>
 
     <ul>

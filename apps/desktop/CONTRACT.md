@@ -168,15 +168,21 @@ Capture:
 - A window that refuses capture is not captured when picked itself. In a capture of a whole screen it is black or
   missing. That is not a gap, but the picture says so (`withheld`).
 - Never captured: the apps in `exclude_apps` (at first password managers and the password prompt of Windows) and browser
-  windows whose title says that they are private. A screen is not captured at all while one of them has a window on it that
+  windows that say that they are private: Edge and others by their title, Firefox and what is built on it by the app id of
+  the window, in any language, or by their title. A screen is not captured at all while one of them has a window on it that
   is not minimized, also behind others, because what shines through cannot be told. It is looked for before the picture,
   0.3 s later when closing windows have faded out, and once more after it. The gap is called `private`; the app's name is
   shown while it lasts and not written down. A window without a program that Windows can name counts as excluded. An
   excluded window cannot be picked. A changed list applies at once, also to a picture being taken.
-- Limits of that, which the page states: Edge names its private windows and Firefox is said to, but **Chrome and Brave do
-  not**, neither in the title nor in any other property of the window (tried in December 2026), so they have to be excluded
-  as a whole. A website is not an app. Notifications, the taskbar and window previews belong to Windows. A window that
-  opens and closes again within the milliseconds of a picture is missed.
+- Also never in a capture of a screen, whatever is excluded: Windows notifications and the previews of the taskbar and of
+  Alt+Tab, which can show what those windows show. `EnumWindows` leaves them out, so they are looked up by window class
+  (`SHELL_SURFACES` in `windows.rs`). The gap is called `private` too.
+- Limits of that, which the page states: **Chrome and Brave do not say** that a window is private, neither in the title
+  nor in any other property of the window (tried in December 2026), so they have to be excluded as a whole; Opera, Vivaldi
+  and Arc are not known to. A Firefox that is always private is known by its title alone. A website is not an app.
+  Notifications and previews are known by the window classes of Windows 11 (a notification was looked for on build 26300 in
+  December 2026; the preview classes were not tried), so a change of Windows can let them through. The taskbar itself is
+  captured. A window that opens and closes again within the milliseconds of a picture is missed.
 - Windows has no permission for this kind of capture that a user could take away. What comes closest is handled as a gap:
   a locked or disconnected session, a security prompt, a window that refuses capture, a screen that is gone.
 - While the computer is locked or asleep there is nothing to capture. It goes on afterwards, however long that took; the
