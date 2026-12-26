@@ -1,4 +1,6 @@
 use super::gen::*;
+use super::{purge_folder, safe_to_purge};
+use std::fs;
 use std::path::Path;
 
 #[test]
@@ -376,4 +378,55 @@ fn a_failed_windows_style_replacement_restores_the_installed_file() {
     assert_eq!(std::fs::read(&dest).unwrap(), b"old binary");
     assert!(!dest.with_extension("old").exists());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn purging_deletes_that_folder_and_never_follows_a_link() {
+    let root = std::env::temp_dir().join(format!("parallax-purge-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let app = root.join("app.parallax.desktop");
+    let recordings = app.join("recordings");
+    let elsewhere = root.join("elsewhere");
+    fs::create_dir_all(recordings.join("footage")).unwrap();
+    fs::create_dir_all(&elsewhere).unwrap();
+    fs::write(recordings.join("footage").join("1.bin"), "x").unwrap();
+    fs::write(app.join("window.json"), "x").unwrap();
+    fs::write(elsewhere.join("keep.txt"), "x").unwrap();
+    link(&elsewhere, &recordings.join("inside"));
+
+    assert!(purge_folder(&recordings).unwrap());
+    assert!(!recordings.exists());
+    assert!(app.join("window.json").exists() && elsewhere.join("keep.txt").exists());
+    assert!(!purge_folder(&recordings).unwrap());
+
+    link(&elsewhere, &recordings);
+    let refused = purge_folder(&recordings).unwrap_err().to_string();
+    assert!(refused.contains("is a link"), "{refused}");
+    assert!(elsewhere.join("keep.txt").exists());
+    fs::remove_dir(&recordings).or_else(|_| fs::remove_file(&recordings)).unwrap();
+    fs::remove_dir_all(root).unwrap();
+}
+
+/// A junction on Windows, which needs no special right, and a symlink elsewhere.
+fn link(to: &Path, at: &Path) {
+    #[cfg(windows)]
+    {
+        use std::process::{Command, Stdio};
+        let made = Command::new("cmd").args(["/C", "mklink", "/J"]).arg(at).arg(to).stdout(Stdio::null()).status();
+        assert!(made.unwrap().success());
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(to, at).unwrap();
+}
+
+#[test]
+fn a_data_folder_that_holds_the_home_folder_is_never_purged() {
+    let home = std::env::temp_dir().join("someone");
+    let home = Some(home.as_path());
+    let data = std::env::temp_dir().join("someone").join("data");
+    assert!(safe_to_purge(&data, home));
+    assert!(!safe_to_purge(&std::env::temp_dir().join("someone"), home));
+    assert!(!safe_to_purge(&std::env::temp_dir(), home));
+    assert!(!safe_to_purge(Path::new("."), home));
+    assert!(!safe_to_purge(Path::new("data"), home));
 }
