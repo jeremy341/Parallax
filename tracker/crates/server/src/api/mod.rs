@@ -1,3 +1,4 @@
+pub mod api_tokens;
 pub mod app;
 pub mod device;
 pub mod events;

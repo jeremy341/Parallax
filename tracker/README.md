@@ -53,6 +53,12 @@ When account sync is configured and enabled, Parallax sends times, counts, proje
 
 The read API follows Hackatime's public API, so if your program reads from Hackatime, you can switch to Parallax by changing the base URL.
 
+### Personal read-only tokens
+
+Signed in, you can make a token for your own scripts (`POST /api/app/tokens` with a name and an optional `expires_in_days`; list with `GET /api/app/tokens`; revoke with `POST /api/app/tokens/revoke`). The token starts with `pat_`, is shown once, and is stored only as a hash. You can have 10 live tokens at a time. These session endpoints take the browser's cookie and CSRF field, so a token can't create or revoke tokens.
+
+A token works only as `Authorization: Bearer` on `GET` requests to the read API, and only for your own data (`/api/v1/users/my/...` or your username). It can't upload, change settings, open dashboard or staff pages, read the leaderboard, or read anyone else. Banned accounts' tokens stop working, and so do revoked or expired ones. Reads count against the same per-account limit as an editor key. Creating and revoking are recorded in the audit log as `api_token.create` and `api_token.revoke`, without the secret.
+
 ## License
 
 AGPL-3.0
