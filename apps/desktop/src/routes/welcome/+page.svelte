@@ -228,7 +228,7 @@
                 </p>
                 <div class="waiting">
                   <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
-                  Waiting for you to approve this code in your account.
+                  Type this code on the page that opened in your browser, then approve it.
                 </div>
               </div>
             {:else if signedIn}

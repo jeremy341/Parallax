@@ -137,7 +137,7 @@ class DaemonStore {
         return 'The server no longer accepts this device. Time is not being uploaded.';
       case 'signed-out':
         return readSignin(this.status?.signin).kind === 'waiting'
-          ? 'Waiting for you to approve the sign-in in your browser.'
+          ? 'Waiting for you to type the code and approve the sign-in in your browser.'
           : 'Not signed in, so nothing can be uploaded.';
       case 'local':
         return 'Time stays on this device. Nothing is uploaded.';
