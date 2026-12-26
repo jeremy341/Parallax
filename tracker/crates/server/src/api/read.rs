@@ -249,6 +249,22 @@ async fn open(st: &St, caller: &Caller, ident: &str, endpoint: &str) -> Res<(Tar
     Ok((t, access))
 }
 
+/// Anyone else sees whole days only: narrow windows and times to the second would give away when someone is at work.
+/// Program keys keep exact times, which program reviews work from and every read of which is audited.
+fn to_the_day(caller: &Caller, access: &Access) -> bool {
+    !access.owner && !matches!(caller, Caller::Program(_))
+}
+
+/// The window widened to UTC days. An end already on the last second of a day stays there.
+fn whole_days((start, end): (f64, f64)) -> (f64, f64) {
+    let end = if (end + 1.0) % DAY == 0.0 { end } else { (end / DAY).ceil() * DAY };
+    ((start / DAY).floor() * DAY, end)
+}
+
+fn window_for(coarse: bool, window: (f64, f64)) -> (f64, f64) {
+    if coarse { whole_days(window) } else { window }
+}
+
 async fn hidden_for(st: &St, t: &Target, a: &Access) -> Res<HashSet<String>> {
     if a.sees_hidden() {
         Ok(HashSet::new())
@@ -610,22 +626,23 @@ async fn stats(
     // An explicit project filter still respects the hidden-name boundary.
     let hidden_for_count = if projects.is_none() { HashSet::new() } else { hidden.clone() };
     let not_ai = |class: &str| !no_ai || category(class) != "ai coding";
+    let coarse = to_the_day(&caller, &access);
 
     if p.is_true("total_seconds") {
         // Only this branch reads filter_by_category, and not in strict (test_param) mode. Parallax credit is
         // already clipped to the window, so boundary_aware has nothing left to change.
         let cats = if test { None } else { p.get("filter_by_category").map(csv) };
-        let win = clamp_window(if test {
+        let win = window_for(coarse, clamp_window(if test {
             (start.unwrap_or_else(|| years_ago(10)).floor(), end.map_or(next_midnight() - 1.0, f64::floor))
         } else {
             (start.unwrap_or_else(|| years_ago(10)), end.unwrap_or_else(next_midnight))
-        });
+        }));
         let keep = |class: &str| not_ai(class) && cats.as_ref().is_none_or(|c| c.iter().any(|x| x == category(class)));
         let spans = credited(&st, u.id, win, projects.as_ref(), &hidden_for_count, keep).await?;
         return Ok(Json(json!({ "total_seconds": total_secs(&intervals(&spans)).round() as i64 })));
     }
 
-    let win = clamp_window((start.unwrap_or_else(|| years_ago(10)).floor(), end.map_or(next_midnight() - 1.0, f64::floor)));
+    let win = window_for(coarse, clamp_window((start.unwrap_or_else(|| years_ago(10)).floor(), end.map_or(next_midnight() - 1.0, f64::floor))));
     let spans = credited(&st, u.id, win, projects.as_ref(), &hidden_for_count, not_ai).await?;
     let credit = intervals(&spans);
     let total = total_secs(&credit).round() as i64;
@@ -719,10 +736,10 @@ async fn projects(
     let caller = authenticate(&st, &h, &ext, &p).await?;
     let (t, access) = open(&st, &caller, &ident, "projects").await?;
     let hidden = hidden_for(&st, &t, &access).await?;
-    let (since, until) = clamp_window((
+    let (since, until) = window_for(to_the_day(&caller, &access), clamp_window((
         lenient(&p, &["since", "start", "start_date"], ((now() - 30.0 * DAY) / DAY).floor() * DAY),
         lenient(&p, &["until", "until_date", "end", "end_date"], now()),
-    ));
+    )));
     let mut names = heartbeat_projects(&st, t.user.id, (since, until)).await?;
     names.extend(
         credited(&st, t.user.id, (since, until), None, &hidden, |_| true)
@@ -740,7 +757,10 @@ async fn project_rows(
     hidden: &HashSet<String>,
     win: (f64, f64),
     only: Option<&[String]>,
+    coarse: bool,
 ) -> Res<Vec<Value>> {
+    let win = window_for(coarse, win);
+    let stamp = |t: f64| iso(if coarse { (t / DAY).floor() * DAY } else { t });
     let only = canonical_filter(st, t.user.id, only.map(<[String]>::to_vec)).await?;
     let only = only.as_ref();
     let spans = credited(st, t.user.id, win, only, hidden, |_| true).await?;
@@ -828,9 +848,9 @@ async fn project_rows(
                 "languages": b.map(|b| b.languages.clone()).unwrap_or_default(),
                 "repo_url": repos.get(name).cloned().flatten(),
                 "total_heartbeats": b.map_or(0, |b| b.count),
-                "first_heartbeat": iso(first),
-                "last_heartbeat": iso(last),
-                "most_recent_heartbeat": iso(last),
+                "first_heartbeat": stamp(first),
+                "last_heartbeat": stamp(last),
+                "most_recent_heartbeat": stamp(last),
                 "archived": false,
             });
             (total, row)
@@ -858,7 +878,7 @@ async fn project(
         return Err(err(StatusCode::BAD_REQUEST, "whats the name?"));
     }
     let hidden = hidden_for(&st, &t, &access).await?;
-    let rows = project_rows(&st, &t, &hidden, details_window(&p), Some(&[name])).await?;
+    let rows = project_rows(&st, &t, &hidden, details_window(&p), Some(&[name]), to_the_day(&caller, &access)).await?;
     rows.into_iter()
         .next()
         .map(Json)
@@ -883,7 +903,7 @@ async fn projects_details(
     let names = bounded_project_list(names)?.unwrap_or_default();
     let only = (!names.is_empty()).then_some(names.as_slice());
     Ok(Json(
-        json!({ "projects": project_rows(&st, &t, &hidden, details_window(&p), only).await? }),
+        json!({ "projects": project_rows(&st, &t, &hidden, details_window(&p), only, to_the_day(&caller, &access)).await? }),
     ))
 }
 
@@ -1082,6 +1102,15 @@ mod tests {
         let hidden = HashSet::new();
         assert!(counts_set(Some("org/b"), Some(&projects), &hidden));
         assert!(!counts_set(Some("org/c"), Some(&projects), &hidden));
+    }
+
+    #[test]
+    fn strangers_get_whole_days() {
+        let day = 20_000.0 * DAY;
+        assert_eq!(whole_days((day + 3600.0, day + 7200.0)), (day, day + DAY));
+        assert_eq!(whole_days((day, day + DAY)), (day, day + DAY));
+        assert_eq!(whole_days((day, day + DAY - 1.0)), (day, day + DAY - 1.0), "a default window stays as it was");
+        assert_eq!(whole_days((day + 1.0, day + 1.0)), (day, day + DAY));
     }
 
     #[test]
