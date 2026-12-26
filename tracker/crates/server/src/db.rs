@@ -27,6 +27,7 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (20, "authz_privacy", include_str!("../migrations/0020_authz_privacy.sql")),
     (21, "v11_prospective_cutover", include_str!("../migrations/0021_v11_prospective_cutover.sql")),
     (22, "hide_editor_projects", include_str!("../migrations/0022_hide_editor_projects.sql")),
+    (23, "upload_state_indexes", include_str!("../migrations/0023_upload_state_indexes.sql")),
 ];
 const MIGRATION_LOCK: i64 = 0x6b61_6972_6f73;
 

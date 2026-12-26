@@ -306,7 +306,7 @@ function TrackingSettings({ timezone, data, csrf, refresh }: Actions & { timezon
       {pending => <>
         <SwitchField key={String(data.markdown_reading)} name="enabled" value="1" defaultChecked={data.markdown_reading === true} disabled={pending}
           label="Note quiet Markdown reading"
-          description="Off by default. Supported computers can note when a Markdown document an agent edited is in the foreground. The current rule does not count it; it can appear as reading to review. Turning this off stops new notes after the preference syncs but keeps old activity." />
+          description="Off by default. Supported computers can note when a Markdown document an agent edited is in the foreground. The current rule does not count it; it can appear as reading to review. Turning this on can take about five minutes to reach your computers. Turning this off stops new notes after the preference syncs but keeps old activity." />
         <div className={buttonRow}><Submit pending={pending}>Save reading preference</Submit></div>
       </>}
     </SettingsForm>
