@@ -149,8 +149,8 @@ async fn authenticate(st: &St, h: &HeaderMap, ext: &Extensions, p: &P) -> Res<Ca
             .await?
             .map_or(Caller::Anonymous, Caller::Program),
         Some(k) => match accounts::editor_key_user(st, &k).await? {
-            Some(uid) if !is_banned(st, uid).await? => Caller::User(uid),
-            _ => Caller::Anonymous,
+            Some(uid) => Caller::User(uid),
+            None => Caller::Anonymous,
         },
     };
     if supplied_key && matches!(&caller, Caller::Anonymous) {
@@ -162,17 +162,6 @@ async fn authenticate(st: &St, h: &HeaderMap, ext: &Extensions, p: &P) -> Res<Ca
         Caller::Anonymous => limits::check(st, Bucket::Api, &ip_key)?,
     }
     Ok(caller)
-}
-
-// A banned user's own key stops working for the API, as a convicted Hackatime user's does.
-async fn is_banned(st: &St, user_id: i64) -> Res<bool> {
-    let c = st.pool.get().await?;
-    Ok(c.query_opt(
-        "SELECT trust = 'banned' FROM users WHERE id = $1",
-        &[&user_id],
-    )
-    .await?
-    .is_some_and(|r| r.get(0)))
 }
 
 struct Target {

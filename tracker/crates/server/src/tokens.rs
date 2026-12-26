@@ -1,8 +1,9 @@
 use std::collections::{BTreeMap, HashMap};
 
 use anyhow::Result;
-use axum::extract::State;
+use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::Json;
 use chrono::{DateTime, Days, NaiveDate, Utc};
 use deadpool_postgres::GenericClient;
@@ -11,20 +12,21 @@ use serde_json::{json, Value};
 
 use crate::api::device;
 use crate::credit::day_start;
-use crate::limits::{self, Bucket};
+use crate::intake::{self, Capped};
 use crate::prices::{self, Counts, Price};
 use crate::util::{err, now, Res};
 use crate::web::pages::{tool_name, DayBar};
 use crate::St;
 
 const MAX_ROWS: usize = 2000;
+pub const MAX_BODY: usize = 1024 * 1024;
 // Devices send the last 30 days; anything much older than that is not a resend.
 const MAX_AGE_SECS: i64 = 40 * 86400;
 const MAX_COUNT: u64 = 1_000_000_000_000;
 
 #[derive(Deserialize)]
 pub struct Upload {
-    hours: Vec<HourIn>,
+    hours: Capped<HourIn, MAX_ROWS>,
 }
 
 #[derive(Deserialize)]
@@ -62,7 +64,7 @@ fn clean_text(s: &str, max: usize) -> String {
 type Key = (i64, String, String, String);
 
 /// Rows outside the window or with names that can't be stored are dropped, not refused: the rest still count.
-fn accepted(hours: Vec<HourIn>, now: i64) -> HashMap<Key, Counts> {
+fn in_window(hours: Vec<HourIn>, now: i64) -> HashMap<Key, Counts> {
     let mut out: HashMap<Key, Counts> = HashMap::new();
     for h in hours {
         let (Some(harness), model) = (clean_harness(&h.harness), clean_text(&h.model, 100)) else { continue };
@@ -84,10 +86,14 @@ fn accepted(hours: Vec<HourIn>, now: i64) -> HashMap<Key, Counts> {
 }
 
 /// Whole hours per device. A resend keeps the larger count, so a harness that cleaned up its old logs never shrinks them.
-pub async fn upload(State(st): State<St>, h: HeaderMap, Json(up): Json<Upload>) -> Res<Json<Value>> {
-    let dev = device::auth(&st, &h).await?;
-    limits::check(&st, Bucket::Events, &format!("tokens:{}", dev.token_hash))?;
-    if up.hours.len() > MAX_ROWS {
+pub async fn upload(State(st): State<St>, request: Request) -> Res<Response> {
+    let accepted = match intake::receive::<Upload>(&st, request, MAX_BODY, "tokens:", |_| None).await {
+        Ok(accepted) => accepted,
+        Err(refusal) => return Ok(refusal),
+    };
+    let intake::Accepted { ref device, data: Upload { hours }, bytes, .. } = accepted;
+    let dev = device;
+    if hours.over {
         return Err(err(StatusCode::PAYLOAD_TOO_LARGE, "at most 2000 hours per request"));
     }
     let mut c = st.pool.get().await?;
@@ -96,9 +102,10 @@ pub async fn upload(State(st): State<St>, h: HeaderMap, Json(up): Json<Upload>) 
     // makes disabling plus deletion atomic with respect to in-flight device uploads.
     let on: bool = tx.query_one("SELECT tokens_on FROM users WHERE id = $1 FOR UPDATE", &[&dev.user_id]).await?.get(0);
     if !on {
-        return Ok(Json(json!({ "on": false })));
+        return Ok(Json(json!({ "on": false })).into_response());
     }
-    let rows = accepted(up.hours, now() as i64);
+    let rows = in_window(hours.items, now() as i64);
+    let stored = rows.len();
     let mut hour = Vec::with_capacity(rows.len());
     let (mut harness, mut model, mut project) = (Vec::new(), Vec::new(), Vec::new());
     let (mut input, mut output, mut read, mut write) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
@@ -124,8 +131,9 @@ pub async fn upload(State(st): State<St>, h: HeaderMap, Json(up): Json<Upload>) 
         &[&dev.user_id, &dev.id, &hour, &harness, &model, &project, &input, &output, &read, &write],
     )
     .await?;
+    intake::charge(&tx, &st, dev.user_id, stored, bytes).await?;
     tx.commit().await?;
-    Ok(Json(json!({ "on": true })))
+    Ok(Json(json!({ "on": true })).into_response())
 }
 
 pub fn money(dollars: f64) -> String {
@@ -420,7 +428,7 @@ mod tests {
         bad_harness.harness = "Claude Code".into();
         let mut control = h(now - 3600, "a\u{7}b", 5);
         control.project = Some("p\nq".into());
-        let rows = accepted(
+        let rows = in_window(
             vec![h(now, "m", 1), h(now, "m", 9), h(now + 1, "m", 1), h(now - 41 * 86400, "m", 1), h(now + 7200, "m", 1), h(now, " ", 1), bad_harness, control],
             now,
         );

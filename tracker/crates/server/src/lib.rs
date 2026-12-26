@@ -12,6 +12,7 @@ pub mod credit;
 pub mod db;
 pub mod downloads;
 pub mod github;
+pub mod intake;
 pub mod jobs;
 pub mod leaderboard;
 pub mod limits;
@@ -48,6 +49,9 @@ pub struct App {
     pub oidc: auth::oidc::Cache,
     pub mock: Option<auth::mock::Provider>,
     pub limits: limits::Limiter,
+    pub receiving: limits::Gate,
+    pub storing: tokio::sync::Semaphore,
+    pub exports: limits::Gate,
     pub live: live::Hub,
     pub boards: web::leaderboards::Cache,
 }
@@ -65,7 +69,11 @@ impl App {
             AuthMode::Mock => Some(auth::mock::Provider::new()?),
             AuthMode::Hca => None,
         };
-        Ok(Arc::new(App { config, pool, http, oidc: auth::oidc::Cache::default(), mock, limits: limits::Limiter::default(), live: live::Hub::default(), boards: web::leaderboards::Cache::default() }))
+        Ok(Arc::new(App { config, pool, http, oidc: auth::oidc::Cache::default(), mock, limits: limits::Limiter::default(),
+            receiving: limits::Gate::new(intake::RECEIVING, intake::RECEIVING_PER_USER),
+            storing: tokio::sync::Semaphore::new(intake::STORING),
+            exports: limits::Gate::new(web::export::EXPORTS, 1),
+            live: live::Hub::default(), boards: web::leaderboards::Cache::default() }))
     }
 }
 

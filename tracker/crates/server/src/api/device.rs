@@ -6,11 +6,14 @@ use parallax_core::pkce;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::audit;
 use crate::limits::{self, Bucket};
 use crate::util::{bearer, clean, err, hash, random_token, user_code, Res};
 use crate::St;
 
 const CODE_SECS: f64 = 900.0;
+/// Computers that can be connected to one account at once. Signing in past this disconnects the one unheard from longest.
+pub const MAX_ACTIVE_DEVICES: i64 = 25;
 
 pub struct Device {
     pub id: i64,
@@ -24,10 +27,22 @@ pub async fn auth(st: &St, h: &HeaderMap) -> Res<Device> {
     let token_hash = hash(&tok);
     let c = st.pool.get().await?;
     let r = c
-        .query_opt("SELECT id, user_id, client_version FROM devices WHERE token_hash = $1 AND revoked_at IS NULL", &[&token_hash])
+        .query_opt(
+            "SELECT d.id, d.user_id, d.client_version, u.trust = 'banned' FROM devices d JOIN users u ON u.id = d.user_id
+             WHERE d.token_hash = $1 AND d.revoked_at IS NULL",
+            &[&token_hash],
+        )
         .await?
         .ok_or_else(|| err(StatusCode::UNAUTHORIZED, "unknown or revoked device token"))?;
+    // Not 401: a device told that stops until someone signs in again, and keeps trying this way, so a lifted ban resumes it.
+    if r.get(3) {
+        return Err(banned());
+    }
     Ok(Device { id: r.get(0), user_id: r.get(1), client_version: r.get(2), token_hash })
+}
+
+fn banned() -> crate::util::AppError {
+    err(StatusCode::FORBIDDEN, "this account is banned")
 }
 
 pub async fn tracking_preferences(State(st): State<St>, h: HeaderMap) -> Res<Response> {
@@ -70,6 +85,10 @@ struct New<'a> {
 async fn mint(tx: &tokio_postgres::Transaction<'_>, user_id: i64, new: New<'_>) -> Res<Minted> {
     let token = random_token("kd_")?;
     let token_hash = hash(&token);
+    let banned_account: bool = tx.query_one("SELECT trust = 'banned' FROM users WHERE id = $1", &[&user_id]).await?.get(0);
+    if banned_account {
+        return Err(banned());
+    }
     let last = new.last_hash.filter(|h| !h.is_empty() && h.len() <= 128 && h.bytes().all(|b| b.is_ascii_alphanumeric()));
     let resumed = match last {
         Some(last) => {
@@ -90,6 +109,22 @@ async fn mint(tx: &tokio_postgres::Transaction<'_>, user_id: i64, new: New<'_>) 
             &[&user_id, &token_hash, &new.name, &new.os, new.version],
         )
         .await?;
+    }
+    // Locked after this computer's device row, the order an upload takes them in, so two sign-ins can't both fit under the
+    // limit. A device that is uploading right now holds its own row and is skipped rather than waited for.
+    tx.execute("SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE", &[&user_id]).await?;
+    let retired = tx
+        .execute(
+            "UPDATE devices SET revoked_at = now() WHERE id IN (
+                SELECT id FROM devices WHERE id IN (
+                    SELECT id FROM devices WHERE user_id = $1 AND revoked_at IS NULL AND token_hash <> $2
+                    ORDER BY COALESCE(last_seen_at, created_at) DESC, id DESC OFFSET $3)
+                FOR UPDATE SKIP LOCKED)",
+            &[&user_id, &token_hash, &(MAX_ACTIVE_DEVICES - 1)],
+        )
+        .await?;
+    if retired > 0 {
+        audit::log(tx, Some(user_id), "device.retire", Some(user_id), json!({ "count": retired, "limit": MAX_ACTIVE_DEVICES })).await?;
     }
     let username: String = tx.query_one("SELECT username FROM users WHERE id = $1", &[&user_id]).await?.get(0);
     Ok(Minted { token, username, resumed })
