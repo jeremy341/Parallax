@@ -258,8 +258,14 @@ pub async fn exchange(State(st): State<St>, h: HeaderMap, ext: axum::http::Exten
 /// it signs in again.
 pub async fn logout(State(st): State<St>, h: HeaderMap) -> Res<Json<Value>> {
     let d = auth(&st, &h).await?;
-    let c = st.pool.get().await?;
-    c.execute("UPDATE devices SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL", &[&d.id]).await?;
+    let mut c = st.pool.get().await?;
+    let tx = c.transaction().await?;
+    let gone = tx.query_opt("UPDATE devices SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL RETURNING user_id, name, os", &[&d.id]).await?;
+    if let Some(row) = gone {
+        let (user_id, name, os): (i64, String, String) = (row.get(0), row.get(1), row.get(2));
+        webhooks::queue_for_user(&tx, user_id, "device.retired", json!({ "device": { "name": name, "os": os } })).await?;
+    }
+    tx.commit().await?;
     Ok(Json(json!({ "ok": true })))
 }
 

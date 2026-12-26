@@ -14,7 +14,7 @@ use super::{Base, Ctx};
 use crate::accounts::{self, check_username};
 use crate::aliases::{self, canon_projects};
 use crate::auth::{clear_session, MaybeSignedIn, Session, SignedIn};
-use crate::{audit, credit, live, tokens};
+use crate::{audit, credit, live, tokens, webhooks};
 use crate::util::{clean, err, now, Res};
 use crate::St;
 
@@ -518,36 +518,40 @@ pub async fn rename_device(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn
     Ok(output.done("device", ""))
 }
 
-async fn revoke(st: &St, user_id: i64, device_id: i64) -> Res<bool> {
-    let c = st.pool.get().await?;
-    let affected = c.execute(
-        "UPDATE devices SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1 AND user_id = $2",
-        &[&device_id, &user_id],
+/// Signs a computer out, and with `forget` also unlinks it. The first sign-out queues `device.retired`. Returns false
+/// when the computer isn't this person's.
+async fn retire(st: &St, user_id: i64, device_id: i64, forget: bool) -> Res<bool> {
+    let mut c = st.pool.get().await?;
+    let tx = c.transaction().await?;
+    let found = tx
+        .query_opt("SELECT name, os, revoked_at IS NULL FROM devices WHERE id = $1 AND user_id = $2 FOR UPDATE", &[&device_id, &user_id])
+        .await?;
+    let Some(row) = found else { return Ok(false) };
+    tx.execute(
+        "UPDATE devices SET revoked_at = COALESCE(revoked_at, now()),
+                unlinked_at = CASE WHEN $2 THEN COALESCE(unlinked_at, now()) ELSE unlinked_at END
+         WHERE id = $1",
+        &[&device_id, &forget],
     )
     .await?;
-    Ok(affected != 0)
-}
-
-async fn unlink(st: &St, user_id: i64, device_id: i64) -> Res<bool> {
-    let c = st.pool.get().await?;
-    let affected = c.execute(
-        "UPDATE devices SET revoked_at = COALESCE(revoked_at, now()), unlinked_at = COALESCE(unlinked_at, now())
-         WHERE id = $1 AND user_id = $2",
-        &[&device_id, &user_id],
-    ).await?;
-    Ok(affected != 0)
+    if row.get::<_, bool>(2) {
+        let (name, os): (String, String) = (row.get(0), row.get(1));
+        webhooks::queue_for_user(&tx, user_id, "device.retired", json!({ "device": { "name": name, "os": os } })).await?;
+    }
+    tx.commit().await?;
+    Ok(true)
 }
 
 pub async fn revoke_device(State(st): State<St>, SignedIn(s): SignedIn, output: SettingsOutput, Form(f): Form<DeviceForm>) -> Res<Response> {
     s.check_csrf(&f.csrf)?;
-    let matched = revoke(&st, s.user.id, f.device_id).await?;
+    let matched = retire(&st, s.user.id, f.device_id, false).await?;
     if output.0 && !matched { return Ok(output.missing()); }
     Ok(output.done("revoked", ""))
 }
 
 pub async fn unlink_device(State(st): State<St>, SignedIn(s): SignedIn, Form(f): Form<DeviceForm>) -> Res<StatusCode> {
     s.check_csrf(&f.csrf)?;
-    Ok(if unlink(&st, s.user.id, f.device_id).await? { StatusCode::NO_CONTENT } else { StatusCode::NOT_FOUND })
+    Ok(if retire(&st, s.user.id, f.device_id, true).await? { StatusCode::NO_CONTENT } else { StatusCode::NOT_FOUND })
 }
 
 #[derive(Deserialize)]

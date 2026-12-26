@@ -5,8 +5,8 @@
 //! table: staff identities and ids, review notes and views, trust changes and their reasons, IP addresses, key
 //! prefixes and key names, internal `via` labels, and the username snapshots the deletion trigger writes.
 //!
-//! Left out on purpose, pending a stated policy: `review.view` (staff opened the user's review pages) and
-//! `trust.set` (trust level changes and their reasons). Nothing in the docs says whether users may see either.
+//! A staff review (`review.view`) is shown once per day, as the date only: not who looked, at what, or what time.
+//! Trust level changes and their reasons (`trust.set`) are never shown.
 
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
@@ -31,6 +31,7 @@ pub const SHOWN: &[&str] = &[
     "project.unmerge",
     "role.change",
     "program.read",
+    "review.view",
     "api_token.create",
     "api_token.revoke",
     "webhook.create",
@@ -115,6 +116,7 @@ pub fn describe(row: &Row) -> Option<Item> {
             let (from, to) = (text(d, "from")?, text(d, "to")?);
             (format!("Role changed from {from} to {to}"), json!({ "from": from, "to": to }))
         }
+        "review.view" => ("A staff member reviewed your data".to_string(), json!({})),
         "program.read" => {
             let slug = text(d, "program")?;
             let program = row.program_name.as_deref().unwrap_or(slug);
@@ -173,13 +175,24 @@ async fn activity_body(st: &St, s: Option<Session>, q: ActivityQ) -> Res<Activit
     let before = cursor(q.before.as_deref())?;
     let limit = page_size(q.limit.as_deref())?;
     let c = st.pool.get().await?;
+    // Reviews collapse to the newest one of each local day, and report when that day began rather than the moment.
+    let zone = s.user.tz().name();
     let rows = c
         .query(
-            "SELECT a.id, extract(epoch FROM a.at)::float8, a.action, a.detail, p.name
+            "SELECT a.id,
+                    extract(epoch FROM CASE WHEN a.action = 'review.view'
+                        THEN date_trunc('day', a.at AT TIME ZONE $5::text) AT TIME ZONE $5::text ELSE a.at END)::float8,
+                    a.action, a.detail, p.name
              FROM audit_log a LEFT JOIN programs p ON p.slug = a.detail->>'program'
              WHERE a.target_user_id = $1 AND a.action = ANY($2) AND ($3::bigint IS NULL OR a.id < $3)
+               AND (a.action <> 'review.view' OR (a.actor_id IS DISTINCT FROM a.target_user_id AND NOT EXISTS (
+                    SELECT 1 FROM audit_log b
+                    WHERE b.target_user_id = a.target_user_id AND b.action = 'review.view' AND b.id > a.id
+                      AND b.actor_id IS DISTINCT FROM b.target_user_id
+                      AND b.at >= date_trunc('day', a.at AT TIME ZONE $5::text) AT TIME ZONE $5::text
+                      AND b.at < (date_trunc('day', a.at AT TIME ZONE $5::text) + interval '1 day') AT TIME ZONE $5::text)))
              ORDER BY a.id DESC LIMIT $4",
-            &[&s.user.id, &SHOWN, &before, &(limit + 1)],
+            &[&s.user.id, &SHOWN, &before, &(limit + 1), &zone],
         )
         .await?;
     let rows = rows
@@ -228,7 +241,7 @@ mod tests {
 
     #[test]
     fn actions_outside_the_allowlist_are_never_described() {
-        for action in ["review.view", "review.note", "trust.set", "admin.view", "account.delete", "program.create", "program.key_create", "program.key_revoke", "editor_key.revoke", ""] {
+        for action in ["review.note", "trust.set", "admin.view", "account.delete", "program.create", "program.key_create", "program.key_revoke", "editor_key.revoke", ""] {
             assert!(!SHOWN.contains(&action), "{action}");
             assert!(describe(&row(1, action, json!({ "from": "a", "to": "b", "reason": "x" }))).is_none(), "{action}");
         }

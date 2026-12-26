@@ -95,7 +95,7 @@ async fn a_user_sees_their_own_allowed_rows_newest_first_and_nothing_else() {
     let shown = items(&feed);
     assert_eq!(
         actions(&shown),
-        ["program.read", "role.change", "device.retire", "project.unmerge", "project.merge", "editor_key.rotate", "editor_key.create"],
+        ["program.read", "review.view", "role.change", "device.retire", "project.unmerge", "project.merge", "editor_key.rotate", "editor_key.create"],
         "{}",
         feed.body
     );
@@ -106,6 +106,7 @@ async fn a_user_sees_their_own_allowed_rows_newest_first_and_nothing_else() {
     assert_eq!(by("device.retire")["detail"], serde_json::json!({ "count": 1, "limit": 25 }));
     assert_eq!(by("project.merge")["summary"], "Project ai-tracking merged into example/parallax");
     assert_eq!(by("project.unmerge")["summary"], "Project ai-tracking split from example/parallax");
+    assert_eq!(by("review.view")["detail"], serde_json::json!({}));
     assert!(shown.iter().all(|i| i["at"].as_f64().unwrap() > 1_700_000_000.0));
 
     let body = &feed.body;
@@ -113,7 +114,7 @@ async fn a_user_sees_their_own_allowed_rows_newest_first_and_nothing_else() {
         body,
         &[
             "staffer", "Staffer", "SECRET", "suspicious", "203.0.113", "\"ip\"", "\"via\"", "\"reason\"", "\"prefix\"", "\"note_id\"",
-            "\"key_id\"", "\"actor_id\"", "\"target_user_id\"", "\"user_id\"", "kp_", "review.", "trust", "bea", "Bea",
+            "\"key_id\"", "\"actor_id\"", "\"target_user_id\"", "\"user_id\"", "kp_", "review.note", "trust", "bea", "Bea",
             &ada_key, &ada_key_2, &ada_key[..8], &ada_key_2[..8], &program_key[..11], &program_key,
         ],
     );
@@ -132,7 +133,7 @@ async fn a_user_sees_their_own_allowed_rows_newest_first_and_nothing_else() {
 
     // Ada's feed after Bea's key exists still has none of Bea's rows.
     let ada_again = activity(&mut ada, "").await;
-    assert_eq!(items(&ada_again).len(), 7, "{}", ada_again.body);
+    assert_eq!(items(&ada_again).len(), 8, "{}", ada_again.body);
     assert_hidden(&ada_again.body, &[&bea_key[..8], &bea_key, "Bea"]);
     app.finish().await;
 }
@@ -148,7 +149,6 @@ async fn other_audit_rows_and_hidden_fields_never_reach_the_feed() {
     // Rows with actions outside the allowlist, targeting Ada, carrying text that must stay private.
     app.exec(&format!(
         "INSERT INTO audit_log (actor_id, action, target_user_id, detail) VALUES
-           ({watcher_id}, 'review.view', {ada_id}, '{{\"page\":\"user\",\"q\":\"SECRET-QUERY\"}}'),
            ({watcher_id}, 'review.note', {ada_id}, '{{\"note_id\":7,\"chars\":12}}'),
            ({watcher_id}, 'trust.set', {ada_id}, '{{\"from\":\"trusted\",\"to\":\"suspicious\",\"reason\":\"SECRET-REASON\"}}'),
            ({watcher_id}, 'secret.future', {ada_id}, '{{\"ip\":\"198.51.100.7\"}}'),
@@ -252,5 +252,35 @@ async fn signed_out_requests_are_refused_as_json() {
     assert!(ct.starts_with("application/json"), "{ct:?}");
     assert_eq!(r.headers[header::CACHE_CONTROL].to_str().unwrap(), "no-store");
     assert!(!r.body.contains("<html"), "{}", r.body);
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn staff_reviews_show_once_a_day_with_the_date_only() {
+    let app = TestApp::new().await;
+    let mut ada = person(&app, "Ada", "user").await;
+    let _staff = person(&app, "Watcher", "admin").await;
+    let ada_id = user_id(&app, "ada").await;
+    let watcher_id = user_id(&app, "watcher").await;
+
+    // Two views on one day, one on another, and one of Ada's own, which is not a staff review.
+    app.exec(&format!(
+        "INSERT INTO audit_log (actor_id, action, target_user_id, detail, at) VALUES
+           ({watcher_id}, 'review.view', {ada_id}, '{{\"page\":\"user\",\"q\":\"SECRET-QUERY\"}}', '2026-03-01 09:15:00+00'),
+           ({watcher_id}, 'review.view', {ada_id}, '{{\"page\":\"github\"}}', '2026-03-01 17:40:00+00'),
+           ({watcher_id}, 'review.view', {ada_id}, '{{}}', '2026-03-04 12:00:00+00'),
+           ({ada_id}, 'review.view', {ada_id}, '{{}}', '2026-03-05 12:00:00+00')"
+    ))
+    .await;
+    app.exec(&format!("UPDATE users SET timezone = 'UTC' WHERE id = {ada_id}")).await;
+
+    let feed = activity(&mut ada, "").await;
+    let shown = items(&feed);
+    assert_eq!(actions(&shown), ["review.view", "review.view"], "{}", feed.body);
+    for item in &shown {
+        assert_eq!(item["at"].as_f64().unwrap() % 86400.0, 0.0, "the start of the day, not the moment: {}", feed.body);
+        assert_eq!(item["detail"], serde_json::json!({}));
+    }
+    assert_hidden(&feed.body, &["SECRET", "Watcher", "watcher", "github"]);
     app.finish().await;
 }

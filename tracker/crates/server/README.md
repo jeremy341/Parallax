@@ -5,7 +5,7 @@
 A person can register up to three HTTPS URLs to receive signed JSON `POST`s for these events:
 
 - `device.connected`: a computer signed in. Data: `device.name`, `device.os`.
-- `device.retired`: a computer was retired because the account went over its device limit. Same data.
+- `device.retired`: a computer was signed out: unlinked or signed out by you, or retired because the account went over its device limit. Same data.
 - `day.summary`: once per local day, after 06:00 in the account's timezone, for yesterday. Data: `date`,
   `counted_seconds` (every class except agent runtime) and `agent_seconds`. Agent runtime is never added to counted time.
 

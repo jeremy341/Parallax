@@ -335,3 +335,24 @@ async fn a_day_summary_follows_the_owners_timezone() {
     assert_eq!(deliveries(&app, endpoint).await[0].3["data"]["date"], "2027-01-01");
     app.finish().await;
 }
+
+#[tokio::test]
+async fn unlinking_a_computer_queues_device_retired_once() {
+    let app = TestApp::new().await;
+    let mut ada = app.browser();
+    ada.sign_in("Ada", "ada@example.test").await;
+    ada.pair("ada-laptop").await;
+    let ada_id = user_id(&app, "ada").await;
+    let device: i64 = app.st.pool.get().await.unwrap().query_one("SELECT id FROM devices WHERE user_id = $1", &[&ada_id]).await.unwrap().get(0);
+    let endpoint = insert_endpoint(&app, ada_id, "https://hooks.example.test/unlinked", "hooks.example.test", &["device.retired"], "whsec_UNLINK").await;
+    let csrf = csrf_of(&mut ada).await;
+
+    for _ in 0..2 {
+        let res = ada.post("/api/app/devices/unlink", &[("csrf", &csrf), ("device_id", &device.to_string())]).await;
+        assert_eq!(res.status, StatusCode::NO_CONTENT, "{}", res.body);
+    }
+    let queued = deliveries(&app, endpoint).await;
+    assert_eq!(queued.len(), 1, "signing out a signed-out computer says nothing new");
+    assert_eq!(queued[0].0, "device.retired");
+    app.finish().await;
+}
