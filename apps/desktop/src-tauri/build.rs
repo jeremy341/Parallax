@@ -16,6 +16,8 @@ const COMMANDS: &[&str] = &[
     "window_close_to_tray",
     "quit_app",
     "take_action_error",
+    "notice_get",
+    "notice_set",
     "recording_status",
     "recording_sources",
     "recording_start",

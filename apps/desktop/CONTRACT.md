@@ -84,6 +84,8 @@ daemon_start(): DaemonStatus                  // start through the installed ser
                                               // from the app; rejects if the tracker does not answer in time
 app_info(): AppInfo
 set_autostart(on: boolean): AppInfo
+notice_get(): boolean                              // the Settings switch "Tell me when pictures are asked for", on at first
+notice_set(on: boolean): boolean
 open_main_window(page?: string): void               // show/create `main`, emit `app://navigate` with the page
 hide_tray_window(): void
 open_external(url: string): void                    // https only, allow-list in Rust
@@ -270,6 +272,13 @@ Rust: `src-tauri/src/recorder/proof.rs`. The server's side is in `tracker/docs/p
 - A send that stopped goes on where it was while the app runs. After a restart it begins again. A cut or a cover, and
   "Do not send", take back what an unfinished send put on the server.
 - The page asks for requests every 15 minutes while the main window's page is loaded, and on opening Recording.
+- `src-tauri/src/notice.rs` asks every 15 minutes too, from the status poller, so also with every window closed (a
+  minute after a look that failed), unless its switch is off. While checks are on, open requests it has not told about
+  make one Windows notification: the minutes asked for and the day to answer by, or for several their number. A click
+  opens the Recording page at the checks. The told ids and the switch are in `notices.json` in the app's local data
+  folder. Windows' own settings decide whether it shows. It needs the Start menu entry the installer makes, which
+  carries the app's id, so a build that was not installed shows nothing. A click is heard while the app runs. Nothing
+  is shown on other systems.
 
 Files, in `%LOCALAPPDATA%\app.parallax.desktop\recordings\`:
 

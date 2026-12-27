@@ -47,6 +47,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt as _, ShortcutState};
 use crate::bridge;
 pub use edit_commands::*;
 pub use proof::*;
+pub(crate) use proof::asked;
 use footage::{End, Miss, Surface, SurfaceKind, Why, FRAME_INTERVAL_MS};
 use grabber::Grabber;
 use identity::Identity;

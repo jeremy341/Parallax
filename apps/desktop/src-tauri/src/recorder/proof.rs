@@ -19,6 +19,7 @@ use super::identity::digest;
 use super::replay::Recorder;
 use super::{lock, wall_ms, Shared};
 use crate::bridge;
+use crate::notice::Asked;
 
 const SENDING_EVENT: &str = "proof://sending";
 /// What the server takes for one picture.
@@ -372,6 +373,20 @@ fn fetch(app: &AppHandle) -> Result<Checks, String> {
     lock(&state.requests).clone_from(&checks.requests);
     checks.sending = lock(&state.sending).clone();
     Ok(checks)
+}
+
+/// The requests to tell about: the open ones, and none while picture checks are off.
+pub(crate) fn asked(app: &AppHandle) -> Result<Vec<Asked>, String> {
+    let checks = fetch(app)?;
+    let now = wall_ms();
+    let open = |r: &&Request| checks.on && r.status == "open" && r.due_ms > now;
+    let told = |r: &Request| Asked {
+        id: r.id,
+        start_ms: r.start_ms,
+        end_ms: r.end_ms,
+        due_ms: r.due_ms,
+    };
+    Ok(checks.requests.iter().filter(open).map(told).collect())
 }
 
 /// The request as the server told it, if it still takes pictures.

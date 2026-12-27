@@ -289,6 +289,15 @@ export async function setAutostart(on: boolean): Promise<AppInfo> {
   return call<AppInfo>('set_autostart', { on });
 }
 
+/** Whether Windows is told to notify about new picture requests. */
+export async function noticeGet(): Promise<boolean> {
+  return isMock ? true : call('notice_get');
+}
+
+export async function noticeSet(on: boolean): Promise<boolean> {
+  return isMock ? on : call('notice_set', { on });
+}
+
 export async function openMainWindow(page?: string): Promise<void> {
   if (isMock) {
     window.location.assign('/' + (page ?? 'today').replace(/^\//, ''));
