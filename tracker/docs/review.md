@@ -368,7 +368,7 @@ deleted account is shown as such.
 
 ## Try it locally
 
-This starts a server with made-up accounts and records. It needs Docker, Node and Rust. Run it in a POSIX shell (Git
+This starts a server with made-up accounts and records. It needs Docker, Node, bun and Rust. Run it in a POSIX shell (Git
 Bash on Windows) from the repository root.
 
 ```sh
@@ -386,23 +386,31 @@ $server migrate
 node tracker/crates/server/tests/seed/review_demo.mjs "$PARALLAX_PROOF_DIR" \
     | docker exec -i parallax-try psql -q -v ON_ERROR_STOP=1 -U postgres
 games=$($server program key games) tools=$($server program key tools)
+# The review desk, a Node app of its own that the server passes /review on to. It needs bun.
+(cd review && bun install && bun run build)
+(cd review && PORT=3100 HOSTNAME=127.0.0.1 exec bun run start) &
+export PARALLAX_REVIEW_APP=http://127.0.0.1:3100
 $server &
 sleep 3
 node tracker/crates/server/tests/seed/review_send.mjs "$PUBLIC_URL" "$games" "$tools"
+node tracker/crates/server/tests/seed/review_demo.mjs --marks | docker exec -i parallax-try psql -q -v ON_ERROR_STOP=1 -U postgres
 ```
 
 The seed goes into an empty database once; `review_send.mjs` then sends the participants' projects in through the
-programs' API. Open http://127.0.0.1:8787/auth/login and sign in with a name and `name@demo.test`:
+programs' API; `--marks` then puts Cy's on hold, asks for a fraud review of Dee's and proposes a ban for Bo's. Open
+http://127.0.0.1:8787/auth/login and sign in with a name and `name@demo.test`:
 
 | Sign in as | Is |
 | --- | --- |
 | `Boss` | site admin, a member of neither program |
-| `Rev`, `Kim` | lead and reviewer of Summer Games |
+| `Rev`, `Lou` | leads of Summer Games; either confirms what the other proposed |
+| `Kim` | reviewer of Summer Games marked `final`, who has not read the guidelines yet |
+| `Fay` | does Summer Games' fraud reviews |
 | `Pat` | lead of Open Tools |
 | `Ada`, `Bo`, `Cy`, `Dee` | participants with recorded time; Ada has nothing flagged |
 
-Review at http://127.0.0.1:8787/programs/. Sign out between people, or use a separate browser profile for each (private
-windows of one browser share the sign-in). `kill %1` stops the server and `docker rm -f parallax-try` removes the
+Review at http://127.0.0.1:8787/review/. Sign out between people, or use a separate browser profile for each (private
+windows of one browser share the sign-in). `kill %1 %2` stops the desk and the server and `docker rm -f parallax-try` removes the
 database. [examples/program](../../examples/program/README.md) is a small program server that connects, sends and
 receives webhooks against this one.
 
