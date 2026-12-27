@@ -55,6 +55,14 @@ pub fn proof_call_at(
         .map_err(|error| error.to_string())
 }
 
+/// The installed command-line tracker, which reports what this computer counted.
+pub fn cli_path() -> Option<std::path::PathBuf> {
+    paths::cli_path(
+        paths::OperatingSystem::current(),
+        &paths::ProcessEnvironment,
+    )
+}
+
 async fn run_command(
     operation: impl FnOnce() -> Result<DaemonStatus, BridgeError> + Send + 'static,
 ) -> Result<DaemonStatus, String> {

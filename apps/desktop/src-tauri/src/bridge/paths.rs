@@ -66,12 +66,20 @@ pub(super) fn install_dir_for(
 }
 
 pub(super) fn daemon_path(os: OperatingSystem, environment: &dyn Environment) -> Option<PathBuf> {
-    let executable = if os == OperatingSystem::Windows {
-        "parallaxd.exe"
+    program_path(os, environment, "parallaxd")
+}
+
+pub(super) fn cli_path(os: OperatingSystem, environment: &dyn Environment) -> Option<PathBuf> {
+    program_path(os, environment, "parallax")
+}
+
+fn program_path(os: OperatingSystem, environment: &dyn Environment, name: &str) -> Option<PathBuf> {
+    let suffix = if os == OperatingSystem::Windows {
+        ".exe"
     } else {
-        "parallaxd"
+        ""
     };
-    install_dir_for(os, environment).map(|path| path.join(executable))
+    install_dir_for(os, environment).map(|path| path.join(format!("{name}{suffix}")))
 }
 
 fn data_local_dir_for(os: OperatingSystem, environment: &dyn Environment) -> Option<PathBuf> {
