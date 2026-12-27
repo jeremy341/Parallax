@@ -1,79 +1,193 @@
-# Submissions and review
+# Programs: connecting, sending submissions, review
 
-How a project gets from a participant to a decision, and how time that does not hold up is noticed.
+Parallax is the tracker a program plugs into. A **program** runs its own site and its own submission form. It connects a
+participant with OAuth, reads their hours, and, if it wants, sends a submission in to have it reviewed here. Reviewers
+work in a separate tool at `/programs/`. The decision goes back by signed webhook and by API.
 
-**It is off** until an admin opens a program for submissions. Nothing here changes counted time or trust levels, no
-check decides anything by itself, and no check uses a model: each is a fixed rule with a fixed limit that anyone can
-read in the code. A person decides, says why, and can be asked to look again.
+Nothing here changes counted time or trust levels. No check decides anything by itself, and no check uses a model: each
+is a fixed rule with a fixed limit that anyone can read in the code. A person decides and says why.
+
+The guide for a program's developer is the docs page `site/src/content/docs/docs/programs.md`. This file is the
+contract between the parts of this repository.
+
+## A program
+
+One row in `programs` is at once an OAuth app, a set of keys and a review workspace. Anybody signed in may make one, up
+to five. The maker is its first **lead**.
+
+| | Reviewer | Lead | Parallax admin |
+| --- | --- | --- | --- |
+| See the queue, decide, second look, notes, answer pictures | yes | yes | only as a member |
+| Name, checks, second look, saved replies | | yes | |
+| Return addresses, client secret, keys, webhooks | | yes | on `/admin`, as before |
+| Invite, remove, change a role | | yes | adds a lead by username on `/admin` |
+| Reopen a decision | | yes | |
+| Mark a program verified | | | yes, on `/admin` |
+
+- **Membership is the only way in.** Site reviewers and admins have no way into a workspace without being a member. Somebody
+  who is not a member gets the same 404 as for a program that does not exist.
+- **Invites** are links a lead makes: one use, seven days, for one role. The person opens it, signs in with Hack Club
+  and presses Join. Banned accounts cannot join or review. A program always keeps one lead.
+- **Unverified.** A new program is unverified and the consent page says so. Its keys read connected participants only;
+  for everyone else they get what anybody without a key gets. Verified programs' keys read public profiles as before.
+  Programs that existed before this were made by staff and count as verified.
+
+## What a program may see
+
+| Data | Needs |
+| --- | --- |
+| Public profiles: hours, projects | a verified program's key (as before), or nothing at all for whole days |
+| `profile`: account id, username, name, email, Slack ID, trust level | the participant pressed Authorize for `profile` |
+| `read`: counted hours, projects and their times, also of a private profile | the participant pressed Authorize for `read` |
+| `review`: what the review page shows, for the projects and dates of a submission | the participant pressed Authorize for `review`, and the program sent that submission |
+
+- A project the participant hid stays hidden: its time is in totals, its name is never given, and it cannot be submitted
+  (the answer is the same as for a project that does not exist).
+- Removing the app in Settings ends everything on the next request. A submission's evidence (times, commits, checks,
+  pictures) is then closed to the reviewers too. What stays is what the program sent, the figures, and the decisions. It can
+  no longer be approved.
+- Connecting again never takes away what was allowed before: the consent page lists the sum of both.
+- Every read is in the participant's account activity, named by program, at most once an hour.
+
+**Between programs.** Nothing about another program's submissions, notes, reviewers, picture answers, keys or webhooks is
+ever sent, also not that they exist. The same time sent to two programs is noted for Parallax staff only, on the person's
+review page (`two_programs`).
+
+## OAuth
+
+The authorization code flow, in the shape Hackatime uses (Doorkeeper).
+
+| | |
+| --- | --- |
+| Authorize | `GET /oauth/authorize?client_id=&redirect_uri=&response_type=code&scope=profile+read+review&state=` |
+| Token | `POST /oauth/token`, form or JSON. The client proves itself with HTTP Basic, with `client_id` and `client_secret` in the body, or with PKCE and no secret |
+| Revoke | `POST /oauth/revoke`, `token` and the client as above |
+
+- `client_id` is the program's slug. The secret starts with `pls_`, is shown once and stored hashed; making a new one ends the old one.
+- PKCE is `S256`. Without a `code_challenge` the token request must carry the secret. With one, the verifier must match,
+  and a secret that is sent must be right as well.
+- Scopes are `profile`, `read` and `review`. Left out means `profile`, as on Hackatime. An unknown scope is an error.
+- `state` is optional, up to 1,024 visible characters, and comes back unchanged.
+- Return addresses are matched character for character: `https` with a domain name, or `http` on `localhost`,
+  `127.0.0.1` or `[::1]` with any port for development. No query or fragment, at most five. None means nobody can connect.
+- Token answer: `{ access_token, token_type: "Bearer", scope: "profile read", created_at }`. No refresh token and no
+  `expires_in`: each read renews access, and it ends after 90 days without one.
+- Errors are OAuth's: `invalid_client` (401), `invalid_grant`, `invalid_request`, `unsupported_grant_type` (400).
+
+## Reading hours
+
+With the participant's token (`app_`):
+
+| Request | Scope | Answer |
+| --- | --- | --- |
+| `GET /api/v1/authenticated/me` | profile | `{ id, username, display_name, emails: [..], slack_id, github_username: null, trust_factor }` |
+| `GET /api/v1/authenticated/hours?start_date=&end_date=` | read | `{ start_date, end_date, total_seconds }`. Whole UTC days, both included. Default the last 7 days to today |
+| `GET /api/v1/authenticated/projects?start=&end=&projects=a,b&include_archived=` | read | `{ projects: [{ name, total_seconds, most_recent_heartbeat, languages, archived }] }`, most time first |
+| `GET /api/v1/authenticated/streak` | read | `{ streak_days }` |
+| `GET /api/v1/users/my/...` | read | the routes below for the token's own person |
+
+With a program key (`kp_`), as a bearer token or `?api_key=`: `/api/v1/users/{who}/stats`, `/projects`,
+`/projects/details`, `/project/{name}`, `/heartbeats/spans`, `/trust_factor`. `{who}` is the account id or username, and
+the Slack ID of a participant who allowed `profile`. For a participant who allowed `read` the key works as the token does:
+exact times, spans, and private profiles. `lookup_email/{email}` and `lookup_slack_uid/{id}` find only participants who
+allowed `profile`; everybody else is the same 404 `{ "error": "User not found", "email" | "slack_uid": .. }`.
+
+Not offered, on purpose: `authenticated/api_keys` (it would hand over a key that can write time),
+`authenticated/heartbeats/latest` (it names the open file), Hackatime's admin API.
+
+## Sending submissions
+
+All take the program's key as `Authorization: Bearer kp_...`, in the header only. Errors are `{ "error": "sentence", "code": "word" }`.
+
+| Request | Effect |
+| --- | --- |
+| `POST /api/v1/program/submissions` | Sends one in. 201, or 200 when it is a repeat |
+| `GET /api/v1/program/submissions?status=&since_ms=&after_id=&external_id=` | `{ submissions: [Out] }`, at most 500, oldest id first |
+| `GET /api/v1/program/submissions/{id}` | `Out` |
+| `POST /api/v1/program/submissions/{id}/withdraw` | `{}`. Takes back one that is not decided |
+| `POST /api/v1/program/submissions/{id}/appeal` | `{ text }`. See Appeals |
+
+```
+In   { external_id,              the program's own id, 1 to 100 characters
+       participant,              account id (number or string), username or Slack ID
+       title, description, repo_url, demo_url,
+       projects: [name],         1 to 20
+       from, to,                 days like 2026-12-01 in the participant's time zone, at most 92
+       claimed_secs? }           left out: everything that is free
+Out  { id, external_id, participant: { id, username }, title, repo_url, demo_url, projects, from, to,
+       status: waiting|approved|rejected|changes|withdrawn, round,
+       claimed_secs, counted_secs, approved_secs, submitted_ms, updated_ms,
+       decision: { at_ms, outcome, approved_secs, reasons: [{ code, text }], message,
+                   cuts: [{ start_ms, end_ms, reason, text }], checks: [{ id, title, explanation, honest }] } | null,
+       appeal: { at_ms, text, answered_ms } | null, appeal_until_ms | null, review_url }
+```
+
+- `code`: `not_connected` (403: this participant did not allow `review`, or does not exist; the same answer for both),
+  `invalid` (400), `no_time` (422: fewer free seconds than claimed, with `available_secs`), `busy` (409: this `external_id` is already being
+  reviewed with other content), `decided` (409: it was approved, use a new `external_id`).
+- **The same `external_id`.** Same content while it waits: the same answer again, nothing new. After `changes`, `rejected`
+  or `withdrawn`: a new round of the same submission. Two requests at once make one submission.
+- **One stretch, one submission.** Inside a program, time in a submission that waits, is held, appealed or approved is
+  left out of the next one: `counted_secs` says what was free. Time let go with the reason `other_work` is free again.
+- `counted_secs`, the checks and the commits stop at the moment of sending.
+- A held first opinion reads as `waiting`. Notes, reviewers' names and checks nobody cited are never in an answer.
+
+## Webhooks
+
+A lead adds up to three addresses. Signing, retries (6 attempts over about 9 hours), and switching off after 10 failures
+in a row are the ones of the account webhooks: `Parallax-Signature: v1=` and the hex HMAC-SHA256 of
+`<Parallax-Timestamp>.<raw body>`, plus `Parallax-Delivery` and `Parallax-Event`.
+
+| Event | When | `data` |
+| --- | --- | --- |
+| `submission.decided` | a decision is final, answers to appeals too | `Out` + `{ kind: decision|appeal }` |
+| `submission.reopened` | a lead reopened it | `Out` + `{ reason }` |
+| `submission.closed` | the participant removed the app while it waited | `Out` |
+| `webhook.test` | a lead pressed Test | `{ message }` |
+
+`Out` is written when the event happens, so a retry or Send again carries the same decision. Deliveries are listed for
+seven days and can be sent again; the id stays the same, so a receiver can drop repeats.
 
 ## The flow
-
-| Step | Who | What happens |
-| --- | --- | --- |
-| 1. Submit | Participant | Picks an open program, the projects, the dates, a repository, a demo, and how much of the counted time to claim. The page says what reviewers will see before it is sent |
-| 2. Triage | Server | Freezes what was counted, leaves out time another live submission already uses, runs the checks, asks GitHub about the commits |
-| 3. Queue | Reviewer | Oldest first. Opening the next one claims it for 30 minutes, renewed while the page is in use, so two people never judge the same one |
-| 4. Look | Reviewer | One screen: links, claimed against counted time, what the checks found with the exact times, days, commits, pictures sent for picture checks, other submissions, notes |
-| 5. Decide | Reviewer | Approve, ask for changes, or do not accept. Stretches can be left out, each with a reason. A message to the participant is required unless everything claimed is approved |
-| 6. Second look | Another reviewer | Holds every "not accepted", every approval of 40 hours or more or for an account marked suspicious, and one in ten other approvals. The second reviewer confirms, or sends it back with a note. After one was sent back, every later decision but "ask for changes" in that round is held again |
-| 7. Result | Participant | The outcome, the hours, the reasons, the stretches left out, and each check the reviewer relied on |
-| 8. Ask again | Participant | After changes: edit and send again (a new round). After "not accepted" or fewer hours: one appeal within 30 days, answered by someone who neither decided nor confirmed anything in that round |
 
 ```
 waiting -> second_look -> approved | rejected
    ^  \________________-> approved | rejected | changes -> waiting (next round)
    |______ sent back        |            |
                             +-- appeal --+-> approved | rejected | changes
-waiting | second_look | changes -> withdrawn
 ```
 
-The participant is told `waiting` while a decision is held ("in review" on the page), because the first opinion is not a
-decision yet. The same goes for the program API. A program with the second look switched off holds nothing. The answer
-to an appeal is not held: it is already a second person. An appealed submission keeps its status (approved or rejected)
-until it is answered, and time another submission took in the meantime stays with that one. An admin can reopen
-a decision made by mistake; that is on the timeline with a reason.
+1. The program sends a submission. The server freezes what was counted, runs the checks and asks GitHub about the commits.
+2. A reviewer opens the next one, oldest first, and holds it for 30 minutes, renewed while the page is in use.
+3. They approve, ask for changes, or do not accept. Stretches can be left out, each with a reason. A message to the
+   participant is required unless everything claimed is approved.
+4. **Second look**, when the program has it on: every "not accepted", approvals from a number of hours (40 unless changed), and one
+   in so many of the others (10 unless changed, 0 for none) wait for a second reviewer. They confirm, or send it back
+   with a note; from then on every decision of that round but "changes" is held again.
+5. The final decision goes out by webhook. The participant reads it in Parallax too, under Settings, Connected apps.
 
-**Up to the moment of sending.** Counted time, the checks, the commits and the picture checks a reviewer sees stop when
-the submission was sent. A picture check that starts before then is included, even if it ends later; one that starts
-afterwards is not.
+Nobody decides on their own submission, and the second reviewer is never the first. A submission of an account that was
+banned cannot be approved.
 
-**Audit.** Every step is an event that is never edited: who, when, what, and the figures at that moment. A decision keeps
-the counted stretches and the check results it was based on. Opening a submission and looking at pictures is written to
-the participant's account activity.
+## Appeals
 
-**One stretch, one submission.** Time in a submission that is waiting, held, appealed or approved cannot be claimed again in
-another, in any program on this server. It is left out before the claim is made and the form says so, instead of
-being flagged afterwards.
+The program owns the submission, so a participant appeals to the program, in the program's own way. If the program agrees
+to look again it sends the participant's words with `POST .../appeal`: once for each decision that did not approve
+everything claimed, within the program's appeal days (30 unless changed). It lands in the Appeals list and is answered by
+someone who neither decided nor confirmed anything in that round. The answer is final and not held. Parallax tells the
+participant what was decided, why, which checks the reviewer relied on, and which program to ask.
 
-**What an approval holds.** Stretches left out with the reason `other_work` are released when the approval is final:
-they are no longer held and can be sent again. Everything else stays held, even when less was approved or claimed than
-counted, and the form says so. The decision keeps its own copy of all of it. An appeal or a reopening takes the released
-stretches back, except what another submission has taken since.
+## Checks
 
-## Who may do what
+A lead can switch off single checks for the program; a switched-off one is not run, shown or listed as clear. The
+defaults are all on. The catalogue, with what notices what, is below.
 
-| | Own submissions | Submissions of a program | All programs, people pages, trust | Open a program, name its reviewers |
-| --- | --- | --- | --- | --- |
-| Participant | yes | | | |
-| Program reviewer | yes | that program only | | |
-| Reviewer (site role) | yes | all | yes | |
-| Admin | yes | all | yes | yes |
-
-Nobody can claim, decide, confirm, or answer an appeal on their own submission. The person who confirms is not the
-person who decided. An appeal is answered by someone who neither decided nor confirmed any decision of that round, the
-ones sent back or reopened included. Banned accounts can neither submit nor review, and a submission of an account banned after sending
-it cannot be approved.
-
-A program reviewer is not shown the person's trust level. Other submissions, and what `repo_elsewhere`, `repo_again` and
-`earlier_decision` point at, are limited to the programs they review; so are the queue's counts of checks. A check with
-nothing left that they may see is listed as clear, the same as one that found nothing.
-
-## What can go wrong, and what notices it
+### What can go wrong, and what notices it
 
 "Wrongly flagged" is how often the check would point at an honest person. It is a judgement from how the data is made,
 not a measurement: there has been no pilot. Codes are the check ids. `notice` checks are shown first.
 
-### Making time that was not worked
+#### Making time that was not worked
 
 | What someone does | What notices it | Data it needs | Have it? | Wrongly flagged |
 | --- | --- | --- | --- | --- |
@@ -88,7 +202,7 @@ not a measurement: there has been no pilot. Codes are the check ids. `notice` ch
 | Long time with nothing to show | `no_output`; `little_output`: 5 hours or more for each commit or saved file | commits, saves | yes | sometimes: research, planning, an editor without the add-on |
 | A tracker that cannot see input or the front window | `blind_device`, `missing_input` | platform backends | yes | common on some Linux desktops; says so |
 
-### Making up the record
+#### Making up the record
 
 | What someone does | What notices it | Data it needs | Have it? | Wrongly flagged |
 | --- | --- | --- | --- | --- |
@@ -100,18 +214,19 @@ not a measurement: there has been no pilot. Codes are the check ids. `notice` ch
 | Paste in a large body of code | `large_commit`: one commit has most of the added lines and more than 3,000 | commits | yes | common: lock files, generated code, first commits |
 | Commits that never reached GitHub | `repo_missing`, `repo_unreadable` | GitHub | yes | sometimes: unpushed or squashed work |
 
-### Getting paid twice
+#### Getting paid twice
 
 | What someone does | What notices it | Data it needs | Have it? | Wrongly flagged |
 | --- | --- | --- | --- | --- |
-| Same time to two programs here | cannot happen: see "One stretch, one submission" | submissions | new | never |
+| Same time twice in one program | cannot happen: see "One stretch, one submission" | submissions | new | never |
+| Same time to two programs here | `two_programs`, for Parallax staff only | submissions | new | sometimes: two programs may allow it |
 | Same repository from two accounts | `repo_elsewhere` | submissions | new | common for teams |
 | Same repository again later | `repo_again`: an earlier submission by the same person | submissions | new | common: an update to a project. It is a note |
 | Try again after "not accepted" | `earlier_decision` | submissions | new | never wrong, not an accusation |
 | Same time to a program that does not use Parallax | nothing. Only a shared list between programs could | | no | |
 | Two accounts for one person | `copied_record`, `shared_commits`. Addresses and hardware are not compared: families and schools share both | | partly | |
 
-### Showing the wrong thing
+#### Showing the wrong thing
 
 | What someone does | What notices it | Data it needs | Have it? | Wrongly flagged |
 | --- | --- | --- | --- | --- |
@@ -122,7 +237,7 @@ not a measurement: there has been no pilot. Codes are the check ids. `notice` ch
 | Change the record after sending | `time_changed`: the counted time up to the moment of sending now differs from the frozen figure | frozen figure | new | sometimes: a late upload |
 | Demo that does not exist | the reviewer opens it. The server never fetches a link a participant typed | | person | |
 
-### What stays hard
+#### What stays hard
 
 Input made by software cannot be told from a keyboard without reading key events, which the
 [privacy page](https://parallax.dino.icu/docs/privacy/) rules out, and a careful invented log with random gaps looks like a real one. The answer to both is a person looking at pictures of minutes nobody could choose
@@ -131,107 +246,91 @@ beforehand ([proof.md](proof.md)), and a second person looking at one approval i
 **No new tracking was needed.** A count of software-made input was considered for Windows and turned down: it needs a
 system-wide keyboard hook, which sees every key, slows a small computer and is what antivirus software looks for.
 
-## Endpoints
+## Picture checks
 
-All `/api/app` ones use the web session, answer JSON and are never cached. Writes are JSON with a `csrf` field. Times
-are `_ms` since 1970; lengths are `_secs`. Errors are `{ "error": "sentence" }`. A person without access gets 404.
+A reviewer sees the picture requests ([proof.md](proof.md)) that overlap the counted time of the submission itself, not
+only its dates, start before it was sent, and belong to a live connection. Each program gives its own answer (`ok`,
+`not_ok`, a note); another program never sees it or that there is one. The pictures are deleted 30 days after the first
+answer anyone gave.
 
-### Participant
+## The dashboard's endpoints
 
-| Request | Effect |
+Web session, JSON, never cached. Writes carry a `csrf` field. Times are `_ms` since 1970, lengths `_secs`. Errors are
+`{ "error": "sentence" }`. `{p}` is the slug. Lead-only ones answer a reviewer with 403.
+
+| Request | Answer or body |
 | --- | --- |
-| `GET /api/app/submissions` | `{ enabled, programs: [Program], projects: [{ id, last_ms, repo_url }], submissions: [Row] }`. `enabled` is false when no program is open and the person has none |
-| `GET /api/app/submissions/preview?projects=a&projects=b&from=2026-12-01&to=2026-12-20[&id=7]` | `{ counted_secs, used_secs, available_secs, days: [{ day, secs }] }`; `id` is the submission being edited |
-| `POST /api/app/submissions` | `{ csrf, program, title, description, repo_url, demo_url, projects, from, to, claimed_secs, agree: true }` gives `{ id }` |
-| `GET /api/app/submissions/{id}` | `Mine` |
-| `POST /api/app/submissions/{id}/resubmit` | The same fields without `program`, after changes were asked for |
-| `POST /api/app/submissions/{id}/withdraw` | `{ csrf }` |
-| `POST /api/app/submissions/{id}/appeal` | `{ csrf, text }` |
-
-### Reviewer
-
-| Request | Effect |
-| --- | --- |
-| `GET /api/app/review/queue?program=&show=waiting\|second_look\|appeal\|mine\|done` | `{ programs: [{ slug, name }], counts: { waiting, second_look, appeal, mine }, oldest_ms, rows: [QueueRow] }` |
-| `POST /api/app/review/next` | `{ csrf, program?, show? }` claims the oldest free one: `{ id }`, or `{ id: null }` |
-| `GET /api/app/review/submissions/{id}` | `Workspace` |
-| `POST /api/app/review/submissions/{id}/claim` | `{ csrf, take_over?: true }`. Also renews. 409 with `{ error, by }` when someone else has it |
-| `POST /api/app/review/submissions/{id}/release` | `{ csrf }` |
-| `POST /api/app/review/submissions/{id}/decision` | `{ csrf, outcome: approved\|changes\|rejected, approved_secs?, cuts: [{ start_ms, end_ms, reason }], reasons: [code], checks: [id], message, note, version }`; answers an appeal too |
-| `POST /api/app/review/submissions/{id}/second` | `{ csrf, agree: bool, note, version }` |
-| `POST /api/app/review/submissions/{id}/notes` | `{ csrf, body }`, seen by reviewers only |
-| `POST /api/app/review/submissions/{id}/recheck` | `{ csrf }` runs the checks and the GitHub questions again; the last GitHub answer stays until the next one |
-| `POST /api/app/review/submissions/{id}/reopen` | `{ csrf, reason }`, admins only |
-| `GET /api/app/review/submissions/{id}/pictures/{request}/{at_ms}` | One picture from a picture check, if its minutes overlap the submission's dates, start before it was sent, and it was not withdrawn |
-| `POST /api/app/review/submissions/{id}/proof/{request}` | `{ csrf, decision: ok\|not_ok, note }`, while the submission waits for an answer. 409 if someone else already answered. The checks run again at once, so `version` moves on |
-| `GET /api/app/review/programs`, `POST .../programs/{slug}`, `POST .../programs/{slug}/reviewers` | Admins: `{ csrf, open, second_look, about }`, and `{ csrf, username, add: bool }` |
-
-### Program
-
-`GET /api/v1/program/submissions?status=&since_ms=&after_id=` with the program's `kp_` key as a bearer token answers
-`{ "submissions": [{ id, username, title, repo_url, demo_url, status, claimed_secs, counted_secs, approved_secs,
-submitted_ms, updated_ms }] }`, at most 500, oldest `id` first. `since_ms` keeps those changed since then. For the next
-page send the last `id` as `after_id`, until fewer than 500 come back. No notes, checks or pictures.
-Each read is written to the participant's account activity, at most once an hour.
-
-`/api/app/me` also answers `submissions` and `reviews`, which say whether the site shows those pages.
-
-### Answers to writes
-
-`POST /api/app/submissions` and `.../resubmit` answer `{ id }`. `.../claim` answers `{ claim }`, `.../decision` and
-`.../second` answer `{ saved: true, status }`, and every other write `{ saved: true }`. `GET /api/app/review/programs`
-answers `{ programs: [{ slug, name, about, open, second_look, reviewers: [{ username, name }] }] }`. An admin-only
-request by anyone else is 404.
-
-### Limits
-
-Dates cover at most 92 days, with 1 to 20 projects, at least one minute claimed and at most 20 open submissions a
-person. Title 120 characters, description and message 4,000, notes and appeals 2,000, links 500 (http or https without
-a user name or password), a program's `about` 1,000. A decision leaves out at most 200 stretches.
-
-### Shapes
+| `GET /api/programs` | `{ user: { username, name }, csrf, programs: [{ slug, name, role: lead\|reviewer, verified, waiting }], can_create }`; 401 when signed out |
+| `POST /api/programs` | `{ csrf, slug, name }` gives `{ slug }` |
+| `GET /api/programs/invites/{code}` | `{ program: { slug, name }, role, expires_ms, member: bool }`, 404 when used, run out or unknown |
+| `POST /api/programs/invites/{code}` | `{ csrf }` joins: `{ slug }` |
+| `GET /api/programs/{p}/queue?show=waiting\|second_look\|appeal\|mine\|done&q=` | `{ counts: { waiting, second_look, appeal, mine }, oldest_ms, rows: [QueueRow] }`. `q` searches title, username and external id |
+| `POST /api/programs/{p}/next` | `{ csrf, show? }` claims the oldest free one: `{ id }` or `{ id: null }` |
+| `GET /api/programs/{p}/submissions/{id}` | `Workspace` |
+| `POST .../submissions/{id}/claim` | `{ csrf, take_over?: true }` gives `{ claim }`; 409 `{ error, by }` when someone else has it |
+| `POST .../submissions/{id}/release` | `{ csrf }` |
+| `POST .../submissions/{id}/decision` | `{ csrf, outcome: approved\|changes\|rejected, approved_secs?, cuts: [{ start_ms, end_ms, reason }], reasons: [code], checks: [id], message, note, version }` gives `{ saved, status }`; answers an appeal too |
+| `POST .../submissions/{id}/second` | `{ csrf, agree, note, version }` gives `{ saved, status }` |
+| `POST .../submissions/{id}/notes` | `{ csrf, body }` |
+| `POST .../submissions/{id}/recheck` | `{ csrf }` |
+| `POST .../submissions/{id}/reopen` | `{ csrf, reason }`, leads |
+| `GET .../submissions/{id}/pictures/{request}/{at_ms}` | one picture |
+| `POST .../submissions/{id}/proof/{request}` | `{ csrf, decision: ok\|not_ok, note }` |
+| `GET /api/programs/{p}/settings` | leads: `Settings` |
+| `POST /api/programs/{p}/settings` | leads: `{ csrf, name, about, second_look, second_look_hours, second_look_one_in, appeal_days, checks_off: [id], replies: [{ name, text }] }` |
+| `GET /api/programs/{p}/team` | `{ members: [{ username, name, role, since_ms, you }], invites: [{ id, role, by, expires_ms }], reviewed: [{ username, decided, last_ms }] }`; invites for leads only |
+| `POST .../team/invite`, `.../team/uninvite` | leads: `{ csrf, role }` gives `{ url }`, shown once; `{ csrf, id }` |
+| `POST .../team/role`, `.../team/remove` | leads: `{ csrf, username, role }`; `{ csrf, username }`, which anybody may do for themselves |
+| `GET /api/programs/{p}/developers` | leads: `Developers` |
+| `POST .../developers/addresses` | leads: `{ csrf, addresses: [url] }` gives `{ disconnected }` |
+| `POST .../developers/secret` | leads: `{ csrf }` gives `{ client_secret }`, shown once |
+| `POST .../developers/keys`, `.../keys/revoke` | leads: `{ csrf, name }` gives `{ key, prefix }`, shown once; `{ csrf, prefix }` |
+| `POST .../developers/webhooks`, `.../webhooks/delete`, `.../webhooks/test` | leads: `{ csrf, url }` gives `{ id, secret }`, shown once; `{ csrf, id }`. Every endpoint gets every event |
+| `POST .../developers/deliveries/resend` | leads: `{ csrf, id }` |
 
 ```
-Program    { slug, name, about }
-Row        { id, program: { slug, name }, title, status, claimed_secs, approved_secs, submitted_ms, updated_ms }
-Mine       Row + { description, repo_url, demo_url, projects, from, to, counted_secs, round,
-             decision: { at_ms, outcome, approved_secs, reasons: [{ code, text }], message,
-                         cuts: [{ start_ms, end_ms, reason, text }], checks: [Check] } | null,
-             appeal: { at_ms, text, answered_ms } | null,
-             can: { edit, withdraw, appeal }, appeal_until_ms,
-             timeline: [{ at_ms, by: you|reviewer|server, text }] }
-QueueRow   Row + { username, name, round, notices, infos, claim: { by, mine, until_ms } | null, appeal: bool }
+QueueRow   { id, external_id, title, username, name, status, claimed_secs, counted_secs, approved_secs, submitted_ms, updated_ms,
+             round, notices, infos, claim: { by, mine, until_ms } | null, appeal: bool, connected: bool }
 Check      { id, level: notice|info, title, explanation, honest, evidence: [{ text, day, start_ms, end_ms }], more }
-Workspace  Row + { description, repo_url, demo_url, projects, from, to, start_ms, end_ms, round, version,
-             person: { username, name, trust | null, timezone, joined_ms, computers, site_reviewer_link: bool },
-             claim, counted_secs, counted_now_secs, agent_secs, input_secs,
+Workspace  QueueRow + { program: { slug, name }, description, repo_url, demo_url, projects, from, to, start_ms, end_ms, version,
+             person: { username, name, timezone, joined_ms, computers },
+             counted_now_secs, agent_secs, input_secs,
              kinds: [{ kind, secs }], days: [{ day, secs, kinds: [{ kind, secs }] }],
              stretches: [{ start_ms, end_ms, kind, project }], stretches_more,
              commits: [{ sha, at_ms, project, files, added, removed, url, github: match|differ|missing|null }], commits_more,
              github: { state: waiting|done|off|failed, repos: [{ url, error, fork_of, created_ms, readme, matched, differ, missing, unseen }] },
              checks: [Check], clear: [{ id, title }], checked_ms,
              proof: { on, requests: [{ id, why, start_ms, end_ms, status, note, covered_secs, pictures: [at_ms] }] },
-             others: [{ id, program, title, status, submitted_ms, approved_secs, same_repo: bool, username }],
+             others: [{ id, title, status, submitted_ms, approved_secs, same_repo, username }],
              notes: [{ at_ms, by, text }], history: [{ at_ms, by, text, detail }],
-             decision, held: { by, at_ms, outcome, approved_secs, reasons, message, cuts, checks, note } | null,
-             appeal: { at_ms, text } | null, second_look: bool,
-             can: { claim, decide, second, reopen } }
+             decision, held: decision + { by, note } | null, appeal: { at_ms, text } | null,
+             second_look: bool, replies: [{ name, text }], can: { claim, decide, second, reopen } }
+Settings   { slug, name, about, verified, second_look, second_look_hours, second_look_one_in, appeal_days,
+             checks: [{ id, title, explanation, level, on }], replies: [{ name, text }] }
+Developers { client_id, has_secret, addresses, connected, keys: [{ prefix, name, created_ms, last_used_ms }],
+             webhooks: [{ id, url, created_ms, off_reason, last_status, last_attempt_ms }],
+             deliveries: [{ id, webhook_id, event, submission_id, state: pending|sent|failed|dropped, attempts, last_status, last_error, created_ms }] }
 ```
 
-`covered_secs` is the time the pictures of a request show, not time left out.
+With `connected: false` the workspace has empty `days`, `stretches`, `commits`, `checks`, `clear`, `others`, no pictures, and `person` without
+`computers`, `joined_ms` and `timezone` (null).
 
-Reasons to give, by outcome. Fewer hours: `time_not_shown`, `already_counted`, `other_work`, `other`. Changes:
-`demo_missing`, `repo_unreadable`, `readme_missing`, `unfinished`, `wrong_dates`, `other`. Not accepted: `time_not_shown`,
-`not_own_work`, `already_counted`, `outside_rules`, `other`. `other` needs the message to say what it is.
+`version` goes up with every change; a decision on an old version is refused with 409. `approved_secs` is at most the
+claimed time and at most the counted time outside the cuts.
 
-`version` goes up with every change; a decision on an old version is refused with 409, so nobody decides on a page
-that has moved on. `approved_secs` is at most the claimed time and at most the counted time outside the cuts.
+Reasons, by outcome. Fewer hours: `time_not_shown`, `already_counted`, `other_work`, `other`. Changes: `demo_missing`,
+`repo_unreadable`, `readme_missing`, `unfinished`, `wrong_dates`, `other`. Not accepted: `time_not_shown`, `not_own_work`,
+`already_counted`, `outside_rules`, `other`. `other` needs the message to say what it is.
 
-## What this asks of people
+Limits: title 120 characters, description and message 4,000, notes, appeals and replies 2,000, 20 replies with names of 40,
+links 500, `about` 1,000, 200 cuts, 100 waiting submissions a participant in one program.
 
-Submitting shows reviewers of that program the project's times, kinds of work, commit sizes, file counts, checks, and
-any pictures sent for those dates. It does not show other projects by name. The
-form says this before it is sent. Deleting an account deletes its submissions.
+### The participant's side
+
+`GET /api/app/apps` (Settings, Connected apps) lists each app with `scopes` and `verified`.
+`GET /api/app/apps/reviews` gives `{ reviews: [{ program, title, status, claimed_secs, approved_secs, submitted_ms, decision, appeal }] }`, newest 50,
+with the `decision` shape above, never a reviewer's name, a note, or a held opinion. The account export has the same.
+
 
 ## Checks and GitHub
 
