@@ -15,7 +15,7 @@ interface ConnectedApp {
 
 const MAY_READ = {
   profile: "Your profile: account number, username, name, email, Slack ID and trust level.",
-  read: "Your hours: counted time and time per project, also if your profile is private. Hidden projects are not named.",
+  read: "Your hours: every stretch of counted time with its start and end, projects with their repository and languages, agent runtime and your streak, also if your profile is private. Hidden projects are not named.",
   review: "Review of what it sends in: counted times, commits, checks and pictures for those projects and dates.",
 };
 
@@ -34,6 +34,7 @@ export function ConnectedApps({ csrf, timezone }: { csrf: string; timezone: stri
   const [pending, setPending] = useState<number | null>(null);
   const [asking, setAsking] = useState<number | null>(null);
   const [revision, setRevision] = useState(0);
+  const [removed, setRemoved] = useState(0);
   const status = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
@@ -66,6 +67,7 @@ export function ConnectedApps({ csrf, timezone }: { csrf: string; timezone: stri
         if (!response.ok && response.status !== 404) throw new Error();
       }, 20_000, "timeout");
       setApps(list => list?.filter(other => other.id !== app.id) ?? null);
+      setRemoved(n => n + 1);
       setNotice({ text: `${app.app} is removed. It can't read anything now.` });
       // The button that had focus is gone, so focus moves to what happened.
       window.requestAnimationFrame(() => status.current?.focus());
@@ -107,6 +109,6 @@ export function ConnectedApps({ csrf, timezone }: { csrf: string; timezone: stri
             </div>}
           </li>)}
         </ul>}
-    <AppReviews timezone={timezone} />
+    <AppReviews timezone={timezone} removed={removed} />
   </div>;
 }
