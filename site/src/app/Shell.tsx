@@ -4,7 +4,7 @@ import Logo from "../components/Logo";
 import HatchDefs from "../components/HatchDefs";
 import { dashboardHref, isDemo, useLocation, useMe, type Load } from "./api";
 import { sidebarHref, sidebarSection, SIDEBAR } from "./dashboard-navigation";
-import { profileHref, reviewHref, settingsHref, submissionsHref } from "./api";
+import { profileHref, settingsHref } from "./api";
 import { buttonClass } from "./ui/Button";
 import { Icon } from "./ui/icons";
 import { PageSkeleton } from "./ui/Skeleton";
@@ -33,7 +33,7 @@ export function navigateWithinApp(event: MouseEvent<HTMLAnchorElement>) {
   window.dispatchEvent(new Event("parallax:navigate"));
 }
 
-export function Shell({ children, staffPage, profilePage, settingsPage, submissionsPage, account }: { children: ReactNode; staffPage?: "admin" | "review"; profilePage?: boolean; settingsPage?: boolean; submissionsPage?: boolean; account?: ReturnType<typeof useMe> }) {
+export function Shell({ children, staffPage, profilePage, settingsPage, account }: { children: ReactNode; staffPage?: "admin" | "review"; profilePage?: boolean; settingsPage?: boolean; account?: ReturnType<typeof useMe> }) {
   const location = useLocation();
   const me = useMe(account === undefined);
   const currentAccount = account ?? me;
@@ -42,8 +42,7 @@ export function Shell({ children, staffPage, profilePage, settingsPage, submissi
   // Sidebar links reflect the signed-in role; the destination still checks authorization.
   const admin = !demo && user?.role === "admin";
   const staff = admin || (!demo && user?.role === "reviewer");
-  const flags = currentAccount.state === "ready" ? currentAccount.data : null;
-  const reviews = staff || flags?.reviews === true;
+  const reviews = currentAccount.state === "ready" && currentAccount.data.reviews === true;
   const drawer = useRef<HTMLDialogElement>(null);
   const follow = (event: MouseEvent<HTMLAnchorElement>) => {
     navigateWithinApp(event);
@@ -59,25 +58,23 @@ export function Shell({ children, staffPage, profilePage, settingsPage, submissi
         <div className="app-nav-group">
           <p className="app-nav-heading">Workspace</p>
           {SIDEBAR.map(([id, label, icon]) => {
-            const current = !staffPage && !settingsPage && !profilePage && !submissionsPage && id === sidebarSection(location);
+            const current = !staffPage && !settingsPage && !profilePage && id === sidebarSection(location);
             return <a key={id} href={sidebarHref(id, location)} onClick={follow} aria-current={current ? "page" : undefined} className="ui-nav-row">
               <Icon name={icon} />{label}
             </a>;
           })}
-          {flags?.submissions && <a className="ui-nav-row" aria-current={submissionsPage ? "page" : undefined} href={submissionsHref(location)} onClick={follow}>
-            <Icon name="submissions" />Submissions
-          </a>}
         </div>
         <div className="app-nav-group">
           <p className="app-nav-heading">Account</p>
           <a className="ui-nav-row" aria-current={settingsPage ? "page" : undefined} href={settingsHref(location)} onClick={follow}>
             <Icon name="settings" />Settings
           </a>
+          {reviews && <a className="ui-nav-row" href={demo ? "/programs/?demo=1" : "/programs/"}><Icon name="review" />Program reviews</a>}
           <a className="ui-nav-row" href="/docs/"><Icon name="docs" />Docs</a>
         </div>
-        {reviews && <div className="app-nav-group">
-          <p className="app-nav-heading">{staff ? "Staff" : "Reviewing"}</p>
-          <a className="ui-nav-row" aria-current={staffPage === "review" ? "page" : undefined} href={reviewHref(location)} onClick={follow}><Icon name="review" />Review</a>
+        {staff && <div className="app-nav-group">
+          <p className="app-nav-heading">Staff</p>
+          <a className="ui-nav-row" aria-current={staffPage === "review" ? "page" : undefined} href="/app/review/" onClick={follow}><Icon name="review" />Review</a>
           {admin && <a className="ui-nav-row" aria-current={staffPage === "admin" ? "page" : undefined} href="/app/admin/" onClick={follow}><Icon name="admin" />Admin</a>}
         </div>}
       </nav>

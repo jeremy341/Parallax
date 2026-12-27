@@ -16,7 +16,6 @@ import {
   type AdminUser,
   type NewKeyReveal,
 } from "./admin-data";
-import { ReviewSettings, useReviewPrograms } from "./ReviewSettings";
 import "./admin.css";
 
 type PageLoad =
@@ -254,28 +253,41 @@ function StaffTable({ users, roles, pending, onSetRole }: {
   ) : <EmptyState title="No staff accounts yet" text="Accounts assigned reviewer or administrator access will appear here." />;
 }
 
-function ProgramsView({ programs, csrf, pending, onCreateKey, onRevokeKey, onCreateProgram }: {
+function ProgramsView({ programs, csrf, pending, onCreateKey, onRevokeKey, onCreateProgram, onVerify, onAddLead }: {
   programs: AdminProgram[];
   csrf: string;
   pending: string | null;
   onCreateKey: (slug: string, name: string) => void;
   onRevokeKey: (prefix: string) => void;
   onCreateProgram: (event: FormEvent<HTMLFormElement>, csrf: string, slug: string, name: string) => void;
+  onVerify: (slug: string, verified: boolean) => void;
+  onAddLead: (slug: string, username: string) => void;
 }) {
   const [keyNames, setKeyNames] = useState<Record<string, string>>({});
   const [newSlug, setNewSlug] = useState("");
   const [newName, setNewName] = useState("");
-  const [review, reloadReview] = useReviewPrograms();
   return (
     <div className="staff-programs">
-      <PanelHeading title="Programs" description="Program keys can read account stats, including hidden projects. New keys are shown once." />
+      <PanelHeading title="Programs" description="A verified program's keys read public profiles. Any program reads the people who connected to it. New keys are shown once." />
       {programs.length ? <div className="staff-program-grid">
         {programs.map((program) => <article className="staff-program-card" key={program.slug}>
           <header className="staff-program-heading">
             <div><h3>{program.name}</h3><code>{program.slug}</code></div>
             <span className="staff-chip staff-chip-neutral">{program.keys.length} {program.keys.length === 1 ? "key" : "keys"}</span>
           </header>
-          <p className="staff-muted">Created {program.createdAt} UTC</p>
+          <p className="staff-muted">Created {program.createdAt} UTC · {program.verified ? "Verified" : "Not verified"} · Leads: {program.leads || "none"}</p>
+          <div className="staff-key-form">
+            <form className="staff-key-form flex-1" onSubmit={(event) => {
+              event.preventDefault();
+              const form = event.currentTarget;
+              onAddLead(program.slug, String(new FormData(form).get("username")).trim());
+              form.reset();
+            }}>
+              <label className="staff-field"><span>Username of a new lead</span><input className="staff-control" name="username" type="text" maxLength={80} autoComplete="off" required /></label>
+              <button className="staff-button" type="submit" disabled={pending !== null}>Add lead</button>
+            </form>
+            <button className="staff-button" type="button" disabled={pending !== null} onClick={() => onVerify(program.slug, !program.verified)}>{program.verified ? "Remove verification" : "Mark verified"}</button>
+          </div>
           {program.keys.length ? (
             <>
               <p className="staff-scroll-hint">Scroll horizontally to see key details.</p>
@@ -302,8 +314,6 @@ function ProgramsView({ programs, csrf, pending, onCreateKey, onRevokeKey, onCre
             </label>
             <button className="staff-button staff-button-primary" type="submit" disabled={pending !== null}>{pending === "key:" + program.slug ? "Creating…" : "Create key"}</button>
           </form>
-          {review.state === "ready" && review.data.programs.filter((p) => p.slug === program.slug).map((p) => <ReviewSettings key={p.slug} program={p} reload={reloadReview} />)}
-          {review.state === "error" && <p className="staff-muted">Review settings couldn't load: {review.message}</p>}
         </article>)}
       </div> : <EmptyState title="No programs yet" text="Create a program to add its first read-only integration key." />}
       <form className="staff-new-program" onSubmit={(event) => onCreateProgram(event, csrf, newSlug.trim(), newName.trim())}>
@@ -511,6 +521,15 @@ export default function AdminPage() {
     void mutate("/admin/programs", { csrf, slug, name }, "Program created.");
   }
 
+  function verifyProgram(slug: string, verified: boolean) {
+    if (!data) return;
+    void mutate("/admin/programs/verify", { csrf: data.csrf, slug, verified: String(verified) }, verified ? "Program verified." : "Verification removed.");
+  }
+  function addLead(slug: string, username: string) {
+    if (!data || !username || !window.confirm("Make @" + username + " a lead of " + slug + "?")) return;
+    void mutate("/admin/programs/lead", { csrf: data.csrf, slug, username }, "Lead added.");
+  }
+
   return (
     <section className="staff-admin" aria-labelledby="admin-title">
       <header className="page-head">
@@ -588,6 +607,8 @@ export default function AdminPage() {
             onCreateKey={createKey}
             onRevokeKey={revokeKey}
             onCreateProgram={createProgram}
+            onVerify={verifyProgram}
+            onAddLead={addLead}
           />
         )}
         {page.state === "ready" && data && tab === "audit" && <AuditLog entries={data.audit} />}
