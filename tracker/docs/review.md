@@ -27,7 +27,10 @@ waiting -> second_look -> approved | rejected
 waiting | second_look | changes -> withdrawn
 ```
 
-The participant sees `second_look` as "in review", because the first opinion is not a decision yet. An admin can reopen
+The participant is told `waiting` while a decision is held ("in review" on the page), because the first opinion is not a
+decision yet. The same goes for the program API. A program with the second look switched off holds nothing. The answer
+to an appeal is not held: it is already a second person. An appealed submission keeps its status (approved or rejected)
+until it is answered, and time another submission took in the meantime stays with that one. An admin can reopen
 a decision made by mistake; that is on the timeline with a reason.
 
 **Audit.** Every step is an event that is never edited: who, when, what, and the figures at that moment. A decision keeps
@@ -150,9 +153,25 @@ are `_ms` since 1970; lengths are `_secs`. Errors are `{ "error": "sentence" }`.
 
 ### Program
 
-`GET /api/v1/program/submissions?status=&since_ms=` with the program's `kp_` key lists that program's submissions: id,
-username, title, links, status, claimed, counted and approved seconds, times. No notes, checks or
-pictures.
+`GET /api/v1/program/submissions?status=&since_ms=` with the program's `kp_` key as a bearer token answers
+`{ "submissions": [{ id, username, title, repo_url, demo_url, status, claimed_secs, counted_secs, approved_secs,
+submitted_ms, updated_ms }] }`, at most 500. `since_ms` keeps those changed since then. No notes, checks or pictures.
+Each read is written to the participant's account activity, at most once an hour.
+
+`/api/app/me` also answers `submissions` and `reviews`, which say whether the site shows those pages.
+
+### Answers to writes
+
+`POST /api/app/submissions` and `.../resubmit` answer `{ id }`. `.../claim` answers `{ claim }`, `.../decision` and
+`.../second` answer `{ saved: true, status }`, and every other write `{ saved: true }`. `GET /api/app/review/programs`
+answers `{ programs: [{ slug, name, about, open, second_look, reviewers: [{ username, name }] }] }`. An admin-only
+request by anyone else is 404.
+
+### Limits
+
+Dates cover at most 92 days, with 1 to 20 projects, at least one minute claimed and at most 20 open submissions a
+person. Title 120 characters, description and message 4,000, notes and appeals 2,000, links 500 (http or https without
+a user name or password), a program's `about` 1,000. A decision leaves out at most 200 stretches.
 
 ### Shapes
 
@@ -195,3 +214,27 @@ that has moved on. `approved_secs` is at most the claimed time and at most the c
 Submitting shows reviewers of that program the project's times, kinds of work, commit sizes, file counts, checks, and
 any pictures sent for those dates. It does not show other projects by name. The
 form says this before it is sent. Deleting an account deletes its submissions.
+
+## Checks and GitHub
+
+The checks run when a submission is sent and again on request; none runs inside a decision. GitHub is asked from the
+background tick (every few minutes), at most three times, and only public repositories are read. Without
+`PARALLAX_GITHUB_TOKEN` the state is `off`. `repo_older` means the repository was made more than 30 days before the
+first counted time. `regular_input` compares gaps of two seconds or more in blocks of ten minutes and needs six even
+blocks in a row. Only site reviewers are told which other account a check points at.
+
+## Rolling back
+
+The server adds this with migration 0029, and an older server refuses to start on a database that has it. To go back
+without restoring a backup, run this before the lines for older migrations:
+
+```sql
+DROP TABLE submission_notes, submission_appeals, submission_decisions, submission_events, submissions, program_reviewers;
+ALTER TABLE programs DROP COLUMN open, DROP COLUMN second_look, DROP COLUMN about;
+DROP INDEX spans_twins, commits_sha;
+DELETE FROM proof_requests WHERE reason = 'regular_input';
+ALTER TABLE proof_requests DROP CONSTRAINT proof_requests_reason_check;
+ALTER TABLE proof_requests ADD CONSTRAINT proof_requests_reason_check
+    CHECK (reason IN ('unbroken_input', 'dense_input', 'overlap', 'no_output', 'random'));
+DELETE FROM schema_migrations WHERE version = 29;
+```
