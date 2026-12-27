@@ -33,6 +33,8 @@ export function fieldsProblem(list: Field[]): string | null {
     seen.add(f.label.toLowerCase());
     if (f.kind === "select") {
       if (f.options.length < 2) return `"${name}" needs at least two options.`;
+      if (f.options.length > 20) return `"${name}" has more than 20 options.`;
+      if (f.options.some((o) => o.length > 100)) return `An option of "${name}" is longer than 100 characters.`;
       if (new Set(f.options).size !== f.options.length) return `"${name}" has the same option twice.`;
     }
   }
