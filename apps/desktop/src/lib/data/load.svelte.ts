@@ -16,8 +16,11 @@ export class Loader<T> {
 	#controller: AbortController | undefined;
 	#run = 0;
 
-	constructor(fetcher: (signal: AbortSignal) => Promise<T>) {
+	#timeout: () => number | undefined;
+
+	constructor(fetcher: (signal: AbortSignal) => Promise<T>, timeout: () => number | undefined = () => undefined) {
 		this.#fetch = fetcher;
+		this.#timeout = timeout;
 	}
 
 	/** (Re)load. Calling it again cancels the request in flight. `quiet` keeps the shown data while refreshing. */
@@ -27,14 +30,16 @@ export class Loader<T> {
 		this.#controller = controller;
 		const run = ++this.#run;
 		if (!quiet || this.state.status !== 'ready') this.state = { status: 'loading' };
-		const timer = setTimeout(() => controller.abort('timeout'), TIMEOUT_MS);
+		const timer = setTimeout(() => controller.abort('timeout'), this.#timeout() ?? TIMEOUT_MS);
 		try {
-			const data = await this.#fetch(controller.signal);
+			// A source that can't be cancelled still has to give way to the timeout.
+			const given = new Promise<never>((_, reject) => controller.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))));
+			const data = await Promise.race([this.#fetch(controller.signal), given]);
 			if (run === this.#run) this.state = { status: 'ready', data };
 		} catch (e) {
 			if (run !== this.#run) return; // replaced by a newer request
 			if (controller.signal.aborted && controller.signal.reason === 'timeout') {
-				this.state = { status: 'error', error: new DataError('unreachable', 'The server took too long to answer.') };
+				this.state = { status: 'error', error: new DataError('unreachable', 'This took too long to load.') };
 			} else if (e instanceof DOMException && e.name === 'AbortError') {
 				return;
 			} else {

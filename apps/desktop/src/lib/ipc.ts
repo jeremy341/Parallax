@@ -10,6 +10,8 @@
  * It is remembered in sessionStorage so client-side navigation keeps it. Proof requests have states of their own, see
  * `proof/mock.ts`.
  */
+import type { LocalReport } from './data/local';
+import { mockLocalReport } from './data/local-mock';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { mockRecorder } from './recording/mock';
@@ -337,6 +339,14 @@ export async function windowCloseToTray(): Promise<void> {
 export async function quitApp(): Promise<void> {
   if (isMock) return;
   return call<void>('quit_app');
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The tracker's own report of this computer (data/local.ts). Reads only.
+// ---------------------------------------------------------------------------------------------------------------
+
+export async function localReport(): Promise<LocalReport> {
+	return isMock ? mockLocalReport() : call('local_report');
 }
 
 // ---------------------------------------------------------------------------------------------------------------

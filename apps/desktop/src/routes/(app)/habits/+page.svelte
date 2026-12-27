@@ -43,12 +43,12 @@
 {/snippet}
 
 <div class="page">
-	<PageHeader title="Habits" help={['When you work: counted time by hour of the day and day of the week.', 'A streak is days in a row with counted time.']} sample={dashboard.isSample} />
+	<PageHeader title="Habits" help={['When you work: counted time by hour of the day and day of the week.', dashboard.isLocal ? 'A streak is days in a row with at least 15 minutes of counted time.' : 'A streak is days in a row with counted time.']} sample={dashboard.isSample} local={dashboard.note} />
 
 	<PageState state={dashboard.state} onretry={() => dashboard.retry()} what="habits">
 		{#snippet children(data)}
 			{@const s = select(data)}
-			<Filters {data} path={PATH} filters={s.entries ? undefined : []} />
+			<Filters {data} path={PATH} filters={data.local ? ['project'] : s.entries ? undefined : []} />
 			{#if !s.entries || !s.lastYear}
 				{@const wanted = new Set(s.dates)}
 				{@const days = data.days.filter((d) => wanted.has(d.date))}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { afterNavigate, goto } from '$app/navigation';
   import { onMount } from 'svelte';
+  import { dashboard } from '$lib/data/dashboard.svelte';
   import { isMock, onNavigate } from '$lib/ipc';
   import Titlebar from '$lib/shell/Titlebar.svelte';
   import Sidebar from '$lib/shell/Sidebar.svelte';
@@ -47,7 +48,8 @@
   });
 </script>
 
-<svelte:window onkeydown={onShortcut} />
+<!-- Coming back to the window reads the tracker's report again if the shown one has aged. -->
+<svelte:window onkeydown={onShortcut} onfocus={() => dashboard.refreshIfStale()} />
 
 <div class="shell">
   <a class="skip" href="#main">Skip to content</a>

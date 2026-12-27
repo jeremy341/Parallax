@@ -1,8 +1,11 @@
 // Where the pages get their numbers. The pages talk only to a `DataSource`.
 //
-// The numbers belong to the server (`/api/app/dashboard`, `/api/app/project`), not to the daemon. How the app signs
-// in to those routes is an OPEN decision (a browser session in a webview, or a token-authenticated read path), so
-// `httpSource` is a typed stub that says so, and the default source is `mockSource`: clearly labelled sample data.
+// The account's numbers belong to the server (`/api/app/dashboard`, `/api/app/project`). How the app signs in to
+// those routes is an OPEN decision (a browser session in a webview, or a token-authenticated read path), so
+// `httpSource` is a typed stub that says so. Until then the app window shows `localSource`, what the tracker on this
+// computer counted, and a plain browser shows `mockSource`, clearly labelled sample data.
+import { isTauri, localReport } from '$lib/ipc';
+import { localDashboard, localProject, type LocalReport } from './local';
 import { buildSampleDashboard, buildSampleProject, localToday, SCENARIOS, type Scenario } from './mock';
 import type { Dashboard, Project } from './types';
 
@@ -25,8 +28,10 @@ export class DataError extends Error {
 }
 
 export interface DataSource {
-	/** 'mock' is sample data and must be marked as such wherever it is shown. */
-	readonly kind: 'mock' | 'http';
+	/** 'mock' is sample data and 'local' is this computer only. Both must be marked as such wherever they are shown. */
+	readonly kind: 'mock' | 'http' | 'local';
+	/** How long a first load may take, where it is longer than a request's. */
+	readonly timeoutMs?: number;
 	/** A short name for the marker, e.g. "Sample data". */
 	readonly label: string;
 	/** The signed-in user's dashboard: history, today, projects, classes, languages. Rejects with DataError. */
@@ -92,17 +97,53 @@ export const httpSource: DataSource = {
 
 export const mockSource: DataSource = createMockSource();
 
-/** `?sample=empty|no-history|no-agent-times|slow|error` picks a sample state on mockSource (a development aid). */
+let reading: Promise<LocalReport> | undefined;
+/** The tracker's report. Pages that ask while one is being read share it: each read starts several processes. */
+export function readLocalReport(): Promise<LocalReport> {
+	reading ??= localReport().finally(() => (reading = undefined));
+	return reading;
+}
+
+const hostOs = () => (typeof navigator === 'undefined' ? '' : /Mac/.test(navigator.userAgent) ? 'macos' : /Win/.test(navigator.userAgent) ? 'windows' : 'linux');
+
+/** A read that failed, as an error a page can show. The Rust side's messages are written for people. */
+async function local(): Promise<LocalReport> {
+	try {
+		return await readLocalReport();
+	} catch (e) {
+		throw new DataError('failed', e instanceof Error ? e.message : 'The tracker report could not be read.');
+	}
+}
+
+export const localSource: DataSource = {
+	kind: 'local',
+	label: 'This computer',
+	// The first read runs the tracker once per day of history.
+	timeoutMs: 90_000,
+	async dashboard() {
+		return localDashboard(await local(), new Date(), hostOs());
+	},
+	async project(name) {
+		const project = localProject(await local(), name, new Date(), hostOs());
+		if (!project) throw new DataError('not-found', `This computer has no counted time for “${name}” in the days it reads.`);
+		return project;
+	}
+};
+
+/** `?sample=empty|no-history|no-agent-times|slow|error` picks a sample state on mockSource, and `?sample=local` the
+ * this-computer source, which in a browser reads a made-up report (development aids). */
 export function sourceFromQuery(params: URLSearchParams): DataSource {
 	const sample = params.get('sample');
 	if (sample === 'error') return createMockSource({ fail: 'The sample server is not answering. This is the error state.' });
 	if (sample === 'slow') return createMockSource({ latency: 4000 });
 	if (sample && (SCENARIOS as string[]).includes(sample)) return createMockSource({ scenario: sample as Scenario });
-	return mockSource;
+	if (sample?.startsWith('local')) return localSource;
+	return defaultSource;
 }
 
-let active: DataSource = mockSource;
-/** The source the pages use. mockSource until the sign-in decision is made. */
+const defaultSource: DataSource = isTauri ? localSource : mockSource;
+let active: DataSource = defaultSource;
+/** The source the pages use, until the sign-in decision is made. */
 export const getSource = () => active;
 export const setSource = (next: DataSource) => {
 	active = next;

@@ -14,8 +14,10 @@
 		grouped: boolean;
 		label: string;
 		empty: string;
+		/** Agent runtime isn't known per project: leave its column out. */
+		noAgent?: boolean;
 	}
-	let { rows, known, today, grouped, label, empty }: Props = $props();
+	let { rows, known, today, grouped, label, empty, noAgent = false }: Props = $props();
 
 	const groups = $derived<[string, ProjectRow[]][]>(grouped ? byRecency(rows, known, today) : [['', rows]]);
 </script>
@@ -23,7 +25,7 @@
 {#if rows.length === 0}
 	<p class="quiet blank">{empty}</p>
 {:else}
-	<div class="list" aria-label={label} role="group">
+	<div class="list" class:no-agent={noAgent} aria-label={label} role="group">
 		{#each groups as [title, list] (title)}
 			{#if title}<h3>{title} <span>{list.length}</span></h3>{/if}
 			<ul>
@@ -44,10 +46,12 @@
 							<b class="mono">{duration(r.counted_s)}</b>
 							<SplitBar parts={r.split ? splitParts(r.split) : [{ id: 'total', label: 'Counted', colour: 'var(--series)', seconds: r.counted_s }]} />
 						</span>
-						<span class="agent">
-							<b class="mono">{r.agent_s === undefined ? '–' : duration(r.agent_s)}</b>
-							<small>{r.agent_s === undefined ? 'agent not reported' : 'agent ran'}</small>
-						</span>
+						{#if !noAgent}
+							<span class="agent">
+								<b class="mono">{r.agent_s === undefined ? '–' : duration(r.agent_s)}</b>
+								<small>{r.agent_s === undefined ? 'agent not reported' : 'agent ran'}</small>
+							</span>
+						{/if}
 					</li>
 				{/each}
 			</ul>
@@ -62,6 +66,7 @@
 	ul { margin: 0; padding: 0; list-style: none; }
 	li { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(90px, 1fr) 120px 96px; align-items: center; gap: var(--s-4); min-height: 56px; padding-block: 8px; border-bottom: 1px solid var(--line); }
 	li:last-child { border-bottom: 0; }
+	.no-agent li { grid-template-columns: minmax(0, 1.4fr) minmax(90px, 1fr) 120px; }
 	.what { display: flex; min-width: 0; flex-direction: column; align-items: flex-start; }
 	.what a, .what > span { overflow-wrap: anywhere; font-weight: 600; text-decoration: none; }
 	.what a:hover { text-decoration: underline; text-underline-offset: 3px; }

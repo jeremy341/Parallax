@@ -20,7 +20,10 @@
 	import type { Project } from '$lib/data/types';
 
 	const name = $derived(page.params.name ?? '');
-	const loader = new Loader<Project>((signal) => getSource().project(name, signal));
+	const loader = new Loader<Project>(
+		(signal) => getSource().project(name, signal),
+		() => getSource().timeoutMs
+	);
 
 	/** The commit table starts short; the rest is one button away. */
 	const FIRST_COMMITS = 5;
@@ -36,7 +39,16 @@
 
 	/** Archive and repository for this project. Loaded once on open; changes replace one entry in place. */
 	const settings = new Loader<ProjectSettings[]>(() => manageSource.projectSettings());
-	onMount(() => void settings.run());
+	onMount(() => {
+		if (!dashboard.isLocal) void settings.run();
+	});
+
+	let refreshing = $state(false);
+	async function refresh() {
+		refreshing = true;
+		await loader.run(true);
+		refreshing = false;
+	}
 
 	/** A project with no saved settings yet: the server's own values, not zeros. */
 	function currentSettings(p: Project, list: ProjectSettings[]): ProjectSettings {
@@ -64,13 +76,13 @@
 
 <div class="page">
 	<div class="crumb"><a class="back" href="/projects{viewQuery()}">← All projects</a></div>
-	<PageHeader title={name || 'Project'} sample={dashboard.isSample} />
+	<PageHeader title={name || 'Project'} sample={dashboard.isSample} local={dashboard.isLocal ? { rule: dashboard.note?.rule, busy: refreshing || loader.state.status === 'loading', onrefresh: () => void refresh() } : undefined} />
 
 	<PageState state={loader.state} onretry={() => void loader.run()} what="this project">
 		{#snippet children(p)}
 			{@const split = splitOf(p.classes.map((c) => ({ kind: c.id, seconds: c.seconds })))}
 			{@const month = p.days.reduce((sum, d) => sum + d.counted_s, 0)}
-			<p class="seen-line mono">First seen {unixDate(p.first_seen)} · last seen {unixDate(p.last_seen)}</p>
+			<p class="seen-line mono">{dashboard.isLocal ? 'Counted from' : 'First seen'} {unixDate(p.first_seen)} · {dashboard.isLocal ? 'last on' : 'last seen'} {unixDate(p.last_seen)}</p>
 
 			<section class="hero-card" aria-label="This project">
 				<div class="hero-main">
@@ -83,8 +95,8 @@
 				<Facts
 					items={[
 						{ label: 'Last 7 days', value: duration(p.week_counted_s), note: 'counted' },
-						{ label: 'Agent runtime', value: duration(p.week_agent_s), note: 'last 7 days, not added', striped: true },
-						{ label: 'All time', value: duration(p.total_counted_s), note: 'counted' },
+						...(p.week_agent_s === undefined ? [] : [{ label: 'Agent runtime', value: duration(p.week_agent_s), note: 'last 7 days, not added', striped: true }]),
+						{ label: dashboard.isLocal ? 'Last 90 days' : 'All time', value: duration(p.total_counted_s), note: 'counted' },
 						{ label: 'Commits', value: String(p.commit_count) }
 					]}
 				/>
@@ -92,21 +104,23 @@
 
 			<section class="box" aria-labelledby="days-h">
 				<div class="card-head"><h2 id="days-h">Last 30 days</h2></div>
-				<DayColumns columns={columnsOf(p.days)} label="Counted time and agent runtime per day" />
+				<DayColumns columns={columnsOf(p.days)} label={dashboard.isLocal ? 'Counted time per day' : 'Counted time and agent runtime per day'} noAgent={dashboard.isLocal} />
 			</section>
 
-			<div class="two-up">
+			<div class:two-up={!dashboard.isLocal}>
 				<section class="box" aria-labelledby="kinds-h">
 					<div class="card-head"><h2 id="kinds-h">How the time was counted</h2><span class="hint">Last 30 days</span></div>
 					<SeriesList share rows={p.classes.map((c) => ({ key: c.id, label: kindInfo(c.id).label, title: kindInfo(c.id).note, value: c.seconds }))} empty="No counted time in the last 30 days." />
 				</section>
-				<section class="box" aria-labelledby="languages-h">
-					<div class="card-head"><h2 id="languages-h">Languages</h2><span class="hint">Last 30 days</span></div>
-					<SeriesList rows={p.languages.map((l) => ({ key: l.name, label: unreported(l.name), value: l.seconds }))} empty="No editor plugin reported a language." />
-				</section>
+				{#if !dashboard.isLocal}
+					<section class="box" aria-labelledby="languages-h">
+						<div class="card-head"><h2 id="languages-h">Languages</h2><span class="hint">Last 30 days</span></div>
+						<SeriesList rows={p.languages.map((l) => ({ key: l.name, label: unreported(l.name), value: l.seconds }))} empty="No editor plugin reported a language." />
+					</section>
+				{/if}
 			</div>
 
-			<Section title="Recent commits" note={dashboard.isSample ? 'Invented sample commits: no repository, no link.' : undefined}>
+			<Section title="Recent commits" note={dashboard.isSample ? 'Invented sample commits: no repository, no link.' : dashboard.isLocal ? 'Commits the tracker saw in this computer’s repositories in the last 90 days.' : undefined}>
 				{#snippet actions()}
 					<div class="seen">
 						<span class="muted">{p.commit_count} seen</span>
@@ -141,6 +155,7 @@
 				{/if}
 			</Section>
 
+			{#if !dashboard.isLocal}
 			<Section title="Project settings" note="Until this app is connected to your account, changes here only change sample data.">
 				{#if settings.state.status === 'loading'}
 					<div aria-busy="true">
@@ -158,6 +173,7 @@
 					<ProjectSettingsPanel settings={currentSettings(p, settings.state.data)} onchange={changed} />
 				{/if}
 			</Section>
+			{/if}
 		{/snippet}
 	</PageState>
 </div>

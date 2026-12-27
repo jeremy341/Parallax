@@ -21,7 +21,7 @@
 		})
 	);
 
-	const buttons: HTMLButtonElement[] = [];
+	const buttons: HTMLButtonElement[] = $state([]);
 	let picked = $state<number | null>(null);
 	let stop = $state(0);
 	const shown = $derived(picked === null ? undefined : columns[picked]);

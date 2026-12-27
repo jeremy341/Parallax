@@ -4,9 +4,11 @@ A Tauri 2 and SvelteKit shell around the Parallax daemon.
 
 - No workflow in this repository builds or publishes the desktop app. Tauri bundling is enabled for local builds, but
   the app has no configured updater.
-- It runs on labelled sample data by default. Daemon status is live. The screen recorder is real: a replay
-  buffer of the last minutes, Windows only, that stays on this computer. Pictures leave it only if the user turns on checks and
-  sends them.
+- Today, Projects, Trends, Languages & Tools, Habits, Prompts and Settings → Tools show what the installed tracker
+  counted on this computer, and say so. The app is not connected to the account yet: Computers and the account parts
+  of Settings are labelled sample data, as is everything in a plain browser. Daemon status is live. The screen recorder
+  is real: a replay buffer of the last minutes, Windows only, that stays on this computer. Pictures leave it only if the
+  user turns on checks and sends them.
 - Seams between the Rust side and the frontend are in [CONTRACT.md](CONTRACT.md). Looks are in [DESIGN.md](DESIGN.md).
 
 ## Systems

@@ -15,4 +15,4 @@
 </script>
 
 <!-- "Sample data" is shown by PageHeader whenever the numbers come from the mock source. -->
-<PageHeader {title} {line} description={lead} sample={dashboard.isSample} {actions} />
+<PageHeader {title} {line} description={lead} sample={dashboard.isSample} local={dashboard.note} {actions} />

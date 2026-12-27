@@ -32,13 +32,25 @@
 {/snippet}
 
 <div class="page">
-	<PageHeader title="Languages & Tools" help={['Shares of your counted time. Agent runtime is not split by language or editor.']} sample={dashboard.isSample} />
+	<PageHeader title="Languages & Tools" help={['Shares of your counted time. Agent runtime is not split by language or editor.']} sample={dashboard.isSample} local={dashboard.note} />
 
 	<PageState state={dashboard.state} onretry={() => dashboard.retry()} what="languages and tools">
 		{#snippet children(data)}
 			{@const s = select(data)}
-			<Filters {data} path={PATH} noRange={!s.entries} filters={s.entries ? undefined : ['language']} />
-			{#if !s.entries}
+			<Filters {data} path={PATH} noRange={!s.entries} filters={data.local ? ['project'] : s.entries ? undefined : ['language']} />
+			{#if data.local && s.entries}
+				<!-- The tracker's report says what kind of time it was, not which language or editor. -->
+				{@const kinds = fromTotals(totalsBy(s.entries, 'kind'), (n) => kindInfo(n).label)}
+				<p class="total"><b class="num">{duration(sumOf(kinds))}</b> counted · {view.rangeLabel}</p>
+				<div class="two-up">
+					{@render card('Kinds of counted time', kinds, 'No counted time in this range.', view.rangeLabel)}
+					<section class="box">
+						<div class="card-head"><h2>Languages and editors</h2></div>
+						<p class="note">This computer's report doesn't say which language or editor the time was in. Your account on the website does.</p>
+						<p class="note"><a href="/settings?tab=tools">Which editors and agent apps the tracker has heard from</a></p>
+					</section>
+				</div>
+			{:else if !s.entries}
 				{@const langs = rowsOf((view.filters.language?.length ? data.languages.filter((l) => view.filters.language!.includes(l.name)) : data.languages).map((l) => ({ id: l.name, label: unreported(l.name), seconds: l.seconds })))}
 				{@const kinds = rowsOf(data.classes.map((c) => ({ id: c.id, label: kindInfo(c.id).label, seconds: c.seconds })))}
 				<p class="note">Last 30 days, across all projects. The language filter narrows the language list only.</p>
