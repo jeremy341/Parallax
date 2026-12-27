@@ -8,7 +8,7 @@ import { DecisionPanel, type PanelActions } from "./DecisionPanel";
 import { Commits, Days, History, Notes, Others, Overview } from "./Evidence";
 import { forget, useKept } from "./kept";
 import { KeysDialog } from "./KeysDialog";
-import { approvableSecs, decisionBody, emptyDraft, isTyping, keyAction, missing, routeHref, type Draft, type Route } from "./logic";
+import { approvableSecs, canLeaveOut, decisionBody, emptyDraft, isTyping, keyAction, missing, nextList, routeHref, whyNothing, type Draft, type Route } from "./logic";
 import { go, Loaded, Outside, StatusChip } from "./parts";
 import { Proof } from "./Proof";
 import { date, localZone, range } from "./time";
@@ -21,18 +21,24 @@ interface Context { program: Program; csrf: string; account: string; location: s
 
 export function Workspace({ id, ...context }: Context & { id: number }) {
   const [load, reload] = useGet<Data>(`${programPath(context.program.slug)}/submissions/${id}`);
-  return <Loaded load={load} retry={reload}>{(w) => <Screen key={w.round} w={w} reload={reload} {...context} />}</Loaded>;
+  // Why the page was loaded again. Kept here, so it survives a new round.
+  const [stale, setStale] = useState("");
+  return <Loaded load={load} retry={reload}>{(w) => <Screen key={w.round} w={w} reload={reload} stale={stale} setStale={setStale} {...context} />}</Loaded>;
 }
 
-/** The server's "next" may hand back the one already held, so when it does, the queue is asked instead. */
-async function claimAnother(w: Data, csrf: string, path: string, show: Route["show"]): Promise<number | null> {
-  const list = show === "second_look" || show === "appeal" ? show : undefined;
-  const { id } = await write<{ id: number | null }>(`${path}/next`, csrf, list ? { show: list } : {});
+/**
+ * The server's "next" may hand back the one already held, so when it does, the queue is asked instead. Answers the id
+ * now held, or why there is none.
+ */
+async function claimAnother(w: Data, csrf: string, path: string, show: Route["show"]): Promise<number | string> {
+  const list = nextList(show);
+  const { id } = await write<{ id: number | null }>(`${path}/next`, csrf, list === "waiting" ? {} : { show: list });
   if (id !== null && id !== w.id) return id;
   // It claimed the one being left, which was nobody's: let it go again.
   if (id === w.id && !w.claim?.mine) await write(`${path}/submissions/${w.id}/release`, csrf).catch(() => {});
-  const queue = await read<Queue>(`${path}/queue?show=${list ?? "waiting"}`);
-  for (const row of queue.rows.filter((r) => r.id !== w.id && !r.claim).slice(0, 3)) {
+  const queue = await read<Queue>(`${path}/queue?show=${list}`);
+  const others = queue.rows.filter((r) => r.id !== w.id);
+  for (const row of others.filter((r) => !r.claim).slice(0, 3)) {
     try {
       await write(`${path}/submissions/${row.id}/claim`, csrf);
       return row.id;
@@ -40,18 +46,18 @@ async function claimAnother(w: Data, csrf: string, path: string, show: Route["sh
       if (!(failed instanceof Refused) || failed.status !== 409) throw failed;
     }
   }
-  return null;
+  return others.length ? whyNothing(list, others) : "Nothing else is free to review.";
 }
 
-function Screen({ w, program, csrf, account, location, route, reload }: Context & { w: Data; reload: () => void }) {
+type ScreenProps = Context & { w: Data; reload: () => void; stale: string; setStale: (why: string) => void };
+
+function Screen({ w, program, csrf, account, location, route, reload, stale, setStale }: ScreenProps) {
   // By round, not version: running the checks again keeps what was typed, a new submission starts afresh.
   const kept = `review.${account}.${program.slug}.${w.id}`;
   const [draft, setDraft] = useKept<Draft>(`${kept}.${w.round}`, emptyDraft());
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  /** The page is behind the server: a message and a button to load it again. */
-  const [stale, setStale] = useState("");
   const [message, setMessage] = useState("");
   const help = useRef<HTMLDialogElement>(null);
   const page = useRef<HTMLDivElement>(null);
@@ -77,6 +83,7 @@ function Screen({ w, program, csrf, account, location, route, reload }: Context 
       if (failed instanceof Refused && failed.status === 409) {
         setStale(failed.by ? `${failed.by} is reviewing this now.` : failed.message);
         setConfirming(false);
+        reload();
       } else setError(problem(failed));
     } finally {
       setBusy(false);
@@ -104,7 +111,7 @@ function Screen({ w, program, csrf, account, location, route, reload }: Context 
   });
   const next = () => void run(async () => {
     const id = await claimAnother(w, csrf, base, route.show);
-    if (id === null) return setMessage("Nothing else is free to review.");
+    if (typeof id === "string") return setMessage(id);
     if (mine) await write(`${path}/release`, csrf).catch(() => {});
     go(routeHref(location, { program: program.slug, view: "submission", show: route.show, id }));
   });
@@ -135,14 +142,17 @@ function Screen({ w, program, csrf, account, location, route, reload }: Context 
     const timer = window.setInterval(() => {
       if (document.visibilityState !== "visible" || Date.now() - used > RECENT_MS) return;
       write(`${path}/claim`, csrf).catch((failed) => {
-        if (failed instanceof Refused && failed.status === 409) setStale(failed.by ? `${failed.by} has taken this over.` : failed.message);
+        if (!(failed instanceof Refused) || failed.status !== 409) return;
+        setStale(failed.by ? `${failed.by} has taken this over.` : failed.message);
+        setConfirming(false);
+        reload();
       });
     }, RENEW_MS);
     return () => {
       window.clearInterval(timer);
       for (const e of events) window.removeEventListener(e, touch, { capture: true });
     };
-  }, [mine, path, csrf]);
+  }, [mine, path, csrf, reload, setStale]);
 
   const keys = useRef<(event: KeyboardEvent) => void>(() => {});
   keys.current = (event) => {
@@ -219,8 +229,7 @@ function Screen({ w, program, csrf, account, location, route, reload }: Context 
 
       {stale && (
         <div className="rf-banner" role="alert">
-          <p>{stale} What you typed is kept.</p>
-          <Button variant="primary" onClick={() => { setStale(""); reload(); }}>Load it again</Button>
+          <p>{stale} The page has been loaded again. What you typed is kept.</p>
           <Button onClick={next}>Next submission</Button>
         </div>
       )}
@@ -232,10 +241,10 @@ function Screen({ w, program, csrf, account, location, route, reload }: Context 
           {w.connected && <section className="ui-widget" aria-labelledby="checks-title">
             <div className="ui-widget-head">
               <h2 id="checks-title" className="ui-widget-title">What the checks found</h2>
-              <p className="ui-widget-hint">A check decides nothing by itself</p>
+              <p className="ui-widget-hint">A check decides nothing by itself. Times are in {zone}</p>
             </div>
-            {w.checks.length ? <CheckList checks={w.checks} timezone={zone} levels action={decidable ? (e) => {
-              if (e.start_ms === null || e.end_ms === null || e.end_ms <= e.start_ms) return null;
+            {w.checks.length ? <CheckList checks={w.checks} timezone={zone} levels action={decidable ? (e, check) => {
+              if (!canLeaveOut(check.id) || e.start_ms === null || e.end_ms === null || e.end_ms <= e.start_ms) return null;
               const { start_ms, end_ms } = e;
               const out = isCut(start_ms, end_ms);
               const words = out ? "Put it back" : "Leave this stretch out";

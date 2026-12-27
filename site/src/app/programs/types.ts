@@ -70,6 +70,8 @@ export interface Decision {
   message: string;
   cuts: Cut[];
   checks: Check[];
+  /** Reviewers only. */
+  by?: string;
 }
 
 export interface Held extends Decision { by: string; note: string }
@@ -156,6 +158,10 @@ export interface Workspace extends Omit<QueueRow, "appeal"> {
   decision: Decision | null;
   held: Held | null;
   appeal: { at_ms: number; text: string } | null;
+  /** The final decision of the round before this one. */
+  earlier?: (Decision & { round: number }) | null;
+  /** This round was sent back after a second look and waits again. */
+  sent_back?: { at_ms: number; by: string; note: string } | null;
   /** The program has second look on. */
   second_look: boolean;
   replies: Reply[];

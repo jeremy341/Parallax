@@ -63,6 +63,16 @@ export function Empty({ title, text, children }: { title: string; text: string; 
   );
 }
 
+/** A short explanation behind a small button. */
+export function Info({ about, children }: { about: string; children: ReactNode }) {
+  return (
+    <details className="rf-info">
+      <summary aria-label={`About ${about}`}><span aria-hidden="true">i</span></summary>
+      <p>{children}</p>
+    </details>
+  );
+}
+
 export function CopyButton({ value, label = "Copy" }: { value: string; label?: string }) {
   const [state, setState] = useState("");
   return (

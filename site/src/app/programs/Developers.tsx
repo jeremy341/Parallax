@@ -24,7 +24,7 @@ export function Developers({ program, csrf }: { program: Program; csrf: string }
           {!program.verified && " · Not verified: your keys read connected participants only. Ask Parallax staff to verify the program."}
         </PageHead>
         <Client {...props} />
-        <Addresses key={data.addresses.join("\n")} {...props} />
+        <Addresses {...props} />
         <Keys {...props} />
         <Webhooks {...props} />
         <Deliveries {...props} />
@@ -78,27 +78,45 @@ function Client({ data, path, csrf, reload }: Props) {
 function Addresses({ data, path, csrf, reload }: Props) {
   const [text, setText] = useState(data.addresses.join("\n"));
   const [done, setDone] = useState("");
+  /** Addresses about to be removed, while the page asks. */
+  const [removing, setRemoving] = useState<string[]>([]);
   const { busy, error, run } = useAction();
   const addresses = text.split("\n").map((a) => a.trim()).filter(Boolean);
   const wrong = addresses.length > 5 ? "At most five addresses." : addresses.map((a) => { const why = addressProblem(a); return why && `${a}: ${why}.`; }).find(Boolean);
-  const save = (event: FormEvent) => {
-    event.preventDefault();
-    if (wrong) return;
+  const send = () => {
+    setRemoving([]);
     setDone("");
     void run(async () => {
       const { disconnected } = await write<{ disconnected: number }>(`${path}/addresses`, csrf, { addresses });
       setDone(disconnected ? `Saved. ${disconnected} ${disconnected === 1 ? "connection was" : "connections were"} ended.` : "Saved.");
+      setText(addresses.join("\n"));
       reload();
     });
+  };
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    if (wrong) return;
+    const gone = data.addresses.filter((a) => !addresses.includes(a));
+    if (gone.length) setRemoving(gone);
+    else send();
   };
   return (
     <Card id="addresses" title="Return addresses" hint="One on each line, up to five">
       <form className="rf-stack" onSubmit={save}>
         <label className="sr-only" htmlFor="addresses">Return addresses</label>
-        <textarea id="addresses" className="rf-input ui-mono" rows={3} spellCheck={false} placeholder="https://your-program.example/callback" value={text} onChange={(e) => setText(e.target.value)} />
+        <textarea id="addresses" name="addresses" className="rf-input ui-mono" rows={3} spellCheck={false} placeholder="https://your-program.example/callback" value={text} onChange={(e) => { setText(e.target.value); setRemoving([]); setDone(""); }} />
         <p className="ui-caption">Matched character for character. Removing one can end connections made with it.</p>
         {wrong && <p className="rf-problem">{wrong}</p>}
-        <p className="rf-actions"><Button type="submit" disabled={busy || !!wrong}>Save addresses</Button><span role="status" className="ui-caption">{done}</span></p>
+        {removing.length > 0 ? (
+          <div className="rf-confirm" role="group" aria-label="Confirm removing return addresses">
+            <p><strong>Remove {removing.join(" and ")}?</strong> People who connected through {removing.length === 1 ? "it" : "them"} are disconnected.</p>
+            <p className="rf-actions">
+              <Button variant="primary" autoFocus disabled={busy} onClick={send}>Yes, remove and save</Button>
+              <Button variant="ghost" onClick={() => setRemoving([])}>Cancel</Button>
+            </p>
+          </div>
+        ) : <p className="rf-actions"><Button type="submit" disabled={busy || !!wrong}>Save addresses</Button></p>}
+        <p role="status" className="ui-caption">{done}</p>
         <Problem>{error}</Problem>
       </form>
     </Card>
@@ -134,7 +152,7 @@ function Keys({ data, path, csrf, reload }: Props) {
         </ul>
       )}
       <form className="rf-add" onSubmit={make}>
-        <label className="rf-field">Name of a new key<input className="rf-input" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <label className="rf-field">Name of a new key<input className="rf-input" name="key-name" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} /></label>
         <Button type="submit" disabled={busy || !name.trim()}>Make key</Button>
       </form>
       {key && <Once title="Program key." value={key} onDone={() => setKey("")} />}
@@ -184,7 +202,7 @@ function Webhooks({ data, path, csrf, reload }: Props) {
       <p role="status" className="ui-caption">{sent}</p>
       {data.webhooks.length < 3 && (
         <form className="rf-add" onSubmit={add}>
-          <label className="rf-field">New webhook address<input className="rf-input" type="url" required maxLength={500} placeholder="https://your-program.example/parallax" value={url} onChange={(e) => setUrl(e.target.value)} /></label>
+          <label className="rf-field">New webhook address<input className="rf-input" name="webhook-url" type="url" required maxLength={500} placeholder="https://your-program.example/parallax" value={url} onChange={(e) => setUrl(e.target.value)} /></label>
           <Button type="submit" disabled={busy || !url.trim()}>Add webhook</Button>
         </form>
       )}

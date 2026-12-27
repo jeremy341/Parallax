@@ -1,6 +1,6 @@
 // The record behind a submission, in the order a reviewer reads it.
 import { useState, type FormEvent } from "react";
-import { countedClassDisplay, duration, shortDate } from "../format";
+import { countedClassDisplay, duration } from "../format";
 import { emptySplit, groupOf, splitOf, splitParts } from "../split";
 import { Button } from "../ui/Button";
 import { Facts, SplitWithKey } from "../ui/calm";
@@ -8,8 +8,8 @@ import { DataTable } from "../ui/DataTable";
 import { DayColumns, type Column } from "../ui/DayColumns";
 import { programPath, write } from "./api";
 import { daysBetween, outcomeWord } from "./logic";
-import { AppLink, Outside, Problem, StatusChip } from "./parts";
-import { byDays, clock, date, dateTime, localZone } from "./time";
+import { AppLink, Info, Outside, Problem, StatusChip } from "./parts";
+import { byDays, clock, date, dateTime, day as shortDay, localZone } from "./time";
 import type { Workspace } from "./types";
 import { useAction } from "./useAction";
 
@@ -29,9 +29,9 @@ export function Overview({ w }: { w: Workspace }) {
       </div>
       <Facts items={[
         { label: "Agent runtime", value: duration(w.agent_secs), note: "not added", striped: true },
-        { label: "Input seen", value: duration(w.input_secs) },
+        { label: "Input seen", value: duration(w.input_secs), note: <Info about="input seen">Seconds with keyboard or mouse input. Reading and prompting time without input counts too.</Info> },
         ...(w.person.computers === null ? [] : [{ label: "Computers", value: w.person.computers }]),
-        { label: "Dates", value: `${shortDate(w.from)} – ${shortDate(w.to)}` },
+        { label: "Dates", value: `${shortDay(w.from)} – ${shortDay(w.to)}` },
       ]} />
     </section>
   );
@@ -44,7 +44,7 @@ export function Days({ w, cut, onCut }: { w: Workspace; cut: (start: number, end
     const found = byDay.get(day);
     const split = emptySplit();
     for (const k of found?.kinds ?? []) split[groupOf(k.kind)] += k.secs;
-    return { key: day, label: shortDate(day), counted_s: found?.secs ?? 0, agent_s: 0, split };
+    return { key: day, label: shortDay(day), counted_s: found?.secs ?? 0, agent_s: 0, split };
   });
   const busiest = w.days.reduce((best, d) => (d.secs > (best?.secs ?? 0) ? d : best), w.days[0]);
   const [chosen, setChosen] = useState<string>();
@@ -60,9 +60,9 @@ export function Days({ w, cut, onCut }: { w: Workspace; cut: (start: number, end
       </div>
       <DayColumns columns={columns} label="Counted time by day" agent={false} selected={day} onSelect={setChosen} />
       {day && <>
-        <h3 className="rf-label">Stretches on {shortDate(day)}</h3>
+        <h3 className="rf-label">Stretches on {shortDay(day)}</h3>
         {rows.length ? (
-          <div className="rf-rows"><DataTable caption={`Counted stretches on ${shortDate(day)}`} dense>
+          <div className="rf-rows"><DataTable caption={`Counted stretches on ${shortDay(day)}`} dense>
             <thead><tr><th scope="col">Time</th><th scope="col" className="num">Length</th><th scope="col">Kind</th>{several && <th scope="col">Project</th>}{onCut && <th scope="col"><span className="sr-only">Leave out</span></th>}</tr></thead>
             <tbody>{rows.map((s) => {
               const out = cut(s.start_ms, s.end_ms);
@@ -91,7 +91,10 @@ export function Commits({ w }: { w: Workspace }) {
   const state = { waiting: w.status === "withdrawn" ? "Withdrawn before GitHub answered." : "GitHub has not answered yet.", done: "", off: "GitHub checks are off on this server.", failed: "GitHub could not be asked. Run the checks again later." }[w.github.state];
   return (
     <section className="ui-widget" aria-labelledby="commits-title">
-      <h2 id="commits-title" className="ui-widget-title">Commits</h2>
+      <div className="ui-widget-head">
+        <h2 id="commits-title" className="ui-widget-title">Commits</h2>
+        <p className="ui-widget-hint">Times are in {timezone}</p>
+      </div>
       {state && <p className="ui-caption">{state}</p>}
       {w.github.repos.map((r) => (
         <div key={r.url} className="rf-repo">
@@ -159,11 +162,11 @@ export function Notes({ w, csrf, reload }: { w: Workspace; csrf: string; reload:
     <section className="ui-widget" aria-labelledby="notes-title">
       <div className="ui-widget-head">
         <h2 id="notes-title" className="ui-widget-title">Reviewer notes</h2>
-        <p className="ui-widget-hint">Only this program's reviewers see these</p>
+        <p className="ui-widget-hint">Only this program's reviewers see these. Times are yours ({localZone})</p>
       </div>
-      {w.notes.length > 0 && <ul className="rf-plain">{w.notes.map((n, i) => <li key={i}><span><span className="rf-pre block">{n.text}</span><span className="ui-caption block">{n.by} · {dateTime(n.at_ms, zoneOf(w))}</span></span></li>)}</ul>}
+      {w.notes.length > 0 && <ul className="rf-plain">{w.notes.map((n, i) => <li key={i}><span><span className="rf-pre block">{n.text}</span><span className="ui-caption block">{n.by} · {dateTime(n.at_ms, localZone)}</span></span></li>)}</ul>}
       <form className="rf-stack" onSubmit={add}>
-        <label className="rf-field">Add a note<textarea className="rf-input" rows={2} maxLength={2000} value={body} onChange={(e) => setBody(e.target.value)} /></label>
+        <label className="rf-field">Add a note<textarea className="rf-input" name="note" rows={2} maxLength={2000} value={body} onChange={(e) => setBody(e.target.value)} /></label>
         <p><Button type="submit" disabled={busy || !body.trim()}>Add note</Button></p>
         <Problem>{error}</Problem>
       </form>
@@ -183,21 +186,24 @@ export function History({ w, csrf, reload }: { w: Workspace; csrf: string; reloa
   const open = w.status === "waiting" || w.status === "second_look" || w.appeal !== null;
   return (
     <section className="ui-widget" aria-labelledby="history-title">
-      <h2 id="history-title" className="ui-widget-title">History</h2>
+      <div className="ui-widget-head">
+        <h2 id="history-title" className="ui-widget-title">History</h2>
+        <p className="ui-widget-hint">Times are yours ({localZone})</p>
+      </div>
       <ol className="rf-timeline">
         {w.history.map((h, i) => (
-          <li key={i}><span className="ui-mono">{dateTime(h.at_ms, zoneOf(w))}</span><span>{h.text}<span className="ui-caption"> · {h.by}</span>{h.detail && <span className="ui-caption block">{h.detail}</span>}</span></li>
+          <li key={i}><span className="ui-mono">{dateTime(h.at_ms, localZone)}</span><span>{h.text}<span className="ui-caption"> · {h.by}</span>{h.detail && <span className="ui-caption block">{h.detail}</span>}</span></li>
         ))}
       </ol>
       {w.decision && <p className="ui-caption">Last decision: {outcomeWord(w.decision.outcome)}{w.decision.approved_secs !== null && `, ${duration(w.decision.approved_secs)}`}.</p>}
       <p className="rf-actions">
         {open && w.connected && <Button disabled={busy} onClick={() => act("recheck")}>Run the checks again</Button>}
         {w.can.reopen && !reopening && <Button variant="ghost" onClick={() => setReopening(true)}>Open this decision again</Button>}
-        {w.checked_ms !== null && w.connected && <span className="ui-caption">Checked {dateTime(w.checked_ms, zoneOf(w))}</span>}
+        {w.checked_ms !== null && w.connected && <span className="ui-caption">Checked {dateTime(w.checked_ms, localZone)}</span>}
       </p>
       {reopening && (
         <div className="rf-confirm">
-          <label className="rf-field">Why is it being opened again? (goes on the history)<input className="rf-input" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} autoFocus /></label>
+          <label className="rf-field">Why is it being opened again? (goes on the history)<input className="rf-input" name="reopen-reason" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} autoFocus /></label>
           <p className="rf-actions">
             <Button variant="primary" disabled={busy || !reason.trim()} onClick={() => act("reopen", { reason: reason.trim() })}>Open again</Button>
             <Button variant="ghost" onClick={() => setReopening(false)}>Cancel</Button>

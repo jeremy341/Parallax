@@ -77,9 +77,9 @@ export function MakeProgram({ home, location, refresh }: { home: Home; location:
         <h1 id="make-title" className="ui-widget-title">{home.programs.length ? "Make a program" : "You have no program yet"}</h1>
         {home.can_create ? (
           <form className="rf-stack" onSubmit={submit}>
-            <label className="rf-field">Name<input className="rf-input" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} /></label>
+            <label className="rf-field">Name<input className="rf-input" name="name" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} /></label>
             <label className="rf-field">Slug
-              <input className="rf-input ui-mono" required minLength={2} maxLength={40} pattern={SLUG_PATTERN} autoComplete="off" spellCheck={false} aria-describedby="slug-hint" value={slug} onChange={(e) => setTyped(e.target.value)} />
+              <input className="rf-input ui-mono" name="slug" required minLength={2} maxLength={40} pattern={SLUG_PATTERN} autoComplete="off" spellCheck={false} aria-describedby="slug-hint" value={slug} onChange={(e) => setTyped(e.target.value)} />
             </label>
             <p id="slug-hint" className="ui-caption">Small letters, numbers and hyphens. It is your client id and cannot be changed.</p>
             <p><Button type="submit" variant="primary" disabled={busy}>Make a program</Button></p>

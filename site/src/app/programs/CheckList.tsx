@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
-import { shortDate } from "../format";
-import { range } from "./time";
+import { when } from "./time";
 import type { Check, Evidence } from "./types";
 
 /** What the checks found: notices first, each opening to the exact times and the usual harmless reason. */
@@ -25,7 +24,7 @@ export function CheckList({ checks, timezone, levels, action }: { checks: Check[
                   <li key={i}>
                     <span>
                       {e.text}
-                      <span className="rf-when">{e.start_ms !== null && e.end_ms !== null && e.end_ms > e.start_ms ? range(e.start_ms, e.end_ms, timezone) : e.day ? shortDate(e.day) : ""}</span>
+                      <span className="rf-when">{when(e, timezone)}</span>
                     </span>
                     {action?.(e, check)}
                   </li>

@@ -38,6 +38,13 @@
   .rf-pre { white-space: pre-wrap; overflow-wrap: anywhere; }
   .rf-break { overflow-wrap: anywhere; }
 
+  .rf-info summary { display: inline-grid; width: 24px; height: 24px; place-items: center; cursor: pointer; list-style: none; border-radius: 50%; color: var(--dim); }
+  .rf-info summary::-webkit-details-marker { display: none; }
+  .rf-info summary span { display: grid; width: 16px; height: 16px; place-items: center; border: 1px solid var(--line-2); border-radius: 50%; font: 600 11px/1 var(--font-mono), monospace; }
+  .rf-info p { max-width: 34ch; margin: 2px 0 0; }
+  .rf-evidence { margin: 4px 0 0; padding: 0; list-style: none; }
+  .rf-evidence li { padding: 3px 0; overflow-wrap: anywhere; }
+
   /* chips: the word says it; the dot only helps */
   .rf-chip { display: inline-flex; width: fit-content; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; background: var(--card-2); font-size: 12px; font-weight: 600; line-height: 16px; white-space: nowrap; }
   .page-head > .rf-chip { background: var(--card); }
@@ -186,6 +193,7 @@
     .wsp a.ui-link { display: inline-block; padding-block: 12px; }
     .rf-table tbody th a { display: inline-block; padding-block: 10px; }
     .rf-thumbs button { min-height: 44px; }
+    .rf-info summary { width: 44px; height: 44px; }
   }
   @media (forced-colors: active) {
     .rf-chip, .rf-confirm, .rf-banner { border: 1px solid CanvasText; }

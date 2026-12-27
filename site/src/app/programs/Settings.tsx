@@ -25,7 +25,7 @@ function Form({ initial, path, csrf, refresh }: { initial: Settings; path: strin
   };
   const reply = (i: number, patch: object) => set({ replies: s.replies.map((r, at) => (at === i ? { ...r, ...patch } : r)) });
   const number = (key: "second_look_hours" | "second_look_one_in" | "appeal_days", label: string, min: number, max: number) => (
-    <label className="rf-field pr-fit">{label}<input className="rf-input" type="number" required min={min} max={max} value={s[key]} onChange={(e) => set({ [key]: Number(e.target.value) })} /></label>
+    <label className="rf-field pr-fit">{label}<input className="rf-input" name={key} type="number" required min={min} max={max} value={s[key]} onChange={(e) => set({ [key]: Number(e.target.value) })} /></label>
   );
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -45,9 +45,9 @@ function Form({ initial, path, csrf, refresh }: { initial: Settings; path: strin
 
       <section className="ui-widget" aria-labelledby="program-title">
         <h2 id="program-title" className="ui-widget-title">Program</h2>
-        <label className="rf-field">Name<input className="rf-input" required maxLength={80} value={s.name} onChange={(e) => set({ name: e.target.value })} /></label>
-        <label className="rf-field">About<textarea className="rf-input" rows={2} maxLength={1000} value={s.about} onChange={(e) => set({ about: e.target.value })} /></label>
-        <label className="rf-check"><input type="checkbox" role="switch" checked={s.second_look} onChange={(e) => set({ second_look: e.target.checked })} />A second reviewer confirms some decisions</label>
+        <label className="rf-field">Name<input className="rf-input" name="name" required maxLength={80} value={s.name} onChange={(e) => set({ name: e.target.value })} /></label>
+        <label className="rf-field">About<textarea className="rf-input" name="about" rows={2} maxLength={1000} value={s.about} onChange={(e) => set({ about: e.target.value })} /></label>
+        <label className="rf-check"><input type="checkbox" name="second_look" role="switch" checked={s.second_look} onChange={(e) => set({ second_look: e.target.checked })} />A second reviewer confirms some decisions</label>
         {s.second_look && <>
           <div className="rf-row">
             {number("second_look_hours", "Every approval from, hours", 1, 10000)}
@@ -67,7 +67,7 @@ function Form({ initial, path, csrf, refresh }: { initial: Settings; path: strin
           {s.checks.map((c) => (
             <li key={c.id}>
               <label className="rf-check">
-                <input type="checkbox" role="switch" checked={c.on} onChange={(e) => set({ checks: s.checks.map((o) => (o.id === c.id ? { ...o, on: e.target.checked } : o)) })} />
+                <input type="checkbox" name={`check-${c.id}`} role="switch" checked={c.on} onChange={(e) => set({ checks: s.checks.map((o) => (o.id === c.id ? { ...o, on: e.target.checked } : o)) })} />
                 <span>{c.title}<span className="ui-caption block">{c.explanation}</span></span>
               </label>
             </li>
@@ -83,8 +83,8 @@ function Form({ initial, path, csrf, refresh }: { initial: Settings; path: strin
         {s.replies.map((r, i) => (
           <fieldset key={i} className="pr-reply">
             <legend className="sr-only">Reply {i + 1}</legend>
-            <label className="rf-field">Name<input className="rf-input" required maxLength={40} value={r.name} onChange={(e) => reply(i, { name: e.target.value })} /></label>
-            <label className="rf-field">Text<textarea className="rf-input" required rows={3} maxLength={2000} value={r.text} onChange={(e) => reply(i, { text: e.target.value })} /></label>
+            <label className="rf-field">Name<input className="rf-input" name={`reply-${i + 1}-name`} required maxLength={40} value={r.name} onChange={(e) => reply(i, { name: e.target.value })} /></label>
+            <label className="rf-field">Text<textarea className="rf-input" name={`reply-${i + 1}-text`} required rows={3} maxLength={2000} value={r.text} onChange={(e) => reply(i, { text: e.target.value })} /></label>
             <p><Button size="sm" variant="ghost" aria-label={`Remove reply ${r.name || i + 1}`} onClick={() => set({ replies: s.replies.filter((_, at) => at !== i) })}>Remove</Button></p>
           </fieldset>
         ))}

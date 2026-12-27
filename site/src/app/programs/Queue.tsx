@@ -3,8 +3,8 @@ import { duration } from "../format";
 import { Button } from "../ui/Button";
 import { PageHead } from "../ui/calm";
 import { DataTable } from "../ui/DataTable";
-import { programPath, useGet, write } from "./api";
-import { isTyping, keyAction, routeHref, SHOWS, type Route } from "./logic";
+import { programPath, read, useGet, write } from "./api";
+import { isTyping, keyAction, nextList, routeHref, SHOWS, whyNothing, type Route } from "./logic";
 import { AppLink, Empty, go, Loaded, Problem, StatusChip } from "./parts";
 import { KeysDialog } from "./KeysDialog";
 import { date, localZone as zone, waited } from "./time";
@@ -24,6 +24,10 @@ export function Queue({ program, csrf, location, route }: { program: Program; cs
   const q = show === "done" ? route.q : "";
   const path = programPath(program.slug);
   const [load, reload] = useGet<QueueData>(`${path}/queue?show=${show}${q ? `&q=${encodeURIComponent(q)}` : ""}`);
+  // While a new search loads, the old answer stays up, so the search field keeps the focus.
+  const last = useRef<{ show: Show; data: QueueData }>(null);
+  if (load.state === "ready") last.current = { show, data: load.data };
+  const shown = load.state === "loading" && last.current?.show === show ? { state: "ready" as const, data: last.current.data } : load;
   const { busy, error, run } = useAction();
   const [message, setMessage] = useState("");
   const help = useRef<HTMLDialogElement>(null);
@@ -31,11 +35,11 @@ export function Queue({ program, csrf, location, route }: { program: Program; cs
 
   const reviewNext = () => void run(async () => {
     setMessage("");
-    const { id } = await write<{ id: number | null }>(`${path}/next`, csrf, show === "second_look" || show === "appeal" ? { show } : {});
-    if (id === null) {
-      setMessage("Nothing is free to review here.");
-      reload();
-    } else go(routeHref(location, to({ view: "submission", id })));
+    const list = nextList(show);
+    const { id } = await write<{ id: number | null }>(`${path}/next`, csrf, list === "waiting" ? {} : { show: list });
+    if (id !== null) return go(routeHref(location, to({ view: "submission", id })));
+    setMessage(whyNothing(list, (await read<QueueData>(`${path}/queue?show=${list}`)).rows));
+    reload();
   });
 
   const keys = useRef<(event: KeyboardEvent) => void>(() => {});
@@ -54,7 +58,7 @@ export function Queue({ program, csrf, location, route }: { program: Program; cs
   }, []);
 
   return (
-    <Loaded load={load} retry={reload}>{(data) => <>
+    <Loaded load={shown} retry={reload}>{(data) => <>
       <PageHead title="Queue" line={data.oldest_ms !== null ? `Oldest has waited ${waited(data.oldest_ms)}` : undefined}
         actions={<Button variant="primary" size="lg" disabled={busy} onClick={reviewNext}>{busy ? "Opening…" : "Review next"} <kbd className="rf-hide-narrow" aria-hidden="true">n</kbd></Button>} />
       <p role="status" className={message ? "text-dim" : "sr-only"}>{message}</p>
@@ -67,7 +71,7 @@ export function Queue({ program, csrf, location, route }: { program: Program; cs
             </AppLink>
           ))}
         </nav>
-        {show === "done" && <Search key={q} q={q} search={(text) => go(routeHref(location, to({ q: text })))} />}
+        {show === "done" && <Search q={q} search={(text) => go(routeHref(location, to({ q: text })))} />}
       </div>
       {data.rows.length ? (
         <section className="ui-widget rf-table">
@@ -88,7 +92,11 @@ export function Queue({ program, csrf, location, route }: { program: Program; cs
             ))}</tbody>
           </DataTable>
         </section>
-      ) : <Empty title={q ? "Nothing found" : EMPTY[show][0]} text={q ? "Search looks at the title, username and your program's own id." : EMPTY[show][1]} />}
+      ) : (
+        <Empty title={q ? "Nothing found" : EMPTY[show][0]} text={q ? "Search looks at the title, username and your program's own id." : EMPTY[show][1]}>
+          {!q && program.role === "reviewer" && <a className="ui-link" href="/docs/reviewing/">How to review</a>}
+        </Empty>
+      )}
       <KeysDialog ref={help} />
     </>}</Loaded>
   );
@@ -96,13 +104,14 @@ export function Queue({ program, csrf, location, route }: { program: Program; cs
 
 function Search({ q, search }: { q: string; search: (q: string) => void }) {
   const [text, setText] = useState(q);
+  useEffect(() => setText(q), [q]);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     search(text.trim());
   };
   return (
     <form className="rf-search" role="search" onSubmit={submit}>
-      <input className="rf-input" type="search" maxLength={120} aria-label="Search decided submissions" placeholder="Title, username or id" value={text} onChange={(e) => setText(e.target.value)} />
+      <input className="rf-input" name="q" type="search" maxLength={120} aria-label="Search decided submissions" placeholder="Title, username or id" value={text} onChange={(e) => setText(e.target.value)} />
       <Button type="submit">Search</Button>
     </form>
   );
@@ -122,7 +131,7 @@ function Checks({ row }: { row: QueueRow }) {
 function State({ row }: { row: QueueRow }) {
   return <>
     <StatusChip status={row.appeal ? "waiting" : row.status} label={row.appeal ? "Appeal" : undefined} />
-    {!row.connected && <span className="ui-caption mt-1 block">Program removed</span>}
+    {!row.connected && <span className="ui-caption mt-1 block">Participant removed the app</span>}
     {row.claim && <span className="ui-caption mt-1 block">{row.claim.mine ? "You have it" : `${row.claim.by} has it`}</span>}
   </>;
 }

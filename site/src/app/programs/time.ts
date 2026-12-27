@@ -19,6 +19,11 @@ export const date = (ms: number, timezone: string) => format(timezone, { day: "n
 export const dateTime = (ms: number, timezone: string) => `${date(ms, timezone)}, ${clock(ms, timezone)}`;
 export const range = (start: number, end: number, timezone: string) =>
   `${dateTime(start, timezone)} – ${dayOf(start, timezone) === dayOf(end, timezone) ? clock(end, timezone) : dateTime(end, timezone)}`;
+/** A calendar day like 2026-12-14, as "14 Dec". */
+export const day = (iso: string) => date(Date.parse(`${iso}T12:00:00Z`), "UTC");
+/** When a piece of evidence happened: its times, else its day, else nothing. */
+export const when = (e: { day: string | null; start_ms: number | null; end_ms: number | null }, timezone: string) =>
+  e.start_ms !== null && e.end_ms !== null && e.end_ms > e.start_ms ? range(e.start_ms, e.end_ms, timezone) : e.day ? day(e.day) : "";
 export const waited = (since: number, now = Date.now()) => {
   const hours = Math.max(0, Math.floor((now - since) / 3_600_000));
   if (hours < 1) return "under an hour";
