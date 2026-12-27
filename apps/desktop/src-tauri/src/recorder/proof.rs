@@ -229,7 +229,7 @@ fn answer(reply: Result<(u16, Vec<u8>), String>) -> Result<Value, Fail> {
         200 => Ok(body),
         429 | 503 => Err(Fail::Again(body["retry_after"].as_u64(), "The server is busy. Try again in a while.")),
         502 => Err(Fail::Again(None, "The server cannot be reached.")),
-        401 => stop("Sign in on this computer again to use checks."),
+        401 => stop("Sign in on this computer again to use picture checks."),
         404 => stop("This request is not there any more."),
         410 => stop("This request has run out."),
         _ => {
@@ -293,8 +293,6 @@ fn deliver(
             progress(uploaded.at_ms.len() as u32, total);
         }
         if plan().version != version {
-            patiently(call, &withdraw, None, wait)?;
-            *uploaded = Uploaded::default();
             return Err(CHANGED.to_string());
         }
         match patiently(call, &format!("/v1/proof/{id}/send"), None, wait) {
@@ -304,6 +302,9 @@ fn deliver(
         }
     })();
     if result.is_ok() {
+        *uploaded = Uploaded::default();
+    } else if plan().version != version && patiently(call, &withdraw, None, wait).is_ok() {
+        // Cut or covered while the pictures were on their way: what got there goes.
         *uploaded = Uploaded::default();
     }
     result
@@ -578,6 +579,14 @@ mod tests {
         server.calls.borrow_mut().clear();
         run(&server, &mut uploaded, &[plan("v", &[1, 2, 3])]).unwrap();
         assert_eq!(*server.calls.borrow(), ["pictures/2", "pictures/3", "send"]);
+    }
+
+    #[test]
+    fn a_cut_made_during_a_send_that_stops_takes_back_what_got_there() {
+        let server = Rc::new(Server::default());
+        server.replies.borrow_mut().extend([(200, "{}"), (200, "{}"), (410, "{}")]);
+        run(&server, &mut Uploaded::default(), &[plan("v", &[1, 2]), plan("cut", &[1])]).unwrap_err();
+        assert_eq!(*server.calls.borrow(), ["withdraw", "pictures/1", "pictures/2", "withdraw"]);
     }
 
     #[test]

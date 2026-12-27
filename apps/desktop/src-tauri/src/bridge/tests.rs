@@ -679,3 +679,53 @@ fn a_detached_program_starts_and_a_missing_one_fails() {
     assert!(spawn_detached(&present).is_ok());
     assert!(spawn_detached(&present.with_file_name("parallax-no-such-program")).is_err());
 }
+
+type ProofCall = (bool, &'static str, Option<(&'static str, &'static [u8])>);
+
+/// The tracker takes a POST only with `Content-Length: 0` or the content type of what it carries (`check` in
+/// `tracker/crates/agent/src/api.rs`). These are the calls `recorder/proof.rs` makes, as it makes them.
+#[test]
+fn every_proof_call_goes_out_as_the_tracker_takes_it() {
+    // The picture is stood in for by text, as the fake tracker reads requests as text.
+    let calls: [ProofCall; 5] = [
+        (false, "/v1/proof", None),
+        (
+            true,
+            "/v1/proof",
+            Some(("application/json", br#"{"on":true}"#)),
+        ),
+        (
+            true,
+            "/v1/proof/7/pictures/90",
+            Some(("image/jpeg", b"picture")),
+        ),
+        (true, "/v1/proof/7/send", None),
+        (true, "/v1/proof/7/withdraw", None),
+    ];
+    let server = FakeServer::new(vec![(200, "{}".into()); 5]);
+    let (client, data) = client(server.port, &[]);
+    for (post, path, body) in calls {
+        assert_eq!(client.proof(post, path, body).unwrap().0, 200, "{path}");
+    }
+
+    let requests = server.finish();
+    for ((post, path, body), request) in calls.iter().zip(&requests) {
+        let method = if *post { "POST" } else { "GET" };
+        assert!(
+            request.starts_with(&format!("{method} {path} HTTP/1.1")),
+            "{request}"
+        );
+        if !post {
+            continue;
+        }
+        let expected = body.map_or("application/json", |(kind, _)| kind);
+        assert_eq!(header(request, "content-type"), expected, "{path}");
+        assert_eq!(header(request, "x-parallax-client"), "cli", "{path}");
+        assert_eq!(
+            request.split_once("\r\n\r\n").unwrap().1.as_bytes(),
+            body.map_or(&b""[..], |(_, bytes)| bytes),
+            "{path}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(data);
+}

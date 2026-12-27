@@ -22,16 +22,16 @@
 
 {#if checks ? checks.state !== 'unsupported' : proof.error}
   <section class="box" aria-labelledby="checks-h">
-    <h2 id="checks-h">Checks</h2>
+    <h2 id="checks-h">Picture checks</h2>
 
     {#if proof.error}
       <ErrorState compact message={proof.error} onretry={proof.refresh} />
     {/if}
 
     {#if checks?.state === 'signed_out'}
-      <p class="note">Checks need an account. <a href={SIGN_IN_HREF}>Sign in</a> to use them.</p>
+      <p class="note">Picture checks need an account. <a href={SIGN_IN_HREF}>Sign in</a> to use them.</p>
     {:else if checks}
-      <Toggle label="Take part in checks" description={checks.on ? 'Turning them off stops new requests.' : 'Off until you turn them on.'} checked={checks.on} disabled={proof.busy} onchange={proof.set} />
+      <Toggle label="Take part in picture checks" description={checks.on ? 'Turning them off stops new requests.' : 'Off until you turn them on.'} checked={checks.on} disabled={proof.busy} onchange={proof.set} />
       <dl>
         <div>
           <dt>What is asked</dt>
@@ -86,7 +86,7 @@
         <p class="note">No requests. A new one shows here, with a notice.</p>
       {/if}
       {#if !checks.on && checks.requests.some((r) => r.status === 'open')}
-        <p class="note">Checks are off, so nothing new is asked. Open requests stay until their date.</p>
+        <p class="note">Picture checks are off, so nothing new is asked. Open requests stay until their date.</p>
       {/if}
     {/if}
   </section>

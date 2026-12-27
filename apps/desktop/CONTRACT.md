@@ -255,7 +255,7 @@ Cuts and covered areas (`recordings/edits/<run>.bin`, encrypted like the logs):
 - Covered time is not counted time. A preview is sent nowhere, except as the pictures for a check (below). Digests,
   packets and submitting are not built.
 
-## Checks
+## Picture checks
 
 Rust: `src-tauri/src/recorder/proof.rs`. The server's side is in `tracker/docs/proof.md`.
 
@@ -267,7 +267,8 @@ Rust: `src-tauri/src/recorder/proof.rs`. The server's side is in `tracker/docs/p
 - The page names a request and nothing else: no pictures, paths or times. Rust reads the request again, takes the
   pictures of its minutes from kept recordings (not from the loose buffer) with the same code as the preview, so cut time
   is left out and covered areas are painted over, and encodes each as JPEG.
-- A send that stopped goes on where it was while the app runs. After a restart it begins again.
+- A send that stopped goes on where it was while the app runs. After a restart it begins again. A cut or a cover, and
+  "Do not send", take back what an unfinished send put on the server.
 - The page asks for requests every 15 minutes while the main window's page is loaded, and on opening Recording.
 
 Files, in `%LOCALAPPDATA%\app.parallax.desktop\recordings\`:

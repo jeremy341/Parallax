@@ -28,6 +28,8 @@ class ProofStore {
   sending = $state.raw<Sending | null>(null);
   busy = $state(false);
   aside = $state.raw<number[]>([]);
+  /** Counts cuts and covers made in this window, so that what would be sent is looked at again. */
+  edits = $state(0);
 
   open = $derived(this.checks?.requests.filter((r) => r.status === 'open' && !this.aside.includes(r.id)) ?? []);
 
@@ -55,8 +57,18 @@ class ProofStore {
     }
   };
 
-  set = (on: boolean) => this.run('Could not change checks', () => proofSet(on));
+  set = (on: boolean) => this.run('Could not change picture checks', () => proofSet(on));
   withdraw = (id: number) => this.run('Could not take the pictures back', () => proofWithdraw(id));
+
+  /** After a cut or a cover, pictures put on the server by a send that did not finish may show what is now private. */
+  edited = async () => {
+    this.edits++;
+    for (const r of this.checks?.requests ?? []) {
+      const going = this.sending?.id === r.id && !this.sending.done;
+      const partly = r.pictures > 0 || (this.sending?.id === r.id && this.sending.sent > 0);
+      if (r.status === 'open' && !going && partly) await this.withdraw(r.id);
+    }
+  };
 
   async send(id: number, version: string) {
     try {

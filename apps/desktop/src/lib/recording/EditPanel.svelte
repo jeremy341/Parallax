@@ -114,7 +114,8 @@
     </ul>
   {/if}
 
-  {#if edited.cut_pictures}
+  <!-- Not where only a part is shown: cuts outside it would go too. -->
+  {#if edited.cut_pictures && !part}
     <div class="erase">
       <p>{plural(edited.cut_pictures, 'cut picture')} still on this computer, for you only.</p>
       <Button size="sm" variant="danger" icon="trash" disabled={busy} onclick={() => (erasing = true)}>Delete for good</Button>

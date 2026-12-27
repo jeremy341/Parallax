@@ -47,7 +47,7 @@
       <div class="head">
         <h2 id="chain-h">The plan, step by step</h2>
         <InfoButton label="About The plan" text={['Each step builds on the one before. “Today” says what exists in the project now.']} />
-        <p class="sub">Recordings are meant to back up time you submit. Only the first part of capture and checks are built. No date is promised.</p>
+        <p class="sub">Recordings are meant to back up time you submit. Only the first part of capture and picture checks are built. No date is promised.</p>
       </div>
 
       <ol class="chain">
