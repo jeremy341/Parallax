@@ -635,6 +635,7 @@ async fn reads_and_guesses_are_rate_limited() {
     let app = TestApp::new().await;
     let mut ada = setup(&app).await;
     let token = connected(&app, &mut ada).await;
+    app.st.limits.stop_clock();
     let mut limited = None;
     for n in 0..40 {
         let res = hours(&app, &token).await;
