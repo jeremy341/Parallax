@@ -112,7 +112,8 @@ export function ReviewPanel({ show }: { show: Show }) {
       {(mode === "decide" || mode === "appeal") && <ReviewForm onSent={setSent} />}
       {mode === "second" && <SecondPass onSent={setSent} />}
       {mode === "ban" && <BanPass onSent={setSent} />}
-      {mode === "closed" && !sent && <Closed />}
+      {/* Until the guidelines are read, the server allows nothing; the callout above says why. */}
+      {mode === "closed" && !sent && !(unread && !w.decision) && <Closed />}
       {mode === "closed" && sent && w.decision && (
         <div className="dk-card"><DecisionView names={desk.names} decision={w.decision} claimed={w.claimed_secs} timezone={w.person.timezone} /></div>
       )}
