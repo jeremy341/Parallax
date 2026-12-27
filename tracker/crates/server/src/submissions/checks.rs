@@ -113,7 +113,7 @@ impl Check {
 
 /// `(id, level, title, explanation, the usual harmless reason)`. For the signals the review page also shows, the
 /// level, title and explanation come from `signals`.
-const CATALOGUE: &[(&str, &str, &str, &str, &str)] = &[
+pub const CATALOGUE: &[(&str, &str, &str, &str, &str)] = &[
     ("long_day", "notice", "Days over 12 hours", "More than 12 hours of focus time in one day.",
      "A hackathon or a deadline."),
     ("unbroken_input", "notice", "Input without a break for 4 hours or more", "A device sent input for four hours or more without a break.",

@@ -1,7 +1,8 @@
-//! Program keys are shown once, stored hashed, and every read one makes is audited.
+//! A program is an OAuth app (`connections`), a set of keys and a review workspace with its own members. Keys are
+//! shown once, stored hashed, and every read one makes is audited.
 
 use anyhow::{bail, Result};
-use deadpool_postgres::Pool;
+use deadpool_postgres::{Pool, Transaction};
 use serde_json::json;
 
 use crate::audit;
@@ -9,6 +10,8 @@ use crate::util::{clean, hash, random_token, Refused, Res};
 use crate::St;
 
 pub const KEY_PREFIX: &str = "kp_";
+/// How many programs one person may make.
+pub const MAX_MADE: i64 = 5;
 // "kp_" plus the first characters of the random part, enough to tell keys apart in lists.
 const PREFIX_LEN: usize = 11;
 const MIN_REVOKE_PREFIX: usize = 6;
@@ -20,6 +23,8 @@ pub struct Key {
     pub program_id: i64,
     pub program: String,
     pub prefix: String,
+    /// Staff know the program. An unverified one reads only the people who connected to it.
+    pub verified: bool,
 }
 
 pub struct KeyInfo {
@@ -35,6 +40,8 @@ pub struct ProgramInfo {
     pub name: String,
     pub created_at: String,
     pub keys: Vec<KeyInfo>,
+    pub verified: bool,
+    pub leads: Vec<String>,
     /// Where it may send people back to after they allow it. None turns connecting off.
     pub addresses: Vec<String>,
     pub connected: i64,
@@ -42,7 +49,9 @@ pub struct ProgramInfo {
 
 fn check_slug(slug: &str) -> Result<()> {
     let b = slug.as_bytes();
-    let ok = (2..=40).contains(&b.len())
+    // Its pages would collide with the invite addresses.
+    let ok = slug != "invites"
+        && (2..=40).contains(&b.len())
         && (b[0].is_ascii_lowercase() || b[0].is_ascii_digit())
         && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-');
     if !ok {
@@ -52,13 +61,20 @@ fn check_slug(slug: &str) -> Result<()> {
 }
 
 pub async fn create(pool: &Pool, actor: Option<i64>, slug: &str, name: &str, via: &str) -> Result<i64> {
+    let mut c = pool.get().await?;
+    let tx = c.transaction().await?;
+    let id = insert(&tx, actor, slug, name, via).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// A new, unverified program. `created_by` is `actor`.
+pub async fn insert(tx: &Transaction<'_>, actor: Option<i64>, slug: &str, name: &str, via: &str) -> Result<i64> {
     check_slug(slug)?;
     let name = clean(name, 80);
     if name.is_empty() {
         bail!(Refused("a program needs a name".into()));
     }
-    let mut c = pool.get().await?;
-    let tx = c.transaction().await?;
     let Some(r) = tx
         .query_opt(
             "INSERT INTO programs (slug, name, created_by) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING RETURNING id",
@@ -68,9 +84,42 @@ pub async fn create(pool: &Pool, actor: Option<i64>, slug: &str, name: &str, via
     else {
         bail!(Refused(format!("a program with the slug {slug} already exists")));
     };
-    audit::log(&tx, actor, "program.create", None, json!({ "slug": slug, "name": name, "via": via })).await?;
-    tx.commit().await?;
+    audit::log(tx, actor, "program.create", None, json!({ "slug": slug, "name": name, "via": via })).await?;
     Ok(r.get(0))
+}
+
+pub async fn set_verified(pool: &Pool, actor: Option<i64>, slug: &str, verified: bool, via: &str) -> Result<()> {
+    let mut c = pool.get().await?;
+    let tx = c.transaction().await?;
+    if tx.execute("UPDATE programs SET verified = $2 WHERE slug = $1", &[&slug, &verified]).await? == 0 {
+        bail!(Refused(format!("no program with the slug {slug}")));
+    }
+    audit::log(&tx, actor, "program.verify", None, json!({ "program": slug, "verified": verified, "via": via })).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Makes the account with this username a lead. Staff use it for a program nobody leads yet.
+pub async fn add_lead(pool: &Pool, actor: Option<i64>, slug: &str, username: &str, via: &str) -> Result<()> {
+    let username = username.trim().trim_start_matches('@').to_lowercase();
+    let mut c = pool.get().await?;
+    let tx = c.transaction().await?;
+    let Some(program) = tx.query_opt("SELECT id FROM programs WHERE slug = $1 FOR UPDATE", &[&slug]).await? else {
+        bail!(Refused(format!("no program with the slug {slug}")));
+    };
+    let Some(user) = tx.query_opt("SELECT id FROM users WHERE username = $1 AND trust <> 'banned'", &[&username]).await? else {
+        bail!(Refused(format!("no account with the username {username}, or it is banned")));
+    };
+    let (program, user): (i64, i64) = (program.get(0), user.get(0));
+    tx.execute(
+        "INSERT INTO program_members (program_id, user_id, role, added_by) VALUES ($1, $2, 'lead', $3)
+         ON CONFLICT (program_id, user_id) DO UPDATE SET role = 'lead'",
+        &[&program, &user, &actor],
+    )
+    .await?;
+    audit::log(&tx, actor, "program.member_add", Some(user), json!({ "program": slug, "role": "lead", "via": via })).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 pub async fn new_key(pool: &Pool, actor: Option<i64>, slug: &str, name: Option<&str>, via: &str) -> Result<(String, String)> {
@@ -93,7 +142,8 @@ pub async fn new_key(pool: &Pool, actor: Option<i64>, slug: &str, name: Option<&
     Ok((key, prefix))
 }
 
-pub async fn revoke(pool: &Pool, actor: Option<i64>, prefix: &str, via: &str) -> Result<(String, String)> {
+/// Ends one key, by its prefix or in full. With `only`, the key must be that program's.
+pub async fn revoke(pool: &Pool, actor: Option<i64>, only: Option<i64>, prefix: &str, via: &str) -> Result<(String, String)> {
     let prefix = prefix.trim();
     if !prefix.starts_with(KEY_PREFIX) || prefix.len() < MIN_REVOKE_PREFIX {
         bail!(Refused(format!("give at least the first {MIN_REVOKE_PREFIX} characters of the key, starting with {KEY_PREFIX}")));
@@ -104,15 +154,17 @@ pub async fn revoke(pool: &Pool, actor: Option<i64>, prefix: &str, via: &str) ->
         let token_hash = hash(prefix);
         tx.query(
             "SELECT k.id, k.prefix, p.slug FROM api_keys k JOIN programs p ON p.id = k.program_id
-             WHERE k.kind = 'program' AND k.revoked_at IS NULL AND k.token_hash = $1 FOR UPDATE OF k",
-            &[&token_hash],
+             WHERE k.kind = 'program' AND k.revoked_at IS NULL AND k.token_hash = $1
+               AND ($2::bigint IS NULL OR k.program_id = $2) FOR UPDATE OF k",
+            &[&token_hash, &only],
         )
         .await?
     } else {
         tx.query(
             "SELECT k.id, k.prefix, p.slug FROM api_keys k JOIN programs p ON p.id = k.program_id
-             WHERE k.kind = 'program' AND k.revoked_at IS NULL AND starts_with(k.prefix, $1) FOR UPDATE OF k",
-            &[&prefix],
+             WHERE k.kind = 'program' AND k.revoked_at IS NULL AND starts_with(k.prefix, $1)
+               AND ($2::bigint IS NULL OR k.program_id = $2) FOR UPDATE OF k",
+            &[&prefix, &only],
         )
         .await?
     };
@@ -135,7 +187,10 @@ pub async fn list(pool: &Pool) -> Result<Vec<ProgramInfo>> {
         .query(
             "SELECT id, slug, name, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), redirect_uris,
                     (SELECT count(*) FROM app_grants g WHERE g.program_id = programs.id AND g.revoked_at IS NULL
-                       AND g.expires_at > now() AND g.token_hash IS NOT NULL)
+                       AND g.expires_at > now() AND g.token_hash IS NOT NULL),
+                    verified,
+                    ARRAY(SELECT u.username FROM program_members m JOIN users u ON u.id = m.user_id
+                          WHERE m.program_id = programs.id AND m.role = 'lead' ORDER BY u.username)
              FROM programs ORDER BY slug",
             &[],
         )
@@ -159,6 +214,8 @@ pub async fn list(pool: &Pool) -> Result<Vec<ProgramInfo>> {
             created_at: p.get(3),
             addresses: p.get(4),
             connected: p.get(5),
+            verified: p.get(6),
+            leads: p.get(7),
             keys: keys
                 .iter()
                 .map(|k| KeyInfo { prefix: k.get(0), name: k.get(1), created_at: k.get(2), last_used_at: k.get(3), revoked_at: k.get(4) })
@@ -168,6 +225,21 @@ pub async fn list(pool: &Pool) -> Result<Vec<ProgramInfo>> {
     Ok(out)
 }
 
+/// Whether the account reviews people for Parallax, and whether it is a member of any program.
+pub async fn menu(pool: &Pool, user_id: i64) -> Res<(bool, bool)> {
+    let r = pool
+        .get()
+        .await?
+        .query_one(
+            "SELECT u.role IN ('reviewer', 'admin'), EXISTS (SELECT 1 FROM program_members m WHERE m.user_id = u.id)
+             FROM users u WHERE u.id = $1 AND u.trust <> 'banned'
+             UNION ALL SELECT FALSE, FALSE LIMIT 1",
+            &[&user_id],
+        )
+        .await?;
+    Ok((r.get(0), r.get(1)))
+}
+
 pub async fn key_by_token(st: &St, token: &str) -> Res<Option<Key>> {
     if !token.starts_with(KEY_PREFIX) || token.len() > 128 {
         return Ok(None);
@@ -175,7 +247,7 @@ pub async fn key_by_token(st: &St, token: &str) -> Res<Option<Key>> {
     let c = st.pool.get().await?;
     let Some(r) = c
         .query_opt(
-            "SELECT k.id, k.program_id, p.slug, k.prefix FROM api_keys k JOIN programs p ON p.id = k.program_id
+            "SELECT k.id, k.program_id, p.slug, k.prefix, p.verified FROM api_keys k JOIN programs p ON p.id = k.program_id
              WHERE k.token_hash = $1 AND k.kind = 'program' AND k.revoked_at IS NULL",
             &[&hash(token)],
         )
@@ -183,7 +255,7 @@ pub async fn key_by_token(st: &St, token: &str) -> Res<Option<Key>> {
     else {
         return Ok(None);
     };
-    let key = Key { id: r.get(0), program_id: r.get(1), program: r.get(2), prefix: r.get(3) };
+    let key = Key { id: r.get(0), program_id: r.get(1), program: r.get(2), prefix: r.get(3), verified: r.get(4) };
     c.execute(
         "UPDATE api_keys SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')",
         &[&key.id],

@@ -109,19 +109,17 @@ const SECTIONS: &[(&str, &str)] = &[
     ),
     (
         "submissions",
-        // Only what the person is shown on the site: a held decision, reviewers, notes and uncited checks stay out.
-        "SELECT json_build_object('id', s.id, 'program', p.slug, 'title', s.title, 'description', s.description, 'repo_url', s.repo_url,
+        // What a program sent in about the person, and what was decided. A held decision, reviewers, notes, picture
+        // answers and checks nobody cited stay out.
+        "SELECT json_build_object('program', p.name, 'title', s.title, 'description', s.description, 'repo_url', s.repo_url,
             'demo_url', s.demo_url, 'projects', s.projects, 'from', s.from_day, 'to', s.to_day,
-            'status', CASE WHEN s.status = 'second_look' THEN 'waiting' ELSE s.status END, 'round', s.round,
+            'status', CASE WHEN s.status = 'second_look' THEN 'waiting' ELSE s.status END,
             'claimed_secs', s.claimed_secs, 'counted_secs', s.counted_secs, 'approved_secs', s.approved_secs,
-            'stretches', s.stretches, 'submitted_at', s.submitted_at,
-            'timeline', (SELECT COALESCE(json_agg(json_build_object('at', e.at, 'text', e.mine) ORDER BY e.id), '[]')
-                         FROM submission_events e WHERE e.submission_id = s.id AND e.mine IS NOT NULL),
-            'decisions', (SELECT COALESCE(json_agg(json_build_object('round', d.round, 'at', d.decided_at, 'outcome', d.outcome,
+            'submitted_at', s.submitted_at,
+            'decisions', (SELECT COALESCE(json_agg(json_build_object('at', d.decided_at, 'outcome', d.outcome,
                               'approved_secs', d.approved_secs, 'reasons', d.reasons, 'message', d.message, 'cuts', d.cuts,
-                              'checks', (SELECT COALESCE(jsonb_agg(c || jsonb_build_object('evidence',
-                                             (SELECT COALESCE(jsonb_agg(i - 'program'), '[]') FROM jsonb_array_elements(c->'evidence') i))), '[]')
-                                         FROM jsonb_array_elements(d.checks) c)) ORDER BY d.id), '[]')
+                              'checks', (SELECT COALESCE(jsonb_agg(jsonb_build_object('title', c->'title', 'explanation', c->'explanation',
+                                             'honest', c->'honest')), '[]') FROM jsonb_array_elements(d.checks) c)) ORDER BY d.id), '[]')
                           FROM submission_decisions d WHERE d.submission_id = s.id AND d.state IN ('final', 'reopened')),
             'appeals', (SELECT COALESCE(json_agg(json_build_object('at', a.at, 'text', a.body, 'answered_at', a.answered_at) ORDER BY a.id), '[]')
                         FROM submission_appeals a WHERE a.submission_id = s.id))
@@ -129,7 +127,7 @@ const SECTIONS: &[(&str, &str)] = &[
     ),
     (
         "connected_apps",
-        "SELECT json_build_object('app', p.name,
+        "SELECT json_build_object('app', p.name, 'allowed', g.scopes,
             'connected_at', g.created_at, 'expires_at', g.expires_at, 'last_read_at', g.last_read_at, 'ended_at', g.revoked_at)
          FROM app_grants g JOIN programs p ON p.id = g.program_id WHERE g.user_id = $1 ORDER BY g.id",
     ),

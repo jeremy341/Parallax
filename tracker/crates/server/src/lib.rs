@@ -178,6 +178,8 @@ pub fn router(st: St) -> Router {
         .route("/admin/programs/key", post(web::admin::create_key))
         .route("/admin/programs/revoke", post(web::admin::revoke_key))
         .route("/admin/programs/connect", post(web::admin::set_addresses))
+        .route("/admin/programs/verify", post(web::admin::set_verified))
+        .route("/admin/programs/lead", post(web::admin::add_lead))
         .route("/review", get(web::review::home))
         .route("/review/@{username}", get(web::review::person_page))
         .route("/review/@{username}/github", get(web::review::github_page))
@@ -186,6 +188,7 @@ pub fn router(st: St) -> Router {
         // percent-encoded.
         .route("/review/@{username}/notes", post(web::review::add_note).layer(DefaultBodyLimit::max(32 * KB)))
         .merge(submissions::routes())
+        .merge(web::programs::routes())
         // The public profile JSON read by the site's profile page. Visitors see only public profiles.
         .route("/api/app/profile", get(api::public_profile::profile))
         .route("/api/app/profile/project", get(api::public_profile::project))
@@ -213,7 +216,6 @@ pub fn router(st: St) -> Router {
         .route("/api/v1/device/logout", post(api::device::logout))
         .route("/oauth/token", post(api::connect::token).layer(DefaultBodyLimit::max(4 * KB)))
         .route("/oauth/revoke", post(api::connect::revoke).layer(DefaultBodyLimit::max(4 * KB)))
-        .route("/api/v1/authenticated/hours", get(api::connect::hours))
         .route("/api/v1/events", post(api::events::upload).layer(DefaultBodyLimit::max(8 * KB * KB)))
         .route("/api/v1/proof", get(api::proof::list).put(api::proof::set).layer(DefaultBodyLimit::max(KB)))
         .route("/api/v1/proof/{id}/pictures/{at_ms}", put(api::proof::picture))

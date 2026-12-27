@@ -13,17 +13,28 @@
       </div>
       <h1 id="ask">{{ app }} wants to connect</h1>
       <p class="cn-dim">to your Parallax account</p>
+      {% if !verified %}<p class="cn-warn">Not verified by Parallax. Only continue if you know this program.</p>{% endif %}
     </div>
 
     <ul class="cn-sees" aria-label="What it can do">
+      {% if profile %}
       <li>
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4.5-6 8-6s7 2 8 6"/></svg>
-        <div><b>Your profile</b><span>Username and account number</span></div>
+        <div><b>Your profile</b><span>Username, account number, name, email, Slack ID and trust level</span></div>
       </li>
+      {% endif %}
+      {% if read %}
       <li>
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-        <div><b>Your hours</b><span>Total time and time per project</span></div>
+        <div><b>Your hours</b><span>Counted time and time per project, also if your profile is private. Hidden projects are never named</span></div>
       </li>
+      {% endif %}
+      {% if review %}
+      <li>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+        <div><b>Review of what you submit</b><span>For the projects and dates of a submission: counted times, commits, checks and pictures you send</span></div>
+      </li>
+      {% endif %}
       <li>
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
         <div><b>Nothing else</b><span>No code or prompts, and no changes</span></div>
@@ -36,10 +47,12 @@
         <input type="hidden" name="client_id" value="{{ client_id }}">
         <input type="hidden" name="redirect_uri" value="{{ redirect_uri }}">
         <input type="hidden" name="response_type" value="code">
-        <input type="hidden" name="state" value="{{ state }}">
-        <input type="hidden" name="code_challenge" value="{{ challenge }}">
-        <input type="hidden" name="code_challenge_method" value="S256">
-        <input type="hidden" name="scope" value="read">
+        {% if let Some(state) = state %}<input type="hidden" name="state" value="{{ state }}">{% endif %}
+        {% if let Some(challenge) = challenge %}
+          <input type="hidden" name="code_challenge" value="{{ challenge }}">
+          <input type="hidden" name="code_challenge_method" value="S256">
+        {% endif %}
+        <input type="hidden" name="scope" value="{{ scope }}">
         <button class="cn-btn" type="submit" name="decision" value="deny">Cancel</button>
         <button class="cn-btn cn-primary" type="submit" name="decision" value="authorize">Authorize</button>
       </form>

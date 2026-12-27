@@ -195,8 +195,8 @@ async fn a_program_key_cannot_read_an_unenrolled_private_users_data_over_local_h
         "/api/v1/users/lookup_email/ada.private%40example.test",
         "/api/v1/users/lookup_slack_uid/SLACK_ADA",
     ] {
-        // Profile routes conceal the account; identity lookup is denied before resolution.
-        let expected = if path.starts_with("/api/v1/users/lookup_") { 403 } else { 404 };
+        // Profile routes conceal the account; a lookup finds nobody and only repeats what was asked.
+        let expected = 404;
         let direct = app
             .api(axum::http::Method::GET, path, None, Some(&program_key))
             .await;
@@ -204,9 +204,10 @@ async fn a_program_key_cannot_read_an_unenrolled_private_users_data_over_local_h
         let (status, body) = local_get(&app, path, None, Some(&program_key)).await;
         assert_eq!(status, expected, "{path}: {body}");
         assert!(
-            !body.contains("ada.private@example.test") && !body.contains("SLACK_ADA"),
+            path.starts_with("/api/v1/users/lookup_") || (!body.contains("ada.private@example.test") && !body.contains("SLACK_ADA")),
             "{path}: {body}"
         );
+        assert!(!body.contains("user_id"), "{path}: {body}");
     }
     app.finish().await;
 }

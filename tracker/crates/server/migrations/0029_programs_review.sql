@@ -1,22 +1,52 @@
--- Submissions: a participant hands a project and part of its counted time to a program, and people decide. Nothing
--- here changes counted time or trust. 0027 is taken by app grants, which may land before or after this one.
-ALTER TABLE programs ADD COLUMN open BOOLEAN NOT NULL DEFAULT FALSE;
-ALTER TABLE programs ADD COLUMN second_look BOOLEAN NOT NULL DEFAULT TRUE;
+-- Programs plug in by API: each is an OAuth app, a set of keys and a review workspace with its own members. A program
+-- sends submissions, its members decide. Nothing here changes counted time or trust. See docs/review.md.
+-- Programs that existed before this were made by staff.
+ALTER TABLE programs ADD COLUMN verified BOOLEAN NOT NULL DEFAULT FALSE;
+UPDATE programs SET verified = TRUE;
+ALTER TABLE programs ADD COLUMN client_secret_hash TEXT;
 ALTER TABLE programs ADD COLUMN about TEXT NOT NULL DEFAULT '' CHECK (char_length(about) <= 1000);
+ALTER TABLE programs ADD COLUMN second_look BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE programs ADD COLUMN second_look_hours INT NOT NULL DEFAULT 40 CHECK (second_look_hours BETWEEN 0 AND 10000);
+ALTER TABLE programs ADD COLUMN second_look_one_in INT NOT NULL DEFAULT 10 CHECK (second_look_one_in BETWEEN 0 AND 1000);
+ALTER TABLE programs ADD COLUMN appeal_days INT NOT NULL DEFAULT 30 CHECK (appeal_days BETWEEN 0 AND 365);
+ALTER TABLE programs ADD COLUMN checks_off TEXT[] NOT NULL DEFAULT '{}';
+-- Saved replies: [{"name","text"}].
+ALTER TABLE programs ADD COLUMN replies JSONB NOT NULL DEFAULT '[]';
 
-CREATE TABLE program_reviewers (
+CREATE TABLE program_members (
     program_id BIGINT NOT NULL REFERENCES programs ON DELETE CASCADE,
     user_id BIGINT NOT NULL REFERENCES users ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK (role IN ('lead', 'reviewer')),
     added_by BIGINT REFERENCES users ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (program_id, user_id)
 );
-CREATE INDEX program_reviewers_user ON program_reviewers (user_id);
+CREATE INDEX program_members_user ON program_members (user_id);
+
+CREATE TABLE program_invites (
+    id BIGSERIAL PRIMARY KEY,
+    program_id BIGINT NOT NULL REFERENCES programs ON DELETE CASCADE,
+    code_hash TEXT NOT NULL UNIQUE,
+    role TEXT NOT NULL CHECK (role IN ('lead', 'reviewer')),
+    created_by BIGINT REFERENCES users ON DELETE SET NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at TIMESTAMPTZ NOT NULL,
+    used_at TIMESTAMPTZ,
+    used_by BIGINT REFERENCES users ON DELETE SET NULL
+);
+CREATE INDEX program_invites_program ON program_invites (program_id);
+
+-- What a connection allowed. Connections made before scopes read hours. A client with a secret needs no PKCE.
+ALTER TABLE app_grants ADD COLUMN scopes TEXT[] NOT NULL DEFAULT '{read}';
+ALTER TABLE app_grants ALTER COLUMN code_challenge DROP NOT NULL;
 
 CREATE TABLE submissions (
     id BIGSERIAL PRIMARY KEY,
     user_id BIGINT NOT NULL REFERENCES users ON DELETE CASCADE,
     program_id BIGINT NOT NULL REFERENCES programs ON DELETE CASCADE,
+    -- The program's own id for it, and a hash of what it sent, which tells a repeat from a change.
+    external_id TEXT NOT NULL CHECK (char_length(external_id) BETWEEN 1 AND 100),
+    content_hash TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'waiting'
         CHECK (status IN ('waiting', 'second_look', 'approved', 'rejected', 'changes', 'withdrawn')),
     title TEXT NOT NULL CHECK (char_length(title) BETWEEN 1 AND 120),
@@ -48,22 +78,23 @@ CREATE TABLE submissions (
     approved_secs BIGINT,
     claimed_by BIGINT REFERENCES users ON DELETE SET NULL,
     claim_until TIMESTAMPTZ,
-    submitted_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    submitted_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (program_id, external_id)
 );
 CREATE INDEX submissions_user ON submissions (user_id, id DESC);
 CREATE INDEX submissions_queue ON submissions (program_id, status, submitted_at);
-CREATE INDEX submissions_repo ON submissions (repo_key);
+CREATE INDEX submissions_repo ON submissions (program_id, repo_key);
 CREATE INDEX submissions_github ON submissions (github_next) WHERE github_state = 'waiting';
 
--- Append-only: the app never edits or deletes an event. `mine` is what the participant reads, or NULL if not theirs.
+-- Append-only: the app never edits or deletes an event.
 CREATE TABLE submission_events (
     id BIGSERIAL PRIMARY KEY,
     submission_id BIGINT NOT NULL REFERENCES submissions ON DELETE CASCADE,
     at TIMESTAMPTZ NOT NULL DEFAULT now(),
     actor_id BIGINT REFERENCES users ON DELETE SET NULL,
-    by_role TEXT NOT NULL CHECK (by_role IN ('participant', 'reviewer', 'server')),
+    by_role TEXT NOT NULL CHECK (by_role IN ('program', 'reviewer', 'server')),
     text TEXT NOT NULL,
-    mine TEXT,
     detail TEXT
 );
 CREATE INDEX submission_events_submission ON submission_events (submission_id, id);
@@ -109,6 +140,37 @@ CREATE TABLE submission_notes (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX submission_notes_submission ON submission_notes (submission_id, id);
+
+-- A program's own answer to a picture request. Another program never sees it, or that there is one.
+CREATE TABLE proof_answers (
+    request_id BIGINT NOT NULL REFERENCES proof_requests ON DELETE CASCADE,
+    program_id BIGINT NOT NULL REFERENCES programs ON DELETE CASCADE,
+    decision TEXT NOT NULL CHECK (decision IN ('ok', 'not_ok')),
+    note TEXT NOT NULL CHECK (char_length(note) <= 2000),
+    answered_by BIGINT REFERENCES users ON DELETE SET NULL,
+    answered_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (request_id, program_id)
+);
+
+-- A program's webhooks use the same table and delivery engine as a person's. Each row belongs to exactly one of the two,
+-- and takes only its own kind of event. Only a program's address may be a local one, for trying things out.
+ALTER TABLE webhook_endpoints ALTER COLUMN user_id DROP NOT NULL;
+ALTER TABLE webhook_endpoints ADD COLUMN program_id BIGINT REFERENCES programs ON DELETE CASCADE;
+ALTER TABLE webhook_endpoints ADD CONSTRAINT webhook_endpoints_owner CHECK ((user_id IS NULL) <> (program_id IS NULL));
+ALTER TABLE webhook_endpoints DROP CONSTRAINT webhook_endpoints_url_check;
+ALTER TABLE webhook_endpoints ADD CONSTRAINT webhook_endpoints_url_check
+    CHECK (char_length(url) BETWEEN 8 AND 2048 AND (url LIKE 'https://%' OR program_id IS NOT NULL));
+ALTER TABLE webhook_endpoints DROP CONSTRAINT webhook_endpoints_events_check;
+ALTER TABLE webhook_endpoints ADD CONSTRAINT webhook_endpoints_events_check
+    CHECK (cardinality(events) BETWEEN 1 AND 3 AND CASE WHEN program_id IS NULL
+        THEN events <@ ARRAY['device.connected', 'device.retired', 'day.summary']::text[]
+        ELSE events <@ ARRAY['submission.decided', 'submission.reopened', 'submission.closed']::text[] END);
+CREATE INDEX webhook_endpoints_program ON webhook_endpoints (program_id) WHERE program_id IS NOT NULL;
+ALTER TABLE webhook_deliveries DROP CONSTRAINT webhook_deliveries_event_check;
+ALTER TABLE webhook_deliveries ADD CONSTRAINT webhook_deliveries_event_check
+    CHECK (event IN ('device.connected', 'device.retired', 'day.summary', 'submission.decided', 'submission.reopened',
+        'submission.closed', 'webhook.test'));
+ALTER TABLE webhook_deliveries ADD COLUMN submission_id BIGINT REFERENCES submissions ON DELETE CASCADE;
 
 ALTER TABLE proof_requests DROP CONSTRAINT proof_requests_reason_check;
 ALTER TABLE proof_requests ADD CONSTRAINT proof_requests_reason_check

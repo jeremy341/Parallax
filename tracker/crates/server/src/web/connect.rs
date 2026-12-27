@@ -6,6 +6,7 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::Form;
+use deadpool_postgres::GenericClient;
 use parallax_core::pkce;
 use serde::Deserialize;
 use serde_json::json;
@@ -34,25 +35,38 @@ pub struct Ask {
 struct Request {
     program: Program,
     redirect_uri: String,
-    state: String,
-    challenge: String,
+    state: Option<String>,
+    challenge: Option<String>,
+    scopes: Vec<String>,
 }
 
 impl Request {
     /// This page's own address, rebuilt from checked values, to come back to after signing in.
     fn here(&self) -> String {
-        format!(
-            "/oauth/authorize?response_type=code&client_id={}&redirect_uri={}&state={}&code_challenge={}&code_challenge_method=S256&scope=read",
+        let mut url = format!(
+            "/oauth/authorize?response_type=code&client_id={}&redirect_uri={}&scope={}",
             urlenc(&self.program.slug),
             urlenc(&self.redirect_uri),
-            urlenc(&self.state),
-            urlenc(&self.challenge),
-        )
+            self.scopes.join("+"),
+        );
+        if let Some(state) = &self.state {
+            url.push_str(&format!("&state={}", urlenc(state)));
+        }
+        if let Some(challenge) = &self.challenge {
+            url.push_str(&format!("&code_challenge={}&code_challenge_method=S256", urlenc(challenge)));
+        }
+        url
+    }
+
+    /// Where the person is sent back, with the app's `state` unchanged.
+    fn answer(&self, first: String) -> String {
+        let state = self.state.as_deref().map(|s| format!("&state={}", urlenc(s))).unwrap_or_default();
+        format!("{}?{first}{state}", self.redirect_uri)
     }
 }
 
 fn is_state(s: &str) -> bool {
-    (16..=128).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~'))
+    s.chars().count() <= 1024 && s.chars().all(|c| !c.is_control() && !c.is_whitespace())
 }
 
 /// `Err` is the reason shown to the person, for whoever made the app. Nothing from the link is repeated in it, and a
@@ -71,17 +85,34 @@ async fn check(st: &St, a: Ask) -> Res<Result<Request, &'static str>> {
     if a.response_type.as_deref() != Some("code") {
         return Ok(Err("response_type must be code."));
     }
-    let Some(state) = a.state.filter(|s| is_state(s)) else {
-        return Ok(Err("state must be 16 to 128 letters, digits, - . _ or ~."));
-    };
-    let challenge = a.code_challenge.filter(|c| pkce::is_challenge(c));
-    let (Some(challenge), Some("S256")) = (challenge, a.code_challenge_method.as_deref()) else {
-        return Ok(Err("A PKCE code_challenge with method S256 is required."));
-    };
-    if a.scope.as_deref().is_some_and(|s| s != "read") {
-        return Ok(Err("The only scope is read."));
+    let state = a.state.filter(|s| !s.is_empty());
+    if state.as_deref().is_some_and(|s| !is_state(s)) {
+        return Ok(Err("state must be at most 1,024 visible characters."));
     }
-    Ok(Ok(Request { program, redirect_uri, state, challenge }))
+    let challenge = a.code_challenge.filter(|c| !c.is_empty());
+    let method = a.code_challenge_method.filter(|m| !m.is_empty());
+    match (&challenge, method.as_deref()) {
+        (None, None) => {}
+        (Some(c), Some("S256")) if pkce::is_challenge(c) => {}
+        _ => return Ok(Err("A PKCE code_challenge must use the method S256.")),
+    }
+    let Some(scopes) = connections::parse_scopes(a.scope.as_deref()) else {
+        return Ok(Err("The scopes are profile, read and review."));
+    };
+    Ok(Ok(Request { program, redirect_uri, state, challenge, scopes }))
+}
+
+/// What the person allowed this program before, which connecting again keeps.
+async fn allowed_before(c: &impl GenericClient, user_id: i64, program_id: i64) -> Res<Vec<String>> {
+    Ok(c
+        .query_opt(
+            "SELECT scopes FROM app_grants
+             WHERE user_id = $1 AND program_id = $2 AND revoked_at IS NULL AND expires_at > now() AND token_hash IS NOT NULL",
+            &[&user_id, &program_id],
+        )
+        .await?
+        .map(|r| r.get(0))
+        .unwrap_or_default())
 }
 
 #[derive(Template)]
@@ -105,8 +136,13 @@ struct ConsentPage {
     client_id: String,
     host: String,
     redirect_uri: String,
-    state: String,
-    challenge: String,
+    state: Option<String>,
+    challenge: Option<String>,
+    scope: String,
+    profile: bool,
+    read: bool,
+    review: bool,
+    verified: bool,
     days: i32,
     initial: String,
 }
@@ -121,6 +157,9 @@ pub async fn page(State(st): State<St>, ctx: Ctx, MaybeSignedIn(s): MaybeSignedI
         return Ok(Redirect::to(&format!("/auth/login?next={}", urlenc(&r.here()))).into_response());
     };
     limits::check(&st, Bucket::Connect, &s.user.id.to_string())?;
+    let before = allowed_before(&st.pool.get().await?, s.user.id, r.program.id).await?;
+    let all = connections::union_scopes(&r.scopes.iter().map(String::as_str).collect::<Vec<_>>(), &before);
+    let has = |scope: &str| all.iter().any(|s| s == scope);
     render(&ConsentPage {
         base: Base::new(&st, &ctx, "Connect an app · Parallax"),
         host: crate::api::connect::host_of(&r.redirect_uri),
@@ -131,6 +170,11 @@ pub async fn page(State(st): State<St>, ctx: Ctx, MaybeSignedIn(s): MaybeSignedI
         redirect_uri: r.redirect_uri,
         state: r.state,
         challenge: r.challenge,
+        scope: r.scopes.join(" "),
+        profile: has("profile"),
+        read: has("read"),
+        review: has("review"),
+        verified: r.program.verified,
     })
 }
 
@@ -177,7 +221,7 @@ pub async fn decide(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form(
     if !allowed {
         audit::log(&tx, Some(s.user.id), "app.deny", Some(s.user.id), json!({ "program": r.program.slug })).await?;
         tx.commit().await?;
-        let to = format!("{}?error=access_denied&state={}", r.redirect_uri, urlenc(&r.state));
+        let to = r.answer("error=access_denied".into());
         return back(&st, &ctx, r.program.name, false, to);
     }
 
@@ -191,20 +235,22 @@ pub async fn decide(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form(
     if still.is_none() {
         return invalid(&st, &ctx, "The app's settings changed. Start again from the app.");
     }
+    let before = allowed_before(&tx, s.user.id, r.program.id).await?;
+    let scopes = connections::union_scopes(&r.scopes.iter().map(String::as_str).collect::<Vec<_>>(), &before);
     tx.execute(
         "UPDATE app_grants SET revoked_at = now() WHERE user_id = $1 AND program_id = $2 AND revoked_at IS NULL",
         &[&s.user.id, &r.program.id],
     )
     .await?;
     tx.execute(
-        "INSERT INTO app_grants (user_id, program_id, redirect_uri, expires_at, code_hash, code_challenge, code_expires_at)
-         VALUES ($1, $2, $3, now() + make_interval(days => $4), $5, $6, now() + make_interval(secs => $7))",
-        &[&s.user.id, &r.program.id, &r.redirect_uri, &ACCESS_DAYS, &hash(&code), &r.challenge, &CODE_SECS],
+        "INSERT INTO app_grants (user_id, program_id, redirect_uri, expires_at, code_hash, code_challenge, code_expires_at, scopes)
+         VALUES ($1, $2, $3, now() + make_interval(days => $4), $5, $6, now() + make_interval(secs => $7), $8)",
+        &[&s.user.id, &r.program.id, &r.redirect_uri, &ACCESS_DAYS, &hash(&code), &r.challenge, &CODE_SECS, &scopes],
     )
     .await?;
-    let detail = json!({ "program": r.program.slug });
+    let detail = json!({ "program": r.program.slug, "scopes": scopes });
     audit::log(&tx, Some(s.user.id), "app.connect", Some(s.user.id), detail).await?;
     tx.commit().await?;
-    let to = format!("{}?code={code}&state={}", r.redirect_uri, urlenc(&r.state));
+    let to = r.answer(format!("code={code}"));
     back(&st, &ctx, r.program.name, true, to)
 }
