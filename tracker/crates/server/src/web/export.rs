@@ -113,10 +113,10 @@ const SECTIONS: &[(&str, &str)] = &[
         // answers and checks nobody cited stay out.
         "SELECT json_build_object('program', p.name, 'title', s.title, 'description', s.description, 'repo_url', s.repo_url,
             'demo_url', s.demo_url, 'projects', s.projects, 'from', s.from_day, 'to', s.to_day,
-            'status', CASE WHEN s.status = 'second_look' THEN 'waiting' ELSE s.status END,
+            'status', CASE WHEN s.status IN ('second_look', 'ban_proposed') THEN 'waiting' ELSE s.status END,
             'claimed_secs', s.claimed_secs, 'counted_secs', s.counted_secs, 'approved_secs', s.approved_secs,
             'submitted_at', s.submitted_at,
-            'decisions', (SELECT COALESCE(json_agg(json_build_object('at', d.decided_at, 'outcome', d.outcome,
+            'decisions', (SELECT COALESCE(json_agg(json_build_object('at', d.decided_at, 'outcome', CASE WHEN d.outcome = 'ban' THEN 'rejected' ELSE d.outcome END,
                               'approved_secs', d.approved_secs, 'reasons', d.reasons, 'message', d.message, 'cuts', d.cuts,
                               'checks', (SELECT COALESCE(jsonb_agg(jsonb_build_object('title', c->'title', 'explanation', c->'explanation',
                                              'honest', c->'honest')), '[]') FROM jsonb_array_elements(d.checks) c)) ORDER BY d.id), '[]')
@@ -124,6 +124,11 @@ const SECTIONS: &[(&str, &str)] = &[
             'appeals', (SELECT COALESCE(json_agg(json_build_object('at', a.at, 'text', a.body, 'answered_at', a.answered_at) ORDER BY a.id), '[]')
                         FROM submission_appeals a WHERE a.submission_id = s.id))
          FROM submissions s JOIN programs p ON p.id = s.program_id WHERE s.user_id = $1 ORDER BY s.id",
+    ),
+    (
+        "program_bans",
+        "SELECT json_build_object('program', p.name, 'message', b.message, 'at', b.at, 'until', b.until, 'lifted_at', b.lifted_at)
+         FROM program_bans b JOIN programs p ON p.id = b.program_id WHERE b.user_id = $1 ORDER BY b.id",
     ),
     (
         "connected_apps",

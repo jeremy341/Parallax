@@ -154,7 +154,7 @@ async fn queue_body(st: &St, viewer: Viewer, q: QueueQ) -> Res<Value> {
     Ok(json!({
         "counts": counts(&**c, &viewer).await?,
         "oldest_ms": if show == "done" { None } else { oldest.map(ms) },
-        "rows": found.iter().map(|s| s.row(viewer.id)).collect::<Vec<_>>(),
+        "rows": found.iter().map(|s| s.row(&viewer)).collect::<Vec<_>>(),
     }))
 }
 
@@ -192,7 +192,7 @@ async fn next_body(st: &St, viewer: Viewer, form: Result<Json<Value>, JsonReject
         .query_opt(
             &format!(
                 "SELECT s.id FROM submissions s
-                 WHERE s.user_id <> $1 AND s.program_id = $2 AND {wanted} AND {able}
+                 WHERE s.user_id <> $1 AND s.program_id = $2 AND s.held_at IS NULL AND {wanted} AND {able}
                    AND (s.claim_until IS NULL OR s.claim_until <= now() OR s.claimed_by IS NULL OR s.claimed_by = $1)
                  ORDER BY s.submitted_at, s.id LIMIT 1 FOR UPDATE OF s SKIP LOCKED"
             ),
@@ -298,6 +298,31 @@ async fn sent_back(c: &impl GenericClient, sub: &Sub) -> Res<Option<Value>> {
     Ok(row
         .filter(|r| r.get::<_, &str>(0) == "returned")
         .map(|r| json!({ "at_ms": ms(r.get(1)), "by": r.get::<_, Option<&str>>(2), "note": r.get::<_, Option<&str>>(3) })))
+}
+
+/// The open request and the scores, for those who may see scores. Anyone else is only told of a request of their own.
+async fn fraud_view(c: &impl GenericClient, viewer: &Viewer, id: i64) -> Res<Option<Value>> {
+    let rows = c
+        .query(
+            "SELECT f.kind, f.score, f.note, u.username, extract(epoch FROM f.at)::float8, f.round, f.by_id
+             FROM submission_fraud f LEFT JOIN users u ON u.id = f.by_id WHERE f.submission_id = $1 ORDER BY f.id",
+            &[&id],
+        )
+        .await?;
+    let asked = rows.last().filter(|r| r.get::<_, &str>(0) == "ask" && (viewer.can.fraud || r.get::<_, Option<i64>>(6) == Some(viewer.id)));
+    let asked = asked.map(|r| json!({ "by": r.get::<_, Option<&str>>(3), "at_ms": ms(r.get(4)), "note": r.get::<_, &str>(2) }));
+    if !viewer.can.fraud {
+        return Ok(asked.map(|asked| json!({ "asked": asked, "scores": [] })));
+    }
+    let scores: Vec<Value> = rows
+        .iter()
+        .filter(|r| r.get::<_, &str>(0) == "score")
+        .map(|r| {
+            json!({ "score": r.get::<_, i32>(1), "note": r.get::<_, &str>(2), "by": r.get::<_, Option<&str>>(3),
+                    "at_ms": ms(r.get(4)), "round": r.get::<_, i32>(5) })
+        })
+        .collect();
+    Ok(Some(json!({ "asked": asked, "scores": scores })))
 }
 
 /// The `Workspace` shape.
@@ -512,11 +537,26 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
     };
 
     let mut can = Map::new();
-    for (name, act) in [("claim", Act::Claim), ("decide", Act::Decide), ("second", Act::Second), ("reopen", Act::Reopen)] {
+    let acts = [
+        ("claim", Act::Claim), ("decide", Act::Decide), ("second", Act::Second), ("reopen", Act::Reopen), ("hold", Act::Hold),
+        ("unhold", Act::Unhold), ("fraud_ask", Act::FraudAsk), ("fraud_score", Act::FraudScore), ("ban_propose", Act::BanPropose),
+        ("ban_decide", Act::BanDecide),
+    ];
+    for (name, act) in acts {
         can.insert(name.into(), json!(may(&**c, &viewer, &sub, act).await.is_ok()));
     }
 
-    let mut out = sub.row(viewer.id);
+    let hold = sub.hold.as_ref().map(|h| json!({ "by": h.name, "at_ms": ms(h.at), "reason": h.reason, "mine": h.by == Some(viewer.id) }));
+    let proposal = match sub.status.as_str() {
+        "ban_proposed" => Decision::latest(&**c, id, sub.round, &["held"]).await?,
+        _ => None,
+    };
+    let proposal = proposal.map(|d| {
+        json!({ "message": d.message, "note": d.note, "days": d.ban_days, "by": d.decided_name, "at_ms": ms(d.decided_at) })
+    });
+    let fraud = fraud_view(&**c, &viewer, id).await?;
+
+    let mut out = sub.row(&viewer);
     let Value::Object(more) = json!({
         "program": { "slug": sub.slug, "name": sub.program_name },
         "description": sub.description, "repo_url": sub.repo_url, "demo_url": sub.demo_url, "projects": sub.projects,
@@ -543,6 +583,9 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
         "sent_back": sent_back,
         "appeal": sub.appeal.as_ref().map(|a| json!({ "at_ms": ms(a.at), "text": a.text })),
         "second_look": sub.second_look,
+        "hold": hold,
+        "fraud": fraud,
+        "ban": proposal,
         "can": can,
     }) else {
         return Ok(out);

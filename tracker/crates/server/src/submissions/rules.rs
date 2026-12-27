@@ -13,18 +13,29 @@ pub(super) enum Act {
     Decide,
     Second,
     Reopen,
+    Hold,
+    Unhold,
+    FraudAsk,
+    FraudScore,
+    BanPropose,
+    BanDecide,
 }
 
 /// What depends on the viewer alone: their role, and the guidelines they have to have read.
 pub(super) fn role(viewer: &Viewer, act: Act) -> Res<()> {
     let no = |message| Err(err(StatusCode::FORBIDDEN, message));
     match act {
-        Act::Reopen if !viewer.can.lead => return no("Only a lead can do that."),
+        Act::Reopen | Act::BanDecide if !viewer.can.lead => return no("Only a lead can do that."),
         Act::Second if !viewer.can.fin => return no("Only a lead or a final reviewer can do a second look."),
-        Act::Claim | Act::Decide if !viewer.can.review => return no("Your role cannot claim or decide."),
+        Act::Claim | Act::Decide | Act::BanPropose | Act::BanDecide if !viewer.can.review => {
+            return no("Your role cannot claim or decide.")
+        }
+        Act::Hold | Act::FraudAsk if viewer.role == "fraud" => return no("Your role is fraud reviews only."),
+        Act::FraudScore if !viewer.can.fraud => return no("Your role cannot do fraud reviews."),
         _ => {}
     }
-    if viewer.unread && act != Act::Reopen {
+    let deciding = matches!(act, Act::Claim | Act::Decide | Act::Second | Act::BanPropose | Act::BanDecide);
+    if viewer.unread && deciding {
         return Err(coded(StatusCode::CONFLICT, "guidelines", "Read the program's guidelines first."));
     }
     Ok(())
@@ -33,8 +44,12 @@ pub(super) fn role(viewer: &Viewer, act: Act) -> Res<()> {
 /// Whether this viewer may do `act` with this submission of their program now, and if not, why.
 pub(super) async fn may(c: &impl GenericClient, viewer: &Viewer, sub: &Sub, act: Act) -> Res<()> {
     role(viewer, act)?;
+    let deciding = matches!(act, Act::Claim | Act::Decide | Act::Second | Act::BanPropose | Act::BanDecide);
+    if deciding && sub.hold.is_some() {
+        return Err(coded(StatusCode::CONFLICT, "held", "This submission is on hold."));
+    }
     // Claiming is how one takes over, so only the other acts wait for the holder.
-    if matches!(act, Act::Decide | Act::Second) && viewer.claimed_by_another(sub) {
+    if matches!(act, Act::Decide | Act::Second | Act::BanPropose) && viewer.claimed_by_another(sub) {
         return Err(taken(sub));
     }
     match act {
@@ -77,6 +92,41 @@ pub(super) async fn may(c: &impl GenericClient, viewer: &Viewer, sub: &Sub, act:
             }
             if !sub.connected {
                 return Err(conflict("The participant removed this program, so this cannot be reopened."));
+            }
+        }
+        Act::Hold => {
+            if !sub.live() {
+                return Err(conflict("Only a waiting submission can be put on hold."));
+            }
+            if sub.hold.is_some() {
+                return Err(conflict("This is already on hold."));
+            }
+        }
+        Act::Unhold => {
+            let hold = sub.hold.as_ref().ok_or_else(|| conflict("This is not on hold."))?;
+            if !viewer.can.lead && hold.by != Some(viewer.id) {
+                return Err(err(StatusCode::FORBIDDEN, "Only the person who put it on hold, or a lead, can release it."));
+            }
+        }
+        Act::FraudAsk | Act::FraudScore => {
+            if !sub.live() {
+                return Err(conflict("A fraud review is about a submission that still waits."));
+            }
+        }
+        Act::BanPropose => {
+            if sub.appeal.is_some() || sub.status != "waiting" {
+                return Err(conflict("A ban is proposed in the first pass."));
+            }
+            if sub.banned {
+                return Err(conflict("This person is already banned from this program."));
+            }
+        }
+        Act::BanDecide => {
+            if sub.status != "ban_proposed" {
+                return Err(conflict("No ban is proposed for this."));
+            }
+            if first(c, sub).await?.is_some_and(|d| d.decided_by == Some(viewer.id)) {
+                return Err(took_part());
             }
         }
     }
