@@ -20,6 +20,7 @@ pub mod live;
 pub mod outbound;
 pub mod prices;
 pub mod programs;
+pub mod proof;
 pub mod security;
 pub mod serve;
 pub mod signals;
@@ -37,7 +38,7 @@ use anyhow::Result;
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::StatusCode;
 use axum::middleware::{from_fn, from_fn_with_state};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post, put};
 use axum::Router;
 use deadpool_postgres::Pool;
 
@@ -54,6 +55,7 @@ pub struct App {
     pub receiving: limits::Gate,
     pub storing: tokio::sync::Semaphore,
     pub exports: limits::Gate,
+    pub proof_uploads: limits::Gate,
     pub live: live::Hub,
     pub boards: web::leaderboards::Cache,
 }
@@ -75,6 +77,7 @@ impl App {
             receiving: limits::Gate::new(intake::RECEIVING, intake::RECEIVING_PER_USER),
             storing: tokio::sync::Semaphore::new(intake::STORING),
             exports: limits::Gate::new(web::export::EXPORTS, 1),
+            proof_uploads: limits::Gate::new(16, 2),
             live: live::Hub::default(), boards: web::leaderboards::Cache::default() }))
     }
 }
@@ -136,6 +139,9 @@ pub fn router(st: St) -> Router {
         .route("/api/app/review", get(web::review::home))
         .route("/api/app/review/@{username}", get(web::review::person_page))
         .route("/api/app/review/@{username}/github", get(web::review::github_page))
+        .route("/api/app/review/@{username}/proof", get(web::proof::requests))
+        .route("/api/app/review/proof/{id}/pictures/{at_ms}", get(web::proof::picture))
+        .route("/api/app/review/proof/{id}/decision", post(web::proof::decide).layer(DefaultBodyLimit::max(32 * KB)))
         .route("/api/app/review/@{username}/trust", post(web::review::set_trust))
         .route("/api/app/review/@{username}/notes", post(web::review::add_note).layer(DefaultBodyLimit::max(32 * KB)))
         .route("/leaderboards", get(web::leaderboards::redirect))
@@ -196,6 +202,10 @@ pub fn router(st: St) -> Router {
         .route("/api/v1/device/me", get(api::device::me))
         .route("/api/v1/device/logout", post(api::device::logout))
         .route("/api/v1/events", post(api::events::upload).layer(DefaultBodyLimit::max(8 * KB * KB)))
+        .route("/api/v1/proof", get(api::proof::list).put(api::proof::set).layer(DefaultBodyLimit::max(KB)))
+        .route("/api/v1/proof/{id}/pictures/{at_ms}", put(api::proof::picture))
+        .route("/api/v1/proof/{id}/pictures", delete(api::proof::withdraw))
+        .route("/api/v1/proof/{id}/send", post(api::proof::send))
         .route("/api/v1/device/tracking-preferences", get(api::device::tracking_preferences))
         .route("/api/v1/tokens", get(tokens::state).post(tokens::upload).layer(DefaultBodyLimit::max(KB * KB)))
         .route("/api/v1/users/{username}/spans", get(api::stats::spans))
