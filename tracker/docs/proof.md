@@ -38,6 +38,9 @@ All take the device token.
 | `POST /api/v1/proof/{id}/send` | Hands the pictures to reviewers. Needs at least two |
 | `DELETE /api/v1/proof/{id}/pictures` | Takes them back, until a reviewer has answered |
 
+A program's reviewers may answer a request too ([review.md](review.md#picture-checks)). `status` is then the newest
+answer; their notes are not sent to the computer.
+
 Cuts and covered areas are made on the computer: what is cut is not uploaded.
 
 ## Reviewer endpoints
