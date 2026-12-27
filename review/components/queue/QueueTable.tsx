@@ -6,18 +6,9 @@ import { useRouter } from "next/navigation";
 import type { MouseEvent } from "react";
 import { date, hours, since } from "@/lib/format";
 import { submissionHref } from "@/lib/nav";
-import type { QueueRow, Show, Status } from "@/lib/types";
-import { Badge, EmptyState, Table, type Tone } from "../ui";
-
-export const STATUS: Record<Status, [string, Tone]> = {
-  waiting: ["Waiting", "neutral"],
-  second_look: ["Second look", "accent"],
-  ban_proposed: ["Ban proposed", "danger"],
-  approved: ["Approved", "success"],
-  rejected: ["Not accepted", "danger"],
-  changes: ["Changes asked", "warning"],
-  withdrawn: ["Withdrawn", "neutral"],
-};
+import { STATUS } from "@/lib/status";
+import type { QueueRow, Show } from "@/lib/types";
+import { Badge, EmptyState, Table } from "../ui";
 
 /** A click on a link, or one that asks for a new tab, is the browser's to handle. */
 export function opensRow(event: { defaultPrevented: boolean; button: number; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean; target: unknown }) {
