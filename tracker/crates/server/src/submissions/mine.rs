@@ -35,6 +35,19 @@ fn own_view(sub: &Sub, decision: &Decision) -> Value {
     view
 }
 
+/// The ban that is on the person now, in the program of this submission: what they were told, and until when.
+async fn ban_of(c: &impl tokio_postgres::GenericClient, sub: &Sub) -> Res<Option<Value>> {
+    if !sub.banned {
+        return Ok(None);
+    }
+    Ok(c.query_opt(
+        "SELECT message, extract(epoch FROM until)::float8 FROM program_bans WHERE program_id = $1 AND user_id = $2 AND lifted_at IS NULL",
+        &[&sub.program_id, &sub.user_id],
+    )
+    .await?
+    .map(|r| json!({ "message": r.get::<_, &str>(0), "until_ms": r.get::<_, Option<f64>>(1).map(ms) })))
+}
+
 async fn reviews_body(st: &St, session: Option<Session>) -> Res<Value> {
     let user = signed(session)?.user;
     let c = st.pool.get().await?;
@@ -53,7 +66,7 @@ async fn reviews_body(st: &St, session: Option<Session>) -> Res<Value> {
             "decision": decision.as_ref().map(|d| own_view(sub, d)),
             "appeal": appeal_of(&**c, sub).await?,
             "appeal_until_ms": appealable(&**c, sub, decision.as_ref()).await?.map(ms),
-            "connected": sub.connected,
+            "connected": sub.connected, "ban": ban_of(&**c, sub).await?,
         }));
     }
     Ok(json!({ "reviews": rows }))

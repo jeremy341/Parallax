@@ -65,7 +65,8 @@ async fn a_submission_goes_from_the_key_to_a_decision_an_appeal_and_its_answer()
     assert!(work["person"].get("trust").is_none(), "the site's trust level is not the program's");
     assert_eq!((work["counted_now_secs"].as_i64(), work["kinds"][0]["secs"].as_i64(), work["days"][0]["secs"].as_i64()),
                (Some(10800), Some(10800), Some(10800)));
-    assert_eq!(work["can"], json!({ "claim": true, "decide": true, "second": false, "reopen": false }));
+    assert_eq!(work["can"], json!({ "claim": true, "decide": true, "second": false, "reopen": false, "hold": true, "unhold": false,
+        "fraud_ask": true, "fraud_score": true, "ban_propose": true, "ban_decide": false }));
     assert_eq!(work["github"], json!({ "state": "off", "repos": [] }));
     assert!(ids(&work["checks"]).contains(&"blind_device"), "{}", work["checks"]);
     assert!(ids(&work["clear"]).contains(&"copied_record"), "{}", work["clear"]);

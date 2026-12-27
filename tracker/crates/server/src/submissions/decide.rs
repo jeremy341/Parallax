@@ -21,6 +21,7 @@ use crate::util::{err, human, random_bytes, short, AppError, Res};
 use crate::{audit, St};
 
 const CUTS_MAX: usize = 200;
+const BAN_DAYS_MAX: i32 = 9999;
 pub(super) const SENT_BACK: &str = "Sent back after a second look";
 
 /// The stretches a decision was made on.
@@ -82,6 +83,8 @@ struct Form {
     #[serde(default)]
     note: String,
     version: i32,
+    /// How long a proposed ban is to last; left out or null for no end.
+    days: Option<i32>,
 }
 
 struct Judged {
@@ -96,7 +99,7 @@ fn judge(sub: &Sub, f: &Form) -> Res<Judged> {
     let approved = match f.outcome.as_str() {
         "approved" => true,
         "changes" | "rejected" => false,
-        _ => return Err(refuse("Choose approved, changes or rejected.")),
+        _ => return Err(refuse("Choose approved, changes, rejected or ban.")),
     };
     let cuts = if approved { f.cuts.clone() } else { Vec::new() };
     if cuts.len() > CUTS_MAX {
@@ -154,6 +157,10 @@ fn judge(sub: &Sub, f: &Form) -> Res<Judged> {
 
 /// Why this submission cannot be approved, if it cannot.
 fn approvable(sub: &Sub) -> Res<()> {
+    // An appeal is answered as usual: approving it does not lift the ban.
+    if sub.banned && sub.appeal.is_none() {
+        return Err(conflict("This person is banned from this program, so this cannot be approved."));
+    }
     if sub.trust == "banned" {
         return Err(conflict("This person's account is banned, so this cannot be approved."));
     }
@@ -165,13 +172,13 @@ fn approvable(sub: &Sub) -> Res<()> {
 
 /// What a final decision changes. An approval lets go of the stretches it left
 /// out as other work, so they can be sent again; the decision keeps its own copy of everything.
-async fn settle(tx: &Transaction<'_>, sub: &Sub, outcome: &str, approved: Option<i64>, cuts: &[Cut]) -> Res<()> {
+pub(super) async fn settle(tx: &Transaction<'_>, sub: &Sub, outcome: &str, approved: Option<i64>, cuts: &[Cut]) -> Res<()> {
     let mut held = time::without(&sub.stretches, &let_go(outcome, cuts));
     // Cuts are whole milliseconds and stretches are not.
     held.retain(|s| s.end - s.start >= 0.001);
     tx.execute(
         "UPDATE submissions SET status = $2, approved_secs = $3, stretches = $4, version = version + 1, updated_at = now(),
-             claimed_by = NULL, claim_until = NULL WHERE id = $1",
+             claimed_by = NULL, claim_until = NULL, held_by = NULL, held_at = NULL, held_reason = NULL WHERE id = $1",
         &[&sub.id, &outcome, &approved, &serde_json::to_value(&held)?],
     )
     .await?;
@@ -188,7 +195,7 @@ fn let_go(outcome: &str, cuts: &[Cut]) -> Vec<Interval> {
 pub(super) async fn close_appeal(tx: &Transaction<'_>, id: i64) -> Res<bool> {
     let Some(sub) = Sub::lock(tx, id).await?.filter(|s| s.appeal.is_some() && !s.connected) else { return Ok(false) };
     if let Some(d) = Decision::latest(tx, id, sub.round, &["final"]).await? {
-        settle(tx, &sub, &d.outcome, d.approved, &d.cuts).await?;
+        settle(tx, &sub, d.result(), d.approved, &d.cuts).await?;
     }
     tx.execute("UPDATE submission_appeals SET answered_at = now() WHERE submission_id = $1 AND answered_at IS NULL", &[&id]).await?;
     record(tx, id, None, "server", "Appeal closed: the participant removed the program", None).await?;
@@ -200,22 +207,19 @@ async fn decision_body(st: &St, viewer: Viewer, id: i64, form: Result<Json<Value
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
     let sub = locked(&tx, &viewer, id, Some(f.version)).await?;
+    if f.outcome == "ban" {
+        may(&*tx, &viewer, &sub, Act::BanPropose).await?;
+        propose(&tx, &viewer, &sub, &f).await?;
+        tx.commit().await?;
+        return Ok(json!({ "saved": true, "status": "ban_proposed" }));
+    }
     may(&*tx, &viewer, &sub, Act::Decide).await?;
     let appeal = sub.appeal.is_some();
     if f.outcome == "approved" {
         approvable(&sub)?;
     }
     let j = judge(&sub, &f)?;
-    let mut cited = Vec::new();
-    for check in &f.checks {
-        let found = sub
-            .shown_checks()
-            .find(|c| sub.connected && &c.id == check)
-            .ok_or_else(|| refuse("A cited check was not found on this submission."))?;
-        if !cited.iter().any(|c: &super::Check| c.id == found.id) {
-            cited.push(found.clone());
-        }
-    }
+    let cited = cited(&sub, &f)?;
     let returned: bool = tx
         .query_one(
             "SELECT EXISTS (SELECT 1 FROM submission_decisions WHERE submission_id = $1 AND round = $2 AND state = 'returned')",
@@ -224,15 +228,17 @@ async fn decision_body(st: &St, viewer: Viewer, id: i64, form: Result<Json<Value
         .await?
         .get(0);
     // An appeal's answer is already a second pair of eyes, so it is not held.
+    // While a fraud review is asked for and not answered, an approval is looked at again whatever the settings say.
     let held = !appeal
-        && sub.second_look
-        && f.outcome != "changes"
-        && (returned
-            || f.outcome == "rejected"
-            || j.approved.is_some_and(|secs| secs >= i64::from(sub.second_look_hours) * 3600)
-            || sub.trust == "suspicious"
-            || (sub.second_look_one_in > 0 && roll(st).is_multiple_of(sub.second_look_one_in as u64)));
-    let based_on = json!({ "stretches": sub.stretches, "checks": sub.checks, "clear": sub.clear });
+        && ((sub.asked && f.outcome == "approved")
+            || (sub.second_look
+                && f.outcome != "changes"
+                && (returned
+                    || f.outcome == "rejected"
+                    || j.approved.is_some_and(|secs| secs >= i64::from(sub.second_look_hours) * 3600)
+                    || sub.trust == "suspicious"
+                    || (sub.second_look_one_in > 0 && roll(st).is_multiple_of(sub.second_look_one_in as u64)))));
+    let based_on = based(&sub);
     let kind = if appeal { "appeal" } else { "decision" };
     let state = if held { "held" } else { "final" };
     tx.execute(
@@ -275,6 +281,52 @@ async fn decision_body(st: &St, viewer: Viewer, id: i64, form: Result<Json<Value
     };
     tx.commit().await?;
     Ok(json!({ "saved": true, "status": status }))
+}
+
+/// The checks the reviewer cited, as they read now.
+fn cited(sub: &Sub, f: &Form) -> Res<Vec<super::Check>> {
+    let mut cited: Vec<super::Check> = Vec::new();
+    for check in &f.checks {
+        let found = sub
+            .shown_checks()
+            .find(|c| sub.connected && &c.id == check)
+            .ok_or_else(|| refuse("A cited check was not found on this submission."))?;
+        if !cited.iter().any(|c| c.id == found.id) {
+            cited.push(found.clone());
+        }
+    }
+    Ok(cited)
+}
+
+/// What a decision is made on, kept with it.
+fn based(sub: &Sub) -> Value {
+    json!({ "stretches": sub.stretches, "checks": sub.checks, "clear": sub.clear })
+}
+
+/// Keeps the proposal and sets the submission aside for a lead. Nobody outside the team is told.
+async fn propose(tx: &Transaction<'_>, viewer: &Viewer, sub: &Sub, f: &Form) -> Res<()> {
+    let message = needed(&f.message, TEXT_MAX, "message to the participant")?;
+    let note = needed(&f.note, NOTE_MAX, "note")?;
+    if f.days.is_some_and(|days| !(1..=BAN_DAYS_MAX).contains(&days)) {
+        return Err(refuse("A ban lasts 1 to 9999 days, or has no end."));
+    }
+    let checks = serde_json::to_value(cited(sub, f)?)?;
+    tx.execute(
+        "INSERT INTO submission_decisions (submission_id, round, kind, state, outcome, reasons, cuts, checks, based_on, message,
+             note, decided_by, ban_days)
+         VALUES ($1, $2, 'decision', 'held', 'ban', ARRAY['banned'], '[]', $3, $4, $5, $6, $7, $8)",
+        &[&sub.id, &sub.round, &checks, &based(sub), &message, &note, &viewer.id, &f.days],
+    )
+    .await?;
+    tx.execute(
+        "UPDATE submissions SET status = 'ban_proposed', version = version + 1, claimed_by = NULL, claim_until = NULL WHERE id = $1",
+        &[&sub.id],
+    )
+    .await?;
+    record(tx, sub.id, Some(viewer.id), "reviewer", "Proposed a ban", Some(&note)).await?;
+    let detail = json!({ "submission": sub.id, "program": sub.slug });
+    audit::log(tx, Some(viewer.id), "submission.ban_propose", Some(sub.user_id), detail).await?;
+    Ok(())
 }
 
 pub async fn decision(

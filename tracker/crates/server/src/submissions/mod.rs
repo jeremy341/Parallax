@@ -6,6 +6,7 @@ mod api;
 pub(crate) mod checks;
 mod decide;
 mod mine;
+mod moves;
 mod reviewer;
 mod rules;
 pub mod run;
@@ -42,6 +43,7 @@ const REJECTED: &[&str] = &["time_not_shown", "not_own_work", "already_counted",
 
 fn reason_text(code: &str) -> &'static str {
     match code {
+        "banned" => "Banned from this program only",
         "time_not_shown" => "Some time is not shown by the record",
         "already_counted" => "Some time was counted elsewhere",
         "other_work" => "Some time was on other work",
@@ -77,6 +79,12 @@ pub fn routes() -> Router<St> {
         .route("/api/programs/{p}/submissions/{id}/release", post(reviewer::release))
         .route("/api/programs/{p}/submissions/{id}/decision", post(decide::decision).layer(body()))
         .route("/api/programs/{p}/submissions/{id}/second", post(decide::second).layer(body()))
+        .route("/api/programs/{p}/submissions/{id}/hold", post(moves::hold).layer(body()))
+        .route("/api/programs/{p}/submissions/{id}/unhold", post(moves::unhold))
+        .route("/api/programs/{p}/submissions/{id}/fraud", post(moves::fraud).layer(body()))
+        .route("/api/programs/{p}/submissions/{id}/ban", post(moves::ban).layer(body()))
+        .route("/api/programs/{p}/bans", get(moves::bans))
+        .route("/api/programs/{p}/bans/lift", post(moves::lift).layer(body()))
         .route("/api/programs/{p}/submissions/{id}/notes", post(reviewer::note).layer(body()))
         .route("/api/programs/{p}/submissions/{id}/recheck", post(reviewer::recheck))
         .route("/api/programs/{p}/submissions/{id}/reopen", post(decide::reopen).layer(body()))
@@ -253,6 +261,10 @@ macro_rules! visible_commits {
 }
 use visible_commits;
 
+/// Whether the participant of `s` is banned from its program now.
+const BANNED: &str = "EXISTS (SELECT 1 FROM program_bans b WHERE b.program_id = s.program_id AND b.user_id = s.user_id
+    AND b.lifted_at IS NULL AND (b.until IS NULL OR b.until > now()))";
+
 /// Submissions with what is read alongside. Lists pass `whole: false`, which leaves out the two large columns.
 fn select(whole: bool) -> String {
     let (stretches, github) = if whole { ("s.stretches", "s.github") } else { ("'[]'::jsonb AS stretches", "'{}'::jsonb AS github") };
@@ -269,7 +281,13 @@ fn select(whole: bool) -> String {
            CASE WHEN s.claim_until > now() THEN s.claimed_by END AS claimed_by,
            extract(epoch FROM s.claim_until)::float8 AS claim_until,
            (SELECT username FROM users WHERE id = s.claimed_by) AS claimed_name,
-           u.username, u.display_name, u.trust
+           u.username, u.display_name, u.trust,
+           s.held_by, extract(epoch FROM s.held_at)::float8 AS held_at, s.held_reason,
+           (SELECT username FROM users WHERE id = s.held_by) AS held_name, {BANNED} AS banned,
+           CASE WHEN s.status = 'second_look' THEN (SELECT n.username FROM submission_decisions d JOIN users n ON n.id = d.decided_by
+               WHERE d.submission_id = s.id AND d.state = 'held' ORDER BY d.id DESC LIMIT 1) END AS first_by,
+           COALESCE((SELECT f.kind = 'ask' FROM submission_fraud f WHERE f.submission_id = s.id ORDER BY f.id DESC LIMIT 1), FALSE) AS asked,
+           EXISTS (SELECT 1 FROM submission_fraud f WHERE f.submission_id = s.id AND f.kind = 'score') AS scored
     FROM submissions s JOIN programs p ON p.id = s.program_id JOIN users u ON u.id = s.user_id
     LEFT JOIN submission_appeals a ON a.submission_id = s.id AND a.answered_at IS NULL"
     )
@@ -337,7 +355,7 @@ pub(crate) async fn announce_closed(st: &St) -> anyhow::Result<()> {
         .query(
             &format!(
                 "UPDATE submissions s SET told_closed = TRUE WHERE NOT s.told_closed AND NOT {CONNECTED}
-                   AND s.id IN (SELECT id FROM submissions WHERE NOT told_closed AND status IN ('waiting', 'second_look')
+                   AND s.id IN (SELECT id FROM submissions WHERE NOT told_closed AND status IN ('waiting', 'second_look', 'ban_proposed')
                                 UNION ALL SELECT unnest($1::bigint[]))
                  RETURNING s.id"
             ),
@@ -354,11 +372,11 @@ pub(crate) async fn announce_closed(st: &St) -> anyhow::Result<()> {
 }
 
 /// Held by a submission: what it holds cannot be claimed again. `s` is the submission.
-const HOLDS: &str = "(s.status IN ('waiting', 'second_look', 'approved')
+const HOLDS: &str = "(s.status IN ('waiting', 'second_look', 'ban_proposed', 'approved')
     OR EXISTS (SELECT 1 FROM submission_appeals h WHERE h.submission_id = s.id AND h.answered_at IS NULL))";
 
 /// Still waiting for an answer, so its checks may still change. A decided submission keeps those it was decided on.
-const LIVE: &str = "(s.status IN ('waiting', 'second_look')
+const LIVE: &str = "(s.status IN ('waiting', 'second_look', 'ban_proposed')
     OR EXISTS (SELECT 1 FROM submission_appeals h WHERE h.submission_id = s.id AND h.answered_at IS NULL))";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -419,6 +437,21 @@ struct Sub {
     username: String,
     name: Option<String>,
     trust: String,
+    hold: Option<Hold>,
+    /// Banned from this program now.
+    banned: bool,
+    /// Who gave the first opinion that waits for a second look.
+    first_by: Option<String>,
+    /// A request for a fraud review that no score has answered.
+    asked: bool,
+    scored: bool,
+}
+
+struct Hold {
+    by: Option<i64>,
+    name: Option<String>,
+    at: f64,
+    reason: String,
 }
 
 struct Appeal {
@@ -482,6 +515,16 @@ impl Sub {
             username: r.get("username"),
             name: r.get("display_name"),
             trust: r.get("trust"),
+            hold: r.get::<_, Option<f64>>("held_at").map(|at| Hold {
+                by: r.get("held_by"),
+                name: r.get("held_name"),
+                at,
+                reason: r.get::<_, Option<String>>("held_reason").unwrap_or_default(),
+            }),
+            banned: r.get("banned"),
+            first_by: r.get("first_by"),
+            asked: r.get("asked"),
+            scored: r.get("scored"),
         }
     }
 
@@ -545,7 +588,7 @@ impl Sub {
 
     /// Still waiting for an answer, as `LIVE` has it.
     fn live(&self) -> bool {
-        matches!(self.status.as_str(), "waiting" | "second_look") || self.appeal.is_some()
+        matches!(self.status.as_str(), "waiting" | "second_look" | "ban_proposed") || self.appeal.is_some()
     }
 
     /// The checks of this submission that its program has not switched off.
@@ -553,20 +596,26 @@ impl Sub {
         self.checks.iter().filter(|c| !self.checks_off.contains(&c.id))
     }
 
-    /// A first opinion is not a decision: outside the team a held one reads as waiting.
+    /// A first opinion and a proposed ban are not decisions: outside the team they read as waiting.
     fn outside_status(&self) -> &str {
-        if self.status == "second_look" { "waiting" } else { &self.status }
+        if matches!(self.status.as_str(), "second_look" | "ban_proposed") { "waiting" } else { &self.status }
     }
 
     /// The `QueueRow` shape.
-    fn row(&self, viewer: i64) -> Value {
+    fn row(&self, viewer: &Viewer) -> Value {
+        let fraud = match (self.asked, self.scored && viewer.can.fraud) {
+            (true, _) => Some("asked"),
+            (false, true) => Some("scored"),
+            _ => None,
+        };
         let count = |level: &str| if self.connected { self.shown_checks().filter(|c| c.level == level).count() } else { 0 };
         json!({
             "id": self.id, "external_id": self.external_id, "title": self.title, "username": self.username, "name": self.name,
             "status": self.status, "claimed_secs": self.claimed, "counted_secs": self.counted, "approved_secs": self.approved,
             "submitted_ms": ms(self.submitted_at), "updated_ms": ms(self.touched), "round": self.round,
-            "notices": count("notice"), "infos": count("info"), "claim": claim_view(self, viewer),
-            "appeal": self.appeal.is_some(), "connected": self.connected,
+            "notices": count("notice"), "infos": count("info"), "claim": claim_view(self, viewer.id),
+            "appeal": self.appeal.is_some(), "connected": self.connected, "held": self.hold.is_some(), "fraud": fraud,
+            "banned": self.banned, "first_by": self.first_by,
         })
     }
 }
@@ -591,6 +640,7 @@ struct Decision {
     decided_by: Option<i64>,
     decided_name: Option<String>,
     decided_at: f64,
+    ban_days: Option<i32>,
 }
 
 impl Decision {
@@ -599,7 +649,7 @@ impl Decision {
         let row = c
             .query_opt(
                 "SELECT d.id, d.kind, d.outcome, d.approved_secs, d.reasons, d.cuts, d.checks, d.message, d.note, d.decided_by,
-                        u.username, extract(epoch FROM d.decided_at)::float8
+                        u.username, extract(epoch FROM d.decided_at)::float8, d.ban_days
                  FROM submission_decisions d LEFT JOIN users u ON u.id = d.decided_by
                  WHERE d.submission_id = $1 AND d.round = $2 AND d.state = ANY($3) ORDER BY d.id DESC LIMIT 1",
                 &[&id, &round, &states],
@@ -618,21 +668,28 @@ impl Decision {
             decided_by: r.get(9),
             decided_name: r.get(10),
             decided_at: r.get(11),
+            ban_days: r.get(12),
         }))
     }
 
-    /// The `decision` shape, which carries no name and no note. Without `evidence` a check is only what it says.
-    fn view(&self, evidence: bool) -> Value {
+    /// What the decision does to the submission: a confirmed ban is a submission not accepted.
+    fn result(&self) -> &str {
+        if self.outcome == "ban" { "rejected" } else { &self.outcome }
+    }
+
+    /// The `decision` shape, which carries no name and no note. `team` is for the program's members: each check with
+    /// its evidence, and a ban called a ban. Without it a check is only what it says.
+    fn view(&self, team: bool) -> Value {
         json!({
             "at_ms": ms(self.decided_at),
-            "outcome": self.outcome,
+            "outcome": if team { &self.outcome } else { self.result() },
             "approved_secs": self.approved,
             "reasons": self.reasons.iter().map(|r| json!({ "code": r, "text": reason_text(r) })).collect::<Vec<_>>(),
             "message": self.message,
             "cuts": self.cuts.iter()
                 .map(|c| json!({ "start_ms": c.start_ms, "end_ms": c.end_ms, "reason": c.reason, "text": reason_text(&c.reason) }))
                 .collect::<Vec<_>>(),
-            "checks": self.checks.iter().map(|c| if evidence { c.shown() } else { c.cited() }).collect::<Vec<_>>(),
+            "checks": self.checks.iter().map(|c| if team { c.shown() } else { c.cited() }).collect::<Vec<_>>(),
         })
     }
 }

@@ -244,7 +244,7 @@ async fn submit(st: &St, key: &Key, user_id: i64, f: &Sending) -> Res<(i64, bool
             }
             let id: i64 = r.get(0);
             let sub = Sub::lock(&tx, id).await?.ok_or_else(missing)?;
-            if matches!(sub.status.as_str(), "waiting" | "second_look") || sub.appeal.is_some() {
+            if sub.live() {
                 let same: bool = tx.query_one("SELECT content_hash = $2 FROM submissions WHERE id = $1", &[&id, &content]).await?.get(0);
                 return match same {
                     true => Ok((id, true)),
@@ -258,9 +258,19 @@ async fn submit(st: &St, key: &Key, user_id: i64, f: &Sending) -> Res<(i64, bool
         }
     };
 
+    let banned = tx
+        .query_opt(
+            "SELECT 1 FROM program_bans WHERE program_id = $1 AND user_id = $2 AND lifted_at IS NULL AND (until IS NULL OR until > now())",
+            &[&key.program_id, &user_id],
+        )
+        .await?;
+    if banned.is_some() {
+        return Err(coded(StatusCode::FORBIDDEN, "banned", "banned"));
+    }
+
     let open: i64 = tx
         .query_one(
-            "SELECT count(*) FROM submissions WHERE program_id = $1 AND user_id = $2 AND status IN ('waiting', 'second_look')",
+            "SELECT count(*) FROM submissions WHERE program_id = $1 AND user_id = $2 AND status IN ('waiting', 'second_look', 'ban_proposed')",
             &[&key.program_id, &user_id],
         )
         .await?
@@ -322,7 +332,7 @@ async fn submit(st: &St, key: &Key, user_id: i64, f: &Sending) -> Res<(i64, bool
                      agent_secs = $14, stretches = $15, github_state = $16, content_hash = $17, status = 'waiting',
                      round = round + 1, version = version + 1, input_secs = 0, checks = '[]', clear = '[]', checked_at = NULL,
                      github = '{}', github_tries = 0, github_next = now(), approved_secs = NULL, claimed_by = NULL,
-                     claim_until = NULL, submitted_at = now(), updated_at = now()
+                     claim_until = NULL, held_by = NULL, held_at = NULL, held_reason = NULL, submitted_at = now(), updated_at = now()
                  WHERE id = $18",
                 &params,
             )
@@ -371,7 +381,7 @@ async fn list_body(st: &St, h: &HeaderMap, ext: &Extensions, q: ListQ) -> Res<(S
     let status = q.status.filter(|s| !s.is_empty());
     let statuses: Option<Vec<&str>> = match status.as_deref() {
         None => None,
-        Some("waiting") => Some(vec!["waiting", "second_look"]),
+        Some("waiting") => Some(vec!["waiting", "second_look", "ban_proposed"]),
         Some(s @ ("approved" | "rejected" | "changes" | "withdrawn")) => Some(vec![s]),
         Some(_) => return Err(invalid("The status is waiting, approved, rejected, changes or withdrawn.")),
     };
@@ -451,12 +461,12 @@ async fn withdraw_body(
     let sub = own(&tx, &key, id).await?;
     // Taking back twice is not an error: a program may repeat a request it got no answer to.
     if sub.status != "withdrawn" {
-        if !matches!(sub.status.as_str(), "waiting" | "second_look" | "changes") {
+        if !matches!(sub.status.as_str(), "waiting" | "second_look" | "ban_proposed" | "changes") {
             return Err(decided("A decided submission cannot be withdrawn."));
         }
         tx.execute(
             "UPDATE submissions SET status = 'withdrawn', version = version + 1, updated_at = now(), claimed_by = NULL,
-                 claim_until = NULL WHERE id = $1",
+                 claim_until = NULL, held_by = NULL, held_at = NULL, held_reason = NULL WHERE id = $1",
             &[&sub.id],
         )
         .await?;
@@ -485,9 +495,9 @@ pub async fn withdraw(
 /// The decision that can still be appealed, with the time until which it can.
 pub(super) async fn appealable(c: &impl tokio_postgres::GenericClient, sub: &Sub, decision: Option<&Decision>) -> Res<Option<f64>> {
     let Some(d) = decision.filter(|d| d.kind == "decision" && sub.appeal.is_none()) else { return Ok(None) };
-    let worse = d.outcome != "approved" || d.approved.is_some_and(|a| a < sub.claimed);
+    let worse = d.result() != "approved" || d.approved.is_some_and(|a| a < sub.claimed);
     let until = d.decided_at + f64::from(sub.appeal_days) * 86_400.0;
-    if !worse || sub.status != d.outcome || now() > until {
+    if !worse || sub.status != d.result() || now() > until {
         return Ok(None);
     }
     let used = c.query_opt("SELECT 1 FROM submission_appeals WHERE decision_id = $1", &[&d.id]).await?.is_some();

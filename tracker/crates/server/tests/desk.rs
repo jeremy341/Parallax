@@ -99,3 +99,246 @@ async fn roles_and_markers_say_who_may_do_what() {
     assert_eq!(app.count("SELECT count(*) FROM submissions WHERE claimed_by = $1", rev.id).await, 0);
     app.finish().await;
 }
+
+/// Two leads, a reviewer, a final reviewer and a fraud reviewer of `games`, a lead of `tools`, and Ada connected to both.
+struct Team<'a> {
+    ada: Person<'a>,
+    lee: Person<'a>,
+    lou: Person<'a>,
+    rev: Person<'a>,
+    fin: Person<'a>,
+    fay: Person<'a>,
+    out: Person<'a>,
+    games: Program,
+    tools: Program,
+}
+
+async fn team(app: &TestApp) -> Team<'_> {
+    let ada = person(app, "Ada").await;
+    let lee = person(app, "Lee").await;
+    let lou = person(app, "Lou").await;
+    let rev = person(app, "Rev").await;
+    let fin = person(app, "Fin").await;
+    let fay = person(app, "Fay").await;
+    let out = person(app, "Out").await;
+    let games = program(app, "games").await;
+    let tools = program(app, "tools").await;
+    for (p, role) in [(&lee, "lead"), (&lou, "lead"), (&rev, "reviewer"), (&fin, "final"), (&fay, "fraud")] {
+        member(app, &games, p, role).await;
+    }
+    member(app, &tools, &out, "lead").await;
+    connect(app, &games, &ada, ALL).await;
+    connect(app, &tools, &ada, ALL).await;
+    for (n, project) in [(3.0, "ada/site"), (4.0, "ada/tool"), (5.0, "ada/game")] {
+        counted(app, &ada, project, ago(n), ago(n) + 3.0 * H).await;
+    }
+    Team { ada, lee, lou, rev, fin, fay, out, games, tools }
+}
+
+fn proposal() -> Value {
+    json!({ "outcome": "ban", "days": 30, "message": "You sent time that is not yours.", "note": "zebra ban note" })
+}
+
+async fn answer(p: &mut Person<'_>, program: &Program, id: i64, confirm: bool) -> common::Resp {
+    let at = base(program, id);
+    let version = p.read(&at).await["version"].clone();
+    p.send(&format!("{at}/ban"), json!({ "confirm": confirm, "note": "zebra confirm note", "version": version })).await
+}
+
+fn flags(work: &Value, names: &[&str]) -> Vec<bool> {
+    names.iter().map(|n| work["can"][*n].as_bool().unwrap()).collect()
+}
+
+#[tokio::test]
+async fn a_held_submission_waits_and_a_fraud_review_only_adds_a_second_look() {
+    let app = TestApp::new().await;
+    let _ = app.st.second_roll.set(|| 1);
+    let Team { mut ada, mut lee, mut rev, mut fin, mut fay, mut out, games, tools, .. } = team(&app).await;
+    let id = submit(&app, &games, &ada, "g-1", "ada/site", H).await;
+    let theirs = submit(&app, &tools, &ada, "t-1", "ada/tool", H).await;
+    let at = base(&games, id);
+
+    let reason = json!({ "reason": "zebra hold reason" });
+    let hold = format!("{at}/hold");
+    assert_eq!(fay.send(&hold, reason.clone()).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(out.send(&hold, reason.clone()).await.status, StatusCode::NOT_FOUND);
+    for path in ["hold", "unhold", "fraud", "ban"] {
+        let body = json!({ "reason": "x", "ask": true, "note": "x", "confirm": true, "version": 1 });
+        let res = lee.send(&format!("{}/{path}", base(&games, theirs)), body).await;
+        assert_eq!(res.status, StatusCode::NOT_FOUND, "{path}: {}", res.body);
+    }
+    rev.write(&format!("{at}/claim"), json!({})).await;
+    rev.write(&hold, reason.clone()).await;
+    assert_eq!(rev.send(&hold, reason.clone()).await.status, StatusCode::CONFLICT);
+    let work = fin.read(&at).await;
+    assert_eq!((&work["hold"]["by"], &work["hold"]["mine"], &work["claim"]), (&json!("rev"), &json!(false), &Value::Null));
+    assert_eq!(flags(&work, &["claim", "decide", "hold", "unhold", "ban_propose"]), [false, false, false, false, false]);
+    for res in [decide(&mut fin, &games, id, approve()).await, fin.send(&format!("{at}/claim"), json!({})).await,
+                decide(&mut fin, &games, id, proposal()).await] {
+        assert_eq!((res.status, res.json()["code"].as_str()), (StatusCode::CONFLICT, Some("held")), "{}", res.body);
+    }
+    assert_eq!(fin.write("/api/programs/games/next", json!({})).await["id"], Value::Null);
+    assert_eq!(lee.read("/api/programs/games/queue").await["rows"][0]["held"], true);
+    assert_eq!(fin.send(&format!("{at}/unhold"), json!({})).await.status, StatusCode::FORBIDDEN);
+    rev.write(&format!("{at}/unhold"), json!({})).await;
+    rev.write(&hold, reason.clone()).await;
+    lee.write(&format!("{at}/unhold"), json!({})).await;
+
+    // Who may ask and who may score.
+    let fraud = format!("{at}/fraud");
+    assert_eq!(fay.send(&fraud, json!({ "ask": true, "note": "x" })).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(rev.send(&fraud, json!({ "score": 80, "note": "x" })).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(out.send(&fraud, json!({ "score": 80, "note": "x" })).await.status, StatusCode::NOT_FOUND);
+    for bad in [json!({ "score": 101, "note": "x" }), json!({ "score": -1, "note": "x" }), json!({ "ask": true, "note": "" }),
+                json!({ "ask": true, "score": 5, "note": "x" })] {
+        assert_eq!(fay.send(&fraud, bad.clone()).await.status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    rev.write(&fraud, json!({ "ask": true, "note": "zebra ask" })).await;
+    let work = rev.read(&at).await;
+    assert_eq!((&work["fraud"]["asked"]["note"], &work["fraud"]["scores"], &work["fraud"]), 
+               (&json!("zebra ask"), &json!([]), &json!({ "asked": work["fraud"]["asked"], "scores": [] })));
+    assert_eq!(fay.read("/api/programs/games/queue?show=fraud").await["rows"][0]["fraud"], "asked");
+    fay.write(&fraud, json!({ "score": 80, "note": "zebra score note" })).await;
+    let work = fin.read(&at).await;
+    assert_eq!((&work["fraud"]["asked"], &work["fraud"]["scores"][0]["score"], &work["fraud"]["scores"][0]["by"]),
+               (&Value::Null, &json!(80), &json!("fay")));
+    assert_eq!(fin.read("/api/programs/games/queue").await["rows"][0]["fraud"], "scored");
+    let seen = rev.get(&at).await.body;
+    assert!(rev.read(&at).await["fraud"].is_null() && !seen.contains("zebra score") && !seen.contains("zebra ask"), "{seen}");
+    assert_eq!(rev.read("/api/programs/games/queue").await["rows"][0]["fraud"], Value::Null);
+    // Nobody holds, asks about or scores their own.
+    member(&app, &games, &ada, "lead").await;
+    for (path, body) in [("hold", reason), ("fraud", json!({ "score": 0, "note": "x" }))] {
+        assert_eq!(ada.send(&format!("{at}/{path}"), body).await.status, StatusCode::NOT_FOUND, "{path}");
+    }
+
+    // With the program's second look off, an open request still holds an approval for one, and a rejection is not held.
+    app.exec("UPDATE programs SET second_look = FALSE").await;
+    rev.write(&fraud, json!({ "ask": true, "note": "again" })).await;
+    assert_eq!(ok(&decide(&mut rev, &games, id, approve()).await)["status"], "second_look");
+    assert_eq!(lee.read("/api/programs/games/queue?show=second_look").await["rows"][0]["first_by"], "rev");
+    assert_eq!(ok(&second(&mut lee, &games, id, true, "").await)["status"], "approved");
+    for res in [api(&app, &games, &format!("{INTAKE}/{id}"), None).await, ada.get("/api/app/apps/reviews").await,
+                ada.get("/settings/export").await] {
+        assert!(!res.body.contains("zebra") && !res.body.contains("fraud"), "{}", res.body);
+    }
+    assert_eq!(app.count("SELECT count(*) FROM program_events WHERE text LIKE '%hold%' AND actor_id = $1", rev.id).await, 3);
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn a_ban_takes_a_second_lead_and_reaches_one_program_only() {
+    let app = TestApp::new().await;
+    let _ = app.st.second_roll.set(|| 1);
+    let Team { mut ada, mut lee, mut lou, mut rev, mut fin, mut fay, mut out, games, tools } = team(&app).await;
+    app.exec(&format!(
+        "INSERT INTO webhook_endpoints (program_id, url, host, events, secret)
+         SELECT id, 'https://hooks.example.com/x', 'hooks.example.com', ARRAY['submission.decided'], 'whsec_x' FROM programs WHERE slug = '{}'",
+        games.slug
+    ))
+    .await;
+    let id = submit(&app, &games, &ada, "g-1", "ada/site", H).await;
+    let other = submit(&app, &games, &ada, "g-2", "ada/tool", H).await;
+    let at = base(&games, id);
+
+    assert_eq!(decide(&mut fay, &games, id, proposal()).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(out.send(&format!("{at}/decision"), json!({ "outcome": "ban", "version": 1 })).await.status, StatusCode::NOT_FOUND);
+    for (field, value) in [("message", json!("")), ("note", json!("")), ("days", json!(0))] {
+        let mut bad = proposal();
+        bad[field] = value;
+        assert_eq!(decide(&mut rev, &games, id, bad).await.status, StatusCode::BAD_REQUEST, "{field}");
+    }
+    assert_eq!(ok(&decide(&mut lee, &games, id, proposal()).await)["status"], "ban_proposed");
+    let seen = api(&app, &games, &format!("{INTAKE}/{id}"), None).await;
+    assert_eq!((seen.json()["status"].as_str(), &seen.json()["decision"]), (Some("waiting"), &Value::Null));
+    for res in [seen, ada.get("/api/app/apps/reviews").await, ada.get("/settings/export").await] {
+        assert!(!res.body.contains("zebra") && !res.body.contains("ban_proposed") && !res.body.contains("not yours"), "{}", res.body);
+    }
+    assert_eq!(app.count("SELECT count(*) FROM webhook_deliveries WHERE $1::bigint = 0", 0).await, 0);
+    assert_eq!(api(&app, &games, INTAKE, Some(sent("ada", "g-1", "ada/site", H))).await.status, StatusCode::OK, "a repeat");
+    let work = lou.read(&at).await;
+    assert_eq!((&work["ban"]["by"], &work["ban"]["days"], &work["ban"]["note"]), (&json!("lee"), &json!(30), &json!("zebra ban note")));
+    assert_eq!(flags(&work, &["ban_decide", "decide", "claim"]), [true, false, false]);
+    assert_eq!(lou.read("/api/programs/games").await["counts"]["ban_proposed"], 1);
+
+    // Not the proposer, not a reviewer, not another program.
+    for p in [&mut lee, &mut rev, &mut fin, &mut fay] {
+        assert_eq!(answer(p, &games, id, true).await.status, StatusCode::FORBIDDEN, "{}", p.username);
+    }
+    assert_eq!(out.send(&format!("{at}/ban"), json!({ "confirm": true, "note": "x", "version": 2 })).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(ok(&answer(&mut lou, &games, id, false).await)["status"], "waiting");
+    assert_eq!(app.count("SELECT count(*) FROM program_bans WHERE user_id = $1", ada.id).await, 0);
+
+    ok(&decide(&mut rev, &games, id, proposal()).await);
+    // Confirming and overturning at once: one of them wins.
+    let version = lou.read(&at).await["version"].clone();
+    let body = |confirm: bool| json!({ "confirm": confirm, "note": "zebra confirm note", "version": version });
+    let ban = format!("{at}/ban");
+    let (a, b) = tokio::join!(lee.send(&ban, body(true)), lou.send(&ban, body(true)));
+    let mut statuses = [a.status, b.status];
+    statuses.sort();
+    assert_eq!(statuses, [StatusCode::OK, StatusCode::CONFLICT], "{} {}", a.body, b.body);
+    assert_eq!(app.count("SELECT count(*) FROM program_bans WHERE user_id = $1", ada.id).await, 1);
+
+    let res = api(&app, &games, &format!("{INTAKE}/{id}"), None).await;
+    assert!(!res.body.contains("zebra") && !res.body.contains("\"ban\""), "{}", res.body);
+    let made = res.json();
+    assert_eq!((&made["status"], &made["decision"]["outcome"], &made["decision"]["reasons"][0]["code"]),
+               (&json!("rejected"), &json!("rejected"), &json!("banned")));
+    let c = app.st.pool.get().await.unwrap();
+    let hooked: Value = c.query_one("SELECT payload FROM webhook_deliveries", &[]).await.unwrap().get(0);
+    drop(c);
+    assert_eq!(hooked["data"]["decision"]["outcome"], "rejected");
+    assert!(!hooked.to_string().contains("zebra"));
+    let mine = ada.get("/api/app/apps/reviews").await;
+    assert!(!mine.body.contains("zebra"), "{}", mine.body);
+    let rows = mine.json()["reviews"].clone();
+    let banned = rows.as_array().unwrap().iter().find(|r| r["status"] == "rejected").unwrap();
+    assert_eq!((&banned["ban"]["message"], &banned["decision"]["reasons"][0]["text"]),
+               (&json!("You sent time that is not yours."), &json!("Banned from this program only")));
+    let export = ada.get("/settings/export").await;
+    assert!(!export.body.contains("zebra"), "{}", export.body);
+    assert_eq!(export.json()["program_bans"][0]["program"], "GAMES");
+
+    // This program refuses what is new and approves nothing that waits; the account and other programs are as before.
+    for body in [sent("ada", "g-3", "ada/game", H), sent("ada", "g-1", "ada/site", H)] {
+        let res = api(&app, &games, INTAKE, Some(body)).await;
+        assert_eq!((res.status, res.json()["error"].as_str(), res.json()["code"].as_str()),
+                   (StatusCode::FORBIDDEN, Some("banned"), Some("banned")), "{}", res.body);
+    }
+    let res = decide(&mut rev, &games, other, approve()).await;
+    assert_eq!(res.status, StatusCode::CONFLICT, "{}", res.body);
+    assert_eq!(decide(&mut rev, &games, other, proposal()).await.status, StatusCode::CONFLICT);
+    assert_eq!(rev.read(&base(&games, other)).await["banned"], true);
+    let theirs = submit(&app, &tools, &ada, "t-1", "ada/game", H).await;
+    assert_eq!(out.read(&base(&tools, theirs)).await["banned"], false);
+    assert_eq!(ok(&decide(&mut out, &tools, theirs, approve()).await)["status"], "approved");
+    assert_eq!(app.count("SELECT count(*) FROM users WHERE id = $1 AND trust <> 'banned'", ada.id).await, 1);
+    assert_eq!(app.count("SELECT count(*) FROM app_grants WHERE user_id = $1 AND revoked_at IS NULL", ada.id).await, 2);
+
+    // An appeal is answered as usual, and approving it lifts nothing.
+    ok(&api(&app, &games, &format!("{INTAKE}/{id}/appeal"), Some(json!({ "text": "It is mine." }))).await);
+    assert_eq!(ok(&decide(&mut fin, &games, id, approve()).await)["status"], "approved");
+    assert_eq!(api(&app, &games, INTAKE, Some(sent("ada", "g-3", "ada/game", H))).await.status, StatusCode::FORBIDDEN);
+
+    let list = lee.read("/api/programs/games/bans").await;
+    let row = &list["rows"][0];
+    assert_eq!((&row["username"], &row["proposed_by"], &row["lifted"], &row["submission_id"]),
+               (&json!("ada"), &json!("rev"), &Value::Null, &json!(id)));
+    assert!(row["until_ms"].as_i64().unwrap() > row["at_ms"].as_i64().unwrap());
+    let lift = json!({ "id": row["id"], "reason": "A mistake." });
+    for p in [&mut rev, &mut fin, &mut fay] {
+        assert_eq!(p.get("/api/programs/games/bans").await.status, StatusCode::FORBIDDEN);
+        assert_eq!(p.send("/api/programs/games/bans/lift", lift.clone()).await.status, StatusCode::FORBIDDEN);
+    }
+    assert_eq!(out.get("/api/programs/games/bans").await.status, StatusCode::NOT_FOUND);
+    assert_eq!(out.send("/api/programs/games/bans/lift", lift.clone()).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(out.send("/api/programs/tools/bans/lift", lift.clone()).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(out.read("/api/programs/tools/bans").await["rows"], json!([]));
+    lee.write("/api/programs/games/bans/lift", lift.clone()).await;
+    assert_eq!(lee.send("/api/programs/games/bans/lift", lift).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(lee.read("/api/programs/games/bans").await["rows"][0]["lifted"]["reason"], "A mistake.");
+    submit(&app, &games, &ada, "g-3", "ada/game", H).await;
+    assert_eq!(ok(&decide(&mut rev, &games, other, approve()).await)["status"], "approved");
+    app.finish().await;
+}

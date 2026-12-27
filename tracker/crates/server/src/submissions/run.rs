@@ -445,7 +445,7 @@ pub async fn tick(st: &St) -> anyhow::Result<()> {
         .await?
         .query(
             &format!(
-                "SELECT s.id FROM submissions s WHERE s.checked_at IS NULL AND s.status IN ('waiting', 'second_look') AND {CONNECTED}
+                "SELECT s.id FROM submissions s WHERE s.checked_at IS NULL AND s.status IN ('waiting', 'second_look', 'ban_proposed') AND {CONNECTED}
                  ORDER BY s.id LIMIT 20"
             ),
             &[],
