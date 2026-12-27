@@ -29,7 +29,7 @@
       {% if let Some(u) = base.user %}
         {% if u.is_staff() %}<div class="shell-nav-group">
           <p class="shell-label">Staff</p>
-          <a class="ui-nav-row" href="/review">{% call m::icon("review") %}{% endcall %}Review</a>
+          <a class="ui-nav-row" href="/staff/review">{% call m::icon("review") %}{% endcall %}Review</a>
           {% if u.is_admin() %}<a class="ui-nav-row" href="/admin">{% call m::icon("admin") %}{% endcall %}Admin</a>{% endif %}
         </div>{% endif %}
       {% endif %}

@@ -19,7 +19,7 @@
 {% block head %}
   <div class="head">
     <div>
-      <p class="crumb"><a href="/review">Review</a> / @{{ username }}</p>
+      <p class="crumb"><a href="/staff/review">Review</a> / @{{ username }}</p>
       <h1>{{ name }}</h1>
       <p class="sub">
         @{{ username }} · {{ role }} · <span class="trust {{ trust }}">{{ trust }}</span> · joined {{ created }} · {{ timezone }}
@@ -39,7 +39,7 @@
 
 {% block body %}
   <section id="filter">
-    <form class="card px form filter" method="get" action="/review/@{{ username }}"><label>From<input type="date" name="from" value="{{ from }}" required></label><label>To<input type="date" name="to" value="{{ to }}" required></label><label>Projects<input type="text" name="projects" value="{{ projects_value }}" list="known" placeholder="All projects" autocomplete="off"></label><button class="btn px">Show</button></form>
+    <form class="card px form filter" method="get" action="/staff/review/@{{ username }}"><label>From<input type="date" name="from" value="{{ from }}" required></label><label>To<input type="date" name="to" value="{{ to }}" required></label><label>Projects<input type="text" name="projects" value="{{ projects_value }}" list="known" placeholder="All projects" autocomplete="off"></label><button class="btn px">Show</button></form>
     <datalist id="known">
       {% for k in known_projects %}
         <option value="{{ k }}">
@@ -201,7 +201,7 @@
     {% if commits.is_empty() %}
       <p class="empty px">No commits in this window.</p>
     {% else %}
-      <p class="muted small"><a href="/review/@{{ username }}/github?{{ back }}">Check these commits on GitHub</a></p>
+      <p class="muted small"><a href="/staff/review/@{{ username }}/github?{{ back }}">Check these commits on GitHub</a></p>
       <ul class="commits card px">
         {% for c in commits %}
           <li>
@@ -276,7 +276,7 @@
       {% if let Some(l) = trust_locked %}
         <p class="muted">{{ l }}</p>
       {% else %}
-        <form class="form split" method="post" action="/review/@{{ username }}/trust">
+        <form class="form split" method="post" action="/staff/review/@{{ username }}/trust">
           <input type="hidden" name="csrf" value="{{ base.csrf }}">
           <input type="hidden" name="back" value="{{ back }}">
           <label>New level<select name="trust">{% for t in trust_options %}<option>{{ t }}</option>{% endfor %}</select></label><label>Reason<input type="text" name="reason" required maxlength="{{ reason_max }}" placeholder="What you checked and what you found" autocomplete="off"></label><button class="btn px">Set trust</button>
@@ -299,7 +299,7 @@
   <section id="notes">
     <h2>Notes</h2>
     <div class="card px">
-      <form class="form" method="post" action="/review/@{{ username }}/notes">
+      <form class="form" method="post" action="/staff/review/@{{ username }}/notes">
         <input type="hidden" name="csrf" value="{{ base.csrf }}">
         <input type="hidden" name="back" value="{{ back }}">
         <label>Add a note<textarea name="body" required maxlength="{{ note_max }}" rows="4" placeholder="What you looked at and what's next"></textarea></label><button class="btn px">Add note</button>

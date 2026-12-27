@@ -36,6 +36,8 @@ pub struct Config {
     pub proof_max_bytes: i64,
     /// Lets a program's webhook be `http` on this computer, for trying things out. Only with test sign-ins.
     pub local_webhooks: bool,
+    /// The review desk's own server, which `/review` is passed on to. Unset, there is no desk.
+    pub review_app: Option<String>,
 }
 
 const PROOF_MAX_BYTES: i64 = 2 * 1024 * 1024 * 1024;
@@ -173,7 +175,12 @@ impl Config {
         }
         let proof_max_bytes = quota("PARALLAX_PROOF_MAX_BYTES", PROOF_MAX_BYTES)?;
         let local_webhooks = matches!(auth, AuthMode::Mock) && var("PARALLAX_LOCAL_WEBHOOKS").as_deref() == Some("1");
+        let review_app = var("PARALLAX_REVIEW_APP")
+            .map(|v| origin(&v))
+            .transpose()
+            .context("PARALLAX_REVIEW_APP must be an http(s) origin like http://127.0.0.1:3100")?;
         Ok(Config {
+            review_app,
             local_webhooks,
             database_url,
             public_url,

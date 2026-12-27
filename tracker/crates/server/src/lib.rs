@@ -11,6 +11,7 @@ pub mod config;
 pub mod connections;
 pub mod credit;
 pub mod db;
+pub mod desk;
 pub mod downloads;
 pub mod github;
 pub mod intake;
@@ -51,6 +52,7 @@ pub struct App {
     pub config: Config,
     pub pool: Pool,
     pub http: reqwest::Client,
+    pub desk: reqwest::Client,
     pub oidc: auth::oidc::Cache,
     pub mock: Option<auth::mock::Provider>,
     pub limits: limits::Limiter,
@@ -73,11 +75,12 @@ impl App {
             .redirect(reqwest::redirect::Policy::none())
             .user_agent(concat!("parallax-server/", env!("CARGO_PKG_VERSION")))
             .build()?;
+        let desk = desk::client()?;
         let mock = match config.auth {
             AuthMode::Mock => Some(auth::mock::Provider::new()?),
             AuthMode::Hca => None,
         };
-        Ok(Arc::new(App { config, pool, http, oidc: auth::oidc::Cache::default(), mock, limits: limits::Limiter::default(),
+        Ok(Arc::new(App { config, pool, http, desk, oidc: auth::oidc::Cache::default(), mock, limits: limits::Limiter::default(),
             receiving: limits::Gate::new(intake::RECEIVING, intake::RECEIVING_PER_USER),
             storing: tokio::sync::Semaphore::new(intake::STORING),
             exports: limits::Gate::new(web::export::EXPORTS, 1),
@@ -180,13 +183,13 @@ pub fn router(st: St) -> Router {
         .route("/admin/programs/connect", post(web::admin::set_addresses))
         .route("/admin/programs/verify", post(web::admin::set_verified))
         .route("/admin/programs/lead", post(web::admin::add_lead))
-        .route("/review", get(web::review::home))
-        .route("/review/@{username}", get(web::review::person_page))
-        .route("/review/@{username}/github", get(web::review::github_page))
-        .route("/review/@{username}/trust", post(web::review::set_trust))
+        .route("/staff/review", get(web::review::home))
+        .route("/staff/review/@{username}", get(web::review::person_page))
+        .route("/staff/review/@{username}/github", get(web::review::github_page))
+        .route("/staff/review/@{username}/trust", post(web::review::set_trust))
         // A 2000 character note can be four times that in UTF-8, and three times that again
         // percent-encoded.
-        .route("/review/@{username}/notes", post(web::review::add_note).layer(DefaultBodyLimit::max(32 * KB)))
+        .route("/staff/review/@{username}/notes", post(web::review::add_note).layer(DefaultBodyLimit::max(32 * KB)))
         .merge(submissions::routes())
         .merge(web::programs::routes())
         .merge(web::forms::routes())
@@ -260,7 +263,10 @@ pub fn router(st: St) -> Router {
     let mut router = Router::new()
         .merge(web)
         .merge(api)
-        .merge(public);
+        .merge(public)
+        .merge(desk::routes()
+            .layer(from_fn_with_state(st.clone(), security::same_origin))
+            .layer(by_ip(Bucket::Desk)));
     if let Some(site) = site {
         use tower_http::services::{ServeDir, ServeFile};
         // Registered Axum routes take precedence over Astro files.

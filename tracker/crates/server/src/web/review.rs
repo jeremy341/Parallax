@@ -1035,7 +1035,7 @@ pub async fn person_page(
     );
     let by_project = breakdown(by(&counted, |s| s.project.clone().unwrap_or_default()), |_| None, |name| {
         let only = Filter { projects: vec![name.to_string()], ..f.clone() };
-        Some(format!("/review/@{}?{}", p.user.username, only.query(tz)))
+        Some(format!("/staff/review/@{}?{}", p.user.username, only.query(tz)))
     });
 
     let days = Timeline { tz, filter: &f, pieces: &pieces, counted: &counted, agents: &agents, commits: &extra.commits, names: &names }.days();
@@ -1345,9 +1345,9 @@ pub async fn github_page(
 fn back(username: &str, qs: &str, anchor: &str) -> String {
     let ok = qs.len() <= 2048 && qs.bytes().all(|b| b.is_ascii_alphanumeric() || b"%&=._~-".contains(&b));
     if ok && !qs.is_empty() {
-        format!("/review/@{username}?{qs}#{anchor}")
+        format!("/staff/review/@{username}?{qs}#{anchor}")
     } else {
-        format!("/review/@{username}#{anchor}")
+        format!("/staff/review/@{username}#{anchor}")
     }
 }
 
@@ -1468,7 +1468,7 @@ pub async fn home(State(st): State<St>, ctx: Ctx, ReviewAccess { session: s, jso
             let found = signals::for_user(&st, id, tz, (day_start(tz, first), day_start(tz, next_day(last)))).await?;
             let (focus, agent): (f64, f64) = (r.get(6), r.get(7));
             Ok::<_, crate::util::AppError>(TopRow {
-                href: format!("/review/@{username}?from={first}&to={last}"),
+                href: format!("/staff/review/@{username}?from={first}&to={last}"),
                 username,
                 name: r.get(2),
                 focus: short(focus),
@@ -1557,7 +1557,7 @@ mod tests {
         let tz: Tz = "America/New_York".parse().unwrap();
         for pairs in [vec![("from", "2026-11-01"), ("to", "2026-11-05"), ("projects", "a/b,c")], vec![("start_date", "2026-11-01T10:00:00Z"), ("end_date", "2026-11-02")]] {
             let f = Filter::parse(&q(&pairs), tz, NOW).unwrap();
-            let uri: axum::http::Uri = format!("/review/@ada?{}", f.query(tz)).parse().unwrap();
+            let uri: axum::http::Uri = format!("/staff/review/@ada?{}", f.query(tz)).parse().unwrap();
             let again = Query::<ReviewQ>::try_from_uri(&uri).unwrap().0;
             assert_eq!(Filter::parse(&again, tz, NOW).unwrap(), f);
         }
@@ -1565,10 +1565,10 @@ mod tests {
 
     #[test]
     fn back_links_keep_only_our_own_query_strings() {
-        assert_eq!(back("ada", "from=2026-11-01&to=2026-11-02&projects=a%2Fb", "notes"), "/review/@ada?from=2026-11-01&to=2026-11-02&projects=a%2Fb#notes");
-        assert_eq!(back("ada", "x=1#y", "trust"), "/review/@ada#trust");
-        assert_eq!(back("ada", "a=//evil.example", "trust"), "/review/@ada#trust");
-        assert_eq!(back("ada", "", "notes"), "/review/@ada#notes");
+        assert_eq!(back("ada", "from=2026-11-01&to=2026-11-02&projects=a%2Fb", "notes"), "/staff/review/@ada?from=2026-11-01&to=2026-11-02&projects=a%2Fb#notes");
+        assert_eq!(back("ada", "x=1#y", "trust"), "/staff/review/@ada#trust");
+        assert_eq!(back("ada", "a=//evil.example", "trust"), "/staff/review/@ada#trust");
+        assert_eq!(back("ada", "", "notes"), "/staff/review/@ada#notes");
     }
 
     #[test]
