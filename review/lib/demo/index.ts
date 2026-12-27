@@ -2,6 +2,9 @@
 import { ApiError, type Send } from "../api";
 import type * as T from "../types";
 import { decided, HOUR, ME, seed, type Member, type Program, type State, type Sub } from "./data";
+import { countedSecs, detail } from "./detail";
+import { mostSecs } from "../desk/hours";
+import { REASON_TEXT } from "../desk/rules";
 
 const CSRF = "demo";
 const CLAIM_MS = 30 * 60_000;
@@ -58,8 +61,8 @@ function counts(p: Program, you: T.You): T.Counts {
 function row(p: Program, s: Sub): T.QueueRow {
   return {
     id: s.id, external_id: `ext-${s.id}`, title: s.title, username: s.username, name: s.name, status: s.status,
-    claimed_secs: s.claimed, counted_secs: s.claimed, approved_secs: s.approved, submitted_ms: s.submitted, updated_ms: s.updated,
-    round: s.round, notices: s.notices, infos: s.infos, claim: claimOf(s), appeal: s.appeal !== null, connected: true,
+    claimed_secs: s.claimed, counted_secs: countedSecs(s), approved_secs: s.approved, submitted_ms: s.submitted, updated_ms: s.updated,
+    round: s.round, notices: s.notices, infos: s.infos, claim: claimOf(s), appeal: s.appeal !== null, connected: s.connected,
     held: s.hold !== null, fraud: youIn(p).you.can.fraud && s.scores.length ? "scored" : s.asked ? "asked" : null, banned: s.banned,
     first_by: s.status === "second_look" ? (s.decision?.by ?? null) : null,
   };
@@ -101,36 +104,27 @@ function workspace(p: Program, s: Sub, params: URLSearchParams): T.Workspace {
   const free = !claim || claim.mine;
   const ids = list(p, new URLSearchParams({ show: params.get("show") ?? (you.role === "fraud" ? "fraud" : "waiting") })).map((x) => x.id);
   const at = ids.indexOf(s.id);
-  const start = s.submitted - 6 * 24 * HOUR;
-  const days = [0, 1, 2, 3, 4].map((i) => ({ day: new Date(start + i * 24 * HOUR).toISOString().slice(0, 10), secs: Math.floor(s.claimed / 5), kinds: [{ kind: "editing", secs: Math.floor(s.claimed / 5) }] }));
-  const canDecide = you.can.review && !s.hold && free && (s.status === "waiting" || (s.appeal !== null && s.decision?.by !== ME.username));
+  const canDecide = you.can.review && s.connected && !s.hold && free && (s.status === "waiting" || (s.appeal !== null && s.decision?.by !== ME.username));
+  const canSecond = you.can.final && !s.hold && free && s.status === "second_look" && s.decision?.by !== ME.username;
+  const { github_url, ...evidence } = detail(p, s);
+  // Without the connection nothing of the record is read.
+  const closed = { days: [], stretches: [], commits: [], checks: [], clear: [], others: [], kinds: [], proof: { on: false, requests: [] } };
   return {
     ...row(p, s),
+    ...evidence,
+    ...(s.connected ? {} : closed),
     program: { slug: p.slug, name: p.name },
-    description: `${s.title} is a small made-up project for trying the review desk.`,
-    repo_url: `https://github.com/example/${s.id}`, demo_url: "https://example.test/demo", projects: [s.title.toLowerCase().replaceAll(" ", "-")],
-    from: days[0].day, to: days[4].day, start_ms: start, end_ms: s.submitted, version: s.version,
-    person: { username: s.username, name: s.name, timezone: "Europe/Stockholm", joined_ms: s.submitted - 200 * 24 * HOUR, computers: 1 },
-    counted_now_secs: s.claimed, agent_secs: Math.floor(s.claimed / 6), input_secs: Math.floor(s.claimed * 0.8),
-    kinds: [{ kind: "editing", secs: Math.floor(s.claimed * 0.7) }, { kind: "terminal", secs: Math.floor(s.claimed * 0.3) }],
-    days,
-    stretches: days.map((d, i) => ({ start_ms: start + i * 24 * HOUR, end_ms: start + i * 24 * HOUR + d.secs * 1000, kind: "editing", project: s.title })),
-    stretches_more: 0,
-    commits: days.slice(0, 3).map((d, i) => ({ sha: `${s.id}abcdef${i}`, at_ms: start + i * 24 * HOUR + HOUR, project: s.title, files: 3 + i, added: 120 * (i + 1), removed: 14 * i, url: null, github: "match" as const })),
-    commits_more: 0,
-    github: { state: "done", repos: [{ url: `https://github.com/example/${s.id}`, error: null, fork_of: null, created_ms: start, readme: true, matched: 3, differ: 0, missing: 0, unseen: 0 }] },
-    checks: Array.from({ length: s.notices }, (_, i) => ({ id: i ? "long_day" : "regular_input", level: "notice" as const, title: i ? "Very long day" : "Even input", explanation: i ? "24 hours without a 3 hour break." : "An hour where input came at an even beat.", honest: i ? "Hackathons look like this." : "Holding a key in a game can do this.", evidence: [], more: 0 })),
-    clear: [{ id: "commit_dates", title: "Commit dates" }],
-    checked_ms: s.submitted,
-    proof: { on: true, requests: s.notices ? [{ id: 1, why: "A random check.", start_ms: start, end_ms: start + HOUR, status: s.proof[1]?.status ?? "sent", note: s.proof[1]?.note ?? null, covered_secs: 1800, pictures: [] }] : [] },
-    others: [],
+    description: `${s.title} is a small made-up project for trying the review desk. It runs in the browser, remembers its settings, and has a short README that says how to start it.`,
+    repo_url: github_url, demo_url: "https://example.test/demo", projects: [s.title.toLowerCase().replaceAll(" ", "-")],
+    version: s.version,
+    person: { username: s.username, name: s.name, timezone: "Europe/Stockholm", joined_ms: s.connected ? s.submitted - 200 * 24 * HOUR : null, computers: s.connected ? 2 : null },
     notes: s.notes,
     history: s.history,
     decision: s.status === "second_look" ? null : s.decision,
     held: s.status === "second_look" ? s.decision : null,
     appeal: s.appeal,
-    earlier: null,
-    sent_back: null,
+    earlier: s.earlier,
+    sent_back: s.sent_back,
     second_look: p.settings.second_look,
     replies: p.settings.replies,
     my_replies: p.replies[ME.username] ?? [],
@@ -141,16 +135,16 @@ function workspace(p: Program, s: Sub, params: URLSearchParams): T.Workspace {
     first_answers: s.decision?.answers ?? [],
     around: at < 0 ? null : { prev: ids[at - 1] ?? null, next: ids[at + 1] ?? null, at: at + 1, total: ids.length },
     can: {
-      claim: you.can.review && !s.hold && open(s),
+      claim: you.can.review && !s.hold && (s.status === "waiting" || (s.status === "second_look" && you.can.final && s.decision?.by !== ME.username) || (s.appeal !== null && s.decision?.by !== ME.username)),
       decide: canDecide,
-      second: you.can.final && !s.hold && s.status === "second_look" && s.decision?.by !== ME.username,
-      reopen: you.can.lead && !open(s) && s.status !== "withdrawn",
+      second: canSecond,
+      reopen: you.can.lead && !open(s) && s.status !== "withdrawn" && s.connected,
       hold: you.can.review && open(s) && !s.hold,
       unhold: s.hold !== null && (you.can.lead || s.hold.by === ME.username),
       fraud_ask: you.can.review && open(s),
-      fraud_score: you.can.fraud,
+      fraud_score: you.can.fraud && open(s),
       ban_propose: canDecide && s.status === "waiting",
-      ban_decide: you.can.lead && s.status === "ban_proposed" && s.proposal?.by !== ME.username,
+      ban_decide: you.can.lead && !s.hold && s.status === "ban_proposed" && s.proposal?.by !== ME.username,
     },
   };
 }
@@ -160,15 +154,20 @@ function decide(p: Program, s: Sub, body: Body, can: T.Workspace["can"]) {
   if (body.version !== s.version) fail(409, "It changed while you were reading. Reload and try again.", "changed");
   const outcome = body.outcome as T.Outcome;
   if (outcome === "ban" ? !can.ban_propose : !can.decide) fail(403, "You can't decide this one.");
-  if ((outcome !== "approved" || body.cuts.length) && !body.message.trim()) fail(400, "Add the message.");
+  const most = mostSecs(s.claimed, countedSecs(s), body.cuts);
+  const approving = outcome === "approved";
+  if (approving && (body.approved_secs ?? most) > most) fail(400, "That is more than the counted time.");
+  const fewer = approving && (body.approved_secs ?? most) < s.claimed;
+  if ((outcome === "changes" || outcome === "rejected" || fewer) && !body.reasons.length) fail(400, "Choose at least one reason.");
+  if ((!approving || fewer) && !body.message.trim()) fail(400, "Write a message to the participant.");
   if (outcome === "ban") {
     s.proposal = { message: body.message, note: body.note, days: body.days ?? null, by: ME.username, at_ms: Date.now() };
     s.status = "ban_proposed";
     log(p, s, "Proposed a ban");
   } else {
     if (outcome === "approved" && p.fields.some((f) => f.required && !f.archived && !body.answers?.[f.id])) fail(400, "Answer the required questions first.");
-    const secs = outcome === "approved" ? (body.approved_secs ?? s.claimed) : outcome === "rejected" ? 0 : null;
-    s.decision = { ...decided(outcome, secs, ME.username, Date.now(), body.message, body.note), answers: p.fields.filter((f) => body.answers?.[f.id] !== undefined).map((f) => ({ id: f.id, label: f.label, value: body.answers[f.id] })) };
+    const secs = approving ? (body.approved_secs ?? most) : outcome === "rejected" ? 0 : null;
+    s.decision = { ...decided(outcome, secs, ME.username, Date.now(), body.message, body.note), reasons: (body.reasons as string[]).map((code) => ({ code, text: REASON_TEXT[code] ?? code })), cuts: body.cuts, checks: detail(p, s).checks.filter((c) => (body.checks ?? []).includes(c.id)), answers: p.fields.filter((f) => body.answers?.[f.id] !== undefined).map((f) => ({ id: f.id, label: f.label, value: body.answers[f.id] })) };
     const again = p.settings.second_look && !s.appeal && (outcome === "rejected" || (outcome === "approved" && (secs! >= p.settings.second_look_hours * 3600 || s.asked !== null)));
     s.status = again ? "second_look" : outcome;
     s.approved = again ? null : secs;
