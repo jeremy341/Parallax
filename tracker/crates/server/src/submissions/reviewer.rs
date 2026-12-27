@@ -14,7 +14,7 @@ use serde_json::{json, Map, Value};
 use tokio_postgres::GenericClient;
 
 use super::checks::{self, RepoFacts};
-use super::decide::{locked, taken, SENT_BACK};
+use super::decide::{locked, taken, PROPOSED_BAN, SENT_BACK};
 use super::rules::{self, may, Act};
 use super::{
     body, claim_view, conflict, ms, needed, not_found, record, refuse, reply, run, select, time, viewed, Decision, Sub, Viewer,
@@ -35,19 +35,23 @@ const OTHERS_SHOWN: i64 = 30;
 
 const OPEN_APPEAL: &str = "EXISTS (SELECT 1 FROM submission_appeals h WHERE h.submission_id = s.id AND h.answered_at IS NULL)";
 
+const PROPOSED: &str = "EXISTS (SELECT 1 FROM submission_decisions d
+    WHERE d.submission_id = s.id AND d.round = s.round AND d.state = 'held' AND d.outcome = 'ban')";
+
 /// The rows one tab of the queue holds. `$1` is the viewer.
 fn tab(show: &str) -> Res<String> {
     Ok(match show {
         "waiting" => "s.status = 'waiting'".into(),
         "second_look" => "s.status = 'second_look'".into(),
-        "ban_proposed" => "s.status = 'ban_proposed'".into(),
+        // Also one the program withdrew meanwhile: a lead still has to decide the proposal.
+        "ban_proposed" => PROPOSED.into(),
         // Everything still waiting that has a notice to look at, a request for a fraud review or a score.
         "fraud" => format!(
             "{LIVE} AND (EXISTS (SELECT 1 FROM submission_fraud f WHERE f.submission_id = s.id) OR ({CONNECTED} AND {NOTICE}))"
         ),
         "appeal" => OPEN_APPEAL.into(),
         "mine" => "s.claimed_by = $1 AND s.claim_until > now()".into(),
-        "done" => format!("s.status IN ('approved', 'rejected', 'changes', 'withdrawn') AND NOT {OPEN_APPEAL}"),
+        "done" => format!("s.status IN ('approved', 'rejected', 'changes', 'withdrawn') AND NOT {OPEN_APPEAL} AND NOT {PROPOSED}"),
         _ => return Err(refuse("There is no such list.")),
     })
 }
@@ -516,7 +520,7 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64, show: Option<&str>) ->
         .iter()
         .map(|r| {
             let mut pictures: Vec<i64> = r.get::<_, Option<Vec<i64>>>(9).unwrap_or_default();
-            if sub.status == "withdrawn" {
+            if sub.status == "withdrawn" && sub.proposal.is_none() {
                 pictures.clear();
             }
             json!({
@@ -566,8 +570,13 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64, show: Option<&str>) ->
         .await?
         .iter()
         .map(|r| {
-            let by = r.get::<_, Option<&str>>(2).unwrap_or(r.get(1));
-            json!({ "at_ms": ms(r.get(0)), "by": by, "text": r.get::<_, &str>(3), "detail": r.get::<_, Option<&str>>(4) })
+            let mut by = r.get::<_, Option<&str>>(2).unwrap_or(r.get(1));
+            let mut detail = r.get::<_, Option<&str>>(4);
+            // Who proposed an open ban, and why, is not for the rest of the team.
+            if r.get::<_, &str>(3) == PROPOSED_BAN && sub.proposal.is_some() && !sub.proposal_for(&viewer) {
+                (by, detail) = (r.get(1), None);
+            }
+            json!({ "at_ms": ms(r.get(0)), "by": by, "text": r.get::<_, &str>(3), "detail": detail })
         })
         .collect();
 
@@ -637,9 +646,9 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64, show: Option<&str>) ->
     }
 
     let hold = sub.hold.as_ref().map(|h| json!({ "by": h.name, "at_ms": ms(h.at), "reason": h.reason, "mine": h.by == Some(viewer.id) }));
-    let proposal = match sub.status.as_str() {
-        "ban_proposed" => Decision::latest(&**c, id, sub.round, &["held"]).await?,
-        _ => None,
+    let proposal = match sub.proposal_for(&viewer) {
+        true => Decision::latest(&**c, id, sub.round, &["held"]).await?,
+        false => None,
     };
     let proposal = proposal.map(|d| {
         json!({ "message": d.message, "note": d.note, "days": d.ban_days, "by": d.decided_name, "at_ms": ms(d.decided_at) })
@@ -776,7 +785,7 @@ async fn covering(st: &St, viewer: &Viewer, id: i64, request: i64) -> Res<Sub> {
 
 async fn picture_body(st: &St, viewer: Viewer, id: i64, request: i64, at_ms: i64) -> Res<Response> {
     let sub = covering(st, &viewer, id, request).await?;
-    if sub.status == "withdrawn" {
+    if sub.status == "withdrawn" && sub.proposal.is_none() {
         return Err(not_found());
     }
     let picture = web::proof::serve(st, viewer.id, request, at_ms, Some(&viewer.slug)).await?;

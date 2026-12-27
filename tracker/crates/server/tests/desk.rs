@@ -349,6 +349,51 @@ async fn a_ban_takes_a_second_lead_and_reaches_one_program_only() {
 }
 
 #[tokio::test]
+async fn a_program_cannot_drop_a_proposed_ban_by_withdrawing() {
+    let app = TestApp::new().await;
+    let _ = app.st.second_roll.set(|| 1);
+    let Team { ada, mut lee, mut lou, mut rev, mut fin, games, .. } = team(&app).await;
+    let id = submit(&app, &games, &ada, "g-1", "ada/site", H).await;
+    let at = base(&games, id);
+    ok(&decide(&mut rev, &games, id, proposal()).await);
+
+    // Only leads and the proposer read what is proposed and by whom.
+    let history = |work: &Value| work["history"].as_array().unwrap().iter().find(|e| e["text"] == "Proposed a ban").unwrap().clone();
+    for (p, sees) in [(&mut lee, true), (&mut rev, true), (&mut fin, false)] {
+        let work = p.read(&at).await;
+        assert_eq!(work["ban"].is_object(), sees, "{}", p.username);
+        assert_eq!(history(&work)["detail"] == "zebra ban note", sees, "{}", p.username);
+        assert_eq!(history(&work)["by"] == "rev", sees, "{}", p.username);
+    }
+
+    // The program takes it back, again too, and it reads as withdrawn. The proposal stays for a lead.
+    let withdraw = format!("{INTAKE}/{id}/withdraw");
+    for _ in 0..2 {
+        assert_eq!(ok(&api(&app, &games, &withdraw, Some(json!({}))).await)["status"], "withdrawn");
+    }
+    let res = api(&app, &games, INTAKE, Some(sent("ada", "g-1", "ada/site", H))).await;
+    assert_eq!((res.status, res.json()["code"].as_str()), (StatusCode::CONFLICT, Some("busy")), "{}", res.body);
+    assert_eq!(lou.read("/api/programs/games").await["counts"]["ban_proposed"], 1);
+    assert_eq!(lou.read("/api/programs/games/queue?show=done").await["total"], 0);
+    let work = lou.read(&format!("{at}?show=ban_proposed")).await;
+    assert_eq!((&work["status"], &work["can"]["ban_decide"], &work["around"]["total"]), (&json!("withdrawn"), &json!(true), &json!(1)));
+
+    // Overturned, it stays withdrawn and can be sent again.
+    assert_eq!(ok(&answer(&mut lou, &games, id, false).await)["status"], "withdrawn");
+    assert_eq!(lou.read("/api/programs/games").await["counts"]["ban_proposed"], 0);
+    submit(&app, &games, &ada, "g-1", "ada/site", H).await;
+
+    // Confirmed after a withdrawal, the ban stands.
+    ok(&decide(&mut rev, &games, id, proposal()).await);
+    ok(&api(&app, &games, &withdraw, Some(json!({}))).await);
+    assert_eq!(ok(&answer(&mut lee, &games, id, true).await)["status"], "rejected");
+    assert_eq!(app.count("SELECT count(*) FROM program_bans WHERE user_id = $1", ada.id).await, 1);
+    let res = api(&app, &games, INTAKE, Some(sent("ada", "g-2", "ada/tool", H))).await;
+    assert_eq!(res.json()["code"], "banned", "{}", res.body);
+    app.finish().await;
+}
+
+#[tokio::test]
 async fn questions_guidelines_and_replies_are_the_programs_and_each_members_own() {
     let app = TestApp::new().await;
     let _ = app.st.second_roll.set(|| 1);

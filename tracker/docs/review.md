@@ -114,7 +114,7 @@ program banned is refused with 403 `banned`; repeating one that is already in is
 | `POST /api/v1/program/submissions` | Sends one in. 201, or 200 when it is a repeat |
 | `GET /api/v1/program/submissions?status=&since_ms=&after_id=&external_id=` | `{ submissions: [Out] }`, at most 500, oldest id first |
 | `GET /api/v1/program/submissions/{id}` | `Out` |
-| `POST /api/v1/program/submissions/{id}/withdraw` | `{}`. Takes back one that waits or was sent back for changes, and closes an open appeal. Repeating it is 200 |
+| `POST /api/v1/program/submissions/{id}/withdraw` | `{}`. Takes back one that waits or was sent back for changes, and closes an open appeal. Repeating it is 200. A ban the team proposed on it stays for a lead to decide ([review-desk.md](review-desk.md)) |
 | `POST /api/v1/program/submissions/{id}/appeal` | `{ text }`. See Appeals |
 
 ```

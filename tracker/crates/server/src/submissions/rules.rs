@@ -122,7 +122,8 @@ pub(super) async fn may(c: &impl GenericClient, viewer: &Viewer, sub: &Sub, act:
             }
         }
         Act::BanDecide => {
-            if sub.status != "ban_proposed" {
+            // Not the status: a proposal stays open when the program withdraws the submission.
+            if sub.proposal.is_none() {
                 return Err(conflict("No ban is proposed for this."));
             }
             if first(c, sub).await?.is_some_and(|d| d.decided_by == Some(viewer.id)) {

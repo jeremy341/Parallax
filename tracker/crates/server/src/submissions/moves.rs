@@ -163,13 +163,14 @@ async fn ban_body(st: &St, viewer: Viewer, id: i64, form: Form) -> Res<Value> {
         proposal.result()
     } else {
         tx.execute(
-            "UPDATE submissions SET status = 'waiting', version = version + 1, claimed_by = NULL, claim_until = NULL WHERE id = $1",
+            "UPDATE submissions SET status = CASE WHEN status = 'withdrawn' THEN status ELSE 'waiting' END, version = version + 1,
+                 claimed_by = NULL, claim_until = NULL WHERE id = $1",
             &[&id],
         )
         .await?;
         record(&tx, id, Some(viewer.id), "reviewer", "Overturned the ban proposal", Some(&note)).await?;
         audit::log(&tx, Some(viewer.id), "submission.send_back", Some(sub.user_id), logged).await?;
-        "waiting"
+        if sub.status == "withdrawn" { "withdrawn" } else { "waiting" }
     };
     tx.commit().await?;
     Ok(json!({ "saved": true, "status": status }))

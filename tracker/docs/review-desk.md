@@ -64,8 +64,13 @@ reason `banned`, which goes out like any other decision, and bans that person **
 submission or a changed round is refused with 403 `{ "error": "banned" }`, and other waiting ones cannot be approved. It
 never touches the Parallax account, the connection, or another program, and no other program is told. A ban may end by itself after
 a number of days. A lead can lift it with a reason. The participant sees the message, and that it is only this program.
-They may appeal as after any decision; an answer that approves does not lift the ban. The program can still withdraw a
-submission while its ban is proposed, which drops the proposal.
+They may appeal as after any decision; an answer that approves does not lift the ban.
+
+A withdrawal does not close an open proposal. The program may still withdraw the submission, which then reads as
+withdrawn to it and frees its time, but the proposal stays in the proposed bans list for a lead. Until a lead has decided,
+sending the same `external_id` again is refused with 409 `busy`. Overturned, the submission stays withdrawn and can be
+sent again. Confirmed, it ends as `rejected` with the reason `banned`, as any other. Only leads and the proposer are shown
+the proposal, its message and note, and who made it; the rest of the team sees in the history that one was proposed.
 
 **Review fields.** A lead can add up to 20 questions to the review form: checkbox, text, number or choice, with help
 text, required or not. A required one must be answered to approve. Answers are kept with the decision under the label as
@@ -125,9 +130,9 @@ tell cases apart (`held`, `guidelines`, `claimed`, `changed`). Existing endpoint
 Desk      { slug, name, verified, you: { username, name, role, markers, can: { review, final, fraud, lead } },
             csrf, programs: [{ slug, name }], counts: { waiting, second_look, ban_proposed, fraud, appeal, mine },
             guidelines: { version, read }, second_look, members }      counts only of lists you may open, else null
-QueueRow  + { held: bool, fraud: asked|scored|null, banned: bool, first_by: username|null,
+QueueRow  + { appealed_ms: number|null, held: bool, fraud: asked|scored|null, banned: bool, first_by: username|null,
               decided: { by, outcome, approved_secs, at_ms } | null,   newest first-pass or final decision of this round
-              ban: { by, message } | null,                             open proposal: leads and its proposer
+              ban: { by, message } | null,                             open proposal: leads and its proposer. Kept when withdrawn
               fraud_score: number|null, fraud_note: string|null }      newest score: who may see scores
 Workspace + { hold: { by, at_ms, reason, mine } | null, fraud: { asked: { by, at_ms, note } | null, scores: [{ score, note, by, at_ms, round }] } | null,
               ban: { message, note, days, by, at_ms } | null   the open proposal,

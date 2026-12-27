@@ -251,6 +251,10 @@ async fn submit(st: &St, key: &Key, user_id: i64, f: &Sending) -> Res<(i64, bool
                     false => Err(coded(StatusCode::CONFLICT, "busy", "This submission is being reviewed with other content.")),
                 };
             }
+            // A new round would leave the proposed ban behind.
+            if sub.proposal.is_some() {
+                return Err(coded(StatusCode::CONFLICT, "busy", "This submission is still being reviewed."));
+            }
             if sub.status == "approved" {
                 return Err(decided("This submission was approved. Use a new external_id."));
             }
@@ -470,7 +474,9 @@ async fn withdraw_body(
             &[&sub.id],
         )
         .await?;
-        tx.execute("UPDATE submission_decisions SET state = 'dropped' WHERE submission_id = $1 AND state = 'held'", &[&sub.id]).await?;
+        // A proposed ban stays open for a lead: withdrawing must not be a way out of it.
+        tx.execute("UPDATE submission_decisions SET state = 'dropped' WHERE submission_id = $1 AND state = 'held' AND outcome <> 'ban'", &[&sub.id])
+            .await?;
         tx.execute("UPDATE submission_appeals SET answered_at = now() WHERE submission_id = $1 AND answered_at IS NULL", &[&sub.id])
             .await?;
         record(&tx, sub.id, None, "program", "Withdrawn", None).await?;
