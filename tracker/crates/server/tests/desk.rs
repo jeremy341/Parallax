@@ -261,6 +261,10 @@ async fn a_ban_takes_a_second_lead_and_reaches_one_program_only() {
     assert_eq!((&work["ban"]["by"], &work["ban"]["days"], &work["ban"]["note"]), (&json!("lee"), &json!(30), &json!("zebra ban note")));
     assert_eq!(flags(&work, &["ban_decide", "decide", "claim"]), [true, false, false]);
     assert_eq!(lou.read("/api/programs/games").await["counts"]["ban_proposed"], 1);
+    let row = |queue: Value| queue["rows"].as_array().unwrap().iter().find(|r| r["id"] == id).unwrap().clone();
+    let proposed = row(lou.read("/api/programs/games/queue?show=ban_proposed").await);
+    assert_eq!((&proposed["ban"], &proposed["decided"]),
+               (&json!({ "by": "lee", "message": "You sent time that is not yours." }), &Value::Null));
 
     // Not the proposer, not a reviewer, not another program.
     for p in [&mut lee, &mut rev, &mut fin, &mut fay] {
@@ -478,12 +482,20 @@ async fn the_queue_filters_and_pages_and_the_records_are_each_programs_own() {
     fay.write(&format!("{}/fraud", base(&games, first)), json!({ "score": 10, "note": "zebra" })).await;
     assert_eq!(listed(&rev.read(&format!("{q}?flag=fraud")).await), [0i64; 0], "scores are not theirs to filter by");
     assert_eq!(listed(&lee.read(&format!("{q}?flag=fraud")).await), [first]);
+    let row = |queue: Value| queue["rows"][0].clone();
+    let seen = row(lee.read(&format!("{q}?flag=fraud")).await);
+    assert_eq!((&seen["fraud_score"], &seen["fraud_note"], &seen["decided"]), (&json!(10), &json!("zebra"), &Value::Null));
+    let unseen = row(rev.read(q).await);
+    assert_eq!((&unseen["id"], &unseen["fraud_score"], &unseen["fraud_note"]), (&json!(first), &Value::Null, &Value::Null));
 
     // The log: a lead reads everyone's, others their own.
     let opened = json!({ "repo": true, "demo": true, "secs": 120 });
     ok(&decide(&mut rev, &games, first, json!({ "outcome": "approved", "opened": opened })).await);
     ok(&decide(&mut lee, &games, second_one, json!({ "outcome": "changes", "reasons": ["readme_missing"], "message": "Add it." })).await);
     ok(&decide(&mut out, &tools, theirs, approve()).await);
+    let done = rev.read(&format!("{q}?show=done&q=g-2")).await["rows"][0]["decided"].clone();
+    assert_eq!((&done["by"], &done["outcome"], &done["approved_secs"]), (&json!("lee"), &json!("changes"), &Value::Null));
+    assert!(done["at_ms"].as_i64().unwrap() > 0);
     let log = "/api/programs/games/log";
     let all = lee.read(log).await;
     assert_eq!((&all["total"], &all["rows"][0]["reviewer"], &all["rows"][1]["opened"]), (&json!(2), &json!("lee"), &opened));
@@ -536,5 +548,13 @@ async fn the_queue_filters_and_pages_and_the_records_are_each_programs_own() {
     }
     assert_eq!(rev.get(&format!("{program}/audit")).await.status, StatusCode::FORBIDDEN);
     assert_eq!(lou.get(&format!("{program}/audit")).await.status, StatusCode::OK);
+
+    // Anybody may leave the team, a fraud member too, but not the last lead.
+    let remove = format!("{program}/team/remove");
+    assert_eq!(fay.send(&remove, json!({ "username": "rev" })).await.status, StatusCode::FORBIDDEN);
+    fay.write(&remove, json!({ "username": "fay" })).await;
+    assert_eq!(fay.get(program).await.status, StatusCode::NOT_FOUND);
+    lou.write(&remove, json!({ "username": "lou" })).await;
+    assert_eq!(lee.send(&remove, json!({ "username": "lee" })).await.status, StatusCode::BAD_REQUEST);
     app.finish().await;
 }
