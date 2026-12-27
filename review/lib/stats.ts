@@ -36,6 +36,6 @@ export function chartBars(byDay: Stats["by_day"], days: number, now = Date.now()
 export function scaleTop(bars: Bar[]): number {
   const most = Math.max(0, ...bars.map(barTotal));
   for (let unit = 1; ; unit *= 10) {
-    for (const n of [4, 10, 20]) if (most <= n * unit) return n * unit;
+    for (const n of [4, 6, 8, 10, 20]) if (most <= n * unit) return n * unit;
   }
 }

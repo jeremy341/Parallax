@@ -12,8 +12,9 @@ export async function run<T>(change: (api: Api) => Promise<T>): Promise<Result<T
     return { ok: true, data };
   } catch (error) {
     if (!(error instanceof ApiError)) throw error;
-    // Someone else may have changed it: read it again.
-    if (error.status === 409) revalidatePath("/", "layout");
+    // Someone else may have taken it: read it again. "changed" waits for the Reload button, or the form
+    // that says so would be swapped out under the reviewer.
+    if (error.status === 409 && error.code !== "changed") revalidatePath("/", "layout");
     return { ok: false, status: error.status, error: error.message, code: error.code };
   }
 }

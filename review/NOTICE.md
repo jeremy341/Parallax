@@ -15,6 +15,8 @@ Copied or adapted from Loadout:
 | `app/[program]/s/[id]/`, `components/desk/Split.tsx`, `DeskKeys.tsx`, `Heartbeat.tsx`, `VerdictBar.tsx`, `Tabs.tsx` | `app/(reviewer)/reviewer/review/[id]/` (page, ReviewSplit, ReviewShortcuts), ReviewHeartbeat, ReviewVerdictBar |
 | `components/desk/` (the rest), `lib/desk/rules.ts`, `macros.ts` | ReviewForm, FirstPassCard, ReviewClosed, ReviewPipelineSteps, CommitList, `reviewGates.ts`, `reviewMacros.ts` (layout and ideas; rewritten) |
 | `styles/desk.css` | `_ui/review-desk.css`, `review-form.css` (layout; rewritten) |
+| `app/[program]/(tabs)/reviewed`, `appeals`, `spot-check`, `fraud-reviews`, `proposed-bans`, `stats`, `log`, `audit`, `guidelines`, `components/records/` | the review tabs of the same names, `TeamLog`, `StatTiles`, `ReviewVerdictChart`, `GuidelinesGate` (layout and ideas; rewritten) |
+| `app/[program]/team`, `settings`, `fields`, `replies`, `bans`, `developers`, `components/program/` (not developers) | `reviewers`, `reviewers/[id]`, `admins`, `bans`, `settings`, `review/fields`, `review/macros`, `ReviewMacroEditor` (layout and ideas; rewritten) |
 | `lib/markdown.ts`, `safeUrl.ts`, `paging.ts`, `queue.ts`, `pollWhileVisible.ts` | `reviewer-dash/lib/`, `queue-view.ts` |
 
 Icons are [`@hackclub/icons`](https://github.com/hackclub/icons) (BSD 3-Clause, `licenses/hackclub-icons-LICENSE`).

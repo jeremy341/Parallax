@@ -180,7 +180,7 @@ function decide(p: Program, s: Sub, body: Body, can: T.Workspace["can"]) {
 }
 
 function ofSubmission(p: Program, s: Sub, action: string, request: string | undefined, body: Body) {
-  const { can } = workspace(p, s, new URLSearchParams({ show: "waiting" }));
+  const { can } = workspace(p, s, new URLSearchParams());
   const need = (ok: boolean) => ok || fail(403, "You can't do that here.");
   switch (action) {
     case "claim": {
@@ -298,7 +298,12 @@ function stats(p: Program, params: URLSearchParams): T.Stats {
     by_day: [...byDay].sort().map(([day, subs]) => ({ day, ...tally(subs) })),
     reviewers: p.members
       .filter((m) => m.role !== "fraud" && (you.can.lead || m.username === ME.username))
-      .map((m) => ({ username: m.username, name: m.name, ...tally(done.filter((s) => s.decision!.by === m.username)), confirmed: 1, sent_back: 0, median_secs: 420, last_ms: Date.now() - 3 * HOUR })),
+      .map((m) => {
+        const theirs = done.filter((s) => s.decision!.by === m.username);
+        const last_ms = theirs.length ? Math.max(...theirs.map((s) => s.decision!.at_ms)) : null;
+        // Second looks are not kept apart here; these two figures are only for show.
+        return { username: m.username, name: m.name, ...tally(theirs), confirmed: m.markers.includes("final") ? 3 : 0, sent_back: m.markers.includes("final") ? 1 : 0, median_secs: theirs.length ? 300 + theirs.length * 12 : null, last_ms };
+      }),
   };
 }
 

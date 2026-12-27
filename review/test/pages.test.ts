@@ -91,7 +91,7 @@ describe("stats", () => {
   test("all time with no decisions is today alone", () => expect(chartBars([], 0, now)).toHaveLength(1));
   test("the scale is a round number at or above the tallest bar", () => {
     const top = (n: number) => scaleTop(chartBars([day("2026-03-31", n)], 7, now));
-    expect([top(0), top(3), top(7), top(17), top(23), top(150)]).toEqual([4, 4, 10, 20, 40, 200]);
+    expect([top(0), top(3), top(7), top(17), top(23), top(150)]).toEqual([4, 4, 8, 20, 40, 200]);
   });
 });
 
@@ -156,4 +156,13 @@ test("the guidelines are read by version", async () => {
   await expect(api.readGuidelines("harbor-jam", { csrf: "demo", version: 1 })).rejects.toMatchObject({ code: "changed" } satisfies Partial<ApiError>);
   await api.readGuidelines("harbor-jam", { csrf: "demo", version: 2 });
   expect((await api.guidelines("harbor-jam")).read).toBe(2);
+});
+
+test("a fraud reviewer can save a score", async () => {
+  const api = createApi(demoSend, { cookie: null, origin: null });
+  await api.setRole("harbor-jam", { csrf: "demo", username: "noor", role: "lead" });
+  await api.setRole("harbor-jam", { csrf: "demo", username: "sam", role: "fraud" });
+  const [row] = (await api.queue("harbor-jam", { show: "fraud" })).rows;
+  await api.fraud("harbor-jam", row.id, { csrf: "demo", score: 35, note: "Looks natural." });
+  expect((await api.submission("harbor-jam", row.id)).fraud!.scores.at(-1)!.score).toBe(35);
 });
