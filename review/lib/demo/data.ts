@@ -34,6 +34,10 @@ export interface Sub {
   notes: { at_ms: number; by: string; text: string }[];
   history: { at_ms: number; by: string; text: string; detail: string | null }[];
   proof: Record<number, { status: string; note: string | null }>;
+  /** False once the participant removed the program. */
+  connected: boolean;
+  sent_back: T.Workspace["sent_back"];
+  earlier: T.Workspace["earlier"];
 }
 
 export interface Program {
@@ -84,6 +88,7 @@ function submission(n: number, status: T.Status, now: number): Sub {
     updated: submitted + HOUR, round: n % 9 === 4 ? 2 : 1, notices: n % 6 === 1 ? 2 : n % 11 === 3 ? 1 : 0, infos: n % 4 === 2 ? 1 : 0,
     version: 1, claim: null, hold: null, asked: null, scores: [], proposal: null, banned: false, appeal: null, decision: null,
     opened: null, notes: [], history: [{ at_ms: submitted, by: name, text: "Sent in", detail: null }], proof: {},
+    connected: true, sent_back: null, earlier: null,
   };
 }
 
@@ -147,7 +152,30 @@ export function seed(now = Date.now()): State {
   harbor[7].scores = [{ score: 62, note: "Long even stretches at night.", by: "vic", at_ms: now - 3 * HOUR, round: 1 }];
   for (const s of [harbor[24], harbor[29]]) s.appeal = { at_ms: now - 26 * HOUR, text: "The time on the test machine is mine too. Please look again." };
   harbor[9].notes = [{ at_ms: now - 2 * HOUR, by: "kim", text: "Demo was down this morning, try again later." }];
-  harbor[31].banned = false;
+  harbor[31].connected = false;
+  // A second look with everything a first pass can carry.
+  const held = harbor[19];
+  held.decision = {
+    ...held.decision!,
+    reasons: [{ code: "other_work", text: "Some time was on other work" }],
+    approved_secs: held.claimed - 2 * 3600,
+    checks: [{ id: "little_output", title: "Little to show for the time", explanation: "", honest: "" }],
+    message: "Nice project. Two hours were on a different one, so they are left out.",
+    note: "Big one, please look too.",
+    answers: [{ id: "demo_works", label: "The demo works", value: true }, { id: "category", label: "Category", value: "Game" }],
+  };
+  held.notices = 2;
+  held.history.push({ at_ms: held.updated, by: "Noor Aziz", text: "Gave a first opinion", detail: null });
+  // Round 2, returned once by a second look.
+  const again = harbor[12];
+  again.round = 2;
+  again.earlier = { ...decided("changes", null, "kim", now - 6 * DAY, "Please add a README that says how to run it."), round: 1 };
+  again.sent_back = { at_ms: now - 4 * HOUR, by: "noor", note: "The demo link gave an error when I tried it. Look once more." };
+  // An appeal against fewer hours.
+  harbor[24].approved = harbor[24].claimed - 3 * 3600;
+  harbor[24].decision = { ...harbor[24].decision!, approved_secs: harbor[24].approved, reasons: [{ code: "other_work", text: "Some time was on other work" }], message: "Three hours were on another project." };
+  harbor[25].username = harbor[0].username;
+  harbor[25].name = harbor[0].name;
 
   const programs = [
     program("harbor-jam", "Harbor Jam", [
