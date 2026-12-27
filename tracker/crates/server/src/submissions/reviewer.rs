@@ -429,8 +429,19 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
         "second_look" => Decision::latest(&**c, id, sub.round, &["held"]).await?,
         _ => None,
     };
+    // A decision keeps the evidence it cited; closed evidence is closed there too, with the same shape.
+    let seen = |d: &Decision| {
+        let mut view = d.view(true);
+        if !open {
+            for check in view["checks"].as_array_mut().into_iter().flatten() {
+                check["evidence"] = json!([]);
+                check["more"] = json!(0);
+            }
+        }
+        view
+    };
     let held = held.map(|d| {
-        let mut view = d.view(open);
+        let mut view = seen(&d);
         view["by"] = json!(d.decided_name);
         view["note"] = json!(d.note);
         view
@@ -467,7 +478,7 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
         "checked_ms": sub.checked_at.map(ms),
         "proof": { "on": st.config.proof_dir.is_some() && person.get::<_, bool>(1), "requests": requests },
         "others": others, "notes": notes, "history": history, "replies": replies,
-        "decision": decision.as_ref().map(|d| d.view(open)),
+        "decision": decision.as_ref().map(seen),
         "held": held,
         "appeal": sub.appeal.as_ref().map(|a| json!({ "at_ms": ms(a.at), "text": a.text })),
         "second_look": sub.second_look,
