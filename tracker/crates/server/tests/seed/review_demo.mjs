@@ -1,12 +1,35 @@
 // Made-up accounts, programs and records for trying program review on a local server. See docs/review.md,
 // "Try it locally". It sends no submissions: review_send.mjs does that through the programs' API.
 // Prints SQL and writes the proof pictures: node review_demo.mjs <PARALLAX_PROOF_DIR> | psql <empty migrated database>
+// Once review_send.mjs has sent the submissions, this holds one, asks for one fraud review and proposes one ban:
+// node review_demo.mjs --marks | psql <the same database>
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 
 const proofDir = process.argv[2];
-if (!proofDir) throw new Error("give the server's PARALLAX_PROOF_DIR");
+if (!proofDir) throw new Error("give the server's PARALLAX_PROOF_DIR, or --marks");
+
+if (proofDir === "--marks") {
+  const id = (name) => `(SELECT s.id FROM submissions s JOIN programs p ON p.id = s.program_id WHERE p.slug = 'games' AND s.external_id = 'demo-${name}')`;
+  const by = (name) => `(SELECT id FROM users WHERE username = '${name}')`;
+  const event = (who, actor, text, detail) => `INSERT INTO submission_events (submission_id, actor_id, by_role, text, detail)
+VALUES (${id(who)}, ${by(actor)}, 'reviewer', '${text}', '${detail}');`;
+  console.log(`BEGIN;
+UPDATE submissions SET held_by = ${by("kim")}, held_at = now(), held_reason = 'Asked the participant about the repository.',
+    version = version + 1 WHERE id = ${id("cy")};
+${event("cy", "kim", "Put on hold", "Asked the participant about the repository.")}
+INSERT INTO submission_fraud (submission_id, round, kind, note, by_id)
+SELECT id, round, 'ask', 'Same stretches as another account. Please look.', ${by("rev")} FROM submissions WHERE id = ${id("dee")};
+${event("dee", "rev", "Asked for a fraud review", "Same stretches as another account. Please look.")}
+INSERT INTO submission_decisions (submission_id, round, kind, state, outcome, reasons, cuts, checks, based_on, message, note, decided_by, ban_days)
+SELECT id, round, 'decision', 'held', 'ban', ARRAY['banned'], '[]', '[]', jsonb_build_object('stretches', stretches, 'checks', checks, 'clear', clear),
+    'Most of this time looks automated.', 'Input on an exact beat for 90 minutes.', ${by("rev")}, 30 FROM submissions WHERE id = ${id("bo")};
+UPDATE submissions SET status = 'ban_proposed', version = version + 1 WHERE id = ${id("bo")};
+${event("bo", "rev", "Proposed a ban", "Input on an exact beat for 90 minutes.")}
+COMMIT;`);
+  process.exit();
+}
 
 const DAY = 86400, today = Math.floor(Date.now() / 1000 / DAY) * DAY;
 const at = (daysAgo, hour) => today - daysAgo * DAY + hour * 3600;
@@ -23,6 +46,8 @@ const users = [
   ["boss", "admin", "7629bcd57a4a504f97d34f47922780d6d879091c43db1f2a21f0d98a106a72f7"],
   ["rev", "user", "b0fdd9ac5d856171018bdae69cfeafe15957231a8bbe63b6a1cdb6980553971e"],
   ["kim", "user", "a89ac26846794d1487d9b5c61ea609c63b61205a1af1532bcccf9bdc00024247"],
+  ["lou", "user", "48774f178c0afeffb928eb90ba75f24c62a177da9d6394fcae6a9ff052dec8f5"],
+  ["fay", "user", "a0715d018278d2777956e1e1801228040bf49748d7fa41ec3859e69115fde8c4"],
   ["pat", "user", "fa45bf5b54a4fcf903b3a80a33e11d33e34d9509b0cc3f3336202dc9e265f866"],
   ["ada", "user", "46e9779b80a33e6da7e77cfc112c962c24cfd6ab35a420ed6448044b2ae08593"],
   ["bo", "user", "984e311f6b262d444e5d9104b7583453efbde0dc0022dd1129d022294bdda913"],
@@ -35,15 +60,26 @@ insert("users", "hca_sub, username, display_name, email, role, timezone, created
 const uid = (name) => `(SELECT id FROM users WHERE username = ${q(name)})`;
 const device = (name) => `(SELECT id FROM devices WHERE user_id = ${uid(name)})`;
 
-// Summer Games is verified by staff and Open Tools is not. rev leads the first with kim reviewing, pat leads the second.
+// Summer Games is verified by staff and Open Tools is not. rev and lou lead the first, kim reviews it and may make second
+// looks, fay only does its fraud reviews. pat leads the second.
 // boss is a member of neither, and pat can be invited to Summer Games.
 const ADDRESS = "http://127.0.0.1:8788/callback";
 out.push(`INSERT INTO programs (slug, name, about, verified, redirect_uris) VALUES
 ('games', 'Summer Games', 'Make a game.', TRUE, ARRAY[${q(ADDRESS)}]),
 ('tools', 'Open Tools', 'Make a tool.', FALSE, ARRAY[${q(ADDRESS)}]);`);
 const program = (slug) => `(SELECT id FROM programs WHERE slug = ${q(slug)})`;
-insert("program_members", "program_id, user_id, role", [["games", "rev", "lead"], ["games", "kim", "reviewer"], ["tools", "pat", "lead"]]
-  .map(([slug, name, role]) => [program(slug), uid(name), q(role)].join(", ")));
+insert("program_members", "program_id, user_id, role, markers, guidelines_read", [["games", "rev", "lead", "{}", 1], ["games", "lou", "lead", "{}", 1],
+  ["games", "kim", "reviewer", "{final}", 0], ["games", "fay", "fraud", "{}", 0], ["tools", "pat", "lead", "{}", 0]]
+  .map(([slug, name, role, markers, read]) => [program(slug), uid(name), q(role), q(markers), read].join(", ")));
+const FIELDS = [
+  { id: "f1", label: "Does the demo run?", help: "Open it and try the main thing.", kind: "checkbox", options: [], required: true, archived: false },
+  { id: "f2", label: "How finished is it?", help: "", kind: "select", options: ["Sketch", "Playable", "Polished"], required: false, archived: false },
+  { id: "f3", label: "What did you check?", help: "Only the team sees this.", kind: "text", options: [], required: false, archived: false },
+];
+const GUIDELINES = "# Reviewing Summer Games\n\n1. Open the repository and the demo.\n2. Read what was flagged and what an honest reason would be.\n3. Say in your message what to change.";
+const REPLIES = [{ name: "No demo", text: "The demo link does not open. Send it again with a working one." }];
+out.push(`UPDATE programs SET fields = ${q(JSON.stringify(FIELDS))}, guidelines = ${q(GUIDELINES)}, guidelines_version = 1,
+    replies = ${q(JSON.stringify(REPLIES))} WHERE slug = 'games';`);
 // Connected as after the consent page. Nobody holds these tokens. ada and bo connected both programs.
 insert("app_grants", "user_id, program_id, redirect_uri, expires_at, code_hash, code_expires_at, token_hash, scopes",
   [["games", "ada"], ["games", "bo"], ["games", "cy"], ["games", "dee"], ["tools", "ada"], ["tools", "bo"]].map(([slug, name]) =>
