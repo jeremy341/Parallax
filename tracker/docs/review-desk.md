@@ -108,6 +108,7 @@ tell cases apart (`held`, `guidelines`, `claimed`, `changed`). Existing endpoint
 | `GET /api/programs/{p}/guidelines` | `{ text, version, read }` |
 | `POST .../guidelines`, `.../guidelines/read` | leads: `{ csrf, text, read_again }`; `{ csrf, version }` |
 | `POST /api/programs/{p}/fields` | leads: `{ csrf, fields: [Field] }` replaces the list in order; an id that is missing is archived |
+| `GET /api/programs/{p}/replies` | `{ team: [{ name, text }], mine: [{ name, text }] }` |
 | `POST /api/programs/{p}/replies/mine` | `{ csrf, replies: [{ name, text }] }` |
 | `GET /api/programs/{p}/team` | members gain `markers`, `decided`, `last_ms` |
 | `POST .../team/markers` | leads: `{ csrf, username, markers }` |
@@ -129,5 +130,8 @@ Stats     { days, totals: { approved, changes, rejected, waiting, approved_secs,
             by_day: [{ day, approved, changes, rejected }], reviewers: [{ username, name, approved, changes, rejected,
             confirmed, sent_back, median_secs, last_ms }] }
 ```
+
+`Settings` gains `fields: [Field]`, archived ones too. Invite links are `/review/join/{code}`, and `join` cannot be a program's
+slug. Writes need an `Origin` equal to the server's public address, so the desk forwards the browser's.
 
 `fraud` in the workspace is null for people who may not see scores, except `asked` when they asked themselves.
