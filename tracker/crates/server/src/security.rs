@@ -262,6 +262,35 @@ mod tests {
         assert!(res.extensions().get::<AstroPage>().is_none());
     }
 
+    #[tokio::test]
+    async fn program_pages_are_not_kept_and_a_not_modified_answer_brings_no_policy() {
+        let config = crate::config::Config::from_vars(|k| {
+            let value = match k {
+                "DATABASE_URL" => "postgres://nobody@127.0.0.1:1/none",
+                "PUBLIC_URL" => "http://127.0.0.1",
+                "PARALLAX_AUTH" => "mock",
+                "HCA_CLIENT_SECRET" => "test-secret",
+                _ => return None,
+            };
+            Some(value.to_string())
+        })
+        .unwrap();
+        let pool = crate::db::pool("postgres://nobody@127.0.0.1:1/none").unwrap();
+        let st = crate::App::new(config, pool).unwrap();
+        let routes = Router::new()
+            .route("/programs/", get(|| async { StatusCode::OK }))
+            .route("/programs/x", get(|| async { StatusCode::OK }))
+            .route("/docs/", get(|| async { StatusCode::NOT_MODIFIED }))
+            .layer(from_fn(astro_page))
+            .layer(axum::middleware::from_fn_with_state(st, headers));
+        let ask = |path: &str| routes.clone().oneshot(Request::get(path).body(Body::empty()).unwrap());
+        for path in ["/programs/", "/programs/x"] {
+            assert_eq!(ask(path).await.unwrap().headers()[header::CACHE_CONTROL], "no-store", "{path}");
+        }
+        let res = ask("/docs/").await.unwrap();
+        assert!(res.headers().get(header::CONTENT_SECURITY_POLICY).is_none(), "{:?}", res.headers());
+    }
+
     #[test]
     fn a_failed_random_source_gives_no_nonce_instead_of_a_predictable_one() {
         FAIL_NONCE.with(|f| f.set(true));
