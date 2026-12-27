@@ -31,9 +31,14 @@ pub async fn list(State(st): State<St>, h: HeaderMap) -> Res<Json<Value>> {
     let now = now();
     let requests: Vec<Value> = c
         .query(
-            "SELECT r.id, r.reason, r.start_ts, r.end_ts, r.due_ts, r.sent_at IS NOT NULL, r.decision, r.note,
+            // The person's computer shows one answer: the site's, else the newest a program gave.
+            "SELECT r.id, r.reason, r.start_ts, r.end_ts, r.due_ts, r.sent_at IS NOT NULL, coalesce(r.decision, a.decision),
+                    CASE WHEN r.decision IS NULL THEN a.note ELSE r.note END,
                     r.purged_at IS NOT NULL, (SELECT count(*) FROM proof_pictures p WHERE p.request_id = r.id)
-             FROM proof_requests r WHERE r.device_id = $1 ORDER BY r.id DESC LIMIT $2",
+             FROM proof_requests r
+             LEFT JOIN LATERAL (SELECT decision, note FROM proof_answers WHERE request_id = r.id ORDER BY answered_at DESC LIMIT 1) a
+                 ON TRUE
+             WHERE r.device_id = $1 ORDER BY r.id DESC LIMIT $2",
             &[&d.id, &LISTED],
         )
         .await?
@@ -227,7 +232,9 @@ pub async fn withdraw(State(st): State<St>, h: HeaderMap, Path(id): Path<i64>) -
         .query_opt("SELECT decision IS NOT NULL FROM proof_requests WHERE id = $1 AND device_id = $2 FOR UPDATE", &[&id, &d.id])
         .await?
         .ok_or_else(missing)?;
-    if r.get(0) {
+    // Asked after the lock, so an answer written while it was waited for is seen.
+    let answered: bool = tx.query_one("SELECT EXISTS (SELECT 1 FROM proof_answers WHERE request_id = $1)", &[&id]).await?.get(0);
+    if r.get::<_, bool>(0) || answered {
         return Err(err(StatusCode::CONFLICT, "a reviewer has already answered"));
     }
     tx.execute("DELETE FROM proof_pictures WHERE request_id = $1", &[&id]).await?;

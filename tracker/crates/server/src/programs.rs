@@ -225,19 +225,18 @@ pub async fn list(pool: &Pool) -> Result<Vec<ProgramInfo>> {
     Ok(out)
 }
 
-/// Whether the account reviews people for Parallax, and whether it is a member of any program.
-pub async fn menu(pool: &Pool, user_id: i64) -> Res<(bool, bool)> {
+/// Whether the account is a member of any program.
+pub async fn menu(pool: &Pool, user_id: i64) -> Res<bool> {
     let r = pool
         .get()
         .await?
         .query_one(
-            "SELECT u.role IN ('reviewer', 'admin'), EXISTS (SELECT 1 FROM program_members m WHERE m.user_id = u.id)
-             FROM users u WHERE u.id = $1 AND u.trust <> 'banned'
-             UNION ALL SELECT FALSE, FALSE LIMIT 1",
+            "SELECT EXISTS (SELECT 1 FROM program_members m JOIN users u ON u.id = m.user_id
+             WHERE u.id = $1 AND u.trust <> 'banned')",
             &[&user_id],
         )
         .await?;
-    Ok((r.get(0), r.get(1)))
+    Ok(r.get(0))
 }
 
 pub async fn key_by_token(st: &St, token: &str) -> Res<Option<Key>> {

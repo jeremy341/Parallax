@@ -37,17 +37,11 @@ pub struct Item {
     pub day: Option<String>,
     pub start_ms: Option<i64>,
     pub end_ms: Option<i64>,
-    /// The id of another account this points at. Only site reviewers are told whose it is.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub who: Option<i64>,
-    /// The program of the submission this points at. Program reviewers are only shown their own programs'.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub program: Option<i64>,
 }
 
 impl Item {
     pub fn new(text: impl Into<String>) -> Item {
-        Item { text: text.into(), day: None, start_ms: None, end_ms: None, who: None, program: None }
+        Item { text: text.into(), day: None, start_ms: None, end_ms: None }
     }
 
     pub fn on(mut self, tz: Tz, at: f64) -> Item {
@@ -73,41 +67,21 @@ pub struct Check {
 }
 
 impl Check {
-    /// What is left for someone who may only be shown these programs' submissions; `None` if that is nothing.
-    pub fn limited(&self, programs: Option<&[i64]>) -> Option<Check> {
-        let mut check = self.clone();
-        if let Some(programs) = programs {
-            check.evidence.retain(|e| e.program.is_none_or(|p| programs.contains(&p)));
-        }
-        (!check.evidence.is_empty()).then_some(check)
-    }
-
-    /// The `Check` shape. `names` are the usernames of the other accounts, for those who are told.
-    pub fn shown(&self, names: Option<&HashMap<i64, String>>) -> Value {
+    /// The `Check` shape, as reviewers see it. Another account a check points at is never named.
+    pub fn shown(&self) -> Value {
         let evidence: Vec<Value> = self
             .evidence
             .iter()
             .take(EVIDENCE)
-            .map(|e| {
-                let text = match (e.who, names) {
-                    (Some(who), Some(names)) => match names.get(&who) {
-                        Some(name) => format!("{} (@{name})", e.text),
-                        None => format!("{} (a deleted account)", e.text),
-                    },
-                    _ => e.text.clone(),
-                };
-                json!({ "text": text, "day": e.day, "start_ms": e.start_ms, "end_ms": e.end_ms })
-            })
+            .map(|e| json!({ "text": e.text, "day": e.day, "start_ms": e.start_ms, "end_ms": e.end_ms }))
             .collect();
         json!({ "id": self.id, "level": self.level, "title": self.title, "explanation": self.explanation,
                 "honest": self.honest, "evidence": evidence, "more": self.more + self.evidence.len().saturating_sub(EVIDENCE) })
     }
 
-    pub fn without_names(mut self) -> Check {
-        for e in &mut self.evidence {
-            e.who = None;
-        }
-        self
+    /// What a decision that cited it says outside the team: no times and no detail.
+    pub fn cited(&self) -> Value {
+        json!({ "id": self.id, "title": self.title, "explanation": self.explanation, "honest": self.honest })
     }
 }
 
@@ -201,11 +175,8 @@ pub struct Found {
 
 impl Found {
     pub fn push(&mut self, mut check: Check) {
-        // Evidence from other programs is kept whole: how much of it there is depends on who is looking.
-        if check.evidence.iter().all(|e| e.program.is_none()) {
-            check.more += check.evidence.len().saturating_sub(EVIDENCE);
-            check.evidence.truncate(EVIDENCE);
-        }
+        check.more += check.evidence.len().saturating_sub(EVIDENCE);
+        check.evidence.truncate(EVIDENCE);
         self.checks.push(check);
     }
 
@@ -377,15 +348,11 @@ mod tests {
     }
 
     #[test]
-    fn other_programs_evidence_is_left_out_and_counted_apart() {
-        let items = (0..20).map(|k| Item { program: Some(k % 2), ..Item::new("Submitted by another account") }).collect();
+    fn long_evidence_is_cut_and_counted() {
         let mut found = Found::default();
-        found.ran("repo_elsewhere", items);
-        let all = &found.checks[0];
-        assert_eq!((all.shown(None)["evidence"].as_array().map(Vec::len), all.shown(None)["more"].as_u64()), (Some(12), Some(8)));
-        let one = all.limited(Some(&[1])).unwrap().shown(None);
-        assert_eq!((one["evidence"].as_array().map(Vec::len), one["more"].as_u64()), (Some(10), Some(0)));
-        assert!(all.limited(Some(&[2])).is_none());
+        found.ran("repo_elsewhere", (0..20).map(|_| Item::new("Submitted by another account")).collect());
+        let shown = found.checks[0].shown();
+        assert_eq!((shown["evidence"].as_array().map(Vec::len), shown["more"].as_u64()), (Some(EVIDENCE), Some(8)));
     }
 
     #[test]
@@ -446,19 +413,12 @@ mod tests {
     }
 
     #[test]
-    fn every_check_has_words_and_names_are_kept_from_participants() {
+    fn every_check_has_words_and_a_citation_has_no_detail() {
         for c in CATALOGUE {
             assert!(!c.2.is_empty() && !c.3.is_empty() && !c.4.is_empty(), "{}", c.0);
         }
         let mut found = Found::default();
-        let mut item = Item::new("12 stretches");
-        item.who = Some(7);
-        found.ran("copied_record", vec![item]);
-        let check = found.checks[0].clone();
-        let names = HashMap::from([(7, "eve".to_string())]);
-        assert!(!check.shown(None).to_string().contains("@eve"));
-        assert!(check.shown(Some(&names)).to_string().contains("(@eve)"));
-        assert!(check.shown(Some(&HashMap::new())).to_string().contains("(a deleted account)"));
-        assert!(!serde_json::to_string(&check.without_names()).unwrap().contains("who"));
+        found.ran("copied_record", vec![Item::new("12 stretches")]);
+        assert!(!found.checks[0].cited().to_string().contains("12 stretches"));
     }
 }

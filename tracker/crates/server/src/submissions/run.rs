@@ -10,7 +10,7 @@ use parallax_core::{total_secs, Interval};
 use serde_json::{json, Map, Value};
 
 use super::checks::{self, Found, Item, RepoFacts};
-use super::{repo_key, repo_link, time, RepoLink, Sub, LIVE};
+use super::{repo_key, repo_link, time, RepoLink, Sub, CONNECTED, LIVE};
 use crate::aliases::{self, canon_commits, canon_projects};
 use crate::api::stats::{load_pieces, Span};
 use crate::credit::local_day;
@@ -44,6 +44,10 @@ pub async fn run(st: &St, id: i64) -> Res<()> {
         let c = st.pool.get().await?;
         let Some(sub) = Sub::load(&**c, id).await? else { return Ok(()) };
         let map = aliases::map(&c, sub.user_id).await?;
+        // Closed evidence is not looked at again.
+        if !sub.connected {
+            return Ok(());
+        }
         let sub = sub.merged(&map);
         // Every id the chosen projects have had, to find earlier submissions that stored an older one.
         let mut every = sub.projects.clone();
@@ -158,10 +162,8 @@ pub async fn run(st: &St, id: i64) -> Res<()> {
             .iter()
             .map(|r| {
                 let n: i64 = r.get(1);
-                let mut item = Item::new(format!("{n} stretches start and end at the same milliseconds as in another account"))
-                    .over(tz, (r.get(2), r.get(3)));
-                item.who = Some(r.get(0));
-                item
+                Item::new(format!("{n} stretches start and end at the same milliseconds as in another account"))
+                    .over(tz, (r.get(2), r.get(3)))
             })
             .collect(),
     );
@@ -183,30 +185,29 @@ pub async fn run(st: &St, id: i64) -> Res<()> {
             .map(|r| {
                 let short: Vec<String> = r.get(1);
                 let n: i64 = r.get(2);
-                let mut item = Item::new(format!("{}: {}", checks::plural(n, "commit is also in another account", "commits are also in another account"), short.iter().take(8).cloned().collect::<Vec<_>>().join(", ")));
-                item.who = Some(r.get(0));
-                item
+                let what = checks::plural(n, "commit is also in another account", "commits are also in another account");
+                Item::new(format!("{what}: {}", short.iter().take(8).cloned().collect::<Vec<_>>().join(", ")))
             })
             .collect(),
     );
 
     let related = c
         .query(
-            "SELECT s.user_id = $2, s.status, extract(epoch FROM s.submitted_at)::float8, s.user_id, s.repo_key = $1, s.id < $3,
-                    s.program_id
+            "SELECT s.user_id = $2, s.status, extract(epoch FROM s.submitted_at)::float8, s.repo_key = $1, s.id < $3
              FROM submissions s
-             WHERE s.id <> $3 AND s.status <> 'withdrawn' AND (s.repo_key = $1 OR (s.user_id = $2 AND s.projects && $4))
+             WHERE s.program_id = $5 AND s.id <> $3 AND s.status <> 'withdrawn'
+               AND (s.repo_key = $1 OR (s.user_id = $2 AND s.projects && $4))
              ORDER BY s.id LIMIT 100",
-            &[&sub.repo_key, &sub.user_id, &sub.id, &every],
+            &[&sub.repo_key, &sub.user_id, &sub.id, &every, &sub.program_id],
         )
         .await?;
     let (mut elsewhere, mut again, mut declined) = (Vec::new(), Vec::new(), Vec::new());
     for r in &related {
-        let (own, status, at, same_repo, earlier): (bool, String, f64, bool, bool) = (r.get(0), r.get(1), r.get(2), r.get(4), r.get(5));
+        let (own, status, at, same_repo, earlier): (bool, String, f64, bool, bool) = (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4));
         let date = DateTime::from_timestamp(at as i64, 0).map_or_else(String::new, |d| d.with_timezone(&tz).format("%b %-d, %Y").to_string());
-        let item = |text: String| Item { program: Some(r.get(6)), ..Item::new(text) }.on(tz, at);
+        let item = |text: String| Item::new(text).on(tz, at);
         if !own {
-            elsewhere.push(Item { who: Some(r.get(3)), ..item(format!("Submitted by another account on {date}")) });
+            elsewhere.push(item(format!("Submitted by another account on {date}")));
         } else if earlier {
             if same_repo {
                 again.push(item(format!("Submitted on {date}")));
@@ -222,9 +223,10 @@ pub async fn run(st: &St, id: i64) -> Res<()> {
 
     let requests = c
         .query(
-            "SELECT start_ts, end_ts, due_ts, sent_at IS NOT NULL, decision, purged_at IS NOT NULL FROM proof_requests
-             WHERE user_id = $1 AND start_ts < $3 AND end_ts > $2 ORDER BY start_ts",
-            &[&sub.user_id, &start, &end],
+            "SELECT r.start_ts, r.end_ts, r.due_ts, r.sent_at IS NOT NULL, a.decision, r.purged_at IS NOT NULL
+             FROM proof_requests r LEFT JOIN proof_answers a ON a.request_id = r.id AND a.program_id = $4
+             WHERE r.user_id = $1 AND r.start_ts < $3 AND r.end_ts > $2 ORDER BY r.start_ts",
+            &[&sub.user_id, &start, &end, &sub.program_id],
         )
         .await?;
     if !requests.is_empty() {
@@ -244,7 +246,7 @@ pub async fn run(st: &St, id: i64) -> Res<()> {
     }
 
     let now_counted = time::counted(&**c, sub.user_id, &projects, sub.until_sent()).await?;
-    let now_counted = time::secs(&time::without(&now_counted, &time::taken(&**c, sub.user_id, sub.id).await?));
+    let now_counted = time::secs(&time::without(&now_counted, &time::taken(&**c, sub.program_id, sub.user_id, sub.id).await?));
     let changed = ((now_counted - sub.counted).abs() > 60).then(|| {
         Item::new(format!("{} when sent, {} now", human(sub.counted as f64), human(now_counted as f64)))
     });
@@ -256,6 +258,8 @@ pub async fn run(st: &St, id: i64) -> Res<()> {
         checks::github(&mut found, &repos, sub.stretches.first().map(|s| s.start));
     }
 
+    found.clear.retain(|id| !sub.checks_off.contains(id));
+    found.checks.retain(|c| !sub.checks_off.contains(&c.id));
     let found = found.sorted();
     let stored = serde_json::to_value(&found.checks)?;
     c.execute(
@@ -274,7 +278,7 @@ pub async fn run(st: &St, id: i64) -> Res<()> {
 async fn ask(st: &St, token: &str, id: i64) -> Res<(Vec<RepoFacts>, Map<String, Value>)> {
     let (sub, urls, commits, known) = {
         let c = st.pool.get().await?;
-        let Some(sub) = Sub::load(&**c, id).await? else { return Ok(Default::default()) };
+        let Some(sub) = Sub::load(&**c, id).await?.filter(|s| s.connected) else { return Ok(Default::default()) };
         let map = aliases::map(&c, sub.user_id).await?;
         let sub = sub.merged(&map);
         let urls: HashMap<String, String> = c
@@ -414,7 +418,13 @@ pub async fn tick(st: &St) -> anyhow::Result<()> {
         .pool
         .get()
         .await?
-        .query("SELECT id FROM submissions WHERE checked_at IS NULL AND status IN ('waiting', 'second_look') ORDER BY id LIMIT 20", &[])
+        .query(
+            &format!(
+                "SELECT s.id FROM submissions s WHERE s.checked_at IS NULL AND s.status IN ('waiting', 'second_look') AND {CONNECTED}
+                 ORDER BY s.id LIMIT 20"
+            ),
+            &[],
+        )
         .await?
         .iter()
         .map(|r| r.get(0))
@@ -439,10 +449,12 @@ pub async fn github_tick(st: &St) -> anyhow::Result<()> {
         .get()
         .await?
         .query(
-            "UPDATE submissions SET github_tries = github_tries + 1, github_next = now() + make_interval(mins => 10 * (github_tries + 1))
-             WHERE id IN (SELECT id FROM submissions WHERE github_state = 'waiting' AND github_next <= now() AND status <> 'withdrawn'
-                          ORDER BY github_next LIMIT $1 FOR UPDATE SKIP LOCKED)
-             RETURNING id, round, github_tries",
+            &format!(
+                "UPDATE submissions SET github_tries = github_tries + 1, github_next = now() + make_interval(mins => 10 * (github_tries + 1))
+                 WHERE id IN (SELECT s.id FROM submissions s WHERE s.github_state = 'waiting' AND s.github_next <= now()
+                              AND s.status <> 'withdrawn' AND {CONNECTED} ORDER BY s.github_next LIMIT $1 FOR UPDATE SKIP LOCKED)
+                 RETURNING id, round, github_tries"
+            ),
             &[&PER_TICK],
         )
         .await?;
