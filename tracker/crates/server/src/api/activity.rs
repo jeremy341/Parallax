@@ -46,6 +46,16 @@ pub const SHOWN: &[&str] = &[
     "submission.appeal",
     "submission.view",
     "submission.decide",
+    "app.connect",
+    "app.deny",
+    "app.token",
+    "app.read",
+    "app.disconnect",
+    "app.disconnect_app",
+    "app.disconnect_staff",
+    "app.refused",
+    "app.replay",
+    "app.expire",
 ];
 
 #[derive(Deserialize)]
@@ -76,7 +86,7 @@ pub struct Row {
     pub at: f64,
     pub action: String,
     pub detail: Value,
-    /// The program's display name, when the row is a program read and the program still exists.
+    /// The program's display name, when the row names a program that still exists.
     pub program_name: Option<String>,
 }
 
@@ -99,6 +109,11 @@ fn data_label(endpoint: Option<&str>) -> &'static str {
         Some("submissions") => "submissions",
         _ => "data",
     }
+}
+
+fn app_name(row: &Row) -> Option<&str> {
+    let slug = text(&row.detail, "program")?;
+    Some(row.program_name.as_deref().unwrap_or(slug))
 }
 
 /// The text and the fields shown for one allowlisted row. `None` for an action outside `SHOWN`, or a row that is
@@ -157,6 +172,26 @@ pub fn describe(row: &Row) -> Option<Item> {
         "submission.appeal" => ("Appeal sent".to_string(), json!({})),
         "submission.view" => ("A reviewer looked at one of your submissions".to_string(), json!({})),
         "submission.decide" => ("A reviewer answered one of your submissions".to_string(), json!({})),
+        "app.connect" => {
+            let program = app_name(row)?;
+            (format!("You authorized {program} to read your hours"), json!({ "program": program }))
+        }
+        action if action.starts_with("app.") => {
+            let program = app_name(row)?;
+            let summary = match action {
+                "app.deny" => format!("You denied {program}"),
+                "app.token" => format!("{program} finished connecting"),
+                "app.read" => format!("{program} read your hours"),
+                "app.disconnect" => format!("You removed {program}"),
+                "app.disconnect_app" => format!("{program} disconnected itself"),
+                "app.disconnect_staff" => format!("Parallax staff disconnected {program}"),
+                "app.refused" => format!("A sign-in from {program} failed a safety check and was stopped"),
+                "app.replay" => format!("{program} was disconnected because its sign-in code was used twice"),
+                "app.expire" => format!("{program}'s access ended"),
+                _ => return None,
+            };
+            (summary, json!({ "program": program }))
+        }
         _ => return None,
     };
     Some(Item { id: row.id, at: row.at, action: row.action.clone(), summary, detail })
@@ -255,7 +290,7 @@ mod tests {
             }
         }
         for action in SHOWN {
-            let probe = row(1, action, json!({ "from": "x", "into": "y", "to": "z", "count": 1, "limit": 2, "program": "p", "name": "n", "host": "h.example.com" }));
+            let probe = row(1, action, json!({ "from": "x", "into": "y", "to": "z", "count": 1, "limit": 2, "program": "p", "name": "n", "host": "h.example.com", "until": "2027-01-01T00:00:00Z" }));
             assert!(describe(&probe).is_some(), "SHOWN action {action} must be described");
         }
     }

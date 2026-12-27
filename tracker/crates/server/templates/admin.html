@@ -138,6 +138,15 @@
           <input type="hidden" name="slug" value="{{ p.slug }}">
           <input type="text" name="name" maxlength="80" placeholder="Key name, like the program's server" aria-label="Name for a new {{ p.slug }} key"><button class="btn px">New key</button>
         </form>
+        <form method="post" action="/admin/programs/connect" class="form">
+          <input type="hidden" name="csrf" value="{{ base.csrf }}">
+          <input type="hidden" name="slug" value="{{ p.slug }}">
+          <h4>Let people connect</h4>
+          <p class="muted small">{{ p.connected }} connected now. A connected app can read a person's username, total time and project times. Only add an address the program controls: it receives their sign-in. Removing an address disconnects everyone who used it.</p>
+          <label>Return addresses, one per line (https only, matched exactly)<textarea name="addresses" rows="2" spellcheck="false" placeholder="https://program.example.com/parallax/callback">{% for a in p.addresses %}{{ a }}
+{% endfor %}</textarea></label>
+          <button class="btn px">Save connect settings</button>
+        </form>
       </div>
     {% endfor %}
     <form class="card px form" method="post" action="/admin/programs">

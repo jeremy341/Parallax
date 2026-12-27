@@ -7,6 +7,41 @@ decisions are confirmed by a second reviewer. The flow, roles, checks, endpoints
 [`docs/review.md`](../../docs/review.md). The code is in `src/submissions/`, the tests in `tests/submissions.rs`. Nothing
 there changes counted time or trust levels. Set `PARALLAX_GITHUB_TOKEN` to have commits and repositories checked.
 
+## Connected apps
+
+An app asks to connect to a participant's account and read their counted time. The participant sees the app's name and
+what it will read, then presses Authorize or Cancel. It is the OAuth 2.0 authorization code flow with PKCE (`S256`), in
+the shape of Hackatime's, with one read-only endpoint.
+
+**Registering an app is for admins only**, on `/admin` under Programs: create the program, then give it its return
+addresses (https, a domain name, no query, matched character for character). No address means nobody can connect.
+Removing an address disconnects everyone who connected through it.
+
+Send the participant's browser to:
+
+```
+/oauth/authorize?response_type=code&client_id=<program slug>&redirect_uri=<a registered address>
+        &state=<16 to 128 random characters>&code_challenge=<S256>&code_challenge_method=S256&scope=read
+```
+
+`scope` can be left out; `read` is the only one. The browser comes back to `redirect_uri` with `code` and `state`, or
+with `error=access_denied`. A link that fails a check goes nowhere. Then, from the app's server:
+
+| Method and path | Send | Result |
+| --- | --- | --- |
+| `POST /oauth/token` | form: `grant_type=authorization_code`, `code`, `client_id`, `redirect_uri`, `code_verifier` | `access_token`, `token_type`, `scope` |
+| `GET /api/v1/authenticated/hours` | `Authorization: Bearer app_…` | `id`, `username`, `total_seconds`, `projects[{name, total_seconds}]` |
+| `POST /oauth/revoke` | form: `token`, `client_id` | `{}`; the token stops working |
+
+A code lasts 60 seconds and works once. Presenting a used code again with its verifier ends the connection. There are no
+refresh tokens and no `expires_in`: each read renews access, and it ends once the token hasn't been used for 90 days,
+after which the app asks again. Counted time never includes agent runtime. A hidden
+project's time is in the total and its name is not listed.
+
+Access stops on the next request once the participant removes the app (Settings, or `POST /api/app/apps/disconnect`), it
+runs out, the account is banned, or staff remove the address. Everything is in the account's activity log; reads are
+logged once an hour. Program keys (`kp_`) are unchanged and still read public profiles only.
+
 ## Signed webhooks
 
 A person can register up to three HTTPS URLs to receive signed JSON `POST`s for these events:

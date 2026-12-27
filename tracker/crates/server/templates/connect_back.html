@@ -1,0 +1,11 @@
+{% extends "connect_base.html" %}
+
+{% block meta %}<meta http-equiv="refresh" content="0;url={{ to }}">{% endblock %}
+
+{% block body %}
+  <section class="cn-card" role="status">
+    <h1>{% if allowed %}Authorized{% else %}Cancelled{% endif %}</h1>
+    <p>{% if allowed %}Taking you back to {{ app }}.{% else %}{{ app }} gets nothing. Taking you back to it.{% endif %}</p>
+    <p class="cn-actions"><a class="cn-btn" href="{{ to }}">Continue</a></p>
+  </section>
+{% endblock %}

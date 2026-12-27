@@ -1,0 +1,101 @@
+/* The consent page, in the calm system of site/DESIGN.md: a neutral canvas, flat cards, one accent. It follows the
+   system's light or dark setting and needs no script. */
+
+@font-face { font-family: "Geist Sans"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("/static/fonts/geist-latin.woff2") format("woff2"); }
+@font-face { font-family: "Geist Code"; font-style: normal; font-weight: 400; font-display: swap; src: url("/static/fonts/geist-mono-latin.woff2") format("woff2"); }
+
+:root {
+  color-scheme: light dark;
+  --canvas: #f5f4f2;
+  --card: #ffffff;
+  --raised: #efedea;
+  --ink: #1b1a18;
+  --muted: #66635e;
+  --line: #eceae6;
+  --accent: #d9702f;
+  --accent-hover: #c4601f;
+  --accent-ink: #111111;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: #0e0e0f;
+    --card: #19191b;
+    --raised: #232326;
+    --ink: #f4f2ee;
+    --muted: #9b9993;
+    --line: #29292c;
+    --accent: #e8813f;
+    --accent-hover: #f09452;
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body.cn { margin: 0; background: var(--canvas); color: var(--ink); font: 450 13px/19px "Geist Sans", system-ui, sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+.cn h1, .cn p, .cn ul, .cn form { margin: 0; }
+.cn a { color: inherit; }
+.cn :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cn-skip { position: absolute; top: -200px; left: 12px; border-radius: 10px; background: var(--card); padding: 10px 14px; }
+.cn-skip:focus { top: 12px; }
+.testmode { background: var(--raised); padding: 8px 16px; color: var(--muted); font-size: 12px; text-align: center; }
+
+.cn-top, .cn-main { width: min(560px, 100%); margin-inline: auto; padding-inline: 16px; }
+.cn-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; }
+.cn a.cn-brand { display: inline-flex; min-height: 44px; align-items: center; gap: 9px; font-size: 15px; font-weight: 700; letter-spacing: -.02em; text-decoration: none; }
+.cn-brand svg { width: 26px; }
+.cn-ink { fill: var(--ink); }
+.cn-bar { fill: var(--accent); }
+.cn-faded { fill: var(--ink); opacity: .35; }
+.cn form.cn-account { display: flex; min-width: 0; align-items: center; gap: 10px; color: var(--muted); }
+.cn-account span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cn-account button { min-height: 44px; flex: none; border: 0; background: none; padding: 0; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+.cn-main { display: grid; gap: 12px; padding-block: 16px 48px; outline: none; }
+.cn h1 { font-size: 24px; line-height: 28px; font-weight: 650; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.cn-dim { color: var(--muted); text-wrap: pretty; }
+
+.cn-card { display: grid; min-width: 0; gap: 12px; border-radius: 16px; background: var(--card); padding: 20px; }
+
+/* The consent question: one narrow card in the middle of the window, with the account it is about underneath. */
+body.cn:has(.cn-ask) { display: flex; min-height: 100vh; min-height: 100dvh; flex-direction: column; }
+.cn-main:has(.cn-ask) { width: min(404px, 100%); flex: 1; align-content: center; gap: 14px; padding-block: 24px; }
+.cn-card.cn-ask { gap: 0; overflow: hidden; border-radius: 20px; padding: 0; }
+.cn-head { min-width: 0; padding: 24px 20px 18px; text-align: center; }
+.cn-pair { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 16px; }
+.cn-tile { display: grid; width: 52px; height: 52px; place-items: center; border-radius: 14px; background: var(--raised); font-size: 22px; font-weight: 700; }
+.cn-tile svg { width: 32px; }
+.cn-dots { display: flex; gap: 4px; }
+.cn-dots i { width: 4px; height: 4px; border-radius: 4px; background: var(--muted); opacity: .5; }
+.cn .cn-ask h1 { font-size: 19px; line-height: 25px; text-wrap: balance; }
+.cn .cn-head p { margin-top: 4px; }
+.cn ul.cn-sees { border-top: 1px solid var(--line); padding: 0 20px; list-style: none; }
+.cn-sees li { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); padding: 11px 0; }
+.cn-sees li:last-child { border-bottom: 0; }
+.cn-sees svg { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.cn-sees b { display: block; font-weight: 600; }
+.cn-sees span { display: block; color: var(--muted); font-size: 12px; line-height: 17px; }
+.cn-foot { border-top: 1px solid var(--line); padding: 16px 20px 18px; }
+.cn .cn-foot .cn-actions { grid-template-columns: 1fr 1fr; }
+.cn-foot .cn-btn { border-radius: 12px; }
+.cn .cn-fine { margin-top: 12px; color: var(--muted); font-size: 12px; line-height: 17px; text-align: center; }
+.cn-fine strong { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.cn form.cn-me { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: center; column-gap: 6px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.cn-me button { min-height: 44px; border: 0; background: none; padding: 0; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+.cn-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 8px; }
+.cn-btn { display: inline-flex; min-height: 44px; min-width: 0; align-items: center; justify-content: center; border: 0; border-radius: 10px; background: var(--raised); padding: 0 20px; color: var(--ink); font: 600 13px/1 "Geist Sans", system-ui, sans-serif; text-decoration: none; cursor: pointer; transition: background-color .12s ease, scale .12s ease; }
+.cn a.cn-btn { color: var(--ink); }
+.cn-btn:active { scale: .97; }
+.cn-primary { background: var(--accent); color: var(--accent-ink); }
+.cn-primary:hover { background: var(--accent-hover); }
+
+@media (max-width: 480px) {
+  .cn-card { padding: 16px; }
+  .cn-card.cn-ask { padding: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cn-btn { transition: none; }
+  .cn-btn:active { scale: 1; }
+}
+@media (forced-colors: active) {
+  .cn-card, .cn-btn { border: 1px solid CanvasText; }
+}
