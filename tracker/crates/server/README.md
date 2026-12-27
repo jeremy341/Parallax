@@ -1,5 +1,12 @@
 # Parallax server
 
+## Submissions and review
+
+A participant sends a project and part of its counted time to a program an admin has opened; reviewers decide, and some
+decisions are confirmed by a second reviewer. The flow, roles, checks, endpoints and the rollback SQL are in
+[`docs/review.md`](../../docs/review.md). The code is in `src/submissions/`, the tests in `tests/submissions.rs`. Nothing
+there changes counted time or trust levels. Set `PARALLAX_GITHUB_TOKEN` to have commits and repositories checked.
+
 ## Signed webhooks
 
 A person can register up to three HTTPS URLs to receive signed JSON `POST`s for these events:
