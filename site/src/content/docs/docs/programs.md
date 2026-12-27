@@ -35,14 +35,15 @@ https://parallax.dino.icu/oauth/authorize?client_id=my-program&redirect_uri=http
 | Scope | What you get |
 | --- | --- |
 | `profile` | Account id, username, name, email, Slack ID and trust level |
-| `read` | Counted time and time per project, with their times, also of a private profile |
+| `read` | Every stretch of counted time with its start and end, projects with their repository and languages, agent runtime and the streak, also of a private profile. Hidden projects are not named |
 | `review` | For the projects and dates of a submission you send: what the review page shows |
 
 Without `scope` you get `profile`. `state` can be up to 1,024 characters and comes back unchanged; check it. The person
-is asked every time, and connecting again adds to what they allowed before.
+is asked every time, and connecting again adds to what they allowed before. There is one token per person and program:
+connecting again ends the earlier one once you trade the new code.
 
-A return address must match character for character: `https` with a domain name, or `http` on `localhost`, `127.0.0.1`
-or `[::1]` (any port) while you develop. No query or fragment, at most five.
+A return address must match the registered one character for character, port included: `https` with a domain name, or
+`http` on `localhost`, `127.0.0.1` or `[::1]` while you develop. No query or fragment, at most five.
 
 Trade the code for a token on your server:
 
@@ -80,6 +81,26 @@ There is no refresh token and no `expires_in`. Each read renews the token, and i
 give it up yourself, `POST /oauth/revoke` with `token` and the same client proof. The person can remove your program in
 their settings at any time, and that ends everything on the next request.
 
+### With Auth.js (NextAuth)
+
+A custom OAuth provider, written from Auth.js' provider shape. **We have not tested it.** Register
+`https://your-program.example/api/auth/callback/parallax` as a return address.
+
+```js
+const parallax = {
+  id: "parallax",
+  name: "Parallax",
+  type: "oauth",
+  clientId: "my-program",
+  clientSecret: process.env.PARALLAX_SECRET,
+  checks: ["pkce", "state"],
+  authorization: { url: "https://parallax.dino.icu/oauth/authorize", params: { scope: "profile read" } },
+  token: "https://parallax.dino.icu/oauth/token",
+  userinfo: "https://parallax.dino.icu/api/v1/authenticated/me",
+  profile: (me) => ({ id: String(me.id), name: me.display_name ?? me.username, email: me.emails[0] ?? null }),
+};
+```
+
 ## Read hours
 
 With the participant's token:
@@ -87,13 +108,18 @@ With the participant's token:
 | Request | Scope | Answer |
 | --- | --- | --- |
 | `GET /api/v1/authenticated/me` | profile | Who they are |
-| `GET /api/v1/authenticated/hours?start_date=&end_date=` | read | Counted time over whole UTC days, both included. Without dates, the last 7 days to today |
+| `GET /api/v1/authenticated/hours?start_date=&end_date=` | read | All counted time. Takes dates (whole UTC days, both included) or full timestamps. Without them, the last 7 days to today |
 | `GET /api/v1/authenticated/projects?start=&end=&projects=a,b&include_archived=` | read | Time per project, most first. Without dates, the last year |
 | `GET /api/v1/authenticated/streak` | read | Days in a row |
 | `GET /api/v1/users/my/...` | read | The routes below, for this person |
 
-`start` and `end` of `authenticated/projects` are times, and a date alone means its midnight UTC. To include the whole
-last day, send `end=2026-12-07T23:59:59Z`.
+`authenticated/projects` takes `start` and `end`, or `start_date` and `end_date`. A date alone means its midnight UTC: to
+include the whole last day, send `end=2026-12-07T23:59:59Z`.
+
+- A window is at most 366 days. An older start is moved forward, and where the answer has a start, it says so.
+- `stats` counts time that has a project. `authenticated/hours` counts all counted time.
+- `filter_by_project` with a hidden project gives 0.
+- A banned participant looks like one who is not connected (`404`, or `401` for their token). You never see `red`.
 
 ```sh
 curl "https://parallax.dino.icu/api/v1/authenticated/hours?start_date=2026-12-01&end_date=2026-12-07" \
@@ -147,6 +173,28 @@ curl "https://parallax.dino.icu/api/v1/users/sample-sam/stats?start_date=2026-12
 ```
 
 The answer has more fields than shown: the ones Hackatime sends, and a `parallax` block with time by kind.
+
+### Read many participants
+
+Loop with your key, one request at a time, and wait when told to:
+
+```js
+async function read(who) {
+  for (;;) {
+    const res = await fetch(`https://parallax.dino.icu/api/v1/users/${encodeURIComponent(who)}/stats?start_date=2026-12-01&end_date=2026-12-08`,
+      { headers: { authorization: `Bearer ${process.env.PARALLAX_KEY}` } });
+    if (res.status === 404) return null; // private and not connected, or no such account
+    if (res.status === 429) {
+      await new Promise((done) => setTimeout(done, 1000 * Number(res.headers.get("retry-after") || 1)));
+      continue;
+    }
+    if (!res.ok) throw new Error(`${res.status} for ${who}`);
+    return (await res.json()).data;
+  }
+}
+
+for (const who of participants) save(who, await read(who));
+```
 
 ## Coming from Hackatime
 
@@ -278,7 +326,7 @@ answer is final.
 | Waiting submissions for one participant | 100 |
 | Requests with a program key | 20 a second, bursts of 400 |
 | Requests with a participant's token | one every 10 seconds, bursts of 30 |
-| All of these together from one address | 2 a second, bursts of 120 |
+| All requests from one address | 20 a second, bursts of 600 |
 
 Too many requests are answered with `429`; wait as long as `Retry-After` says, when it is there. Submission errors are
 `{ "error": "A sentence.", "code": "word" }`:
