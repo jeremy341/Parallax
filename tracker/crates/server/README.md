@@ -22,12 +22,13 @@ with `error=access_denied`. A link that fails a check goes nowhere. Then, from t
 
 | Method and path | Send | Result |
 | --- | --- | --- |
-| `POST /oauth/token` | form: `grant_type=authorization_code`, `code`, `client_id`, `redirect_uri`, `code_verifier` | `access_token`, `token_type`, `expires_in`, `scope` |
+| `POST /oauth/token` | form: `grant_type=authorization_code`, `code`, `client_id`, `redirect_uri`, `code_verifier` | `access_token`, `token_type`, `scope` |
 | `GET /api/v1/authenticated/hours` | `Authorization: Bearer app_…` | `id`, `username`, `total_seconds`, `projects[{name, total_seconds}]` |
 | `POST /oauth/revoke` | form: `token`, `client_id` | `{}`; the token stops working |
 
 A code lasts 60 seconds and works once. Presenting a used code again with its verifier ends the connection. There are no
-refresh tokens: access lasts 90 days, then the app asks again. Counted time never includes agent runtime. A hidden
+refresh tokens and no `expires_in`: each read renews access, and it ends once the token hasn't been used for 90 days,
+after which the app asks again. Counted time never includes agent runtime. A hidden
 project's time is in the total and its name is not listed.
 
 Access stops on the next request once the participant removes the app (Settings, or `POST /api/app/apps/disconnect`), it

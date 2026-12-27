@@ -206,8 +206,7 @@ async fn an_app_reads_what_the_page_said_and_every_step_is_logged() {
     assert!(token.starts_with("app_"));
     assert_eq!(body["token_type"], "Bearer");
     assert_eq!(body["scope"], "read");
-    let secs = body["expires_in"].as_i64().unwrap();
-    assert!((89 * 86_400..=90 * 86_400).contains(&secs), "{secs}");
+    assert!(body.get("expires_in").is_none(), "reading renews the token, so no date is promised");
 
     let read = hours(&app, &token).await;
     assert_eq!(read.status, StatusCode::OK, "{}", read.body);
@@ -520,7 +519,12 @@ async fn access_ends_on_time_and_with_a_ban_or_a_removed_address() {
     app.exec("UPDATE users SET trust = 'banned'").await;
     assert_eq!(hours(&app, &token).await.status, StatusCode::UNAUTHORIZED);
     app.exec("UPDATE users SET trust = 'unscored'").await;
+    app.exec("UPDATE app_grants SET expires_at = now() + interval '1 day'").await;
     assert_eq!(hours(&app, &token).await.status, StatusCode::OK);
+    let c = app.st.pool.get().await.unwrap();
+    let renewed: bool = c.query_one("SELECT expires_at > now() + interval '89 days' FROM app_grants", &[]).await.unwrap().get(0);
+    assert!(renewed, "a read gives another 90 days");
+    drop(c);
 
     app.exec("UPDATE app_grants SET expires_at = now() - interval '1 second'").await;
     assert_eq!(hours(&app, &token).await.status, StatusCode::UNAUTHORIZED, "before any cleanup runs");

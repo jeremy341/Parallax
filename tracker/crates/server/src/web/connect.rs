@@ -1,4 +1,4 @@
-//! The consent page at `/oauth/authorize`: which app is asking, what it will be able to read, Authorize or Deny. Nothing
+//! The consent page at `/oauth/authorize`: which app is asking, what it will be able to read, Authorize or Cancel. Nothing
 //! is ever allowed without a person pressing Authorize on this page, not even for an app they allowed before.
 
 use askama::Template;
@@ -196,16 +196,13 @@ pub async fn decide(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form(
         &[&s.user.id, &r.program.id],
     )
     .await?;
-    let until: chrono::DateTime<chrono::Utc> = tx
-        .query_one(
-            "INSERT INTO app_grants (user_id, program_id, redirect_uri, expires_at, code_hash, code_challenge, code_expires_at)
-             VALUES ($1, $2, $3, now() + make_interval(days => $4), $5, $6, now() + make_interval(secs => $7))
-             RETURNING expires_at",
-            &[&s.user.id, &r.program.id, &r.redirect_uri, &ACCESS_DAYS, &hash(&code), &r.challenge, &CODE_SECS],
-        )
-        .await?
-        .get(0);
-    let detail = json!({ "program": r.program.slug, "until": connections::stamp(until) });
+    tx.execute(
+        "INSERT INTO app_grants (user_id, program_id, redirect_uri, expires_at, code_hash, code_challenge, code_expires_at)
+         VALUES ($1, $2, $3, now() + make_interval(days => $4), $5, $6, now() + make_interval(secs => $7))",
+        &[&s.user.id, &r.program.id, &r.redirect_uri, &ACCESS_DAYS, &hash(&code), &r.challenge, &CODE_SECS],
+    )
+    .await?;
+    let detail = json!({ "program": r.program.slug });
     audit::log(&tx, Some(s.user.id), "app.connect", Some(s.user.id), detail).await?;
     tx.commit().await?;
     let to = format!("{}?code={code}&state={}", r.redirect_uri, urlenc(&r.state));

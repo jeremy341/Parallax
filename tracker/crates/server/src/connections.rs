@@ -1,6 +1,6 @@
 //! "An app wants to connect": a program registered by staff asks to read a person's counted hours.
 //!
-//! The person says Authorize or Deny, and can remove the app at any moment. The app gets an authorization code on its
+//! The person says Authorize or Cancel, and can remove the app at any moment. The app gets an authorization code on its
 //! registered address, trades it once with its PKCE verifier for a token, and that token reads one endpoint: the
 //! person's counted time, in total and by project. It writes nothing. Codes and tokens are stored as hashes.
 
@@ -17,7 +17,7 @@ pub const TOKEN_PREFIX: &str = "app_";
 pub const CODE_PREFIX: &str = "apc_";
 /// Long enough for the app's server to trade the code, and no longer.
 pub const CODE_SECS: f64 = 60.0;
-/// How long a connection lasts before the person is asked again.
+/// A connection ends this long after the app last read with it (or after Authorize, if it never did).
 pub const ACCESS_DAYS: i32 = 90;
 const MAX_REDIRECTS: usize = 5;
 const MAX_REDIRECT_LEN: usize = 200;
