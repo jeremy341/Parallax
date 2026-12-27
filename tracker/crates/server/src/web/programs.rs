@@ -13,6 +13,7 @@ use deadpool_postgres::GenericClient;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use super::forms::{self, SavedReply};
 use crate::api::app::{reply, signed};
 use crate::auth::{MaybeSignedIn, Session};
 use crate::submissions::{body, checks, needed, not_found, refuse, text};
@@ -25,9 +26,6 @@ const INVITE_DAYS: i32 = 7;
 const LIVE_INVITES: i64 = 50;
 const LIVE_KEYS: i64 = 20;
 const ABOUT_MAX: usize = 1000;
-const REPLIES: usize = 20;
-const REPLY_NAME: usize = 40;
-const REPLY_TEXT: usize = 2000;
 
 type Form = Result<Json<Value>, JsonRejection>;
 
@@ -259,10 +257,8 @@ async fn join(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Path(code):
 
 async fn settings_body(st: &St, s: Option<Session>, slug: &str) -> Res<Value> {
     let m = lead(st, s, slug).await?;
-    let r = st
-        .pool
-        .get()
-        .await?
+    let c = st.pool.get().await?;
+    let r = c
         .query_one(
             "SELECT about, verified, second_look, second_look_hours, second_look_one_in, appeal_days, checks_off, replies
              FROM programs WHERE id = $1",
@@ -270,6 +266,7 @@ async fn settings_body(st: &St, s: Option<Session>, slug: &str) -> Res<Value> {
         )
         .await?;
     let off: Vec<String> = r.get(6);
+    let fields = forms::fields(&**c, m.program).await?;
     let checks: Vec<Value> = checks::CATALOGUE
         .iter()
         .map(|(id, level, title, explanation, _)| {
@@ -279,18 +276,12 @@ async fn settings_body(st: &St, s: Option<Session>, slug: &str) -> Res<Value> {
     Ok(json!({
         "slug": m.slug, "name": m.name, "about": r.get::<_, &str>(0), "verified": r.get::<_, bool>(1),
         "second_look": r.get::<_, bool>(2), "second_look_hours": r.get::<_, i32>(3), "second_look_one_in": r.get::<_, i32>(4),
-        "appeal_days": r.get::<_, i32>(5), "checks": checks, "replies": r.get::<_, Value>(7),
+        "appeal_days": r.get::<_, i32>(5), "checks": checks, "replies": r.get::<_, Value>(7), "fields": fields,
     }))
 }
 
 async fn settings(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Path(slug): Path<String>) -> Response {
     reply(settings_body(&st, s, &slug).await)
-}
-
-#[derive(Deserialize)]
-struct SavedReply {
-    name: String,
-    text: String,
 }
 
 #[derive(Deserialize)]
@@ -317,25 +308,19 @@ async fn save_body(st: &St, s: Option<Session>, slug: &str, form: Form) -> Res<V
     if off.iter().any(|id| !checks::CATALOGUE.iter().any(|c| c.0 == id)) {
         return Err(refuse("There is no such check."));
     }
-    if f.replies.len() > REPLIES {
-        return Err(refuse(&format!("Keep at most {REPLIES} saved replies.")));
-    }
-    let replies = f
-        .replies
-        .iter()
-        .map(|r| Ok(json!({ "name": needed(&r.name, REPLY_NAME, "reply's name")?, "text": needed(&r.text, REPLY_TEXT, "reply")? })))
-        .collect::<Res<Vec<_>>>()?;
+    let replies = forms::saved_replies(&f.replies)?;
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
     tx.execute(
         "UPDATE programs SET name = $2, about = $3, second_look = $4, second_look_hours = $5, second_look_one_in = $6,
              appeal_days = $7, checks_off = $8, replies = $9 WHERE id = $1",
-        &[&m.program, &clean(&name, 80), &about, &f.second_look, &f.second_look_hours, &f.second_look_one_in, &f.appeal_days, &off, &Value::from(replies)],
+        &[&m.program, &clean(&name, 80), &about, &f.second_look, &f.second_look_hours, &f.second_look_one_in, &f.appeal_days, &off, &replies],
     )
     .await?;
     let detail = json!({ "program": m.slug, "second_look": f.second_look, "second_look_hours": f.second_look_hours,
         "second_look_one_in": f.second_look_one_in, "appeal_days": f.appeal_days, "checks_off": off });
     audit::log(&tx, Some(m.id()), "program.settings", None, detail).await?;
+    programs::event(&tx, m.program, Some(m.id()), "Changed the settings", None).await?;
     tx.commit().await?;
     Ok(json!({ "saved": true }))
 }

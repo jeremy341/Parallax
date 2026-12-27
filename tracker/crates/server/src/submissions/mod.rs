@@ -641,6 +641,7 @@ struct Decision {
     decided_name: Option<String>,
     decided_at: f64,
     ban_days: Option<i32>,
+    answers: Value,
 }
 
 impl Decision {
@@ -649,7 +650,7 @@ impl Decision {
         let row = c
             .query_opt(
                 "SELECT d.id, d.kind, d.outcome, d.approved_secs, d.reasons, d.cuts, d.checks, d.message, d.note, d.decided_by,
-                        u.username, extract(epoch FROM d.decided_at)::float8, d.ban_days
+                        u.username, extract(epoch FROM d.decided_at)::float8, d.ban_days, d.answers
                  FROM submission_decisions d LEFT JOIN users u ON u.id = d.decided_by
                  WHERE d.submission_id = $1 AND d.round = $2 AND d.state = ANY($3) ORDER BY d.id DESC LIMIT 1",
                 &[&id, &round, &states],
@@ -669,6 +670,7 @@ impl Decision {
             decided_name: r.get(10),
             decided_at: r.get(11),
             ban_days: r.get(12),
+            answers: r.get(13),
         }))
     }
 
@@ -680,7 +682,7 @@ impl Decision {
     /// The `decision` shape, which carries no name and no note. `team` is for the program's members: each check with
     /// its evidence, and a ban called a ban. Without it a check is only what it says.
     fn view(&self, team: bool) -> Value {
-        json!({
+        let mut view = json!({
             "at_ms": ms(self.decided_at),
             "outcome": if team { &self.outcome } else { self.result() },
             "approved_secs": self.approved,
@@ -690,7 +692,12 @@ impl Decision {
                 .map(|c| json!({ "start_ms": c.start_ms, "end_ms": c.end_ms, "reason": c.reason, "text": reason_text(&c.reason) }))
                 .collect::<Vec<_>>(),
             "checks": self.checks.iter().map(|c| if team { c.shown() } else { c.cited() }).collect::<Vec<_>>(),
-        })
+        });
+        // Answers to the program's own questions are for its team.
+        if team {
+            view["answers"] = self.answers.clone();
+        }
+        view
     }
 }
 

@@ -189,6 +189,7 @@ pub fn router(st: St) -> Router {
         .route("/review/@{username}/notes", post(web::review::add_note).layer(DefaultBodyLimit::max(32 * KB)))
         .merge(submissions::routes())
         .merge(web::programs::routes())
+        .merge(web::forms::routes())
         // The public profile JSON read by the site's profile page. Visitors see only public profiles.
         .route("/api/app/profile", get(api::public_profile::profile))
         .route("/api/app/profile/project", get(api::public_profile::project))
