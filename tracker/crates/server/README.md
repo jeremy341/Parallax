@@ -3,7 +3,7 @@
 ## Connected apps
 
 An app asks to connect to a participant's account and read their counted time. The participant sees the app's name and
-what it will read, then presses Authorize or Deny. It is the OAuth 2.0 authorization code flow with PKCE (`S256`), in
+what it will read, then presses Authorize or Cancel. It is the OAuth 2.0 authorization code flow with PKCE (`S256`), in
 the shape of Hackatime's, with one read-only endpoint.
 
 **Registering an app is for admins only**, on `/admin` under Programs: create the program, then give it its return

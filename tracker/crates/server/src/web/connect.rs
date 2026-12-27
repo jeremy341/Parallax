@@ -107,8 +107,8 @@ struct ConsentPage {
     redirect_uri: String,
     state: String,
     challenge: String,
-    user_id: i64,
     days: i32,
+    initial: String,
 }
 
 /// `GET /oauth/authorize`. A link that doesn't check out says so before asking anyone to sign in.
@@ -124,8 +124,8 @@ pub async fn page(State(st): State<St>, ctx: Ctx, MaybeSignedIn(s): MaybeSignedI
     render(&ConsentPage {
         base: Base::new(&st, &ctx, "Connect an app · Parallax"),
         host: crate::api::connect::host_of(&r.redirect_uri),
-        user_id: s.user.id,
         days: ACCESS_DAYS,
+        initial: r.program.name.chars().take(1).flat_map(char::to_uppercase).collect(),
         app: r.program.name,
         client_id: r.program.slug,
         redirect_uri: r.redirect_uri,

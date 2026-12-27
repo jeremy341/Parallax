@@ -14,6 +14,7 @@
   <body class="cn">
     <a class="cn-skip" href="#main-content">Skip to content</a>
     {% include "banner.html" %}
+    {% block top %}
     <header class="cn-top">
       <a class="cn-brand" href="/">
         <svg viewBox="6 16 52 32" aria-hidden="true"><path class="cn-ink" d="M6 16h12v13H6z"/><path class="cn-bar" d="M20 16h24v13H20zM20 35h24v13H20z"/><path class="cn-faded" d="M46 35h12v13H46z"/></svg>
@@ -27,6 +28,7 @@
         </form>
       {% endif %}
     </header>
+    {% endblock %}
     <main id="main-content" class="cn-main" tabindex="-1">{% block body %}{% endblock %}</main>
   </body>
 </html>

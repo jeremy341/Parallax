@@ -188,8 +188,8 @@ async fn an_app_reads_what_the_page_said_and_every_step_is_logged() {
     assert!(page.headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap().contains("frame-ancestors 'none'"));
     assert!(page.body.contains("Stardance wants to connect"), "{}", page.body);
     assert!(page.body.contains("hours.example.com"), "it says where the hours go");
-    assert!(page.body.contains("Your project names and the time on each"));
-    assert!(page.body.contains(">Authorize</button>") && page.body.contains(">Deny</button>"));
+    assert!(page.body.contains("Total time and time per project"));
+    assert!(page.body.contains(">Authorize</button>") && page.body.contains(">Cancel</button>"));
     assert_eq!(all_grants(&app).await, 0, "looking at the page allows nothing");
 
     let code = allow(&mut ada).await;
