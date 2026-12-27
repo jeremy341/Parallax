@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 mod sse;
+pub mod review;
 #[allow(unused_imports)]
 pub use sse::Events;
 

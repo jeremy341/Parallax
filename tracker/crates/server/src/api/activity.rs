@@ -166,13 +166,25 @@ pub fn describe(row: &Row) -> Option<Item> {
         "proof.on" => ("Proof checks turned on".to_string(), json!({})),
         "proof.off" => ("Proof checks turned off".to_string(), json!({})),
         "proof.send" => ("Pictures sent for a check".to_string(), json!({})),
-        "proof.view" => ("A staff member looked at pictures you sent".to_string(), json!({})),
-        "proof.decide" => ("A staff member answered one of your checks".to_string(), json!({})),
-        "submission.send" => ("Project submitted".to_string(), json!({})),
-        "submission.withdraw" => ("Submission withdrawn".to_string(), json!({})),
-        "submission.appeal" => ("Appeal sent".to_string(), json!({})),
-        "submission.view" => ("A reviewer looked at one of your submissions".to_string(), json!({})),
-        "submission.decide" => ("A reviewer answered one of your submissions".to_string(), json!({})),
+        "proof.view" | "proof.decide" => {
+            let did = if row.action == "proof.view" { "looked at pictures you sent" } else { "answered one of your checks" };
+            match app_name(row) {
+                Some(program) => (format!("A reviewer of {program} {did}"), json!({ "program": program })),
+                None => (format!("A staff member {did}"), json!({})),
+            }
+        }
+        action if action.starts_with("submission.") => {
+            let program = app_name(row)?;
+            let summary = match action {
+                "submission.send" => format!("{program} sent one of your projects for review"),
+                "submission.withdraw" => format!("{program} withdrew one of your submissions"),
+                "submission.appeal" => format!("{program} sent your appeal"),
+                "submission.view" => format!("A reviewer of {program} looked at one of your submissions"),
+                "submission.decide" => format!("A reviewer of {program} answered one of your submissions"),
+                _ => return None,
+            };
+            (summary, json!({ "program": program }))
+        }
         "app.connect" => {
             let program = app_name(row)?;
             (format!("You authorized {program} to read your hours"), json!({ "program": program }))

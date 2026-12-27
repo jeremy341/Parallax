@@ -939,6 +939,46 @@ async fn reading_gap_signal(st: &St, uid: i64, tz: Tz, f: &Filter) -> Res<Option
     }))
 }
 
+/// Time this person sent to more than one program. Only the site's reviewers can see across programs.
+async fn two_programs_signal(st: &St, uid: i64, tz: Tz, f: &Filter) -> Res<Option<Signal>> {
+    let c = st.pool.get().await?;
+    let rows = c
+        .query(
+            "SELECT p.name, q.name, min(greatest(x.start, y.start)), max(least(x.\"end\", y.\"end\")),
+                    sum(least(x.\"end\", y.\"end\") - greatest(x.start, y.start))
+             FROM submissions a
+             JOIN submissions b ON b.user_id = a.user_id AND b.program_id > a.program_id AND b.status <> 'withdrawn'
+             JOIN programs p ON p.id = a.program_id JOIN programs q ON q.id = b.program_id
+             CROSS JOIN LATERAL jsonb_to_recordset(a.stretches) AS x(start float8, \"end\" float8)
+             CROSS JOIN LATERAL jsonb_to_recordset(b.stretches) AS y(start float8, \"end\" float8)
+             WHERE a.user_id = $1 AND a.status <> 'withdrawn' AND x.start < y.\"end\" AND y.start < x.\"end\"
+               AND x.start < $3 AND x.\"end\" > $2
+             GROUP BY a.id, b.id, p.name, q.name ORDER BY 3 LIMIT 21",
+            &[&uid, &f.start, &f.end],
+        )
+        .await?;
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    let evidence = rows
+        .iter()
+        .take(20)
+        .map(|r| {
+            let (one, other, start, end, secs): (&str, &str, f64, f64, f64) = (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4));
+            let text = format!("{} to {one} and to {other}", short(secs));
+            signals::Evidence::new(Some(local_day(tz, start)), text).over(start, end)
+        })
+        .collect();
+    Ok(Some(Signal {
+        id: "two_programs",
+        level: signals::Level::Notice,
+        title: "Same time sent to two programs",
+        explanation: "Counted time of this person is in submissions to two programs. Neither program is told. Some programs allow it.",
+        evidence,
+        more: rows.len().saturating_sub(20),
+    }))
+}
+
 pub async fn person_page(
     State(st): State<St>,
     ctx: Ctx,
@@ -961,12 +1001,13 @@ pub async fn person_page(
     let devices = load_devices(&st, uid, tz).await?;
     let names: HashMap<i64, String> = devices.iter().map(|(id, d)| (*id, d.name.clone())).collect();
     let ids: Vec<i64> = devices.iter().map(|(id, _)| *id).collect();
-    let (pieces, agents, facts, extra, reading_signal) = tokio::try_join!(
+    let (pieces, agents, facts, extra, reading_signal, two_programs) = tokio::try_join!(
         load_pieces(&st, uid, f.start, f.end),
         load_agent_runs(&st, uid, f.start, f.end),
         signals::load(&st, uid, &ids, (f.start, f.end)),
         extras(&st, uid, tz, &f),
         reading_gap_signal(&st, uid, tz, &f),
+        two_programs_signal(&st, uid, tz, &f),
     )?;
 
     let empty = HashSet::new();
@@ -979,6 +1020,7 @@ pub async fn person_page(
     ));
     let mut signals = signals::detect(&signals::Inputs { tz, devices: &names, spans: &all, facts: &facts });
     if let Some(flag) = reading_signal { signals.insert(0, flag); }
+    if let Some(flag) = two_programs { signals.insert(0, flag); }
 
     let query = f.query(tz);
     let mut classes = carve(&counted);

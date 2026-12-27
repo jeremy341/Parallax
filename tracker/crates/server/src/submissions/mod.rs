@@ -1,11 +1,11 @@
-//! Submissions and review, as `docs/review.md` has them. People decide; nothing here changes counted time or trust.
-//! What a participant is sent never names a reviewer, shows a note or a held decision, or lists a check that a
-//! decision did not cite.
+//! Submissions and review, as `docs/review.md` has them. A program sends a submission with its key, its members decide,
+//! and nothing here changes counted time or trust. What a program or a participant is sent never names a reviewer, shows
+//! a note or a held decision, or lists a check that a decision did not cite. One program never sees another's.
 
+mod api;
 pub(crate) mod checks;
 mod decide;
-mod participant;
-pub mod program;
+mod mine;
 mod reviewer;
 pub mod run;
 mod time;
@@ -26,14 +26,10 @@ pub use checks::Check;
 
 use crate::auth::Session;
 use crate::util::{err, Res};
+use crate::web::programs::member;
 use crate::{aliases, github, St};
 
-/// Approvals this long or longer are always looked at twice.
-const SECOND_LOOK_SECS: i64 = 40 * 3600;
-/// And one in this many of the other approvals.
-const SECOND_LOOK_ONE_IN: u64 = 10;
 const CLAIM_MINUTES: i32 = 30;
-const APPEAL_DAYS: i32 = 30;
 const TITLE_MAX: usize = 120;
 const TEXT_MAX: usize = 4000;
 const NOTE_MAX: usize = 2000;
@@ -67,34 +63,33 @@ fn outcome_text(outcome: &str) -> &'static str {
     }
 }
 
+/// The dashboard's endpoints for one program's submissions, and what a participant reads about their own.
 pub fn routes() -> Router<St> {
     let body = || DefaultBodyLimit::max(128 * 1024);
     Router::new()
-        .route("/api/app/submissions", get(participant::home).post(participant::create).layer(body()))
-        .route("/api/app/submissions/preview", get(participant::preview))
-        .route("/api/app/submissions/{id}", get(participant::one))
-        .route("/api/app/submissions/{id}/resubmit", post(participant::resubmit).layer(body()))
-        .route("/api/app/submissions/{id}/withdraw", post(participant::withdraw))
-        .route("/api/app/submissions/{id}/appeal", post(participant::appeal).layer(body()))
-        .route("/api/app/review/queue", get(reviewer::queue))
-        .route("/api/app/review/next", post(reviewer::next))
-        .route("/api/app/review/submissions/{id}", get(reviewer::workspace))
-        .route("/api/app/review/submissions/{id}/claim", post(reviewer::claim))
-        .route("/api/app/review/submissions/{id}/release", post(reviewer::release))
-        .route("/api/app/review/submissions/{id}/decision", post(decide::decision).layer(body()))
-        .route("/api/app/review/submissions/{id}/second", post(decide::second).layer(body()))
-        .route("/api/app/review/submissions/{id}/notes", post(reviewer::note).layer(body()))
-        .route("/api/app/review/submissions/{id}/recheck", post(reviewer::recheck))
-        .route("/api/app/review/submissions/{id}/reopen", post(decide::reopen).layer(body()))
-        .route("/api/app/review/submissions/{id}/pictures/{request}/{at_ms}", get(reviewer::picture))
-        .route("/api/app/review/submissions/{id}/proof/{request}", post(reviewer::answer_proof).layer(body()))
-        .route("/api/app/review/programs", get(program::settings))
-        .route("/api/app/review/programs/{slug}", post(program::save).layer(body()))
-        .route("/api/app/review/programs/{slug}/reviewers", post(program::reviewers))
+        .route("/api/app/apps/reviews", get(mine::reviews))
+        .route("/api/programs/{p}/queue", get(reviewer::queue))
+        .route("/api/programs/{p}/next", post(reviewer::next))
+        .route("/api/programs/{p}/submissions/{id}", get(reviewer::workspace))
+        .route("/api/programs/{p}/submissions/{id}/claim", post(reviewer::claim))
+        .route("/api/programs/{p}/submissions/{id}/release", post(reviewer::release))
+        .route("/api/programs/{p}/submissions/{id}/decision", post(decide::decision).layer(body()))
+        .route("/api/programs/{p}/submissions/{id}/second", post(decide::second).layer(body()))
+        .route("/api/programs/{p}/submissions/{id}/notes", post(reviewer::note).layer(body()))
+        .route("/api/programs/{p}/submissions/{id}/recheck", post(reviewer::recheck))
+        .route("/api/programs/{p}/submissions/{id}/reopen", post(decide::reopen).layer(body()))
+        .route("/api/programs/{p}/submissions/{id}/pictures/{request}/{at_ms}", get(reviewer::picture))
+        .route("/api/programs/{p}/submissions/{id}/proof/{request}", post(reviewer::answer_proof).layer(body()))
 }
 
-fn signed(session: Option<Session>) -> Res<Session> {
-    crate::api::app::signed(session)
+/// The endpoints a program's server calls with its key.
+pub fn api_routes() -> Router<St> {
+    let body = || DefaultBodyLimit::max(64 * 1024);
+    Router::new()
+        .route("/api/v1/program/submissions", get(api::list).post(api::send).layer(body()))
+        .route("/api/v1/program/submissions/{id}", get(api::one))
+        .route("/api/v1/program/submissions/{id}/withdraw", post(api::withdraw).layer(body()))
+        .route("/api/v1/program/submissions/{id}/appeal", post(api::appeal).layer(body()))
 }
 
 pub(crate) fn not_found() -> crate::util::AppError {
@@ -105,13 +100,13 @@ pub(crate) fn refuse(message: &str) -> crate::util::AppError {
     err(StatusCode::BAD_REQUEST, message)
 }
 
-fn conflict(message: &str) -> crate::util::AppError {
-    err(StatusCode::CONFLICT, message)
-}
-
 /// Answers as JSON with `no-store`, errors included, instead of the HTML page the web layer draws for them.
 fn reply(result: Res<Value>) -> Response {
     crate::api::app::reply(result)
+}
+
+fn conflict(message: &str) -> crate::util::AppError {
+    err(StatusCode::CONFLICT, message)
 }
 
 /// The body of a write, after its session token has been checked.
@@ -194,35 +189,34 @@ fn repo_key(url: &str) -> String {
     url.trim_end_matches(".git").to_string()
 }
 
-struct Event<'a> {
-    by: &'a str,
-    text: String,
-    /// What the participant reads; `None` keeps the event to reviewers.
-    mine: Option<String>,
-    detail: Option<String>,
-}
-
-async fn record(tx: &Transaction<'_>, id: i64, actor: Option<i64>, event: Event<'_>) -> Res<()> {
+/// Adds a line to the submission's history. `by` is `program`, `reviewer` or `server`.
+async fn record(tx: &Transaction<'_>, id: i64, actor: Option<i64>, by: &str, text: &str, detail: Option<&str>) -> Res<()> {
     tx.execute(
-        "INSERT INTO submission_events (submission_id, actor_id, by_role, text, mine, detail) VALUES ($1, $2, $3, $4, $5, $6)",
-        &[&id, &actor, &event.by, &event.text, &event.mine, &event.detail],
+        "INSERT INTO submission_events (submission_id, actor_id, by_role, text, detail) VALUES ($1, $2, $3, $4, $5)",
+        &[&id, &actor, &by, &text, &detail],
     )
     .await?;
     Ok(())
 }
+
+/// Whether the participant of `s` still lets its program look: a live connection that allows `review`. Without one the
+/// evidence is closed to the reviewers, and the submission cannot be approved.
+const CONNECTED: &str = "EXISTS (SELECT 1 FROM app_grants g JOIN programs gp ON gp.id = g.program_id
+    WHERE g.program_id = s.program_id AND g.user_id = s.user_id AND g.revoked_at IS NULL AND g.expires_at > now()
+      AND g.token_hash IS NOT NULL AND g.redirect_uri = ANY(gp.redirect_uris) AND 'review' = ANY(g.scopes))";
 
 /// Submissions with what is read alongside. Lists pass `whole: false`, which leaves out the two large columns.
 fn select(whole: bool) -> String {
     let (stretches, github) = if whole { ("s.stretches", "s.github") } else { ("'[]'::jsonb AS stretches", "'{}'::jsonb AS github") };
     format!(
         "
-    SELECT s.id, s.user_id, s.program_id, p.slug, p.name AS program_name, p.second_look, s.status, s.title, s.description,
+    SELECT s.id, s.user_id, s.program_id, s.external_id, p.slug, p.name AS program_name, p.second_look, p.second_look_hours,
+           p.second_look_one_in, p.appeal_days, p.checks_off, {CONNECTED} AS connected, s.status, s.title, s.description,
            s.repo_url, s.repo_key, s.demo_url, s.projects, s.tz, s.from_day, s.to_day, s.start_ts, s.end_ts, s.claimed_secs,
            s.counted_secs, s.agent_secs, s.input_secs, {stretches}, s.checks, s.clear,
            extract(epoch FROM s.checked_at)::float8 AS checked_at, {github}, s.github_state, s.round, s.version, s.approved_secs,
-           extract(epoch FROM s.submitted_at)::float8 AS submitted_at,
-           (SELECT extract(epoch FROM max(e.at))::float8 FROM submission_events e WHERE e.submission_id = s.id AND e.mine IS NOT NULL) AS updated_mine,
-           (SELECT extract(epoch FROM max(e.at))::float8 FROM submission_events e WHERE e.submission_id = s.id) AS updated,
+           extract(epoch FROM s.submitted_at)::float8 AS submitted_at, extract(epoch FROM s.updated_at)::float8 AS updated_at,
+           (SELECT extract(epoch FROM max(e.at))::float8 FROM submission_events e WHERE e.submission_id = s.id) AS touched,
            a.body AS appeal_body, extract(epoch FROM a.at)::float8 AS appeal_at,
            CASE WHEN s.claim_until > now() THEN s.claimed_by END AS claimed_by,
            extract(epoch FROM s.claim_until)::float8 AS claim_until,
@@ -231,6 +225,18 @@ fn select(whole: bool) -> String {
     FROM submissions s JOIN programs p ON p.id = s.program_id JOIN users u ON u.id = s.user_id
     LEFT JOIN submission_appeals a ON a.submission_id = s.id AND a.answered_at IS NULL"
     )
+}
+
+/// The appeal of the current round, as the program and the participant read it.
+async fn appeal_of(c: &deadpool_postgres::Client, sub: &Sub) -> Res<Option<Value>> {
+    Ok(c.query_opt(
+        "SELECT extract(epoch FROM a.at)::float8, a.body, extract(epoch FROM a.answered_at)::float8
+         FROM submission_appeals a JOIN submission_decisions d ON d.id = a.decision_id
+         WHERE a.submission_id = $1 AND d.round = $2 ORDER BY a.id DESC LIMIT 1",
+        &[&sub.id, &sub.round],
+    )
+    .await?
+    .map(|r| json!({ "at_ms": ms(r.get(0)), "text": r.get::<_, &str>(1), "answered_ms": r.get::<_, Option<f64>>(2).map(ms) })))
 }
 
 /// Held by a submission: what it holds cannot be claimed again. `s` is the submission.
@@ -253,9 +259,15 @@ struct Sub {
     id: i64,
     user_id: i64,
     program_id: i64,
+    external_id: String,
     slug: String,
     program_name: String,
     second_look: bool,
+    second_look_hours: i32,
+    second_look_one_in: i32,
+    appeal_days: i32,
+    checks_off: Vec<String>,
+    connected: bool,
     status: String,
     title: String,
     description: String,
@@ -282,8 +294,10 @@ struct Sub {
     version: i32,
     approved: Option<i64>,
     submitted_at: f64,
-    updated_mine: f64,
-    updated: f64,
+    /// The last change the program can see.
+    updated_at: f64,
+    /// The last change of any kind, which reviewers see.
+    touched: f64,
     appeal: Option<Appeal>,
     claimed_by: Option<i64>,
     claim_until: Option<f64>,
@@ -304,16 +318,21 @@ fn ms(secs: f64) -> i64 {
 
 impl Sub {
     fn read(r: &tokio_postgres::Row) -> Sub {
-        let updated_mine: Option<f64> = r.get("updated_mine");
-        let updated: Option<f64> = r.get("updated");
+        let touched: Option<f64> = r.get("touched");
         let submitted_at: f64 = r.get("submitted_at");
         Sub {
             id: r.get("id"),
             user_id: r.get("user_id"),
             program_id: r.get("program_id"),
+            external_id: r.get("external_id"),
             slug: r.get("slug"),
             program_name: r.get("program_name"),
             second_look: r.get("second_look"),
+            second_look_hours: r.get("second_look_hours"),
+            second_look_one_in: r.get("second_look_one_in"),
+            appeal_days: r.get("appeal_days"),
+            checks_off: r.get("checks_off"),
+            connected: r.get("connected"),
             status: r.get("status"),
             title: r.get("title"),
             description: r.get("description"),
@@ -340,8 +359,8 @@ impl Sub {
             version: r.get("version"),
             approved: r.get("approved_secs"),
             submitted_at,
-            updated_mine: updated_mine.unwrap_or(submitted_at),
-            updated: updated.unwrap_or(submitted_at),
+            updated_at: r.get("updated_at"),
+            touched: touched.unwrap_or(submitted_at),
             appeal: r.get::<_, Option<String>>("appeal_body").map(|text| Appeal { text, at: r.get("appeal_at") }),
             claimed_by: r.get("claimed_by"),
             claim_until: r.get("claim_until"),
@@ -393,19 +412,25 @@ impl Sub {
         matches!(self.status.as_str(), "waiting" | "second_look") || self.appeal.is_some()
     }
 
-    /// The row as its owner or, with `reviewer`, a reviewer sees it. A first opinion is not a decision, so the owner
-    /// reads a held one as waiting.
-    fn row(&self, reviewer: bool) -> Value {
-        let status = if !reviewer && self.status == "second_look" { "waiting" } else { &self.status };
+    /// The checks of this submission that its program has not switched off.
+    fn shown_checks(&self) -> impl Iterator<Item = &Check> {
+        self.checks.iter().filter(|c| !self.checks_off.contains(&c.id))
+    }
+
+    /// A first opinion is not a decision: outside the team a held one reads as waiting.
+    fn outside_status(&self) -> &str {
+        if self.status == "second_look" { "waiting" } else { &self.status }
+    }
+
+    /// The `QueueRow` shape.
+    fn row(&self, viewer: i64) -> Value {
+        let count = |level: &str| if self.connected { self.shown_checks().filter(|c| c.level == level).count() } else { 0 };
         json!({
-            "id": self.id,
-            "program": { "slug": self.slug, "name": self.program_name },
-            "title": self.title,
-            "status": status,
-            "claimed_secs": self.claimed,
-            "approved_secs": self.approved,
-            "submitted_ms": ms(self.submitted_at),
-            "updated_ms": ms(if reviewer { self.updated } else { self.updated_mine }),
+            "id": self.id, "external_id": self.external_id, "title": self.title, "username": self.username, "name": self.name,
+            "status": self.status, "claimed_secs": self.claimed, "counted_secs": self.counted, "approved_secs": self.approved,
+            "submitted_ms": ms(self.submitted_at), "updated_ms": ms(self.touched), "round": self.round,
+            "notices": count("notice"), "infos": count("info"), "claim": claim_view(self, viewer),
+            "appeal": self.appeal.is_some(), "connected": self.connected,
         })
     }
 }
@@ -460,8 +485,8 @@ impl Decision {
         }))
     }
 
-    /// The `decision` shape, which carries no name and no note. `programs` limits a program reviewer to their own.
-    fn view(&self, programs: Option<&[i64]>) -> Value {
+    /// The `decision` shape, which carries no name and no note. Without `evidence` a check is only what it says.
+    fn view(&self, evidence: bool) -> Value {
         json!({
             "at_ms": ms(self.decided_at),
             "outcome": self.outcome,
@@ -471,45 +496,29 @@ impl Decision {
             "cuts": self.cuts.iter()
                 .map(|c| json!({ "start_ms": c.start_ms, "end_ms": c.end_ms, "reason": c.reason, "text": reason_text(&c.reason) }))
                 .collect::<Vec<_>>(),
-            "checks": self.checks.iter().filter_map(|c| c.limited(programs)).map(|c| c.shown(None)).collect::<Vec<_>>(),
+            "checks": self.checks.iter().map(|c| if evidence { c.shown() } else { c.cited() }).collect::<Vec<_>>(),
         })
     }
 }
 
-/// Who is asking on a reviewer's page, read fresh from the database on every request.
+/// A member of one program asking about its submissions, read fresh from the database on every request.
 struct Viewer {
     id: i64,
     session: Session,
-    staff: bool,
-    admin: bool,
-    programs: Vec<i64>,
+    program: i64,
+    slug: String,
+    lead: bool,
 }
 
 impl Viewer {
-    async fn of(st: &St, session: Option<Session>) -> Res<Viewer> {
-        let session = signed(session)?;
-        let id = session.user.id;
-        let c = st.pool.get().await?;
-        let r = c.query_opt("SELECT role, trust FROM users WHERE id = $1", &[&id]).await?.ok_or_else(not_found)?;
-        let (role, trust): (String, String) = (r.get(0), r.get(1));
-        let programs: Vec<i64> =
-            c.query("SELECT program_id FROM program_reviewers WHERE user_id = $1", &[&id]).await?.iter().map(|r| r.get(0)).collect();
-        let admin = role == "admin";
-        let staff = admin || role == "reviewer";
-        if trust == "banned" || (!staff && programs.is_empty()) {
-            return Err(not_found());
-        }
-        Ok(Viewer { id, session, staff, admin, programs })
+    async fn of(st: &St, session: Option<Session>, slug: &str) -> Res<Viewer> {
+        let m = member(st, session, slug).await?;
+        Ok(Viewer { id: m.id(), session: m.session, program: m.program, slug: m.slug, lead: m.lead })
     }
 
-    /// Nobody reviews their own, so it reads as not there.
+    /// Another program's submission is not there, and nobody reviews their own.
     fn may(&self, sub: &Sub) -> bool {
-        sub.user_id != self.id && (self.staff || self.programs.contains(&sub.program_id))
-    }
-
-    /// The programs other submissions may be shown from; `None` for all of them.
-    fn limit(&self) -> Option<&[i64]> {
-        (!self.staff).then_some(&self.programs)
+        sub.program_id == self.program && sub.user_id != self.id
     }
 
     fn claimed_by_another(&self, sub: &Sub) -> bool {
@@ -533,7 +542,7 @@ async fn viewed(tx: &Transaction<'_>, viewer: i64, sub: &Sub) -> Res<()> {
          SELECT $1::bigint, 'submission.view', $2::bigint, $3::jsonb
          WHERE NOT EXISTS (SELECT 1 FROM audit_log WHERE action = 'submission.view' AND target_user_id = $2::bigint
                            AND actor_id = $1::bigint AND detail->>'submission' = $4 AND at > now() - interval '1 hour')",
-        &[&viewer, &sub.user_id, &json!({ "submission": sub.id }), &sub.id.to_string()],
+        &[&viewer, &sub.user_id, &json!({ "submission": sub.id, "program": sub.slug }), &sub.id.to_string()],
     )
     .await?;
     Ok(())

@@ -61,11 +61,11 @@ pub async fn requests(State(st): State<St>, _: ReviewAccess, Path(username): Pat
 }
 
 pub async fn picture(State(st): State<St>, access: ReviewAccess, Path((id, at_ms)): Path<(i64, i64)>) -> Res<Response> {
-    serve(&st, access.session.user.id, id, at_ms).await
+    serve(&st, access.session.user.id, id, at_ms, None).await
 }
 
-/// The caller has checked that `reviewer` may see this request.
-pub(crate) async fn serve(st: &St, reviewer: i64, id: i64, at_ms: i64) -> Res<Response> {
+/// The caller has checked that `reviewer` may see this request. `program` is the one they look for, if any.
+pub(crate) async fn serve(st: &St, reviewer: i64, id: i64, at_ms: i64, program: Option<&str>) -> Res<Response> {
     let gone = || err(StatusCode::NOT_FOUND, "no such picture");
     let dir = st.config.proof_dir.as_deref().ok_or_else(gone)?;
     let mut c = st.pool.get().await?;
@@ -86,12 +86,16 @@ pub(crate) async fn serve(st: &St, reviewer: i64, id: i64, at_ms: i64) -> Res<Re
     let logged = tx
         .query_opt(
             "SELECT 1 FROM audit_log WHERE target_user_id = $1 AND action = 'proof.view' AND actor_id = $2
-             AND detail->>'request' = $3 AND at > now() - interval '1 hour' LIMIT 1",
-            &[&owner, &reviewer, &id.to_string()],
+             AND detail->>'request' = $3 AND detail->>'program' IS NOT DISTINCT FROM $4::text AND at > now() - interval '1 hour' LIMIT 1",
+            &[&owner, &reviewer, &id.to_string(), &program],
         )
         .await?;
     if logged.is_none() && reviewer != owner {
-        audit::log(&tx, Some(reviewer), "proof.view", Some(owner), json!({ "request": id })).await?;
+        let mut detail = json!({ "request": id });
+        if let Some(program) = program {
+            detail["program"] = json!(program);
+        }
+        audit::log(&tx, Some(reviewer), "proof.view", Some(owner), detail).await?;
     }
     tx.commit().await?;
     Ok(([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "private, no-store".to_string())], bytes).into_response())
@@ -109,13 +113,12 @@ pub struct Decision {
 pub async fn decide(State(st): State<St>, access: ReviewAccess, Path(id): Path<i64>, Form(f): Form<Decision>) -> Res<Json<Value>> {
     let s = access.session;
     s.check_csrf(&f.csrf)?;
-    answer(&st, s.user.id, id, &f.decision, &f.note, true).await?;
+    answer(&st, s.user.id, id, &f.decision, &f.note).await?;
     Ok(Json(json!({ "saved": true })))
 }
 
-/// The caller has checked that `reviewer` may answer this request. Without `replace`, an answer someone else gave
-/// stands.
-pub(crate) async fn answer(st: &St, reviewer: i64, id: i64, decision: &str, note: &str, replace: bool) -> Res<()> {
+/// The site's own answer. Each program keeps its own beside it.
+async fn answer(st: &St, reviewer: i64, id: i64, decision: &str, note: &str) -> Res<()> {
     if !matches!(decision, "ok" | "not_ok") {
         return Err(err(StatusCode::BAD_REQUEST, "decision must be ok or not_ok"));
     }
@@ -125,16 +128,12 @@ pub(crate) async fn answer(st: &St, reviewer: i64, id: i64, decision: &str, note
     let tx = c.transaction().await?;
     let request = tx
         .query_opt(
-            "SELECT user_id, decision IS NOT NULL AND decided_by IS DISTINCT FROM $2 FROM proof_requests
-             WHERE id = $1 AND sent_at IS NOT NULL AND purged_at IS NULL FOR UPDATE",
-            &[&id, &reviewer],
+            "SELECT user_id FROM proof_requests WHERE id = $1 AND sent_at IS NOT NULL AND purged_at IS NULL FOR UPDATE",
+            &[&id],
         )
         .await?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "nothing was sent for this request"))?;
-    let (owner, answered): (i64, bool) = (request.get(0), request.get(1));
-    if answered && !replace {
-        return Err(err(StatusCode::CONFLICT, "this has already been answered"));
-    }
+    let owner: i64 = request.get(0);
     if owner == reviewer {
         return Err(err(StatusCode::FORBIDDEN, "ask another reviewer to check your own pictures"));
     }

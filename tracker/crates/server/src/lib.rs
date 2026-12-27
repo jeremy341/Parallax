@@ -228,7 +228,7 @@ pub fn router(st: St) -> Router {
         .route("/api/hackatime/v1/users/current/heartbeats.bulk", post(wakatime::bulk))
         .route("/api/v1/users/current/heartbeats", post(wakatime::one))
         .route("/api/v1/users/current/heartbeats.bulk", post(wakatime::bulk))
-        .route("/api/v1/program/submissions", get(submissions::program::list))
+        .merge(submissions::api_routes())
         .layer(DefaultBodyLimit::max(2 * KB * KB))
         .merge(api::read::router());
     if st.mock.is_some() {

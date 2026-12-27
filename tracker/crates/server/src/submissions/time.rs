@@ -1,5 +1,5 @@
 //! Counted time for a submission: the counted seconds of the chosen projects in the chosen local days, without what
-//! another live submission of the same person already holds.
+//! another live submission of the same person to the same program already holds.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -46,10 +46,13 @@ pub(super) fn without(stretches: &[Stretch], taken: &[Interval]) -> Vec<Stretch>
         .collect()
 }
 
-/// Time held by the person's other live or approved submissions.
-pub(super) async fn taken(c: &impl GenericClient, user_id: i64, except: i64) -> Res<Vec<Interval>> {
+/// Time held by the person's other live or approved submissions to this program. Another program's hold nothing here.
+pub(super) async fn taken(c: &impl GenericClient, program_id: i64, user_id: i64, except: i64) -> Res<Vec<Interval>> {
     let rows = c
-        .query(&format!("SELECT s.stretches FROM submissions s WHERE s.user_id = $1 AND s.id <> $2 AND {HOLDS}"), &[&user_id, &except])
+        .query(
+            &format!("SELECT s.stretches FROM submissions s WHERE s.user_id = $1 AND s.id <> $2 AND s.program_id = $3 AND {HOLDS}"),
+            &[&user_id, &except, &program_id],
+        )
         .await?;
     let mut all = Vec::new();
     for r in rows {
@@ -62,7 +65,7 @@ pub(super) async fn taken(c: &impl GenericClient, user_id: i64, except: i64) -> 
 /// What of the frozen figure still counts, to set beside it: without time other submissions hold, except what an
 /// approval of this one let go of, unless an appeal asks for it back.
 pub(super) async fn counted_now(c: &impl GenericClient, sub: &Sub, counted: &[Stretch]) -> Res<i64> {
-    let mut others = taken(c, sub.user_id, sub.id).await?;
+    let mut others = taken(c, sub.program_id, sub.user_id, sub.id).await?;
     if sub.appeal.is_none() {
         let rows = c
             .query("SELECT cuts FROM submission_decisions WHERE submission_id = $1 AND state = 'final' AND outcome = 'approved'", &[&sub.id])

@@ -267,7 +267,9 @@ pub async fn purge(st: &St, dir: &Path, now: f64) -> Result<()> {
     c.execute(
         "UPDATE proof_requests SET purged_at = now() WHERE purged_at IS NULL AND (
              decided_at < now() - interval '30 days'
-             OR (decided_at IS NULL AND sent_at < now() - interval '60 days')
+             OR EXISTS (SELECT 1 FROM proof_answers a WHERE a.request_id = proof_requests.id AND a.answered_at < now() - interval '30 days')
+             OR (decided_at IS NULL AND sent_at < now() - interval '60 days'
+                 AND NOT EXISTS (SELECT 1 FROM proof_answers a WHERE a.request_id = proof_requests.id))
              OR (sent_at IS NULL AND due_ts < $1))",
         &[&now],
     )
