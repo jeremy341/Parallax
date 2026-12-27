@@ -1,5 +1,6 @@
 // Stands in for the server with ?demo=1. Changes are kept only until the page is reloaded.
-// Other values of `demo` open a state: signed-out, none (no program yet), empty, loading, error.
+// Other values of `demo` open a state: signed-out, none (no program yet), empty, loading, error, and taken (somebody
+// else takes the submission over just before the decision is sent).
 import { Refused } from "./api";
 import { reasonText } from "./logic";
 import { CHECKS, DAY, decided, mineClaim, night, now, reason, row, sampleReviews, summer } from "./sample-reviews";
@@ -93,14 +94,19 @@ function submission(method: string, parts: string[], body: any): unknown {
       w.can = { ...w.can, decide: false, second: false };
       break;
     case "decision": {
+      if (new URLSearchParams(window.location.search).get("demo") === "taken") {
+        w.claim = { by: "sample-jules", mine: false, until_ms: Date.now() + 30 * 60_000 };
+        w.can = { ...w.can, decide: false };
+        fail(409, "Someone else is reviewing this.", "sample-jules");
+      }
       stale();
       const approved = body.outcome === "approved" ? body.approved_secs : null;
       const result = decided(body.outcome, {
-        at_ms: Date.now(), approved_secs: approved, message: body.message, cuts: body.cuts,
+        at_ms: Date.now(), by: "sample", approved_secs: approved, message: body.message, cuts: body.cuts,
         reasons: body.reasons.map((code: string) => reason(code, reasonText(code))), checks: w.checks.filter((c) => body.checks.includes(c.id)),
       });
       const hold = w.second_look && !w.appeal && body.outcome === "rejected";
-      if (hold) Object.assign(w, { status: "second_look", held: { by: "sample", ...result, note: body.note }, can: { claim: false, decide: false, second: false, reopen: false } });
+      if (hold) Object.assign(w, { status: "second_look", held: { ...result, by: "sample", note: body.note }, can: { claim: false, decide: false, second: false, reopen: false } });
       else Object.assign(w, { status: body.outcome, approved_secs: approved, decision: result, appeal: null, can: done });
       w.claim = null;
       note(hold ? "Decision held for a second look" : "Decided", body.note || null);
@@ -111,7 +117,7 @@ function submission(method: string, parts: string[], body: any): unknown {
       stale();
       const held = w.held!;
       if (body.agree) Object.assign(w, { status: held.outcome, approved_secs: held.approved_secs, decision: held, held: null, can: done });
-      else Object.assign(w, { status: "waiting", held: null, can: { claim: true, decide: false, second: false, reopen: false } });
+      else Object.assign(w, { status: "waiting", held: null, sent_back: { at_ms: Date.now(), by: "sample", note: body.note }, can: { claim: true, decide: false, second: false, reopen: false } });
       w.claim = null;
       note(body.agree ? "Second look agreed" : "Sent back", body.note || null);
       bump();
@@ -205,7 +211,13 @@ export function demoRequest(method: "GET" | "POST", path: string, body: any): un
     const value: Developers = own ? developers : { client_id: first, has_secret: false, addresses: [], connected: 0, keys: [], webhooks: [], deliveries: [] };
     if (method === "GET") return structuredClone(value);
     switch (more.join("/")) {
-      case "addresses": value.addresses = body.addresses; return { disconnected: 0 };
+      case "addresses": {
+        // Every removed address had some of the connections.
+        const disconnected = Math.min(value.connected, 12 * value.addresses.filter((a) => !body.addresses.includes(a)).length);
+        value.addresses = body.addresses;
+        value.connected -= disconnected;
+        return { disconnected };
+      }
       case "secret": value.has_secret = true; return { client_secret: secret("pls") };
       case "keys": {
         const prefix = `kp_sample${value.keys.length + 2}`;

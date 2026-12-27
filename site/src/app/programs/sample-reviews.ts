@@ -65,6 +65,13 @@ const late: Check = {
   evidence: [{ text: "3 h 10 m uploaded three days after it happened", day: iso(3), start_ms: null, end_ms: null }], more: 0,
 };
 export const CHECKS = [longDay, dense, bigCommit, late];
+// One entry a stretch, so each can be left out on its own.
+const copied: Check = {
+  id: "copied_record", level: "notice", title: "Same stretches as another account",
+  explanation: "10 or more counted stretches start and end at the same millisecond as in another account.",
+  honest: "One person with two accounts.",
+  evidence: work.stretches.slice(0, 2).map((s, i) => ({ text: "Starts and ends at the same millisecond as in another account", day: iso(8 - i), start_ms: s.start_ms, end_ms: s.end_ms })), more: 8,
+};
 const clear = [
   ["regular_input", "No input at an even beat"], ["regular_prompts", "No prompts at an even beat"], ["overlap", "No time on two computers at once"],
   ["copied_record", "Not the same record as another account"], ["shared_commits", "No commits shared with another account"],
@@ -130,7 +137,11 @@ const plain = { proof: { on: false, requests: [] }, others: [], notes: [] };
 
 export function sampleReviews(): Map<number, Workspace> {
   return new Map([
-    workspace(101, { claim: mineClaim(), can: { claim: true, decide: true, second: false, reopen: false } }),
+    workspace(101, {
+      claim: mineClaim(), can: { claim: true, decide: true, second: false, reopen: false }, round: 2,
+      earlier: { ...decided("changes", { at_ms: now - 9 * DAY, reasons: [reason("readme_missing", "The README is missing")], message: replies[1].text }), by: "sample-jules", round: 1 },
+      sent_back: { at_ms: now - DAY, by: "sample-max", note: "The long day is explained in the README. Please read it before deciding." },
+    }),
     workspace(102, {
       title: "Tidepool weather station", status: "second_look", submitted_ms: now - 4 * DAY, person: person("sample-ada", "Sample Ada", 2),
       held: { by: "sample-jules", ...decided("rejected", { reasons: [reason("not_own_work", "Not the person's own work")], message: "Most of the commits in these dates were not seen on your computers, so we cannot count this as your work.", checks: [bigCommit] }), note: "Please check the commit history before agreeing." },
@@ -139,7 +150,7 @@ export function sampleReviews(): Map<number, Workspace> {
     workspace(103, {
       title: "Pocket recipe box", status: "rejected", submitted_ms: now - 12 * DAY, person: person("sample-noor", "Sample Noor"),
       appeal: { at_ms: now - 2 * DAY, text: "The long day was the school hackathon. I added the organiser's schedule to the README." },
-      decision: decided("rejected", { at_ms: now - 6 * DAY, reasons: [reason("time_not_shown", "Some time is not shown by the record")], message: "We could not see the work behind the longest day.", checks: [longDay] }),
+      decision: decided("rejected", { at_ms: now - 6 * DAY, by: "sample-jules", reasons: [reason("time_not_shown", "Some time is not shown by the record")], message: "We could not see the work behind the longest day.", checks: [longDay] }),
       claim: null, can: { claim: true, decide: false, second: false, reopen: false },
     }),
     workspace(104, {
@@ -148,10 +159,10 @@ export function sampleReviews(): Map<number, Workspace> {
     }),
     workspace(105, {
       title: "Chiptune sketchpad", person: person("sample-mo", "Sample Mo"), status: "approved", approved_secs: fewer, submitted_ms: now - 9 * DAY,
-      decision: decided("approved", { approved_secs: fewer, reasons: [reason("time_not_shown", "Some time is not shown by the record")], message: "Lovely synth. We left out one stretch where the record shows input but no work.", cuts: [cut], checks: [dense] }),
+      decision: decided("approved", { by: "sample-jules", approved_secs: fewer, reasons: [reason("time_not_shown", "Some time is not shown by the record")], message: "Lovely synth. We left out one stretch where the record shows input but no work.", cuts: [cut], checks: [dense] }),
       can: finished,
     }),
-    workspace(106, { title: "Habit garden", person: person("sample-lin", "Sample Lin"), submitted_ms: now - DAY, claimed_secs: 9 * 3600, checks: [], commits: [], github: { state: "off", repos: [] }, ...plain }),
+    workspace(106, { title: "Habit garden", person: person("sample-lin", "Sample Lin"), submitted_ms: now - DAY, claimed_secs: 9 * 3600, checks: [copied], clear: clear.filter((c) => c.id !== "copied_record"), commits: [], github: { state: "off", repos: [] }, ...plain }),
     // The participant removed the program: what it sent and the figures stay, the evidence is closed.
     workspace(107, {
       title: "Paper plane simulator", submitted_ms: now - 5 * DAY, connected: false,
@@ -160,11 +171,11 @@ export function sampleReviews(): Map<number, Workspace> {
     }),
     workspace(108, {
       title: "Lantern, first prototype", status: "approved", approved_secs: 6 * 3600, claimed_secs: 6 * 3600, submitted_ms: now - 46 * DAY, checks: [], ...plain,
-      decision: decided("approved", { at_ms: now - 44 * DAY, approved_secs: 6 * 3600 }), can: finished,
+      decision: decided("approved", { by: "sample", at_ms: now - 44 * DAY, approved_secs: 6 * 3600 }), can: finished,
     }),
     workspace(109, {
       title: "Lunch queue counter", status: "changes", submitted_ms: now - 7 * DAY, person: person("sample-teo", "Sample Teo"), checks: [late], ...plain,
-      decision: decided("changes", { reasons: [reason("demo_missing", "The demo is missing or does not work")], message: replies[0].text }), can: finished,
+      decision: decided("changes", { by: "sample", reasons: [reason("demo_missing", "The demo is missing or does not work")], message: replies[0].text }), can: finished,
     }),
     workspace(201, {
       program: night, title: "Night sky quiz", person: person("sample-ivy", "Sample Ivy"), submitted_ms: now - 2 * DAY, checks: [late], second_look: false, replies: [], ...plain,

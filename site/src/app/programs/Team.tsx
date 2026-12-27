@@ -4,7 +4,7 @@ import { PageHead } from "../ui/calm";
 import { programPath, useGet, write } from "./api";
 import { routeHref } from "./logic";
 import { go, Loaded, Once, Problem, Sure } from "./parts";
-import { date, localZone as zone } from "./time";
+import { date, dateTime, localZone as zone } from "./time";
 import type { Program, Role, Team as Data } from "./types";
 import { useAction } from "./useAction";
 
@@ -41,7 +41,7 @@ export function Team({ program, csrf, location, refresh }: { program: Program; c
                 </span>
                 <span className="rf-actions">
                   {lead ? (
-                    <select className="rf-input pr-role" aria-label={`Role of @${m.username}`} disabled={busy} value={m.role} onChange={(e) => send("role", { username: m.username, role: e.target.value })}>
+                    <select className="rf-input pr-role" name={`role-${m.username}`} aria-label={`Role of @${m.username}`} disabled={busy} value={m.role} onChange={(e) => send("role", { username: m.username, role: e.target.value })}>
                       <option value="reviewer">Reviewer</option><option value="lead">Lead</option>
                     </select>
                   ) : <span className="rf-chip">{m.role === "lead" ? "Lead" : "Reviewer"}</span>}
@@ -61,13 +61,14 @@ export function Team({ program, csrf, location, refresh }: { program: Program; c
 
 function Invites({ team, path, csrf, reload, revoke, busy }: { team: Data; path: string; csrf: string; reload: () => void; revoke: (id: number) => void; busy: boolean }) {
   const [role, setRole] = useState<Role>("reviewer");
-  const [link, setLink] = useState("");
+  /** The link just made, with the invites there were before it: any other one is it. */
+  const [link, setLink] = useState<{ url: string; before: number[] } | null>(null);
   const make = useAction();
   const submit = (event: FormEvent) => {
     event.preventDefault();
     void make.run(async () => {
       const { url } = await write<{ url: string }>(`${path}/invite`, csrf, { role });
-      setLink(url);
+      setLink({ url, before: team.invites.map((i) => i.id) });
       reload();
     });
   };
@@ -79,20 +80,24 @@ function Invites({ team, path, csrf, reload, revoke, busy }: { team: Data; path:
       </div>
       <form className="rf-add" onSubmit={submit}>
         <label className="rf-field pr-fit">Role
-          <select className="rf-input" value={role} onChange={(e) => setRole(e.target.value as Role)}>
+          <select className="rf-input" name="role" value={role} onChange={(e) => setRole(e.target.value as Role)}>
             <option value="reviewer">Reviewer</option><option value="lead">Lead</option>
           </select>
         </label>
         <Button type="submit" variant="primary" disabled={make.busy}>Make invite link</Button>
       </form>
       <Problem>{make.error}</Problem>
-      {link && <Once title="Send this link to one person." value={link} onDone={() => setLink("")} />}
+      {link && <Once title="Send this link to one person." value={link.url} onDone={() => setLink(null)} />}
       {team.invites.length > 0 && (
         <ul className="rf-plain">
-          {team.invites.map((i) => (
+          {team.invites.map((i, n) => (
             <li key={i.id} className="pr-row">
               <span>{i.role === "lead" ? "Lead" : "Reviewer"}<span className="ui-caption block">Made by {i.by} · works until {date(i.expires_ms, zone)}</span></span>
-              <Button size="sm" variant="ghost" disabled={busy} onClick={() => revoke(i.id)}>Revoke</Button>
+              <Button size="sm" variant="ghost" disabled={busy} aria-label={`Revoke invite ${n + 1}: ${i.role}, made by ${i.by}, works until ${dateTime(i.expires_ms, zone)}`}
+                onClick={() => {
+                  if (link && !link.before.includes(i.id)) setLink(null);
+                  revoke(i.id);
+                }}>Revoke</Button>
             </li>
           ))}
         </ul>

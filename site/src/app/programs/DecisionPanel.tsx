@@ -8,7 +8,7 @@ import { insertReply } from "./logic";
 import { useKept } from "./kept";
 import { Problem, StatusChip } from "./parts";
 import { Replies } from "./Replies";
-import { clock, localZone, range } from "./time";
+import { clock, dateTime, localZone, range } from "./time";
 import type { Decision, Outcome, Workspace } from "./types";
 
 export interface PanelActions {
@@ -36,12 +36,24 @@ export function DecisionPanel({ w, keep, draft, confirming, busy, error, act }: 
     <section className="ui-widget" aria-labelledby="decide-title">
       <h2 id="decide-title" className="ui-widget-title">{held ? "Second look" : w.appeal ? "Appeal" : open ? "Decision" : "Decided"}</h2>
 
+      {w.sent_back && (
+        <div className="rf-note">
+          <p><strong>{w.sent_back.by}</strong> sent this back <span className="ui-caption">{dateTime(w.sent_back.at_ms, localZone)}, your time</span></p>
+          {w.sent_back.note && <p className="rf-pre">{w.sent_back.note}</p>}
+        </div>
+      )}
+      {w.round > 1 && w.earlier && (
+        <div className="rf-note">
+          <p className="rf-label">Last time</p>
+          <Answer w={w} d={w.earlier} lead={w.earlier.by ? <><strong>{w.earlier.by}</strong> answered:</> : "The answer:"} />
+        </div>
+      )}
       {w.appeal && <div className="rf-note"><p className="rf-label">They ask</p><p className="rf-pre">{w.appeal.text}</p></div>}
-      {w.appeal && w.decision && <Answer w={w} d={w.decision} lead="The answer they appeal:" />}
+      {w.appeal && w.decision && <Answer w={w} d={w.decision} lead={w.decision.by ? <>The answer they appeal, by <strong>{w.decision.by}</strong>:</> : "The answer they appeal:"} />}
 
       {other && (
         <div className="rf-note">
-          <p><strong>{other.by}</strong> is reviewing this until {clock(other.until_ms, timezone)}. You can read it, but not decide.</p>
+          <p><strong>{other.by}</strong> is reviewing this until {clock(other.until_ms, localZone)} (your time). You can read it, but not decide.</p>
           {w.can.claim && (taking ? (
             <p className="rf-actions mt-2">
               <span className="ui-caption">Their draft is not saved here.</span>
@@ -70,8 +82,8 @@ export function DecisionPanel({ w, keep, draft, confirming, busy, error, act }: 
 
       {!open && (
         <div className="rf-stack">
-          <p><StatusChip status={w.status} />{w.decision && w.decision.approved_secs !== null && <strong> {duration(w.decision.approved_secs)}</strong>}</p>
-          {w.decision?.message && <blockquote className="rf-quote">{w.decision.message}</blockquote>}
+          <p><StatusChip status={w.status} /></p>
+          {w.decision && <Answer w={w} d={w.decision} lead={w.decision.by ? <><strong>{w.decision.by}</strong> decided:</> : "Decided:"} />}
           <Button size="lg" variant="primary" disabled={busy} onClick={act.next}>Next submission</Button>
         </div>
       )}
@@ -94,7 +106,7 @@ function Answer({ w, d, lead, note }: { w: Workspace; d: Decision; lead: ReactNo
       <p>{lead} <strong>{outcomeWord(d.outcome)}</strong>{d.approved_secs !== null && `, ${duration(d.approved_secs)} of ${duration(w.claimed_secs)}`}</p>
       {d.reasons.length > 0 && <ul className="rf-bullets">{d.reasons.map((r) => <li key={r.code}>{r.text}</li>)}</ul>}
       {d.message && <div><p className="rf-label">Message to the participant</p><blockquote className="rf-quote">{d.message}</blockquote></div>}
-      {d.cuts.length > 0 && <div><p className="rf-label">Left out</p><ul className="rf-bullets">{d.cuts.map((c) => <li key={c.start_ms}><span className="ui-mono">{range(c.start_ms, c.end_ms, w.person.timezone ?? localZone)}</span> · {c.text ?? reasonText(c.reason)}</li>)}</ul></div>}
+      {d.cuts.length > 0 && <div><p className="rf-label">Left out <span className="ui-caption">(times in {w.person.timezone ?? localZone})</span></p><ul className="rf-bullets">{d.cuts.map((c) => <li key={c.start_ms}><span className="ui-mono">{range(c.start_ms, c.end_ms, w.person.timezone ?? localZone)}</span> · {c.text ?? reasonText(c.reason)}</li>)}</ul></div>}
       {d.checks.length > 0 && <p className="ui-caption">Relied on: {d.checks.map((c) => c.title).join("; ")}</p>}
       {note && <div className="rf-note"><p className="rf-label">Private note</p><p className="rf-pre">{note}</p></div>}
     </div>
@@ -109,7 +121,7 @@ function Second({ busy, canAgree, keep, name, send }: { busy: boolean; canAgree:
   const needsNote = choice === false && !note.trim();
   return (
     <div className="rf-stack">
-      <label className="rf-field">Note for {name}<textarea className="rf-input" rows={3} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} /></label>
+      <label className="rf-field">Note for {name}<textarea className="rf-input" name="second-note" rows={3} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} /></label>
       {choice === null ? (
         <p className="rf-actions">
           <Button variant="primary" size="lg" disabled={!canAgree} onClick={() => setChoice(true)}>Agree</Button>
@@ -178,13 +190,13 @@ function Form({ w, draft, confirming, busy, act }: { w: Workspace; draft: Draft;
 
       {draft.cuts.length > 0 && (
         <div>
-          <p className="rf-label">Left out{draft.outcome && draft.outcome !== "approved" && " (only used when you approve)"}</p>
+          <p className="rf-label">Left out{draft.outcome && draft.outcome !== "approved" && " (only used when you approve)"} <span className="ui-caption">(times in {timezone})</span></p>
           <ul className="rf-cuts">
             {draft.cuts.map((cut) => (
               <li key={`${cut.start_ms}-${cut.end_ms}`}>
                 <span className="ui-mono">{range(cut.start_ms, cut.end_ms, timezone)}</span>
                 <Button size="sm" variant="ghost" onClick={() => act.set({ cuts: draft.cuts.filter((c) => c !== cut) })}>Remove</Button>
-                <select className="rf-input" aria-label={`Reason for leaving out ${range(cut.start_ms, cut.end_ms, timezone)}`} value={cut.reason}
+                <select className="rf-input" name="cut-reason" aria-label={`Reason for leaving out ${range(cut.start_ms, cut.end_ms, timezone)}`} value={cut.reason}
                   onChange={(e) => act.set({ cuts: draft.cuts.map((c) => (c === cut ? { ...c, reason: e.target.value } : c)) })}>
                   {CUT_REASONS.map((code) => <option key={code} value={code}>{reasonText(code)}</option>)}
                 </select>
@@ -199,7 +211,7 @@ function Form({ w, draft, confirming, busy, act }: { w: Workspace; draft: Draft;
           <legend className="rf-label">Reasons</legend>
           {codes.map((code) => (
             <label key={code} className="rf-check">
-              <input type="checkbox" checked={draft.reasons.includes(code)} onChange={(e) => act.set({ reasons: flip(draft.reasons, code, e.target.checked) })} />
+              <input type="checkbox" name="reasons" checked={draft.reasons.includes(code)} onChange={(e) => act.set({ reasons: flip(draft.reasons, code, e.target.checked) })} />
               {reasonText(code)}
             </label>
           ))}
@@ -211,7 +223,7 @@ function Form({ w, draft, confirming, busy, act }: { w: Workspace; draft: Draft;
           <legend className="rf-label">Checks you relied on (the participant sees these)</legend>
           {w.checks.map((check) => (
             <label key={check.id} className="rf-check">
-              <input type="checkbox" checked={draft.checks.includes(check.id)} onChange={(e) => act.set({ checks: flip(draft.checks, check.id, e.target.checked) })} />
+              <input type="checkbox" name="checks" checked={draft.checks.includes(check.id)} onChange={(e) => act.set({ checks: flip(draft.checks, check.id, e.target.checked) })} />
               {check.title}
             </label>
           ))}
@@ -220,12 +232,12 @@ function Form({ w, draft, confirming, busy, act }: { w: Workspace; draft: Draft;
 
       <div className="rf-message">
         <label className="rf-field">Message to the participant
-          <textarea className="rf-input" rows={4} maxLength={4000} value={draft.message} onChange={(e) => act.set({ message: e.target.value })} />
+          <textarea className="rf-input" name="message" rows={4} maxLength={4000} value={draft.message} onChange={(e) => act.set({ message: e.target.value })} />
         </label>
         {w.replies.length > 0 && <Replies replies={w.replies} insert={(reply) => act.set({ message: insertReply(draft.message, reply) })} />}
       </div>
       <label className="rf-field">Private note
-        <textarea className="rf-input" rows={2} maxLength={2000} value={draft.note} onChange={(e) => act.set({ note: e.target.value })} />
+        <textarea className="rf-input" name="private-note" rows={2} maxLength={2000} value={draft.note} onChange={(e) => act.set({ note: e.target.value })} />
       </label>
 
       <div className="rf-send">

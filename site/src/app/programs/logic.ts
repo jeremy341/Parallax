@@ -1,6 +1,6 @@
 // The rules of Parallax Review, kept pure so they can be tested (site/tests/programs.test.mjs).
 // The server decides; these only say early what it will accept.
-import type { Cut, Outcome, Reply, Show, Status } from "./types";
+import type { Cut, Outcome, QueueRow, Reply, Show, Status } from "./types";
 
 const STATUS: Record<Status, string> = {
   waiting: "Waiting",
@@ -45,6 +45,22 @@ export function reasonCodes(outcome: Outcome, fewer: boolean): string[] {
 
 /** Reasons for one stretch left out: the same words as for fewer hours. */
 export const CUT_REASONS = FEWER;
+
+/** Checks whose evidence is one long span (first to last), not counted stretches: leaving it out would take real work with it. */
+const LONG_SPAN = ["no_long_break", "regular_prompts"];
+export const canLeaveOut = (check: string) => !LONG_SPAN.includes(check);
+
+/** Which list "Review next" takes from. */
+export const nextList = (show: Show) => (show === "second_look" || show === "appeal" ? show : "waiting");
+
+/** Why "Review next" found nothing, from the rows of the list it takes from. The server never lists your own. */
+export function whyNothing(list: Show, rows: readonly Pick<QueueRow, "claim">[]): string {
+  if (!rows.length) return "Nothing is free to review here.";
+  if (rows.every((r) => r.claim && !r.claim.mine)) return "Someone else has each of these right now.";
+  if (list === "second_look") return "These were decided by you; someone else has to confirm them.";
+  if (list === "appeal") return "These were decided by you; someone else has to answer.";
+  return "Nothing is free to review here.";
+}
 
 type Span = { start_ms: number; end_ms: number };
 

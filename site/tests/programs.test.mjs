@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  addressProblem, approvableSecs, cutMs, daysBetween, decisionBody, emptyDraft, insertReply, keyAction, missing, parseRoute, reasonCodes, routeHref, slugify, SLUG_PATTERN, statusWord, webLink,
+  addressProblem, approvableSecs, canLeaveOut, cutMs, daysBetween, decisionBody, emptyDraft, insertReply, keyAction, missing, parseRoute, reasonCodes, routeHref, slugify, SLUG_PATTERN, statusWord, webLink, nextList, whyNothing,
 } from "../src/app/programs/logic.ts";
-import { byDays } from "../src/app/programs/time.ts";
+import { byDays, day, when } from "../src/app/programs/time.ts";
 
 const span = (from, to) => ({ start_ms: from * 1000, end_ms: to * 1000 });
 const stretches = [span(0, 3600), span(5000, 8600)];
@@ -148,4 +148,27 @@ test("return addresses are checked early", () => {
   for (const bad of ["http://program.example/cb", "https://program.example/cb?x=1", "https://program.example/#", "https://10.0.0.1/cb", "https://intranet/cb", "myapp://cb", "cb"]) {
     assert.ok(addressProblem(bad), bad);
   }
+});
+
+test("a stretch can only be left out where the evidence is counted time, not one long span", () => {
+  assert.equal(canLeaveOut("no_long_break"), false);
+  assert.equal(canLeaveOut("regular_prompts"), false);
+  for (const id of ["copied_record", "dense_input", "regular_input", "late_upload"]) assert.ok(canLeaveOut(id), id);
+});
+
+test("when nothing is free although the list is not empty, the reason is said", () => {
+  const free = { claim: null };
+  const theirs = { claim: { by: "x", mine: false, until_ms: 1 } };
+  assert.equal(nextList("done"), "waiting");
+  assert.equal(nextList("appeal"), "appeal");
+  assert.match(whyNothing("waiting", [theirs, theirs]), /Someone else/);
+  assert.match(whyNothing("appeal", [theirs, free]), /decided by you; someone else has to answer/);
+  assert.match(whyNothing("second_look", [free]), /someone else has to confirm/);
+  assert.equal(whyNothing("waiting", []), "Nothing is free to review here.");
+});
+
+test("dates read as 14 Dec, and evidence without times shows its day", () => {
+  assert.equal(day("2026-12-14"), "14 Dec");
+  assert.equal(when({ day: "2026-12-14", start_ms: null, end_ms: null }, "Europe/Berlin"), "14 Dec");
+  assert.equal(when({ day: null, start_ms: Date.parse("2026-12-14T10:00:00Z"), end_ms: Date.parse("2026-12-14T11:00:00Z") }, "Europe/Berlin"), "14 Dec, 11:00 – 12:00");
 });

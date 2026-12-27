@@ -16,7 +16,7 @@ export function Header({ home, program, location, view, invite }: { home: Home; 
           <span>Parallax Review</span>
         </AppLink>
         {home.programs.length > 0 && !invite && (
-          <select className="rf-input pr-switch" aria-label="Program" value={program?.slug ?? ""} onChange={(e) => go(routeHref(location, { program: e.target.value }))}>
+          <select className="rf-input pr-switch" name="program" aria-label="Program" value={program?.slug ?? ""} onChange={(e) => go(routeHref(location, { program: e.target.value }))}>
             {!program && <option value="" disabled>Choose a program</option>}
             {home.programs.map((p) => <option key={p.slug} value={p.slug}>{p.name}{p.waiting > 0 ? ` (${p.waiting} waiting)` : ""}</option>)}
           </select>
