@@ -21,7 +21,12 @@ cookie, and needs nothing new registered at Hack Club Auth.
 - The app calls the server at `PARALLAX_SERVER_URL` and forwards only the visitor's session cookie. Sign-in and sign-out
   are the server's own (`/auth/login?next=/review/...`).
 - Requests from the app arrive from the server's own machine. For those (a loopback peer, `/api/programs...`), the rate
-  limit counts by session instead of by address.
+  limit counts by session instead of by address. A request that carries `X-Forwarded-For` came through a proxy and is
+  counted by address. A reverse proxy on the server's machine must send that header.
+- The server reads a request to the desk whole, up to 1 MB, streams the answer back, waits 3 seconds to connect and 60
+  for an answer, follows no redirect and uses no proxy. It drops hop-by-hop headers and every `X-Forwarded-*`,
+  `Forwarded`, `X-Real-IP` and `X-Middleware-*` the visitor sent.
+- Parallax staff's own review pages, which were at `/review`, are at `/staff/review`.
 - `REVIEW_DEMO=1` runs the desk on made-up data with no server. Every page then says so. Without it nothing on any
   screen is sample data.
 
@@ -35,7 +40,8 @@ cookie, and needs nothing new registered at Hack Club Auth.
 | `fraud` | Only fraud reviews: opens submissions, writes a fraud score and note, picture checks and notes. No claims, no decisions |
 
 The marker `no_review` on a lead or reviewer takes claims and every kind of decision away, and leaves the rest. Markers
-are set by leads. Nobody decides, confirms, holds or scores their own submission, or confirms their own pass or their
+are set by leads. A `no_review` member can still hold and ask for a fraud review. The `fraud` role gets 403 on the log,
+the stats and every list but fraud reviews. Anybody may remove themself from a team, except the last lead. Nobody decides, confirms, holds or scores their own submission, or confirms their own pass or their
 own ban proposal, leads included.
 
 ## New rules
@@ -58,6 +64,8 @@ reason `banned`, which goes out like any other decision, and bans that person **
 submission or a changed round is refused with 403 `{ "error": "banned" }`, and other waiting ones cannot be approved. It
 never touches the Parallax account, the connection, or another program, and no other program is told. A ban may end by itself after
 a number of days. A lead can lift it with a reason. The participant sees the message, and that it is only this program.
+They may appeal as after any decision; an answer that approves does not lift the ban. The program can still withdraw a
+submission while its ban is proposed, which drops the proposal.
 
 **Review fields.** A lead can add up to 20 questions to the review form: checkbox, text, number or choice, with help
 text, required or not. A required one must be answered to approve. Answers are kept with the decision under the label as
@@ -136,5 +144,7 @@ Stats     { days, totals: { approved, changes, rejected, waiting, approved_secs,
 
 `Settings` gains `fields: [Field]`, archived ones too. Invite links are `/review/join/{code}`, and `join` cannot be a program's
 slug. Writes need an `Origin` equal to the server's public address, so the desk forwards the browser's.
+
+`decided` leaves out an open ban proposal; a confirmed ban reads there as `ban`. A fraud request needs a note.
 
 `fraud` in the workspace is null for people who may not see scores, except `asked` when they asked themselves.
