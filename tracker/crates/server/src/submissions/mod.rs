@@ -291,7 +291,18 @@ fn select(whole: bool) -> String {
            CASE WHEN s.status = 'second_look' THEN (SELECT n.username FROM submission_decisions d JOIN users n ON n.id = d.decided_by
                WHERE d.submission_id = s.id AND d.state = 'held' ORDER BY d.id DESC LIMIT 1) END AS first_by,
            COALESCE((SELECT f.kind = 'ask' FROM submission_fraud f WHERE f.submission_id = s.id ORDER BY f.id DESC LIMIT 1), FALSE) AS asked,
-           EXISTS (SELECT 1 FROM submission_fraud f WHERE f.submission_id = s.id AND f.kind = 'score') AS scored
+           (SELECT jsonb_build_object('score', f.score, 'note', f.note) FROM submission_fraud f
+               WHERE f.submission_id = s.id AND f.kind = 'score' ORDER BY f.id DESC LIMIT 1) AS score,
+           (SELECT jsonb_build_object('by', n.username, 'outcome', d.outcome, 'approved_secs', d.approved_secs,
+                   'at_ms', (extract(epoch FROM d.decided_at) * 1000)::bigint)
+               FROM submission_decisions d LEFT JOIN users n ON n.id = d.decided_by
+               WHERE d.submission_id = s.id AND d.round = s.round
+                 AND (d.state = 'final' OR (d.state = 'held' AND d.outcome <> 'ban'))
+               ORDER BY d.id DESC LIMIT 1) AS decided,
+           (SELECT jsonb_build_object('by', n.username, 'by_id', d.decided_by, 'message', d.message)
+               FROM submission_decisions d LEFT JOIN users n ON n.id = d.decided_by
+               WHERE s.status = 'ban_proposed' AND d.submission_id = s.id AND d.state = 'held'
+               ORDER BY d.id DESC LIMIT 1) AS proposal
     FROM submissions s JOIN programs p ON p.id = s.program_id JOIN users u ON u.id = s.user_id
     LEFT JOIN submission_appeals a ON a.submission_id = s.id AND a.answered_at IS NULL"
     )
@@ -448,7 +459,10 @@ struct Sub {
     first_by: Option<String>,
     /// A request for a fraud review that no score has answered.
     asked: bool,
-    scored: bool,
+    /// The newest fraud score and note, the newest standing decision of this round, and the open ban proposal.
+    score: Option<Value>,
+    decided: Option<Value>,
+    proposal: Option<Value>,
 }
 
 struct Hold {
@@ -528,7 +542,9 @@ impl Sub {
             banned: r.get("banned"),
             first_by: r.get("first_by"),
             asked: r.get("asked"),
-            scored: r.get("scored"),
+            score: r.get("score"),
+            decided: r.get("decided"),
+            proposal: r.get("proposal"),
         }
     }
 
@@ -607,11 +623,13 @@ impl Sub {
 
     /// The `QueueRow` shape.
     fn row(&self, viewer: &Viewer) -> Value {
-        let fraud = match (self.asked, self.scored && viewer.can.fraud) {
+        let fraud = match (self.asked, self.score.is_some() && viewer.can.fraud) {
             (true, _) => Some("asked"),
             (false, true) => Some("scored"),
             _ => None,
         };
+        let score = self.score.as_ref().filter(|_| viewer.can.fraud);
+        let ban = self.proposal.as_ref().filter(|p| viewer.can.lead || p["by_id"] == viewer.id);
         let count = |level: &str| if self.connected { self.shown_checks().filter(|c| c.level == level).count() } else { 0 };
         json!({
             "id": self.id, "external_id": self.external_id, "title": self.title, "username": self.username, "name": self.name,
@@ -619,7 +637,9 @@ impl Sub {
             "submitted_ms": ms(self.submitted_at), "updated_ms": ms(self.touched), "round": self.round,
             "notices": count("notice"), "infos": count("info"), "claim": claim_view(self, viewer.id),
             "appeal": self.appeal.is_some(), "connected": self.connected, "held": self.hold.is_some(), "fraud": fraud,
-            "banned": self.banned, "first_by": self.first_by,
+            "banned": self.banned, "first_by": self.first_by, "decided": self.decided,
+            "ban": ban.map(|p| json!({ "by": p["by"], "message": p["message"] })),
+            "fraud_score": score.map(|s| &s["score"]), "fraud_note": score.map(|s| &s["note"]),
         })
     }
 }

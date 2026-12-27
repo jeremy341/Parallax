@@ -117,7 +117,10 @@ tell cases apart (`held`, `guidelines`, `claimed`, `changed`). Existing endpoint
 Desk      { slug, name, verified, you: { username, name, role, markers, can: { review, final, fraud, lead } },
             csrf, programs: [{ slug, name }], counts: { waiting, second_look, ban_proposed, fraud, appeal, mine },
             guidelines: { version, read }, second_look, members }      counts only of lists you may open, else null
-QueueRow  + { held: bool, fraud: asked|scored|null, banned: bool, first_by: username|null }
+QueueRow  + { held: bool, fraud: asked|scored|null, banned: bool, first_by: username|null,
+              decided: { by, outcome, approved_secs, at_ms } | null,   newest first-pass or final decision of this round
+              ban: { by, message } | null,                             open proposal: leads and its proposer
+              fraud_score: number|null, fraud_note: string|null }      newest score: who may see scores
 Workspace + { hold: { by, at_ms, reason, mine } | null, fraud: { asked: { by, at_ms, note } | null, scores: [{ score, note, by, at_ms, round }] } | null,
               ban: { message, note, days, by, at_ms } | null   the open proposal,
               fields: [Field], first_answers: [{ id, label, value }], my_replies: [{ name, text }], around,
