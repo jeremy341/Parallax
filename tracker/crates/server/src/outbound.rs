@@ -190,23 +190,47 @@ pub async fn public_address(host: &str) -> Result<IpAddr, Refused> {
     Ok(first)
 }
 
-/// Sends one POST to `url`, connected to `ip` and nothing else, with no redirects, no proxy and short timeouts. Returns
-/// the HTTP status. The body is never read, so a receiver's response can't fill memory or reach a user. The error is a
-/// word for the delivery record.
-pub async fn post_pinned(url: &Url, ip: IpAddr, headers: HeaderMap, body: Vec<u8>) -> Result<u16, &'static str> {
-    let host = url.host_str().ok_or("bad-url")?;
-    let client = reqwest::Client::builder()
-        .https_only(true)
+/// An `http` address on this computer, which a program's webhook may have on a server run for testing.
+pub fn parse_local_target(raw: &str) -> Option<Url> {
+    let url = Url::parse(raw.trim()).ok()?;
+    let local = url.scheme() == "http"
+        && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.fragment().is_none()
+        && raw.len() <= MAX_URL_LEN;
+    local.then_some(url)
+}
+
+/// [`post_pinned`] for [`parse_local_target`]: `localhost` is only ever this computer.
+pub async fn post_local(url: &Url, headers: HeaderMap, body: Vec<u8>) -> Result<u16, &'static str> {
+    let port = url.port_or_known_default().ok_or("bad-url")?;
+    let here = [SocketAddr::from(([127, 0, 0, 1], port)), SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, port))];
+    post(client().resolve_to_addrs("localhost", &here), url, headers, body).await
+}
+
+fn client() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(REQUEST_TIMEOUT)
         .pool_max_idle_per_host(0)
         .user_agent(concat!("parallax-webhooks/", env!("CARGO_PKG_VERSION")))
-        .resolve_to_addrs(host, &[SocketAddr::new(ip, PORT)])
-        .build()
-        .map_err(|_| "client")?;
+}
+
+/// Sends one POST to `url`, connected to `ip` and nothing else, with no redirects, no proxy and short timeouts. Returns
+/// the HTTP status. The body is never read, so a receiver's response can't fill memory or reach a user. The error is a
+/// word for the delivery record.
+pub async fn post_pinned(url: &Url, ip: IpAddr, headers: HeaderMap, body: Vec<u8>) -> Result<u16, &'static str> {
+    let host = url.host_str().ok_or("bad-url")?;
+    post(client().https_only(true).resolve_to_addrs(host, &[SocketAddr::new(ip, PORT)]), url, headers, body).await
+}
+
+async fn post(client: reqwest::ClientBuilder, url: &Url, headers: HeaderMap, body: Vec<u8>) -> Result<u16, &'static str> {
     let response = client
+        .build()
+        .map_err(|_| "client")?
         .post(url.clone())
         .headers(headers)
         .body(body)

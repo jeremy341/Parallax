@@ -27,7 +27,7 @@ pub use checks::Check;
 use crate::auth::Session;
 use crate::util::{err, Res};
 use crate::web::programs::member;
-use crate::{aliases, github, St};
+use crate::{aliases, github, webhooks, St};
 
 const CLAIM_MINUTES: i32 = 30;
 const TITLE_MAX: usize = 120;
@@ -228,7 +228,7 @@ fn select(whole: bool) -> String {
 }
 
 /// The appeal of the current round, as the program and the participant read it.
-async fn appeal_of(c: &deadpool_postgres::Client, sub: &Sub) -> Res<Option<Value>> {
+async fn appeal_of(c: &impl GenericClient, sub: &Sub) -> Res<Option<Value>> {
     Ok(c.query_opt(
         "SELECT extract(epoch FROM a.at)::float8, a.body, extract(epoch FROM a.answered_at)::float8
          FROM submission_appeals a JOIN submission_decisions d ON d.id = a.decision_id
@@ -237,6 +237,55 @@ async fn appeal_of(c: &deadpool_postgres::Client, sub: &Sub) -> Res<Option<Value
     )
     .await?
     .map(|r| json!({ "at_ms": ms(r.get(0)), "text": r.get::<_, &str>(1), "answered_ms": r.get::<_, Option<f64>>(2).map(ms) })))
+}
+
+/// Tells the program's webhooks what happened to a submission, in the transaction that made it happen. What they are
+/// sent is written now, so a later retry says the same.
+async fn announce(st: &St, tx: &Transaction<'_>, id: i64, event: &str, extra: Value) -> Res<()> {
+    let listening = tx
+        .query_opt(
+            "SELECT 1 FROM submissions s JOIN webhook_endpoints e ON e.program_id = s.program_id
+             WHERE s.id = $1 AND e.disabled_at IS NULL LIMIT 1",
+            &[&id],
+        )
+        .await?;
+    if listening.is_none() {
+        return Ok(());
+    }
+    let sub = Sub::load(tx, id).await?.ok_or_else(not_found)?;
+    let mut data = api::out(st, tx, &sub).await?;
+    if let (Value::Object(data), Value::Object(extra)) = (&mut data, extra) {
+        data.extend(extra);
+    }
+    webhooks::queue_for_program(tx, sub.program_id, id, event, data).await?;
+    Ok(())
+}
+
+/// Says once, for each submission still waiting, that its participant removed the program.
+pub(crate) async fn announce_closed(st: &St) -> anyhow::Result<()> {
+    let mut c = st.pool.get().await?;
+    let tx = c.transaction().await?;
+    // Connecting again means the next removal is told as well.
+    tx.execute(&format!("UPDATE submissions s SET told_closed = FALSE WHERE s.told_closed AND {CONNECTED}"), &[]).await?;
+    // While consent is given anew there is for a moment no token, which is not a removal.
+    let closed = tx
+        .query(
+            &format!(
+                "UPDATE submissions s SET told_closed = TRUE WHERE NOT s.told_closed AND {LIVE} AND NOT {CONNECTED}
+                   AND NOT EXISTS (SELECT 1 FROM app_grants g WHERE g.program_id = s.program_id AND g.user_id = s.user_id
+                                   AND g.revoked_at IS NULL AND g.token_hash IS NULL AND g.code_expires_at > now())
+                 RETURNING s.id"
+            ),
+            &[],
+        )
+        .await?;
+    for row in closed {
+        announce(st, &tx, row.get(0), "submission.closed", json!({}))
+            .await
+            .map_err(|e| anyhow::anyhow!("submission.closed: {}", e.body))?;
+    }
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Held by a submission: what it holds cannot be claimed again. `s` is the submission.

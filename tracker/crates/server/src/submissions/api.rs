@@ -92,10 +92,10 @@ fn parsed<T: serde::de::DeserializeOwned>(body: Result<Json<Value>, JsonRejectio
 }
 
 /// The `Out` shape.
-async fn out(st: &St, c: &deadpool_postgres::Client, sub: &Sub) -> Res<Value> {
-    let decision = Decision::latest(&***c, sub.id, sub.round, &["final"]).await?;
+pub(super) async fn out(st: &St, c: &impl tokio_postgres::GenericClient, sub: &Sub) -> Res<Value> {
+    let decision = Decision::latest(c, sub.id, sub.round, &["final"]).await?;
     let appeal = appeal_of(c, sub).await?;
-    let until = appealable(&***c, sub, decision.as_ref()).await?;
+    let until = appealable(c, sub, decision.as_ref()).await?;
     Ok(json!({
         "id": sub.id, "external_id": sub.external_id, "participant": { "id": sub.user_id, "username": sub.username },
         "title": sub.title, "repo_url": sub.repo_url, "demo_url": sub.demo_url, "projects": sub.projects,
@@ -113,7 +113,7 @@ async fn out(st: &St, c: &deadpool_postgres::Client, sub: &Sub) -> Res<Value> {
 async fn found(st: &St, key: &Key, id: i64) -> Res<(Sub, Value)> {
     let c = st.pool.get().await?;
     let sub = Sub::load(&**c, id).await?.filter(|s| s.program_id == key.program_id).ok_or_else(missing)?;
-    let body = out(st, &c, &sub).await?;
+    let body = out(st, &**c, &sub).await?;
     Ok((sub, body))
 }
 
@@ -396,7 +396,7 @@ async fn list_body(st: &St, h: &HeaderMap, ext: &Extensions, q: ListQ) -> Res<(S
         .collect();
     let mut rows = Vec::with_capacity(found.len());
     for sub in &found {
-        rows.push(out(st, &c, sub).await?);
+        rows.push(out(st, &**c, sub).await?);
     }
     drop(c);
     let mut people: Vec<i64> = found.iter().map(|s| s.user_id).collect();
