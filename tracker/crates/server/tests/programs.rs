@@ -92,6 +92,10 @@ fn routes(slug: &str, id: i64) -> Vec<(&'static str, String, Value)> {
         ("developers/secret", json!({})),
         ("developers/keys", json!({ "name": "x" })),
         ("developers/keys/revoke", json!({ "prefix": "kp_abcdefgh" })),
+        ("developers/webhooks", json!({ "url": "https://hooks.example.com/x" })),
+        ("developers/webhooks/delete", json!({ "id": 1 })),
+        ("developers/webhooks/test", json!({ "id": 1 })),
+        ("developers/deliveries/resend", json!({ "id": 1 })),
     ] {
         all.push(("POST", format!("{p}/{path}"), body));
     }
@@ -160,6 +164,31 @@ async fn one_program_never_learns_anything_of_another() {
     let invite_id = yara.read("/api/programs/bravo/team").await["invites"][0]["id"].as_i64().unwrap();
     assert!(invite["url"].as_str().unwrap().contains("inv_"));
     let prefix = b.key[..11].to_string();
+    // A webhook of Bravo's with something delivered to it. Written directly: nothing is sent from a test.
+    let c = app.st.pool.get().await.unwrap();
+    let hook: i64 = c
+        .query_one(
+            "INSERT INTO webhook_endpoints (program_id, url, host, events, secret)
+             SELECT id, 'https://zebra.example.com/hook', 'zebra.example.com', ARRAY['submission.decided'], 'whsec_zebra'
+             FROM programs WHERE slug = 'bravo' RETURNING id",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let delivery: i64 = c
+        .query_one(
+            "INSERT INTO webhook_deliveries (endpoint_id, event, payload, state) VALUES ($1, 'submission.decided', '{}', 'sent') RETURNING id",
+            &[&hook],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    drop(c);
+    for (path, id) in [("webhooks/delete", hook), ("webhooks/test", hook), ("deliveries/resend", delivery)] {
+        let res = ann.send(&format!("/api/programs/alpha/developers/{path}"), json!({ "id": id })).await;
+        assert_eq!(res.status, StatusCode::NOT_FOUND, "{path}: {}", res.body);
+    }
 
     // To anyone who is not a member of it, a program does not exist.
     for p in [&mut ann, &mut rae, &mut boss, &mut staff] {
@@ -181,6 +210,7 @@ async fn one_program_never_learns_anything_of_another() {
 
     // A reviewer is not a lead.
     for (method, path, body) in routes("alpha", ours) {
+        // `contains` takes the webhook routes in with "/developers".
         let lead_only = ["/settings", "/developers", "/team/invite", "/team/uninvite", "/team/role", "/team/remove", "/reopen"]
             .iter()
             .any(|part| path.contains(part));

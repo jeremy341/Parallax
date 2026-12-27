@@ -27,7 +27,7 @@ async fn reviews_body(st: &St, session: Option<Session>) -> Res<Value> {
             "program": sub.program_name, "title": sub.title, "status": sub.outside_status(), "claimed_secs": sub.claimed,
             "approved_secs": sub.approved, "submitted_ms": ms(sub.submitted_at),
             "decision": Decision::latest(&**c, sub.id, sub.round, &["final"]).await?.map(|d| d.view(false)),
-            "appeal": appeal_of(&c, sub).await?,
+            "appeal": appeal_of(&**c, sub).await?,
         }));
     }
     Ok(json!({ "reviews": rows }))

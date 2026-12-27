@@ -47,6 +47,8 @@ CREATE TABLE submissions (
     -- The program's own id for it, and a hash of what it sent, which tells a repeat from a change.
     external_id TEXT NOT NULL CHECK (char_length(external_id) BETWEEN 1 AND 100),
     content_hash TEXT NOT NULL,
+    -- Whether the program's webhooks were told that the participant removed it while this waited.
+    told_closed BOOLEAN NOT NULL DEFAULT FALSE,
     status TEXT NOT NULL DEFAULT 'waiting'
         CHECK (status IN ('waiting', 'second_look', 'approved', 'rejected', 'changes', 'withdrawn')),
     title TEXT NOT NULL CHECK (char_length(title) BETWEEN 1 AND 120),

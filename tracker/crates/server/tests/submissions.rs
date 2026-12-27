@@ -3,10 +3,11 @@
 mod common;
 
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 use axum::body::Body;
 use axum::extract::State;
-use axum::http::{header, Request, StatusCode};
+use axum::http::{header, HeaderMap, Request, StatusCode};
 use axum::routing::post;
 use axum::{Json, Router};
 use common::review::*;
@@ -831,6 +832,124 @@ async fn repository_links_are_read_as_people_copy_them() {
     let broken = boss.read(&base(&games, ids_sent[2])).await;
     assert_eq!(broken["github"]["state"], "done", "{}", broken["github"]);
     assert!(ids(&broken["checks"]).contains(&"repo_unreadable"), "{}", broken["checks"]);
+    app.finish().await;
+}
+
+type Received = Arc<Mutex<Vec<(HeaderMap, String)>>>;
+
+/// A program's receiver on this computer, keeping what it was sent.
+async fn receiver() -> (String, Received) {
+    async fn keep(State(got): State<Received>, headers: HeaderMap, body: String) {
+        got.lock().unwrap().push((headers, body));
+    }
+    let got: Received = Default::default();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://127.0.0.1:{}/hook", listener.local_addr().unwrap().port());
+    let app = Router::new().route("/hook", post(keep)).with_state(got.clone());
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    (url, got)
+}
+
+#[tokio::test]
+async fn webhooks_tell_a_program_what_became_of_its_submissions() {
+    let (url, got) = receiver().await;
+    // Without the switch a local address is like any other that is not https.
+    let strict = TestApp::new().await;
+    let mut boss = person(&strict, "Boss").await;
+    let games = program(&strict, "games").await;
+    member(&strict, &games, &boss, "lead").await;
+    let res = boss.send("/api/programs/games/developers/webhooks", json!({ "url": url })).await;
+    assert_eq!(res.status, StatusCode::BAD_REQUEST, "{}", res.body);
+    strict.finish().await;
+
+    let app = TestApp::with(&[("PARALLAX_LOCAL_WEBHOOKS", "1")]).await;
+    let _ = app.st.second_roll.set(|| 1);
+    let ada = person(&app, "Ada").await;
+    let mut boss = person(&app, "Boss").await;
+    let mut kim = person(&app, "Kim").await;
+    let games = program(&app, "games").await;
+    member(&app, &games, &boss, "lead").await;
+    member(&app, &games, &kim, "reviewer").await;
+    connect(&app, &games, &ada, ALL).await;
+    counted(&app, &ada, "ada/site", ago(3.0), ago(3.0) + 2.0 * H).await;
+    let hooks = "/api/programs/games/developers/webhooks";
+    for bad in ["http://example.com/hook", "http://10.0.0.1/hook", "https://127.0.0.1/hook", "ftp://localhost/hook"] {
+        assert_eq!(boss.send(hooks, json!({ "url": bad })).await.status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    let added = boss.write(hooks, json!({ "url": url })).await;
+    let (hook, secret) = (added["id"].as_i64().unwrap(), added["secret"].as_str().unwrap().to_string());
+
+    let sent_out = || async {
+        parallax_server::webhooks::deliver_due(&app.st).await.unwrap();
+        let taken: Vec<(HeaderMap, String)> = std::mem::take(&mut *got.lock().unwrap());
+        taken
+            .into_iter()
+            .map(|(h, body)| {
+                let header = |name: &str| h[name].to_str().unwrap().to_string();
+                let at: i64 = header("parallax-timestamp").parse().unwrap();
+                assert_eq!(header("parallax-signature"), parallax_server::webhooks::signature(&secret, at, body.as_bytes()));
+                let value: Value = serde_json::from_str(&body).unwrap();
+                assert_eq!(header("parallax-event"), value["event"].as_str().unwrap());
+                (header("parallax-delivery"), value)
+            })
+            .collect::<Vec<_>>()
+    };
+
+    let id = submit(&app, &games, &ada, "g-1", "ada/site", H).await;
+    let at = base(&games, id);
+    boss.write(&format!("{at}/notes"), json!({ "body": "secret note" })).await;
+    let decision = json!({ "outcome": "rejected", "reasons": ["outside_rules"], "message": "Games only.", "note": "secret note" });
+    ok(&decide(&mut boss, &games, id, decision).await);
+    assert!(sent_out().await.is_empty(), "a first opinion is not sent");
+    ok(&second(&mut kim, &games, id, true, "secret note").await);
+    let told = sent_out().await;
+    assert_eq!(told.len(), 1);
+    let (first_id, decided) = told[0].clone();
+    assert_eq!((decided["event"].as_str(), decided["data"]["kind"].as_str(), decided["data"]["status"].as_str()),
+               (Some("submission.decided"), Some("decision"), Some("rejected")));
+    assert_eq!((&decided["data"]["external_id"], &decided["data"]["decision"]["message"]), (&json!("g-1"), &json!("Games only.")));
+    for secret in ["secret note", "boss", "Boss", "kim", "Kim", "history", "evidence"] {
+        assert!(!decided.to_string().contains(secret), "{secret}: {decided}");
+    }
+
+    boss.write(&format!("{at}/reopen"), json!({ "reason": "Decided by mistake." })).await;
+    let told = sent_out().await;
+    assert_eq!((told[0].1["event"].as_str(), told[0].1["data"]["reason"].as_str(), told[0].1["data"]["status"].as_str()),
+               (Some("submission.reopened"), Some("Decided by mistake."), Some("waiting")));
+
+    // Removing the app while it waits is told once, and again after connecting and removing again.
+    for _ in 0..2 {
+        disconnect(&app, &games, &ada).await;
+        let told = sent_out().await;
+        assert_eq!(told.len(), 1);
+        assert_eq!((told[0].1["event"].as_str(), told[0].1["data"]["id"].as_i64()), (Some("submission.closed"), Some(id)));
+        assert!(sent_out().await.is_empty());
+        reconnect(&app, &games, &ada).await;
+        assert!(sent_out().await.is_empty());
+    }
+    // Running out is the same as removing it.
+    app.exec("UPDATE app_grants SET expires_at = now() - interval '1 second'").await;
+    assert_eq!(sent_out().await[0].1["event"], "submission.closed");
+
+    // Sent again, it is the same delivery with the same body, not what the submission says now.
+    let resend = "/api/programs/games/developers/deliveries/resend";
+    boss.write(resend, json!({ "id": first_id.parse::<i64>().unwrap() })).await;
+    let again = sent_out().await;
+    assert_eq!(again, [(first_id, decided)]);
+
+    boss.write(&format!("{hooks}/test"), json!({ "id": hook })).await;
+    assert_eq!(boss.send(&format!("{hooks}/test"), json!({ "id": hook })).await.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(sent_out().await[0].1["event"], "webhook.test");
+
+    let dev = boss.read("/api/programs/games/developers").await;
+    assert_eq!((dev["webhooks"][0]["id"].as_i64(), dev["webhooks"][0]["last_status"].as_i64()), (Some(hook), Some(200)));
+    assert_eq!((dev["deliveries"][0]["state"].as_str(), dev["deliveries"][0]["event"].as_str()), (Some("sent"), Some("webhook.test")));
+    for _ in 0..2 {
+        boss.write(hooks, json!({ "url": url })).await;
+    }
+    assert_eq!(boss.send(hooks, json!({ "url": url })).await.status, StatusCode::BAD_REQUEST, "three at most");
+    boss.write(&format!("{hooks}/delete"), json!({ "id": hook })).await;
+    assert_eq!(boss.read("/api/programs/games/developers").await["webhooks"].as_array().unwrap().len(), 2);
     app.finish().await;
 }
 

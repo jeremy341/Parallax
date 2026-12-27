@@ -17,7 +17,8 @@ use crate::api::app::{reply, signed};
 use crate::auth::{MaybeSignedIn, Session};
 use crate::submissions::{body, checks, needed, not_found, refuse, text};
 use crate::util::{clean, err, hash, random_token, refused_or_internal, Res};
-use crate::{audit, connections, programs, St};
+use crate::webhooks::{self, MAX_ENDPOINTS, PROGRAM_EVENTS, TEST_EVENT};
+use crate::{audit, connections, outbound, programs, St};
 
 const INVITE_PREFIX: &str = "inv_";
 const INVITE_DAYS: i32 = 7;
@@ -100,6 +101,10 @@ pub fn routes() -> Router<St> {
         .route("/api/programs/{p}/developers/secret", post(secret).layer(small()))
         .route("/api/programs/{p}/developers/keys", post(new_key).layer(small()))
         .route("/api/programs/{p}/developers/keys/revoke", post(revoke_key).layer(small()))
+        .route("/api/programs/{p}/developers/webhooks", post(new_webhook).layer(small()))
+        .route("/api/programs/{p}/developers/webhooks/delete", post(delete_webhook).layer(small()))
+        .route("/api/programs/{p}/developers/webhooks/test", post(test_webhook).layer(small()))
+        .route("/api/programs/{p}/developers/deliveries/resend", post(resend).layer(small()))
 }
 
 async fn made(c: &impl GenericClient, user_id: i64) -> Res<i64> {
@@ -630,4 +635,144 @@ async fn revoke_key_body(st: &St, s: Option<Session>, slug: &str, form: Form) ->
 
 async fn revoke_key(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Path(slug): Path<String>, form: Form) -> Response {
     reply(revoke_key_body(&st, s, &slug, form).await)
+}
+
+#[derive(Deserialize)]
+struct UrlForm {
+    url: String,
+}
+
+/// The address as it is kept, with its host. Checked now so a mistake shows at once; each delivery checks it again.
+async fn target(st: &St, url: &str) -> Res<(String, String)> {
+    let refused = |r: outbound::Refused| refuse(r.message());
+    let local = outbound::parse_local_target(url).filter(|_| st.config.local_webhooks);
+    let url = match local {
+        Some(url) => url,
+        None => {
+            let url = outbound::parse_target(url).map_err(refused)?;
+            outbound::public_address(url.host_str().unwrap_or_default()).await.map_err(refused)?;
+            url
+        }
+    };
+    let host = url.host_str().unwrap_or_default().to_string();
+    Ok((url.to_string(), host))
+}
+
+async fn new_webhook_body(st: &St, s: Option<Session>, slug: &str, form: Form) -> Res<Value> {
+    let (m, f): (Member, UrlForm) = lead_write(st, s, slug, form).await?;
+    let (url, host) = target(st, &f.url).await?;
+    let secret = random_token("whsec_")?;
+    let mut c = st.pool.get().await?;
+    let tx = c.transaction().await?;
+    // Locked so two at once can't both fit under the limit.
+    tx.query_one("SELECT id FROM programs WHERE id = $1 FOR UPDATE", &[&m.program]).await?;
+    let count: i64 = tx.query_one("SELECT count(*) FROM webhook_endpoints WHERE program_id = $1", &[&m.program]).await?.get(0);
+    if count >= MAX_ENDPOINTS {
+        return Err(refuse(&format!("A program can have up to {MAX_ENDPOINTS} webhooks. Delete one to add another.")));
+    }
+    let events: &[&str] = &PROGRAM_EVENTS;
+    let id: i64 = tx
+        .query_one(
+            "INSERT INTO webhook_endpoints (program_id, url, host, events, secret) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+            &[&m.program, &url, &host, &events, &secret],
+        )
+        .await?
+        .get(0);
+    // The audit row names the host, never the URL or the secret.
+    audit::log(&tx, Some(m.id()), "program.webhook_create", None, json!({ "program": m.slug, "id": id, "host": host })).await?;
+    tx.commit().await?;
+    Ok(json!({ "id": id, "secret": secret }))
+}
+
+async fn new_webhook(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Path(slug): Path<String>, form: Form) -> Response {
+    reply(new_webhook_body(&st, s, &slug, form).await)
+}
+
+async fn delete_webhook_body(st: &St, s: Option<Session>, slug: &str, form: Form) -> Res<Value> {
+    let (m, f): (Member, IdForm) = lead_write(st, s, slug, form).await?;
+    let mut c = st.pool.get().await?;
+    let tx = c.transaction().await?;
+    let host: String = tx
+        .query_opt("DELETE FROM webhook_endpoints WHERE id = $1 AND program_id = $2 RETURNING host", &[&f.id, &m.program])
+        .await?
+        .ok_or_else(not_found)?
+        .get(0);
+    audit::log(&tx, Some(m.id()), "program.webhook_delete", None, json!({ "program": m.slug, "id": f.id, "host": host })).await?;
+    tx.commit().await?;
+    Ok(json!({ "saved": true }))
+}
+
+async fn delete_webhook(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Path(slug): Path<String>, form: Form) -> Response {
+    reply(delete_webhook_body(&st, s, &slug, form).await)
+}
+
+const OFF: &str = "This webhook was switched off after repeated failures. Delete it and add it again.";
+
+async fn test_webhook_body(st: &St, s: Option<Session>, slug: &str, form: Form) -> Res<Value> {
+    let (m, f): (Member, IdForm) = lead_write(st, s, slug, form).await?;
+    let mut c = st.pool.get().await?;
+    let tx = c.transaction().await?;
+    // The row lock makes two requests at once take turns.
+    let r = tx
+        .query_opt(
+            "SELECT disabled_at IS NOT NULL FROM webhook_endpoints WHERE id = $1 AND program_id = $2 FOR NO KEY UPDATE",
+            &[&f.id, &m.program],
+        )
+        .await?
+        .ok_or_else(not_found)?;
+    if r.get(0) {
+        return Err(err(StatusCode::CONFLICT, OFF));
+    }
+    // One at a time, so a slow receiver can't be loaded with tests that hold up everyone else's deliveries.
+    let waiting = tx
+        .query_opt("SELECT 1 FROM webhook_deliveries WHERE endpoint_id = $1 AND event = $2 AND state = 'pending'", &[&f.id, &TEST_EVENT])
+        .await?;
+    if waiting.is_some() {
+        return Err(err(StatusCode::TOO_MANY_REQUESTS, "A test is already waiting for this webhook. Try again after it is sent."));
+    }
+    let data = json!({ "message": "This is a test event from Parallax." });
+    tx.execute(
+        "INSERT INTO webhook_deliveries (endpoint_id, event, payload) VALUES ($1, $2, $3)",
+        &[&f.id, &TEST_EVENT, &webhooks::envelope(TEST_EVENT, data)],
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(json!({ "saved": true }))
+}
+
+async fn test_webhook(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Path(slug): Path<String>, form: Form) -> Response {
+    reply(test_webhook_body(&st, s, &slug, form).await)
+}
+
+/// Sends one delivery again as it was: the same id and body, so a receiver can tell it has had it.
+async fn resend_body(st: &St, s: Option<Session>, slug: &str, form: Form) -> Res<Value> {
+    let (m, f): (Member, IdForm) = lead_write(st, s, slug, form).await?;
+    let mut c = st.pool.get().await?;
+    let tx = c.transaction().await?;
+    let r = tx
+        .query_opt(
+            "SELECT e.disabled_at IS NOT NULL, d.state = 'pending' FROM webhook_deliveries d
+             JOIN webhook_endpoints e ON e.id = d.endpoint_id WHERE d.id = $1 AND e.program_id = $2 FOR UPDATE OF d",
+            &[&f.id, &m.program],
+        )
+        .await?
+        .ok_or_else(not_found)?;
+    if r.get(0) {
+        return Err(err(StatusCode::CONFLICT, OFF));
+    }
+    if r.get(1) {
+        return Err(err(StatusCode::CONFLICT, "This delivery is already waiting to be sent."));
+    }
+    tx.execute(
+        "UPDATE webhook_deliveries SET state = 'pending', attempts = 0, next_attempt_at = now(), leased_until = NULL,
+             finished_at = NULL, created_at = now() WHERE id = $1",
+        &[&f.id],
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(json!({ "saved": true }))
+}
+
+async fn resend(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Path(slug): Path<String>, form: Form) -> Response {
+    reply(resend_body(&st, s, &slug, form).await)
 }

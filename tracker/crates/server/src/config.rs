@@ -34,6 +34,8 @@ pub struct Config {
     pub proof_dir: Option<std::path::PathBuf>,
     /// What all pictures together may take.
     pub proof_max_bytes: i64,
+    /// Lets a program's webhook be `http` on this computer, for trying things out. Only with test sign-ins.
+    pub local_webhooks: bool,
 }
 
 const PROOF_MAX_BYTES: i64 = 2 * 1024 * 1024 * 1024;
@@ -170,7 +172,9 @@ impl Config {
             bail!("PARALLAX_PROOF_DIR must be an absolute path");
         }
         let proof_max_bytes = quota("PARALLAX_PROOF_MAX_BYTES", PROOF_MAX_BYTES)?;
+        let local_webhooks = matches!(auth, AuthMode::Mock) && var("PARALLAX_LOCAL_WEBHOOKS").as_deref() == Some("1");
         Ok(Config {
+            local_webhooks,
             database_url,
             public_url,
             bind,
@@ -332,6 +336,17 @@ impl Cidr {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn local_webhooks_need_test_sign_ins() {
+        let with = |auth: &str, local: &str| {
+            let vars = [("DATABASE_URL", "postgres://x/y"), ("PARALLAX_AUTH", auth), ("PARALLAX_LOCAL_WEBHOOKS", local),
+                        ("HCA_CLIENT_ID", "id"), ("HCA_CLIENT_SECRET", "secret")];
+            super::Config::from_vars(|k| vars.iter().find(|v| v.0 == k).map(|v| v.1.to_string())).unwrap().local_webhooks
+        };
+        assert!(with("mock", "1"));
+        assert!(!with("mock", "") && !with("mock", "true") && !with("hca", "1"));
+    }
+
     use super::*;
     use std::collections::HashMap;
 

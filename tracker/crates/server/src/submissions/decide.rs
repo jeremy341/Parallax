@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use tokio_postgres::{GenericClient, Transaction};
 
 use super::{
-    body, conflict, needed, not_found, outcome_text, record, refuse, reply, time, Cut, Decision, Stretch, Sub, Viewer, CHANGES,
+    announce, body, conflict, needed, not_found, outcome_text, record, refuse, reply, time, Cut, Decision, Stretch, Sub, Viewer, CHANGES,
     FEWER, NOTE_MAX, REJECTED, TEXT_MAX,
 };
 use crate::auth::MaybeSignedIn;
@@ -260,6 +260,7 @@ async fn decision_body(st: &St, viewer: Viewer, id: i64, form: Result<Json<Value
         record(&tx, id, Some(viewer.id), "reviewer", &text, note).await?;
         let detail = json!({ "submission": id, "program": sub.slug, "outcome": f.outcome });
         audit::log(&tx, Some(viewer.id), "submission.decide", Some(sub.user_id), detail).await?;
+        announce(st, &tx, id, "submission.decided", json!({ "kind": if appeal { "appeal" } else { "decision" } })).await?;
         f.outcome.as_str()
     };
     tx.commit().await?;
@@ -322,6 +323,9 @@ async fn second_body(st: &St, viewer: Viewer, id: i64, form: Result<Json<Value>,
     let logged = json!({ "submission": id, "program": sub.slug, "outcome": held.outcome });
     audit::log(&tx, Some(viewer.id), action, Some(sub.user_id), logged).await?;
     record(&tx, id, Some(viewer.id), "reviewer", &text, detail).await?;
+    if f.agree {
+        announce(st, &tx, id, "submission.decided", json!({ "kind": "decision" })).await?;
+    }
     tx.commit().await?;
     Ok(json!({ "saved": true, "status": status }))
 }
@@ -371,6 +375,7 @@ async fn reopen_body(st: &St, viewer: Viewer, id: i64, form: Result<Json<Value>,
     record(&tx, id, Some(viewer.id), "reviewer", &format!("Reopened: {reason}"), None).await?;
     let detail = json!({ "submission": id, "program": sub.slug, "reason": reason });
     audit::log(&tx, Some(viewer.id), "submission.reopen", Some(sub.user_id), detail).await?;
+    announce(st, &tx, id, "submission.reopened", json!({ "reason": reason })).await?;
     tx.commit().await?;
     Ok(json!({ "saved": true }))
 }
