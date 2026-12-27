@@ -1,5 +1,7 @@
-// Settings → Connected apps: who can read your hours now, when each last did, and a Remove button that stops it at once.
+// Settings → Connected apps: what each program may read, when it last did, and a Remove button that stops it at once.
+// Below it, what programs answered to work they sent in for review.
 import { useEffect, useRef, useState } from "react";
+import { AppReviews } from "./AppReviews";
 import { ago } from "./format";
 import { withRequestTimeout } from "./request-timeout";
 import { Button } from "./ui/Button";
@@ -8,7 +10,14 @@ import { Skeleton } from "./ui/Skeleton";
 
 interface ConnectedApp {
   id: number; app: string; host: string; connected_at: string; expires_at: string; last_read_at: string | null;
+  scopes: string[]; verified: boolean;
 }
+
+const MAY_READ = {
+  profile: "Your profile: account number, username, name, email, Slack ID and trust level.",
+  read: "Your hours: counted time and time per project, also if your profile is private. Hidden projects are not named.",
+  review: "Review of what it sends in: counted times, commits, checks and pictures for those projects and dates.",
+};
 
 const words: Intl.DateTimeFormatOptions = { day: "numeric", month: "long", year: "numeric" };
 const moment = (iso: string, timeZone: string) => new Date(iso).toLocaleDateString("en-GB", { ...words, timeZone });
@@ -23,6 +32,7 @@ export function ConnectedApps({ csrf, timezone }: { csrf: string; timezone: stri
   const [loadError, setLoadError] = useState("");
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
   const [pending, setPending] = useState<number | null>(null);
+  const [asking, setAsking] = useState<number | null>(null);
   const [revision, setRevision] = useState(0);
   const status = useRef<HTMLParagraphElement>(null);
 
@@ -43,6 +53,7 @@ export function ConnectedApps({ csrf, timezone }: { csrf: string; timezone: stri
   async function remove(app: ConnectedApp) {
     if (pending !== null) return;
     setPending(app.id);
+    setAsking(null);
     setNotice(undefined);
     try {
       await withRequestTimeout(async signal => {
@@ -71,22 +82,31 @@ export function ConnectedApps({ csrf, timezone }: { csrf: string; timezone: stri
     {loadError ? <div className="grid justify-items-start gap-2" role="alert">
       <p className="ui-caption">{loadError}</p><Button onClick={() => setRevision(n => n + 1)}>Try again</Button>
     </div> : apps === null ? <div aria-busy="true"><p className="sr-only" role="status">Loading connected apps</p><Skeleton className="h-20" /></div> :
-      apps.length === 0 ? <EmptyState title="No apps connected" text="Apps you authorize to read your hours show up here." /> :
+      apps.length === 0 ? <EmptyState title="No apps connected" text="Programs you authorize show up here." /> :
         <ul className="settings-list">
           {apps.map(app => <li key={app.id} className="py-4 first:pt-0 last:pb-0">
             <div className="settings-item">
               <div className="min-w-0">
-                <p className="ui-label break-words">{app.app}</p>
+                <p className="ui-label break-words">{app.app}{!app.verified && <span className="ui-caption"> · Not verified</span>}</p>
                 <p className="ui-mono break-all text-dim">{app.host}</p>
+                <ul className="mt-2 grid gap-1" aria-label={`${app.app} may read`}>
+                  {Object.entries(MAY_READ).map(([scope, text]) => app.scopes.includes(scope) && <li key={scope}>{text}</li>)}
+                </ul>
                 <p className="ui-caption mt-2">{lastRead(app)} · connected {moment(app.connected_at, timezone)} · ends {moment(app.expires_at, timezone)} if not used</p>
               </div>
               <div className="settings-device-actions">
-                <Button size="sm" disabled={pending !== null} aria-label={`Remove ${app.app}`} onClick={() => void remove(app)}>
+                <Button size="sm" disabled={pending !== null} aria-label={`Remove ${app.app}`} aria-expanded={asking === app.id} onClick={() => setAsking(asking === app.id ? null : app.id)}>
                   {pending === app.id ? "Removing…" : "Remove"}
                 </Button>
               </div>
             </div>
+            {asking === app.id && <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label={`Remove ${app.app}?`}>
+              <p>Remove {app.app}? It can't read anything after this, and reviews it has open are closed: it can no longer approve them.</p>
+              <Button size="sm" variant="primary" autoFocus onClick={() => void remove(app)}>Yes, remove</Button>
+              <Button size="sm" variant="ghost" onClick={() => setAsking(null)}>Keep it</Button>
+            </div>}
           </li>)}
         </ul>}
+    <AppReviews timezone={timezone} />
   </div>;
 }

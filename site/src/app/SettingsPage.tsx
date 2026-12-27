@@ -142,7 +142,7 @@ function Settings({ data, csrf, refresh, refreshError }: Actions & { data: Setti
     <SessionSettings csrf={csrf} />
     <TrackingSettings key={data.profile.timezone} timezone={data.profile.timezone} data={data} {...actions} />
     <ProjectSettings data={data} {...actions} />
-    <Section id="apps" title="Connected apps" meta="Apps that can read your hours. Removing one stops it at once.">
+    <Section id="apps" title="Connected apps" meta="Programs you have connected, and what each may read. Removing one stops it at once.">
       <ConnectedApps csrf={csrf} timezone={data.profile.timezone} />
     </Section>
     <TokenSettings data={data} {...actions} />
