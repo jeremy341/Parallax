@@ -395,9 +395,9 @@ async fn session_forms_cannot_change_another_users_devices_projects_or_role_over
     assert!(!export.contains("ada.owner@example.test") && !export.contains("ada/secret"));
 
     for path in [
-        "/review",
-        "/review/@ada",
-        "/review/@ada/github",
+        "/staff/review",
+        "/staff/review/@ada",
+        "/staff/review/@ada/github",
         "/api/app/review/@ada",
     ] {
         let (status, _) = local_get(&app, path, Some(&bea), None).await;

@@ -217,7 +217,7 @@ async fn a_token_never_reads_anyone_else_or_leaves_the_read_api() {
     let admin = get_with(&app, "/admin", &ada_token).await;
     assert_eq!(admin.status, StatusCode::SEE_OTHER, "{}", admin.body);
     assert!(admin.location().starts_with("/auth/login"), "{}", admin.location());
-    let review = get_with(&app, "/review", &ada_token).await;
+    let review = get_with(&app, "/staff/review", &ada_token).await;
     assert!(review.location().starts_with("/auth/login"), "{}", review.location());
     assert_eq!(get_with(&app, "/api/app/review", &ada_token).await.status, StatusCode::UNAUTHORIZED);
 

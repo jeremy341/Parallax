@@ -76,12 +76,12 @@ async fn a_user_sees_their_own_allowed_rows_newest_first_and_nothing_else() {
 
     // Staff act on Ada's account. None of this may show her who did it, what they wrote, or why.
     accounts::grant(&app.st.pool, Some(staff_id), "ada", "reviewer", "admin").await.unwrap();
-    let review = staff.get("/review/@ada").await;
+    let review = staff.get("/staff/review/@ada").await;
     assert_eq!(review.status, StatusCode::OK, "{}", review.body);
     let staff_csrf = review.csrf();
-    let note = staff.post("/review/@ada/notes", &[("csrf", &staff_csrf), ("body", "SECRET-NOTE-BODY")]).await;
+    let note = staff.post("/staff/review/@ada/notes", &[("csrf", &staff_csrf), ("body", "SECRET-NOTE-BODY")]).await;
     assert_eq!(note.status, StatusCode::SEE_OTHER, "{}", note.body);
-    let trust = staff.post("/review/@ada/trust", &[("csrf", &staff_csrf), ("trust", "suspicious"), ("reason", "SECRET-REASON")]).await;
+    let trust = staff.post("/staff/review/@ada/trust", &[("csrf", &staff_csrf), ("trust", "suspicious"), ("reason", "SECRET-REASON")]).await;
     assert_eq!(trust.status, StatusCode::SEE_OTHER, "{}", trust.body);
     assert_eq!(app.count("SELECT count(*) FROM audit_log WHERE target_user_id = $1 AND action = 'trust.set' AND detail->>'reason' = 'SECRET-REASON'", ada_id).await, 1);
 

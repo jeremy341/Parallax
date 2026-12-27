@@ -11,8 +11,9 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
+use crate::auth::session_cookie;
 use crate::config::Cidr;
-use crate::util::AppError;
+use crate::util::{cookie, hash, AppError};
 use crate::St;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -37,6 +38,7 @@ pub enum Bucket {
     Connect,
     ConnectToken,
     ConnectRead,
+    Desk,
 }
 
 impl Bucket {
@@ -68,6 +70,8 @@ impl Bucket {
             Bucket::ConnectToken => (0.2, 120.0),
             // Per connection.
             Bucket::ConnectRead => (10.0, 30.0),
+            // The review desk's pages and files, per IP.
+            Bucket::Desk => (0.05, 1_200.0),
         }
     }
 }
@@ -224,10 +228,25 @@ pub fn ip_key(ip: IpAddr) -> String {
 }
 
 pub async fn by_ip(State((st, bucket)): State<(St, Bucket)>, req: Request, next: Next) -> Response {
-    if let Err(error) = check_ip(&st, bucket, req.extensions(), req.headers()) {
+    let checked = match desk_session(&st, bucket, &req) {
+        Some(key) => check(&st, bucket, &key),
+        None => check_ip(&st, bucket, req.extensions(), req.headers()).map(drop),
+    };
+    if let Err(error) = checked {
         return error.into_response();
     }
     next.run(req).await
+}
+
+/// The review desk calls from this machine for all its visitors, so its calls are counted by session. A request a
+/// proxy passed on carries `X-Forwarded-For` and is counted by address as usual.
+fn desk_session(st: &St, bucket: Bucket, req: &Request) -> Option<String> {
+    let desk = bucket == Bucket::Web
+        && req.uri().path().starts_with("/api/programs")
+        && !req.headers().contains_key("x-forwarded-for")
+        && client_ip(req.extensions(), req.headers(), &[]).to_canonical().is_loopback();
+    let token = cookie(req.headers(), session_cookie(&st.config)).filter(|_| desk)?;
+    Some(format!("session:{}", hash(&token)))
 }
 
 #[cfg(test)]

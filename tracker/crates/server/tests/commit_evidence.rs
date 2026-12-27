@@ -245,7 +245,7 @@ async fn the_review_page_tags_how_a_commit_arrived_and_lists_its_files() {
     assert_eq!(upload(&app, &token, events).await.status, StatusCode::OK);
 
     let mut rev = person(&app, "Rev", "reviewer").await;
-    let page = rev.get("/review/@ada?from=2026-06-01&to=2026-06-01").await;
+    let page = rev.get("/staff/review/@ada?from=2026-06-01&to=2026-06-01").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
     let body = &page.body;
     let section = body.split("<section id=\"commits\">").nth(1).unwrap().split("</section>").next().unwrap();
@@ -298,7 +298,7 @@ async fn the_commit_dates_signal_needs_a_local_commit_dated_outside_when_it_was_
     assert_eq!(upload(&app, &laptop, events).await.status, StatusCode::OK);
 
     let mut rev = person(&app, "Rev", "reviewer").await;
-    let page = rev.get("/review/@ada?from=2026-06-01&to=2026-06-01").await;
+    let page = rev.get("/staff/review/@ada?from=2026-06-01&to=2026-06-01").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
     let signal = page.body.split("id=\"sig-commit_dates\"").nth(1).expect("the signal is shown").split("</ul>").next().unwrap();
     assert!(signal.contains("notice"), "{signal}");
@@ -411,7 +411,7 @@ async fn the_review_page_shows_what_agent_edits_wrote_into_each_commit() {
     assert_eq!(upload(&app, &desktop, other.take()).await.status, StatusCode::OK);
 
     let mut rev = person(&app, "Rev", "reviewer").await;
-    let page = rev.get("/review/@ada?from=2026-06-01&to=2026-06-01").await;
+    let page = rev.get("/staff/review/@ada?from=2026-06-01&to=2026-06-01").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
     let section = page.body.split("<section id=\"commits\">").nth(1).unwrap().split("</section>").next().unwrap();
 
@@ -470,7 +470,7 @@ async fn malformed_agent_events_count_nothing_and_break_nothing() {
     assert_eq!(upload(&app, &token, events).await.status, StatusCode::OK);
 
     let mut rev = person(&app, "Rev", "reviewer").await;
-    let page = rev.get("/review/@ada?from=2026-06-01&to=2026-06-01").await;
+    let page = rev.get("/staff/review/@ada?from=2026-06-01&to=2026-06-01").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
     let section = page.body.split("<section id=\"commits\">").nth(1).unwrap().split("</section>").next().unwrap();
     assert!(section.contains("<span class=\"ag\">agent edits +3 -9</span>"), "only numbers count, clamped to the commit: {section}");
