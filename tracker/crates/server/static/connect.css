@@ -67,6 +67,7 @@ body.cn:has(.cn-ask) { display: flex; min-height: 100vh; min-height: 100dvh; fle
 .cn-dots i { width: 4px; height: 4px; border-radius: 4px; background: var(--muted); opacity: .5; }
 .cn .cn-ask h1 { font-size: 19px; line-height: 25px; text-wrap: balance; }
 .cn .cn-head p { margin-top: 4px; }
+.cn .cn-warn { margin-top: 10px; border-radius: 10px; background: var(--raised); padding: 8px 12px; color: var(--ink); font-size: 12px; line-height: 17px; font-weight: 600; }
 .cn ul.cn-sees { border-top: 1px solid var(--line); padding: 0 20px; list-style: none; }
 .cn-sees li { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); padding: 11px 0; }
 .cn-sees li:last-child { border-bottom: 0; }

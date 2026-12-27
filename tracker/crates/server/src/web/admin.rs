@@ -243,6 +243,34 @@ pub struct RevokeForm {
 pub async fn revoke_key(State(st): State<St>, SignedIn(s): SignedIn, Form(f): Form<RevokeForm>) -> Res<Response> {
     admin(&st, &s).await?;
     s.check_csrf(&f.csrf)?;
-    programs::revoke(&st.pool, Some(s.user.id), &f.prefix, "admin").await.map_err(refused_or_internal)?;
+    programs::revoke(&st.pool, Some(s.user.id), None, &f.prefix, "admin").await.map_err(refused_or_internal)?;
+    Ok(Redirect::to("/admin#programs").into_response())
+}
+
+#[derive(Deserialize)]
+pub struct VerifyForm {
+    csrf: String,
+    slug: String,
+    verified: bool,
+}
+
+pub async fn set_verified(State(st): State<St>, SignedIn(s): SignedIn, Form(f): Form<VerifyForm>) -> Res<Response> {
+    admin(&st, &s).await?;
+    s.check_csrf(&f.csrf)?;
+    programs::set_verified(&st.pool, Some(s.user.id), f.slug.trim(), f.verified, "admin").await.map_err(refused_or_internal)?;
+    Ok(Redirect::to("/admin#programs").into_response())
+}
+
+#[derive(Deserialize)]
+pub struct LeadForm {
+    csrf: String,
+    slug: String,
+    username: String,
+}
+
+pub async fn add_lead(State(st): State<St>, SignedIn(s): SignedIn, Form(f): Form<LeadForm>) -> Res<Response> {
+    admin(&st, &s).await?;
+    s.check_csrf(&f.csrf)?;
+    programs::add_lead(&st.pool, Some(s.user.id), f.slug.trim(), &f.username, "admin").await.map_err(refused_or_internal)?;
     Ok(Redirect::to("/admin#programs").into_response())
 }

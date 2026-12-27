@@ -34,17 +34,17 @@ async fn programs_and_keys_are_managed_and_audited() {
     assert!(programs::key_by_token(&app.st, "not-a-program-key").await.unwrap().is_none());
 
     for bad in ["", "kp_", "kp_abc", "abcdefghijk"] {
-        assert!(programs::revoke(pool, None, bad, "test").await.is_err(), "{bad:?}");
+        assert!(programs::revoke(pool, None, None, bad, "test").await.is_err(), "{bad:?}");
     }
-    assert!(programs::revoke(pool, None, "kp_zzzzzzzz", "test").await.unwrap_err().to_string().contains("no live"));
-    let (slug, full) = programs::revoke(pool, None, &pa[..7], "test").await.unwrap();
+    assert!(programs::revoke(pool, None, None, "kp_zzzzzzzz", "test").await.unwrap_err().to_string().contains("no live"));
+    let (slug, full) = programs::revoke(pool, None, None, &pa[..7], "test").await.unwrap();
     assert_eq!((slug.as_str(), full.as_str()), ("stardance", pa.as_str()));
     assert!(programs::key_by_token(&app.st, &a).await.unwrap().is_none());
     assert!(programs::key_by_token(&app.st, &b).await.unwrap().is_some(), "other keys keep working");
-    assert!(programs::revoke(pool, None, &pa, "test").await.is_err(), "already revoked");
+    assert!(programs::revoke(pool, None, None, &pa, "test").await.is_err(), "already revoked");
 
     let (full_key, full_prefix) = programs::new_key(pool, None, "stardance", None, "test").await.unwrap();
-    let (slug, revoked_prefix) = programs::revoke(pool, None, &full_key, "test").await.unwrap();
+    let (slug, revoked_prefix) = programs::revoke(pool, None, None, &full_key, "test").await.unwrap();
     assert_eq!((slug.as_str(), revoked_prefix.as_str()), ("stardance", full_prefix.as_str()));
     assert!(programs::key_by_token(&app.st, &full_key).await.unwrap().is_none(), "a copied full key revokes the exact token");
 

@@ -2,7 +2,7 @@
 //! What a participant is sent never names a reviewer, shows a note or a held decision, or lists a check that a
 //! decision did not cite.
 
-mod checks;
+pub(crate) mod checks;
 mod decide;
 mod participant;
 pub mod program;
@@ -93,29 +93,15 @@ pub fn routes() -> Router<St> {
         .route("/api/app/review/programs/{slug}/reviewers", post(program::reviewers))
 }
 
-/// Whether the site shows Submissions, and Review.
-pub async fn menu(st: &St, user_id: i64) -> Res<(bool, bool)> {
-    let c = st.pool.get().await?;
-    let r = c
-        .query_one(
-            "SELECT EXISTS (SELECT 1 FROM programs WHERE open) OR EXISTS (SELECT 1 FROM submissions WHERE user_id = $1),
-                    EXISTS (SELECT 1 FROM users u WHERE u.id = $1 AND u.trust <> 'banned' AND (u.role IN ('reviewer', 'admin')
-                            OR EXISTS (SELECT 1 FROM program_reviewers p WHERE p.user_id = u.id)))",
-            &[&user_id],
-        )
-        .await?;
-    Ok((r.get(0), r.get(1)))
-}
-
 fn signed(session: Option<Session>) -> Res<Session> {
     crate::api::app::signed(session)
 }
 
-fn not_found() -> crate::util::AppError {
+pub(crate) fn not_found() -> crate::util::AppError {
     err(StatusCode::NOT_FOUND, "Not found.")
 }
 
-fn refuse(message: &str) -> crate::util::AppError {
+pub(crate) fn refuse(message: &str) -> crate::util::AppError {
     err(StatusCode::BAD_REQUEST, message)
 }
 
@@ -129,14 +115,14 @@ fn reply(result: Res<Value>) -> Response {
 }
 
 /// The body of a write, after its session token has been checked.
-fn body<T: serde::de::DeserializeOwned>(session: &Session, body: Result<Json<Value>, JsonRejection>) -> Res<T> {
+pub(crate) fn body<T: serde::de::DeserializeOwned>(session: &Session, body: Result<Json<Value>, JsonRejection>) -> Res<T> {
     let Ok(Json(value)) = body else { return Err(refuse("The request must be JSON.")) };
     session.check_csrf(value.get("csrf").and_then(Value::as_str).unwrap_or(""))?;
     serde_json::from_value(value).map_err(|_| refuse("Something in the form is missing or has the wrong type."))
 }
 
 /// Text with its line breaks kept and other control characters dropped.
-fn text(value: &str, max: usize, what: &str) -> Res<String> {
+pub(crate) fn text(value: &str, max: usize, what: &str) -> Res<String> {
     let value: String = value.chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).collect();
     let value = value.trim();
     if value.chars().count() > max {
@@ -145,7 +131,7 @@ fn text(value: &str, max: usize, what: &str) -> Res<String> {
     Ok(value.to_string())
 }
 
-fn needed(value: &str, max: usize, what: &str) -> Res<String> {
+pub(crate) fn needed(value: &str, max: usize, what: &str) -> Res<String> {
     let value = text(value, max, what)?;
     if value.is_empty() {
         return Err(refuse(&format!("Add the {what}.")));

@@ -2,6 +2,7 @@ mod common;
 
 use axum::body::Body;
 use axum::http::{header, Method, Request, StatusCode};
+use base64::Engine;
 use common::{form, query_of, user_id, Browser, Resp, TestApp};
 use parallax_core::pkce;
 use parallax_server::util::urlenc;
@@ -18,20 +19,35 @@ async fn register(app: &TestApp, slug: &str, name: &str, address: &str) {
     connections::set_addresses(&app.st.pool, None, slug, &[address.to_string()], "test").await.unwrap();
 }
 
+/// 2026-05-01, 2026-06-01 and 2026-06-02, midnight UTC.
+const MAY: i64 = 1_777_593_600;
+const JUNE: i64 = 1_780_272_000;
+
 async fn seed(app: &TestApp, user: i64) {
+    let day = JUNE + 86_400;
+    let spans: Vec<String> = [
+        (MAY, 100, "'ada/game'", "editing"),
+        (JUNE, 3600, "'ada/game'", "editing"),
+        (JUNE + 4000, 600, "'ada/game'", "testing"),
+        (day, 60, "'ada/game'", "terminal"),
+        (day + 100, 7200, "'ada/diary'", "editing"),
+        (day + 8000, 500, "'ada/secret'", "editing"),
+        (day + 9000, 40, "NULL", "editing"),
+    ]
+    .iter()
+    .map(|(at, secs, project, class)| {
+        format!("SELECT id, user_id, {at}, {}, {project}, '{class}', 'v11' FROM devices WHERE user_id = {user}", at + secs)
+    })
+    .collect();
     app.exec(&format!(
         "INSERT INTO projects (user_id, id, first_seen, last_seen) VALUES
             ({user}, 'ada/game', 1, 3), ({user}, 'ada/diary', 1, 2), ({user}, 'ada/secret', 1, 1);
          UPDATE projects SET hidden = TRUE WHERE user_id = {user} AND id = 'ada/secret';
-         INSERT INTO user_days (user_id, day, project, class, seconds) VALUES
-            ({user}, '2026-05-01', 'ada/game', 'editing', 100),
-            ({user}, '2026-06-01', 'ada/game', 'editing', 3600),
-            ({user}, '2026-06-01', 'ada/game', 'testing', 600),
-            ({user}, '2026-06-01', 'ada/game', 'agent', 9000),
-            ({user}, '2026-06-02', 'ada/game', 'terminal', 60),
-            ({user}, '2026-06-02', 'ada/diary', 'editing', 7200),
-            ({user}, '2026-06-02', 'ada/secret', 'editing', 500),
-            ({user}, '2026-06-02', '', 'editing', 40);"
+         INSERT INTO spans (device_id, user_id, start_ts, end_ts, project, class, rule) {};
+         INSERT INTO agent_spans (device_id, user_id, start_ts, end_ts, project)
+         SELECT id, user_id, {day}, {} , 'ada/game' FROM devices WHERE user_id = {user};",
+        spans.join(" UNION ALL "),
+        day + 9000,
     ))
     .await;
 }
@@ -41,6 +57,7 @@ async fn setup(app: &TestApp) -> Browser<'_> {
     register(app, "stardance", "Stardance", BACK).await;
     let mut ada = app.browser();
     ada.sign_in("Ada", "ada@example.test").await;
+    ada.pair("laptop").await;
     seed(app, user_id(app, "ada").await).await;
     ada
 }
@@ -123,7 +140,7 @@ async fn connected(app: &TestApp, b: &mut Browser<'_>) -> String {
 }
 
 async fn hours(app: &TestApp, token: &str) -> Resp {
-    app.api(Method::GET, "/api/v1/authenticated/hours", None, Some(token)).await
+    app.api(Method::GET, "/api/v1/authenticated/hours?start_date=2026-05-01&end_date=2026-06-02", None, Some(token)).await
 }
 
 async fn revoke(app: &TestApp, token: &str, client: &str) -> Resp {
@@ -179,7 +196,6 @@ async fn actions(app: &TestApp) -> Vec<String> {
 async fn an_app_reads_what_the_page_said_and_every_step_is_logged() {
     let app = TestApp::new().await;
     let mut ada = setup(&app).await;
-    let ada_id = user_id(&app, "ada").await;
 
     let page = ada.get(&link("stardance", BACK)).await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
@@ -188,7 +204,9 @@ async fn an_app_reads_what_the_page_said_and_every_step_is_logged() {
     assert!(page.headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap().contains("frame-ancestors 'none'"));
     assert!(page.body.contains("Stardance wants to connect"), "{}", page.body);
     assert!(page.body.contains("hours.example.com"), "it says where the hours go");
-    assert!(page.body.contains("Total time and time per project"));
+    assert!(page.body.contains("Counted time and time per project"));
+    assert!(!page.body.contains("Your profile") && !page.body.contains("Review of what you submit"), "only what is asked");
+    assert!(page.body.contains("Not verified by Parallax. Only continue if you know this program."));
     assert!(page.body.contains(">Authorize</button>") && page.body.contains(">Cancel</button>"));
     assert_eq!(all_grants(&app).await, 0, "looking at the page allows nothing");
 
@@ -211,18 +229,24 @@ async fn an_app_reads_what_the_page_said_and_every_step_is_logged() {
     let read = hours(&app, &token).await;
     assert_eq!(read.status, StatusCode::OK, "{}", read.body);
     assert_eq!(read.headers[header::CACHE_CONTROL], "no-store");
-    assert!(read.headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
-    // Agent runtime (9000 s) is not counted time. The hidden project (500 s) and time with no project (40 s) are in the
-    // total and are not named.
+    // Agent runtime is not counted time. The hidden project (500 s) and time with no project (40 s) are in the total.
     assert_eq!(
         read.json(),
-        json!({
-            "id": ada_id,
-            "username": "ada",
-            "total_seconds": 100 + 3600 + 600 + 60 + 7200 + 500 + 40,
-            "projects": [{ "name": "ada/diary", "total_seconds": 7200 }, { "name": "ada/game", "total_seconds": 4360 }],
-        })
+        json!({ "start_date": "2026-05-01", "end_date": "2026-06-02", "total_seconds": 100 + 3600 + 600 + 60 + 7200 + 500 + 40 })
     );
+    let projects = app.api(Method::GET, "/api/v1/authenticated/projects", None, Some(&token)).await.json();
+    let listed: Vec<(&str, i64)> = projects["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["name"].as_str().unwrap(), p["total_seconds"].as_i64().unwrap()))
+        .collect();
+    assert_eq!(listed, [("ada/diary", 7200), ("ada/game", 4360)], "a hidden project is not named");
+    assert!(projects["projects"][0]["archived"] == false && projects["projects"][0]["most_recent_heartbeat"].is_string());
+    let streak = app.api(Method::GET, "/api/v1/authenticated/streak", None, Some(&token)).await;
+    assert!(streak.json()["streak_days"].is_i64(), "{}", streak.body);
+    let me = app.api(Method::GET, "/api/v1/authenticated/me", None, Some(&token)).await;
+    assert_eq!((me.status, me.json()["error"].as_str()), (StatusCode::FORBIDDEN, Some("insufficient_scope")));
     hours(&app, &token).await;
 
     let listed = ada.get("/api/app/apps").await;
@@ -230,6 +254,7 @@ async fn an_app_reads_what_the_page_said_and_every_step_is_logged() {
     let listed = listed.json();
     assert_eq!(listed[0]["app"], "Stardance");
     assert_eq!(listed[0]["host"], "hours.example.com");
+    assert_eq!((listed[0]["scopes"].clone(), listed[0]["verified"].clone()), (json!(["read"]), json!(false)));
     assert!(listed[0]["last_read_at"].is_string());
     assert!(!listed.to_string().contains(&token) && !listed.to_string().contains("hash"));
 
@@ -271,7 +296,8 @@ async fn a_link_that_does_not_match_exactly_goes_nowhere() {
         link("stardance", "https://other.example.com/cb"),
         link("nobody", BACK),
         good.replace("response_type=code", "response_type=token"),
-        good.replace(STATE, "short"),
+        good.replace(STATE, "two%20words"),
+        good.replace(STATE, &"s".repeat(1025)),
         good.replace("code_challenge_method=S256", "code_challenge_method=plain"),
         good.replace(&format!("&code_challenge={challenge}"), ""),
         good.replace("scope=read", "scope=write"),
@@ -305,7 +331,6 @@ async fn signing_in_brings_you_back_to_the_question_not_past_it() {
     register(&app, "stardance", "Stardance", BACK).await;
     let mut b = app.browser();
     b.sign_in("Ada", "ada@example.test").await;
-    seed(&app, user_id(&app, "ada").await).await;
     b.jar.clear();
 
     let path = link("stardance", BACK);
@@ -434,18 +459,23 @@ async fn an_app_token_opens_one_door() {
     app.exec("UPDATE users SET is_public = FALSE").await;
     let token = connected(&app, &mut ada).await;
 
+    for path in ["/api/v1/users/my/stats", "/api/v1/users/ada/stats", "/api/v1/users/ada/projects"] {
+        let res = app.api(Method::GET, path, None, Some(&token)).await;
+        assert_eq!(res.status, StatusCode::OK, "read allows the person's own reads: {path} {}", res.body);
+        assert!(!res.body.contains("ada/secret"), "{path}: {}", res.body);
+    }
     for path in [
-        "/api/v1/users/my/stats",
-        "/api/v1/users/ada/stats",
-        "/api/v1/users/ada/projects",
+        "/api/v1/users/eve/stats",
         "/api/v1/users/ada/spans",
+        "/api/v1/leaderboard",
         "/api/v1/device/me",
         "/api/app/me",
         "/api/app/dashboard",
         "/api/app/apps",
     ] {
         let res = app.api(Method::GET, path, None, Some(&token)).await;
-        assert!(matches!(res.status, StatusCode::UNAUTHORIZED | StatusCode::NOT_FOUND), "{path} {}: {}", res.status, res.body);
+        let refused = [StatusCode::UNAUTHORIZED, StatusCode::NOT_FOUND, StatusCode::FORBIDDEN];
+        assert!(refused.contains(&res.status), "{path} {}: {}", res.status, res.body);
     }
     for method in [Method::POST, Method::PUT, Method::DELETE] {
         let res = app.api(method.clone(), "/api/v1/authenticated/hours", None, Some(&token)).await;
@@ -586,6 +616,12 @@ async fn only_admins_say_where_a_program_may_send_people() {
     let many: Vec<String> = (0..6).map(|i| format!("https://example.com/{i}")).collect();
     assert!(connections::set_addresses(&app.st.pool, None, "stardance", &many, "test").await.is_err());
     assert_eq!(app.browser().get(&link("stardance", BACK)).await.status, StatusCode::SEE_OTHER, "nothing bad was saved");
+    for good in ["http://localhost:3000/cb", "http://127.0.0.1:8/cb", "http://[::1]:9000/cb"] {
+        connections::set_addresses(&app.st.pool, None, "stardance", &[good.to_string()], "test").await.unwrap();
+    }
+    for bad in ["http://localhost:3000/cb?x=1", "http://localhost:3000/cb#f", "http://a@localhost/cb", "http://10.0.0.1/cb"] {
+        assert!(connections::set_addresses(&app.st.pool, None, "stardance", &[bad.to_string()], "test").await.is_err(), "{bad}");
+    }
 
     // Empty turns it off.
     let off = [("csrf", csrf.as_str()), ("slug", "stardance"), ("addresses", "")];
@@ -628,5 +664,120 @@ async fn reads_and_guesses_are_rate_limited() {
         looked |= ada.get(&link("stardance", BACK)).await.status == StatusCode::TOO_MANY_REQUESTS;
     }
     assert!(looked, "the consent page is limited by person");
+    app.finish().await;
+}
+
+async fn token_post(app: &TestApp, content: &str, basic: Option<(&str, &str)>, body: String) -> Resp {
+    let mut req = Request::post("/oauth/token").header(header::CONTENT_TYPE, content);
+    if let Some((id, secret)) = basic {
+        let raw = base64::engine::general_purpose::STANDARD.encode(format!("{id}:{secret}"));
+        req = req.header(header::AUTHORIZATION, format!("Basic {raw}"));
+    }
+    app.send(req.body(Body::from(body)).unwrap()).await
+}
+
+/// An authorization without PKCE, as a server with a secret asks for one, and its code.
+async fn plain_code(b: &mut Browser<'_>, scope: &str) -> String {
+    let path = format!("/oauth/authorize?response_type=code&client_id=stardance&redirect_uri={}&scope={scope}", urlenc(BACK));
+    let csrf = b.get(&path).await.csrf();
+    let spaced = scope.replace('+', " ");
+    let pairs = [
+        ("csrf", csrf.as_str()),
+        ("client_id", "stardance"),
+        ("redirect_uri", BACK),
+        ("response_type", "code"),
+        ("scope", &spaced),
+        ("decision", "authorize"),
+    ];
+    let res = b.post("/oauth/authorize", &pairs).await;
+    let q = query_of(&sent_to(&res));
+    assert!(!q.contains_key("state"), "none was sent");
+    q["code"].clone()
+}
+
+#[tokio::test]
+async fn a_client_proves_itself_with_its_secret_or_with_pkce() {
+    let app = TestApp::new().await;
+    let mut ada = setup(&app).await;
+    let secret = connections::new_secret(&app.st.pool, None, "stardance", "test").await.unwrap();
+    assert!(secret.starts_with("pls_"));
+    assert_eq!(app.st.pool.get().await.unwrap().query_one("SELECT count(*) FROM programs WHERE client_secret_hash = $1", &[&secret]).await.unwrap().get::<_, i64>(0), 0);
+    let form_type = "application/x-www-form-urlencoded";
+    let fields = |code: &str, extra: &[(&str, &str)]| {
+        let mut pairs = vec![("grant_type", "authorization_code"), ("code", code), ("redirect_uri", BACK)];
+        pairs.extend_from_slice(extra);
+        form(&pairs)
+    };
+
+    let code = plain_code(&mut ada, "profile+read").await;
+    for (extra, basic) in [
+        (vec![("client_id", "stardance")], None),
+        (vec![("client_id", "stardance"), ("client_secret", "pls_wrong")], None),
+        (vec![], Some(("stardance", "pls_wrong"))),
+        (vec![("client_id", "nobody"), ("client_secret", secret.as_str())], None),
+    ] {
+        let res = token_post(&app, form_type, basic, fields(&code, &extra)).await;
+        assert_eq!((res.status, res.json()["error"].as_str()), (StatusCode::UNAUTHORIZED, Some("invalid_client")), "{extra:?}");
+    }
+    let two = token_post(&app, form_type, Some(("stardance", &secret)), fields(&code, &[("client_id", "other")])).await;
+    assert_eq!(two.json()["error"], "invalid_request");
+    // None of those spent the code.
+    let res = token_post(&app, form_type, Some(("stardance", &secret)), fields(&code, &[])).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.body);
+    let body = res.json();
+    assert_eq!(body["scope"], "profile read");
+    assert!(body["created_at"].is_i64());
+    let token = body["access_token"].as_str().unwrap().to_owned();
+    let me = app.api(Method::GET, "/api/v1/authenticated/me", None, Some(&token)).await.json();
+    assert_eq!((me["username"].as_str(), me["emails"].clone(), me["slack_id"].as_str()), (Some("ada"), json!(["ada@example.test"]), Some("U0TEST")));
+    assert_eq!(me["github_username"], Value::Null);
+    assert!(me["trust_factor"]["trust_level"].is_string());
+    // The same code again ends what it made.
+    assert_eq!(token_post(&app, form_type, Some(("stardance", &secret)), fields(&code, &[])).await.json()["error"], "invalid_grant");
+    assert_eq!(hours(&app, &token).await.status, StatusCode::UNAUTHORIZED);
+
+    // JSON, with the secret in the body.
+    let code = plain_code(&mut ada, "read").await;
+    let json_body = json!({ "grant_type": "authorization_code", "code": code, "redirect_uri": BACK,
+        "client_id": "stardance", "client_secret": secret });
+    let res = token_post(&app, "application/json", None, json_body.to_string()).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.body);
+    assert_eq!(res.json()["scope"], "read");
+
+    // With a challenge the verifier must match even when the secret does, and a wrong secret is never ignored.
+    let code = allow(&mut ada).await;
+    let res = token_post(&app, form_type, None, fields(&code, &[("client_id", "stardance"), ("client_secret", "pls_wrong"), ("code_verifier", VERIFIER)])).await;
+    assert_eq!(res.json()["error"], "invalid_client");
+    let res = token_post(&app, form_type, None, fields(&code, &[("client_id", "stardance"), ("client_secret", &secret)])).await;
+    assert_eq!(res.json()["error"], "invalid_grant", "the verifier is missing");
+
+    // A new secret ends the old one.
+    let code = plain_code(&mut ada, "read").await;
+    connections::new_secret(&app.st.pool, None, "stardance", "test").await.unwrap();
+    let res = token_post(&app, form_type, Some(("stardance", &secret)), fields(&code, &[])).await;
+    assert_eq!(res.json()["error"], "invalid_client");
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn connecting_again_keeps_what_was_allowed_and_unknown_scopes_are_refused() {
+    let app = TestApp::new().await;
+    let mut ada = setup(&app).await;
+    let secret = connections::new_secret(&app.st.pool, None, "stardance", "test").await.unwrap();
+    let trade = |code: String| {
+        let body = form(&[("grant_type", "authorization_code"), ("code", &code), ("redirect_uri", BACK)]);
+        token_post(&app, "application/x-www-form-urlencoded", Some(("stardance", &secret)), body)
+    };
+    // No scope at all means profile.
+    let code = plain_code(&mut ada, "").await;
+    assert_eq!(trade(code).await.json()["scope"], "profile");
+    let page = ada.get(&link("stardance", BACK).replace("scope=read", "scope=review")).await;
+    assert!(page.body.contains("Your profile") && page.body.contains("Review of what you submit"), "the sum of both");
+    let code = plain_code(&mut ada, "review").await;
+    assert_eq!(trade(code).await.json()["scope"], "profile review");
+    assert_eq!(ada.get(&link("stardance", BACK).replace("scope=read", "scope=read+admin")).await.status, StatusCode::BAD_REQUEST);
+    // A verified program carries no warning.
+    programs::set_verified(&app.st.pool, None, "stardance", true, "test").await.unwrap();
+    assert!(!ada.get(&link("stardance", BACK)).await.body.contains("Not verified"));
     app.finish().await;
 }

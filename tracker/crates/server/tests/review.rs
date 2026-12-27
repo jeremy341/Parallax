@@ -58,6 +58,7 @@ async fn seed(app: &TestApp) -> Browser<'_> {
 
 async fn program_key(app: &TestApp) -> String {
     programs::create(&app.st.pool, None, "stardance", "Stardance", "test").await.unwrap();
+    programs::set_verified(&app.st.pool, None, "stardance", true, "test").await.unwrap();
     programs::new_key(&app.st.pool, None, "stardance", None, "test").await.unwrap().0
 }
 
@@ -367,7 +368,8 @@ async fn admins_manage_program_keys_in_the_browser() {
     assert_eq!(boss.post("/admin/programs/key", &[("csrf", &csrf), ("slug", "nope")]).await.status, StatusCode::BAD_REQUEST);
 
     let lookup = "/api/v1/users/lookup_email/ada@example.com";
-    assert_eq!(app.api(Method::GET, lookup, None, Some(&key)).await.status, StatusCode::FORBIDDEN);
+    // Nobody has connected, so the key is good and finds nobody.
+    assert_eq!(app.api(Method::GET, lookup, None, Some(&key)).await.status, StatusCode::NOT_FOUND);
     let admin = boss.get("/admin").await;
     let prefix = &key[..11];
     assert!(ok(&admin).contains("Stardance") && admin.body.contains(prefix) && !admin.body.contains(&key));

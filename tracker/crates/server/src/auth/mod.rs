@@ -204,7 +204,7 @@ pub fn safe_next(next: Option<&str>) -> String {
         Some(n)
             if n.starts_with('/')
                 && !n.starts_with("//")
-                && n.len() <= 1024
+                && n.len() <= 4096
                 && !has_unsafe_chars(n)
                 && stays_on_origin(n) =>
         {
