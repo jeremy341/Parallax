@@ -7,6 +7,8 @@ This page is for the developer of a program's site. You keep your own site and y
 gives you three things: participants connect to you with OAuth, you read their hours, and, if you want, your people
 check a submission in [Parallax Review](/programs/) and the decision comes back to you.
 
+The repository has a small program that does all of it, in one Node file: `examples/program`.
+
 ## Make a program
 
 1. Open [/programs/](/programs/), sign in with Hack Club and choose **Make a program**. Anybody signed in can make up to
@@ -71,7 +73,8 @@ const { access_token, scope } = await res.json();
 ```
 
 The body can also be JSON, and the client id and secret can go in HTTP Basic. An app that cannot keep a secret uses
-PKCE (`S256`) instead: send a `code_challenge` when you ask, and the `code_verifier` with the code.
+PKCE (`S256`) instead: send a `code_challenge` when you ask, and the `code_verifier` with the code. The verifier is 43 to
+128 letters, digits, `-`, `.`, `_` or `~`. A code works once, within 60 seconds.
 
 There is no refresh token and no `expires_in`. Each read renews the token, and it ends after 90 days without one. To
 give it up yourself, `POST /oauth/revoke` with `token` and the same client proof. The person can remove your program in
@@ -88,6 +91,9 @@ With the participant's token:
 | `GET /api/v1/authenticated/projects?start=&end=&projects=a,b&include_archived=` | read | Time per project, most first. Without dates, the last year |
 | `GET /api/v1/authenticated/streak` | read | Days in a row |
 | `GET /api/v1/users/my/...` | read | The routes below, for this person |
+
+`start` and `end` of `authenticated/projects` are times, and a date alone means its midnight UTC. To include the whole
+last day, send `end=2026-12-07T23:59:59Z`.
 
 ```sh
 curl "https://parallax.dino.icu/api/v1/authenticated/hours?start_date=2026-12-01&end_date=2026-12-07" \
@@ -116,8 +122,8 @@ With your program key, as a bearer token or `?api_key=`:
 
 | Request | Answer |
 | --- | --- |
-| `GET /api/v1/users/{who}/stats?start_date=&end_date=` | Totals, languages and, with `features=projects`, projects. `end_date` is not included |
-| `GET /api/v1/users/{who}/projects` | Project names |
+| `GET /api/v1/users/{who}/stats?start_date=&end_date=` | Totals and languages; with `features=projects`, projects instead (`features=languages,projects` for both). `end_date` is not included |
+| `GET /api/v1/users/{who}/projects` | Project names, of the last 30 days unless you send `start` and `end` |
 | `GET /api/v1/users/{who}/projects/details` | Time, languages and repository per project |
 | `GET /api/v1/users/{who}/project/{name}` | One project |
 | `GET /api/v1/users/{who}/heartbeats/spans` | Each stretch of counted time |
@@ -140,7 +146,7 @@ curl "https://parallax.dino.icu/api/v1/users/sample-sam/stats?start_date=2026-12
   "trust_factor": { "trust_level": "blue", "trust_value": 0 } }
 ```
 
-The answer has more fields than shown, the same ones Hackatime sends.
+The answer has more fields than shown: the ones Hackatime sends, and a `parallax` block with time by kind.
 
 ## Coming from Hackatime
 
@@ -149,7 +155,7 @@ The answer has more fields than shown, the same ones Hackatime sends.
 | OAuth code flow and endpoints | Base URL: `https://parallax.dino.icu` | The person is asked for consent every time |
 | `authenticated/me`, `hours`, `projects`, `streak` | Client id and secret | No `expires_in` and no refresh token |
 | `/users/{who}/stats` and the project routes | Key, for server reads | No `authenticated/api_keys`, `heartbeats/latest` or admin API |
-| Scopes `profile`, `read` | Add `review` if you send submissions | Hidden projects are never named |
+| Scopes `profile`, `read` | Add `review` if you send submissions | Hidden projects are never named; in `stats` their time is `Private projects` |
 
 Dates work as on Hackatime: `end_date` is left out on `/users/.../stats` and included on `authenticated/hours`.
 
@@ -217,7 +223,8 @@ list with `since_ms`, or use webhooks.
 
 ### Webhooks
 
-Add up to three addresses under **Developers**. Each gets every event.
+Add up to three addresses under **Developers**. Each gets every event. An address is `https` on a public domain name,
+on port 443.
 
 | Event | When | `data` |
 | --- | --- | --- |
@@ -240,16 +247,17 @@ export function receive(headers, rawBody) {
     .update(`${timestamp}.`).update(rawBody).digest("hex");
   const given = Buffer.from(headers["parallax-signature"] ?? "");
   if (given.length !== expected.length || !timingSafeEqual(given, Buffer.from(expected))) return 401;
-  if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return 401;
+  if (!(Math.abs(Date.now() / 1000 - Number(timestamp)) <= 300)) return 401;
   const id = headers["parallax-delivery"];
   if (seen.has(id)) return 200;
-  seen.add(id);
   handle(JSON.parse(rawBody));
+  seen.add(id); // only once it worked, so a failure is tried again
   return 200;
 }
 ```
 
-Answer with a `2xx` status. A failed delivery is tried 6 times over about 9 hours, and an address is switched off after
+Answer with a `2xx` status within 10 seconds. Deliveries can arrive out of order: keep the one with the newest
+`data.updated_ms`. A failed delivery is tried 6 times over about 9 hours, and an address is switched off after
 10 failures in a row. Deliveries are listed for seven days and can be sent again with the same id.
 
 ## Appeals
@@ -270,17 +278,21 @@ answer is final.
 | Waiting submissions for one participant | 100 |
 | Requests with a program key | 20 a second, bursts of 400 |
 | Requests with a participant's token | one every 10 seconds, bursts of 30 |
+| All of these together from one address | 2 a second, bursts of 120 |
 
-Too many requests are answered with `429` and `Retry-After`. Submission errors are
+Too many requests are answered with `429`; wait as long as `Retry-After` says, when it is there. Submission errors are
 `{ "error": "A sentence.", "code": "word" }`:
 
 | `code` | Status | Meaning |
 | --- | --- | --- |
+| `unauthorized` | 401 | The program key is missing or wrong. It goes in the header |
 | `not_connected` | 403 | They did not allow `review`, or there is no such participant |
+| `not_found` | 404 | Your program has no submission with this id |
 | `invalid` | 400 | Something in the request is wrong |
-| `no_time` | 422 | Less free time than you claimed; `available_secs` says how much |
+| `no_time` | 422 | Less free time than you claimed, or under a minute; `available_secs` says how much |
 | `busy` | 409 | This `external_id` is being reviewed with other content |
-| `decided` | 409 | It was approved. Use a new `external_id` |
+| `decided` | 409 | It was approved (use a new `external_id`), or it can no longer be appealed or withdrawn |
+| `rate_limited` | 429 | Too many requests |
 
 The token endpoint answers with OAuth's words: `invalid_client` (401), `invalid_grant`, `invalid_request` and
 `unsupported_grant_type` (400).
