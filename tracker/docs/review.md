@@ -47,8 +47,10 @@ to five. The maker is its first **lead**.
   pictures) is then closed to the reviewers too. What stays is what the program sent, the figures, and the decisions. It can
   no longer be approved, an open appeal is closed and the decision before it stands, and nothing can be reopened.
 - Connecting again never takes away what was allowed before: the consent page lists the sum of both. The earlier token
-  works until the new code is traded in, and then ends: one token a person and program.
-- Every read is in the participant's account activity, named by program, at most once an hour.
+  works until the new code is traded in, and then ends: one token a person and program. Disconnecting ends unused codes
+  too.
+- Reading hours is in the participant's account activity, named by program, at most once an hour; a refused request is
+  not. A reviewer opening a submission is logged as looking at it, and renews the connection like a read.
 
 **Between programs.** Nothing about another program's submissions, notes, reviewers, picture answers, keys or webhooks is
 ever sent, also not that they exist. The same time sent to two programs is noted for Parallax staff only, on the person's
@@ -65,6 +67,7 @@ The authorization code flow, in the shape Hackatime uses (Doorkeeper).
 | Revoke | `POST /oauth/revoke`, `token` and the client as above |
 
 - `client_id` is the program's slug. The secret starts with `pls_`, is shown once and stored hashed; making a new one ends the old one.
+  In HTTP Basic the id and secret may be form-encoded, as RFC 6749 says, or sent as they are.
 - PKCE is `S256`. Without a `code_challenge` the token request must carry the secret. With one, the verifier must match,
   and a secret that is sent must be right as well.
 - Scopes are `profile`, `read` and `review`. Left out means `profile`, as on Hackatime. An unknown scope is an error.
@@ -73,7 +76,8 @@ The authorization code flow, in the shape Hackatime uses (Doorkeeper).
   `127.0.0.1` or `[::1]` with any port for development. No query or fragment, at most five. None means nobody can connect.
 - Token answer: `{ access_token, token_type: "Bearer", scope: "profile read", created_at }`. No refresh token and no
   `expires_in`: each read renews access, and it ends after 90 days without one.
-- Errors are OAuth's: `invalid_client` (401), `invalid_grant`, `invalid_request`, `unsupported_grant_type` (400).
+- Errors are OAuth's: `invalid_client` (401), `invalid_grant`, `invalid_request`, `unsupported_grant_type` (400). A 401
+  from the routes below and from the program routes carries `WWW-Authenticate: Bearer`.
 
 ## Reading hours
 
@@ -82,8 +86,8 @@ With the participant's token (`app_`):
 | Request | Scope | Answer |
 | --- | --- | --- |
 | `GET /api/v1/authenticated/me` | profile | `{ id, username, display_name, emails: [..], slack_id, github_username: null, trust_factor }` |
-| `GET /api/v1/authenticated/hours?start_date=&end_date=` | read | `{ start_date, end_date, total_seconds }`. Whole UTC days, both included. Default the last 7 days to today |
-| `GET /api/v1/authenticated/projects?start=&end=&projects=a,b&include_archived=` | read | `{ projects: [{ name, total_seconds, most_recent_heartbeat, languages, archived }] }`, most time first |
+| `GET /api/v1/authenticated/hours?start_date=&end_date=` | read | `{ start_date, end_date, total_seconds }`. Whole UTC days, both included; a full timestamp counts as its UTC day. Default the last 7 days to today |
+| `GET /api/v1/authenticated/projects?start=&end=&projects=a,b&include_archived=` (`start_date`, `end_date` work too; the end is not included) | read | `{ projects: [{ name, total_seconds, most_recent_heartbeat, languages, archived }] }`, most time first |
 | `GET /api/v1/authenticated/streak` | read | `{ streak_days }` |
 | `GET /api/v1/users/my/...` | read | the routes below for the token's own person |
 
@@ -99,13 +103,14 @@ Not offered, on purpose: `authenticated/api_keys` (it would hand over a key that
 ## Sending submissions
 
 All take the program's key as `Authorization: Bearer kp_...`, in the header only. Errors are `{ "error": "sentence", "code": "word" }`.
+A key may make 20 requests a second, in bursts of 400; past that the answer is 429 with `Retry-After`.
 
 | Request | Effect |
 | --- | --- |
 | `POST /api/v1/program/submissions` | Sends one in. 201, or 200 when it is a repeat |
 | `GET /api/v1/program/submissions?status=&since_ms=&after_id=&external_id=` | `{ submissions: [Out] }`, at most 500, oldest id first |
 | `GET /api/v1/program/submissions/{id}` | `Out` |
-| `POST /api/v1/program/submissions/{id}/withdraw` | `{}`. Takes back one that is not decided |
+| `POST /api/v1/program/submissions/{id}/withdraw` | `{}`. Takes back one that waits or was sent back for changes, and closes an open appeal. Repeating it is 200 |
 | `POST /api/v1/program/submissions/{id}/appeal` | `{ text }`. See Appeals |
 
 ```
@@ -125,7 +130,8 @@ Out  { id, external_id, participant: { id, username }, title, repo_url, demo_url
 
 - `code`: `not_connected` (403: this participant did not allow `review`, or does not exist; the same answer for both),
   `invalid` (400), `no_time` (422: fewer free seconds than claimed, with `available_secs`), `busy` (409: this `external_id` is already being
-  reviewed with other content), `decided` (409: it was approved, use a new `external_id`).
+  reviewed with other content), `decided` (409: it is decided; after an approval use a new `external_id`),
+  `unauthorized` (401), `not_found` (404), `rate_limited` (429), `internal` (5xx).
 - **The same `external_id`.** Same content while it waits: the same answer again, nothing new. After `changes`, `rejected`
   or `withdrawn`: a new round of the same submission. Two requests at once make one submission.
 - **One stretch, one submission.** Inside a program, time in a submission that waits, is held, appealed or approved is
@@ -143,11 +149,12 @@ in a row are the ones of the account webhooks: `Parallax-Signature: v1=` and the
 | --- | --- | --- |
 | `submission.decided` | a decision is final, answers to appeals too | `Out` + `{ kind: decision|appeal }` |
 | `submission.reopened` | a lead reopened it | `Out` + `{ reason }` |
-| `submission.closed` | the participant removed the app while it waited | `Out` |
+| `submission.closed` | the participant removed the app while it waited or had an open appeal; sent within about 15 seconds | `Out` |
 | `webhook.test` | a lead pressed Test | `{ message }` |
 
 `Out` is written when the event happens, so a retry or Send again carries the same decision. Deliveries are listed for
-seven days and can be sent again; the id stays the same, so a receiver can drop repeats.
+seven days and can be sent again, with the same id and body, so a receiver can drop repeats. Send again starts the
+attempts over, and is refused while the address is switched off or the delivery is already waiting.
 
 ## The flow
 
@@ -175,7 +182,8 @@ banned cannot be approved.
 The program owns the submission, so a participant appeals to the program, in the program's own way. If the program agrees
 to look again it sends the participant's words with `POST .../appeal`: once for each decision that did not approve
 everything claimed, within the program's appeal days (30 unless changed). It lands in the Appeals list and is answered by
-someone who neither decided nor confirmed anything in that round. The answer is final and not held. Parallax tells the
+someone who neither decided nor confirmed anything in that round. The answer is final and not held. If the participant
+removes the program while it is open, it closes and the decision before it stands. Parallax tells the
 participant what was decided, why, which checks the reviewer relied on, and which program to ask.
 
 ## Checks
@@ -251,8 +259,9 @@ system-wide keyboard hook, which sees every key, slows a small computer and is w
 
 A reviewer sees the picture requests ([proof.md](proof.md)) that overlap the counted time of the submission itself, not
 only its dates, start before it was sent, and belong to a live connection. Each program gives its own answer (`ok`,
-`not_ok`, a note); another program never sees it or that there is one. The pictures are deleted 30 days after the first
-answer anyone gave. A program's note stays with its reviewers.
+`not_ok`, a note); another program never sees it or that there is one. A missed or `not_ok` request
+counts for the checks by the same rule. The pictures are deleted 30 days after the first answer anyone gave. A program's
+note stays with its reviewers: the participant's computer gets only `ok` or `not_ok`.
 
 ## The dashboard's endpoints
 
@@ -316,7 +325,11 @@ Developers { client_id, has_secret, addresses, connected, keys: [{ prefix, name,
 ```
 
 With `connected: false` the workspace has empty `days`, `stretches`, `commits`, `checks`, `clear`, `others`, no pictures, and `person` without
-`computers`, `joined_ms` and `timezone` (null).
+`computers`, `joined_ms` and `timezone` (null); `proof.on` is false. Connecting again opens the evidence again.
+
+Evidence of input (`unbroken_input`, `dense_input`, `regular_input` and the like) is cut to the time between the first
+and the last counted stretch of the submission that the run touches, so it does not tell when the person worked on
+other things.
 
 `version` goes up with every change; a decision on an old version is refused with 409. `approved_secs` is at most the
 claimed time and at most the counted time outside the cuts.
@@ -333,7 +346,8 @@ links 500, `about` 1,000, 200 cuts, 100 waiting submissions a participant in one
 `GET /api/app/apps` (Settings, Connected apps) lists each app with `scopes` and `verified`.
 `GET /api/app/apps/reviews` gives `{ reviews: [{ program, title, status, claimed_secs, approved_secs, submitted_ms, decision, appeal }] }`, newest 50,
 with the `decision` shape above plus `evidence: [{ text, day, start_ms, end_ms }]` on each check, `connected` and `appeal_until_ms`;
-never a reviewer's name, a note, or a held opinion. The account export has the same.
+never a reviewer's name, a note, or a held opinion. A check's evidence names no other person, and is empty once the program is removed. The account export has the
+decisions without evidence.
 
 
 ## Checks and GitHub
@@ -346,7 +360,8 @@ A GitHub address is read with or without `www.`, `.git`, a trailing slash or `/t
 reported as `repo_unreadable`. A link to another host is listed with the note that GitHub was not asked, and none of the
 GitHub checks is then shown as clear. Commits that only arrived on a computer (pulled or cloned) do not count as work
 seen there, for `repo_other_people` or as the other account's side of `shared_commits`. Projects merged after sending
-are read under their new id. `repo_older` means the repository was made more than 30 days before the
+are read under their new id; one merged into a hidden project keeps the name it was sent with, and the commits of hidden
+projects merged into a chosen one are left out. `repo_older` means the repository was made more than 30 days before the
 first counted time. `regular_input` compares gaps of two seconds or more in blocks of ten minutes and needs six even
 blocks in a row. Only site reviewers are told which other account a check points at; the evidence stores its id, and a
 deleted account is shown as such.
@@ -364,27 +379,32 @@ docker run -d --name parallax-try -e POSTGRES_PASSWORD=test -p 127.0.0.1:55450:5
 rm -rf tracker/target/debug/site && cp -r site/dist tracker/target/debug/site
 
 export DATABASE_URL=postgres://postgres:test@127.0.0.1:55450/postgres
-export BIND=127.0.0.1:8787 PUBLIC_URL=http://127.0.0.1:8787 PARALLAX_AUTH=mock
+export BIND=127.0.0.1:8787 PUBLIC_URL=http://127.0.0.1:8787 PARALLAX_AUTH=mock PARALLAX_LOCAL_WEBHOOKS=1
 export PARALLAX_PROOF_DIR="$(cygpath -m "$PWD" 2>/dev/null || echo "$PWD")/tracker/target/try-proof"
-tracker/target/debug/parallax-server migrate
+server=tracker/target/debug/parallax-server
+$server migrate
 node tracker/crates/server/tests/seed/review_demo.mjs "$PARALLAX_PROOF_DIR" \
     | docker exec -i parallax-try psql -q -v ON_ERROR_STOP=1 -U postgres
-tracker/target/debug/parallax-server
+games=$($server program key games) tools=$($server program key tools)
+$server &
+sleep 3
+node tracker/crates/server/tests/seed/review_send.mjs "$PUBLIC_URL" "$games" "$tools"
 ```
 
-The seed goes into an empty database once. Open http://127.0.0.1:8787/auth/login and sign in with a name and
-`name@demo.test`:
+The seed goes into an empty database once; `review_send.mjs` then sends the participants' projects in through the
+programs' API. Open http://127.0.0.1:8787/auth/login and sign in with a name and `name@demo.test`:
 
-| Sign in as | Can do |
+| Sign in as | Is |
 | --- | --- |
-| `Boss` | admin |
-| `Rev`, `Kim` | site reviewers |
-| `Pat` | no role at first: add `@pat` as a program reviewer |
+| `Boss` | site admin, a member of neither program |
+| `Rev`, `Kim` | lead and reviewer of Summer Games |
+| `Pat` | lead of Open Tools |
 | `Ada`, `Bo`, `Cy`, `Dee` | participants with recorded time; Ada has nothing flagged |
 
-First sign in as `Boss` and, under Admin, Programs, tick "Open for submissions" for both programs and press Save
-on each, then add `@pat` to Summer Games. Then send a project as each participant under Submissions, and review them under Review. Sign out
-between people, or use a separate browser profile for each (private windows of one browser share the sign-in). `docker rm -f parallax-try` removes the database.
+Review at http://127.0.0.1:8787/programs/. Sign out between people, or use a separate browser profile for each (private
+windows of one browser share the sign-in). `kill %1` stops the server and `docker rm -f parallax-try` removes the
+database. [examples/program](../../examples/program/README.md) is a small program server that connects, sends and
+receives webhooks against this one.
 
 ## Upgrading
 
@@ -401,15 +421,42 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS commits_sha ON commits (sha);
 ## Rolling back
 
 The server adds this with migration 0029, and an older server refuses to start on a database that has it. To go back
-without restoring a backup, run this before the lines for older migrations:
+without restoring a backup, stop the server and run this before the lines for older migrations. It deletes every
+submission, membership and program webhook, and ends the connections an older server would read wrongly.
 
 ```sql
-DROP TABLE submission_notes, submission_appeals, submission_decisions, submission_events, submissions, program_reviewers;
-ALTER TABLE programs DROP COLUMN open, DROP COLUMN second_look, DROP COLUMN about;
+BEGIN;
+DELETE FROM webhook_endpoints WHERE program_id IS NOT NULL;
+ALTER TABLE webhook_deliveries DROP COLUMN submission_id;
+ALTER TABLE webhook_deliveries DROP CONSTRAINT webhook_deliveries_event_check;
+ALTER TABLE webhook_deliveries ADD CONSTRAINT webhook_deliveries_event_check
+    CHECK (event IN ('device.connected', 'device.retired', 'day.summary', 'webhook.test'));
+ALTER TABLE webhook_endpoints DROP COLUMN program_id;
+ALTER TABLE webhook_endpoints ALTER COLUMN user_id SET NOT NULL;
+ALTER TABLE webhook_endpoints ADD CONSTRAINT webhook_endpoints_url_check
+    CHECK (char_length(url) BETWEEN 8 AND 2048 AND url LIKE 'https://%');
+ALTER TABLE webhook_endpoints ADD CONSTRAINT webhook_endpoints_events_check
+    CHECK (cardinality(events) BETWEEN 1 AND 3
+        AND events <@ ARRAY['device.connected', 'device.retired', 'day.summary']::text[]);
+
+DROP TABLE proof_answers, submission_notes, submission_appeals, submission_decisions, submission_events, submissions,
+    program_invites, program_members;
+ALTER TABLE programs DROP COLUMN verified, DROP COLUMN client_secret_hash, DROP COLUMN about, DROP COLUMN second_look,
+    DROP COLUMN second_look_hours, DROP COLUMN second_look_one_in, DROP COLUMN appeal_days, DROP COLUMN checks_off,
+    DROP COLUMN replies;
+
+UPDATE app_grants SET revoked_at = now() WHERE revoked_at IS NULL AND (token_hash IS NULL OR NOT 'read' = ANY(scopes));
+UPDATE app_grants SET code_challenge = '' WHERE code_challenge IS NULL;
+ALTER TABLE app_grants ALTER COLUMN code_challenge SET NOT NULL;
+ALTER TABLE app_grants DROP COLUMN scopes;
+DROP INDEX app_grants_one_token, app_grants_person;
+CREATE UNIQUE INDEX app_grants_one_live ON app_grants (user_id, program_id) WHERE revoked_at IS NULL;
+
 DROP INDEX spans_twins, commits_sha;
 DELETE FROM proof_requests WHERE reason = 'regular_input';
 ALTER TABLE proof_requests DROP CONSTRAINT proof_requests_reason_check;
 ALTER TABLE proof_requests ADD CONSTRAINT proof_requests_reason_check
     CHECK (reason IN ('unbroken_input', 'dense_input', 'overlap', 'no_output', 'random'));
 DELETE FROM schema_migrations WHERE version = 29;
+COMMIT;
 ```
