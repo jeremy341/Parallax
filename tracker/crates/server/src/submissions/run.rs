@@ -362,11 +362,11 @@ async fn ask(st: &St, token: &str, id: i64) -> Res<(Vec<RepoFacts>, Map<String, 
         let key = repo_key(&repo.url());
         let mine: Vec<(String, String, i32, i32)> = commits
             .iter()
-            .cloned()
             .filter(|(project, ..)| {
                 let own = urls.get(project).and_then(|u| github::parse_repo(u)).or_else(|| form.clone());
                 own.is_some_and(|r| repo_key(&r.url()) == key)
             })
+            .cloned()
             .collect();
         let mut shas: Vec<String> = mine.iter().map(|m| m.1.clone()).collect();
         shas.sort();
