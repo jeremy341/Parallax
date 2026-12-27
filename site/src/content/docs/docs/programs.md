@@ -35,7 +35,7 @@ https://parallax.dino.icu/oauth/authorize?client_id=my-program&redirect_uri=http
 | Scope | What you get |
 | --- | --- |
 | `profile` | Account id, username, name, email, Slack ID and trust level |
-| `read` | Every stretch of counted time with its start and end, projects with their repository and languages, agent runtime and the streak, also of a private profile. Hidden projects are not named |
+| `read` | Every stretch of counted time with its start and end, projects with their repository and languages, kinds of work, agent runtime, the streak and the trust level, also of a private profile. Hidden projects are not named |
 | `review` | For the projects and dates of a submission you send: what the review page shows |
 
 Without `scope` you get `profile`. `state` can be up to 1,024 characters and comes back unchanged; check it. The person
@@ -108,7 +108,7 @@ With the participant's token:
 | Request | Scope | Answer |
 | --- | --- | --- |
 | `GET /api/v1/authenticated/me` | profile | Who they are |
-| `GET /api/v1/authenticated/hours?start_date=&end_date=` | read | All counted time. Takes dates (whole UTC days, both included) or full timestamps. Without them, the last 7 days to today |
+| `GET /api/v1/authenticated/hours?start_date=&end_date=` | read | All counted time over whole UTC days, both included. Takes dates or full timestamps (a timestamp counts as its whole day). Without them, the last 7 days to today |
 | `GET /api/v1/authenticated/projects?start=&end=&projects=a,b&include_archived=` | read | Time per project, most first. Without dates, the last year |
 | `GET /api/v1/authenticated/streak` | read | Days in a row |
 | `GET /api/v1/users/my/...` | read | The routes below, for this person |

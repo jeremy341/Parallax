@@ -22,7 +22,7 @@ test("asking for another look is offered only while the server gives a date", ()
 test("Connected apps and the privacy page name everything the hours permission reads", () => {
   for (const file of ["../src/app/ConnectedApps.tsx", "../src/content/docs/docs/privacy.md"]) {
     const text = readFileSync(new URL(file, import.meta.url), "utf8");
-    for (const part of ["every stretch of counted time with its start and end", "repository and languages", "agent runtime", "streak", "Hidden projects are not named"]) {
+    for (const part of ["every stretch of counted time with its start and end", "repository and languages", "kinds of work", "agent runtime", "streak", "trust level", "Hidden projects are not named"]) {
       assert.ok(text.includes(part), `${file}: ${part}`);
     }
   }

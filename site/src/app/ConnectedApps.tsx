@@ -15,8 +15,8 @@ interface ConnectedApp {
 
 const MAY_READ = {
   profile: "Your profile: account number, username, name, email, Slack ID and trust level.",
-  read: "Your hours: every stretch of counted time with its start and end, projects with their repository and languages, agent runtime and your streak, also if your profile is private. Hidden projects are not named.",
-  review: "Review of what it sends in: counted times, commits, checks and pictures for those projects and dates.",
+  read: "Your hours: every stretch of counted time with its start and end, your projects with their repository and languages, kinds of work, agent runtime, your streak and your trust level, also if your profile is private. Hidden projects are not named.",
+  review: "Review of what you submit: for projects and dates the program sends in, times, commits (sizes, not code), what the checks found, and pictures you chose to send. Also your username, name, time zone, join date and number of computers.",
 };
 
 const words: Intl.DateTimeFormatOptions = { day: "numeric", month: "long", year: "numeric" };

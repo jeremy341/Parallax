@@ -16,7 +16,7 @@ The program sends you to Parallax, which shows what it asks for. Nothing is shar
 | Permission | The program can see |
 | --- | --- |
 | Profile | Username, account number, name, email, Slack ID and trust level |
-| Hours | Every stretch of counted time with its start and end, projects with their repository and languages, agent runtime and your streak, also if your profile is private |
+| Hours | Every stretch of counted time with its start and end, your projects with their repository and languages, kinds of work, agent runtime, your streak and your trust level, also if your profile is private |
 | Review | For the projects and dates of a submission: what a reviewer sees |
 
 Hidden projects are not named to a program. A program marked **Not verified** has not been checked by the server's
