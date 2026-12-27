@@ -252,6 +252,11 @@ async fn a_submission_goes_from_the_form_to_a_decision_an_appeal_and_its_answer(
     assert_eq!(app.count("SELECT jsonb_array_length(based_on->'stretches')::bigint FROM submission_decisions WHERE submission_id = $1", id).await, 1);
     assert_eq!(app.count("SELECT count(*) FROM submission_events WHERE submission_id = $1 AND mine = 'Approved with 1h'", id).await, 1);
 
+    // Sending them again changes nothing about what was counted for the first.
+    let other = submit(&mut ada, "games", "ada/site", 2.0 * H).await;
+    assert_eq!(rev.read(&base(id)).await["counted_now_secs"], 10800);
+    ada.write(&format!("/api/app/submissions/{other}/withdraw"), json!({})).await;
+
     ada.write(&format!("/api/app/submissions/{id}/appeal"), json!({ "text": "The two hours were this project." })).await;
     assert_eq!(ada.read(&preview).await["available_secs"], 0, "the appeal holds them again");
     let again = ada.send(&format!("/api/app/submissions/{id}/appeal"), json!({ "text": "Again." })).await;

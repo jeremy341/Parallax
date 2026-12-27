@@ -183,7 +183,7 @@ pub async fn run(st: &St, id: i64) -> Res<()> {
             .map(|r| {
                 let short: Vec<String> = r.get(1);
                 let n: i64 = r.get(2);
-                let mut item = Item::new(format!("{n} commits are also in another account: {}", short.iter().take(8).cloned().collect::<Vec<_>>().join(", ")));
+                let mut item = Item::new(format!("{}: {}", checks::plural(n, "commit is also in another account", "commits are also in another account"), short.iter().take(8).cloned().collect::<Vec<_>>().join(", ")));
                 item.who = Some(r.get(0));
                 item
             })

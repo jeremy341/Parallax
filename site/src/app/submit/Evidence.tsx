@@ -84,7 +84,7 @@ const GITHUB = { match: "Matches", differ: "Differs", missing: "Not on GitHub" }
 
 export function Commits({ w }: { w: Workspace }) {
   const timezone = w.person.timezone;
-  const state = { waiting: "GitHub has not answered yet.", done: "", off: "GitHub checks are off on this server.", failed: "GitHub could not be asked. Run the checks again later." }[w.github.state];
+  const state = { waiting: w.status === "withdrawn" ? "Withdrawn before GitHub answered." : "GitHub has not answered yet.", done: "", off: "GitHub checks are off on this server.", failed: "GitHub could not be asked. Run the checks again later." }[w.github.state];
   return (
     <section className="ui-widget" aria-labelledby="commits-title">
       <h2 id="commits-title" className="ui-widget-title">Commits</h2>
@@ -94,7 +94,7 @@ export function Commits({ w }: { w: Workspace }) {
           <p><Outside url={r.url} /></p>
           {r.error ? <p className="rf-problem">{r.error}</p> : (
             <p className="ui-caption">
-              {[`${r.matched} match`, `${r.differ} differ`, `${r.missing} not on GitHub`, `${r.unseen} on GitHub not seen on their computers`,
+              {[`${r.matched} ${r.matched === 1 ? "matches" : "match"}`, `${r.differ} ${r.differ === 1 ? "differs" : "differ"}`, `${r.missing} not on GitHub`, `${r.unseen} on GitHub not seen on their computers`,
                 r.fork_of ? `fork of ${r.fork_of}` : "not a fork", r.created_ms !== null && `made ${date(r.created_ms, timezone)}`, r.readme === null ? false : r.readme ? "has a README" : "no README"].filter(Boolean).join(" · ")}
             </p>
           )}

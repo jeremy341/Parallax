@@ -8,7 +8,7 @@ use chrono_tz::Tz;
 use parallax_core::{total_secs, union, Interval};
 use tokio_postgres::GenericClient;
 
-use super::{Stretch, HOLDS};
+use super::{Cut, Stretch, Sub, HOLDS};
 use crate::api::stats::carved;
 use crate::credit::{day_start, local_day, MAX_SPAN};
 use crate::util::Res;
@@ -57,6 +57,25 @@ pub(super) async fn taken(c: &impl GenericClient, user_id: i64, except: i64) -> 
         all.extend(stretches.iter().map(|s| (s.start, s.end)));
     }
     Ok(union(all))
+}
+
+/// What of the frozen figure still counts, to set beside it: without time other submissions hold, except what an
+/// approval of this one let go of, unless an appeal asks for it back.
+pub(super) async fn counted_now(c: &impl GenericClient, sub: &Sub, counted: &[Stretch]) -> Res<i64> {
+    let mut others = taken(c, sub.user_id, sub.id).await?;
+    if sub.appeal.is_none() {
+        let rows = c
+            .query("SELECT cuts FROM submission_decisions WHERE submission_id = $1 AND state = 'final' AND outcome = 'approved'", &[&sub.id])
+            .await?;
+        let mut let_go = Vec::new();
+        for r in rows {
+            let cuts: Vec<Cut> = serde_json::from_value(r.get(0))?;
+            let_go.extend(cuts.iter().filter(|c| c.reason == "other_work").map(|c| (c.start_ms as f64 / 1000.0, c.end_ms as f64 / 1000.0)));
+        }
+        let let_go = union(let_go);
+        others = others.into_iter().flat_map(|held| outside(held, &let_go)).collect();
+    }
+    Ok(secs(&without(counted, &others)))
 }
 
 pub(super) fn range(tz: Tz, from: NaiveDate, to: NaiveDate) -> Interval {

@@ -187,6 +187,11 @@ pub fn honest(id: &str) -> &'static str {
     entry(id).map_or("", |c| c.4)
 }
 
+/// "1 commit", "2 commits": the number with the words that go with it.
+pub fn plural(n: i64, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
 /// The results of one run: what was found, and what ran and found nothing.
 #[derive(Default)]
 pub struct Found {
@@ -240,7 +245,7 @@ pub fn regular_prompts(tz: Tz, prompts: &[(f64, i64)]) -> Vec<Item> {
         }
         let same = lengths.iter().max_by_key(|l| *l.1).filter(|l| *l.0 >= SAME_LENGTH_WORDS && *l.1 * 20 >= sitting.len() * 19).map(|l| *l.0);
         let what = match (beat, same) {
-            (true, _) => format!("one about every {}", if usual < 90.0 { format!("{usual:.0} seconds") } else { human(usual) }),
+            (true, _) => format!("one about every {}", if usual < 90.0 { plural(usual.round() as i64, "second", "seconds") } else { human(usual) }),
             (false, Some(words)) => format!("nearly all {words} words long"),
             _ => continue,
         };
@@ -270,7 +275,7 @@ pub fn little_output(projects: &[(String, f64, i64)]) -> Vec<Item> {
     projects
         .iter()
         .filter(|(_, secs, outputs)| *outputs > 0 && *secs / *outputs as f64 >= SECS_PER_OUTPUT)
-        .map(|(p, secs, outputs)| Item::new(format!("{p}: {} for {outputs} commits and saved files", human(*secs))))
+        .map(|(p, secs, outputs)| Item::new(format!("{p}: {} for {}", human(*secs), plural(*outputs, "commit or saved file", "commits and saved files"))))
         .collect()
 }
 
@@ -329,7 +334,7 @@ pub fn github(found: &mut Found, repos: &[RepoFacts], first: Option<f64>) {
         let day = DateTime::from_timestamp(created as i64, 0)?.format("%b %-d, %Y");
         (first - created > OLDER).then(|| format!("{} was made on {day}", r.url))
     }));
-    found.ran("repo_missing", each(&|r| (r.missing > 0).then(|| format!("{}: {} commits are not on GitHub", r.url, r.missing))));
+    found.ran("repo_missing", each(&|r| (r.missing > 0).then(|| format!("{}: {}", r.url, plural(r.missing as i64, "commit is not on GitHub", "commits are not on GitHub")))));
     found.ran("repo_other_people", each(&|r| {
         (r.history >= 3 && r.unseen * 2 > r.history).then(|| format!("{}: {} of {} commits were not seen on this person's computers", r.url, r.unseen, r.history))
     }));
@@ -426,6 +431,18 @@ mod tests {
         github(&mut found, &[team], Some(1_000_000_000.0 + 86_400.0));
         assert!(found.checks.is_empty(), "half by teammates, made a day before");
         assert_eq!(found.clear.len(), 5);
+    }
+
+    #[test]
+    fn one_of_something_is_said_in_the_singular() {
+        assert_eq!(little_output(&[("a/b".into(), 6.0 * H, 1)])[0].text, "a/b: 6 hr for 1 commit or saved file");
+        assert!(little_output(&[("a/b".into(), 12.0 * H, 2)])[0].text.ends_with("for 2 commits and saved files"));
+        let missing = |missing| RepoFacts { url: "u".into(), missing, ..Default::default() };
+        let mut found = Found::default();
+        github(&mut found, &[missing(1), missing(2)], None);
+        let said: Vec<&str> = found.checks[0].evidence.iter().map(|e| e.text.as_str()).collect();
+        assert_eq!(said, ["u: 1 commit is not on GitHub", "u: 2 commits are not on GitHub"]);
+        assert_eq!(plural(1, "commit is also in another account", "commits are also in another account"), "1 commit is also in another account");
     }
 
     #[test]

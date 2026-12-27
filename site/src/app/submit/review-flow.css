@@ -123,7 +123,7 @@
   .rf-checks summary::-webkit-details-marker { display: none; }
   .rf-checks summary::after { content: "›"; margin-left: auto; color: var(--dim); font-size: 16px; }
   .rf-checks details[open] > summary::after { rotate: 90deg; }
-  .rf-check-body { display: grid; gap: 8px; padding: 0 0 12px; }
+  .rf-check-body { display: grid; gap: 8px; padding: 8px 0 12px; }
   .rf-check-body p { margin: 0; }
   .rf-check-body ul { display: grid; margin: 0; padding: 0; list-style: none; }
   .rf-check-body li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 8px 10px; border-radius: var(--r-item); background: var(--card-2); }
