@@ -19,7 +19,7 @@
   /* The single review takes the whole width. */
   .rv-page:has(.rv-page-full) { max-width: none; }
 
-  .rv-rail { position: sticky; top: var(--topbar); flex: none; display: flex; flex-direction: column; width: var(--rail-w); height: calc(100dvh - var(--topbar) - var(--frame-pad)); margin: 0 0 var(--frame-pad) var(--frame-pad); border-radius: 18px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+  .rv-rail { position: sticky; top: var(--topbar); flex: none; display: flex; flex-direction: column; width: var(--rail-w); height: calc(100dvh - var(--topbar) - var(--frame-pad) - var(--demo, 0px)); margin: 0 0 var(--frame-pad) var(--frame-pad); border-radius: 18px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
   .rv-frame[data-ready="true"] .rv-rail { transition: width 150ms var(--ease); }
   .rv-rail[data-collapsed="true"] { width: 56px; }
   @media (max-width: 1023.98px) { .rv-rail { display: none; } }
