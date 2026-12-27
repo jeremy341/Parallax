@@ -2,9 +2,9 @@
 
 // Ctrl K or "/": jump to a page or a submission. "?" lists the keys. Adapted from loadout's palette; see NOTICE.md.
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { navFor, programHref, submissionHref } from "@/lib/nav";
+import { isDeskPath, navFor, programHref, submissionHref } from "@/lib/nav";
 import type { You } from "@/lib/types";
 import { Glyph } from "../ui";
 
@@ -20,10 +20,23 @@ const KEYS: [string, string][] = [
   ["Esc", "Close"],
 ];
 
+// While one submission is open.
+const DESK_KEYS: [string, string][] = [
+  ["Ctrl K or /", "Search"],
+  ["?", "This list"],
+  ["[ ]", "Previous and next submission"],
+  ["r", "Open the repository"],
+  ["d", "Open the demo"],
+  ["Ctrl Enter", "Approve"],
+  ["Ctrl Shift Enter", "Request changes"],
+  ["Esc", "Undo a verdict that is waiting, or close"],
+];
+
 export const typing = (target: EventTarget | null) => target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable]") !== null;
 
 export function CommandPalette({ slug, you, onToggleRail }: { slug: string; you: You; onToggleRail: () => void }) {
   const router = useRouter();
+  const desk = isDeskPath(usePathname());
   const search = useRef<HTMLDialogElement>(null);
   const keys = useRef<HTMLDialogElement>(null);
   const [q, setQ] = useState("");
@@ -49,11 +62,11 @@ export function CommandPalette({ slug, you, onToggleRail }: { slug: string; you:
         event.preventDefault();
         show();
       } else if (event.key === "?") keys.current?.showModal();
-      else if (event.key === "[") onToggleRail();
+      else if (event.key === "[" && !desk) onToggleRail();
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [onToggleRail]);
+  }, [onToggleRail, desk]);
 
   useEffect(() => {
     setFound([]);
@@ -109,7 +122,7 @@ export function CommandPalette({ slug, you, onToggleRail }: { slug: string; you:
       </dialog>
       <dialog ref={keys} className="hc-dialog" aria-label="Keyboard shortcuts" onClick={(e) => e.target === keys.current && keys.current.close()}>
         <dl className="rv-keys">
-          {KEYS.map(([key, what]) => (
+          {(desk ? DESK_KEYS : KEYS).map(([key, what]) => (
             <div key={key} className="contents"><dt><kbd className="hc-kbd">{key}</kbd></dt><dd>{what}</dd></div>
           ))}
         </dl>

@@ -40,6 +40,8 @@ Set `PARALLAX_REVIEW_APP=http://127.0.0.1:3100` on the server, which then passes
 | `app/` | Pages. `[program]/(tabs)/` share the heading and tab row |
 | `components/shell/` | Top bar, sidebar, search, theme |
 | `components/queue/` | The queue: table, filters, pages, review next |
+| `components/desk/` | One submission: evidence on the left, the decision on the right |
+| `lib/desk/` | The page's own rules: hours after cuts, what a verdict still needs, drafts, saved replies |
 | `components/ui.tsx` | Buttons, badges, cards, tables, pages |
 | `lib/api.ts` | The only thing that talks to the server, and the one demo switch |
 | `lib/actions/` | Server actions; each takes the `csrf` value from the page |

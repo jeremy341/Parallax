@@ -1,6 +1,7 @@
 "use server";
 
 import type { Api } from "../api";
+import { getApi } from "../server";
 import { run } from "./run";
 
 export async function next(...args: Parameters<Api["next"]>) {
@@ -41,4 +42,13 @@ export async function unhold(...args: Parameters<Api["unhold"]>) {
 }
 export async function fraud(...args: Parameters<Api["fraud"]>) {
   return run((api) => api.fraud(...args));
+}
+
+/** Keeps a claim alive. It changes nothing on screen, so no page is read again. */
+export async function renew(program: string, id: number, csrf: string): Promise<void> {
+  try {
+    await (await getApi()).claim(program, id, { csrf });
+  } catch {
+    // Someone took it over, or the server is away: the next action says so.
+  }
 }
