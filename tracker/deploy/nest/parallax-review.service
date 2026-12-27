@@ -1,0 +1,22 @@
+[Unit]
+Description=Parallax review desk
+After=network.target
+
+[Service]
+# It reads and writes nothing of its own, so it needs no account, database or secret.
+DynamicUser=yes
+WorkingDirectory=/srv/parallax/review
+Environment=HOSTNAME=127.0.0.1
+Environment=PORT=18788
+Environment=PARALLAX_SERVER_URL=http://127.0.0.1:18787
+Environment=NEXT_TELEMETRY_DISABLED=1
+ExecStart=/usr/bin/node server.js
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target
