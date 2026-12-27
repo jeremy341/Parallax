@@ -6,10 +6,10 @@ import { AutoSelect } from "./AutoSelect";
 
 export function QueueFilters({ path, query, show }: { path: string; query: QueueQuery; show?: string }) {
   return (
-    <Form key={JSON.stringify([query, show])} action={path} className="flex min-w-0 flex-wrap items-center gap-2">
+    <Form key={JSON.stringify([query, show])} action={path} className="flex min-w-0 flex-wrap items-center gap-2 max-sm:w-full">
       {show && <input type="hidden" name="show" value={show} />}
       {query.size !== 15 && <input type="hidden" name="size" value={query.size} />}
-      <input className="hc-input w-44 max-sm:flex-1" type="search" name="q" defaultValue={query.q} aria-label="Search submissions" placeholder="Title or name" />
+      <input className="hc-input w-44 max-sm:min-w-40 max-sm:flex-1" type="search" name="q" defaultValue={query.q} aria-label="Search submissions" placeholder="Title or name" />
       <Button type="submit" variant="outline" small>Search</Button>
       <AutoSelect name="sort" defaultValue={query.sort ?? ""} aria-label="Sort">
         <option value="">Usual order</option>
