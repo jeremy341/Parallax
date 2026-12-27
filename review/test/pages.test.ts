@@ -54,6 +54,10 @@ describe("the review field editor", () => {
     expect(fieldsProblem([field({ kind: "select", options: ["One", "One"] })])).toContain("twice");
     expect(fieldsProblem([field({ kind: "select", options: ["One", "Two"] })])).toBeNull();
   });
+  test("at most twenty options of a hundred characters", () => {
+    expect(fieldsProblem([field({ kind: "select", options: Array.from({ length: 21 }, (_, i) => `o${i}`) })])).toContain("more than 20");
+    expect(fieldsProblem([field({ kind: "select", options: ["a", "b".repeat(101)] })])).toContain("longer than 100");
+  });
   test("at most twenty, archived ones are not counted or sent", () => {
     const many = Array.from({ length: MOST_FIELDS + 1 }, (_, i) => field({ label: `Q${i}` }));
     expect(fieldsProblem(many)).toContain("At most 20");
