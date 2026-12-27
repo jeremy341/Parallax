@@ -32,10 +32,10 @@ export const NAV: NavItem[] = [
   { id: "log", path: "log", label: "Reviewer log", glyph: "history", group: "records", tab: "more", may: team },
   { id: "audit", path: "audit", label: "Audit", glyph: "clock", group: "records", tab: "more", may: lead },
   { id: "guidelines", path: "guidelines", label: "Guidelines", glyph: "docs", group: "records", tab: "more", may: team },
-  { id: "team", path: "team", label: "Team", glyph: "friend", group: "program", may: lead },
+  { id: "team", path: "team", label: "Team", glyph: "friend", group: "program", may: team },
   { id: "settings", path: "settings", label: "Settings", glyph: "settings", group: "program", may: lead },
   { id: "fields", path: "fields", label: "Review fields", glyph: "edit", group: "program", may: lead },
-  { id: "replies", path: "replies", label: "Saved replies", glyph: "message", group: "program", may: lead },
+  { id: "replies", path: "replies", label: "Saved replies", glyph: "message", group: "program", may: team },
   { id: "bans", path: "bans", label: "Bans", glyph: "private", group: "program", may: lead },
   { id: "developers", path: "developers", label: "Developers", glyph: "code", group: "program", may: lead },
 ];
@@ -47,6 +47,8 @@ export const GROUPS: { id: NavGroupId; label: string; glyph: string }[] = [
 ];
 
 export const navFor = (you: You) => NAV.filter((item) => item.may(you));
+/** The pages refuse what the links leave out. */
+export const mayOpen = (you: You, id: string) => NAV.some((item) => item.id === id && item.may(you));
 
 /** Paths for next/link, which adds /review itself. */
 export const programHref = (slug: string, path = "") => `/${encodeURIComponent(slug)}${path ? `/${path}` : ""}`;

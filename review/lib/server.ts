@@ -3,6 +3,7 @@ import { cookies, headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { ApiError, chosenSend, createApi, sessionCookie, type Api } from "./api";
+import { mayOpen } from "./nav";
 import type { Desk } from "./types";
 
 export const getApi = cache(async (): Promise<Api> => {
@@ -25,4 +26,17 @@ export async function signedIn<T>(read: (api: Api) => Promise<T>): Promise<T | n
 }
 
 /** The shell of a program's pages, read once a request. */
-export const loadDesk = cache((slug: string): Promise<Desk | null> => signedIn((api) => api.desk(slug)));
+export const loadDesk = cache((slug: string): Promise<Desk | null> =>
+  signedIn(async (api) => {
+    const [desk, team] = await Promise.all([api.desk(slug), api.team(slug).catch(() => null)]);
+    const names = Object.fromEntries((team?.members ?? []).flatMap((m) => (m.name ? [[m.username, m.name]] : [])));
+    return { ...desk, names };
+  }),
+);
+
+/** The desk for a page only some roles have. Others get the not-found page; null when signed out. */
+export async function pageDesk(slug: string, id: string): Promise<Desk | null> {
+  const desk = await loadDesk(slug);
+  if (desk && !mayOpen(desk.you, id)) notFound();
+  return desk;
+}

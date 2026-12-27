@@ -33,8 +33,8 @@
     .rq td[data-col="who"] { grid-column: 1; font-size: 13px; }
     .rq td[data-col="who"]::before { content: "by "; color: var(--muted); }
     .rq td[data-col="status"] { grid-column: 1; }
-    .rq td[data-col="first"] { grid-column: 1; font-size: 13px; }
-    .rq td[data-col="first"]::before { content: "First pass: "; color: var(--muted); }
+    .rq td[data-col="info"] { grid-column: 1 / -1; font-size: 13px; }
+    .rq td[data-col="info"]::before { content: attr(data-label); display: block; color: var(--muted); font-size: 12px; }
     .rq td[data-col="wait"] { grid-column: 2; grid-row: 2 / span 2; text-align: right; }
   }
 }

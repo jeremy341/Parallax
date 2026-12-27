@@ -4,16 +4,16 @@
 import { second } from "@/lib/actions/review";
 import { useDesk } from "./DeskState";
 import { DecisionView } from "./Decision";
-import { Problem, useAct } from "./useAct";
+import { Problem, useAct } from "../useAct";
 import { VerdictBar } from "./VerdictBar";
 
 export function FirstPass() {
-  const { w } = useDesk();
+  const { w, desk } = useDesk();
   if (!w.held) return null;
   return (
     <div className="dk-card">
       <h3 className="hc-heading mb-2">First pass</h3>
-      <DecisionView decision={w.held} claimed={w.claimed_secs} timezone={w.person.timezone} answers={w.held.answers ?? w.first_answers} />
+      <DecisionView names={desk.names} decision={w.held} claimed={w.claimed_secs} timezone={w.person.timezone} answers={w.held.answers ?? w.first_answers} />
     </div>
   );
 }

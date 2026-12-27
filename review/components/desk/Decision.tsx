@@ -1,16 +1,13 @@
 // A decision as it was made: the first opinion, the round before, or the final one.
 import { REASON_TEXT } from "@/lib/desk/rules";
 import { stamp } from "@/lib/desk/time";
-import { date, hours } from "@/lib/format";
+import { date, hours, who } from "@/lib/format";
+import { OUTCOME } from "@/lib/status";
 import type { Answer, Decision } from "@/lib/types";
-import { Badge, type Tone } from "../ui";
+import { Badge } from "../ui";
 import { Words } from "./parts";
 
-const OUTCOME: Record<Decision["outcome"], [string, Tone]> = {
-  approved: ["Approved", "success"], changes: ["Changes asked", "warning"], rejected: ["Not accepted", "danger"], ban: ["Ban", "danger"],
-};
-
-export function DecisionView({ decision: d, claimed, timezone, answers }: { decision: Decision; claimed: number; timezone?: string | null; answers?: Answer[] }) {
+export function DecisionView({ decision: d, claimed, timezone, answers, names }: { decision: Decision; claimed: number; timezone?: string | null; answers?: Answer[]; names?: Record<string, string> }) {
   const [label, tone] = OUTCOME[d.outcome] ?? [d.outcome, "neutral"];
   const given = answers ?? d.answers ?? [];
   return (
@@ -18,7 +15,7 @@ export function DecisionView({ decision: d, claimed, timezone, answers }: { deci
       <p className="flex flex-wrap items-center gap-2">
         <Badge tone={tone}>{label}</Badge>
         {d.approved_secs !== null && d.outcome === "approved" && <strong>{hours(d.approved_secs)} of {hours(claimed)}</strong>}
-        <span className="hc-muted">{d.by ? `by ${d.by}, ` : ""}{date(d.at_ms)}</span>
+        <span className="hc-muted">{d.by ? `by ${who(d.by, names)}, ` : ""}{date(d.at_ms)}</span>
       </p>
       {(d.reasons?.length ?? 0) > 0 && <p><span className="hc-muted">Reasons: </span>{d.reasons.map((r) => r.text || REASON_TEXT[r.code] || r.code).join(", ")}</p>}
       {(d.cuts?.length ?? 0) > 0 && (

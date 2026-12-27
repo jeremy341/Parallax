@@ -2,6 +2,8 @@
 import Link from "next/link";
 import { count } from "@/lib/format";
 import { NAV, programHref } from "@/lib/nav";
+import { NEEDS_INFO, rowInfo, type RowInfo } from "@/lib/queueInfo";
+import { normalize } from "@/lib/desk/normalize";
 import { parseQueueQuery, queueHref, type Search } from "@/lib/queue";
 import { getApi } from "@/lib/server";
 import { ApiError } from "@/lib/api";
@@ -37,6 +39,16 @@ export async function QueueView({ desk, show, search }: { desk: Desk; show: Show
     return <Callout tone="warning">{error.message}</Callout>;
   }
 
+  const info: Record<number, RowInfo> = {};
+  if (NEEDS_INFO.includes(show)) {
+    const api = await getApi();
+    await Promise.all(queue.rows.map(async (row) => {
+      // A row that cannot be read keeps its empty cells.
+      const found = await api.submission(desk.slug, row.id, show).catch(() => null);
+      if (found) info[row.id] = rowInfo(normalize(found), show);
+    }));
+  }
+
   const filtered = Boolean(query.q || query.flag || query.from || query.to);
   const { review, final } = desk.you.can;
   const takes = show === "second_look" ? final : show === "waiting" || show === "mine" || show === "appeal" ? review : false;
@@ -66,7 +78,7 @@ export async function QueueView({ desk, show, search }: { desk: Desk; show: Show
             {takes && <ReviewNext slug={desk.slug} csrf={desk.csrf} show={show === "mine" ? "waiting" : show} />}
           </div>
         </div>
-        <QueueTable slug={desk.slug} show={show} rows={queue.rows} now={Date.now()} empty={filtered ? "No submissions match." : EMPTY[show]} />
+        <QueueTable slug={desk.slug} show={show} rows={queue.rows} info={info} names={desk.names} now={Date.now()} empty={filtered ? "No submissions match." : EMPTY[show]} />
       </Card>
       <QueuePagination path={path} query={kept} total={queue.total} page={queue.page} size={queue.size} link={(n) => queueHref(path, { ...kept, page: n })} />
     </div>

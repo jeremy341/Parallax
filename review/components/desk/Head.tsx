@@ -1,7 +1,7 @@
 // Back to the queue and the neighbours on one line, then what this submission is.
 import Link from "next/link";
 import { NAV, programHref, submissionHref } from "@/lib/nav";
-import { date, hours } from "@/lib/format";
+import { date, hours, who } from "@/lib/format";
 import type { Show, Workspace } from "@/lib/types";
 import { STATUS } from "@/lib/status";
 import { Badge, buttonClass, Glyph } from "../ui";
@@ -30,7 +30,7 @@ export function TopRow({ w, show }: { w: Workspace; show: Show }) {
   );
 }
 
-export function Head({ w }: { w: Workspace }) {
+export function Head({ w, names }: { w: Workspace; names?: Record<string, string> }) {
   const [status, tone] = STATUS[w.status] ?? [w.status, "neutral"];
   return (
     <header className="dk-head">
@@ -40,7 +40,7 @@ export function Head({ w }: { w: Workspace }) {
         {w.appeal && <Badge tone="warning">Appeal</Badge>}
         {w.hold && <Badge tone="warning">On hold</Badge>}
         {w.notices > 0 && <Badge tone="warning">{w.notices === 1 ? "1 flag" : `${w.notices} flags`}</Badge>}
-        {w.claim && <Badge tone="accent">{w.claim.mine ? "You are reviewing" : `${w.claim.by ?? "Someone"} is reviewing`}</Badge>}
+        {w.claim && <Badge tone="accent">{w.claim.mine ? "You are reviewing" : `${w.claim.by ? who(w.claim.by, names) : "Someone"} is reviewing`}</Badge>}
         {w.banned && <Badge tone="danger">Banned</Badge>}
         {!w.connected && <Badge tone="danger">Removed the app</Badge>}
       </div>

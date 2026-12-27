@@ -12,11 +12,11 @@ const ids = (who: You) => navFor(who).map((item) => item.id);
 
 describe("links by role", () => {
   test("a lead gets all of them", () => expect(ids(you("lead"))).toHaveLength(16));
-  test("a reviewer gets the queues and records, nothing of the program's", () => {
-    expect(ids(you("reviewer"))).toEqual(["queue", "reviewed", "appeals", "stats", "log", "guidelines"]);
+  test("a reviewer gets the queues and records, the team and their replies of the program's", () => {
+    expect(ids(you("reviewer"))).toEqual(["queue", "reviewed", "appeals", "stats", "log", "guidelines", "team", "replies"]);
   });
   test("final adds second looks and fraud reviews", () => {
-    expect(ids(you("reviewer", ["final"]))).toEqual(["queue", "reviewed", "fraud-reviews", "spot-check", "appeals", "stats", "log", "guidelines"]);
+    expect(ids(you("reviewer", ["final"]))).toEqual(["queue", "reviewed", "fraud-reviews", "spot-check", "appeals", "stats", "log", "guidelines", "team", "replies"]);
   });
   test("a fraud reviewer gets fraud reviews only", () => expect(ids(you("fraud"))).toEqual(["fraud-reviews"]));
   test("no_review takes second looks away", () => expect(ids(you("lead", ["no_review"]))).not.toContain("spot-check"));

@@ -21,6 +21,7 @@ import { Split } from "@/components/desk/Split";
 import { Tabs } from "@/components/desk/Tabs";
 import { TimeTab } from "@/components/desk/TimeTab";
 import { normalize } from "@/lib/desk/normalize";
+import { ownList } from "@/lib/desk/rules";
 import { loadDesk, signedIn } from "@/lib/server";
 import type { Show } from "@/lib/types";
 
@@ -34,13 +35,19 @@ export default async function SubmissionPage({ params, searchParams }: {
 }) {
   const [{ program, id }, search] = await Promise.all([params, searchParams]);
   if (!/^\d{1,15}$/.test(id)) notFound();
-  const show = SHOWS.find((s) => s === search.show) ?? "waiting";
+  const asked = SHOWS.find((s) => s === search.show);
   const desk = await loadDesk(program);
   // The layout says to sign in.
   if (!desk) return null;
-  const read = await signedIn((api) => api.submission(program, Number(id), search.show ? show : undefined));
+  const read = await signedIn((api) => api.submission(program, Number(id), asked));
   if (!read) return null;
-  const w = normalize(read);
+  let w = normalize(read);
+  // With no list named, previous and next walk the submission's own.
+  const show = asked ?? ownList(w, desk.you);
+  if (!asked && show !== "waiting") {
+    const again = await signedIn((api) => api.submission(program, Number(id), show));
+    if (again) w = normalize(again);
+  }
   // The server serves pictures itself; demo mode has no server and draws its own.
   const pictures = process.env.REVIEW_DEMO === "1" ? "/review/demo-picture" : `/api/programs/${encodeURIComponent(program)}/submissions/${w.id}/pictures`;
 
@@ -50,8 +57,8 @@ export default async function SubmissionPage({ params, searchParams }: {
         <TopRow w={w} show={show} />
         <Split>
           <div className="dk-main" role="region" aria-label="Project and evidence" tabIndex={0}>
-            <Head w={w} />
-            <Callouts w={w} />
+            <Head w={w} names={desk.names} />
+            <Callouts w={w} names={desk.names} />
             <div className="dk-sheet">
               <section className="dk-section">
                 {w.description ? <p className="dk-words">{w.description}</p> : <p className="hc-muted">No description.</p>}
@@ -65,7 +72,7 @@ export default async function SubmissionPage({ params, searchParams }: {
               { id: "repo", label: "Repository", content: <RepoTab w={w} /> },
               { id: "pictures", label: "Pictures", count: w.proof.requests.length, content: <PicturesTab src={pictures} /> },
               { id: "others", label: "Other submissions", count: w.others.length, content: <OthersTab w={w} /> },
-              { id: "history", label: "History", content: <HistoryTab w={w} /> },
+              { id: "history", label: "History", content: <HistoryTab w={w} names={desk.names} /> },
             ]} />
           </div>
           <aside className="dk-panel" aria-label="Decision panel">

@@ -2,13 +2,12 @@
 
 // Runs a change and keeps what went wrong, in plain words.
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import type { Result } from "@/lib/actions/run";
 import { errorText } from "@/lib/desk/rules";
 import { programHref } from "@/lib/nav";
-import { Button, Callout } from "../ui";
-import { useDesk } from "./DeskState";
+import { Button, Callout } from "./ui";
 
 type Problem = { code: string | null; text: string };
 
@@ -31,12 +30,12 @@ export function useAct() {
 
 export function Problem({ problem, clear }: { problem: Problem | null; clear: () => void }) {
   const router = useRouter();
-  const { w } = useDesk();
+  const { program } = useParams<{ program: string }>();
   if (!problem) return null;
   return (
     <Callout tone="danger">
       <span>{problem.text}</span>{" "}
-      {problem.code === "guidelines" && <Link className="hc-link" href={programHref(w.program.slug, "guidelines")}>Open the guidelines</Link>}
+      {problem.code === "guidelines" && <Link className="hc-link" href={programHref(program, "guidelines")}>Open the guidelines</Link>}
       {problem.code === "changed" && (
         <Button small variant="outline" onClick={() => { clear(); router.refresh(); }}>Reload</Button>
       )}

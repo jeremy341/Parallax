@@ -6,6 +6,7 @@ import { Card, buttonClass } from "@/components/ui";
 import { date } from "@/lib/format";
 import { programHref } from "@/lib/nav";
 import { getApi, signedIn } from "@/lib/server";
+import { ROLE_LABEL } from "@/lib/roles";
 
 export const metadata = { title: "Invite" };
 
@@ -20,7 +21,7 @@ export default async function Join({ params }: { params: Promise<{ code: string 
       <main className="mx-auto max-w-md px-4 py-16">
         <Card className="flex flex-col gap-3 text-center">
           <h1 className="hc-title">{invite.program.name}</h1>
-          <p>You are invited as a <strong>{invite.role}</strong>.</p>
+          <p>You are invited as a <strong>{ROLE_LABEL[invite.role].toLowerCase()}</strong>.</p>
           {invite.member ? (
             <>
               <p className="hc-muted">You are already in this program.</p>

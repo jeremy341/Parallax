@@ -3,14 +3,14 @@
 // A person's opinion from 0 (nothing wrong) to 100 (the time is not real). No code sets or suggests it.
 import { useState } from "react";
 import { fraud } from "@/lib/actions/review";
-import { date } from "@/lib/format";
+import { date, who } from "@/lib/format";
 import { Button } from "../ui";
 import { useDesk } from "./DeskState";
 import { Words } from "./parts";
-import { Problem, useAct } from "./useAct";
+import { Problem, useAct } from "../useAct";
 
 export function FraudScores() {
-  const { w } = useDesk();
+  const { w, desk } = useDesk();
   if (!w.fraud?.asked && !w.fraud?.scores.length) return null;
   const { asked, scores } = w.fraud;
   return (
@@ -18,14 +18,14 @@ export function FraudScores() {
       <h3 className="hc-heading">Fraud review</h3>
       {asked && (
         <div className="text-sm">
-          <p className="hc-muted">Asked for{asked.by ? ` by ${asked.by}` : ""}, {date(asked.at_ms)}. An approval now waits for a second look.</p>
+          <p className="hc-muted">Asked for{asked.by ? ` by ${who(asked.by, desk.names)}` : ""}, {date(asked.at_ms)}. An approval now waits for a second look.</p>
           <Words>{asked.note}</Words>
         </div>
       )}
       <ul className="flex flex-col gap-2 text-sm">
         {scores.map((s) => (
           <li key={s.at_ms}>
-            <p><strong>{s.score} of 100</strong> <span className="hc-muted">{s.by ? `by ${s.by}, ` : ""}{date(s.at_ms)}, round {s.round}</span></p>
+            <p><strong>{s.score} of 100</strong> <span className="hc-muted">{s.by ? `by ${who(s.by, desk.names)}, ` : ""}{date(s.at_ms)}, round {s.round}</span></p>
             <Words>{s.note}</Words>
           </li>
         ))}
