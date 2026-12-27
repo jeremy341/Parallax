@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use super::app::{reply, signed};
 use crate::audit;
 use crate::auth::{MaybeSignedIn, Session};
-use crate::connections::{stamp, CODE_PREFIX, TOKEN_PREFIX};
+use crate::connections::{stamp, ACCESS_DAYS, CODE_PREFIX, TOKEN_PREFIX};
 use crate::limits::{self, Bucket};
 use crate::util::{bearer, err, hash, random_token, Res};
 use crate::St;
@@ -54,8 +54,7 @@ pub async fn token(State(st): State<St>, h: HeaderMap, ext: Extensions, Form(f):
         .query_opt(
             "SELECT g.id, g.user_id, p.slug, g.redirect_uri, g.code_challenge, g.token_hash IS NOT NULL,
                     g.revoked_at IS NULL AND g.expires_at > now(), g.code_expires_at > now(),
-                    u.trust <> 'banned' AND g.redirect_uri = ANY(p.redirect_uris),
-                    CEIL(extract(epoch FROM g.expires_at - now()))::bigint
+                    u.trust <> 'banned' AND g.redirect_uri = ANY(p.redirect_uris)
              FROM app_grants g JOIN programs p ON p.id = g.program_id JOIN users u ON u.id = g.user_id
              WHERE g.code_hash = $1 FOR UPDATE OF g",
             &[&hash(&f.code)],
@@ -88,13 +87,8 @@ pub async fn token(State(st): State<St>, h: HeaderMap, ext: Extensions, Form(f):
     tx.execute("UPDATE app_grants SET token_hash = $2 WHERE id = $1", &[&id, &hash(&token)]).await?;
     audit::log(&tx, None, "app.token", Some(user_id), json!({ "program": slug })).await?;
     tx.commit().await?;
-    Ok(Json(json!({
-        "access_token": token,
-        "token_type": "Bearer",
-        "expires_in": r.get::<_, i64>(9),
-        "scope": "read",
-    }))
-    .into_response())
+    // No `expires_in`: reading renews the token, and a library told a date would drop a token that still works.
+    Ok(Json(json!({ "access_token": token, "token_type": "Bearer", "scope": "read" })).into_response())
 }
 
 struct Grant {
@@ -131,12 +125,16 @@ async fn grant_for(st: &St, h: &HeaderMap, ext: &Extensions) -> Res<Option<Grant
     Ok(Some(Grant { id: r.get(0), user_id: r.get(1), slug: r.get(2), username: r.get(3) }))
 }
 
-/// Records the read on the connection, and in the activity log at most once an hour.
+/// Records the read, which also renews the connection, and writes it to the activity log at most once an hour.
 async fn note_read(st: &St, g: &Grant) -> Res<()> {
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
     // The row lock also keeps two reads at once from both writing the hourly line.
-    tx.execute("UPDATE app_grants SET last_read_at = now() WHERE id = $1", &[&g.id]).await?;
+    tx.execute(
+        "UPDATE app_grants SET last_read_at = now(), expires_at = now() + make_interval(days => $2) WHERE id = $1",
+        &[&g.id, &ACCESS_DAYS],
+    )
+    .await?;
     let detail = json!({ "program": g.slug, "grant": g.id });
     tx.execute(
         "INSERT INTO audit_log (actor_id, action, target_user_id, detail)

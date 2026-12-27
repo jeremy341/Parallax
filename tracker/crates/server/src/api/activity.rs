@@ -153,7 +153,7 @@ pub fn describe(row: &Row) -> Option<Item> {
         }
         "app.connect" => {
             let program = app_name(row)?;
-            (format!("You authorized {program} to read your hours"), json!({ "program": program, "until": text(d, "until")? }))
+            (format!("You authorized {program} to read your hours"), json!({ "program": program }))
         }
         action if action.starts_with("app.") => {
             let program = app_name(row)?;

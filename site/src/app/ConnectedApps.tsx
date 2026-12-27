@@ -78,7 +78,7 @@ export function ConnectedApps({ csrf, timezone }: { csrf: string; timezone: stri
               <div className="min-w-0">
                 <p className="ui-label break-words">{app.app}</p>
                 <p className="ui-mono break-all text-dim">{app.host}</p>
-                <p className="ui-caption mt-2">{lastRead(app)} · connected {moment(app.connected_at, timezone)} · ends {moment(app.expires_at, timezone)}</p>
+                <p className="ui-caption mt-2">{lastRead(app)} · connected {moment(app.connected_at, timezone)} · ends {moment(app.expires_at, timezone)} if not used</p>
               </div>
               <div className="settings-device-actions">
                 <Button size="sm" disabled={pending !== null} aria-label={`Remove ${app.app}`} onClick={() => void remove(app)}>
