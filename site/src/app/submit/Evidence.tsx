@@ -14,7 +14,6 @@ import type { Workspace } from "./types";
 
 export function Overview({ w }: { w: Workspace }) {
   const parts = splitParts(splitOf(w.kinds.map((k) => ({ kind: k.kind, seconds: k.secs }))));
-  const share = w.counted_secs > 0 ? Math.min(100, (w.claimed_secs / w.counted_secs) * 100) : 0;
   const changed = Math.abs(w.counted_now_secs - w.counted_secs) >= 60;
   return (
     <section className="hero-card" aria-label="Claimed and counted time">
@@ -22,8 +21,6 @@ export function Overview({ w }: { w: Workspace }) {
         <p className="hero-label">Claimed, of {duration(w.counted_secs)} counted</p>
         <p className="hero-total">{duration(w.claimed_secs)}</p>
         <SplitWithKey parts={parts} label="Counted time by kind" />
-        <div className="rf-claim" aria-hidden="true"><i style={{ width: `${share}%` }} /></div>
-        <p className="ui-caption">The thin line is the claim against the counted time.</p>
         {changed && <p className="rf-problem mt-2">Counted time for these dates is now {duration(w.counted_now_secs)}. It was {duration(w.counted_secs)} when sent.</p>}
       </div>
       <Facts items={[

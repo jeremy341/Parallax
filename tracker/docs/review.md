@@ -223,6 +223,41 @@ background tick (every few minutes), at most three times, and only public reposi
 first counted time. `regular_input` compares gaps of two seconds or more in blocks of ten minutes and needs six even
 blocks in a row. Only site reviewers are told which other account a check points at.
 
+## Try it locally
+
+This starts a server with made-up accounts and records. It needs Docker, Node and Rust. Run it in a POSIX shell (Git
+Bash on Windows) from the repository root.
+
+```sh
+docker run -d --name parallax-try -e POSTGRES_PASSWORD=test -p 127.0.0.1:55450:5432 postgres:16
+
+(cd site && npm install && npm run build)
+(cd tracker && CARGO_TARGET_DIR=target cargo build -p parallax-server)
+rm -rf tracker/target/debug/site && cp -r site/dist tracker/target/debug/site
+
+export DATABASE_URL=postgres://postgres:test@127.0.0.1:55450/postgres
+export BIND=127.0.0.1:8787 PUBLIC_URL=http://127.0.0.1:8787 PARALLAX_AUTH=mock
+export PARALLAX_PROOF_DIR="$(cygpath -m "$PWD" 2>/dev/null || echo "$PWD")/tracker/target/try-proof"
+tracker/target/debug/parallax-server migrate
+node tracker/crates/server/tests/seed/review_demo.mjs "$PARALLAX_PROOF_DIR" \
+    | docker exec -i parallax-try psql -q -v ON_ERROR_STOP=1 -U postgres
+tracker/target/debug/parallax-server
+```
+
+The seed goes into an empty database once. Open http://127.0.0.1:8787/auth/login and sign in with a name and
+`name@demo.test`:
+
+| Sign in as | Can do |
+| --- | --- |
+| `Boss` | admin |
+| `Rev`, `Kim` | site reviewers |
+| `Pat` | no role at first: add `@pat` as a program reviewer |
+| `Ada`, `Bo`, `Cy`, `Dee` | participants with recorded time; Ada has nothing flagged |
+
+First sign in as `Boss` and, under Admin, Programs, tick "Open for submissions" for both programs and add `@pat` to
+Summer Games. Then send a project as each participant under Submissions, and review them under Review. Use a private
+window per person. `docker rm -f parallax-try` removes the database.
+
 ## Rolling back
 
 The server adds this with migration 0029, and an older server refuses to start on a database that has it. To go back
