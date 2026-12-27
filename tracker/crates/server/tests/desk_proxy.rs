@@ -92,7 +92,8 @@ async fn without_a_desk_review_says_so_and_a_silent_one_is_a_502() {
 #[tokio::test]
 async fn the_desks_calls_are_counted_by_session_not_by_its_one_address() {
     let app = TestApp::new().await;
-    while app.st.limits.check(Bucket::Web, "127.0.0.1").is_ok() {}
+    // A token comes back every tenth of a second, so the address is used up again before each request.
+    let used_up = || while app.st.limits.check(Bucket::Web, "127.0.0.1").is_ok() {};
     let get = |path: &str, forwarded: bool, cookie: bool| {
         let mut req = Request::builder().uri(path);
         if cookie {
@@ -103,8 +104,10 @@ async fn the_desks_calls_are_counted_by_session_not_by_its_one_address() {
         }
         req.body(Body::empty()).unwrap()
     };
+    used_up();
     assert_eq!(app.send(get("/api/programs", false, true)).await.status, StatusCode::UNAUTHORIZED);
     for (path, forwarded, cookie) in [("/api/programs", false, false), ("/api/programs", true, true), ("/me", false, true)] {
+        used_up();
         assert_eq!(app.send(get(path, forwarded, cookie)).await.status, StatusCode::TOO_MANY_REQUESTS, "{path} {forwarded} {cookie}");
     }
     app.finish().await;
