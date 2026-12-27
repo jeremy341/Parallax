@@ -16,26 +16,29 @@ The program sends you to Parallax, which shows what it asks for. Nothing is shar
 | Permission | The program can see |
 | --- | --- |
 | Profile | Username, account number, name, email, Slack ID and trust level |
-| Hours | Counted time and time per project, with their times, also if your profile is private |
+| Hours | Every stretch of counted time with its start and end, projects with their repository and languages, agent runtime and your streak, also if your profile is private |
 | Review | For the projects and dates of a submission: what a reviewer sees |
 
-Hidden projects are never named to a program. A program marked **Not verified** has not been checked by the server's
+Hidden projects are not named to a program. A program marked **Not verified** has not been checked by the server's
 staff.
 
 [Settings → Connected apps](/app/settings/#apps) lists your programs, what each may read and when it last did. Every
-read is in your account activity. **Remove** ends it at once. Times, commits and pictures of its submissions then close
-to its reviewers, and it can no longer approve them. What the program already sent or read stays with it.
+read is in your account activity. **Remove** ends it at once. Times, commits, checks and pictures of its submissions then
+close to its reviewers, and it can no longer approve them. What the program already sent or read stays with it.
 
 ## Who looks
 
-The program's own reviewers, when the program sends your submission in. They see your name, username, timezone, trust
-level and how many computers you use, and for the chosen projects and dates:
+The program's own reviewers, when the program sends your submission in. They see what the program sent, your name,
+username, timezone, the date you joined and how many computers you use. They do not see your trust level there. For the
+chosen projects and dates they see:
 
 - counted time by day and kind, each stretch, agent runtime and input seen;
 - commit ids, times, sizes and file counts, and whether GitHub has the same commits;
-- what the checks found;
-- pictures you sent for [picture checks](/docs/privacy/#picture-checks);
-- your other submissions to the same program.
+- what the checks found, which can name your computers;
+- pictures you sent for [picture checks](/docs/privacy/#picture-checks).
+
+They also see your other submissions to the same program, and other people's submissions there with the same
+repository.
 
 They do not see your code, your prompts, your other projects or what you sent to another program. Parallax staff can
 see that the same time was sent to two programs.
@@ -49,11 +52,12 @@ your submission, and the pictures you sent. Only reviewers see them. They are de
 
 A submission is **approved**, gets **changes asked**, or is **not accepted**. Until it is final you see **In review**.
 The program gets the answer, and Settings → Connected apps shows it too: hours, message, reasons, stretches left out and
-the checks the reviewer relied on.
+the checks the reviewer relied on, each with what it saw. If you remove the program before the answer, the review is
+closed.
 
 ## Appealing
 
-Write to the program. If it agrees to look again, it passes your words on. That works once for each decision that did
+Write to the program. Settings → Connected apps says until when. If it agrees to look again, it passes your words on. That works once for each decision that did
 not approve everything claimed, within the program's appeal time (30 days unless it changed that). Someone who took no
 part in the decision answers, and that answer is final.
 

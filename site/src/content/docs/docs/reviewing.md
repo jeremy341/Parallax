@@ -27,8 +27,10 @@ renewed while the page is in use; someone else can take it over.
 
 ## One submission
 
-You see what was sent and, for its projects and dates only: counted time by day and kind, each stretch, commits and
-whether GitHub has them, what the checks found, and pictures the participant sent. You do not see code, prompts or other
+You see what was sent and who sent it: name, username, timezone, the date they joined and how many computers they use.
+For its projects and dates only, you see counted time by day and kind, each stretch, agent runtime, input seen, commits
+and whether GitHub has them, what the checks found, and pictures the participant sent. You also see their other
+submissions to your program, and others there with the same repository. You do not see code, prompts or other
 projects.
 
 Checks only inform. Each says what was seen and the usual harmless reason. A person decides and says why. No check uses
@@ -43,13 +45,14 @@ a model.
 - Nothing is sent until you confirm.
 
 If the program uses a **second look**, every "not accepted", large approvals and one in so many of the others wait for
-a second reviewer, who agrees or sends it back with a note.
+a second reviewer, who agrees or sends it back with a note. After it is sent back, every decision of that round except
+"changes" is confirmed again.
 
 An **appeal** is answered by someone who neither decided nor confirmed anything in that round. A lead can **reopen** a
 decision and says why.
 
-If a participant removed your program, their times, commits and pictures are closed to you, and the submission cannot be
-approved.
+If a participant removed your program, their times, commits, checks and pictures are closed to you. The submission cannot
+be approved or reopened, and an open appeal is closed: the decision before it stands.
 
 ## Keys
 
@@ -60,7 +63,7 @@ approved.
 | `1` `2` `3` | Approve, ask for changes, do not accept |
 | `d` | Go to the decision |
 | `j` `k` | Next or previous check |
-| `x` | Leave out, or put back, a stretch of the open check |
+| `x` | Leave out, or put back, a stretch of the open check, where it offers that |
 | `Ctrl` or `⌘` + `Enter` | Go to confirm |
 | `?` | List the keys |
 
