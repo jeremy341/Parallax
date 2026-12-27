@@ -279,9 +279,9 @@ The seed goes into an empty database once. Open http://127.0.0.1:8787/auth/login
 | `Pat` | no role at first: add `@pat` as a program reviewer |
 | `Ada`, `Bo`, `Cy`, `Dee` | participants with recorded time; Ada has nothing flagged |
 
-First sign in as `Boss` and, under Admin, Programs, tick "Open for submissions" for both programs and add `@pat` to
-Summer Games. Then send a project as each participant under Submissions, and review them under Review. Use a private
-window per person. `docker rm -f parallax-try` removes the database.
+First sign in as `Boss` and, under Admin, Programs, tick "Open for submissions" for both programs and press Save
+on each, then add `@pat` to Summer Games. Then send a project as each participant under Submissions, and review them under Review. Sign out
+between people, or use a separate browser profile for each (private windows of one browser share the sign-in). `docker rm -f parallax-try` removes the database.
 
 ## Upgrading
 
