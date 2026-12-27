@@ -16,7 +16,7 @@ const NOTE_MAX: usize = 2000;
 /// Pictures further apart than this do not cover the time between them (`pictures_v1`).
 const COVERS_MS: i64 = 15_000;
 
-fn covered_secs(at_ms: &[i64]) -> i64 {
+pub(crate) fn covered_secs(at_ms: &[i64]) -> i64 {
     at_ms.windows(2).map(|p| p[1] - p[0]).filter(|gap| *gap <= COVERS_MS).sum::<i64>() / 1000
 }
 
@@ -61,9 +61,13 @@ pub async fn requests(State(st): State<St>, _: ReviewAccess, Path(username): Pat
 }
 
 pub async fn picture(State(st): State<St>, access: ReviewAccess, Path((id, at_ms)): Path<(i64, i64)>) -> Res<Response> {
+    serve(&st, access.session.user.id, id, at_ms).await
+}
+
+/// The caller has checked that `reviewer` may see this request.
+pub(crate) async fn serve(st: &St, reviewer: i64, id: i64, at_ms: i64) -> Res<Response> {
     let gone = || err(StatusCode::NOT_FOUND, "no such picture");
     let dir = st.config.proof_dir.as_deref().ok_or_else(gone)?;
-    let reviewer = access.session.user.id;
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
     let r = tx
@@ -103,10 +107,16 @@ pub struct Decision {
 pub async fn decide(State(st): State<St>, access: ReviewAccess, Path(id): Path<i64>, Form(f): Form<Decision>) -> Res<Json<Value>> {
     let s = access.session;
     s.check_csrf(&f.csrf)?;
-    if !matches!(f.decision.as_str(), "ok" | "not_ok") {
+    answer(&st, s.user.id, id, &f.decision, &f.note).await?;
+    Ok(Json(json!({ "saved": true })))
+}
+
+/// The caller has checked that `reviewer` may answer this request.
+pub(crate) async fn answer(st: &St, reviewer: i64, id: i64, decision: &str, note: &str) -> Res<()> {
+    if !matches!(decision, "ok" | "not_ok") {
         return Err(err(StatusCode::BAD_REQUEST, "decision must be ok or not_ok"));
     }
-    let note = clean(&f.note, NOTE_MAX);
+    let note = clean(note, NOTE_MAX);
     let note = (!note.is_empty()).then_some(note);
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
@@ -118,17 +128,17 @@ pub async fn decide(State(st): State<St>, access: ReviewAccess, Path(id): Path<i
         .await?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "nothing was sent for this request"))?
         .get(0);
-    if owner == s.user.id {
+    if owner == reviewer {
         return Err(err(StatusCode::FORBIDDEN, "ask another reviewer to check your own pictures"));
     }
     tx.execute(
         "UPDATE proof_requests SET decision = $2, note = $3, decided_at = now(), decided_by = $4 WHERE id = $1",
-        &[&id, &f.decision, &note, &s.user.id],
+        &[&id, &decision, &note, &reviewer],
     )
     .await?;
-    audit::log(&tx, Some(s.user.id), "proof.decide", Some(owner), json!({ "request": id, "decision": f.decision })).await?;
+    audit::log(&tx, Some(reviewer), "proof.decide", Some(owner), json!({ "request": id, "decision": decision })).await?;
     tx.commit().await?;
-    Ok(Json(json!({ "saved": true })))
+    Ok(())
 }
 
 #[cfg(test)]

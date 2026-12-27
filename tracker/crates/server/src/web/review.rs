@@ -925,11 +925,9 @@ async fn reading_gap_signal(st: &St, uid: i64, tz: Tz, f: &Filter) -> Res<Option
     if rows.is_empty() { return Ok(None); }
     let evidence = rows.iter().take(20).map(|r| {
         let (start, end, project): (f64, f64, String) = (r.get(0), r.get(1), r.get(2));
-        signals::Evidence {
-            day: Some(local_day(tz, start)),
-            text: format!("{} to {} · {project} · {} outside the automatic estimate",
-                at(tz, start, "%H:%M:%S"), at(tz, end, "%Y-%m-%d %H:%M:%S"), short(end - start)),
-        }
+        let text = format!("{} to {} · {project} · {} outside the automatic estimate",
+            at(tz, start, "%H:%M:%S"), at(tz, end, "%Y-%m-%d %H:%M:%S"), short(end - start));
+        signals::Evidence::new(Some(local_day(tz, start)), text).over(start, end)
     }).collect();
     Ok(Some(Signal {
         id: "reading-pilot",
