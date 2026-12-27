@@ -2,13 +2,16 @@
 
 Parallax is the tracker a program plugs into. A **program** runs its own site and its own submission form. It connects a
 participant with OAuth, reads their hours, and, if it wants, sends a submission in to have it reviewed here. Reviewers
-work in a separate tool at `/programs/`. The decision goes back by signed webhook and by API.
+work in a separate tool, the [review desk](review-desk.md), at `/review/`. The decision goes back by signed webhook and by API.
 
 Nothing here changes counted time or trust levels. No check decides anything by itself, and no check uses a model: each
 is a fixed rule with a fixed limit that anyone can read in the code. A person decides and says why.
 
 The guide for a program's developer is the docs page `site/src/content/docs/docs/programs.md`. This file is the
 contract between the parts of this repository.
+
+This file is what the desk was first built on. Its roles, holds, fraud reviews, bans, review questions, guidelines, logs
+and the `/review` setting are in [review-desk.md](review-desk.md), which wins where the two differ.
 
 ## A program
 
@@ -103,7 +106,8 @@ Not offered, on purpose: `authenticated/api_keys` (it would hand over a key that
 ## Sending submissions
 
 All take the program's key as `Authorization: Bearer kp_...`, in the header only. Errors are `{ "error": "sentence", "code": "word" }`.
-A key may make 20 requests a second, in bursts of 400; past that the answer is 429 with `Retry-After`.
+A key may make 20 requests a second, in bursts of 400; past that the answer is 429 with `Retry-After`. A participant the
+program banned is refused with 403 `banned`; repeating one that is already in is still 200.
 
 | Request | Effect |
 | --- | --- |
@@ -171,7 +175,8 @@ waiting -> second_look -> approved | rejected
    participant is required unless everything claimed is approved.
 4. **Second look**, when the program has it on: every "not accepted", approvals from a number of hours (40 unless changed), and one
    in so many of the others (10 unless changed, 0 for none) wait for a second reviewer. They confirm, or send it back
-   with a note; from then on every decision of that round but "changes" is held again.
+   with a note; from then on every decision of that round but "changes" is held again. They are a lead or a reviewer
+   marked `final`, and an open request for a fraud review holds an approval for them whatever the settings say.
 5. The final decision goes out by webhook. The participant reads it in Parallax too, under Settings, Connected apps.
 
 Nobody decides on their own submission, and the second reviewer is never the first. A submission of an account that was
@@ -183,7 +188,8 @@ The program owns the submission, so a participant appeals to the program, in the
 to look again it sends the participant's words with `POST .../appeal`: once for each decision that did not approve
 everything claimed, within the program's appeal days (30 unless changed). It lands in the Appeals list and is answered by
 someone who neither decided nor confirmed anything in that round. The answer is final and not held. If the participant
-removes the program while it is open, it closes and the decision before it stands. Parallax tells the
+removes the program while it is open, it closes and the decision before it stands. A ban from the program is appealed
+like any other decision; an answer that approves approves the submission and leaves the ban, which only a lead lifts. Parallax tells the
 participant what was decided, why, which checks the reviewer relied on, and which program to ask.
 
 ## Checks
@@ -266,7 +272,8 @@ note stays with its reviewers: the participant's computer gets only `ok` or `not
 ## The dashboard's endpoints
 
 Web session, JSON, never cached. Writes carry a `csrf` field. Times are `_ms` since 1970, lengths `_secs`. Errors are
-`{ "error": "sentence" }`. `{p}` is the slug. Lead-only ones answer a reviewer with 403.
+`{ "error": "sentence" }`. `{p}` is the slug. Lead-only ones answer a reviewer with 403. What the desk added to them is in
+[review-desk.md](review-desk.md#endpoints).
 
 | Request | Answer or body |
 | --- | --- |
