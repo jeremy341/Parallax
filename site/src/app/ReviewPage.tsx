@@ -103,7 +103,7 @@ export default function ReviewPage() {
                 ? github ? <GitHubReview key={person} person={person} filter={filter} /> : <PersonReview key={person} person={person} filter={filter} csrf={csrf} />
                 : <ReviewQueue />}
             </> : submission
-              ? <Workspace key={submission} id={submission} csrf={csrf} />
+              ? <Workspace key={submission} id={submission} csrf={csrf} account={user.username} />
               : <Queue csrf={csrf} timezone={user.timezone} />}
           </div>
         );

@@ -14,14 +14,20 @@ export function appHref(base: string, location: string, params: Record<string, s
   return text ? `${base}?${text}` : base;
 }
 
+/** Which list of the review queue the address names, to carry on to the next page. */
+export function listed(location: string): Record<string, string> {
+  const query = new URL(location, "http://parallax.local").searchParams;
+  return Object.fromEntries(["show", "program"].flatMap((key) => (query.get(key) ? [[key, query.get(key)!]] : [])));
+}
+
 export function go(href: string) {
   window.history.pushState(null, "", href);
   window.scrollTo(0, 0);
   window.dispatchEvent(new Event("parallax:navigate"));
 }
 
-export function AppLink({ href, className = "ui-link", children }: { href: string; className?: string; children: ReactNode }) {
-  return <a className={className} href={href} onClick={navigateWithinApp}>{children}</a>;
+export function AppLink({ href, className = "ui-link", onClick, children }: { href: string; className?: string; onClick?: () => void; children: ReactNode }) {
+  return <a className={className} href={href} onClick={(event) => { onClick?.(); navigateWithinApp(event); }}>{children}</a>;
 }
 
 export function StatusChip({ status, label }: { status: string; label?: string }) {

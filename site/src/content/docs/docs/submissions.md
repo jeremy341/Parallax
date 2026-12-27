@@ -23,7 +23,7 @@ Reviewers of that program, and the staff of the server, see:
 - for the chosen projects and dates: counted time by day and kind, the time of each stretch, agent runtime and input seen;
 - commit ids, times, sizes and file counts, and whether GitHub has the same commits;
 - what the checks found;
-- pictures you sent for proof requests in those dates;
+- pictures you sent for [picture checks](/docs/privacy/#picture-checks) in those dates;
 - your other submissions.
 
 They do not see your code or your prompts, and your other projects are not named. When a reviewer opens your submission

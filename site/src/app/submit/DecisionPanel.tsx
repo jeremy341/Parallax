@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { duration } from "../format";
 import { Button } from "../ui/Button";
-import { approvableSecs, CUT_REASONS, missing, OUTCOMES, outcomeWord, reasonCodes, reasonText, type Draft } from "./logic";
+import { approvableSecs, CUT_REASONS, emptyDraft, missing, OUTCOMES, outcomeWord, reasonCodes, reasonText, type Draft } from "./logic";
 import { HoursInput } from "./HoursInput";
 import { useKept } from "./kept";
 import { Problem, StatusChip } from "./parts";
@@ -17,9 +17,10 @@ export interface PanelActions {
   send: () => void;
   second: (agree: boolean, note: string) => void;
   next: () => void;
+  discard: () => void;
 }
 
-export function DecisionPanel({ w, draft, confirming, busy, error, act }: { w: Workspace; draft: Draft; confirming: boolean; busy: boolean; error: string; act: PanelActions }) {
+export function DecisionPanel({ w, keep, draft, confirming, busy, error, act }: { w: Workspace; keep: string; draft: Draft; confirming: boolean; busy: boolean; error: string; act: PanelActions }) {
   const timezone = w.person.timezone;
   const mine = w.claim?.mine === true;
   const other = w.claim && !w.claim.mine ? w.claim : null;
@@ -56,7 +57,7 @@ export function DecisionPanel({ w, draft, confirming, busy, error, act }: { w: W
       )}
 
       {held && <Answer w={w} d={held} lead={<><strong>{held.by}</strong> proposes:</>} note={held.note} />}
-      {held && mine && w.can.second && <Second busy={busy} keep={`${w.id}.${w.version}.second`} name={held.by ?? "the first reviewer"} send={act.second} />}
+      {held && mine && w.can.second && <Second busy={busy} keep={`${keep}.second`} name={held.by ?? "the first reviewer"} send={act.second} />}
       {held && !w.can.claim && <>
         <p className="ui-caption">Another reviewer confirms this. It cannot be the one who decided or the person who sent it.</p>
         <Button size="lg" disabled={busy} onClick={act.next}>Next submission</Button>
@@ -74,7 +75,12 @@ export function DecisionPanel({ w, draft, confirming, busy, error, act }: { w: W
       )}
 
       <Problem>{error}</Problem>
-      {mine && <p><Button variant="ghost" disabled={busy} onClick={act.release}>Stop reviewing</Button></p>}
+      {(mine || JSON.stringify(draft) !== JSON.stringify(emptyDraft())) && (
+        <p className="rf-actions">
+          {mine && <Button variant="ghost" disabled={busy} onClick={act.release}>Stop reviewing</Button>}
+          {JSON.stringify(draft) !== JSON.stringify(emptyDraft()) && <Button variant="ghost" disabled={busy} onClick={act.discard}>Discard draft</Button>}
+        </p>
+      )}
     </section>
   );
 }
@@ -131,11 +137,12 @@ function afterSend(w: Workspace, outcome: Outcome | null, secs: number) {
 
 function Form({ w, draft, confirming, busy, act }: { w: Workspace; draft: Draft; confirming: boolean; busy: boolean; act: PanelActions }) {
   const timezone = w.person.timezone;
-  const most = approvableSecs(w.claimed_secs, w.counted_secs, w.stretches, draft.cuts);
+  const most = approvableSecs(w.claimed_secs, w.counted_secs, w.stretches, draft.cuts, w.stretches_more);
   const hours = draft.approved_secs ?? most;
   const lack = missing(draft, w.claimed_secs, most);
   const fewer = draft.outcome === "approved" && hours < w.claimed_secs;
-  const codes = draft.outcome ? reasonCodes(draft.outcome, fewer) : [];
+  // Stretches left out carry their own reasons, so none are asked again.
+  const codes = draft.outcome && !(draft.outcome === "approved" && draft.cuts.length) ? reasonCodes(draft.outcome, fewer) : [];
   const confirm = useRef<HTMLDivElement>(null);
   // Focus the question, not its button, so that a second key press cannot send by accident.
   useEffect(() => { if (confirming) confirm.current?.focus(); }, [confirming]);

@@ -4,6 +4,7 @@ import { Button, buttonClass } from "../ui/Button";
 import { PageHead, SplitBar, type Part } from "../ui/calm";
 import { DayColumns } from "../ui/DayColumns";
 import { problem, useGet, write } from "./api";
+import { forget, useKept } from "./kept";
 import { daysBetween, webLink } from "./logic";
 import { AppLink, appHref, Empty, go, Loaded, Problem } from "./parts";
 import { date, dayOf } from "./time";
@@ -18,31 +19,37 @@ export const REVIEWERS_SEE = [
   "For the chosen projects and dates: counted time by day and kind, when each stretch was, agent runtime and input seen.",
   "Commit ids, times, sizes and file counts, and what GitHub says about them.",
   "What the automatic checks found, with the times.",
-  "Pictures you sent for proof requests in these dates, if any.",
+  "Pictures you sent for picture checks in these dates, if any.",
   "Your other submissions.",
 ];
 
-export function SubmissionForm({ csrf, timezone, location, editing, onSent }: { csrf: string; timezone: string; location: string; editing?: Mine; onSent?: () => void }) {
+export function SubmissionForm({ csrf, account, timezone, location, editing, onSent }: { csrf: string; account: string; timezone: string; location: string; editing?: Mine; onSent?: () => void }) {
   const [load, reload] = useGet<SubmissionsHome>("/api/app/submissions");
   const back = appHref(root, location, editing ? { id: editing.id } : {});
   return <Loaded load={load} retry={reload} back={back}>{(home) =>
     !editing && !(home.enabled && home.programs.length)
       ? <Empty title="No program is open" text="There is nothing to send a project to right now."><AppLink className={buttonClass()} href={back}>Back</AppLink></Empty>
-      : <Form home={home} csrf={csrf} timezone={timezone} location={location} editing={editing} back={back} onSent={onSent} />
+      : <Form home={home} csrf={csrf} account={account} timezone={timezone} location={location} editing={editing} back={back} onSent={onSent} />
   }</Loaded>;
 }
 
-function Form({ home, csrf, timezone, location, editing, back, onSent }: { home: SubmissionsHome; csrf: string; timezone: string; location: string; editing?: Mine; back: string; onSent?: () => void }) {
+function Form({ home, csrf, account, timezone, location, editing, back, onSent }: { home: SubmissionsHome; csrf: string; account: string; timezone: string; location: string; editing?: Mine; back: string; onSent?: () => void }) {
   const today = dayOf(Date.now(), timezone);
-  const [program, setProgram] = useState(editing?.program.slug ?? (home.programs.length === 1 ? home.programs[0].slug : ""));
-  const [projects, setProjects] = useState<string[]>(editing?.projects ?? []);
-  const [from, setFrom] = useState(editing?.from ?? dayOf(Date.now() - 13 * 86_400_000, timezone));
-  const [to, setTo] = useState(editing?.to ?? today);
-  const [claim, setClaim] = useState<number | null>(editing ? editing.claimed_secs : null);
-  const [title, setTitle] = useState(editing?.title ?? "");
-  const [description, setDescription] = useState(editing?.description ?? "");
-  const [repo, setRepo] = useState(editing?.repo_url ?? "");
-  const [demo, setDemo] = useState(editing?.demo_url ?? "");
+  // Kept in this tab until it is sent or cancelled. The box about what reviewers see is ticked anew each time.
+  const kept = `submit.${account}.${editing ? `${editing.id}.${editing.round}` : "new"}`;
+  const [fields, setFields] = useKept(kept, {
+    program: editing?.program.slug ?? (home.programs.length === 1 ? home.programs[0].slug : ""),
+    projects: editing?.projects ?? [],
+    from: editing?.from ?? dayOf(Date.now() - 13 * 86_400_000, timezone),
+    to: editing?.to ?? today,
+    claim: editing ? editing.claimed_secs : (null as number | null),
+    title: editing?.title ?? "",
+    description: editing?.description ?? "",
+    repo: editing?.repo_url ?? "",
+    demo: editing?.demo_url ?? "",
+  });
+  const { program, projects, from, to, claim, title, description, repo, demo } = fields;
+  const set = (patch: Partial<typeof fields>) => setFields((f) => ({ ...f, ...patch }));
   const [agree, setAgree] = useState(false);
   const [tried, setTried] = useState(false);
   const [sending, setSending] = useState(false);
@@ -74,10 +81,8 @@ function Form({ home, csrf, timezone, location, editing, back, onSent }: { home:
   ].filter(Boolean) as string[];
 
   function toggle(id: string, on: boolean) {
-    setProjects((list) => (on ? [...list, id] : list.filter((p) => p !== id)));
     const url = home.projects.find((p) => p.id === id)?.repo_url;
-    if (on && url && !repo) setRepo(url);
-    setClaim(null);
+    set({ projects: on ? [...projects, id] : projects.filter((p) => p !== id), claim: null, ...(on && url && !repo ? { repo: url } : {}) });
   }
 
   async function send(event: FormEvent) {
@@ -86,14 +91,16 @@ function Form({ home, csrf, timezone, location, editing, back, onSent }: { home:
     if (missing.length || sending) return;
     setSending(true);
     setError("");
-    const fields = { title: title.trim(), description: description.trim(), repo_url: repo.trim(), demo_url: demo.trim(), projects, from, to, claimed_secs: Math.round(claimed), agree: true };
+    const body = { title: title.trim(), description: description.trim(), repo_url: repo.trim(), demo_url: demo.trim(), projects, from, to, claimed_secs: Math.round(claimed), agree: true };
     try {
       if (editing) {
-        await write(`/api/app/submissions/${editing.id}/resubmit`, csrf, fields);
+        await write(`/api/app/submissions/${editing.id}/resubmit`, csrf, body);
+        forget(kept);
         onSent?.();
         go(appHref(root, location, { id: editing.id }));
       } else {
-        const { id } = await write<{ id: number }>("/api/app/submissions", csrf, { program, ...fields });
+        const { id } = await write<{ id: number }>("/api/app/submissions", csrf, { program, ...body });
+        forget(kept);
         go(appHref(root, location, { id }));
       }
     } catch (failed) {
@@ -117,7 +124,7 @@ function Form({ home, csrf, timezone, location, editing, back, onSent }: { home:
           <div className="rf-choices">
             {home.programs.map((p) => (
               <label key={p.slug} className="rf-choice">
-                <input type="radio" name="program" checked={program === p.slug} onChange={() => setProgram(p.slug)} />
+                <input type="radio" name="program" checked={program === p.slug} onChange={() => set({ program: p.slug })} />
                 <span><strong>{p.name}</strong><span className="ui-caption">{p.about}</span></span>
               </label>
             ))}
@@ -139,8 +146,8 @@ function Form({ home, csrf, timezone, location, editing, back, onSent }: { home:
           </div> : <p className="text-dim">No tracked projects yet.</p>}
         </fieldset>
         <div className="rf-row">
-          <label className="rf-field">First day<input className="rf-input" type="date" value={from} max={today} onChange={(e) => { setFrom(e.target.value); setClaim(null); }} required /></label>
-          <label className="rf-field">Last day<input className="rf-input" type="date" value={to} max={today} onChange={(e) => { setTo(e.target.value); setClaim(null); }} required /></label>
+          <label className="rf-field">First day<input className="rf-input" type="date" value={from} max={today} onChange={(e) => set({ from: e.target.value, claim: null })} required /></label>
+          <label className="rf-field">Last day<input className="rf-input" type="date" value={to} max={today} onChange={(e) => set({ to: e.target.value, claim: null })} required /></label>
         </div>
         <div aria-live="polite">
           {preview.state === "ready" ? <TimePreview preview={preview.data} from={from} to={to} />
@@ -149,18 +156,19 @@ function Form({ home, csrf, timezone, location, editing, back, onSent }: { home:
         </div>
         {available !== null && available > 0 && (
           <div>
-            <HoursInput label="Time you claim" secs={claimed} onChange={setClaim} />
+            <HoursInput label="Time you claim" secs={claimed} onChange={(secs) => set({ claim: secs })} />
             <p className="ui-caption mt-1">Up to {duration(available)}. You can claim less, for example if some of it was on something else.</p>
+            <p className="ui-caption">This submission uses up the counted time of these projects on these dates, even if you claim less. To keep some for another submission, choose fewer days.</p>
           </div>
         )}
       </section>
 
       <section className="ui-widget" aria-labelledby="project-title">
         <h2 id="project-title" className="ui-widget-title">Project</h2>
-        <label className="rf-field">Title<input className="rf-input" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} required /></label>
-        <label className="rf-field">What you made<textarea className="rf-input" rows={5} value={description} maxLength={4000} onChange={(e) => setDescription(e.target.value)} required /></label>
-        <label className="rf-field">Repository<input className="rf-input" type="url" inputMode="url" placeholder="https://github.com/you/project" value={repo} maxLength={500} onChange={(e) => setRepo(e.target.value)} required /></label>
-        <label className="rf-field">Demo<input className="rf-input" type="url" inputMode="url" placeholder="https://" value={demo} maxLength={500} onChange={(e) => setDemo(e.target.value)} required /></label>
+        <label className="rf-field">Title<input className="rf-input" value={title} maxLength={120} onChange={(e) => set({ title: e.target.value })} required /></label>
+        <label className="rf-field">What you made<textarea className="rf-input" rows={5} value={description} maxLength={4000} onChange={(e) => set({ description: e.target.value })} required /></label>
+        <label className="rf-field">Repository<input className="rf-input" type="url" inputMode="url" placeholder="https://github.com/you/project" value={repo} maxLength={500} onChange={(e) => set({ repo: e.target.value })} required /></label>
+        <label className="rf-field">Demo<input className="rf-input" type="url" inputMode="url" placeholder="https://" value={demo} maxLength={500} onChange={(e) => set({ demo: e.target.value })} required /></label>
       </section>
 
       <section className="ui-widget" aria-labelledby="see-title">
@@ -175,7 +183,7 @@ function Form({ home, csrf, timezone, location, editing, back, onSent }: { home:
         <Problem>{error}</Problem>
         <p className="rf-actions">
           <Button type="submit" variant="primary" size="lg" disabled={sending}>{sending ? "Sending…" : editing ? "Send again" : "Send for review"}</Button>
-          <AppLink className={buttonClass("ghost", "lg")} href={back}>Cancel</AppLink>
+          <AppLink className={buttonClass("ghost", "lg")} href={back} onClick={() => forget(kept)}>Cancel</AppLink>
         </p>
       </section>
     </form>

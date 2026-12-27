@@ -9,7 +9,7 @@ import { DayColumns, type Column } from "../ui/DayColumns";
 import { problem, write } from "./api";
 import { daysBetween, outcomeWord } from "./logic";
 import { AppLink, appHref, Outside, Problem, StatusChip } from "./parts";
-import { date, dateTime, clock, dayOf } from "./time";
+import { byDays, date, dateTime, clock } from "./time";
 import type { Workspace } from "./types";
 
 export function Overview({ w }: { w: Workspace }) {
@@ -45,7 +45,7 @@ export function Days({ w, cut, onCut }: { w: Workspace; cut: (start: number, end
   const busiest = w.days.reduce((best, d) => (d.secs > (best?.secs ?? 0) ? d : best), w.days[0]);
   const [chosen, setChosen] = useState<string>();
   const day = chosen ?? busiest?.day;
-  const rows = w.stretches.filter((s) => dayOf(s.start_ms, timezone) === day);
+  const rows = byDays(w.stretches, timezone).filter((s) => s.day === day);
   // With one project the column would only repeat its name.
   const several = w.projects.length > 1;
   return (
@@ -58,7 +58,7 @@ export function Days({ w, cut, onCut }: { w: Workspace; cut: (start: number, end
       {day && <>
         <h3 className="rf-label">Stretches on {shortDate(day)}</h3>
         {rows.length ? (
-          <DataTable caption={`Counted stretches on ${shortDate(day)}`} dense>
+          <div className="rf-rows"><DataTable caption={`Counted stretches on ${shortDate(day)}`} dense>
             <thead><tr><th scope="col">Time</th><th scope="col" className="num">Length</th><th scope="col">Kind</th>{several && <th scope="col">Project</th>}{onCut && <th scope="col"><span className="sr-only">Leave out</span></th>}</tr></thead>
             <tbody>{rows.map((s) => {
               const out = cut(s.start_ms, s.end_ms);
@@ -68,11 +68,11 @@ export function Days({ w, cut, onCut }: { w: Workspace; cut: (start: number, end
                   <td className="num">{duration((s.end_ms - s.start_ms) / 1000)}</td>
                   <td>{countedClassDisplay(s.kind).label}</td>
                   {several && <td>{s.project}</td>}
-                  {onCut && <td className="num"><Button size="sm" variant="ghost" aria-pressed={out} onClick={() => onCut(s.start_ms, s.end_ms)}>{out ? "Put back" : "Leave out"}</Button></td>}
+                  {onCut && <td className="num rf-end"><Button size="sm" variant="ghost" aria-label={`${out ? "Put back" : "Leave out"} ${clock(s.start_ms, timezone)}–${clock(s.end_ms, timezone)}`} onClick={() => onCut(s.start_ms, s.end_ms)}>{out ? "Put back" : "Leave out"}</Button></td>}
                 </tr>
               );
             })}</tbody>
-          </DataTable>
+          </DataTable></div>
         ) : <p className="text-dim">Nothing counted on this day.</p>}
         {w.stretches_more > 0 && <p className="ui-caption">{w.stretches_more} more stretches are not listed.</p>}
       </>}
@@ -101,19 +101,19 @@ export function Commits({ w }: { w: Workspace }) {
         </div>
       ))}
       {w.commits.length ? (
-        <DataTable caption="Commits in these dates" dense>
+        <div className="rf-rows"><DataTable caption="Commits in these dates" dense>
           <thead><tr><th scope="col">Commit</th><th scope="col">When</th><th scope="col">Project</th><th scope="col" className="num">Files</th><th scope="col" className="num">Lines</th><th scope="col">GitHub</th></tr></thead>
           <tbody>{w.commits.map((c) => (
             <tr key={c.sha}>
               <th scope="row" className="ui-mono">{c.url ? <Outside url={c.url}>{c.sha.slice(0, 7)}</Outside> : c.sha.slice(0, 7)}</th>
               <td className="whitespace-nowrap">{dateTime(c.at_ms, timezone)}</td>
               <td>{c.project}</td>
-              <td className="num">{c.files}</td>
+              <td className="num">{c.files}<span className="rf-narrow"> {c.files === 1 ? "file" : "files"}</span></td>
               <td className="num ui-mono">+{c.added} −{c.removed}</td>
-              <td data-warn={c.github === "missing" || c.github === "differ" || undefined}>{c.github ? GITHUB[c.github] : "Not checked"}</td>
+              <td data-warn={c.github === "missing" || c.github === "differ" || undefined}><span className="rf-narrow">GitHub: </span>{c.github ? GITHUB[c.github] : "Not checked"}</td>
             </tr>
           ))}</tbody>
-        </DataTable>
+        </DataTable></div>
       ) : <p className="text-dim">No commits seen in these dates.</p>}
       {w.commits_more > 0 && <p className="ui-caption">{w.commits_more} more commits are not listed.</p>}
     </section>

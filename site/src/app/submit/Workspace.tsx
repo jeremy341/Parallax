@@ -9,26 +9,29 @@ import { DecisionPanel, type PanelActions } from "./DecisionPanel";
 import { Commits, Days, History, Notes, Others, Overview } from "./Evidence";
 import { forget, useKept } from "./kept";
 import { approvableSecs, decisionBody, emptyDraft, missing, OUTCOMES, type Draft } from "./logic";
-import { appHref, go, Loaded, Outside, StatusChip } from "./parts";
+import { appHref, go, listed, Loaded, Outside, StatusChip } from "./parts";
 import { Proof } from "./Proof";
-import { date } from "./time";
+import { date, range } from "./time";
 import type { Queue, Workspace as Data } from "./types";
 
 const root = "/app/review/";
 const RENEW_MS = 4 * 60_000;
 const RECENT_MS = 10 * 60_000;
 
-export function Workspace({ id, csrf }: { id: number; csrf: string }) {
+export function Workspace({ id, csrf, account }: { id: number; csrf: string; account: string }) {
   const location = useLocation(root);
   const [load, reload] = useGet<Data>(`/api/app/review/submissions/${id}`);
-  return <Loaded load={load} retry={reload} back={appHref(root, location)}>{(w) => <Screen w={w} csrf={csrf} location={location} reload={reload} />}</Loaded>;
+  return <Loaded load={load} retry={reload} back={appHref(root, location, listed(location))}>{(w) => <Screen w={w} csrf={csrf} account={account} location={location} reload={reload} />}</Loaded>;
 }
 
 /** The server's "next" hands back the one already held, so when it does, the queue is asked instead. */
-async function claimAnother(w: Data, csrf: string): Promise<number | null> {
-  const { id } = await write<{ id: number | null }>("/api/app/review/next", csrf, {});
+async function claimAnother(w: Data, csrf: string, { show, program }: Record<string, string>): Promise<number | null> {
+  const list = show === "second_look" || show === "appeal" ? show : undefined;
+  const { id } = await write<{ id: number | null }>("/api/app/review/next", csrf, { ...(program ? { program } : {}), ...(list ? { show: list } : {}) });
   if (id !== null && id !== w.id) return id;
-  const queue = await read<Queue>("/api/app/review/queue?show=waiting");
+  // It claimed the one being left, which was nobody's: let it go again.
+  if (id === w.id && !w.claim?.mine) await write(`/api/app/review/submissions/${w.id}/release`, csrf).catch(() => {});
+  const queue = await read<Queue>(`/api/app/review/queue?show=${list ?? "waiting"}&program=${encodeURIComponent(program ?? "")}`);
   for (const row of queue.rows.filter((r) => r.id !== w.id && !r.claim).slice(0, 3)) {
     try {
       await write(`/api/app/review/submissions/${row.id}/claim`, csrf);
@@ -40,8 +43,10 @@ async function claimAnother(w: Data, csrf: string): Promise<number | null> {
   return null;
 }
 
-function Screen({ w, csrf, location, reload }: { w: Data; csrf: string; location: string; reload: () => void }) {
-  const [draft, setDraft] = useKept<Draft>(`${w.id}.${w.version}`, emptyDraft());
+function Screen({ w, csrf, account, location, reload }: { w: Data; csrf: string; account: string; location: string; reload: () => void }) {
+  // By round, not version: running the checks again keeps what was typed, a new submission starts afresh.
+  const kept = `review.${account}.${w.id}`;
+  const [draft, setDraft] = useKept<Draft>(`${kept}.${w.round}`, emptyDraft());
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -52,7 +57,7 @@ function Screen({ w, csrf, location, reload }: { w: Data; csrf: string; location
   const page = useRef<HTMLDivElement>(null);
   const path = `/api/app/review/submissions/${w.id}`;
   const mine = w.claim?.mine === true;
-  const queue = appHref(root, location);
+  const queue = appHref(root, location, listed(location));
 
   const set = useCallback((patch: Partial<Draft>) => {
     setDraft((d) => ({ ...d, ...patch }));
@@ -81,46 +86,43 @@ function Screen({ w, csrf, location, reload }: { w: Data; csrf: string; location
     await write(`${path}/claim`, csrf, takeOver ? { take_over: true } : {});
     reload();
   });
+  // Only after sending, or when asked to: leaving the page keeps what was typed.
   const drop = () => {
     setDraft(emptyDraft());
     setConfirming(false);
-    forget(w.id);
+    forget(kept);
   };
   const release = () => void run(async () => {
     await write(`${path}/release`, csrf);
-    drop();
+    setConfirming(false);
     reload();
   });
   const leave = () => void run(async () => {
-    if (mine) {
-      await write(`${path}/release`, csrf).catch(() => {});
-      drop();
-    }
+    if (mine) await write(`${path}/release`, csrf).catch(() => {});
     go(queue);
   });
   const next = () => void run(async () => {
-    const id = await claimAnother(w, csrf);
+    const id = await claimAnother(w, csrf, listed(location));
     if (id === null) return setMessage("Nothing else is free to review.");
-    if (mine) {
-      await write(`${path}/release`, csrf).catch(() => {});
-      drop();
-    }
-    go(appHref(root, location, { submission: id }));
+    if (mine) await write(`${path}/release`, csrf).catch(() => {});
+    go(appHref(root, location, { ...listed(location), submission: id }));
   });
   const decidable = mine && w.can.decide && w.status !== "second_look";
-  const most = approvableSecs(w.claimed_secs, w.counted_secs, w.stretches, draft.cuts);
+  const most = approvableSecs(w.claimed_secs, w.counted_secs, w.stretches, draft.cuts, w.stretches_more);
   const send = () => void run(async () => {
     if (!draft.outcome || missing(draft, w.claimed_secs, most).length) return;
-    await write(`${path}/decision`, csrf, { ...decisionBody({ ...draft, outcome: draft.outcome }, w.claimed_secs, most), version: w.version });
+    // A check can be gone since it was ticked, if the checks ran again.
+    const checks = draft.checks.filter((id) => w.checks.some((c) => c.id === id));
+    await write(`${path}/decision`, csrf, { ...decisionBody({ ...draft, checks, outcome: draft.outcome }, w.claimed_secs, most), version: w.version });
     drop();
     reload();
   });
   const second = (agree: boolean, note: string) => void run(async () => {
     await write(`${path}/second`, csrf, { agree, note, version: w.version });
-    forget(w.id);
+    forget(kept);
     reload();
   });
-  const actions: PanelActions = { set, setConfirming, start, release, send, second, next };
+  const actions: PanelActions = { set, setConfirming, start, release, send, second, next, discard: drop };
 
   // Renew the claim while the page is visible and was used lately.
   useEffect(() => {
@@ -146,6 +148,7 @@ function Screen({ w, csrf, location, reload }: { w: Data; csrf: string; location
     if (document.querySelector("dialog[open]")) return;
     const target = event.target as HTMLElement;
     if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+      if (!target.closest(".wsp-side")) return;
       event.preventDefault();
       if (!decidable) return;
       if (!missing(draft, w.claimed_secs, most).length) setConfirming(true);
@@ -163,6 +166,17 @@ function Screen({ w, csrf, location, reload }: { w: Data; csrf: string; location
       to?.focus();
       to?.scrollIntoView({ block: "nearest" });
     } else if (event.key === "n") next();
+    else if (event.key === "d") {
+      const panel = page.current?.querySelector<HTMLElement>(".wsp-side");
+      panel?.focus({ preventScroll: true });
+      panel?.scrollIntoView({ block: "nearest" });
+    } else if (event.key === "x") {
+      // The stretch in focus, else the open check's next one that is still in.
+      const at = document.activeElement;
+      const open = at?.closest(".rf-checks details[open]") ?? page.current?.querySelector(".rf-checks details[open]");
+      (at?.closest(".rf-check-body li")?.querySelector<HTMLButtonElement>("[data-cut]")
+        ?? open?.querySelector<HTMLButtonElement>('[data-cut="in"]') ?? open?.querySelector<HTMLButtonElement>("[data-cut]"))?.click();
+    }
     else if (event.key === "c" && !mine && !w.claim && w.can.claim) start(false);
     else if (event.key === "?") help.current?.showModal();
     else return;
@@ -197,7 +211,7 @@ function Screen({ w, csrf, location, reload }: { w: Data; csrf: string; location
           <StatusChip status={w.appeal ? "waiting" : w.status} label={w.appeal ? "Appeal" : w.status === "second_look" ? "Second look" : w.status === "waiting" ? "Waiting" : undefined} />
         </div>
         <p className="wsp-meta">
-          <span><strong>{person.name ?? person.username}</strong> @{person.username}{person.trust !== "unscored" && ` · trust: ${person.trust}`} · joined {date(person.joined_ms, person.timezone)} {new Date(person.joined_ms).getFullYear()}
+          <span><strong>{person.name ?? person.username}</strong> @{person.username}{person.trust && person.trust !== "unscored" && ` · trust: ${person.trust}`} · joined {date(person.joined_ms, person.timezone)} {new Date(person.joined_ms).getFullYear()}
             {person.site_reviewer_link && <> · <a className="ui-link" href={appHref(root, location, { person: person.username })}>Account review</a></>}
           </span>
           <span><Outside url={w.repo_url}>Repository</Outside><Outside url={w.demo_url}>Demo</Outside></span>
@@ -222,9 +236,13 @@ function Screen({ w, csrf, location, reload }: { w: Data; csrf: string; location
               <h2 id="checks-title" className="ui-widget-title">What the checks found</h2>
               <p className="ui-widget-hint">A check decides nothing by itself</p>
             </div>
-            {w.checks.length ? <CheckList checks={w.checks} timezone={person.timezone} action={decidable ? (e) => e.start_ms !== null && e.end_ms !== null && e.end_ms > e.start_ms && (
-              <Button size="sm" aria-pressed={isCut(e.start_ms, e.end_ms)} onClick={() => toggleCut(e.start_ms!, e.end_ms!)}>{isCut(e.start_ms, e.end_ms) ? "Put it back" : "Leave this stretch out"}</Button>
-            ) : undefined} /> : <p className="text-dim">{w.checked_ms === null ? "The checks have not run yet." : "Nothing to look at."}</p>}
+            {w.checks.length ? <CheckList checks={w.checks} timezone={person.timezone} levels action={decidable ? (e) => {
+              if (e.start_ms === null || e.end_ms === null || e.end_ms <= e.start_ms) return null;
+              const { start_ms, end_ms } = e;
+              const out = isCut(start_ms, end_ms);
+              const words = out ? "Put it back" : "Leave this stretch out";
+              return <Button size="sm" data-cut={out ? "out" : "in"} aria-label={`${words}, ${range(start_ms, end_ms, person.timezone)}`} onClick={() => toggleCut(start_ms, end_ms)}>{words}</Button>;
+            } : undefined} /> : <p className="text-dim">{w.checked_ms === null ? "The checks have not run yet." : "Nothing to look at."}</p>}
             {w.clear.length > 0 && (
               <details className="disclosure">
                 <summary>Checked, nothing found ({w.clear.length})</summary>
@@ -245,15 +263,15 @@ function Screen({ w, csrf, location, reload }: { w: Data; csrf: string; location
           <History w={w} csrf={csrf} reload={reload} />
           <p className="ui-caption">Opening a submission and its pictures is recorded in the person's account activity.</p>
         </div>
-        <aside className="wsp-side ui-scroll" aria-label="Decision">
-          <DecisionPanel w={w} draft={draft} confirming={confirming} busy={busy} error={error} act={actions} />
+        <aside className="wsp-side ui-scroll" aria-label="Decision" tabIndex={-1}>
+          <DecisionPanel w={w} keep={`${kept}.${w.round}`} draft={draft} confirming={confirming} busy={busy} error={error} act={actions} />
         </aside>
       </div>
 
       <dialog ref={help} className="rf-dialog" aria-labelledby="keys-title">
         <h2 id="keys-title" className="ui-widget-title">Keys</h2>
         <dl className="rf-keys">
-          {[["j / k", "Next or previous check"], ["1 2 3", "Approve, ask for changes, do not accept"], ["c", "Start reviewing"], ["n", "Next submission"], ["Ctrl + Enter", "Ask to confirm the decision"], ["?", "This list"]].map(([key, what]) => (
+          {[["j / k", "Next or previous check"], ["1 2 3", "Approve, ask for changes, do not accept"], ["c", "Start reviewing"], ["n", "Next submission"], ["d", "Go to the decision"], ["x", "Leave out, or put back, a stretch of the open check"], ["Ctrl + Enter", "Ask to confirm, from the decision panel"], ["?", "This list"]].map(([key, what]) => (
             <div key={key}><dt><kbd>{key}</kbd></dt><dd>{what}</dd></div>
           ))}
         </dl>

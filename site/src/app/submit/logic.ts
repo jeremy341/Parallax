@@ -61,19 +61,23 @@ export function union(spans: readonly Span[]): Span[] {
   return out;
 }
 
-/** Counted seconds that fall inside the cuts. */
-export function cutSecs(stretches: readonly Span[], cuts: readonly Span[]): number {
+/** Counted milliseconds that fall inside the cuts. */
+export function cutMs(stretches: readonly Span[], cuts: readonly Span[]): number {
   const counted = union(stretches);
   let ms = 0;
   for (const cut of union(cuts)) {
     for (const s of counted) ms += Math.max(0, Math.min(cut.end_ms, s.end_ms) - Math.max(cut.start_ms, s.start_ms));
   }
-  return Math.round(ms / 1000);
+  return ms;
 }
 
-/** The most that can be approved: at most the claim, and at most what was counted outside the cuts. */
-export function approvableSecs(claimed: number, counted: number, stretches: readonly Span[], cuts: readonly Span[]): number {
-  return Math.max(0, Math.min(claimed, counted - cutSecs(stretches, cuts)));
+/**
+ * The most that can be approved: at most the claim, and at most what was counted outside the cuts. As the server
+ * works it out: subtract first, then drop the fraction once. With `more` stretches not listed, `counted` is all there is.
+ */
+export function approvableSecs(claimed: number, counted: number, stretches: readonly Span[], cuts: readonly Span[], more = 0): number {
+  const ms = more ? counted * 1000 : union(stretches).reduce((sum, s) => sum + s.end_ms - s.start_ms, 0);
+  return Math.max(0, Math.min(claimed, Math.floor((ms - cutMs(stretches, cuts)) / 1000)));
 }
 
 export interface Draft {
@@ -89,6 +93,14 @@ export interface Draft {
 
 export const emptyDraft = (): Draft => ({ outcome: null, approved_secs: null, cuts: [], reasons: [], checks: [], message: "", note: "" });
 
+/** The reasons that go with a decision. Stretches left out already say why there are fewer hours. */
+export function givenReasons(draft: Draft, fewer: boolean): string[] {
+  if (!draft.outcome) return [];
+  const allowed = reasonCodes(draft.outcome, fewer);
+  const from = draft.outcome === "approved" && draft.cuts.length ? draft.cuts.map((c) => c.reason) : draft.reasons;
+  return [...new Set(from)].filter((r) => allowed.includes(r));
+}
+
 /** What is missing before the decision can be sent, in words. Empty when it can. */
 export function missing(draft: Draft, claimed: number, most: number): string[] {
   const out: string[] = [];
@@ -101,11 +113,10 @@ export function missing(draft: Draft, claimed: number, most: number): string[] {
     else if (hours > most) out.push("Approved time is more than what is counted outside the cuts");
     if (draft.cuts.some((c) => !c.reason)) out.push("Give every stretch left out a reason");
   }
-  const allowed = reasonCodes(outcome, fewer);
-  const reasons = draft.reasons.filter((r) => allowed.includes(r));
-  if (allowed.length && !reasons.length) out.push("Choose at least one reason");
+  const reasons = givenReasons(draft, fewer);
+  if (reasonCodes(outcome, fewer).length && !reasons.length && !(outcome === "approved" && draft.cuts.length)) out.push("Choose at least one reason");
   if (!draft.message.trim() && (outcome !== "approved" || fewer)) out.push("Write a message to the participant");
-  else if (!draft.message.trim() && reasons.includes("other")) out.push("Say in the message what the other reason is");
+  else if (!draft.message.trim() && (reasons.includes("other") || (outcome === "approved" && draft.cuts.some((c) => c.reason === "other")))) out.push("Say in the message what the other reason is");
   return out;
 }
 
@@ -113,12 +124,11 @@ export function missing(draft: Draft, claimed: number, most: number): string[] {
 export function decisionBody(draft: Draft & { outcome: Outcome }, claimed: number, most: number) {
   const approved = draft.outcome === "approved";
   const secs = Math.round(draft.approved_secs ?? most);
-  const allowed = reasonCodes(draft.outcome, approved && secs < claimed);
   return {
     outcome: draft.outcome,
     ...(approved ? { approved_secs: secs } : {}),
     cuts: approved ? draft.cuts.map(({ start_ms, end_ms, reason }) => ({ start_ms, end_ms, reason })) : [],
-    reasons: draft.reasons.filter((r) => allowed.includes(r)),
+    reasons: givenReasons(draft, approved && secs < claimed),
     checks: draft.checks,
     message: draft.message.trim(),
     note: draft.note.trim(),

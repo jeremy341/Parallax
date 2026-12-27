@@ -42,7 +42,7 @@ export const CLASSES: Record<ClassId, { label: string; color: string; note: stri
   editing: kind("Editing", "There was evidence that you edited files yourself."),
   testing: kind("Testing", "Time in a testing window."),
   terminal: kind("Terminal", "Time in a terminal window."),
-  bridge: kind("Joined gaps", "A gap of at most 3 minutes, joined between two moments in one project."),
+  bridge: kind("Short gaps", "A gap of at most 3 minutes, joined between two moments in one project."),
   trip: kind("Short trips", "A short visit to another window inside a joined gap."),
   other: kind("Other", "Counted by the rule."),
 };
