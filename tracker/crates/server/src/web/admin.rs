@@ -11,6 +11,7 @@ use super::{render_workspace, Base, Ctx};
 use crate::accounts::{self, ROLES};
 use crate::audit;
 use crate::auth::{Session, SignedIn};
+use crate::connections;
 use crate::programs::{self, ProgramInfo};
 use crate::util::{clean, err, refused_or_internal, Res};
 use crate::St;
@@ -212,6 +213,25 @@ pub async fn create_key(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, F
     let slug = f.slug.trim();
     let (key, prefix) = programs::new_key(&st.pool, Some(s.user.id), slug, Some(&f.name), "admin").await.map_err(refused_or_internal)?;
     render_workspace(&KeyPage { base: Base::new(&st, &ctx, "New program key · Parallax"), program: slug.to_string(), prefix, key })
+}
+
+#[derive(Deserialize)]
+pub struct AddressForm {
+    csrf: String,
+    slug: String,
+    /// One per line. Empty turns connecting off.
+    #[serde(default)]
+    addresses: String,
+}
+
+pub async fn set_addresses(State(st): State<St>, SignedIn(s): SignedIn, Form(f): Form<AddressForm>) -> Res<Response> {
+    admin(&st, &s).await?;
+    s.check_csrf(&f.csrf)?;
+    let addresses: Vec<String> = f.addresses.split_whitespace().map(String::from).collect();
+    connections::set_addresses(&st.pool, Some(s.user.id), f.slug.trim(), &addresses, "admin")
+        .await
+        .map_err(refused_or_internal)?;
+    Ok(Redirect::to("/admin#programs").into_response())
 }
 
 #[derive(Deserialize)]

@@ -1,0 +1,33 @@
+{% extends "connect_base.html" %}
+
+{% block body %}
+  <section class="cn-card" aria-labelledby="ask">
+    <div>
+      <h1 id="ask">{{ app }} wants to connect</h1>
+      <p class="cn-dim">to your Parallax account. Parallax staff added this app.</p>
+    </div>
+
+    <h2>It will be able to read</h2>
+    <ul class="cn-sees">
+      <li>Your username and account number (<span class="cn-mono">{{ user_id }}</span>)</li>
+      <li>Your total tracked time</li>
+      <li>Your project names and the time on each</li>
+    </ul>
+    <p class="cn-dim">Hidden projects stay unnamed. It can't see your code or prompts, and it can't change anything.</p>
+
+    <form class="cn-actions" method="post" action="/oauth/authorize">
+      <input type="hidden" name="csrf" value="{{ base.csrf }}">
+      <input type="hidden" name="client_id" value="{{ client_id }}">
+      <input type="hidden" name="redirect_uri" value="{{ redirect_uri }}">
+      <input type="hidden" name="response_type" value="code">
+      <input type="hidden" name="state" value="{{ state }}">
+      <input type="hidden" name="code_challenge" value="{{ challenge }}">
+      <input type="hidden" name="code_challenge_method" value="S256">
+      <input type="hidden" name="scope" value="read">
+      <button class="cn-btn" type="submit" name="decision" value="deny">Deny</button>
+      <button class="cn-btn cn-primary" type="submit" name="decision" value="authorize">Authorize</button>
+    </form>
+
+    <p class="cn-dim">Authorizing sends you to <span class="cn-mono">{{ host }}</span>. It lasts {{ days }} days, and you can remove it in Settings at any time.</p>
+  </section>
+{% endblock %}

@@ -31,6 +31,7 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (24, "upload_quota_and_projects", include_str!("../migrations/0024_upload_quota_and_projects.sql")),
     (25, "api_tokens", include_str!("../migrations/0025_api_tokens.sql")),
     (26, "webhooks", include_str!("../migrations/0026_webhooks.sql")),
+    (27, "app_connections", include_str!("../migrations/0027_app_connections.sql")),
 ];
 const MIGRATION_LOCK: i64 = 0x6b61_6972_6f73;
 
