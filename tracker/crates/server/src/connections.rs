@@ -5,6 +5,8 @@
 //! the program's keys may then read is what the person allowed (the scopes). Codes, tokens and secrets are stored as
 //! hashes.
 
+use std::collections::BTreeSet;
+
 use anyhow::{bail, Result};
 use chrono::{DateTime, SecondsFormat, Utc};
 use deadpool_postgres::{GenericClient, Pool};
@@ -104,17 +106,23 @@ pub async fn by_token(c: &impl GenericClient, token: &str) -> Result<Option<Toke
         .map(|r| Token { user_id: r.get(1), slug: r.get(2), allowed: Allowed { grant: r.get(0), scopes: r.get(3) } }))
 }
 
-/// Records a read, which also renews the connection, and writes it to the activity log at most once an hour.
-pub async fn note_read(pool: &Pool, grant: i64, user_id: i64, slug: &str) -> Result<()> {
-    let mut c = pool.get().await?;
-    let tx = c.transaction().await?;
-    // The row lock also keeps two reads at once from both writing the hourly line.
-    tx.execute(
+/// Gives a connection another `ACCESS_DAYS`, as any use of it does.
+pub async fn renew(c: &impl tokio_postgres::GenericClient, grant: i64) -> Result<()> {
+    c.execute(
         "UPDATE app_grants SET last_read_at = now(), expires_at = now() + make_interval(days => $2)
          WHERE id = $1 AND revoked_at IS NULL",
         &[&grant, &ACCESS_DAYS],
     )
     .await?;
+    Ok(())
+}
+
+/// Records a read, which also renews the connection, and writes it to the activity log at most once an hour.
+pub async fn note_read(pool: &Pool, grant: i64, user_id: i64, slug: &str) -> Result<()> {
+    let mut c = pool.get().await?;
+    let tx = c.transaction().await?;
+    // The row lock also keeps two reads at once from both writing the hourly line.
+    renew(&*tx, grant).await?;
     let detail = json!({ "program": slug, "grant": grant });
     tx.execute(
         "INSERT INTO audit_log (actor_id, action, target_user_id, detail)
@@ -212,11 +220,12 @@ pub async fn set_addresses(pool: &Pool, actor: Option<i64>, slug: &str, addresse
         )
         .await?;
     let action = if via == "lead" { "app.disconnect_program" } else { "app.disconnect_staff" };
-    let mut disconnected = 0;
-    for row in cut.iter().filter(|r| r.get::<_, bool>(1)) {
-        audit::log(&tx, actor, action, Some(row.get(0)), json!({ "program": slug })).await?;
-        disconnected += 1;
+    // A person may have an unfinished code beside their connection.
+    let people: BTreeSet<i64> = cut.iter().filter(|r| r.get::<_, bool>(1)).map(|r| r.get(0)).collect();
+    for &person in &people {
+        audit::log(&tx, actor, action, Some(person), json!({ "program": slug })).await?;
     }
+    let disconnected = people.len();
     audit::log(
         &tx,
         actor,

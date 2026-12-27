@@ -13,12 +13,12 @@ use serde_json::{json, Map, Value};
 use tokio_postgres::GenericClient;
 
 use super::checks::{self, RepoFacts};
-use super::decide::{had_part, hold, taken};
+use super::decide::{had_part, hold, taken, SENT_BACK};
 use super::{
     body, claim_view, conflict, ms, needed, not_found, record, refuse, reply, run, select, time, viewed, Decision, Sub, Viewer,
-    CLAIM_MINUTES, NOTE_MAX,
+    CLAIM_MINUTES, CONNECTED, NOTE_MAX, OVERLAPS,
 };
-use crate::aliases::{self, canon_commits, canon_projects};
+use super::{spans, visible_commits};
 use crate::auth::MaybeSignedIn;
 use crate::util::{err, now, Res};
 use crate::{audit, connections, proof, web, St};
@@ -31,16 +31,6 @@ const REQUESTS_SHOWN: i64 = 100;
 const OTHERS_SHOWN: i64 = 30;
 
 const OPEN_APPEAL: &str = "EXISTS (SELECT 1 FROM submission_appeals h WHERE h.submission_id = s.id AND h.answered_at IS NULL)";
-
-/// Proof requests shown with a submission: about minutes it counted, begun before it was sent. `$1` the person, `$2` when
-/// it was sent, `$3` and `$4` the starts and ends of its counted stretches.
-const OVERLAPS: &str = "r.user_id = $1 AND r.start_ts < $2
-    AND EXISTS (SELECT 1 FROM unnest($3::float8[], $4::float8[]) AS t(a, b) WHERE r.start_ts < t.b AND r.end_ts > t.a)";
-
-/// The starts and ends of a submission's counted stretches.
-fn spans(sub: &Sub) -> (Vec<f64>, Vec<f64>) {
-    sub.stretches.iter().map(|s| (s.start, s.end)).unzip()
-}
 
 /// The rows one tab of the queue holds. `$1` is the viewer.
 fn tab(show: &str) -> Res<String> {
@@ -128,11 +118,11 @@ async fn next_body(st: &St, viewer: Viewer, form: Result<Json<Value>, JsonReject
     let show = f.show.as_deref().unwrap_or("waiting");
     // Only what this viewer could decide: not their own first opinion again.
     let able = match show {
-        "waiting" => "TRUE",
-        "second_look" => "NOT EXISTS (SELECT 1 FROM submission_decisions d WHERE d.submission_id = s.id AND d.state = 'held' AND d.decided_by = $1)",
-        "appeal" => "NOT EXISTS (SELECT 1 FROM submission_decisions d
-                     WHERE d.submission_id = s.id AND d.round = s.round AND (d.decided_by = $1 OR d.confirmed_by = $1))",
-        "mine" => "TRUE",
+        "waiting" => "TRUE".to_string(),
+        "second_look" => "NOT EXISTS (SELECT 1 FROM submission_decisions d WHERE d.submission_id = s.id AND d.state = 'held' AND d.decided_by = $1)".into(),
+        "appeal" => format!("{CONNECTED} AND NOT EXISTS (SELECT 1 FROM submission_decisions d
+                     WHERE d.submission_id = s.id AND d.round = s.round AND (d.decided_by = $1 OR d.confirmed_by = $1))"),
+        "mine" => "TRUE".into(),
         _ => return Err(refuse("There is no such list.")),
     };
     let wanted = tab(show)?;
@@ -178,7 +168,7 @@ async fn set_claim(tx: &tokio_postgres::Transaction<'_>, id: i64, viewer: i64) -
 /// Whether there is something for this viewer to decide or confirm.
 async fn actionable(c: &impl GenericClient, sub: &Sub, viewer: i64) -> Res<bool> {
     if sub.appeal.is_some() {
-        return Ok(!had_part(c, sub, viewer).await?);
+        return Ok(sub.connected && !had_part(c, sub, viewer).await?);
     }
     Ok(match sub.status.as_str() {
         "waiting" => true,
@@ -247,6 +237,23 @@ pub async fn release(
     reply(async { release_body(&st, Viewer::of(&st, s, &program).await?, id, form).await }.await)
 }
 
+/// The second look that returned this round, when nothing has been decided in it since.
+async fn sent_back(c: &impl GenericClient, sub: &Sub) -> Res<Option<Value>> {
+    let row = c
+        .query_opt(
+            "SELECT d.state, extract(epoch FROM d.confirmed_at)::float8, u.username,
+                    (SELECT e.detail FROM submission_events e WHERE e.submission_id = d.submission_id AND e.text = $3
+                     ORDER BY e.id DESC LIMIT 1)
+             FROM submission_decisions d LEFT JOIN users u ON u.id = d.confirmed_by
+             WHERE d.submission_id = $1 AND d.round = $2 ORDER BY d.id DESC LIMIT 1",
+            &[&sub.id, &sub.round, &SENT_BACK],
+        )
+        .await?;
+    Ok(row
+        .filter(|r| r.get::<_, &str>(0) == "returned")
+        .map(|r| json!({ "at_ms": ms(r.get(1)), "by": r.get::<_, Option<&str>>(2), "note": r.get::<_, Option<&str>>(3) })))
+}
+
 /// The `Workspace` shape.
 async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
     let mut c = st.pool.get().await?;
@@ -255,16 +262,13 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
     viewed(&tx, viewer.id, &sub).await?;
     tx.commit().await?;
 
-    // Opening it counts as the program's use of the connection.
+    // Opening it counts as the program's use of the connection. The activity log has the line `viewed` wrote.
     if sub.connected {
         if let Some(allowed) = connections::allowed(&c, sub.program_id, sub.user_id).await? {
-            drop(c);
-            connections::note_read(&st.pool, allowed.grant, sub.user_id, &sub.slug).await?;
-            c = st.pool.get().await?;
+            connections::renew(&**c, allowed.grant).await?;
         }
     }
-    let map = aliases::map(&c, sub.user_id).await?;
-    let sub = sub.merged(&map);
+    let (sub, names) = sub.merged(&c).await?;
     let person = c
         .query_one(
             "SELECT extract(epoch FROM created_at)::float8, proof_since IS NOT NULL,
@@ -279,7 +283,7 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
     let open = sub.connected;
     let counted_now = match open {
         true => {
-            let counted = time::counted(&**c, sub.user_id, &sub.projects, sub.until_sent()).await?;
+            let counted = time::counted(&**c, sub.user_id, &names.canonical, sub.until_sent()).await?;
             time::counted_now(&**c, &sub, &counted).await?
         }
         false => sub.counted,
@@ -307,7 +311,7 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
 
     let urls: HashMap<String, String> = c
         .query(
-            concat!("SELECT id, repo_url FROM ", canon_projects!(), " p WHERE id = ANY($2) AND repo_url IS NOT NULL"),
+            "SELECT id, repo_url FROM projects WHERE user_id = $1 AND id = ANY($2) AND repo_url IS NOT NULL",
             &[&sub.user_id, &sub.projects],
         )
         .await?
@@ -317,17 +321,18 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
     let on_github: Map<String, Value> = sub.github["commits"].as_object().cloned().unwrap_or_default();
     let rows = c
         .query(
-            concat!("SELECT sha, ts, project, files, added, removed, count(*) OVER () FROM ", canon_commits!(),
-                    " c WHERE ts >= $2 AND ts < $3 AND project = ANY($4) ORDER BY ts DESC, sha LIMIT $5"),
-            &[&sub.user_id, &sub.start, &sent_end, &sub.projects, &if open { COMMITS_SHOWN } else { 0 }],
+            concat!("SELECT sha, ts, project, files, added, removed, count(*) OVER () FROM ", visible_commits!(),
+                    " c WHERE ts >= $3 AND ts < $4 ORDER BY ts DESC, sha LIMIT $5"),
+            &[&sub.user_id, &names.recorded, &sub.start, &sent_end, &if open { COMMITS_SHOWN } else { 0 }],
         )
         .await?;
     let commits_more = rows.first().map_or(0, |r| r.get::<_, i64>(6) - rows.len() as i64);
     let commits: Vec<Value> = rows
         .iter()
         .map(|r| {
-            let (sha, project): (&str, &str) = (r.get(0), r.get(2));
-            let url = urls.get(project).filter(|u| u.starts_with("https://github.com/")).map(|u| format!("{u}/commit/{sha}"));
+            let sha: &str = r.get(0);
+            let project = names.show(r.get(2));
+            let url = urls.get(&project).filter(|u| u.starts_with("https://github.com/")).map(|u| format!("{u}/commit/{sha}"));
             json!({
                 "sha": sha, "at_ms": ms(r.get(1)), "project": project, "files": r.get::<_, i32>(3),
                 "added": r.get::<_, i32>(4), "removed": r.get::<_, i32>(5), "url": url,
@@ -440,12 +445,25 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
         }
         view
     };
-    let held = held.map(|d| {
-        let mut view = seen(&d);
+    let named = |d: &Decision| {
+        let mut view = seen(d);
         view["by"] = json!(d.decided_name);
+        view
+    };
+    let held = held.map(|d| {
+        let mut view = named(&d);
         view["note"] = json!(d.note);
         view
     });
+    let earlier = Decision::latest(&**c, id, sub.round - 1, &["final"]).await?.map(|d| {
+        let mut view = named(&d);
+        view["round"] = json!(sub.round - 1);
+        view
+    });
+    let sent_back = match sub.status.as_str() {
+        "waiting" => sent_back(&**c, &sub).await?,
+        _ => None,
+    };
 
     let able = actionable(&**c, &sub, viewer.id).await?;
     let free = able && !viewer.claimed_by_another(&sub);
@@ -454,7 +472,7 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
         "claim": able,
         "decide": free && !second,
         "second": free && second,
-        "reopen": viewer.lead && matches!(sub.status.as_str(), "approved" | "rejected" | "changes"),
+        "reopen": viewer.lead && sub.connected && matches!(sub.status.as_str(), "approved" | "rejected" | "changes"),
     });
 
     let mut out = sub.row(viewer.id);
@@ -476,10 +494,12 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
         "checks": checks.iter().map(|c| c.shown()).collect::<Vec<_>>(),
         "clear": clear.iter().map(|id| json!({ "id": id, "title": checks::title(id) })).collect::<Vec<_>>(),
         "checked_ms": sub.checked_at.map(ms),
-        "proof": { "on": st.config.proof_dir.is_some() && person.get::<_, bool>(1), "requests": requests },
+        "proof": { "on": open && st.config.proof_dir.is_some() && person.get::<_, bool>(1), "requests": requests },
         "others": others, "notes": notes, "history": history, "replies": replies,
-        "decision": decision.as_ref().map(seen),
+        "decision": decision.as_ref().map(named),
         "held": held,
+        "earlier": earlier,
+        "sent_back": sent_back,
         "appeal": sub.appeal.as_ref().map(|a| json!({ "at_ms": ms(a.at), "text": a.text })),
         "second_look": sub.second_look,
         "can": can,

@@ -36,6 +36,12 @@ CREATE TABLE program_invites (
 );
 CREATE INDEX program_invites_program ON program_invites (program_id);
 
+-- Connecting again leaves the old token working until the new code is traded, so only rows with a token are one a
+-- person and program. Unfinished codes may be several.
+DROP INDEX app_grants_one_live;
+CREATE UNIQUE INDEX app_grants_one_token ON app_grants (user_id, program_id) WHERE revoked_at IS NULL AND token_hash IS NOT NULL;
+CREATE INDEX app_grants_person ON app_grants (user_id, program_id) WHERE revoked_at IS NULL;
+
 -- What a connection allowed. Connections made before scopes read hours. A client with a secret needs no PKCE.
 ALTER TABLE app_grants ADD COLUMN scopes TEXT[] NOT NULL DEFAULT '{read}';
 ALTER TABLE app_grants ALTER COLUMN code_challenge DROP NOT NULL;
@@ -88,6 +94,9 @@ CREATE INDEX submissions_user ON submissions (user_id, id DESC);
 CREATE INDEX submissions_queue ON submissions (program_id, status, submitted_at);
 CREATE INDEX submissions_repo ON submissions (program_id, repo_key);
 CREATE INDEX submissions_github ON submissions (github_next) WHERE github_state = 'waiting';
+-- For the frequent look for participants who removed their program.
+CREATE INDEX submissions_untold ON submissions (id) WHERE NOT told_closed AND status IN ('waiting', 'second_look');
+CREATE INDEX submissions_told ON submissions (id) WHERE told_closed;
 
 -- Append-only: the app never edits or deletes an event.
 CREATE TABLE submission_events (

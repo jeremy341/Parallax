@@ -451,6 +451,11 @@ async fn change_member(st: &St, m: &Member, f: MemberForm) -> Res<Value> {
             return Err(refuse("A program needs a lead. Make someone else a lead first."));
         }
     }
+    // An invite is as good as its maker's place in the team.
+    if f.role.as_deref() != Some("lead") {
+        tx.execute("DELETE FROM program_invites WHERE program_id = $1 AND created_by = $2 AND used_at IS NULL", &[&m.program, &user])
+            .await?;
+    }
     let action = match &f.role {
         Some(role) => {
             tx.execute("UPDATE program_members SET role = $3 WHERE program_id = $1 AND user_id = $2", &[&m.program, &user, role]).await?;

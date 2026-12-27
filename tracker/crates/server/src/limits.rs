@@ -52,8 +52,9 @@ impl Bucket {
             Bucket::Events => (0.5, 60.0),
             Bucket::Heartbeats => (0.1, 200.0),
             Bucket::Api => (0.5, 60.0),
-            Bucket::ApiRouter => (0.1, 120.0),
-            Bucket::ApiLookup => (0.5, 120.0),
+            // 20 a second: a program's one server must be able to use what its key allows.
+            Bucket::ApiRouter => (0.05, 600.0),
+            Bucket::ApiLookup => (0.05, 600.0),
             Bucket::ApiKey => (0.5, 60.0),
             Bucket::FailedAuth => (1.0, 10.0),
             Bucket::Public => (0.1, 120.0),

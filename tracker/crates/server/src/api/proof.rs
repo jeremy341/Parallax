@@ -31,12 +31,11 @@ pub async fn list(State(st): State<St>, h: HeaderMap) -> Res<Json<Value>> {
     let now = now();
     let requests: Vec<Value> = c
         .query(
-            // The person's computer shows one answer: the site's, else the newest a program gave.
+            // The person's computer shows one answer: the site's, else the newest a program gave, without its note.
             "SELECT r.id, r.reason, r.start_ts, r.end_ts, r.due_ts, r.sent_at IS NOT NULL, coalesce(r.decision, a.decision),
-                    CASE WHEN r.decision IS NULL THEN a.note ELSE r.note END,
-                    r.purged_at IS NOT NULL, (SELECT count(*) FROM proof_pictures p WHERE p.request_id = r.id)
+                    r.note, r.purged_at IS NOT NULL, (SELECT count(*) FROM proof_pictures p WHERE p.request_id = r.id)
              FROM proof_requests r
-             LEFT JOIN LATERAL (SELECT decision, note FROM proof_answers WHERE request_id = r.id ORDER BY answered_at DESC LIMIT 1) a
+             LEFT JOIN LATERAL (SELECT decision FROM proof_answers WHERE request_id = r.id ORDER BY answered_at DESC LIMIT 1) a
                  ON TRUE
              WHERE r.device_id = $1 ORDER BY r.id DESC LIMIT $2",
             &[&d.id, &LISTED],

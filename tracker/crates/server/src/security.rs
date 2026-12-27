@@ -55,7 +55,7 @@ fn proven_astro_generated(html: &[u8]) -> bool {
 /// generated hydration scripts. The backend nonce does not apply to those proven pages.
 pub async fn astro_page(req: Request, next: Next) -> Response {
     let path = req.uri().path().to_owned();
-    let app_document = path == "/app" || path.starts_with("/app/");
+    let app_document = ["/app", "/programs"].iter().any(|page| path.strip_prefix(page).is_some_and(|rest| rest.is_empty() || rest.starts_with('/')));
     let built_asset = path.starts_with("/_astro/");
     let res = next.run(req).await;
     let (mut parts, body) = res.into_parts();
@@ -120,9 +120,10 @@ pub async fn headers(State(st): State<St>, mut req: Request, next: Next) -> Resp
     let frame_request = is_workspace_frame(req.headers());
     let mut res = next.run(req).await;
     let workspace_frame = frame_request && res.extensions().get::<WorkspaceDocument>().is_some();
-    let astro = res.extensions().get::<AstroPage>().is_some();
+    // A 304 keeps the cached page, whose own policy a new one would replace and so block its scripts.
+    let own_policy = res.extensions().get::<AstroPage>().is_some() || res.status() == StatusCode::NOT_MODIFIED;
     let h = res.headers_mut();
-    if !astro {
+    if !own_policy {
         if let Ok(v) = HeaderValue::from_str(&csp(&nonce, workspace_frame)) {
             h.insert(header::CONTENT_SECURITY_POLICY, v);
         }

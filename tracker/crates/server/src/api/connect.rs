@@ -15,9 +15,9 @@ use serde_json::{json, Value};
 use super::app::{reply, signed};
 use crate::audit;
 use crate::auth::{MaybeSignedIn, Session};
-use crate::connections::{stamp, CODE_PREFIX, TOKEN_PREFIX};
+use crate::connections::{stamp, union_scopes, CODE_PREFIX, TOKEN_PREFIX};
 use crate::limits::{self, Bucket};
-use crate::util::{err, hash, random_token, Res};
+use crate::util::{err, form_decode, hash, random_token, scheme, Res};
 use crate::St;
 
 /// OAuth's words, so ordinary libraries understand them.
@@ -45,10 +45,11 @@ async fn client(st: &St, h: &HeaderMap, id: &str, secret: &str) -> Res<Result<(S
     let basic = h
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Basic "))
+        .and_then(|v| scheme(v, "Basic"))
         .and_then(|v| base64::engine::general_purpose::STANDARD.decode(v.trim()).ok())
         .and_then(|raw| String::from_utf8(raw).ok())
-        .and_then(|s| s.split_once(':').map(|(a, b)| (a.to_string(), b.to_string())));
+        // RFC 6749 2.3.1: each half is form-encoded before the two are joined.
+        .and_then(|s| s.split_once(':').map(|(a, b)| (form_decode(a), form_decode(b))));
     let (id, secret) = match &basic {
         Some((a, b)) if (!id.is_empty() && id != a) || (!secret.is_empty() && secret != b) => {
             return Ok(Err(refused(StatusCode::BAD_REQUEST, "invalid_request")));
@@ -114,11 +115,14 @@ pub async fn token(State(st): State<St>, h: HeaderMap, ext: Extensions, req: Req
     }
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
+    // Two codes traded at once take turns here, so only one of their tokens is left.
+    tx.query_opt("SELECT 1 FROM users WHERE id = (SELECT user_id FROM app_grants WHERE code_hash = $1) FOR NO KEY UPDATE", &[&hash(&f.code)])
+        .await?;
     let Some(r) = tx
         .query_opt(
             "SELECT g.id, g.user_id, p.slug, g.redirect_uri, g.code_challenge, g.token_hash IS NOT NULL,
                     g.revoked_at IS NULL AND g.expires_at > now(), g.code_expires_at > now(),
-                    u.trust <> 'banned' AND g.redirect_uri = ANY(p.redirect_uris), g.scopes
+                    u.trust <> 'banned' AND g.redirect_uri = ANY(p.redirect_uris), g.scopes, g.program_id
              FROM app_grants g JOIN programs p ON p.id = g.program_id JOIN users u ON u.id = g.user_id
              WHERE g.code_hash = $1 FOR UPDATE OF g",
             &[&hash(&f.code)],
@@ -153,9 +157,21 @@ pub async fn token(State(st): State<St>, h: HeaderMap, ext: Extensions, req: Req
     if !fresh {
         return bad();
     }
+    // The connection before ends now, and what it allowed is kept.
+    let program_id: i64 = r.get(10);
+    let before = tx
+        .query(
+            "UPDATE app_grants SET revoked_at = now()
+             WHERE user_id = $1 AND program_id = $2 AND revoked_at IS NULL AND token_hash IS NOT NULL
+             RETURNING scopes, expires_at > now()",
+            &[&user_id, &program_id],
+        )
+        .await?;
+    let kept: Vec<String> = before.iter().filter(|r| r.get(1)).flat_map(|r| r.get::<_, Vec<String>>(0)).collect();
+    let scopes = union_scopes(&scopes.iter().map(String::as_str).collect::<Vec<_>>(), &kept);
     let token = random_token(TOKEN_PREFIX)?;
     let created: DateTime<Utc> = tx
-        .query_one("UPDATE app_grants SET token_hash = $2 WHERE id = $1 RETURNING created_at", &[&id, &hash(&token)])
+        .query_one("UPDATE app_grants SET token_hash = $2, scopes = $3 WHERE id = $1 RETURNING created_at", &[&id, &hash(&token), &scopes])
         .await?
         .get(0);
     audit::log(&tx, None, "app.token", Some(user_id), json!({ "program": slug })).await?;
@@ -193,16 +209,24 @@ pub async fn revoke(State(st): State<St>, h: HeaderMap, ext: Extensions, req: Re
             .query_opt(
                 "UPDATE app_grants g SET revoked_at = now() FROM programs p
                  WHERE p.id = g.program_id AND g.token_hash = $1 AND p.slug = $2 AND g.revoked_at IS NULL
-                 RETURNING g.user_id",
+                 RETURNING g.user_id, g.program_id",
                 &[&hash(&f.token), &client_id],
             )
             .await?
         {
+            end_all(&tx, r.get(0), r.get(1)).await?;
             audit::log(&tx, None, "app.disconnect_app", Some(r.get(0)), json!({ "program": client_id })).await?;
         }
         tx.commit().await?;
     }
     Ok(Json(json!({})).into_response())
+}
+
+/// Ends what a person still has with a program, codes not traded yet included.
+async fn end_all(tx: &tokio_postgres::Transaction<'_>, user_id: i64, program_id: i64) -> Res<u64> {
+    Ok(tx
+        .execute("UPDATE app_grants SET revoked_at = now() WHERE user_id = $1 AND program_id = $2 AND revoked_at IS NULL", &[&user_id, &program_id])
+        .await?)
 }
 
 #[derive(Serialize)]
@@ -224,12 +248,16 @@ async fn list_apps(st: &St, session: Option<Session>) -> Res<Vec<Connected>> {
         .pool
         .get()
         .await?
+        // One row an app: the connection, or else the newest code still waiting to be traded.
         .query(
-            "SELECT g.id, p.name, g.redirect_uri, g.created_at, g.expires_at, g.last_read_at, g.scopes, p.verified
-             FROM app_grants g JOIN programs p ON p.id = g.program_id
-             WHERE g.user_id = $1 AND g.revoked_at IS NULL AND g.expires_at > now()
-               AND (g.token_hash IS NOT NULL OR g.code_expires_at > now())
-             ORDER BY g.id DESC",
+            "SELECT * FROM (
+                 SELECT DISTINCT ON (g.program_id) g.id, p.name, g.redirect_uri, g.created_at, g.expires_at, g.last_read_at,
+                        g.scopes, p.verified
+                 FROM app_grants g JOIN programs p ON p.id = g.program_id
+                 WHERE g.user_id = $1 AND g.revoked_at IS NULL AND g.expires_at > now()
+                   AND (g.token_hash IS NOT NULL OR g.code_expires_at > now())
+                 ORDER BY g.program_id, g.token_hash IS NULL, g.id DESC
+             ) one ORDER BY id DESC",
             &[&session.user.id],
         )
         .await?;
@@ -270,18 +298,20 @@ async fn disconnect_app(st: &St, session: Option<Session>, req: DisconnectReques
     session.check_csrf(&req.csrf)?;
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
-    // Only the owner's live connections match, so another person's id looks the same as one that never existed.
-    let Some(r) = tx
+    // Only the owner's connections match, so another person's id looks the same as one that never existed. One that a
+    // new code has replaced since the page was read still names its app.
+    let found = tx
         .query_opt(
-            "UPDATE app_grants g SET revoked_at = now() FROM programs p
-             WHERE p.id = g.program_id AND g.id = $1 AND g.user_id = $2 AND g.revoked_at IS NULL RETURNING p.slug",
+            "SELECT p.id, p.slug FROM app_grants g JOIN programs p ON p.id = g.program_id WHERE g.id = $1 AND g.user_id = $2",
             &[&req.id, &session.user.id],
         )
-        .await?
-    else {
-        return Err(err(StatusCode::NOT_FOUND, "no such app"));
-    };
-    let slug: String = r.get(0);
+        .await?;
+    let missing = || err(StatusCode::NOT_FOUND, "no such app");
+    let r = found.ok_or_else(missing)?;
+    if end_all(&tx, session.user.id, r.get(0)).await? == 0 {
+        return Err(missing());
+    }
+    let slug: String = r.get(1);
     audit::log(&tx, Some(session.user.id), "app.disconnect", Some(session.user.id), json!({ "program": slug })).await?;
     tx.commit().await?;
     Ok(json!({ "id": req.id, "disconnected": true }))
