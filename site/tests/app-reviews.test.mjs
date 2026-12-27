@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { reviewState } from "../src/app/review-state.ts";
+import { date, range, reviewState, statusWord, when } from "../src/app/review-state.ts";
 
 const review = (over) => ({ status: "waiting", appeal: null, ...over });
 
@@ -26,4 +26,19 @@ test("Connected apps and the privacy page name everything the hours permission r
       assert.ok(text.includes(part), `${file}: ${part}`);
     }
   }
+});
+
+test("a status reads as words, and unknown ones never show raw", () => {
+  assert.equal(statusWord("rejected"), "Not accepted");
+  assert.equal(statusWord("changes"), "Changes asked");
+  assert.equal(statusWord("something_new"), "Waiting");
+});
+
+test("dates read as 14 Dec, and evidence without times shows its day", () => {
+  const at = (text) => Date.parse(text);
+  assert.equal(date(at("2026-12-14T23:30:00Z"), "Europe/Berlin"), "15 Dec");
+  assert.equal(when({ day: "2026-12-14", start_ms: null, end_ms: null }, "Europe/Berlin"), "14 Dec");
+  assert.equal(when({ day: null, start_ms: null, end_ms: null }, "Europe/Berlin"), "");
+  assert.equal(when({ day: null, start_ms: at("2026-12-14T10:00:00Z"), end_ms: at("2026-12-14T11:00:00Z") }, "Europe/Berlin"), "14 Dec, 11:00 – 12:00");
+  assert.equal(range(at("2026-12-14T22:30:00Z"), at("2026-12-15T00:30:00Z"), "Europe/Berlin"), "14 Dec, 23:30 – 15 Dec, 01:30");
 });

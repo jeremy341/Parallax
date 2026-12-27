@@ -69,7 +69,7 @@ export function Shell({ children, staffPage, profilePage, settingsPage, account 
           <a className="ui-nav-row" aria-current={settingsPage ? "page" : undefined} href={settingsHref(location)} onClick={follow}>
             <Icon name="settings" />Settings
           </a>
-          {reviews && <a className="ui-nav-row" href={demo ? "/programs/?demo=1" : "/programs/"}><Icon name="review" />Program reviews</a>}
+          {reviews && <a className="ui-nav-row" href="/review/"><Icon name="review" />Program reviews</a>}
           <a className="ui-nav-row" href="/docs/"><Icon name="docs" />Docs</a>
         </div>
         {staff && <div className="app-nav-group">
