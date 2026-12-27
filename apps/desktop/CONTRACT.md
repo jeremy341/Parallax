@@ -10,8 +10,8 @@ The seams between the Rust side (`src-tauri/`) and the frontend (`src/`). Looks 
 - Every state that can fail (daemon missing, not signed in, token rejected, server unreachable, update required, tracking
   error) has a visible, worded state. No numbers that are not real outside clearly labelled sample data.
 - The screen recorder is a replay buffer. It is off until the user picks a screen or window and presses Start. What it
-  captures stays on this computer, never changes counted time, and it works on Windows only. See
-  [Screen recorder](#screen-recorder).
+  captures stays on this computer unless the user sends pictures for a check, never changes counted time, and it works on
+  Windows only. See [Screen recorder](#screen-recorder) and [Checks](#checks).
 - Navigation, in order: Today, Projects, Trends, Languages & Tools, Habits, Prompts, Computers, Settings, Recording.
 
 Dev: `npm run dev` (Vite on fixed port 1420) or `npm run tauri dev`. Build: `npm run build`, output in `build/`.
@@ -115,6 +115,14 @@ recording_edits(id: string): Edited                 // cuts and covered areas, a
 recording_edit(id: string, change: Change): Edited  // cut, uncut, cover or uncover
 recording_erase_cut(id: string): Edited             // deletes the cut pictures for good, wherever they are kept
 recording_review_frame(id: string, atMs: number): ArrayBuffer // one PNG or JPEG as a reviewer would get it; rejects for anything cut
+
+// Checks. The types are in src/lib/proof/types.ts.
+proof_list(): Checks                                // whether checks are on, and this computer's requests
+proof_set(on: boolean): Checks
+proof_prepare(id: number): Prepared                 // which recorded pictures cover an open request
+proof_picture(id: number, atMs: number): ArrayBuffer // one of them, exactly as it would be sent
+proof_send(id: number, version: string): Sending    // `version` from proof_prepare; refused if the pictures changed since
+proof_withdraw(id: number): Checks                  // takes sent pictures back, until a reviewer has answered
 ```
 
 Events (backend → frontend, `listen()` from `@tauri-apps/api/event`):
@@ -126,6 +134,7 @@ Events (backend → frontend, `listen()` from `@tauri-apps/api/event`):
 - `app://action-error` payload `{ title: string, message: string }`: a tray menu command failed. If the tray window did
   not exist yet, its page fetches the same value with `take_action_error` once it listens.
 - `recording://status` payload `RecordingStatus`, after every picture and every change. `rev` grows; drop a lower one.
+- `proof://sending` payload `Sending`: how far a send has come, and why it stopped.
 
 Daemon bridge rules: the daemon's local API is loopback. The content of `local-api.secret` in the daemon's data dir (new on
 every daemon start) is never sent: the daemon first proves it knows it, then each call is signed and each reply signed back
@@ -195,7 +204,7 @@ Capture:
 The buffer:
 
 - Footage is written in segments of a minute: a log and its pictures. A segment that ended longer ago than the buffer is
-  long (5, 15 or 30 min, default 15) is deleted, whether capture is on, paused or off. So the buffer never holds more
+  long (5, 15, 30 or 60 min, default 15) is deleted, whether capture is on, paused or off. So the buffer never holds more
   than its length and one segment, and turning capture off leaves the rest savable until it is too old.
 - Saving while capture is off gives what is still in the buffer, and says that capture was off when there is nothing. The
   shortcut does nothing then, because it is not registered.
@@ -209,7 +218,8 @@ What stays (`recordings/kept/<id>.json` names the segments; no footage is copied
 - Sessions: with `keep_sessions` on, every event of project work in the tracker's local log (`events-*.jsonl`, read
   only) keeps the footage from 10 min before it to 10 min after it, the same reach the counting rule has around an
   event. Signs that follow each other extend one session, so its start stays however long it gets. Events while the
-  tracker says nobody is there do not count. Sessions are deleted 7 days after they end, unless the user keeps them.
+  tracker says nobody is there do not count. Sessions are deleted 7 days and 30 minutes after they end, unless the user keeps them,
+  so that one is still there when a request for its minutes falls due.
   On the last day the page and, while capture is off, the tray menu say so (`expiring`). There is no notification.
   Without the tracker no session is recognized, and the page says so.
 
@@ -242,7 +252,23 @@ Cuts and covered areas (`recordings/edits/<run>.bin`, encrypted like the logs):
 - A cut can be undone until its pictures are deleted for good. The user's own pictures are never painted over, so what is
   under an area stays on this computer until that time is cut and deleted, or the recording is.
 - When the edits cannot be read there is no preview at all.
-- Covered time is not counted time, and nothing here is sent anywhere. Digests, packets and submitting are not built.
+- Covered time is not counted time. A preview is sent nowhere, except as the pictures for a check (below). Digests,
+  packets and submitting are not built.
+
+## Checks
+
+Rust: `src-tauri/src/recorder/proof.rs`. The server's side is in `tracker/docs/proof.md`.
+
+- The app does not talk to the server. The daemon passes the calls on with the device token, at these signed local
+  endpoints (`tracker/crates/agent/src/api_proof.rs`): `GET /v1/proof`, `POST /v1/proof` `{ "on" }`,
+  `POST /v1/proof/{id}/pictures/{at_ms}` (one JPEG, at most 4 MiB), `POST /v1/proof/{id}/send` and
+  `POST /v1/proof/{id}/withdraw`. It answers `signed_out` without an account and `unsupported` for a server without
+  checks, which hides the section.
+- The page names a request and nothing else: no pictures, paths or times. Rust reads the request again, takes the
+  pictures of its minutes from kept recordings (not from the loose buffer) with the same code as the preview, so cut time
+  is left out and covered areas are painted over, and encodes each as JPEG.
+- A send that stopped goes on where it was while the app runs. After a restart it begins again.
+- The page asks for requests every 15 minutes while the main window's page is loaded, and on opening Recording.
 
 Files, in `%LOCALAPPDATA%\app.parallax.desktop\recordings\`:
 
