@@ -7,8 +7,8 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use axum::Json;
 use parallax_core::{union, Interval};
-use serde::Deserialize;
-use serde_json::{json, Value};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
 use tokio_postgres::{GenericClient, Transaction};
 
 use super::rules::{self, may, Act};
@@ -18,6 +18,7 @@ use super::{
 };
 use crate::auth::MaybeSignedIn;
 use crate::util::{err, human, random_bytes, short, AppError, Res};
+use crate::web::forms;
 use crate::{audit, St};
 
 const CUTS_MAX: usize = 200;
@@ -85,6 +86,18 @@ struct Form {
     version: i32,
     /// How long a proposed ban is to last; left out or null for no end.
     days: Option<i32>,
+    /// To the program's review questions, by their id.
+    #[serde(default)]
+    answers: Map<String, Value>,
+    opened: Option<Opened>,
+}
+
+/// What the reviewer opened from the desk, and for how long the submission was in front of them.
+#[derive(Deserialize, Serialize)]
+struct Opened {
+    repo: bool,
+    demo: bool,
+    secs: u32,
 }
 
 struct Judged {
@@ -209,7 +222,8 @@ async fn decision_body(st: &St, viewer: Viewer, id: i64, form: Result<Json<Value
     let sub = locked(&tx, &viewer, id, Some(f.version)).await?;
     if f.outcome == "ban" {
         may(&*tx, &viewer, &sub, Act::BanPropose).await?;
-        propose(&tx, &viewer, &sub, &f).await?;
+        let answers = forms::answers(&forms::fields(&*tx, viewer.program).await?, &f.answers, false)?;
+        propose(&tx, &viewer, &sub, &f, answers).await?;
         tx.commit().await?;
         return Ok(json!({ "saved": true, "status": "ban_proposed" }));
     }
@@ -220,6 +234,7 @@ async fn decision_body(st: &St, viewer: Viewer, id: i64, form: Result<Json<Value
     }
     let j = judge(&sub, &f)?;
     let cited = cited(&sub, &f)?;
+    let answers = forms::answers(&forms::fields(&*tx, viewer.program).await?, &f.answers, f.outcome == "approved")?;
     let returned: bool = tx
         .query_one(
             "SELECT EXISTS (SELECT 1 FROM submission_decisions WHERE submission_id = $1 AND round = $2 AND state = 'returned')",
@@ -243,10 +258,10 @@ async fn decision_body(st: &St, viewer: Viewer, id: i64, form: Result<Json<Value
     let state = if held { "held" } else { "final" };
     tx.execute(
         "INSERT INTO submission_decisions (submission_id, round, kind, state, outcome, approved_secs, reasons, cuts, checks, based_on,
-             message, note, decided_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+             message, note, decided_by, answers, opened)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
         &[&id, &sub.round, &kind, &state, &f.outcome, &j.approved, &j.reasons, &serde_json::to_value(&j.cuts)?,
-          &serde_json::to_value(&cited)?, &based_on, &j.message, &j.note, &viewer.id],
+          &serde_json::to_value(&cited)?, &based_on, &j.message, &j.note, &viewer.id, &answers, &opened(&f)?],
     )
     .await?;
     let mut what = outcome_text(&f.outcome).to_string();
@@ -298,13 +313,17 @@ fn cited(sub: &Sub, f: &Form) -> Res<Vec<super::Check>> {
     Ok(cited)
 }
 
+fn opened(f: &Form) -> Res<Option<Value>> {
+    Ok(f.opened.as_ref().map(serde_json::to_value).transpose()?)
+}
+
 /// What a decision is made on, kept with it.
 fn based(sub: &Sub) -> Value {
     json!({ "stretches": sub.stretches, "checks": sub.checks, "clear": sub.clear })
 }
 
 /// Keeps the proposal and sets the submission aside for a lead. Nobody outside the team is told.
-async fn propose(tx: &Transaction<'_>, viewer: &Viewer, sub: &Sub, f: &Form) -> Res<()> {
+async fn propose(tx: &Transaction<'_>, viewer: &Viewer, sub: &Sub, f: &Form, answers: Value) -> Res<()> {
     let message = needed(&f.message, TEXT_MAX, "message to the participant")?;
     let note = needed(&f.note, NOTE_MAX, "note")?;
     if f.days.is_some_and(|days| !(1..=BAN_DAYS_MAX).contains(&days)) {
@@ -313,9 +332,9 @@ async fn propose(tx: &Transaction<'_>, viewer: &Viewer, sub: &Sub, f: &Form) -> 
     let checks = serde_json::to_value(cited(sub, f)?)?;
     tx.execute(
         "INSERT INTO submission_decisions (submission_id, round, kind, state, outcome, reasons, cuts, checks, based_on, message,
-             note, decided_by, ban_days)
-         VALUES ($1, $2, 'decision', 'held', 'ban', ARRAY['banned'], '[]', $3, $4, $5, $6, $7, $8)",
-        &[&sub.id, &sub.round, &checks, &based(sub), &message, &note, &viewer.id, &f.days],
+             note, decided_by, ban_days, answers, opened)
+         VALUES ($1, $2, 'decision', 'held', 'ban', ARRAY['banned'], '[]', $3, $4, $5, $6, $7, $8, $9, $10)",
+        &[&sub.id, &sub.round, &checks, &based(sub), &message, &note, &viewer.id, &f.days, &answers, &opened(f)?],
     )
     .await?;
     tx.execute(

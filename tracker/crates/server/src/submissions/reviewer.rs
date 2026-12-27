@@ -22,6 +22,7 @@ use super::{
 use super::{spans, visible_commits};
 use crate::auth::MaybeSignedIn;
 use crate::util::{err, now, Res};
+use crate::web::forms;
 use crate::{audit, connections, proof, web, St};
 
 const QUEUE_LISTED: i64 = 200;
@@ -498,7 +499,16 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
     let mut clear: Vec<&str> = sub.clear.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
     clear.retain(|id| open && !sub.checks_off.iter().any(|off| off == id));
     clear.sort_by_key(|id| checks::place(id));
-    let replies: Value = c.query_one("SELECT replies FROM programs WHERE id = $1", &[&sub.program_id]).await?.get(0);
+    let replies = c
+        .query_one(
+            "SELECT p.replies, x.replies FROM programs p JOIN program_members x ON x.program_id = p.id AND x.user_id = $2
+             WHERE p.id = $1",
+            &[&sub.program_id, &viewer.id],
+        )
+        .await?;
+    let (replies, my_replies): (Value, Value) = (replies.get(0), replies.get(1));
+    let mut fields = forms::fields(&**c, sub.program_id).await?;
+    fields.retain(|f| !f.archived);
 
     let decision = Decision::latest(&**c, id, sub.round, &["final"]).await?;
     let held = match sub.status.as_str() {
@@ -526,6 +536,10 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
         view["note"] = json!(d.note);
         view
     });
+    let first_answers = match sub.status.as_str() {
+        "second_look" => Decision::latest(&**c, id, sub.round, &["held"]).await?.map(|d| d.answers),
+        _ => decision.as_ref().map(|d| d.answers.clone()),
+    };
     let earlier = Decision::latest(&**c, id, sub.round - 1, &["final"]).await?.map(|d| {
         let mut view = named(&d);
         view["round"] = json!(sub.round - 1);
@@ -583,15 +597,17 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
         "sent_back": sent_back,
         "appeal": sub.appeal.as_ref().map(|a| json!({ "at_ms": ms(a.at), "text": a.text })),
         "second_look": sub.second_look,
-        "hold": hold,
-        "fraud": fraud,
-        "ban": proposal,
-        "can": can,
     }) else {
         return Ok(out);
     };
     if let Value::Object(row) = &mut out {
         row.extend(more);
+        // A second object: one of this length is more than `json!` can read.
+        let desk = [
+            ("can", json!(can)), ("hold", json!(hold)), ("fraud", json!(fraud)), ("ban", json!(proposal)), ("fields", json!(fields)),
+            ("first_answers", first_answers.unwrap_or_else(|| json!([]))), ("my_replies", my_replies),
+        ];
+        row.extend(desk.map(|(name, value)| (name.to_string(), value)));
     }
     Ok(out)
 }

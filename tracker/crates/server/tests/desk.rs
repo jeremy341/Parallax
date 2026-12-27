@@ -342,3 +342,98 @@ async fn a_ban_takes_a_second_lead_and_reaches_one_program_only() {
     assert_eq!(ok(&decide(&mut rev, &games, other, approve()).await)["status"], "approved");
     app.finish().await;
 }
+
+#[tokio::test]
+async fn questions_guidelines_and_replies_are_the_programs_and_each_members_own() {
+    let app = TestApp::new().await;
+    let _ = app.st.second_roll.set(|| 1);
+    let Team { mut ada, mut lee, mut rev, mut fin, mut fay, mut out, games, .. } = team(&app).await;
+    let id = submit(&app, &games, &ada, "g-1", "ada/site", H).await;
+    let at = base(&games, id);
+    let program = "/api/programs/games";
+
+    // Only a lead writes questions; an id of elsewhere is not there.
+    let fields = format!("{program}/fields");
+    let list = json!({ "fields": [
+        { "id": "", "label": "Ran the demo", "help": "", "kind": "checkbox", "options": [], "required": true, "archived": false },
+        { "id": "", "label": "Quality", "help": "zebra help", "kind": "select", "options": ["low", "high"], "required": false, "archived": false },
+    ] });
+    for p in [&mut rev, &mut fin, &mut fay] {
+        assert_eq!(p.send(&fields, list.clone()).await.status, StatusCode::FORBIDDEN, "{}", p.username);
+    }
+    assert_eq!(out.send(&fields, list.clone()).await.status, StatusCode::NOT_FOUND);
+    lee.write(&fields, list).await;
+    let saved = lee.read(&format!("{program}/settings")).await["fields"].clone();
+    let (demo, quality) = (saved[0]["id"].as_str().unwrap().to_string(), saved[1]["id"].as_str().unwrap().to_string());
+    let res = out.send("/api/programs/tools/fields", json!({ "fields": [{ "id": demo, "label": "x", "kind": "text" }] })).await;
+    assert_eq!(res.status, StatusCode::NOT_FOUND, "{}", res.body);
+    let eleven: Vec<Value> = (0..21).map(|n| json!({ "label": format!("q{n}"), "kind": "text" })).collect();
+    for bad in [json!(eleven), json!([{ "label": "x", "kind": "date" }]), json!([{ "label": "x", "kind": "select", "options": ["one"] }]),
+                json!([{ "label": "", "kind": "text" }])] {
+        assert_eq!(lee.send(&fields, json!({ "fields": bad })).await.status, StatusCode::BAD_REQUEST);
+    }
+
+    // Guidelines: empty gates nobody, the first words and "read again" do.
+    let guidelines = format!("{program}/guidelines");
+    let words = |text: &str, again: bool| json!({ "text": text, "read_again": again });
+    assert_eq!(rev.send(&guidelines, words("x", false)).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(out.send(&guidelines, words("x", false)).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(out.get(&guidelines).await.status, StatusCode::NOT_FOUND);
+    lee.write(&guidelines, words("# Be kind", false)).await;
+    assert_eq!(rev.read(&guidelines).await, json!({ "text": "# Be kind", "version": 1, "read": 0 }));
+    assert_eq!(rev.read(&at).await["can"]["claim"], false);
+    let proposed = json!({ "outcome": "ban", "message": "m", "note": "n" });
+    for res in [rev.send(&format!("{at}/claim"), json!({})).await, decide(&mut rev, &games, id, approve()).await,
+                decide(&mut rev, &games, id, proposed).await, rev.send(&format!("{program}/next"), json!({})).await] {
+        assert_eq!((res.status, res.json()["code"].as_str()), (StatusCode::CONFLICT, Some("guidelines")), "{}", res.body);
+    }
+    let read = format!("{guidelines}/read");
+    assert_eq!(rev.send(&read, json!({ "version": 2 })).await.status, StatusCode::CONFLICT);
+    rev.write(&read, json!({ "version": 1 })).await;
+    assert_eq!(rev.read(&at).await["can"]["claim"], true);
+    lee.write(&guidelines, words("# Be kind.", false)).await;
+    assert_eq!(rev.read(&at).await["can"]["claim"], true);
+    lee.write(&guidelines, words("# Be strict", true)).await;
+    assert_eq!(rev.read(program).await["guidelines"], json!({ "version": 2, "read": 1 }));
+    rev.write(&read, json!({ "version": 2 })).await;
+
+    // Replies of one's own are seen by nobody else.
+    let mine = format!("{program}/replies/mine");
+    assert_eq!(out.send(&mine, json!({ "replies": [] })).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(out.get(&format!("{program}/replies")).await.status, StatusCode::NOT_FOUND);
+    let many: Vec<Value> = (0..21).map(|n| json!({ "name": format!("r{n}"), "text": "x" })).collect();
+    assert_eq!(rev.send(&mine, json!({ "replies": many })).await.status, StatusCode::BAD_REQUEST);
+    rev.write(&mine, json!({ "replies": [{ "name": "thanks", "text": "zebra reply" }] })).await;
+    fay.write(&mine, json!({ "replies": [] })).await;
+    assert_eq!(rev.read(&format!("{program}/replies")).await["mine"][0]["text"], "zebra reply");
+    assert_eq!(rev.read(&at).await["my_replies"][0]["name"], "thanks");
+    for path in [format!("{program}/replies"), at.clone(), format!("{program}/audit"), format!("{program}/team")] {
+        assert!(!lee.get(&path).await.body.contains("zebra reply"), "{path}");
+    }
+
+    // A required question is answered to approve, and answers stay with the team.
+    let gates = lee.send(&format!("{at}/claim"), json!({})).await;
+    assert_eq!(gates.json()["code"], "guidelines", "the lead reads them too");
+    let with = |answers: Value| json!({ "outcome": "approved", "answers": answers, "opened": { "repo": true, "demo": false, "secs": 90 } });
+    for bad in [json!({}), json!({ demo.clone(): false }), json!({ demo.clone(): "yes" }), json!({ demo.clone(): true, quality.clone(): "best" })] {
+        assert_eq!(decide(&mut rev, &games, id, with(bad.clone())).await.status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    let res = decide(&mut rev, &games, id, with(json!({ "f0000000000000000": true }))).await;
+    assert_eq!((res.status, res.json()["code"].as_str()), (StatusCode::CONFLICT, Some("changed")), "{}", res.body);
+    ok(&decide(&mut rev, &games, id, with(json!({ demo.clone(): true, quality.clone(): "high" }))).await);
+    let answered = rev.read(&at).await;
+    assert_eq!(answered["decision"]["answers"][1], json!({ "id": quality, "label": "Quality", "value": "high" }));
+    assert_eq!(answered["first_answers"], answered["decision"]["answers"]);
+    assert_eq!(answered["fields"].as_array().unwrap().len(), 2);
+    for res in [api(&app, &games, &format!("{INTAKE}/{id}"), None).await, ada.get("/api/app/apps/reviews").await,
+                ada.get("/settings/export").await] {
+        assert!(!res.body.contains("Quality") && !res.body.contains("Ran the demo") && !res.body.contains("answers"), "{}", res.body);
+    }
+
+    // A question left out is archived, keeps its answers and is not asked.
+    lee.write(&fields, json!({ "fields": [{ "id": quality, "label": "How good", "kind": "text" }] })).await;
+    let after = rev.read(&at).await;
+    assert_eq!((after["fields"].as_array().unwrap().len(), &after["decision"]["answers"][1]["label"]), (1, &json!("Quality")));
+    assert_eq!(lee.read(&format!("{program}/settings")).await["fields"][1]["archived"], true);
+    app.finish().await;
+}
