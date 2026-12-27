@@ -1,46 +1,38 @@
 # Parallax server
 
-## Submissions and review
+## Programs, OAuth and review
 
-A participant sends a project and part of its counted time to a program an admin has opened; reviewers decide, and some
-decisions are confirmed by a second reviewer. The flow, roles, checks, endpoints and the rollback SQL are in
-[`docs/review.md`](../../docs/review.md). The code is in `src/submissions/`, the tests in `tests/submissions.rs`. Nothing
-there changes counted time or trust levels. Set `PARALLAX_GITHUB_TOKEN` to have commits and repositories checked.
+A program plugs in much as it would with Hackatime: it registers return addresses, gets a client secret and keys, sends
+participants through OAuth, reads their hours with their consent, sends their projects in for review, and hears the
+decision by webhook. Its own members review in a workspace of its own at `/programs/`. One program never sees anything of
+another. [`docs/review.md`](../../docs/review.md) is the full contract: roles, scopes, every endpoint, the webhooks, the
+checks and the upgrade and rollback SQL.
 
-## Connected apps
+Anyone signed in can make a program; staff verify it on `/admin`. An unverified one reads only the people who connected
+to it. Return addresses are `https` with a domain name, or `http` on this computer, matched character for character.
 
-An app asks to connect to a participant's account and read their counted time. The participant sees the app's name and
-what it will read, then presses Authorize or Cancel. It is the OAuth 2.0 authorization code flow with PKCE (`S256`), in
-the shape of Hackatime's, with one read-only endpoint.
+### OAuth
 
-**Registering an app is for admins only**, on `/admin` under Programs: create the program, then give it its return
-addresses (https, a domain name, no query, matched character for character). No address means nobody can connect.
-Removing an address disconnects everyone who connected through it.
+`GET /oauth/authorize` (authorization code, optional PKCE `S256`, scopes `profile`, `read`, `review`), `POST /oauth/token`
+and `POST /oauth/revoke` (HTTP Basic or `client_id` and `client_secret` in the body; PKCE clients may leave the secret
+out). The `app_` token reads `/api/v1/authenticated/{me,hours,projects,streak}`. It ends after 90 days without use, when
+the participant removes the app, when the account is banned, or when the address is removed. A hidden project's time is
+in totals and its name is never given.
 
-Send the participant's browser to:
+### Program API
 
-```
-/oauth/authorize?response_type=code&client_id=<program slug>&redirect_uri=<a registered address>
-        &state=<16 to 128 random characters>&code_challenge=<S256>&code_challenge_method=S256&scope=read
-```
+With the program's key (`kp_`) as a bearer token:
 
-`scope` can be left out; `read` is the only one. The browser comes back to `redirect_uri` with `code` and `state`, or
-with `error=access_denied`. A link that fails a check goes nowhere. Then, from the app's server:
+| Method and path | Result |
+| --- | --- |
+| `POST /api/v1/program/submissions` | Sends a project in; the same `external_id` and content is the same submission |
+| `GET /api/v1/program/submissions`, `.../{id}` | What became of them |
+| `POST .../{id}/withdraw`, `.../{id}/appeal` | Takes one back; passes on a participant's appeal |
 
-| Method and path | Send | Result |
-| --- | --- | --- |
-| `POST /oauth/token` | form: `grant_type=authorization_code`, `code`, `client_id`, `redirect_uri`, `code_verifier` | `access_token`, `token_type`, `scope` |
-| `GET /api/v1/authenticated/hours` | `Authorization: Bearer app_…` | `id`, `username`, `total_seconds`, `projects[{name, total_seconds}]` |
-| `POST /oauth/revoke` | form: `token`, `client_id` | `{}`; the token stops working |
-
-A code lasts 60 seconds and works once. Presenting a used code again with its verifier ends the connection. There are no
-refresh tokens and no `expires_in`: each read renews access, and it ends once the token hasn't been used for 90 days,
-after which the app asks again. Counted time never includes agent runtime. A hidden
-project's time is in the total and its name is not listed.
-
-Access stops on the next request once the participant removes the app (Settings, or `POST /api/app/apps/disconnect`), it
-runs out, the account is banned, or staff remove the address. Everything is in the account's activity log; reads are
-logged once an hour. Program keys (`kp_`) are unchanged and still read public profiles only.
+The code is in `src/submissions/` and `src/web/programs.rs`, the tests in `tests/submissions.rs`, `tests/programs.rs` and
+`tests/connections.rs`. Nothing there changes counted time or trust levels. Set `PARALLAX_GITHUB_TOKEN` to have commits
+and repositories checked. A program's webhooks use the delivery engine below. For trying them out, a server run with
+`PARALLAX_AUTH=mock` and `PARALLAX_LOCAL_WEBHOOKS=1` also takes `http` addresses on `localhost`; no other server does.
 
 ## Signed webhooks
 

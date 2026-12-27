@@ -1,4 +1,5 @@
-// Made-up accounts and records for trying submissions and review on a local server. See docs/review.md, "Try it locally".
+// Made-up accounts, programs and records for trying program review on a local server. See docs/review.md,
+// "Try it locally". It sends no submissions: review_send.mjs does that through the programs' API.
 // Prints SQL and writes the proof pictures: node review_demo.mjs <PARALLAX_PROOF_DIR> | psql <empty migrated database>
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -20,8 +21,8 @@ const insert = (table, columns, rows) => {
 // Sign in on the mock page with the name and `<name>@demo.test`. These are the subjects it then has.
 const users = [
   ["boss", "admin", "7629bcd57a4a504f97d34f47922780d6d879091c43db1f2a21f0d98a106a72f7"],
-  ["rev", "reviewer", "b0fdd9ac5d856171018bdae69cfeafe15957231a8bbe63b6a1cdb6980553971e"],
-  ["kim", "reviewer", "a89ac26846794d1487d9b5c61ea609c63b61205a1af1532bcccf9bdc00024247"],
+  ["rev", "user", "b0fdd9ac5d856171018bdae69cfeafe15957231a8bbe63b6a1cdb6980553971e"],
+  ["kim", "user", "a89ac26846794d1487d9b5c61ea609c63b61205a1af1532bcccf9bdc00024247"],
   ["pat", "user", "fa45bf5b54a4fcf903b3a80a33e11d33e34d9509b0cc3f3336202dc9e265f866"],
   ["ada", "user", "46e9779b80a33e6da7e77cfc112c962c24cfd6ab35a420ed6448044b2ae08593"],
   ["bo", "user", "984e311f6b262d444e5d9104b7583453efbde0dc0022dd1129d022294bdda913"],
@@ -34,7 +35,19 @@ insert("users", "hca_sub, username, display_name, email, role, timezone, created
 const uid = (name) => `(SELECT id FROM users WHERE username = ${q(name)})`;
 const device = (name) => `(SELECT id FROM devices WHERE user_id = ${uid(name)})`;
 
-out.push("INSERT INTO programs (slug, name) VALUES ('games', 'Summer Games'), ('tools', 'Open Tools');");
+// Summer Games is verified by staff and Open Tools is not. rev leads the first with kim reviewing, pat leads the second.
+// boss is a member of neither, and pat can be invited to Summer Games.
+const ADDRESS = "http://127.0.0.1:8788/callback";
+out.push(`INSERT INTO programs (slug, name, about, verified, redirect_uris) VALUES
+('games', 'Summer Games', 'Make a game.', TRUE, ARRAY[${q(ADDRESS)}]),
+('tools', 'Open Tools', 'Make a tool.', FALSE, ARRAY[${q(ADDRESS)}]);`);
+const program = (slug) => `(SELECT id FROM programs WHERE slug = ${q(slug)})`;
+insert("program_members", "program_id, user_id, role", [["games", "rev", "lead"], ["games", "kim", "reviewer"], ["tools", "pat", "lead"]]
+  .map(([slug, name, role]) => [program(slug), uid(name), q(role)].join(", ")));
+// Connected as after the consent page. Nobody holds these tokens. ada and bo connected both programs.
+insert("app_grants", "user_id, program_id, redirect_uri, expires_at, code_hash, code_expires_at, token_hash, scopes",
+  [["games", "ada"], ["games", "bo"], ["games", "cy"], ["games", "dee"], ["tools", "ada"], ["tools", "bo"]].map(([slug, name]) =>
+    [uid(name), program(slug), q(ADDRESS), "now() + interval '90 days'", q(`demo-code-${slug}-${name}`), "now()", q(`demo-token-${slug}-${name}`), "'{profile,read,review}'"].join(", ")));
 insert("devices", "user_id, token_hash, name, os", ["ada", "bo", "cy", "dee"].map((name) => [uid(name), q(`demo-${name}`), q("laptop"), q("linux")].join(", ")));
 
 const spans = [], events = [], commits = [], agent = [], seqs = {};
