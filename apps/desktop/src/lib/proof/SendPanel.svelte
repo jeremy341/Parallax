@@ -55,6 +55,11 @@
     question?.focus();
   }
 
+  function edit(id: string | null) {
+    confirming = false;
+    editing = id;
+  }
+
   async function notNow() {
     confirming = false;
     await tick();
@@ -121,7 +126,7 @@
       <div class="row">
         <span class="note">Cut time or cover areas first:</span>
         {#each prepared.recordings as r (r.id)}
-          <Button size="sm" icon="cut" onclick={() => (editing = editing === r.id ? null : r.id)}>{editing === r.id ? 'Done with' : 'Edit'} {r.name}</Button>
+          <Button size="sm" icon="cut" onclick={() => edit(editing === r.id ? null : r.id)}>{editing === r.id ? 'Done with' : 'Edit'} {r.name}</Button>
         {/each}
       </div>
       {#each prepared.recordings.filter((r) => r.id === editing) as r (r.id)}
@@ -129,7 +134,8 @@
       {/each}
     {/if}
 
-    <div class="foot" bind:this={foot}>
+    <!-- Sending waits until the editor is closed and the preview shows the result. -->
+    <div class="foot" bind:this={foot} hidden={editing !== null}>
       {#if going && sending}
         <label class="progress">
           <span role="status">Sending {sending.sent} of {sending.total}</span>
@@ -195,6 +201,9 @@
   .editor {
     border: 1px solid var(--line);
     border-radius: var(--r-card);
+  }
+  .foot[hidden] {
+    display: none;
   }
   .foot {
     display: flex;

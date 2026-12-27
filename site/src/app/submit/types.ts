@@ -126,7 +126,8 @@ export interface ProofRequest {
   end_ms: number;
   status: ProofStatus;
   note: string | null;
-  covered_secs: number | null;
+  /** Time shown by the pictures: neighbours at most 15 seconds apart. */
+  covered_secs: number;
   pictures: number[];
 }
 

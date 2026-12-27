@@ -15,6 +15,7 @@ const STATUS: Record<ProofRequest["status"], string> = {
 export function Proof({ w, csrf, timezone, reload }: { w: Workspace; csrf: string; timezone: string; reload: () => void }) {
   const [open, setOpen] = useState<{ request: ProofRequest; index: number } | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const waiting = w.status === "waiting" || w.status === "second_look" || w.appeal !== null;
   const show = (request: ProofRequest, index: number) => {
     setOpen({ request, index });
     dialog.current?.showModal();
@@ -37,7 +38,7 @@ export function Proof({ w, csrf, timezone, reload }: { w: Workspace; csrf: strin
         <div key={r.id} className="rf-proof">
           <div className="rf-proof-head">
             <p><strong>{r.why.charAt(0).toUpperCase() + r.why.slice(1)}</strong> <span className="ui-mono text-dim">{range(r.start_ms, r.end_ms, timezone)}</span></p>
-            <span className="rf-chip" data-status={r.status}>{STATUS[r.status] ?? r.status}</span>
+            <span className="rf-chip" data-status={r.status}>{r.status === "sent" && !waiting ? "Not answered" : STATUS[r.status] ?? r.status}</span>
           </div>
           {r.pictures.length > 0 && (
             <ul className="rf-thumbs">
@@ -52,8 +53,8 @@ export function Proof({ w, csrf, timezone, reload }: { w: Workspace; csrf: strin
             </ul>
           )}
           {r.note && <p className="ui-caption">Note: {r.note}</p>}
-          {r.covered_secs ? <p className="ui-caption">{duration(r.covered_secs)} was covered or cut before sending.</p> : null}
-          {r.status === "sent" && <Answer w={w} request={r} csrf={csrf} reload={reload} />}
+          {r.pictures.length > 0 && <p className="ui-caption">The pictures cover {duration(r.covered_secs)} of {duration((r.end_ms - r.start_ms) / 1000)}.</p>}
+          {r.status === "sent" && waiting && <Answer w={w} request={r} csrf={csrf} reload={reload} />}
         </div>
       ))}
       <dialog ref={dialog} className="rf-dialog rf-viewer" aria-label="Picture" onKeyDown={key} onClose={() => setOpen(null)}>

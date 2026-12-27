@@ -101,8 +101,8 @@ function workspace(id: number, over: Partial<Workspace>): Workspace {
     github: { state: "done", repos: [{ url: "https://github.com/sample/lantern", error: null, fork_of: null, created_ms: now - 40 * DAY, readme: true, matched: 2, differ: 1, missing: 1, unseen: 2 }] },
     checks: [longDay, dense, bigCommit, late], clear, checked_ms: now - 3 * DAY + HOUR,
     proof: { on: true, requests: [
-      { id: 31, why: "Input in nearly every second", start_ms: at(6, 17.2), end_ms: at(6, 17.7), status: "sent", note: null, covered_secs: 0, pictures: [at(6, 17.2), at(6, 17.3), at(6, 17.4), at(6, 17.55)] },
-      { id: 32, why: "Picked at random", start_ms: at(3, 15), end_ms: at(3, 15.5), status: "ok", note: "The level editor, as described.", covered_secs: 60, pictures: [at(3, 15.1), at(3, 15.3)] },
+      { id: 31, why: "Input in nearly every second", start_ms: at(6, 17.2), end_ms: at(6, 17.7), status: "sent", note: null, covered_secs: 1500, pictures: [at(6, 17.2), at(6, 17.3), at(6, 17.4), at(6, 17.55)] },
+      { id: 32, why: "Picked at random", start_ms: at(3, 15), end_ms: at(3, 15.5), status: "ok", note: "The level editor, as described.", covered_secs: 1620, pictures: [at(3, 15.1), at(3, 15.3)] },
     ] },
     others: [
       { id: 88, program: night, title: "Lantern, first prototype", status: "approved", submitted_ms: now - 46 * DAY, approved_secs: 6 * 3600, same_repo: true, username: "sample-river" },
