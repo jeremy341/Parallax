@@ -15,7 +15,7 @@ read in the code. A person decides, says why, and can be asked to look again.
 | 3. Queue | Reviewer | Oldest first. Opening the next one claims it for 30 minutes, renewed while the page is in use, so two people never judge the same one |
 | 4. Look | Reviewer | One screen: links, claimed against counted time, what the checks found with the exact times, days, commits, pictures sent for proof requests, other submissions, notes |
 | 5. Decide | Reviewer | Approve, ask for changes, or do not accept. Stretches can be left out, each with a reason. A message to the participant is required unless everything claimed is approved |
-| 6. Second look | Another reviewer | Holds every "not accepted", every approval of 40 hours or more or for an account marked suspicious, and one in ten other approvals. The second reviewer confirms, or sends it back with a note |
+| 6. Second look | Another reviewer | Holds every "not accepted", every approval of 40 hours or more or for an account marked suspicious, and one in ten other approvals. The second reviewer confirms, or sends it back with a note. After one was sent back, every later decision but "ask for changes" in that round is held again |
 | 7. Result | Participant | The outcome, the hours, the reasons, the stretches left out, and each check the reviewer relied on |
 | 8. Ask again | Participant | After changes: edit and send again (a new round). After "not accepted" or fewer hours: one appeal within 30 days, answered by someone who took no part in the decision |
 
@@ -41,6 +41,11 @@ the participant's account activity.
 another, in any program on this server. It is left out before the claim is made and the form says so, instead of
 being flagged afterwards.
 
+**What an approval holds.** Stretches left out with the reason `other_work` are released when the approval is final:
+they are no longer held and can be sent again. Everything else stays held, even when less was approved or claimed than
+counted, and the form says so. The decision keeps its own copy of all of it. An appeal or a reopening takes the released
+stretches back, except what another submission has taken since.
+
 ## Who may do what
 
 | | Own submissions | Submissions of a program | All programs, people pages, trust | Open a program, name its reviewers |
@@ -51,7 +56,11 @@ being flagged afterwards.
 | Admin | yes | all | yes | yes |
 
 Nobody can claim, decide, confirm, or answer an appeal on their own submission. The person who confirms is not the
-person who decided. Banned accounts can neither submit nor review.
+person who decided. Banned accounts can neither submit nor review, and a submission of an account banned after sending
+it cannot be approved.
+
+A program reviewer is not shown the person's trust level. Other submissions, and what `repo_elsewhere`, `repo_again` and
+`earlier_decision` point at, are limited to the programs they review; so are the queue's counts of checks.
 
 ## What can go wrong, and what notices it
 
@@ -66,7 +75,7 @@ not a measurement: there has been no pilot. Codes are the check ids. `notice` ch
 | Jiggler that never stops | `dense_input`, `unbroken_input` | same | yes | sometimes: games, drawing, long typing |
 | Jiggler with random gaps | nothing on its own. `no_output`, `little_output`, proof pictures | | partly | |
 | Machine left running for days | `long_day`, `no_long_break`: 24 hours without 3 hours in a row uncounted | counted time | yes | rare: hackathons |
-| Scripted prompts to an agent | `regular_prompts`: 20 or more prompts at an even beat, or nearly all of the same length | prompt times and word counts | yes, not used before | very rare |
+| Scripted prompts to an agent | `regular_prompts`: 20 or more prompts at an even beat, or nearly all of one length of five words or more | prompt times and word counts | yes, not used before | very rare |
 | Agent works, person is away | not counted in the first place: agent time is separate | | yes | |
 | Two computers at once | `overlap`. The time is only counted once | devices | yes | sometimes: a test machine beside a laptop |
 | Two people on one account | `overlap`, `no_long_break` | | partly | |
@@ -104,7 +113,7 @@ not a measurement: there has been no pilot. Codes are the check ids. `notice` ch
 | Send pictures that show something else | a reviewer answers "doesn't match": `proof_not_ok` | pictures | yes | decided by a person |
 | Record a staged screen | a person looking at pictures of minutes the server chose | | partly | |
 | Claim work on another project | the time belongs to a project; only the chosen projects count | | yes | |
-| Change the record after sending | `time_changed`: the counted time now differs from the frozen figure | frozen figure | new | sometimes: a late upload |
+| Change the record after sending | `time_changed`: the counted time up to the moment of sending now differs from the frozen figure | frozen figure | new | sometimes: a late upload |
 | Demo that does not exist | the reviewer opens it. The server never fetches a link a participant typed | | person | |
 
 ### What stays hard
@@ -145,17 +154,18 @@ are `_ms` since 1970; lengths are `_secs`. Errors are `{ "error": "sentence" }`.
 | `POST /api/app/review/submissions/{id}/decision` | `{ csrf, outcome: approved\|changes\|rejected, approved_secs?, cuts: [{ start_ms, end_ms, reason }], reasons: [code], checks: [id], message, note, version }`; answers an appeal too |
 | `POST /api/app/review/submissions/{id}/second` | `{ csrf, agree: bool, note, version }` |
 | `POST /api/app/review/submissions/{id}/notes` | `{ csrf, body }`, seen by reviewers only |
-| `POST /api/app/review/submissions/{id}/recheck` | `{ csrf }` runs the checks and the GitHub questions again |
+| `POST /api/app/review/submissions/{id}/recheck` | `{ csrf }` runs the checks and the GitHub questions again; the last GitHub answer stays until the next one |
 | `POST /api/app/review/submissions/{id}/reopen` | `{ csrf, reason }`, admins only |
-| `GET /api/app/review/submissions/{id}/pictures/{request}/{at_ms}` | One proof picture, if the request overlaps the submission's dates |
-| `POST /api/app/review/submissions/{id}/proof/{request}` | `{ csrf, decision: ok\|not_ok, note }` |
+| `GET /api/app/review/submissions/{id}/pictures/{request}/{at_ms}` | One proof picture, if the request overlaps the submission's dates and it was not withdrawn |
+| `POST /api/app/review/submissions/{id}/proof/{request}` | `{ csrf, decision: ok\|not_ok, note }`, while the submission waits for an answer. 409 if someone else already answered. The checks run again at once, so `version` moves on |
 | `GET /api/app/review/programs`, `POST .../programs/{slug}`, `POST .../programs/{slug}/reviewers` | Admins: `{ csrf, open, second_look, about }`, and `{ csrf, username, add: bool }` |
 
 ### Program
 
-`GET /api/v1/program/submissions?status=&since_ms=` with the program's `kp_` key as a bearer token answers
+`GET /api/v1/program/submissions?status=&since_ms=&after_id=` with the program's `kp_` key as a bearer token answers
 `{ "submissions": [{ id, username, title, repo_url, demo_url, status, claimed_secs, counted_secs, approved_secs,
-submitted_ms, updated_ms }] }`, at most 500. `since_ms` keeps those changed since then. No notes, checks or pictures.
+submitted_ms, updated_ms }] }`, at most 500, oldest `id` first. `since_ms` keeps those changed since then. For the next
+page send the last `id` as `after_id`, until fewer than 500 come back. No notes, checks or pictures.
 Each read is written to the participant's account activity, at most once an hour.
 
 `/api/app/me` also answers `submissions` and `reviews`, which say whether the site shows those pages.
@@ -187,7 +197,7 @@ Mine       Row + { description, repo_url, demo_url, projects, from, to, counted_
 QueueRow   Row + { username, name, round, notices, infos, claim: { by, mine, until_ms } | null, appeal: bool }
 Check      { id, level: notice|info, title, explanation, honest, evidence: [{ text, day, start_ms, end_ms }], more }
 Workspace  Row + { description, repo_url, demo_url, projects, from, to, start_ms, end_ms, round, version,
-             person: { username, name, trust, timezone, joined_ms, computers, site_reviewer_link: bool },
+             person: { username, name, trust | null, timezone, joined_ms, computers, site_reviewer_link: bool },
              claim, counted_secs, counted_now_secs, agent_secs, input_secs,
              kinds: [{ kind, secs }], days: [{ day, secs, kinds: [{ kind, secs }] }],
              stretches: [{ start_ms, end_ms, kind, project }], stretches_more,
@@ -217,11 +227,18 @@ form says this before it is sent. Deleting an account deletes its submissions.
 
 ## Checks and GitHub
 
-The checks run when a submission is sent and again on request; none runs inside a decision. GitHub is asked from the
-background tick (every few minutes), at most three times, and only public repositories are read. Without
-`PARALLAX_GITHUB_TOKEN` the state is `off`. `repo_older` means the repository was made more than 30 days before the
+The checks run when a submission is sent, again on request, and after an answer about its pictures; none runs inside a
+decision. GitHub is asked by its own background task (every 30 seconds, five submissions, three side by side), at most
+three times each, and only public repositories are read. Without `PARALLAX_GITHUB_TOKEN` the state is `off`.
+
+A GitHub address is read with or without `www.`, `.git`, a trailing slash or `/tree/...`. Another GitHub link is
+reported as `repo_unreadable`. A link to another host is listed with the note that GitHub was not asked, and none of the
+GitHub checks is then shown as clear. Commits that only arrived on a computer (pulled or cloned) do not count as work
+seen there, for `repo_other_people` or as the other account's side of `shared_commits`. Projects merged after sending
+are read under their new id. `repo_older` means the repository was made more than 30 days before the
 first counted time. `regular_input` compares gaps of two seconds or more in blocks of ten minutes and needs six even
-blocks in a row. Only site reviewers are told which other account a check points at.
+blocks in a row. Only site reviewers are told which other account a check points at; the evidence stores its id, and a
+deleted account is shown as such.
 
 ## Try it locally
 
@@ -257,6 +274,18 @@ The seed goes into an empty database once. Open http://127.0.0.1:8787/auth/login
 First sign in as `Boss` and, under Admin, Programs, tick "Open for submissions" for both programs and add `@pat` to
 Summer Games. Then send a project as each participant under Submissions, and review them under Review. Use a private
 window per person. `docker rm -f parallax-try` removes the database.
+
+## Upgrading
+
+Migration 0029 adds an index on `spans` and one on `commits`. Each build reads the whole table and blocks writes to it
+until the migration commits, and the server serves nothing meanwhile. On a large database, build them beforehand,
+outside a transaction, as for [0023](../crates/server/migrations/0023_upload_state_indexes.sql); the migration then
+leaves them alone. Drop an index a failed concurrent build left invalid before retrying.
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS spans_twins ON spans (start_ts, end_ts) WHERE end_ts - start_ts >= 30;
+CREATE INDEX CONCURRENTLY IF NOT EXISTS commits_sha ON commits (sha);
+```
 
 ## Rolling back
 

@@ -109,12 +109,13 @@ pub struct Decision {
 pub async fn decide(State(st): State<St>, access: ReviewAccess, Path(id): Path<i64>, Form(f): Form<Decision>) -> Res<Json<Value>> {
     let s = access.session;
     s.check_csrf(&f.csrf)?;
-    answer(&st, s.user.id, id, &f.decision, &f.note).await?;
+    answer(&st, s.user.id, id, &f.decision, &f.note, true).await?;
     Ok(Json(json!({ "saved": true })))
 }
 
-/// The caller has checked that `reviewer` may answer this request.
-pub(crate) async fn answer(st: &St, reviewer: i64, id: i64, decision: &str, note: &str) -> Res<()> {
+/// The caller has checked that `reviewer` may answer this request. Without `replace`, an answer someone else gave
+/// stands.
+pub(crate) async fn answer(st: &St, reviewer: i64, id: i64, decision: &str, note: &str, replace: bool) -> Res<()> {
     if !matches!(decision, "ok" | "not_ok") {
         return Err(err(StatusCode::BAD_REQUEST, "decision must be ok or not_ok"));
     }
@@ -122,14 +123,18 @@ pub(crate) async fn answer(st: &St, reviewer: i64, id: i64, decision: &str, note
     let note = (!note.is_empty()).then_some(note);
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
-    let owner: i64 = tx
+    let request = tx
         .query_opt(
-            "SELECT user_id FROM proof_requests WHERE id = $1 AND sent_at IS NOT NULL AND purged_at IS NULL FOR UPDATE",
-            &[&id],
+            "SELECT user_id, decision IS NOT NULL AND decided_by IS DISTINCT FROM $2 FROM proof_requests
+             WHERE id = $1 AND sent_at IS NOT NULL AND purged_at IS NULL FOR UPDATE",
+            &[&id, &reviewer],
         )
         .await?
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "nothing was sent for this request"))?
-        .get(0);
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "nothing was sent for this request"))?;
+    let (owner, answered): (i64, bool) = (request.get(0), request.get(1));
+    if answered && !replace {
+        return Err(err(StatusCode::CONFLICT, "this has already been answered"));
+    }
     if owner == reviewer {
         return Err(err(StatusCode::FORBIDDEN, "ask another reviewer to check your own pictures"));
     }

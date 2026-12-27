@@ -12,14 +12,20 @@ use serde_json::{json, Value};
 use tokio_postgres::Transaction;
 
 use super::{
-    body, conflict, needed, not_found, outcome_text, record, refuse, reply, time, Cut, Decision, Event, Sub, Viewer, CHANGES, FEWER,
-    NOTE_MAX, REJECTED, SECOND_LOOK_ONE_IN, SECOND_LOOK_SECS, TEXT_MAX,
+    body, conflict, needed, not_found, outcome_text, record, refuse, reply, time, Cut, Decision, Event, Stretch, Sub, Viewer, CHANGES,
+    FEWER, NOTE_MAX, REJECTED, SECOND_LOOK_ONE_IN, SECOND_LOOK_SECS, TEXT_MAX,
 };
 use crate::auth::{MaybeSignedIn, Session};
-use crate::util::{err, human, random_bytes, AppError, Res};
+use crate::util::{err, human, random_bytes, short, AppError, Res};
 use crate::{audit, St};
 
 const CUTS_MAX: usize = 200;
+
+/// The stretches a decision was made on.
+pub(super) async fn based_on(tx: &Transaction<'_>, decision: i64) -> Res<Vec<Stretch>> {
+    let row = tx.query_one("SELECT based_on->'stretches' FROM submission_decisions WHERE id = $1", &[&decision]).await?;
+    Ok(serde_json::from_value(row.get(0))?)
+}
 
 /// The submission, locked, as long as this viewer may see it and nobody else is working on the version they read.
 pub(super) async fn hold(tx: &Transaction<'_>, viewer: &Viewer, id: i64, version: Option<i32>) -> Res<Sub> {
@@ -135,15 +141,26 @@ fn judge(sub: &Sub, f: &Form) -> Res<Judged> {
     Ok(Judged { approved: secs, reasons, cuts, message, note: super::text(&f.note, NOTE_MAX, "note")? })
 }
 
-/// What a final decision changes and what the participant then reads.
-async fn settle(tx: &Transaction<'_>, sub: &Sub, outcome: &str, approved: Option<i64>) -> Res<String> {
+fn banned() -> AppError {
+    conflict("This person's account is banned, so this cannot be approved.")
+}
+
+/// What a final decision changes and what the participant then reads. An approval lets go of the stretches it left
+/// out as other work, so they can be sent again; the decision keeps its own copy of everything.
+async fn settle(tx: &Transaction<'_>, sub: &Sub, outcome: &str, approved: Option<i64>, cuts: &[Cut]) -> Res<String> {
+    let other = cuts.iter().filter(|c| outcome == "approved" && c.reason == "other_work");
+    let other = union(other.map(|c| (c.start_ms as f64 / 1000.0, c.end_ms as f64 / 1000.0)).collect());
+    let mut held = time::without(&sub.stretches, &other);
+    // Cuts are whole milliseconds and stretches are not.
+    held.retain(|s| s.end - s.start >= 0.001);
     tx.execute(
-        "UPDATE submissions SET status = $2, approved_secs = $3, version = version + 1, claimed_by = NULL, claim_until = NULL WHERE id = $1",
-        &[&sub.id, &outcome, &approved],
+        "UPDATE submissions SET status = $2, approved_secs = $3, stretches = $4, version = version + 1, claimed_by = NULL,
+             claim_until = NULL WHERE id = $1",
+        &[&sub.id, &outcome, &approved, &serde_json::to_value(&held)?],
     )
     .await?;
     Ok(match (outcome, approved) {
-        ("approved", Some(secs)) => format!("Approved with {}", human(secs as f64)),
+        ("approved", Some(secs)) => format!("Approved with {}", short(secs as f64)),
         ("changes", _) => "Changes asked".into(),
         _ => "Not accepted".into(),
     })
@@ -168,19 +185,35 @@ async fn decision_body(st: &St, session: Option<Session>, id: i64, form: Result<
         None if sub.status == "waiting" => false,
         None => return Err(conflict("This is not waiting for a decision.")),
     };
+    if f.outcome == "approved" && sub.trust == "banned" {
+        return Err(banned());
+    }
     let j = judge(&sub, &f)?;
     let mut cited = Vec::new();
     for check in &f.checks {
-        let found = sub.checks.iter().find(|c| &c.id == check).ok_or_else(|| refuse("A cited check was not found on this submission."))?;
+        let found = sub
+            .checks
+            .iter()
+            .find(|c| &c.id == check)
+            .and_then(|c| c.limited(viewer.limit()))
+            .ok_or_else(|| refuse("A cited check was not found on this submission."))?;
         if !cited.iter().any(|c: &super::Check| c.id == found.id) {
-            cited.push(found.clone().without_names());
+            cited.push(found.without_names());
         }
     }
+    let returned: bool = tx
+        .query_one(
+            "SELECT EXISTS (SELECT 1 FROM submission_decisions WHERE submission_id = $1 AND round = $2 AND state = 'returned')",
+            &[&id, &sub.round],
+        )
+        .await?
+        .get(0);
     // An appeal's answer is already a second pair of eyes, so it is not held.
     let held = !appeal
         && sub.second_look
         && f.outcome != "changes"
-        && (f.outcome == "rejected"
+        && (returned
+            || f.outcome == "rejected"
             || j.approved.is_some_and(|secs| secs >= SECOND_LOOK_SECS)
             || sub.trust == "suspicious"
             || roll(st).is_multiple_of(SECOND_LOOK_ONE_IN));
@@ -197,7 +230,7 @@ async fn decision_body(st: &St, session: Option<Session>, id: i64, form: Result<
     .await?;
     let mut what = outcome_text(&f.outcome).to_string();
     if let Some(secs) = j.approved {
-        what = format!("{what}, {}", human(secs as f64));
+        what = format!("{what}, {}", short(secs as f64));
     }
     let note = (!j.note.is_empty()).then(|| j.note.clone());
     let status = if held {
@@ -211,7 +244,7 @@ async fn decision_body(st: &St, session: Option<Session>, id: i64, form: Result<
         audit::log(&tx, Some(viewer.id), "submission.hold", Some(sub.user_id), json!({ "submission": id, "outcome": f.outcome })).await?;
         "second_look"
     } else {
-        let mut mine = settle(&tx, &sub, &f.outcome, j.approved).await?;
+        let mut mine = settle(&tx, &sub, &f.outcome, j.approved, &j.cuts).await?;
         let text = if appeal {
             tx.execute("UPDATE submission_appeals SET answered_at = now() WHERE submission_id = $1 AND answered_at IS NULL", &[&id]).await?;
             mine = format!("Your appeal was answered: {mine}");
@@ -259,6 +292,9 @@ async fn second_body(st: &St, session: Option<Session>, id: i64, form: Result<Js
     if held.decided_by == Some(viewer.id) {
         return Err(took_part());
     }
+    if f.agree && held.outcome == "approved" && sub.trust == "banned" {
+        return Err(banned());
+    }
     let note = if f.agree { super::text(&f.note, NOTE_MAX, "note")? } else { needed(&f.note, NOTE_MAX, "note saying why it goes back")? };
     let state = if f.agree { "final" } else { "returned" };
     tx.execute(
@@ -268,7 +304,7 @@ async fn second_body(st: &St, session: Option<Session>, id: i64, form: Result<Js
     .await?;
     let detail = (!note.is_empty()).then_some(note);
     let (event, status) = if f.agree {
-        let mine = settle(&tx, &sub, &held.outcome, held.approved).await?;
+        let mine = settle(&tx, &sub, &held.outcome, held.approved, &held.cuts).await?;
         let text = format!("Confirmed: {}", outcome_text(&held.outcome));
         audit::log(&tx, Some(viewer.id), "submission.decide", Some(sub.user_id), json!({ "submission": id, "outcome": held.outcome })).await?;
         (Event { by: "reviewer", text, mine: Some(mine), detail }, held.outcome.clone())
@@ -310,13 +346,16 @@ async fn reopen_body(st: &St, session: Option<Session>, id: i64, form: Result<Js
     let reason = needed(&f.reason, NOTE_MAX, "reason")?;
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
-    // The user's row first, as when sending: a reopened submission holds its time again.
-    tx.query_opt("SELECT 1 FROM users WHERE id = (SELECT user_id FROM submissions WHERE id = $1) FOR UPDATE", &[&id]).await?;
+    // Locks the owner's row as sending does: a reopened submission holds its time again.
     let sub = Sub::lock(&tx, id).await?.filter(|s| viewer.may(s)).ok_or_else(not_found)?;
     if !matches!(sub.status.as_str(), "approved" | "rejected" | "changes") {
         return Err(conflict("Only a decided submission can be reopened."));
     }
-    let stretches = time::without(&sub.stretches, &time::taken(&*tx, sub.user_id, id).await?);
+    let stretches = match Decision::latest(&*tx, id, sub.round, &["final"]).await? {
+        Some(decision) => based_on(&tx, decision.id).await?,
+        None => sub.stretches.clone(),
+    };
+    let stretches = time::without(&stretches, &time::taken(&*tx, sub.user_id, id).await?);
     tx.execute(
         "UPDATE submissions SET status = 'waiting', approved_secs = NULL, stretches = $2, counted_secs = $3, version = version + 1,
              claimed_by = NULL, claim_until = NULL WHERE id = $1",

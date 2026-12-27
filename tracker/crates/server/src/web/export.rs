@@ -119,7 +119,9 @@ const SECTIONS: &[(&str, &str)] = &[
                          FROM submission_events e WHERE e.submission_id = s.id AND e.mine IS NOT NULL),
             'decisions', (SELECT COALESCE(json_agg(json_build_object('round', d.round, 'at', d.decided_at, 'outcome', d.outcome,
                               'approved_secs', d.approved_secs, 'reasons', d.reasons, 'message', d.message, 'cuts', d.cuts,
-                              'checks', d.checks) ORDER BY d.id), '[]')
+                              'checks', (SELECT COALESCE(jsonb_agg(c || jsonb_build_object('evidence',
+                                             (SELECT COALESCE(jsonb_agg(i - 'program'), '[]') FROM jsonb_array_elements(c->'evidence') i))), '[]')
+                                         FROM jsonb_array_elements(d.checks) c)) ORDER BY d.id), '[]')
                           FROM submission_decisions d WHERE d.submission_id = s.id AND d.state IN ('final', 'reopened')),
             'appeals', (SELECT COALESCE(json_agg(json_build_object('at', a.at, 'text', a.body, 'answered_at', a.answered_at) ORDER BY a.id), '[]')
                         FROM submission_appeals a WHERE a.submission_id = s.id))

@@ -3,6 +3,7 @@ use std::time::Duration;
 use crate::St;
 
 const EVERY: Duration = Duration::from_secs(300);
+const GITHUB_EVERY: Duration = Duration::from_secs(30);
 
 pub async fn cleanup(st: &St) -> anyhow::Result<()> {
     st.limits.cleanup();
@@ -25,6 +26,16 @@ pub async fn cleanup(st: &St) -> anyhow::Result<()> {
 pub fn spawn(st: St) {
     crate::prices::spawn(st.clone());
     tokio::spawn(crate::webhooks::run(st.clone()));
+    let github = st.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(GITHUB_EVERY);
+        loop {
+            tick.tick().await;
+            if let Err(e) = crate::submissions::run::github_tick(&github).await {
+                tracing::warn!(error = format!("{e:#}"), "submission GitHub checks failed");
+            }
+        }
+    });
     let pool = st.pool.clone();
     tokio::spawn(async move {
         match crate::credit::rebuild_stale(&pool).await {

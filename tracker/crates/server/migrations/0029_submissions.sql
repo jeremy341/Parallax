@@ -115,5 +115,9 @@ ALTER TABLE proof_requests ADD CONSTRAINT proof_requests_reason_check
     CHECK (reason IN ('unbroken_input', 'dense_input', 'regular_input', 'overlap', 'no_output', 'random'));
 
 -- For the two checks that look across accounts.
-CREATE INDEX spans_twins ON spans (start_ts, end_ts) WHERE end_ts - start_ts >= 30;
-CREATE INDEX commits_sha ON commits (sha);
+--
+-- Each build reads its whole table and blocks writes to it until the migration commits. On a large database, build them
+-- beforehand as 0023 describes, with the same names and definitions and CREATE INDEX CONCURRENTLY (docs/review.md has
+-- the statements); these then do nothing.
+CREATE INDEX IF NOT EXISTS spans_twins ON spans (start_ts, end_ts) WHERE end_ts - start_ts >= 30;
+CREATE INDEX IF NOT EXISTS commits_sha ON commits (sha);

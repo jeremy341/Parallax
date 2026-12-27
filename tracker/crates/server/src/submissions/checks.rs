@@ -24,6 +24,12 @@ const LARGE_COMMIT: i64 = 3000;
 /// The repository was made this long before the first counted time.
 const OLDER: f64 = 30.0 * 86_400.0;
 const EVIDENCE: usize = 12;
+/// Shorter prompts of one length, such as "continue", are ordinary.
+const SAME_LENGTH_WORDS: i64 = 5;
+/// Why a repository was not read, where that is down to the link and asking again would not help.
+pub const NOT_A_REPO: &str = "this link does not lead to a repository";
+pub const ELSEWHERE: &str = "not a GitHub link, so GitHub was not asked";
+const FROM_GITHUB: &[&str] = &["repo_unreadable", "repo_fork", "repo_older", "repo_missing", "repo_other_people"];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Item {
@@ -31,14 +37,17 @@ pub struct Item {
     pub day: Option<String>,
     pub start_ms: Option<i64>,
     pub end_ms: Option<i64>,
-    /// Another account this points at. Only site reviewers are told.
+    /// The id of another account this points at. Only site reviewers are told whose it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub who: Option<String>,
+    pub who: Option<i64>,
+    /// The program of the submission this points at. Program reviewers are only shown their own programs'.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<i64>,
 }
 
 impl Item {
     pub fn new(text: impl Into<String>) -> Item {
-        Item { text: text.into(), day: None, start_ms: None, end_ms: None, who: None }
+        Item { text: text.into(), day: None, start_ms: None, end_ms: None, who: None, program: None }
     }
 
     pub fn on(mut self, tz: Tz, at: f64) -> Item {
@@ -64,21 +73,34 @@ pub struct Check {
 }
 
 impl Check {
-    /// The `Check` shape. `names` adds the other account to the text.
-    pub fn shown(&self, names: bool) -> Value {
+    /// What is left for someone who may only be shown these programs' submissions; `None` if that is nothing.
+    pub fn limited(&self, programs: Option<&[i64]>) -> Option<Check> {
+        let mut check = self.clone();
+        if let Some(programs) = programs {
+            check.evidence.retain(|e| e.program.is_none_or(|p| programs.contains(&p)));
+        }
+        (!check.evidence.is_empty()).then_some(check)
+    }
+
+    /// The `Check` shape. `names` are the usernames of the other accounts, for those who are told.
+    pub fn shown(&self, names: Option<&HashMap<i64, String>>) -> Value {
         let evidence: Vec<Value> = self
             .evidence
             .iter()
+            .take(EVIDENCE)
             .map(|e| {
-                let text = match &e.who {
-                    Some(who) if names => format!("{} (@{who})", e.text),
+                let text = match (e.who, names) {
+                    (Some(who), Some(names)) => match names.get(&who) {
+                        Some(name) => format!("{} (@{name})", e.text),
+                        None => format!("{} (a deleted account)", e.text),
+                    },
                     _ => e.text.clone(),
                 };
                 json!({ "text": text, "day": e.day, "start_ms": e.start_ms, "end_ms": e.end_ms })
             })
             .collect();
         json!({ "id": self.id, "level": self.level, "title": self.title, "explanation": self.explanation,
-                "honest": self.honest, "evidence": evidence, "more": self.more })
+                "honest": self.honest, "evidence": evidence, "more": self.more + self.evidence.len().saturating_sub(EVIDENCE) })
     }
 
     pub fn without_names(mut self) -> Check {
@@ -112,7 +134,7 @@ const CATALOGUE: &[(&str, &str, &str, &str, &str)] = &[
      "Common on some Linux desktops."),
     ("late_upload", "info", "Uploaded more than 48 hours later", "Events reached the server more than 48 hours after they happened.",
      "A computer that was offline, for example while travelling."),
-    ("regular_prompts", "notice", "Prompts at an even beat or of one length", "20 or more prompts in one sitting came at an even beat, or nearly all had the same number of words.",
+    ("regular_prompts", "notice", "Prompts at an even beat or of one length", "20 or more prompts in one sitting came at an even beat, or nearly all had the same number of words, five or more.",
      "Repeating a short instruction such as \"continue\", or working through a list."),
     ("no_long_break", "notice", "No long break for over a day", "More than 24 hours passed with no gap of 3 hours in the counted time.",
      "Hackathons, or two people helping on one project."),
@@ -169,8 +191,11 @@ pub struct Found {
 
 impl Found {
     pub fn push(&mut self, mut check: Check) {
-        check.more += check.evidence.len().saturating_sub(EVIDENCE);
-        check.evidence.truncate(EVIDENCE);
+        // Evidence from other programs is kept whole: how much of it there is depends on who is looking.
+        if check.evidence.iter().all(|e| e.program.is_none()) {
+            check.more += check.evidence.len().saturating_sub(EVIDENCE);
+            check.evidence.truncate(EVIDENCE);
+        }
         self.checks.push(check);
     }
 
@@ -208,7 +233,7 @@ pub fn regular_prompts(tz: Tz, prompts: &[(f64, i64)]) -> Vec<Item> {
         for p in sitting {
             *lengths.entry(p.1).or_default() += 1;
         }
-        let same = lengths.iter().max_by_key(|l| *l.1).filter(|l| *l.1 * 20 >= sitting.len() * 19).map(|l| *l.0);
+        let same = lengths.iter().max_by_key(|l| *l.1).filter(|l| *l.0 >= SAME_LENGTH_WORDS && *l.1 * 20 >= sitting.len() * 19).map(|l| *l.0);
         let what = match (beat, same) {
             (true, _) => format!("one about every {}", if usual < 90.0 { format!("{usual:.0} seconds") } else { human(usual) }),
             (false, Some(words)) => format!("nearly all {words} words long"),
@@ -276,8 +301,14 @@ pub struct RepoFacts {
 
 /// The five checks that come from GitHub. `first` is the first counted second.
 pub fn github(found: &mut Found, repos: &[RepoFacts], first: Option<f64>) {
+    // A link elsewhere is not something GitHub could answer for, and leaves nothing to call clear.
+    let elsewhere = repos.iter().any(|r| r.error.as_deref() == Some(ELSEWHERE));
+    let repos: Vec<&RepoFacts> = repos.iter().filter(|r| r.error.as_deref() != Some(ELSEWHERE)).collect();
+    if repos.is_empty() {
+        return;
+    }
     let read = || repos.iter().filter(|r| r.error.is_none());
-    let each = |matching: &dyn Fn(&RepoFacts) -> Option<String>| repos.iter().filter_map(matching).map(Item::new).collect::<Vec<_>>();
+    let each = |matching: &dyn Fn(&RepoFacts) -> Option<String>| repos.iter().filter_map(|r| matching(r)).map(Item::new).collect::<Vec<_>>();
     found.ran("repo_unreadable", each(&|r| r.error.as_ref().map(|e| format!("{}: {e}", r.url))));
     if read().next().is_none() {
         return;
@@ -297,6 +328,9 @@ pub fn github(found: &mut Found, repos: &[RepoFacts], first: Option<f64>) {
     found.ran("repo_other_people", each(&|r| {
         (r.history >= 3 && r.unseen * 2 > r.history).then(|| format!("{}: {} of {} commits were not seen on this person's computers", r.url, r.unseen, r.history))
     }));
+    if elsewhere {
+        found.clear.retain(|id| !FROM_GITHUB.contains(&id.as_str()));
+    }
 }
 
 #[cfg(test)]
@@ -321,11 +355,36 @@ mod tests {
     fn scripted_prompts_are_flagged_and_natural_ones_are_not() {
         assert_eq!(regular_prompts(UTC, &prompts(25, |k| (120.0, 3 + k as i64 % 11))).len(), 1, "even beat");
         assert_eq!(regular_prompts(UTC, &prompts(25, |k| (30.0 + (k * 97 % 400) as f64, 7))).len(), 1, "one length");
+        assert_eq!(regular_prompts(UTC, &prompts(25, |k| (30.0 + (k * 97 % 400) as f64, 5))).len(), 1, "five words");
+        for words in [1, 4] {
+            assert!(regular_prompts(UTC, &prompts(20, |k| (30.0 + (k * 97 % 400) as f64, words))).is_empty(), "twenty times continue");
+        }
         // Natural intervals and lengths, including a run of short replies.
         let natural = prompts(200, |k| (20.0 + (k * 7919 % 600) as f64, if k % 5 == 0 { 1 } else { 2 + (k * 31 % 80) as i64 }));
         assert!(regular_prompts(UTC, &natural).is_empty());
         assert!(regular_prompts(UTC, &prompts(19, |_| (60.0, 4))).is_empty(), "too few");
         assert!(regular_prompts(UTC, &prompts(30, |_| (2.0 * H, 4))).is_empty(), "one a sitting");
+    }
+
+    #[test]
+    fn other_programs_evidence_is_left_out_and_counted_apart() {
+        let items = (0..20).map(|k| Item { program: Some(k % 2), ..Item::new("Submitted by another account") }).collect();
+        let mut found = Found::default();
+        found.ran("repo_elsewhere", items);
+        let all = &found.checks[0];
+        assert_eq!((all.shown(None)["evidence"].as_array().map(Vec::len), all.shown(None)["more"].as_u64()), (Some(12), Some(8)));
+        let one = all.limited(Some(&[1])).unwrap().shown(None);
+        assert_eq!((one["evidence"].as_array().map(Vec::len), one["more"].as_u64()), (Some(10), Some(0)));
+        assert!(all.limited(Some(&[2])).is_none());
+    }
+
+    #[test]
+    fn a_link_elsewhere_clears_nothing() {
+        let other = RepoFacts { url: "https://gitlab.com/a/b".into(), error: Some(ELSEWHERE.into()), ..Default::default() };
+        let mut found = Found::default();
+        github(&mut found, std::slice::from_ref(&other), Some(0.0));
+        github(&mut found, &[other, RepoFacts::default()], Some(0.0));
+        assert!(found.checks.is_empty() && found.clear.is_empty());
     }
 
     #[test]
@@ -371,11 +430,13 @@ mod tests {
         }
         let mut found = Found::default();
         let mut item = Item::new("12 stretches");
-        item.who = Some("eve".into());
+        item.who = Some(7);
         found.ran("copied_record", vec![item]);
         let check = found.checks[0].clone();
-        assert!(!check.shown(false).to_string().contains("@eve"));
-        assert!(check.shown(true).to_string().contains("(@eve)"));
-        assert!(!serde_json::to_string(&check.without_names()).unwrap().contains(r#""eve""#));
+        let names = HashMap::from([(7, "eve".to_string())]);
+        assert!(!check.shown(None).to_string().contains("@eve"));
+        assert!(check.shown(Some(&names)).to_string().contains("(@eve)"));
+        assert!(check.shown(Some(&HashMap::new())).to_string().contains("(a deleted account)"));
+        assert!(!serde_json::to_string(&check.without_names()).unwrap().contains("who"));
     }
 }
