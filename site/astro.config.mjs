@@ -66,7 +66,7 @@ export default defineConfig({
           label: "The tracker",
           items: ["docs/commands", "docs/install", "docs/exclude-and-pause", "docs/agents", "docs/wakatime"],
         },
-        { label: "Programs", items: ["docs/submissions"] },
+        { label: "Programs", items: ["docs/submissions", "docs/programs", "docs/reviewing"] },
         { label: "Project", items: ["docs/repository", "docs/site", "docs/credits"] },
       ],
     }),
