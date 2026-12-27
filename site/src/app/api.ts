@@ -81,8 +81,6 @@ export const computersHref = (location?: string) => `/app/computers/${isDemo(loc
 export const profileHref = (location?: string) => `/app/profile/${isDemo(location) ? `?${demo(location)}` : ""}`;
 export const leaderboardHref = (location?: string) => "/app/leaderboard/" + (isDemo(location) ? "?" + demo(location) : "");
 export const settingsHref = (location?: string) => `/app/settings/${isDemo(location) ? `?${demo(location)}` : ""}`;
-export const submissionsHref = (location?: string) => `/app/submissions/${isDemo(location) ? `?${demo(location)}` : ""}`;
-export const reviewHref = (location?: string) => `/app/review/${isDemo(location) ? `?${demo(location)}` : ""}`;
 
 /** The sidebar. Today and the analytics pages are one page with ?view=; computers has its own address. */
 export const NAV = [

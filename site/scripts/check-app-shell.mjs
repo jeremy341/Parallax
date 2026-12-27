@@ -8,7 +8,7 @@ function verifySkipTarget(path, html) {
   assert(html.includes(`id="${link[1]}"`), `${path} skip link target #${link[1]} is missing`);
 }
 
-for (const route of ["", "computers/", "project/", "profile/", "settings/", "review/", "admin/", "leaderboard/", "submissions/"]) {
+for (const route of ["", "computers/", "project/", "profile/", "settings/", "review/", "admin/", "leaderboard/"]) {
   const path = `app/${route}index.html`;
   const html = readFileSync(new URL(path, dist), "utf8");
   verifySkipTarget(path, html);
@@ -28,4 +28,4 @@ for (const route of ["", "computers/", "project/", "profile/", "settings/", "rev
     assert(statSync(new URL(asset.slice(1), dist)).size > 0, `${path} refers to an empty asset: ${asset}`);
   }
 }
-console.log("Verified nine dashboard shells, skip links, and generated entry assets.");
+console.log("Verified eight dashboard shells, skip links, and generated entry assets.");
