@@ -1,58 +1,60 @@
 ---
-title: "Submitting and review"
-description: "How a project gets reviewed, what reviewers see, and how to ask again."
+title: "Programs and review"
+description: "Connecting a program, what it can see, how review works and how to appeal."
 ---
 
-A program can ask you to submit a project so that a person can look at it and approve hours. This is off until a program
-is open. When one is, **Submissions** shows in the [dashboard](/app/submissions/) sidebar.
+A program is a site that uses Parallax, such as a coding event. You send your project in on the program's own site, not
+in Parallax.
 
-Sending, checking and deciding change nothing about your counted time or your trust level. No check decides anything by
-itself, and no check uses a model.
+Connecting, sending and deciding change nothing about your counted time or your trust level. Checks only inform; a
+person decides and says why. No check uses a model.
 
-## Sending a project
+## Connecting
 
-You choose the program, the projects, the dates (92 days at most), a repository, a demo, and how much time to claim.
-The page shows how much is counted in those dates, how much is already in another submission, and what is left. The same
-stretch of time cannot be claimed twice.
+The program sends you to Parallax, which shows what it asks for. Nothing is shared until you press **Authorize**.
 
-## What reviewers see
+| Permission | The program can see |
+| --- | --- |
+| Profile | Username, account number, name, email, Slack ID and trust level |
+| Hours | Counted time and time per project, with their times, also if your profile is private |
+| Review | For the projects and dates of a submission: what a reviewer sees |
 
-Reviewers of that program, and the staff of the server, see:
+Hidden projects are never named to a program. A program marked **Not verified** has not been checked by the server's
+staff.
 
-- your name, username, timezone, trust level and how many computers you use;
-- for the chosen projects and dates: counted time by day and kind, the time of each stretch, agent runtime and input seen;
+[Settings → Connected apps](/app/settings/#apps) lists your programs, what each may read and when it last did. Every
+read is in your account activity. **Remove** ends it at once. Times, commits and pictures of its submissions then close
+to its reviewers, and it can no longer approve them. What the program already sent or read stays with it.
+
+## Who looks
+
+The program's own reviewers, when the program sends your submission in. They see your name, username, timezone, trust
+level and how many computers you use, and for the chosen projects and dates:
+
+- counted time by day and kind, each stretch, agent runtime and input seen;
 - commit ids, times, sizes and file counts, and whether GitHub has the same commits;
 - what the checks found;
-- pictures you sent for [picture checks](/docs/privacy/#picture-checks) in those dates;
-- your other submissions.
+- pictures you sent for [picture checks](/docs/privacy/#picture-checks);
+- your other submissions to the same program.
 
-They do not see your code or your prompts, and your other projects are not named. When a reviewer opens your submission
-or a picture, your account activity says so. The program itself can read a list of its submissions: username, title,
-links, status, hours and times, without notes, checks or pictures. Deleting your account deletes your submissions.
+They do not see your code, your prompts, your other projects or what you sent to another program. Parallax staff can
+see that the same time was sent to two programs.
 
-## What is checked
+## Picture requests
 
-Each check is a fixed rule with a fixed limit. In general they look for:
-
-- input that looks as if software made it, such as an even beat, or unbroken input for a very long time;
-- very long days, and the same time on two computers;
-- a lot of time with no commits or saved files;
-- a record that matches another account's, or commits shared with one;
-- a repository that is a fork, much older than the work, missing, or used in another submission;
-- commit dates or uploads that do not fit, and counted time that changed after you sent it.
-
-Many of these happen to honest people. A game, a drawing tool, a hackathon or a team project can all set one off. A
-reviewer reads it together with the rest.
+If you turned on [picture checks](/docs/privacy/#picture-checks), reviewers see the requests that overlap the time in
+your submission, and the pictures you sent. Only reviewers see them. They are deleted 30 days after the first answer.
 
 ## The answer
 
-A submission is **approved**, gets **changes asked**, or is **not accepted**. Some decisions are confirmed by a second
-reviewer first, and until then you see **In review**. You then see the hours, the reviewer's message, the reasons, any
-stretches that were left out with their times, and the checks the reviewer relied on.
+A submission is **approved**, gets **changes asked**, or is **not accepted**. Until it is final you see **In review**.
+The program gets the answer, and Settings → Connected apps shows it too: hours, message, reasons, stretches left out and
+the checks the reviewer relied on.
 
-## Asking again
+## Appealing
 
-- **Changes asked:** edit it and send it again.
-- **Not accepted, or fewer hours than you claimed:** you can appeal once, within 30 days. Someone who took no part in
-  the decision answers.
-- **Before an answer:** you can withdraw it. Its time is then free for another submission.
+Write to the program. If it agrees to look again, it passes your words on. That works once for each decision that did
+not approve everything claimed, within the program's appeal time (30 days unless it changed that). Someone who took no
+part in the decision answers, and that answer is final.
+
+For changes asked, fix your project and send it again on the program's site.

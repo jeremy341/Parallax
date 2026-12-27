@@ -32,4 +32,5 @@ Use the read-only [Settings comparison](/app/settings/#tracking) for one day of 
 - The website and setup scripts are hosted. Native installers require trustworthy signing and physical device testing. See [current availability](/docs/install/).
 - Some charts depend on fields the server does not yet send; the UI marks these **Not reported**, not zero. The [demo](/app/?demo=1) uses sample data.
 - The tracker has Windows/macOS/Linux backends, but backend presence and build success do not prove real-device coverage. The browser extension is not published.
+- Checks on a [submission](/docs/submissions/) are fixed rules that can flag honest work, and they cannot tell software-made input from a keyboard. A person decides.
 - A new recorded-evidence submission policy, opt-in richer browser telemetry, an independent-review range ledger, and recording itself are separate milestones. The counting rule alone does not supply those.
