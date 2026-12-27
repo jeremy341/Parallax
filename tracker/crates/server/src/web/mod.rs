@@ -1,4 +1,5 @@
 pub mod admin;
+pub mod connect;
 pub mod device;
 pub mod export;
 pub mod leaderboards;
@@ -40,6 +41,7 @@ pub struct Base {
     pub settings_js: &'static str,
     pub signup_css: &'static str,
     pub signup_js: &'static str,
+    pub connect_css: &'static str,
 }
 
 impl Base {
@@ -65,6 +67,7 @@ impl Base {
             settings_js: url("settings.js"),
             signup_css: url("signup.css"),
             signup_js: url("signup.js"),
+            connect_css: url("connect.css"),
         }
     }
 }

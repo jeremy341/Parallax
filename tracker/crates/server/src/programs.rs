@@ -35,6 +35,9 @@ pub struct ProgramInfo {
     pub name: String,
     pub created_at: String,
     pub keys: Vec<KeyInfo>,
+    /// Where it may send people back to after they allow it. None turns connecting off.
+    pub addresses: Vec<String>,
+    pub connected: i64,
 }
 
 fn check_slug(slug: &str) -> Result<()> {
@@ -129,7 +132,13 @@ pub async fn revoke(pool: &Pool, actor: Option<i64>, prefix: &str, via: &str) ->
 pub async fn list(pool: &Pool) -> Result<Vec<ProgramInfo>> {
     let c = pool.get().await?;
     let programs = c
-        .query("SELECT id, slug, name, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') FROM programs ORDER BY slug", &[])
+        .query(
+            "SELECT id, slug, name, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"'), redirect_uris,
+                    (SELECT count(*) FROM app_grants g WHERE g.program_id = programs.id AND g.revoked_at IS NULL
+                       AND g.expires_at > now() AND g.token_hash IS NOT NULL)
+             FROM programs ORDER BY slug",
+            &[],
+        )
         .await?;
     let mut out = Vec::new();
     for p in &programs {
@@ -148,6 +157,8 @@ pub async fn list(pool: &Pool) -> Result<Vec<ProgramInfo>> {
             slug: p.get(1),
             name: p.get(2),
             created_at: p.get(3),
+            addresses: p.get(4),
+            connected: p.get(5),
             keys: keys
                 .iter()
                 .map(|k| KeyInfo { prefix: k.get(0), name: k.get(1), created_at: k.get(2), last_used_at: k.get(3), revoked_at: k.get(4) })
