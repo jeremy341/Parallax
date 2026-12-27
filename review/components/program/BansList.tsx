@@ -11,7 +11,7 @@ import { Confirm } from "../Confirm";
 import { Badge, Card, EmptyState, Table } from "../ui";
 import { Problem, useAct } from "../useAct";
 
-export const banState = (ban: Ban, now: number) => (ban.lifted ? "Lifted" : ban.until_ms !== null && ban.until_ms <= now ? "Ended" : "Active");
+const banState = (ban: Ban, now: number) => (ban.lifted ? "Lifted" : ban.until_ms !== null && ban.until_ms <= now ? "Ended" : "Active");
 
 export function BansList({ slug, csrf, bans, now, names }: { slug: string; csrf: string; bans: Ban[]; now: number; names?: Record<string, string> }) {
   const act = useAct();

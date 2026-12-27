@@ -22,22 +22,21 @@ export function Confirm({ label, name, title, ask, yes = label, variant = "outli
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
+  const close = () => dialog.current?.close();
   return (
     <>
       <Button variant={variant} small={small} disabled={disabled} aria-label={name} onClick={() => dialog.current?.showModal()}>{label}</Button>
       <dialog ref={dialog} className="hc-dialog" aria-labelledby={id}>
-        <form className="rv-ask" method="dialog" onSubmit={(event) => {
-          // The submitter says which button closed it.
-          if ((event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "yes") onYes();
-        }}>
+        {/* Not a form: these buttons are often inside one already. */}
+        <div className="rv-ask">
           <h2 id={id} className="hc-heading">{title}</h2>
           <p>{ask}</p>
           {children}
           <div className="rv-actions rv-ask-buttons">
-            <Button type="submit" value="no" variant="ghost" formNoValidate>Cancel</Button>
-            <Button type="submit" value="yes" variant={variant === "danger" ? "danger" : "primary"} disabled={!ready}>{yes}</Button>
+            <Button variant="ghost" onClick={close}>Cancel</Button>
+            <Button variant={variant === "danger" ? "danger" : "primary"} disabled={!ready} onClick={() => { close(); onYes(); }}>{yes}</Button>
           </div>
-        </form>
+        </div>
       </dialog>
     </>
   );

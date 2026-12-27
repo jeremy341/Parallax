@@ -1,5 +1,5 @@
 // The server's rules for return addresses, said before sending, and the link a program sends people to.
-export const MOST_ADDRESSES = 5;
+const MOST_ADDRESSES = 5;
 export const MOST_WEBHOOKS = 3;
 
 const LOCAL = ["localhost", "127.0.0.1", "[::1]"];

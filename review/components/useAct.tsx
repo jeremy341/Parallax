@@ -3,7 +3,7 @@
 // Runs a change and keeps what went wrong, in plain words.
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useCallback, useState, useTransition } from "react";
 import type { Result } from "@/lib/actions/run";
 import { errorText } from "@/lib/desk/rules";
 import { programHref } from "@/lib/nav";
@@ -31,14 +31,18 @@ export function useAct() {
 export function Problem({ problem, clear }: { problem: Problem | null; clear: () => void }) {
   const router = useRouter();
   const { program } = useParams<{ program: string }>();
+  // The decision panel's pinned bar would cover a message that lands below the fold.
+  const show = useCallback((node: HTMLDivElement | null) => node?.scrollIntoView({ block: "center" }), []);
   if (!problem) return null;
   return (
-    <Callout tone="danger">
-      <span>{problem.text}</span>{" "}
-      {problem.code === "guidelines" && <Link className="hc-link" href={programHref(program, "guidelines")}>Open the guidelines</Link>}
-      {problem.code === "changed" && (
-        <Button small variant="outline" onClick={() => { clear(); router.refresh(); }}>Reload</Button>
-      )}
-    </Callout>
+    <div ref={show}>
+      <Callout tone="danger">
+        <span>{problem.text}</span>{" "}
+        {problem.code === "guidelines" && <Link className="hc-link" href={programHref(program, "guidelines")}>Open the guidelines</Link>}
+        {problem.code === "changed" && (
+          <Button small variant="outline" onClick={() => { clear(); router.refresh(); }}>Reload</Button>
+        )}
+      </Callout>
+    </div>
   );
 }
