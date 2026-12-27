@@ -30,7 +30,13 @@ pub struct Config {
     /// What one account may store in a UTC day, over all its devices and editors.
     pub daily_upload_rows: i64,
     pub daily_upload_bytes: i64,
+    /// Where pictures sent as proof are kept. Unset, the server asks for none and takes none.
+    pub proof_dir: Option<std::path::PathBuf>,
+    /// What all pictures together may take.
+    pub proof_max_bytes: i64,
 }
+
+const PROOF_MAX_BYTES: i64 = 2 * 1024 * 1024 * 1024;
 
 // A day of heavy use is tens of thousands of rows; these leave room for a computer that sends months of its log at once.
 const DAILY_UPLOAD_ROWS: i64 = 1_000_000;
@@ -159,6 +165,11 @@ impl Config {
         };
         let daily_upload_rows = quota("PARALLAX_DAILY_UPLOAD_ROWS", DAILY_UPLOAD_ROWS)?;
         let daily_upload_bytes = quota("PARALLAX_DAILY_UPLOAD_BYTES", DAILY_UPLOAD_BYTES)?;
+        let proof_dir = var("PARALLAX_PROOF_DIR").map(std::path::PathBuf::from);
+        if proof_dir.as_ref().is_some_and(|d| !d.is_absolute()) {
+            bail!("PARALLAX_PROOF_DIR must be an absolute path");
+        }
+        let proof_max_bytes = quota("PARALLAX_PROOF_MAX_BYTES", PROOF_MAX_BYTES)?;
         Ok(Config {
             database_url,
             public_url,
@@ -177,6 +188,8 @@ impl Config {
             latest_agent_version: latest.to_string(),
             daily_upload_rows,
             daily_upload_bytes,
+            proof_dir,
+            proof_max_bytes,
         })
     }
 

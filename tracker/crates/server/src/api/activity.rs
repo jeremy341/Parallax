@@ -36,6 +36,11 @@ pub const SHOWN: &[&str] = &[
     "api_token.revoke",
     "webhook.create",
     "webhook.delete",
+    "proof.on",
+    "proof.off",
+    "proof.send",
+    "proof.view",
+    "proof.decide",
 ];
 
 #[derive(Deserialize)]
@@ -136,6 +141,11 @@ pub fn describe(row: &Row) -> Option<Item> {
             let host = text(d, "host")?;
             (format!("Webhook to {host} deleted"), json!({ "host": host }))
         }
+        "proof.on" => ("Proof checks turned on".to_string(), json!({})),
+        "proof.off" => ("Proof checks turned off".to_string(), json!({})),
+        "proof.send" => ("Pictures sent for a check".to_string(), json!({})),
+        "proof.view" => ("A staff member looked at pictures you sent".to_string(), json!({})),
+        "proof.decide" => ("A staff member answered one of your checks".to_string(), json!({})),
         _ => return None,
     };
     Some(Item { id: row.id, at: row.at, action: row.action.clone(), summary, detail })

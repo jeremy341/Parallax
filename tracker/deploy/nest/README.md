@@ -111,3 +111,19 @@ a regular `LATEST` file, not a symlink. After `systemctl daemon-reload`, run
 `/api/install-status`. Then run `systemctl enable --now parallax-release.timer`.
 Disable the timer before an operator rollback so it does not re-promote the release.
 No signing key, SSH key, or GitHub token is installed for this public pull service.
+
+## Proof pictures (off by default)
+
+The server asks for and stores [proof pictures](../../docs/proof.md) only when `PARALLAX_PROOF_DIR` is set. Do not set
+it until the privacy text says that pictures can be uploaded. The service may not write outside its state directory, so
+give it one with `systemctl edit parallax.service`:
+
+```ini
+[Service]
+StateDirectory=parallax-proof
+StateDirectoryMode=0700
+Environment=PARALLAX_PROOF_DIR=/var/lib/parallax-proof
+```
+
+Check the free disk space first and set `PARALLAX_PROOF_MAX_BYTES` below it (default 2 GiB).
+

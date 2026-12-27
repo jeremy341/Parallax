@@ -69,7 +69,7 @@ fn staff(s: &Session) -> Res<()> {
 
 /// The legacy HTML and native app share the same role checks and handlers.
 pub struct ReviewAccess {
-    session: Session,
+    pub(super) session: Session,
     json: bool,
 }
 

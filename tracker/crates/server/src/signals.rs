@@ -121,7 +121,7 @@ pub struct DatedCommit {
 #[derive(Default)]
 pub struct Facts {
     pub presence: Vec<Presence>,
-    dense_input: Vec<Presence>,
+    pub(crate) dense_input: Vec<Presence>,
     missing_input: Vec<Presence>,
     input: Vec<Interval>,
     input_reported: bool,
@@ -315,7 +315,7 @@ fn unbroken_input(i: &Inputs) -> Option<Signal> {
     )
 }
 
-fn overlaps(spans: &[&Span]) -> Vec<(f64, f64, BTreeSet<i64>)> {
+pub(crate) fn overlaps(spans: &[&Span]) -> Vec<(f64, f64, BTreeSet<i64>)> {
     let mut edges: Vec<(f64, bool, i64)> = Vec::new();
     for (d, iv) in device_credit(spans) {
         for (s, e) in iv {
