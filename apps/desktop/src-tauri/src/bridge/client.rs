@@ -17,6 +17,8 @@ use super::types::{DaemonStatus, DaemonWireStatus};
 const API_PORT: u16 = 24826;
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(400);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
+/// The tracker passes these on to the server, so they take as long as that does.
+const PROOF_TIMEOUT: Duration = Duration::from_secs(35);
 const MAX_RESPONSE_BYTES: u64 = 256 * 1024;
 const START_WAIT: Duration = Duration::from_secs(5);
 const LOCAL_SECRET: &str = "local-api.secret";
@@ -223,6 +225,19 @@ impl BridgeClient {
         })
     }
 
+    /// A call about proof requests. `body` is its content type and bytes. Returns the status and the body, whatever
+    /// the status, which the caller reads.
+    pub fn proof(
+        &self,
+        post: bool,
+        path: &str,
+        body: Option<(&str, &[u8])>,
+    ) -> Result<(u16, Vec<u8>), BridgeError> {
+        let method = if post { Method::POST } else { Method::GET };
+        let response = self.send(method, path, body, PROOF_TIMEOUT)?;
+        Ok((response.status.as_u16(), response.body))
+    }
+
     fn mutate(&self, path: &str, body: Option<&[u8]>) -> Result<DaemonStatus, BridgeError> {
         let response = self.request(Method::POST, path, body)?;
         ensure_success(response.status).map_err(|error| match response.status.as_u16() {
@@ -247,6 +262,17 @@ impl BridgeClient {
         method: Method,
         path: &str,
         body: Option<&[u8]>,
+    ) -> Result<HttpResponse, BridgeError> {
+        let body = body.map(|body| ("application/json", body));
+        self.send(method, path, body, REQUEST_TIMEOUT)
+    }
+
+    fn send(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<(&str, &[u8])>,
+        timeout: Duration,
     ) -> Result<HttpResponse, BridgeError> {
         let secret = self.read_secret()?;
         let client = http_client()?;
@@ -281,18 +307,20 @@ impl BridgeClient {
             nonce: &hello.nonce,
             client_nonce: &client_nonce,
         };
-        let signature = exchange.sign(&secret, method.as_str(), path, body.unwrap_or_default());
+        let bytes = body.map(|(_, bytes)| bytes).unwrap_or_default();
+        let signature = exchange.sign(&secret, method.as_str(), path, bytes);
         let mut builder = client
             .request(method.clone(), url(path))
             .header("Connection", "close")
+            .timeout(timeout)
             .header(local_auth::NONCE_HEADER, &hello.nonce)
             .header(local_auth::CLIENT_NONCE_HEADER, &client_nonce)
             .header(local_auth::AUTH_HEADER, signature);
         if method == Method::POST {
             builder = builder.header(CLIENT_HEADER, "cli");
-            if let Some(body) = body {
+            if let Some((content_type, body)) = body {
                 builder = builder
-                    .header(CONTENT_TYPE, "application/json")
+                    .header(CONTENT_TYPE, content_type)
                     .body(body.to_vec());
             }
         }

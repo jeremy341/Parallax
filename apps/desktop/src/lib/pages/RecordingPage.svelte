@@ -1,5 +1,6 @@
 <script lang="ts">
   import { InfoButton, PageHeader } from '$lib/ui';
+  import ChecksSection from '$lib/proof/ChecksSection.svelte';
   import BufferSettings from '$lib/recording/BufferSettings.svelte';
   import Exclusions from '$lib/recording/Exclusions.svelte';
   import RecorderPanel from '$lib/recording/RecorderPanel.svelte';
@@ -14,9 +15,10 @@
 <svelte:head><title>Recording · Parallax</title></svelte:head>
 
 <div class="page narrow">
-  <PageHeader title="Recording" description="The last minutes of one screen or window as a timelapse, on this computer." />
+  <PageHeader title="Recording" description="The last minutes of one screen or window as a timelapse, kept on this computer." />
 
   <RecorderPanel />
+  <ChecksSection />
   <Recordings />
   <BufferSettings />
   <Exclusions />
@@ -45,7 +47,7 @@
       <div class="head">
         <h2 id="chain-h">The plan, step by step</h2>
         <InfoButton label="About The plan" text={['Each step builds on the one before. “Today” says what exists in the project now.']} />
-        <p class="sub">Recordings are meant to back up time you submit. Only the first part of capture is built. No date is promised.</p>
+        <p class="sub">Recordings are meant to back up time you submit. Only the first part of capture and checks are built. No date is promised.</p>
       </div>
 
       <ol class="chain">

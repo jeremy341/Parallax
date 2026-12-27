@@ -31,6 +31,9 @@
         onchange={(v) => set({ shortcut: v === 'off' ? null : v })}
       />
     </div>
+    {#if settings.buffer_min === 60}
+      <p class="note">An hour is about {Math.round(3_600_000 / (recorder.status.interval_ms || 10_000))} pictures, so it uses more of the space for recordings.</p>
+    {/if}
     <Toggle
       label="Keep project sessions"
       description="While the buffer is on and the tracker sees work on a project, that footage stays, from ten minutes before the first sign of work to ten minutes after the last. It is deleted after a week unless you keep it."

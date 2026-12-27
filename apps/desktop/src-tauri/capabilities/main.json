@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The app window. Recordings can be read and changed only from here",
+  "description": "The app window. Recordings can be read, changed and sent only from here",
   "windows": [
     "main"
   ],
@@ -30,6 +30,12 @@
     "allow-recording-edits",
     "allow-recording-edit",
     "allow-recording-erase-cut",
-    "allow-recording-review-frame"
+    "allow-recording-review-frame",
+    "allow-proof-list",
+    "allow-proof-set",
+    "allow-proof-prepare",
+    "allow-proof-picture",
+    "allow-proof-send",
+    "allow-proof-withdraw"
   ]
 }

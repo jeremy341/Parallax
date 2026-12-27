@@ -38,7 +38,7 @@ impl Range {
 }
 
 /// Sorted, without overlaps, and joined where one ends as the next begins.
-fn joined(mut ranges: Vec<Range>) -> Vec<Range> {
+pub(super) fn joined(mut ranges: Vec<Range>) -> Vec<Range> {
     ranges.sort_unstable();
     let mut out: Vec<Range> = Vec::new();
     for range in ranges {

@@ -1,11 +1,12 @@
 //! The replay buffer: while it is on, the last minutes of one screen or window the user picked stay on this computer,
 //! and older ones are deleted unless they are kept.
 //!
-//! It turns on only from `recording_start`, never by itself, and never talks to the network. It reads the tracker's
-//! log to see project work and writes nothing to it. While it is on, a small window that stays on top says so.
+//! It turns on only from `recording_start`, never by itself. It reads the tracker's log to see project work and writes
+//! nothing to it. While it is on, a small window that stays on top says so. Pictures leave this computer only when the
+//! user answers a proof request (`proof.rs`), which goes through the tracker.
 //! `replay.rs` has the rules, `kept.rs` what stays, `edit.rs` cuts and covered areas, `footage.rs` the files,
 //! `old.rs` those of earlier versions, `seal.rs` their encryption, `identity.rs` the names for where they are from,
-//! `signals.rs` the tracker's log, `private.rs` what is never captured, `windows.rs` the pictures and `grabber.rs` the
+//! `proof.rs` what is sent for a proof request, `signals.rs` the tracker's log, `private.rs` what is never captured, `windows.rs` the pictures and `grabber.rs` the
 //! thread they are taken on.
 
 mod edit;
@@ -23,6 +24,7 @@ mod old;
 mod platform;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod private;
+mod proof;
 mod replay;
 mod seal;
 mod settings;
@@ -44,6 +46,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt as _, ShortcutState};
 
 use crate::bridge;
 pub use edit_commands::*;
+pub use proof::*;
 use footage::{End, Miss, Surface, SurfaceKind, Why, FRAME_INTERVAL_MS};
 use grabber::Grabber;
 use identity::Identity;
@@ -308,6 +311,7 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
         disk,
         grabber: Grabber::default(),
     });
+    app.manage(proof::Proof::default());
     // Opening what is there can take seconds, which would hold up the window. Whoever asks for it meanwhile waits.
     let (locked, wait) = mpsc::channel();
     let house = app.clone();
