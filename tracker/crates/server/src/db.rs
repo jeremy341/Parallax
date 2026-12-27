@@ -32,6 +32,7 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (25, "api_tokens", include_str!("../migrations/0025_api_tokens.sql")),
     (26, "webhooks", include_str!("../migrations/0026_webhooks.sql")),
     (28, "proof", include_str!("../migrations/0028_proof.sql")),
+    (29, "submissions", include_str!("../migrations/0029_submissions.sql")),
 ];
 const MIGRATION_LOCK: i64 = 0x6b61_6972_6f73;
 

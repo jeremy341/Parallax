@@ -108,6 +108,24 @@ const SECTIONS: &[(&str, &str)] = &[
          FROM proof_requests WHERE user_id = $1 ORDER BY id",
     ),
     (
+        "submissions",
+        // Only what the person is shown on the site: a held decision, reviewers, notes and uncited checks stay out.
+        "SELECT json_build_object('id', s.id, 'program', p.slug, 'title', s.title, 'description', s.description, 'repo_url', s.repo_url,
+            'demo_url', s.demo_url, 'projects', s.projects, 'from', s.from_day, 'to', s.to_day,
+            'status', CASE WHEN s.status = 'second_look' THEN 'waiting' ELSE s.status END, 'round', s.round,
+            'claimed_secs', s.claimed_secs, 'counted_secs', s.counted_secs, 'approved_secs', s.approved_secs,
+            'stretches', s.stretches, 'submitted_at', s.submitted_at,
+            'timeline', (SELECT COALESCE(json_agg(json_build_object('at', e.at, 'text', e.mine) ORDER BY e.id), '[]')
+                         FROM submission_events e WHERE e.submission_id = s.id AND e.mine IS NOT NULL),
+            'decisions', (SELECT COALESCE(json_agg(json_build_object('round', d.round, 'at', d.decided_at, 'outcome', d.outcome,
+                              'approved_secs', d.approved_secs, 'reasons', d.reasons, 'message', d.message, 'cuts', d.cuts,
+                              'checks', d.checks) ORDER BY d.id), '[]')
+                          FROM submission_decisions d WHERE d.submission_id = s.id AND d.state IN ('final', 'reopened')),
+            'appeals', (SELECT COALESCE(json_agg(json_build_object('at', a.at, 'text', a.body, 'answered_at', a.answered_at) ORDER BY a.id), '[]')
+                        FROM submission_appeals a WHERE a.submission_id = s.id))
+         FROM submissions s JOIN programs p ON p.id = s.program_id WHERE s.user_id = $1 ORDER BY s.id",
+    ),
+    (
         "events",
         "SELECT json_build_object('device_id', e.device_id, 'seq', e.seq, 'received_at', e.received_at, 'event', e.body)
          FROM events e JOIN devices d ON d.id = e.device_id WHERE d.user_id = $1 ORDER BY e.device_id, e.seq",

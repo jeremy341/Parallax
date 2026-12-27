@@ -15,6 +15,7 @@ At most 30 minutes, on one computer, chosen by the server:
 | --- | --- |
 | `unbroken_input` | input without a break for 4 hours or more |
 | `dense_input` | input in nearly every second for 20 minutes or more |
+| `regular_input` | input at an even beat for an hour or more |
 | `overlap` | more than 10 minutes a day counted on two computers at once |
 | `no_output` | 5 hours or more on a project in 4 days with no commits or saved files, at most once a week |
 | `random` | drawn on about one day in three from the last three days, at most twice a week |
