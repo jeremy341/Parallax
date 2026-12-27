@@ -156,6 +156,11 @@ const read = async (person, path, status = 200) => expect(await person.go(path),
 /** A call with a program's key or a token. */
 const api = (auth, path, json) => new Person().go(path, { json, headers: { authorization: `Bearer ${auth}` } });
 
+/** The program has guidelines: a reviewer says they read them before claiming or deciding. */
+async function readGuidelines(person) {
+  const { version } = await read(person, "/api/programs/games/guidelines");
+  await write(person, "/api/programs/games/guidelines/read", { version });
+}
 const day = (ago) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
 const nextDay = (date) => new Date(Date.parse(date) + 86_400_000).toISOString().slice(0, 10);
 
@@ -260,13 +265,14 @@ async function main() {
   step(`submission ${first.id} sent with ${first.claimed_secs} seconds; sending the same form again made nothing new`);
 
   const kim = await signIn("kim");
+  await readGuidelines(kim);
   const workspace = (person) => read(person, `${games}/submissions/${first.id}`);
   assert.equal((await write(kim, `${games}/next`, {})).id, first.id);
   let seen = await workspace(kim);
   assert(seen.connected && seen.stretches.length > 0 && seen.claim.mine, "the workspace shows the evidence");
   const cut = { start_ms: seen.stretches[0].start_ms, end_ms: seen.stretches[0].start_ms + 600_000, reason: "time_not_shown" };
   const held = await write(kim, `${games}/submissions/${first.id}/decision`, {
-    outcome: "approved", cuts: [cut], reasons: ["time_not_shown"], message: "Ten minutes are left out.", note: "PRIVATE-NOTE", version: seen.version,
+    outcome: "approved", answers: { f1: true }, cuts: [cut], reasons: ["time_not_shown"], message: "Ten minutes are left out.", note: "PRIVATE-NOTE", version: seen.version,
   });
   assert.equal(held.status, "second_look");
   assert.equal((await list())[0].status, "waiting", "a held opinion reads as waiting");
@@ -323,12 +329,13 @@ async function main() {
   assert((await list())[0].appeal, "the appeal is in");
   expect(await ada.go(`${PROGRAM}/appeal`, { form: { ...appealForm, text: "Again." } }), 409, "a second appeal");
   seen = await workspace(kim);
-  const full = { outcome: "approved", cuts: [], reasons: [], message: "You are right.", version: seen.version };
+  const full = { outcome: "approved", answers: { f1: true }, cuts: [], reasons: [], message: "You are right.", version: seen.version };
   await write(kim, `${games}/submissions/${first.id}/decision`, full, 403);
   const boss = await signIn("boss");
   await read(boss, `${games}/queue`, 404);
-  const invite = new URL((await write(rev, `${games}/team/invite`, { role: "reviewer" })).url).searchParams.get("invite");
+  const invite = new URL((await write(rev, `${games}/team/invite`, { role: "reviewer" })).url).pathname.split("/").at(-1);
   await write(boss, `/api/programs/invites/${invite}`, {});
+  await readGuidelines(boss);
   assert.equal((await write(boss, `${games}/next`, { show: "appeal" })).id, first.id);
   seen = await workspace(boss);
   await write(boss, `${games}/submissions/${first.id}/decision`, { ...full, version: seen.version });
