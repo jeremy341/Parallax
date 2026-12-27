@@ -1,37 +1,75 @@
-# Deploying and rolling back the V11 server (migrations 0021 and 0022)
+# Deploying and rolling back the server (migrations 0021 to 0026)
 
-Rehearsed on 24 December 2026 with synthetic accounts: the server of `main` (`ae5c811`, schema 20) and of this branch
-(`29b4cb6`, schema 22), both debug builds on Windows, against a throwaway PostgreSQL 17 with `fsync` off. Nothing here
-was run on Nest. The commands under "Deploy" and "Roll back" are written from `deploy/nest/`; only their SQL, the dump
-and the restore were rehearsed.
+For the first deploy of V11 and everything merged after it, onto a server that is still on schema 20.
+
+Rehearsed on 27 December 2026 on Windows: debug builds of `ae5c811` (schema 20) and `35f9449` (schema 26) against a
+throwaway PostgreSQL 17, with two synthetic accounts and 400 editor heartbeats. That covered the upgrade, the old server
+refusing the upgraded database, both rollbacks, a second upgrade and building the indexes ahead of time. Nothing was run
+on Nest. The `systemctl`, `runuser` and launcher commands are written from `deploy/nest/`; only their SQL, the dump and
+the restore were rehearsed.
 
 ## What changes in the database
 
-- **0021** adds `users.v11_effective_from` and sets it to the time of the migration for every existing account.
-- **0022** adds a hidden project row for each project only an editor reported, for accounts that hide new projects.
-  Until it runs, those project names are public.
+| Migration | Change |
+| --- | --- |
+| 0021 | Adds `users.v11_effective_from`, set to the time of the migration for every existing account. |
+| 0022 | Adds a hidden project row for each project only an editor reported, for accounts that hide new projects. Until it runs, those project names are public. |
+| 0023 | Three indexes on `events`. |
+| 0024 | Adds `upload_usage` for the daily upload limits, and project rows for the other accounts' editor-only projects. |
+| 0025 | Adds `api_tokens`. |
+| 0026 | Adds `webhook_endpoints` and `webhook_deliveries`. |
 
-The server applies both when it starts, each in its own transaction, then recounts every account in the background.
+The server applies them when it starts, each in its own transaction, before it listens. It then recounts every account
+in the background.
 
 ## Know before you deploy
 
 - **The deploy helper cannot undo this deploy.** If a health check fails after the migrations, it puts the old binary
-  back, and that binary refuses to start: `the database has migration 22 but this build only knows up to 20`. The site
+  back, and that binary refuses to start: `the database has migration 26 but this build only knows up to 20`. The site
   is then down. The helper does nothing while the service is inactive, so merging a fix does not bring it back either.
-- **The timer deploys `main` by itself.** While `parallax-deploy.timer` is on, merging this branch starts the migration
-  within minutes, with no backup. It also deploys again after a manual rollback.
+- **The timer deploys `main` by itself**, with no backup, and deploys again after a manual rollback. Keep
+  `parallax-deploy.timer` off until no rollback is planned.
+- **The helper gives up after about 24 seconds.** 0023 reads the whole `events` table three times and blocks uploads
+  while it does. On a large table, build the indexes first (step 4).
 - **Work that has not uploaded yet is never counted.** An existing account's activity from before the migration is
-  stored if it arrives later, but adds no time. In the rehearsal a laptop that had been offline lost 50 minutes and a
-  device whose upload the old server refused (it contained "tracking off") lost 40. Ask people to sync first, and expect
-  devices stuck on `bad_pause_until` to lose their backlog.
+  stored if it arrives later, but adds no time. In a rehearsal on 24 December a laptop that had been offline lost
+  50 minutes and a device whose upload the old server refused (it contained "tracking off") lost 40. Ask people to sync
+  first, and expect devices stuck on `bad_pause_until` to lose their backlog.
+- **Uploads get a daily limit** of 1,000,000 rows and 512 MiB per account. `PARALLAX_DAILY_UPLOAD_ROWS` and
+  `PARALLAX_DAILY_UPLOAD_BYTES` in `/etc/parallax/server.env` change it.
 - **The desktop release is separate.** Released 0.1.21 clients still count with V10 locally while the site shows V11.
-  This branch still carries version 0.1.21, so it needs a new version before clients can update.
+  `main` still carries version 0.1.21, so it needs a new version before clients can update.
 
 ## Deploy
 
-1. Before merging: `systemctl disable --now parallax-deploy.timer`.
-2. Merge, and wait for the `nest-build.yml` run of that commit.
-3. Back up as root. The file holds personal data: keep it readable by root only, and delete it once the deploy is settled.
+1. Check that the timer is off and the database is where this note starts. Disable the timer if it is not off, and stop
+   here if the second command does not print `20`.
+
+   ```sh
+   systemctl is-enabled parallax-deploy.timer   # disabled
+   runuser -u postgres -- psql -d parallax -Atc 'SELECT max(version) FROM schema_migrations'
+   ```
+
+2. Set `PARALLAX_TRUSTED_PROXY` in `/etc/parallax/server.env` if it is missing, as
+   [the Nest notes](../deploy/nest/README.md#proxy-address-and-rate-limits) describe. Without it every visitor shares one
+   rate limit.
+3. Check that `nest-build.yml` passed on the current commit of `main`. That commit is what gets deployed. If it has a
+   migration after 0026, stop and add it to this note first (see [0027](#if-main-also-has-0027) below).
+4. Only if `events` is large (millions of rows), build the indexes while the old server is still running. 0023 then does
+   nothing.
+
+   ```sh
+   runuser -u postgres -- psql -d parallax -v ON_ERROR_STOP=1 <<'SQL'
+   CREATE INDEX CONCURRENTLY IF NOT EXISTS events_device_state ON events (device_id, ts, seq) WHERE kind IN ('start', 'backends', 'pause', 'resume');
+   CREATE INDEX CONCURRENTLY IF NOT EXISTS events_device_focus ON events (device_id, ts, seq) WHERE kind = 'focus';
+   CREATE INDEX CONCURRENTLY IF NOT EXISTS events_device_heartbeat ON events (device_id, ts, seq)
+       WHERE kind = 'heartbeat' AND project IS NOT NULL AND COALESCE(body->>'path', '') <> '';
+   SQL
+   runuser -u postgres -- psql -d parallax -Atc 'SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid'
+   ```
+
+   The last command must print nothing. Drop any index it lists and build it again, or the migration keeps the broken one.
+5. Back up as root. The file holds personal data: keep it readable by root only, and delete it once the deploy is settled.
 
    ```sh
    (umask 077; runuser -u postgres -- pg_dump -Fc parallax > /root/parallax-before-0021.dump)
@@ -39,13 +77,11 @@ The server applies both when it starts, each in its own transaction, then recoun
    readlink -f /srv/parallax/parallax-server   # the old binary, needed for a rollback
    ```
 
-4. `systemctl start parallax-deploy.service`, then read `journalctl -u parallax-deploy.service -n 30` and
-   `journalctl -u parallax.service -n 50`. Expect `applied migration` for 21 and 22, then `rebuilt stored credit`.
-5. Check that day totals from before today are unchanged, and that a signed-out visitor sees no project of an account
+6. `systemctl start parallax-deploy.service`, then read `journalctl -u parallax-deploy.service -n 30` and
+   `journalctl -u parallax.service -n 50`. Expect `applied migration` for 21 to 26, then `rebuilt stored credit`.
+7. Check that day totals from before today are unchanged, and that a signed-out visitor sees no project of an account
    that hides them.
-6. Enable the timer again only when no rollback is planned.
-
-With two million editor heartbeats the new server was healthy after 3 seconds. The helper gives up after about 24.
+8. Enable the timer again only when no rollback is planned.
 
 ## Roll back
 
@@ -58,7 +94,8 @@ systemctl stop parallax.service
 runuser -u postgres -- psql -d parallax -v ON_ERROR_STOP=1 <<'SQL'
 BEGIN;
 ALTER TABLE users DROP COLUMN v11_effective_from;
-DELETE FROM schema_migrations WHERE version IN (21, 22);
+DROP TABLE webhook_deliveries, webhook_endpoints, api_tokens, upload_usage;
+DELETE FROM schema_migrations WHERE version > 20;
 UPDATE users SET credit_revision = 0;
 COMMIT;
 SQL
@@ -68,11 +105,14 @@ systemctl start parallax.service
 
 - No event is lost. The old server recounts each account from its V10 start, so time V11 counted becomes V10 time and
   late uploads count again.
-- Do not skip `DROP COLUMN`: the old server starts without it, but the next upgrade then fails with
-  `column "v11_effective_from" of relation "users" already exists`.
+- API tokens and webhooks made since the deploy are deleted.
+- Do not skip `DROP COLUMN` or `DROP TABLE`: the old server starts without them, but the next upgrade then fails because
+  they already exist.
+- The indexes from 0023 stay. They do no harm, and the next upgrade keeps them.
 - Do not skip `credit_revision`: the old server only recounts accounts below its own revision (15), and the new one left
   them at 16.
-- Rows hidden by 0022 stay hidden. Projects only an editor reports from now on are public again under the old server.
+- Project rows added by 0022 and 0024 stay, hidden or not. Projects only an editor reports from now on are public again
+  under the old server.
 - Upgrading again works. V11 then starts at the new migration time.
 
 ### B. Restore the backup
@@ -91,3 +131,21 @@ systemctl start parallax.service
 - Tracker events come back. The server answers a device's next upload with the last event it has, and the device sends
   the rest again. A device paired after the backup must sign in again.
 - `parallax_failed` holds personal data. Drop it when it is no longer needed.
+
+## If `main` also has 0027
+
+0027 (connected apps, [pull request #36](https://github.com/jeremy341/Parallax/pull/36)) adds `app_grants` and
+`programs.redirect_uris`. In rollback A, run this inside the same transaction. People's app connections are deleted.
+
+```sql
+DROP TABLE app_grants;
+ALTER TABLE programs DROP COLUMN redirect_uris;
+```
+
+These two lines were tried against the migration's SQL only, not with a server built from that pull request.
+
+## After the deploy: the installers
+
+The first-install scripts fail on a computer without OpenSSL 3 until the second signing key exists. Follow
+[the installer signing key](INSTALLER-KEY.md): create the key, publish a release, and deploy again with the public key
+filled in. If `parallax-release.timer` is on, install the current `promote_release.py` before that release.
