@@ -1,4 +1,4 @@
-// Pictures the person sent for proof requests. Looking is written to their account activity, so thumbnails load only
+// Pictures the person sent for picture checks. Looking is written to their account activity, so thumbnails load only
 // when they are about to be seen.
 import { useRef, useState, type KeyboardEvent } from "react";
 import { duration } from "../format";
@@ -32,11 +32,11 @@ export function Proof({ w, csrf, timezone, reload }: { w: Workspace; csrf: strin
         <h2 id="proof-title" className="ui-widget-title">Pictures</h2>
         <p className="ui-widget-hint">Looking is recorded in their account activity</p>
       </div>
-      {!w.proof.requests.length && <p className="text-dim">{w.proof.on ? "No pictures were asked for in these dates." : "Proof requests are off for this account."}</p>}
+      {!w.proof.requests.length && <p className="text-dim">{w.proof.on ? "No pictures were asked for in these dates." : "Picture checks are off for this account."}</p>}
       {w.proof.requests.map((r) => (
         <div key={r.id} className="rf-proof">
           <div className="rf-proof-head">
-            <p><strong>{r.why}</strong> <span className="ui-mono text-dim">{range(r.start_ms, r.end_ms, timezone)}</span></p>
+            <p><strong>{r.why.charAt(0).toUpperCase() + r.why.slice(1)}</strong> <span className="ui-mono text-dim">{range(r.start_ms, r.end_ms, timezone)}</span></p>
             <span className="rf-chip" data-status={r.status}>{STATUS[r.status] ?? r.status}</span>
           </div>
           {r.pictures.length > 0 && (

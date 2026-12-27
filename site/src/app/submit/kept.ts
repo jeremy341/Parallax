@@ -1,7 +1,8 @@
-// What a reviewer has typed and not sent, kept in this tab so that a reload does not lose it.
+// What someone has typed and not sent, kept in this tab so that a reload does not lose it. Names start with the page
+// and the account, so that another account in the same tab does not see it.
 import { useEffect, useState } from "react";
 
-const PREFIX = "parallax.review.";
+const PREFIX = "parallax.kept.";
 
 export function useKept<T>(name: string, empty: T) {
   const key = PREFIX + name;
@@ -21,9 +22,10 @@ export function useKept<T>(name: string, empty: T) {
   return [value, setValue] as const;
 }
 
-/** Everything kept for one submission, of any version: it was sent, or the reviewer stopped. */
-export function forget(submission: number) {
+/** Drops what is kept under this name: it was sent, or thrown away. */
+export function forget(name: string) {
+  const key = PREFIX + name;
   try {
-    for (const key of Object.keys(sessionStorage)) if (key.startsWith(`${PREFIX}${submission}.`)) sessionStorage.removeItem(key);
+    for (const found of Object.keys(sessionStorage)) if (found === key || found.startsWith(`${key}.`)) sessionStorage.removeItem(found);
   } catch { /* Nothing was kept. */ }
 }

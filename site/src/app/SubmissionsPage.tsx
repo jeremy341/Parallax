@@ -22,7 +22,7 @@ export default function SubmissionsPage() {
   return (
     <Shell submissionsPage account={account}>
       <Gate load={account}>{({ user, csrf }) => {
-        const session = { csrf, timezone: user.timezone, location };
+        const session = { csrf, account: user.username, timezone: user.timezone, location };
         return (
           <div className="rf-page">
             {id !== null ? <SubmissionDetail key={`${id}${isDemo(location)}`} id={id} editing={query.has("edit")} {...session} />

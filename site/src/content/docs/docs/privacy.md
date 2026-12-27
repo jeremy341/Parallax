@@ -31,11 +31,14 @@ Project names and file paths can reveal what you are working on. Treat the log a
 
 The tracker reads agents' own log files to get its counts. It does not copy the text into its log.
 
-## Proof requests and pictures
+## Picture checks
+
+A picture check is a request for pictures of your screen. It is not one of the automatic checks on a
+[submission](/docs/submissions/), which only read what was already recorded.
 
 Pictures are never part of the log. The only pictures that ever leave your computer are ones you choose to send for a
-proof request. Proof requests are **off by default**, need a server that allows them, and are turned on from a computer.
-The desktop app does not offer them yet.
+picture check. Picture checks are **off by default** and need a server that allows them. The desktop app has them on its
+Recording page, and they are turned on there.
 
 With them on, the server can ask for pictures of a few short stretches of your counted time, at most 30 minutes each.
 You can cut or cover parts before sending, and what you cut is not uploaded. Reviewers can then look at what you sent,

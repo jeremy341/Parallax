@@ -5,7 +5,7 @@ import { Button } from "../ui/Button";
 import { PageHead } from "../ui/calm";
 import { DataTable } from "../ui/DataTable";
 import { problem, useGet, write } from "./api";
-import { AppLink, appHref, Empty, go, Loaded, Problem, StatusChip } from "./parts";
+import { AppLink, appHref, Empty, go, listed, Loaded, Problem, StatusChip } from "./parts";
 import { date, waited } from "./time";
 import type { Queue as QueueData, QueueRow, Show } from "./types";
 
@@ -45,7 +45,7 @@ export function Queue({ csrf, timezone }: { csrf: string; timezone: string }) {
       if (id === null) {
         setMessage("Nothing free to review here.");
         reload();
-      } else go(appHref(root, location, { submission: id }));
+      } else go(appHref(root, location, { ...listed(location), submission: id }));
     } catch (failed) {
       setError(problem(failed));
     } finally {
@@ -83,7 +83,7 @@ export function Queue({ csrf, timezone }: { csrf: string; timezone: string }) {
             <tbody>{data.rows.map((row) => (
               <tr key={row.id}>
                 <th scope="row">
-                  <AppLink href={appHref(root, location, { submission: row.id })}>{row.title}</AppLink>
+                  <AppLink href={appHref(root, location, { ...listed(location), submission: row.id })}>{row.title}</AppLink>
                   <span className="ui-caption block">{row.name ?? row.username} · @{row.username}{row.round > 1 ? ` · round ${row.round}` : ""}</span>
                 </th>
                 <td>{row.program.name}</td>

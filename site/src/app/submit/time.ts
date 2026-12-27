@@ -23,3 +23,27 @@ export const waited = (since: number, now = Date.now()) => {
   if (hours < 48) return `${hours} h`;
   return `${Math.floor(hours / 24)} days`;
 };
+
+/** Stretches cut at midnight in one timezone, so that each day lists its own part. */
+export function byDays<T extends { start_ms: number; end_ms: number }>(stretches: readonly T[], timezone: string): (T & { day: string })[] {
+  return stretches.flatMap((s) => {
+    const out: (T & { day: string })[] = [];
+    const last = dayOf(s.end_ms - 1, timezone);
+    let start = s.start_ms;
+    let day = dayOf(start, timezone);
+    while (day < last) {
+      let low = start;
+      let high = s.end_ms - 1;
+      while (high - low > 1) {
+        const middle = Math.floor((low + high) / 2);
+        if (dayOf(middle, timezone) === day) low = middle;
+        else high = middle;
+      }
+      out.push({ ...s, start_ms: start, end_ms: high, day });
+      start = high;
+      day = dayOf(start, timezone);
+    }
+    out.push({ ...s, start_ms: start, day });
+    return out;
+  });
+}

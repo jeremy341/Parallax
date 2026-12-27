@@ -156,7 +156,8 @@ export interface Workspace extends Row {
   person: {
     username: string;
     name: string | null;
-    trust: string;
+    /** null for those who are not told it */
+    trust: string | null;
     timezone: string;
     joined_ms: number;
     computers: number;

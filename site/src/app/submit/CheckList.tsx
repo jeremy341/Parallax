@@ -4,7 +4,7 @@ import { range } from "./time";
 import type { Check, Evidence } from "./types";
 
 /** What the checks found: notices first, each opening to the exact times and the usual harmless reason. */
-export function CheckList({ checks, timezone, action }: { checks: Check[]; timezone: string; action?: (evidence: Evidence, check: Check) => ReactNode }) {
+export function CheckList({ checks, timezone, levels, action }: { checks: Check[]; timezone: string; levels?: boolean; action?: (evidence: Evidence, check: Check) => ReactNode }) {
   const ordered = [...checks].sort((a, b) => Number(b.level === "notice") - Number(a.level === "notice"));
   return (
     <ul className="rf-checks">
@@ -12,8 +12,11 @@ export function CheckList({ checks, timezone, action }: { checks: Check[]; timez
         <li key={check.id}>
           <details>
             <summary data-check="">
-              <span className="rf-level" data-level={check.level}>{check.level === "notice" ? "Look" : "Note"}</span>
-              <span>{check.title}</span>
+              {levels && <span className="rf-level" data-level={check.level}>{check.level === "notice" ? "Look" : "Note"}</span>}
+              <span className="rf-head">
+                {check.title}
+                {check.evidence.length > 0 && <span className="rf-fact">{check.evidence[0].text}{check.evidence.length + check.more > 1 && `, and ${check.evidence.length + check.more - 1} more`}</span>}
+              </span>
             </summary>
             <div className="rf-check-body">
               <p>{check.explanation}</p>

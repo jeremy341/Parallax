@@ -12,11 +12,11 @@ import type { Mine } from "./types";
 
 const root = "/app/submissions/";
 
-export function SubmissionDetail({ id, editing, csrf, timezone, location }: { id: number; editing: boolean; csrf: string; timezone: string; location: string }) {
+export function SubmissionDetail({ id, editing, csrf, account, timezone, location }: { id: number; editing: boolean; csrf: string; account: string; timezone: string; location: string }) {
   const [load, reload] = useGet<Mine>(`/api/app/submissions/${id}`);
   return <Loaded load={load} retry={reload} back={appHref(root, location)}>{(s) =>
     editing && s.can.edit
-      ? <SubmissionForm csrf={csrf} timezone={timezone} location={location} editing={s} onSent={reload} />
+      ? <SubmissionForm csrf={csrf} account={account} timezone={timezone} location={location} editing={s} onSent={reload} />
       : <Detail s={s} csrf={csrf} timezone={timezone} location={location} reload={reload} />
   }</Loaded>;
 }
@@ -74,6 +74,32 @@ function Detail({ s, csrf, timezone, location, reload }: { s: Mine; csrf: string
       ]} />
     </section>
 
+    {d && (
+      <section className="ui-widget" aria-labelledby="decision-title">
+        <div className="ui-widget-head">
+          <h2 id="decision-title" className="ui-widget-title">{s.status === "waiting" ? "Earlier answer" : "Reviewer's answer"}: {outcomeWord(d.outcome)}</h2>
+          <p className="ui-widget-hint">{date(d.at_ms, timezone)}</p>
+        </div>
+        {d.message && <blockquote className="rf-quote">{d.message}</blockquote>}
+        {d.reasons.length > 0 && <div><h3 className="rf-label">Reasons</h3><ul className="rf-bullets">{d.reasons.map((r) => <li key={r.code}>{r.text}</li>)}</ul></div>}
+        {d.cuts.length > 0 && <div>
+          <h3 className="rf-label">Stretches left out</h3>
+          <ul className="rf-bullets">{d.cuts.map((c) => <li key={c.start_ms}><span className="ui-mono">{range(c.start_ms, c.end_ms, timezone)}</span> · {c.text ?? c.reason}</li>)}</ul>
+        </div>}
+        {d.checks.length > 0 && <div><h3 className="rf-label">Checks the reviewer relied on</h3><CheckList checks={d.checks} timezone={timezone} /></div>}
+      </section>
+    )}
+
+    {s.appeal && (
+      <section className="ui-widget">
+        <div className="ui-widget-head">
+          <h2 className="ui-widget-title">Your appeal</h2>
+          <p className="ui-widget-hint">{s.appeal.answered_ms === null ? "Waiting for an answer" : `Answered ${date(s.appeal.answered_ms, timezone)}`}</p>
+        </div>
+        <p className="rf-pre">{s.appeal.text}</p>
+      </section>
+    )}
+
     {(s.can.edit || s.can.withdraw || s.can.appeal) && (
       <section className="ui-widget">
         <p className="rf-actions">
@@ -101,32 +127,6 @@ function Detail({ s, csrf, timezone, location, reload }: { s: Mine; csrf: string
           </div>
         )}
         <Problem>{error}</Problem>
-      </section>
-    )}
-
-    {d && (
-      <section className="ui-widget" aria-labelledby="decision-title">
-        <div className="ui-widget-head">
-          <h2 id="decision-title" className="ui-widget-title">{s.status === "waiting" ? "Earlier answer" : "Reviewer's answer"}: {outcomeWord(d.outcome)}</h2>
-          <p className="ui-widget-hint">{date(d.at_ms, timezone)}</p>
-        </div>
-        {d.message && <blockquote className="rf-quote">{d.message}</blockquote>}
-        {d.reasons.length > 0 && <div><h3 className="rf-label">Reasons</h3><ul className="rf-bullets">{d.reasons.map((r) => <li key={r.code}>{r.text}</li>)}</ul></div>}
-        {d.cuts.length > 0 && <div>
-          <h3 className="rf-label">Stretches left out</h3>
-          <ul className="rf-bullets">{d.cuts.map((c) => <li key={c.start_ms}><span className="ui-mono">{range(c.start_ms, c.end_ms, timezone)}</span> · {c.text ?? c.reason}</li>)}</ul>
-        </div>}
-        {d.checks.length > 0 && <div><h3 className="rf-label">Checks the reviewer relied on</h3><CheckList checks={d.checks} timezone={timezone} /></div>}
-      </section>
-    )}
-
-    {s.appeal && (
-      <section className="ui-widget">
-        <div className="ui-widget-head">
-          <h2 className="ui-widget-title">Your appeal</h2>
-          <p className="ui-widget-hint">{s.appeal.answered_ms === null ? "Waiting for an answer" : `Answered ${date(s.appeal.answered_ms, timezone)}`}</p>
-        </div>
-        <p className="rf-pre">{s.appeal.text}</p>
       </section>
     )}
 
