@@ -24,6 +24,10 @@ const STATUS: Record<string, string> = { waiting: "Waiting", approved: "Approved
 /** A status the server may add later never shows raw. */
 export const statusWord = (status: string): string => STATUS[status] ?? "Waiting";
 
+/** A program's ban on the person, with its end. It says nothing about the Parallax account. */
+export const banLine = (program: string, ban: { until_ms: number | null }, timezone: string) =>
+  `${program} has banned you from that program only, ${ban.until_ms === null ? "with no end date" : `until ${format(timezone, { day: "numeric", month: "short", year: "numeric" }).format(ban.until_ms)}`}.`;
+
 // Times as a review shows them, in one time zone.
 const format = (timezone: string, options: Intl.DateTimeFormatOptions) => {
   try {

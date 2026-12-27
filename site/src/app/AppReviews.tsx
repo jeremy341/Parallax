@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { duration } from "./format";
 import { withRequestTimeout } from "./request-timeout";
-import { date, range, reviewState, statusWord, when, type ReviewState } from "./review-state";
+import { banLine, date, range, reviewState, statusWord, when, type ReviewState } from "./review-state";
 import { Button } from "./ui/Button";
 import "./app-reviews.css";
 
@@ -19,6 +19,7 @@ interface Review extends ReviewState {
     checks: { id: string; title: string; explanation: string; honest: string; evidence?: { text: string; day: string | null; start_ms: number | null; end_ms: number | null }[] }[];
   } | null;
   appeal: { at_ms: number; text: string; answered_ms: number | null } | null;
+  ban?: { message: string; until_ms: number | null } | null;
 }
 
 export function AppReviews({ timezone, removed = 0 }: { timezone: string; removed?: number }) {
@@ -102,6 +103,7 @@ function Item({ review, timezone }: { review: Review; timezone: string }) {
           </div>
         </details>
       )}
+      {review.ban && <p className="ui-caption">{banLine(program, review.ban, timezone)}</p>}
       {until && <p className="ui-caption">To ask for another look, write to {program} by {date(until, timezone)}.</p>}
     </li>
   );

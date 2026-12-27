@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { date, range, reviewState, statusWord, when } from "../src/app/review-state.ts";
+import { banLine, date, range, reviewState, statusWord, when } from "../src/app/review-state.ts";
 
 const review = (over) => ({ status: "waiting", appeal: null, ...over });
 
@@ -41,4 +41,9 @@ test("dates read as 14 Dec, and evidence without times shows its day", () => {
   assert.equal(when({ day: null, start_ms: null, end_ms: null }, "Europe/Berlin"), "");
   assert.equal(when({ day: null, start_ms: at("2026-12-14T10:00:00Z"), end_ms: at("2026-12-14T11:00:00Z") }, "Europe/Berlin"), "14 Dec, 11:00 – 12:00");
   assert.equal(range(at("2026-12-14T22:30:00Z"), at("2026-12-15T00:30:00Z"), "Europe/Berlin"), "14 Dec, 23:30 – 15 Dec, 01:30");
+});
+
+test("a program's ban says when it ends, or that it has no end date", () => {
+  assert.equal(banLine("Summer Games", { until_ms: null }, "UTC"), "Summer Games has banned you from that program only, with no end date.");
+  assert.match(banLine("Summer Games", { until_ms: Date.parse("2027-01-05T12:00:00Z") }, "UTC"), /only, until 5 Jan 2027\.$/);
 });
