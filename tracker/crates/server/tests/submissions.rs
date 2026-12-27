@@ -720,6 +720,13 @@ async fn checks_and_github_say_what_they_noticed_and_only_cited_ones_leave_the_t
     let told = ada.get("/settings/export").await.json()["submissions"].to_string();
     assert!(!told.contains("zed") && !told.contains("evidence"), "{told}");
 
+    // Closed evidence is closed in the decision that cited it as well.
+    disconnect(&app, &games, &ada).await;
+    let cited = boss.read(&at).await["decision"]["checks"][0].clone();
+    assert_eq!((&cited["id"], &cited["evidence"], &cited["level"]), (&json!("regular_input"), &json!([]), &json!("notice")));
+    reconnect(&app, &games, &ada).await;
+    assert_ne!(boss.read(&at).await["decision"]["checks"][0]["evidence"], json!([]));
+
     // A later submission with the same repository remembers the earlier one.
     app.exec(&format!("UPDATE submissions SET status = 'rejected' WHERE id = {id}")).await;
     let again = submit(&app, &games, &ada, "a-2", "ada/site", H).await;
