@@ -7,6 +7,7 @@ pub(crate) mod checks;
 mod decide;
 mod mine;
 mod moves;
+mod records;
 mod reviewer;
 mod rules;
 pub mod run;
@@ -74,6 +75,9 @@ pub fn routes() -> Router<St> {
         .route("/api/programs/{p}", get(reviewer::desk))
         .route("/api/programs/{p}/queue", get(reviewer::queue))
         .route("/api/programs/{p}/next", post(reviewer::next))
+        .route("/api/programs/{p}/log", get(records::log))
+        .route("/api/programs/{p}/stats", get(records::stats))
+        .route("/api/programs/{p}/audit", get(records::audit))
         .route("/api/programs/{p}/submissions/{id}", get(reviewer::workspace))
         .route("/api/programs/{p}/submissions/{id}/claim", post(reviewer::claim))
         .route("/api/programs/{p}/submissions/{id}/release", post(reviewer::release))

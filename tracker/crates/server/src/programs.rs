@@ -118,6 +118,7 @@ pub async fn add_lead(pool: &Pool, actor: Option<i64>, slug: &str, username: &st
     )
     .await?;
     audit::log(&tx, actor, "program.member_add", Some(user), json!({ "program": slug, "role": "lead", "via": via })).await?;
+    changed(&tx, slug, actor, via, "Added a lead", Some(&username)).await?;
     tx.commit().await?;
     Ok(())
 }
@@ -138,6 +139,7 @@ pub async fn new_key(pool: &Pool, actor: Option<i64>, slug: &str, name: Option<&
     )
     .await?;
     audit::log(&tx, actor, "program.key_create", None, json!({ "program": slug, "prefix": prefix, "name": name, "via": via })).await?;
+    changed(&tx, slug, actor, via, "Made a program key", Some(&prefix)).await?;
     tx.commit().await?;
     Ok((key, prefix))
 }
@@ -177,6 +179,7 @@ pub async fn revoke(pool: &Pool, actor: Option<i64>, only: Option<i64>, prefix: 
     let (id, full, slug): (i64, String, String) = (r.get(0), r.get(1), r.get(2));
     tx.execute("UPDATE api_keys SET revoked_at = now() WHERE id = $1", &[&id]).await?;
     audit::log(&tx, actor, "program.key_revoke", None, json!({ "program": slug, "prefix": full, "via": via })).await?;
+    changed(&tx, &slug, actor, via, "Revoked a program key", Some(&full)).await?;
     tx.commit().await?;
     Ok((slug, full))
 }
@@ -223,6 +226,24 @@ pub async fn list(pool: &Pool) -> Result<Vec<ProgramInfo>> {
         });
     }
     Ok(out)
+}
+
+/// As `event`, for a change that staff and the command line can make as well. Their names are not the program's to know.
+pub(crate) async fn changed(
+    tx: &tokio_postgres::Transaction<'_>,
+    slug: &str,
+    actor: Option<i64>,
+    via: &str,
+    text: &str,
+    detail: Option<&str>,
+) -> Result<()> {
+    let actor = actor.filter(|_| via == "lead");
+    tx.execute(
+        "INSERT INTO program_events (program_id, actor_id, text, detail) SELECT id, $2, $3, $4 FROM programs WHERE slug = $1",
+        &[&slug, &actor, &text, &detail],
+    )
+    .await?;
+    Ok(())
 }
 
 /// A line in the program's audit log. Never a secret, an invite code or a private reply.
