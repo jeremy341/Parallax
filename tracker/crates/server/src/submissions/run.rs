@@ -57,9 +57,11 @@ pub async fn run(st: &St, id: i64) -> Res<()> {
         (sub, every, devices)
     };
     let projects = sub.projects.clone();
+    // Nothing later than the moment of sending is looked at.
+    let (start, end) = sub.until_sent();
     let ids: Vec<i64> = devices.keys().copied().collect();
     let (pieces, mut facts) =
-        tokio::try_join!(load_pieces(st, sub.user_id, sub.start, sub.end), signals::load(st, sub.user_id, &ids, (sub.start, sub.end)))?;
+        tokio::try_join!(load_pieces(st, sub.user_id, start, end), signals::load(st, sub.user_id, &ids, (start, end)))?;
     let chosen = |p: &str| projects.iter().any(|c| c == p);
     let spans: Vec<&Span> = pieces.iter().map(|p| &p.span).filter(|s| s.project.as_deref().is_some_and(chosen)).collect();
     let held = time::intervals(&sub.stretches);
@@ -104,7 +106,7 @@ pub async fn run(st: &St, id: i64) -> Res<()> {
              WHERE e.device_id = ANY($1) AND e.kind = 'prompt' AND e.ts >= $3 AND e.ts < $4
                AND COALESCE(a.canonical, e.project) = ANY($5)
              ORDER BY 1 LIMIT $6",
-            &[&ids, &sub.user_id, &sub.start, &sub.end, &projects, &PROMPTS_READ],
+            &[&ids, &sub.user_id, &start, &end, &projects, &PROMPTS_READ],
         )
         .await?
         .iter()
@@ -127,7 +129,7 @@ pub async fn run(st: &St, id: i64) -> Res<()> {
         .query(
             concat!("SELECT sha, project, ts, added::bigint FROM ", canon_commits!(),
                     " c WHERE ts >= $2 AND ts < $3 AND project = ANY($4) AND via IS DISTINCT FROM 'arrived' ORDER BY ts LIMIT $5"),
-            &[&sub.user_id, &sub.start, &sub.end, &projects, &COMMITS_READ],
+            &[&sub.user_id, &start, &end, &projects, &COMMITS_READ],
         )
         .await?
         .iter()
@@ -147,7 +149,7 @@ pub async fn run(st: &St, id: i64) -> Res<()> {
              FROM (SELECT DISTINCT o.user_id, m.start_ts, m.end_ts FROM mine m
                    JOIN spans o ON o.start_ts = m.start_ts AND o.end_ts = m.end_ts AND o.end_ts - o.start_ts >= 30 AND o.user_id <> $1) t
              GROUP BY t.user_id HAVING count(*) >= 10 ORDER BY 2 DESC LIMIT 5",
-            &[&sub.user_id, &sub.start, &sub.end, &projects, &TWINS_READ],
+            &[&sub.user_id, &start, &end, &projects, &TWINS_READ],
         )
         .await?;
     found.ran(
@@ -222,7 +224,7 @@ pub async fn run(st: &St, id: i64) -> Res<()> {
         .query(
             "SELECT start_ts, end_ts, due_ts, sent_at IS NOT NULL, decision, purged_at IS NOT NULL FROM proof_requests
              WHERE user_id = $1 AND start_ts < $3 AND end_ts > $2 ORDER BY start_ts",
-            &[&sub.user_id, &sub.start, &sub.end],
+            &[&sub.user_id, &start, &end],
         )
         .await?;
     if !requests.is_empty() {
@@ -288,7 +290,7 @@ async fn ask(st: &St, token: &str, id: i64) -> Res<(Vec<RepoFacts>, Map<String, 
             .query(
                 concat!("SELECT project, sha, added, removed FROM ", canon_commits!(),
                         " c WHERE ts >= $2 AND ts < $3 AND project = ANY($4) ORDER BY ts DESC, sha LIMIT $5"),
-                &[&sub.user_id, &sub.start, &sub.end, &sub.projects, &COMMITS_READ],
+                &[&sub.user_id, &sub.start, &sub.until_sent().1, &sub.projects, &COMMITS_READ],
             )
             .await?;
         let known: Vec<String> = c
@@ -325,7 +327,7 @@ async fn ask(st: &St, token: &str, id: i64) -> Res<(Vec<RepoFacts>, Map<String, 
         }
     }
     let api = github::Api { http: &st.http, url: &st.config.github_api, token };
-    let window = github::Window::new(sub.start, sub.end);
+    let window = github::Window::new(sub.start, sub.until_sent().1);
     let mut states = Map::new();
     for repo in repos {
         let key = repo_key(&repo.url());

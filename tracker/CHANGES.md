@@ -81,4 +81,4 @@ Parallax's own part is pauses. A new pause replaces the one before it, tracking 
 
 ## New: submissions and review (server)
 - Migration 0029, `crates/server/src/submissions/`, `docs/review.md`. Off until an admin opens a program.
-- New review signal `regular_input`, also asked about by proof requests. Large-commit, cross-account and GitHub checks apply to submissions only.
+- New review signal `regular_input`, also asked about by picture checks. Large-commit, cross-account and GitHub checks apply to submissions only.
