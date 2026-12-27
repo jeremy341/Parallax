@@ -122,11 +122,19 @@ export function createApi(send: Send, caller: Caller) {
     saveGuidelines: (p: string, body: Secret & { text: string; read_again: boolean }) => post(at(p, "/guidelines"), body),
     readGuidelines: (p: string, body: Secret & { version: number }) => post(at(p, "/guidelines/read"), body),
     saveFields: (p: string, body: Secret & { fields: T.Field[] }) => post(at(p, "/fields"), body),
+    replies: (p: string) => get<{ team: T.Reply[]; mine: T.Reply[] }>(at(p, "/replies")),
     saveMyReplies: (p: string, body: Secret & { replies: T.Reply[] }) => post(at(p, "/replies/mine"), body),
     settings: (p: string) => get<T.Settings>(at(p, "/settings")),
     saveSettings: (p: string, body: Secret & T.SettingsForm) => post(at(p, "/settings"), body),
 
-    team: (p: string) => get<T.Team>(at(p, "/team")),
+    async team(p: string): Promise<T.Team> {
+      const t = await get<T.Team>(at(p, "/team"));
+      const members = t.members.map((m) => {
+        const past = t.reviewed?.find((r) => r.username === m.username);
+        return { ...m, markers: m.markers ?? [], decided: m.decided ?? past?.decided ?? 0, last_ms: m.last_ms ?? past?.last_ms ?? null };
+      });
+      return { members, invites: t.invites ?? [], reviewed: t.reviewed ?? [] };
+    },
     invite: (p: string, body: Secret & { role: T.Role }) => post<{ url: string }>(at(p, "/team/invite"), body),
     uninvite: (p: string, body: Secret & { id: number }) => post(at(p, "/team/uninvite"), body),
     setRole: (p: string, body: Secret & { username: string; role: T.Role }) => post(at(p, "/team/role"), body),

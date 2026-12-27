@@ -7,8 +7,9 @@ import { clock, stamp } from "@/lib/desk/time";
 import { hours } from "@/lib/format";
 import type { Workspace } from "@/lib/types";
 import { Badge, Button, EmptyState, type Tone } from "../ui";
+import { alsoMay } from "@/lib/desk/rules";
 import { useDesk } from "./DeskState";
-import { Problem, useAct } from "./useAct";
+import { Problem, useAct } from "../useAct";
 
 const STATUS: Record<string, [string, Tone]> = {
   ok: ["Matches", "success"], not_ok: ["Does not match", "danger"], sent: ["To answer", "accent"], waiting: ["Waiting for pictures", "neutral"], missed: ["Missed", "warning"],
@@ -39,7 +40,7 @@ function Request({ request, src }: { request: Workspace["proof"]["requests"][num
           ))}
         </div>
       ) : <p className="hc-muted text-sm">No pictures to see.</p>}
-      {request.pictures.length > 0 && (
+      {request.pictures.length > 0 && alsoMay(w, desk.you).pictures && (
         <div className="flex flex-wrap items-center gap-2">
           <input className="hc-input dk-grow" aria-label="Note about these pictures" placeholder="Note (your team only)" maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
           <Button small variant="outline" disabled={act.busy} aria-pressed={request.status === "ok"} onClick={() => answer("ok")}>Matches</Button>

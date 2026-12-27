@@ -4,10 +4,12 @@
 import { useState } from "react";
 import { note } from "@/lib/actions/review";
 import { stamp } from "@/lib/desk/time";
+import { who } from "@/lib/format";
 import { Button } from "../ui";
+import { alsoMay } from "@/lib/desk/rules";
 import { useDesk } from "./DeskState";
 import { Words } from "./parts";
-import { Problem, useAct } from "./useAct";
+import { Problem, useAct } from "../useAct";
 
 export function NotesTab() {
   const { w, desk } = useDesk();
@@ -20,19 +22,21 @@ export function NotesTab() {
       <ul className="dk-rows">
         {w.notes.map((n, i) => (
           <li key={i} className="py-2">
-            <p className="hc-muted text-sm">{n.by} · {stamp(n.at_ms)} UTC</p>
+            <p className="hc-muted text-sm">{who(n.by, desk.names)} · {stamp(n.at_ms)} UTC</p>
             <Words>{n.text}</Words>
           </li>
         ))}
       </ul>
-      <form className="flex flex-col items-start gap-2" onSubmit={(e) => {
-        e.preventDefault();
-        if (body.trim()) act.run(() => note(w.program.slug, w.id, { csrf: desk.csrf, body: body.trim() }), () => setBody(""));
-      }}>
-        <textarea className="hc-textarea w-full" aria-label="New note" placeholder="Add a note" maxLength={2000} rows={3} value={body} onChange={(e) => setBody(e.target.value)} />
-        <Button type="submit" small variant="outline" disabled={act.busy || !body.trim()}>Add note</Button>
-        <Problem problem={act.problem} clear={act.clear} />
-      </form>
+      {alsoMay(w, desk.you).note && (
+        <form className="flex flex-col items-start gap-2" onSubmit={(e) => {
+          e.preventDefault();
+          if (body.trim()) act.run(() => note(w.program.slug, w.id, { csrf: desk.csrf, body: body.trim() }), () => setBody(""));
+        }}>
+          <textarea className="hc-textarea w-full" aria-label="New note" placeholder="Add a note" maxLength={2000} rows={3} value={body} onChange={(e) => setBody(e.target.value)} />
+          <Button type="submit" small variant="outline" disabled={act.busy || !body.trim()}>Add note</Button>
+          <Problem problem={act.problem} clear={act.clear} />
+        </form>
+      )}
     </div>
   );
 }

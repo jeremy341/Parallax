@@ -1,6 +1,8 @@
 "use server";
 
-import type { Api } from "../api";
+import { redirect } from "next/navigation";
+import { ApiError, type Api } from "../api";
+import { getApi } from "../server";
 import { run } from "./run";
 
 export async function invite(...args: Parameters<Api["invite"]>) {
@@ -17,4 +19,14 @@ export async function setMarkers(...args: Parameters<Api["setMarkers"]>) {
 }
 export async function removeMember(...args: Parameters<Api["removeMember"]>) {
   return run((api) => api.removeMember(...args));
+}
+/** Leaving: the page being left is gone, so this goes straight to the list of programs. */
+export async function leave(program: string, body: { csrf: string; username: string }) {
+  try {
+    await (await getApi()).removeMember(program, body);
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    return { ok: false as const, status: error.status, error: error.message, code: error.code };
+  }
+  redirect("/");
 }

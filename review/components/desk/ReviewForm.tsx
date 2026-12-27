@@ -11,7 +11,7 @@ import type { Field, Outcome } from "@/lib/types";
 import { Button } from "../ui";
 import { useDesk } from "./DeskState";
 import { Chips } from "./parts";
-import { Problem, useAct } from "./useAct";
+import { Problem, useAct } from "../useAct";
 import { VerdictBar, type Verdict } from "./VerdictBar";
 
 function FieldInput({ field }: { field: Field }) {

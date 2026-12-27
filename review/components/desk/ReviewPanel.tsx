@@ -6,9 +6,10 @@ import { useRef, useState } from "react";
 import { claim, unhold } from "@/lib/actions/review";
 import { closedWhy } from "@/lib/desk/rules";
 import { clock } from "@/lib/desk/time";
-import { date } from "@/lib/format";
+import { date, who } from "@/lib/format";
 import { programHref, submissionHref } from "@/lib/nav";
 import type { Show } from "@/lib/types";
+import { Confirm } from "../Confirm";
 import { Button, Callout } from "../ui";
 import { BanPass, Proposal } from "./BanPass";
 import { DecisionView } from "./Decision";
@@ -17,26 +18,26 @@ import { FraudScores, ScoreForm } from "./FraudBox";
 import { Words } from "./parts";
 import { ReviewForm } from "./ReviewForm";
 import { FirstPass, SecondPass } from "./SecondPass";
-import { Problem, useAct } from "./useAct";
+import { Problem, useAct } from "../useAct";
 
 function Start({ preview }: { preview: boolean }) {
   const { w, desk, unread } = useDesk();
   const act = useAct();
-  const take = () => {
-    if (preview && !window.confirm(`${w.claim?.by ?? "Someone"} is reviewing this. Take it over? The history will say you did.`)) return;
-    act.run(() => claim(w.program.slug, w.id, { csrf: desk.csrf, ...(preview ? { take_over: true } : {}) }));
-  };
+  const holder = w.claim?.by ? who(w.claim.by, desk.names) : "Someone";
+  const take = () => act.run(() => claim(w.program.slug, w.id, { csrf: desk.csrf, ...(preview ? { take_over: true } : {}) }));
   return (
     <div className="dk-card">
       <h3 className="hc-heading">{preview ? "Preview" : w.can.second ? "Second look" : w.appeal ? "Appeal" : "First pass"}</h3>
       <p className="hc-muted text-sm">
         {preview
-          ? `${w.claim?.by ?? "Someone"} is reviewing this until about ${clock(w.claim!.until_ms, "UTC")} UTC. You can look around.`
+          ? `${holder} is reviewing this until about ${clock(w.claim!.until_ms, "UTC")} UTC. You can look around.`
           : "Looking does not hold it. Start when you are ready and it is kept for you for 30 minutes, longer while you work."}
       </p>
       <Problem problem={act.problem} clear={act.clear} />
       <div>
-        <Button variant={preview ? "outline" : "primary"} disabled={act.busy || unread} onClick={take}>{preview ? "Take over" : "Start review"}</Button>
+        {preview
+          ? <Confirm label="Take over" small={false} title="Take it over?" ask={`${holder} is reviewing this. The history will say you took it over.`} disabled={act.busy || unread} onYes={take} />
+          : <Button disabled={act.busy || unread} onClick={take}>Start review</Button>}
       </div>
     </div>
   );
@@ -49,7 +50,7 @@ function Held() {
     <div className="dk-card" data-tone="warning">
       <h3 className="hc-heading">On hold</h3>
       <p className="hc-muted text-sm">
-        {w.hold!.by ? `By ${w.hold!.by}, ` : ""}{date(w.hold!.at_ms)}. Nothing can be decided until it is released. The reason is with the evidence.
+        {w.hold!.by ? `By ${who(w.hold!.by, desk.names)}, ` : ""}{date(w.hold!.at_ms)}. Nothing can be decided until it is released. The reason is with the evidence.
       </p>
       <Problem problem={act.problem} clear={act.clear} />
       {w.can.unhold && (
@@ -67,7 +68,7 @@ function Closed() {
       {w.decision && (
         <div className="dk-card">
           <h3 className="hc-heading">Decision</h3>
-          <DecisionView decision={w.decision} claimed={w.claimed_secs} timezone={w.person.timezone} />
+          <DecisionView names={desk.names} decision={w.decision} claimed={w.claimed_secs} timezone={w.person.timezone} />
         </div>
       )}
     </>
@@ -101,7 +102,7 @@ export function ReviewPanel({ show }: { show: Show }) {
         <div className="dk-card" data-tone="warning">
           <h3 className="hc-heading">Answering an appeal</h3>
           <p className="hc-muted text-sm">Their words are with the evidence. Your answer is final and needs no second look.</p>
-          {w.decision && <details><summary>The decision before</summary><DecisionView decision={w.decision} claimed={w.claimed_secs} timezone={w.person.timezone} /></details>}
+          {w.decision && <details><summary>The decision before</summary><DecisionView names={desk.names} decision={w.decision} claimed={w.claimed_secs} timezone={w.person.timezone} /></details>}
         </div>
       )}
       {(mode === "second" || (w.held && mode !== "ban")) && <FirstPass />}
@@ -113,7 +114,7 @@ export function ReviewPanel({ show }: { show: Show }) {
       {mode === "ban" && <BanPass onSent={setSent} />}
       {mode === "closed" && !sent && <Closed />}
       {mode === "closed" && sent && w.decision && (
-        <div className="dk-card"><DecisionView decision={w.decision} claimed={w.claimed_secs} timezone={w.person.timezone} /></div>
+        <div className="dk-card"><DecisionView names={desk.names} decision={w.decision} claimed={w.claimed_secs} timezone={w.person.timezone} /></div>
       )}
       {scoring && (desk.you.role === "fraud" || w.fraud?.asked ? <ScoreForm /> : <details className="dk-score"><summary>Give a fraud score</summary><ScoreForm /></details>)}
     </div>

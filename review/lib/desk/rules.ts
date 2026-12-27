@@ -1,10 +1,26 @@
 // What the viewer may do with one submission, what each verdict still needs, and what gets sent. The server enforces all of it.
 import { hours } from "../format";
-import type { DecisionForm, Outcome, Workspace } from "../types";
+import type { DecisionForm, Outcome, Show, Workspace, You } from "../types";
 import type { Draft, ReasonGroup } from "./draft";
 import { mostSecs, parseHours } from "./hours";
 
 export type Mode = "held" | "ban" | "preview" | "start" | "second" | "appeal" | "decide" | "closed";
+
+/** `can` says nothing about these three; this follows the server's own rule, which still has the last word. */
+export function alsoMay(w: Workspace, you: You) {
+  const own = w.username === you.username;
+  return { note: !own, pictures: !own, recheck: !own && you.can.review && w.connected && (w.status === "waiting" || w.status === "second_look") };
+}
+
+/** The list a submission belongs to, for previous and next when the address names none. */
+export function ownList(w: Workspace, you: You): Show {
+  if (you.role === "fraud") return "fraud";
+  if (w.appeal) return "appeal";
+  if (w.status === "waiting") return "waiting";
+  if (w.status === "second_look") return you.can.final ? "second_look" : "waiting";
+  if (w.status === "ban_proposed") return you.can.lead ? "ban_proposed" : "waiting";
+  return "done";
+}
 
 /** Which panel the Review tab shows. Takes what `can` allows and narrows it: it never adds a right. */
 export function reviewMode(w: Workspace): Mode {

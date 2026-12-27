@@ -5,8 +5,9 @@ import { useState } from "react";
 import { fraud, hold, recheck, release, reopen, second, unhold } from "@/lib/actions/review";
 import type { Result } from "@/lib/actions/run";
 import { Button, EmptyState } from "../ui";
+import { alsoMay } from "@/lib/desk/rules";
 import { useDesk } from "./DeskState";
-import { Problem, useAct } from "./useAct";
+import { Problem, useAct } from "../useAct";
 
 function Action({ title, help, button, field, run }: { title: string; help: string; button: string; field?: string; run: (text: string) => Promise<Result<unknown>> }) {
   const act = useAct();
@@ -34,7 +35,7 @@ export function ActionsTab() {
   const { w, desk } = useDesk();
   const [p, id, csrf] = [w.program.slug, w.id, desk.csrf];
   const mine = w.claim?.mine === true;
-  const rerun = w.connected && desk.you.role !== "fraud" && (w.status === "waiting" || w.status === "second_look");
+  const rerun = alsoMay(w, desk.you).recheck;
   const none = !(mine || w.can.hold || w.can.unhold || w.can.fraud_ask || w.can.second || w.can.reopen || rerun);
   if (none) return <EmptyState title="Nothing to do here" />;
   return (

@@ -2,20 +2,20 @@
 
 // A proposed ban, for a lead other than the proposer: overturn it, or confirm it.
 import { ban } from "@/lib/actions/review";
-import { date } from "@/lib/format";
+import { date, who } from "@/lib/format";
 import { useDesk } from "./DeskState";
 import { Words } from "./parts";
-import { Problem, useAct } from "./useAct";
+import { Problem, useAct } from "../useAct";
 import { VerdictBar } from "./VerdictBar";
 
 export function Proposal() {
-  const { w } = useDesk();
+  const { w, desk } = useDesk();
   if (!w.ban) return null;
   return (
     <div className="dk-card" data-tone="danger">
       <h3 className="hc-heading">Proposed ban</h3>
       <p className="hc-muted text-sm">
-        {w.ban.by ? `By ${w.ban.by}, ` : ""}{date(w.ban.at_ms)} · {w.ban.days ? `${w.ban.days} days` : "no end"} · this program only
+        {w.ban.by ? `By ${who(w.ban.by, desk.names)}, ` : ""}{date(w.ban.at_ms)} · {w.ban.days ? `${w.ban.days} days` : "no end"} · this program only
       </p>
       <p className="dk-label">Message to the participant</p>
       <Words>{w.ban.message}</Words>

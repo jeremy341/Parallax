@@ -51,6 +51,8 @@ export interface Desk {
   guidelines: { version: number; read: number };
   second_look: boolean;
   members: number;
+  /** Display names by username, added by the desk from the team list. */
+  names?: Record<string, string>;
 }
 
 export interface Claim { by: string | null; mine: boolean; until_ms: number }

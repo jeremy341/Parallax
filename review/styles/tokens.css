@@ -19,6 +19,10 @@
   --ok: light-dark(#176b3a, #3dbb72);
   --bad: light-dark(#b0291f, #ef6a5e);
   --warn: light-dark(#8a4b00, #e3a93f);
+  /* The decisions chart, checked against both surfaces. */
+  --chart-approved: light-dark(#176b3a, #2f9d5f);
+  --chart-changes: light-dark(#d18a1f, #cf9633);
+  --chart-rejected: light-dark(#b0291f, #d9554a);
 
   --sans: "Geist Variable", "Segoe UI", system-ui, sans-serif;
   --mono: "Geist Mono Variable", ui-monospace, Consolas, monospace;

@@ -92,11 +92,11 @@ function paged<R>(rows: R[], params: URLSearchParams, usual = 15): T.Paged<R> {
 }
 
 function log(p: Program, s: Sub, text: string, detail: string | null = null) {
-  s.history.push({ at_ms: Date.now(), by: ME.name, text, detail });
+  s.history.push({ at_ms: Date.now(), by: ME.username, text, detail });
   s.updated = Date.now();
   s.version++;
 }
-const audit = (p: Program, text: string, detail: string | null = null) => void p.audit.unshift({ at_ms: Date.now(), by: ME.name, text, detail });
+const audit = (p: Program, text: string, detail: string | null = null) => void p.audit.unshift({ at_ms: Date.now(), by: ME.username, text, detail });
 
 function workspace(p: Program, s: Sub, params: URLSearchParams): T.Workspace {
   const { you } = youIn(p);
@@ -265,7 +265,7 @@ function logRows(p: Program, params: URLSearchParams): T.Log {
   const [who, outcome, q] = [params.get("reviewer"), params.get("outcome"), params.get("q")?.toLowerCase()];
   const rows: T.LogRow[] = visible(p)
     .filter((s) => s.decision && (you.can.lead || s.decision.by === ME.username))
-    .filter((s) => (!who || s.decision!.by === who) && (!outcome || s.decision!.outcome === outcome) && (!q || s.title.toLowerCase().includes(q)))
+    .filter((s) => (!who || s.decision!.by === who) && (!outcome || s.decision!.outcome === outcome) && (!q || [s.title, s.username].some((v) => v.toLowerCase().includes(q))))
     .map((s) => ({
       id: s.id * 10, submission_id: s.id, title: s.title, username: s.username, reviewer: s.decision!.by!, outcome: s.decision!.outcome,
       kind: "decision", state: s.status === "second_look" ? "held" : "final", round: s.round, claimed_secs: s.claimed,
@@ -328,6 +328,8 @@ function team(p: Program, action: string | undefined, body: Body, you: T.You) {
 function developers(p: Program, action: string | undefined, body: Body): unknown {
   const d = p.dev;
   const id = () => state().next++;
+  const delivery = (webhook_id: number, event: string) =>
+    d.deliveries.unshift({ id: id(), webhook_id, event, submission_id: null, state: "sent", attempts: 1, last_status: 200, last_error: null, created_ms: Date.now() });
   if (action === "addresses") d.addresses = body.addresses;
   else if (action === "secret") return (d.has_secret = true), { client_secret: `pls_demo_${id()}` };
   else if (action === "keys") {
@@ -340,10 +342,16 @@ function developers(p: Program, action: string | undefined, body: Body): unknown
     d.webhooks.push(hook);
     return { id: hook.id, secret: "whsec_demo" };
   } else if (action === "webhooks/delete") d.webhooks = d.webhooks.filter((w) => w.id !== body.id);
-  else if (action !== "webhooks/test" && action !== "deliveries/resend") missing();
+  else if (action === "webhooks/test") delivery((d.webhooks.find((w) => w.id === body.id) ?? missing()).id, "webhook.test");
+  else if (action === "deliveries/resend") {
+    const again = d.deliveries.find((x) => x.id === body.id) ?? missing();
+    Object.assign(again, { state: "sent", attempts: 1, last_status: 200, last_error: null });
+  } else missing();
   audit(p, "Developer settings changed", action);
   return action === "addresses" ? { disconnected: 0 } : { saved: true };
 }
+
+const CHANGED: Record<string, string> = { guidelines: "Changed the guidelines", settings: "Changed the settings", fields: "Changed the review fields", bans: "Lifted a ban" };
 
 function ofProgram(p: Program, rest: string, params: URLSearchParams, body: Body | null): unknown {
   const { you } = youIn(p);
@@ -372,6 +380,7 @@ function ofProgram(p: Program, rest: string, params: URLSearchParams, body: Body
     if (head === "stats") return stats(p, params);
     if (head === "audit") return lead(), paged(p.audit, params, 50);
     if (head === "bans") return lead(), { rows: p.bans };
+    if (head === "replies") return { team: p.settings.replies, mine: p.replies[ME.username] ?? [] };
     if (head === "guidelines") return { text: p.guidelines.text, version: p.guidelines.version, read: p.guidelines.read[ME.username] ?? 0 };
     if (head === "settings") {
       const { checks_off, ...settings } = p.settings;
@@ -398,8 +407,10 @@ function ofProgram(p: Program, rest: string, params: URLSearchParams, body: Body
     return { id: found?.id ?? null };
   }
   if (head === "team") return team(p, tail, body, you);
-  if (head === "guidelines" && tail === "read") p.guidelines.read[ME.username] = body.version;
-  else if (head === "replies") p.replies[ME.username] = body.replies;
+  if (head === "guidelines" && tail === "read") {
+    if (body.version !== p.guidelines.version) fail(409, "The guidelines changed while you were reading. Reload and read them again.", "changed");
+    p.guidelines.read[ME.username] = body.version;
+  } else if (head === "replies") p.replies[ME.username] = body.replies;
   else {
     lead();
     if (head === "guidelines") {
@@ -414,10 +425,11 @@ function ofProgram(p: Program, rest: string, params: URLSearchParams, body: Body
       p.fields = [...kept.map((f) => ({ ...f, id: f.id || `field_${state().next++}` })), ...p.fields.filter((f) => !kept.some((k) => k.id === f.id)).map((f) => ({ ...f, archived: true }))];
     } else if (head === "bans" && tail === "lift") {
       const ban = p.bans.find((b) => b.id === body.id) ?? missing();
+      if (!String(body.reason).trim()) fail(400, "Say why.");
       ban.lifted = { at_ms: Date.now(), by: ME.username, reason: body.reason };
     } else if (head === "developers") return developers(p, tail, body);
     else missing();
-    audit(p, `Changed ${head}`);
+    audit(p, CHANGED[head] ?? `Changed ${head}`);
   }
   return { saved: true };
 }

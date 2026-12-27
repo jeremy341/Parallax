@@ -7,6 +7,7 @@ import { Badge, Card, EmptyState, PageHeader, Table } from "@/components/ui";
 import { count } from "@/lib/format";
 import { programHref } from "@/lib/nav";
 import { signedIn } from "@/lib/server";
+import { ROLE_LABEL } from "@/lib/roles";
 
 export default async function Home() {
   const home = await signedIn((api) => api.home());
@@ -26,7 +27,7 @@ export default async function Home() {
                       <Link className="font-semibold hover:underline" href={programHref(p.slug)}>{p.name}</Link>{" "}
                       {!p.verified && <Badge>Not verified</Badge>}
                     </td>
-                    <td className="capitalize">{p.role}</td>
+                    <td>{ROLE_LABEL[p.role]}</td>
                     <td>{count(p.waiting)}</td>
                   </tr>
                 ))}

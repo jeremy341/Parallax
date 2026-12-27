@@ -20,3 +20,18 @@ export function appendReply(value: string, reply: Reply, max = 4000): string {
   const next = value.trim() ? `${value.trimEnd()}\n\n${reply.text}` : reply.text;
   return next.length > max ? value : next;
 }
+
+export const MOST_REPLIES = 20;
+
+/** The first thing that stops saving a list of replies, or null. Two names that type the same would hide one. */
+export function repliesProblem(replies: Reply[]): string | null {
+  if (replies.length > MOST_REPLIES) return `At most ${MOST_REPLIES} replies.`;
+  const seen = new Set<string>();
+  for (const [i, r] of replies.entries()) {
+    if (!r.name.trim()) return `Reply ${i + 1} needs a name.`;
+    if (!r.text.trim()) return `"${r.name}" needs its text.`;
+    if (seen.has(slug(r.name))) return `Two replies are typed /${slug(r.name)}.`;
+    seen.add(slug(r.name));
+  }
+  return null;
+}

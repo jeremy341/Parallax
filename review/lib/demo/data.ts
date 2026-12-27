@@ -87,7 +87,7 @@ function submission(n: number, status: T.Status, now: number): Sub {
     id: 100 + n, title: TITLES[n % TITLES.length], username, name, status, claimed, approved: null, submitted,
     updated: submitted + HOUR, round: n % 9 === 4 ? 2 : 1, notices: n % 6 === 1 ? 2 : n % 11 === 3 ? 1 : 0, infos: n % 4 === 2 ? 1 : 0,
     version: 1, claim: null, hold: null, asked: null, scores: [], proposal: null, banned: false, appeal: null, decision: null,
-    opened: null, notes: [], history: [{ at_ms: submitted, by: name, text: "Sent in", detail: null }], proof: {},
+    opened: null, notes: [], history: [{ at_ms: submitted, by: username, text: "Sent in", detail: null }], proof: {},
     connected: true, sent_back: null, earlier: null,
   };
 }
@@ -125,13 +125,21 @@ function program(slug: string, name: string, members: Member[], list: Sub[], now
     ],
     replies: {},
     guidelines: { text: GUIDELINES, version: 1, read: { [ME.username]: 1 } },
-    audit: [{ at_ms: now - 30 * DAY, by: ME.name, text: "Made the program", detail: null }],
+    audit: [
+      { at_ms: now - 2 * DAY, by: ME.username, text: "Changed a member's markers", detail: "noor: final reviewer" },
+      { at_ms: now - 6 * DAY, by: "noor", text: "Put a submission on hold", detail: "Moss garden sim" },
+      { at_ms: now - 19 * DAY, by: ME.username, text: "Made a program key", detail: "Website" },
+      { at_ms: now - 30 * DAY, by: ME.username, text: "Made the program", detail: null },
+    ],
     bans: [],
     dev: {
       client_id: slug, has_secret: true, addresses: ["https://example.test/callback"], connected: 24,
       keys: [{ prefix: "kp_demo01", name: "Website", created_ms: now - 20 * DAY, last_used_ms: now - HOUR }],
       webhooks: [{ id: 1, url: "https://example.test/hook", created_ms: now - 20 * DAY, off_reason: null, last_status: 200, last_attempt_ms: now - 2 * HOUR }],
-      deliveries: [{ id: 1, webhook_id: 1, event: "submission.decided", submission_id: 101, state: "sent", attempts: 1, last_status: 200, last_error: null, created_ms: now - 2 * HOUR }],
+      deliveries: [
+        { id: 1, webhook_id: 1, event: "submission.decided", submission_id: 101, state: "sent", attempts: 1, last_status: 200, last_error: null, created_ms: now - 2 * HOUR },
+        { id: 2, webhook_id: 1, event: "submission.second_look", submission_id: 120, state: "failed", attempts: 6, last_status: 500, last_error: "The receiver answered with an error.", created_ms: now - 3 * DAY },
+      ],
     },
   };
 }
@@ -165,7 +173,7 @@ export function seed(now = Date.now()): State {
     answers: [{ id: "demo_works", label: "The demo works", value: true }, { id: "category", label: "Category", value: "Game" }],
   };
   held.notices = 2;
-  held.history.push({ at_ms: held.updated, by: "Noor Aziz", text: "Gave a first opinion", detail: null });
+  held.history.push({ at_ms: held.updated, by: "noor", text: "Gave a first opinion", detail: null });
   // Round 2, returned once by a second look.
   const again = harbor[12];
   again.round = 2;
@@ -177,6 +185,19 @@ export function seed(now = Date.now()): State {
   harbor[25].username = harbor[0].username;
   harbor[25].name = harbor[0].name;
 
+  // A month of finished ones, so the record pages have something to show.
+  const done: T.Status[] = ["approved", "approved", "changes", "approved", "rejected", "approved", "approved", "changes"];
+  const past = subs(60, Array.from({ length: 34 }, (_, i) => done[i % done.length]), now);
+  past.forEach((s, i) => {
+    const at = now - (((i * 7) % 27) * DAY + (i % 5 + 1) * HOUR);
+    s.decision = { ...s.decision!, at_ms: at };
+    s.updated = at;
+    s.submitted = at - (1 + (i % 3)) * DAY;
+    s.history[0] = { ...s.history[0], at_ms: s.submitted };
+    s.history.push({ at_ms: at, by: s.decision.by, text: "Decided", detail: null });
+  });
+  for (const [i, s] of [...harbor.filter((x) => x.decision), ...past].entries()) s.opened = { repo: i % 6 !== 5, demo: i % 3 !== 2, secs: 45 + ((i * 97) % 900) };
+
   const programs = [
     program("harbor-jam", "Harbor Jam", [
       member(ME.username, ME.name, "lead"),
@@ -184,12 +205,19 @@ export function seed(now = Date.now()): State {
       member("kim", "Kim Berg", "reviewer"),
       member("theo", "Theo Park", "reviewer", ["no_review"]),
       member("vic", "Vic Duarte", "fraud"),
-    ], harbor, now),
+    ], [...harbor, ...past], now),
     program("night-shift", "Night Shift Sprint", [
       member("noor", "Noor Aziz", "lead"),
       member(ME.username, ME.name, "reviewer"),
       member("kim", "Kim Berg", "reviewer", ["final"]),
     ], night, now),
   ];
+  const ban = { message: "The recorded time was made by a script.", note: "Input every 2.0 s for hours.", proposed_by: "kim", submission_id: null };
+  programs[0].bans.push(
+    { ...ban, id: 1, username: "rex", confirmed_by: ME.username, at_ms: now - 12 * DAY, until_ms: now + 78 * DAY, lifted: null },
+    { ...ban, id: 2, username: "vee", confirmed_by: "noor", at_ms: now - 80 * DAY, until_ms: null, message: "The same project was sent twice under two names.", note: "",
+      lifted: { at_ms: now - 50 * DAY, by: ME.username, reason: "It was a shared project after all." } },
+  );
+  programs[0].invites.push({ id: 900, code: "demo-welcome", role: "reviewer", by: ME.username, expires_ms: now + 5 * DAY });
   return { programs, next: 1000, signedIn: true };
 }
