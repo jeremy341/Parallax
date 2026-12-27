@@ -7,6 +7,7 @@ pub(crate) mod checks;
 mod decide;
 mod mine;
 mod reviewer;
+mod rules;
 pub mod run;
 mod time;
 
@@ -26,7 +27,7 @@ pub use checks::Check;
 
 use crate::auth::Session;
 use crate::util::{err, Res};
-use crate::web::programs::member;
+use crate::web::programs::{member, Can};
 use crate::{aliases, github, webhooks, St};
 
 const CLAIM_MINUTES: i32 = 30;
@@ -68,6 +69,7 @@ pub fn routes() -> Router<St> {
     let body = || DefaultBodyLimit::max(128 * 1024);
     Router::new()
         .route("/api/app/apps/reviews", get(mine::reviews))
+        .route("/api/programs/{p}", get(reviewer::desk))
         .route("/api/programs/{p}/queue", get(reviewer::queue))
         .route("/api/programs/{p}/next", post(reviewer::next))
         .route("/api/programs/{p}/submissions/{id}", get(reviewer::workspace))
@@ -107,6 +109,13 @@ fn reply(result: Res<Value>) -> Response {
 
 fn conflict(message: &str) -> crate::util::AppError {
     err(StatusCode::CONFLICT, message)
+}
+
+/// An error with the word the caller can act on.
+fn coded(status: StatusCode, code: &str, message: &str) -> crate::util::AppError {
+    let mut e = err(status, message);
+    e.body["code"] = json!(code);
+    e
 }
 
 /// The body of a write, after its session token has been checked.
@@ -634,17 +643,22 @@ struct Viewer {
     session: Session,
     program: i64,
     slug: String,
-    lead: bool,
+    name: String,
+    role: String,
+    markers: Vec<String>,
+    can: Can,
+    unread: bool,
 }
 
 impl Viewer {
     async fn of(st: &St, session: Option<Session>, slug: &str) -> Res<Viewer> {
         let m = member(st, session, slug).await?;
-        Ok(Viewer { id: m.id(), session: m.session, program: m.program, slug: m.slug, lead: m.lead })
+        Ok(Viewer { id: m.id(), session: m.session, program: m.program, slug: m.slug, name: m.name, role: m.role,
+            markers: m.markers, can: m.can, unread: m.unread })
     }
 
     /// Another program's submission is not there, and nobody reviews their own.
-    fn may(&self, sub: &Sub) -> bool {
+    fn sees(&self, sub: &Sub) -> bool {
         sub.program_id == self.program && sub.user_id != self.id
     }
 

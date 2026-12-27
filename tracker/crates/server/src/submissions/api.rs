@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use tokio_postgres::types::ToSql;
 
 use super::{
-    appeal_of, decide, link, ms, needed, record, repo_key, run, select, time, Decision, Sub, NOTE_MAX, TEXT_MAX, TITLE_MAX,
+    appeal_of, coded, decide, link, ms, needed, record, repo_key, run, select, time, Decision, Sub, NOTE_MAX, TEXT_MAX, TITLE_MAX,
 };
 use crate::aliases::{self, canon_projects};
 use crate::credit::local_day;
@@ -27,13 +27,6 @@ const OPEN_MAX: i64 = 100;
 const CLAIM_MIN: i64 = 60;
 const LISTED: i64 = 500;
 const EXTERNAL_MAX: usize = 100;
-
-/// An error with the word a program's code can act on.
-fn coded(status: StatusCode, code: &str, message: &str) -> AppError {
-    let mut e = err(status, message);
-    e.body["code"] = json!(code);
-    e
-}
 
 fn invalid(message: &str) -> AppError {
     coded(StatusCode::BAD_REQUEST, "invalid", message)
@@ -113,7 +106,7 @@ pub(super) async fn out(st: &St, c: &impl tokio_postgres::GenericClient, sub: &S
         "decision": decision.as_ref().map(|d| d.view(false)),
         "appeal": appeal,
         "appeal_until_ms": until.map(ms),
-        "review_url": format!("{}/programs/?program={}&view=submission&id={}", st.config.public_url, sub.slug, sub.id),
+        "review_url": format!("{}/review/{}/s/{}", st.config.public_url, sub.slug, sub.id),
     }))
 }
 

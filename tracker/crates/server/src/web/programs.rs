@@ -10,7 +10,7 @@ use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use deadpool_postgres::GenericClient;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::api::app::{reply, signed};
@@ -37,7 +37,33 @@ pub struct Member {
     pub program: i64,
     pub slug: String,
     pub name: String,
+    pub role: String,
+    pub markers: Vec<String>,
+    pub can: Can,
+    /// There are guidelines they have not read in their newest version.
+    pub unread: bool,
+}
+
+/// What a role and its markers allow. The workspace flags and every write go by this.
+#[derive(Clone, Copy, Serialize)]
+pub struct Can {
+    /// Claim and decide.
+    pub review: bool,
+    /// Second looks.
+    #[serde(rename = "final")]
+    pub fin: bool,
+    /// See and write fraud scores.
+    pub fraud: bool,
     pub lead: bool,
+}
+
+impl Can {
+    pub fn of(role: &str, markers: &[String]) -> Can {
+        let has = |marker: &str| markers.iter().any(|m| m == marker);
+        let lead = role == "lead";
+        let review = role != "fraud" && !has("no_review");
+        Can { review, fin: review && (lead || has("final")), fraud: lead || role == "fraud" || has("final"), lead }
+    }
 }
 
 impl Member {
@@ -46,7 +72,7 @@ impl Member {
     }
 
     pub fn needs_lead(&self) -> Res<()> {
-        if self.lead {
+        if self.can.lead {
             Ok(())
         } else {
             Err(err(StatusCode::FORBIDDEN, "Only a lead can do that."))
@@ -62,14 +88,17 @@ pub async fn member(st: &St, session: Option<Session>, slug: &str) -> Res<Member
         .get()
         .await?
         .query_opt(
-            "SELECT p.id, p.slug, p.name, m.role = 'lead' FROM programs p
+            "SELECT p.id, p.slug, p.name, m.role, m.markers, p.guidelines <> '' AND m.guidelines_read < p.guidelines_version
+             FROM programs p
              JOIN program_members m ON m.program_id = p.id JOIN users u ON u.id = m.user_id
              WHERE p.slug = $1 AND m.user_id = $2 AND u.trust <> 'banned'",
             &[&slug, &session.user.id],
         )
         .await?
         .ok_or_else(not_found)?;
-    Ok(Member { session, program: r.get(0), slug: r.get(1), name: r.get(2), lead: r.get(3) })
+    let (role, markers): (String, Vec<String>) = (r.get(3), r.get(4));
+    let can = Can::of(&role, &markers);
+    Ok(Member { session, program: r.get(0), slug: r.get(1), name: r.get(2), role, markers, can, unread: r.get(5) })
 }
 
 async fn lead(st: &St, session: Option<Session>, slug: &str) -> Res<Member> {
@@ -95,6 +124,7 @@ pub fn routes() -> Router<St> {
         .route("/api/programs/{p}/team/invite", post(invite).layer(small()))
         .route("/api/programs/{p}/team/uninvite", post(uninvite).layer(small()))
         .route("/api/programs/{p}/team/role", post(role).layer(small()))
+        .route("/api/programs/{p}/team/markers", post(markers).layer(small()))
         .route("/api/programs/{p}/team/remove", post(remove).layer(small()))
         .route("/api/programs/{p}/developers", get(developers))
         .route("/api/programs/{p}/developers/addresses", post(addresses).layer(small()))
@@ -218,6 +248,7 @@ async fn join_body(st: &St, s: Option<Session>, code: &str, form: Form) -> Res<V
     .await?;
     tx.execute("UPDATE program_invites SET used_at = now(), used_by = $2 WHERE id = $1", &[&invite, &s.user.id]).await?;
     audit::log(&tx, Some(s.user.id), "program.member_add", Some(s.user.id), json!({ "program": slug, "role": role, "via": "invite" })).await?;
+    programs::event(&tx, program, Some(s.user.id), "Joined with an invite", Some(&role)).await?;
     tx.commit().await?;
     Ok(json!({ "slug": slug }))
 }
@@ -318,15 +349,20 @@ async fn team_body(st: &St, s: Option<Session>, slug: &str) -> Res<Value> {
     let c = st.pool.get().await?;
     let members: Vec<Value> = c
         .query(
-            "SELECT u.username, u.display_name, x.role, (extract(epoch FROM x.created_at) * 1000)::bigint, u.id
-             FROM program_members x JOIN users u ON u.id = x.user_id WHERE x.program_id = $1 ORDER BY x.role, u.username",
+            "SELECT u.username, u.display_name, x.role, (extract(epoch FROM x.created_at) * 1000)::bigint, u.id, x.markers,
+                    count(d.id), (extract(epoch FROM max(d.decided_at)) * 1000)::bigint
+             FROM program_members x JOIN users u ON u.id = x.user_id
+             LEFT JOIN (submission_decisions d JOIN submissions s ON s.id = d.submission_id)
+               ON d.decided_by = x.user_id AND s.program_id = x.program_id
+             WHERE x.program_id = $1 GROUP BY x.program_id, x.user_id, u.id ORDER BY x.role, u.username",
             &[&m.program],
         )
         .await?
         .iter()
         .map(|r| {
             json!({ "username": r.get::<_, &str>(0), "name": r.get::<_, Option<&str>>(1), "role": r.get::<_, &str>(2),
-                    "since_ms": r.get::<_, i64>(3), "you": r.get::<_, i64>(4) == m.id() })
+                    "since_ms": r.get::<_, i64>(3), "you": r.get::<_, i64>(4) == m.id(), "markers": r.get::<_, Vec<String>>(5),
+                    "decided": r.get::<_, i64>(6), "last_ms": r.get::<_, Option<i64>>(7) })
         })
         .collect();
     let invites: Vec<Value> = c
@@ -334,7 +370,7 @@ async fn team_body(st: &St, s: Option<Session>, slug: &str) -> Res<Value> {
             "SELECT i.id, i.role, u.username, (extract(epoch FROM i.expires_at) * 1000)::bigint
              FROM program_invites i LEFT JOIN users u ON u.id = i.created_by
              WHERE i.program_id = $1 AND i.used_at IS NULL AND i.expires_at > now() AND $2 ORDER BY i.id",
-            &[&m.program, &m.lead],
+            &[&m.program, &m.can.lead],
         )
         .await?
         .iter()
@@ -360,8 +396,8 @@ async fn team(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Path(slug):
 
 fn check_role(role: &str) -> Res<()> {
     match role {
-        "lead" | "reviewer" => Ok(()),
-        _ => Err(refuse("The role is lead or reviewer.")),
+        "lead" | "reviewer" | "fraud" => Ok(()),
+        _ => Err(refuse("The role is lead, reviewer or fraud.")),
     }
 }
 
@@ -390,8 +426,9 @@ async fn invite_body(st: &St, s: Option<Session>, slug: &str, form: Form) -> Res
     )
     .await?;
     audit::log(&tx, Some(m.id()), "program.invite", None, json!({ "program": m.slug, "role": f.role })).await?;
+    programs::event(&tx, m.program, Some(m.id()), "Made an invite", Some(&f.role)).await?;
     tx.commit().await?;
-    Ok(json!({ "url": format!("{}/programs/?invite={code}", st.config.public_url) }))
+    Ok(json!({ "url": format!("{}/review/join/{code}", st.config.public_url) }))
 }
 
 async fn invite(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Path(slug): Path<String>, form: Form) -> Response {
@@ -411,6 +448,7 @@ async fn uninvite_body(st: &St, s: Option<Session>, slug: &str, form: Form) -> R
         return Err(not_found());
     }
     audit::log(&tx, Some(m.id()), "program.uninvite", None, json!({ "program": m.slug })).await?;
+    programs::event(&tx, m.program, Some(m.id()), "Removed an invite", None).await?;
     tx.commit().await?;
     Ok(json!({ "saved": true }))
 }
@@ -459,21 +497,70 @@ async fn change_member(st: &St, m: &Member, f: MemberForm) -> Res<Value> {
     let action = match &f.role {
         Some(role) => {
             tx.execute("UPDATE program_members SET role = $3 WHERE program_id = $1 AND user_id = $2", &[&m.program, &user, role]).await?;
+            if role == "fraud" {
+                release_claims(&tx, m.program, user).await?;
+            }
             "program.member_role"
         }
         None => {
             tx.execute("DELETE FROM program_members WHERE program_id = $1 AND user_id = $2", &[&m.program, &user]).await?;
-            tx.execute(
-                "UPDATE submissions SET claimed_by = NULL, claim_until = NULL WHERE program_id = $1 AND claimed_by = $2",
-                &[&m.program, &user],
-            )
-            .await?;
+            release_claims(&tx, m.program, user).await?;
             "program.member_remove"
         }
     };
     audit::log(&tx, Some(m.id()), action, Some(user), json!({ "program": m.slug, "role": f.role })).await?;
+    let (text, detail) = match &f.role {
+        Some(role) => ("Changed a role", format!("{username}: {role}")),
+        None => ("Removed a member", username),
+    };
+    programs::event(&tx, m.program, Some(m.id()), text, Some(&detail)).await?;
     tx.commit().await?;
     Ok(json!({ "saved": true }))
+}
+
+async fn release_claims(tx: &deadpool_postgres::Transaction<'_>, program: i64, user: i64) -> Res<()> {
+    tx.execute("UPDATE submissions SET claimed_by = NULL, claim_until = NULL WHERE program_id = $1 AND claimed_by = $2", &[&program, &user])
+        .await?;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct MarkersForm {
+    username: String,
+    markers: Vec<String>,
+}
+
+async fn markers_body(st: &St, s: Option<Session>, slug: &str, form: Form) -> Res<Value> {
+    let (m, mut f): (Member, MarkersForm) = lead_write(st, s, slug, form).await?;
+    f.markers.sort();
+    f.markers.dedup();
+    if f.markers.iter().any(|marker| !["final", "no_review"].contains(&marker.as_str())) {
+        return Err(refuse("The markers are final and no_review."));
+    }
+    let username = f.username.trim().trim_start_matches('@').to_lowercase();
+    let mut c = st.pool.get().await?;
+    let tx = c.transaction().await?;
+    let r = tx
+        .query_opt(
+            "UPDATE program_members x SET markers = $3 FROM users u
+             WHERE u.id = x.user_id AND x.program_id = $1 AND u.username = $2 RETURNING x.user_id",
+            &[&m.program, &username, &f.markers],
+        )
+        .await?
+        .ok_or_else(not_found)?;
+    let user: i64 = r.get(0);
+    if f.markers.iter().any(|marker| marker == "no_review") {
+        release_claims(&tx, m.program, user).await?;
+    }
+    audit::log(&tx, Some(m.id()), "program.member_markers", Some(user), json!({ "program": m.slug, "markers": f.markers })).await?;
+    let markers = if f.markers.is_empty() { "none".to_string() } else { f.markers.join(", ") };
+    programs::event(&tx, m.program, Some(m.id()), "Changed markers", Some(&format!("{username}: {markers}"))).await?;
+    tx.commit().await?;
+    Ok(json!({ "saved": true }))
+}
+
+async fn markers(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Path(slug): Path<String>, form: Form) -> Response {
+    reply(markers_body(&st, s, &slug, form).await)
 }
 
 async fn role_body(st: &St, s: Option<Session>, slug: &str, form: Form) -> Res<Value> {

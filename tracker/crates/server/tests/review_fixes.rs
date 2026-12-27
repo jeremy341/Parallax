@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 async fn invite(lead: &mut Person<'_>, program: &Program) -> String {
     let made = lead.write(&format!("/api/programs/{}/team/invite", program.slug), json!({ "role": "reviewer" })).await;
-    made["url"].as_str().unwrap().split("invite=").nth(1).unwrap().to_string()
+    made["url"].as_str().unwrap().split("/review/join/").nth(1).unwrap().to_string()
 }
 
 /// Input on every sample, one a minute.
@@ -83,7 +83,7 @@ async fn an_appeal_closes_when_the_participant_removes_the_program() {
     let mut lee = person(&app, "Lee").await;
     let games = program(&app, "games").await;
     member(&app, &games, &boss, "lead").await;
-    member(&app, &games, &kim, "reviewer").await;
+    member(&app, &games, &kim, "final").await;
     member(&app, &games, &lee, "reviewer").await;
     connect(&app, &games, &ada, ALL).await;
     counted(&app, &ada, "ada/site", ago(3.0), ago(3.0) + 2.0 * H).await;
@@ -252,7 +252,7 @@ async fn a_second_round_shows_what_came_before_and_the_participant_sees_the_evid
     let mut kim = person(&app, "Kim").await;
     let games = program(&app, "games").await;
     member(&app, &games, &boss, "lead").await;
-    member(&app, &games, &kim, "reviewer").await;
+    member(&app, &games, &kim, "final").await;
     connect(&app, &games, &ada, ALL).await;
     let start = ago(3.0) + 2.0 * H;
     counted(&app, &ada, "ada/site", start, start + 5.0 * H).await;
