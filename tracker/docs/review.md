@@ -13,11 +13,11 @@ read in the code. A person decides, says why, and can be asked to look again.
 | 1. Submit | Participant | Picks an open program, the projects, the dates, a repository, a demo, and how much of the counted time to claim. The page says what reviewers will see before it is sent |
 | 2. Triage | Server | Freezes what was counted, leaves out time another live submission already uses, runs the checks, asks GitHub about the commits |
 | 3. Queue | Reviewer | Oldest first. Opening the next one claims it for 30 minutes, renewed while the page is in use, so two people never judge the same one |
-| 4. Look | Reviewer | One screen: links, claimed against counted time, what the checks found with the exact times, days, commits, pictures sent for proof requests, other submissions, notes |
+| 4. Look | Reviewer | One screen: links, claimed against counted time, what the checks found with the exact times, days, commits, pictures sent for picture checks, other submissions, notes |
 | 5. Decide | Reviewer | Approve, ask for changes, or do not accept. Stretches can be left out, each with a reason. A message to the participant is required unless everything claimed is approved |
 | 6. Second look | Another reviewer | Holds every "not accepted", every approval of 40 hours or more or for an account marked suspicious, and one in ten other approvals. The second reviewer confirms, or sends it back with a note. After one was sent back, every later decision but "ask for changes" in that round is held again |
 | 7. Result | Participant | The outcome, the hours, the reasons, the stretches left out, and each check the reviewer relied on |
-| 8. Ask again | Participant | After changes: edit and send again (a new round). After "not accepted" or fewer hours: one appeal within 30 days, answered by someone who took no part in the decision |
+| 8. Ask again | Participant | After changes: edit and send again (a new round). After "not accepted" or fewer hours: one appeal within 30 days, answered by someone who neither decided nor confirmed anything in that round |
 
 ```
 waiting -> second_look -> approved | rejected
@@ -32,6 +32,10 @@ decision yet. The same goes for the program API. A program with the second look 
 to an appeal is not held: it is already a second person. An appealed submission keeps its status (approved or rejected)
 until it is answered, and time another submission took in the meantime stays with that one. An admin can reopen
 a decision made by mistake; that is on the timeline with a reason.
+
+**Up to the moment of sending.** Counted time, the checks, the commits and the picture checks a reviewer sees stop when
+the submission was sent. A picture check that starts before then is included, even if it ends later; one that starts
+afterwards is not.
 
 **Audit.** Every step is an event that is never edited: who, when, what, and the figures at that moment. A decision keeps
 the counted stretches and the check results it was based on. Opening a submission and looking at pictures is written to
@@ -56,11 +60,13 @@ stretches back, except what another submission has taken since.
 | Admin | yes | all | yes | yes |
 
 Nobody can claim, decide, confirm, or answer an appeal on their own submission. The person who confirms is not the
-person who decided. Banned accounts can neither submit nor review, and a submission of an account banned after sending
+person who decided. An appeal is answered by someone who neither decided nor confirmed any decision of that round, the
+ones sent back or reopened included. Banned accounts can neither submit nor review, and a submission of an account banned after sending
 it cannot be approved.
 
 A program reviewer is not shown the person's trust level. Other submissions, and what `repo_elsewhere`, `repo_again` and
-`earlier_decision` point at, are limited to the programs they review; so are the queue's counts of checks.
+`earlier_decision` point at, are limited to the programs they review; so are the queue's counts of checks. A check with
+nothing left that they may see is listed as clear, the same as one that found nothing.
 
 ## What can go wrong, and what notices it
 
@@ -73,7 +79,7 @@ not a measurement: there has been no pilot. Codes are the check ids. `notice` ch
 | --- | --- | --- | --- | --- |
 | Mouse jiggler or key repeater on a timer | `regular_input`: an hour or more where nearly every gap between seconds with input is the same length | second-by-second input marks | yes, not used before | very rare |
 | Jiggler that never stops | `dense_input`, `unbroken_input` | same | yes | sometimes: games, drawing, long typing |
-| Jiggler with random gaps | nothing on its own. `no_output`, `little_output`, proof pictures | | partly | |
+| Jiggler with random gaps | nothing on its own. `no_output`, `little_output`, picture checks | | partly | |
 | Machine left running for days | `long_day`, `no_long_break`: 24 hours without 3 hours in a row uncounted | counted time | yes | rare: hackathons |
 | Scripted prompts to an agent | `regular_prompts`: 20 or more prompts at an even beat, or nearly all of one length of five words or more | prompt times and word counts | yes, not used before | very rare |
 | Agent works, person is away | not counted in the first place: agent time is separate | | yes | |
@@ -86,7 +92,7 @@ not a measurement: there has been no pilot. Codes are the check ids. `notice` ch
 
 | What someone does | What notices it | Data it needs | Have it? | Wrongly flagged |
 | --- | --- | --- | --- | --- |
-| Upload an invented log | the hash chain catches editing after the upload, not inventing. `late_upload`; the shape checks above; proof pictures | upload times | partly | late uploads: common after travel |
+| Upload an invented log | the hash chain catches editing after the upload, not inventing. `late_upload`; the shape checks above; picture checks | upload times | partly | late uploads: common after travel |
 | Copy a friend's log | `copied_record`: the same counted stretches, to the millisecond, in another account | counted stretches of all accounts | yes, not used before | almost never, except one person with two accounts |
 | Backdate commits | `commit_dates` | git dates against when they were seen | yes | rare: rebases |
 | Commit someone else's work | `shared_commits`: the same commits in another account; `repo_other_people`: most commits on the branch in these dates were not seen by this person's computers | commits, GitHub | yes | common for teams. It says "ask who did what" |
@@ -109,7 +115,7 @@ not a measurement: there has been no pilot. Codes are the check ids. `notice` ch
 
 | What someone does | What notices it | Data it needs | Have it? | Wrongly flagged |
 | --- | --- | --- | --- | --- |
-| Ignore proof requests | `proof_missed` | proof requests | yes | sometimes: away for the week |
+| Ignore picture checks | `proof_missed` | picture checks | yes | sometimes: away for the week |
 | Send pictures that show something else | a reviewer answers "doesn't match": `proof_not_ok` | pictures | yes | decided by a person |
 | Record a staged screen | a person looking at pictures of minutes the server chose | | partly | |
 | Claim work on another project | the time belongs to a project; only the chosen projects count | | yes | |
@@ -156,7 +162,7 @@ are `_ms` since 1970; lengths are `_secs`. Errors are `{ "error": "sentence" }`.
 | `POST /api/app/review/submissions/{id}/notes` | `{ csrf, body }`, seen by reviewers only |
 | `POST /api/app/review/submissions/{id}/recheck` | `{ csrf }` runs the checks and the GitHub questions again; the last GitHub answer stays until the next one |
 | `POST /api/app/review/submissions/{id}/reopen` | `{ csrf, reason }`, admins only |
-| `GET /api/app/review/submissions/{id}/pictures/{request}/{at_ms}` | One proof picture, if the request overlaps the submission's dates and it was not withdrawn |
+| `GET /api/app/review/submissions/{id}/pictures/{request}/{at_ms}` | One picture from a picture check, if its minutes overlap the submission's dates, start before it was sent, and it was not withdrawn |
 | `POST /api/app/review/submissions/{id}/proof/{request}` | `{ csrf, decision: ok\|not_ok, note }`, while the submission waits for an answer. 409 if someone else already answered. The checks run again at once, so `version` moves on |
 | `GET /api/app/review/programs`, `POST .../programs/{slug}`, `POST .../programs/{slug}/reviewers` | Admins: `{ csrf, open, second_look, about }`, and `{ csrf, username, add: bool }` |
 

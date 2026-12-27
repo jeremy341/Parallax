@@ -1,4 +1,4 @@
-# Proof requests
+# Picture checks
 
 The server can ask an account for the pictures of a few short stretches of its counted time, and reviewers can look at
 what is sent. Nothing here changes counted time or trust levels.
@@ -22,7 +22,7 @@ At most 30 minutes, on one computer, chosen by the server:
 | `no_output` | 5 hours or more on a project in 4 days with no commits or saved files, at most once a week |
 | `random` | drawn on about one day in three from the last three days, at most twice a week |
 
-Only time after checks were turned on is asked about. No more than two flagged requests are made for one day and six
+Only time after picture checks were turned on is asked about. No more than two flagged requests are made for one day and six
 are open at once. A request is due 7 days after the minutes it asks for, which is how long the recorder keeps a
 session. An account is looked at about once an hour.
 
@@ -33,7 +33,7 @@ All take the device token.
 | Request | Effect |
 | --- | --- |
 | `GET /api/v1/proof` | `{ "on", "requests": [...] }` for this computer. `status` is `open`, `sent`, `ok`, `not_ok`, `missed` or `not_reviewed` |
-| `PUT /api/v1/proof` `{ "on": true }` | Turns checks on or off for the account. Off stops new requests; open ones stay |
+| `PUT /api/v1/proof` `{ "on": true }` | Turns picture checks on or off for the account. Off stops new requests; open ones stay |
 | `PUT /api/v1/proof/{id}/pictures/{at_ms}` | One PNG or JPEG taken at `at_ms`, at most 4 MiB |
 | `POST /api/v1/proof/{id}/send` | Hands the pictures to reviewers. Needs at least two |
 | `DELETE /api/v1/proof/{id}/pictures` | Takes them back, until a reviewer has answered |

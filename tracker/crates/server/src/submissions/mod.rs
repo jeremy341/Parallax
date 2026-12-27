@@ -237,7 +237,7 @@ fn select(whole: bool) -> String {
            extract(epoch FROM s.submitted_at)::float8 AS submitted_at,
            (SELECT extract(epoch FROM max(e.at))::float8 FROM submission_events e WHERE e.submission_id = s.id AND e.mine IS NOT NULL) AS updated_mine,
            (SELECT extract(epoch FROM max(e.at))::float8 FROM submission_events e WHERE e.submission_id = s.id) AS updated,
-           a.body AS appeal_body, extract(epoch FROM a.at)::float8 AS appeal_at, a.decision_id AS appeal_of,
+           a.body AS appeal_body, extract(epoch FROM a.at)::float8 AS appeal_at,
            CASE WHEN s.claim_until > now() THEN s.claimed_by END AS claimed_by,
            extract(epoch FROM s.claim_until)::float8 AS claim_until,
            (SELECT username FROM users WHERE id = s.claimed_by) AS claimed_name,
@@ -310,7 +310,6 @@ struct Sub {
 struct Appeal {
     text: String,
     at: f64,
-    of: i64,
 }
 
 fn ms(secs: f64) -> i64 {
@@ -357,7 +356,7 @@ impl Sub {
             submitted_at,
             updated_mine: updated_mine.unwrap_or(submitted_at),
             updated: updated.unwrap_or(submitted_at),
-            appeal: r.get::<_, Option<String>>("appeal_body").map(|text| Appeal { text, at: r.get("appeal_at"), of: r.get("appeal_of") }),
+            appeal: r.get::<_, Option<String>>("appeal_body").map(|text| Appeal { text, at: r.get("appeal_at") }),
             claimed_by: r.get("claimed_by"),
             claim_until: r.get("claim_until"),
             claimed_name: r.get("claimed_name"),

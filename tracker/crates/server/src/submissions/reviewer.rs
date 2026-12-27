@@ -12,7 +12,7 @@ use serde_json::{json, Map, Value};
 use tokio_postgres::GenericClient;
 
 use super::checks::{self, RepoFacts};
-use super::decide::{hold, taken};
+use super::decide::{had_part, hold, taken};
 use super::{
     body, claim_view, conflict, ms, needed, not_found, record, refuse, reply, run, time, viewed, Decision, Event, Sub, Viewer,
     select, CLAIM_MINUTES, NOTE_MAX,
@@ -134,8 +134,8 @@ async fn next_body(st: &St, viewer: Viewer, form: Result<Json<Value>, JsonReject
     let able = match show {
         "waiting" => "TRUE",
         "second_look" => "NOT EXISTS (SELECT 1 FROM submission_decisions d WHERE d.submission_id = s.id AND d.state = 'held' AND d.decided_by = $1)",
-        "appeal" => "NOT EXISTS (SELECT 1 FROM submission_appeals h JOIN submission_decisions d ON d.id = h.decision_id
-                     WHERE h.submission_id = s.id AND h.answered_at IS NULL AND (d.decided_by = $1 OR d.confirmed_by = $1))",
+        "appeal" => "NOT EXISTS (SELECT 1 FROM submission_decisions d
+                     WHERE d.submission_id = s.id AND d.round = s.round AND (d.decided_by = $1 OR d.confirmed_by = $1))",
         "mine" => "TRUE",
         _ => return Err(refuse("There is no such list.")),
     };
@@ -176,9 +176,8 @@ async fn set_claim(tx: &tokio_postgres::Transaction<'_>, id: i64, viewer: i64) -
 
 /// Whether there is something for this viewer to decide or confirm.
 async fn actionable(c: &impl GenericClient, sub: &Sub, viewer: i64) -> Res<bool> {
-    if let Some(appeal) = &sub.appeal {
-        let r = c.query_one("SELECT decided_by, confirmed_by FROM submission_decisions WHERE id = $1", &[&appeal.of]).await?;
-        return Ok(![r.get::<_, Option<i64>>(0), r.get(1)].contains(&Some(viewer)));
+    if sub.appeal.is_some() {
+        return Ok(!had_part(c, sub, viewer).await?);
     }
     Ok(match sub.status.as_str() {
         "waiting" => true,
@@ -265,6 +264,7 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
         )
         .await?;
 
+    let (_, sent_end) = sub.until_sent();
     let counted = time::counted(&**c, sub.user_id, &sub.projects, sub.until_sent()).await?;
     let counted_now = time::secs(&time::without(&counted, &time::taken(&**c, sub.user_id, sub.id).await?));
     let days = time::by_day(sub.tz, &sub.stretches);
@@ -302,7 +302,7 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
         .query(
             concat!("SELECT sha, ts, project, files, added, removed, count(*) OVER () FROM ", canon_commits!(),
                     " c WHERE ts >= $2 AND ts < $3 AND project = ANY($4) ORDER BY ts DESC, sha LIMIT $5"),
-            &[&sub.user_id, &sub.start, &sub.end, &sub.projects, &COMMITS_SHOWN],
+            &[&sub.user_id, &sub.start, &sent_end, &sub.projects, &COMMITS_SHOWN],
         )
         .await?;
     let commits_more = rows.first().map_or(0, |r| r.get::<_, i64>(6) - rows.len() as i64);
@@ -335,7 +335,7 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
                     CASE WHEN r.sent_at IS NOT NULL AND r.purged_at IS NULL THEN
                         (SELECT array_agg(p.at_ms ORDER BY p.at_ms) FROM proof_pictures p WHERE p.request_id = r.id) END
              FROM proof_requests r WHERE r.user_id = $1 AND r.start_ts < $3 AND r.end_ts > $2 ORDER BY r.start_ts LIMIT $4",
-            &[&sub.user_id, &sub.start, &sub.end, &REQUESTS_SHOWN],
+            &[&sub.user_id, &sub.start, &sent_end, &REQUESTS_SHOWN],
         )
         .await?
         .iter()
@@ -397,6 +397,10 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
         .collect();
 
     let checks: Vec<checks::Check> = sub.checks.iter().filter_map(|c| c.limited(viewer.limit())).collect();
+    // A check this viewer is shown nothing of reads as clear, so it does not say that there is something elsewhere.
+    let mut clear: Vec<&str> = sub.clear.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    clear.extend(sub.checks.iter().filter(|c| c.limited(viewer.limit()).is_none()).map(|c| c.id.as_str()));
+    clear.sort_by_key(|id| checks::place(id));
     let names: Option<HashMap<i64, String>> = if viewer.staff {
         let others: Vec<i64> = checks.iter().flat_map(|c| &c.evidence).filter_map(|e| e.who).collect();
         let found = c.query("SELECT id, username FROM users WHERE id = ANY($1)", &[&others]).await?;
@@ -444,8 +448,7 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
         "commits": commits, "commits_more": commits_more,
         "github": { "state": sub.github_state, "repos": repos },
         "checks": checks.iter().map(|c| c.shown(names.as_ref())).collect::<Vec<_>>(),
-        "clear": sub.clear.as_array().into_iter().flatten().filter_map(Value::as_str)
-            .map(|id| json!({ "id": id, "title": checks::title(id) })).collect::<Vec<_>>(),
+        "clear": clear.iter().map(|id| json!({ "id": id, "title": checks::title(id) })).collect::<Vec<_>>(),
         "checked_ms": sub.checked_at.map(ms),
         "proof": { "on": st.config.proof_dir.is_some() && person.get::<_, bool>(1), "requests": requests },
         "others": others, "notes": notes, "history": history,
@@ -519,13 +522,13 @@ pub async fn recheck(
     reply(async { recheck_body(&st, Viewer::of(&st, s).await?, id, form).await }.await)
 }
 
-/// The submission, as long as this proof request is about minutes inside its dates.
+/// The submission, as long as this proof request is about minutes inside its dates that start before it was sent.
 async fn covering(st: &St, viewer: &Viewer, id: i64, request: i64) -> Res<Sub> {
     let c = st.pool.get().await?;
     let sub = Sub::load(&**c, id).await?.filter(|s| viewer.may(s)).ok_or_else(not_found)?;
     c.query_opt(
         "SELECT 1 FROM proof_requests WHERE id = $1 AND user_id = $2 AND start_ts < $4 AND end_ts > $3",
-        &[&request, &sub.user_id, &sub.start, &sub.end],
+        &[&request, &sub.user_id, &sub.start, &sub.until_sent().1],
     )
     .await?
     .ok_or_else(not_found)?;

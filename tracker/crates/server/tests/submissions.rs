@@ -348,6 +348,88 @@ async fn a_second_reviewer_confirms_or_sends_back_before_the_participant_hears()
 }
 
 #[tokio::test]
+async fn an_appeal_goes_to_someone_with_no_part_in_any_decision_of_the_round() {
+    let app = TestApp::new().await;
+    let _ = app.st.second_roll.set(|| 1);
+    let mut boss = person(&app, "Boss", "admin").await;
+    let mut ada = person(&app, "Ada", "user").await;
+    let mut rev = person(&app, "Rev", "reviewer").await;
+    let mut kim = person(&app, "Kim", "reviewer").await;
+    let mut lee = person(&app, "Lee", "reviewer").await;
+    let mut sam = person(&app, "Sam", "reviewer").await;
+    let mut joe = person(&app, "Joe", "reviewer").await;
+    program(&app, &mut boss, "games", true).await;
+    counted(&app, &ada, "ada/site", ago(3.0), ago(3.0) + 3.0 * H).await;
+    let id = submit(&mut ada, "games", "ada/site", H).await;
+
+    // Rev's decision is sent back, and Lee's is reopened.
+    ok(&decide(&mut rev, id, reject()).await);
+    ok(&second(&mut kim, id, false, "Look again.").await);
+    ok(&decide(&mut lee, id, reject()).await);
+    ok(&second(&mut kim, id, true, "").await);
+    boss.write(&format!("{}/reopen", base(id)), json!({ "reason": "Decided by mistake." })).await;
+    ok(&decide(&mut sam, id, reject()).await);
+    ok(&second(&mut kim, id, true, "").await);
+    ada.write(&format!("/api/app/submissions/{id}/appeal"), json!({ "text": "It is a game." })).await;
+
+    for p in [&mut rev, &mut kim, &mut lee, &mut sam] {
+        assert_eq!(p.write("/api/app/review/next", json!({ "show": "appeal" })).await["id"], Value::Null, "{}", p.username);
+        let can = p.read(&base(id)).await["can"].clone();
+        assert_eq!((&can["claim"], &can["decide"]), (&json!(false), &json!(false)), "{}", p.username);
+        assert_eq!(p.send(&format!("{}/claim", base(id)), json!({})).await.status, StatusCode::CONFLICT, "{}", p.username);
+        assert_eq!(decide(p, id, approve()).await.status, StatusCode::FORBIDDEN, "{}", p.username);
+    }
+    assert_eq!(joe.write("/api/app/review/next", json!({ "show": "appeal" })).await["id"], id);
+    assert_eq!(ok(&decide(&mut joe, id, approve()).await)["status"], "approved");
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn work_and_picture_requests_after_sending_are_not_looked_at() {
+    let folder = Folder(std::env::temp_dir().join(format!("parallax-submissions-sent-test-{}-{}", std::process::id(), now())));
+    let app = TestApp::with(&[("PARALLAX_PROOF_DIR", folder.0.to_str().unwrap())]).await;
+    let mut boss = person(&app, "Boss", "admin").await;
+    let mut ada = person(&app, "Ada", "user").await;
+    program(&app, &mut boss, "games", true).await;
+    counted(&app, &ada, "ada/site", ago(3.0), ago(3.0) + 2.0 * H).await;
+    let id = submit(&mut ada, "games", "ada/site", H).await;
+    let sent = ago(2.0);
+    app.exec(&format!("UPDATE submissions SET submitted_at = to_timestamp({sent})")).await;
+    // A long day and a large commit, both inside the dates and after sending.
+    for hour in 0..13 {
+        let at = ago(1.0) + hour as f64 * H;
+        counted(&app, &ada, "ada/site", at, at + H).await;
+    }
+    commit(&app, &ada, "ada/site", "eeee555", ago(1.0) + 60.0, 9000).await;
+    let c = app.st.pool.get().await.unwrap();
+    let mut requests = Vec::new();
+    for (at, reason, was_sent) in [(sent - 300.0, "random", "now()"), (sent + H, "overlap", "now()"), (sent + 2.0 * H, "no_output", "NULL")] {
+        let insert = format!(
+            "INSERT INTO proof_requests (user_id, device_id, reason, day, start_ts, end_ts, due_ts, sent_at)
+             SELECT user_id, id, '{reason}', '{}', {at}, {}, 1, {was_sent} FROM devices WHERE user_id = {} RETURNING id",
+            date(at), at + 600.0, ada.id
+        );
+        requests.push(c.query_one(&insert, &[]).await.unwrap().get::<_, i64>(0));
+    }
+    drop(c);
+
+    boss.write(&format!("{}/recheck", base(id)), json!({})).await;
+    let work = boss.read(&base(id)).await;
+    for check in ["long_day", "large_commit", "proof_missed"] {
+        assert!(!ids(&work["checks"]).contains(&check), "{check} in {}", work["checks"]);
+    }
+    assert_eq!(work["commits"], json!([]));
+    let shown: Vec<i64> = work["proof"]["requests"].as_array().unwrap().iter().map(|r| r["id"].as_i64().unwrap()).collect();
+    assert_eq!(shown, requests[..1], "one that starts before sending is kept");
+    let later = requests[1];
+    let at_ms = ((sent + H) * 1000.0) as i64;
+    assert_eq!(boss.get(&format!("{}/pictures/{later}/{at_ms}", base(id))).await.status, StatusCode::NOT_FOUND);
+    let res = boss.send(&format!("{}/proof/{later}", base(id)), json!({ "decision": "ok" })).await;
+    assert_eq!(res.status, StatusCode::NOT_FOUND, "{}", res.body);
+    app.finish().await;
+}
+
+#[tokio::test]
 async fn one_in_ten_other_approvals_is_held_and_a_program_can_switch_holding_off() {
     let app = TestApp::new().await;
     let _ = app.st.second_roll.set(|| 0);
@@ -795,7 +877,7 @@ async fn a_program_reviewer_is_shown_only_their_own_programs() {
     let theirs = gia.read(&base(id)).await;
     assert_eq!((&theirs["person"]["trust"], theirs["others"].as_array().unwrap().len()), (&Value::Null, 0));
     for check in elsewhere {
-        assert!(!ids(&theirs["checks"]).contains(&check) && !ids(&theirs["clear"]).contains(&check), "{check}");
+        assert!(!ids(&theirs["checks"]).contains(&check) && ids(&theirs["clear"]).contains(&check), "{check}");
     }
     for (who, work) in [(&mut boss, &all), (&mut gia, &theirs)] {
         let queue = who.read("/api/app/review/queue?program=games").await;
@@ -807,6 +889,14 @@ async fn a_program_reviewer_is_shown_only_their_own_programs() {
     }
     let cite = json!({ "outcome": "changes", "reasons": ["unfinished"], "message": "m", "checks": ["repo_elsewhere"] });
     assert_eq!(decide(&mut gia, id, cite).await.status, StatusCode::BAD_REQUEST, "not one they were shown");
+
+    // The same answer as when there is nothing elsewhere to find.
+    app.exec(&format!("UPDATE submissions SET status = 'withdrawn' WHERE id <> {id}")).await;
+    gia.write(&format!("{}/recheck", base(id)), json!({})).await;
+    let nothing = gia.read(&base(id)).await;
+    assert_eq!((&nothing["checks"], &nothing["clear"]), (&theirs["checks"], &theirs["clear"]));
+    app.exec("UPDATE submissions SET status = 'waiting'").await;
+    gia.write(&format!("{}/recheck", base(id)), json!({})).await;
 
     accounts::delete(&app.st.pool, eve.id).await.unwrap();
     assert!(boss.read(&base(id)).await["checks"].to_string().contains("(a deleted account)"));

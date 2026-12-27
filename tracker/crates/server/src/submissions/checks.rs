@@ -178,6 +178,11 @@ pub fn title(id: &str) -> &'static str {
     entry(id).map_or("", |c| c.2)
 }
 
+/// Where a check comes in the catalogue, to list the clear ones in an order that says nothing.
+pub fn place(id: &str) -> Option<usize> {
+    CATALOGUE.iter().position(|c| c.0 == id)
+}
+
 pub fn honest(id: &str) -> &'static str {
     entry(id).map_or("", |c| c.4)
 }

@@ -9,7 +9,7 @@ use axum::Json;
 use parallax_core::union;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tokio_postgres::Transaction;
+use tokio_postgres::{GenericClient, Transaction};
 
 use super::{
     body, conflict, needed, not_found, outcome_text, record, refuse, reply, time, Cut, Decision, Event, Stretch, Sub, Viewer, CHANGES,
@@ -45,6 +45,17 @@ pub(super) fn taken(sub: &Sub) -> AppError {
         body: json!({ "error": "Someone else is looking at this.", "by": sub.claimed_name }),
         retry_after: None,
     }
+}
+
+/// Whether this viewer decided or confirmed anything in the current round, sent back and reopened decisions included.
+pub(super) async fn had_part(c: &impl GenericClient, sub: &Sub, viewer: i64) -> Res<bool> {
+    let r = c
+        .query_one(
+            "SELECT EXISTS (SELECT 1 FROM submission_decisions WHERE submission_id = $1 AND round = $2 AND (decided_by = $3 OR confirmed_by = $3))",
+            &[&sub.id, &sub.round, &viewer],
+        )
+        .await?;
+    Ok(r.get(0))
 }
 
 fn took_part() -> AppError {
@@ -172,19 +183,13 @@ async fn decision_body(st: &St, session: Option<Session>, id: i64, form: Result<
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
     let sub = hold(&tx, &viewer, id, Some(f.version)).await?;
-    let appeal = match &sub.appeal {
-        Some(appeal) => {
-            let appealed = tx
-                .query_one("SELECT decided_by, confirmed_by FROM submission_decisions WHERE id = $1", &[&appeal.of])
-                .await?;
-            if [appealed.get::<_, Option<i64>>(0), appealed.get(1)].contains(&Some(viewer.id)) {
-                return Err(took_part());
-            }
-            true
-        }
-        None if sub.status == "waiting" => false,
-        None => return Err(conflict("This is not waiting for a decision.")),
-    };
+    let appeal = sub.appeal.is_some();
+    if appeal && had_part(&*tx, &sub, viewer.id).await? {
+        return Err(took_part());
+    }
+    if !appeal && sub.status != "waiting" {
+        return Err(conflict("This is not waiting for a decision."));
+    }
     if f.outcome == "approved" && sub.trust == "banned" {
         return Err(banned());
     }
