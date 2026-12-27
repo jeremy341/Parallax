@@ -14,6 +14,7 @@ use serde_json::json;
 
 use crate::audit;
 use crate::outbound;
+use crate::programs;
 use crate::util::{hash, random_token, Refused};
 
 pub const TOKEN_PREFIX: &str = "app_";
@@ -147,6 +148,7 @@ pub async fn new_secret(pool: &Pool, actor: Option<i64>, slug: &str, via: &str) 
         bail!(Refused(format!("no program with the slug {slug}")));
     }
     audit::log(&tx, actor, "program.secret", None, json!({ "program": slug, "via": via })).await?;
+    programs::changed(&tx, slug, actor, via, "Made a new client secret", None).await?;
     tx.commit().await?;
     Ok(secret)
 }
@@ -234,6 +236,7 @@ pub async fn set_addresses(pool: &Pool, actor: Option<i64>, slug: &str, addresse
         json!({ "program": slug, "addresses": addresses, "disconnected": disconnected, "via": via }),
     )
     .await?;
+    programs::changed(&tx, slug, actor, via, "Changed the return addresses", Some(&addresses.join(" "))).await?;
     tx.commit().await?;
     Ok(disconnected)
 }

@@ -8,6 +8,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
+use chrono::NaiveDate;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use tokio_postgres::GenericClient;
@@ -25,8 +26,8 @@ use crate::util::{err, now, Res};
 use crate::web::forms;
 use crate::{audit, connections, proof, web, St};
 
-const QUEUE_LISTED: i64 = 200;
-const DONE_LISTED: i64 = 50;
+const PAGE: i64 = 15;
+const PAGE_MAX: i64 = 100;
 const STRETCHES_SHOWN: usize = 500;
 const COMMITS_SHOWN: i64 = 200;
 const REQUESTS_SHOWN: i64 = 100;
@@ -42,9 +43,7 @@ fn tab(show: &str) -> Res<String> {
         "ban_proposed" => "s.status = 'ban_proposed'".into(),
         // Everything still waiting that has a notice to look at, a request for a fraud review or a score.
         "fraud" => format!(
-            "{LIVE} AND (EXISTS (SELECT 1 FROM submission_fraud f WHERE f.submission_id = s.id)
-                 OR ({CONNECTED} AND EXISTS (SELECT 1 FROM programs o, jsonb_array_elements(s.checks) k
-                     WHERE o.id = s.program_id AND k->>'level' = 'notice' AND NOT (k->>'id') = ANY(o.checks_off))))"
+            "{LIVE} AND (EXISTS (SELECT 1 FROM submission_fraud f WHERE f.submission_id = s.id) OR ({CONNECTED} AND {NOTICE}))"
         ),
         "appeal" => OPEN_APPEAL.into(),
         "mine" => "s.claimed_by = $1 AND s.claim_until > now()".into(),
@@ -57,8 +56,46 @@ fn tab(show: &str) -> Res<String> {
 const VISIBLE: &str = "s.user_id <> $1 AND s.program_id = $2 AND ($3::text IS NULL OR s.title ILIKE $3 OR s.external_id ILIKE $3
     OR EXISTS (SELECT 1 FROM users n WHERE n.id = s.user_id AND n.username ILIKE $3))";
 
+/// The page asked for and its size. A page past the last one is the last one.
+pub(super) fn paging(q: &HashMap<String, String>, total: i64, usual: i64) -> (i64, i64) {
+    let number = |name: &str| q.get(name).and_then(|v| v.parse::<i64>().ok());
+    let size = number("size").unwrap_or(usual).clamp(1, PAGE_MAX);
+    let pages = ((total + size - 1) / size).max(1);
+    (number("page").unwrap_or(1).clamp(1, pages), size)
+}
+
+/// The order a list is in.
+fn order(show: &str, sort: Option<&str>) -> Res<&'static str> {
+    Ok(match (sort, show) {
+        (Some("oldest"), _) => "s.submitted_at, s.id",
+        (Some("newest"), _) => "s.submitted_at DESC, s.id DESC",
+        (Some("hours"), _) => "s.claimed_secs DESC, s.id",
+        (Some(_), _) => return Err(refuse("Sort by oldest, newest or hours.")),
+        (None, "done") => "(SELECT max(e.at) FROM submission_events e WHERE e.submission_id = s.id) DESC NULLS LAST, s.id DESC",
+        (None, "appeal") => "(SELECT h.at FROM submission_appeals h WHERE h.submission_id = s.id AND h.answered_at IS NULL), s.id",
+        (None, _) => "s.submitted_at, s.id",
+    })
+}
+
+/// The rows a filter keeps. Who may not see scores is only filtered by open requests.
+fn flagged(viewer: &Viewer, flag: Option<&str>) -> Res<String> {
+    Ok(match flag {
+        None => "TRUE".into(),
+        Some("notice") => format!("{CONNECTED} AND {NOTICE}"),
+        Some("fraud") if viewer.can.fraud => "EXISTS (SELECT 1 FROM submission_fraud f WHERE f.submission_id = s.id)".into(),
+        Some("fraud") => "COALESCE((SELECT f.kind = 'ask' FROM submission_fraud f WHERE f.submission_id = s.id
+             ORDER BY f.id DESC LIMIT 1), FALSE)".into(),
+        Some("held") => "s.held_at IS NOT NULL".into(),
+        Some(_) => return Err(refuse("Filter by notice, fraud or held.")),
+    })
+}
+
+/// A check of level `notice` that the program has not switched off.
+const NOTICE: &str = "EXISTS (SELECT 1 FROM programs o, jsonb_array_elements(s.checks) k
+    WHERE o.id = s.program_id AND k->>'level' = 'notice' AND NOT (k->>'id') = ANY(o.checks_off))";
+
 /// What someone typed, as a pattern that matches it anywhere.
-fn pattern(q: &str) -> Option<String> {
+pub(super) fn pattern(q: &str) -> Option<String> {
     let q = q.trim();
     (!q.is_empty()).then(|| format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")))
 }
@@ -123,39 +160,53 @@ pub async fn desk(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Path(pr
     reply(async { desk_body(&st, Viewer::of(&st, s, &program).await?).await }.await)
 }
 
-#[derive(Deserialize)]
-pub struct QueueQ {
-    show: Option<String>,
-    q: Option<String>,
-}
-
-async fn queue_body(st: &St, viewer: Viewer, q: QueueQ) -> Res<Value> {
-    let show = q.show.as_deref().unwrap_or("waiting");
+async fn queue_body(st: &St, viewer: Viewer, q: HashMap<String, String>) -> Res<Value> {
+    let given = |name: &str| q.get(name).map(String::as_str).filter(|v| !v.is_empty());
+    let show = given("show").unwrap_or("waiting");
     let wanted = tab(show)?;
     if !may_list(&viewer, show) {
         return Err(err(StatusCode::FORBIDDEN, "Your role cannot open this list."));
     }
-    let search = q.q.as_deref().and_then(pattern);
-    let c = st.pool.get().await?;
-    let (order, limit) = match show {
-        "done" => ("touched DESC, s.id DESC", DONE_LISTED),
-        "appeal" => ("appeal_at, s.id", QUEUE_LISTED),
-        _ => ("submitted_at, s.id", QUEUE_LISTED),
+    let day = |name: &str| {
+        given(name)
+            .map(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").map_err(|_| refuse("Give dates like 2026-12-01.")))
+            .transpose()
     };
-    let found: Vec<Sub> = c
+    let (from, to) = (day("from")?, day("to")?);
+    let search = given("q").and_then(pattern);
+    let (order, flag) = (order(show, given("sort"))?, flagged(&viewer, given("flag"))?);
+    // Sent on a day from `$4` to `$5`, both included, in UTC.
+    let listed = format!(
+        "{VISIBLE} AND {wanted} AND {flag} AND ($4::date IS NULL OR s.submitted_at >= $4::date::timestamp AT TIME ZONE 'UTC')
+         AND ($5::date IS NULL OR s.submitted_at < ($5::date + 1)::timestamp AT TIME ZONE 'UTC')"
+    );
+    let c = st.pool.get().await?;
+    let found = c
+        .query_one(
+            &format!(
+                "SELECT count(*), extract(epoch FROM min(COALESCE(
+                     (SELECT h.at FROM submission_appeals h WHERE h.submission_id = s.id AND h.answered_at IS NULL),
+                     s.submitted_at)))::float8
+                 FROM submissions s WHERE {listed}"
+            ),
+            &[&viewer.id, &viewer.program, &search, &from, &to],
+        )
+        .await?;
+    let total: i64 = found.get(0);
+    let oldest: Option<f64> = found.get::<_, Option<f64>>(1).filter(|_| show != "done");
+    let (page, size) = paging(&q, total, PAGE);
+    let rows: Vec<Value> = c
         .query(
-            &format!("{} WHERE {VISIBLE} AND {wanted} ORDER BY {order} LIMIT $4", select(false)),
-            &[&viewer.id, &viewer.program, &search, &limit],
+            &format!("{} WHERE {listed} ORDER BY {order} LIMIT $6 OFFSET $7", select(false)),
+            &[&viewer.id, &viewer.program, &search, &from, &to, &size, &((page - 1) * size)],
         )
         .await?
         .iter()
-        .map(Sub::read)
+        .map(|r| Sub::read(r).row(&viewer))
         .collect();
-    let oldest = found.iter().map(|s| s.appeal.as_ref().map_or(s.submitted_at, |a| a.at)).min_by(f64::total_cmp);
     Ok(json!({
-        "counts": counts(&**c, &viewer).await?,
-        "oldest_ms": if show == "done" { None } else { oldest.map(ms) },
-        "rows": found.iter().map(|s| s.row(&viewer)).collect::<Vec<_>>(),
+        "counts": counts(&**c, &viewer).await?, "oldest_ms": oldest.map(ms), "total": total, "page": page, "size": size,
+        "rows": rows,
     }))
 }
 
@@ -163,9 +214,33 @@ pub async fn queue(
     State(st): State<St>,
     MaybeSignedIn(s): MaybeSignedIn,
     Path(program): Path<String>,
-    Query(q): Query<QueueQ>,
+    Query(q): Query<HashMap<String, String>>,
 ) -> Response {
     reply(async { queue_body(&st, Viewer::of(&st, s, &program).await?, q).await }.await)
+}
+
+/// Where a submission is in a list, with its neighbours. Null when it is not in it.
+async fn around(c: &impl GenericClient, viewer: &Viewer, id: i64, show: &str) -> Res<Option<Value>> {
+    let wanted = tab(show)?;
+    if !may_list(viewer, show) {
+        return Ok(None);
+    }
+    let order = order(show, None)?;
+    let row = c
+        .query_opt(
+            &format!(
+                "SELECT prev, next, at, total FROM (
+                     SELECT s.id, lag(s.id) OVER w AS prev, lead(s.id) OVER w AS next, row_number() OVER w AS at,
+                            count(*) OVER () AS total
+                     FROM submissions s WHERE {VISIBLE} AND {wanted} WINDOW w AS (ORDER BY {order})) l WHERE id = $4"
+            ),
+            &[&viewer.id, &viewer.program, &None::<String>, &id],
+        )
+        .await?;
+    Ok(row.map(|r| {
+        json!({ "prev": r.get::<_, Option<i64>>(0), "next": r.get::<_, Option<i64>>(1), "at": r.get::<_, i64>(2),
+                "total": r.get::<_, i64>(3) })
+    }))
 }
 
 #[derive(Deserialize)]
@@ -327,7 +402,8 @@ async fn fraud_view(c: &impl GenericClient, viewer: &Viewer, id: i64) -> Res<Opt
 }
 
 /// The `Workspace` shape.
-async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
+async fn workspace_body(st: &St, viewer: Viewer, id: i64, show: Option<&str>) -> Res<Value> {
+    let show = show.unwrap_or(if viewer.role == "fraud" { "fraud" } else { "waiting" });
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
     let sub = Sub::load(&*tx, id).await?.filter(|s| viewer.sees(s)).ok_or_else(not_found)?;
@@ -569,6 +645,7 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
         json!({ "message": d.message, "note": d.note, "days": d.ban_days, "by": d.decided_name, "at_ms": ms(d.decided_at) })
     });
     let fraud = fraud_view(&**c, &viewer, id).await?;
+    let around = around(&**c, &viewer, id, show).await?;
 
     let mut out = sub.row(&viewer);
     let Value::Object(more) = json!({
@@ -605,15 +682,20 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
         // A second object: one of this length is more than `json!` can read.
         let desk = [
             ("can", json!(can)), ("hold", json!(hold)), ("fraud", json!(fraud)), ("ban", json!(proposal)), ("fields", json!(fields)),
-            ("first_answers", first_answers.unwrap_or_else(|| json!([]))), ("my_replies", my_replies),
+            ("first_answers", first_answers.unwrap_or_else(|| json!([]))), ("my_replies", my_replies), ("around", json!(around)),
         ];
         row.extend(desk.map(|(name, value)| (name.to_string(), value)));
     }
     Ok(out)
 }
 
-pub async fn workspace(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Path((program, id)): Path<(String, i64)>) -> Response {
-    reply(async { workspace_body(&st, Viewer::of(&st, s, &program).await?, id).await }.await)
+pub async fn workspace(
+    State(st): State<St>,
+    MaybeSignedIn(s): MaybeSignedIn,
+    Path((program, id)): Path<(String, i64)>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    reply(async { workspace_body(&st, Viewer::of(&st, s, &program).await?, id, q.get("show").map(String::as_str)).await }.await)
 }
 
 #[derive(Deserialize)]

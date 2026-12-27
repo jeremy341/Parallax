@@ -5,6 +5,7 @@ mod common;
 use axum::http::StatusCode;
 use common::review::*;
 use common::TestApp;
+use parallax_server::util::now;
 use serde_json::{json, Value};
 
 #[tokio::test]
@@ -435,5 +436,105 @@ async fn questions_guidelines_and_replies_are_the_programs_and_each_members_own(
     let after = rev.read(&at).await;
     assert_eq!((after["fields"].as_array().unwrap().len(), &after["decision"]["answers"][1]["label"]), (1, &json!("Quality")));
     assert_eq!(lee.read(&format!("{program}/settings")).await["fields"][1]["archived"], true);
+    app.finish().await;
+}
+
+fn listed(queue: &Value) -> Vec<i64> {
+    queue["rows"].as_array().unwrap().iter().map(|r| r["id"].as_i64().unwrap()).collect()
+}
+
+#[tokio::test]
+async fn the_queue_filters_and_pages_and_the_records_are_each_programs_own() {
+    let app = TestApp::new().await;
+    let _ = app.st.second_roll.set(|| 1);
+    let Team { ada, mut lee, mut lou, mut rev, mut fay, mut out, games, tools, .. } = team(&app).await;
+    let first = submit(&app, &games, &ada, "g-1", "ada/site", H).await;
+    let second_one = submit(&app, &games, &ada, "g-2", "ada/tool", 2.0 * H).await;
+    let third = submit(&app, &games, &ada, "g-3", "ada/game", 90.0 * 60.0).await;
+    let theirs = submit(&app, &tools, &ada, "t-1", "ada/site", H).await;
+    let q = "/api/programs/games/queue";
+    for (query, want) in [("", vec![first, second_one, third]), ("?sort=newest", vec![third, second_one, first]),
+                          ("?sort=hours", vec![second_one, third, first]), ("?flag=held", vec![]), ("?q=g-2", vec![second_one]),
+                          ("?from=2020-01-01&to=2020-12-31", vec![])] {
+        assert_eq!(listed(&rev.read(&format!("{q}{query}")).await), want, "{query}");
+    }
+    let today = date(now());
+    let page = rev.read(&format!("{q}?from={today}&to={today}&size=2&page=2")).await;
+    assert_eq!((listed(&page), &page["total"], &page["page"], &page["size"]), (vec![third], &json!(3), &json!(2), &json!(2)));
+    assert!(page["oldest_ms"].as_i64().unwrap() > 0);
+    assert_eq!(rev.read(&format!("{q}?size=2&page=9")).await["page"], 2);
+    assert_eq!(rev.read(q).await["size"], 15);
+    assert_eq!(rev.read(&format!("{q}?size=1000")).await["size"], 100);
+    for bad in ["?sort=x", "?flag=x", "?from=x", "?show=x"] {
+        assert_eq!(rev.get(&format!("{q}{bad}")).await.status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    let around = rev.read(&base(&games, second_one)).await["around"].clone();
+    assert_eq!(around, json!({ "prev": first, "next": third, "at": 2, "total": 3 }));
+    assert_eq!(rev.read(&format!("{}?show=done", base(&games, second_one))).await["around"], Value::Null);
+    rev.write(&format!("{}/hold", base(&games, third)), json!({ "reason": "x" })).await;
+    rev.write(&format!("{}/fraud", base(&games, first)), json!({ "ask": true, "note": "x" })).await;
+    assert_eq!(listed(&rev.read(&format!("{q}?flag=held")).await), [third]);
+    assert_eq!(listed(&rev.read(&format!("{q}?flag=fraud")).await), [first]);
+    fay.write(&format!("{}/fraud", base(&games, first)), json!({ "score": 10, "note": "zebra" })).await;
+    assert_eq!(listed(&rev.read(&format!("{q}?flag=fraud")).await), [0i64; 0], "scores are not theirs to filter by");
+    assert_eq!(listed(&lee.read(&format!("{q}?flag=fraud")).await), [first]);
+
+    // The log: a lead reads everyone's, others their own.
+    let opened = json!({ "repo": true, "demo": true, "secs": 120 });
+    ok(&decide(&mut rev, &games, first, json!({ "outcome": "approved", "opened": opened })).await);
+    ok(&decide(&mut lee, &games, second_one, json!({ "outcome": "changes", "reasons": ["readme_missing"], "message": "Add it." })).await);
+    ok(&decide(&mut out, &tools, theirs, approve()).await);
+    let log = "/api/programs/games/log";
+    let all = lee.read(log).await;
+    assert_eq!((&all["total"], &all["rows"][0]["reviewer"], &all["rows"][1]["opened"]), (&json!(2), &json!("lee"), &opened));
+    assert_eq!(all["reviewers"].as_array().unwrap().len(), 4);
+    let own = rev.read(&format!("{log}?reviewer=lee")).await;
+    assert_eq!(own["total"], 0);
+    let own = rev.read(log).await;
+    assert_eq!((&own["total"], &own["rows"][0]["submission_id"], &own["reviewers"]), (&json!(1), &json!(first), &json!([{ "username": "rev", "name": own["reviewers"][0]["name"] }])));
+    for (query, total) in [("outcome=changes", 1), ("reviewer=rev", 1), ("q=ada", 2), ("q=nothing", 0), ("size=1&page=2", 2)] {
+        assert_eq!(lee.read(&format!("{log}?{query}")).await["total"], total, "{query}");
+    }
+
+    let stats = "/api/programs/games/stats";
+    let all = lee.read(&format!("{stats}?days=7")).await;
+    assert_eq!((&all["totals"]["approved"], &all["totals"]["changes"], &all["totals"]["waiting"], &all["totals"]["approved_secs"],
+                &all["totals"]["claimed_secs"]), (&json!(1), &json!(1), &json!(1), &json!(3600), &json!(10800)));
+    assert_eq!((all["by_day"].as_array().unwrap().len(), all["reviewers"].as_array().unwrap().len()), (1, 4));
+    let found = all["reviewers"].as_array().unwrap().iter().find(|r| r["username"] == "rev").unwrap();
+    assert_eq!((&found["approved"], &found["median_secs"]), (&json!(1), &json!(120)));
+    assert_eq!(lee.read(&format!("{stats}?days=0&reviewer=rev")).await["totals"]["changes"], 0);
+    let own = rev.read(&format!("{stats}?reviewer=lee")).await;
+    assert_eq!((&own["totals"]["changes"], own["reviewers"].as_array().unwrap().len(), &own["reviewers"][0]["username"]),
+               (&json!(1), 1, &json!("rev")));
+    assert_eq!(lee.get(&format!("{stats}?days=5")).await.status, StatusCode::BAD_REQUEST);
+
+    // Every change is in the audit log, without a secret, a code or a reply.
+    let program = "/api/programs/games";
+    lee.write(&format!("{program}/team/markers"), json!({ "username": "rev", "markers": ["final"] })).await;
+    let url = lee.write(&format!("{program}/team/invite"), json!({ "role": "reviewer" })).await["url"].as_str().unwrap().to_string();
+    let secret = lee.write(&format!("{program}/developers/secret"), json!({})).await["client_secret"].as_str().unwrap().to_string();
+    let key = lee.write(&format!("{program}/developers/keys"), json!({ "name": "ci" })).await;
+    lee.write(&format!("{program}/developers/keys/revoke"), json!({ "prefix": key["prefix"] })).await;
+    lee.write(&format!("{program}/developers/addresses"), json!({ "addresses": ["https://hours.example.com/callback"] })).await;
+    lee.write(&format!("{program}/replies/mine"), json!({ "replies": [{ "name": "n", "text": "zebra reply" }] })).await;
+    let log = lee.get(&format!("{program}/audit?size=100")).await;
+    for hidden in [url.rsplit('/').next().unwrap(), &secret, key["key"].as_str().unwrap(), "zebra"] {
+        assert!(!log.body.contains(hidden), "{hidden}: {}", log.body);
+    }
+    let texts: Vec<String> = log.json()["rows"].as_array().unwrap().iter().map(|r| r["text"].as_str().unwrap().to_string()).collect();
+    assert_eq!(texts, ["Changed the return addresses", "Revoked a program key", "Made a program key", "Made a new client secret",
+                       "Made an invite", "Changed markers", "Put a submission on hold", "Made a program key"]);
+    assert_eq!(log.json()["rows"][0]["by"], "lee");
+    assert_eq!(log.json()["rows"][7]["by"], Value::Null, "made on the command line");
+    assert_eq!(out.read("/api/programs/tools/audit").await["total"], 1, "its own key only");
+
+    // Who may read which.
+    for path in ["log", "stats", "audit"] {
+        assert_eq!(out.get(&format!("{program}/{path}")).await.status, StatusCode::NOT_FOUND, "{path}");
+        assert_eq!(fay.get(&format!("{program}/{path}")).await.status, StatusCode::FORBIDDEN, "{path}");
+    }
+    assert_eq!(rev.get(&format!("{program}/audit")).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(lou.get(&format!("{program}/audit")).await.status, StatusCode::OK);
     app.finish().await;
 }

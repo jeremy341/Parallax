@@ -757,6 +757,7 @@ async fn new_webhook_body(st: &St, s: Option<Session>, slug: &str, form: Form) -
         .get(0);
     // The audit row names the host, never the URL or the secret.
     audit::log(&tx, Some(m.id()), "program.webhook_create", None, json!({ "program": m.slug, "id": id, "host": host })).await?;
+    programs::event(&tx, m.program, Some(m.id()), "Added a webhook", Some(&host)).await?;
     tx.commit().await?;
     Ok(json!({ "id": id, "secret": secret }))
 }
@@ -775,6 +776,7 @@ async fn delete_webhook_body(st: &St, s: Option<Session>, slug: &str, form: Form
         .ok_or_else(not_found)?
         .get(0);
     audit::log(&tx, Some(m.id()), "program.webhook_delete", None, json!({ "program": m.slug, "id": f.id, "host": host })).await?;
+    programs::event(&tx, m.program, Some(m.id()), "Removed a webhook", Some(&host)).await?;
     tx.commit().await?;
     Ok(json!({ "saved": true }))
 }
