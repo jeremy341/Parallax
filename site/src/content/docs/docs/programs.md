@@ -244,7 +244,7 @@ The answer is `201`, or `200` for a repeat:
 | --- | --- |
 | `GET /api/v1/program/submissions?status=&since_ms=&after_id=&external_id=` | `{ "submissions": [..] }`, at most 500, oldest id first |
 | `GET /api/v1/program/submissions/{id}` | One submission |
-| `POST /api/v1/program/submissions/{id}/withdraw` | Body `{}`. Takes back one that is not decided |
+| `POST /api/v1/program/submissions/{id}/withdraw` | Body `{}`. Takes back one that is not decided. If the reviewers are still looking at it, sending the same `external_id` again can answer `busy` for a while |
 | `POST /api/v1/program/submissions/{id}/appeal` | Body `{ "text": ".." }`. See [Appeals](#appeals) |
 
 - Sending the same `external_id` with the same content while it waits changes nothing. After changes asked, not accepted

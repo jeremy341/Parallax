@@ -301,7 +301,7 @@ fn select(whole: bool) -> String {
                ORDER BY d.id DESC LIMIT 1) AS decided,
            (SELECT jsonb_build_object('by', n.username, 'by_id', d.decided_by, 'message', d.message)
                FROM submission_decisions d LEFT JOIN users n ON n.id = d.decided_by
-               WHERE s.status = 'ban_proposed' AND d.submission_id = s.id AND d.state = 'held'
+               WHERE d.submission_id = s.id AND d.round = s.round AND d.state = 'held' AND d.outcome = 'ban'
                ORDER BY d.id DESC LIMIT 1) AS proposal
     FROM submissions s JOIN programs p ON p.id = s.program_id JOIN users u ON u.id = s.user_id
     LEFT JOIN submission_appeals a ON a.submission_id = s.id AND a.answered_at IS NULL"
@@ -621,6 +621,11 @@ impl Sub {
         if matches!(self.status.as_str(), "second_look" | "ban_proposed") { "waiting" } else { &self.status }
     }
 
+    /// An open ban proposal is for leads and the person who made it. A withdrawal does not close it.
+    fn proposal_for(&self, viewer: &Viewer) -> bool {
+        self.proposal.as_ref().is_some_and(|p| viewer.can.lead || p["by_id"] == viewer.id)
+    }
+
     /// The `QueueRow` shape.
     fn row(&self, viewer: &Viewer) -> Value {
         let fraud = match (self.asked, self.score.is_some() && viewer.can.fraud) {
@@ -629,14 +634,14 @@ impl Sub {
             _ => None,
         };
         let score = self.score.as_ref().filter(|_| viewer.can.fraud);
-        let ban = self.proposal.as_ref().filter(|p| viewer.can.lead || p["by_id"] == viewer.id);
+        let ban = self.proposal.as_ref().filter(|_| self.proposal_for(viewer));
         let count = |level: &str| if self.connected { self.shown_checks().filter(|c| c.level == level).count() } else { 0 };
         json!({
             "id": self.id, "external_id": self.external_id, "title": self.title, "username": self.username, "name": self.name,
             "status": self.status, "claimed_secs": self.claimed, "counted_secs": self.counted, "approved_secs": self.approved,
             "submitted_ms": ms(self.submitted_at), "updated_ms": ms(self.touched), "round": self.round,
             "notices": count("notice"), "infos": count("info"), "claim": claim_view(self, viewer.id),
-            "appeal": self.appeal.is_some(), "connected": self.connected, "held": self.hold.is_some(), "fraud": fraud,
+            "appeal": self.appeal.is_some(), "appealed_ms": self.appeal.as_ref().map(|a| ms(a.at)), "connected": self.connected, "held": self.hold.is_some(), "fraud": fraud,
             "banned": self.banned, "first_by": self.first_by, "decided": self.decided,
             "ban": ban.map(|p| json!({ "by": p["by"], "message": p["message"] })),
             "fraud_score": score.map(|s| &s["score"]), "fraud_note": score.map(|s| &s["note"]),

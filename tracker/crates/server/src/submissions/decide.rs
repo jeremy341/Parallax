@@ -24,6 +24,7 @@ use crate::{audit, St};
 const CUTS_MAX: usize = 200;
 const BAN_DAYS_MAX: i32 = 9999;
 pub(super) const SENT_BACK: &str = "Sent back after a second look";
+pub(super) const PROPOSED_BAN: &str = "Proposed a ban";
 
 /// The stretches a decision was made on.
 pub(super) async fn based_on(tx: &Transaction<'_>, decision: i64) -> Res<Vec<Stretch>> {
@@ -342,7 +343,7 @@ async fn propose(tx: &Transaction<'_>, viewer: &Viewer, sub: &Sub, f: &Form, ans
         &[&sub.id],
     )
     .await?;
-    record(tx, sub.id, Some(viewer.id), "reviewer", "Proposed a ban", Some(&note)).await?;
+    record(tx, sub.id, Some(viewer.id), "reviewer", PROPOSED_BAN, Some(&note)).await?;
     let detail = json!({ "submission": sub.id, "program": sub.slug });
     audit::log(tx, Some(viewer.id), "submission.ban_propose", Some(sub.user_id), detail).await?;
     Ok(())
