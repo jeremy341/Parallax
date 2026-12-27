@@ -41,6 +41,11 @@ pub const SHOWN: &[&str] = &[
     "proof.send",
     "proof.view",
     "proof.decide",
+    "submission.send",
+    "submission.withdraw",
+    "submission.appeal",
+    "submission.view",
+    "submission.decide",
 ];
 
 #[derive(Deserialize)]
@@ -91,6 +96,7 @@ fn data_label(endpoint: Option<&str>) -> &'static str {
         Some("project") => "project",
         Some("projects_details") => "project details",
         Some("heartbeats_spans") => "activity spans",
+        Some("submissions") => "submissions",
         _ => "data",
     }
 }
@@ -146,6 +152,11 @@ pub fn describe(row: &Row) -> Option<Item> {
         "proof.send" => ("Pictures sent for a check".to_string(), json!({})),
         "proof.view" => ("A staff member looked at pictures you sent".to_string(), json!({})),
         "proof.decide" => ("A staff member answered one of your checks".to_string(), json!({})),
+        "submission.send" => ("Project submitted".to_string(), json!({})),
+        "submission.withdraw" => ("Submission withdrawn".to_string(), json!({})),
+        "submission.appeal" => ("Appeal sent".to_string(), json!({})),
+        "submission.view" => ("A reviewer looked at one of your submissions".to_string(), json!({})),
+        "submission.decide" => ("A reviewer answered one of your submissions".to_string(), json!({})),
         _ => return None,
     };
     Some(Item { id: row.id, at: row.at, action: row.action.clone(), summary, detail })

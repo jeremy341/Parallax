@@ -43,6 +43,9 @@ pub fn spawn(st: St) {
             if let Err(e) = crate::proof::tick(&st, crate::util::now()).await {
                 tracing::warn!(error = format!("{e:#}"), "proof checks failed");
             }
+            if let Err(e) = crate::submissions::run::tick(&st).await {
+                tracing::warn!(error = format!("{e:#}"), "submission checks failed");
+            }
         }
     });
 }

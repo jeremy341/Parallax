@@ -25,6 +25,7 @@ pub mod security;
 pub mod serve;
 pub mod signals;
 pub mod streak;
+pub mod submissions;
 pub mod tokens;
 pub mod util;
 pub mod wakatime;
@@ -58,6 +59,8 @@ pub struct App {
     pub proof_uploads: limits::Gate,
     pub live: live::Hub,
     pub boards: web::leaderboards::Cache,
+    /// Tests set this to decide which approvals get a second look. Unset, the server draws random numbers.
+    pub second_roll: std::sync::OnceLock<fn() -> u64>,
 }
 
 pub type St = Arc<App>;
@@ -78,7 +81,8 @@ impl App {
             storing: tokio::sync::Semaphore::new(intake::STORING),
             exports: limits::Gate::new(web::export::EXPORTS, 1),
             proof_uploads: limits::Gate::new(16, 2),
-            live: live::Hub::default(), boards: web::leaderboards::Cache::default() }))
+            live: live::Hub::default(), boards: web::leaderboards::Cache::default(),
+            second_roll: Default::default() }))
     }
 }
 
@@ -176,6 +180,7 @@ pub fn router(st: St) -> Router {
         // A 2000 character note can be four times that in UTF-8, and three times that again
         // percent-encoded.
         .route("/review/@{username}/notes", post(web::review::add_note).layer(DefaultBodyLimit::max(32 * KB)))
+        .merge(submissions::routes())
         // The public profile JSON read by the site's profile page. Visitors see only public profiles.
         .route("/api/app/profile", get(api::public_profile::profile))
         .route("/api/app/profile/project", get(api::public_profile::project))
@@ -213,6 +218,7 @@ pub fn router(st: St) -> Router {
         .route("/api/hackatime/v1/users/current/heartbeats.bulk", post(wakatime::bulk))
         .route("/api/v1/users/current/heartbeats", post(wakatime::one))
         .route("/api/v1/users/current/heartbeats.bulk", post(wakatime::bulk))
+        .route("/api/v1/program/submissions", get(submissions::program::list))
         .layer(DefaultBodyLimit::max(2 * KB * KB))
         .merge(api::read::router());
     if st.mock.is_some() {

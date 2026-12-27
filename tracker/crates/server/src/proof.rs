@@ -39,6 +39,7 @@ pub fn explain(reason: &str) -> &'static str {
     match reason {
         "unbroken_input" => "4 hours or more of input without a break",
         "dense_input" => "input in nearly every second for 20 minutes or more",
+        "regular_input" => "an hour or more of input at an even beat",
         "overlap" => "time counted on two computers at once",
         "no_output" => "5 hours or more on a project with no commits or saved files",
         _ => "a random check",
@@ -105,6 +106,9 @@ pub fn found(tz: Tz, spans: &[&Span], facts: &Facts) -> Vec<Found> {
     let mut out: Vec<Found> = Vec::new();
     for run in facts.presence.iter().filter(|p| p.end - p.start >= signals::UNBROKEN_INPUT) {
         out.push(Found { reason: "unbroken_input", device: run.device_id, within: (run.start, run.end) });
+    }
+    for run in &facts.regular_input {
+        out.push(Found { reason: "regular_input", device: run.device_id, within: (run.start, run.end) });
     }
     for run in &facts.dense_input {
         out.push(Found { reason: "dense_input", device: run.device_id, within: (run.start, run.end) });
