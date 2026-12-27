@@ -781,3 +781,68 @@ async fn connecting_again_keeps_what_was_allowed_and_unknown_scopes_are_refused(
     assert!(!ada.get(&link("stardance", BACK)).await.body.contains("Not verified"));
     app.finish().await;
 }
+
+#[tokio::test]
+async fn connecting_again_ends_the_old_token_only_when_the_new_code_is_traded() {
+    let app = TestApp::new().await;
+    let mut ada = setup(&app).await;
+    let first = connected(&app, &mut ada).await;
+    let code = allow(&mut ada).await;
+    assert_eq!(hours(&app, &first).await.status, StatusCode::OK, "answering the question ends nothing yet");
+    let second = exchange(&app, &code).await.json()["access_token"].as_str().unwrap().to_owned();
+    assert_eq!(hours(&app, &first).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(hours(&app, &second).await.status, StatusCode::OK);
+
+    // Disconnecting ends a code that was never traded as well.
+    let code = allow(&mut ada).await;
+    let id = ada.get("/api/app/apps").await.json()[0]["id"].as_i64().unwrap();
+    let csrf = csrf_of(&mut ada).await;
+    let res = post_json(&ada, "/api/app/apps/disconnect", json!({ "id": id, "csrf": csrf }), &app.url).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.body);
+    assert_eq!(exchange(&app, &code).await.status, StatusCode::BAD_REQUEST);
+    assert_eq!(live_grants(&app).await, 0);
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn clients_may_encode_and_spell_their_headers_as_the_standard_lets_them() {
+    let app = TestApp::new().await;
+    let mut ada = setup(&app).await;
+    let secret = connections::new_secret(&app.st.pool, None, "stardance", "test").await.unwrap();
+    let code = plain_code(&mut ada, "read").await;
+    let body = form(&[("grant_type", "authorization_code"), ("code", &code), ("redirect_uri", BACK)]);
+    let encoded = (secret.replace('_', "%5F"), "star%64ance");
+    let res = token_post(&app, "application/x-www-form-urlencoded", Some((encoded.1, &encoded.0)), body).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.body);
+    let token = res.json()["access_token"].as_str().unwrap().to_owned();
+
+    let read = |auth: String| Request::get("/api/v1/authenticated/hours").header(header::AUTHORIZATION, auth).body(Body::empty()).unwrap();
+    let res = app.send(read(format!("bearer {token}"))).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.body);
+    for path in ["/api/v1/authenticated/hours", "/api/v1/program/submissions"] {
+        let res = app.api(Method::GET, path, None, Some("app_nope")).await;
+        assert_eq!(res.status, StatusCode::UNAUTHORIZED, "{path}: {}", res.body);
+        assert_eq!(res.headers.get(header::WWW_AUTHENTICATE).map(|v| v.to_str().unwrap()), Some("Bearer"), "{path}");
+    }
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn hours_and_projects_take_the_dates_a_client_has() {
+    let app = TestApp::new().await;
+    let mut ada = setup(&app).await;
+    let token = connected(&app, &mut ada).await;
+    let get = |path: &str| {
+        let path = format!("/api/v1/authenticated/{path}");
+        let (app, token) = (&app, &token);
+        async move { app.api(Method::GET, &path, None, Some(token)).await }
+    };
+    let days = get("hours?start_date=2026-05-01&end_date=2026-06-02").await.json();
+    let stamped = get("hours?start_date=2026-05-01T23:00:00Z&end_date=2026-06-02T01:00:00Z").await;
+    assert_eq!((stamped.status, stamped.json()), (StatusCode::OK, days), "{}", stamped.body);
+
+    let named = get("projects?start=2026-05-01&end=2026-05-02").await.json();
+    assert_eq!(get("projects?start_date=2026-05-01&end_date=2026-05-02").await.json(), named);
+    assert_ne!(named, get("projects").await.json(), "the window was read");
+    app.finish().await;
+}
