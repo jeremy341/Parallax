@@ -59,7 +59,7 @@ fn proven_astro_generated(html: &[u8]) -> bool {
 /// generated hydration scripts. The backend nonce does not apply to those proven pages.
 pub async fn astro_page(req: Request, next: Next) -> Response {
     let path = req.uri().path().to_owned();
-    let app_document = ["/app", "/programs"].iter().any(|page| path.strip_prefix(page).is_some_and(|rest| rest.is_empty() || rest.starts_with('/')));
+    let app_document = path.strip_prefix("/app").is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
     let built_asset = path.starts_with("/_astro/");
     let res = next.run(req).await;
     let (mut parts, body) = res.into_parts();
@@ -293,13 +293,13 @@ mod tests {
         let pool = crate::db::pool("postgres://nobody@127.0.0.1:1/none").unwrap();
         let st = crate::App::new(config, pool).unwrap();
         let routes = Router::new()
-            .route("/programs/", get(|| async { StatusCode::OK }))
-            .route("/programs/x", get(|| async { StatusCode::OK }))
+            .route("/app/", get(|| async { StatusCode::OK }))
+            .route("/app/x", get(|| async { StatusCode::OK }))
             .route("/docs/", get(|| async { StatusCode::NOT_MODIFIED }))
             .layer(from_fn(astro_page))
             .layer(axum::middleware::from_fn_with_state(st, headers));
         let ask = |path: &str| routes.clone().oneshot(Request::get(path).body(Body::empty()).unwrap());
-        for path in ["/programs/", "/programs/x"] {
+        for path in ["/app/", "/app/x"] {
             assert_eq!(ask(path).await.unwrap().headers()[header::CACHE_CONTROL], "no-store", "{path}");
         }
         let res = ask("/docs/").await.unwrap();

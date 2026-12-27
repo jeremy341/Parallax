@@ -4,7 +4,7 @@
 
 A program plugs in much as it would with Hackatime: it registers return addresses, gets a client secret and keys, sends
 participants through OAuth, reads their hours with their consent, sends their projects in for review, and hears the
-decision by webhook. Its own members review in a workspace of its own at `/programs/`. One program never sees anything of
+decision by webhook. Its own members review in a workspace of its own, the review desk at `/review/`. One program never sees anything of
 another. [`docs/review.md`](../../docs/review.md) is the full contract: roles, scopes, every endpoint, the webhooks, the
 checks and the upgrade and rollback SQL.
 
