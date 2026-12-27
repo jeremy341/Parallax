@@ -52,6 +52,19 @@ If you allow a program to [review your work](/docs/submissions/) and it sends a 
 times, kinds of work, commit sizes and file counts of the chosen projects and dates, what the checks found, and pictures
 you sent for that time. Your other projects are not named. Removing the program closes all of that at once.
 
+The program's reviewers can also write about you and your work, and Parallax keeps it with the program:
+
+- notes, and answers to the program's own review questions;
+- a hold on a submission, with its reason;
+- requests for a fraud review, and fraud scores from 0 to 100 with a note. A person gives the score, never a computer;
+- the decision, your appeal and a history of what happened;
+- a proposed or confirmed ban from that program, with the message to you and a note for their team.
+
+You see the decision, its message, your appeal and a confirmed ban's message. The rest you do not see, and
+the program's site does not get the notes, answers, scores or reviewers' names from Parallax. What reviewers already
+wrote stays with the program after you remove it. [Your data export](/app/settings/) has your submissions, final
+decisions and bans, not the reviewers' notes.
+
 ## Optional documentation context
 
 This experimental option is not part of the standard install. In a development build of the browser add-on, the switch is **off by default**. To opt in, open its popup and check **Include documentation-tab context**. Uncheck it to stop future documentation classification. The choice is local to that browser profile; [dashboard Settings → Time tracking](/app/settings/#tracking) explains where to find it but cannot switch it on remotely.

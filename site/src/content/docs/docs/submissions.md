@@ -40,6 +40,9 @@ chosen projects and dates they see:
 They also see your other submissions to the same program, and other people's submissions there with the same
 repository.
 
+They can also write things about your submission that you do not see: notes, answers to the program's own questions, a
+hold, or a fraud score. See [Privacy](/docs/privacy/#programs).
+
 They do not see your code, your prompts, your other projects or what you sent to another program. Parallax staff can
 see that the same time was sent to two programs.
 
@@ -55,10 +58,22 @@ The program gets the answer, and Settings → Connected apps shows it too: hours
 the checks the reviewer relied on, each with what it saw. If you remove the program before the answer, the review is
 closed.
 
+While something is checked further, for example because a reviewer put it on hold or asked for a second opinion, you
+just see **In review**. A fraud score is a person's opinion, never a computer's.
+
+## Bans from one program
+
+A program can ban someone from itself. One reviewer proposes it and a lead confirms it. Your submission is then **not
+accepted**, you see their message, and the program cannot send in more of your work. It is **only that program**: your
+Parallax account, your connection and other programs stay as they were, and no other program is told. A ban may end by
+itself, and a lead can lift it.
+
 ## Appealing
 
 Write to the program. Settings → Connected apps says until when. If it agrees to look again, it passes your words on. That works once for each decision that did
 not approve everything claimed, within the program's appeal time (30 days unless it changed that). Someone who took no
 part in the decision answers, and that answer is final.
+
+Appealing works for a ban's decision too, but approving the appeal does not lift the ban.
 
 For changes asked, fix your project and send it again on the program's site.

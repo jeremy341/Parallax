@@ -16,7 +16,7 @@ Start a local Parallax with test sign-ins, as in [Try it locally](../../tracker/
 `PARALLAX_LOCAL_WEBHOOKS=1` set as well so it can send webhooks to this computer. The example listens on 8788. Parallax
 listens on 8787.
 
-In [Parallax Review](http://127.0.0.1:8787/programs/), as a lead of a program (make one, or use `rev` and Summer Games
+In [Parallax Review](http://127.0.0.1:8787/review/), as a lead of a program (make one, or use `rev` and Summer Games
 from the demo data), under **Developers**:
 
 1. Add the return address `http://127.0.0.1:8788/callback`.

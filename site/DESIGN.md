@@ -190,11 +190,8 @@ indicated rather than rendered as zero work.
 
 ### Parallax Review
 
-`/programs/` (`src/app/programs/`) is a separate tool for a program's own people: its own header, title and small
-navigation, the same tokens and components, no tracker sidebar. One submission is judged on one screen: the record in the
-main column, the decision in a sticky panel on the right, last on narrow windows. A decision is only sent from the
-confirmation inside that panel. Tone is neutral: a check says what was seen and the usual harmless reason. Sample data is
-in `src/app/programs/sample.ts` and `sample-reviews.ts`, loaded only with `?demo=1`, and its pictures are drawings.
+The desk a program's reviewers work in is its own app in `review/`, served at `/review/` (see `review/README.md`). The
+site only links to it, and shows a participant their answers under Settings → Connected apps (`src/app/AppReviews.tsx`).
 
 ## Rules for copy
 
@@ -202,7 +199,7 @@ in `src/app/programs/sample.ts` and `sample-reviews.ts`, loaded only with `?demo
 2. The home page's day graph and figures are a made-up day (`src/lib/example-day.ts`) and say so beside the figures and
    under the graph. The "How it counts" drawing is an example and says so; keep it true to `docs/counting-rule.md`.
    Signed-in `?demo=1` views use `src/app/sample.ts` and show the Sample data
-   banner; keep invented dashboard values in that file (Parallax Review has its own, above).
+   banner; keep invented dashboard values in that file.
 3. No install command or download button until there is something to install.
 4. Do not reuse another product's headlines or product rules.
 

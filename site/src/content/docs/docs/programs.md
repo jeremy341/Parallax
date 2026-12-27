@@ -5,13 +5,13 @@ description: "Connect participants, read their hours, send submissions in for re
 
 This page is for the developer of a program's site. You keep your own site and your own submission form. Parallax
 gives you three things: participants connect to you with OAuth, you read their hours, and, if you want, your people
-check a submission in [Parallax Review](/programs/) and the decision comes back to you.
+check a submission in [Parallax Review](/review/) and the decision comes back to you.
 
 The repository has a small program that does all of it, in one Node file: `examples/program`.
 
 ## Make a program
 
-1. Open [/programs/](/programs/), sign in with Hack Club and choose **Make a program**. Anybody signed in can make up to
+1. Open [/review/](/review/), sign in with Hack Club and press **Make program**. Anybody signed in can make up to
    five. You are its first lead.
 2. Under **Developers**, add your return addresses and make a client secret. The secret is shown once.
 3. To read public profiles or send submissions, make a program key there too.
@@ -237,7 +237,7 @@ The answer is `201`, or `200` for a repeat:
   "projects": ["habit-garden"], "from": "2026-12-01", "to": "2026-12-14", "status": "waiting", "round": 1,
   "claimed_secs": 30000, "counted_secs": 30000, "approved_secs": null, "submitted_ms": 1798000000000,
   "updated_ms": 1798000000000, "decision": null, "appeal": null, "appeal_until_ms": null,
-  "review_url": "https://parallax.dino.icu/programs/?program=my-program&view=submission&id=9" }
+  "review_url": "https://parallax.dino.icu/review/my-program/s/9" }
 ```
 
 | Request | Effect |
@@ -266,8 +266,23 @@ The answer is `201`, or `200` for a repeat:
   "checks": [ { "id": "dense_input", "title": "Input in nearly every second", "explanation": "..", "honest": ".." } ] }
 ```
 
-`checks` holds only the ones the reviewer relied on. Reviewers' names and private notes are never sent. You can poll the
-list with `since_ms`, or use webhooks.
+`checks` holds only the ones the reviewer relied on. A fraud score, notes, answers to your review fields and reviewers'
+names are never in the API or a webhook. You can poll the list with `since_ms`, or use webhooks.
+
+A submission that is on hold, waits for a second look or has a proposed ban reads as `waiting`.
+
+### Bans
+
+Your program's reviewers can ban a participant from your program only. It reaches you as an ordinary decision:
+`rejected`, with the reason `banned`:
+
+```json
+{ "code": "banned", "text": "Banned from this program only" }
+```
+
+While the ban lasts, a new submission or a new round for that person is refused with `403`
+`{ "error": "banned", "code": "banned" }`, and other waiting ones cannot be approved. It ends by itself if it was given a
+number of days, or when a lead lifts it. An approved appeal does not lift it.
 
 ### Webhooks
 
@@ -335,6 +350,7 @@ Too many requests are answered with `429`; wait as long as `Retry-After` says, w
 | --- | --- | --- |
 | `unauthorized` | 401 | The program key is missing or wrong. It goes in the header |
 | `not_connected` | 403 | They did not allow `review`, or there is no such participant |
+| `banned` | 403 | Your program banned this participant |
 | `not_found` | 404 | Your program has no submission with this id |
 | `invalid` | 400 | Something in the request is wrong |
 | `no_time` | 422 | Less free time than you claimed, or under a minute; `available_secs` says how much |
