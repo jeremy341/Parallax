@@ -80,11 +80,13 @@ pub(crate) async fn serve(st: &St, reviewer: i64, id: i64, at_ms: i64) -> Res<Re
         .ok_or_else(gone)?;
     let (mime, owner): (String, i64) = (r.get(0), r.get(1));
     let bytes = tokio::fs::read(proof::file(dir, id, at_ms)).await.map_err(|_| gone())?;
-    // A request has hundreds of pictures: one line an hour for each reviewer says that they were looked at.
+    // A request has hundreds of pictures: one line an hour for each reviewer says that they were looked at. A page asks
+    // for many at once, so they take turns, or each would write its own.
+    tx.execute("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", &[&format!("proof.view:{reviewer}:{id}")]).await?;
     let logged = tx
         .query_opt(
             "SELECT 1 FROM audit_log WHERE target_user_id = $1 AND action = 'proof.view' AND actor_id = $2
-             AND detail->>'request' = $3 AND at > now() - interval '1 hour'",
+             AND detail->>'request' = $3 AND at > now() - interval '1 hour' LIMIT 1",
             &[&owner, &reviewer, &id.to_string()],
         )
         .await?;
