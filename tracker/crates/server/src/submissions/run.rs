@@ -10,11 +10,11 @@ use parallax_core::{total_secs, Interval};
 use serde_json::{json, Map, Value};
 
 use super::checks::{self, Found, Item, RepoFacts};
-use super::{repo_key, repo_link, time, RepoLink, Sub, CONNECTED, LIVE};
-use crate::aliases::{self, canon_commits, canon_projects};
+use super::{repo_key, repo_link, spans, time, visible_commits, RepoLink, Sub, CONNECTED, LIVE, OVERLAPS};
+use crate::aliases;
 use crate::api::stats::{load_pieces, Span};
 use crate::credit::local_day;
-use crate::signals::{self, Presence};
+use crate::signals;
 use crate::util::{human, Res};
 use crate::{github, proof, St};
 
@@ -34,13 +34,9 @@ const SIGNALS: &[&str] = &["long_day", "unbroken_input", "regular_input", "dense
                            "commit_dates", "blind_device", "late_upload"];
 const FROM_INPUT: &[&str] = &["unbroken_input", "regular_input", "dense_input", "missing_input"];
 
-fn touches(run: &Presence, stretches: &[Interval]) -> bool {
-    stretches.iter().any(|s| s.0 < run.end && s.1 > run.start)
-}
-
 /// Runs the signals and checks for one submission and keeps the results with it.
 pub async fn run(st: &St, id: i64) -> Res<()> {
-    let (sub, every, devices) = {
+    let (sub, names, every, devices) = {
         let c = st.pool.get().await?;
         let Some(sub) = Sub::load(&**c, id).await? else { return Ok(()) };
         let map = aliases::map(&c, sub.user_id).await?;
@@ -48,37 +44,71 @@ pub async fn run(st: &St, id: i64) -> Res<()> {
         if !sub.connected {
             return Ok(());
         }
-        let sub = sub.merged(&map);
+        let (sub, names) = sub.merged(&c).await?;
         // Every id the chosen projects have had, to find earlier submissions that stored an older one.
-        let mut every = sub.projects.clone();
-        every.extend(map.iter().filter(|m| sub.projects.contains(m.1)).map(|m| m.0.clone()));
+        let mut every = names.canonical.clone();
+        every.extend(map.iter().filter(|m| names.canonical.contains(m.1)).map(|m| m.0.clone()));
         let devices: HashMap<i64, String> = c
             .query("SELECT id, name FROM devices WHERE user_id = $1", &[&sub.user_id])
             .await?
             .iter()
             .map(|r| (r.get(0), r.get(1)))
             .collect();
-        (sub, every, devices)
+        (sub, names, every, devices)
     };
-    let projects = sub.projects.clone();
+    let projects = names.canonical.clone();
     // Nothing later than the moment of sending is looked at.
     let (start, end) = sub.until_sent();
     let ids: Vec<i64> = devices.keys().copied().collect();
-    let (pieces, mut facts) =
+    let (mut pieces, mut facts) =
         tokio::try_join!(load_pieces(st, sub.user_id, start, end), signals::load(st, sub.user_id, &ids, (start, end)))?;
     let chosen = |p: &str| projects.iter().any(|c| c == p);
-    let spans: Vec<&Span> = pieces.iter().map(|p| &p.span).filter(|s| s.project.as_deref().is_some_and(chosen)).collect();
-    let held = time::intervals(&sub.stretches);
-    for runs in [&mut facts.presence, &mut facts.dense_input, &mut facts.missing_input, &mut facts.regular_input] {
-        runs.retain(|r| touches(r, &held));
+    pieces.retain(|p| p.span.project.as_deref().is_some_and(chosen));
+    for p in &mut pieces {
+        p.span.project = p.span.project.as_deref().map(|id| names.show(id));
     }
-    facts.commits.retain(|p, _| chosen(p));
-    facts.saves.retain(|p, _| chosen(p));
-    facts.dated.retain(|c| chosen(&c.project));
+    let spans_of: Vec<&Span> = pieces.iter().map(|p| &p.span).collect();
+    let held = time::intervals(&sub.stretches);
+
+    let c = st.pool.get().await?;
+    let mine: Vec<(String, String, f64, i64)> = c
+        .query(
+            concat!("SELECT sha, project, ts, added::bigint FROM ", visible_commits!(),
+                    " c WHERE ts >= $3 AND ts < $4 AND via IS DISTINCT FROM 'arrived' ORDER BY ts LIMIT $5"),
+            &[&sub.user_id, &names.recorded, &start, &end, &COMMITS_READ],
+        )
+        .await?
+        .iter()
+        .map(|r| (r.get(0), names.show(r.get(1)), r.get(2), r.get(3)))
+        .collect();
+    let counts = c
+        .query(
+            concat!("SELECT project, count(*) FROM ", visible_commits!(), " c WHERE ts >= $3 AND ts < $4 GROUP BY project"),
+            &[&sub.user_id, &names.recorded, &start, &end],
+        )
+        .await?;
+    facts.commits = counts.iter().map(|r| (names.show(r.get(0)), r.get(1))).collect();
+    facts.saves = std::mem::take(&mut facts.saves).into_iter().filter(|(p, _)| chosen(p)).map(|(p, n)| (names.show(&p), n)).collect();
+    // A commit kept under a hidden project is not named either.
+    let hidden: HashSet<String> = c
+        .query(
+            "SELECT sha FROM commits WHERE user_id = $1 AND sha = ANY($2)
+             GROUP BY sha HAVING NOT bool_or(project = ANY($3))",
+            &[&sub.user_id, &facts.dated.iter().map(|d| d.sha.clone()).collect::<Vec<_>>(), &names.recorded],
+        )
+        .await?
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    facts.dated.retain(|d| chosen(&d.project) && !hidden.contains(&d.sha));
+    for d in &mut facts.dated {
+        d.project = names.show(&d.project);
+    }
 
     let tz = sub.tz;
     let mut found = Found::default();
-    let signals = signals::detect(&signals::Inputs { tz, devices: &devices, spans: &spans, facts: &facts });
+    let signals =
+        signals::detect(&signals::Inputs { tz, devices: &devices, spans: &spans_of, facts: &facts, within: Some(&held) });
     for &id in SIGNALS {
         if !signals.iter().any(|s| s.id == id) && !(facts.input_truncated && FROM_INPUT.contains(&id)) {
             found.clear.push(id.to_string());
@@ -102,7 +132,6 @@ pub async fn run(st: &St, id: i64) -> Res<()> {
     }
     let input: f64 = held.iter().filter_map(|&iv| signals::input_seen(&facts, iv)).sum();
 
-    let c = st.pool.get().await?;
     let prompts: Vec<(f64, i64)> = c
         .query(
             "SELECT DISTINCT e.ts, CASE WHEN e.body->>'words' ~ '^[0-9]{1,9}$' THEN (e.body->>'words')::bigint ELSE 0 END
@@ -119,7 +148,8 @@ pub async fn run(st: &St, id: i64) -> Res<()> {
     found.ran("regular_prompts", checks::regular_prompts(tz, &prompts));
     found.ran("no_long_break", checks::no_long_break(tz, &held));
 
-    let per_project: Vec<(String, f64, i64)> = projects
+    let per_project: Vec<(String, f64, i64)> = sub
+        .projects
         .iter()
         .map(|p| {
             let own = sub.stretches.iter().filter(|s| &s.project == p).map(|s| (s.start, s.end)).collect();
@@ -129,16 +159,6 @@ pub async fn run(st: &St, id: i64) -> Res<()> {
         .collect();
     found.ran("little_output", checks::little_output(&per_project));
 
-    let mine: Vec<(String, String, f64, i64)> = c
-        .query(
-            concat!("SELECT sha, project, ts, added::bigint FROM ", canon_commits!(),
-                    " c WHERE ts >= $2 AND ts < $3 AND project = ANY($4) AND via IS DISTINCT FROM 'arrived' ORDER BY ts LIMIT $5"),
-            &[&sub.user_id, &start, &end, &projects, &COMMITS_READ],
-        )
-        .await?
-        .iter()
-        .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3)))
-        .collect();
     found.ran("large_commit", checks::large_commit(tz, &mine));
 
     let twins = c
@@ -149,10 +169,10 @@ pub async fn run(st: &St, id: i64) -> Res<()> {
                  WHERE s.user_id = $1 AND s.start_ts >= $2 AND s.start_ts < $3 AND s.end_ts - s.start_ts >= 30
                    AND COALESCE(a.canonical, s.project) = ANY($4)
                  ORDER BY s.start_ts LIMIT $5)
-             SELECT t.user_id, count(*), min(t.start_ts), max(t.end_ts)
-             FROM (SELECT DISTINCT o.user_id, m.start_ts, m.end_ts FROM mine m
-                   JOIN spans o ON o.start_ts = m.start_ts AND o.end_ts = m.end_ts AND o.end_ts - o.start_ts >= 30 AND o.user_id <> $1) t
-             GROUP BY t.user_id HAVING count(*) >= 10 ORDER BY 2 DESC LIMIT 5",
+             , pairs AS (SELECT DISTINCT o.user_id, m.start_ts, m.end_ts FROM mine m
+                   JOIN spans o ON o.start_ts = m.start_ts AND o.end_ts = m.end_ts AND o.end_ts - o.start_ts >= 30 AND o.user_id <> $1),
+             most AS (SELECT user_id, count(*) AS n FROM pairs GROUP BY user_id HAVING count(*) >= 10 ORDER BY 2 DESC LIMIT 5)
+             SELECT p.start_ts, p.end_ts, most.n FROM pairs p JOIN most USING (user_id) ORDER BY most.n DESC, p.user_id, p.start_ts",
             &[&sub.user_id, &start, &end, &projects, &TWINS_READ],
         )
         .await?;
@@ -161,9 +181,9 @@ pub async fn run(st: &St, id: i64) -> Res<()> {
         twins
             .iter()
             .map(|r| {
-                let n: i64 = r.get(1);
-                Item::new(format!("{n} stretches start and end at the same milliseconds as in another account"))
-                    .over(tz, (r.get(2), r.get(3)))
+                let n: i64 = r.get(2);
+                Item::new(format!("One of {n} stretches that start and end at the same millisecond as in another account"))
+                    .over(tz, (r.get(0), r.get(1)))
             })
             .collect(),
     );
@@ -221,12 +241,15 @@ pub async fn run(st: &St, id: i64) -> Res<()> {
     found.ran("repo_again", again);
     found.ran("earlier_decision", declined);
 
+    let (starts, ends) = spans(&sub);
     let requests = c
         .query(
-            "SELECT r.start_ts, r.end_ts, r.due_ts, r.sent_at IS NOT NULL, a.decision, r.purged_at IS NOT NULL
-             FROM proof_requests r LEFT JOIN proof_answers a ON a.request_id = r.id AND a.program_id = $4
-             WHERE r.user_id = $1 AND r.start_ts < $3 AND r.end_ts > $2 ORDER BY r.start_ts",
-            &[&sub.user_id, &start, &end, &sub.program_id],
+            &format!(
+                "SELECT r.start_ts, r.end_ts, r.due_ts, r.sent_at IS NOT NULL, a.decision, r.purged_at IS NOT NULL
+                 FROM proof_requests r LEFT JOIN proof_answers a ON a.request_id = r.id AND a.program_id = $5
+                 WHERE {OVERLAPS} ORDER BY r.start_ts"
+            ),
+            &[&sub.user_id, &end, &starts, &ends, &sub.program_id],
         )
         .await?;
     if !requests.is_empty() {
@@ -279,24 +302,26 @@ async fn ask(st: &St, token: &str, id: i64) -> Res<(Vec<RepoFacts>, Map<String, 
     let (sub, urls, commits, known) = {
         let c = st.pool.get().await?;
         let Some(sub) = Sub::load(&**c, id).await?.filter(|s| s.connected) else { return Ok(Default::default()) };
-        let map = aliases::map(&c, sub.user_id).await?;
-        let sub = sub.merged(&map);
+        let (sub, names) = sub.merged(&c).await?;
         let urls: HashMap<String, String> = c
             .query(
-                concat!("SELECT id, repo_url FROM ", canon_projects!(), " p WHERE id = ANY($2) AND repo_url IS NOT NULL"),
+                "SELECT id, repo_url FROM projects WHERE user_id = $1 AND id = ANY($2) AND repo_url IS NOT NULL",
                 &[&sub.user_id, &sub.projects],
             )
             .await?
             .iter()
             .map(|r| (r.get(0), r.get(1)))
             .collect();
-        let commits = c
+        let commits: Vec<(String, String, i32, i32)> = c
             .query(
-                concat!("SELECT project, sha, added, removed FROM ", canon_commits!(),
-                        " c WHERE ts >= $2 AND ts < $3 AND project = ANY($4) ORDER BY ts DESC, sha LIMIT $5"),
-                &[&sub.user_id, &sub.start, &sub.until_sent().1, &sub.projects, &COMMITS_READ],
+                concat!("SELECT project, sha, added, removed FROM ", visible_commits!(),
+                        " c WHERE ts >= $3 AND ts < $4 ORDER BY ts DESC, sha LIMIT $5"),
+                &[&sub.user_id, &names.recorded, &sub.start, &sub.until_sent().1, &COMMITS_READ],
             )
-            .await?;
+            .await?
+            .iter()
+            .map(|r| (names.show(r.get(0)), r.get(1), r.get(2), r.get(3)))
+            .collect();
         let known: Vec<String> = c
             .query(
                 "SELECT sha FROM commits WHERE user_id = $1 AND via IS DISTINCT FROM 'arrived' ORDER BY ts DESC LIMIT $2",
@@ -337,7 +362,7 @@ async fn ask(st: &St, token: &str, id: i64) -> Res<(Vec<RepoFacts>, Map<String, 
         let key = repo_key(&repo.url());
         let mine: Vec<(String, String, i32, i32)> = commits
             .iter()
-            .map(|r| (r.get::<_, String>(0), r.get::<_, String>(1), r.get(2), r.get(3)))
+            .cloned()
             .filter(|(project, ..)| {
                 let own = urls.get(project).and_then(|u| github::parse_repo(u)).or_else(|| form.clone());
                 own.is_some_and(|r| repo_key(&r.url()) == key)

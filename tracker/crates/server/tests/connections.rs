@@ -204,7 +204,7 @@ async fn an_app_reads_what_the_page_said_and_every_step_is_logged() {
     assert!(page.headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap().contains("frame-ancestors 'none'"));
     assert!(page.body.contains("Stardance wants to connect"), "{}", page.body);
     assert!(page.body.contains("hours.example.com"), "it says where the hours go");
-    assert!(page.body.contains("Counted time and time per project"));
+    assert!(page.body.contains("Every stretch of counted time with its start and end"));
     assert!(!page.body.contains("Your profile") && !page.body.contains("Review of what you submit"), "only what is asked");
     assert!(page.body.contains("Not verified by Parallax. Only continue if you know this program."));
     assert!(page.body.contains(">Authorize</button>") && page.body.contains(">Cancel</button>"));

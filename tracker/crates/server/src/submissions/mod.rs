@@ -10,7 +10,7 @@ mod reviewer;
 pub mod run;
 mod time;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::DefaultBodyLimit;
@@ -205,6 +205,45 @@ const CONNECTED: &str = "EXISTS (SELECT 1 FROM app_grants g JOIN programs gp ON 
     WHERE g.program_id = s.program_id AND g.user_id = s.user_id AND g.revoked_at IS NULL AND g.expires_at > now()
       AND g.token_hash IS NOT NULL AND g.redirect_uri = ANY(gp.redirect_uris) AND 'review' = ANY(g.scopes))";
 
+/// Proof requests of a submission: about minutes it counted, begun before it was sent. `$1` the person, `$2` when it was
+/// sent, `$3` and `$4` the starts and ends of its counted stretches.
+const OVERLAPS: &str = "r.user_id = $1 AND r.start_ts < $2
+    AND EXISTS (SELECT 1 FROM unnest($3::float8[], $4::float8[]) AS t(a, b) WHERE r.start_ts < t.b AND r.end_ts > t.a)";
+
+/// The starts and ends of a submission's counted stretches.
+fn spans(sub: &Sub) -> (Vec<f64>, Vec<f64>) {
+    sub.stretches.iter().map(|s| (s.start, s.end)).unzip()
+}
+
+/// How the chosen projects are read after merges made since sending. A hidden project's name is never given, and nor
+/// are its commits.
+struct Names {
+    /// The ids the chosen projects are stored under now, to ask the record with.
+    canonical: Vec<String>,
+    /// The recorded ids whose commits may be read.
+    recorded: Vec<String>,
+    /// From a stored id to the name it is shown under.
+    shown: HashMap<String, String>,
+}
+
+impl Names {
+    fn show(&self, id: &str) -> String {
+        self.shown.get(id).map_or(id, String::as_str).to_string()
+    }
+}
+
+/// `canon_commits!` of the recorded ids in `$2` only.
+macro_rules! visible_commits {
+    () => {
+        "(SELECT DISTINCT ON (COALESCE(a.canonical, c.project), c.sha) COALESCE(a.canonical, c.project) AS project,
+                 c.sha, c.ts, c.files, c.added, c.removed, c.via
+          FROM commits c LEFT JOIN project_aliases a ON a.user_id = c.user_id AND a.alias = c.project
+          WHERE c.user_id = $1 AND c.project = ANY($2)
+          ORDER BY COALESCE(a.canonical, c.project), c.sha, (c.via IS NOT DISTINCT FROM 'arrived'), c.ts)"
+    };
+}
+use visible_commits;
+
 /// Submissions with what is read alongside. Lists pass `whole: false`, which leaves out the two large columns.
 fn select(whole: bool) -> String {
     let (stretches, github) = if whole { ("s.stretches", "s.github") } else { ("'[]'::jsonb AS stretches", "'{}'::jsonb AS github") };
@@ -261,22 +300,39 @@ async fn announce(st: &St, tx: &Transaction<'_>, id: i64, event: &str, extra: Va
     Ok(())
 }
 
-/// Says once, for each submission still waiting, that its participant removed the program.
+/// Closes the appeals nobody can answer any more, and says once, for each submission that was still waiting, that its
+/// participant removed the program.
 pub(crate) async fn announce_closed(st: &St) -> anyhow::Result<()> {
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
+    // First, so that rows are locked in the order every other writer locks them.
+    let appealed = tx
+        .query(
+            &format!(
+                "SELECT s.id FROM submission_appeals h JOIN submissions s ON s.id = h.submission_id
+                 WHERE h.answered_at IS NULL AND NOT {CONNECTED} ORDER BY s.id"
+            ),
+            &[],
+        )
+        .await?;
+    let mut closed_appeals = Vec::new();
+    for row in appealed {
+        let id: i64 = row.get(0);
+        if decide::close_appeal(&tx, id).await.map_err(|e| anyhow::anyhow!("closing an appeal: {}", e.body))? {
+            closed_appeals.push(id);
+        }
+    }
     // Connecting again means the next removal is told as well.
     tx.execute(&format!("UPDATE submissions s SET told_closed = FALSE WHERE s.told_closed AND {CONNECTED}"), &[]).await?;
-    // While consent is given anew there is for a moment no token, which is not a removal.
     let closed = tx
         .query(
             &format!(
-                "UPDATE submissions s SET told_closed = TRUE WHERE NOT s.told_closed AND {LIVE} AND NOT {CONNECTED}
-                   AND NOT EXISTS (SELECT 1 FROM app_grants g WHERE g.program_id = s.program_id AND g.user_id = s.user_id
-                                   AND g.revoked_at IS NULL AND g.token_hash IS NULL AND g.code_expires_at > now())
+                "UPDATE submissions s SET told_closed = TRUE WHERE NOT s.told_closed AND NOT {CONNECTED}
+                   AND s.id IN (SELECT id FROM submissions WHERE NOT told_closed AND status IN ('waiting', 'second_look')
+                                UNION ALL SELECT unnest($1::bigint[]))
                  RETURNING s.id"
             ),
-            &[],
+            &[&closed_appeals],
         )
         .await?;
     for row in closed {
@@ -435,20 +491,42 @@ impl Sub {
         Sub::load(tx, id).await
     }
 
-    /// Projects merged since sending, under the ids they have now. Only for reading: what is stored stays as sent.
-    fn merged(mut self, aliases: &HashMap<String, String>) -> Sub {
+    /// Projects merged since sending, under the names they have now, or as sent where the project they were merged into
+    /// is hidden. Only for reading: what is stored stays as sent.
+    async fn merged(mut self, c: &impl deadpool_postgres::GenericClient) -> Res<(Sub, Names)> {
+        let map = aliases::map(c, self.user_id).await?;
+        let hidden: HashSet<String> = c
+            .query("SELECT id FROM projects WHERE user_id = $1 AND hidden", &[&self.user_id])
+            .await?
+            .iter()
+            .map(|r| r.get(0))
+            .collect();
+        let name = |p: &str| {
+            let now = aliases::canonical(&map, p);
+            if hidden.contains(now) { p.to_string() } else { now.to_string() }
+        };
+        let mut names = Names { canonical: Vec::new(), recorded: Vec::new(), shown: HashMap::new() };
         let mut projects: Vec<String> = Vec::new();
         for p in &self.projects {
-            let p = aliases::canonical(aliases, p);
-            if !projects.iter().any(|seen| seen == p) {
-                projects.push(p.to_string());
+            let shown = name(p);
+            let now = aliases::canonical(&map, p).to_string();
+            if !names.canonical.contains(&now) {
+                names.canonical.push(now.clone());
+                names.shown.insert(now, shown.clone());
+            }
+            if !projects.contains(&shown) {
+                projects.push(shown);
             }
         }
+        let others = map.keys().chain(&names.canonical).filter(|id| {
+            !hidden.contains(*id) && names.canonical.iter().any(|now| now == aliases::canonical(&map, id))
+        });
+        names.recorded = projects.iter().chain(others).cloned().collect();
         self.projects = projects;
         for s in &mut self.stretches {
-            s.project = aliases::canonical(aliases, &s.project).to_string();
+            s.project = name(&s.project);
         }
-        self
+        Ok((self, names))
     }
 
     /// The dates, up to the moment of sending: later work is not a change to what was sent.

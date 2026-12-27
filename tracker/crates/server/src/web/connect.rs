@@ -226,8 +226,6 @@ pub async fn decide(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form(
     }
 
     let code = random_token(CODE_PREFIX)?;
-    // Two answers at once take turns here, so only one connection per app is ever live.
-    tx.query_one("SELECT id FROM users WHERE id = $1 FOR UPDATE", &[&s.user.id]).await?;
     // Held until commit, so staff can't take the address away between this check and the new connection.
     let still = tx
         .query_opt("SELECT 1 FROM programs WHERE id = $1 AND $2 = ANY(redirect_uris) FOR SHARE", &[&r.program.id, &r.redirect_uri])
@@ -237,11 +235,7 @@ pub async fn decide(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form(
     }
     let before = allowed_before(&tx, s.user.id, r.program.id).await?;
     let scopes = connections::union_scopes(&r.scopes.iter().map(String::as_str).collect::<Vec<_>>(), &before);
-    tx.execute(
-        "UPDATE app_grants SET revoked_at = now() WHERE user_id = $1 AND program_id = $2 AND revoked_at IS NULL",
-        &[&s.user.id, &r.program.id],
-    )
-    .await?;
+    // A token from before keeps working until this code is traded for the next one.
     tx.execute(
         "INSERT INTO app_grants (user_id, program_id, redirect_uri, expires_at, code_hash, code_challenge, code_expires_at, scopes)
          VALUES ($1, $2, $3, now() + make_interval(days => $4), $5, $6, now() + make_interval(secs => $7), $8)",

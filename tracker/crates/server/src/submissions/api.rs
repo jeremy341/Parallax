@@ -3,7 +3,7 @@
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Query, State};
-use axum::http::{Extensions, HeaderMap, StatusCode};
+use axum::http::{header, Extensions, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use chrono::NaiveDate;
@@ -53,7 +53,9 @@ fn decided(message: &str) -> AppError {
 }
 
 fn answer(r: Res<(StatusCode, Value)>) -> Response {
+    let mut wait = None;
     let (status, body) = r.unwrap_or_else(|mut e| {
+        wait = e.retry_after;
         if e.body.get("code").is_none() {
             let code = match e.status {
                 StatusCode::UNAUTHORIZED => "unauthorized",
@@ -68,6 +70,12 @@ fn answer(r: Res<(StatusCode, Value)>) -> Response {
     });
     let mut res = crate::api::app::reply(Ok(body));
     *res.status_mut() = status;
+    if status == StatusCode::UNAUTHORIZED {
+        res.headers_mut().insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+    }
+    if let Some(secs) = wait {
+        res.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from(secs));
+    }
     res.into_response()
 }
 
@@ -190,17 +198,17 @@ fn check(f: In) -> Res<(String, Sending)> {
 }
 
 /// The account id of a participant who allowed this program `review`, with the grant. A Slack ID only finds someone who
-/// also allowed `profile`.
+/// also allowed `profile`, and then goes before a username that reads the same.
 async fn participant(st: &St, key: &Key, ident: &str) -> Res<(i64, i64)> {
     let numeric: Option<i64> = ident.parse().ok().filter(|_| ident.bytes().all(|b| b.is_ascii_digit()));
     let c = st.pool.get().await?;
     let rows = c
         .query(
             &format!(
-                "SELECT u.id, g.id, 0 AS way FROM app_grants g JOIN programs p ON p.id = g.program_id JOIN users u ON u.id = g.user_id
+                "SELECT u.id, g.id, 1 AS way FROM app_grants g JOIN programs p ON p.id = g.program_id JOIN users u ON u.id = g.user_id
                  WHERE g.program_id = $1 AND (u.id = $3 OR u.username = lower($2)) AND 'review' = ANY(g.scopes) AND {live}
                  UNION ALL
-                 SELECT u.id, g.id, 1 FROM app_grants g JOIN programs p ON p.id = g.program_id JOIN users u ON u.id = g.user_id
+                 SELECT u.id, g.id, 0 FROM app_grants g JOIN programs p ON p.id = g.program_id JOIN users u ON u.id = g.user_id
                  WHERE g.program_id = $1 AND u.slack_id = $2 AND 'profile' = ANY(g.scopes) AND 'review' = ANY(g.scopes) AND {live}
                  ORDER BY 3, 1",
                 live = connections::LIVE
@@ -482,7 +490,7 @@ pub async fn withdraw(
 }
 
 /// The decision that can still be appealed, with the time until which it can.
-async fn appealable(c: &impl tokio_postgres::GenericClient, sub: &Sub, decision: Option<&Decision>) -> Res<Option<f64>> {
+pub(super) async fn appealable(c: &impl tokio_postgres::GenericClient, sub: &Sub, decision: Option<&Decision>) -> Res<Option<f64>> {
     let Some(d) = decision.filter(|d| d.kind == "decision" && sub.appeal.is_none()) else { return Ok(None) };
     let worse = d.outcome != "approved" || d.approved.is_some_and(|a| a < sub.claimed);
     let until = d.decided_at + f64::from(sub.appeal_days) * 86_400.0;

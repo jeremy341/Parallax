@@ -68,16 +68,22 @@ pub fn router() -> Router<St> {
         .layer(from_fn(cors))
 }
 
+const SPANS: &str = "heartbeats_spans";
 const READ_CORS_ALLOW_HEADERS: &str = "Authorization, Content-Type";
 
 async fn cors(req: Request, next: Next) -> Response {
     let preflight = req.method() == Method::OPTIONS;
+    let authenticated = req.uri().path().starts_with("/api/v1/authenticated/");
     let mut res = if preflight {
         StatusCode::NO_CONTENT.into_response()
     } else {
         next.run(req).await
     };
+    let challenge = authenticated && res.status() == StatusCode::UNAUTHORIZED;
     let h = res.headers_mut();
+    if challenge {
+        h.insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+    }
     h.insert(
         header::ACCESS_CONTROL_ALLOW_ORIGIN,
         HeaderValue::from_static("*"),
@@ -250,14 +256,15 @@ async fn app_read(st: &St, a: &connections::Token, scope: &str) -> Res<()> {
     Ok(())
 }
 
-/// A program may name a participant who allowed `profile` by their Slack ID too.
+/// A program may name a participant who allowed `profile` by their Slack ID too, which goes before a username that
+/// reads the same.
 async fn find_for(st: &St, caller: &Caller, ident: &str) -> Res<Option<Target>> {
-    let found = find(st, ident).await?;
-    let (None, Caller::Program(k)) = (&found, caller) else { return Ok(found) };
-    match participant(st, k, "slack_id", ident).await? {
-        Some((id, _)) => find(st, &id.to_string()).await,
-        None => Ok(None),
+    if let Caller::Program(k) = caller {
+        if let Some((id, _)) = participant(st, k, "slack_id", ident).await? {
+            return find(st, &id.to_string()).await;
+        }
     }
+    find(st, ident).await
 }
 
 /// The participant of this program with this email or Slack ID, if they allowed `profile`, and their grant.
@@ -293,9 +300,8 @@ async fn open(st: &St, caller: &Caller, ident: &str, endpoint: &str) -> Res<(Tar
     }
     let access = match caller {
         Caller::Program(k) => {
-            programs::audit_read(st, k, t.user.id, endpoint).await?;
             let allowed = connections::allowed(&st.pool.get().await?, k.program_id, t.user.id).await?;
-            match allowed.filter(|a| a.has("read")) {
+            let access = match allowed.filter(|a| a.has("read")) {
                 Some(a) => {
                     connections::note_read(&st.pool, a.grant, t.user.id, &k.program).await?;
                     CONNECTED
@@ -304,7 +310,12 @@ async fn open(st: &St, caller: &Caller, ident: &str, endpoint: &str) -> Res<(Tar
                 // Verified programs keep exact times on public profiles, which reviews work from. Anybody else
                 // gets what a caller without a key gets.
                 None => Access { owner: false, exact: k.verified, spans: false },
+            };
+            // The person's activity says what was read, so nothing is written for what is about to be refused.
+            if access.spans || endpoint != SPANS {
+                programs::audit_read(st, k, t.user.id, endpoint).await?;
             }
+            access
         }
         Caller::User(id) | Caller::Token(id) if *id == t.user.id => OWNER,
         Caller::App(a) if a.user_id == t.user.id => {
@@ -397,8 +408,9 @@ pub(crate) fn parse_time(s: &str) -> Option<f64> {
             return Some(at(d.and_utc()));
         }
     }
-    NaiveDate::parse_from_str(s, "%Y-%m-%d")
-        .ok()
+    ["%Y-%m-%d", "%Y/%m/%d"]
+        .iter()
+        .find_map(|f| NaiveDate::parse_from_str(s, f).ok())
         .and_then(|d| d.and_hms_opt(0, 0, 0))
         .map(|d| at(d.and_utc()))
 }
@@ -985,7 +997,7 @@ async fn heartbeat_spans(
 ) -> Res<Json<Value>> {
     let p = P(q);
     let caller = authenticate(&st, &h, &ext, &p).await?;
-    let (t, access) = open(&st, &caller, &ident, "heartbeats_spans").await?;
+    let (t, access) = open(&st, &caller, &ident, SPANS).await?;
     // When someone was at work, to the second, is not for strangers, public profile or not.
     if !access.spans {
         return Err(err(
@@ -1021,17 +1033,18 @@ async fn trust_factor(
     if t.trust == "banned" {
         return Err(missing_user());
     }
-    let mut connected = false;
+    let allowed = match &caller {
+        Caller::Program(k) => connections::allowed(&st.pool.get().await?, k.program_id, t.user.id).await?,
+        _ => None,
+    };
+    if !t.user.is_public && allowed.is_none() {
+        return Err(missing_user());
+    }
     if let Caller::Program(k) = &caller {
         programs::audit_read(&st, k, t.user.id, "trust_factor").await?;
-        let allowed = connections::allowed(&st.pool.get().await?, k.program_id, t.user.id).await?;
         if let Some(a) = allowed {
             connections::note_read(&st.pool, a.grant, t.user.id, &k.program).await?;
-            connected = true;
         }
-    }
-    if !t.user.is_public && !connected {
-        return Err(missing_user());
     }
     Ok(Json(trust_json(&t.trust)))
 }
@@ -1063,7 +1076,11 @@ async fn my_profile(State(st): State<St>, h: HeaderMap, ext: Extensions, Query(q
 fn date_param(p: &P, key: &str, default: NaiveDate) -> Res<NaiveDate> {
     match p.get(key) {
         None => Ok(default),
-        Some(s) => NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|_| unprocessable(format!("Invalid {key}"))),
+        // A full time counts as its UTC day.
+        Some(s) => NaiveDate::parse_from_str(s, "%Y-%m-%d")
+            .ok()
+            .or_else(|| parse_time(s).and_then(|t| DateTime::from_timestamp(t.floor() as i64, 0)).map(|t| t.date_naive()))
+            .ok_or_else(|| unprocessable(format!("Invalid {key}"))),
     }
 }
 
@@ -1087,7 +1104,7 @@ async fn my_projects(State(st): State<St>, h: HeaderMap, ext: Extensions, Query(
     let p = P(q);
     let t = own(&st, &h, &ext, &p, "read").await?;
     let hidden = hidden_projects(&st, t.user.id).await?;
-    let window = clamp_window((lenient(&p, &["start"], now() - 366.0 * DAY), lenient(&p, &["end"], now())));
+    let window = clamp_window((lenient(&p, &["start", "start_date"], now() - 366.0 * DAY), lenient(&p, &["end", "end_date"], now())));
     let names: Option<Vec<String>> = p.get("projects").map(|s| csv(s).iter().map(|n| n.trim().to_string()).collect());
     let all = p.is_true("include_archived");
     let projects: Vec<Value> = project_rows(&st, &t, &hidden, window, names.as_deref(), false)
@@ -1233,6 +1250,7 @@ mod tests {
         );
         assert_eq!(parse_time("2026-06-01T00:00:00.5Z"), Some(1_780_272_000.5));
         assert_eq!(parse_time("2026-06-01T00:00"), Some(1_780_272_000.0));
+        assert_eq!(parse_time("2026/06/01"), Some(1_780_272_000.0));
         assert_eq!(parse_time("yesterday"), None);
         assert_eq!(parse_time("2026-13-01"), None);
     }

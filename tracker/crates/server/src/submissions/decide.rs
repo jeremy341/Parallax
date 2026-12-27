@@ -6,7 +6,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum::Json;
-use parallax_core::union;
+use parallax_core::{union, Interval};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio_postgres::{GenericClient, Transaction};
@@ -20,6 +20,7 @@ use crate::util::{err, human, random_bytes, short, AppError, Res};
 use crate::{audit, St};
 
 const CUTS_MAX: usize = 200;
+pub(super) const SENT_BACK: &str = "Sent back after a second look";
 
 /// The stretches a decision was made on.
 pub(super) async fn based_on(tx: &Transaction<'_>, decision: i64) -> Res<Vec<Stretch>> {
@@ -166,9 +167,7 @@ fn approvable(sub: &Sub) -> Res<()> {
 /// What a final decision changes. An approval lets go of the stretches it left
 /// out as other work, so they can be sent again; the decision keeps its own copy of everything.
 async fn settle(tx: &Transaction<'_>, sub: &Sub, outcome: &str, approved: Option<i64>, cuts: &[Cut]) -> Res<()> {
-    let other = cuts.iter().filter(|c| outcome == "approved" && c.reason == "other_work");
-    let other = union(other.map(|c| (c.start_ms as f64 / 1000.0, c.end_ms as f64 / 1000.0)).collect());
-    let mut held = time::without(&sub.stretches, &other);
+    let mut held = time::without(&sub.stretches, &let_go(outcome, cuts));
     // Cuts are whole milliseconds and stretches are not.
     held.retain(|s| s.end - s.start >= 0.001);
     tx.execute(
@@ -178,6 +177,23 @@ async fn settle(tx: &Transaction<'_>, sub: &Sub, outcome: &str, approved: Option
     )
     .await?;
     Ok(())
+}
+
+/// The time an approval left out as other work.
+fn let_go(outcome: &str, cuts: &[Cut]) -> Vec<Interval> {
+    let other = cuts.iter().filter(|c| outcome == "approved" && c.reason == "other_work");
+    union(other.map(|c| (c.start_ms as f64 / 1000.0, c.end_ms as f64 / 1000.0)).collect())
+}
+
+/// Ends the appeal of a participant who removed the program, so the decision before it stands.
+pub(super) async fn close_appeal(tx: &Transaction<'_>, id: i64) -> Res<bool> {
+    let Some(sub) = Sub::lock(tx, id).await?.filter(|s| s.appeal.is_some() && !s.connected) else { return Ok(false) };
+    if let Some(d) = Decision::latest(tx, id, sub.round, &["final"]).await? {
+        settle(tx, &sub, &d.outcome, d.approved, &d.cuts).await?;
+    }
+    tx.execute("UPDATE submission_appeals SET answered_at = now() WHERE submission_id = $1 AND answered_at IS NULL", &[&id]).await?;
+    record(tx, id, None, "server", "Appeal closed: the participant removed the program", None).await?;
+    Ok(true)
 }
 
 async fn decision_body(st: &St, viewer: Viewer, id: i64, form: Result<Json<Value>, JsonRejection>) -> Res<Value> {
@@ -191,6 +207,9 @@ async fn decision_body(st: &St, viewer: Viewer, id: i64, form: Result<Json<Value
     }
     if !appeal && sub.status != "waiting" {
         return Err(conflict("This is not waiting for a decision."));
+    }
+    if appeal && !sub.connected {
+        return Err(conflict("The participant removed this program, so the appeal is closed."));
     }
     if f.outcome == "approved" {
         approvable(&sub)?;
@@ -318,7 +337,7 @@ async fn second_body(st: &St, viewer: Viewer, id: i64, form: Result<Json<Value>,
             &[&id],
         )
         .await?;
-        ("submission.send_back", "Sent back after a second look".to_string(), "waiting".to_string())
+        ("submission.send_back", SENT_BACK.to_string(), "waiting".to_string())
     };
     let logged = json!({ "submission": id, "program": sub.slug, "outcome": held.outcome });
     audit::log(&tx, Some(viewer.id), action, Some(sub.user_id), logged).await?;
@@ -357,6 +376,9 @@ async fn reopen_body(st: &St, viewer: Viewer, id: i64, form: Result<Json<Value>,
     let sub = Sub::lock(&tx, id).await?.filter(|s| viewer.may(s)).ok_or_else(not_found)?;
     if !matches!(sub.status.as_str(), "approved" | "rejected" | "changes") {
         return Err(conflict("Only a decided submission can be reopened."));
+    }
+    if !sub.connected {
+        return Err(conflict("The participant removed this program, so this cannot be reopened."));
     }
     let stretches = match Decision::latest(&*tx, id, sub.round, &["final"]).await? {
         Some(decision) => based_on(&tx, decision.id).await?,

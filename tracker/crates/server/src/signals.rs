@@ -154,9 +154,17 @@ pub struct Inputs<'a> {
     pub devices: &'a HashMap<i64, String>,
     pub spans: &'a [&'a Span],
     pub facts: &'a Facts,
+    /// Where given, runs of input are shown only from the first of these times they touch to the last.
+    pub within: Option<&'a [Interval]>,
 }
 
 impl Inputs<'_> {
+    fn part(&self, run: &Presence) -> Option<Interval> {
+        let Some(within) = self.within else { return Some((run.start, run.end)) };
+        let touched = clip(within, run.start, run.end);
+        Some((touched.first()?.0, touched.last()?.1))
+    }
+
     fn device(&self, id: i64) -> String {
         self.devices.get(&id).cloned().unwrap_or_else(|| format!("device {id}"))
     }
@@ -176,7 +184,7 @@ fn input_unread(i: &Inputs) -> Option<Signal> {
         "input_unread",
         Level::Notice,
         "Input evidence not read",
-        "These dates hold more input samples than one view reads, so the input figures and input signals are missing. That is not evidence either way.",
+        "These dates hold more records of input than one view reads, so the input figures and the checks on input are missing. That says nothing either way.",
         evidence.into_iter().collect(),
     )
 }
@@ -290,9 +298,10 @@ fn regular_runs(samples: &[InputSample]) -> Vec<Presence> {
 }
 
 fn regular_input(i: &Inputs) -> Option<Signal> {
-    let evidence = i.facts.regular_input.iter().map(|p| {
-        let text = format!("{} on {} ({})", span_text(i.tz, p.start, p.end), i.device(p.device_id), human(p.end - p.start));
-        Evidence::new(Some(local_day(i.tz, p.start)), text).over(p.start, p.end)
+    let evidence = i.facts.regular_input.iter().filter_map(|p| {
+        let (start, end) = i.part(p)?;
+        let text = format!("{} on {} ({})", span_text(i.tz, start, end), i.device(p.device_id), human(end - start));
+        Some(Evidence::new(Some(local_day(i.tz, start)), text).over(start, end))
     }).collect();
     signal(
         "regular_input",
@@ -306,16 +315,17 @@ fn regular_input(i: &Inputs) -> Option<Signal> {
 fn input_quality(i: &Inputs, dense: bool) -> Option<Signal> {
     let (id, title, details, spans) = if dense {
         ("dense_input", "Near-continuous input",
-         "At least 20 consecutive samples report input in 95% or more of their seconds. This can be normal (for example, sustained mouse use or assistive input), and does not change credit.",
+         "For 20 minutes or more in a row, there was typing or mouse use in nearly every second. This can be normal, for example with steady mouse work or assistive input, and does not change counted time.",
          &i.facts.dense_input)
     } else {
-        ("missing_input", "Input coverage unavailable",
-         "At least five consecutive presence samples lack a usable input mask. That is missing evidence, not inactivity or fraud, and adds no counted time by itself.",
+        ("missing_input", "Input could not be seen",
+         "For five minutes or more in a row, the computer could not say whether there was input. That does not mean the person was away or did anything wrong, and it adds no counted time.",
          &i.facts.missing_input)
     };
-    let evidence = spans.iter().map(|p| {
-        let text = format!("{} on {} ({})", span_text(i.tz, p.start, p.end), i.device(p.device_id), human(p.end - p.start));
-        Evidence::new(Some(local_day(i.tz, p.start)), text).over(p.start, p.end)
+    let evidence = spans.iter().filter_map(|p| {
+        let (start, end) = i.part(p)?;
+        let text = format!("{} on {} ({})", span_text(i.tz, start, end), i.device(p.device_id), human(end - start));
+        Some(Evidence::new(Some(local_day(i.tz, start)), text).over(start, end))
     }).collect();
     signal(id, Level::Info, title, details, evidence)
 }
@@ -374,9 +384,9 @@ fn long_day(i: &Inputs) -> Option<Signal> {
         .into_iter()
         .map(|(d, iv)| (d, total_secs(&iv)))
         .filter(|(_, secs)| *secs > LONG_DAY)
-        .map(|(d, secs)| Evidence::new(Some(d), format!("{} of focus time", human(secs))))
+        .map(|(d, secs)| Evidence::new(Some(d), format!("{} of counted time", human(secs))))
         .collect();
-    signal("long_day", Level::Notice, "Days over 12 hours", "More than 12 hours of focus time in one day.", evidence)
+    signal("long_day", Level::Notice, "Days over 12 hours", "More than 12 hours of counted time in one day.", evidence)
 }
 
 fn unbroken_input(i: &Inputs) -> Option<Signal> {
@@ -384,16 +394,17 @@ fn unbroken_input(i: &Inputs) -> Option<Signal> {
     runs.sort_by(|a, b| a.start.total_cmp(&b.start));
     let evidence = runs
         .into_iter()
-        .map(|p| {
-            let text = format!("{} on {}, {} with recurring input", span_text(i.tz, p.start, p.end), i.device(p.device_id), human(p.end - p.start));
-            Evidence::new(Some(local_day(i.tz, p.start)), text).over(p.start, p.end)
+        .filter_map(|p| {
+            let (start, end) = i.part(p)?;
+            let text = format!("{} on {}, {} with recurring input", span_text(i.tz, start, end), i.device(p.device_id), human(end - start));
+            Some(Evidence::new(Some(local_day(i.tz, start)), text).over(start, end))
         })
         .collect();
     signal(
         "unbroken_input",
         Level::Notice,
         "Input without a break for 4 hours or more",
-        "A device sent consecutive input-bearing samples for four hours or more. Samples up to 90 seconds apart can still form one run. This is context to review, not a penalty.",
+        "A computer saw typing or mouse use for four hours or more. Pauses of up to 90 seconds do not end such a stretch. It is something to look at, not a penalty.",
         evidence,
     )
 }
@@ -446,8 +457,8 @@ fn overlap(i: &Inputs) -> Option<Signal> {
     signal(
         "overlap",
         Level::Notice,
-        "Focus on two devices at once",
-        "Focus time was credited on two devices at the same moment for more than 10 minutes in a day. Totals count those seconds once.",
+        "Counted time on two devices at once",
+        "Two devices had counted time at the same moment for more than 10 minutes in a day. Totals count those seconds once.",
         evidence,
     )
 }
@@ -482,14 +493,14 @@ fn blind_device(i: &Inputs) -> Option<Signal> {
             }
         }
         if secs >= MIN_SECS {
-            evidence.push(Evidence::new(first_day, format!("{}: {} of focus time ({})", i.device(device), human(secs), why.join("; "))));
+            evidence.push(Evidence::new(first_day, format!("{}: {} of counted time ({})", i.device(device), human(secs), why.join("; "))));
         }
     }
     signal(
         "blind_device",
         Level::Info,
         "Time from devices that can't see focus or input",
-        "Some focus time came from a device that reported no focus or idle backend, so what was on screen or whether someone was at the keyboard could not be checked.",
+        "Some counted time came from a device that could not report the window in front or input, so what was on screen or whether someone was at the keyboard could not be checked.",
         evidence,
     )
 }
@@ -525,7 +536,7 @@ fn late_upload(i: &Inputs) -> Option<Signal> {
         let secs = total_secs(&parts);
         if let (true, Some(first), Some(last)) = (secs >= MIN_SECS, parts.first(), parts.last()) {
             let delay = later(shortest, longest);
-            let text = format!("{} on {}: {} of focus time, uploaded {delay} later", span_text(i.tz, first.0, last.1), i.device(device), human(secs));
+            let text = format!("{} on {}: {} of counted time, uploaded {delay} later", span_text(i.tz, first.0, last.1), i.device(device), human(secs));
             evidence.push((first.0, Evidence::new(Some(local_day(i.tz, first.0)), text).over(first.0, last.1)));
         }
     }
@@ -567,13 +578,13 @@ fn no_output(i: &Inputs) -> Option<Signal> {
         .filter(|(p, secs)| {
             *secs >= NO_OUTPUT && i.facts.commits.get(*p).copied().unwrap_or(0) == 0 && i.facts.saves.get(*p).copied().unwrap_or(0) == 0
         })
-        .map(|(p, secs)| Evidence::new(None, format!("{p}: {} of focus time, no commits, no saved files", human(secs))))
+        .map(|(p, secs)| Evidence::new(None, format!("{p}: {} of counted time, no commits, no saved files", human(secs))))
         .collect();
     signal(
         "no_output",
         Level::Notice,
         "Long project time with no commits or saves",
-        "A project has 5 hours or more of focus time in these dates but no commits and no saved files.",
+        "A project has 5 hours or more of counted time in these dates but no commits and no saved files.",
         evidence,
     )
 }
@@ -732,7 +743,7 @@ pub async fn for_user(st: &St, user_id: i64, tz: Tz, window: (f64, f64)) -> Res<
     let ids: Vec<i64> = devices.keys().copied().collect();
     let (pieces, facts) = tokio::try_join!(load_pieces(st, user_id, window.0, window.1), load(st, user_id, &ids, window))?;
     let spans: Vec<&Span> = pieces.iter().map(|p| &p.span).collect();
-    Ok(detect(&Inputs { tz, devices: &devices, spans: &spans, facts: &facts }))
+    Ok(detect(&Inputs { tz, devices: &devices, spans: &spans, facts: &facts, within: None }))
 }
 
 #[cfg(test)]
@@ -754,7 +765,7 @@ mod tests {
     fn run(spans: &[Span], facts: &Facts) -> Vec<Signal> {
         let devices = devices();
         let refs: Vec<&Span> = spans.iter().collect();
-        detect(&Inputs { tz: chrono_tz::UTC, devices: &devices, spans: &refs, facts })
+        detect(&Inputs { tz: chrono_tz::UTC, devices: &devices, spans: &refs, facts, within: None })
     }
 
     fn ids(signals: &[Signal]) -> Vec<&'static str> {
@@ -783,7 +794,7 @@ mod tests {
         let e = &one(&s, "long_day").evidence;
         assert_eq!(e.len(), 1);
         assert_eq!(e[0].day, NaiveDate::from_ymd_opt(2026, 6, 1));
-        assert_eq!(e[0].text, "12 hr 30 min of focus time");
+        assert_eq!(e[0].text, "12 hr 30 min of counted time");
 
         let split = [span(1, 18.0 * H, 31.0 * H, None)];
         assert!(run(&split, &facts).is_empty(), "13 hours across midnight are two ordinary days");
@@ -828,11 +839,11 @@ mod tests {
         let s = run(&work, &facts);
         let b = one(&s, "blind_device");
         assert_eq!((b.level, b.evidence.len()), (Level::Info, 1));
-        assert_eq!(b.evidence[0].text, "laptop: 1 hr of focus time (focus none, idle x11-screensaver)");
+        assert_eq!(b.evidence[0].text, "laptop: 1 hr of counted time (focus none, idle x11-screensaver)");
 
         facts.backends[0] = seen(1, "x11", "x11-screensaver", 1.5 * H);
         let s = run(&work, &facts);
-        assert_eq!(one(&s, "blind_device").evidence[0].text, "laptop: 30 min of focus time (no backends reported)");
+        assert_eq!(one(&s, "blind_device").evidence[0].text, "laptop: 30 min of counted time (no backends reported)");
 
         facts.backends[0] = seen(1, "x11", "x11-screensaver", 0.0);
         assert!(!ids(&run(&work, &facts)).contains(&"blind_device"));
@@ -850,14 +861,14 @@ mod tests {
         let l = one(&s, "late_upload");
         assert_eq!(l.level, Level::Info);
         assert_eq!(l.evidence.len(), 1, "touching batches are one stretch");
-        assert_eq!(l.evidence[0].text, "01:00 to 02:30 on laptop: 1 hr 30 min of focus time, uploaded 3 days later");
+        assert_eq!(l.evidence[0].text, "01:00 to 02:30 on laptop: 1 hr 30 min of counted time, uploaded 3 days later");
 
         facts.late = vec![LateBatch { device_id: 1, received: D + 13.0 * 86_400.0, first: D - 6.0 * 86_400.0, last: D + 2.0 * H }];
         assert!(one(&run(&work, &facts), "late_upload").evidence[0].text.ends_with("uploaded 12 to 19 days later"));
         assert_eq!(later(30.0 * H, 70.0 * H), "30 hours to 2 days");
 
         facts.late = vec![LateBatch { device_id: 2, received: D + 4.0 * 86_400.0, first: D + H, last: D + 2.0 * H }];
-        assert!(run(&work, &facts).is_empty(), "late events from a device with no credit then made no focus time");
+        assert!(run(&work, &facts).is_empty(), "late events from a device with no credit then made no counted time");
     }
 
     #[test]
@@ -867,7 +878,7 @@ mod tests {
         let s = run(&work, &facts);
         let n = one(&s, "no_output");
         assert_eq!(n.evidence.len(), 1, "Other is not a project");
-        assert_eq!(n.evidence[0].text, "a/b: 5 hr 30 min of focus time, no commits, no saved files");
+        assert_eq!(n.evidence[0].text, "a/b: 5 hr 30 min of counted time, no commits, no saved files");
 
         facts.saves.insert("a/b".into(), 3);
         assert!(!ids(&run(&work, &facts)).contains(&"no_output"));

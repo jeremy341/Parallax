@@ -1018,7 +1018,7 @@ pub async fn person_page(
     let agent = total_secs(&union(
         agents.iter().filter(|a| counts(a.project.as_deref(), f.only(), &empty)).map(|a| (a.start, a.end)).collect(),
     ));
-    let mut signals = signals::detect(&signals::Inputs { tz, devices: &names, spans: &all, facts: &facts });
+    let mut signals = signals::detect(&signals::Inputs { tz, devices: &names, spans: &all, facts: &facts, within: None });
     if let Some(flag) = reading_signal { signals.insert(0, flag); }
     if let Some(flag) = two_programs { signals.insert(0, flag); }
 
