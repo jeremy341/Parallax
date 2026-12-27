@@ -19,6 +19,7 @@ use parallax_core::project::project_of;
 use serde::{Deserialize, Serialize};
 use tiny_http::{Header, Method, Request, Response, Server};
 
+use crate::api_proof::{self, Proof};
 use crate::browser::{BrowserState, Tab};
 use crate::diag::diag;
 use crate::exclusions::Excluded;
@@ -73,6 +74,7 @@ pub struct Ctx {
     pass_on: PassOn,
     shadow: Arc<Shadow>,
     sessions: Arc<Sessions>,
+    proof: Proof,
     /// Whether parallaxd has the port, which another account's parallaxd may hold instead.
     bound: Arc<AtomicBool>,
     in_flight: AtomicUsize,
@@ -101,6 +103,7 @@ impl Ctx {
         status::set(&status, |s| s.local_only = local_only);
         let for_ports = excluded.clone();
         let secret = new_secret(&data);
+        let proof = Proof::new(Some(data.clone()));
         let mut ctx = Ctx::with_lookups(
             port,
             secret,
@@ -118,6 +121,7 @@ impl Ctx {
             waka,
         );
         ctx.local_only = local_only;
+        ctx.proof = proof;
         ctx
     }
 
@@ -148,6 +152,7 @@ impl Ctx {
             pass_on,
             shadow: waka.shadow,
             sessions: waka.sessions,
+            proof: Proof::new(None),
             bound: waka.bound,
             in_flight: AtomicUsize::new(0),
             extension_seen: Mutex::new(None),
@@ -387,7 +392,8 @@ fn handle_request_inner(ctx: &Ctx, request: &mut Request) -> Resp {
                 | Route::Resume
                 | Route::Tracking
                 | Route::Heartbeats
-                | Route::Shadow => read_body(request.as_reader(), limit, &mut body),
+                | Route::Shadow
+                | Route::Proof(_) => read_body(request.as_reader(), limit, &mut body),
                 _ => Ok(()),
             };
             let cors = origin
@@ -442,12 +448,14 @@ enum Route {
     Shadow,
     Today,
     Preflight,
+    Proof(api_proof::Call),
 }
 
 impl Route {
     fn max_body(self) -> usize {
         match self {
             Route::Heartbeats | Route::Shadow => MAX_HEARTBEAT_BODY,
+            Route::Proof(api_proof::Call::Picture { .. }) => api_proof::PICTURE_BYTES,
             _ => MAX_BODY,
         }
     }
@@ -563,11 +571,14 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
         "/shadow/v1/users/current/heartbeats" | "/shadow/v1/users/current/heartbeats.bulk" => {
             (Route::Shadow, "POST")
         }
-        _ => return Err(fail(404, "not found")),
+        _ => match api_proof::route(path, req.method) {
+            Some((call, method)) => (Route::Proof(call), method),
+            None => return Err(fail(404, "not found")),
+        },
     };
     let v1 = matches!(
         route,
-        Route::Status | Route::Tab | Route::Pause | Route::Resume | Route::Tracking
+        Route::Status | Route::Tab | Route::Pause | Route::Resume | Route::Tracking | Route::Proof(_)
     );
     if route == Route::Challenge && req.origin.is_some() {
         return Err(fail(403, "this call is for the parallax CLI"));
@@ -602,6 +613,10 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
     }
     match route {
         Route::Tab if ext.is_none() => return Err(fail(403, "extension origin required")),
+        // For the desktop app alone: an extension never reads or sends proof.
+        Route::Proof(call) if req.origin.is_some() || (call != api_proof::Call::List && req.client != Some("cli")) => {
+            return Err(fail(403, "this call is for the parallax app"))
+        }
         Route::Pause | Route::Resume | Route::Tracking
             if req.origin.is_some() || req.client != Some("cli") || !req.authed =>
         {
@@ -622,7 +637,11 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
         if req.length.is_some_and(|n| n > route.max_body()) {
             return Err(fail(413, "body too large"));
         }
-        if req.length != Some(0) && !req.content_type.is_some_and(is_json) {
+        if matches!(route, Route::Proof(api_proof::Call::Picture { .. })) {
+            if req.content_type != Some("image/jpeg") {
+                return Err(fail(415, "content type must be image/jpeg"));
+            }
+        } else if req.length != Some(0) && !req.content_type.is_some_and(is_json) {
             return Err(fail(415, "content type must be application/json"));
         }
     }
@@ -661,6 +680,10 @@ fn dispatch(ctx: &Ctx, req: &Req, route: Route, body: &[u8]) -> Resp {
             proof: None,
         },
         Route::Challenge => challenge(ctx, req),
+        Route::Proof(call) => {
+            let (status, reply) = ctx.proof.answer(call, body);
+            Resp::json(status, &reply)
+        }
         Route::Status => status(ctx, req.authed),
         Route::Tab => tab(ctx, body),
         Route::Pause => pause(ctx, body),
@@ -1227,6 +1250,26 @@ mod tests {
         let shadow = post("/shadow/v1/users/current/heartbeats", None, None);
         assert_eq!(handle(&ctx, &shadow, b"{}").status, 404);
         assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn proof_is_for_the_signed_app_only_and_takes_a_jpeg_of_bounded_size() {
+        let (ctx, _rx) = ctx();
+        let list = "/v1/proof";
+        assert_eq!(handle(&ctx, &req("GET", list), b"").status, 401);
+        let from_extension = Req { origin: Some(EXT), ..authed("GET", list) };
+        assert_eq!(handle(&ctx, &from_extension, b"").status, 403);
+        // No account here, which is an answer and not an error.
+        let resp = handle(&ctx, &authed("GET", list), b"");
+        assert_eq!((resp.status, &json_of(&resp)["state"]), (200, &json!("signed_out")));
+
+        let picture = "/v1/proof/1/pictures/2";
+        let jpeg = Req { content_type: Some("image/jpeg"), ..post(picture, None, Some("cli")) };
+        assert_eq!(handle(&ctx, &jpeg, &[0xff, 0xd8, 0xff]).status, 401, "signed out");
+        assert_eq!(handle(&ctx, &post(picture, None, Some("cli")), b"{}").status, 415);
+        assert_eq!(handle(&ctx, &Req { client: None, ..jpeg }, b"x").status, 403);
+        assert_eq!(handle(&ctx, &jpeg, &vec![0; api_proof::PICTURE_BYTES + 1]).status, 413);
+        assert_eq!(handle(&ctx, &authed("GET", picture), b"").status, 405);
     }
 
     #[test]
