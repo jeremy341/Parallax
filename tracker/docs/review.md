@@ -45,8 +45,9 @@ to five. The maker is its first **lead**.
   (the answer is the same as for a project that does not exist).
 - Removing the app in Settings ends everything on the next request. A submission's evidence (times, commits, checks,
   pictures) is then closed to the reviewers too. What stays is what the program sent, the figures, and the decisions. It can
-  no longer be approved.
-- Connecting again never takes away what was allowed before: the consent page lists the sum of both.
+  no longer be approved, an open appeal is closed and the decision before it stands, and nothing can be reopened.
+- Connecting again never takes away what was allowed before: the consent page lists the sum of both. The earlier token
+  works until the new code is traded in, and then ends: one token a person and program.
 - Every read is in the participant's account activity, named by program, at most once an hour.
 
 **Between programs.** Nothing about another program's submissions, notes, reviewers, picture answers, keys or webhooks is
@@ -251,7 +252,7 @@ system-wide keyboard hook, which sees every key, slows a small computer and is w
 A reviewer sees the picture requests ([proof.md](proof.md)) that overlap the counted time of the submission itself, not
 only its dates, start before it was sent, and belong to a live connection. Each program gives its own answer (`ok`,
 `not_ok`, a note); another program never sees it or that there is one. The pictures are deleted 30 days after the first
-answer anyone gave.
+answer anyone gave. A program's note stays with its reviewers.
 
 ## The dashboard's endpoints
 
@@ -303,7 +304,9 @@ Workspace  QueueRow + { program: { slug, name }, description, repo_url, demo_url
              proof: { on, requests: [{ id, why, start_ms, end_ms, status, note, covered_secs, pictures: [at_ms] }] },
              others: [{ id, title, status, submitted_ms, approved_secs, same_repo, username }],
              notes: [{ at_ms, by, text }], history: [{ at_ms, by, text, detail }],
-             decision, held: decision + { by, note } | null, appeal: { at_ms, text } | null,
+             decision: decision + { by } | null, held: decision + { by, note } | null, appeal: { at_ms, text } | null,
+             earlier: decision + { by, round } | null       the final decision of the round before this one
+             sent_back: { at_ms, by, note } | null          when this round was sent back after a second look and waits again
              second_look: bool, replies: [{ name, text }], can: { claim, decide, second, reopen } }
 Settings   { slug, name, about, verified, second_look, second_look_hours, second_look_one_in, appeal_days,
              checks: [{ id, title, explanation, level, on }], replies: [{ name, text }] }
@@ -329,7 +332,8 @@ links 500, `about` 1,000, 200 cuts, 100 waiting submissions a participant in one
 
 `GET /api/app/apps` (Settings, Connected apps) lists each app with `scopes` and `verified`.
 `GET /api/app/apps/reviews` gives `{ reviews: [{ program, title, status, claimed_secs, approved_secs, submitted_ms, decision, appeal }] }`, newest 50,
-with the `decision` shape above, never a reviewer's name, a note, or a held opinion. The account export has the same.
+with the `decision` shape above plus `evidence: [{ text, day, start_ms, end_ms }]` on each check, `connected` and `appeal_until_ms`;
+never a reviewer's name, a note, or a held opinion. The account export has the same.
 
 
 ## Checks and GitHub
