@@ -81,6 +81,8 @@ pub struct Limiter {
     epoch: Instant,
     hash: RandomState,
     shards: [Mutex<HashMap<(Bucket, String), f64>>; SHARDS],
+    /// Tests stop the clock, so that how many requests a burst allows does not depend on how fast they are sent.
+    stopped: std::sync::OnceLock<f64>,
 }
 
 const SHARDS: usize = 16;
@@ -93,6 +95,7 @@ impl Default for Limiter {
             epoch: Instant::now(),
             hash: RandomState::new(),
             shards: std::array::from_fn(|_| Mutex::new(HashMap::with_capacity(MAX_ENTRIES_PER_SHARD))),
+            stopped: Default::default(),
         }
     }
 }
@@ -105,10 +108,19 @@ impl Limiter {
         hash.finish() as usize % SHARDS
     }
 
+    fn now(&self) -> f64 {
+        self.stopped.get().copied().unwrap_or_else(|| self.epoch.elapsed().as_secs_f64())
+    }
+
+    /// Fills every bucket, and from here on nothing is given back. For tests.
+    pub fn stop_clock(&self) {
+        let _ = self.stopped.set(self.now().ceil() + 86_400.0);
+    }
+
     pub fn check(&self, bucket: Bucket, key: &str) -> Result<(), u64> {
         let (interval, burst) = bucket.quota();
         let tolerance = interval * (burst - 1.0);
-        let now = self.epoch.elapsed().as_secs_f64();
+        let now = self.now();
         let entry = (bucket, key.to_string());
         let mut map = self.shards[self.shard(bucket, key)].lock().unwrap_or_else(|p| p.into_inner());
         let tat = map.get(&entry).copied().unwrap_or(now).max(now);
@@ -125,7 +137,7 @@ impl Limiter {
     }
 
     pub fn cleanup(&self) {
-        let now = self.epoch.elapsed().as_secs_f64();
+        let now = self.now();
         for shard in &self.shards {
             shard.lock().unwrap_or_else(|p| p.into_inner()).retain(|_, tat| *tat > now);
         }
