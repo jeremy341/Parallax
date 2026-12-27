@@ -56,6 +56,21 @@ pub struct Evidence {
     #[serde(serialize_with = "serialize_day")]
     pub day: Option<NaiveDate>,
     pub text: String,
+    /// The exact stretch, where the evidence is about one, so that a reviewer can leave it out.
+    pub start_ms: Option<i64>,
+    pub end_ms: Option<i64>,
+}
+
+impl Evidence {
+    pub fn new(day: Option<NaiveDate>, text: impl Into<String>) -> Evidence {
+        Evidence { day, text: text.into(), start_ms: None, end_ms: None }
+    }
+
+    pub fn over(mut self, start: f64, end: f64) -> Evidence {
+        self.start_ms = Some((start * 1000.0).round() as i64);
+        self.end_ms = Some((end * 1000.0).round() as i64);
+        self
+    }
 }
 
 fn serialize_day<S: serde::Serializer>(day: &Option<NaiveDate>, serializer: S) -> Result<S::Ok, S::Error> {
@@ -122,7 +137,8 @@ pub struct DatedCommit {
 pub struct Facts {
     pub presence: Vec<Presence>,
     pub(crate) dense_input: Vec<Presence>,
-    missing_input: Vec<Presence>,
+    pub(crate) missing_input: Vec<Presence>,
+    pub(crate) regular_input: Vec<Presence>,
     input: Vec<Interval>,
     input_reported: bool,
     pub input_truncated: bool,
@@ -148,14 +164,14 @@ impl Inputs<'_> {
 
 pub fn detect(i: &Inputs) -> Vec<Signal> {
     let mut out: Vec<Signal> =
-        [long_day(i), unbroken_input(i), input_quality(i, true), input_quality(i, false), overlap(i), no_output(i), commit_dates(i), blind_device(i), late_upload(i)].into_iter().flatten().collect();
+        [long_day(i), unbroken_input(i), regular_input(i), input_quality(i, true), input_quality(i, false), overlap(i), no_output(i), commit_dates(i), blind_device(i), late_upload(i)].into_iter().flatten().collect();
     out.extend(input_unread(i));
     out.sort_by_key(|s| s.level);
     out
 }
 
 fn input_unread(i: &Inputs) -> Option<Signal> {
-    let evidence = i.facts.input_truncated.then(|| Evidence { day: None, text: "Choose a shorter range to see input evidence.".into() });
+    let evidence = i.facts.input_truncated.then(|| Evidence::new(None, "Choose a shorter range to see input evidence."));
     signal(
         "input_unread",
         Level::Notice,
@@ -220,6 +236,73 @@ fn measured_input(samples: &[InputSample]) -> Vec<Interval> {
     union(result)
 }
 
+/// Seconds with input are compared in blocks this long, and this many even blocks in a row are flagged.
+const REGULAR_BLOCK: i64 = 600;
+const REGULAR_BLOCKS: usize = 6;
+
+/// Stretches of an hour or more where nearly every gap between seconds with input has the same length. Only gaps of
+/// two seconds or more are compared, so continuous typing, with a second between keys, never looks even.
+fn regular_runs(samples: &[InputSample]) -> Vec<Presence> {
+    let mut seconds: BTreeMap<i64, BTreeSet<i64>> = BTreeMap::new();
+    for s in samples.iter().filter(|s| s.present) {
+        let base = (s.at - PRESENT_EVERY).floor() as i64;
+        let mut bits = s.mask.unwrap_or(0);
+        while bits != 0 {
+            seconds.entry(s.device).or_default().insert(base + i64::from(bits.trailing_zeros()));
+            bits &= bits - 1;
+        }
+    }
+    let mut out = Vec::new();
+    for (device_id, seconds) in seconds {
+        let mut blocks: BTreeMap<i64, Vec<i64>> = BTreeMap::new();
+        let mut last: Option<i64> = None;
+        for at in seconds {
+            if let Some(from) = last.filter(|from| at - from >= 2) {
+                blocks.entry(from.div_euclid(REGULAR_BLOCK)).or_default().push(at - from);
+            }
+            last = Some(at);
+        }
+        // First block, last block, and the usual gap in the last one.
+        let mut run: Option<(i64, i64, i64)> = None;
+        let mut finish = |run: Option<(i64, i64, i64)>| {
+            if let Some((first, end, _)) = run.filter(|r| (r.1 - r.0 + 1) as usize >= REGULAR_BLOCKS) {
+                out.push(Presence { device_id, start: (first * REGULAR_BLOCK) as f64, end: ((end + 1) * REGULAR_BLOCK) as f64 });
+            }
+        };
+        for (block, mut gaps) in blocks {
+            gaps.sort_unstable();
+            let usual = gaps[gaps.len() / 2];
+            // A short gap has to repeat exactly: a second either way would cover most of what people do.
+            let slack = i64::from(usual >= 5);
+            let even: Vec<i64> = gaps.iter().copied().filter(|g| (g - usual).abs() <= slack).collect();
+            let regular = even.len() >= 2 && even.len() * 100 >= gaps.len() * 95 && even.iter().sum::<i64>() * 5 >= REGULAR_BLOCK * 4;
+            match run.as_mut() {
+                Some(r) if regular && r.1 + 1 == block && (r.2 - usual).abs() <= 1 => (r.1, r.2) = (block, usual),
+                _ => {
+                    finish(run.take());
+                    run = regular.then_some((block, block, usual));
+                }
+            }
+        }
+        finish(run);
+    }
+    out
+}
+
+fn regular_input(i: &Inputs) -> Option<Signal> {
+    let evidence = i.facts.regular_input.iter().map(|p| {
+        let text = format!("{} on {} ({})", span_text(i.tz, p.start, p.end), i.device(p.device_id), human(p.end - p.start));
+        Evidence::new(Some(local_day(i.tz, p.start)), text).over(p.start, p.end)
+    }).collect();
+    signal(
+        "regular_input",
+        Level::Notice,
+        "Input at an even beat",
+        "For an hour or more, nearly every pause between seconds with input had the same length.",
+        evidence,
+    )
+}
+
 fn input_quality(i: &Inputs, dense: bool) -> Option<Signal> {
     let (id, title, details, spans) = if dense {
         ("dense_input", "Near-continuous input",
@@ -230,9 +313,9 @@ fn input_quality(i: &Inputs, dense: bool) -> Option<Signal> {
          "At least five consecutive presence samples lack a usable input mask. That is missing evidence, not inactivity or fraud, and adds no counted time by itself.",
          &i.facts.missing_input)
     };
-    let evidence = spans.iter().map(|p| Evidence {
-        day: Some(local_day(i.tz, p.start)),
-        text: format!("{} on {} ({})", span_text(i.tz, p.start, p.end), i.device(p.device_id), human(p.end - p.start)),
+    let evidence = spans.iter().map(|p| {
+        let text = format!("{} on {} ({})", span_text(i.tz, p.start, p.end), i.device(p.device_id), human(p.end - p.start));
+        Evidence::new(Some(local_day(i.tz, p.start)), text).over(p.start, p.end)
     }).collect();
     signal(id, Level::Info, title, details, evidence)
 }
@@ -291,7 +374,7 @@ fn long_day(i: &Inputs) -> Option<Signal> {
         .into_iter()
         .map(|(d, iv)| (d, total_secs(&iv)))
         .filter(|(_, secs)| *secs > LONG_DAY)
-        .map(|(d, secs)| Evidence { day: Some(d), text: format!("{} of focus time", human(secs)) })
+        .map(|(d, secs)| Evidence::new(Some(d), format!("{} of focus time", human(secs))))
         .collect();
     signal("long_day", Level::Notice, "Days over 12 hours", "More than 12 hours of focus time in one day.", evidence)
 }
@@ -301,9 +384,9 @@ fn unbroken_input(i: &Inputs) -> Option<Signal> {
     runs.sort_by(|a, b| a.start.total_cmp(&b.start));
     let evidence = runs
         .into_iter()
-        .map(|p| Evidence {
-            day: Some(local_day(i.tz, p.start)),
-            text: format!("{} on {}, {} with recurring input", span_text(i.tz, p.start, p.end), i.device(p.device_id), human(p.end - p.start)),
+        .map(|p| {
+            let text = format!("{} on {}, {} with recurring input", span_text(i.tz, p.start, p.end), i.device(p.device_id), human(p.end - p.start));
+            Evidence::new(Some(local_day(i.tz, p.start)), text).over(p.start, p.end)
         })
         .collect();
     signal(
@@ -357,7 +440,7 @@ fn overlap(i: &Inputs) -> Option<Signal> {
         .filter(|(_, (secs, _, _))| *secs > OVERLAP_PER_DAY)
         .map(|(day, (secs, first, devs))| {
             let names: Vec<String> = devs.into_iter().map(|d| i.device(d)).collect();
-            Evidence { day: Some(day), text: format!("{} on {} at once, from {}", human(secs), names.join(" and "), clock(i.tz, first)) }
+            Evidence::new(Some(day), format!("{} on {} at once, from {}", human(secs), names.join(" and "), clock(i.tz, first)))
         })
         .collect();
     signal(
@@ -399,7 +482,7 @@ fn blind_device(i: &Inputs) -> Option<Signal> {
             }
         }
         if secs >= MIN_SECS {
-            evidence.push(Evidence { day: first_day, text: format!("{}: {} of focus time ({})", i.device(device), human(secs), why.join("; ")) });
+            evidence.push(Evidence::new(first_day, format!("{}: {} of focus time ({})", i.device(device), human(secs), why.join("; "))));
         }
     }
     signal(
@@ -443,7 +526,7 @@ fn late_upload(i: &Inputs) -> Option<Signal> {
         if let (true, Some(first), Some(last)) = (secs >= MIN_SECS, parts.first(), parts.last()) {
             let delay = later(shortest, longest);
             let text = format!("{} on {}: {} of focus time, uploaded {delay} later", span_text(i.tz, first.0, last.1), i.device(device), human(secs));
-            evidence.push((first.0, Evidence { day: Some(local_day(i.tz, first.0)), text }));
+            evidence.push((first.0, Evidence::new(Some(local_day(i.tz, first.0)), text).over(first.0, last.1)));
         }
     }
     evidence.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -484,7 +567,7 @@ fn no_output(i: &Inputs) -> Option<Signal> {
         .filter(|(p, secs)| {
             *secs >= NO_OUTPUT && i.facts.commits.get(*p).copied().unwrap_or(0) == 0 && i.facts.saves.get(*p).copied().unwrap_or(0) == 0
         })
-        .map(|(p, secs)| Evidence { day: None, text: format!("{p}: {} of focus time, no commits, no saved files", human(secs)) })
+        .map(|(p, secs)| Evidence::new(None, format!("{p}: {} of focus time, no commits, no saved files", human(secs))))
         .collect();
     signal(
         "no_output",
@@ -519,7 +602,7 @@ fn commit_dates(i: &Inputs) -> Option<Signal> {
                 d => format!("{} {}", d.format("%b %-d"), clock(i.tz, c.not_before)),
             };
             let text = format!("{short} in {}, not there at {from}, seen {}, git date {git}", c.project, clock(i.tz, c.seen));
-            Evidence { day: Some(day), text }
+            Evidence::new(Some(day), text)
         })
         .collect();
     signal(
@@ -623,6 +706,7 @@ pub async fn load(st: &St, user_id: i64, devices: &[i64], (start, end): (f64, f6
         dense_input: sample_runs(&samples, DENSE_WINDOWS, |s| s.present && s.mask.is_some_and(|m| m.count_ones() >= 57)),
         missing_input: sample_runs(&samples, MISSING_WINDOWS, |s| s.present && s.mask.is_none()),
         input: measured_input(&samples),
+        regular_input: regular_runs(&samples),
         input_truncated,
         input_reported,
         backends: backends.iter().map(|r| Backends { device_id: r.get(0), ts: r.get(1), focus: r.get(2), idle: r.get(3) }).collect(),
@@ -821,6 +905,55 @@ mod tests {
         let facts = Facts { input: measured_input(&samples), input_reported: true, ..Facts::default() };
         assert_eq!(input_seen(&facts, (D, D + 60.0)), Some(3.0));
         assert_eq!(input_seen(&Facts::default(), (D, D + 60.0)), None);
+    }
+
+    /// A sample a minute for `hours`, with input in the seconds `pick` accepts.
+    fn typed(hours: i64, mut pick: impl FnMut(i64) -> bool) -> Vec<InputSample> {
+        (1..=hours * 60)
+            .map(|m| {
+                let base = (m - 1) * 60;
+                let mask = (0..60).filter(|s| pick(base + s)).fold(0u64, |mask, s| mask | 1 << s);
+                InputSample { device: 1, at: D + (m * 60) as f64, present: true, mask: Some(mask) }
+            })
+            .collect()
+    }
+
+    /// Input at each second a gap from `gap` after the last one. `gap` is given a pseudorandom number.
+    fn with_gaps(hours: i64, mut gap: impl FnMut(u64) -> i64) -> Vec<InputSample> {
+        let (mut next, mut seed) = (0, 7u64);
+        typed(hours, |s| {
+            if s < next {
+                return false;
+            }
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            next = s + gap(seed >> 33);
+            true
+        })
+    }
+
+    #[test]
+    fn an_even_beat_is_flagged_after_an_hour() {
+        let runs = regular_runs(&with_gaps(2, |_| 30));
+        assert_eq!(runs.len(), 1);
+        assert!(runs[0].end - runs[0].start >= H);
+        // Two seconds of movement, then the same rest each time.
+        let mut beat = [1, 29].into_iter().cycle();
+        assert_eq!(regular_runs(&with_gaps(2, |_| beat.next().unwrap())).len(), 1);
+        assert_eq!(regular_runs(&with_gaps(2, |r| 59 + (r % 3) as i64)).len(), 1, "a second of drift either way");
+        assert!(regular_runs(&with_gaps(1, |_| 30)[..30]).is_empty(), "half an hour is not enough");
+    }
+
+    #[test]
+    fn people_are_not_an_even_beat() {
+        // Bursts of typing with pauses of many lengths.
+        assert!(regular_runs(&with_gaps(3, |r| if r % 8 == 0 { 3 + (r % 90) as i64 } else { 1 })).is_empty());
+        // A steady worker, still four to eight seconds apart.
+        assert!(regular_runs(&with_gaps(3, |r| 4 + (r % 5) as i64)).is_empty());
+        // Quick and fairly even, one to three seconds apart.
+        assert!(regular_runs(&with_gaps(3, |r| 1 + (r % 3) as i64)).is_empty());
+        // Continuous typing with a two second gap now and then: the one second gaps never count.
+        assert!(regular_runs(&with_gaps(3, |r| if r % 5 == 0 { 2 } else { 1 })).is_empty());
+        assert!(regular_runs(&with_gaps(3, |_| 1)).is_empty());
     }
 
     #[test]
