@@ -8,6 +8,7 @@ pub mod audit;
 pub mod auth;
 pub mod cli;
 pub mod config;
+pub mod connections;
 pub mod credit;
 pub mod db;
 pub mod downloads;
@@ -138,6 +139,9 @@ pub fn router(st: St) -> Router {
         .route("/api/app/webhooks", get(api::webhooks::list).post(api::webhooks::create))
         .route("/api/app/webhooks/delete", post(api::webhooks::delete))
         .route("/api/app/webhooks/test", post(api::webhooks::test))
+        .route("/api/app/apps", get(api::connect::list))
+        .route("/api/app/apps/disconnect", post(api::connect::disconnect))
+        .route("/oauth/authorize", get(web::connect::page).post(web::connect::decide))
         .route("/api/app/prompts", get(api::app::prompts))
         .route("/api/app/devices/unlink", post(web::settings::unlink_device))
         .route("/api/app/review", get(web::review::home))
@@ -173,6 +177,7 @@ pub fn router(st: St) -> Router {
         .route("/admin/programs", post(web::admin::create_program))
         .route("/admin/programs/key", post(web::admin::create_key))
         .route("/admin/programs/revoke", post(web::admin::revoke_key))
+        .route("/admin/programs/connect", post(web::admin::set_addresses))
         .route("/review", get(web::review::home))
         .route("/review/@{username}", get(web::review::person_page))
         .route("/review/@{username}/github", get(web::review::github_page))
@@ -206,6 +211,9 @@ pub fn router(st: St) -> Router {
         .route("/api/v1/device/exchange", post(api::device::exchange).layer(DefaultBodyLimit::max(4 * KB)))
         .route("/api/v1/device/me", get(api::device::me))
         .route("/api/v1/device/logout", post(api::device::logout))
+        .route("/oauth/token", post(api::connect::token).layer(DefaultBodyLimit::max(4 * KB)))
+        .route("/oauth/revoke", post(api::connect::revoke).layer(DefaultBodyLimit::max(4 * KB)))
+        .route("/api/v1/authenticated/hours", get(api::connect::hours))
         .route("/api/v1/events", post(api::events::upload).layer(DefaultBodyLimit::max(8 * KB * KB)))
         .route("/api/v1/proof", get(api::proof::list).put(api::proof::set).layer(DefaultBodyLimit::max(KB)))
         .route("/api/v1/proof/{id}/pictures/{at_ms}", put(api::proof::picture))

@@ -128,6 +128,12 @@ const SECTIONS: &[(&str, &str)] = &[
          FROM submissions s JOIN programs p ON p.id = s.program_id WHERE s.user_id = $1 ORDER BY s.id",
     ),
     (
+        "connected_apps",
+        "SELECT json_build_object('app', p.name,
+            'connected_at', g.created_at, 'expires_at', g.expires_at, 'last_read_at', g.last_read_at, 'ended_at', g.revoked_at)
+         FROM app_grants g JOIN programs p ON p.id = g.program_id WHERE g.user_id = $1 ORDER BY g.id",
+    ),
+    (
         "events",
         "SELECT json_build_object('device_id', e.device_id, 'seq', e.seq, 'received_at', e.received_at, 'event', e.body)
          FROM events e JOIN devices d ON d.id = e.device_id WHERE d.user_id = $1 ORDER BY e.device_id, e.seq",

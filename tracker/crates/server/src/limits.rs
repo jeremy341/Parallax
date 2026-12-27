@@ -34,6 +34,9 @@ pub enum Bucket {
     Export,
     Rewind,
     TrackingComparison,
+    Connect,
+    ConnectToken,
+    ConnectRead,
 }
 
 impl Bucket {
@@ -58,6 +61,12 @@ impl Bucket {
             Bucket::Export => (600.0, 3.0),
             Bucket::TrackingComparison => (10.0, 6.0),
             Bucket::Rewind => (6.0 * 3600.0, 3.0),
+            // Seeing and answering the consent page, per person.
+            Bucket::Connect => (2.0, 30.0),
+            // Per address. A program's one server trades codes for everyone who connects at once.
+            Bucket::ConnectToken => (0.2, 120.0),
+            // Per connection.
+            Bucket::ConnectRead => (10.0, 30.0),
         }
     }
 }

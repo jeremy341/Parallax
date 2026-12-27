@@ -22,6 +22,7 @@ const FILES: &[(&str, &[u8])] = &[
     ("settings.js", include_bytes!("../static/settings.js")),
     ("signup.css", include_bytes!("../static/signup.css")),
     ("signup.js", include_bytes!("../static/signup.js")),
+    ("connect.css", include_bytes!("../static/connect.css")),
 ];
 
 struct File {

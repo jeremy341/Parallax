@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ComponentProps, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Gate, Shell } from "./Shell";
+import { ConnectedApps } from "./ConnectedApps";
 import { SignedOut } from "./signup/SignedOut";
 import { isDemo, useLocation, useMe } from "./api";
 import { RepositoryLink } from "./project-management";
@@ -18,7 +19,7 @@ interface Actions { csrf: string; refresh: () => void }
 const settingsGroups = [
   { label: "Account", items: [["profile", "Profile"], ["sessions", "Sessions"]] },
   { label: "Tracking", items: [["tracking", "Time tracking"]] },
-  { label: "Privacy", items: [["projects", "Projects"], ["tokens", "Token stats"]] },
+  { label: "Privacy", items: [["projects", "Projects"], ["apps", "Connected apps"], ["tokens", "Token stats"]] },
   { label: "Devices", items: [["devices", "Computers"]] },
   { label: "Integrations", items: [["editor", "Editor key"]] },
   { label: "Data", items: [["data", "Your data"], ["danger", "Danger zone"]] },
@@ -141,6 +142,9 @@ function Settings({ data, csrf, refresh, refreshError }: Actions & { data: Setti
     <SessionSettings csrf={csrf} />
     <TrackingSettings key={data.profile.timezone} timezone={data.profile.timezone} data={data} {...actions} />
     <ProjectSettings data={data} {...actions} />
+    <Section id="apps" title="Connected apps" meta="Apps that can read your hours. Removing one stops it at once.">
+      <ConnectedApps csrf={csrf} timezone={data.profile.timezone} />
+    </Section>
     <TokenSettings data={data} {...actions} />
     <ComputerSettings data={data} {...actions} />
     <EditorSettings data={data} {...actions} />
