@@ -4,8 +4,10 @@ The server can ask an account for the pictures of a few short stretches of its c
 what is sent. Nothing here changes counted time or trust levels.
 
 **It is off** unless the server has `PARALLAX_PROOF_DIR`, and then only for accounts that turned it on from a computer.
-The desktop app does not use it yet. Before it does, the privacy page, the landing page and the device sign-in page have
-to stop saying that Parallax never uploads screenshots.
+The desktop app uses it through the daemon, which keeps the device token (see "Checks" in `apps/desktop/CONTRACT.md`).
+It sends JPEG pictures from recordings the person kept, after they have seen them and pressed send, and it keeps a project
+session 30 minutes past a week so that it is still there on the due day. The privacy page, the landing page and the device
+sign-in page say that pictures leave a computer only this way.
 
 ## What is asked for
 
