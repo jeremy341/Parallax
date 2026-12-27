@@ -530,6 +530,10 @@ pub async fn proof_withdraw(app: AppHandle, id: i64) -> Result<Checks, String> {
     .await
 }
 
+#[cfg(all(test, windows))]
+#[path = "proof_e2e.rs"]
+mod e2e;
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
