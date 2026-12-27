@@ -21,7 +21,7 @@ const RECENT_MS = 10 * 60_000;
 export function Workspace({ id, csrf, account }: { id: number; csrf: string; account: string }) {
   const location = useLocation(root);
   const [load, reload] = useGet<Data>(`/api/app/review/submissions/${id}`);
-  return <Loaded load={load} retry={reload} back={appHref(root, location, listed(location))}>{(w) => <Screen w={w} csrf={csrf} account={account} location={location} reload={reload} />}</Loaded>;
+  return <Loaded load={load} retry={reload} back={appHref(root, location, listed(location))}>{(w) => <Screen key={w.round} w={w} csrf={csrf} account={account} location={location} reload={reload} />}</Loaded>;
 }
 
 /** The server's "next" hands back the one already held, so when it does, the queue is asked instead. */

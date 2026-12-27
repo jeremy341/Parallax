@@ -218,6 +218,8 @@ Workspace  Row + { description, repo_url, demo_url, projects, from, to, start_ms
              can: { claim, decide, second, reopen } }
 ```
 
+`covered_secs` is the time the pictures of a request show, not time left out.
+
 Reasons to give, by outcome. Fewer hours: `time_not_shown`, `already_counted`, `other_work`, `other`. Changes:
 `demo_missing`, `repo_unreadable`, `readme_missing`, `unfinished`, `wrong_dates`, `other`. Not accepted: `time_not_shown`,
 `not_own_work`, `already_counted`, `outside_rules`, `other`. `other` needs the message to say what it is.
