@@ -17,6 +17,22 @@ Before configuring production, confirm the exact proxy peer address or CIDR on N
 
 The CLI links a device after browser approval. The daemon then sends activity events to `POST /api/v1/events` on this Parallax server using the device token. Hack Club Auth supplies identity. It does not receive tracker events.
 
+## Review desk
+
+The desk under `/review` is a Node app beside the server ([`review/`](../../../review/README.md)). The automatic deploy
+below does not build or update it: do these steps by hand, and again after a desk change.
+
+1. On Linux x86-64 (the same as the container), in `review/`: `bun install --frozen-lockfile && bun run build`.
+2. Copy `review/.next/standalone/` to `/srv/parallax/review` on the container, owned by root and readable by all.
+3. Install Node 20.9 or newer as `/usr/bin/node`. Debian bookworm's own package is too old.
+4. Install [`parallax-review.service`](parallax-review.service) in `/etc/systemd/system/`, then
+   `systemctl daemon-reload && systemctl enable --now parallax-review.service`.
+5. Add `PARALLAX_REVIEW_APP=http://127.0.0.1:18788` to `/etc/parallax/server.env` and restart `parallax.service`.
+6. Open `https://parallax.dino.icu/review`. Without the desk running that page says it is not answering; the rest of
+   Parallax is not affected.
+
+The desk listens on loopback only. Do not point a domain at port `18788`.
+
 ## Installer release
 
 Set these GitHub Actions settings before publishing a release:
