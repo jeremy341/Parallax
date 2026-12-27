@@ -69,7 +69,7 @@ function Detail({ s, csrf, timezone, location, reload }: { s: Mine; csrf: string
           : HEADLINE[s.status] ?? HEADLINE.second_look}</p>
       </div>
       <Facts items={[
-        { label: "Claimed", value: duration(s.claimed_secs) },
+        ...(big.label === "Approved time" ? [{ label: "Claimed", value: duration(s.claimed_secs) }] : []),
         { label: "Counted in these dates", value: duration(s.counted_secs) },
       ]} />
     </section>

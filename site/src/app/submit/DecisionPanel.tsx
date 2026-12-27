@@ -1,12 +1,13 @@
 // Everything needed to decide, in one column. Nothing is sent without the confirmation shown here.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { duration } from "../format";
 import { Button } from "../ui/Button";
 import { approvableSecs, CUT_REASONS, missing, OUTCOMES, outcomeWord, reasonCodes, reasonText, type Draft } from "./logic";
 import { HoursInput } from "./HoursInput";
+import { useKept } from "./kept";
 import { Problem, StatusChip } from "./parts";
 import { clock, range } from "./time";
-import type { Outcome, Workspace } from "./types";
+import type { Decision, Outcome, Workspace } from "./types";
 
 export interface PanelActions {
   set: (patch: Partial<Draft>) => void;
@@ -33,6 +34,7 @@ export function DecisionPanel({ w, draft, confirming, busy, error, act }: { w: W
       <h2 id="decide-title" className="ui-widget-title">{held ? "Second look" : w.appeal ? "Appeal" : open ? "Decision" : "Decided"}</h2>
 
       {w.appeal && <div className="rf-note"><p className="rf-label">They ask</p><p className="rf-pre">{w.appeal.text}</p></div>}
+      {w.appeal && w.decision && <Answer w={w} d={w.decision} lead="The answer they appeal:" />}
 
       {other && (
         <div className="rf-note">
@@ -47,14 +49,14 @@ export function DecisionPanel({ w, draft, confirming, busy, error, act }: { w: W
         </div>
       )}
       {open && !mine && !other && w.can.claim && (
-        <div className="rf-stack">
+        <div className="rf-stack rf-start">
           <Button variant="primary" size="lg" disabled={busy} onClick={() => act.start(false)}>Start reviewing</Button>
           <p className="ui-caption">To decide, start reviewing. It is held for you for 30 minutes, renewed while you use the page.</p>
         </div>
       )}
 
-      {held && <FirstOpinion w={w} />}
-      {held && mine && w.can.second && <Second busy={busy} name={held.by ?? "the first reviewer"} send={act.second} />}
+      {held && <Answer w={w} d={held} lead={<><strong>{held.by}</strong> proposes:</>} note={held.note} />}
+      {held && mine && w.can.second && <Second busy={busy} keep={`${w.id}.${w.version}.second`} name={held.by ?? "the first reviewer"} send={act.second} />}
       {held && !w.can.claim && <>
         <p className="ui-caption">Another reviewer confirms this. It cannot be the one who decided or the person who sent it.</p>
         <Button size="lg" disabled={busy} onClick={act.next}>Next submission</Button>
@@ -77,22 +79,22 @@ export function DecisionPanel({ w, draft, confirming, busy, error, act }: { w: W
   );
 }
 
-function FirstOpinion({ w }: { w: Workspace }) {
-  const held = w.held!;
+/** A decision as a reviewer reads it: the one held for them, or the one appealed. */
+function Answer({ w, d, lead, note }: { w: Workspace; d: Decision; lead: ReactNode; note?: string }) {
   return (
     <div className="rf-stack">
-      <p><strong>{held.by}</strong> proposes: <strong>{outcomeWord(held.outcome)}</strong>{held.approved_secs !== null && `, ${duration(held.approved_secs)} of ${duration(w.claimed_secs)}`}</p>
-      {held.reasons.length > 0 && <ul className="rf-bullets">{held.reasons.map((r) => <li key={r.code}>{r.text}</li>)}</ul>}
-      {held.message && <div><p className="rf-label">Message to the participant</p><blockquote className="rf-quote">{held.message}</blockquote></div>}
-      {held.cuts.length > 0 && <div><p className="rf-label">Left out</p><ul className="rf-bullets">{held.cuts.map((c) => <li key={c.start_ms}><span className="ui-mono">{range(c.start_ms, c.end_ms, w.person.timezone)}</span> · {c.text ?? reasonText(c.reason)}</li>)}</ul></div>}
-      {held.checks.length > 0 && <p className="ui-caption">Relied on: {held.checks.map((c) => c.title).join("; ")}</p>}
-      {held.note && <div className="rf-note"><p className="rf-label">Private note</p><p className="rf-pre">{held.note}</p></div>}
+      <p>{lead} <strong>{outcomeWord(d.outcome)}</strong>{d.approved_secs !== null && `, ${duration(d.approved_secs)} of ${duration(w.claimed_secs)}`}</p>
+      {d.reasons.length > 0 && <ul className="rf-bullets">{d.reasons.map((r) => <li key={r.code}>{r.text}</li>)}</ul>}
+      {d.message && <div><p className="rf-label">Message to the participant</p><blockquote className="rf-quote">{d.message}</blockquote></div>}
+      {d.cuts.length > 0 && <div><p className="rf-label">Left out</p><ul className="rf-bullets">{d.cuts.map((c) => <li key={c.start_ms}><span className="ui-mono">{range(c.start_ms, c.end_ms, w.person.timezone)}</span> · {c.text ?? reasonText(c.reason)}</li>)}</ul></div>}
+      {d.checks.length > 0 && <p className="ui-caption">Relied on: {d.checks.map((c) => c.title).join("; ")}</p>}
+      {note && <div className="rf-note"><p className="rf-label">Private note</p><p className="rf-pre">{note}</p></div>}
     </div>
   );
 }
 
-function Second({ busy, name, send }: { busy: boolean; name: string; send: (agree: boolean, note: string) => void }) {
-  const [note, setNote] = useState("");
+function Second({ busy, keep, name, send }: { busy: boolean; keep: string; name: string; send: (agree: boolean, note: string) => void }) {
+  const [note, setNote] = useKept(keep, "");
   const [choice, setChoice] = useState<boolean | null>(null);
   const confirm = useRef<HTMLDivElement>(null);
   useEffect(() => { if (choice !== null) confirm.current?.focus(); }, [choice]);
@@ -119,6 +121,14 @@ function Second({ busy, name, send }: { busy: boolean; name: string; send: (agre
   );
 }
 
+/** When the participant gets to see it, as the server decides it (submissions/decide.rs). */
+function afterSend(w: Workspace, outcome: Outcome | null, secs: number) {
+  const name = w.person.name ?? w.person.username;
+  const can = w.second_look && !w.appeal && outcome !== "changes";
+  if (can && (outcome === "rejected" || secs >= 40 * 3600 || w.person.trust === "suspicious")) return `A second reviewer confirms it before ${name} sees it.`;
+  return can ? `${name} will see it now, unless it is one of the approvals picked for a second reviewer first.` : `${name} will see it now.`;
+}
+
 function Form({ w, draft, confirming, busy, act }: { w: Workspace; draft: Draft; confirming: boolean; busy: boolean; act: PanelActions }) {
   const timezone = w.person.timezone;
   const most = approvableSecs(w.claimed_secs, w.counted_secs, w.stretches, draft.cuts);
@@ -131,7 +141,6 @@ function Form({ w, draft, confirming, busy, act }: { w: Workspace; draft: Draft;
   useEffect(() => { if (confirming) confirm.current?.focus(); }, [confirming]);
   const flip = (list: string[], value: string, on: boolean) => (on ? [...list, value] : list.filter((v) => v !== value));
   const summary = draft.outcome === "approved" ? `Approve ${duration(hours)} of ${duration(w.claimed_secs)}` : draft.outcome && outcomeWord(draft.outcome);
-  const held = w.second_look || draft.outcome === "rejected";
 
   return (
     <div className="rf-stack">
@@ -208,18 +217,20 @@ function Form({ w, draft, confirming, busy, act }: { w: Workspace; draft: Draft;
         <textarea className="rf-input" rows={2} maxLength={2000} value={draft.note} onChange={(e) => act.set({ note: e.target.value })} />
       </label>
 
-      {lack.length > 0 && <div className="rf-missing" aria-live="polite"><p>Still needed:</p><ul>{lack.map((m) => <li key={m}>{m}</li>)}</ul></div>}
-      {confirming && lack.length === 0 ? (
-        <div className="rf-confirm" ref={confirm} tabIndex={-1} role="group" aria-label="Confirm the decision">
-          <p><strong>{summary}?</strong> {held ? "A second reviewer confirms it before the participant sees it." : `${w.person.name ?? w.person.username} will see it now.`}</p>
-          <p className="rf-actions">
-            <Button variant="primary" size="lg" disabled={busy} onClick={act.send}>{busy ? "Sending…" : "Yes, send it"}</Button>
-            <Button variant="ghost" size="lg" onClick={() => act.setConfirming(false)}>Not yet</Button>
-          </p>
-        </div>
-      ) : (
-        <Button variant="primary" size="lg" disabled={lack.length > 0 || busy} onClick={() => act.setConfirming(true)}>Send decision</Button>
-      )}
+      <div className="rf-send">
+        {lack.length > 0 && <div className="rf-missing" aria-live="polite"><p>Still needed:</p><ul>{lack.map((m) => <li key={m}>{m}</li>)}</ul></div>}
+        {confirming && lack.length === 0 ? (
+          <div className="rf-confirm" ref={confirm} tabIndex={-1} role="group" aria-label="Confirm the decision">
+            <p><strong>{summary}?</strong> {afterSend(w, draft.outcome, hours)}</p>
+            <p className="rf-actions">
+              <Button variant="primary" size="lg" disabled={busy} onClick={act.send}>{busy ? "Sending…" : "Yes, send it"}</Button>
+              <Button variant="ghost" size="lg" onClick={() => act.setConfirming(false)}>Not yet</Button>
+            </p>
+          </div>
+        ) : (
+          <Button variant="primary" size="lg" disabled={lack.length > 0 || busy} onClick={() => act.setConfirming(true)}>Send decision</Button>
+        )}
+      </div>
     </div>
   );
 }

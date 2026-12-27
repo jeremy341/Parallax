@@ -105,9 +105,9 @@
   .wsp-main .hero-card { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .wsp-main .facts { grid-template-columns: repeat(4, minmax(0, 1fr)); border-left: 0; border-top: 1px solid var(--line); padding: 14px 0 0; }
   .wsp-side { position: sticky; top: 12px; min-width: 0; max-height: calc(100dvh - 24px); overflow-y: auto; border-radius: var(--r-card); overscroll-behavior: contain; }
-  .rf-claim { height: 3px; margin: 8px 0 4px; }
-  .rf-claim i { display: block; height: 100%; border-radius: var(--r-bar); background: var(--dim); }
   .rf-outcomes { display: grid; gap: 4px; }
+  /* The button stays in reach while the form above it scrolls. */
+  .rf-send { position: sticky; bottom: 0; display: grid; gap: 8px; margin-block: -8px; padding-block: 8px; background: var(--card); }
   kbd { padding: 0 5px; border: 1px solid var(--line-2); border-radius: 4px; color: var(--dim); font: 11px/16px var(--font-mono), monospace; }
   .rf-cuts { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
   .rf-cuts li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; }
@@ -156,10 +156,11 @@
   .rf-add { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
   .rf-add .rf-field { flex: 1 1 180px; }
 
-  /* Too narrow for two columns: the decision comes last. */
+  /* Too narrow for two columns: the decision comes last, but an unclaimed one offers its start first. */
   @media (max-width: 1100px) {
     .wsp-grid { grid-template-columns: minmax(0, 1fr); }
     .wsp-side { position: static; max-height: none; overflow: visible; }
+    .wsp-side:has(.rf-start) { order: -1; }
   }
   @media (max-width: 640px) {
     .rf-item { grid-template-columns: minmax(0, 1fr) auto; }
@@ -172,6 +173,22 @@
     .wsp-meta { flex-direction: column; }
     .wsp-main .ui-table th, .wsp-main .ui-table td { padding-inline: 6px; }
     .rf-filters .rf-scroll { width: 100%; }
+    .rf-filters .ui-segmented { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .rf-filters .ui-segment { justify-content: center; padding-inline: 4px; }
+    /* The queue stacks, so that the state of each submission is seen without scrolling sideways. */
+    .rf-table .ui-table { display: block; min-width: 0; }
+    .rf-table .ui-table-wrap { max-height: none; }
+    .rf-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .rf-table tbody { display: block; }
+    .rf-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .rf-table tbody tr:last-child { border-bottom: 0; }
+    .rf-table tbody tr > * { height: auto; padding: 0 4px; border: 0; }
+    .rf-table tbody th { grid-area: 1 / 1; }
+    .rf-table tbody td:nth-child(6) { grid-area: 1 / 2; justify-self: end; align-self: start; padding-top: 10px; text-align: right; }
+    .rf-table tbody td:nth-child(4) { grid-area: 2 / 1; }
+    .rf-table tbody td:nth-child(3) { grid-area: 2 / 2; }
+    .rf-table tbody td:nth-child(2) { grid-area: 3 / 1; color: var(--dim); }
+    .rf-table tbody td:nth-child(5) { grid-area: 3 / 2; justify-self: end; color: var(--dim); }
   }
   @media (max-width: 640px), (pointer: coarse) {
     .rf-input { min-height: 44px; font-size: 16px; }
@@ -184,6 +201,5 @@
   }
   @media (forced-colors: active) {
     .rf-chip, .rf-confirm, .rf-banner { border: 1px solid CanvasText; }
-    .rf-claim i { border-top: 3px solid CanvasText; }
   }
 }

@@ -7,6 +7,7 @@ import { problem, read, Refused, useGet, write } from "./api";
 import { CheckList } from "./CheckList";
 import { DecisionPanel, type PanelActions } from "./DecisionPanel";
 import { Commits, Days, History, Notes, Others, Overview } from "./Evidence";
+import { forget, useKept } from "./kept";
 import { approvableSecs, decisionBody, emptyDraft, missing, OUTCOMES, type Draft } from "./logic";
 import { appHref, go, Loaded, Outside, StatusChip } from "./parts";
 import { Proof } from "./Proof";
@@ -40,7 +41,7 @@ async function claimAnother(w: Data, csrf: string): Promise<number | null> {
 }
 
 function Screen({ w, csrf, location, reload }: { w: Data; csrf: string; location: string; reload: () => void }) {
-  const [draft, setDraft] = useState<Draft>(emptyDraft);
+  const [draft, setDraft] = useKept<Draft>(`${w.id}.${w.version}`, emptyDraft());
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -56,7 +57,7 @@ function Screen({ w, csrf, location, reload }: { w: Data; csrf: string; location
   const set = useCallback((patch: Partial<Draft>) => {
     setDraft((d) => ({ ...d, ...patch }));
     setConfirming(false);
-  }, []);
+  }, [setDraft]);
 
   async function run(action: () => Promise<unknown>) {
     if (busy) return;
@@ -80,18 +81,30 @@ function Screen({ w, csrf, location, reload }: { w: Data; csrf: string; location
     await write(`${path}/claim`, csrf, takeOver ? { take_over: true } : {});
     reload();
   });
+  const drop = () => {
+    setDraft(emptyDraft());
+    setConfirming(false);
+    forget(w.id);
+  };
   const release = () => void run(async () => {
     await write(`${path}/release`, csrf);
+    drop();
     reload();
   });
   const leave = () => void run(async () => {
-    if (mine) await write(`${path}/release`, csrf).catch(() => {});
+    if (mine) {
+      await write(`${path}/release`, csrf).catch(() => {});
+      drop();
+    }
     go(queue);
   });
   const next = () => void run(async () => {
     const id = await claimAnother(w, csrf);
     if (id === null) return setMessage("Nothing else is free to review.");
-    if (mine) await write(`${path}/release`, csrf).catch(() => {});
+    if (mine) {
+      await write(`${path}/release`, csrf).catch(() => {});
+      drop();
+    }
     go(appHref(root, location, { submission: id }));
   });
   const decidable = mine && w.can.decide && w.status !== "second_look";
@@ -99,12 +112,12 @@ function Screen({ w, csrf, location, reload }: { w: Data; csrf: string; location
   const send = () => void run(async () => {
     if (!draft.outcome || missing(draft, w.claimed_secs, most).length) return;
     await write(`${path}/decision`, csrf, { ...decisionBody({ ...draft, outcome: draft.outcome }, w.claimed_secs, most), version: w.version });
-    setDraft(emptyDraft());
-    setConfirming(false);
+    drop();
     reload();
   });
   const second = (agree: boolean, note: string) => void run(async () => {
     await write(`${path}/second`, csrf, { agree, note, version: w.version });
+    forget(w.id);
     reload();
   });
   const actions: PanelActions = { set, setConfirming, start, release, send, second, next };
@@ -184,7 +197,7 @@ function Screen({ w, csrf, location, reload }: { w: Data; csrf: string; location
           <StatusChip status={w.appeal ? "waiting" : w.status} label={w.appeal ? "Appeal" : w.status === "second_look" ? "Second look" : w.status === "waiting" ? "Waiting" : undefined} />
         </div>
         <p className="wsp-meta">
-          <span><strong>{person.name ?? person.username}</strong> @{person.username}{person.trust !== "normal" && ` · trust: ${person.trust}`} · joined {date(person.joined_ms, person.timezone)} {new Date(person.joined_ms).getFullYear()}
+          <span><strong>{person.name ?? person.username}</strong> @{person.username}{person.trust !== "unscored" && ` · trust: ${person.trust}`} · joined {date(person.joined_ms, person.timezone)} {new Date(person.joined_ms).getFullYear()}
             {person.site_reviewer_link && <> · <a className="ui-link" href={appHref(root, location, { person: person.username })}>Account review</a></>}
           </span>
           <span><Outside url={w.repo_url}>Repository</Outside><Outside url={w.demo_url}>Demo</Outside></span>

@@ -78,7 +78,7 @@ const clear = [
 
 const reason = (code: string, text: string): Reason => ({ code, text });
 
-const someone = (username: string, name: string): Workspace["person"] => ({ username, name, trust: "normal", timezone: zone, joined_ms: now - 90 * DAY, computers: 1, site_reviewer_link: false });
+const someone = (username: string, name: string): Workspace["person"] => ({ username, name, trust: "unscored", timezone: zone, joined_ms: now - 90 * DAY, computers: 1, site_reviewer_link: false });
 
 function workspace(id: number, over: Partial<Workspace>): Workspace {
   const claimed = over.claimed_secs ?? work.secs - 2 * 3600;
@@ -88,7 +88,7 @@ function workspace(id: number, over: Partial<Workspace>): Workspace {
     description: "A small browser game: turn mirrors until every lantern is lit. 24 levels, a level editor and saved progress.\nI built the game logic myself and used an agent for the editor screen.",
     repo_url: "https://github.com/sample/lantern", demo_url: "https://example.com/lantern", projects: ["sample-game"],
     from: iso(8), to: iso(3), start_ms: midnight(8), end_ms: midnight(2), round: 1, version: 3,
-    person: { username: "sample-river", name: "Sample River", trust: "normal", timezone: zone, joined_ms: now - 210 * DAY, computers: 1, site_reviewer_link: false },
+    person: { username: "sample-river", name: "Sample River", trust: "unscored", timezone: zone, joined_ms: now - 210 * DAY, computers: 1, site_reviewer_link: false },
     claim: null, counted_secs: work.secs, counted_now_secs: work.secs, agent_secs: 3 * 3600 + 720, input_secs: Math.round(work.secs * 0.81),
     kinds: work.kinds, days: work.days, stretches: work.stretches, stretches_more: 0,
     commits: [
