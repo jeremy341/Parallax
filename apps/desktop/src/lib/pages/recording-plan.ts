@@ -77,7 +77,7 @@ export const CONTROLS: string[] = [
 ];
 
 export const NEVER: string[] = [
-  'Nothing is uploaded by itself. The pictures stay on this computer, encrypted for your Windows account. They leave it only if you turn on checks and send them yourself.',
+  'Nothing is uploaded by itself. The pictures stay on this computer, encrypted for your Windows account. They leave it only if you turn on picture checks and send them yourself.',
   'No sound, no camera, no keys, and no AI model looks at the pictures.',
   'Recording and saved clips do not change counted time, and tracking never turns capture on or off.',
   'It is not smooth video. Anything that shows only between two pictures can be missed.'

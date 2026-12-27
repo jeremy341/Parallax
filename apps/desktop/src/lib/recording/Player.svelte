@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { Button, ErrorState, IconButton, InfoButton, Skeleton, Tabs, toast } from '$lib/ui';
   import { recordingEdit, recordingEdits, recordingEraseCut, recordingFrame, recordingOpen, recordingReviewFrame } from '$lib/ipc';
+  import { proof } from '$lib/stores/proof.svelte';
   import { recorder } from '$lib/stores/recorder.svelte';
   import AreaLayer from './AreaLayer.svelte';
   import EditPanel from './EditPanel.svelte';
@@ -149,6 +150,7 @@
     try {
       edited = await action();
       onedited?.();
+      void proof.edited();
       return true;
     } catch (e) {
       toast.error(failed, e instanceof Error ? e.message : undefined);

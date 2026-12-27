@@ -234,6 +234,9 @@ impl BridgeClient {
         body: Option<(&str, &[u8])>,
     ) -> Result<(u16, Vec<u8>), BridgeError> {
         let method = if post { Method::POST } else { Method::GET };
+        // Sending and taking back have nothing to say, but a POST without a body goes out with neither a length nor a
+        // type, and the tracker refuses that.
+        let body = body.or(post.then_some(("application/json", &[])));
         let response = self.send(method, path, body, PROOF_TIMEOUT)?;
         Ok((response.status.as_u16(), response.body))
     }

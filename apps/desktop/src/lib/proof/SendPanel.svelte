@@ -18,6 +18,9 @@
   let editing = $state<string | null>(null);
   let confirming = $state(false);
   let card: HTMLElement | undefined = $state();
+  let foot: HTMLElement | undefined = $state();
+  let question: HTMLElement | undefined = $state();
+  let sentVersion = $state('');
 
   const sending = $derived(proof.sending?.id === request.id ? proof.sending : null);
   const going = $derived(sending !== null && !sending.done);
@@ -30,7 +33,7 @@
     try {
       const next = await proofPrepare(request.id);
       if (mine !== latest) return;
-      if (next.version !== prepared?.version) confirming = false;
+      if (confirming && next.version !== prepared?.version) void notNow();
       prepared = next;
       error = null;
     } catch (e) {
@@ -38,21 +41,38 @@
     }
   }
 
-  /** Also when pictures arrive or are deleted while this is open. */
+  /** Also when, while this is open, pictures arrive or go, something is cut or covered, or a send stops. */
   const rev = $derived(recorder.status?.kept_rev);
+  const failed = $derived(sending?.done ? sending.error : null);
   $effect(() => {
-    void rev;
+    void [rev, proof.edits, failed];
     void load();
   });
+
+  async function ask() {
+    confirming = true;
+    await tick();
+    question?.focus();
+  }
+
+  async function notNow() {
+    confirming = false;
+    await tick();
+    foot?.querySelector('button')?.focus();
+  }
 
   function send() {
     if (!prepared) return;
     confirming = false;
     editing = null;
+    sentVersion = prepared.version;
+    card?.focus({ preventScroll: true });
     void proof.send(request.id, prepared.version);
   }
 
-  function nothing() {
+  async function nothing() {
+    // What an unfinished send left on the server goes too.
+    if (request.pictures || sending?.sent) await proof.withdraw(request.id);
     proof.setAside(request.id);
     toast.show({ title: 'Nothing was sent', message: `You can still send until ${dayWords(request.due_ms)}. After that, reviewers see it was not sent.` });
     onclose();
@@ -83,7 +103,7 @@
         <b>No pictures</b> of these minutes can be sent.
       {/if}
       {#if prepared.missing_ms > 0}No recording for {minuteWords(prepared.missing_ms)}.{/if}
-      {#if prepared.cut_ms > 0}You cut {minuteWords(prepared.cut_ms)}.{/if}
+      {#if prepared.cut_ms > 0}{minuteWords(prepared.cut_ms)} left out.{/if}
     </p>
     {#if prepared.unreadable}
       <p class="note">{plural(prepared.unreadable, 'recording')} cannot be used, because its cuts cannot be read.</p>
@@ -109,7 +129,7 @@
       {/each}
     {/if}
 
-    <div class="foot">
+    <div class="foot" bind:this={foot}>
       {#if going && sending}
         <label class="progress">
           <span role="status">Sending {sending.sent} of {sending.total}</span>
@@ -117,18 +137,20 @@
         </label>
       {:else}
         {#if sending?.error}
-          <p role="alert">{sending.error} Nothing was handed to reviewers. Sending again goes on where it stopped.</p>
+          <p role="alert">{sending.error} Nothing was handed to reviewers.{prepared.version === sentVersion ? ' Sending again goes on where it stopped.' : ''}</p>
         {/if}
         {#if confirming}
-          <p>Reviewers get these {count} pictures, as you see them here. You can take them back until a reviewer answers.</p>
-          <div class="row">
-            <Button variant="primary" onclick={send}>Send them</Button>
-            <Button onclick={() => (confirming = false)}>Not now</Button>
+          <div class="question" role="group" aria-label="Confirm sending" tabindex="-1" bind:this={question}>
+            <p>Reviewers get these {count} pictures, as you see them here. You can take them back until a reviewer answers.</p>
+            <div class="row">
+              <Button variant="primary" onclick={send}>Send them</Button>
+              <Button onclick={notNow}>Not now</Button>
+            </div>
           </div>
         {:else}
           <div class="row">
             {#if enough}
-              <Button variant="primary" onclick={() => (confirming = true)}>Send {count} pictures</Button>
+              <Button variant="primary" onclick={ask}>Send {count} pictures</Button>
             {/if}
             <Button variant="ghost" onclick={nothing}>{enough ? 'Do not send' : 'I have nothing to send'}</Button>
           </div>
@@ -181,6 +203,11 @@
     padding-top: var(--s-3);
     border-top: 1px solid var(--line);
     font-size: 14px;
+  }
+  .question {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-2);
   }
   .progress {
     display: flex;
