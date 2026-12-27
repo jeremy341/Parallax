@@ -154,6 +154,11 @@ async fn a_flagged_stretch_is_asked_for_sent_seen_by_staff_only_decided_and_forg
     assert_eq!(after["requests"][0]["status"], "sent");
     assert_eq!(after["requests"][0]["covered_secs"], 20);
     assert_eq!(after["requests"][0]["pictures"].as_array().unwrap().len(), 3);
+    // A page asks for its pictures all at once.
+    let cookies = staff.browser.jar.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("; ");
+    let ask = || app.send(Request::get(&first).header(header::COOKIE, &cookies).body(Body::empty()).unwrap());
+    let (a, b, c, d) = tokio::join!(ask(), ask(), ask(), ask());
+    assert_eq!([a.status, b.status, c.status, d.status], [StatusCode::OK; 4], "{}", d.body);
     for _ in 0..2 {
         let picture = staff.browser.get(&first).await;
         assert_eq!(picture.status, StatusCode::OK);
