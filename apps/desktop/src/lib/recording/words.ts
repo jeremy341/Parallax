@@ -2,7 +2,7 @@
 import type { Area, Cover, Edited, Gap, LeftOut, Recording, RecordingEnd, RecordingStatus, Stretch, Surface, TimeRange } from './types';
 
 /** What the settings offer (settings.rs). */
-export const LENGTHS = [5, 15, 30];
+export const LENGTHS = [5, 15, 30, 60];
 export const SHORTCUTS = ['Ctrl+Alt+F10', 'Ctrl+Shift+F9', 'Alt+F10'];
 
 export const GAP_WORDS: Record<Gap, string> = {

@@ -23,6 +23,17 @@ pub fn data_dir() -> std::path::PathBuf {
     )
 }
 
+/// A call about proof requests (`tracker/docs/proof.md`), which the tracker passes on to the server. Blocks.
+pub fn proof_call(
+    post: bool,
+    path: &str,
+    body: Option<(&str, &[u8])>,
+) -> Result<(u16, Vec<u8>), String> {
+    BridgeClient::new()
+        .proof(post, path, body)
+        .map_err(|error| error.to_string())
+}
+
 async fn run_command(
     operation: impl FnOnce() -> Result<DaemonStatus, BridgeError> + Send + 'static,
 ) -> Result<DaemonStatus, String> {

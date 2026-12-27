@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 use super::private::{self, usual_apps};
 
 const FILE: &str = "settings.json";
-pub const LENGTHS: [u32; 3] = [5, 15, 30];
+/// An hour is about 360 pictures, well within `LIMIT_BYTES`.
+pub const LENGTHS: [u32; 4] = [5, 15, 30, 60];
 pub const SHORTCUTS: [&str; 3] = ["Ctrl+Alt+F10", "Ctrl+Shift+F9", "Alt+F10"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,6 +104,14 @@ mod tests {
         assert_eq!(saved.exclude_apps, ["Signal"]);
         assert_eq!(Settings::load(&folder), saved);
 
+        let hour = Settings {
+            buffer_min: 60,
+            save_min: 60,
+            ..Settings::default()
+        };
+        let saved = save(hour);
+        assert_eq!((saved.buffer_min, saved.save_min), (60, 60));
+        assert_eq!(Settings::load(&folder).buffer_ms(), 3_600_000);
         let endless = Settings {
             buffer_min: 100_000,
             shortcut: None,
