@@ -266,7 +266,7 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
 
     let (_, sent_end) = sub.until_sent();
     let counted = time::counted(&**c, sub.user_id, &sub.projects, sub.until_sent()).await?;
-    let counted_now = time::secs(&time::without(&counted, &time::taken(&**c, sub.user_id, sub.id).await?));
+    let counted_now = time::counted_now(&**c, &sub, &counted).await?;
     let days = time::by_day(sub.tz, &sub.stretches);
     let mut kinds: std::collections::BTreeMap<&str, f64> = Default::default();
     for s in &sub.stretches {
