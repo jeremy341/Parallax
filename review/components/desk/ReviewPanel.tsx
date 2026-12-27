@@ -87,7 +87,7 @@ export function ReviewPanel({ show }: { show: Show }) {
       {sent && (
         <Callout tone="success">
           <span role="status">{sent}</span>{" "}
-          {next.current ? <Link className="hc-link" href={submissionHref(w.program.slug, next.current, show)}>Open the next one</Link>
+          {next.current ? <Link className="hc-link" href={submissionHref(w.program.slug, next.current, show)} prefetch={false}>Open the next one</Link>
             : <Link className="hc-link" href={programHref(w.program.slug)}>Back to the queue</Link>}
         </Callout>
       )}

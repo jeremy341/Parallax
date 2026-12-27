@@ -73,7 +73,10 @@ export function queryString(query: object): string {
 }
 
 // Newer row fields may be missing from an older server.
-const row = (r: T.QueueRow): T.QueueRow => ({ ...r, held: r.held ?? false, fraud: r.fraud ?? null, banned: r.banned ?? false, first_by: r.first_by ?? null });
+const row = (r: T.QueueRow): T.QueueRow => ({
+  ...r, held: r.held ?? false, fraud: r.fraud ?? null, banned: r.banned ?? false, first_by: r.first_by ?? null,
+  decided: r.decided ?? null, ban: r.ban ?? null, fraud_score: r.fraud_score ?? null, fraud_note: r.fraud_note ?? null, appealed_ms: r.appealed_ms ?? null,
+});
 
 type Saved = { saved: boolean; status?: T.Status };
 type Secret = { csrf: string };

@@ -79,6 +79,14 @@ export interface QueueRow {
   fraud: "asked" | "scored" | null;
   banned: boolean;
   first_by: string | null;
+  /** The newest first-pass or final decision of this round. */
+  decided: { by: string | null; outcome: Outcome; approved_secs: number | null; at_ms: number } | null;
+  /** An open ban proposal, for leads and the person who made it. */
+  ban: { by: string | null; message: string } | null;
+  /** The newest score and its note, for those who may see scores. */
+  fraud_score: number | null;
+  fraud_note: string | null;
+  appealed_ms: number | null;
 }
 
 export interface QueueQuery {
@@ -139,7 +147,10 @@ export interface Field {
 
 export interface Reply { name: string; text: string }
 
-export interface Workspace extends Omit<QueueRow, "appeal" | "held" | "fraud"> {
+/** What only a list row has. The workspace says these in its own shapes. */
+type RowOnly = "appeal" | "held" | "fraud" | "decided" | "ban" | "fraud_score" | "fraud_note" | "appealed_ms";
+
+export interface Workspace extends Omit<QueueRow, RowOnly> {
   program: { slug: string; name: string };
   description: string;
   repo_url: string | null;

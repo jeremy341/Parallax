@@ -113,6 +113,8 @@ export function ReviewForm({ onSent }: { onSent: (text: string) => void }) {
     { id: "changes", label: "Request changes", variant: "outline", step: reasons("changes"), missing: () => missing(w, draft, "changes"), send: send("changes", "Changes asked.") },
     { id: "rejected", label: "Do not accept", variant: "outline", step: reasons("rejected"), missing: () => missing(w, draft, "rejected"), send: send("rejected", "Not accepted.") },
   ];
+  // The server would refuse an approval here, so it is not offered.
+  if (!w.connected || (w.banned && mode !== "appeal")) verdicts.shift();
   if (w.can.ban_propose && mode === "decide") {
     verdicts.push({ id: "ban", label: "Propose ban", variant: "danger", step: <BanDays />, missing: () => missing(w, draft, "ban"), send: send("ban", "Ban proposed. A lead decides it.") });
   }

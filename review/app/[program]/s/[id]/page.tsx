@@ -44,7 +44,8 @@ export default async function SubmissionPage({ params, searchParams }: {
   let w = normalize(read);
   // With no list named, previous and next walk the submission's own.
   const show = asked ?? ownList(w, desk.you);
-  if (!asked && show !== "waiting") {
+  // The server's answer to no list is this one, so only another list is read again.
+  if (!asked && show !== (desk.you.role === "fraud" ? "fraud" : "waiting")) {
     const again = await signedIn((api) => api.submission(program, Number(id), show));
     if (again) w = normalize(again);
   }

@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import type { MouseEvent, ReactNode } from "react";
 import { date, hours, since, who } from "@/lib/format";
 import { submissionHref } from "@/lib/nav";
-import type { RowInfo } from "@/lib/queueInfo";
 import { OUTCOME, STATUS } from "@/lib/status";
 import type { QueueRow, Show } from "@/lib/types";
 import { Badge, EmptyState, Table } from "../ui";
@@ -36,7 +35,7 @@ function Tags({ row, names }: { row: QueueRow; names?: Record<string, string> })
 interface Column { head: string; cell: (row: QueueRow) => ReactNode }
 
 /** The columns between "Maker" and the last one, and the last one, for each list. */
-function columns(show: Show, info: Record<number, RowInfo>, names: Record<string, string> | undefined, now: number): { middle: Column[]; last: Column } {
+function columns(show: Show, names: Record<string, string> | undefined, now: number): { middle: Column[]; last: Column } {
   const status: Column = { head: "Status", cell: (row) => <Tags row={row} names={names} /> };
   const person = (username: string | null | undefined) => (username ? who(username, names) : "-");
   const two = (top: ReactNode, under?: ReactNode) => (
@@ -48,17 +47,16 @@ function columns(show: Show, info: Record<number, RowInfo>, names: Record<string
   const decision = (head: string): Column => ({
     head,
     cell: (row) => {
-      const found = info[row.id];
-      const outcome = found?.outcome ? OUTCOME[found.outcome][0] : null;
-      const secs = found?.outcome === "approved" && found.secs !== null ? ` ${hours(found.secs)}` : "";
-      return two(person(found?.by ?? (head === "First pass" ? row.first_by : null)), outcome && `${outcome}${secs}`);
+      const found = row.decided;
+      const secs = found?.outcome === "approved" && found.approved_secs !== null ? ` ${hours(found.approved_secs)}` : "";
+      return two(person(found?.by ?? row.first_by), found && `${OUTCOME[found.outcome][0]}${secs}`);
     },
   });
   const waiting: Column = { head: "Waiting", cell: (row) => two(since(row.submitted_ms, now), `${hours(row.claimed_secs)} claimed`) };
 
   if (show === "done") {
     return {
-      middle: [status, { head: "Decided by", cell: (row) => two(person(info[row.id]?.by), date(info[row.id]?.at_ms ?? row.updated_ms)) }],
+      middle: [status, { head: "Decided by", cell: (row) => two(person(row.decided?.by), date(row.decided?.at_ms ?? row.updated_ms)) }],
       last: { head: "Approved", cell: (row) => two(row.approved_secs === null ? "-" : hours(row.approved_secs), `of ${hours(row.claimed_secs)} claimed`) },
     };
   }
@@ -66,26 +64,26 @@ function columns(show: Show, info: Record<number, RowInfo>, names: Record<string
   if (show === "appeal") {
     return {
       middle: [status, decision("Decided by")],
-      last: { head: "Appealed", cell: (row) => two(info[row.id]?.appealed_ms ? since(info[row.id].appealed_ms!, now) : "-", `${hours(row.claimed_secs)} claimed`) },
+      last: { head: "Appealed", cell: (row) => two(row.appealed_ms ? since(row.appealed_ms, now) : "-", `${hours(row.claimed_secs)} claimed`) },
     };
   }
   if (show === "ban_proposed") {
     return {
       middle: [
-        { head: "Proposed by", cell: (row) => two(person(info[row.id]?.by), info[row.id] && (info[row.id].days ? `${info[row.id].days} days` : "No end")) },
-        { head: "Reason", cell: (row) => <div className="rv-clip">{info[row.id]?.text || "-"}</div> },
+        { head: "Proposed by", cell: (row) => two(person(row.ban?.by), row.status === "withdrawn" && "Withdrawn by the program") },
+        { head: "Message", cell: (row) => <div className="rv-clip">{row.ban?.message ?? "-"}</div> },
       ],
-      last: { head: "Proposed", cell: (row) => two(info[row.id]?.at_ms ? since(info[row.id].at_ms!, now) : "-", `${hours(row.claimed_secs)} claimed`) },
+      last: waiting,
     };
   }
   if (show === "fraud") {
     const fraud: Column = {
       head: "Fraud",
       cell: (row) => {
-        const found = info[row.id];
-        if (!found?.at_ms) return two("Flagged by a check");
-        const title = found.score === null ? `Asked by ${person(found.by)}` : `${found.score} of 100, ${person(found.by)}`;
-        return two(title, <div className="rv-clip">{found.text}</div>);
+        const scored = row.fraud_score !== null;
+        const title = row.fraud === "asked" ? "Review asked" : scored ? `${row.fraud_score} of 100` : "Flagged by a check";
+        const note = scored && <div className="rv-clip">{row.fraud === "asked" && `Last score ${row.fraud_score}. `}{row.fraud_note}</div>;
+        return two(title, note);
       },
     };
     return { middle: [status, fraud], last: waiting };
@@ -93,18 +91,17 @@ function columns(show: Show, info: Record<number, RowInfo>, names: Record<string
   return { middle: [status], last: waiting };
 }
 
-export function QueueTable({ slug, show, rows, info = {}, names, now, empty }: {
+export function QueueTable({ slug, show, rows, names, now, empty }: {
   slug: string;
   show: Show;
   rows: QueueRow[];
-  info?: Record<number, RowInfo>;
   names?: Record<string, string>;
   now: number;
   empty: string;
 }) {
   const router = useRouter();
   if (!rows.length) return <EmptyState title={empty} />;
-  const { middle, last } = columns(show, info, names, now);
+  const { middle, last } = columns(show, names, now);
   return (
     <div className="rq">
       <Table headers={["Submission", "Maker", ...middle.map((c) => c.head), last.head]}>

@@ -18,7 +18,7 @@ export function ownList(w: Workspace, you: You): Show {
   if (w.appeal) return "appeal";
   if (w.status === "waiting") return "waiting";
   if (w.status === "second_look") return you.can.final ? "second_look" : "waiting";
-  if (w.status === "ban_proposed") return you.can.lead ? "ban_proposed" : "waiting";
+  if (w.status === "ban_proposed" || w.ban) return you.can.lead ? "ban_proposed" : "waiting";
   return "done";
 }
 
@@ -112,8 +112,8 @@ export function decisionForm(w: Workspace, d: Draft, outcome: Outcome, opened: D
 /** Why nothing can be sent from the closed panel. */
 export function closedWhy(w: Workspace, you: { username: string; role: string; markers: string[] }): string {
   if (w.username === you.username) return "This is your own submission, so someone else decides it.";
-  if (w.status === "withdrawn") return "The participant took this one back.";
-  if (w.status === "ban_proposed") return "A ban is proposed. A lead other than the proposer confirms or overturns it.";
+  if (w.status === "ban_proposed" || w.ban) return "A ban is proposed. A lead other than the proposer confirms or overturns it.";
+  if (w.status === "withdrawn") return "The program took this one back.";
   if (you.role === "fraud") return "Your role is fraud reviews. Other decisions belong to reviewers.";
   if (you.markers.includes("no_review")) return "Your account is set to not review.";
   if (w.status === "second_look") return "Waiting for a second look by another lead or final reviewer.";

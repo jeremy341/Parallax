@@ -7,6 +7,8 @@ const config: NextConfig = {
   basePath: "/review",
   output: "standalone",
   poweredByHeader: false,
+  // No image endpoint: the desk fetches and keeps no picture of anybody.
+  images: { unoptimized: true },
   devIndicators: false,
   agentRules: false,
   turbopack: { root: __dirname },
