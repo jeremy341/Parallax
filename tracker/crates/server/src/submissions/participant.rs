@@ -11,13 +11,13 @@ use serde_json::{json, Value};
 use tokio_postgres::Transaction;
 
 use super::{
-    body, conflict, link, ms, needed, not_found, record, refuse, repo_key, reply, run, signed, time, Decision, Event, Sub, APPEAL_DAYS,
-    NOTE_MAX, SELECT, TEXT_MAX, TITLE_MAX,
+    body, conflict, decide, link, ms, needed, not_found, record, refuse, repo_key, reply, run, select, signed, time, Decision, Event, Sub, APPEAL_DAYS,
+    NOTE_MAX, TEXT_MAX, TITLE_MAX,
 };
 use crate::aliases::{self, canon_projects};
 use crate::auth::{MaybeSignedIn, Session};
 use crate::credit::local_day;
-use crate::util::{clean, human, now, Res};
+use crate::util::{clean, human, now, short, Res};
 use crate::{audit, St};
 
 const DAYS_MAX: i64 = 92;
@@ -58,7 +58,7 @@ async fn home_body(st: &St, session: Option<Session>) -> Res<Value> {
         .map(|r| json!({ "id": r.get::<_, &str>(0), "last_ms": ms(r.get(1)), "repo_url": r.get::<_, Option<&str>>(2) }))
         .collect();
     let submissions: Vec<Value> = c
-        .query(&format!("{SELECT} WHERE s.user_id = $1 ORDER BY s.id DESC LIMIT $2"), &[&user.id, &LISTED])
+        .query(&format!("{} WHERE s.user_id = $1 ORDER BY s.id DESC LIMIT $2", select(false)), &[&user.id, &LISTED])
         .await?
         .iter()
         .map(|r| Sub::read(r).row(false))
@@ -142,7 +142,7 @@ async fn send(st: &St, user_id: i64, again: Option<i64>, f: Form) -> Res<i64> {
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
     // Holding the user's row means two submissions sent at once cannot take the same stretch.
-    let user = tx.query_opt("SELECT timezone, trust FROM users WHERE id = $1 FOR UPDATE", &[&user_id]).await?.ok_or_else(not_found)?;
+    let user = tx.query_opt("SELECT timezone, trust FROM users WHERE id = $1 FOR NO KEY UPDATE", &[&user_id]).await?.ok_or_else(not_found)?;
     if user.get::<_, &str>(1) == "banned" {
         return Err(not_found());
     }
@@ -226,7 +226,7 @@ async fn send(st: &St, user_id: i64, again: Option<i64>, f: Form) -> Res<i64> {
         }
     };
     let what = if again.is_some() { "Sent again" } else { "Sent" };
-    let line = format!("{what} with {} claimed", human(f.claimed_secs as f64));
+    let line = format!("{what} with {} claimed", short(f.claimed_secs as f64));
     record(&tx, id, Some(user_id), Event { by: "participant", text: line.clone(), mine: Some(line), detail: None }).await?;
     audit::log(&tx, Some(user_id), "submission.send", Some(user_id), json!({ "submission": id, "program": slug })).await?;
     tx.commit().await?;
@@ -323,14 +323,13 @@ async fn appeal_body(st: &St, session: Option<Session>, id: i64, form: Result<Js
     let words = needed(&f.text, NOTE_MAX, "reason for the appeal")?;
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
-    // The user's row first, as when sending: an appeal holds the time again.
-    tx.query_opt("SELECT 1 FROM users WHERE id = $1 FOR UPDATE", &[&s.user.id]).await?;
+    // Locks the owner's row as sending does: an appeal holds the time again.
     let sub = own(&tx, id, s.user.id).await?;
     let decision = Decision::latest(&*tx, id, sub.round, &["final"]).await?;
     appealable(&*tx, &sub, decision.as_ref()).await?.ok_or_else(|| conflict("This decision cannot be appealed."))?;
     let Some(decision) = decision else { return Err(conflict("This decision cannot be appealed.")) };
     // Time that another submission took while this one did not hold it stays with that one.
-    let stretches = time::without(&sub.stretches, &time::taken(&*tx, s.user.id, id).await?);
+    let stretches = time::without(&decide::based_on(&tx, decision.id).await?, &time::taken(&*tx, s.user.id, id).await?);
     tx.execute(
         "INSERT INTO submission_appeals (submission_id, decision_id, body) VALUES ($1, $2, $3)",
         &[&id, &decision.id, &words],
@@ -362,6 +361,7 @@ async fn one_body(st: &St, session: Option<Session>, id: i64) -> Res<Value> {
     let user = signed(session)?.user;
     let c = st.pool.get().await?;
     let sub = Sub::load(&**c, id).await?.filter(|s| s.user_id == user.id).ok_or_else(not_found)?;
+    let sub = sub.merged(&aliases::map(&c, user.id).await?);
     let decision = Decision::latest(&**c, id, sub.round, &["final"]).await?;
     let appeal = c
         .query_opt(
@@ -389,7 +389,7 @@ async fn one_body(st: &St, session: Option<Session>, id: i64) -> Res<Value> {
     let Value::Object(more) = json!({
         "description": sub.description, "repo_url": sub.repo_url, "demo_url": sub.demo_url, "projects": sub.projects,
         "from": sub.from.to_string(), "to": sub.to.to_string(), "counted_secs": sub.counted, "round": sub.round,
-        "decision": decision.as_ref().map(Decision::view),
+        "decision": decision.as_ref().map(|d| d.view(None)),
         "appeal": appeal,
         "can": {
             "edit": sub.status == "changes",

@@ -8,7 +8,7 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{body, ms, not_found, refuse, reply, Sub, Viewer, SELECT, TEXT_MAX};
+use super::{body, ms, not_found, refuse, reply, select, Sub, Viewer, TEXT_MAX};
 use crate::auth::{MaybeSignedIn, Session};
 use crate::limits::{self, Bucket};
 use crate::util::{bearer, err, Res};
@@ -21,6 +21,7 @@ const ABOUT_MAX: usize = TEXT_MAX / 4;
 pub struct ListQ {
     status: Option<String>,
     since_ms: Option<i64>,
+    after_id: Option<i64>,
 }
 
 /// No notes, checks or pictures, and a held decision reads as waiting.
@@ -43,13 +44,15 @@ async fn list_body(st: &St, h: &HeaderMap, ext: &Extensions, q: ListQ) -> Res<Va
     let found: Vec<Sub> = c
         .query(
             &format!(
-                "{SELECT} WHERE s.program_id = $1
+                "{} WHERE s.program_id = $1
                    AND ($2::text IS NULL OR CASE WHEN s.status = 'second_look' THEN 'waiting' ELSE s.status END = $2)
                    AND ($3::float8 IS NULL OR
                         (SELECT extract(epoch FROM max(e.at))::float8 FROM submission_events e WHERE e.submission_id = s.id AND e.mine IS NOT NULL) >= $3)
-                 ORDER BY s.id LIMIT $4"
+                   AND ($4::bigint IS NULL OR s.id > $4)
+                 ORDER BY s.id LIMIT $5",
+                select(false)
             ),
-            &[&key.program_id, &q.status, &q.since_ms.map(|m| m as f64 / 1000.0), &LISTED],
+            &[&key.program_id, &q.status, &q.since_ms.map(|m| m as f64 / 1000.0), &q.after_id, &LISTED],
         )
         .await?
         .iter()

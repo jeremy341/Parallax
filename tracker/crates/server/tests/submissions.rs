@@ -246,7 +246,14 @@ async fn a_submission_goes_from_the_form_to_a_decision_an_appeal_and_its_answer(
     assert!(!activity.contains("rev\""), "{activity}");
     assert_eq!(app.count("SELECT count(*) FROM audit_log WHERE action = 'submission.view' AND target_user_id = $1", ada.id).await, 1);
 
+    // The two hours left out as other work are free again; the decision keeps its copy of all three.
+    let free = ada.read(&preview).await;
+    assert_eq!((free["available_secs"].as_i64(), free["used_secs"].as_i64()), (Some(7200), Some(3600)));
+    assert_eq!(app.count("SELECT jsonb_array_length(based_on->'stretches')::bigint FROM submission_decisions WHERE submission_id = $1", id).await, 1);
+    assert_eq!(app.count("SELECT count(*) FROM submission_events WHERE submission_id = $1 AND mine = 'Approved with 1h'", id).await, 1);
+
     ada.write(&format!("/api/app/submissions/{id}/appeal"), json!({ "text": "The two hours were this project." })).await;
+    assert_eq!(ada.read(&preview).await["available_secs"], 0, "the appeal holds them again");
     let again = ada.send(&format!("/api/app/submissions/{id}/appeal"), json!({ "text": "Again." })).await;
     assert_eq!(again.status, StatusCode::CONFLICT, "{}", again.body);
     let queue = kim.read("/api/app/review/queue?show=appeal").await;
@@ -308,6 +315,8 @@ async fn a_second_reviewer_confirms_or_sends_back_before_the_participant_hears()
     assert_eq!(kim.write("/api/app/review/next", json!({ "show": "second_look" })).await["id"], id);
     assert_eq!(second(&mut kim, id, false, "").await.status, StatusCode::BAD_REQUEST, "sending back needs a note");
     assert_eq!(ok(&second(&mut kim, id, false, "It is a game, look at the demo.").await)["status"], "waiting");
+    assert_eq!(ok(&decide(&mut rev, id, approve()).await)["status"], "second_look", "nobody slips past the one who sent it back");
+    assert_eq!(ok(&second(&mut kim, id, false, "Look again.").await)["status"], "waiting");
 
     assert_eq!(ok(&decide(&mut rev, id, reject()).await)["status"], "second_look");
     assert_eq!(ok(&second(&mut kim, id, true, "").await)["status"], "rejected");
@@ -639,6 +648,11 @@ async fn fake_github() -> String {
         let mine = json!({ "oid": SHA, "additions": 40, "deletions": 0, "committedDate": "2026-06-02T05:31:00Z" });
         let mut repo = json!({ "visibility": "PUBLIC", "createdAt": "2020-01-01T00:00:00Z",
                                "parent": { "nameWithOwner": "them/template", "visibility": "PUBLIC" }, "readme": { "__typename": "Blob" } });
+        if v["owner"] == "team" {
+            let node = |sha: &str| json!({ "oid": sha, "additions": 40, "deletions": 0 });
+            let nodes = [node(SHA), node("1111111111"), node("2222222222")];
+            repo["defaultBranchRef"] = json!({ "target": { "history": { "pageInfo": { "hasNextPage": false }, "nodes": nodes } } });
+        }
         for i in 0.. {
             let Some(sha) = v.get(format!("s{i}")).and_then(Value::as_str) else { break };
             repo[format!("c{i}")] = if sha == SHA { mine.clone() } else { Value::Null };
@@ -701,7 +715,7 @@ async fn checks_and_github_say_what_they_noticed_and_only_cited_ones_reach_the_p
     let limited = gia.read(&base(id)).await;
     assert!(!limited["checks"].to_string().contains("@eve"), "only site reviewers are told whose");
 
-    submissions::run::tick(&app.st).await.unwrap();
+    submissions::run::github_tick(&app.st).await.unwrap();
     let work = boss.read(&base(id)).await;
     assert_eq!(work["github"]["state"], "done", "{}", work["github"]);
     let repo = &work["github"]["repos"][0];
@@ -714,14 +728,17 @@ async fn checks_and_github_say_what_they_noticed_and_only_cited_ones_reach_the_p
     let states: Vec<&str> = work["commits"].as_array().unwrap().iter().map(|c| c["github"].as_str().unwrap()).collect();
     assert_eq!(states, ["missing", "match"]);
 
-    let decision = json!({ "outcome": "changes", "reasons": ["other"], "message": "Tell us about the even input.", "checks": ["regular_input", "copied_record"] });
+    let decision = json!({ "outcome": "changes", "reasons": ["other"], "message": "Tell us about the even input.",
+                           "checks": ["regular_input", "copied_record", "repo_elsewhere"] });
     ok(&decide(&mut boss, id, decision).await);
     let res = ada.get(&format!("/api/app/submissions/{id}")).await;
     assert!(!res.body.contains("@eve") && !res.body.contains("\"eve\"") && !res.body.contains("repo_fork"), "{}", res.body);
-    assert_eq!(ids(&ok(&res)["decision"]["checks"]), ["regular_input", "copied_record"]);
+    assert_eq!(ids(&ok(&res)["decision"]["checks"]), ["regular_input", "copied_record", "repo_elsewhere"]);
     let export = ada.get("/settings/export").await;
     let told = export.json()["submissions"].to_string();
     assert!(!told.contains("@eve") && !told.contains("\"eve\"") && !told.contains("\"who\""), "{told}");
+    let cited = &export.json()["submissions"][0]["decisions"][0]["checks"];
+    assert!(cited[2]["evidence"][0]["text"].is_string() && cited[2]["evidence"][0].get("program").is_none(), "{cited}");
 
     // A later submission with the same repository remembers the earlier one.
     app.exec(&format!("UPDATE submissions SET status = 'rejected' WHERE id = {id}")).await;
@@ -740,11 +757,159 @@ async fn checks_and_github_say_what_they_noticed_and_only_cited_ones_reach_the_p
     }
     let changed = app.api(Method::GET, "/api/v1/program/submissions?status=rejected", None, Some(&key)).await;
     assert_eq!(ok(&changed)["submissions"][0]["id"], id);
+    let after = app.api(Method::GET, &format!("/api/v1/program/submissions?after_id={theirs}"), None, Some(&key)).await;
+    let after: Vec<i64> = ok(&after)["submissions"].as_array().unwrap().iter().map(|s| s["id"].as_i64().unwrap()).collect();
+    assert_eq!(after, [id, again]);
     let later = app.api(Method::GET, &format!("/api/v1/program/submissions?since_ms={}", (now() * 1000.0) as i64 + 60_000), None, Some(&key)).await;
     assert_eq!(ok(&later)["submissions"], json!([]));
     assert_eq!(app.api(Method::GET, "/api/v1/program/submissions", None, None).await.status, StatusCode::UNAUTHORIZED);
     assert_eq!(app.api(Method::GET, "/api/v1/program/submissions", None, Some(&ada.token)).await.status, StatusCode::UNAUTHORIZED);
     assert!(ada.get("/api/app/activity").await.body.contains("GAMES read your submissions"));
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn a_program_reviewer_is_shown_only_their_own_programs() {
+    let app = TestApp::new().await;
+    let _ = app.st.second_roll.set(|| 1);
+    let mut boss = person(&app, "Boss", "admin").await;
+    let mut ada = person(&app, "Ada", "user").await;
+    let mut eve = person(&app, "Eve", "user").await;
+    let mut gia = person(&app, "Gia", "user").await;
+    program(&app, &mut boss, "games", true).await;
+    program(&app, &mut boss, "tools", true).await;
+    boss.write("/api/app/review/programs/games/reviewers", json!({ "username": "gia", "add": true })).await;
+    counted(&app, &ada, "ada/site", ago(3.0), ago(3.0) + 3.0 * H).await;
+    counted(&app, &eve, "ada/site", ago(2.0), ago(2.0) + 3.0 * H).await;
+    submit(&mut eve, "tools", "ada/site", H).await;
+    let earlier = submit(&mut ada, "tools", "ada/site", H).await;
+    app.exec(&format!("UPDATE submissions SET status = 'rejected' WHERE id = {earlier}")).await;
+    let id = submit(&mut ada, "games", "ada/site", H).await;
+    let elsewhere = ["repo_elsewhere", "repo_again", "earlier_decision"];
+
+    let all = boss.read(&base(id)).await;
+    for check in elsewhere {
+        assert!(ids(&all["checks"]).contains(&check), "{check} in {}", all["checks"]);
+    }
+    assert!(all["checks"].to_string().contains("(@eve)") && all["person"]["trust"].is_string());
+    let theirs = gia.read(&base(id)).await;
+    assert_eq!((&theirs["person"]["trust"], theirs["others"].as_array().unwrap().len()), (&Value::Null, 0));
+    for check in elsewhere {
+        assert!(!ids(&theirs["checks"]).contains(&check) && !ids(&theirs["clear"]).contains(&check), "{check}");
+    }
+    for (who, work) in [(&mut boss, &all), (&mut gia, &theirs)] {
+        let queue = who.read("/api/app/review/queue?program=games").await;
+        let row = queue["rows"].as_array().unwrap().iter().find(|r| r["id"] == id).unwrap();
+        for (level, count) in [("notice", "notices"), ("info", "infos")] {
+            let shown = work["checks"].as_array().unwrap().iter().filter(|c| c["level"] == level).count();
+            assert_eq!(row[count].as_u64(), Some(shown as u64), "{level}");
+        }
+    }
+    let cite = json!({ "outcome": "changes", "reasons": ["unfinished"], "message": "m", "checks": ["repo_elsewhere"] });
+    assert_eq!(decide(&mut gia, id, cite).await.status, StatusCode::BAD_REQUEST, "not one they were shown");
+
+    accounts::delete(&app.st.pool, eve.id).await.unwrap();
+    assert!(boss.read(&base(id)).await["checks"].to_string().contains("(a deleted account)"));
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn merges_later_work_arrived_commits_and_bans_are_read_rightly() {
+    let app = TestApp::new().await;
+    let _ = app.st.second_roll.set(|| 1);
+    let mut boss = person(&app, "Boss", "admin").await;
+    let mut ada = person(&app, "Ada", "user").await;
+    let eve = person(&app, "Eve", "user").await;
+    program(&app, &mut boss, "games", true).await;
+    counted(&app, &ada, "ada/old", ago(3.0), ago(3.0) + 2.0 * H).await;
+    commit(&app, &ada, "ada/old", "aaaa111", ago(3.0) + 60.0, 40).await;
+    commit(&app, &eve, "ada/old", "aaaa111", ago(3.0) + 60.0, 40).await;
+    app.exec(&format!("UPDATE commits SET via = 'arrived' WHERE user_id = {}", eve.id)).await;
+    let id = submit(&mut ada, "games", "ada/old", H).await;
+    app.exec(&format!(
+        "INSERT INTO projects (user_id, id, first_seen, last_seen) VALUES ({id}, 'ada/new', 0, 0);
+         INSERT INTO project_aliases (user_id, alias, canonical) VALUES ({id}, 'ada/old', 'ada/new')",
+        id = ada.id
+    ))
+    .await;
+    let recheck = format!("{}/recheck", base(id));
+    boss.write(&recheck, json!({})).await;
+    let work = boss.read(&base(id)).await;
+    assert_eq!((&work["projects"], work["stretches"][0]["project"].as_str()), (&json!(["ada/new"]), Some("ada/new")));
+    assert_eq!((work["counted_now_secs"].as_i64(), work["commits"].as_array().unwrap().len()), (Some(7200), 1));
+    assert!(ids(&work["clear"]).contains(&"time_changed"), "{}", work["checks"]);
+    assert!(ids(&work["clear"]).contains(&"shared_commits"), "a commit that only arrived there: {}", work["checks"]);
+
+    // Work done after sending is not a change to what was sent; a late upload of earlier work is.
+    app.exec(&format!("UPDATE submissions SET submitted_at = to_timestamp({})", ago(2.0))).await;
+    counted(&app, &ada, "ada/new", ago(1.0), ago(1.0) + H).await;
+    boss.write(&recheck, json!({})).await;
+    assert!(ids(&boss.read(&base(id)).await["clear"]).contains(&"time_changed"));
+    counted(&app, &ada, "ada/new", ago(3.0) + 5.0 * H, ago(3.0) + 6.0 * H).await;
+    boss.write(&recheck, json!({})).await;
+    assert!(ids(&boss.read(&base(id)).await["checks"]).contains(&"time_changed"));
+
+    // A ban stops an approval, at either look.
+    assert_eq!(ok(&decide(&mut boss, id, reject()).await)["status"], "second_look");
+    let mut kim = person(&app, "Kim", "reviewer").await;
+    ok(&second(&mut kim, id, false, "Look again.").await);
+    assert_eq!(ok(&decide(&mut boss, id, approve()).await)["status"], "second_look");
+    app.exec("UPDATE users SET trust = 'banned' WHERE username = 'ada'").await;
+    let res = second(&mut kim, id, true, "").await;
+    assert_eq!(res.status, StatusCode::CONFLICT, "{}", res.body);
+    ok(&second(&mut kim, id, false, "Banned since.").await);
+    let res = decide(&mut boss, id, approve()).await;
+    assert!(res.status == StatusCode::CONFLICT && res.body.contains("banned"), "{}", res.body);
+    ok(&decide(&mut boss, id, reject()).await);
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn repository_links_are_read_as_people_copy_them() {
+    let api = fake_github().await;
+    let app = TestApp::with(&[("PARALLAX_GITHUB_API", &api), ("PARALLAX_GITHUB_TOKEN", "ghp_synthetic")]).await;
+    let _ = app.st.second_roll.set(|| 1);
+    let mut boss = person(&app, "Boss", "admin").await;
+    let mut ada = person(&app, "Ada", "user").await;
+    program(&app, &mut boss, "games", true).await;
+    let mut sent = Vec::new();
+    for (day, project, link) in [
+        (4.0, "team/site", "https://www.github.com/team/site/tree/main/"),
+        (3.0, "ada/tool", "https://gitlab.com/ada/tool"),
+        (2.0, "ada/other", "https://github.com/ada"),
+    ] {
+        counted(&app, &ada, project, ago(day), ago(day) + 2.0 * H).await;
+        // These commits came from elsewhere, so they say nothing about who did the work.
+        for sha in [SHA, "1111111111", "2222222222"] {
+            commit(&app, &ada, project, sha, ago(day) + 60.0, 40).await;
+        }
+        let mut body = form("games", project, H);
+        body["repo_url"] = json!(link);
+        sent.push(ada.write("/api/app/submissions", body).await["id"].as_i64().unwrap());
+    }
+    app.exec("UPDATE commits SET via = 'arrived'").await;
+    submissions::run::github_tick(&app.st).await.unwrap();
+
+    let work = boss.read(&base(sent[0])).await;
+    assert_eq!(work["github"]["repos"][0]["url"], "https://github.com/team/site");
+    assert_eq!((work["github"]["repos"].as_array().unwrap().len(), work["github"]["repos"][0]["unseen"].as_i64()), (1, Some(3)));
+    assert!(ids(&work["checks"]).contains(&"repo_other_people"), "{}", work["checks"]);
+
+    // Asking again leaves the last answer in place until the next one.
+    boss.write(&format!("{}/recheck", base(sent[0])), json!({})).await;
+    let again = boss.read(&base(sent[0])).await;
+    assert_eq!((again["github"]["state"].as_str(), &again["github"]["repos"]), (Some("waiting"), &work["github"]["repos"]));
+    assert!(ids(&again["checks"]).contains(&"repo_other_people"), "{}", again["checks"]);
+
+    let other = boss.read(&base(sent[1])).await;
+    assert_eq!(other["github"]["state"], "done", "{}", other["github"]);
+    assert_eq!(other["github"]["repos"][0]["error"], "not a GitHub link, so GitHub was not asked");
+    assert!(!ids(&other["clear"]).iter().chain(&ids(&other["checks"])).any(|c| *c == "repo_unreadable"), "{other}");
+    assert!(!ids(&other["clear"]).iter().any(|c| c.starts_with("repo_fork") || c.starts_with("repo_missing")), "{}", other["clear"]);
+
+    let broken = boss.read(&base(sent[2])).await;
+    assert_eq!(broken["github"]["state"], "done", "{}", broken["github"]);
+    assert!(ids(&broken["checks"]).contains(&"repo_unreadable"), "{}", broken["checks"]);
     app.finish().await;
 }
 
@@ -807,9 +972,20 @@ async fn pictures_are_seen_only_through_a_submission_whose_dates_they_fall_in() 
     let not_ok = json!({ "decision": "not_ok", "note": "A film." });
     assert_eq!(tom.send(&answer(inside.0), not_ok.clone()).await.status, StatusCode::NOT_FOUND);
     assert_eq!(gia.send(&answer(outside.0), not_ok.clone()).await.status, StatusCode::NOT_FOUND);
-    gia.write(&answer(inside.0), not_ok).await;
-    gia.write(&format!("{}/recheck", base(id)), json!({})).await;
-    assert!(ids(&gia.read(&base(id)).await["checks"]).contains(&"proof_not_ok"));
+    gia.write(&answer(inside.0), not_ok.clone()).await;
+    assert!(ids(&gia.read(&base(id)).await["checks"]).contains(&"proof_not_ok"), "at once");
+    let res = boss.send(&answer(inside.0), json!({ "decision": "ok" })).await;
+    assert_eq!((res.status, res.json()["error"].as_str()), (StatusCode::CONFLICT, Some("This has already been answered.")));
+    gia.write(&answer(inside.0), json!({ "decision": "ok" })).await;
+    assert!(ids(&gia.read(&base(id)).await["clear"]).contains(&"proof_not_ok"), "their own answer can be changed");
     assert!(ada.get("/api/app/activity").await.body.contains("A staff member looked at pictures you sent"));
+
+    ok(&decide(&mut boss, id, json!({ "outcome": "changes", "reasons": ["unfinished"], "message": "Finish it." })).await);
+    let res = gia.send(&answer(inside.0), not_ok.clone()).await;
+    assert_eq!(res.status, StatusCode::CONFLICT, "decided: {}", res.body);
+    ada.write(&format!("/api/app/submissions/{id}/withdraw"), json!({})).await;
+    assert_eq!(gia.get(&inside.1).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(gia.send(&answer(inside.0), not_ok).await.status, StatusCode::CONFLICT);
+    assert_eq!(gia.read(&base(id)).await["proof"]["requests"][0]["pictures"], json!([]));
     app.finish().await;
 }

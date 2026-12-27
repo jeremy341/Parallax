@@ -10,6 +10,8 @@ mod reviewer;
 pub mod run;
 mod time;
 
+use std::collections::HashMap;
+
 use axum::extract::rejection::JsonRejection;
 use axum::extract::DefaultBodyLimit;
 use axum::http::StatusCode;
@@ -24,7 +26,7 @@ pub use checks::Check;
 
 use crate::auth::Session;
 use crate::util::{err, Res};
-use crate::St;
+use crate::{aliases, github, St};
 
 /// Approvals this long or longer are always looked at twice.
 const SECOND_LOOK_SECS: i64 = 40 * 3600;
@@ -170,8 +172,36 @@ fn link(value: &str, what: &str) -> Res<String> {
     Ok(value.to_string())
 }
 
+/// What a repository link points at, as far as the GitHub questions go.
+enum RepoLink {
+    Repo(github::Repo),
+    /// On GitHub, but not to a repository.
+    NotARepo,
+    Elsewhere,
+}
+
+/// Reads the ways people copy a GitHub address: with `www.`, `.git`, a trailing slash or `/tree/...`.
+fn repo_link(url: &str) -> RepoLink {
+    let Ok(url) = reqwest::Url::parse(url) else { return RepoLink::Elsewhere };
+    if !matches!(url.host_str(), Some("github.com" | "www.github.com")) {
+        return RepoLink::Elsewhere;
+    }
+    let mut parts = url.path_segments().into_iter().flatten();
+    let (owner, name, rest) = (parts.next(), parts.next(), parts.next());
+    if !matches!(rest, None | Some("" | "tree")) {
+        return RepoLink::NotARepo;
+    }
+    owner
+        .zip(name)
+        .and_then(|(owner, name)| github::parse_repo(&format!("https://github.com/{owner}/{name}")))
+        .map_or(RepoLink::NotARepo, RepoLink::Repo)
+}
+
 /// What makes two repository links the same one.
 fn repo_key(url: &str) -> String {
+    if let RepoLink::Repo(repo) = repo_link(url) {
+        return format!("github.com/{}/{}", repo.owner, repo.name).to_ascii_lowercase();
+    }
     let url = url.to_ascii_lowercase();
     let url = url.split(['?', '#']).next().unwrap_or("");
     let url = url.split_once("://").map_or(url, |u| u.1).trim_start_matches("www.").trim_end_matches('/');
@@ -195,11 +225,15 @@ async fn record(tx: &Transaction<'_>, id: i64, actor: Option<i64>, event: Event<
     Ok(())
 }
 
-const SELECT: &str = "
+/// Submissions with what is read alongside. Lists pass `whole: false`, which leaves out the two large columns.
+fn select(whole: bool) -> String {
+    let (stretches, github) = if whole { ("s.stretches", "s.github") } else { ("'[]'::jsonb AS stretches", "'{}'::jsonb AS github") };
+    format!(
+        "
     SELECT s.id, s.user_id, s.program_id, p.slug, p.name AS program_name, p.second_look, s.status, s.title, s.description,
            s.repo_url, s.repo_key, s.demo_url, s.projects, s.tz, s.from_day, s.to_day, s.start_ts, s.end_ts, s.claimed_secs,
-           s.counted_secs, s.agent_secs, s.input_secs, s.stretches, s.checks, s.clear,
-           extract(epoch FROM s.checked_at)::float8 AS checked_at, s.github, s.github_state, s.round, s.version, s.approved_secs,
+           s.counted_secs, s.agent_secs, s.input_secs, {stretches}, s.checks, s.clear,
+           extract(epoch FROM s.checked_at)::float8 AS checked_at, {github}, s.github_state, s.round, s.version, s.approved_secs,
            extract(epoch FROM s.submitted_at)::float8 AS submitted_at,
            (SELECT extract(epoch FROM max(e.at))::float8 FROM submission_events e WHERE e.submission_id = s.id AND e.mine IS NOT NULL) AS updated_mine,
            (SELECT extract(epoch FROM max(e.at))::float8 FROM submission_events e WHERE e.submission_id = s.id) AS updated,
@@ -209,7 +243,9 @@ const SELECT: &str = "
            (SELECT username FROM users WHERE id = s.claimed_by) AS claimed_name,
            u.username, u.display_name, u.trust
     FROM submissions s JOIN programs p ON p.id = s.program_id JOIN users u ON u.id = s.user_id
-    LEFT JOIN submission_appeals a ON a.submission_id = s.id AND a.answered_at IS NULL";
+    LEFT JOIN submission_appeals a ON a.submission_id = s.id AND a.answered_at IS NULL"
+    )
+}
 
 /// Held by a submission: what it holds cannot be claimed again. `s` is the submission.
 const HOLDS: &str = "(s.status IN ('waiting', 'second_look', 'approved')
@@ -332,15 +368,44 @@ impl Sub {
     }
 
     async fn load(c: &impl GenericClient, id: i64) -> Res<Option<Sub>> {
-        Ok(c.query_opt(&format!("{SELECT} WHERE s.id = $1"), &[&id]).await?.as_ref().map(Sub::read))
+        Ok(c.query_opt(&format!("{} WHERE s.id = $1", select(true)), &[&id]).await?.as_ref().map(Sub::read))
     }
 
-    /// Locks the submission's row and then reads it.
+    /// Locks the owner's row and the submission's, always in that order, and then reads. The weaker lock on the owner
+    /// lets other writes still refer to that account.
     async fn lock(tx: &Transaction<'_>, id: i64) -> Res<Option<Sub>> {
+        tx.query_opt("SELECT 1 FROM users WHERE id = (SELECT user_id FROM submissions WHERE id = $1) FOR NO KEY UPDATE", &[&id])
+            .await?;
         if tx.query_opt("SELECT 1 FROM submissions WHERE id = $1 FOR UPDATE", &[&id]).await?.is_none() {
             return Ok(None);
         }
         Sub::load(tx, id).await
+    }
+
+    /// Projects merged since sending, under the ids they have now. Only for reading: what is stored stays as sent.
+    fn merged(mut self, aliases: &HashMap<String, String>) -> Sub {
+        let mut projects: Vec<String> = Vec::new();
+        for p in &self.projects {
+            let p = aliases::canonical(aliases, p);
+            if !projects.iter().any(|seen| seen == p) {
+                projects.push(p.to_string());
+            }
+        }
+        self.projects = projects;
+        for s in &mut self.stretches {
+            s.project = aliases::canonical(aliases, &s.project).to_string();
+        }
+        self
+    }
+
+    /// The dates, up to the moment of sending: later work is not a change to what was sent.
+    fn until_sent(&self) -> (f64, f64) {
+        (self.start, self.end.min(self.submitted_at))
+    }
+
+    /// Still waiting for an answer, as `LIVE` has it.
+    fn live(&self) -> bool {
+        matches!(self.status.as_str(), "waiting" | "second_look") || self.appeal.is_some()
     }
 
     /// The row as its owner or, with `reviewer`, a reviewer sees it. A first opinion is not a decision, so the owner
@@ -410,8 +475,8 @@ impl Decision {
         }))
     }
 
-    /// The `decision` shape, which carries no name and no note.
-    fn view(&self) -> Value {
+    /// The `decision` shape, which carries no name and no note. `programs` limits a program reviewer to their own.
+    fn view(&self, programs: Option<&[i64]>) -> Value {
         json!({
             "at_ms": ms(self.decided_at),
             "outcome": self.outcome,
@@ -421,7 +486,7 @@ impl Decision {
             "cuts": self.cuts.iter()
                 .map(|c| json!({ "start_ms": c.start_ms, "end_ms": c.end_ms, "reason": c.reason, "text": reason_text(&c.reason) }))
                 .collect::<Vec<_>>(),
-            "checks": self.checks.iter().map(|c| c.shown(false)).collect::<Vec<_>>(),
+            "checks": self.checks.iter().filter_map(|c| c.limited(programs)).map(|c| c.shown(None)).collect::<Vec<_>>(),
         })
     }
 }
@@ -455,6 +520,11 @@ impl Viewer {
     /// Nobody reviews their own, so it reads as not there.
     fn may(&self, sub: &Sub) -> bool {
         sub.user_id != self.id && (self.staff || self.programs.contains(&sub.program_id))
+    }
+
+    /// The programs other submissions may be shown from; `None` for all of them.
+    fn limit(&self) -> Option<&[i64]> {
+        (!self.staff).then_some(&self.programs)
     }
 
     fn claimed_by_another(&self, sub: &Sub) -> bool {
@@ -504,6 +574,20 @@ mod tests {
     fn the_same_repository_has_one_key() {
         for url in ["https://github.com/Ada/Site", "https://github.com/ada/site.git", "http://www.github.com/ada/site/", "https://github.com/ada/site?tab=1"] {
             assert_eq!(repo_key(url), "github.com/ada/site", "{url}");
+        }
+    }
+
+    #[test]
+    fn copied_github_addresses_are_read() {
+        for url in ["https://www.github.com/a/b.git", "https://github.com/a/b/", "https://github.com/a/b/tree/main/src",
+                    "http://github.com/a/b?tab=1#readme"] {
+            assert!(matches!(repo_link(url), RepoLink::Repo(r) if r.url() == "https://github.com/a/b"), "{url}");
+        }
+        for url in ["https://github.com/a", "https://github.com/a/b/issues", "https://github.com/a_b/c"] {
+            assert!(matches!(repo_link(url), RepoLink::NotARepo), "{url}");
+        }
+        for url in ["https://gitlab.com/a/b", "https://github.com.example.test/a/b"] {
+            assert!(matches!(repo_link(url), RepoLink::Elsewhere), "{url}");
         }
     }
 }

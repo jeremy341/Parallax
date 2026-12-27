@@ -5,11 +5,12 @@ use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use chrono::DateTime;
+use futures_util::StreamExt;
 use parallax_core::{total_secs, Interval};
 use serde_json::{json, Map, Value};
 
 use super::checks::{self, Found, Item, RepoFacts};
-use super::{repo_key, time, Sub, LIVE};
+use super::{repo_key, repo_link, time, RepoLink, Sub, LIVE};
 use crate::aliases::{self, canon_commits, canon_projects};
 use crate::api::stats::{load_pieces, Span};
 use crate::credit::local_day;
@@ -26,6 +27,8 @@ const REPOS: usize = 5;
 const REPO_TIMEOUT: Duration = Duration::from_secs(40);
 const TRIES: i32 = 3;
 const PER_TICK: i64 = 5;
+/// Submissions asked about side by side.
+const AT_ONCE: usize = 3;
 
 const SIGNALS: &[&str] = &["long_day", "unbroken_input", "regular_input", "dense_input", "missing_input", "overlap", "no_output",
                            "commit_dates", "blind_device", "late_upload"];
@@ -37,22 +40,23 @@ fn touches(run: &Presence, stretches: &[Interval]) -> bool {
 
 /// Runs the signals and checks for one submission and keeps the results with it.
 pub async fn run(st: &St, id: i64) -> Res<()> {
-    let sub = {
+    let (sub, every, devices) = {
         let c = st.pool.get().await?;
         let Some(sub) = Sub::load(&**c, id).await? else { return Ok(()) };
-        sub
-    };
-    let (projects, devices) = {
-        let c = st.pool.get().await?;
-        let projects = aliases::canonical_list(&c, sub.user_id, &sub.projects).await?;
+        let map = aliases::map(&c, sub.user_id).await?;
+        let sub = sub.merged(&map);
+        // Every id the chosen projects have had, to find earlier submissions that stored an older one.
+        let mut every = sub.projects.clone();
+        every.extend(map.iter().filter(|m| sub.projects.contains(m.1)).map(|m| m.0.clone()));
         let devices: HashMap<i64, String> = c
             .query("SELECT id, name FROM devices WHERE user_id = $1", &[&sub.user_id])
             .await?
             .iter()
             .map(|r| (r.get(0), r.get(1)))
             .collect();
-        (projects, devices)
+        (sub, every, devices)
     };
+    let projects = sub.projects.clone();
     let ids: Vec<i64> = devices.keys().copied().collect();
     let (pieces, mut facts) =
         tokio::try_join!(load_pieces(st, sub.user_id, sub.start, sub.end), signals::load(st, sub.user_id, &ids, (sub.start, sub.end)))?;
@@ -78,7 +82,7 @@ pub async fn run(st: &St, id: i64) -> Res<()> {
         let evidence = s
             .evidence
             .into_iter()
-            .map(|e| Item { text: e.text, day: e.day.map(|d| d.to_string()), start_ms: e.start_ms, end_ms: e.end_ms, who: None })
+            .map(|e| Item { day: e.day.map(|d| d.to_string()), start_ms: e.start_ms, end_ms: e.end_ms, ..Item::new(e.text) })
             .collect();
         found.push(checks::Check {
             id: s.id.into(),
@@ -139,10 +143,10 @@ pub async fn run(st: &St, id: i64) -> Res<()> {
                  WHERE s.user_id = $1 AND s.start_ts >= $2 AND s.start_ts < $3 AND s.end_ts - s.start_ts >= 30
                    AND COALESCE(a.canonical, s.project) = ANY($4)
                  ORDER BY s.start_ts LIMIT $5)
-             SELECT u.username, count(*), min(t.start_ts), max(t.end_ts)
+             SELECT t.user_id, count(*), min(t.start_ts), max(t.end_ts)
              FROM (SELECT DISTINCT o.user_id, m.start_ts, m.end_ts FROM mine m
                    JOIN spans o ON o.start_ts = m.start_ts AND o.end_ts = m.end_ts AND o.end_ts - o.start_ts >= 30 AND o.user_id <> $1) t
-             JOIN users u ON u.id = t.user_id GROUP BY u.id HAVING count(*) >= 10 ORDER BY 2 DESC LIMIT 5",
+             GROUP BY t.user_id HAVING count(*) >= 10 ORDER BY 2 DESC LIMIT 5",
             &[&sub.user_id, &sub.start, &sub.end, &projects, &TWINS_READ],
         )
         .await?;
@@ -163,10 +167,10 @@ pub async fn run(st: &St, id: i64) -> Res<()> {
     let shas: Vec<String> = mine.iter().map(|m| m.0.clone()).collect();
     let shared = c
         .query(
-            "SELECT u.username, array_agg(DISTINCT left(o.sha, 7)), count(DISTINCT o.sha)
+            "SELECT o.user_id, array_agg(DISTINCT left(o.sha, 7)), count(DISTINCT o.sha)
              FROM commits o JOIN commits m ON m.user_id = $1 AND m.sha = o.sha AND m.added = o.added AND m.removed = o.removed
-             JOIN users u ON u.id = o.user_id
-             WHERE o.sha = ANY($2) AND o.user_id <> $1 GROUP BY u.id ORDER BY 3 DESC LIMIT 5",
+             WHERE o.sha = ANY($2) AND o.user_id <> $1 AND o.via IS DISTINCT FROM 'arrived'
+             GROUP BY o.user_id ORDER BY 3 DESC LIMIT 5",
             &[&sub.user_id, &shas],
         )
         .await?;
@@ -186,27 +190,27 @@ pub async fn run(st: &St, id: i64) -> Res<()> {
 
     let related = c
         .query(
-            "SELECT s.user_id = $2, s.status, extract(epoch FROM s.submitted_at)::float8, u.username, s.repo_key = $1, s.id < $3
-             FROM submissions s JOIN users u ON u.id = s.user_id
+            "SELECT s.user_id = $2, s.status, extract(epoch FROM s.submitted_at)::float8, s.user_id, s.repo_key = $1, s.id < $3,
+                    s.program_id
+             FROM submissions s
              WHERE s.id <> $3 AND s.status <> 'withdrawn' AND (s.repo_key = $1 OR (s.user_id = $2 AND s.projects && $4))
              ORDER BY s.id LIMIT 100",
-            &[&sub.repo_key, &sub.user_id, &sub.id, &projects],
+            &[&sub.repo_key, &sub.user_id, &sub.id, &every],
         )
         .await?;
     let (mut elsewhere, mut again, mut declined) = (Vec::new(), Vec::new(), Vec::new());
     for r in &related {
         let (own, status, at, same_repo, earlier): (bool, String, f64, bool, bool) = (r.get(0), r.get(1), r.get(2), r.get(4), r.get(5));
         let date = DateTime::from_timestamp(at as i64, 0).map_or_else(String::new, |d| d.with_timezone(&tz).format("%b %-d, %Y").to_string());
+        let item = |text: String| Item { program: Some(r.get(6)), ..Item::new(text) }.on(tz, at);
         if !own {
-            let mut item = Item::new(format!("Submitted by another account on {date}")).on(tz, at);
-            item.who = Some(r.get(3));
-            elsewhere.push(item);
+            elsewhere.push(Item { who: Some(r.get(3)), ..item(format!("Submitted by another account on {date}")) });
         } else if earlier {
             if same_repo {
-                again.push(Item::new(format!("Submitted on {date}")).on(tz, at));
+                again.push(item(format!("Submitted on {date}")));
             }
             if status == "rejected" {
-                declined.push(Item::new(format!("A submission sent on {date} was not accepted")).on(tz, at));
+                declined.push(item(format!("A submission sent on {date} was not accepted")));
             }
         }
     }
@@ -237,18 +241,17 @@ pub async fn run(st: &St, id: i64) -> Res<()> {
         found.ran("proof_not_ok", not_ok);
     }
 
-    let now_counted = time::counted(&**c, sub.user_id, &projects, (sub.start, sub.end)).await?;
+    let now_counted = time::counted(&**c, sub.user_id, &projects, sub.until_sent()).await?;
     let now_counted = time::secs(&time::without(&now_counted, &time::taken(&**c, sub.user_id, sub.id).await?));
     let changed = ((now_counted - sub.counted).abs() > 60).then(|| {
         Item::new(format!("{} when sent, {} now", human(sub.counted as f64), human(now_counted as f64)))
     });
     found.ran("time_changed", changed.into_iter().collect());
 
-    if sub.github_state == "done" {
-        let repos: Vec<RepoFacts> = serde_json::from_value(sub.github["repos"].clone()).unwrap_or_default();
-        if !repos.is_empty() {
-            checks::github(&mut found, &repos, sub.stretches.first().map(|s| s.start));
-        }
+    // What GitHub last answered stands while it is asked again.
+    let repos: Vec<RepoFacts> = serde_json::from_value(sub.github["repos"].clone()).unwrap_or_default();
+    if !repos.iter().all(passing) {
+        checks::github(&mut found, &repos, sub.stretches.first().map(|s| s.start));
     }
 
     let found = found.sorted();
@@ -270,6 +273,8 @@ async fn ask(st: &St, token: &str, id: i64) -> Res<(Vec<RepoFacts>, Map<String, 
     let (sub, urls, commits, known) = {
         let c = st.pool.get().await?;
         let Some(sub) = Sub::load(&**c, id).await? else { return Ok(Default::default()) };
+        let map = aliases::map(&c, sub.user_id).await?;
+        let sub = sub.merged(&map);
         let urls: HashMap<String, String> = c
             .query(
                 concat!("SELECT id, repo_url FROM ", canon_projects!(), " p WHERE id = ANY($2) AND repo_url IS NOT NULL"),
@@ -287,14 +292,29 @@ async fn ask(st: &St, token: &str, id: i64) -> Res<(Vec<RepoFacts>, Map<String, 
             )
             .await?;
         let known: Vec<String> = c
-            .query("SELECT sha FROM commits WHERE user_id = $1 ORDER BY ts DESC LIMIT $2", &[&sub.user_id, &SHAS_KNOWN])
+            .query(
+                "SELECT sha FROM commits WHERE user_id = $1 AND via IS DISTINCT FROM 'arrived' ORDER BY ts DESC LIMIT $2",
+                &[&sub.user_id, &SHAS_KNOWN],
+            )
             .await?
             .iter()
             .map(|r| r.get(0))
             .collect();
         (sub, urls, commits, known)
     };
-    let form = github::parse_repo(sub.repo_url.trim_end_matches('/'));
+    let mut facts = Vec::new();
+    let unread = |error: &str| RepoFacts { url: sub.repo_url.clone(), error: Some(error.into()), ..Default::default() };
+    let form = match repo_link(&sub.repo_url) {
+        RepoLink::Repo(repo) => Some(repo),
+        RepoLink::NotARepo => {
+            facts.push(unread(checks::NOT_A_REPO));
+            None
+        }
+        RepoLink::Elsewhere => {
+            facts.push(unread(checks::ELSEWHERE));
+            None
+        }
+    };
     let mut repos: Vec<github::Repo> = form.iter().cloned().collect();
     let mut seen: HashSet<String> = repos.iter().map(|r| repo_key(&r.url())).collect();
     for url in sub.projects.iter().filter_map(|p| urls.get(p)) {
@@ -306,7 +326,6 @@ async fn ask(st: &St, token: &str, id: i64) -> Res<(Vec<RepoFacts>, Map<String, 
     }
     let api = github::Api { http: &st.http, url: &st.config.github_api, token };
     let window = github::Window::new(sub.start, sub.end);
-    let mut facts = Vec::new();
     let mut states = Map::new();
     for repo in repos {
         let key = repo_key(&repo.url());
@@ -363,9 +382,13 @@ async fn ask(st: &St, token: &str, id: i64) -> Res<(Vec<RepoFacts>, Map<String, 
     Ok((facts, states))
 }
 
+/// A failure that asking again may get past.
+fn passing(repo: &RepoFacts) -> bool {
+    repo.error.as_deref().is_some_and(|e| ![github::UNREADABLE, checks::NOT_A_REPO, checks::ELSEWHERE].contains(&e))
+}
+
 async fn github_one(st: &St, token: &str, id: i64, round: i32, tries: i32) -> Res<()> {
     let (repos, commits) = ask(st, token, id).await?;
-    let passing = |r: &RepoFacts| r.error.as_deref().is_some_and(|e| e != github::UNREADABLE);
     if repos.iter().any(passing) && tries < TRIES {
         return Ok(());
     }
@@ -375,14 +398,15 @@ async fn github_one(st: &St, token: &str, id: i64, round: i32, tries: i32) -> Re
         .get()
         .await?
         .execute(
-            "UPDATE submissions SET github = $3, github_state = $4, version = version + 1 WHERE id = $1 AND round = $2",
+            "UPDATE submissions SET github = CASE WHEN $4 = 'failed' AND github <> '{}' THEN github ELSE $3 END, github_state = $4,
+                 version = version + 1 WHERE id = $1 AND round = $2",
             &[&id, &round, &stored, &state],
         )
         .await?;
     run(st, id).await
 }
 
-/// Run by the server every few minutes: checks that did not finish when a submission was sent, then GitHub.
+/// Run by the server every few minutes: checks that did not finish when a submission was sent.
 pub async fn tick(st: &St) -> anyhow::Result<()> {
     let unchecked: Vec<i64> = st
         .pool
@@ -398,6 +422,11 @@ pub async fn tick(st: &St) -> anyhow::Result<()> {
             tracing::warn!(id, error = %e.body, "submission checks failed");
         }
     }
+    Ok(())
+}
+
+/// Run by the server on its own, often: the GitHub questions that are due, a few submissions side by side.
+pub async fn github_tick(st: &St) -> anyhow::Result<()> {
     let Some(token) = st.config.github_token.as_deref() else {
         st.pool.get().await?.execute("UPDATE submissions SET github_state = 'off' WHERE github_state = 'waiting'", &[]).await?;
         return Ok(());
@@ -415,11 +444,13 @@ pub async fn tick(st: &St) -> anyhow::Result<()> {
             &[&PER_TICK],
         )
         .await?;
-    for r in due {
-        let id: i64 = r.get(0);
-        if let Err(e) = github_one(st, token, id, r.get(1), r.get(2)).await {
-            tracing::warn!(id, error = %e.body, "submission GitHub check failed");
-        }
-    }
+    futures_util::stream::iter(due)
+        .for_each_concurrent(AT_ONCE, |r| async move {
+            let id: i64 = r.get(0);
+            if let Err(e) = github_one(st, token, id, r.get(1), r.get(2)).await {
+                tracing::warn!(id, error = %e.body, "submission GitHub check failed");
+            }
+        })
+        .await;
     Ok(())
 }

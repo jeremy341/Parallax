@@ -1,6 +1,8 @@
 //! The reviewers' side: the queue, claiming, one submission with everything about it, notes, and the proof pictures of
 //! its dates. A submission the viewer may not see reads as not there, their own included.
 
+use std::collections::HashMap;
+
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Response};
@@ -13,9 +15,9 @@ use super::checks::{self, RepoFacts};
 use super::decide::{hold, taken};
 use super::{
     body, claim_view, conflict, ms, needed, not_found, record, refuse, reply, run, time, viewed, Decision, Event, Sub, Viewer,
-    CLAIM_MINUTES, NOTE_MAX, SELECT,
+    select, CLAIM_MINUTES, NOTE_MAX,
 };
-use crate::aliases::{canon_commits, canon_projects};
+use crate::aliases::{self, canon_commits, canon_projects};
 use crate::auth::MaybeSignedIn;
 use crate::util::{err, now, Res};
 use crate::{audit, proof, web, St};
@@ -83,7 +85,7 @@ async fn queue_body(st: &St, viewer: Viewer, q: QueueQ) -> Res<Value> {
     // `$1` is in VISIBLE as well as in the "mine" tab.
     let found: Vec<Sub> = c
         .query(
-            &format!("{SELECT} WHERE {VISIBLE} AND {wanted} ORDER BY {order} LIMIT $5"),
+            &format!("{} WHERE {VISIBLE} AND {wanted} ORDER BY {order} LIMIT $5", select(false)),
             &[&viewer.id, &viewer.staff, &viewer.programs, &program, &limit],
         )
         .await?
@@ -98,8 +100,9 @@ async fn queue_body(st: &St, viewer: Viewer, q: QueueQ) -> Res<Value> {
             row["username"] = json!(sub.username);
             row["name"] = json!(sub.name);
             row["round"] = json!(sub.round);
-            row["notices"] = json!(sub.checks.iter().filter(|c| c.level == "notice").count());
-            row["infos"] = json!(sub.checks.iter().filter(|c| c.level == "info").count());
+            let shown = |level: &str| sub.checks.iter().filter(|c| c.level == level).filter_map(|c| c.limited(viewer.limit())).count();
+            row["notices"] = json!(shown("notice"));
+            row["infos"] = json!(shown("info"));
             row["claim"] = claim_view(sub, viewer.id);
             row["appeal"] = json!(sub.appeal.is_some());
             row
@@ -251,6 +254,8 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
     viewed(&tx, viewer.id, &sub).await?;
     tx.commit().await?;
 
+    let map = aliases::map(&c, sub.user_id).await?;
+    let sub = sub.merged(&map);
     let person = c
         .query_one(
             "SELECT extract(epoch FROM created_at)::float8, proof_since IS NOT NULL,
@@ -260,7 +265,7 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
         )
         .await?;
 
-    let counted = time::counted(&**c, sub.user_id, &sub.projects, (sub.start, sub.end)).await?;
+    let counted = time::counted(&**c, sub.user_id, &sub.projects, sub.until_sent()).await?;
     let counted_now = time::secs(&time::without(&counted, &time::taken(&**c, sub.user_id, sub.id).await?));
     let days = time::by_day(sub.tz, &sub.stretches);
     let mut kinds: std::collections::BTreeMap<&str, f64> = Default::default();
@@ -283,7 +288,7 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
         .map(|s| json!({ "start_ms": ms(s.start), "end_ms": ms(s.end), "kind": s.kind, "project": s.project }))
         .collect();
 
-    let urls: std::collections::HashMap<String, String> = c
+    let urls: HashMap<String, String> = c
         .query(
             concat!("SELECT id, repo_url FROM ", canon_projects!(), " p WHERE id = ANY($2) AND repo_url IS NOT NULL"),
             &[&sub.user_id, &sub.projects],
@@ -335,7 +340,10 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
         .await?
         .iter()
         .map(|r| {
-            let pictures: Vec<i64> = r.get::<_, Option<Vec<i64>>>(9).unwrap_or_default();
+            let mut pictures: Vec<i64> = r.get::<_, Option<Vec<i64>>>(9).unwrap_or_default();
+            if sub.status == "withdrawn" {
+                pictures.clear();
+            }
             json!({
                 "id": r.get::<_, i64>(0), "why": proof::explain(r.get(1)), "start_ms": ms(r.get(2)), "end_ms": ms(r.get(3)),
                 "status": proof::status(r.get(5), r.get(6), r.get(8), r.get(4), clock), "note": r.get::<_, Option<&str>>(7),
@@ -388,13 +396,22 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
         })
         .collect();
 
+    let checks: Vec<checks::Check> = sub.checks.iter().filter_map(|c| c.limited(viewer.limit())).collect();
+    let names: Option<HashMap<i64, String>> = if viewer.staff {
+        let others: Vec<i64> = checks.iter().flat_map(|c| &c.evidence).filter_map(|e| e.who).collect();
+        let found = c.query("SELECT id, username FROM users WHERE id = ANY($1)", &[&others]).await?;
+        Some(found.iter().map(|r| (r.get(0), r.get(1))).collect())
+    } else {
+        None
+    };
+
     let decision = Decision::latest(&**c, id, sub.round, &["final"]).await?;
     let held = match sub.status.as_str() {
         "second_look" => Decision::latest(&**c, id, sub.round, &["held"]).await?,
         _ => None,
     };
     let held = held.map(|d| {
-        let mut view = d.view();
+        let mut view = d.view(viewer.limit());
         view["by"] = json!(d.decided_name);
         view["note"] = json!(d.note);
         view
@@ -416,7 +433,7 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
         "from": sub.from.to_string(), "to": sub.to.to_string(), "start_ms": ms(sub.start), "end_ms": ms(sub.end),
         "round": sub.round, "version": sub.version,
         "person": {
-            "username": sub.username, "name": sub.name, "trust": sub.trust, "timezone": sub.tz.name(),
+            "username": sub.username, "name": sub.name, "trust": viewer.staff.then_some(&sub.trust), "timezone": sub.tz.name(),
             "joined_ms": ms(person.get(0)), "computers": person.get::<_, i64>(2), "site_reviewer_link": viewer.staff,
         },
         "claim": claim_view(&sub, viewer.id),
@@ -426,13 +443,13 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
         "stretches": stretches, "stretches_more": sub.stretches.len().saturating_sub(STRETCHES_SHOWN),
         "commits": commits, "commits_more": commits_more,
         "github": { "state": sub.github_state, "repos": repos },
-        "checks": sub.checks.iter().map(|c| c.shown(viewer.staff)).collect::<Vec<_>>(),
+        "checks": checks.iter().map(|c| c.shown(names.as_ref())).collect::<Vec<_>>(),
         "clear": sub.clear.as_array().into_iter().flatten().filter_map(Value::as_str)
             .map(|id| json!({ "id": id, "title": checks::title(id) })).collect::<Vec<_>>(),
         "checked_ms": sub.checked_at.map(ms),
         "proof": { "on": st.config.proof_dir.is_some() && person.get::<_, bool>(1), "requests": requests },
         "others": others, "notes": notes, "history": history,
-        "decision": decision.as_ref().map(Decision::view),
+        "decision": decision.as_ref().map(|d| d.view(viewer.limit())),
         "held": held,
         "appeal": sub.appeal.as_ref().map(|a| json!({ "at_ms": ms(a.at), "text": a.text })),
         "second_look": sub.second_look,
@@ -481,7 +498,7 @@ async fn recheck_body(st: &St, viewer: Viewer, id: i64, form: Result<Json<Value>
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
     let sub = hold(&tx, &viewer, id, None).await?;
-    if !matches!(sub.status.as_str(), "waiting" | "second_look") && sub.appeal.is_none() {
+    if !sub.live() {
         return Err(conflict("A decided submission keeps the checks it was decided on."));
     }
     let github = if st.config.github_token.is_some() { "waiting" } else { "off" };
@@ -517,6 +534,9 @@ async fn covering(st: &St, viewer: &Viewer, id: i64, request: i64) -> Res<Sub> {
 
 async fn picture_body(st: &St, viewer: Viewer, id: i64, request: i64, at_ms: i64) -> Res<Response> {
     let sub = covering(st, &viewer, id, request).await?;
+    if sub.status == "withdrawn" {
+        return Err(not_found());
+    }
     let picture = web::proof::serve(st, viewer.id, request, at_ms).await?;
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
@@ -545,11 +565,17 @@ struct ProofForm {
 
 async fn answer_body(st: &St, viewer: Viewer, id: i64, request: i64, form: Result<Json<Value>, JsonRejection>) -> Res<Value> {
     let f: ProofForm = body(&viewer.session, form)?;
-    covering(st, &viewer, id, request).await?;
-    web::proof::answer(st, viewer.id, request, &f.decision, &f.note).await.map_err(|e| match e.body["error"].as_str() {
+    if !covering(st, &viewer, id, request).await?.live() {
+        return Err(conflict("This submission is no longer waiting for an answer."));
+    }
+    web::proof::answer(st, viewer.id, request, &f.decision, &f.note, false).await.map_err(|e| match e.body["error"].as_str() {
         Some("internal") | None => e,
         Some(message) => err(e.status, &format!("{}.", capitalised(message))),
     })?;
+    // The answer is saved; checks that fail to run here can be run again from the page.
+    if let Err(e) = run::run(st, id).await {
+        tracing::warn!(id, error = %e.body, "submission checks failed");
+    }
     Ok(json!({ "saved": true }))
 }
 
