@@ -19,3 +19,27 @@ export function reviewState(review: ReviewState, now = Date.now()) {
   const until = !closed && review.appeal_until_ms && review.appeal_until_ms > now ? review.appeal_until_ms : null;
   return { undecided, label, until };
 }
+
+const STATUS: Record<string, string> = { waiting: "Waiting", approved: "Approved", rejected: "Not accepted", changes: "Changes asked", withdrawn: "Withdrawn" };
+/** A status the server may add later never shows raw. */
+export const statusWord = (status: string): string => STATUS[status] ?? "Waiting";
+
+// Times as a review shows them, in one time zone.
+const format = (timezone: string, options: Intl.DateTimeFormatOptions) => {
+  try {
+    return new Intl.DateTimeFormat("en-GB", { ...options, timeZone: timezone });
+  } catch {
+    return new Intl.DateTimeFormat("en-GB", options);
+  }
+};
+export const date = (ms: number, timezone: string) => format(timezone, { day: "numeric", month: "short" }).format(ms);
+const clock = (ms: number, timezone: string) => format(timezone, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(ms);
+const dayOf = (ms: number, timezone: string) => format(timezone, { year: "numeric", month: "2-digit", day: "2-digit" }).format(ms);
+export const range = (start: number, end: number, timezone: string) => {
+  const to = dayOf(start, timezone) === dayOf(end, timezone) ? "" : `${date(end, timezone)}, `;
+  return `${date(start, timezone)}, ${clock(start, timezone)} – ${to}${clock(end, timezone)}`;
+};
+/** When a piece of evidence happened: its times, else its day, else nothing. */
+export const when = (e: { day: string | null; start_ms: number | null; end_ms: number | null }, timezone: string) =>
+  e.start_ms !== null && e.end_ms !== null && e.end_ms > e.start_ms ? range(e.start_ms, e.end_ms, timezone)
+    : e.day ? date(Date.parse(`${e.day}T12:00:00Z`), "UTC") : "";

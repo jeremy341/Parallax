@@ -1,40 +1,54 @@
 // Under Connected apps: what a program's reviewers answered about work it sent in.
 import { useEffect, useState } from "react";
-import { useGet } from "./programs/api";
-import { statusWord } from "./programs/logic";
-import { StatusChip } from "./programs/parts";
-import { date, range, when } from "./programs/time";
-import type { Check, Decision, Status } from "./programs/types";
 import { duration } from "./format";
-import { reviewState, type ReviewState } from "./review-state";
+import { withRequestTimeout } from "./request-timeout";
+import { date, range, reviewState, statusWord, when, type ReviewState } from "./review-state";
 import { Button } from "./ui/Button";
-import "./programs/review.css";
+import "./app-reviews.css";
 
 interface Review extends ReviewState {
   program: string | { slug: string; name: string };
   title: string;
-  status: Status;
   claimed_secs: number;
   approved_secs: number | null;
   submitted_ms: number;
-  decision: (Omit<Decision, "checks"> & { checks: (Pick<Check, "id" | "title" | "explanation" | "honest"> & Partial<Pick<Check, "evidence">>)[] }) | null;
+  decision: {
+    message: string;
+    reasons: { code: string; text: string }[];
+    cuts: { start_ms: number; end_ms: number; text?: string }[];
+    checks: { id: string; title: string; explanation: string; honest: string; evidence?: { text: string; day: string | null; start_ms: number | null; end_ms: number | null }[] }[];
+  } | null;
   appeal: { at_ms: number; text: string; answered_ms: number | null } | null;
 }
 
 export function AppReviews({ timezone, removed = 0 }: { timezone: string; removed?: number }) {
-  const [load, reload] = useGet<{ reviews: Review[] }>("/api/app/apps/reviews");
+  // null while loading; empty when there is nothing to show, signed out included.
+  const [reviews, setReviews] = useState<Review[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [revision, setRevision] = useState(0);
   // Removing a program changes what its reviews say.
-  useEffect(() => { if (removed) reload(); }, [removed, reload]);
-  if (load.state === "loading" || load.state === "missing" || load.state === "signed-out") return null;
-  if (load.state === "error") {
-    return <div className="grid justify-items-start gap-2" role="alert"><p className="ui-caption">Couldn't load your reviews.</p><Button onClick={reload}>Try again</Button></div>;
+  useEffect(() => {
+    const controller = new AbortController();
+    void withRequestTimeout(async signal => {
+      const response = await fetch("/api/app/apps/reviews", { credentials: "same-origin", cache: "no-store", redirect: "error", headers: { Accept: "application/json" }, signal });
+      if (response.status === 401 || response.status === 404) return [];
+      if (!response.ok) throw new Error();
+      return (await response.json() as { reviews: Review[] }).reviews;
+    }, 20_000, "timeout", controller.signal).then(
+      list => { if (!controller.signal.aborted) { setReviews(list); setFailed(false); } },
+      () => { if (!controller.signal.aborted) setFailed(true); },
+    );
+    return () => controller.abort();
+  }, [revision, removed]);
+  if (failed) {
+    return <div className="grid justify-items-start gap-2" role="alert"><p className="ui-caption">Couldn't load your reviews.</p><Button onClick={() => setRevision(n => n + 1)}>Try again</Button></div>;
   }
-  if (!load.data.reviews.length) return null;
+  if (!reviews?.length) return null;
   return (
     <section aria-labelledby="app-reviews-title" className="mt-3 border-t border-line pt-4">
       <h3 id="app-reviews-title" className="ui-widget-title">Reviews</h3>
       <ul className="settings-list">
-        {load.data.reviews.map((review) => <Item key={`${review.submitted_ms}-${review.title}`} review={review} timezone={timezone} />)}
+        {reviews.map((review) => <Item key={`${review.submitted_ms}-${review.title}`} review={review} timezone={timezone} />)}
       </ul>
     </section>
   );
@@ -56,7 +70,7 @@ function Item({ review, timezone }: { review: Review; timezone: string }) {
               : `${duration(review.claimed_secs)} claimed`}
           </p>
         </div>
-        <StatusChip status={review.status} label={label ?? statusWord(review.status)} />
+        <span className="rf-chip" data-status={review.status}>{label ?? statusWord(review.status)}</span>
       </div>
       {d && (
         <details className="disclosure" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
