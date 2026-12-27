@@ -65,6 +65,11 @@ function row(p: Program, s: Sub): T.QueueRow {
     round: s.round, notices: s.notices, infos: s.infos, claim: claimOf(s), appeal: s.appeal !== null, connected: s.connected,
     held: s.hold !== null, fraud: youIn(p).you.can.fraud && s.scores.length ? "scored" : s.asked ? "asked" : null, banned: s.banned,
     first_by: s.status === "second_look" ? (s.decision?.by ?? null) : null,
+    decided: s.decision && { by: s.decision.by ?? null, outcome: s.decision.outcome, approved_secs: s.decision.approved_secs, at_ms: s.decision.at_ms },
+    ban: s.proposal && (youIn(p).you.can.lead || s.proposal.by === ME.username) ? { by: s.proposal.by, message: s.proposal.message } : null,
+    fraud_score: youIn(p).you.can.fraud ? (s.scores.at(-1)?.score ?? null) : null,
+    fraud_note: youIn(p).you.can.fraud ? (s.scores.at(-1)?.note ?? null) : null,
+    appealed_ms: s.appeal?.at_ms ?? null,
   };
 }
 
@@ -104,7 +109,7 @@ function workspace(p: Program, s: Sub, params: URLSearchParams): T.Workspace {
   const free = !claim || claim.mine;
   const ids = list(p, new URLSearchParams({ show: params.get("show") ?? (you.role === "fraud" ? "fraud" : "waiting") })).map((x) => x.id);
   const at = ids.indexOf(s.id);
-  const canDecide = you.can.review && s.connected && !s.hold && free && (s.status === "waiting" || (s.appeal !== null && s.decision?.by !== ME.username));
+  const canDecide = you.can.review && !s.hold && free && (s.status === "waiting" || (s.connected && s.appeal !== null && s.decision?.by !== ME.username));
   const canSecond = you.can.final && !s.hold && free && s.status === "second_look" && s.decision?.by !== ME.username;
   const { github_url, ...evidence } = detail(p, s);
   // Without the connection nothing of the record is read.
@@ -130,7 +135,7 @@ function workspace(p: Program, s: Sub, params: URLSearchParams): T.Workspace {
     my_replies: p.replies[ME.username] ?? [],
     hold: s.hold && { ...s.hold, mine: s.hold.by === ME.username },
     fraud: you.can.fraud ? { asked: s.asked, scores: s.scores } : s.asked?.by === ME.username ? { asked: s.asked, scores: [] } : null,
-    ban: s.proposal,
+    ban: you.can.lead || s.proposal?.by === ME.username ? s.proposal : null,
     fields: p.fields.filter((f) => !f.archived),
     first_answers: s.decision?.answers ?? [],
     around: at < 0 ? null : { prev: ids[at - 1] ?? null, next: ids[at + 1] ?? null, at: at + 1, total: ids.length },
@@ -139,11 +144,11 @@ function workspace(p: Program, s: Sub, params: URLSearchParams): T.Workspace {
       decide: canDecide,
       second: canSecond,
       reopen: you.can.lead && !open(s) && s.status !== "withdrawn" && s.connected,
-      hold: you.can.review && open(s) && !s.hold,
+      hold: you.role !== "fraud" && open(s) && !s.hold,
       unhold: s.hold !== null && (you.can.lead || s.hold.by === ME.username),
-      fraud_ask: you.can.review && open(s),
+      fraud_ask: you.role !== "fraud" && open(s),
       fraud_score: you.can.fraud && open(s),
-      ban_propose: canDecide && s.status === "waiting",
+      ban_propose: canDecide && s.status === "waiting" && !s.banned,
       ban_decide: you.can.lead && !s.hold && s.status === "ban_proposed" && s.proposal?.by !== ME.username,
     },
   };
