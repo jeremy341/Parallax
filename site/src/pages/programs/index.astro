@@ -1,0 +1,8 @@
+---
+import Base from "../../layouts/Base.astro";
+import ProgramsApp from "../../app/entries/programs";
+---
+<Base title="Parallax Review" description="Where a program's reviewers check submissions against the time Parallax recorded.">
+  <noscript><p class="mx-auto my-4 max-w-xl rounded-xl border border-line bg-card p-4 text-ink">Parallax Review needs JavaScript.</p></noscript>
+  <ProgramsApp client:load />
+</Base>
