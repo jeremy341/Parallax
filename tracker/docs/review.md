@@ -439,11 +439,11 @@ ALTER TABLE webhook_endpoints ADD CONSTRAINT webhook_endpoints_events_check
     CHECK (cardinality(events) BETWEEN 1 AND 3
         AND events <@ ARRAY['device.connected', 'device.retired', 'day.summary']::text[]);
 
-DROP TABLE proof_answers, submission_notes, submission_appeals, submission_decisions, submission_events, submissions,
-    program_invites, program_members;
+DROP TABLE proof_answers, submission_notes, submission_fraud, submission_appeals, submission_decisions, submission_events,
+    program_bans, program_events, submissions, program_invites, program_members;
 ALTER TABLE programs DROP COLUMN verified, DROP COLUMN client_secret_hash, DROP COLUMN about, DROP COLUMN second_look,
     DROP COLUMN second_look_hours, DROP COLUMN second_look_one_in, DROP COLUMN appeal_days, DROP COLUMN checks_off,
-    DROP COLUMN replies;
+    DROP COLUMN replies, DROP COLUMN fields, DROP COLUMN guidelines, DROP COLUMN guidelines_version;
 
 UPDATE app_grants SET revoked_at = now() WHERE revoked_at IS NULL AND (token_hash IS NULL OR NOT 'read' = ANY(scopes));
 UPDATE app_grants SET code_challenge = '' WHERE code_challenge IS NULL;

@@ -11,8 +11,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio_postgres::{GenericClient, Transaction};
 
+use super::rules::{self, may, Act};
 use super::{
-    announce, body, conflict, needed, not_found, outcome_text, record, refuse, reply, time, Cut, Decision, Stretch, Sub, Viewer, CHANGES,
+    announce, body, coded, conflict, needed, not_found, outcome_text, record, refuse, reply, time, Cut, Decision, Stretch, Sub, Viewer, CHANGES,
     FEWER, NOTE_MAX, REJECTED, TEXT_MAX,
 };
 use crate::auth::MaybeSignedIn;
@@ -28,14 +29,12 @@ pub(super) async fn based_on(tx: &Transaction<'_>, decision: i64) -> Res<Vec<Str
     Ok(serde_json::from_value(row.get(0))?)
 }
 
-/// The submission, locked, as long as this viewer may see it and nobody else is working on the version they read.
-pub(super) async fn hold(tx: &Transaction<'_>, viewer: &Viewer, id: i64, version: Option<i32>) -> Res<Sub> {
-    let sub = Sub::lock(tx, id).await?.filter(|s| viewer.may(s)).ok_or_else(not_found)?;
+/// The submission, locked, as long as this viewer may see it and it is still the version they read.
+pub(super) async fn locked(tx: &Transaction<'_>, viewer: &Viewer, id: i64, version: Option<i32>) -> Res<Sub> {
+    let sub = Sub::lock(tx, id).await?.filter(|s| viewer.sees(s)).ok_or_else(not_found)?;
     if version.is_some_and(|v| v != sub.version) {
-        return Err(conflict("This submission changed since you opened it. Reload it and look again."));
-    }
-    if viewer.claimed_by_another(&sub) {
-        return Err(taken(&sub));
+        let message = "This submission changed since you opened it. Reload it and look again.";
+        return Err(coded(StatusCode::CONFLICT, "changed", message));
     }
     Ok(sub)
 }
@@ -43,7 +42,7 @@ pub(super) async fn hold(tx: &Transaction<'_>, viewer: &Viewer, id: i64, version
 pub(super) fn taken(sub: &Sub) -> AppError {
     AppError {
         status: StatusCode::CONFLICT,
-        body: json!({ "error": "Someone else is looking at this.", "by": sub.claimed_name }),
+        body: json!({ "error": "Someone else is looking at this.", "code": "claimed", "by": sub.claimed_name }),
         retry_after: None,
     }
 }
@@ -59,7 +58,7 @@ pub(super) async fn had_part(c: &impl GenericClient, sub: &Sub, viewer: i64) -> 
     Ok(r.get(0))
 }
 
-fn took_part() -> AppError {
+pub(super) fn took_part() -> AppError {
     err(StatusCode::FORBIDDEN, "Someone who took no part in the decision has to do this.")
 }
 
@@ -200,17 +199,9 @@ async fn decision_body(st: &St, viewer: Viewer, id: i64, form: Result<Json<Value
     let f: Form = body(&viewer.session, form)?;
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
-    let sub = hold(&tx, &viewer, id, Some(f.version)).await?;
+    let sub = locked(&tx, &viewer, id, Some(f.version)).await?;
+    may(&*tx, &viewer, &sub, Act::Decide).await?;
     let appeal = sub.appeal.is_some();
-    if appeal && had_part(&*tx, &sub, viewer.id).await? {
-        return Err(took_part());
-    }
-    if !appeal && sub.status != "waiting" {
-        return Err(conflict("This is not waiting for a decision."));
-    }
-    if appeal && !sub.connected {
-        return Err(conflict("The participant removed this program, so the appeal is closed."));
-    }
     if f.outcome == "approved" {
         approvable(&sub)?;
     }
@@ -307,16 +298,11 @@ async fn second_body(st: &St, viewer: Viewer, id: i64, form: Result<Json<Value>,
     let f: SecondForm = body(&viewer.session, form)?;
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
-    let sub = hold(&tx, &viewer, id, Some(f.version)).await?;
-    if sub.status != "second_look" {
-        return Err(conflict("This is not waiting for a second look."));
-    }
+    let sub = locked(&tx, &viewer, id, Some(f.version)).await?;
+    may(&*tx, &viewer, &sub, Act::Second).await?;
     let held = Decision::latest(&tx as &tokio_postgres::Transaction<'_>, id, sub.round, &["held"])
         .await?
         .ok_or_else(|| conflict("This is not waiting for a second look."))?;
-    if held.decided_by == Some(viewer.id) {
-        return Err(took_part());
-    }
     if f.agree && held.outcome == "approved" {
         approvable(&sub)?;
     }
@@ -365,21 +351,14 @@ struct ReopenForm {
 
 /// For a decision made by mistake.
 async fn reopen_body(st: &St, viewer: Viewer, id: i64, form: Result<Json<Value>, JsonRejection>) -> Res<Value> {
-    if !viewer.lead {
-        return Err(err(StatusCode::FORBIDDEN, "Only a lead can do that."));
-    }
+    rules::role(&viewer, Act::Reopen)?;
     let f: ReopenForm = body(&viewer.session, form)?;
     let reason = needed(&f.reason, NOTE_MAX, "reason")?;
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
     // Locks the owner's row as sending does: a reopened submission holds its time again.
-    let sub = Sub::lock(&tx, id).await?.filter(|s| viewer.may(s)).ok_or_else(not_found)?;
-    if !matches!(sub.status.as_str(), "approved" | "rejected" | "changes") {
-        return Err(conflict("Only a decided submission can be reopened."));
-    }
-    if !sub.connected {
-        return Err(conflict("The participant removed this program, so this cannot be reopened."));
-    }
+    let sub = locked(&tx, &viewer, id, None).await?;
+    may(&*tx, &viewer, &sub, Act::Reopen).await?;
     let stretches = match Decision::latest(&*tx, id, sub.round, &["final"]).await? {
         Some(decision) => based_on(&tx, decision.id).await?,
         None => sub.stretches.clone(),

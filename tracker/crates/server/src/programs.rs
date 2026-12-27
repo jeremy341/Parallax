@@ -50,7 +50,7 @@ pub struct ProgramInfo {
 fn check_slug(slug: &str) -> Result<()> {
     let b = slug.as_bytes();
     // Its pages would collide with the invite addresses.
-    let ok = slug != "invites"
+    let ok = !["invites", "join"].contains(&slug)
         && (2..=40).contains(&b.len())
         && (b[0].is_ascii_lowercase() || b[0].is_ascii_digit())
         && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-');
@@ -225,6 +225,13 @@ pub async fn list(pool: &Pool) -> Result<Vec<ProgramInfo>> {
     Ok(out)
 }
 
+/// A line in the program's audit log. Never a secret, an invite code or a private reply.
+pub async fn event(tx: &tokio_postgres::Transaction<'_>, program: i64, actor: Option<i64>, text: &str, detail: Option<&str>) -> Res<()> {
+    tx.execute("INSERT INTO program_events (program_id, actor_id, text, detail) VALUES ($1, $2, $3, $4)", &[&program, &actor, &text, &detail])
+        .await?;
+    Ok(())
+}
+
 /// Whether the account is a member of any program.
 pub async fn menu(pool: &Pool, user_id: i64) -> Res<bool> {
     let r = pool
@@ -292,7 +299,7 @@ mod tests {
         for ok in ["ab", "stardance", "ysws-2026", "1st"] {
             assert!(check_slug(ok).is_ok(), "{ok}");
         }
-        for bad in ["a", "-ab", "Ab", "a_b", "a b", "x".repeat(41).as_str()] {
+        for bad in ["join", "invites", "a", "-ab", "Ab", "a_b", "a b", "x".repeat(41).as_str()] {
             assert!(check_slug(bad).is_err(), "{bad}");
         }
     }

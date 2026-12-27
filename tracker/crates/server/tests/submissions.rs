@@ -30,7 +30,7 @@ async fn a_submission_goes_from_the_key_to_a_decision_an_appeal_and_its_answer()
     let mut kim = person(&app, "Kim").await;
     let games = program(&app, "games").await;
     member(&app, &games, &rev, "lead").await;
-    member(&app, &games, &kim, "reviewer").await;
+    member(&app, &games, &kim, "final").await;
     connect(&app, &games, &ada, ALL).await;
     counted(&app, &ada, "ada/site", ago(3.0) + 10.0 * H, ago(3.0) + 13.0 * H).await;
     assert_eq!(ada.read("/api/app/me").await["reviews"], false);
@@ -44,7 +44,7 @@ async fn a_submission_goes_from_the_key_to_a_decision_an_appeal_and_its_answer()
                (Some("waiting"), Some(10800), Some(7200), Some(1)));
     assert_eq!((&out["participant"], &out["external_id"], &out["decision"], &out["appeal"]),
                (&json!({ "id": ada.id, "username": "ada" }), &json!("sg-1"), &Value::Null, &Value::Null));
-    assert_eq!(out["review_url"], format!("{}/programs/?program=games&view=submission&id={id}", app.st.config.public_url));
+    assert_eq!(out["review_url"], format!("{}/review/games/s/{id}", app.st.config.public_url));
 
     let queue = rev.read("/api/programs/games/queue").await;
     assert_eq!((queue["counts"]["waiting"].as_i64(), queue["rows"][0]["username"].as_str()), (Some(1), Some("ada")));
@@ -423,7 +423,8 @@ async fn an_appeal_goes_to_someone_with_no_part_in_any_decision_of_the_round() {
     let mut joe = person(&app, "Joe").await;
     let games = program(&app, "games").await;
     member(&app, &games, &lee, "lead").await;
-    for p in [&rev, &kim, &sam, &joe] {
+    member(&app, &games, &kim, "final").await;
+    for p in [&rev, &sam, &joe] {
         member(&app, &games, p, "reviewer").await;
     }
     connect(&app, &games, &ada, ALL).await;
@@ -544,7 +545,7 @@ async fn claims_and_versions_keep_two_reviewers_from_judging_the_same_page() {
     let mut kim = person(&app, "Kim").await;
     let games = program(&app, "games").await;
     member(&app, &games, &rev, "reviewer").await;
-    member(&app, &games, &kim, "reviewer").await;
+    member(&app, &games, &kim, "final").await;
     connect(&app, &games, &ada, ALL).await;
     counted(&app, &ada, "ada/site", ago(3.0), ago(3.0) + 3.0 * H).await;
     let id = submit(&app, &games, &ada, "g-1", "ada/site", H).await;
@@ -592,7 +593,7 @@ async fn an_appeal_takes_back_only_the_time_that_is_still_free() {
     let mut kim = person(&app, "Kim").await;
     let games = program(&app, "games").await;
     member(&app, &games, &boss, "lead").await;
-    member(&app, &games, &kim, "reviewer").await;
+    member(&app, &games, &kim, "final").await;
     connect(&app, &games, &ada, ALL).await;
     counted(&app, &ada, "ada/site", ago(3.0), ago(3.0) + 2.0 * H).await;
     let first = submit(&app, &games, &ada, "g-1", "ada/site", 2.0 * H).await;
@@ -746,7 +747,7 @@ async fn merges_later_work_arrived_commits_and_bans_are_read_rightly() {
     let mut kim = person(&app, "Kim").await;
     let games = program(&app, "games").await;
     member(&app, &games, &boss, "lead").await;
-    member(&app, &games, &kim, "reviewer").await;
+    member(&app, &games, &kim, "final").await;
     connect(&app, &games, &ada, ALL).await;
     counted(&app, &ada, "ada/old", ago(3.0), ago(3.0) + 2.0 * H).await;
     commit(&app, &ada, "ada/old", "aaaa111", ago(3.0) + 60.0, 40).await;
@@ -876,7 +877,7 @@ async fn webhooks_tell_a_program_what_became_of_its_submissions() {
     let mut kim = person(&app, "Kim").await;
     let games = program(&app, "games").await;
     member(&app, &games, &boss, "lead").await;
-    member(&app, &games, &kim, "reviewer").await;
+    member(&app, &games, &kim, "final").await;
     connect(&app, &games, &ada, ALL).await;
     counted(&app, &ada, "ada/site", ago(3.0), ago(3.0) + 2.0 * H).await;
     let hooks = "/api/programs/games/developers/webhooks";

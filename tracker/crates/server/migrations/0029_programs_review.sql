@@ -12,11 +12,20 @@ ALTER TABLE programs ADD COLUMN appeal_days INT NOT NULL DEFAULT 30 CHECK (appea
 ALTER TABLE programs ADD COLUMN checks_off TEXT[] NOT NULL DEFAULT '{}';
 -- Saved replies: [{"name","text"}].
 ALTER TABLE programs ADD COLUMN replies JSONB NOT NULL DEFAULT '[]';
+-- The questions a lead added to the review form: [{"id","label","help","kind","options","required","archived"}].
+ALTER TABLE programs ADD COLUMN fields JSONB NOT NULL DEFAULT '[]';
+-- Empty guidelines gate nobody. A member whose `guidelines_read` is behind the version has to read them first.
+ALTER TABLE programs ADD COLUMN guidelines TEXT NOT NULL DEFAULT '' CHECK (char_length(guidelines) <= 20000);
+ALTER TABLE programs ADD COLUMN guidelines_version INT NOT NULL DEFAULT 0;
 
 CREATE TABLE program_members (
     program_id BIGINT NOT NULL REFERENCES programs ON DELETE CASCADE,
     user_id BIGINT NOT NULL REFERENCES users ON DELETE CASCADE,
-    role TEXT NOT NULL CHECK (role IN ('lead', 'reviewer')),
+    role TEXT NOT NULL CHECK (role IN ('lead', 'reviewer', 'fraud')),
+    markers TEXT[] NOT NULL DEFAULT '{}' CHECK (markers <@ ARRAY['final', 'no_review']),
+    guidelines_read INT NOT NULL DEFAULT 0,
+    -- The member's own saved replies, which only they see: [{"name","text"}].
+    replies JSONB NOT NULL DEFAULT '[]',
     added_by BIGINT REFERENCES users ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (program_id, user_id)
@@ -27,7 +36,7 @@ CREATE TABLE program_invites (
     id BIGSERIAL PRIMARY KEY,
     program_id BIGINT NOT NULL REFERENCES programs ON DELETE CASCADE,
     code_hash TEXT NOT NULL UNIQUE,
-    role TEXT NOT NULL CHECK (role IN ('lead', 'reviewer')),
+    role TEXT NOT NULL CHECK (role IN ('lead', 'reviewer', 'fraud')),
     created_by BIGINT REFERENCES users ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     expires_at TIMESTAMPTZ NOT NULL,
@@ -56,7 +65,11 @@ CREATE TABLE submissions (
     -- Whether the program's webhooks were told that the participant removed it while this waited.
     told_closed BOOLEAN NOT NULL DEFAULT FALSE,
     status TEXT NOT NULL DEFAULT 'waiting'
-        CHECK (status IN ('waiting', 'second_look', 'approved', 'rejected', 'changes', 'withdrawn')),
+        CHECK (status IN ('waiting', 'second_look', 'ban_proposed', 'approved', 'rejected', 'changes', 'withdrawn')),
+    -- While `held_at` is set nothing is decided, confirmed or claimed.
+    held_by BIGINT REFERENCES users ON DELETE SET NULL,
+    held_at TIMESTAMPTZ,
+    held_reason TEXT CHECK (char_length(held_reason) BETWEEN 1 AND 2000),
     title TEXT NOT NULL CHECK (char_length(title) BETWEEN 1 AND 120),
     description TEXT NOT NULL CHECK (char_length(description) BETWEEN 1 AND 4000),
     repo_url TEXT NOT NULL CHECK (char_length(repo_url) <= 500),
@@ -95,7 +108,7 @@ CREATE INDEX submissions_queue ON submissions (program_id, status, submitted_at)
 CREATE INDEX submissions_repo ON submissions (program_id, repo_key);
 CREATE INDEX submissions_github ON submissions (github_next) WHERE github_state = 'waiting';
 -- For the frequent look for participants who removed their program.
-CREATE INDEX submissions_untold ON submissions (id) WHERE NOT told_closed AND status IN ('waiting', 'second_look');
+CREATE INDEX submissions_untold ON submissions (id) WHERE NOT told_closed AND status IN ('waiting', 'second_look', 'ban_proposed');
 CREATE INDEX submissions_told ON submissions (id) WHERE told_closed;
 
 -- Append-only: the app never edits or deletes an event.
@@ -116,7 +129,14 @@ CREATE TABLE submission_decisions (
     round INT NOT NULL,
     kind TEXT NOT NULL CHECK (kind IN ('decision', 'appeal')),
     state TEXT NOT NULL CHECK (state IN ('held', 'final', 'returned', 'reopened', 'dropped')),
-    outcome TEXT NOT NULL CHECK (outcome IN ('approved', 'changes', 'rejected')),
+    -- `ban` is a proposed ban; outside the team it reads as `rejected`.
+    outcome TEXT NOT NULL CHECK (outcome IN ('approved', 'changes', 'rejected', 'ban')),
+    -- How long a proposed ban is to last; NULL has no end.
+    ban_days INT CHECK (ban_days BETWEEN 1 AND 9999),
+    -- [{"id","label","value"}], the labels as they read then.
+    answers JSONB NOT NULL DEFAULT '[]',
+    -- {"repo","demo","secs"}: what the reviewer opened from the desk and how long the submission was in front of them.
+    opened JSONB,
     approved_secs BIGINT,
     reasons TEXT[] NOT NULL,
     cuts JSONB NOT NULL,
@@ -151,6 +171,51 @@ CREATE TABLE submission_notes (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX submission_notes_submission ON submission_notes (submission_id, id);
+
+-- A request for a fraud review and the scores people gave, newest last. No code writes a score of its own.
+CREATE TABLE submission_fraud (
+    id BIGSERIAL PRIMARY KEY,
+    submission_id BIGINT NOT NULL REFERENCES submissions ON DELETE CASCADE,
+    round INT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('ask', 'score')),
+    score INT CHECK (score BETWEEN 0 AND 100),
+    note TEXT NOT NULL CHECK (char_length(note) <= 2000),
+    by_id BIGINT REFERENCES users ON DELETE SET NULL,
+    at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK ((kind = 'score') = (score IS NOT NULL))
+);
+CREATE INDEX submission_fraud_submission ON submission_fraud (submission_id, id);
+
+-- A ban from one program only. It never touches the account, the connection or another program.
+CREATE TABLE program_bans (
+    id BIGSERIAL PRIMARY KEY,
+    program_id BIGINT NOT NULL REFERENCES programs ON DELETE CASCADE,
+    user_id BIGINT NOT NULL REFERENCES users ON DELETE CASCADE,
+    submission_id BIGINT REFERENCES submissions ON DELETE SET NULL,
+    message TEXT NOT NULL CHECK (char_length(message) <= 4000),
+    note TEXT NOT NULL CHECK (char_length(note) <= 2000),
+    proposed_by BIGINT REFERENCES users ON DELETE SET NULL,
+    confirmed_by BIGINT REFERENCES users ON DELETE SET NULL,
+    at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    until TIMESTAMPTZ,
+    lifted_at TIMESTAMPTZ,
+    lifted_by BIGINT REFERENCES users ON DELETE SET NULL,
+    lifted_reason TEXT CHECK (char_length(lifted_reason) <= 2000)
+);
+-- One ban a person and program that was not lifted; one that ran out is marked lifted before the next.
+CREATE UNIQUE INDEX program_bans_live ON program_bans (program_id, user_id) WHERE lifted_at IS NULL;
+CREATE INDEX program_bans_program ON program_bans (program_id, id);
+
+-- What was changed in a program and by whom. Append-only; never a secret, an invite code or a private reply.
+CREATE TABLE program_events (
+    id BIGSERIAL PRIMARY KEY,
+    program_id BIGINT NOT NULL REFERENCES programs ON DELETE CASCADE,
+    at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    actor_id BIGINT REFERENCES users ON DELETE SET NULL,
+    text TEXT NOT NULL,
+    detail TEXT
+);
+CREATE INDEX program_events_program ON program_events (program_id, id DESC);
 
 -- A program's own answer to a picture request. Another program never sees it, or that there is one.
 CREATE TABLE proof_answers (

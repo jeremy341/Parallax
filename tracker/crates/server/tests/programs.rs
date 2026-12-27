@@ -267,7 +267,7 @@ async fn teams_keep_a_lead_invites_work_once_and_nobody_reviews_themselves() {
     let res = ann.send("/api/programs/alpha/team/role", json!({ "username": "ann", "role": "reviewer" })).await;
     assert_eq!(res.status, StatusCode::BAD_REQUEST, "nor step down: {}", res.body);
 
-    let code = |url: &Value| url.as_str().unwrap().split("invite=").nth(1).unwrap().to_string();
+    let code = |url: &Value| url.as_str().unwrap().split("/review/join/").nth(1).unwrap().to_string();
     let first = code(&ann.write("/api/programs/alpha/team/invite", json!({ "role": "reviewer" })).await["url"]);
     assert_eq!(rae.read(&format!("/api/programs/invites/{first}")).await["role"], "reviewer");
     rae.write(&format!("/api/programs/invites/{first}"), json!({})).await;

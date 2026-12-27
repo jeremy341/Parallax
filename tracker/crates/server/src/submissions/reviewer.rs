@@ -13,10 +13,11 @@ use serde_json::{json, Map, Value};
 use tokio_postgres::GenericClient;
 
 use super::checks::{self, RepoFacts};
-use super::decide::{had_part, hold, taken, SENT_BACK};
+use super::decide::{locked, taken, SENT_BACK};
+use super::rules::{self, may, Act};
 use super::{
     body, claim_view, conflict, ms, needed, not_found, record, refuse, reply, run, select, time, viewed, Decision, Sub, Viewer,
-    CLAIM_MINUTES, CONNECTED, NOTE_MAX, OVERLAPS,
+    CLAIM_MINUTES, CONNECTED, LIVE, NOTE_MAX, OVERLAPS,
 };
 use super::{spans, visible_commits};
 use crate::auth::MaybeSignedIn;
@@ -37,6 +38,13 @@ fn tab(show: &str) -> Res<String> {
     Ok(match show {
         "waiting" => "s.status = 'waiting'".into(),
         "second_look" => "s.status = 'second_look'".into(),
+        "ban_proposed" => "s.status = 'ban_proposed'".into(),
+        // Everything still waiting that has a notice to look at, a request for a fraud review or a score.
+        "fraud" => format!(
+            "{LIVE} AND (EXISTS (SELECT 1 FROM submission_fraud f WHERE f.submission_id = s.id)
+                 OR ({CONNECTED} AND EXISTS (SELECT 1 FROM programs o, jsonb_array_elements(s.checks) k
+                     WHERE o.id = s.program_id AND k->>'level' = 'notice' AND NOT (k->>'id') = ANY(o.checks_off))))"
+        ),
         "appeal" => OPEN_APPEAL.into(),
         "mine" => "s.claimed_by = $1 AND s.claim_until > now()".into(),
         "done" => format!("s.status IN ('approved', 'rejected', 'changes', 'withdrawn') AND NOT {OPEN_APPEAL}"),
@@ -54,6 +62,66 @@ fn pattern(q: &str) -> Option<String> {
     (!q.is_empty()).then(|| format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")))
 }
 
+const LISTS: [&str; 6] = ["waiting", "second_look", "ban_proposed", "fraud", "appeal", "mine"];
+
+fn may_list(viewer: &Viewer, show: &str) -> bool {
+    match show {
+        "fraud" => viewer.can.fraud,
+        "second_look" => viewer.can.fin,
+        "ban_proposed" => viewer.can.lead,
+        _ => viewer.role != "fraud",
+    }
+}
+
+/// How many the program has in each list, whatever is searched for. A list the viewer may not open is null.
+async fn counts(c: &impl GenericClient, viewer: &Viewer) -> Res<Value> {
+    let columns = LISTS.iter().map(|show| tab(show).map(|t| format!("count(*) FILTER (WHERE {t})"))).collect::<Res<Vec<_>>>()?;
+    let row = c
+        .query_one(
+            &format!("SELECT {} FROM submissions s WHERE s.user_id <> $1 AND s.program_id = $2", columns.join(", ")),
+            &[&viewer.id, &viewer.program],
+        )
+        .await?;
+    let counts = LISTS.iter().enumerate().map(|(i, show)| (show.to_string(), json!(may_list(viewer, show).then(|| row.get::<_, i64>(i)))));
+    Ok(Value::Object(counts.collect()))
+}
+
+async fn desk_body(st: &St, viewer: Viewer) -> Res<Value> {
+    let c = st.pool.get().await?;
+    let p = c
+        .query_one(
+            "SELECT p.verified, p.second_look, p.guidelines_version, p.guidelines <> '',
+                    (SELECT guidelines_read FROM program_members WHERE program_id = p.id AND user_id = $2),
+                    (SELECT count(*) FROM program_members WHERE program_id = p.id)
+             FROM programs p WHERE p.id = $1",
+            &[&viewer.program, &viewer.id],
+        )
+        .await?;
+    let programs: Vec<Value> = c
+        .query(
+            "SELECT p.slug, p.name FROM program_members m JOIN programs p ON p.id = m.program_id WHERE m.user_id = $1 ORDER BY p.name, p.slug",
+            &[&viewer.id],
+        )
+        .await?
+        .iter()
+        .map(|r| json!({ "slug": r.get::<_, &str>(0), "name": r.get::<_, &str>(1) }))
+        .collect();
+    let version: i32 = p.get(2);
+    // Without guidelines there is nothing to read.
+    let read: i32 = if p.get(3) { p.get(4) } else { version };
+    let user = &viewer.session.user;
+    Ok(json!({
+        "slug": viewer.slug, "name": viewer.name, "verified": p.get::<_, bool>(0),
+        "you": { "username": user.username, "name": user.display_name, "role": viewer.role, "markers": viewer.markers, "can": viewer.can },
+        "csrf": viewer.session.csrf(), "programs": programs, "counts": counts(&**c, &viewer).await?,
+        "guidelines": { "version": version, "read": read }, "second_look": p.get::<_, bool>(1), "members": p.get::<_, i64>(5),
+    }))
+}
+
+pub async fn desk(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Path(program): Path<String>) -> Response {
+    reply(async { desk_body(&st, Viewer::of(&st, s, &program).await?).await }.await)
+}
+
 #[derive(Deserialize)]
 pub struct QueueQ {
     show: Option<String>,
@@ -63,19 +131,11 @@ pub struct QueueQ {
 async fn queue_body(st: &St, viewer: Viewer, q: QueueQ) -> Res<Value> {
     let show = q.show.as_deref().unwrap_or("waiting");
     let wanted = tab(show)?;
+    if !may_list(&viewer, show) {
+        return Err(err(StatusCode::FORBIDDEN, "Your role cannot open this list."));
+    }
     let search = q.q.as_deref().and_then(pattern);
     let c = st.pool.get().await?;
-    let count = |show: &str| tab(show).map(|t| format!("count(*) FILTER (WHERE {t})"));
-    // The counts are of the whole program, whatever is searched for.
-    let counts = c
-        .query_one(
-            &format!(
-                "SELECT {}, {}, {}, {} FROM submissions s WHERE s.user_id <> $1 AND s.program_id = $2",
-                count("waiting")?, count("second_look")?, count("appeal")?, count("mine")?
-            ),
-            &[&viewer.id, &viewer.program],
-        )
-        .await?;
     let (order, limit) = match show {
         "done" => ("touched DESC, s.id DESC", DONE_LISTED),
         "appeal" => ("appeal_at, s.id", QUEUE_LISTED),
@@ -92,8 +152,7 @@ async fn queue_body(st: &St, viewer: Viewer, q: QueueQ) -> Res<Value> {
         .collect();
     let oldest = found.iter().map(|s| s.appeal.as_ref().map_or(s.submitted_at, |a| a.at)).min_by(f64::total_cmp);
     Ok(json!({
-        "counts": { "waiting": counts.get::<_, i64>(0), "second_look": counts.get::<_, i64>(1),
-                    "appeal": counts.get::<_, i64>(2), "mine": counts.get::<_, i64>(3) },
+        "counts": counts(&**c, &viewer).await?,
         "oldest_ms": if show == "done" { None } else { oldest.map(ms) },
         "rows": found.iter().map(|s| s.row(viewer.id)).collect::<Vec<_>>(),
     }))
@@ -116,6 +175,7 @@ struct NextForm {
 async fn next_body(st: &St, viewer: Viewer, form: Result<Json<Value>, JsonRejection>) -> Res<Value> {
     let f: NextForm = body(&viewer.session, form)?;
     let show = f.show.as_deref().unwrap_or("waiting");
+    rules::role(&viewer, if show == "second_look" { Act::Second } else { Act::Claim })?;
     // Only what this viewer could decide: not their own first opinion again.
     let able = match show {
         "waiting" => "TRUE".to_string(),
@@ -165,18 +225,6 @@ async fn set_claim(tx: &tokio_postgres::Transaction<'_>, id: i64, viewer: i64) -
     Ok(())
 }
 
-/// Whether there is something for this viewer to decide or confirm.
-async fn actionable(c: &impl GenericClient, sub: &Sub, viewer: i64) -> Res<bool> {
-    if sub.appeal.is_some() {
-        return Ok(sub.connected && !had_part(c, sub, viewer).await?);
-    }
-    Ok(match sub.status.as_str() {
-        "waiting" => true,
-        "second_look" => Decision::latest(c, sub.id, sub.round, &["held"]).await?.is_some_and(|d| d.decided_by != Some(viewer)),
-        _ => false,
-    })
-}
-
 #[derive(Deserialize)]
 struct ClaimForm {
     #[serde(default)]
@@ -187,10 +235,8 @@ async fn claim_body(st: &St, viewer: Viewer, id: i64, form: Result<Json<Value>, 
     let f: ClaimForm = body(&viewer.session, form)?;
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
-    let sub = Sub::lock(&tx, id).await?.filter(|s| viewer.may(s)).ok_or_else(not_found)?;
-    if !actionable(&*tx, &sub, viewer.id).await? {
-        return Err(conflict("There is nothing for you to decide here."));
-    }
+    let sub = locked(&tx, &viewer, id, None).await?;
+    may(&*tx, &viewer, &sub, Act::Claim).await?;
     if viewer.claimed_by_another(&sub) {
         if !f.take_over {
             return Err(taken(&sub));
@@ -222,7 +268,7 @@ async fn release_body(st: &St, viewer: Viewer, id: i64, form: Result<Json<Value>
     let _: Nothing = body(&viewer.session, form)?;
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
-    Sub::lock(&tx, id).await?.filter(|s| viewer.may(s)).ok_or_else(not_found)?;
+    Sub::lock(&tx, id).await?.filter(|s| viewer.sees(s)).ok_or_else(not_found)?;
     tx.execute("UPDATE submissions SET claimed_by = NULL, claim_until = NULL WHERE id = $1 AND claimed_by = $2", &[&id, &viewer.id]).await?;
     tx.commit().await?;
     Ok(json!({ "saved": true }))
@@ -258,7 +304,7 @@ async fn sent_back(c: &impl GenericClient, sub: &Sub) -> Res<Option<Value>> {
 async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
-    let sub = Sub::load(&*tx, id).await?.filter(|s| viewer.may(s)).ok_or_else(not_found)?;
+    let sub = Sub::load(&*tx, id).await?.filter(|s| viewer.sees(s)).ok_or_else(not_found)?;
     viewed(&tx, viewer.id, &sub).await?;
     tx.commit().await?;
 
@@ -465,15 +511,10 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64) -> Res<Value> {
         _ => None,
     };
 
-    let able = actionable(&**c, &sub, viewer.id).await?;
-    let free = able && !viewer.claimed_by_another(&sub);
-    let second = sub.status == "second_look";
-    let can = json!({
-        "claim": able,
-        "decide": free && !second,
-        "second": free && second,
-        "reopen": viewer.lead && sub.connected && matches!(sub.status.as_str(), "approved" | "rejected" | "changes"),
-    });
+    let mut can = Map::new();
+    for (name, act) in [("claim", Act::Claim), ("decide", Act::Decide), ("second", Act::Second), ("reopen", Act::Reopen)] {
+        can.insert(name.into(), json!(may(&**c, &viewer, &sub, act).await.is_ok()));
+    }
 
     let mut out = sub.row(viewer.id);
     let Value::Object(more) = json!({
@@ -526,7 +567,7 @@ async fn note_body(st: &St, viewer: Viewer, id: i64, form: Result<Json<Value>, J
     let words = needed(&f.body, NOTE_MAX, "note")?;
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
-    let sub = Sub::lock(&tx, id).await?.filter(|s| viewer.may(s)).ok_or_else(not_found)?;
+    let sub = Sub::lock(&tx, id).await?.filter(|s| viewer.sees(s)).ok_or_else(not_found)?;
     tx.execute("INSERT INTO submission_notes (submission_id, author_id, body) VALUES ($1, $2, $3)", &[&id, &viewer.id, &words]).await?;
     let detail = json!({ "submission": id, "program": viewer.slug });
     audit::log(&tx, Some(viewer.id), "submission.note", Some(sub.user_id), detail).await?;
@@ -547,7 +588,13 @@ async fn recheck_body(st: &St, viewer: Viewer, id: i64, form: Result<Json<Value>
     let _: Nothing = body(&viewer.session, form)?;
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
-    let sub = hold(&tx, &viewer, id, None).await?;
+    let sub = locked(&tx, &viewer, id, None).await?;
+    if viewer.claimed_by_another(&sub) {
+        return Err(taken(&sub));
+    }
+    if !viewer.can.review {
+        return Err(err(StatusCode::FORBIDDEN, "Your role cannot run the checks."));
+    }
     if !sub.live() {
         return Err(conflict("A decided submission keeps the checks it was decided on."));
     }
@@ -575,7 +622,7 @@ pub async fn recheck(
 /// The submission, as long as its evidence is open and this proof request is about minutes it counted.
 async fn covering(st: &St, viewer: &Viewer, id: i64, request: i64) -> Res<Sub> {
     let c = st.pool.get().await?;
-    let sub = Sub::load(&**c, id).await?.filter(|s| viewer.may(s) && s.connected).ok_or_else(not_found)?;
+    let sub = Sub::load(&**c, id).await?.filter(|s| viewer.sees(s) && s.connected).ok_or_else(not_found)?;
     let (starts, ends) = spans(&sub);
     c.query_opt(
         &format!("SELECT 1 FROM proof_requests r WHERE {OVERLAPS} AND r.id = $5"),

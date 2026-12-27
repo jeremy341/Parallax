@@ -79,9 +79,11 @@ pub async fn program(app: &TestApp, slug: &str) -> Program {
     Program { slug: slug.into(), key }
 }
 
+/// `role` is lead, reviewer or fraud, or `final` for a reviewer with that marker.
 pub async fn member(app: &TestApp, program: &Program, p: &Person<'_>, role: &str) {
+    let (role, markers) = if role == "final" { ("reviewer", "{final}") } else { (role, "{}") };
     app.exec(&format!(
-        "INSERT INTO program_members (program_id, user_id, role) SELECT id, {}, '{role}' FROM programs WHERE slug = '{}'",
+        "INSERT INTO program_members (program_id, user_id, role, markers) SELECT id, {}, '{role}', '{markers}' FROM programs WHERE slug = '{}'",
         p.id, program.slug
     ))
     .await;
