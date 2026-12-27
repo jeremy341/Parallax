@@ -17,6 +17,8 @@ mod log;
 mod logs;
 mod platform;
 mod ports;
+#[cfg(test)]
+mod proof_e2e;
 mod project_ids;
 mod recorder;
 mod reading_pref;

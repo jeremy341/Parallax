@@ -53,7 +53,7 @@ use super::replay::{Grab, Seen};
 use super::Source;
 
 #[path = "encode.rs"]
-mod encode;
+pub(super) mod encode;
 
 pub const SUPPORTED: bool = true;
 

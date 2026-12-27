@@ -333,3 +333,7 @@ from `site/src/app/api.ts`. Prompts and Settings mirror `/api/app/prompts` and `
 
 - Frontend: `npm run check` and `npm run build` in `apps/desktop`.
 - Rust, from `apps/desktop/src-tauri`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`.
+- Sending pictures for real, from `apps/desktop`: `node tests/e2e-proof.mjs` (Windows, a Postgres container, port 8791
+  free). A made-up recording goes through this code, the tracker's local API on a data folder and port of its own
+  (`tracker/crates/agent/src/proof_e2e.rs`, not all of parallaxd) and a local server with mock sign-in, into its picture
+  folder. The request is put into the database by hand.
