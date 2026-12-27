@@ -27,6 +27,8 @@ function classes(total: number): ClassTotal[] {
 export const sampleMe = (): Me => ({
   user: { username: "sample", display_name: "Sample Person", avatar: null, role: "user", timezone: "UTC", is_public: false },
   csrf: "sample",
+  submissions: true,
+  reviews: true,
 });
 
 export interface SampleLeaderboardRow {

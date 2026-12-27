@@ -8,9 +8,13 @@ import { PageHead } from "./ui/calm";
 import { StatTile } from "./ui/StatTile";
 import { Widget } from "./ui/Widget";
 import type { Breakdown, ReviewDay, ReviewGitHub, ReviewHome, ReviewPerson } from "./review-types";
+import { Queue } from "./submit/Queue";
+import { Workspace } from "./submit/Workspace";
 import "./review.css";
+import "./submit/review-flow.css";
 
 const root = "/app/review/";
+const peopleRoot = root + "?tab=people";
 const endpoint = "/api/app/review";
 const linkStyle = "font-semibold underline decoration-line underline-offset-4 hover:decoration-current";
 const caption = "ui-caption leading-relaxed";
@@ -28,8 +32,8 @@ function localReviewHref(person: string, legacy: string) {
   return reviewHref(person, query);
 }
 
-function AppLink({ href, children, className = linkStyle }: { href: string; children: ReactNode; className?: string }) {
-  return <a className={className} href={href} onClick={navigateWithinApp}>{children}</a>;
+function AppLink({ href, children, className = linkStyle, current }: { href: string; children: ReactNode; className?: string; current?: boolean }) {
+  return <a className={className} href={href} onClick={navigateWithinApp} aria-current={current ? "page" : undefined}>{children}</a>;
 }
 
 function External({ href, children }: { href?: string | null; children: ReactNode }) {
@@ -74,19 +78,33 @@ export default function ReviewPage() {
   const location = useLocation(root);
   const query = new URL(location, "http://parallax.local").searchParams;
   const person = query.get("person");
+  const submission = Number(query.get("submission")) || null;
   const github = person && query.get("view") === "github";
   const filter = new URLSearchParams([...query].filter(([name]) => filters.includes(name))).toString();
   return (
     <Shell staffPage="review" account={account}>
-      <Gate load={account}>{({ user, csrf }) => {
-        const allowed = !isDemo(location) && (user.role === "reviewer" || user.role === "admin");
-        if (!allowed) return <div className="ui-widget mx-auto mt-16 max-w-[480px] text-center"><EmptyState title="Nothing here" text="This page is only available to authorized staff." /></div>;
+      <Gate load={account}>{(me) => {
+        const { user, csrf } = me;
+        // The sample holds no real data, so it shows the submissions side. Account review needs the server.
+        const staff = !isDemo(location) && (user.role === "reviewer" || user.role === "admin");
+        if (!staff && !me.reviews) return <div className="ui-widget mx-auto mt-16 max-w-[480px] text-center"><EmptyState title="Nothing here" text="This page is only available to reviewers." /></div>;
+        const people = staff && (person !== null || query.get("tab") === "people");
         return (
           <div className="review-area">
-            <AuditNotice />
-            {person
-              ? github ? <GitHubReview key={person} person={person} filter={filter} /> : <PersonReview key={person} person={person} filter={filter} csrf={csrf} />
-              : <ReviewQueue />}
+            {staff && !submission && (
+              <nav className="ui-segmented rf-tabs" aria-label="Review">
+                <AppLink className="ui-segment" href={root} current={!people}>Submissions</AppLink>
+                <AppLink className="ui-segment" href={peopleRoot} current={people}>People</AppLink>
+              </nav>
+            )}
+            {people ? <>
+              <AuditNotice />
+              {person
+                ? github ? <GitHubReview key={person} person={person} filter={filter} /> : <PersonReview key={person} person={person} filter={filter} csrf={csrf} />
+                : <ReviewQueue />}
+            </> : submission
+              ? <Workspace key={submission} id={submission} csrf={csrf} />
+              : <Queue csrf={csrf} timezone={user.timezone} />}
           </div>
         );
       }}</Gate>
@@ -98,7 +116,7 @@ function ReviewState<T>({ load, children }: { load: Load<T>; children: (data: T)
   if (load.state === "missing" || load.state === "error") {
     return <Widget title={load.state === "missing" ? "Review unavailable" : "Couldn't open Review"}>
       <p className={caption}>{load.state === "missing" ? "This account may no longer exist, or you no longer have access." : load.message}</p>
-      <AppLink className={buttonClass("quiet") + " mt-3"} href={root}>Back to Review</AppLink>
+      <AppLink className={buttonClass("quiet") + " mt-3"} href={peopleRoot}>Back to Review</AppLink>
     </Widget>;
   }
   return <Gate load={load}>{children}</Gate>;
@@ -147,7 +165,7 @@ function ReviewQueue() {
   const load = useReview<ReviewHome>(endpoint + (query ? "?q=" + encodeURIComponent(query) : ""));
   function submit(event: FormEvent) { event.preventDefault(); setQuery(input.trim()); }
   return <div className="review-stack">
-    <PageHeader title="Review">Find an account and review how its time was counted.</PageHeader>
+    <PageHeader title="People">Find an account and review how its time was counted.</PageHeader>
     <Widget title="Find someone" meta="Search by username prefix, Slack ID, Hack Club Auth ID, or email.">
       <form onSubmit={submit} className="review-form" role="search" aria-label="Find someone">
         <label className="sr-only" htmlFor="review-search">Search accounts</label>
@@ -184,7 +202,7 @@ function ReviewPeople({ person }: { person: string }) {
       </AppLink>)}
       {!load.data.top.length && <p className="ui-caption px-3">No recent activity.</p>}
     </> : <p className="ui-caption px-3">{load.state === "loading" ? "Loading accounts…" : "Accounts unavailable."}</p>}
-    <AppLink href={root} className="review-evidence-link">Search all accounts</AppLink>
+    <AppLink href={peopleRoot} className="review-evidence-link">Search all accounts</AppLink>
   </div>;
 }
 
@@ -204,7 +222,7 @@ function PersonReview({ person, filter, csrf }: { person: string; filter: string
   }, [location, ready]);
   const visible = load.state === "loading" && snapshot?.filter === filter ? { state: "ready" as const, data: snapshot.data } : load;
   return <ReviewState load={visible}>{p => <div className="review-stack">
-    <PageHeader title={p.name} back={<AppLink href={root}>Review</AppLink>}>
+    <PageHeader title={p.name} back={<AppLink href={peopleRoot}>Review</AppLink>}>
       @{p.username} · {p.role} · {p.trust} · joined {p.created} · {p.timezone}{p.slack_id && " · Slack " + p.slack_id}{!p.public && " · Private profile"}
     </PageHeader>
     <div className="review-stats">
@@ -449,7 +467,7 @@ function GitHubReview({ person, filter }: { person: string; filter: string }) {
   const path = endpoint + "/@" + encodeURIComponent(person) + "/github";
   const load = useReview<ReviewGitHub>(path + (filter ? "?" + filter : ""));
   return <div className="review-stack">
-    <PageHeader title="GitHub check" back={<><AppLink href={root}>Review</AppLink>{" / "}<AppLink href={reviewHref(person, filter)}>@{person}</AppLink></>}>
+    <PageHeader title="GitHub check" back={<><AppLink href={peopleRoot}>Review</AppLink>{" / "}<AppLink href={reviewHref(person, filter)}>@{person}</AppLink></>}>
       Compare commits seen by Parallax with what reached GitHub. This check doesn't change tracking or trust.
     </PageHeader>
     <ReviewState load={load}>{p => <>

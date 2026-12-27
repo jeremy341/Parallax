@@ -16,7 +16,7 @@ import { LocationProvider, useLocation } from "./api";
 import { Gate, Shell } from "./Shell";
 import { PageSkeleton } from "./ui/Skeleton";
 
-export type AppRoute = "dashboard" | "computers" | "project" | "profile" | "settings" | "review" | "admin" | "leaderboard";
+export type AppRoute = "dashboard" | "computers" | "project" | "profile" | "settings" | "review" | "admin" | "leaderboard" | "submissions";
 
 const initialPaths: Record<AppRoute, string> = {
   dashboard: "/app/",
@@ -27,6 +27,7 @@ const initialPaths: Record<AppRoute, string> = {
   review: "/app/review/",
   admin: "/app/admin/",
   leaderboard: "/app/leaderboard/",
+  submissions: "/app/submissions/",
 };
 
 function routeFor(location: string): AppRoute {
@@ -38,13 +39,14 @@ function routeFor(location: string): AppRoute {
   if (path === "/app/settings/" || path === "/app/settings") return "settings";
   if (path.startsWith("/app/review")) return "review";
   if (path.startsWith("/app/admin")) return "admin";
+  if (path.startsWith("/app/submissions")) return "submissions";
   return "dashboard";
 }
 
 /** The sidebar around a page that isn't there yet. The account is left to the page, which asks for it itself. */
 function Frame({ route, children, account }: { route: AppRoute; children: ReactNode; account?: { state: "loading" } }) {
   return (
-    <Shell account={account} settingsPage={route === "settings"} profilePage={route === "profile"} staffPage={route === "review" || route === "admin" ? route : undefined}>
+    <Shell account={account} settingsPage={route === "settings"} profilePage={route === "profile"} submissionsPage={route === "submissions"} staffPage={route === "review" || route === "admin" ? route : undefined}>
       {children}
     </Shell>
   );
@@ -70,6 +72,7 @@ const pages: Record<AppRoute, ComponentType> = {
   review: load("review", () => import("./ReviewPage")),
   admin: load("admin", () => import("./StaffPage")),
   leaderboard: load("leaderboard", () => import("./LeaderboardPage")),
+  submissions: load("submissions", () => import("./SubmissionsPage")),
 };
 
 export default function AppPage({ initialPage, Initial }: { initialPage: AppRoute; Initial: ComponentType }) {
