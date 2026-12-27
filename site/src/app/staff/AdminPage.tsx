@@ -16,6 +16,7 @@ import {
   type AdminUser,
   type NewKeyReveal,
 } from "./admin-data";
+import { ReviewSettings, useReviewPrograms } from "./ReviewSettings";
 import "./admin.css";
 
 type PageLoad =
@@ -264,6 +265,7 @@ function ProgramsView({ programs, csrf, pending, onCreateKey, onRevokeKey, onCre
   const [keyNames, setKeyNames] = useState<Record<string, string>>({});
   const [newSlug, setNewSlug] = useState("");
   const [newName, setNewName] = useState("");
+  const [review, reloadReview] = useReviewPrograms();
   return (
     <div className="staff-programs">
       <PanelHeading title="Programs" description="Program keys can read account stats, including hidden projects. New keys are shown once." />
@@ -300,6 +302,8 @@ function ProgramsView({ programs, csrf, pending, onCreateKey, onRevokeKey, onCre
             </label>
             <button className="staff-button staff-button-primary" type="submit" disabled={pending !== null}>{pending === "key:" + program.slug ? "Creating…" : "Create key"}</button>
           </form>
+          {review.state === "ready" && review.data.programs.filter((p) => p.slug === program.slug).map((p) => <ReviewSettings key={p.slug} program={p} reload={reloadReview} />)}
+          {review.state === "error" && <p className="staff-muted">Review settings couldn't load: {review.message}</p>}
         </article>)}
       </div> : <EmptyState title="No programs yet" text="Create a program to add its first read-only integration key." />}
       <form className="staff-new-program" onSubmit={(event) => onCreateProgram(event, csrf, newSlug.trim(), newName.trim())}>

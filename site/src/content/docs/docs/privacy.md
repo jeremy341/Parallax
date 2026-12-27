@@ -31,6 +31,24 @@ Project names and file paths can reveal what you are working on. Treat the log a
 
 The tracker reads agents' own log files to get its counts. It does not copy the text into its log.
 
+## Proof requests and pictures
+
+Pictures are never part of the log. The only pictures that ever leave your computer are ones you choose to send for a
+proof request. Proof requests are **off by default**, need a server that allows them, and are turned on from a computer.
+The desktop app does not offer them yet.
+
+With them on, the server can ask for pictures of a few short stretches of your counted time, at most 30 minutes each.
+You can cut or cover parts before sending, and what you cut is not uploaded. Reviewers can then look at what you sent,
+and your account activity says when they do. You can take pictures back until a reviewer has answered. They are deleted
+30 days after an answer, 60 days after sending if nobody answered, and at the due date if never sent. They are stored on
+the server without extra encryption.
+
+## Submissions
+
+If you [submit a project](/docs/submissions/), reviewers of that program see the times, kinds of work, commit sizes and
+file counts of the projects and dates you chose, what the checks found, and pictures you sent for those dates. Your
+other projects are not named. Nothing is shown to them until you send it.
+
 ## Optional documentation context
 
 This experimental option is not part of the standard install. In a development build of the browser add-on, the switch is **off by default**. To opt in, open its popup and check **Include documentation-tab context**. Uncheck it to stop future documentation classification. The choice is local to that browser profile; [dashboard Settings → Time tracking](/app/settings/#tracking) explains where to find it but cannot switch it on remotely.

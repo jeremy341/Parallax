@@ -17,6 +17,8 @@ export interface User {
 export interface Me {
   user: User;
   csrf: string; // send back on any future POST
+  submissions?: boolean; // there is something to show under Submissions
+  reviews?: boolean; // may review at least one program
 }
 
 export interface DayTotal {

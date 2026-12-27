@@ -188,13 +188,20 @@ indicated rather than rendered as zero work.
 - The server does not send `together_s` for daily totals, so there is no chart splitting a day into "you", "both" and
   "agent only".
 
+### Submissions and review
+
+`/app/submissions/` (`src/app/submit/`) and the Submissions tab of `/app/review/`. One submission is judged on one screen:
+the record in the main column, the decision in a sticky panel on the right, last on narrow windows. A decision is only
+sent from the confirmation inside that panel. Tone is neutral: a check says what was seen and the usual harmless reason.
+Their sample data is in `src/app/submit/sample.ts`, loaded only with `?demo=1`, and their pictures are drawings.
+
 ## Rules for copy
 
 1. Every claim matches something the code does today, or it is labelled prototype or planned.
 2. The home page's day graph and figures are a made-up day (`src/lib/example-day.ts`) and say so beside the figures and
    under the graph. The "How it counts" drawing is an example and says so; keep it true to `docs/counting-rule.md`.
    Signed-in `?demo=1` views use `src/app/sample.ts` and show the Sample data
-   banner; keep invented dashboard values in that file.
+   banner; keep invented dashboard values in that file (submissions and review have their own, above).
 3. No install command or download button until there is something to install.
 4. Do not reuse another product's headlines or product rules.
 
