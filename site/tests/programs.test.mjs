@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { approvableSecs, cutMs, daysBetween, decisionBody, emptyDraft, missing, reasonCodes, statusWord, webLink } from "../src/app/submit/logic.ts";
-import { byDays } from "../src/app/submit/time.ts";
+import {
+  addressProblem, approvableSecs, cutMs, daysBetween, decisionBody, emptyDraft, insertReply, keyAction, missing, parseRoute, reasonCodes, routeHref, slugify, SLUG_PATTERN, statusWord, webLink,
+} from "../src/app/programs/logic.ts";
+import { byDays } from "../src/app/programs/time.ts";
 
 const span = (from, to) => ({ start_ms: from * 1000, end_ms: to * 1000 });
 const stretches = [span(0, 3600), span(5000, 8600)];
@@ -44,11 +46,10 @@ test("a decision only carries what its outcome can", () => {
   assert.deepEqual([approved.approved_secs, approved.cuts.length, approved.reasons], [3540, 1, ["time_not_shown"]]);
 });
 
-test("a held decision reads as in review, and unknown words never show raw", () => {
-  assert.equal(statusWord("second_look"), "In review");
-  assert.equal(statusWord("waiting"), "In review");
+test("reviewers see the second look as its own state, and unknown words never show raw", () => {
+  assert.equal(statusWord("second_look"), "Second look");
   assert.equal(statusWord("rejected"), "Not accepted");
-  assert.equal(statusWord("something_new"), "In review");
+  assert.equal(statusWord("something_new"), "Waiting");
 });
 
 test("days with nothing keep their place, and only web addresses become links", () => {
@@ -85,4 +86,66 @@ test("a stretch over midnight is split between the two days of that timezone", (
     ["2026-12-02", at("2026-12-01T23:00:00Z"), at("2026-12-02T00:30:00Z")],
   ]);
   assert.equal(byDays([{ start_ms: at("2026-12-01T22:00:00Z"), end_ms: at("2026-12-01T23:00:00Z") }], "Europe/Berlin").length, 1);
+});
+
+test("a removed program can be answered but not approved", () => {
+  assert.equal(missing(draft({ outcome: "approved" }), 3600, 3600, false)[0].startsWith("This can't be approved"), true);
+  assert.deepEqual(missing(draft({ outcome: "changes", reasons: ["unfinished"], message: "Connect again." }), 3600, 3600, false), []);
+});
+
+test("a saved reply goes under what is written", () => {
+  const reply = { name: "README", text: "Please add a README." };
+  assert.equal(insertReply("", reply), "Please add a README.");
+  assert.equal(insertReply("Hello.\n\n", reply), "Hello.\n\nPlease add a README.");
+  assert.equal(insertReply("x".repeat(3999), reply).length, 4000);
+});
+
+test("the address names the program, view and submission", () => {
+  assert.deepEqual(parseRoute("/programs/?program=summer&view=submission&id=12"),
+    { program: "summer", view: "submission", id: 12, invite: null, show: "waiting", q: "" });
+  assert.equal(parseRoute("/programs/?program=summer&view=submission&id=x").view, "queue");
+  assert.equal(parseRoute("/programs/?view=nonsense&show=never").view, "queue");
+  assert.equal(parseRoute("/programs/?view=nonsense&show=never").show, "waiting");
+  assert.equal(parseRoute("/programs/?invite=abc").invite, "abc");
+});
+
+test("links inside the tool keep the sample flag and leave out what is usual", () => {
+  assert.equal(routeHref("/programs/", { program: "summer", view: "queue", show: "waiting" }), "/programs/?program=summer");
+  assert.equal(routeHref("/programs/?demo=1&view=team", { program: "summer", view: "submission", id: 3, show: "appeal" }),
+    "/programs/?demo=1&program=summer&view=submission&id=3&show=appeal");
+  assert.equal(routeHref("/programs/?program=summer", {}), "/programs/");
+  const to = { program: "night", view: "queue", show: "done", q: "a & b" };
+  const read = parseRoute(routeHref("/programs/", to));
+  assert.deepEqual([read.program, read.show, read.q], ["night", "done", "a & b"]);
+});
+
+test("keys do nothing while typing, except Ctrl or Cmd with Enter", () => {
+  assert.equal(keyAction({ key: "n" }, false), "next");
+  assert.equal(keyAction({ key: "?" }, false), "keys");
+  assert.equal(keyAction({ key: "2" }, false), "changes");
+  assert.equal(keyAction({ key: "n" }, true), null);
+  assert.equal(keyAction({ key: "?" }, true), null);
+  assert.equal(keyAction({ key: "Enter", ctrlKey: true }, true), "confirm");
+  assert.equal(keyAction({ key: "Enter", metaKey: true }, false), "confirm");
+  assert.equal(keyAction({ key: "Enter" }, false), null);
+  assert.equal(keyAction({ key: "n", ctrlKey: true }, false), null);
+  assert.equal(keyAction({ key: "n", altKey: true }, false), null);
+  assert.equal(keyAction({ key: "n", repeat: true }, false), null);
+});
+
+test("slugs made from a name are ones the form accepts", () => {
+  const pattern = new RegExp(`^(?:${SLUG_PATTERN})$`, "v");
+  assert.equal(slugify("Summer of Making 2027!"), "summer-of-making-2027");
+  assert.equal(slugify("  Été — jam  "), "ete-jam");
+  assert.ok(pattern.test(slugify("x".repeat(60))));
+  assert.ok(!pattern.test("-x"));
+});
+
+test("return addresses are checked early", () => {
+  assert.equal(addressProblem("https://program.example/callback"), null);
+  assert.equal(addressProblem("http://localhost:3000/callback"), null);
+  assert.equal(addressProblem("http://[::1]:8/cb"), null);
+  for (const bad of ["http://program.example/cb", "https://program.example/cb?x=1", "https://program.example/#", "https://10.0.0.1/cb", "https://intranet/cb", "myapp://cb", "cb"]) {
+    assert.ok(addressProblem(bad), bad);
+  }
 });
