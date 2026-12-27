@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { page } from '$app/state';
   import { Button, ErrorState, Pill, Toggle } from '$lib/ui';
   import { SIGN_IN_HREF } from '$lib/shell/nav';
   import { proof } from '$lib/stores/proof.svelte';
@@ -14,6 +15,12 @@
   const shown = $derived(checks?.requests.find((r) => r.id === (sendingId ?? picked) && r.status === 'open'));
 
   onMount(() => void proof.refresh());
+
+  // The Windows notification opens the page here. The section is only there once the server has answered.
+  let section: HTMLElement | undefined = $state();
+  $effect(() => {
+    if (section && page.url.hash === '#checks') section.scrollIntoView();
+  });
 </script>
 
 {#if shown}
@@ -21,7 +28,7 @@
 {/if}
 
 {#if checks ? checks.state !== 'unsupported' : proof.error}
-  <section class="box" aria-labelledby="checks-h">
+  <section id="checks" class="box" aria-labelledby="checks-h" bind:this={section}>
     <h2 id="checks-h">Picture checks</h2>
 
     {#if proof.error}

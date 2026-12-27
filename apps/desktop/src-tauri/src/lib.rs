@@ -1,4 +1,5 @@
 mod bridge;
+mod notice;
 mod recorder;
 mod tray;
 #[cfg(any(target_os = "linux", test))]
@@ -142,6 +143,11 @@ fn quit_app(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+fn after_poll(app: &AppHandle) {
+    webviews::discard_idle(app);
+    notice::tick(app);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(target_os = "linux")]
@@ -173,6 +179,8 @@ pub fn run() {
             window_close_to_tray,
             quit_app,
             tray::take_action_error,
+            notice::notice_get,
+            notice::notice_set,
             recorder::recording_status,
             recorder::recording_sources,
             recorder::recording_start,
@@ -225,7 +233,7 @@ pub fn run() {
             if let Err(error) = webviews::open_first(app.handle()) {
                 eprintln!("parallax-desktop: {error}");
             }
-            bridge::spawn_status_poller(app.handle().clone(), webviews::discard_idle);
+            bridge::spawn_status_poller(app.handle().clone(), after_poll);
             Ok(())
         })
         .build(tauri::generate_context!())

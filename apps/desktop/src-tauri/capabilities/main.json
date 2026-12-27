@@ -12,6 +12,8 @@
     "allow-daemon-set-tracking",
     "allow-daemon-start",
     "allow-set-autostart",
+    "allow-notice-get",
+    "allow-notice-set",
     "allow-open-external",
     "allow-window-minimize",
     "allow-window-toggle-maximize",
