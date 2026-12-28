@@ -1,23 +1,26 @@
 <script lang="ts">
-	// Today: the counted total and its split, the facts beside it, the day on one strip, and what it went on.
-	// Agent runtime is always shown apart and never added.
+	// Today: the counted total and its split, the facts beside it, and under them the day hour by hour, its running total
+	// against the usual weekday, and the apps, projects and languages it went on. Agent runtime is always shown apart and
+	// never added.
 	import { page } from '$app/state';
-	import DayStrip from '$lib/calm/DayStrip.svelte';
 	import Facts from '$lib/calm/Facts.svelte';
-	import GroupKey from '$lib/calm/GroupKey.svelte';
-	import SeriesList from '$lib/calm/SeriesList.svelte';
 	import SplitKey from '$lib/calm/SplitKey.svelte';
-	import SplitRows from '$lib/calm/SplitRows.svelte';
-	import type { Fact, SplitRow } from '$lib/calm/types';
-	import { Timeline } from '$lib/charts';
-	import DayLanes from '$lib/charts/DayLanes.svelte';
+	import type { Fact } from '$lib/calm/types';
+	import { ChartFrame, Timeline } from '$lib/charts';
+	import Donut from '$lib/charts/Donut.svelte';
+	import HourColumns from '$lib/charts/HourColumns.svelte';
 	import Header from '$lib/charts/page/Header.svelte';
 	import PageState from '$lib/charts/page/PageState.svelte';
-	import { buildTimeline, countedBreakdown } from '$lib/data/activity';
-	import { fromIso, USUAL_WEEKS, usualDay, usualDayFromDays } from '$lib/data/analytics';
+	import ProjectBars, { type ProjectRow } from '$lib/charts/ProjectBars.svelte';
+	import RunningTotal from '$lib/charts/RunningTotal.svelte';
+	import Treemap from '$lib/charts/Treemap.svelte';
+	import { activityClock, buildTimeline, countedBreakdown } from '$lib/data/activity';
+	import { fromIso, totalsBy, USUAL_WEEKS, usualDay, usualDayFromDays, usualHours } from '$lib/data/analytics';
 	import { dashboard } from '$lib/data/dashboard.svelte';
-	import { duration, kindInfo, longDate, projectName, shortDate } from '$lib/data/format';
-	import { accountsFor, projectSplits, splitOf, splitParts, type GroupId } from '$lib/data/split';
+	import { duration, longDate, percentText, projectName, shortDate, unreported } from '$lib/data/format';
+	import { asTotals, mapParts, ringParts } from '$lib/data/parts';
+	import { splitOf, splitParts, type GroupId } from '$lib/data/split';
+	import { addsUp, appsByProject, hourColumns, inOrder, paceHours, runningTotal, usualStair } from '$lib/data/today';
 	import type { Dashboard } from '$lib/data/types';
 	import { daemon } from '$lib/stores/daemon.svelte';
 	import { Button, EmptyState, InfoButton } from '$lib/ui';
@@ -31,7 +34,6 @@
 		gap: 'Short joined pauses and short visits to another window.',
 		other: 'Counted by an older rule, or with no category.'
 	};
-	const ESTIMATED = new Set(['typing', 'reading']);
 
 	function model(data: Dashboard) {
 		const timeline = buildTimeline(data.today_spans, data.today_detail);
@@ -71,21 +73,73 @@
 		];
 	}
 
-	// Today's split per project comes from the hourly history; it is drawn only where it adds up to the project's total.
-	function projectRows(data: Dashboard): SplitRow[] {
-		const splits = projectSplits(data.history ?? [], new Set([data.today.date]));
-		return (data.today_detail?.projects ?? [])
+	/** Today's running total beside the usual one, where there is anything to draw. */
+	function pace(data: Dashboard) {
+		const { hours, label } = activityClock(data.today_detail);
+		const columns = hourColumns(data.today_spans, hours);
+		const date = data.today.date;
+		const weekday = fromIso(date).toLocaleDateString('en-US', { weekday: 'long' });
+		const usual = data.history ? usualDay(data.history, date) : undefined;
+		const perHour = data.history && usual && usual.average_s > 0 ? usualHours(data.history, date, usual.weeks) : undefined;
+		if (!columns.length && !perHour) return undefined;
+
+		const counted = data.today_spans.reduce((end, s) => Math.max(end, s.end_h), 0);
+		const start = data.today_detail?.day_start_ts;
+		const elapsed = start === undefined ? counted : (data.generated_at - start) / 3600;
+		const now = Math.min(hours, Math.max(counted, elapsed));
+		const usualFirst = perHour?.findIndex((s) => s > 0) ?? -1;
+		const firsts = [...(columns.length ? [columns[0].hour] : []), ...(usualFirst >= 0 ? [usualFirst] : [])];
+		const { from, to } = paceHours(firsts, now, hours, perHour !== undefined);
+		return {
+			today: runningTotal(data.today_spans, hours, from, now),
+			usual: perHour ? usualStair(perHour) : undefined,
+			usualName: `Usual ${weekday}`,
+			missing: perHour ? undefined : !data.history ? 'The usual day needs hour-by-hour history.' : 'Not enough history for a usual day yet.',
+			from,
+			to,
+			clock: (hour: number) => label(hour)
+		};
+	}
+
+	/** Apps, projects' apps and languages, from today's hourly history. Each is left out where it doesn't add up to the
+	 * counted time it would be a split of, rather than guessing where the difference went. */
+	function shares(data: Dashboard) {
+		const today = (data.history ?? []).filter((e) => e.date === data.today.date && e.counted_s > 0);
+		const sum = today.reduce((n, e) => n + e.counted_s, 0);
+		const whole = today.length > 0 && addsUp(sum, data.today.counted_s);
+		const apps = totalsBy(today, 'editor');
+		const languages = totalsBy(today, 'language');
+		const ring = whole && apps.some((a) => a.name !== '') ? ringParts(apps, 'editor', unreported) : [];
+
+		const byProject = appsByProject(today, data.today.date);
+		const ids = ring.map((p) => p.id);
+		const projects: ProjectRow[] = (data.today_detail?.projects ?? [])
 			.filter((p) => p.seconds > 0)
 			.map((p) => {
-				const split = splits.get(p.name);
+				const own = byProject.get(p.name);
+				const known = own && addsUp([...own.values()].reduce((n, s) => n + s, 0), p.seconds) && [...own.keys()].some((name) => name !== '');
+				// In the ring's order and colours, so an app is the same everywhere on the page.
+				const seconds = known && ids.length ? inOrder(own, ids) : undefined;
 				return {
 					key: p.name,
 					label: projectName(p.name),
 					seconds: p.seconds,
-					split: split && accountsFor(split, p.seconds) ? split : undefined,
-					href: p.name && p.linkable !== false ? `/projects/${encodeURIComponent(p.name)}` : undefined
+					href: p.name && p.linkable !== false ? `/projects/${encodeURIComponent(p.name)}` : undefined,
+					apps: seconds && ring.map((part, i) => ({ ...part, seconds: seconds[i] }))
 				};
 			});
+		return {
+			// One app is no ring: the columns above already name it.
+			ring: ring.length > 1 ? ring : [],
+			projects,
+			languages: whole && languages.some((l) => l.name !== '') ? mapParts(asTotals(languages.map((l) => ({ name: l.name, seconds: l.counted_s })))) : []
+		};
+	}
+
+	/** A ring's or a treemap's numbers as a table. */
+	function partTable(caption: string, column: string, parts: { label: string; seconds: number }[]) {
+		const total = parts.reduce((n, p) => n + p.seconds, 0);
+		return { caption, columns: [column, 'Counted', 'Share'], rows: parts.map((p) => [p.label, duration(p.seconds), percentText((p.seconds / total) * 100)]) };
 	}
 
 	let exact = $state(false);
@@ -103,7 +157,6 @@
 			{@const m = model(data)}
 			{@const counted = data.today.counted_s}
 			{@const nothingYet = data.all_time_counted_s === 0 && counted === 0 && data.today.agent_s === 0}
-			{@const rows = projectRows(data)}
 			<Header title="Today" line={longDate(data.today.date)}>
 				{#snippet actions()}
 					<span class="status"><i data-on={daemon.phase === 'tracking' ? '' : undefined} aria-hidden="true"></i>{daemon.headline}</span>
@@ -158,14 +211,10 @@
 					{/if}
 				</section>
 			{:else}
+				{@const line = pace(data)}
+				{@const s = shares(data)}
 				<section class="box">
-					<!-- By app where the report says which; otherwise hour by hour. -->
-					{#if data.today_spans.some((s) => s.tool)}
-						<DayLanes spans={data.today_spans} detail={data.today_detail} />
-					{:else}
-						<div class="card-head"><h2>Your day</h2></div>
-						<DayStrip spans={data.today_spans} detail={data.today_detail} />
-					{/if}
+					<HourColumns spans={data.today_spans} detail={data.today_detail} />
 					<details class="disclosure" ontoggle={(e) => (exact = e.currentTarget.open)}>
 						<summary>Exact timeline and evidence</summary>
 						{#if exact}
@@ -174,38 +223,46 @@
 					</details>
 				</section>
 
-				<div class="two-up">
-					<section class="box" aria-labelledby="projects-h">
-						<div class="card-head">
-							<h2 id="projects-h">Projects</h2>
-							<span class="hint">Today</span>
-						</div>
-						{#if !data.today_detail?.projects}
-							<EmptyState title="Project breakdown unavailable" description="This server did not say which projects today's time belongs to." />
-						{:else if rows.length === 0}
-							<EmptyState title="No projects counted today" />
-						{:else}
-							{#if rows.some((r) => r.split)}<GroupKey />{/if}
-							<SplitRows {rows} label="Projects by counted time today" />
+				{#if line || s.ring.length}
+					<div class="pair">
+						{#if line}
+							<section class="box">
+								<RunningTotal {...line} />
+							</section>
 						{/if}
-					</section>
-					<section class="box" aria-labelledby="what-h">
-						<div class="card-head">
-							<h2 id="what-h">What it was</h2>
-							<span class="hint">Today</span>
-						</div>
-						{#if m.available}
-							<SeriesList
-								share
-								rows={[...m.breakdown.rows]
-									.sort((a, b) => b.seconds - a.seconds)
-									.map((r) => ({ key: r.id, label: r.label, title: kindInfo(r.id).note, note: ESTIMATED.has(r.id) ? 'estimate' : undefined, value: r.seconds }))}
-							/>
-						{:else}
-							<EmptyState title="No categories yet" />
+						{#if s.ring.length}
+							<section class="box">
+								<ChartFrame title="Apps" heading={2} meta={['Today']} table={partTable('Counted time today by app', 'App', s.ring)}>
+									<Donut parts={s.ring} label="Counted time today by app" />
+								</ChartFrame>
+							</section>
 						{/if}
-					</section>
-				</div>
+					</div>
+				{/if}
+
+				{#if counted > 0 || s.projects.length}
+					<div class="pair">
+						<section class="box">
+							{#if s.projects.length}
+								<ProjectBars rows={s.projects} />
+							{:else}
+								<div class="card-head"><h2>Projects</h2></div>
+								{#if !data.today_detail?.projects}
+									<EmptyState title="Project breakdown unavailable" description="This server did not say which projects today's time belongs to." />
+								{:else}
+									<EmptyState title="No projects counted today" />
+								{/if}
+							{/if}
+						</section>
+						{#if s.languages.length}
+							<section class="box">
+								<ChartFrame title="Languages" heading={2} meta={['Today']} table={partTable('Counted time today by language', 'Language', s.languages)}>
+									<Treemap parts={s.languages} label="Counted time today by language" />
+								</ChartFrame>
+							</section>
+						{/if}
+					</div>
+				{/if}
 			{/if}
 		{/snippet}
 	</PageState>
@@ -213,6 +270,12 @@
 
 <style>
 	.page { gap: var(--s-3); }
+	.pair { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: var(--s-3); }
+	.pair > :only-child { grid-column: 1 / -1; }
+	/* Beside the sidebar there is no room for two charts in a window much narrower than this. */
+	@media (max-width: 1060px) {
+		.pair { grid-template-columns: minmax(0, 1fr); }
+	}
 	.status { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: var(--text-xs); }
 	.status i { width: 8px; height: 8px; border-radius: 50%; background: var(--line-strong); }
 	.status i[data-on] { background: var(--ok); }

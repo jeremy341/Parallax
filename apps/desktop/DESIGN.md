@@ -51,16 +51,23 @@ scope anywhere else.
 
 ## Components
 
-- `lib/ui`: the primitives (see its README). `lib/calm`: the split bar, key, rows, series list, facts, day columns and
-  your day by the hour (`DayStrip.svelte`: one solid orange column per hour, counted minutes of 60, no agent; the line
-  above it reads an hour on hover, tap or focus). `lib/charts`: the chart frame, calendar, heatmap, exact timeline and:
-  - `DayLanes.svelte`: your day by app, one lane each. Used instead of the hourly strip where the report names apps.
+- `lib/ui`: the primitives (see its README). `lib/calm`: the split bar, key, rows, series list, facts and day columns.
+  `lib/charts`: the chart frame, calendar, heatmap, exact timeline and:
+  - `HourColumns.svelte`: your day on Today, a column of counted time per hour, stacked by app where the report names
+    apps and solid orange where it doesn't. The axis is scaled to the busiest hour, not to 60 minutes, because a day of
+    short pieces would otherwise be a row of slivers (the website's "Your day" keeps the whole hour).
+  - `RunningTotal.svelte`: today's counted time added up, up to now, against the usual same weekday. Today's line is
+    exact; the usual one is known by the hour, so it is a dashed stair.
+  - `ProjectBars.svelte`: a project per wide bar, split by app, with the apps and their times written under it.
   - `StackedBars.svelte`: a column per day or week, split by name.
   - `Donut.svelte`: at most five names and "Other" around a total, with a key that carries the numbers.
   - `Treemap.svelte`: long lists such as languages; the biggest seven and "Other".
   - `Clock.svelte`: counted time in each of the 24 hours around a dial, midnight at the top.
   Ring, treemap and dial follow bklit UI's look, written in Svelte. The calendar starts at the month the history
   starts in, and a few months of it sit beside the dial.
+- Today, under its top card: your day by the hour with the exact timeline behind a disclosure, then pairs of cards, the
+  running total beside the apps' ring and the projects beside the languages' treemap. A pair stacks under 1060 px. A part
+  whose numbers can't be told (no app names, one app, a split that doesn't add up to the counted time) is left out.
 - Buttons: primary = accent fill, secondary = a well, ghost = text only. Focus is a 2 px `--accent` ring, 2 px offset.
 - Status: a dot and a word. No bordered capsules.
 - Tables: hairline row separators, right-aligned tabular numbers, row hover `--hover`.
