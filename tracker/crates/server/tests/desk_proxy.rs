@@ -21,7 +21,9 @@ async fn desk() -> (String, tokio::task::AbortHandle) {
         let headers: serde_json::Map<String, Value> = parts.headers.iter()
             .map(|(k, v)| (k.to_string(), json!(v.to_str().unwrap_or("")))).collect();
         let said = json!({ "method": parts.method.as_str(), "path": parts.uri.to_string(), "headers": headers, "bytes": body.len() });
-        ([(header::CONTENT_SECURITY_POLICY.as_str(), "desk policy"), ("keep-alive", "timeout=5")], said.to_string()).into_response()
+        let cookies = axum::response::AppendHeaders([(header::SET_COOKIE, "theme=dark; Path=/review"),
+            (header::SET_COOKIE, "parallax_session=theirs; Path=/"), (header::SET_COOKIE, "themes=x")]);
+        (cookies, [(header::CONTENT_SECURITY_POLICY.as_str(), "desk policy"), ("keep-alive", "timeout=5")], said.to_string()).into_response()
     }
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -48,6 +50,10 @@ async fn review_is_passed_on_and_nothing_the_visitor_claims_goes_with_it() {
     assert_eq!(res.headers[header::CONTENT_SECURITY_POLICY], "desk policy");
     assert_eq!(res.headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
     assert!(!res.headers.contains_key("keep-alive"));
+    // The desk shares the server's origin, so it may set only the cookie it uses.
+    let cookies: Vec<_> = res.headers.get_all(header::SET_COOKIE).iter().filter_map(|v| v.to_str().ok()).collect();
+    assert!(cookies.contains(&"theme=dark; Path=/review"), "{cookies:?}");
+    assert!(!cookies.iter().any(|c| c.contains("theirs") || c.starts_with("themes")), "{cookies:?}");
     let said = res.json();
     assert_eq!((&said["method"], &said["path"], &said["bytes"]), (&json!("POST"), &json!("/review/games/s/1?show=done"), &json!(3)));
     let headers = said["headers"].as_object().unwrap();
