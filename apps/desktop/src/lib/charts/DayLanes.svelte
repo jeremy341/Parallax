@@ -19,7 +19,8 @@
 	const ticks = $derived(Array.from({ length: Math.floor(width / step) + 1 }, (_, i) => day.from + i * step));
 
 	const ordered = $derived(day.lanes.flatMap((lane) => lane.blocks.map((block) => ({ lane, block }))).sort((a, b) => a.block.start_h - b.block.start_h));
-	let picked = $state<Block | null>(null);
+	// Raw: a block is found again by being the same object.
+	let picked = $state.raw<Block | null>(null);
 	let pointer = $state(false);
 	const shown = $derived(ordered.find((o) => o.block === picked));
 	const times = (b: Block) => `${clock.label(b.start_h)} to ${clock.label(b.end_h)}`;
