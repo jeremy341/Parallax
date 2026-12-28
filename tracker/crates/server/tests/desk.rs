@@ -101,6 +101,27 @@ async fn roles_and_markers_say_who_may_do_what() {
     app.finish().await;
 }
 
+#[tokio::test]
+async fn a_second_look_with_nobody_left_for_it_is_found_by_the_others() {
+    let app = TestApp::new().await;
+    let _ = app.st.second_roll.set(|| 1);
+    let Team { ada, mut rev, games, .. } = team(&app).await;
+    let id = submit(&app, &games, &ada, "g-1", "ada/site", H).await;
+    assert_eq!(ok(&decide(&mut rev, &games, id, reject()).await)["status"], "second_look");
+    assert_eq!(rev.send("/api/programs/games/next", json!({ "show": "second_look" })).await.status, StatusCode::FORBIDDEN);
+    let c = app.st.pool.get().await.unwrap();
+    c.execute("UPDATE program_members SET markers = '{no_review}' WHERE program_id = (SELECT id FROM programs WHERE slug = 'games') AND user_id <> $1 AND role <> 'fraud'", &[&rev.id])
+        .await
+        .unwrap();
+    assert_eq!(rev.read("/api/programs/games").await["counts"]["second_look"], 1);
+    assert_eq!(rev.read("/api/programs/games/queue?show=second_look").await["rows"][0]["id"], id);
+    assert_eq!(rev.write("/api/programs/games/next", json!({ "show": "second_look" })).await["id"], id);
+    assert_eq!(ok(&second(&mut rev, &games, id, true, "").await)["status"], "rejected");
+    // With nothing left behind the list closes again.
+    assert_eq!(rev.read("/api/programs/games").await["counts"]["second_look"], Value::Null);
+    app.finish().await;
+}
+
 /// Two leads, a reviewer, a final reviewer and a fraud reviewer of `games`, a lead of `tools`, and Ada connected to both.
 struct Team<'a> {
     ada: Person<'a>,

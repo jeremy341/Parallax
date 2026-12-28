@@ -766,7 +766,20 @@ struct Viewer {
 
 impl Viewer {
     async fn of(st: &St, session: Option<Session>, slug: &str) -> Res<Viewer> {
-        let m = member(st, session, slug).await?;
+        let mut m = member(st, session, slug).await?;
+        // A second look no lead or `final` reviewer is left for falls to the others, who then need the list to find it.
+        if m.can.review && !m.can.fin {
+            let left = st.pool.get().await?
+                .query_one(
+                    "SELECT EXISTS (SELECT 1 FROM submissions s WHERE s.program_id = $1 AND s.status = 'second_look' AND NOT EXISTS (
+                        SELECT 1 FROM program_members m JOIN users u ON u.id = m.user_id
+                        WHERE m.program_id = $1 AND m.user_id <> s.user_id AND u.trust <> 'banned' AND NOT 'no_review' = ANY (m.markers)
+                          AND (m.role = 'lead' OR (m.role = 'reviewer' AND 'final' = ANY (m.markers)))))",
+                    &[&m.program],
+                )
+                .await?;
+            m.can.fin = left.get(0);
+        }
         Ok(Viewer { id: m.id(), session: m.session, program: m.program, slug: m.slug, name: m.name, role: m.role,
             markers: m.markers, can: m.can, unread: m.unread })
     }
