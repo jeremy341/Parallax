@@ -41,6 +41,7 @@
   .dk-tablist button[aria-selected="true"] { background: var(--surface); color: var(--text); }
   .dk-tablist button:focus-visible { outline-offset: -2px; }
   .dk-tabpanel { padding: 8px 16px 16px; }
+  .dk-tabpanel:focus-visible { outline-offset: -2px; border-radius: var(--r-card); }
 
   .dk-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); gap: 10px 16px; }
   .dk-facts dt { color: var(--muted); font-size: 12px; }

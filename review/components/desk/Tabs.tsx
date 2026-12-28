@@ -29,7 +29,7 @@ export function Tabs({ label, tabs, className = "" }: { label: string; tabs: Tab
         ))}
       </div>
       {tabs.map((tab) => (
-        <div key={tab.id} role="tabpanel" id={`panel-${tab.id}`} aria-labelledby={`tab-${tab.id}`} hidden={tab.id !== current} className="dk-tabpanel">
+        <div key={tab.id} role="tabpanel" id={`panel-${tab.id}`} aria-labelledby={`tab-${tab.id}`} hidden={tab.id !== current} tabIndex={0} className="dk-tabpanel">
           {tab.content}
         </div>
       ))}
