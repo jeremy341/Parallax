@@ -20,7 +20,7 @@ export const isRangeId = (v: string | null): v is RangeId => RANGES.some(([id]) 
 export const FILTERS = [
 	['project', 'Project', 'No project'],
 	['language', 'Language', 'No language reported'],
-	['editor', 'Editor', 'No editor reported'],
+	['editor', 'App or editor', 'Not known'],
 	['os', 'System', 'Unknown system']
 ] as const;
 export type FilterKey = (typeof FILTERS)[number][0];

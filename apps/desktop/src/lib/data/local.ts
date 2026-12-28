@@ -1,8 +1,8 @@
 // The pages' numbers, built from what the tracker on this computer counted (`local_report`, src-tauri).
-// Nothing is counted here: the spans are the tracker's own, and this only adds them up by day, hour, project and kind.
-// The report does not say which language or editor a span was in, so those stay unreported, and agent runtime is known
-// per day but not per project.
-import { agentName } from '../pages/agent-apps';
+// Nothing is counted here: the spans are the tracker's own, and this only adds them up by day, hour, project, kind,
+// app or editor and language. An older tracker labels no span with those last two, and agent runtime is known per day
+// but not per project.
+import { agentName, toolName } from '../pages/agent-apps';
 import { addDays, datesIn, fromIso, iso, shiftIso, totalsBy } from './analytics';
 import type { Prompts, PromptsQuery } from './extra';
 import type { ClassId, ClassTotal, Commit, Dashboard, DayTotal, Entry, Project, TodaySpan } from './types';
@@ -12,11 +12,16 @@ export interface LocalSpan {
 	end: number;
 	project: string | null;
 	class: string; // as `parallax report --spans` names it
+	/** The agent app or editor, and the language. Missing when the tracker can't say. */
+	tool?: string;
+	language?: string;
 }
 
 export interface LocalReport {
 	/** The counting rule the installed tracker used. */
 	rule: string;
+	/** Whether the installed tracker labels its spans. */
+	labels: boolean;
 	/** The first date asked about. */
 	since: string;
 	/** Oldest first; dates with nothing to read are left out. */
@@ -60,18 +65,20 @@ function byHour(start: number, end: number): { hour: number; seconds: number }[]
 	return out;
 }
 
-/** One entry per date, hour, project and kind, oldest first. */
+/** One entry per date, hour, project, kind, app or editor and language, oldest first. */
 export function entriesOf(report: LocalReport, os: string): Entry[] {
 	const entries = new Map<string, Entry>();
 	for (const day of report.days) {
 		for (const span of day.spans) {
 			const project = span.project ?? '';
 			const kind = kindOf(span.class);
+			const editor = span.tool ? toolName(span.tool) : '';
+			const language = span.language ?? '';
 			for (const { hour, seconds } of byHour(span.start, span.end)) {
-				const key = JSON.stringify([day.date, hour, project, kind]);
+				const key = JSON.stringify([day.date, hour, project, kind, editor, language]);
 				let entry = entries.get(key);
 				if (!entry) {
-					entry = { date: day.date, hour, project, language: '', editor: '', os, kind, counted_s: 0, agent_s: 0 };
+					entry = { date: day.date, hour, project, language, editor, os, kind, counted_s: 0, agent_s: 0 };
 					entries.set(key, entry);
 				}
 				entry.counted_s += seconds;
@@ -86,6 +93,12 @@ function classTotals(entries: Entry[]): ClassTotal[] {
 		.filter((t) => t.counted_s > 0)
 		.map((t) => ({ id: t.name as ClassId, seconds: t.counted_s }));
 }
+
+/** Seconds per language, leaving out the time with none. */
+const languageTotals = (entries: Entry[]) =>
+	totalsBy(entries, 'language')
+		.filter((t) => t.name !== '' && t.counted_s > 0)
+		.map((t) => ({ name: t.name, seconds: t.counted_s }));
 
 function dayTotals(dates: string[], entries: Entry[], agent: Record<string, number>): DayTotal[] {
 	const counted = new Map<string, number>();
@@ -144,10 +157,10 @@ export function localDashboard(report: LocalReport, now: Date, os: string): Dash
 			projects: projects(history.filter((e) => e.date === today))
 		},
 		classes: classTotals(last30),
-		languages: [],
+		languages: languageTotals(last30),
 		today_spans: spans,
 		devices: [],
-		local: { rule: report.rule, since: report.since, agent_by_date: agent }
+		local: { rule: report.rule, labels: report.labels, since: report.since, agent_by_date: agent }
 	};
 }
 
@@ -173,7 +186,7 @@ export function localProject(report: LocalReport, name: string, now: Date, os: s
 		commit_count: commits.length,
 		days,
 		classes: classTotals(last30),
-		languages: [],
+		languages: languageTotals(last30),
 		commits: commits.slice(0, SHOWN_COMMITS).map(
 			(c): Commit => ({ short: c.sha.slice(0, 7), url: null, at: c.at, files: c.files, added: c.added, removed: c.removed })
 		)

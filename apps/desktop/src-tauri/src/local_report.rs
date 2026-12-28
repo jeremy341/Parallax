@@ -30,6 +30,11 @@ pub struct Span {
     pub end: f64,
     pub project: Option<String>,
     pub class: String,
+    /// The agent app or editor, and the language, as the tracker labels them. Missing when it can't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -71,6 +76,8 @@ pub struct Heard {
 pub struct LocalReport {
     /// The counting rule the installed tracker used, e.g. "credit_v11".
     pub rule: String,
+    /// Whether the installed tracker labels its spans. An older one doesn't.
+    pub labels: bool,
     /// The first date that was asked about. Nothing older is in the report.
     pub since: String,
     /// Oldest first. A date with no log on or beside it is left out: nothing was counted.
@@ -116,6 +123,7 @@ type Print = Vec<Option<(u64, SystemTime)>>;
 struct Cached {
     print: Print,
     rule: String,
+    labels: bool,
     day: Day,
 }
 
@@ -196,22 +204,23 @@ pub fn build(cli: &Path, dir: &Path, today: NaiveDate) -> Result<LocalReport, Fa
                 .lock()
                 .ok()
                 .and_then(|cache| cache.get(&date).filter(|c| c.print == print).cloned());
-            let (rule, day) = match held {
-                Some(c) => (c.rule, c.day),
+            let (rule, labels, day) = match held {
+                Some(c) => (c.rule, c.labels, c.day),
                 None => {
-                    let (rule, day) = report_day(cli, date)?;
+                    let (rule, labels, day) = report_day(cli, date)?;
                     if let Ok(mut cache) = CACHE.lock() {
                         let cached = Cached {
                             print,
                             rule: rule.clone(),
+                            labels,
                             day: day.clone(),
                         };
                         cache.insert(date, cached);
                     }
-                    (rule, day)
+                    (rule, labels, day)
                 }
             };
-            done.push((date, rule, day));
+            done.push((date, rule, labels, day));
         }
     };
     let mut reported = thread::scope(|scope| {
@@ -225,9 +234,12 @@ pub fn build(cli: &Path, dir: &Path, today: NaiveDate) -> Result<LocalReport, Fa
     reported.sort_by_key(|(date, ..)| *date);
 
     // The newest day names the rule. With no log at all, ask about today.
-    let rule = match reported.last() {
-        Some((_, rule, _)) => rule.clone(),
-        None => report_day(cli, today)?.0,
+    let (rule, labels) = match reported.last() {
+        Some((_, rule, labels, _)) => (rule.clone(), *labels),
+        None => {
+            let (rule, labels, _) = report_day(cli, today)?;
+            (rule, labels)
+        }
     };
     let Logged {
         commits,
@@ -236,8 +248,9 @@ pub fn build(cli: &Path, dir: &Path, today: NaiveDate) -> Result<LocalReport, Fa
     } = read_logs(dir, &dates);
     Ok(LocalReport {
         rule,
+        labels,
         since: (today - Days::new(DAYS - 1)).to_string(),
-        days: reported.into_iter().map(|(_, _, day)| day).collect(),
+        days: reported.into_iter().map(|(.., day)| day).collect(),
         commits,
         prompts,
         heard,
@@ -249,9 +262,11 @@ struct Summary {
     rule: String,
     #[serde(default)]
     agent_runtime_secs: f64,
+    #[serde(default)]
+    labels: bool,
 }
 
-fn report_day(cli: &Path, date: NaiveDate) -> Result<(String, Day), Failure> {
+fn report_day(cli: &Path, date: NaiveDate) -> Result<(String, bool, Day), Failure> {
     let date = date.to_string();
     let spans = run(cli, &["report", "--date", &date, "--json", "--spans"])?;
     let spans: Vec<Span> = serde_json::from_slice(&spans).map_err(|_| Failure::TooOld)?;
@@ -262,7 +277,7 @@ fn report_day(cli: &Path, date: NaiveDate) -> Result<(String, Day), Failure> {
         agent_s: summary.agent_runtime_secs.max(0.0),
         spans,
     };
-    Ok((summary.rule, day))
+    Ok((summary.rule, summary.labels, day))
 }
 
 /// Reads a pipe to its end on its own thread, keeping at most `limit` bytes, so the child is never left blocked.
@@ -525,8 +540,9 @@ mod tests {
         let started = Instant::now();
         let report = build(&cli, &crate::bridge::data_dir(), Local::now().date_naive()).unwrap();
         println!(
-            "rule {} days {} spans {} commits {} prompt rows {} agents {} in {:?}",
+            "rule {} labels {} days {} spans {} commits {} prompt rows {} agents {} in {:?}",
             report.rule,
+            report.labels,
             report.days.len(),
             report.days.iter().map(|d| d.spans.len()).sum::<usize>(),
             report.commits.len(),
