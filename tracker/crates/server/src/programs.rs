@@ -248,8 +248,23 @@ pub(crate) async fn changed(
 
 /// A line in the program's audit log. Never a secret, an invite code or a private reply.
 pub async fn event(tx: &tokio_postgres::Transaction<'_>, program: i64, actor: Option<i64>, text: &str, detail: Option<&str>) -> Res<()> {
-    tx.execute("INSERT INTO program_events (program_id, actor_id, text, detail) VALUES ($1, $2, $3, $4)", &[&program, &actor, &text, &detail])
-        .await?;
+    event_about(tx, program, actor, None, text, detail).await
+}
+
+/// An audit line about one participant's submission or ban, which they are not shown even as a lead.
+pub async fn event_about(
+    tx: &tokio_postgres::Transaction<'_>,
+    program: i64,
+    actor: Option<i64>,
+    subject: Option<i64>,
+    text: &str,
+    detail: Option<&str>,
+) -> Res<()> {
+    tx.execute(
+        "INSERT INTO program_events (program_id, actor_id, subject_id, text, detail) VALUES ($1, $2, $3, $4, $5)",
+        &[&program, &actor, &subject, &text, &detail],
+    )
+    .await?;
     Ok(())
 }
 

@@ -70,7 +70,7 @@ pub async fn unhold(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Path(
 
 /// A line in the program's audit log and in the participant's account activity, without the words written.
 async fn noted(tx: &Transaction<'_>, viewer: &Viewer, sub: &Sub, action: &str, text: &str) -> Res<()> {
-    programs::event(tx, viewer.program, Some(viewer.id), text, Some(&format!("Submission {}", sub.id))).await?;
+    programs::event_about(tx, viewer.program, Some(viewer.id), Some(sub.user_id), text, Some(&format!("Submission {}", sub.id))).await?;
     let detail = json!({ "submission": sub.id, "program": viewer.slug });
     audit::log(tx, Some(viewer.id), action, Some(sub.user_id), detail).await?;
     Ok(())
@@ -157,7 +157,7 @@ async fn ban_body(st: &St, viewer: Viewer, id: i64, form: Form) -> Res<Value> {
         settle(&tx, &sub, proposal.result(), None, &[]).await?;
         record(&tx, id, Some(viewer.id), "reviewer", "Confirmed the ban", Some(&note)).await?;
         let detail = format!("{}, submission {id}", sub.username);
-        programs::event(&tx, viewer.program, Some(viewer.id), "Banned a participant", Some(&detail)).await?;
+        programs::event_about(&tx, viewer.program, Some(viewer.id), Some(sub.user_id), "Banned a participant", Some(&detail)).await?;
         audit::log(&tx, Some(viewer.id), "submission.decide", Some(sub.user_id), logged).await?;
         announce(st, &tx, id, "submission.decided", json!({ "kind": "decision" })).await?;
         proposal.result()
@@ -246,7 +246,7 @@ async fn lift_body(st: &St, viewer: Viewer, form: Form) -> Res<Value> {
         .ok_or_else(not_found)?
         .get(0);
     let name: String = tx.query_one("SELECT username FROM users WHERE id = $1", &[&user]).await?.get(0);
-    programs::event(&tx, viewer.program, Some(viewer.id), "Lifted a ban", Some(&name)).await?;
+    programs::event_about(&tx, viewer.program, Some(viewer.id), Some(user), "Lifted a ban", Some(&name)).await?;
     audit::log(&tx, Some(viewer.id), "program.ban_lift", Some(user), json!({ "program": viewer.slug })).await?;
     tx.commit().await?;
     Ok(json!({ "saved": true }))

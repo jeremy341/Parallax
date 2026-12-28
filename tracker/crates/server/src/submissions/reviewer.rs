@@ -420,7 +420,14 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64, show: Option<&str>) ->
             connections::renew(&**c, allowed.grant).await?;
         }
     }
-    let (sub, names) = sub.merged(&c).await?;
+    // Merges made since sending are the record, which is closed without the connection: the names stay as sent.
+    let (sub, names) = match sub.connected {
+        true => sub.merged(&c).await?,
+        false => {
+            let names = super::Names { canonical: sub.projects.clone(), recorded: Vec::new(), shown: HashMap::new() };
+            (sub, names)
+        }
+    };
     let person = c
         .query_one(
             "SELECT extract(epoch FROM created_at)::float8, proof_since IS NOT NULL,
@@ -563,7 +570,7 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64, show: Option<&str>) ->
         .collect();
     let history: Vec<Value> = c
         .query(
-            "SELECT extract(epoch FROM e.at)::float8, e.by_role, u.username, e.text, e.detail FROM submission_events e
+            "SELECT extract(epoch FROM e.at)::float8, e.by_role, u.username, e.text, e.detail, e.actor_id FROM submission_events e
              LEFT JOIN users u ON u.id = e.actor_id WHERE e.submission_id = $1 ORDER BY e.id",
             &[&id],
         )
@@ -572,8 +579,8 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64, show: Option<&str>) ->
         .map(|r| {
             let mut by = r.get::<_, Option<&str>>(2).unwrap_or(r.get(1));
             let mut detail = r.get::<_, Option<&str>>(4);
-            // Who proposed an open ban, and why, is not for the rest of the team.
-            if r.get::<_, &str>(3) == PROPOSED_BAN && sub.proposal.is_some() && !sub.proposal_for(&viewer) {
+            // Who proposed a ban, and why, is for the leads and that person, also once it is closed.
+            if r.get::<_, &str>(3) == PROPOSED_BAN && !viewer.may_know_proposer(r.get(5)) {
                 (by, detail) = (r.get(1), None);
             }
             json!({ "at_ms": ms(r.get(0)), "by": by, "text": r.get::<_, &str>(3), "detail": detail })
@@ -613,7 +620,8 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64, show: Option<&str>) ->
     };
     let named = |d: &Decision| {
         let mut view = seen(d);
-        view["by"] = json!(d.decided_name);
+        // A confirmed ban was decided by whoever proposed it.
+        view["by"] = json!(d.decided_name.as_ref().filter(|_| d.outcome != "ban" || viewer.may_know_proposer(d.decided_by)));
         view
     };
     let held = held.map(|d| {

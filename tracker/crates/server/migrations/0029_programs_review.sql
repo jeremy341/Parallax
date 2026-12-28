@@ -212,6 +212,8 @@ CREATE TABLE program_events (
     program_id BIGINT NOT NULL REFERENCES programs ON DELETE CASCADE,
     at TIMESTAMPTZ NOT NULL DEFAULT now(),
     actor_id BIGINT REFERENCES users ON DELETE SET NULL,
+    -- Whose submission or ban the line is about. A lead does not read those about themself.
+    subject_id BIGINT REFERENCES users ON DELETE SET NULL,
     text TEXT NOT NULL,
     detail TEXT
 );
