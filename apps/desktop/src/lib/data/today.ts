@@ -93,7 +93,8 @@ export function totalAt(points: readonly Point[], h: number): number {
  * where there is a usual one to reach, and otherwise to now. At least six of them. */
 export function paceHours(firsts: readonly number[], now: number, hours: number, usual: boolean): { from: number; to: number } {
 	const to = usual ? hours : Math.min(hours, Math.max(6, Math.ceil(now)));
-	const first = firsts.length ? Math.floor(Math.min(...firsts)) : to;
+	// Never later than now: today's line starts at the axis's first hour, and must not start in the future.
+	const first = Math.floor(Math.min(now, ...firsts));
 	return { from: Math.max(0, Math.min(first, to - 6)), to };
 }
 

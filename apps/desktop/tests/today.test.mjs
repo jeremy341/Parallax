@@ -53,6 +53,9 @@ test("the running total's axis reaches now, or the end of the day where there is
   assert.deepEqual(paceHours([0], 0.5, 24, false), { from: 0, to: 6 });
   assert.deepEqual(paceHours([10, 7], 12, 24, true), { from: 7, to: 24 });
   assert.deepEqual(paceHours([22], 22.5, 24, true), { from: 18, to: 24 });
+  // Before the hour the usual day starts, with nothing counted yet.
+  assert.deepEqual(paceHours([15], 8.5, 24, true), { from: 8, to: 24 });
+  assert.deepEqual(paceHours([], 8.5, 24, true), { from: 8, to: 24 });
 });
 
 test("a time axis has a round top and at most four steps", () => {
