@@ -144,6 +144,12 @@ ALTER TABLE programs DROP COLUMN redirect_uris;
 
 These two lines were tried against the migration's SQL only, not with a server built from that pull request.
 
+## If `main` also has 0028 and 0029
+
+Proof requests and the program API with its review desk. Back up first, and follow [Upgrading](review.md#upgrading) and
+[Rolling back](review.md#rolling-back) in the review notes. An older server refuses to start on a database that has them.
+The desk is a second service: see [the Nest notes](../deploy/nest/README.md).
+
 ## After the deploy: the installers
 
 The first-install scripts fail on a computer without OpenSSL 3 until the second signing key exists. Follow
