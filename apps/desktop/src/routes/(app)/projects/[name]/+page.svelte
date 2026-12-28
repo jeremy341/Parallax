@@ -11,6 +11,7 @@
 	import Facts from '$lib/calm/Facts.svelte';
 	import SeriesList from '$lib/calm/SeriesList.svelte';
 	import SplitKey from '$lib/calm/SplitKey.svelte';
+	import { brandColour } from '$lib/data/brand';
 	import { columnsOf } from '$lib/data/day-columns';
 	import { splitOf, splitParts, splitSum } from '$lib/data/split';
 	import { ErrorState, InfoButton, PageHeader, Skeleton } from '$lib/ui';
@@ -115,7 +116,7 @@
 				{#if !dashboard.isLocal}
 					<section class="box" aria-labelledby="languages-h">
 						<div class="card-head"><h2 id="languages-h">Languages</h2><span class="hint">Last 30 days</span></div>
-						<SeriesList rows={p.languages.map((l) => ({ key: l.name, label: unreported(l.name), value: l.seconds }))} empty="No editor plugin reported a language." />
+						<SeriesList rows={p.languages.map((l) => ({ key: l.name, label: unreported(l.name), value: l.seconds, colour: brandColour('language', l.name) }))} empty="No editor plugin reported a language." />
 					</section>
 				{/if}
 			</div>
