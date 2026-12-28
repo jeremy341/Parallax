@@ -66,7 +66,7 @@ export async function QueueView({ desk, show, search }: { desk: Desk; show: Show
             {takes && <ReviewNext slug={desk.slug} csrf={desk.csrf} show={show === "mine" ? "waiting" : show} />}
           </div>
         </div>
-        <QueueTable slug={desk.slug} show={show} rows={queue.rows} names={desk.names} now={Date.now()} empty={filtered ? "No submissions match." : EMPTY[show]} />
+        <QueueTable slug={desk.slug} show={show} narrow={{ q: query.q, sort: query.sort, flag: query.flag, from: query.from, to: query.to }} rows={queue.rows} names={desk.names} now={Date.now()} empty={filtered ? "No submissions match." : EMPTY[show]} />
       </Card>
       <QueuePagination path={path} query={kept} total={queue.total} page={queue.page} size={queue.size} link={(n) => queueHref(path, { ...kept, page: n })} />
     </div>

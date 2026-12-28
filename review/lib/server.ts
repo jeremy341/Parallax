@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { ApiError, chosenSend, createApi, sessionCookie, type Api } from "./api";
 import { mayOpen } from "./nav";
+import { cover } from "./roles";
 import type { Desk } from "./types";
 
 export const getApi = cache(async (): Promise<Api> => {
@@ -30,7 +31,7 @@ export const loadDesk = cache((slug: string): Promise<Desk | null> =>
   signedIn(async (api) => {
     const [desk, team] = await Promise.all([api.desk(slug), api.team(slug).catch(() => null)]);
     const names = Object.fromEntries((team?.members ?? []).flatMap((m) => (m.name ? [[m.username, m.name]] : [])));
-    return { ...desk, names };
+    return { ...desk, names, cover: team ? cover(team.members, desk.you.username) : undefined };
   }),
 );
 

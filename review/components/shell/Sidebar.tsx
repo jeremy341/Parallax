@@ -8,7 +8,7 @@ import { Glyph } from "../ui";
 import { useRail } from "./rail";
 import { RailNav, type RailData } from "./RailNav";
 
-export interface SidebarProps extends RailData {
+interface SidebarProps extends RailData {
   name: string;
   programs: { slug: string; name: string }[];
   /** The account block, drawn on the server. */

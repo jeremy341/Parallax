@@ -2,7 +2,7 @@
 
 export interface ReviewState {
   status: string;
-  /** false: the program was removed. Older servers leave this and the next one out. */
+  /** false: the program was removed. */
   connected?: boolean;
   appeal_until_ms?: number | null;
   appeal: { answered_ms: number | null } | null;
@@ -23,6 +23,16 @@ export function reviewState(review: ReviewState, now = Date.now()) {
 const STATUS: Record<string, string> = { waiting: "Waiting", approved: "Approved", rejected: "Not accepted", changes: "Changes asked", withdrawn: "Withdrawn" };
 /** A status the server may add later never shows raw. */
 export const statusWord = (status: string): string => STATUS[status] ?? "Waiting";
+
+/** What a ban that outlasts an approved appeal still has to say: its message, unless the answer above is it. */
+export function banNote(program: string, review: { status: string; decision: { message: string } | null; ban?: { message: string } | null }) {
+  const ban = review.ban;
+  if (!ban) return null;
+  return {
+    message: ban.message && ban.message !== review.decision?.message ? ban.message : null,
+    ask: review.status === "approved" ? `Ask ${program} about it.` : null,
+  };
+}
 
 /** A program's ban on the person, with its end. It says nothing about the Parallax account. */
 export const banLine = (program: string, ban: { until_ms: number | null }, timezone: string) =>

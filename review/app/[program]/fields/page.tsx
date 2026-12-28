@@ -11,7 +11,7 @@ export default async function FieldsPage({ params }: { params: Promise<{ program
   return (
     <>
       <PageHeader title="Review fields" />
-      <FieldsEditor slug={desk.slug} csrf={desk.csrf} fields={settings.fields ?? []} />
+      <FieldsEditor slug={desk.slug} csrf={desk.csrf} fields={settings.fields} />
     </>
   );
 }

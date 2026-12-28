@@ -3,7 +3,7 @@
 // Tabs that keep every panel mounted, so nothing typed is lost by looking elsewhere. Arrow keys move along the row.
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 
-export interface TabItem { id: string; label: string; count?: number; content: ReactNode }
+interface TabItem { id: string; label: string; count?: number; content: ReactNode }
 
 export function Tabs({ label, tabs, className = "" }: { label: string; tabs: TabItem[]; className?: string }) {
   const [picked, setPicked] = useState(tabs[0]?.id);

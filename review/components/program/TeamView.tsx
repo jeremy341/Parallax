@@ -9,19 +9,20 @@ import type { Marker, Role, Team } from "@/lib/types";
 import { Confirm } from "../Confirm";
 import { Once } from "../Copy";
 import { memberHref } from "../records/ReviewerTable";
-import { ROLE_LABEL } from "@/lib/roles";
-import { Badge, Button, Card } from "../ui";
+import { NOBODY_CONFIRMS, ROLE_LABEL } from "@/lib/roles";
+import { Badge, Button, Callout, Card } from "../ui";
 import { Problem, useAct } from "../useAct";
 
 const MARKER_LABEL: Record<Marker, string> = { final: "Final reviewer", no_review: "Cannot review" };
 const MARKERS: Record<Role, Marker[]> = { lead: ["no_review"], reviewer: ["final", "no_review"], fraud: [] };
 const ROLE_OPTIONS = (Object.keys(ROLE_LABEL) as Role[]).map((role) => <option key={role} value={role}>{ROLE_LABEL[role]}</option>);
 
-export function TeamView({ slug, program, csrf, team, lead, names }: { slug: string; program: string; csrf: string; team: Team; lead: boolean; names?: Record<string, string> }) {
+export function TeamView({ slug, program, csrf, team, lead, names, alone }: { slug: string; program: string; csrf: string; team: Team; lead: boolean; names?: Record<string, string>; alone: boolean }) {
   const act = useAct();
   const former = team.reviewed.filter((r) => !team.members.some((m) => m.username === r.username));
   return (
     <div className="rv-column rv-narrow">
+      {alone && <Callout tone="warning">{NOBODY_CONFIRMS}</Callout>}
       <Problem problem={act.problem} clear={act.clear} />
       <Card>
         <h2 className="hc-heading mb-3">Members</h2>

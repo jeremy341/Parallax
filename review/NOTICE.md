@@ -20,4 +20,5 @@ Copied or adapted from Loadout:
 | `lib/markdown.ts`, `safeUrl.ts`, `paging.ts`, `queue.ts`, `pollWhileVisible.ts` | `reviewer-dash/lib/`, `queue-view.ts` |
 
 Icons are [`@hackclub/icons`](https://github.com/hackclub/icons) (BSD 3-Clause, `licenses/hackclub-icons-LICENSE`).
-Fonts are Geist and Geist Mono (SIL Open Font License), from the `@fontsource-variable` packages.
+Fonts are Geist and Geist Mono (SIL Open Font License, `licenses/Geist-OFL.txt` and `GeistMono-OFL.txt`), from the
+`@fontsource-variable` packages.

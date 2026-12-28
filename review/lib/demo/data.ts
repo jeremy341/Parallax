@@ -28,6 +28,8 @@ export interface Sub {
   proposal: { message: string; note: string; days: number | null; by: string; at_ms: number } | null;
   banned: boolean;
   appeal: { at_ms: number; text: string } | null;
+  /** Who confirmed the decision at a second look. */
+  confirmed?: string;
   /** The last decision, or the first opinion while it waits for a second look. */
   decision: (T.Decision & { by: string }) | null;
   opened: T.Opened | null;

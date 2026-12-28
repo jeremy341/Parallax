@@ -4,11 +4,12 @@
 import { useState } from "react";
 import { saveSettings } from "@/lib/actions/program-settings";
 import type { Settings } from "@/lib/types";
-import { Badge, Button, Card } from "../ui";
+import { NOBODY_CONFIRMS } from "@/lib/roles";
+import { Badge, Button, Callout, Card } from "../ui";
 import { Problem, useAct } from "../useAct";
 import { settingsForm } from "@/lib/settings";
 
-export function SettingsForm({ slug, csrf, initial }: { slug: string; csrf: string; initial: Settings }) {
+export function SettingsForm({ slug, csrf, initial, alone }: { slug: string; csrf: string; initial: Settings; alone: boolean }) {
   const act = useAct();
   const [s, setSettings] = useState(initial);
   const [saved, setSaved] = useState(false);
@@ -39,6 +40,7 @@ export function SettingsForm({ slug, csrf, initial }: { slug: string; csrf: stri
               {number("second_look_one_in", "One in this many others", 0, 1000)}
             </div>
             <p className="hc-muted text-sm">Every "not accepted" is confirmed too. 0 picks none of the others.</p>
+            {alone && <Callout tone="warning">{NOBODY_CONFIRMS}</Callout>}
           </>
         )}
         <div className="rv-row">{number("appeal_days", "Days to appeal", 0, 365)}</div>

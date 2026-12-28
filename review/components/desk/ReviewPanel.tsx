@@ -4,11 +4,11 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { claim, unhold } from "@/lib/actions/review";
-import { closedWhy } from "@/lib/desk/rules";
+import { aloneLine, closedWhy } from "@/lib/desk/rules";
 import { clock } from "@/lib/desk/time";
 import { date, who } from "@/lib/format";
 import { programHref, submissionHref } from "@/lib/nav";
-import type { Show } from "@/lib/types";
+import type { ListQuery, Show } from "@/lib/types";
 import { Confirm } from "../Confirm";
 import { Button, Callout } from "../ui";
 import { BanPass, Proposal } from "./BanPass";
@@ -75,22 +75,24 @@ function Closed() {
   );
 }
 
-export function ReviewPanel({ show }: { show: Show }) {
+export function ReviewPanel({ show, narrow }: { show: Show; narrow: ListQuery }) {
   const { w, desk, mode, unread } = useDesk();
   const [sent, setSent] = useState("");
   // Once decided it leaves its list, so the neighbour is remembered from before.
   const next = useRef<number | null>(null);
   if (w.around) next.current = w.around.next;
   const scoring = w.can.fraud_score && w.username !== desk.you.username;
+  const lone = aloneLine(w);
   return (
     <div className="flex flex-col gap-4">
       {sent && (
         <Callout tone="success">
           <span role="status">{sent}</span>{" "}
-          {next.current ? <Link className="hc-link" href={submissionHref(w.program.slug, next.current, show)} prefetch={false}>Open the next one</Link>
+          {next.current ? <Link className="hc-link" href={submissionHref(w.program.slug, next.current, show, narrow)} prefetch={false}>Open the next one</Link>
             : <Link className="hc-link" href={programHref(w.program.slug)}>Back to the queue</Link>}
         </Callout>
       )}
+      {lone && <Callout>{lone}</Callout>}
       {unread && (
         <Callout tone="warning">
           Read the <Link className="hc-link" href={programHref(w.program.slug, "guidelines")}>guidelines</Link> before you review.

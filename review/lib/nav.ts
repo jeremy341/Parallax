@@ -1,5 +1,6 @@
 // Every page of the desk, who gets the link, and where it sits. The sidebar, the tab row and the search read this one list.
-import type { Counts, Show, You } from "./types";
+import { queueHref } from "./queue";
+import type { Counts, ListQuery, Show, You } from "./types";
 
 export type NavGroupId = "review" | "records" | "program";
 
@@ -52,9 +53,9 @@ export const mayOpen = (you: You, id: string) => NAV.some((item) => item.id === 
 
 /** Paths for next/link, which adds /review itself. */
 export const programHref = (slug: string, path = "") => `/${encodeURIComponent(slug)}${path ? `/${path}` : ""}`;
-/** One submission's desk. */
-export const submissionHref = (slug: string, id: number, show?: Show) =>
-  `${programHref(slug, `s/${id}`)}${show && show !== "waiting" ? `?show=${show}` : ""}`;
+/** One submission's desk, reached from a list: previous and next then walk that list. */
+export const submissionHref = (slug: string, id: number, show?: Show, narrow: ListQuery = {}) =>
+  queueHref(programHref(slug, `s/${id}`), { ...narrow, show: show === "waiting" ? undefined : show });
 
 /** The item whose page holds this address. A submission belongs to "Needs review". */
 export function activeItem(pathname: string, slug: string, items: NavItem[] = NAV): NavItem | undefined {

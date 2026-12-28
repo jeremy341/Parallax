@@ -1,5 +1,5 @@
 // Parallax's fixed rules. A flag is a reason to look, never a verdict, so the usual harmless reason stands beside each.
-import { dayLabel, clock } from "@/lib/desk/time";
+import { dayLabel, clock, sameText } from "@/lib/desk/time";
 import { date } from "@/lib/format";
 import type { Check, Workspace } from "@/lib/types";
 import { Badge } from "../ui";
@@ -16,14 +16,18 @@ function Item({ check, timezone }: { check: Check; timezone: string | null }) {
       <p className="hc-muted">Often harmless: {check.honest}</p>
       {check.evidence.length > 0 && (
         <ul className="dk-evidence">
-          {check.evidence.map((e, i) => (
+          {sameText(check.evidence).map((group, i) => (
             <li key={i}>
-              <span className="hc-mono">
-                {e.day ? dayLabel(e.day) : ""}
-                {e.start_ms !== null && ` ${clock(e.start_ms, timezone)}`}
-                {e.end_ms !== null && ` to ${clock(e.end_ms, timezone)}`}
-              </span>
-              <span>{e.text}</span>
+              <span>{group.text}</span>
+              <ul>
+                {group.items.map((e, at) => (
+                  <li key={at} className="hc-mono">
+                    {e.day ? dayLabel(e.day) : ""}
+                    {e.start_ms !== null && ` ${clock(e.start_ms, timezone)}`}
+                    {e.end_ms !== null && ` to ${clock(e.end_ms, timezone)}`}
+                  </li>
+                ))}
+              </ul>
             </li>
           ))}
           {check.more > 0 && <li className="hc-muted">and {check.more} more</li>}

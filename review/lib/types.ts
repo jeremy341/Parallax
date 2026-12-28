@@ -51,8 +51,9 @@ export interface Desk {
   guidelines: { version: number; read: number };
   second_look: boolean;
   members: number;
-  /** Display names by username, added by the desk from the team list. */
+  /** Added by the desk from the team list: display names, and who else could answer what you decide. */
   names?: Record<string, string>;
+  cover?: { confirm: boolean; ban: boolean };
 }
 
 export interface Claim { by: string | null; mine: boolean; until_ms: number }
@@ -82,7 +83,9 @@ export interface QueueRow {
   /** The newest first-pass or final decision of this round. */
   decided: { by: string | null; outcome: Outcome; approved_secs: number | null; at_ms: number } | null;
   /** An open ban proposal, for leads and the person who made it. */
-  ban: { by: string | null; message: string } | null;
+  ban: { by: string | null; message: string; note: string; days: number | null; at_ms: number } | null;
+  /** An open fraud review request, for those who may see scores and the one who asked. */
+  fraud_ask: { by: string | null; note: string } | null;
   /** The newest score and its note, for those who may see scores. */
   fraud_score: number | null;
   fraud_note: string | null;
@@ -99,6 +102,9 @@ export interface QueueQuery {
   page?: number;
   size?: number;
 }
+
+/** A list and what narrows it, without its page. */
+export type ListQuery = Omit<QueueQuery, "page" | "size">;
 
 export interface Queue {
   counts: Partial<Counts>;
@@ -148,7 +154,7 @@ export interface Field {
 export interface Reply { name: string; text: string }
 
 /** What only a list row has. The workspace says these in its own shapes. */
-type RowOnly = "appeal" | "held" | "fraud" | "decided" | "ban" | "fraud_score" | "fraud_note" | "appealed_ms";
+type RowOnly = "appeal" | "held" | "fraud" | "decided" | "ban" | "fraud_ask" | "fraud_score" | "fraud_note" | "appealed_ms";
 
 export interface Workspace extends Omit<QueueRow, RowOnly> {
   program: { slug: string; name: string };
@@ -201,7 +207,7 @@ export interface Workspace extends Omit<QueueRow, RowOnly> {
   around: { prev: number | null; next: number | null; at: number; total: number } | null;
   can: {
     claim: boolean; decide: boolean; second: boolean; reopen: boolean;
-    hold: boolean; unhold: boolean; fraud_ask: boolean; fraud_score: boolean; ban_propose: boolean; ban_decide: boolean;
+    hold: boolean; unhold: boolean; fraud_ask: boolean; fraud_score: boolean; ban_propose: boolean; ban_decide: boolean; ban_drop: boolean;
   };
 }
 
@@ -287,8 +293,8 @@ export interface Settings extends Omit<SettingsForm, "checks_off"> {
   slug: string;
   verified: boolean;
   checks: { id: string; title: string; explanation: string; level: "notice" | "info"; on: boolean }[];
-  /** Not in the contract's Settings shape; used when the server sends them. */
-  fields?: Field[];
+  /** Archived ones too. */
+  fields: Field[];
 }
 
 export interface Developers {

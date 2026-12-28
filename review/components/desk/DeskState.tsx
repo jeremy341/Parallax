@@ -8,6 +8,9 @@ import { reviewMode, type Mode } from "@/lib/desk/rules";
 import { readStored, writeStored } from "@/lib/stored";
 import type { Desk, Opened, Workspace } from "@/lib/types";
 
+/** A verdict waiting out its five seconds. */
+export interface Pending { id: string; label: string; send: () => void }
+
 interface State {
   w: Workspace;
   desk: Desk;
@@ -19,15 +22,24 @@ interface State {
   clear: () => void;
   markOpened: (what: "repo" | "demo") => void;
   opened: () => Opened;
+  /** While one waits, the form is locked. */
+  pending: Pending | null;
+  setPending: (next: Pending | null) => void;
 }
 
 const Context = createContext<State | null>(null);
 export const useDesk = () => useContext(Context)!;
 
+/** A part of the panel that must not change while a verdict is being sent. */
+export function Locked({ children }: { children: ReactNode }) {
+  return <div className="dk-lock" inert={useDesk().pending !== null}>{children}</div>;
+}
+
 export function DeskState({ w, desk, children }: { w: Workspace; desk: Desk; children: ReactNode }) {
-  const key = draftKey(w.program.slug, w.id, w.round);
+  const key = draftKey(desk.you.username, w.program.slug, w.id, w.round);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [loaded, setLoaded] = useState(false);
+  const [pending, setPending] = useState<Pending | null>(null);
   const seen = useRef<Opened>({ repo: false, demo: false, secs: 0 });
 
   useEffect(() => {
@@ -54,6 +66,6 @@ export function DeskState({ w, desk, children }: { w: Workspace; desk: Desk; chi
   const mode = reviewMode(w);
   const unread = desk.you.can.review && desk.guidelines.read < desk.guidelines.version;
 
-  const value = useMemo(() => ({ w, desk, mode, unread, draft, set, clear, markOpened, opened }), [w, desk, mode, unread, draft, set, clear, markOpened, opened]);
+  const value = useMemo(() => ({ w, desk, mode, unread, draft, set, clear, markOpened, opened, pending, setPending }), [w, desk, mode, unread, draft, set, clear, markOpened, opened, pending]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

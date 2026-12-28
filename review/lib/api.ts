@@ -9,7 +9,7 @@ export class ApiError extends Error {
 }
 
 /** What is taken from the visitor's request: the session cookie, and on writes the Origin the server checks. */
-export interface Caller { cookie: string | null; origin: string | null }
+interface Caller { cookie: string | null; origin: string | null }
 export type Send = (method: "GET" | "POST", path: string, body: unknown, caller: Caller) => Promise<unknown>;
 
 const SESSION = ["__Host-parallax_session", "parallax_session"];
@@ -64,19 +64,13 @@ export async function chosenSend(): Promise<Send> {
 
 const enc = encodeURIComponent;
 
-export function queryString(query: object): string {
+function queryString(query: object): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
     if (value !== undefined && value !== null && value !== "") params.set(key, String(value));
   }
   return params.size ? `?${params}` : "";
 }
-
-// Newer row fields may be missing from an older server.
-const row = (r: T.QueueRow): T.QueueRow => ({
-  ...r, held: r.held ?? false, fraud: r.fraud ?? null, banned: r.banned ?? false, first_by: r.first_by ?? null,
-  decided: r.decided ?? null, ban: r.ban ?? null, fraud_score: r.fraud_score ?? null, fraud_note: r.fraud_note ?? null, appealed_ms: r.appealed_ms ?? null,
-});
 
 type Saved = { saved: boolean; status?: T.Status };
 type Secret = { csrf: string };
@@ -94,14 +88,11 @@ export function createApi(send: Send, caller: Caller) {
     join: (code: string, body: Secret) => post<{ slug: string }>(`/api/programs/invites/${enc(code)}`, body),
 
     desk: (p: string) => get<T.Desk>(at(p)),
-    async queue(p: string, query: T.QueueQuery = {}): Promise<T.Queue> {
-      const q = await get<T.Queue>(at(p, `/queue${queryString(query)}`));
-      const rows = q.rows.map(row);
-      return { ...q, rows, total: q.total ?? rows.length, page: q.page ?? 1, size: q.size ?? Math.max(rows.length, 1) };
-    },
+    queue: (p: string, query: T.QueueQuery = {}) => get<T.Queue>(at(p, `/queue${queryString(query)}`)),
     next: (p: string, body: Secret & { show?: T.Show }) => post<{ id: number | null }>(at(p, "/next"), body),
 
-    submission: (p: string, id: number, show?: T.Show) => get<T.Workspace>(sub(p, id, queryString({ show }))),
+    /** The list and its filters only decide what previous and next are. */
+    submission: (p: string, id: number, list: T.ListQuery = {}) => get<T.Workspace>(sub(p, id, queryString(list))),
     claim: (p: string, id: number, body: Secret & { take_over?: boolean }) => post<{ claim: T.Claim }>(sub(p, id, "/claim"), body),
     release: (p: string, id: number, body: Secret) => post(sub(p, id, "/release"), body),
     decide: (p: string, id: number, body: Secret & T.DecisionForm) => post(sub(p, id, "/decision"), body),
@@ -111,6 +102,7 @@ export function createApi(send: Send, caller: Caller) {
     reopen: (p: string, id: number, body: Secret & { reason: string }) => post(sub(p, id, "/reopen"), body),
     proof: (p: string, id: number, request: number, body: Secret & { decision: "ok" | "not_ok"; note: string }) => post(sub(p, id, `/proof/${enc(request)}`), body),
     ban: (p: string, id: number, body: Secret & { confirm: boolean; note: string; version: number }) => post(sub(p, id, "/ban"), body),
+    banDrop: (p: string, id: number, body: Secret & { version: number }) => post(sub(p, id, "/ban/drop"), body),
     hold: (p: string, id: number, body: Secret & { reason: string }) => post(sub(p, id, "/hold"), body),
     unhold: (p: string, id: number, body: Secret) => post(sub(p, id, "/unhold"), body),
     fraud: (p: string, id: number, body: Secret & ({ ask: true; note: string } | { score: number; note: string })) => post(sub(p, id, "/fraud"), body),
@@ -130,14 +122,7 @@ export function createApi(send: Send, caller: Caller) {
     settings: (p: string) => get<T.Settings>(at(p, "/settings")),
     saveSettings: (p: string, body: Secret & T.SettingsForm) => post(at(p, "/settings"), body),
 
-    async team(p: string): Promise<T.Team> {
-      const t = await get<T.Team>(at(p, "/team"));
-      const members = t.members.map((m) => {
-        const past = t.reviewed?.find((r) => r.username === m.username);
-        return { ...m, markers: m.markers ?? [], decided: m.decided ?? past?.decided ?? 0, last_ms: m.last_ms ?? past?.last_ms ?? null };
-      });
-      return { members, invites: t.invites ?? [], reviewed: t.reviewed ?? [] };
-    },
+    team: (p: string) => get<T.Team>(at(p, "/team")),
     invite: (p: string, body: Secret & { role: T.Role }) => post<{ url: string }>(at(p, "/team/invite"), body),
     uninvite: (p: string, body: Secret & { id: number }) => post(at(p, "/team/uninvite"), body),
     setRole: (p: string, body: Secret & { username: string; role: T.Role }) => post(at(p, "/team/role"), body),

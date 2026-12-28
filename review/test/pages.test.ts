@@ -147,10 +147,6 @@ describe("the small rules", () => {
     expect(addressProblem("http://a.example/cb")).toContain("https");
     expect(addressProblem("https://a.example/cb?x=1")).toContain("?");
   });
-  test("an older server's team still has markers and counts", async () => {
-    const old = createApi(async () => ({ members: [{ username: "kim" }], reviewed: [{ username: "kim", decided: 3, last_ms: 5 }] }), { cookie: null, origin: null });
-    expect((await old.team("p")).members[0]).toMatchObject({ markers: [], decided: 3, last_ms: 5 });
-  });
 });
 
 test("the guidelines are read by version", async () => {
