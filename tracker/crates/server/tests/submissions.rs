@@ -66,7 +66,7 @@ async fn a_submission_goes_from_the_key_to_a_decision_an_appeal_and_its_answer()
     assert_eq!((work["counted_now_secs"].as_i64(), work["kinds"][0]["secs"].as_i64(), work["days"][0]["secs"].as_i64()),
                (Some(10800), Some(10800), Some(10800)));
     assert_eq!(work["can"], json!({ "claim": true, "decide": true, "second": false, "reopen": false, "hold": true, "unhold": false,
-        "fraud_ask": true, "fraud_score": true, "ban_propose": true, "ban_decide": false }));
+        "fraud_ask": true, "fraud_score": true, "ban_propose": true, "ban_decide": false, "ban_drop": false }));
     assert_eq!(work["github"], json!({ "state": "off", "repos": [] }));
     assert!(ids(&work["checks"]).contains(&"blind_device"), "{}", work["checks"]);
     assert!(ids(&work["clear"]).contains(&"copied_record"), "{}", work["clear"]);
@@ -365,6 +365,8 @@ async fn without_the_connection_the_evidence_is_closed_and_nothing_can_be_approv
     let mut boss = person(&app, "Boss").await;
     let games = program(&app, "games").await;
     member(&app, &games, &boss, "lead").await;
+    // Somebody else who could give a second look: without one nothing is held for it.
+    member(&app, &games, &person(&app, "Kim").await, "final").await;
     connect(&app, &games, &ada, ALL).await;
     let start = ago(3.0) + 8.0 * H;
     counted(&app, &ada, "ada/site", start, start + 2.0 * H).await;
@@ -507,6 +509,8 @@ async fn a_program_sets_what_is_looked_at_twice_and_which_checks_run() {
     let mut boss = person(&app, "Boss").await;
     let games = program(&app, "games").await;
     member(&app, &games, &boss, "lead").await;
+    // Somebody else who could give a second look: without one nothing is held for it.
+    member(&app, &games, &person(&app, "Kim").await, "final").await;
     connect(&app, &games, &ada, ALL).await;
     counted(&app, &ada, "ada/site", ago(3.0), ago(3.0) + 5.0 * H).await;
     let settings = |boss_hours: i32, one_in: i32, on: bool, off: &[&str]| {

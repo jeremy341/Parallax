@@ -25,6 +25,9 @@ const CUTS_MAX: usize = 200;
 const BAN_DAYS_MAX: i32 = 9999;
 pub(super) const SENT_BACK: &str = "Sent back after a second look";
 pub(super) const PROPOSED_BAN: &str = "Proposed a ban";
+pub(super) const DROPPED_BAN: &str = "Took back the ban proposal";
+const ALONE: &str = "No second reviewer in this program, so nobody confirmed this.";
+const INVOLVED: &str = "Nobody uninvolved could answer this appeal, so someone who took part did.";
 
 /// The stretches a decision was made on.
 pub(super) async fn based_on(tx: &Transaction<'_>, decision: i64) -> Res<Vec<Stretch>> {
@@ -254,6 +257,10 @@ async fn decision_body(st: &St, viewer: Viewer, id: i64, form: Result<Json<Value
                     || j.approved.is_some_and(|secs| secs >= i64::from(sub.second_look_hours) * 3600)
                     || sub.trust == "suspicious"
                     || (sub.second_look_one_in > 0 && roll(st).is_multiple_of(sub.second_look_one_in as u64)))));
+    // Waiting for a second look nobody could give would be waiting for ever.
+    let alone = held && !rules::reviewers(&*tx, &sub).await?.iter().any(|&(who, fin)| fin && who != viewer.id);
+    let held = held && !alone;
+    let involved = appeal && had_part(&*tx, &sub, viewer.id).await?;
     let based_on = based(&sub);
     let kind = if appeal { "appeal" } else { "decision" };
     let state = if held { "held" } else { "final" };
@@ -290,6 +297,9 @@ async fn decision_body(st: &St, viewer: Viewer, id: i64, form: Result<Json<Value
             format!("Decided: {what}")
         };
         record(&tx, id, Some(viewer.id), "reviewer", &text, note).await?;
+        for (_, line) in [(alone, ALONE), (involved, INVOLVED)].into_iter().filter(|l| l.0) {
+            record(&tx, id, None, "server", line, None).await?;
+        }
         let detail = json!({ "submission": id, "program": sub.slug, "outcome": f.outcome });
         audit::log(&tx, Some(viewer.id), "submission.decide", Some(sub.user_id), detail).await?;
         announce(st, &tx, id, "submission.decided", json!({ "kind": if appeal { "appeal" } else { "decision" } })).await?;
@@ -380,9 +390,11 @@ async fn second_body(st: &St, viewer: Viewer, id: i64, form: Result<Json<Value>,
     }
     let note = if f.agree { super::text(&f.note, NOTE_MAX, "note")? } else { needed(&f.note, NOTE_MAX, "note saying why it goes back")? };
     let state = if f.agree { "final" } else { "returned" };
+    // Confirming one's own decision is finishing it alone, not a second pair of eyes.
+    let alone = f.agree && held.decided_by == Some(viewer.id);
     tx.execute(
         "UPDATE submission_decisions SET state = $2, confirmed_by = $3, confirmed_at = now() WHERE id = $1",
-        &[&held.id, &state, &viewer.id],
+        &[&held.id, &state, &(!alone).then_some(viewer.id)],
     )
     .await?;
     let detail = (!note.is_empty()).then_some(note.as_str());
@@ -400,6 +412,9 @@ async fn second_body(st: &St, viewer: Viewer, id: i64, form: Result<Json<Value>,
     let logged = json!({ "submission": id, "program": sub.slug, "outcome": held.outcome });
     audit::log(&tx, Some(viewer.id), action, Some(sub.user_id), logged).await?;
     record(&tx, id, Some(viewer.id), "reviewer", &text, detail).await?;
+    if alone {
+        record(&tx, id, None, "server", ALONE, None).await?;
+    }
     if f.agree {
         announce(st, &tx, id, "submission.decided", json!({ "kind": "decision" })).await?;
     }

@@ -87,6 +87,7 @@ pub fn routes() -> Router<St> {
         .route("/api/programs/{p}/submissions/{id}/unhold", post(moves::unhold))
         .route("/api/programs/{p}/submissions/{id}/fraud", post(moves::fraud).layer(body()))
         .route("/api/programs/{p}/submissions/{id}/ban", post(moves::ban).layer(body()))
+        .route("/api/programs/{p}/submissions/{id}/ban/drop", post(moves::ban_drop).layer(body()))
         .route("/api/programs/{p}/bans", get(moves::bans))
         .route("/api/programs/{p}/bans/lift", post(moves::lift).layer(body()))
         .route("/api/programs/{p}/submissions/{id}/notes", post(reviewer::note).layer(body()))
