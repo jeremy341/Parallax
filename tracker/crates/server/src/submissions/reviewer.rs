@@ -38,6 +38,10 @@ const OPEN_APPEAL: &str = "EXISTS (SELECT 1 FROM submission_appeals h WHERE h.su
 const PROPOSED: &str = "EXISTS (SELECT 1 FROM submission_decisions d
     WHERE d.submission_id = s.id AND d.round = s.round AND d.state = 'held' AND d.outcome = 'ban')";
 
+/// A request for a fraud review of the current round that no score has answered.
+const ASKED: &str = "COALESCE((SELECT f.kind = 'ask' AND NOT f.closed FROM submission_fraud f
+    WHERE f.submission_id = s.id AND f.round = s.round ORDER BY f.id DESC LIMIT 1), FALSE)";
+
 /// The rows one tab of the queue holds. `$1` is the viewer.
 fn tab(show: &str) -> Res<String> {
     Ok(match show {
@@ -87,8 +91,7 @@ fn flagged(viewer: &Viewer, flag: Option<&str>) -> Res<String> {
         None => "TRUE".into(),
         Some("notice") => format!("{CONNECTED} AND {NOTICE}"),
         Some("fraud") if viewer.can.fraud => "EXISTS (SELECT 1 FROM submission_fraud f WHERE f.submission_id = s.id)".into(),
-        Some("fraud") => "COALESCE((SELECT f.kind = 'ask' FROM submission_fraud f WHERE f.submission_id = s.id
-             ORDER BY f.id DESC LIMIT 1), FALSE)".into(),
+        Some("fraud") => ASKED.into(),
         Some("held") => "s.held_at IS NOT NULL".into(),
         Some(_) => return Err(refuse("Filter by notice, fraud or held.")),
     })
@@ -97,6 +100,33 @@ fn flagged(viewer: &Viewer, flag: Option<&str>) -> Res<String> {
 /// A check of level `notice` that the program has not switched off.
 const NOTICE: &str = "EXISTS (SELECT 1 FROM programs o, jsonb_array_elements(s.checks) k
     WHERE o.id = s.program_id AND k->>'level' = 'notice' AND NOT (k->>'id') = ANY(o.checks_off))";
+
+/// The rows of one list as its search and filters leave it: a `WHERE` with `$1` the viewer, `$2` the program and `$3` to
+/// `$5` the values that come with it.
+struct Listed {
+    rows: String,
+    search: Option<String>,
+    from: Option<NaiveDate>,
+    to: Option<NaiveDate>,
+    order: &'static str,
+}
+
+fn listed(viewer: &Viewer, show: &str, q: &HashMap<String, String>) -> Res<Listed> {
+    let given = |name: &str| q.get(name).map(String::as_str).filter(|v| !v.is_empty());
+    let day = |name: &str| {
+        given(name)
+            .map(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").map_err(|_| refuse("Give dates like 2026-12-01.")))
+            .transpose()
+    };
+    let (wanted, flag) = (tab(show)?, flagged(viewer, given("flag"))?);
+    // Sent on a day from `$4` to `$5`, both included, in UTC.
+    let rows = format!(
+        "{VISIBLE} AND {wanted} AND {flag} AND ($4::date IS NULL OR s.submitted_at >= $4::date::timestamp AT TIME ZONE 'UTC')
+         AND ($5::date IS NULL OR s.submitted_at < ($5::date + 1)::timestamp AT TIME ZONE 'UTC')"
+    );
+    let search = given("q").and_then(pattern);
+    Ok(Listed { rows, search, from: day("from")?, to: day("to")?, order: order(show, given("sort"))? })
+}
 
 /// What someone typed, as a pattern that matches it anywhere.
 pub(super) fn pattern(q: &str) -> Option<String> {
@@ -115,9 +145,16 @@ fn may_list(viewer: &Viewer, show: &str) -> bool {
     }
 }
 
-/// How many the program has in each list, whatever is searched for. A list the viewer may not open is null.
+/// How many the program has in each list, whatever is searched for. A list the viewer may not open is null. Of the fraud
+/// reviews only the open requests are counted, though the list keeps what else is flagged.
 async fn counts(c: &impl GenericClient, viewer: &Viewer) -> Res<Value> {
-    let columns = LISTS.iter().map(|show| tab(show).map(|t| format!("count(*) FILTER (WHERE {t})"))).collect::<Res<Vec<_>>>()?;
+    let columns = LISTS
+        .iter()
+        .map(|&show| {
+            let rows = if show == "fraud" { format!("{LIVE} AND {ASKED}") } else { tab(show)? };
+            Ok(format!("count(*) FILTER (WHERE {rows})"))
+        })
+        .collect::<Res<Vec<_>>>()?;
     let row = c
         .query_one(
             &format!("SELECT {} FROM submissions s WHERE s.user_id <> $1 AND s.program_id = $2", columns.join(", ")),
@@ -167,23 +204,11 @@ pub async fn desk(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Path(pr
 async fn queue_body(st: &St, viewer: Viewer, q: HashMap<String, String>) -> Res<Value> {
     let given = |name: &str| q.get(name).map(String::as_str).filter(|v| !v.is_empty());
     let show = given("show").unwrap_or("waiting");
-    let wanted = tab(show)?;
+    tab(show)?;
     if !may_list(&viewer, show) {
         return Err(err(StatusCode::FORBIDDEN, "Your role cannot open this list."));
     }
-    let day = |name: &str| {
-        given(name)
-            .map(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").map_err(|_| refuse("Give dates like 2026-12-01.")))
-            .transpose()
-    };
-    let (from, to) = (day("from")?, day("to")?);
-    let search = given("q").and_then(pattern);
-    let (order, flag) = (order(show, given("sort"))?, flagged(&viewer, given("flag"))?);
-    // Sent on a day from `$4` to `$5`, both included, in UTC.
-    let listed = format!(
-        "{VISIBLE} AND {wanted} AND {flag} AND ($4::date IS NULL OR s.submitted_at >= $4::date::timestamp AT TIME ZONE 'UTC')
-         AND ($5::date IS NULL OR s.submitted_at < ($5::date + 1)::timestamp AT TIME ZONE 'UTC')"
-    );
+    let Listed { rows: listed, search, from, to, order } = listed(&viewer, show, &q)?;
     let c = st.pool.get().await?;
     let found = c
         .query_one(
@@ -224,21 +249,20 @@ pub async fn queue(
 }
 
 /// Where a submission is in a list, with its neighbours. Null when it is not in it.
-async fn around(c: &impl GenericClient, viewer: &Viewer, id: i64, show: &str) -> Res<Option<Value>> {
-    let wanted = tab(show)?;
+async fn around(c: &impl GenericClient, viewer: &Viewer, id: i64, show: &str, q: &HashMap<String, String>) -> Res<Option<Value>> {
+    let Listed { rows, search, from, to, order } = listed(viewer, show, q)?;
     if !may_list(viewer, show) {
         return Ok(None);
     }
-    let order = order(show, None)?;
     let row = c
         .query_opt(
             &format!(
                 "SELECT prev, next, at, total FROM (
                      SELECT s.id, lag(s.id) OVER w AS prev, lead(s.id) OVER w AS next, row_number() OVER w AS at,
                             count(*) OVER () AS total
-                     FROM submissions s WHERE {VISIBLE} AND {wanted} WINDOW w AS (ORDER BY {order})) l WHERE id = $4"
+                     FROM submissions s WHERE {rows} WINDOW w AS (ORDER BY {order})) l WHERE id = $6"
             ),
-            &[&viewer.id, &viewer.program, &None::<String>, &id],
+            &[&viewer.id, &viewer.program, &search, &from, &to, &id],
         )
         .await?;
     Ok(row.map(|r| {
@@ -393,33 +417,31 @@ async fn sent_back(c: &impl GenericClient, sub: &Sub) -> Res<Option<Value>> {
 }
 
 /// The open request and the scores, for those who may see scores. Anyone else is only told of a request of their own.
-async fn fraud_view(c: &impl GenericClient, viewer: &Viewer, id: i64) -> Res<Option<Value>> {
+async fn fraud_view(c: &impl GenericClient, viewer: &Viewer, sub: &Sub) -> Res<Option<Value>> {
     let rows = c
         .query(
-            "SELECT f.kind, f.score, f.note, u.username, extract(epoch FROM f.at)::float8, f.round, f.by_id
-             FROM submission_fraud f LEFT JOIN users u ON u.id = f.by_id WHERE f.submission_id = $1 ORDER BY f.id",
-            &[&id],
+            "SELECT f.score, f.note, u.username, extract(epoch FROM f.at)::float8, f.round
+             FROM submission_fraud f LEFT JOIN users u ON u.id = f.by_id WHERE f.submission_id = $1 AND f.kind = 'score' ORDER BY f.id",
+            &[&sub.id],
         )
         .await?;
-    let asked = rows.last().filter(|r| r.get::<_, &str>(0) == "ask" && (viewer.can.fraud || r.get::<_, Option<i64>>(6) == Some(viewer.id)));
-    let asked = asked.map(|r| json!({ "by": r.get::<_, Option<&str>>(3), "at_ms": ms(r.get(4)), "note": r.get::<_, &str>(2) }));
+    let asked = sub.ask_for(viewer).map(|a| json!({ "by": a["by"], "at_ms": a["at_ms"], "note": a["note"] }));
     if !viewer.can.fraud {
         return Ok(asked.map(|asked| json!({ "asked": asked, "scores": [] })));
     }
     let scores: Vec<Value> = rows
         .iter()
-        .filter(|r| r.get::<_, &str>(0) == "score")
         .map(|r| {
-            json!({ "score": r.get::<_, i32>(1), "note": r.get::<_, &str>(2), "by": r.get::<_, Option<&str>>(3),
-                    "at_ms": ms(r.get(4)), "round": r.get::<_, i32>(5) })
+            json!({ "score": r.get::<_, i32>(0), "note": r.get::<_, &str>(1), "by": r.get::<_, Option<&str>>(2),
+                    "at_ms": ms(r.get(3)), "round": r.get::<_, i32>(4) })
         })
         .collect();
     Ok(Some(json!({ "asked": asked, "scores": scores })))
 }
 
 /// The `Workspace` shape.
-async fn workspace_body(st: &St, viewer: Viewer, id: i64, show: Option<&str>) -> Res<Value> {
-    let show = show.unwrap_or(if viewer.role == "fraud" { "fraud" } else { "waiting" });
+async fn workspace_body(st: &St, viewer: Viewer, id: i64, q: HashMap<String, String>) -> Res<Value> {
+    let show = q.get("show").map(String::as_str).unwrap_or(if viewer.role == "fraud" { "fraud" } else { "waiting" });
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
     let sub = Sub::load(&*tx, id).await?.filter(|s| viewer.sees(s)).ok_or_else(not_found)?;
@@ -673,8 +695,8 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64, show: Option<&str>) ->
     let proposal = proposal.map(|d| {
         json!({ "message": d.message, "note": d.note, "days": d.ban_days, "by": d.decided_name, "at_ms": ms(d.decided_at) })
     });
-    let fraud = fraud_view(&**c, &viewer, id).await?;
-    let around = around(&**c, &viewer, id, show).await?;
+    let fraud = fraud_view(&**c, &viewer, &sub).await?;
+    let around = around(&**c, &viewer, id, show, &q).await?;
 
     let mut out = sub.row(&viewer);
     let Value::Object(more) = json!({
@@ -724,7 +746,7 @@ pub async fn workspace(
     Path((program, id)): Path<(String, i64)>,
     Query(q): Query<HashMap<String, String>>,
 ) -> Response {
-    reply(async { workspace_body(&st, Viewer::of(&st, s, &program).await?, id, q.get("show").map(String::as_str)).await }.await)
+    reply(async { workspace_body(&st, Viewer::of(&st, s, &program).await?, id, q).await }.await)
 }
 
 #[derive(Deserialize)]

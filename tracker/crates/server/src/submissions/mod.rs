@@ -291,7 +291,10 @@ fn select(whole: bool) -> String {
            (SELECT username FROM users WHERE id = s.held_by) AS held_name, {BANNED} AS banned,
            CASE WHEN s.status = 'second_look' THEN (SELECT n.username FROM submission_decisions d JOIN users n ON n.id = d.decided_by
                WHERE d.submission_id = s.id AND d.state = 'held' ORDER BY d.id DESC LIMIT 1) END AS first_by,
-           COALESCE((SELECT f.kind = 'ask' FROM submission_fraud f WHERE f.submission_id = s.id ORDER BY f.id DESC LIMIT 1), FALSE) AS asked,
+           (SELECT CASE WHEN f.kind = 'ask' AND NOT f.closed THEN jsonb_build_object('by', n.username, 'by_id', f.by_id,
+                   'note', f.note, 'at_ms', (extract(epoch FROM f.at) * 1000)::bigint) END
+               FROM submission_fraud f LEFT JOIN users n ON n.id = f.by_id
+               WHERE f.submission_id = s.id AND f.round = s.round ORDER BY f.id DESC LIMIT 1) AS ask,
            (SELECT jsonb_build_object('score', f.score, 'note', f.note) FROM submission_fraud f
                WHERE f.submission_id = s.id AND f.kind = 'score' ORDER BY f.id DESC LIMIT 1) AS score,
            (SELECT jsonb_build_object('by', n.username, 'by_id', d.decided_by, 'outcome', d.outcome, 'approved_secs', d.approved_secs,
@@ -300,7 +303,8 @@ fn select(whole: bool) -> String {
                WHERE d.submission_id = s.id AND d.round = s.round
                  AND (d.state = 'final' OR (d.state = 'held' AND d.outcome <> 'ban'))
                ORDER BY d.id DESC LIMIT 1) AS decided,
-           (SELECT jsonb_build_object('by', n.username, 'by_id', d.decided_by, 'message', d.message)
+           (SELECT jsonb_build_object('by', n.username, 'by_id', d.decided_by, 'message', d.message, 'note', d.note,
+                   'days', d.ban_days, 'at_ms', (extract(epoch FROM d.decided_at) * 1000)::bigint)
                FROM submission_decisions d LEFT JOIN users n ON n.id = d.decided_by
                WHERE d.submission_id = s.id AND d.round = s.round AND d.state = 'held' AND d.outcome = 'ban'
                ORDER BY d.id DESC LIMIT 1) AS proposal
@@ -458,8 +462,8 @@ struct Sub {
     banned: bool,
     /// Who gave the first opinion that waits for a second look.
     first_by: Option<String>,
-    /// A request for a fraud review that no score has answered.
-    asked: bool,
+    /// The request for a fraud review of this round that no score has answered.
+    ask: Option<Value>,
     /// The newest fraud score and note, the newest standing decision of this round, and the open ban proposal.
     score: Option<Value>,
     decided: Option<Value>,
@@ -542,7 +546,7 @@ impl Sub {
             }),
             banned: r.get("banned"),
             first_by: r.get("first_by"),
-            asked: r.get("asked"),
+            ask: r.get("ask"),
             score: r.get("score"),
             decided: r.get("decided"),
             proposal: r.get("proposal"),
@@ -627,9 +631,14 @@ impl Sub {
         self.proposal.as_ref().is_some_and(|p| viewer.can.lead || p["by_id"] == viewer.id)
     }
 
+    /// The open request, for those who may see scores and for who made it.
+    fn ask_for(&self, viewer: &Viewer) -> Option<&Value> {
+        self.ask.as_ref().filter(|a| viewer.can.fraud || a["by_id"] == viewer.id)
+    }
+
     /// The `QueueRow` shape.
     fn row(&self, viewer: &Viewer) -> Value {
-        let fraud = match (self.asked, self.score.is_some() && viewer.can.fraud) {
+        let fraud = match (self.ask.is_some(), self.score.is_some() && viewer.can.fraud) {
             (true, _) => Some("asked"),
             (false, true) => Some("scored"),
             _ => None,
@@ -654,7 +663,8 @@ impl Sub {
             "notices": count("notice"), "infos": count("info"), "claim": claim_view(self, viewer.id),
             "appeal": self.appeal.is_some(), "appealed_ms": self.appeal.as_ref().map(|a| ms(a.at)), "connected": self.connected, "held": self.hold.is_some(), "fraud": fraud,
             "banned": self.banned, "first_by": self.first_by, "decided": decided,
-            "ban": ban.map(|p| json!({ "by": p["by"], "message": p["message"] })),
+            "ban": ban.map(|p| json!({ "by": p["by"], "message": p["message"], "note": p["note"], "days": p["days"], "at_ms": p["at_ms"] })),
+            "fraud_ask": self.ask_for(viewer).map(|a| json!({ "by": a["by"], "note": a["note"] })),
             "fraud_score": score.map(|s| &s["score"]), "fraud_note": score.map(|s| &s["note"]),
         })
     }

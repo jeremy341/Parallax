@@ -182,6 +182,8 @@ CREATE TABLE submission_fraud (
     note TEXT NOT NULL CHECK (char_length(note) <= 2000),
     by_id BIGINT REFERENCES users ON DELETE SET NULL,
     at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- Set on a request when its submission is reopened. One of an earlier round is closed by the round.
+    closed BOOLEAN NOT NULL DEFAULT FALSE,
     CHECK ((kind = 'score') = (score IS NOT NULL))
 );
 CREATE INDEX submission_fraud_submission ON submission_fraud (submission_id, id);

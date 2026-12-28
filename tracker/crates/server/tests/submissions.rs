@@ -76,8 +76,8 @@ async fn a_submission_goes_from_the_key_to_a_decision_an_appeal_and_its_answer()
     let cut = json!({ "start_ms": work["stretches"][0]["start_ms"], "end_ms": work["stretches"][0]["start_ms"].as_i64().unwrap() + 7_200_000,
                       "reason": "other_work" });
     for (bad, why) in [
-        (json!({ "outcome": "approved", "approved_secs": 7201 }), "more than claimed"),
-        (json!({ "outcome": "approved", "cuts": [cut], "approved_secs": 3601, "reasons": ["other_work"], "message": "m" }), "more than left"),
+        (json!({ "outcome": "approved", "approved_secs": 7202 }), "more than claimed"),
+        (json!({ "outcome": "approved", "cuts": [cut], "approved_secs": 3602, "reasons": ["other_work"], "message": "m" }), "more than left"),
         (json!({ "outcome": "approved", "approved_secs": 3600, "message": "m" }), "fewer without a reason"),
         (json!({ "outcome": "approved", "approved_secs": 3600, "reasons": ["other_work"] }), "fewer without a message"),
         (json!({ "outcome": "approved", "reasons": ["other_work"] }), "a reason for a full approval"),

@@ -264,7 +264,8 @@ async fn a_ban_takes_a_second_lead_and_reaches_one_program_only() {
     let row = |queue: Value| queue["rows"].as_array().unwrap().iter().find(|r| r["id"] == id).unwrap().clone();
     let proposed = row(lou.read("/api/programs/games/queue?show=ban_proposed").await);
     assert_eq!((&proposed["ban"], &proposed["decided"]),
-               (&json!({ "by": "lee", "message": "You sent time that is not yours." }), &Value::Null));
+               (&json!({ "by": "lee", "message": "You sent time that is not yours.", "note": "zebra ban note", "days": 30,
+                        "at_ms": proposed["ban"]["at_ms"] }), &Value::Null));
 
     // Not the proposer, not a reviewer, not another program.
     for p in [&mut lee, &mut rev, &mut fin, &mut fay] {

@@ -85,14 +85,25 @@ pub async fn log(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Path(pro
     reply(async { log_body(&st, Viewer::of(&st, s, &program).await?, q).await }.await)
 }
 
+/// Whether a decision `d` was made in the last `$2` days, whole UTC dates with today as one, so that totals are those of
+/// the days shown. Always for 0.
+const IN_DAYS: &str = "($2::int = 0 OR COALESCE(d.confirmed_at, d.decided_at)
+    >= ((now() AT TIME ZONE 'UTC')::date - ($2::int - 1))::timestamp AT TIME ZONE 'UTC')";
+
 /// Final decisions of program `$1` in the last `$2` days, all of them for 0, by reviewer `$3` when there is one. A
-/// confirmed ban counts as not accepted.
-const DECIDED: &str = "WITH done AS (
+/// confirmed ban counts as not accepted. `latest` marks the one a submission's hours are counted by.
+fn decided() -> String {
+    format!(
+        "WITH done AS (
     SELECT CASE WHEN d.outcome = 'ban' THEN 'rejected' ELSE d.outcome END AS outcome, d.approved_secs, s.claimed_secs,
-           COALESCE(d.confirmed_at, d.decided_at) AS at, CASE WHEN d.round = s.round THEN s.submitted_at END AS sent
+           COALESCE(d.confirmed_at, d.decided_at) AS at, CASE WHEN d.round = s.round THEN s.submitted_at END AS sent,
+           NOT EXISTS (SELECT 1 FROM submission_decisions n WHERE n.submission_id = d.submission_id AND n.state = 'final'
+               AND (COALESCE(n.confirmed_at, n.decided_at), n.id) > (COALESCE(d.confirmed_at, d.decided_at), d.id)) AS latest
     FROM submission_decisions d JOIN submissions s ON s.id = d.submission_id
     WHERE s.program_id = $1 AND d.state = 'final' AND ($3::text IS NULL OR d.decided_by = (SELECT id FROM users WHERE username = $3))
-      AND ($2::int = 0 OR COALESCE(d.confirmed_at, d.decided_at) > now() - make_interval(days => $2)))";
+      AND {IN_DAYS})"
+    )
+}
 
 async fn stats_body(st: &St, viewer: Viewer, q: HashMap<String, String>) -> Res<Value> {
     reviews(&viewer)?;
@@ -108,12 +119,13 @@ async fn stats_body(st: &St, viewer: Viewer, q: HashMap<String, String>) -> Res<
     let done = c
         .query_one(
             &format!(
-                "{DECIDED} SELECT count(*) FILTER (WHERE outcome = 'approved'), count(*) FILTER (WHERE outcome = 'changes'),
+                "{} SELECT count(*) FILTER (WHERE outcome = 'approved'), count(*) FILTER (WHERE outcome = 'changes'),
                     count(*) FILTER (WHERE outcome = 'rejected'),
-                    COALESCE(sum(approved_secs) FILTER (WHERE outcome = 'approved'), 0)::bigint,
-                    COALESCE(sum(claimed_secs), 0)::bigint,
+                    COALESCE(sum(approved_secs) FILTER (WHERE latest AND outcome = 'approved'), 0)::bigint,
+                    COALESCE(sum(claimed_secs) FILTER (WHERE latest), 0)::bigint,
                     percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM at - sent)::float8)
-                 FROM done"
+                 FROM done",
+                decided()
             ),
             &[&viewer.program, &days, &one],
         )
@@ -128,9 +140,10 @@ async fn stats_body(st: &St, viewer: Viewer, q: HashMap<String, String>) -> Res<
     let by_day: Vec<Value> = c
         .query(
             &format!(
-                "{DECIDED} SELECT to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD'), count(*) FILTER (WHERE outcome = 'approved'),
+                "{} SELECT to_char(at AT TIME ZONE 'UTC', 'YYYY-MM-DD'), count(*) FILTER (WHERE outcome = 'approved'),
                     count(*) FILTER (WHERE outcome = 'changes'), count(*) FILTER (WHERE outcome = 'rejected')
-                 FROM done GROUP BY 1 ORDER BY 1"
+                 FROM done GROUP BY 1 ORDER BY 1",
+                decided()
             ),
             &[&viewer.program, &days, &one],
         )
@@ -144,7 +157,7 @@ async fn stats_body(st: &St, viewer: Viewer, q: HashMap<String, String>) -> Res<
     let own = (!viewer.can.lead).then_some(viewer.id);
     let reviewers: Vec<Value> = c
         .query(
-            "SELECT u.username, u.display_name,
+            &format!("SELECT u.username, u.display_name,
                     count(*) FILTER (WHERE d.decided_by = m.user_id AND d.state = 'final' AND d.outcome = 'approved'),
                     count(*) FILTER (WHERE d.decided_by = m.user_id AND d.state = 'final' AND d.outcome = 'changes'),
                     count(*) FILTER (WHERE d.decided_by = m.user_id AND d.state = 'final' AND d.outcome IN ('rejected', 'ban')),
@@ -156,10 +169,10 @@ async fn stats_body(st: &St, viewer: Viewer, q: HashMap<String, String>) -> Res<
              FROM program_members m JOIN users u ON u.id = m.user_id
              LEFT JOIN (submission_decisions d JOIN submissions s ON s.id = d.submission_id)
                ON s.program_id = m.program_id AND (d.decided_by = m.user_id OR d.confirmed_by = m.user_id)
-               AND ($2::int = 0 OR COALESCE(d.confirmed_at, d.decided_at) > now() - make_interval(days => $2))
+               AND {IN_DAYS}
              WHERE m.program_id = $1 AND m.role <> 'fraud' AND ($3::text IS NULL OR u.username = $3)
                AND ($4::bigint IS NULL OR m.user_id = $4)
-             GROUP BY m.user_id, u.id ORDER BY u.username",
+             GROUP BY m.user_id, u.id ORDER BY u.username"),
             &[&viewer.program, &days, &one, &own],
         )
         .await?
