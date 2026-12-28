@@ -8,7 +8,9 @@
     line-height: 1.5;
     font-variant-numeric: tabular-nums;
   }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  /* The half-strength default is too faint to read. */
+  ::placeholder { color: var(--muted); }
 }
 
 @layer components {
@@ -65,7 +67,7 @@
   .hc-badge[data-tone="accent"] { color: var(--accent-text); background: var(--accent-tint); }
   .hc-count {
     display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 5px;
-    border-radius: 999px; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--muted);
+    border-radius: 999px; background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--muted);
     font-size: 11px; font-weight: 600;
   }
 

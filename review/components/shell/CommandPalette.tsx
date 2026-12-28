@@ -98,6 +98,7 @@ export function CommandPalette({ slug, you, onToggleRail }: { slug: string; you:
       <dialog ref={search} className="hc-dialog" aria-label="Search" onClick={(e) => e.target === search.current && search.current.close()}>
         <input
           className="rv-palette-input" value={q} placeholder="Search pages and the queue" aria-label="Search pages and the queue" autoFocus
+          role="combobox" aria-expanded aria-controls="rv-results" aria-autocomplete="list" aria-activedescendant={hits[at] ? `rv-hit-${hits[at].key}` : undefined}
           onChange={(e) => { setQ(e.target.value); setCursor(0); }}
           onKeyDown={(e) => {
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -110,15 +111,15 @@ export function CommandPalette({ slug, you, onToggleRail }: { slug: string; you:
             }
           }}
         />
-        <div className="rv-results">
+        <div className="rv-results" id="rv-results" role="listbox" aria-label="Results">
           {hits.map((hit, i) => (
-            <Link key={hit.key} href={hit.href} prefetch={false} data-on={i === at || undefined} onClick={() => search.current?.close()}>
+            <Link key={hit.key} id={`rv-hit-${hit.key}`} role="option" aria-selected={i === at} href={hit.href} prefetch={false} data-on={i === at || undefined} onClick={() => search.current?.close()}>
               <span>{hit.label}</span>
               <span className="hc-muted">{hit.note}</span>
             </Link>
           ))}
-          {!hits.length && <p>Nothing found.</p>}
         </div>
+        <p role="status" className="rv-none">{!hits.length ? "Nothing found." : ""}</p>
       </dialog>
       <dialog ref={keys} className="hc-dialog" aria-label="Keyboard shortcuts" onClick={(e) => e.target === keys.current && keys.current.close()}>
         <dl className="rv-keys">

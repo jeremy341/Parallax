@@ -12,7 +12,7 @@ Copied or adapted from Loadout:
 | `components/queue/`, `components/ui.tsx` | `reviewer-dash/app/_components/`, `_ui/ui.tsx`, the queue page |
 | `styles/base.css`, `shell.css`, `queue.css` | `_ui/admin.css`, `rail.css`, `review-queue.css` (names and layout; rewritten) |
 | `app/[program]/layout.tsx`, `app/[program]/(tabs)/` | the reviewer and review tab layouts |
-| `app/[program]/s/[id]/`, `components/desk/Split.tsx`, `DeskKeys.tsx`, `Heartbeat.tsx`, `VerdictBar.tsx`, `Tabs.tsx` | `app/(reviewer)/reviewer/review/[id]/` (page, ReviewSplit, ReviewShortcuts), ReviewHeartbeat, ReviewVerdictBar |
+| `app/[program]/s/[id]/`, `components/desk/Split.tsx`, `DeskKeys.tsx`, `Heartbeat.tsx`, `VerdictBar.tsx`, `Countdown.tsx`, `Tabs.tsx` | `app/(reviewer)/reviewer/review/[id]/` (page, ReviewSplit, ReviewShortcuts), ReviewHeartbeat, ReviewVerdictBar |
 | `components/desk/` (the rest), `lib/desk/rules.ts`, `macros.ts` | ReviewForm, FirstPassCard, ReviewClosed, ReviewPipelineSteps, CommitList, `reviewGates.ts`, `reviewMacros.ts` (layout and ideas; rewritten) |
 | `styles/desk.css` | `_ui/review-desk.css`, `review-form.css` (layout; rewritten) |
 | `app/[program]/(tabs)/reviewed`, `appeals`, `spot-check`, `fraud-reviews`, `proposed-bans`, `stats`, `log`, `audit`, `guidelines`, `components/records/` | the review tabs of the same names, `TeamLog`, `StatTiles`, `ReviewVerdictChart`, `GuidelinesGate` (layout and ideas; rewritten) |

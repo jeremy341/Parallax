@@ -126,8 +126,8 @@ export function ReviewForm({ onSent }: { onSent: (text: string) => void }) {
         <label className="hc-label">
           Hours to approve
           <span className="flex flex-wrap items-center gap-2 font-normal">
-            <input className="hc-input dk-hours" data-need="hours" value={draft.hours ?? (most ? hours(most) : "0m")} onChange={(e) => set({ hours: e.target.value })} />
-            <span className="hc-muted">of {hours(w.claimed_secs)} claimed</span>
+            <input className="hc-input dk-hours" data-need="hours" aria-label="Hours to approve" aria-describedby="dk-claimed" value={draft.hours ?? (most ? hours(most) : "0m")} onChange={(e) => set({ hours: e.target.value })} />
+            <span id="dk-claimed" className="hc-muted">of {hours(w.claimed_secs)} claimed</span>
             {draft.hours !== null && <Button small variant="ghost" onClick={() => set({ hours: null })}>Use {hours(most)}</Button>}
           </span>
         </label>
