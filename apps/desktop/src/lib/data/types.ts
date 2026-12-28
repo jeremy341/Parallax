@@ -106,6 +106,8 @@ export interface Dashboard {
 export interface LocalInfo {
 	/** The counting rule the installed tracker used. */
 	rule: string;
+	/** Whether it says which app or editor, and which language, the time was in. */
+	labels: boolean;
 	/** The first date that was read. */
 	since: string;
 	/** Agent runtime per date. The history entries don't carry it: the tracker doesn't report it per project. */

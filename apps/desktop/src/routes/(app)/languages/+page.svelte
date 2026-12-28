@@ -37,20 +37,8 @@
 	<PageState state={dashboard.state} onretry={() => dashboard.retry()} what="languages and tools">
 		{#snippet children(data)}
 			{@const s = select(data)}
-			<Filters {data} path={PATH} noRange={!s.entries} filters={data.local ? ['project'] : s.entries ? undefined : ['language']} />
-			{#if data.local && s.entries}
-				<!-- The tracker's report says what kind of time it was, not which language or editor. -->
-				{@const kinds = fromTotals(totalsBy(s.entries, 'kind'), (n) => kindInfo(n).label)}
-				<p class="total"><b class="num">{duration(sumOf(kinds))}</b> counted · {view.rangeLabel}</p>
-				<div class="two-up">
-					{@render card('Kinds of counted time', kinds, 'No counted time in this range.', view.rangeLabel)}
-					<section class="box">
-						<div class="card-head"><h2>Languages and editors</h2></div>
-						<p class="note">This computer's report doesn't say which language or editor the time was in. Your account on the website does.</p>
-						<p class="note"><a href="/settings?tab=tools">Which editors and agent apps the tracker has heard from</a></p>
-					</section>
-				</div>
-			{:else if !s.entries}
+			<Filters {data} path={PATH} noRange={!s.entries} filters={data.local ? ['project', 'language', 'editor'] : s.entries ? undefined : ['language']} />
+			{#if !s.entries}
 				{@const langs = rowsOf((view.filters.language?.length ? data.languages.filter((l) => view.filters.language!.includes(l.name)) : data.languages).map((l) => ({ id: l.name, label: unreported(l.name), seconds: l.seconds })))}
 				{@const kinds = rowsOf(data.classes.map((c) => ({ id: c.id, label: kindInfo(c.id).label, seconds: c.seconds })))}
 				<p class="note">Last 30 days, across all projects. The language filter narrows the language list only.</p>
@@ -74,13 +62,18 @@
 					{@const tp = projects.find((p) => p.name !== '' && p.counted_s > 0)}
 					{@const lists = [
 						{ title: 'Languages', rows: fromTotals(langs, unreported), none: 'No counted time in this range has a language.' },
-						{ title: 'Editors', rows: fromTotals(eds, unreported), none: 'No counted time in this range has an editor.' },
+						{ title: 'Apps and editors', rows: fromTotals(eds, unreported), none: 'No counted time in this range has an app or editor.' },
 						{ title: 'Operating systems', rows: fromTotals(oss, systemName), none: 'No counted time in this range has a system.' },
 						{ title: 'Kinds of counted time', rows: fromTotals(kinds, (n) => kindInfo(n).label), none: 'No counted time by kind in this range.' }
 					]}
 					<p class="total">
 						<b class="num">{duration(sumOf(fromTotals(kinds, (n) => n)))}</b> counted · {view.rangeLabel}{tp ? ` · Top project: ${projectName(tp.name)}, ${duration(tp.counted_s)}` : ''}
 					</p>
+					{#if data.local && !data.local.labels}
+						<p class="note">The tracker on this computer is too old to say which app, editor or language the time was in. Run “parallax update”, then open the app again.</p>
+					{:else if data.local}
+						<p class="note"><a href="/settings?tab=tools">Which editors and agent apps the tracker has heard from</a></p>
+					{/if}
 					<div class="two-up">
 						{#each lists as d (d.title)}
 							{@render card(d.title, d.rows, d.none, view.rangeLabel)}
