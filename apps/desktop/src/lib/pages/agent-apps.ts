@@ -1,7 +1,8 @@
 /** Agent apps the tracker has a reader for: `sources::all()` in tracker/crates/core/src/sources/mod.rs. The id is
  * what the tracker writes in its log. */
 export const AGENTS = [
-	['claude-code', 'Claude Code'],
+	// The CLI, the desktop app and its sessions are all one Claude.
+	['claude-code', 'Claude'],
 	['codex', 'Codex'],
 	['t3-code', 'T3 Code'],
 	['opencode', 'OpenCode'],
@@ -30,8 +31,6 @@ export const agentName = (id: string) => (id === '' ? 'Not reported' : (AGENTS.f
 
 /** What else a span can be labelled with: windows the tracker knows, and editors as their WakaTime plugins name themselves. */
 const OTHER_TOOLS: Record<string, string> = {
-	// Claude Code and the Claude app are one Claude.
-	'claude-code': 'Claude',
 	'claude-desktop': 'Claude',
 	'web-agent': 'Web agent',
 	editor: 'Editor',

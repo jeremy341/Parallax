@@ -34,7 +34,7 @@
 					{@const most = Math.max(...(seen?.weeks ?? [0]), 1)}
 					<li>
 						<div class="what">
-							{#if r.name}<a href="/projects/{encodeURIComponent(r.name)}{viewQuery()}">{r.name}</a>{:else}<span>{projectName(r.name)}</span>{/if}
+							{#if r.name}<a href="/projects/{encodeURIComponent(r.name)}{viewQuery()}" title={projectName(r.name) === r.name ? undefined : `Folder ${r.name}`}>{projectName(r.name)}</a>{:else}<span>{projectName(r.name)}</span>{/if}
 							<small>{r.language || (seen ? `Last active ${shortDate(seen.last)}` : 'Language not reported')}</small>
 						</div>
 						<span class="weeks" role="img" aria-label={seen ? `Counted time over the last ${WEEKS} weeks, ${duration(seen.weeks.reduce((s, w) => s + w, 0))} in all` : 'No weekly history'}>

@@ -13,17 +13,29 @@
 		/** The first date with history. Earlier squares are drawn empty, not as days with nothing counted. */
 		since?: string;
 	}
-	let { seconds, end, since = '', title = 'Counted time per day, last 12 months' }: Props = $props();
+	let { seconds, end, since = '', title }: Props = $props();
 
 	const withYear = (d: string) => fromIso(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 	const LABEL_W = 30;
 	const GAP = 3;
 	let width = $state(720);
 
-	// Sunday-first weeks. Where the cells would get under 11 px, only the newest weeks are shown.
-	const maxWeeks = $derived(Math.max(8, Math.min(53, Math.floor((width - LABEL_W) / 14))));
-	const cell = $derived(Math.min(18, Math.floor((width - LABEL_W) / maxWeeks) - GAP));
+	// Sunday-first weeks, from the month the history starts in and at most a year back. Where the cells would get under
+	// 11 px, only the newest weeks are shown.
 	const lastSunday = $derived(shiftIso(end, -fromIso(end).getDay()));
+	const tracked = $derived.by(() => {
+		if (!since) return 53;
+		const month = `${since.slice(0, 7)}-01`;
+		const sunday = shiftIso(month, -fromIso(month).getDay());
+		return Math.min(53, Math.max(1, Math.round((fromIso(lastSunday).getTime() - fromIso(sunday).getTime()) / (7 * 86_400_000)) + 1));
+	});
+	const fits = $derived(Math.max(8, Math.floor((width - LABEL_W) / 14)));
+	const maxWeeks = $derived(Math.min(tracked, fits));
+	// A few weeks get larger squares than a year of them.
+	const cell = $derived(Math.max(4, Math.min(maxWeeks <= 26 ? 24 : 18, Math.floor((width - LABEL_W) / maxWeeks) - GAP)));
+	const heading = $derived(
+		title ?? (tracked < 53 ? `Counted time per day since ${fromIso(since).toLocaleDateString('en-US', { month: 'long' })}` : 'Counted time per day, last 12 months')
+	);
 	const firstSunday = $derived(shiftIso(lastSunday, -7 * (maxWeeks - 1)));
 	const weeks = $derived(Array.from({ length: maxWeeks }, (_, w) => shiftIso(firstSunday, w * 7)));
 	const max = $derived(Math.max(1, ...[...seconds.entries()].filter(([d]) => d >= firstSunday && d <= end).map(([, v]) => v)));
@@ -81,26 +93,26 @@
 		})
 	);
 	const table = $derived({
-		caption: title,
+		caption: heading,
 		columns: ['Date', 'Counted'],
 		rows: weeks.flatMap((s) => Array.from({ length: 7 }, (_, r) => shiftIso(s, r))).filter((d) => d <= end && (seconds.get(d) ?? 0) > 0).map((d) => [d, exactDuration(seconds.get(d)!)])
 	});
 </script>
 
 <ChartFrame
-	{title}
+	title={heading}
 	meta={[`${withYear(firstSunday)} to ${withYear(end)}`]}
 	notes={[
 		'Each square is the counted time of one day. Darker means more.',
 		'Weeks start on Sunday. The calendar follows the filters, not the date range.',
-		...(maxWeeks < 53 ? ['Only the newest weeks are shown so the squares stay readable.'] : []),
+		...(maxWeeks < tracked ? ['Only the newest weeks are shown so the squares stay readable.'] : []),
 		'Hover a square, or focus the chart and use the arrow keys, to read one day.'
 	]}
 	{table}
 >
 	<div bind:clientWidth={width}>
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -- one tab stop, arrow keys inside, a live readout: the composite-widget pattern -->
-		<div class="pxc-plot rel" role="group" tabindex="0" aria-label="{title}. Use the arrow keys to read each day." onkeydown={onKey} onblur={() => !pointer && (active = null)}>
+		<div class="pxc-plot rel" role="group" tabindex="0" aria-label="{heading}. Use the arrow keys to read each day." onkeydown={onKey} onblur={() => !pointer && (active = null)}>
 			<svg class="pxc-grid" viewBox="0 0 {width} {H}" height={H} aria-hidden="true" onpointerleave={() => ((active = null), (pointer = false))}>
 				{#each months as m (m.w)}<text x={LABEL_W + m.w * (cell + GAP)} y="10">{m.name}</text>{/each}
 				{#each DAY as name, r (r)}{#if name}<text x={LABEL_W - 6} y={22 + r * (cell + GAP) + cell / 2 + 4} text-anchor="end">{name}</text>{/if}{/each}

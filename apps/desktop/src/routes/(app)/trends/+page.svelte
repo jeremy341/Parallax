@@ -5,15 +5,15 @@
 	import DayColumns from '$lib/calm/DayColumns.svelte';
 	import Facts from '$lib/calm/Facts.svelte';
 	import GroupKey from '$lib/calm/GroupKey.svelte';
-	import SeriesList from '$lib/calm/SeriesList.svelte';
 	import SplitKey from '$lib/calm/SplitKey.svelte';
 	import SplitRows from '$lib/calm/SplitRows.svelte';
-	import { WeeklyBars } from '$lib/charts';
+	import { StackedBars } from '$lib/charts';
 	import PageState from '$lib/charts/page/PageState.svelte';
-	import { perDay, sumTotals, totalsBy, weeksByProject } from '$lib/data/analytics';
+	import { perDay, stacksOf, sumTotals, totalsBy } from '$lib/data/analytics';
 	import { dashboard } from '$lib/data/dashboard.svelte';
 	import { columnsOf } from '$lib/data/day-columns';
-	import { duration, kindInfo, projectName, shortDate } from '$lib/data/format';
+	import { duration, projectName, shortDate, unreported } from '$lib/data/format';
+	import { colourOf } from '$lib/data/parts';
 	import { projectSplits, splitOf, splitParts, splitSum } from '$lib/data/split';
 	import type { Entry } from '$lib/data/types';
 	import { select, view } from '$lib/data/view.svelte';
@@ -123,26 +123,24 @@
 
 				{#if s.entries}
 					{@const rows = projectRows(s.entries)}
-					{@const kinds = totalsBy(s.entries, 'kind').filter((t) => t.counted_s > 0).sort((a, b) => b.counted_s - a.counted_s)}
-					{@const order = totalsBy(data.history ?? [], 'project').map((t) => t.name)}
-					{@const byProject = weeksByProject(s.entries, s.dates, order)}
-					<div class="two-up">
-						<section class="box" aria-labelledby="projects-h">
-							<div class="card-head"><h2 id="projects-h">Projects</h2></div>
-							<GroupKey />
-							<SplitRows rows={rows.slice(0, ROWS)} label="Projects by counted time" />
-							{#if rows.length > ROWS}<p class="quiet more"><a href="/projects">{rows.length - ROWS} more on Projects</a></p>{/if}
-						</section>
-						<section class="box" aria-labelledby="what-h">
-							<div class="card-head"><h2 id="what-h">What it was</h2></div>
-							<SeriesList share rows={kinds.map((t) => ({ key: t.name, label: kindInfo(t.name).label, title: kindInfo(t.name).note, value: t.counted_s }))} empty="No counted time in this range." />
-						</section>
-					</div>
-					{#if byProject}
+					{@const byApp = stacksOf(
+						s.entries.map((e) => ({ date: e.date, name: e.editor, value: e.counted_s })),
+						s.dates,
+						weekly,
+						unreported,
+						(name) => colourOf('editor', name, name)
+					)}
+					{#if byApp}
 						<section class="box">
-							<WeeklyBars series={byProject.series} weeks={byProject.weeks} rangeLabel={view.rangeLabel} />
+							<StackedBars series={byApp.series} stacks={byApp.stacks} {weekly} heading={2} title={weekly ? 'Apps week by week' : 'Apps day by day'} rangeLabel={view.rangeLabel} by="app" />
 						</section>
 					{/if}
+					<section class="box" aria-labelledby="projects-h">
+						<div class="card-head"><h2 id="projects-h">Projects</h2></div>
+						<GroupKey />
+						<SplitRows rows={rows.slice(0, ROWS)} label="Projects by counted time" />
+						{#if rows.length > ROWS}<p class="quiet more"><a href="/projects">{rows.length - ROWS} more on Projects</a></p>{/if}
+					</section>
 				{:else}
 					<p class="quiet">The split by project and by kind of counted time needs the detailed history, which this server does not send.</p>
 				{/if}

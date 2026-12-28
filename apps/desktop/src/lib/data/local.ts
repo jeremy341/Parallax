@@ -130,7 +130,13 @@ export function localDashboard(report: LocalReport, now: Date, os: string): Dash
 
 	const midnight = fromIso(today).getTime() / 1000;
 	const spans: TodaySpan[] = (report.days.find((d) => d.date === today)?.spans ?? [])
-		.map((s) => ({ start_h: (s.start - midnight) / 3600, end_h: (s.end - midnight) / 3600, class: kindOf(s.class), project: s.project ?? '' }))
+		.map((s) => ({
+			start_h: (s.start - midnight) / 3600,
+			end_h: (s.end - midnight) / 3600,
+			class: kindOf(s.class),
+			project: s.project ?? '',
+			...(s.tool ? { tool: toolName(s.tool) } : {})
+		}))
 		.sort((a, b) => a.start_h - b.start_h);
 
 	const projects = (entries: Entry[]) =>
@@ -186,7 +192,9 @@ export function localProject(report: LocalReport, name: string, now: Date, os: s
 		commit_count: commits.length,
 		days,
 		classes: classTotals(last30),
-		languages: languageTotals(last30),
+		// With the time that has no name, so both add up to the counted time.
+		apps: totalsBy(last30, 'editor').filter((t) => t.counted_s > 0).map((t) => ({ name: t.name, seconds: t.counted_s })),
+		languages: totalsBy(last30, 'language').filter((t) => t.counted_s > 0).map((t) => ({ name: t.name, seconds: t.counted_s })),
 		commits: commits.slice(0, SHOWN_COMMITS).map(
 			(c): Commit => ({ short: c.sha.slice(0, 7), url: null, at: c.at, files: c.files, added: c.added, removed: c.removed })
 		)
@@ -201,11 +209,15 @@ export function localPrompts(report: LocalReport, { days }: PromptsQuery, now: D
 	const rows = report.prompts.filter((p) => wanted.has(p.date));
 	const total = rows.reduce((n, p) => n + p.prompts, 0);
 	const words = rows.reduce((n, p) => n + p.words, 0);
+	// Under the printed name: two ids can be one app.
 	const perTool = new Map<string, number>();
-	const perDay = new Map<string, number>();
+	const perDay = new Map<string, Record<string, number>>();
 	for (const row of rows) {
-		perTool.set(row.agent, (perTool.get(row.agent) ?? 0) + row.prompts);
-		perDay.set(row.date, (perDay.get(row.date) ?? 0) + row.prompts);
+		const name = agentName(row.agent);
+		perTool.set(name, (perTool.get(name) ?? 0) + row.prompts);
+		const day = perDay.get(row.date) ?? {};
+		day[name] = (day[name] ?? 0) + row.prompts;
+		perDay.set(row.date, day);
 	}
 	return {
 		generated_at: Math.floor(now.getTime() / 1000),
@@ -215,8 +227,11 @@ export function localPrompts(report: LocalReport, { days }: PromptsQuery, now: D
 		reported: true,
 		total_prompts: total,
 		avg_words: total === 0 ? null : words / total,
-		per_tool: [...perTool].map(([id, prompts]) => ({ id, name: agentName(id), prompts })),
-		per_day: dates.map((date) => ({ date, prompts: perDay.get(date) ?? 0 }))
+		per_tool: [...perTool].map(([name, prompts]) => ({ id: name, name, prompts })),
+		per_day: dates.map((date) => {
+			const tools = perDay.get(date) ?? {};
+			return { date, prompts: Object.values(tools).reduce((n, v) => n + v, 0), tools };
+		})
 	};
 }
 

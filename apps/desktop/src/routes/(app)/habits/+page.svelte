@@ -5,6 +5,7 @@
 	import { countedByDate, rhythm, weekdayHours } from '$lib/data/analytics';
 	import { duration } from '$lib/data/format';
 	import { Calendar, Heatmap } from '$lib/charts';
+	import Clock from '$lib/charts/Clock.svelte';
 	import { PageHeader } from '$lib/ui';
 	import PageState from '$lib/charts/page/PageState.svelte';
 	import Filters from '$lib/pages/projects/Filters.svelte';
@@ -71,9 +72,18 @@
 					{@const [total, weekday, streak] = figures(r, data.streak_days)}
 					{@render facts([total, weekday, { label: 'Busiest hour', value: clock(bestHour), note: `To ${clock(bestHour + 1)}, ${duration(byHour[bestHour])} counted in total` }, streak])}
 				{/if}
-				<Section>
-					<Calendar seconds={countedByDate(s.lastYear)} end={data.today.date} since={data.history?.map((e) => e.date).sort()[0]} />
-				</Section>
+				{@const since = data.history?.map((e) => e.date).sort()[0]}
+				<!-- A few months of calendar are narrow enough to sit beside the clock. -->
+				<div class="cal" class:two-up={r.total_s > 0 && !!since && Date.parse(data.today.date) - Date.parse(since) < 150 * 86_400_000}>
+					<Section>
+						<Calendar seconds={countedByDate(s.lastYear)} end={data.today.date} {since} />
+					</Section>
+					{#if r.total_s > 0}
+						<Section>
+							<Clock seconds={byHour} rangeLabel={view.rangeLabel} />
+						</Section>
+					{/if}
+				</div>
 				{#if r.total_s > 0}
 					<Section>
 						<Heatmap {grid} rangeLabel={view.rangeLabel} />
@@ -89,6 +99,11 @@
 		display: grid;
 		gap: var(--s-3);
 		align-content: start;
+	}
+	/* Without two columns the calendar and the clock still keep the page's spacing. */
+	.cal:not(.two-up) {
+		display: grid;
+		gap: var(--s-3);
 	}
 	.muted {
 		margin: 0;

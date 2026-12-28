@@ -2,8 +2,8 @@
 	import { page } from '$app/state';
 	import { dashboard } from '$lib/data/dashboard.svelte';
 	import { select, view } from '$lib/data/view.svelte';
-	import { OTHER_COLOUR, TOP_SLICES, topAndRest, totalsBy, type Total } from '$lib/data/analytics';
-	import { UNKNOWN_COLOUR, brandColour, inkOn, type BrandKind } from '$lib/data/brand';
+	import { totalsBy, type Total } from '$lib/data/analytics';
+	import { colourOf, mapParts, ringParts } from '$lib/data/parts';
 	import { splitOf, splitParts } from '$lib/data/split';
 	import { duration, kindInfo, projectName, systemName, unreported } from '$lib/data/format';
 	import SeriesList from '$lib/calm/SeriesList.svelte';
@@ -26,26 +26,7 @@
 	const fromTotals = (totals: Total[], label: (n: string) => string) => rowsOf(totals.map((t) => ({ id: t.name, label: label(t.name), seconds: t.counted_s })));
 	const sumOf = (rows: SeriesRow[]) => rows.reduce((n, r) => n + r.value, 0);
 
-	/** A language, app or system is drawn in the colour people know it by. Time with no name is pale. */
-	const colourOf = (kind: BrandKind, name: string, label: string) => (name === '' ? OTHER_COLOUR : (brandColour(kind, label) ?? UNKNOWN_COLOUR));
 	const coloured = (rows: SeriesRow[]) => rows.map((r) => ({ ...r, colour: colourOf('language', r.key, r.label) }));
-
-	function ringParts(totals: Total[], kind: BrandKind, label: (n: string) => string) {
-		const { shown, rest } = topAndRest(totals, TOP_SLICES);
-		const parts = shown.map((t) => ({ id: t.name, label: label(t.name), seconds: t.counted_s, colour: colourOf(kind, t.name, label(t.name)) }));
-		return rest > 0 ? [...parts, { id: ' rest', label: 'Other', seconds: rest, colour: OTHER_COLOUR }] : parts;
-	}
-
-	/** Past this many languages the rest share one box, so the others stay big enough to name. */
-	const BOXES = 7;
-	function mapParts(totals: Total[]) {
-		const { shown, rest } = topAndRest(totals, BOXES);
-		const parts = shown.map((t) => {
-			const colour = colourOf('language', t.name, t.name);
-			return { id: t.name, label: unreported(t.name), seconds: t.counted_s, colour, ink: t.name === '' ? 'var(--ink)' : inkOn(colour) };
-		});
-		return rest > 0 ? [...parts, { id: ' rest', label: 'Other', seconds: rest, colour: OTHER_COLOUR, ink: 'var(--ink)' }] : parts;
-	}
 </script>
 
 <svelte:head><title>Languages &amp; Tools · Parallax</title></svelte:head>

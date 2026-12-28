@@ -27,8 +27,8 @@ export interface Prompts {
   /** null: no word counts were reported */
   avg_words: number | null;
   per_tool: { id: string; name: string; prompts: number }[];
-  /** zero-filled, oldest first */
-  per_day: { date: string; prompts: number }[];
+  /** zero-filled, oldest first. `tools` is by app name, where the source says. */
+  per_day: { date: string; prompts: number; tools?: Record<string, number> }[];
 }
 
 /** One linked computer, as the dashboard's `devices` list reports it. */
@@ -142,7 +142,7 @@ const SAMPLE_DAILY = [
   9, 14, 0, 0, 21, 17, 26, 12, 8, 0, 0, 19, 24, 31, 15, 22, 0, 0, 18, 27, 23, 11, 29, 14, 0, 0, 16, 25, 20, 13,
 ];
 const SAMPLE_TOOLS = [
-  { id: 'claude-code', name: 'Claude Code', share: 0.5 },
+  { id: 'claude-code', name: 'Claude', share: 0.5 },
   { id: 'codex', name: 'Codex', share: 0.32 },
   { id: 'cursor', name: 'Cursor', share: 0.18 },
 ];

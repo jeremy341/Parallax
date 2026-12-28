@@ -70,6 +70,11 @@ test('the app or editor and the language come from the spans, under names people
 	assert.deepEqual(data.history.map((e) => [e.editor, e.language, e.counted_s]), [['VS Code', 'Rust', 600], ['T3 Code', '', 300], ['Command Code', 'Rust', 300], ['Claude', '', 120]]);
 	assert.deepEqual(data.languages, [{ name: 'Rust', seconds: 900 }]);
 	near(data.today.counted_s, 22 * 60);
+	assert.equal(data.today_spans[0].tool, 'VS Code');
+	// One project's apps and languages each add up to its time, what has no name included.
+	const project = localProject(labelled, 'game', NOW, 'windows');
+	assert.deepEqual(project.apps, [{ name: 'VS Code', seconds: 600 }, { name: 'Command Code', seconds: 300 }, { name: 'T3 Code', seconds: 300 }, { name: 'Claude', seconds: 120 }]);
+	assert.deepEqual(project.languages, [{ name: 'Rust', seconds: 900 }, { name: '', seconds: 420 }]);
 });
 
 test('the report keeps what it does not say unreported', () => {
@@ -111,8 +116,9 @@ test("a project's page is its own time and commits", () => {
 test('prompts are counted for the chosen days, under the names of the apps', () => {
 	const week = localPrompts(report, { days: 7, project: null }, NOW);
 	assert.deepEqual([week.total_prompts, week.avg_words, week.from, week.to], [4, 9, '2026-12-21', '2026-12-27']);
-	assert.deepEqual(week.per_tool.map((t) => t.name).sort(), ['Claude Code', 'Codex']);
+	assert.deepEqual(week.per_tool.map((t) => t.name).sort(), ['Claude', 'Codex']);
 	assert.equal(week.per_day.length, 7);
+	assert.deepEqual(week.per_day.slice(-2).map((d) => [d.prompts, d.tools]), [[1, { Codex: 1 }], [3, { Claude: 3 }]]);
 	assert.equal(localPrompts({ ...report, prompts: [] }, { days: 7, project: null }, NOW).avg_words, null);
 });
 

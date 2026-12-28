@@ -5,7 +5,10 @@
 	import { Loader } from '$lib/data/load.svelte';
 	import { dashboard } from '$lib/data/dashboard.svelte';
 	import { viewQuery } from '$lib/data/view.svelte';
-	import { duration, kindInfo, unixDate, unreported } from '$lib/data/format';
+	import { duration, projectName, unixDate, unreported } from '$lib/data/format';
+	import { asTotals, mapParts, ringParts } from '$lib/data/parts';
+	import Donut from '$lib/charts/Donut.svelte';
+	import Treemap from '$lib/charts/Treemap.svelte';
 	import { manageSource, type ProjectSettings } from '$lib/data/extra';
 	import DayColumns from '$lib/calm/DayColumns.svelte';
 	import Facts from '$lib/calm/Facts.svelte';
@@ -73,11 +76,11 @@
 	}
 </script>
 
-<svelte:head><title>{name} · Projects · Parallax</title></svelte:head>
+<svelte:head><title>{projectName(name)} · Projects · Parallax</title></svelte:head>
 
 <div class="page">
 	<div class="crumb"><a class="back" href="/projects{viewQuery()}">← All projects</a></div>
-	<PageHeader title={name || 'Project'} sample={dashboard.isSample} local={dashboard.isLocal ? { rule: dashboard.note?.rule, busy: refreshing || loader.state.status === 'loading', onrefresh: () => void refresh() } : undefined} />
+	<PageHeader title={name ? projectName(name) : 'Project'} sample={dashboard.isSample} local={dashboard.isLocal ? { rule: dashboard.note?.rule, busy: refreshing || loader.state.status === 'loading', onrefresh: () => void refresh() } : undefined} />
 
 	<PageState state={loader.state} onretry={() => void loader.run()} what="this project">
 		{#snippet children(p)}
@@ -108,20 +111,26 @@
 				<DayColumns columns={columnsOf(p.days)} label={dashboard.isLocal ? 'Counted time per day' : 'Counted time and agent runtime per day'} noAgent={dashboard.isLocal} />
 			</section>
 
-			<div class:two-up={!dashboard.isLocal}>
-				<section class="box" aria-labelledby="kinds-h">
-					<div class="card-head"><h2 id="kinds-h">How the time was counted</h2><span class="hint">Last 30 days</span></div>
-					<SeriesList share rows={p.classes.map((c) => ({ key: c.id, label: kindInfo(c.id).label, title: kindInfo(c.id).note, value: c.seconds }))} empty="No counted time in the last 30 days." />
-				</section>
-				{#if !dashboard.isLocal}
+			<!-- This computer's report says which app and which language; a server says languages only. -->
+			{#if p.apps?.length}
+				<div class="two-up">
+					<section class="box" aria-labelledby="apps-h">
+						<div class="card-head"><h2 id="apps-h">Apps and editors</h2><span class="hint">Last 30 days</span></div>
+						<Donut label="Counted time by app or editor" parts={ringParts(asTotals(p.apps), 'editor', unreported)} />
+					</section>
 					<section class="box" aria-labelledby="languages-h">
 						<div class="card-head"><h2 id="languages-h">Languages</h2><span class="hint">Last 30 days</span></div>
-						<SeriesList rows={p.languages.map((l) => ({ key: l.name, label: unreported(l.name), value: l.seconds, colour: brandColour('language', l.name) }))} empty="No editor plugin reported a language." />
+						<Treemap label="Counted time by language" parts={mapParts(asTotals(p.languages))} />
 					</section>
-				{/if}
-			</div>
+				</div>
+			{:else if !dashboard.isLocal}
+				<section class="box" aria-labelledby="languages-h">
+					<div class="card-head"><h2 id="languages-h">Languages</h2><span class="hint">Last 30 days</span></div>
+					<SeriesList rows={p.languages.map((l) => ({ key: l.name, label: unreported(l.name), value: l.seconds, colour: brandColour('language', l.name) }))} empty="No editor plugin reported a language." />
+				</section>
+			{/if}
 
-			<Section title="Recent commits" note={dashboard.isSample ? 'Invented sample commits: no repository, no link.' : dashboard.isLocal ? 'Commits the tracker saw in this computer’s repositories in the last 90 days.' : undefined}>
+			<Section title="Recent commits" note={dashboard.isSample ? 'Invented sample commits: no repository, no link.' : dashboard.isLocal ? 'Commits made in this computer’s repositories in the last 90 days. Pulled ones are left out.' : undefined}>
 				{#snippet actions()}
 					<div class="seen">
 						<span class="muted">{p.commit_count} seen</span>

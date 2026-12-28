@@ -5,7 +5,15 @@
 	import { duration, percentText } from '$lib/data/format';
 	import { intro } from './motion';
 
-	let { parts, label }: { parts: readonly Part[]; label: string } = $props();
+	interface Props {
+		parts: readonly Part[];
+		label: string;
+		/** How a part's `seconds` is written. It is a count where the ring is not of time. */
+		format?: (value: number) => string;
+		/** Said under the total. */
+		noun?: string;
+	}
+	let { parts, label, format = duration, noun = 'counted' }: Props = $props();
 	const uid = $props.id();
 
 	const OUTER = 94;
@@ -63,8 +71,8 @@
 			</g>
 		</svg>
 		<p aria-hidden="true">
-			<b class="num">{duration(one?.seconds ?? total)}</b>
-			<span>{one ? `${one.label} · ${share(one.seconds)}` : 'counted'}</span>
+			<b class="num">{format(one?.seconds ?? total)}</b>
+			<span>{one ? `${one.label} · ${share(one.seconds)}` : noun}</span>
 		</p>
 	</div>
 	<ul aria-label={label}>
@@ -73,7 +81,7 @@
 				<button type="button" data-on={picked === p.id ? '' : undefined} onpointerenter={() => (picked = p.id)} onfocus={() => (picked = p.id)} onblur={() => (picked = null)} onclick={() => (picked = p.id)}>
 					<i class="swatch" style:background={p.colour} aria-hidden="true"></i>
 					<span class="name">{p.label}</span>
-					<span class="num">{duration(p.seconds)}</span>
+					<span class="num">{format(p.seconds)}</span>
 					<span class="num share">{share(p.seconds)}</span>
 				</button>
 			</li>

@@ -75,3 +75,39 @@ test('languages and apps have their own colours, with text that reads on each', 
   assert.equal(inkOn('#3572a5'), '#ffffff');
   assert.equal(inkOn('#f1e05a'), '#111111');
 });
+
+test('columns stack the largest names per day or week, and lose nothing', async () => {
+  const { stacksOf } = await import('../src/lib/data/analytics.ts');
+  const dates = ['2026-12-20', '2026-12-21', '2026-12-22'];
+  const rows = [
+    { date: '2026-12-20', name: 'A', value: 10 },
+    { date: '2026-12-22', name: 'B', value: 30 },
+    { date: '2026-12-22', name: '', value: 5 },
+    { date: '2026-11-01', name: 'A', value: 99 }
+  ];
+  const by = (weekly) => stacksOf(rows, dates, weekly, (n) => n || 'Not reported', () => 'red');
+  const days = by(false);
+  assert.deepEqual(days.series.map((s) => [s.label, s.value]), [['B', 30], ['A', 10], ['Not reported', 5]]);
+  assert.deepEqual(days.stacks.map((s) => [s.date, s.total, s.values]), [['2026-12-20', 10, [0, 10, 0]], ['2026-12-21', 0, [0, 0, 0]], ['2026-12-22', 35, [30, 0, 5]]]);
+  assert.deepEqual(by(true).stacks.map((s) => [s.date, s.days, s.total]), [['2026-12-14', 1, 10], ['2026-12-21', 2, 35]]);
+  // Nothing with a name is nothing to tell apart.
+  assert.equal(stacksOf([{ date: dates[0], name: '', value: 1 }], dates, false, (n) => n, () => 'red'), undefined);
+});
+
+test("today's lanes join what is nearly touching and keep the counted seconds", async () => {
+  const { lanesOf } = await import('../src/lib/charts/lanes.ts');
+  const span = (start_h, end_h, tool, project = 'game') => ({ start_h, end_h, class: 'editing', project, tool });
+  const day = lanesOf([span(9, 9.5, 'Zed'), span(9.51, 9.75, 'Zed'), span(9.8, 9.9, 'Zed', 'site'), span(13, 13.1, 'Codex'), span(14, 14, 'Codex')], 24);
+  assert.deepEqual([day.from, day.to], [8, 14]);
+  assert.deepEqual(day.lanes.map((l) => [l.label, l.blocks.length]), [['Zed', 2], ['Codex', 1]]);
+  assert.equal(Math.round(day.lanes[0].blocks[0].seconds), Math.round((0.5 + 0.24) * 3600));
+  assert.deepEqual(lanesOf([], 24).lanes, []);
+});
+
+test('a project folder named by a code is called an unnamed folder', async () => {
+  const { projectName } = await import('../src/lib/data/format.ts');
+  assert.equal(projectName('67eb4586ca667318'), 'Unnamed folder 67eb');
+  assert.equal(projectName('0f8fad5b-d9cb-469f-a165-70867728950e'), 'Unnamed folder 0f8f');
+  for (const name of ['jeremy341/Parallax', 'deadbeef', '202612282026', 'facade-of-code']) assert.equal(projectName(name), name);
+  assert.equal(projectName(''), 'No project');
+});
