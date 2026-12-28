@@ -35,6 +35,9 @@ tauri = { version = "2", default-features = false, features = [
 tauri-plugin-autostart = "2"
 tauri-plugin-global-shortcut = "2.4"
 tauri-plugin-single-instance = "2"
+# The system's own TLS. The rustls option pulls a second crypto stack into the app, and without a provider installed it
+# makes every other HTTP client here panic.
+tauri-plugin-updater = { version = "2", default-features = false, features = ["native-tls"] }
 url = "2"
 
 # The replay buffer reads one screen or window and keeps it as PNG or JPEG, sealed with DPAPI.

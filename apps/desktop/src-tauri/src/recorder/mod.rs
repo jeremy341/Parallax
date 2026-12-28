@@ -365,6 +365,14 @@ fn change_written<T>(app: &AppHandle, apply: impl FnOnce(&mut Inner) -> T) -> (T
     (result, publish(app), written)
 }
 
+/// Whether capture is on, or pictures that nobody saved are still held. Both are lost when the app ends.
+pub(crate) fn holds_pictures(app: &AppHandle) -> bool {
+    app.try_state::<Shared>().is_some_and(|shared| {
+        let status = shared.status();
+        status.active.is_some() || status.buffered_ms > 0
+    })
+}
+
 pub(crate) fn pause(app: &AppHandle) -> Status {
     change(app, |inner| inner.recorder.pause(platform::clock())).1
 }

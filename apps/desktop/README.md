@@ -2,9 +2,12 @@
 
 A Tauri 2 and SvelteKit shell around the Parallax daemon.
 
-- The [desktop workflow](../../.github/workflows/desktop.yml) builds the Windows installer and attaches it to a
-  release, when run by hand against that release's tag. The installer is not code signed, so Windows warns before
-  running it, and the app has no updater. No macOS or Linux build is published.
+- The [desktop workflow](../../.github/workflows/desktop.yml) builds the Windows installer and attaches it to each
+  release. The installer is not code signed, so Windows warns before running it. No macOS or Linux build is published.
+- The app updates itself on Windows. Shortly after starting, and every six hours, it reads `latest.json` from GitHub's
+  latest release, downloads a newer installer and checks its signature against the key in `tauri.conf.json`. It installs
+  it while no window is open and nothing is being recorded, or when asked to in Settings. Development builds and builds
+  without a key never do. The key is made once with `scripts/updater-key.ps1`.
 - Today, Projects, Trends, Languages & Tools, Habits, Prompts and Settings → Tools show what the installed tracker
   counted on this computer, and say so. The app is not connected to the account yet: Computers and the account parts
   of Settings are labelled sample data, as is everything in a plain browser. Daemon status is live. The screen recorder

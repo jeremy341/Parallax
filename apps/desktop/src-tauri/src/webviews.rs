@@ -294,6 +294,14 @@ fn wait_until_gone(app: &AppHandle, label: &str) {
     }
 }
 
+/// Whether the app window or the tray window is on screen or in the taskbar.
+pub(crate) fn any_in_use(app: &AppHandle) -> bool {
+    [MAIN_LABEL, TRAY_LABEL].into_iter().any(|label| {
+        app.get_webview_window(label)
+            .is_some_and(|window| window.is_visible().unwrap_or(true))
+    })
+}
+
 /// Closes the windows that have been hidden for long. With none left the webview's processes end too.
 /// The tracker poller calls this, so that it needs no timer of its own.
 pub(crate) fn discard_idle(app: &AppHandle) {
