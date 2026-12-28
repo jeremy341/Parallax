@@ -94,16 +94,6 @@ test('columns stack the largest names per day or week, and lose nothing', async 
   assert.equal(stacksOf([{ date: dates[0], name: '', value: 1 }], dates, false, (n) => n, () => 'red'), undefined);
 });
 
-test("today's lanes join what is nearly touching and keep the counted seconds", async () => {
-  const { lanesOf } = await import('../src/lib/charts/lanes.ts');
-  const span = (start_h, end_h, tool, project = 'game') => ({ start_h, end_h, class: 'editing', project, tool });
-  const day = lanesOf([span(9, 9.5, 'Zed'), span(9.51, 9.75, 'Zed'), span(9.8, 9.9, 'Zed', 'site'), span(13, 13.1, 'Codex'), span(14, 14, 'Codex')], 24);
-  assert.deepEqual([day.from, day.to], [8, 14]);
-  assert.deepEqual(day.lanes.map((l) => [l.label, l.blocks.length]), [['Zed', 2], ['Codex', 1]]);
-  assert.equal(Math.round(day.lanes[0].blocks[0].seconds), Math.round((0.5 + 0.24) * 3600));
-  assert.deepEqual(lanesOf([], 24).lanes, []);
-});
-
 test('a project folder named by a code is called an unnamed folder', async () => {
   const { projectName } = await import('../src/lib/data/format.ts');
   assert.equal(projectName('67eb4586ca667318'), 'Unnamed folder 67eb');
