@@ -65,3 +65,13 @@ test('a treemap gives each value its share of the area, inside the rectangle', a
   assert.deepEqual(squarify([], 400, 260), []);
   assert.deepEqual(squarify([1], 0, 260), []);
 });
+
+test('languages and apps have their own colours, with text that reads on each', async () => {
+  const { brandColour, inkOn } = await import('../src/lib/data/brand.ts');
+  assert.equal(brandColour('language', 'Python'), '#3572a5');
+  assert.equal(brandColour('editor', 'T3 Code'), brandColour('editor', 't3-code'));
+  assert.notEqual(brandColour('language', 'C'), brandColour('language', 'C#'));
+  assert.equal(brandColour('language', 'Brainfuck'), undefined);
+  assert.equal(inkOn('#3572a5'), '#ffffff');
+  assert.equal(inkOn('#f1e05a'), '#111111');
+});

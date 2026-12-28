@@ -2,7 +2,8 @@
 	import { page } from '$app/state';
 	import { dashboard } from '$lib/data/dashboard.svelte';
 	import { select, view } from '$lib/data/view.svelte';
-	import { OTHER_COLOUR, TOP_SLICES, colourMap, topAndRest, totalsBy, type Total } from '$lib/data/analytics';
+	import { OTHER_COLOUR, TOP_SLICES, topAndRest, totalsBy, type Total } from '$lib/data/analytics';
+	import { UNKNOWN_COLOUR, brandColour, inkOn, type BrandKind } from '$lib/data/brand';
 	import { splitOf, splitParts } from '$lib/data/split';
 	import { duration, kindInfo, projectName, systemName, unreported } from '$lib/data/format';
 	import SeriesList from '$lib/calm/SeriesList.svelte';
@@ -25,29 +26,23 @@
 	const fromTotals = (totals: Total[], label: (n: string) => string) => rowsOf(totals.map((t) => ({ id: t.name, label: label(t.name), seconds: t.counted_s })));
 	const sumOf = (rows: SeriesRow[]) => rows.reduce((n, r) => n + r.value, 0);
 
-	/** The ring's parts. A name keeps its colour, taken from its place in the whole history, whatever the filters are. */
-	function ringParts(totals: Total[], history: Total[], label: (n: string) => string) {
+	/** A language, app or system is drawn in the colour people know it by. Time with no name is pale. */
+	const colourOf = (kind: BrandKind, name: string, label: string) => (name === '' ? OTHER_COLOUR : (brandColour(kind, label) ?? UNKNOWN_COLOUR));
+	const coloured = (rows: SeriesRow[]) => rows.map((r) => ({ ...r, colour: colourOf('language', r.key, r.label) }));
+
+	function ringParts(totals: Total[], kind: BrandKind, label: (n: string) => string) {
 		const { shown, rest } = topAndRest(totals, TOP_SLICES);
-		const names = shown.map((t) => t.name).filter((n) => n !== '');
-		const colours = colourMap(names, topAndRest(history, history.length).shown.map((t) => t.name).filter((n) => n !== ''));
-		const parts = shown.map((t) => ({ id: t.name, label: label(t.name), seconds: t.counted_s, colour: colours.get(t.name) ?? OTHER_COLOUR }));
+		const parts = shown.map((t) => ({ id: t.name, label: label(t.name), seconds: t.counted_s, colour: colourOf(kind, t.name, label(t.name)) }));
 		return rest > 0 ? [...parts, { id: ' rest', label: 'Other', seconds: rest, colour: OTHER_COLOUR }] : parts;
 	}
 
-	/** The treemap's boxes: one orange, paler as the share shrinks, so the area and the colour say the same thing. */
-	const TINTS = [100, 76, 60, 46, 36, 28, 20];
+	/** Past this many languages the rest share one box, so the others stay big enough to name. */
+	const BOXES = 7;
 	function mapParts(totals: Total[]) {
-		const { shown, rest } = topAndRest(totals, TINTS.length);
-		let rank = 0;
+		const { shown, rest } = topAndRest(totals, BOXES);
 		const parts = shown.map((t) => {
-			const tint = t.name === '' ? undefined : TINTS[Math.min(rank++, TINTS.length - 1)];
-			return {
-				id: t.name,
-				label: unreported(t.name),
-				seconds: t.counted_s,
-				colour: tint === undefined ? OTHER_COLOUR : `color-mix(in srgb, var(--accent) ${tint}%, var(--surface))`,
-				ink: tint !== undefined && tint >= 70 ? 'var(--accent-ink)' : 'var(--ink)'
-			};
+			const colour = colourOf('language', t.name, t.name);
+			return { id: t.name, label: unreported(t.name), seconds: t.counted_s, colour, ink: t.name === '' ? 'var(--ink)' : inkOn(colour) };
 		});
 		return rest > 0 ? [...parts, { id: ' rest', label: 'Other', seconds: rest, colour: OTHER_COLOUR, ink: 'var(--ink)' }] : parts;
 	}
@@ -77,7 +72,7 @@
 					<p class="total"><b class="num">{duration(data.days.reduce((n, d) => n + d.counted_s, 0))}</b> counted · Last 30 days</p>
 				{/if}
 				<div class="two-up">
-					{@render card('Languages', langs, 'No editor plugin reported a language in the last 30 days.', 'Last 30 days')}
+					{@render card('Languages', coloured(langs), 'No editor plugin reported a language in the last 30 days.', 'Last 30 days')}
 					{@render card('Kinds of counted time', kinds, 'No counted time by kind in the last 30 days.', 'Last 30 days')}
 				</div>
 				<p class="note">Which editor or system the time was in cannot be told from this server’s totals. That needs the detailed history.</p>
@@ -102,14 +97,14 @@
 					<div class="two-up">
 						<section class="box">
 							<div class="card-head"><h2>Apps and editors</h2><span class="hint">{view.rangeLabel}</span></div>
-							<Donut label="Counted time by app or editor" parts={ringParts(eds, totalsBy(data.history ?? [], 'editor'), unreported)} />
+							<Donut label="Counted time by app or editor" parts={ringParts(eds, 'editor', unreported)} />
 						</section>
 						<section class="box">
 							<div class="card-head"><h2>Languages</h2><span class="hint">{view.rangeLabel}</span></div>
 							<Treemap label="Counted time by language" parts={mapParts(langs)} />
 							<details class="disclosure">
 								<summary>Every language</summary>
-								<div><SeriesList share rows={fromTotals(langs, unreported)} /></div>
+								<div><SeriesList share rows={coloured(fromTotals(langs, unreported))} /></div>
 							</details>
 						</section>
 					</div>
@@ -121,7 +116,7 @@
 					{#if oss.filter((t) => t.counted_s > 0).length > 1}
 						<section class="box">
 							<div class="card-head"><h2>Operating systems</h2><span class="hint">{view.rangeLabel}</span></div>
-							<Donut label="Counted time by operating system" parts={ringParts(oss, totalsBy(data.history ?? [], 'os'), systemName)} />
+							<Donut label="Counted time by operating system" parts={ringParts(oss, 'os', systemName)} />
 						</section>
 					{/if}
 				{/if}
