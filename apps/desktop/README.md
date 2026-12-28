@@ -2,8 +2,9 @@
 
 A Tauri 2 and SvelteKit shell around the Parallax daemon.
 
-- No workflow in this repository builds or publishes the desktop app. Tauri bundling is enabled for local builds, but
-  the app has no configured updater.
+- The [desktop workflow](../../.github/workflows/desktop.yml) builds the Windows installer and attaches it to a
+  release, when run by hand against that release's tag. The installer is not code signed, so Windows warns before
+  running it, and the app has no updater. No macOS or Linux build is published.
 - Today, Projects, Trends, Languages & Tools, Habits, Prompts and Settings → Tools show what the installed tracker
   counted on this computer, and say so. The app is not connected to the account yet: Computers and the account parts
   of Settings are labelled sample data, as is everything in a plain browser. Daemon status is live. The screen recorder
