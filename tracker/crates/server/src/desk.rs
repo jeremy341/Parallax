@@ -16,6 +16,9 @@ use crate::{limits, St};
 /// What one request to the desk may carry. Its forms are far smaller.
 const BODY: usize = 1024 * 1024;
 
+/// The cookies the desk may set. It answers on the server's own origin, so no other is passed on.
+const COOKIES: [&str; 1] = ["theme"];
+
 const HOP_BY_HOP: [&str; 9] = ["connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
     "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade"];
 
@@ -40,6 +43,15 @@ fn strip(headers: &mut HeaderMap) {
         .flat_map(|v| v.split(',')).map(|n| n.trim().to_ascii_lowercase()).collect();
     for name in HOP_BY_HOP.into_iter().chain(named.iter().map(String::as_str)) {
         headers.remove(name);
+    }
+}
+
+fn keep_own_cookies(headers: &mut HeaderMap) {
+    let ours = |v: &&HeaderValue| v.to_str().is_ok_and(|v| v.split_once('=').is_some_and(|c| COOKIES.contains(&c.0.trim())));
+    let kept: Vec<HeaderValue> = headers.get_all(header::SET_COOKIE).iter().filter(ours).cloned().collect();
+    headers.remove(header::SET_COOKIE);
+    for cookie in kept {
+        headers.append(header::SET_COOKIE, cookie);
     }
 }
 
@@ -88,6 +100,7 @@ async fn pass(State(st): State<St>, req: Request) -> Response {
         Ok(answer) => {
             let (mut head, body) = axum::http::Response::from(answer).into_parts();
             strip(&mut head.headers);
+            keep_own_cookies(&mut head.headers);
             head.extensions.insert(DeskPage);
             Response::from_parts(head, Body::new(body))
         }
