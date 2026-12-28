@@ -45,8 +45,11 @@ export function longDate(iso: string): string {
 
 export const unixDate = (ts: number) => new Date(ts * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
-/** The name shown for a project: "" is "No project". */
-export const projectName = (name: string) => (name === '' ? 'No project' : name);
+/** A folder whose name is only a code, as scratch checkouts often are: a long run of hex digits, or a UUID. */
+const CODE_NAME = /^(?=.*\d)(?=.*[a-f])(?:[0-9a-f]{12,}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
+
+/** The name shown for a project: "" is "No project", and a folder named by a code is called what it is. */
+export const projectName = (name: string) => (name === '' ? 'No project' : CODE_NAME.test(name) ? `Unnamed folder ${name.slice(0, 4)}` : name);
 /** The name shown for a language, editor or system the tracker did not report. */
 export const unreported = (name: string) => (name === '' ? 'Not reported' : name);
 export const systemName = (os: string) => (os === '' ? 'Not reported' : osName(os));

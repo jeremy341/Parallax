@@ -7,10 +7,11 @@
   import { Card, EmptyState, ErrorState, InfoButton, PageHeader, Select, Skeleton } from '$lib/ui';
   import { extraSource, shortDate, type Prompts } from '$lib/data/extra';
   import { Loader } from './loader.svelte';
-  import PerDayBars from './PerDayBars.svelte';
-  import MoreButton from './MoreButton.svelte';
   import Facts from '$lib/calm/Facts.svelte';
-  import SeriesList from '$lib/calm/SeriesList.svelte';
+  import Donut from '$lib/charts/Donut.svelte';
+  import StackedBars from '$lib/charts/StackedBars.svelte';
+  import { stacksOf } from '$lib/data/analytics';
+  import { colourOf, ringParts } from '$lib/data/parts';
 
   type Range = '7' | '14' | '30';
   const RANGES: { value: Range; label: string }[] = [
@@ -36,8 +37,13 @@
   const rangeLabel = (p: Prompts) => `${shortDate(p.from)} to ${shortDate(p.to)}`;
   const busy = $derived(loader.state.status === 'loading');
 
-  const SHOWN = 5;
-  let allTools = $state(false);
+  /** Each day's prompts by app. A source that only counts days gets one series. */
+  function byDay(p: Prompts) {
+    const rows = p.per_day.flatMap((d) => Object.entries(d.tools ?? { Prompts: d.prompts }).map(([name, value]) => ({ date: d.date, name, value })));
+    const named = p.per_day.some((d) => d.tools);
+    return stacksOf(rows, p.per_day.map((d) => d.date), false, (name) => name, (name) => (named ? colourOf('editor', name, name) : 'var(--series)'));
+  }
+  const toolTotals = (p: Prompts) => p.per_tool.map((t) => ({ name: t.name, counted_s: t.prompts, agent_s: 0 }));
 </script>
 
 <svelte:head><title>Prompts · Parallax</title></svelte:head>
@@ -84,6 +90,7 @@
       {:else if data.total_prompts === 0}
         <EmptyState level={2} icon="prompts" title="No prompts in this range" description="No tool reported a prompt between {rangeLabel(data)}." />
       {:else}
+        {@const days = byDay(data)}
         <div class="stack-cards">
           <section class="box facts-row" aria-label="Prompts in numbers">
             <Facts
@@ -98,19 +105,16 @@
             ]}
             />
           </section>
-          <section class="box">
-            <PerDayBars title="Prompts per day" days={data.per_day} caption="Prompts per day, {rangeLabel(data)}" />
-          </section>
-
           {#if tools.length}
-            {@const sorted = [...tools].sort((a, b) => b.prompts - a.prompts)}
-            {@const long = sorted.length > SHOWN + 1}
-            <Card title="Prompts per tool">
-              <SeriesList rows={(long && !allTools ? sorted.slice(0, SHOWN) : sorted).map((t) => ({ key: t.id, label: t.name, value: t.prompts, text: count(t.prompts) }))} />
-              {#if long}
-                <MoreButton open={allTools} more="Show {sorted.length - SHOWN} more" onclick={() => (allTools = !allTools)} />
-              {/if}
-            </Card>
+            <section class="box" aria-labelledby="tools-h">
+              <div class="card-head"><h2 id="tools-h">Prompts by app</h2><span class="hint">{rangeLabel(data)}</span></div>
+              <Donut label="Prompts by app" noun="prompts" format={count} parts={ringParts(toolTotals(data), 'editor', (name) => name)} />
+            </section>
+          {/if}
+          {#if days}
+            <section class="box">
+              <StackedBars series={days.series} stacks={days.stacks} measure="count" heading={2} title="Prompts per day" rangeLabel={rangeLabel(data)} by="app" name="Prompts" />
+            </section>
           {/if}
         </div>
       {/if}

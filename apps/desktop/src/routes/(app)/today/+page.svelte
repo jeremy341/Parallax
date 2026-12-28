@@ -10,6 +10,7 @@
 	import SplitRows from '$lib/calm/SplitRows.svelte';
 	import type { Fact, SplitRow } from '$lib/calm/types';
 	import { Timeline } from '$lib/charts';
+	import DayLanes from '$lib/charts/DayLanes.svelte';
 	import Header from '$lib/charts/page/Header.svelte';
 	import PageState from '$lib/charts/page/PageState.svelte';
 	import { buildTimeline, countedBreakdown } from '$lib/data/activity';
@@ -157,11 +158,14 @@
 					{/if}
 				</section>
 			{:else}
-				<section class="box" aria-labelledby="day-h">
-					<div class="card-head">
-						<h2 id="day-h">Your day</h2>
-					</div>
-					<DayStrip spans={data.today_spans} detail={data.today_detail} />
+				<section class="box">
+					<!-- By app where the report says which; otherwise hour by hour. -->
+					{#if data.today_spans.some((s) => s.tool)}
+						<DayLanes spans={data.today_spans} detail={data.today_detail} />
+					{:else}
+						<div class="card-head"><h2>Your day</h2></div>
+						<DayStrip spans={data.today_spans} detail={data.today_detail} />
+					{/if}
 					<details class="disclosure" ontoggle={(e) => (exact = e.currentTarget.open)}>
 						<summary>Exact timeline and evidence</summary>
 						{#if exact}
