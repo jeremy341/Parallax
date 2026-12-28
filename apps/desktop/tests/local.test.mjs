@@ -59,15 +59,17 @@ test('the app or editor and the language come from the spans, under names people
 				spans: [
 					{ ...span(27, [9, 0], [9, 10], 'game', 'editing'), tool: 'vscode', language: 'Rust' },
 					{ ...span(27, [9, 10], [9, 15], 'game', 'reading'), tool: 't3-code' },
-					{ ...span(27, [9, 15], [9, 20], 'game', 'reading'), tool: 'command-code', language: 'Rust' }
+					{ ...span(27, [9, 15], [9, 20], 'game', 'reading'), tool: 'command-code', language: 'Rust' },
+					{ ...span(27, [9, 20], [9, 21], 'game', 'reading'), tool: 'claude-code' },
+					{ ...span(27, [9, 21], [9, 22], 'game', 'reading'), tool: 'claude-desktop' }
 				]
 			}
 		]
 	};
 	const data = localDashboard(labelled, NOW, 'windows');
-	assert.deepEqual(data.history.map((e) => [e.editor, e.language, e.counted_s]), [['VS Code', 'Rust', 600], ['T3 Code', '', 300], ['Command Code', 'Rust', 300]]);
+	assert.deepEqual(data.history.map((e) => [e.editor, e.language, e.counted_s]), [['VS Code', 'Rust', 600], ['T3 Code', '', 300], ['Command Code', 'Rust', 300], ['Claude', '', 120]]);
 	assert.deepEqual(data.languages, [{ name: 'Rust', seconds: 900 }]);
-	near(data.today.counted_s, 20 * 60);
+	near(data.today.counted_s, 22 * 60);
 });
 
 test('the report keeps what it does not say unreported', () => {

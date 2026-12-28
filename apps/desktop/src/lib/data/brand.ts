@@ -1,8 +1,8 @@
 // The colours people already know for languages, apps, editors and systems.
 //
 // Languages use GitHub's (linguist's languages.yml), except JSON, Lua and PowerShell, whose colours are too dark to see
-// on a dark card and are lightened here. Claude, Gemini, Zed, Neovim, VSCodium and Warp use their own mark's colour.
-// Apps whose mark is black and white, or whose colour we have no source for, have one picked here to stand apart.
+// on a dark card and are lightened here. An app or editor has the colour of its own icon. One whose mark is black and
+// white gets none made up for it: it is drawn in the text colour or a grey, and told apart by its name.
 
 export type BrandKind = 'language' | 'editor' | 'os';
 
@@ -46,20 +46,20 @@ const BRAND: Record<BrandKind, Record<string, string>> = {
 		dockerfile: '#384d54'
 	},
 	editor: {
-		claudecode: '#d97757',
-		claudeapp: '#efb8a3',
-		t3code: '#d9468f',
-		codex: '#10a37f',
-		opencode: '#6366f1',
-		commandcode: '#eab308',
-		githubcopilot: '#8957e5',
-		copilotcli: '#b197fc',
-		geminicli: '#8e75b2',
-		warp: '#01a4ff',
+		claude: '#d97757',
+		t3code: '#5642a4',
 		vscode: '#007acc',
 		vscodeinsiders: '#24bfa5',
 		vscodium: '#2f80ed',
-		cursor: '#64748b',
+		geminicli: '#8e75b2',
+		warp: '#01a4ff',
+		// Black and white marks.
+		codex: 'var(--ink)',
+		cursor: 'var(--ink)',
+		githubcopilot: 'var(--ink)',
+		copilotcli: 'var(--ink)',
+		opencode: '#6f6f74',
+		commandcode: '#a5a5ab',
 		neovim: '#57a143',
 		vim: '#019733',
 		zed: '#084ccf',
