@@ -134,7 +134,8 @@ fn judge(sub: &Sub, f: &Form) -> Res<Judged> {
     let secs = if approved {
         let left_out = union(cuts.iter().map(|c| (c.start_ms as f64 / 1000.0, c.end_ms as f64 / 1000.0)).collect());
         let most = sub.claimed.min(time::secs(&time::without(&sub.stretches, &left_out)));
-        let secs = f.approved_secs.unwrap_or(most);
+        // A page that rounds each part of the time on its own can arrive at one second more than there is.
+        let secs = f.approved_secs.map_or(most, |secs| if secs == most + 1 { most } else { secs });
         if secs < 1 || secs > most {
             return Err(refuse(&format!(
                 "Approved time must be more than zero and at most {}, the claim and what is counted outside the stretches left out.",
@@ -249,7 +250,7 @@ async fn decision_body(st: &St, viewer: Viewer, id: i64, form: Result<Json<Value
     // An appeal's answer is already a second pair of eyes, so it is not held.
     // While a fraud review is asked for and not answered, an approval is looked at again whatever the settings say.
     let held = !appeal
-        && ((sub.asked && f.outcome == "approved")
+        && ((sub.ask.is_some() && f.outcome == "approved")
             || (sub.second_look
                 && f.outcome != "changes"
                 && (returned
@@ -460,6 +461,7 @@ async fn reopen_body(st: &St, viewer: Viewer, id: i64, form: Result<Json<Value>,
     tx.execute("UPDATE submission_decisions SET state = 'reopened' WHERE submission_id = $1 AND round = $2 AND state = 'final'", &[&id, &sub.round])
         .await?;
     tx.execute("UPDATE submission_appeals SET answered_at = now() WHERE submission_id = $1 AND answered_at IS NULL", &[&id]).await?;
+    tx.execute("UPDATE submission_fraud SET closed = TRUE WHERE submission_id = $1 AND kind = 'ask'", &[&id]).await?;
     record(&tx, id, Some(viewer.id), "reviewer", &format!("Reopened: {reason}"), None).await?;
     let detail = json!({ "submission": id, "program": sub.slug, "reason": reason });
     audit::log(&tx, Some(viewer.id), "submission.reopen", Some(sub.user_id), detail).await?;
