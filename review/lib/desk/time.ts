@@ -13,7 +13,7 @@ export function clock(ms: number, tz?: string | null): string {
 }
 
 /** "2026-12-03", for grouping. */
-export const dayKey = (ms: number, tz?: string | null) => new Date(ms).toLocaleDateString("en-CA", { timeZone: zone(tz) });
+const dayKey = (ms: number, tz?: string | null) => new Date(ms).toLocaleDateString("en-CA", { timeZone: zone(tz) });
 
 export function dayLabel(day: string): string {
   const date = new Date(`${day}T12:00:00Z`);
@@ -29,4 +29,15 @@ export function byDay<R>(rows: R[], at: (row: R) => number, tz?: string | null):
     days.set(day, [...(days.get(day) ?? []), row]);
   }
   return [...days].sort(([a], [b]) => a.localeCompare(b));
+}
+
+/** Neighbouring lines that say the same thing, so it is said once above their times. */
+export function sameText<T extends { text: string }>(list: T[]): { text: string; items: T[] }[] {
+  const groups: { text: string; items: T[] }[] = [];
+  for (const item of list) {
+    const last = groups.at(-1);
+    if (last?.text === item.text) last.items.push(item);
+    else groups.push({ text: item.text, items: [item] });
+  }
+  return groups;
 }

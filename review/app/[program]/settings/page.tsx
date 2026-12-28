@@ -11,7 +11,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ progr
   return (
     <>
       <PageHeader title="Settings" actions={<Badge tone={settings.verified ? "success" : "neutral"}>{settings.verified ? "Verified program" : "Not verified"}</Badge>} />
-      <SettingsForm slug={desk.slug} csrf={desk.csrf} initial={settings} />
+      <SettingsForm slug={desk.slug} csrf={desk.csrf} initial={settings} alone={desk.cover?.confirm === false} />
     </>
   );
 }

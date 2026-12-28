@@ -2,13 +2,13 @@
 
 // Ctrl K or "/": jump to a page or a submission. "?" lists the keys. Adapted from loadout's palette; see NOTICE.md.
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { isDeskPath, navFor, programHref, submissionHref } from "@/lib/nav";
 import type { You } from "@/lib/types";
 import { Glyph } from "../ui";
 
-export interface Hit { id: number; title: string; username: string }
+interface Hit { id: number; title: string; username: string }
 
 const KEYS: [string, string][] = [
   ["Ctrl K or /", "Search"],
@@ -27,7 +27,7 @@ const DESK_KEYS: [string, string][] = [
   ["[ ]", "Previous and next submission"],
   ["r", "Open the repository"],
   ["d", "Open the demo"],
-  ["Ctrl Enter", "Approve"],
+  ["Ctrl Enter", "Approve, or confirm on a second look"],
   ["Ctrl Shift Enter", "Request changes"],
   ["Esc", "Undo a verdict that is waiting, or close"],
 ];
@@ -35,7 +35,6 @@ const DESK_KEYS: [string, string][] = [
 export const typing = (target: EventTarget | null) => target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable]") !== null;
 
 export function CommandPalette({ slug, you, onToggleRail }: { slug: string; you: You; onToggleRail: () => void }) {
-  const router = useRouter();
   const desk = isDeskPath(usePathname());
   const search = useRef<HTMLDialogElement>(null);
   const keys = useRef<HTMLDialogElement>(null);
@@ -105,8 +104,9 @@ export function CommandPalette({ slug, you, onToggleRail }: { slug: string; you:
               e.preventDefault();
               setCursor((at + (e.key === "ArrowDown" ? 1 : -1) + hits.length) % Math.max(hits.length, 1));
             } else if (e.key === "Enter" && hits[at]) {
-              search.current?.close();
-              router.push(hits[at].href);
+              // A real click, so whatever holds a click on a link holds this too.
+              e.preventDefault();
+              search.current?.querySelector<HTMLAnchorElement>("a[data-on]")?.click();
             }
           }}
         />

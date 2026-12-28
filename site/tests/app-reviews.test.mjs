@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { banLine, date, range, reviewState, statusWord, when } from "../src/app/review-state.ts";
+import { banLine, banNote, date, range, reviewState, statusWord, when } from "../src/app/review-state.ts";
 
 const review = (over) => ({ status: "waiting", appeal: null, ...over });
 
@@ -46,4 +46,14 @@ test("dates read as 14 Dec, and evidence without times shows its day", () => {
 test("a program's ban says when it ends, or that it has no end date", () => {
   assert.equal(banLine("Summer Games", { until_ms: null }, "UTC"), "Summer Games has banned you from that program only, with no end date.");
   assert.match(banLine("Summer Games", { until_ms: Date.parse("2027-01-05T12:00:00Z") }, "UTC"), /only, until 5 Jan 2027\.$/);
+});
+
+test("a ban that outlasts an approved appeal still shows its message and whom to ask", () => {
+  const ban = { message: "The time was made by a script." };
+  assert.deepEqual(banNote("Summer Games", { status: "approved", decision: { message: "Looked again." }, ban }), {
+    message: ban.message, ask: "Ask Summer Games about it.",
+  });
+  // While the ban's own answer is shown, its words are not repeated.
+  assert.deepEqual(banNote("Summer Games", { status: "rejected", decision: { message: ban.message }, ban }), { message: null, ask: null });
+  assert.equal(banNote("Summer Games", { status: "approved", decision: null, ban: null }), null);
 });

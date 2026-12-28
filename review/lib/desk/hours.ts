@@ -11,6 +11,9 @@ export function unionSecs(spans: { start_ms: number; end_ms: number }[]): number
   return Math.floor(total / 1000);
 }
 
+/** Whole minutes, rounded down: what the hours box shows, so that typing it back is never too much. */
+export const wholeMinutes = (secs: number) => secs - (secs % 60);
+
 /** Never above what was claimed, nor above the counted time outside what is left out. */
 export function mostSecs(claimed: number, counted: number, cuts: Pick<Cut, "start_ms" | "end_ms">[]): number {
   return Math.max(0, Math.min(claimed, counted - unionSecs(cuts)));
@@ -22,7 +25,7 @@ export function parseHours(text: string): number | null {
   let m = s.match(/^(\d+)\s*:\s*([0-5]?\d)$/);
   if (m) return Number(m[1]) * 3600 + Number(m[2]) * 60;
   m = s.match(/^(\d+(?:\.\d+)?)\s*h?$/);
-  if (m) return Math.round(Number(m[1]) * 60) * 60;
+  if (m) return Math.floor(Number(m[1]) * 60 + 1e-6) * 60;
   m = s.match(/^(?:(\d+)\s*h)?\s*(?:(\d+)\s*m)?$/);
   if (m && (m[1] || m[2])) return Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60;
   return null;

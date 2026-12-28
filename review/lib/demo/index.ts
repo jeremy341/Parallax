@@ -4,7 +4,8 @@ import type * as T from "../types";
 import { decided, HOUR, ME, seed, type Member, type Program, type State, type Sub } from "./data";
 import { countedSecs, detail } from "./detail";
 import { mostSecs } from "../desk/hours";
-import { REASON_TEXT } from "../desk/rules";
+import { NO_SECOND, NOBODY_UNINVOLVED, REASON_TEXT } from "../desk/rules";
+import { cover } from "../roles";
 
 const CSRF = "demo";
 const CLAIM_MS = 30 * 60_000;
@@ -33,6 +34,20 @@ function youIn(p: Program): { member: Member; you: T.You } {
 }
 
 const visible = (p: Program) => p.subs.filter((s) => s.username !== ME.username);
+const takers = (p: Program) => p.members.filter((m) => m.role !== "fraud" && !m.markers.includes("no_review"));
+const amongFirst = (groups: Member[][]) => groups.find((g) => g.length)?.some((m) => m.username === ME.username) ?? false;
+
+/** Who may answer when nobody else can: the rule in review-desk.md. */
+function maySecond(p: Program, s: Sub) {
+  const first = s.decision?.by;
+  const all = takers(p);
+  return amongFirst([all.filter((m) => m.username !== first && (m.role === "lead" || m.markers.includes("final"))), all.filter((m) => m.username === first), all]);
+}
+function mayAppeal(p: Program, s: Sub) {
+  const all = takers(p);
+  const part = [s.decision?.by, s.confirmed];
+  return amongFirst([all.filter((m) => !part.includes(m.username)), all.filter((m) => m.username === s.confirmed), all.filter((m) => m.username === s.decision?.by), all]);
+}
 const claimOf = (s: Sub) => (s.claim && s.claim.until > Date.now() ? { by: s.claim.by, mine: s.claim.by === ME.username, until_ms: s.claim.until } : null);
 const open = (s: Sub) => ["waiting", "second_look", "ban_proposed"].includes(s.status) || s.appeal !== null;
 
@@ -55,7 +70,9 @@ function mayList(you: T.You, show: T.Show) {
 
 function counts(p: Program, you: T.You): T.Counts {
   const n = (show: T.Show) => (mayList(you, show) ? visible(p).filter(LISTS[show]).length : null);
-  return { waiting: n("waiting"), second_look: n("second_look"), ban_proposed: n("ban_proposed"), fraud: n("fraud"), appeal: n("appeal"), mine: n("mine") };
+  // The fraud tab counts what was asked for, not every flag.
+  const fraud = mayList(you, "fraud") ? visible(p).filter((s) => open(s) && s.asked !== null).length : null;
+  return { waiting: n("waiting"), second_look: n("second_look"), ban_proposed: n("ban_proposed"), fraud, appeal: n("appeal"), mine: n("mine") };
 }
 
 function row(p: Program, s: Sub): T.QueueRow {
@@ -66,7 +83,8 @@ function row(p: Program, s: Sub): T.QueueRow {
     held: s.hold !== null, fraud: youIn(p).you.can.fraud && s.scores.length ? "scored" : s.asked ? "asked" : null, banned: s.banned,
     first_by: s.status === "second_look" ? (s.decision?.by ?? null) : null,
     decided: s.decision && { by: s.decision.by ?? null, outcome: s.decision.outcome, approved_secs: s.decision.approved_secs, at_ms: s.decision.at_ms },
-    ban: s.proposal && (youIn(p).you.can.lead || s.proposal.by === ME.username) ? { by: s.proposal.by, message: s.proposal.message } : null,
+    ban: s.proposal && (youIn(p).you.can.lead || s.proposal.by === ME.username) ? s.proposal : null,
+    fraud_ask: s.asked && (youIn(p).you.can.fraud || s.asked.by === ME.username) ? { by: s.asked.by, note: s.asked.note } : null,
     fraud_score: youIn(p).you.can.fraud ? (s.scores.at(-1)?.score ?? null) : null,
     fraud_note: youIn(p).you.can.fraud ? (s.scores.at(-1)?.note ?? null) : null,
     appealed_ms: s.appeal?.at_ms ?? null,
@@ -107,10 +125,14 @@ function workspace(p: Program, s: Sub, params: URLSearchParams): T.Workspace {
   const { you } = youIn(p);
   const claim = claimOf(s);
   const free = !claim || claim.mine;
-  const ids = list(p, new URLSearchParams({ show: params.get("show") ?? (you.role === "fraud" ? "fraud" : "waiting") })).map((x) => x.id);
+  const named = new URLSearchParams(params);
+  if (!named.has("show")) named.set("show", you.role === "fraud" ? "fraud" : "waiting");
+  const ids = mayList(you, named.get("show") as T.Show) ? list(p, named).map((x) => x.id) : [];
   const at = ids.indexOf(s.id);
-  const canDecide = you.can.review && !s.hold && free && (s.status === "waiting" || (s.connected && s.appeal !== null && s.decision?.by !== ME.username));
-  const canSecond = you.can.final && !s.hold && free && s.status === "second_look" && s.decision?.by !== ME.username;
+  const appeal = s.connected && s.appeal !== null && mayAppeal(p, s);
+  const second = s.status === "second_look" && maySecond(p, s);
+  const canDecide = you.can.review && !s.hold && free && (s.status === "waiting" || appeal);
+  const canSecond = you.can.review && !s.hold && free && second;
   const { github_url, ...evidence } = detail(p, s);
   // Without the connection nothing of the record is read.
   const closed = { days: [], stretches: [], commits: [], checks: [], clear: [], others: [], kinds: [], proof: { on: false, requests: [] } };
@@ -125,7 +147,8 @@ function workspace(p: Program, s: Sub, params: URLSearchParams): T.Workspace {
     person: { username: s.username, name: s.name, timezone: "Europe/Stockholm", joined_ms: s.connected ? s.submitted - 200 * 24 * HOUR : null, computers: s.connected ? 2 : null },
     notes: s.notes,
     history: s.history,
-    decision: s.status === "second_look" ? null : s.decision,
+    // A confirmed ban names its proposer to leads and the proposer only.
+    decision: s.status === "second_look" ? null : s.decision?.outcome === "ban" && !you.can.lead && s.decision.by !== ME.username ? { ...s.decision, by: null } : s.decision,
     held: s.status === "second_look" ? s.decision : null,
     appeal: s.appeal,
     earlier: s.earlier,
@@ -140,7 +163,7 @@ function workspace(p: Program, s: Sub, params: URLSearchParams): T.Workspace {
     first_answers: s.decision?.answers ?? [],
     around: at < 0 ? null : { prev: ids[at - 1] ?? null, next: ids[at + 1] ?? null, at: at + 1, total: ids.length },
     can: {
-      claim: you.can.review && !s.hold && (s.status === "waiting" || (s.status === "second_look" && you.can.final && s.decision?.by !== ME.username) || (s.appeal !== null && s.decision?.by !== ME.username)),
+      claim: you.can.review && !s.hold && (s.status === "waiting" || second || appeal),
       decide: canDecide,
       second: canSecond,
       reopen: you.can.lead && !open(s) && s.status !== "withdrawn" && s.connected,
@@ -149,7 +172,8 @@ function workspace(p: Program, s: Sub, params: URLSearchParams): T.Workspace {
       fraud_ask: you.role !== "fraud" && open(s),
       fraud_score: you.can.fraud && open(s),
       ban_propose: canDecide && s.status === "waiting" && !s.banned,
-      ban_decide: you.can.lead && !s.hold && s.status === "ban_proposed" && s.proposal?.by !== ME.username,
+      ban_decide: you.can.lead && !s.hold && s.proposal !== null && s.proposal.by !== ME.username,
+      ban_drop: !s.hold && s.proposal?.by === ME.username,
     },
   };
 }
@@ -161,7 +185,7 @@ function decide(p: Program, s: Sub, body: Body, can: T.Workspace["can"]) {
   if (outcome === "ban" ? !can.ban_propose : !can.decide) fail(403, "You can't decide this one.");
   const most = mostSecs(s.claimed, countedSecs(s), body.cuts);
   const approving = outcome === "approved";
-  if (approving && (body.approved_secs ?? most) > most) fail(400, "That is more than the counted time.");
+  if (approving && (body.approved_secs ?? most) > most + 1) fail(400, "That is more than the counted time.");
   const fewer = approving && (body.approved_secs ?? most) < s.claimed;
   if ((outcome === "changes" || outcome === "rejected" || fewer) && !body.reasons.length) fail(400, "Choose at least one reason.");
   if ((!approving || fewer) && !body.message.trim()) fail(400, "Write a message to the participant.");
@@ -171,14 +195,19 @@ function decide(p: Program, s: Sub, body: Body, can: T.Workspace["can"]) {
     log(p, s, "Proposed a ban");
   } else {
     if (outcome === "approved" && p.fields.some((f) => f.required && !f.archived && !body.answers?.[f.id])) fail(400, "Answer the required questions first.");
-    const secs = approving ? (body.approved_secs ?? most) : outcome === "rejected" ? 0 : null;
+    const tookPart = s.appeal !== null && [s.decision?.by, s.confirmed].includes(ME.username);
+    const secs = approving ? Math.min(body.approved_secs ?? most, most) : outcome === "rejected" ? 0 : null;
     s.decision = { ...decided(outcome, secs, ME.username, Date.now(), body.message, body.note), reasons: (body.reasons as string[]).map((code) => ({ code, text: REASON_TEXT[code] ?? code })), cuts: body.cuts, checks: detail(p, s).checks.filter((c) => (body.checks ?? []).includes(c.id)), answers: p.fields.filter((f) => body.answers?.[f.id] !== undefined).map((f) => ({ id: f.id, label: f.label, value: body.answers[f.id] })) };
     const again = p.settings.second_look && !s.appeal && (outcome === "rejected" || (outcome === "approved" && (secs! >= p.settings.second_look_hours * 3600 || s.asked !== null)));
-    s.status = again ? "second_look" : outcome;
-    s.approved = again ? null : secs;
+    // Held only when somebody else could confirm it.
+    const held = again && cover(p.members, ME.username).confirm;
+    s.status = held ? "second_look" : outcome;
+    s.approved = held ? null : secs;
     s.appeal = null;
     s.opened = body.opened ?? null;
-    log(p, s, again ? "Gave a first opinion" : "Decided");
+    log(p, s, held ? "Gave a first opinion" : "Decided");
+    if (again && !held) log(p, s, NO_SECOND);
+    if (tookPart) log(p, s, NOBODY_UNINVOLVED);
   }
   s.claim = null;
   return { saved: true, status: s.status };
@@ -208,6 +237,10 @@ function ofSubmission(p: Program, s: Sub, action: string, request: string | unde
       s.approved = body.agree ? s.decision!.approved_secs : null;
       s.claim = null;
       log(p, s, body.agree ? "Confirmed" : "Sent back", body.note || null);
+      if (body.agree) {
+        s.confirmed = ME.username;
+        if (s.decision!.by === ME.username) log(p, s, NO_SECOND);
+      }
       break;
     case "notes":
       s.notes.push({ at_ms: Date.now(), by: ME.username, text: body.body });
@@ -218,6 +251,8 @@ function ofSubmission(p: Program, s: Sub, action: string, request: string | unde
       need(can.reopen);
       s.status = "waiting";
       s.approved = null;
+      s.asked = null;
+      s.confirmed = undefined;
       log(p, s, "Reopened", body.reason);
       break;
     case "proof":
@@ -247,6 +282,14 @@ function ofSubmission(p: Program, s: Sub, action: string, request: string | unde
       }
       break;
     case "ban":
+      if (request === undefined && body.drop) {
+        need(can.ban_drop);
+        if (body.version !== s.version) fail(409, "It changed while you were reading. Reload and try again.", "changed");
+        s.proposal = null;
+        if (s.status === "ban_proposed") s.status = "waiting";
+        log(p, s, "Took back the ban proposal");
+        break;
+      }
       need(can.ban_decide);
       if (body.confirm) {
         s.status = "rejected";
@@ -367,10 +410,10 @@ function ofProgram(p: Program, rest: string, params: URLSearchParams, body: Body
   const { you } = youIn(p);
   const lead = () => you.can.lead || fail(403, "Only a lead can do that.");
   const [, head = "", tail] = rest.match(/^\/?([^/]*)\/?(.*)$/)!;
-  const submission = rest.match(/^\/submissions\/(\d+)(?:\/(\w+)(?:\/(\d+))?)?$/);
+  const submission = rest.replace(/\/ban\/drop$/, "/ban").match(/^\/submissions\/(\d+)(?:\/(\w+)(?:\/(\d+))?)?$/);
   if (submission) {
     const s = visible(p).find((x) => x.id === Number(submission[1])) ?? missing();
-    return body ? ofSubmission(p, s, submission[2], submission[3], body) : workspace(p, s, params);
+    return body ? ofSubmission(p, s, submission[2], submission[3], rest.endsWith("/ban/drop") ? { ...body, drop: true } : body) : workspace(p, s, params);
   }
   if (!body) {
     if (head === "") {

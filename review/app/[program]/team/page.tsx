@@ -11,7 +11,7 @@ export default async function TeamPage({ params }: { params: Promise<{ program: 
   return (
     <>
       <PageHeader title="Team" />
-      <TeamView slug={desk.slug} program={desk.name} csrf={desk.csrf} team={team} lead={desk.you.can.lead} names={desk.names} />
+      <TeamView slug={desk.slug} program={desk.name} csrf={desk.csrf} team={team} lead={desk.you.can.lead} names={desk.names} alone={desk.cover?.confirm === false} />
     </>
   );
 }

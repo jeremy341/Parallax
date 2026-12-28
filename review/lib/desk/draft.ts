@@ -20,7 +20,15 @@ export const emptyDraft = (): Draft => ({
   hours: null, cuts: [], reasons: { fewer: [], changes: [], rejected: [] }, checks: [], answers: {}, message: "", note: "", days: "90", forever: false,
 });
 
-export const draftKey = (program: string, id: number, round: number) => `parallax-review-draft:${program}:${id}:${round}`;
+const PREFIX = "parallax-review-draft:";
+/** By reviewer, so that another account on the same computer never reads it. */
+export const draftKey = (username: string, program: string, id: number, round: number) => `${PREFIX}${username}:${program}:${id}:${round}`;
+
+/** At sign-out: every draft this browser holds. */
+export function clearDrafts(store: Pick<Storage, "length" | "key" | "removeItem">) {
+  const keys = Array.from({ length: store.length }, (_, i) => store.key(i));
+  for (const key of keys) if (key?.startsWith(PREFIX)) store.removeItem(key);
+}
 
 /** Whatever was stored, read as a draft. Anything that does not fit is left at its default. */
 export function parseDraft(text: string | null): Draft {

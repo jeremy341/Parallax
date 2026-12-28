@@ -10,9 +10,9 @@ import { useDesk } from "./DeskState";
 import { Facts } from "./parts";
 
 export function TimeTab() {
-  const { w, mode, draft, set } = useDesk();
+  const { w, mode, draft, set, pending } = useDesk();
   const tz = w.person.timezone;
-  const may = mode === "decide" || mode === "appeal";
+  const may = (mode === "decide" || mode === "appeal") && !pending;
   const days = byDay(w.stretches, (s) => s.start_ms, tz);
   // The newest days of a long record are closed at first, so the page stays short.
   const [open] = useState(() => new Set(days.slice(0, 2).map(([day]) => day)));

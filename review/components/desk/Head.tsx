@@ -2,22 +2,23 @@
 import Link from "next/link";
 import { NAV, programHref, submissionHref } from "@/lib/nav";
 import { date, hours, who } from "@/lib/format";
-import type { Show, Workspace } from "@/lib/types";
+import { queueHref } from "@/lib/queue";
+import type { ListQuery, Show, Workspace } from "@/lib/types";
 import { STATUS } from "@/lib/status";
 import { Badge, buttonClass, Glyph } from "../ui";
 
-export function TopRow({ w, show }: { w: Workspace; show: Show }) {
+export function TopRow({ w, show, narrow }: { w: Workspace; show: Show; narrow: ListQuery }) {
   const list = NAV.find((item) => item.show === (show === "mine" ? "waiting" : show));
   const around = w.around;
   const step = (id: number | null | undefined, name: "prev" | "next", label: string) =>
     id ? (
-      <Link className={buttonClass("outline", true)} href={submissionHref(w.program.slug, id, show)} prefetch={false} data-shortcut={name}>{label}</Link>
+      <Link className={buttonClass("outline", true)} href={submissionHref(w.program.slug, id, show, narrow)} prefetch={false} data-shortcut={name}>{label}</Link>
     ) : (
       <span className={buttonClass("outline", true)} aria-disabled="true">{label}</span>
     );
   return (
     <nav className="dk-top" aria-label="Previous and next submission">
-      <Link className="dk-back" href={programHref(w.program.slug, list?.path)}>
+      <Link className="dk-back" href={queueHref(programHref(w.program.slug, list?.path), { ...narrow, show: show === "mine" ? show : undefined })}>
         <Glyph name="view-back" size={18} />
         {list?.label ?? "Queue"}
       </Link>

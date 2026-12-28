@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { duration } from "./format";
 import { withRequestTimeout } from "./request-timeout";
-import { banLine, date, range, reviewState, statusWord, when, type ReviewState } from "./review-state";
+import { banLine, banNote, date, range, reviewState, statusWord, when, type ReviewState } from "./review-state";
 import { Button } from "./ui/Button";
 import "./app-reviews.css";
 
@@ -60,6 +60,7 @@ function Item({ review, timezone }: { review: Review; timezone: string }) {
   const program = typeof review.program === "string" ? review.program : review.program.name;
   const d = review.decision;
   const { undecided, label, until } = reviewState(review);
+  const banned = banNote(program, review);
   return (
     <li className="py-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -103,7 +104,8 @@ function Item({ review, timezone }: { review: Review; timezone: string }) {
           </div>
         </details>
       )}
-      {review.ban && <p className="ui-caption">{banLine(program, review.ban, timezone)}</p>}
+      {banned?.message && <blockquote className="rf-quote">{banned.message}</blockquote>}
+      {review.ban && <p className="ui-caption">{banLine(program, review.ban, timezone)} {banned?.ask}</p>}
       {until && <p className="ui-caption">To ask for another look, write to {program} by {date(until, timezone)}.</p>}
     </li>
   );

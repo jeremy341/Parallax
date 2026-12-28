@@ -2,6 +2,7 @@
 import { demoSignOut } from "@/lib/actions/demo";
 import type { Person } from "@/lib/types";
 import { Glyph } from "../ui";
+import { SignOut } from "./SignOut";
 import { ThemeToggle } from "./ThemeToggle";
 
 export function Account({ user, csrf, demo, bar = false }: { user: Person; csrf: string; demo: boolean; bar?: boolean }) {
@@ -22,15 +23,7 @@ export function Account({ user, csrf, demo, bar = false }: { user: Person; csrf:
         </p>
       )}
       <ThemeToggle className={row} labelClass={label} />
-      {demo ? (
-        <form action={demoSignOut.bind(null, true)}>{out}</form>
-      ) : (
-        // The server's own sign-out: outside /review, with its csrf value.
-        <form method="post" action="/auth/logout">
-          <input type="hidden" name="csrf" value={csrf} />
-          {out}
-        </form>
-      )}
+      <SignOut demo={demo ? demoSignOut.bind(null, true) : undefined} csrf={csrf}>{out}</SignOut>
     </>
   );
 }

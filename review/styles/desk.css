@@ -31,7 +31,7 @@
   .dk-check[data-level="notice"] { background: color-mix(in srgb, var(--warn) 11%, transparent); }
   .dk-check-title { display: flex; align-items: center; gap: 8px; font-size: 14px; }
   .dk-evidence { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; }
-  .dk-evidence li { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+  .dk-evidence ul { display: flex; flex-wrap: wrap; gap: 2px 16px; }
   .dk-passed { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .dk-passed li { padding: 1px 8px; border-radius: 999px; background: var(--raised); color: var(--muted); font-size: 12px; }
 
@@ -89,13 +89,15 @@
   .dk-action:first-child { border-top: 0; padding-top: 0; }
 
   .dk-bar { display: flex; flex-direction: column; gap: 8px; padding: 12px 0 4px; border-top: 1px solid var(--line); background: var(--surface); }
-  .dk-bar[data-counting] { position: sticky; bottom: 0; z-index: 3; padding-bottom: 12px; }
   .dk-bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .dk-bar-row .hc-btn[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }
   .dk-bar-row .dk-apart { margin-left: auto; }
   .dk-needs { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; color: var(--muted); font-size: 12px; }
   .dk-needs button { min-height: 24px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
-  .dk-countdown { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; }
+  .dk-count { position: sticky; bottom: 0; z-index: 15; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px; border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-float); }
+  .dk-lock[inert] { opacity: 0.6; }
+  /* The panel sits below the evidence here, so the countdown stays with the window instead. */
+  @media (max-width: 1023.98px) { .dk-count { position: fixed; inset: auto 8px 8px; } }
 
   .dk-steps { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; }
   .dk-steps li { display: flex; align-items: center; gap: 6px; font-weight: 600; }
@@ -127,6 +129,8 @@
 }
 
 @media (max-width: 599.98px) {
+  /* Every evidence tab in sight, on more than one line, rather than scrolled off the side. */
+  .dk-tablist { flex-wrap: wrap; border-radius: var(--r-card); }
   /* The time and its button on one line, what it was below. */
   .dk-stretch .hc-btn { margin-left: auto; }
   .dk-stretch-what { order: 1; flex-basis: 100%; padding-bottom: 6px; }

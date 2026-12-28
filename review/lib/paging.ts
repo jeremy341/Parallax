@@ -1,5 +1,5 @@
 // Adapted from loadout; see NOTICE.md.
-export type PageItem = number | "gap";
+type PageItem = number | "gap";
 
 /** First and last page, two around the current one, and "gap" where pages are skipped. */
 export function pageWindow(page: number, pages: number, around = 2): PageItem[] {

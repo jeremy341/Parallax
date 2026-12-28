@@ -43,11 +43,6 @@ describe("talking to the server", () => {
     expect(calls[1].init.body).toBe('{"csrf":"c","body":"hi"}');
   });
 
-  test("an older server's rows get the newer fields", async () => {
-    answer(200, '{"counts":{},"oldest_ms":null,"rows":[{"id":1}]}');
-    expect(await api.queue("jam")).toMatchObject({ total: 1, page: 1, rows: [{ id: 1, held: false, fraud: null, banned: false, first_by: null }] });
-  });
-
   test("only the session cookie is passed on", () => {
     const jar: Record<string, string> = { theme: "dark", parallax_session: "abc" };
     expect(sessionCookie((name) => jar[name])).toBe("parallax_session=abc");

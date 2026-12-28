@@ -4,7 +4,7 @@
 import { useRef } from "react";
 import { decide } from "@/lib/actions/review";
 import { decisionForm, chosenSecs, FEWER, isFewer, missing, REASONS } from "@/lib/desk/rules";
-import { mostSecs, unionSecs } from "@/lib/desk/hours";
+import { mostSecs, unionSecs, wholeMinutes } from "@/lib/desk/hours";
 import { appendReply, expandReply, slug } from "@/lib/desk/macros";
 import { hours } from "@/lib/format";
 import type { Field, Outcome } from "@/lib/types";
@@ -77,7 +77,7 @@ function Message() {
 }
 
 function BanDays() {
-  const { draft, set } = useDesk();
+  const { draft, set, desk } = useDesk();
   return (
     <div className="flex flex-wrap items-center gap-3">
       <label className="flex items-center gap-2">
@@ -86,6 +86,7 @@ function BanDays() {
       </label>
       <label className="hc-check"><input type="checkbox" checked={draft.forever} onChange={(e) => set({ forever: e.target.checked })} />No end</label>
       <p className="dk-help basis-full">Only from this program. A lead confirms it first. Press Propose ban again to send.</p>
+      {desk.cover?.ban === false && <p className="dk-warn basis-full">It needs another lead to confirm it, and this program has none yet.</p>}
     </div>
   );
 }
@@ -93,16 +94,16 @@ function BanDays() {
 export function ReviewForm({ onSent }: { onSent: (text: string) => void }) {
   const { w, desk, unread, mode, draft, set, clear, opened } = useDesk();
   const act = useAct();
-  const most = mostSecs(w.claimed_secs, w.counted_secs, draft.cuts);
+  const most = wholeMinutes(mostSecs(w.claimed_secs, w.counted_secs, draft.cuts));
   const secs = chosenSecs(w, draft);
   const fewer = isFewer(w, draft);
   const leftOut = unionSecs(draft.cuts);
   const fromCuts = draft.cuts.map((c) => c.reason);
 
   const send = (outcome: Outcome, said: string) => () =>
-    act.run(() => decide(w.program.slug, w.id, { csrf: desk.csrf, ...decisionForm(w, draft, outcome, opened()) }), () => {
+    act.run(() => decide(w.program.slug, w.id, { csrf: desk.csrf, ...decisionForm(w, draft, outcome, opened()) }), ({ status }) => {
       clear();
-      onSent(said);
+      onSent(status === "second_look" ? `${said} It now waits for a second look.` : said);
     });
   const reasons = (group: "changes" | "rejected") => (
     <Chips label="Why?" codes={REASONS[group]} chosen={draft.reasons[group]} onChange={(next) => set((d) => ({ reasons: { ...d.reasons, [group]: next } }))} />
@@ -171,7 +172,7 @@ export function ReviewForm({ onSent }: { onSent: (text: string) => void }) {
       <VerdictBar
         verdicts={verdicts}
         blocked={act.busy || unread}
-        summary={secs !== null && secs > 0 ? `Approve gives ${hours(secs)} of ${hours(w.claimed_secs)}.` : null}
+        summary={secs !== null && secs > 0 ? `Approve gives ${hours(wholeMinutes(secs))} of ${hours(w.claimed_secs)}.` : null}
       />
     </div>
   );

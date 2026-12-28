@@ -6,7 +6,8 @@ import { Callouts } from "@/components/desk/Callouts";
 import { Checks } from "@/components/desk/Checks";
 import { CommitsTab } from "@/components/desk/CommitsTab";
 import { DeskKeys } from "@/components/desk/DeskKeys";
-import { DeskState } from "@/components/desk/DeskState";
+import { Countdown } from "@/components/desk/Countdown";
+import { DeskState, Locked } from "@/components/desk/DeskState";
 import { Head, TopRow } from "@/components/desk/Head";
 import { Heartbeat } from "@/components/desk/Heartbeat";
 import { HistoryTab } from "@/components/desk/HistoryTab";
@@ -20,42 +21,34 @@ import { ReviewPanel } from "@/components/desk/ReviewPanel";
 import { Split } from "@/components/desk/Split";
 import { Tabs } from "@/components/desk/Tabs";
 import { TimeTab } from "@/components/desk/TimeTab";
-import { normalize } from "@/lib/desk/normalize";
 import { ownList } from "@/lib/desk/rules";
 import { loadDesk, signedIn } from "@/lib/server";
-import type { Show } from "@/lib/types";
-
-const SHOWS: Show[] = ["waiting", "second_look", "appeal", "mine", "done", "ban_proposed", "fraud"];
+import { listQuery, type Search } from "@/lib/queue";
 
 export const metadata = { title: "Submission" };
 
 export default async function SubmissionPage({ params, searchParams }: {
   params: Promise<{ program: string; id: string }>;
-  searchParams: Promise<{ show?: string }>;
+  searchParams: Promise<Search>;
 }) {
   const [{ program, id }, search] = await Promise.all([params, searchParams]);
   if (!/^\d{1,15}$/.test(id)) notFound();
-  const asked = SHOWS.find((s) => s === search.show);
+  const list = listQuery(search);
   const desk = await loadDesk(program);
   // The layout says to sign in.
   if (!desk) return null;
-  const read = await signedIn((api) => api.submission(program, Number(id), asked));
-  if (!read) return null;
-  let w = normalize(read);
-  // With no list named, previous and next walk the submission's own.
-  const show = asked ?? ownList(w, desk.you);
-  // The server's answer to no list is this one, so only another list is read again.
-  if (!asked && show !== (desk.you.role === "fraud" ? "fraud" : "waiting")) {
-    const again = await signedIn((api) => api.submission(program, Number(id), show));
-    if (again) w = normalize(again);
-  }
+  // Read once: every read leaves a line in the participant's activity log.
+  const w = await signedIn((api) => api.submission(program, Number(id), list));
+  if (!w) return null;
+  // With no list named, the way back leads to the submission's own. Previous and next are then for the queue only.
+  const show = list.show ?? ownList(w, desk.you);
   // The server serves pictures itself; demo mode has no server and draws its own.
   const pictures = process.env.REVIEW_DEMO === "1" ? "/review/demo-picture" : `/api/programs/${encodeURIComponent(program)}/submissions/${w.id}/pictures`;
 
   return (
     <DeskState key={`${w.id}-${w.round}`} w={w} desk={desk}>
       <div className="dk rv-page-full">
-        <TopRow w={w} show={show} />
+        <TopRow w={w} show={show} narrow={list} />
         <Split>
           <div className="dk-main" role="region" aria-label="Project and evidence" tabIndex={0}>
             <Head w={w} names={desk.names} />
@@ -78,11 +71,12 @@ export default async function SubmissionPage({ params, searchParams }: {
           </div>
           <aside className="dk-panel" aria-label="Decision panel">
             <Tabs label="Decision panel" className="dk-side" tabs={[
-              { id: "review", label: "Review", content: <ReviewPanel show={show} /> },
-              { id: "actions", label: "Actions", content: <ActionsTab /> },
+              { id: "review", label: "Review", content: <Locked><ReviewPanel show={show} narrow={list} /></Locked> },
+              { id: "actions", label: "Actions", content: <Locked><ActionsTab /></Locked> },
               { id: "overview", label: "Overview", content: <OverviewTab w={w} /> },
               { id: "notes", label: "Notes", count: w.notes.length, content: <NotesTab /> },
             ]} />
+            <Countdown />
           </aside>
         </Split>
       </div>

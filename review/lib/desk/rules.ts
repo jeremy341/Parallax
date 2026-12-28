@@ -2,7 +2,7 @@
 import { hours } from "../format";
 import type { DecisionForm, Outcome, Show, Workspace, You } from "../types";
 import type { Draft, ReasonGroup } from "./draft";
-import { mostSecs, parseHours } from "./hours";
+import { mostSecs, parseHours, wholeMinutes } from "./hours";
 
 export type Mode = "held" | "ban" | "preview" | "start" | "second" | "appeal" | "decide" | "closed";
 
@@ -48,9 +48,19 @@ export const REASON_TEXT: Record<string, string> = {
 
 export interface Need { name: "hours" | "cuts" | "reasons" | "message" | "note" | "days" | "fields"; label: string }
 
-/** The hours box as seconds: empty or untouched follows the most that can be approved. */
+/** Hours the reviewer typed, or null when they left the box following the most that can be approved. */
+function typedSecs(w: Workspace, d: Draft): number | null | "unreadable" {
+  if (d.hours === null) return null;
+  const typed = parseHours(d.hours);
+  if (typed === null) return "unreadable";
+  // Typing back the most, as the box shows it, is the same as leaving it alone.
+  return typed === wholeMinutes(mostSecs(w.claimed_secs, w.counted_secs, d.cuts)) ? null : typed;
+}
+
+/** What would be approved; null when the box cannot be read. */
 export function chosenSecs(w: Workspace, d: Draft): number | null {
-  return d.hours === null ? mostSecs(w.claimed_secs, w.counted_secs, d.cuts) : parseHours(d.hours);
+  const typed = typedSecs(w, d);
+  return typed === "unreadable" ? null : (typed ?? mostSecs(w.claimed_secs, w.counted_secs, d.cuts));
 }
 
 export const isFewer = (w: Workspace, d: Draft) => {
@@ -68,7 +78,7 @@ export function missing(w: Workspace, d: Draft, outcome: Outcome): Need[] {
     if (d.cuts.some((c) => !c.reason)) add("cuts", "a reason for each stretch left out");
     if (secs === null) add("hours", "hours like 12h 30m");
     else if (secs < 1) add("hours", "more than zero hours");
-    else if (secs > most) add("hours", `at most ${hours(most)}`);
+    else if (secs > most) add("hours", `at most ${hours(wholeMinutes(most))}`);
     const unanswered = w.fields.filter((f) => f.required && (d.answers[f.id] === undefined || d.answers[f.id] === "" || d.answers[f.id] === false));
     for (const field of unanswered) add("fields", field.label);
     if (isFewer(w, d)) {
@@ -87,7 +97,7 @@ export function missing(w: Workspace, d: Draft, outcome: Outcome): Need[] {
   return needs;
 }
 
-export const approveReasons = (d: Draft) => [...new Set([...d.reasons.fewer, ...d.cuts.map((c) => c.reason).filter(Boolean)])];
+const approveReasons = (d: Draft) => [...new Set([...d.reasons.fewer, ...d.cuts.map((c) => c.reason).filter(Boolean)])];
 
 export function decisionForm(w: Workspace, d: Draft, outcome: Outcome, opened: DecisionForm["opened"]): DecisionForm {
   const approve = outcome === "approved";
@@ -96,7 +106,8 @@ export function decisionForm(w: Workspace, d: Draft, outcome: Outcome, opened: D
   const answers = Object.fromEntries(Object.entries(d.answers).filter(([id, v]) => v !== "" && w.fields.some((f) => f.id === id)));
   return {
     outcome,
-    ...(approve ? { approved_secs: chosenSecs(w, d) ?? undefined } : {}),
+    // No hours typed: the server approves the most it can, by its own count.
+    ...(approve && typeof typedSecs(w, d) === "number" ? { approved_secs: chosenSecs(w, d)! } : {}),
     ...(outcome === "ban" ? { days: d.forever ? null : Number(d.days) } : {}),
     cuts: approve ? d.cuts : [],
     reasons,
@@ -109,6 +120,16 @@ export function decisionForm(w: Workspace, d: Draft, outcome: Outcome, opened: D
   };
 }
 
+/** What the server writes in the history when the usual second person did not exist. */
+export const NO_SECOND = "No second reviewer in this program, so nobody confirmed this.";
+export const NOBODY_UNINVOLVED = "Nobody uninvolved could answer this appeal, so someone who took part did.";
+
+/** That line, while the decision it is about still stands. */
+export function aloneLine(w: Workspace): string | null {
+  if (!["approved", "rejected", "changes"].includes(w.status)) return null;
+  return [...w.history].reverse().find((h) => h.text === NO_SECOND || h.text === NOBODY_UNINVOLVED)?.text ?? null;
+}
+
 /** Why nothing can be sent from the closed panel. */
 export function closedWhy(w: Workspace, you: { username: string; role: string; markers: string[] }): string {
   if (w.username === you.username) return "This is your own submission, so someone else decides it.";
@@ -116,7 +137,7 @@ export function closedWhy(w: Workspace, you: { username: string; role: string; m
   if (w.status === "withdrawn") return "The program took this one back.";
   if (you.role === "fraud") return "Your role is fraud reviews. Other decisions belong to reviewers.";
   if (you.markers.includes("no_review")) return "Your account is set to not review.";
-  if (w.status === "second_look") return "Waiting for a second look by another lead or final reviewer.";
+  if (w.status === "second_look") return "Waiting for someone else to take a second look.";
   if (w.appeal) return "The appeal is answered by someone who had no part in this round.";
   if (w.status === "waiting") return "You can't decide this one.";
   return "This one is decided.";

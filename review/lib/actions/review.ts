@@ -34,6 +34,9 @@ export async function proof(...args: Parameters<Api["proof"]>) {
 export async function ban(...args: Parameters<Api["ban"]>) {
   return run((api) => api.ban(...args));
 }
+export async function banDrop(...args: Parameters<Api["banDrop"]>) {
+  return run((api) => api.banDrop(...args));
+}
 export async function hold(...args: Parameters<Api["hold"]>) {
   return run((api) => api.hold(...args));
 }

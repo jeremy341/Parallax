@@ -1,5 +1,5 @@
 // The queue's address bar: what it may say, and links that keep it. Adapted from loadout's queue-view; see NOTICE.md.
-import type { Flag, QueueQuery, Sort } from "./types";
+import type { Flag, ListQuery, QueueQuery, Show, Sort } from "./types";
 
 export type Search = Record<string, string | string[] | undefined>;
 
@@ -32,4 +32,12 @@ export function queueHref(path: string, query: object): string {
     if (value !== undefined && value !== "" && !usual) params.set(key, String(value));
   }
   return params.size ? `${path}?${params}` : path;
+}
+
+const SHOWS: Show[] = ["waiting", "second_look", "appeal", "mine", "done", "ban_proposed", "fraud"];
+
+/** The list an address names, with what narrows it. Links to a submission carry this. */
+export function listQuery(search: Search): ListQuery {
+  const { page: _page, size: _size, ...narrow } = parseQueueQuery(search);
+  return { show: SHOWS.find((s) => s === search.show), ...narrow };
 }

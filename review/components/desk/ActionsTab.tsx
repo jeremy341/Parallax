@@ -2,7 +2,7 @@
 
 // Everything that is not a verdict.
 import { useState } from "react";
-import { fraud, hold, recheck, release, reopen, second, unhold } from "@/lib/actions/review";
+import { banDrop, fraud, hold, recheck, release, reopen, second, unhold } from "@/lib/actions/review";
 import type { Result } from "@/lib/actions/run";
 import { Button, EmptyState } from "../ui";
 import { alsoMay } from "@/lib/desk/rules";
@@ -36,11 +36,12 @@ export function ActionsTab() {
   const [p, id, csrf] = [w.program.slug, w.id, desk.csrf];
   const mine = w.claim?.mine === true;
   const rerun = alsoMay(w, desk.you).recheck;
-  const none = !(mine || w.can.hold || w.can.unhold || w.can.fraud_ask || w.can.second || w.can.reopen || rerun);
+  const none = !(mine || w.can.hold || w.can.unhold || w.can.fraud_ask || w.can.second || w.can.reopen || w.can.ban_drop || rerun);
   if (none) return <EmptyState title="Nothing to do here" />;
   return (
     <div className="flex flex-col">
       {mine && <Action title="Give it back" help="Someone else can then take it." button="Stop reviewing" run={() => release(p, id, { csrf })} />}
+      {w.can.ban_drop && <Action title="Take back your ban proposal" help={w.status === "withdrawn" ? "The proposal is dropped. The program has withdrawn the submission." : "The proposal is dropped and it waits for review again."} button="Take it back" run={() => banDrop(p, id, { csrf, version: w.version })} />}
       {w.can.hold && <Action title="Put on hold" help="Nothing can be decided until you or a lead release it. The participant is not told why." button="Hold" field="Why hold it (your team only)" run={(reason) => hold(p, id, { csrf, reason })} />}
       {w.can.unhold && <Action title="Release the hold" help="It goes back to normal review." button="Release hold" run={() => unhold(p, id, { csrf })} />}
       {w.can.fraud_ask && <Action title="Ask for a fraud review" help="Someone who does fraud reviews scores it. An approval given meanwhile waits for a second look." button="Ask" field="What looks wrong" run={(note) => fraud(p, id, { csrf, ask: true, note })} />}

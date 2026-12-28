@@ -44,8 +44,8 @@ export function BanPass({ onSent }: { onSent: (text: string) => void }) {
       <VerdictBar
         blocked={act.busy || unread}
         verdicts={[
-          { id: "overturn", label: "Overturn", missing: needNote, send: send(false) },
-          { id: "confirm", label: "Confirm ban", variant: "danger", missing: needNote, send: send(true) },
+          { id: "ban_overturn", label: "Overturn", missing: needNote, send: send(false) },
+          { id: "ban_confirm", label: "Confirm ban", variant: "danger", missing: needNote, send: send(true) },
         ]}
       />
     </div>
