@@ -179,18 +179,24 @@ waiting -> second_look -> approved | rejected
    marked `final`, and an open request for a fraud review holds an approval for them whatever the settings say.
 5. The final decision goes out by webhook. The participant reads it in Parallax too, under Settings, Connected apps.
 
-Nobody decides on their own submission, and the second reviewer is never the first. A submission of an account that was
-banned cannot be approved.
+Nobody decides on their own submission. The second reviewer is not the first, unless the team has nobody else left who
+could confirm: then a decision is final at once, or the first reviewer finishes it, and the history says so (the rule is in
+[review-desk.md](review-desk.md)). A submission of an account that was banned cannot be approved.
 
 ## Appeals
 
 The program owns the submission, so a participant appeals to the program, in the program's own way. If the program agrees
 to look again it sends the participant's words with `POST .../appeal`: once for each decision that did not approve
 everything claimed, within the program's appeal days (30 unless changed). It lands in the Appeals list and is answered by
-someone who neither decided nor confirmed anything in that round. The answer is final and not held. If the participant
+someone who neither decided nor confirmed anything in that round, or, when the team has no such person, by the one who
+confirmed or else who decided, and the history says so. The answer is final and not held. If the participant
 removes the program while it is open, it closes and the decision before it stands. A ban from the program is appealed
 like any other decision; an answer that approves approves the submission and leaves the ban, which only a lead lifts. Parallax tells the
 participant what was decided, why, which checks the reviewer relied on, and which program to ask.
+
+Deleting a Parallax account also removes the program bans tied to it, with its submissions: Parallax keeps nothing about
+deleted people, so the same person can come back under a new account. A program for which that matters should keep its
+own list.
 
 ## Checks
 
