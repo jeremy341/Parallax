@@ -343,6 +343,9 @@ and program have not changed is not asked about again while the app runs. `src/l
   A span is cut where the answer changes, so the labels add no time. An older tracker has no labels, and the Languages &
   Tools page says to update it.
 - What the report does not say stays unsaid: agent runtime is per day only, not per project.
+- A commit that was pulled or merged in (`via: "arrived"`) was not made here and is not listed or counted.
+- A prompt in a session T3 Code ran is T3 Code's, by the same rule as the tracker's labels: T3 Code noted at least half
+  of that session's replies.
 - A streak follows the server: days with at least 15 minutes, back from today or else from yesterday.
 - `?sample=local`, `local-empty` and `local-error` draw these screens in a browser from a made-up report.
 

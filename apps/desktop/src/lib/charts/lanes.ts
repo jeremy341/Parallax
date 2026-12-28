@@ -1,5 +1,4 @@
 // Today's counted spans as one lane per app: what was used when.
-import { OTHER_COLOUR } from '../data/analytics';
 import { colourOf } from '../data/parts';
 import { unreported } from '../data/format';
 import type { TodaySpan } from '../data/types';
@@ -32,7 +31,7 @@ export function lanesOf(spans: readonly TodaySpan[], hours: number): { from: num
 		let lane = lanes.get(name);
 		if (!lane) {
 			const label = unreported(name);
-			lane = { name, label, colour: name === '' ? OTHER_COLOUR : colourOf('editor', name, label), seconds: 0, blocks: [] };
+			lane = { name, label, colour: colourOf('editor', name, label), seconds: 0, blocks: [] };
 			lanes.set(name, lane);
 		}
 		const seconds = (s.end_h - s.start_h) * 3600;

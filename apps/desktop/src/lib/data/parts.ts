@@ -3,8 +3,11 @@ import { OTHER_COLOUR, TOP_SLICES, topAndRest, type Total } from './analytics';
 import { UNKNOWN_COLOUR, brandColour, inkOn, type BrandKind } from './brand';
 import { unreported } from './format';
 
-/** A language, app or system is drawn in the colour people know it by. Time with no name is pale. */
-export const colourOf = (kind: BrandKind, name: string, label: string) => (name === '' ? OTHER_COLOUR : (brandColour(kind, label) ?? UNKNOWN_COLOUR));
+/** Time with no name: a light neutral, darker than "Other" so the two can be told apart. */
+const NO_NAME_COLOUR = 'color-mix(in srgb, var(--muted) 45%, var(--cat-other))';
+
+/** A language, app or system is drawn in the colour people know it by. */
+export const colourOf = (kind: BrandKind, name: string, label: string) => (name === '' ? NO_NAME_COLOUR : (brandColour(kind, label) ?? UNKNOWN_COLOUR));
 
 export function ringParts(totals: readonly Total[], kind: BrandKind, label: (n: string) => string) {
 	const { shown, rest } = topAndRest(totals, TOP_SLICES);

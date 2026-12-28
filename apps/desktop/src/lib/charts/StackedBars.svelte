@@ -39,7 +39,7 @@
 	const axis = $derived.by(() => {
 		const most = Math.max(timed ? 0.5 : 1, ...stacks.map((w) => w.total / unit));
 		const steps = timed ? [0.25, 0.5, 1, 2, 5, 10, 20, 25, 50, 100] : [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2500, 5000];
-		const step = steps.find((s) => most / s <= 4) ?? steps[steps.length - 1];
+		const step = steps.find((s) => most / s <= 5) ?? steps[steps.length - 1];
 		const top = Math.ceil(most / step) * step;
 		const ticks: number[] = [];
 		for (let t = 0; t <= top + 1e-9; t += step) ticks.push(t);
