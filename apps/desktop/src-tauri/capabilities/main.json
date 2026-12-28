@@ -11,6 +11,7 @@
     "allow-daemon-resume",
     "allow-daemon-set-tracking",
     "allow-daemon-start",
+    "allow-local-report",
     "allow-set-autostart",
     "allow-notice-get",
     "allow-notice-set",

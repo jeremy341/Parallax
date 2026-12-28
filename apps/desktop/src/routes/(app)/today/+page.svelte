@@ -66,7 +66,7 @@
 			{ label: 'Agent runtime', value: duration(data.today.agent_s), note: 'not added' },
 			usualFact,
 			{ label: 'Last 7 days', value: duration(data.week.counted_s), note: 'counted' },
-			{ label: 'Days in a row', value: String(data.streak_days), note: 'with counted time' }
+			{ label: 'Days in a row', value: String(data.streak_days), note: data.local ? 'with 15 minutes or more' : 'with counted time' }
 		];
 	}
 
@@ -146,9 +146,15 @@
 
 			{#if nothingYet}
 				<section class="box">
-					<EmptyState level={2} title="Nothing on this account yet" description="Time appears here after a tracked computer records activity and uploads it. Zero means nothing has arrived, not that you did not work.">
-						<Button size="sm" href="/computers">See your computers</Button>
-					</EmptyState>
+					{#if data.local}
+						<EmptyState level={2} title="Nothing counted on this computer yet" description="Time appears here once the tracker has seen you work in an editor, terminal or agent app. Zero means it has seen nothing, not that you did not work.">
+							<Button size="sm" href="/settings?tab=tools">See what it has heard from</Button>
+						</EmptyState>
+					{:else}
+						<EmptyState level={2} title="Nothing on this account yet" description="Time appears here after a tracked computer records activity and uploads it. Zero means nothing has arrived, not that you did not work.">
+							<Button size="sm" href="/computers">See your computers</Button>
+						</EmptyState>
+					{/if}
 				</section>
 			{:else}
 				<section class="box" aria-labelledby="day-h">

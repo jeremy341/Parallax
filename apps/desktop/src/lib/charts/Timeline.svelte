@@ -159,7 +159,7 @@
 					<text x={M.left + plotW} y={y - 5} text-anchor="end">{lane.counted ? 'counted' : 'not counted'}</text>
 					<rect x={M.left} {y} width={plotW} height={LANE_H} fill="var(--pxc-track)" />
 					{#if lane.id === 'agent' && timeline.agent === undefined}
-						<text x={M.left + plotW / 2} y={y + LANE_H / 2 + 4} text-anchor="middle">Not reported: the server did not say when the agent ran</text>
+						<text x={M.left + plotW / 2} y={y + LANE_H / 2 + 4} text-anchor="middle">Not reported: when the agent ran isn’t known here</text>
 					{:else if lane.id !== 'agent' && !hasCounted}
 						<text x={M.left + plotW / 2} y={y + LANE_H / 2 + 4} text-anchor="middle">No counted time yet</text>
 					{:else}

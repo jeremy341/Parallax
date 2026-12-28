@@ -94,6 +94,7 @@ window_toggle_maximize(): void
 window_close_to_tray(): void
 take_action_error(): { title, message } | null      // tray only: the failure that happened before the page listened
 quit_app(): void                                    // quits the app, NOT the daemon; ends capture and deletes the buffer
+local_report(): LocalReport                         // main only: this computer's report, src/lib/data/local.ts
 
 // Screen recorder. The types are in src/lib/recording/types.ts.
 recording_status(): RecordingStatus
@@ -323,11 +324,25 @@ from `site/src/app/api.ts`. Prompts and Settings mirror `/api/app/prompts` and `
 `src/lib/data/extra.ts`. None of these sources makes a request yet. How the app will authenticate to those routes is an
 **open decision** (browser session vs. a token read path). Therefore:
 
-- `src/lib/data/source.ts` exports a `DataSource` interface and a `mockSource`; dashboard and project pages use clearly
-  labelled sample data by default. Its `httpSource` is a typed stub that throws "not connected yet". The additional
-  pages use the sample source in `src/lib/data/extra.ts`; its HTTP source is also a stub.
+- `src/lib/data/source.ts` exports a `DataSource` interface with three sources. In the app window the dashboard and
+  project pages use `localSource` (below); in a plain browser `mockSource`, clearly labelled sample data. `httpSource`
+  is a typed stub that throws "not connected yet", and will replace `localSource` once the app can sign in. Computers
+  and the account parts of Settings use the sample source in `src/lib/data/extra.ts`; its HTTP source is also a stub.
 - The live daemon bridge supplies device status. The tray window shows daemon `today_secs` as "this device"; it is not
   an account total.
+
+### This computer's report
+
+`local_report` (`src-tauri/src/local_report.rs`) runs the installed `parallax report --date D --json`, with and without
+`--spans`, for each of the last 90 days that has a log, and reads the log for commits, prompt and word counts, and when
+each agent app or editor last reported. It counts nothing itself, writes nothing and sends nothing. A day whose logs
+and program have not changed is not asked about again while the app runs. `src/lib/data/local.ts` adds the spans up.
+
+- Every page that shows these says "From this computer only, not your account", with the rule the tracker named.
+- What the report does not say stays unsaid: no language or editor per span, and agent runtime per day only, not per
+  project.
+- A streak follows the server: days with at least 15 minutes, back from today or else from yesterday.
+- `?sample=local`, `local-empty` and `local-error` draw these screens in a browser from a made-up report.
 
 ## Checks
 

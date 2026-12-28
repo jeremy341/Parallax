@@ -23,9 +23,13 @@
 		view.attach(page.url, PATH);
 	});
 
-	/** Which projects are archived. Read once on open; the list shows nothing archived-related until it arrives. */
-	const settings = new Loader<ProjectSettings[]>(() => manageSource.projectSettings());
-	onMount(() => void settings.run());
+	/** Which projects are archived. Read once on open; the list shows nothing archived-related until it arrives.
+	 * Archiving is an account setting, so this computer's own report has none. */
+	const settings = new Loader<ProjectSettings[]>(async () => (dashboard.isLocal ? [] : manageSource.projectSettings()));
+	onMount(() => {
+		dashboard.ensure(page.url);
+		void settings.run();
+	});
 
 	function mainLanguage(list: Entry[]): string {
 		const seconds = new Map<string, number>();
@@ -48,7 +52,7 @@
 			return {
 				name: t.name,
 				counted_s: t.counted_s,
-				agent_s: t.agent_s,
+				agent_s: data.local ? undefined : t.agent_s,
 				language: mainLanguage(by.get(t.name) ?? []),
 				archived: false,
 				split: split && accountsFor(split, t.counted_s) ? split : undefined
@@ -72,7 +76,7 @@
 <svelte:head><title>Projects · Parallax</title></svelte:head>
 
 <div class="page">
-	<PageHeader title="Projects" sample={dashboard.isSample} />
+	<PageHeader title="Projects" sample={dashboard.isSample} local={dashboard.note} />
 
 	<PageState state={dashboard.state} onretry={() => dashboard.retry()} what="projects">
 		{#snippet children(data)}
@@ -81,21 +85,22 @@
 			{@const sum = sumTotals(rows.map((r) => ({ counted_s: r.counted_s, agent_s: r.agent_s ?? 0 })))}
 			{@const agentReported = rows.length > 0 && rows.every((r) => r.agent_s !== undefined)}
 			{@const rangeText = s.entries ? view.rangeLabel : 'Last 30 days'}
-			<Filters {data} path={PATH} noRange={!s.entries} filters={s.entries ? undefined : ['project']} />
+			<Filters {data} path={PATH} noRange={!s.entries} filters={s.entries && !data.local ? undefined : ['project']} />
 			{#if !s.entries}<p class="note">Last 30 days. This server sends project totals for the last 30 days only.</p>{/if}
 
 			{#if data.all_time_counted_s === 0 && data.projects.length === 0}
-				<NoResults path={PATH} filtered={false} title="No projects yet" description="A project appears once a tracked computer records time in it and uploads it." />
+				<NoResults path={PATH} filtered={false} title="No projects yet" description={data.local ? 'A project appears once the tracker counts time in it on this computer.' : 'A project appears once a tracked computer records time in it and uploads it.'} />
 			{:else if rows.length === 0 || (sum.counted_s === 0 && sum.agent_s === 0)}
 				<NoResults path={PATH} title="Nothing in this range" description="No time matches this range and these filters." />
 			{:else}
 				{@const known = activity(data.history ?? [], data.today.date)}
 				{@const sort = picked ?? (known.size ? 'recent' : 'counted')}
+				{@const sorts = (known.size ? SORT_OPTIONS : SORT_OPTIONS.slice(1)).filter((o) => !data.local || o.value !== 'agent')}
 				<section class="box" aria-labelledby="projects-list">
 					<div class="card-head">
 						<h2 id="projects-list">All projects</h2>
 						<span class="hint">
-							{duration(sum.counted_s)} counted{agentReported ? `, agent ran ${duration(sum.agent_s)} (not added)` : ', agent runtime not reported'}
+							{duration(sum.counted_s)} counted{data.local ? '' : agentReported ? `, agent ran ${duration(sum.agent_s)} (not added)` : ', agent runtime not reported'}
 						</span>
 					</div>
 					<div class="tools">
@@ -103,12 +108,12 @@
 							<span class="sr-only">Search by project name</span>
 							<input type="search" bind:value={query} placeholder="Search projects" autocomplete="off" spellcheck="false" onkeydown={clearOnEscape} />
 						</label>
-						<Select label="Sort by" hideLabel size="sm" value={sort} onchange={(v) => (picked = v as ProjectSort)} options={known.size ? SORT_OPTIONS : SORT_OPTIONS.slice(1)} />
+						<Select label="Sort by" hideLabel size="sm" value={sort} onchange={(v) => (picked = v as ProjectSort)} options={sorts} />
 						<InfoButton
 							label="About this list"
 							text={[
-								'Where your counted time went. Agent runtime sits in its own column and is never added.',
-								`Counted time and agent runtime for this range: ${rangeText}, for the projects shown.`,
+								data.local ? 'Where your counted time went. This computer’s report doesn’t split agent runtime by project.' : 'Where your counted time went. Agent runtime sits in its own column and is never added.',
+								`${data.local ? 'Counted time' : 'Counted time and agent runtime'} for this range: ${rangeText}, for the projects shown.`,
 								'The small columns are counted time in each of the last twelve weeks, whatever the range.'
 							]}
 						/>
@@ -141,9 +146,11 @@
 							{known}
 							today={data.today.date}
 							grouped={sort === 'recent'}
-							label="Active projects, with counted time, agent runtime and main language"
+							label={data.local ? 'Projects, with counted time and when each was last active' : 'Active projects, with counted time, agent runtime and main language'}
+							noAgent={!!data.local}
 							empty={needle ? `No active project matches “${needle}”.` : 'No active projects in this range.'}
 						/>
+						{#if !data.local}
 						<details class="archived">
 							<summary>{needle ? `Archived, ${archived.length} matching` : `Archived (${archivedInRange})`}</summary>
 							<ProjectList
@@ -155,6 +162,7 @@
 								empty={needle ? `No archived project matches “${needle}”.` : archivedInRange === 0 ? 'No projects are archived in this range.' : 'No archived projects in this range.'}
 							/>
 						</details>
+						{/if}
 					{/if}
 				</section>
 			{/if}

@@ -6,6 +6,7 @@ const COMMANDS: &[&str] = &[
     "daemon_resume",
     "daemon_set_tracking",
     "daemon_start",
+    "local_report",
     "app_info",
     "set_autostart",
     "open_main_window",

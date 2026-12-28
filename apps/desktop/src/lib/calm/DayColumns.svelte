@@ -5,14 +5,14 @@
 	import { duration } from '$lib/data/format';
 	import { emptySplit, splitParts } from '$lib/data/split';
 
-	let { columns, label, weekly = false }: { columns: Column[]; label: string; weekly?: boolean } = $props();
+	let { columns, label, weekly = false, noAgent = false }: { columns: Column[]; label: string; weekly?: boolean; /** Agent runtime isn't known for these columns: none is drawn or read out. */ noAgent?: boolean } = $props();
 
-	const buttons: HTMLButtonElement[] = [];
+	const buttons: HTMLButtonElement[] = $state([]);
 	let picked = $state<number | null>(null);
 	let stop = $state<number | null>(null);
 
-	const empty = $derived(columns.every((c) => c.counted_s <= 0 && c.agent_s <= 0));
-	const most = $derived(Math.max(...columns.map((c) => Math.max(c.counted_s, c.agent_s)), 1));
+	const empty = $derived(columns.every((c) => c.counted_s <= 0 && (noAgent || c.agent_s <= 0)));
+	const most = $derived(Math.max(...columns.map((c) => Math.max(c.counted_s, noAgent ? 0 : c.agent_s)), 1));
 	const at = $derived(picked !== null ? columns[picked] : undefined);
 	const tabStop = $derived(Math.max(0, Math.min(stop ?? columns.length - 1, columns.length - 1)));
 	const anySplit = $derived(columns.some((c) => c.split));
@@ -20,7 +20,7 @@
 
 	function describe(c: Column) {
 		const parts = c.split ? splitParts(c.split).filter((p) => p.seconds >= 60).map((p) => `${p.label.toLowerCase()} ${duration(p.seconds)}`) : [];
-		return `${duration(c.counted_s)} counted${parts.length ? ` (${parts.join(', ')})` : ''}, agent ran ${duration(c.agent_s)}`;
+		return `${duration(c.counted_s)} counted${parts.length ? ` (${parts.join(', ')})` : ''}${noAgent ? '' : `, agent ran ${duration(c.agent_s)}`}`;
 	}
 
 	function key(event: KeyboardEvent, i: number) {
@@ -43,7 +43,7 @@
 			{:else}
 				<span><i class="swatch" style:background="var(--accent)" aria-hidden="true"></i>Counted</span>
 			{/if}
-			<span><i class="swatch swatch-stripe" aria-hidden="true"></i>Agent runtime, not added</span>
+			{#if !noAgent}<span><i class="swatch swatch-stripe" aria-hidden="true"></i>Agent runtime, not added</span>{/if}
 		</p>
 		<ul aria-label={`${label}. Arrow keys move between columns.`}>
 			{#each columns as c, i (c.key)}
@@ -72,7 +72,7 @@
 								<i style:height={height(c.counted_s)} style:background="var(--accent)"></i>
 							{/if}
 						</span>
-						<span class="agent" aria-hidden="true"><i class="swatch-stripe" style:height={height(c.agent_s)}></i></span>
+						{#if !noAgent}<span class="agent" aria-hidden="true"><i class="swatch-stripe" style:height={height(c.agent_s)}></i></span>{/if}
 					</button>
 				</li>
 			{/each}
