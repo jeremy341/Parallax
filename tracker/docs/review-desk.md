@@ -58,8 +58,9 @@ who may review (not `fraud`, not `no_review`, account not banned); the first of 
 When a decision would be held and no other lead or `final` reviewer could confirm it, it is not held: it is final, and
 the history says "No second reviewer in this program, so nobody confirmed this." The same line is written when the
 first decider confirms their own after members left. An appeal answered by somebody who took part has the line
-"Nobody uninvolved could answer this appeal, so someone who took part did." `can`, the claim and `next` follow the same
-rule, so `can.second` may be true for a plain reviewer.
+"Nobody uninvolved could answer this appeal, so someone who took part did." `can` and the claim follow the same rule,
+so `can.second` may be true for a plain reviewer. `next` follows it too, but hands second looks only to leads and
+`final` reviewers, as the list is theirs.
 
 **Hold.** Any reviewer may hold a submission that waits in any stage, with a reason. While held, nothing can be decided,
 confirmed or claimed (409 `held`). The one who set it, or a lead, releases it.

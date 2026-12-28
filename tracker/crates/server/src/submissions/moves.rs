@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio_postgres::Transaction;
 
-use super::decide::{locked, settle};
+use super::decide::{locked, settle, DROPPED_BAN};
 use super::rules::{may, Act};
 use super::{announce, body, conflict, ms, needed, not_found, record, refuse, reply, Decision, Sub, Viewer, NOTE_MAX};
 use crate::auth::MaybeSignedIn;
@@ -162,15 +162,10 @@ async fn ban_body(st: &St, viewer: Viewer, id: i64, form: Form) -> Res<Value> {
         announce(st, &tx, id, "submission.decided", json!({ "kind": "decision" })).await?;
         proposal.result()
     } else {
-        tx.execute(
-            "UPDATE submissions SET status = CASE WHEN status = 'withdrawn' THEN status ELSE 'waiting' END, version = version + 1,
-                 claimed_by = NULL, claim_until = NULL WHERE id = $1",
-            &[&id],
-        )
-        .await?;
+        let status = back(&tx, &sub).await?;
         record(&tx, id, Some(viewer.id), "reviewer", "Overturned the ban proposal", Some(&note)).await?;
         audit::log(&tx, Some(viewer.id), "submission.send_back", Some(sub.user_id), logged).await?;
-        if sub.status == "withdrawn" { "withdrawn" } else { "waiting" }
+        status
     };
     tx.commit().await?;
     Ok(json!({ "saved": true, "status": status }))
@@ -178,6 +173,43 @@ async fn ban_body(st: &St, viewer: Viewer, id: i64, form: Form) -> Res<Value> {
 
 pub async fn ban(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Path((program, id)): Path<(String, i64)>, form: Form) -> Response {
     reply(async { ban_body(&st, Viewer::of(&st, s, &program).await?, id, form).await }.await)
+}
+
+#[derive(Deserialize)]
+struct DropForm {
+    version: i32,
+}
+
+/// Puts the submission back as it was before its proposer proposed the ban, or leaves it withdrawn.
+async fn ban_drop_body(st: &St, viewer: Viewer, id: i64, form: Form) -> Res<Value> {
+    let f: DropForm = body(&viewer.session, form)?;
+    let mut c = st.pool.get().await?;
+    let tx = c.transaction().await?;
+    let sub = locked(&tx, &viewer, id, Some(f.version)).await?;
+    may(&*tx, &viewer, &sub, Act::BanDrop).await?;
+    tx.execute("UPDATE submission_decisions SET state = 'dropped' WHERE submission_id = $1 AND state = 'held' AND outcome = 'ban'", &[&id])
+        .await?;
+    let status = back(&tx, &sub).await?;
+    record(&tx, id, Some(viewer.id), "reviewer", DROPPED_BAN, None).await?;
+    let detail = json!({ "submission": id, "program": sub.slug, "outcome": "ban" });
+    audit::log(&tx, Some(viewer.id), "submission.send_back", Some(sub.user_id), detail).await?;
+    tx.commit().await?;
+    Ok(json!({ "saved": true, "status": status }))
+}
+
+pub async fn ban_drop(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Path((program, id)): Path<(String, i64)>, form: Form) -> Response {
+    reply(async { ban_drop_body(&st, Viewer::of(&st, s, &program).await?, id, form).await }.await)
+}
+
+/// A submission whose proposal is gone waits again, unless the program withdrew it meanwhile.
+async fn back(tx: &Transaction<'_>, sub: &Sub) -> Res<&'static str> {
+    tx.execute(
+        "UPDATE submissions SET status = CASE WHEN status = 'withdrawn' THEN status ELSE 'waiting' END, version = version + 1,
+             claimed_by = NULL, claim_until = NULL WHERE id = $1",
+        &[&sub.id],
+    )
+    .await?;
+    Ok(if sub.status == "withdrawn" { "withdrawn" } else { "waiting" })
 }
 
 fn lead(viewer: &Viewer) -> Res<()> {

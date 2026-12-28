@@ -14,7 +14,7 @@ use serde_json::{json, Map, Value};
 use tokio_postgres::GenericClient;
 
 use super::checks::{self, RepoFacts};
-use super::decide::{locked, taken, PROPOSED_BAN, SENT_BACK};
+use super::decide::{locked, taken, DROPPED_BAN, PROPOSED_BAN, SENT_BACK};
 use super::rules::{self, may, Act};
 use super::{
     body, claim_view, conflict, ms, needed, not_found, record, refuse, reply, run, select, time, viewed, Decision, Sub, Viewer,
@@ -255,31 +255,43 @@ struct NextForm {
 async fn next_body(st: &St, viewer: Viewer, form: Result<Json<Value>, JsonRejection>) -> Res<Value> {
     let f: NextForm = body(&viewer.session, form)?;
     let show = f.show.as_deref().unwrap_or("waiting");
-    rules::role(&viewer, if show == "second_look" { Act::Second } else { Act::Claim })?;
-    // Only what this viewer could decide: not their own first opinion again.
-    let able = match show {
-        "waiting" => "TRUE".to_string(),
-        "second_look" => "NOT EXISTS (SELECT 1 FROM submission_decisions d WHERE d.submission_id = s.id AND d.state = 'held' AND d.decided_by = $1)".into(),
-        "appeal" => format!("{CONNECTED} AND NOT EXISTS (SELECT 1 FROM submission_decisions d
-                     WHERE d.submission_id = s.id AND d.round = s.round AND (d.decided_by = $1 OR d.confirmed_by = $1))"),
-        "mine" => "TRUE".into(),
-        _ => return Err(refuse("There is no such list.")),
-    };
+    rules::role(&viewer, Act::Claim)?;
+    if show == "second_look" && !viewer.can.fin {
+        return Err(err(StatusCode::FORBIDDEN, "Only a lead or a final reviewer can do a second look."));
+    }
+    if !matches!(show, "waiting" | "second_look" | "appeal" | "mine") {
+        return Err(refuse("There is no such list."));
+    }
     let wanted = tab(show)?;
+    // The first pass and one's own claims are anybody's; who may answer the others is `may`'s to say.
+    let open = matches!(show, "waiting" | "mine");
+    let sql = format!(
+        "SELECT s.id FROM submissions s
+         WHERE s.user_id <> $1 AND s.program_id = $2 AND s.held_at IS NULL AND {wanted}
+           AND (s.claim_until IS NULL OR s.claim_until <= now() OR s.claimed_by IS NULL OR s.claimed_by = $1)
+         ORDER BY s.submitted_at, s.id"
+    );
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
-    let row = tx
-        .query_opt(
-            &format!(
-                "SELECT s.id FROM submissions s
-                 WHERE s.user_id <> $1 AND s.program_id = $2 AND s.held_at IS NULL AND {wanted} AND {able}
-                   AND (s.claim_until IS NULL OR s.claim_until <= now() OR s.claimed_by IS NULL OR s.claimed_by = $1)
-                 ORDER BY s.submitted_at, s.id LIMIT 1 FOR UPDATE OF s SKIP LOCKED"
-            ),
-            &[&viewer.id, &viewer.program],
-        )
-        .await?;
-    let id: Option<i64> = row.map(|r| r.get(0));
+    let mut id: Option<i64> = None;
+    if open {
+        let row = tx.query_opt(&format!("{sql} LIMIT 1 FOR UPDATE OF s SKIP LOCKED"), &[&viewer.id, &viewer.program]).await?;
+        id = row.map(|r| r.get(0));
+    } else {
+        for row in tx.query(&sql, &[&viewer.id, &viewer.program]).await? {
+            let found: i64 = row.get(0);
+            let Some(sub) = Sub::load(&*tx, found).await? else { continue };
+            if may(&*tx, &viewer, &sub, Act::Claim).await.is_err() {
+                continue;
+            }
+            // Read again under the lock, so that only the one handed out is held.
+            let Some(sub) = Sub::lock(&tx, found).await? else { continue };
+            if may(&*tx, &viewer, &sub, Act::Claim).await.is_ok() && !viewer.claimed_by_another(&sub) {
+                id = Some(found);
+                break;
+            }
+        }
+    }
     if let Some(id) = id {
         set_claim(&tx, id, viewer.id).await?;
     }
@@ -580,7 +592,7 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64, show: Option<&str>) ->
             let mut by = r.get::<_, Option<&str>>(2).unwrap_or(r.get(1));
             let mut detail = r.get::<_, Option<&str>>(4);
             // Who proposed a ban, and why, is for the leads and that person, also once it is closed.
-            if r.get::<_, &str>(3) == PROPOSED_BAN && !viewer.may_know_proposer(r.get(5)) {
+            if [PROPOSED_BAN, DROPPED_BAN].contains(&r.get(3)) && !viewer.may_know_proposer(r.get(5)) {
                 (by, detail) = (r.get(1), None);
             }
             json!({ "at_ms": ms(r.get(0)), "by": by, "text": r.get::<_, &str>(3), "detail": detail })
@@ -647,7 +659,7 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64, show: Option<&str>) ->
     let acts = [
         ("claim", Act::Claim), ("decide", Act::Decide), ("second", Act::Second), ("reopen", Act::Reopen), ("hold", Act::Hold),
         ("unhold", Act::Unhold), ("fraud_ask", Act::FraudAsk), ("fraud_score", Act::FraudScore), ("ban_propose", Act::BanPropose),
-        ("ban_decide", Act::BanDecide),
+        ("ban_decide", Act::BanDecide), ("ban_drop", Act::BanDrop),
     ];
     for (name, act) in acts {
         can.insert(name.into(), json!(may(&**c, &viewer, &sub, act).await.is_ok()));

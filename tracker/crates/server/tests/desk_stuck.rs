@@ -34,7 +34,12 @@ async fn team(app: &TestApp) -> Team<'_> {
 }
 
 async fn leaves(app: &TestApp, p: &Person<'_>) {
-    app.exec(&format!("DELETE FROM program_members WHERE user_id = {}", p.id)).await;
+    app.exec(&format!(
+        "UPDATE submissions SET claimed_by = NULL, claim_until = NULL WHERE claimed_by = {id};
+         DELETE FROM program_members WHERE user_id = {id}",
+        id = p.id
+    ))
+    .await;
 }
 
 fn proposal() -> Value {
