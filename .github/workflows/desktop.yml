@@ -1,0 +1,49 @@
+name: desktop
+
+# Builds the Windows installer of the desktop app and attaches it to an existing release.
+# Run it against a vX.Y.Z tag after the release workflow has published that release.
+# The installer is not code signed, and the app has no updater.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: apps/desktop
+
+jobs:
+  windows:
+    if: github.ref_type == 'tag'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: apps/desktop/src-tauri
+      - run: npm ci --no-audit --no-fund
+      - run: npm run tauri build -- --bundles nsis
+      - name: attach the installer to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          shopt -s nullglob
+          installers=(src-tauri/target/release/bundle/nsis/*-setup.exe)
+          [ "${#installers[@]}" -eq 1 ] || { echo "expected one installer, found ${#installers[@]}"; exit 1; }
+          gh release upload "$GITHUB_REF_NAME" "${installers[0]}"
