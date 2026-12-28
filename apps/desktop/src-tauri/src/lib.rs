@@ -1,4 +1,5 @@
 mod bridge;
+mod local_report;
 mod notice;
 mod recorder;
 mod tray;
@@ -169,6 +170,7 @@ pub fn run() {
             bridge::daemon_resume,
             bridge::daemon_set_tracking,
             bridge::daemon_start,
+            local_report::local_report,
             app_info,
             set_autostart,
             open_main_window,

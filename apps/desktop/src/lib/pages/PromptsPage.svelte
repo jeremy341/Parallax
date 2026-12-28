@@ -1,5 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { page } from '$app/state';
+  import { dashboard } from '$lib/data/dashboard.svelte';
+  import { localPrompts } from '$lib/data/local';
+  import { getSource, readLocalReport } from '$lib/data/source';
   import { Card, EmptyState, ErrorState, InfoButton, PageHeader, Select, Skeleton } from '$lib/ui';
   import { extraSource, shortDate, type Prompts } from '$lib/data/extra';
   import { Loader } from './loader.svelte';
@@ -15,9 +19,15 @@
     { value: '30', label: 'Last 30 days' }
   ];
 
-  const sample = extraSource.kind === 'sample';
+  dashboard.ensure(page.url); // settles which source the app reads
+  // This computer's log has its own counts. Elsewhere they are the account's, sample data for now.
+  const local = getSource().kind === 'local';
+  const sample = !local && extraSource.kind === 'sample';
   let range = $state<Range>('30'); // the website's default range
-  const read = () => extraSource.prompts({ days: Number(range), project: null });
+  const read = async () => {
+    const query = { days: Number(range), project: null };
+    return local ? localPrompts(await readLocalReport(), query, new Date()) : extraSource.prompts(query);
+  };
   const loader = new Loader<Prompts>(read);
 
   onMount(() => void loader.load());
@@ -37,6 +47,7 @@
     title="Prompts"
     description="Counts and word counts only. Parallax does not keep the text of a prompt."
     {sample}
+    local={local ? { rule: dashboard.note?.rule, busy, onrefresh: () => void loader.reload(read) } : undefined}
   >
     {#snippet actions()}
       <Select label="Range" hideLabel bind:value={range} options={RANGES} onchange={() => void loader.reload(read)} disabled={busy} />

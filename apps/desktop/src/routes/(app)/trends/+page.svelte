@@ -55,15 +55,18 @@
 <svelte:head><title>Trends · Parallax</title></svelte:head>
 
 <div class="page">
-	<PageHeader title="Trends" sample={dashboard.isSample} />
+	<PageHeader title="Trends" sample={dashboard.isSample} local={dashboard.note} />
 
 	<PageState state={dashboard.state} onretry={() => dashboard.retry()} what="trends">
 		{#snippet children(data)}
 			{@const s = select(data)}
 			{@const wanted = new Set(s.dates)}
-			{@const days = s.entries ? perDay(s.entries, s.dates) : data.days.filter((d) => wanted.has(d.date))}
+			<!-- This computer's report has agent runtime per day, not per project: with a project chosen it isn't known. -->
+			{@const noAgent = !!data.local && !!view.filters.project?.length}
+			{@const totals = s.entries ? perDay(s.entries, s.dates) : data.days.filter((d) => wanted.has(d.date))}
+			{@const days = data.local && !noAgent ? totals.map((d) => ({ ...d, agent_s: data.local!.agent_by_date[d.date] ?? 0 })) : totals}
 			{@const sum = sumTotals(days)}
-			<Filters {data} path={PATH} filters={s.entries ? undefined : []} />
+			<Filters {data} path={PATH} filters={data.local ? ['project'] : s.entries ? undefined : []} />
 
 			{#if days.length === 0}
 				<NoResults
@@ -81,6 +84,9 @@
 				{@const choice = days.length > 14 && days.length <= 92}
 				{@const weekly = choice && picked !== null ? picked === 'week' : days.length > 62}
 				{@const split = s.entries ? splitTotal(s.entries) : undefined}
+				{#if data.local && s.cut}
+					<p class="quiet">Only the days since {shortDate(data.local.since)} are read from this computer.</p>
+				{/if}
 				{#if !s.entries && days.length < s.dates.length}
 					<p class="quiet">Only the last 30 days of daily totals are sent, so {days.length} of the {s.dates.length} chosen days are shown.</p>
 				{/if}
@@ -95,7 +101,9 @@
 					</div>
 					<Facts
 						items={[
-							{ label: 'Agent runtime', value: duration(sum.agent_s), note: 'not added', striped: true },
+							noAgent
+								? { label: 'Agent runtime', value: 'Not by project', note: 'clear the project filter', missing: true }
+								: { label: 'Agent runtime', value: duration(sum.agent_s), note: 'not added', striped: true },
 							{ label: 'Average per day', value: duration(sum.counted_s / days.length), note: `over ${days.length} dates` },
 							{ label: 'Days with counted time', value: `${active} of ${days.length}` },
 							{ label: 'Best day', value: best.counted_s > 0 ? shortDate(best.date) : 'None', note: best.counted_s > 0 ? `${duration(best.counted_s)} counted` : undefined }
@@ -110,7 +118,7 @@
 							<Tabs variant="segmented" label="Column length" items={UNITS} value={weekly ? 'week' : 'day'} onchange={(v) => (picked = v)} />
 						{/if}
 					</div>
-					<DayColumns columns={columnsOf(days, s.entries, weekly)} {weekly} label={weekly ? 'Time per week' : 'Time per day'} />
+					<DayColumns columns={columnsOf(days, s.entries, weekly)} {weekly} {noAgent} label={weekly ? 'Time per week' : 'Time per day'} />
 				</section>
 
 				{#if s.entries}

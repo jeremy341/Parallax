@@ -99,6 +99,17 @@ export interface Dashboard {
 	languages: NamedTotal[]; // last 30 days, largest first
 	today_spans: TodaySpan[]; // sorted by start_h
 	devices: Device[];
+	/** Set when the numbers are this computer's tracker report, not the account's (see local.ts). */
+	local?: LocalInfo;
+}
+
+export interface LocalInfo {
+	/** The counting rule the installed tracker used. */
+	rule: string;
+	/** The first date that was read. */
+	since: string;
+	/** Agent runtime per date. The history entries don't carry it: the tracker doesn't report it per project. */
+	agent_by_date: Record<string, number>;
 }
 
 export interface Commit {
@@ -121,7 +132,8 @@ export interface Project {
 	last_seen: number;
 	total_counted_s: number;
 	week_counted_s: number;
-	week_agent_s: number;
+	/** undefined: not reported. */
+	week_agent_s: number | undefined;
 	commit_count: number;
 	days: DayTotal[]; // exactly 30 entries, oldest first, today last
 	classes: ClassTotal[];

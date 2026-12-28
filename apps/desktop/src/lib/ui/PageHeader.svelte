@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import Button from './Button.svelte';
   import Icon from './Icon.svelte';
   import InfoButton from './InfoButton.svelte';
 
@@ -12,6 +13,8 @@
     help?: string[];
     /** Marks the whole page as sample data (mock source). Honest labelling, see CONTRACT. */
     sample?: boolean;
+    /** Marks the numbers as this computer's tracker report, with a button that reads it again. */
+    local?: { rule: string | undefined; busy: boolean; onrefresh: () => void };
     /** Small muted word after the title, e.g. "TBA". */
     badge?: string;
     /** Under the description: range, filters, "Updated 3 min ago". */
@@ -20,7 +23,7 @@
     actions?: Snippet;
   };
 
-  let { title, description, line, help, sample = false, badge, meta, actions }: Props = $props();
+  let { title, description, line, help, sample = false, local, badge, meta, actions }: Props = $props();
 </script>
 
 <header class="ph">
@@ -34,6 +37,21 @@
     {#if description}<p class="desc">{description}</p>{/if}
     {#if sample}
       <p class="sample"><Icon name="info" size={14} />Sample data — not connected to your account yet</p>
+    {/if}
+    {#if local}
+      <div class="sample">
+        <Icon name="computers" size={14} />
+        <span>From this computer only, not your account</span>
+        <InfoButton
+          label="About these numbers"
+          text={[
+            `The tracker on this computer counted these from its own log${local.rule ? `, by counting rule ${local.rule.replace(/^credit_/, '').toUpperCase()}` : ''}. Nothing is sent anywhere to show them.`,
+            'Your account on the website puts every linked computer together and may count by a newer rule, so it can differ.',
+            'The last 90 days are read.'
+          ]}
+        />
+        <Button size="sm" variant="ghost" icon="refresh" onclick={local.onrefresh} disabled={local.busy}>{local.busy ? 'Reading…' : 'Refresh'}</Button>
+      </div>
     {/if}
     {#if meta}<div class="meta">{@render meta()}</div>{/if}
   </div>
@@ -85,6 +103,7 @@
   }
   .sample {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
     font-size: var(--text-sm);

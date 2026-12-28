@@ -110,6 +110,8 @@ export function viewQuery(): string {
 export interface Selection {
 	/** Every date in the chosen range, oldest first. */
 	dates: string[];
+	/** True when the range starts before the days this computer's report reads, so `dates` begins later. */
+	cut: boolean;
 	/** History in the range with the filters applied. undefined: the server does not send history. */
 	entries: Entry[] | undefined;
 	/** The last 12 months with the filters applied, whatever the range. */
@@ -117,10 +119,14 @@ export interface Selection {
 }
 
 export function select(data: Dashboard): Selection {
-	const dates = datesIn(view.range, data.today.date, view.from || undefined, view.to || undefined);
+	const asked = datesIn(view.range, data.today.date, view.from || undefined, view.to || undefined);
+	// Days before the first one read are unknown, not days with nothing.
+	const since = data.local?.since ?? '';
+	const dates = asked.filter((d) => d >= since);
 	const filters = $state.snapshot(view.filters) as Filters;
 	return {
 		dates,
+		cut: dates.length < asked.length,
 		entries: data.history && applyFilters(data.history, filters, dates),
 		lastYear: data.history && applyFilters(data.history, filters, datesIn('365', data.today.date))
 	};
