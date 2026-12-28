@@ -42,3 +42,26 @@ test('a kind from a newer server stays in the split as Other', () => {
 	const b = countedBreakdown([{ start_h: 1, end_h: 2, class: 'future_kind' }], 24);
 	assert.deepEqual(b.rows.map((r) => [r.id, r.seconds]), [['other', 3600]]);
 });
+
+test('a part-of-whole chart keeps the largest names, adds up the rest and loses nothing', async () => {
+  const { topAndRest } = await import('../src/lib/data/analytics.ts');
+  const totals = [['b', 5], ['', 7], ['a', 9], ['c', 3], ['d', 1], ['e', 0]].map(([name, counted_s]) => ({ name, counted_s }));
+  const { shown, rest } = topAndRest(totals, 2);
+  assert.deepEqual(shown.map((t) => t.name), ['a', '', 'b']);
+  assert.equal(rest, 4);
+  // One name over the limit is printed itself rather than hidden behind "Other".
+  assert.equal(topAndRest(totals, 3).rest, 0);
+});
+
+test('a treemap gives each value its share of the area, inside the rectangle', async () => {
+  const { squarify } = await import('../src/lib/charts/treemap.ts');
+  const values = [9, 6, 4, 3, 2, 1, 1];
+  const boxes = squarify(values, 400, 260);
+  assert.equal(boxes.length, values.length);
+  boxes.forEach((b, i) => {
+    assert.ok(Math.abs(b.w * b.h - (values[i] / 26) * 400 * 260) < 0.01);
+    assert.ok(b.x >= -0.01 && b.y >= -0.01 && b.x + b.w <= 400.01 && b.y + b.h <= 260.01);
+  });
+  assert.deepEqual(squarify([], 400, 260), []);
+  assert.deepEqual(squarify([1], 0, 260), []);
+});
