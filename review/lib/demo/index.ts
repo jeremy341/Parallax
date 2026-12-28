@@ -455,7 +455,7 @@ function ofProgram(p: Program, rest: string, params: URLSearchParams, body: Body
   if (head === "next") {
     if (!you.can.review) fail(403, "You can't review.");
     const show = (body.show ?? "waiting") as T.Show;
-    const found = list(p, new URLSearchParams({ show })).find((s) => !s.hold && (!claimOf(s) || claimOf(s)!.mine) && s.decision?.by !== ME.username);
+    const found = list(p, new URLSearchParams({ show })).find((s) => !s.hold && (!claimOf(s) || claimOf(s)!.mine) && (s.status === "second_look" ? maySecond(p, s) : !s.appeal || mayAppeal(p, s)));
     if (found) found.claim = { by: ME.username, until: Date.now() + CLAIM_MS };
     return { id: found?.id ?? null };
   }
