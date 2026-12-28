@@ -118,7 +118,7 @@ function Running({ pending }: { pending: Pending }) {
         <button ref={undoButton} type="button" className="hc-btn hc-btn-outline hc-btn-sm" onClick={undo}>Undo</button>
         <Button small onClick={send}>Send now</Button>
       </span>
-      <dialog ref={dialog} className="hc-dialog" aria-labelledby="dk-leave" onClose={() => setAway(null)}>
+      <dialog ref={dialog} className="hc-dialog" aria-labelledby="dk-leave" onCancel={undo} onClose={() => setAway(null)}>
         <div className="rv-ask">
           <h2 id="dk-leave" className="hc-heading">Your decision is being sent. Send now or undo?</h2>
           <p>Send now keeps you here, so you see that it went. Undo keeps your draft and takes you on.</p>

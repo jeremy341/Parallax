@@ -143,9 +143,10 @@ describe("keys and leaving", () => {
 });
 
 describe("when nobody else can answer", () => {
-  const member = (username: string, role: "lead" | "reviewer", ...markers: ("final" | "no_review")[]) => ({ username, role, markers });
+  const member = (username: string, role: "lead" | "reviewer" | "fraud", ...markers: ("final" | "no_review")[]) => ({ username, role, markers });
   test("says who else could confirm a decision or a ban", () => {
     expect(cover([member("me", "lead"), member("r", "reviewer"), member("x", "lead", "no_review")], "me")).toEqual({ confirm: false, ban: false });
+    expect(cover([member("me", "lead"), member("f", "fraud", "final")], "me")).toEqual({ confirm: false, ban: false });
     expect(cover([member("me", "lead"), member("f", "reviewer", "final")], "me")).toEqual({ confirm: true, ban: false });
   });
   test("a decision that would be held is final, and the history says so", async () => {
