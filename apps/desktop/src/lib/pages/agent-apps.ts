@@ -30,7 +30,9 @@ export const agentName = (id: string) => (id === '' ? 'Not reported' : (AGENTS.f
 
 /** What else a span can be labelled with: windows the tracker knows, and editors as their WakaTime plugins name themselves. */
 const OTHER_TOOLS: Record<string, string> = {
-	'claude-desktop': 'Claude app',
+	// Claude Code and the Claude app are one Claude.
+	'claude-code': 'Claude',
+	'claude-desktop': 'Claude',
 	'web-agent': 'Web agent',
 	editor: 'Editor',
 	terminal: 'Terminal',
