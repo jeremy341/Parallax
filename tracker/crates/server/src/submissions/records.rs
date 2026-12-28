@@ -192,13 +192,20 @@ async fn audit_body(st: &St, viewer: Viewer, q: HashMap<String, String>) -> Res<
         return Err(err(StatusCode::FORBIDDEN, "Only a lead can do that."));
     }
     let c = st.pool.get().await?;
-    let total: i64 = c.query_one("SELECT count(*) FROM program_events WHERE program_id = $1", &[&viewer.program]).await?.get(0);
+    // Who acted on their own submission is not for a lead to read either.
+    const OTHERS: &str = "e.program_id = $1 AND e.subject_id IS DISTINCT FROM $2";
+    let total: i64 = c
+        .query_one(&format!("SELECT count(*) FROM program_events e WHERE {OTHERS}"), &[&viewer.program, &viewer.id])
+        .await?
+        .get(0);
     let (page, size) = paging(&q, total, ROWS);
     let rows: Vec<Value> = c
         .query(
-            "SELECT extract(epoch FROM e.at)::float8, u.username, e.text, e.detail FROM program_events e
-             LEFT JOIN users u ON u.id = e.actor_id WHERE e.program_id = $1 ORDER BY e.id DESC LIMIT $2 OFFSET $3",
-            &[&viewer.program, &size, &((page - 1) * size)],
+            &format!(
+                "SELECT extract(epoch FROM e.at)::float8, u.username, e.text, e.detail FROM program_events e
+                 LEFT JOIN users u ON u.id = e.actor_id WHERE {OTHERS} ORDER BY e.id DESC LIMIT $3 OFFSET $4"
+            ),
+            &[&viewer.program, &viewer.id, &size, &((page - 1) * size)],
         )
         .await?
         .iter()

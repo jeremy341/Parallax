@@ -293,7 +293,7 @@ fn select(whole: bool) -> String {
            COALESCE((SELECT f.kind = 'ask' FROM submission_fraud f WHERE f.submission_id = s.id ORDER BY f.id DESC LIMIT 1), FALSE) AS asked,
            (SELECT jsonb_build_object('score', f.score, 'note', f.note) FROM submission_fraud f
                WHERE f.submission_id = s.id AND f.kind = 'score' ORDER BY f.id DESC LIMIT 1) AS score,
-           (SELECT jsonb_build_object('by', n.username, 'outcome', d.outcome, 'approved_secs', d.approved_secs,
+           (SELECT jsonb_build_object('by', n.username, 'by_id', d.decided_by, 'outcome', d.outcome, 'approved_secs', d.approved_secs,
                    'at_ms', (extract(epoch FROM d.decided_at) * 1000)::bigint)
                FROM submission_decisions d LEFT JOIN users n ON n.id = d.decided_by
                WHERE d.submission_id = s.id AND d.round = s.round
@@ -635,6 +635,16 @@ impl Sub {
         };
         let score = self.score.as_ref().filter(|_| viewer.can.fraud);
         let ban = self.proposal.as_ref().filter(|_| self.proposal_for(viewer));
+        let decided = self.decided.clone().map(|mut d| {
+            let hidden = d["outcome"] == "ban" && !viewer.may_know_proposer(d["by_id"].as_i64());
+            if let Some(d) = d.as_object_mut() {
+                d.remove("by_id");
+                if hidden {
+                    d.insert("by".into(), Value::Null);
+                }
+            }
+            d
+        });
         let count = |level: &str| if self.connected { self.shown_checks().filter(|c| c.level == level).count() } else { 0 };
         json!({
             "id": self.id, "external_id": self.external_id, "title": self.title, "username": self.username, "name": self.name,
@@ -642,7 +652,7 @@ impl Sub {
             "submitted_ms": ms(self.submitted_at), "updated_ms": ms(self.touched), "round": self.round,
             "notices": count("notice"), "infos": count("info"), "claim": claim_view(self, viewer.id),
             "appeal": self.appeal.is_some(), "appealed_ms": self.appeal.as_ref().map(|a| ms(a.at)), "connected": self.connected, "held": self.hold.is_some(), "fraud": fraud,
-            "banned": self.banned, "first_by": self.first_by, "decided": self.decided,
+            "banned": self.banned, "first_by": self.first_by, "decided": decided,
             "ban": ban.map(|p| json!({ "by": p["by"], "message": p["message"] })),
             "fraud_score": score.map(|s| &s["score"]), "fraud_note": score.map(|s| &s["note"]),
         })
@@ -753,6 +763,11 @@ impl Viewer {
     /// Another program's submission is not there, and nobody reviews their own.
     fn sees(&self, sub: &Sub) -> bool {
         sub.program_id == self.program && sub.user_id != self.id
+    }
+
+    /// Who proposed a ban is for the leads and that person.
+    fn may_know_proposer(&self, proposer: Option<i64>) -> bool {
+        self.can.lead || proposer == Some(self.id)
     }
 
     fn claimed_by_another(&self, sub: &Sub) -> bool {
