@@ -51,6 +51,16 @@ test("the comparison does not present partial Parallax data as the total for a w
 
 test("local file handling bounds input and gives a clear unzip hint", async () => {
   await assert.rejects(readTrackerExport(new Blob([new Uint8Array([0x50, 0x4b, 3, 4])]), "hackatime"), /Unzip/);
-  await assert.rejects(readTrackerExport({ size: 32 * 1024 * 1024 + 1 }, "hackatime"), /shorter/);
+  await assert.rejects(readTrackerExport(new Blob([new Uint8Array(32 * 1024 * 1024 + 1)]), "kairos"), /32 MB/);
   await assert.rejects(readTrackerExport(new Blob(["not JSON"]), "kairos"), /readable JSON/);
+});
+
+test("a Hackatime export of any size is read from its totals at the start, and a cut-off one is refused", async () => {
+  const info = { exported_at: next + "T12:00:00Z", date_range: { start_date: day, end_date: next }, total_heartbeats: 900_000, total_duration_seconds: 7199 };
+  const head = `{"export_info":${JSON.stringify(info)},"heartbeats":[{"entity":"`;
+  const rows = "a".repeat(33 * 1024 * 1024);
+  const actual = await readTrackerExport(new Blob([head, rows, `"}]}`]), "hackatime");
+  assert.deepEqual(actual, { source: "hackatime", total: { start: day, end: next, seconds: 7199 } });
+  await assert.rejects(readTrackerExport(new Blob([head, rows]), "hackatime"), /export ZIP/);
+  await assert.rejects(readTrackerExport(new Blob(['{"other":1,', rows, "]}"]), "hackatime"), /export ZIP/);
 });

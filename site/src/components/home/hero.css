@@ -1,14 +1,10 @@
 /* The home hero is one flat field of the logo's orange in both themes, so its colours are fixed here.
    White is kept for large type only (3.3:1 on the orange); small type is ink (5.7:1). */
 .hero {
-  --hero: #d9702f;
-  --hero-deep: #8f4312;
-  --hero-ink: #111111;
-  --hero-paper: #fffaf6;
   --edge: 84px;
   position: relative;
   display: flex;
-  min-height: clamp(660px, 100svh, 940px);
+  min-height: max(660px, 100svh);
   flex-direction: column;
   overflow: hidden;
   padding-bottom: var(--edge);
@@ -19,26 +15,29 @@
 .hero ::selection { background: var(--hero-ink); color: var(--hero-paper); }
 
 .hero-wrap {
-  width: min(calc(1280px + 2 * var(--gut)), 100%);
+  width: min(calc(1280 * var(--s) + 2 * var(--gut)), 100%);
   margin-inline: auto;
   padding-inline: var(--gut);
 }
 
-.hero-logo { --ink: var(--hero-ink); --accent: var(--hero-paper); }
+.hero-top { padding-top: calc(24 * var(--s)); }
+.hero-brand { display: flex; align-items: center; gap: calc(12 * var(--s)); font-size: calc(23 * var(--s)); font-weight: 700; letter-spacing: -.025em; }
+.hero-logo { --ink: var(--hero-ink); --accent: var(--hero-paper); width: calc(40 * var(--s)); }
 
 .hero-link, .hero-signin {
   display: inline-flex;
-  height: 42px;
+  height: calc(42 * var(--s));
   align-items: center;
   border-radius: 999px;
-  padding: 0 16px;
-  font-size: 15px;
+  padding: 0 calc(16 * var(--s));
+  font-size: calc(15 * var(--s));
   font-weight: 600;
   transition: background-color 160ms ease-out;
 }
 .hero-link:hover { background: rgb(17 17 17 / .1); }
-.hero-link.hero-icon { padding: 0 12px; }
-.hero-signin { margin-left: 6px; background: var(--hero-paper); padding: 0 20px; white-space: nowrap; }
+.hero-link.hero-icon { padding: 0 calc(12 * var(--s)); }
+.hero-link.hero-icon svg { width: calc(20 * var(--s)); height: calc(20 * var(--s)); }
+.hero-signin { margin-left: 6px; background: var(--hero-paper); padding: 0 calc(20 * var(--s)); white-space: nowrap; }
 .hero-signin:hover { background: #fff; }
 
 .hero-body {
@@ -51,27 +50,31 @@
 .hero .hero-title {
   margin: 0;
   color: var(--hero-paper);
-  font-size: clamp(42px, 6vw, 88px);
+  font-size: calc(clamp(42px, 6vw, 88px) * var(--s) / 1px);
   font-weight: 800;
   line-height: 1.02;
   letter-spacing: -.048em;
 }
 .hero-sub {
   max-width: 27em;
-  margin-top: 22px;
-  font-size: clamp(17px, 1.6vw, 22px);
+  margin-top: calc(22 * var(--s));
+  font-size: calc(clamp(17px, 1.6vw, 22px) * var(--s) / 1px);
   font-weight: 500;
   line-height: 1.45;
   text-wrap: pretty;
 }
+.hero .install { margin-top: calc(32 * var(--s)); }
+.install { position: relative; max-width: calc(520 * var(--s)); width: 100%; }
+.hero-guide { margin-top: calc(16 * var(--s)); font-size: calc(16 * var(--s)); }
+.hero-guide a { display: inline-block; padding-block: 6px; font-weight: 600; text-decoration: underline; text-underline-offset: 5px; }
 
 /* Install tabs: real radios, so the arrow keys work without a script. */
 .install-tab {
   display: inline-flex;
-  min-height: 34px;
+  min-height: calc(34 * var(--s));
   align-items: center;
   border-bottom: 2px solid transparent;
-  font-size: 14px;
+  font-size: calc(14 * var(--s));
   font-weight: 600;
   cursor: pointer;
 }
@@ -79,7 +82,7 @@
 .install-tab:has(:focus-visible) { outline: 2px solid var(--hero-ink); outline-offset: 3px; }
 .install-box {
   display: flex;
-  min-height: 64px;
+  min-height: calc(64 * var(--s));
   align-items: center;
   gap: 12px;
   margin-top: 8px;
@@ -88,15 +91,15 @@
   padding: 10px 10px 10px 18px;
   color: var(--hero-paper);
 }
-.install-box code { min-width: 0; flex: 1; font: 400 13px/1.6 var(--mono); overflow-wrap: break-word; }
+.install-box code { min-width: 0; flex: 1; font: 400 calc(13 * var(--s))/1.6 var(--mono); overflow-wrap: break-word; }
 .install-box button {
-  height: 44px;
-  min-width: 76px;
+  height: calc(44 * var(--s));
+  min-width: calc(76 * var(--s));
   flex: none;
   border-radius: 7px;
   background: var(--hero-paper);
   color: var(--hero-ink);
-  font-size: 14px;
+  font-size: calc(14 * var(--s));
   font-weight: 700;
   transition: scale 120ms ease-out;
 }
@@ -107,7 +110,7 @@
 
 /* The mark, huge and running off the right edge. 60 by 40 logo units with room for the two views to move. */
 .hero-mark {
-  --unit: clamp(9px, .92vw, 17px);
+  --unit: max(9px, min(.92vw, 13.25 * var(--s)));
   position: absolute;
   z-index: 1;
   top: 50%;
@@ -126,7 +129,7 @@
 
 .hero-more {
   position: absolute;
-  bottom: 20px;
+  bottom: calc(20 * var(--s));
   left: 50%;
   z-index: 3;
   translate: -50% 0;
@@ -134,8 +137,9 @@
   gap: 10px;
   border-radius: 999px;
   background: var(--card);
-  padding: 12px 20px;
+  padding: calc(12 * var(--s)) calc(20 * var(--s));
   color: var(--ink);
+  font-size: calc(16 * var(--s));
   font-weight: 600;
   white-space: nowrap;
   box-shadow: 0 0 0 1px var(--line);
@@ -164,6 +168,7 @@
   .hero-sub { margin-top: 18px; }
   .hero-mark { --unit: 2vw; margin-top: 2px; }
   .hero-logo { width: 32px; }
+  .hero-top { padding-top: 24px; }
   .hero-brand { gap: 9px; font-size: 20px; }
   .hero-link { height: 40px; padding: 0 9px; font-size: 14px; }
   .hero-link.hero-icon { padding: 0 9px; }
