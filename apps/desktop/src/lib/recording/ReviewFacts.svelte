@@ -36,7 +36,7 @@
     <p class="much">Much of a picture is hidden. If a reviewer cannot tell what is going on, they may not accept that time.</p>
   {/if}
   <p>Not included: the name of the window or app, the project, file names, what you cut and what is under a covered area.</p>
-  <p>Nothing is sent. Submitting a recording is not built yet.</p>
+  <p>This preview sends nothing. Pictures leave this computer only if you turn on picture checks and send them yourself.</p>
 </div>
 
 <style>

@@ -23,6 +23,8 @@ use crate::outbound;
 use crate::St;
 
 pub const EVENTS: [&str; 3] = ["device.connected", "device.retired", "day.summary"];
+/// What a program's endpoints are sent: every one of them gets every one.
+pub const PROGRAM_EVENTS: [&str; 3] = ["submission.decided", "submission.reopened", "submission.closed"];
 pub const TEST_EVENT: &str = "webhook.test";
 pub const MAX_ENDPOINTS: i64 = 3;
 /// Events waiting for one endpoint. An endpoint that can't be reached is switched off long before this fills.
@@ -43,10 +45,10 @@ const SUMMARY_TICK: Duration = Duration::from_secs(300);
 const CLAIM: &str = "WITH due AS (
         SELECT d.id FROM webhook_deliveries d
         JOIN webhook_endpoints e ON e.id = d.endpoint_id
-        JOIN users u ON u.id = e.user_id
+        LEFT JOIN users u ON u.id = e.user_id
         WHERE d.state = 'pending' AND d.next_attempt_at <= now()
           AND (d.leased_until IS NULL OR d.leased_until < now())
-          AND e.disabled_at IS NULL AND u.trust <> 'banned'
+          AND e.disabled_at IS NULL AND u.trust IS DISTINCT FROM 'banned'
         ORDER BY d.next_attempt_at
         LIMIT $1
         FOR UPDATE OF d SKIP LOCKED
@@ -56,7 +58,7 @@ const CLAIM: &str = "WITH due AS (
         FROM due WHERE d.id = due.id
         RETURNING d.id, d.endpoint_id, d.payload, d.attempts
     )
-    SELECT c.id, c.endpoint_id, c.payload, c.attempts, e.url, e.secret
+    SELECT c.id, c.endpoint_id, c.payload, c.attempts, e.url, e.secret, e.program_id IS NOT NULL
     FROM claimed c JOIN webhook_endpoints e ON e.id = c.endpoint_id";
 
 /// The body every receiver gets: the event name, when it happened, and its data. Never the secret or the URL.
@@ -96,6 +98,20 @@ pub async fn queue_for_endpoint(tx: &Transaction<'_>, user_id: i64, endpoint_id:
     Ok(queued == 1)
 }
 
+/// Queues an event about a submission for each of the program's endpoints, in the transaction that caused it.
+pub async fn queue_for_program(tx: &Transaction<'_>, program_id: i64, submission_id: i64, event: &str, data: Value) -> Result<u64> {
+    let queued = tx
+        .execute(
+            "INSERT INTO webhook_deliveries (endpoint_id, event, payload, submission_id)
+             SELECT e.id, $2::text, $3::jsonb, $5 FROM webhook_endpoints e
+             WHERE e.program_id = $1 AND $2::text = ANY(e.events) AND e.disabled_at IS NULL
+               AND (SELECT count(*) FROM webhook_deliveries d WHERE d.endpoint_id = e.id AND d.state = 'pending') < $4",
+            &[&program_id, &event, &envelope(event, data), &MAX_PENDING, &submission_id],
+        )
+        .await?;
+    Ok(queued)
+}
+
 /// `Parallax-Signature` for one delivery: `v1=` and the lowercase hex HMAC-SHA256 of `<timestamp>.<body>`.
 pub fn signature(secret: &str, timestamp: i64, body: &[u8]) -> String {
     let ts = timestamp.to_string();
@@ -118,10 +134,15 @@ struct Claimed {
     attempts: i32,
     url: String,
     secret: String,
+    program: bool,
 }
 
 /// Sends every delivery that is due now, a few at a time. Returns how many were claimed.
 pub async fn deliver_due(st: &St) -> Result<usize> {
+    // Removing an app happens in several places and by running out, so it is looked for here and not at each of them.
+    if let Err(e) = crate::submissions::announce_closed(st).await {
+        tracing::warn!(error = format!("{e:#}"), "looking for removed programs failed");
+    }
     let rows = st.pool.get().await?.query(CLAIM, &[&BATCH]).await?;
     let jobs: Vec<Claimed> = rows
         .iter()
@@ -132,6 +153,7 @@ pub async fn deliver_due(st: &St) -> Result<usize> {
             attempts: r.get(3),
             url: r.get(4),
             secret: r.get(5),
+            program: r.get(6),
         })
         .collect();
     let claimed = jobs.len();
@@ -140,7 +162,7 @@ pub async fn deliver_due(st: &St) -> Result<usize> {
 }
 
 async fn attempt(st: &St, job: Claimed) {
-    let outcome = match send(&job).await {
+    let outcome = match send(st, &job).await {
         Ok(status) if (200..300).contains(&status) => record_success(st, &job, status).await,
         Ok(status) => record_failure(st, &job, Some(status), "http", true).await,
         Err((label, retryable)) => record_failure(st, &job, None, label, retryable).await,
@@ -152,14 +174,25 @@ async fn attempt(st: &St, job: Claimed) {
 
 /// One attempt. The error is a label and whether another attempt could help. Addresses are checked again here, because
 /// DNS can change after registration.
-async fn send(job: &Claimed) -> std::result::Result<u16, (&'static str, bool)> {
-    let url = outbound::parse_target(&job.url).map_err(|r| (r.label(), false))?;
-    let host = url.host_str().unwrap_or_default();
-    let ip = outbound::public_address(host).await.map_err(|r| (r.label(), r.retryable()))?;
+async fn send(st: &St, job: &Claimed) -> std::result::Result<u16, (&'static str, bool)> {
+    let local = outbound::parse_local_target(&job.url).filter(|_| job.program && st.config.local_webhooks);
+    let (url, ip) = match local {
+        Some(url) => (url, None),
+        None => {
+            let url = outbound::parse_target(&job.url).map_err(|r| (r.label(), false))?;
+            let host = url.host_str().unwrap_or_default();
+            let ip = outbound::public_address(host).await.map_err(|r| (r.label(), r.retryable()))?;
+            (url, Some(ip))
+        }
+    };
     let body = serde_json::to_vec(&job.payload).map_err(|_| ("encode", false))?;
     let timestamp = Utc::now().timestamp();
     let headers = request_headers(job, timestamp, &signature(&job.secret, timestamp, &body)).ok_or(("headers", false))?;
-    outbound::post_pinned(&url, ip, headers, body).await.map_err(|label| (label, true))
+    let sent = match ip {
+        Some(ip) => outbound::post_pinned(&url, ip, headers, body).await,
+        None => outbound::post_local(&url, headers, body).await,
+    };
+    sent.map_err(|label| (label, true))
 }
 
 fn request_headers(job: &Claimed, timestamp: i64, signature: &str) -> Option<HeaderMap> {

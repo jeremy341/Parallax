@@ -66,7 +66,7 @@ export const CLASSES: Record<ClassId, KindInfo> = {
 	terminal: { label: 'Terminal', group: 'observed', note: 'Time in a terminal window.' },
 	typing: { label: 'Writing prompts', group: 'estimated', note: "Estimated from the prompt's word count at an assumed 35 words a minute, limited by your input." },
 	reading: { label: 'Reading replies', group: 'estimated', note: 'Estimated for what the agent showed you, at an assumed 230 words a minute, while input continued.' },
-	bridge: { label: 'Joined gaps', group: 'joined', note: 'A gap of at most 3 minutes, joined between two moments in one project.' },
+	bridge: { label: 'Short gaps', group: 'joined', note: 'A gap of at most 3 minutes, joined between two moments in one project.' },
 	trip: { label: 'Short trips', group: 'joined', note: 'A short visit to another window inside a joined gap.' },
 	other: { label: 'Other', group: 'other', note: 'Counted by the rule.' }
 };
@@ -74,7 +74,7 @@ export const CLASSES: Record<ClassId, KindInfo> = {
 export const KIND_GROUPS: Record<KindInfo['group'], string> = {
 	observed: 'Observed',
 	estimated: 'Estimated',
-	joined: 'Joined gaps',
+	joined: 'Short gaps',
 	other: 'Other'
 };
 

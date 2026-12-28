@@ -35,6 +35,14 @@ In local mode it stays on your computer. If you link your tracker, it uploads ac
 
 The [dashboard leaderboard](/app/leaderboard/) ranks counted work time for public profiles. It requires sign-in and never adds agent runtime. You can change your profile visibility in [Settings](/app/settings/).
 
+## Can a program see my hours?
+
+Only what your profile already shows publicly, until you connect it and press **Authorize**. See [Programs and review](/docs/submissions/#connecting) for what each permission shows.
+
+## Who decides about my submission?
+
+A person on the program's side. Checks only point at things to look at. See [Programs and review](/docs/submissions/).
+
 ## Is this a Hack Club product?
 
 No. Parallax is not an official Hack Club product.

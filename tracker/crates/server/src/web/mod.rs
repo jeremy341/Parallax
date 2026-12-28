@@ -1,8 +1,12 @@
 pub mod admin;
+pub mod connect;
 pub mod device;
 pub mod export;
+pub mod forms;
 pub mod leaderboards;
 pub mod pages;
+pub mod programs;
+pub mod proof;
 pub mod review;
 pub mod settings;
 
@@ -40,6 +44,7 @@ pub struct Base {
     pub settings_js: &'static str,
     pub signup_css: &'static str,
     pub signup_js: &'static str,
+    pub connect_css: &'static str,
 }
 
 impl Base {
@@ -65,6 +70,7 @@ impl Base {
             settings_js: url("settings.js"),
             signup_css: url("signup.css"),
             signup_js: url("signup.js"),
+            connect_css: url("connect.css"),
         }
     }
 }
@@ -150,7 +156,7 @@ pub struct Message {
 }
 
 pub async fn layer(State(st): State<St>, mut req: Request, next: Next) -> Response {
-    let private_api = req.uri().path().starts_with("/api/app/");
+    let private_api = ["/api/app/", "/api/programs"].iter().any(|p| req.uri().path().starts_with(p));
     let (session, refresh, cookie_max_age) = match auth::load(&st, req.headers()).await {
         Ok(Some((s, r, age))) => (Some(s), r, age),
         Ok(None) => (None, false, 0),

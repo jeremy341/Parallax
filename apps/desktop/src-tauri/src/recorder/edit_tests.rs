@@ -2,6 +2,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::super::footage::{Clock, Cover, End, Miss, Surface, SurfaceKind};
 use super::super::kept::KeptKind;
+use super::super::proof;
 use super::super::replay::{Grab, Seen, LIMIT_BYTES};
 use super::*;
 
@@ -766,4 +767,65 @@ mod covering {
         b.rec.edit(&id, change).unwrap();
         assert!(b.rec.review_picture(&id, start).unwrap().open().is_err());
     }
+}
+
+#[test]
+fn a_request_gets_the_pictures_of_its_minutes_only_with_cuts_and_areas_applied() {
+    let (mut b, id, start) = Bench::new(31);
+    let taken = |plan: &proof::Plan| plan.pictures.iter().map(|p| (p.at_ms - start) / 1000).collect::<Vec<_>>();
+    let all = b.rec.requested(start + 60_000, start + 120_000);
+    assert_eq!(taken(&all), [60, 70, 80, 90, 100, 110, 120]);
+    assert_eq!((all.covered_ms, all.recorded_ms), (60_000, 60_000));
+    assert_eq!(all.recordings.len(), 1);
+    assert_eq!(all.recordings[0].range, Range { start_ms: start + 60_000, end_ms: start + 120_001 });
+
+    // Minutes nothing was captured in.
+    let none = b.rec.requested(start + 3_600_000, start + 4_000_000);
+    assert!(none.pictures.is_empty() && none.recordings.is_empty() && none.recorded_ms == 0);
+
+    b.cut(&id, start + 80_000, start + 90_001);
+    let cut = b.rec.requested(start + 60_000, start + 120_000);
+    assert_eq!(taken(&cut), [60, 70, 100, 110, 120]);
+    assert_eq!((cut.covered_ms, cut.recorded_ms), (30_000, 60_000));
+    assert_ne!(cut.version, all.version);
+    for chosen in &cut.pictures {
+        assert!(b.rec.review_picture(&chosen.recording, chosen.source_ms).is_ok());
+    }
+    assert!(b.rec.review_picture(&id, start + 80_000).is_err());
+
+    let area = Change::Cover {
+        range: Range { start_ms: start, end_ms: start + 200_000 },
+        at_ms: start + 60_000,
+        x: 0,
+        y: 0,
+        width: 16,
+        height: 16,
+    };
+    b.rec.edit(&id, area).unwrap();
+    let covered = b.rec.requested(start + 60_000, start + 120_000);
+    assert_eq!(taken(&covered), taken(&cut));
+    assert_ne!(covered.version, cut.version, "what is painted on a picture counts");
+}
+
+#[test]
+fn a_clip_and_a_longer_recording_of_the_same_minutes_send_each_picture_once() {
+    let (mut b, _, start) = Bench::new(7);
+    b.pass(STEP);
+    b.shoot(6, marked);
+    b.keep();
+    let plan = b.rec.requested(start, start + 1_800_000);
+    assert_eq!(plan.pictures.len(), 13);
+    assert_eq!(plan.recordings.len(), 1, "the shorter one adds nothing");
+}
+
+#[test]
+fn a_request_gets_nothing_from_footage_whose_cuts_cannot_be_read() {
+    let (mut b, id, start) = Bench::new(7);
+    b.cut(&id, start + 20_000, start + 30_000);
+    b.rec.disk.run_pending();
+    fs::write(edits_path(&b.root, &b.rec.runs[0].id), b"garbage").unwrap();
+    b.restart();
+    let plan = b.rec.requested(start, start + 60_000);
+    assert!(plan.pictures.is_empty());
+    assert_eq!(plan.unreadable, 1);
 }

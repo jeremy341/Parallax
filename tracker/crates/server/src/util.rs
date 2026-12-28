@@ -93,12 +93,38 @@ pub fn hash(s: &str) -> String {
     blake3::hash(s.as_bytes()).to_hex().to_string()
 }
 
+/// What follows `name` in an `Authorization` header. The scheme is matched in any case (RFC 7235).
+pub fn scheme<'a>(value: &'a str, name: &str) -> Option<&'a str> {
+    let (first, rest) = value.split_once(' ')?;
+    first.eq_ignore_ascii_case(name).then_some(rest)
+}
+
+/// One `application/x-www-form-urlencoded` value. A `%` that starts no byte stays as it is.
+pub fn form_decode(s: &str) -> String {
+    let hex = |b: Option<&u8>| b.and_then(|&b| char::from(b).to_digit(16));
+    let raw = s.as_bytes();
+    let mut out = Vec::with_capacity(raw.len());
+    let mut i = 0;
+    while i < raw.len() {
+        match (raw[i], hex(raw.get(i + 1)), hex(raw.get(i + 2))) {
+            (b'%', Some(high), Some(low)) => {
+                out.push((high * 16 + low) as u8);
+                i += 2;
+            }
+            (b'+', ..) => out.push(b' '),
+            (b, ..) => out.push(b),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 pub fn bearer(h: &HeaderMap) -> Option<String> {
     let v = h.get(header::AUTHORIZATION)?.to_str().ok()?;
-    if let Some(t) = v.strip_prefix("Bearer ") {
+    if let Some(t) = scheme(v, "Bearer") {
         return Some(t.trim().to_string());
     }
-    let b = v.strip_prefix("Basic ")?;
+    let b = scheme(v, "Basic")?;
     let raw = base64::engine::general_purpose::STANDARD.decode(b.trim()).ok()?;
     let s = String::from_utf8(raw).ok()?;
     Some(s.split(':').next().unwrap_or(&s).to_string())
@@ -175,6 +201,12 @@ mod tests {
         assert_eq!(short(3840.0), "1h 04m");
         assert_eq!(short(3600.0), "1h");
         assert_eq!(short(21900.0), "6h 05m");
+    }
+
+    #[test]
+    fn basic_halves_are_form_decoded_and_raw_ones_still_read() {
+        assert_eq!(form_decode("pls%5Fab+c%2"), "pls_ab c%2");
+        assert_eq!(form_decode("pls_Ab-9"), "pls_Ab-9");
     }
 
     #[test]

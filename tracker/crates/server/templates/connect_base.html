@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="robots" content="noindex">
+    <meta name="theme-color" content="#f5f4f2" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#0e0e0f" media="(prefers-color-scheme: dark)">
+    <title>{{ base.title }}</title>
+    {% block meta %}{% endblock %}
+    <link rel="stylesheet" href="{{ base.connect_css }}">
+    <link rel="icon" type="image/svg+xml" href="/parallax-icon.svg">
+  </head>
+  <body class="cn">
+    <a class="cn-skip" href="#main-content">Skip to content</a>
+    {% include "banner.html" %}
+    {% block top %}
+    <header class="cn-top">
+      <a class="cn-brand" href="/">
+        <svg viewBox="6 16 52 32" aria-hidden="true"><path class="cn-ink" d="M6 16h12v13H6z"/><path class="cn-bar" d="M20 16h24v13H20zM20 35h24v13H20z"/><path class="cn-faded" d="M46 35h12v13H46z"/></svg>
+        <span>Parallax</span>
+      </a>
+      {% if let Some(u) = base.user %}
+        <form class="cn-account" method="post" action="/auth/logout">
+          <input type="hidden" name="csrf" value="{{ base.csrf }}">
+          <span>@{{ u.username }}</span>
+          <button type="submit">Sign out</button>
+        </form>
+      {% endif %}
+    </header>
+    {% endblock %}
+    <main id="main-content" class="cn-main" tabindex="-1">{% block body %}{% endblock %}</main>
+  </body>
+</html>

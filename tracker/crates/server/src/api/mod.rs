@@ -1,9 +1,11 @@
 pub mod activity;
 pub mod api_tokens;
 pub mod app;
+pub mod connect;
 pub mod device;
 pub mod events;
 pub mod project_management;
+pub mod proof;
 pub mod public_profile;
 pub mod read;
 pub mod stats;

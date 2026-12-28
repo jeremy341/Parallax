@@ -1,4 +1,5 @@
-//! Shaped like Hackatime's API so a program changes only its base URL.
+//! Shaped like Hackatime's API so a program changes only its base URL. What a program may see of a person comes from
+//! what that person allowed it (see `connections`); hidden projects are never named to a program.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -20,8 +21,8 @@ use crate::credit::MAX_SPAN;
 use crate::leaderboard::{self, Period};
 use crate::limits::{self, Bucket};
 use crate::programs::{self, Key};
-use crate::util::{bearer, err, now, Res};
-use crate::{accounts, streak, St};
+use crate::util::{bearer, err, now, AppError, Res};
+use crate::{accounts, connections, streak, St};
 
 const HEARTBEAT_TIMEOUT: f64 = 120.0;
 const MAX_TIME: f64 = 253_402_300_799.0;
@@ -57,22 +58,32 @@ pub fn router() -> Router<St> {
             get(heartbeat_spans),
         )
         .route("/api/v1/users/{username}/trust_factor", get(trust_factor))
+        .route("/api/v1/authenticated/me", get(my_profile))
+        .route("/api/v1/authenticated/hours", get(my_hours))
+        .route("/api/v1/authenticated/projects", get(my_projects))
+        .route("/api/v1/authenticated/streak", get(my_streak))
         .route("/api/v1/leaderboard", get(daily_board))
         .route("/api/v1/leaderboard/daily", get(daily_board))
         .route("/api/v1/leaderboard/weekly", get(weekly_board))
         .layer(from_fn(cors))
 }
 
+const SPANS: &str = "heartbeats_spans";
 const READ_CORS_ALLOW_HEADERS: &str = "Authorization, Content-Type";
 
 async fn cors(req: Request, next: Next) -> Response {
     let preflight = req.method() == Method::OPTIONS;
+    let authenticated = req.uri().path().starts_with("/api/v1/authenticated/");
     let mut res = if preflight {
         StatusCode::NO_CONTENT.into_response()
     } else {
         next.run(req).await
     };
+    let challenge = authenticated && res.status() == StatusCode::UNAUTHORIZED;
     let h = res.headers_mut();
+    if challenge {
+        h.insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+    }
     h.insert(
         header::ACCESS_CONTROL_ALLOW_ORIGIN,
         HeaderValue::from_static("*"),
@@ -140,6 +151,8 @@ pub enum Caller {
     Program(Key),
     /// A personal read-only token: its owner's own data and nothing else.
     Token(i64),
+    /// An app's token: its own person's data, as far as they allowed.
+    App(connections::Token),
 }
 
 async fn authenticate(st: &St, h: &HeaderMap, ext: &Extensions, p: &P) -> Res<Caller> {
@@ -152,6 +165,13 @@ async fn authenticate(st: &St, h: &HeaderMap, ext: &Extensions, p: &P) -> Res<Ca
         Some(k) if k.starts_with(programs::KEY_PREFIX) => programs::key_by_token(st, &k)
             .await?
             .map_or(Caller::Anonymous, Caller::Program),
+        Some(k) if k.starts_with(connections::TOKEN_PREFIX) => {
+            let found = match header_key.as_deref() == Some(k.as_str()) {
+                true => connections::by_token(&st.pool.get().await?, &k).await?,
+                false => None,
+            };
+            found.map_or(Caller::Anonymous, Caller::App)
+        }
         // Tokens are accepted only in the Authorization header. A URL is logged and shared in ways a header is not.
         Some(k) if k.starts_with(api_tokens::PREFIX) => {
             if header_key.as_deref() != Some(k.as_str()) {
@@ -172,6 +192,7 @@ async fn authenticate(st: &St, h: &HeaderMap, ext: &Extensions, p: &P) -> Res<Ca
         Caller::Program(k) => limits::check(st, Bucket::Program, &k.id.to_string())?,
         // A personal token draws on its owner's ordinary API budget, the same one their editor key uses.
         Caller::User(user_id) | Caller::Token(user_id) => limits::check(st, Bucket::ApiKey, &user_id.to_string())?,
+        Caller::App(a) => limits::check(st, Bucket::ConnectRead, &a.allowed.grant.to_string())?,
         Caller::Anonymous => limits::check(st, Bucket::Api, &ip_key)?,
     }
     Ok(caller)
@@ -210,54 +231,108 @@ async fn find(st: &St, ident: &str) -> Res<Option<Target>> {
 }
 
 struct Access {
+    /// Sees the names of hidden projects. Only the person themselves.
     owner: bool,
-    program: bool,
+    /// Sees times to the second, not only whole days.
+    exact: bool,
+    /// Sees when each stretch of time was.
+    spans: bool,
 }
 
-impl Access {
-    // Project hiding is a privacy setting for the public. The owner and the programs the user joined see everything.
-    fn sees_hidden(&self) -> bool {
-        self.owner || self.program
+const OWNER: Access = Access { owner: true, exact: true, spans: true };
+const CONNECTED: Access = Access { owner: false, exact: true, spans: true };
+const PUBLIC: Access = Access { owner: false, exact: false, spans: false };
+
+fn missing_user() -> AppError {
+    err(StatusCode::NOT_FOUND, "User not found")
+}
+
+/// An app's read of its own person: it needs the scope, and renews the connection.
+async fn app_read(st: &St, a: &connections::Token, scope: &str) -> Res<()> {
+    if !a.allowed.has(scope) {
+        return Err(err(StatusCode::FORBIDDEN, "insufficient_scope"));
     }
+    connections::note_read(&st.pool, a.allowed.grant, a.user_id, &a.slug).await?;
+    Ok(())
+}
+
+/// A program may name a participant who allowed `profile` by their Slack ID too, which goes before a username that
+/// reads the same.
+async fn find_for(st: &St, caller: &Caller, ident: &str) -> Res<Option<Target>> {
+    if let Caller::Program(k) = caller {
+        if let Some((id, _)) = participant(st, k, "slack_id", ident).await? {
+            return find(st, &id.to_string()).await;
+        }
+    }
+    find(st, ident).await
+}
+
+/// The participant of this program with this email or Slack ID, if they allowed `profile`, and their grant.
+async fn participant(st: &St, k: &Key, column: &str, value: &str) -> Res<Option<(i64, i64)>> {
+    let matches = if column == "email" { "lower(u.email) = lower($2)" } else { "u.slack_id = $2" };
+    Ok(st
+        .pool
+        .get()
+        .await?
+        .query_opt(
+            &format!(
+                "SELECT u.id, g.id FROM app_grants g JOIN programs p ON p.id = g.program_id JOIN users u ON u.id = g.user_id
+                 WHERE g.program_id = $1 AND 'profile' = ANY(g.scopes) AND {matches} AND {}
+                 ORDER BY u.id LIMIT 1",
+                connections::LIVE
+            ),
+            &[&k.program_id, &value],
+        )
+        .await?
+        .map(|r| (r.get(0), r.get(1))))
 }
 
 async fn open(st: &St, caller: &Caller, ident: &str, endpoint: &str) -> Res<(Target, Access)> {
     let found = match (ident, caller) {
         ("my", Caller::User(id) | Caller::Token(id)) => find(st, &id.to_string()).await?,
+        ("my", Caller::App(a)) => find(st, &a.user_id.to_string()).await?,
         ("my", _) => None,
-        _ => find(st, ident).await?,
+        _ => find_for(st, caller, ident).await?,
     };
-    let t = found.ok_or_else(|| err(StatusCode::NOT_FOUND, "User not found"))?;
+    let t = found.ok_or_else(missing_user)?;
     if t.trust == "banned" {
-        return Err(err(StatusCode::NOT_FOUND, "User not found"));
+        return Err(missing_user());
     }
     let access = match caller {
         Caller::Program(k) => {
-            programs::audit_read(st, k, t.user.id, endpoint).await?;
-            // Program keys have no participant-level grant to authorize private data yet.
-            // Until a user joins that specific program, keep reads at public-profile scope.
-            if !t.user.is_public {
-                return Err(err(StatusCode::NOT_FOUND, "User not found"));
+            let allowed = connections::allowed(&st.pool.get().await?, k.program_id, t.user.id).await?;
+            let access = match allowed.filter(|a| a.has("read")) {
+                Some(a) => {
+                    connections::note_read(&st.pool, a.grant, t.user.id, &k.program).await?;
+                    CONNECTED
+                }
+                None if !t.user.is_public => return Err(missing_user()),
+                // Verified programs keep exact times on public profiles, which reviews work from. Anybody else
+                // gets what a caller without a key gets.
+                None => Access { owner: false, exact: k.verified, spans: false },
+            };
+            // The person's activity says what was read, so nothing is written for what is about to be refused.
+            if access.spans || endpoint != SPANS {
+                programs::audit_read(st, k, t.user.id, endpoint).await?;
             }
-            Access {
-                owner: false,
-                program: false,
-            }
+            access
         }
-        Caller::User(id) if *id == t.user.id => Access { owner: true, program: false },
+        Caller::User(id) | Caller::Token(id) if *id == t.user.id => OWNER,
+        Caller::App(a) if a.user_id == t.user.id => {
+            app_read(st, a, "read").await?;
+            CONNECTED
+        }
         // A token is for its owner's data only. Anyone else's account looks the same as a missing one.
-        Caller::Token(id) if *id == t.user.id => Access { owner: true, program: false },
-        Caller::Token(_) => return Err(err(StatusCode::NOT_FOUND, "User not found")),
-        _ if t.user.is_public => Access { owner: false, program: false },
-        _ => return Err(err(StatusCode::NOT_FOUND, "User not found")),
+        Caller::Token(_) | Caller::App(_) => return Err(missing_user()),
+        _ if t.user.is_public => PUBLIC,
+        _ => return Err(missing_user()),
     };
     Ok((t, access))
 }
 
 /// Anyone else sees whole days only: narrow windows and times to the second would give away when someone is at work.
-/// Program keys keep exact times, which program reviews work from and every read of which is audited.
-fn to_the_day(caller: &Caller, access: &Access) -> bool {
-    !access.owner && !matches!(caller, Caller::Program(_))
+fn to_the_day(access: &Access) -> bool {
+    !access.exact
 }
 
 /// The window widened to UTC days. An end already on the last second of a day stays there.
@@ -271,7 +346,7 @@ fn window_for(coarse: bool, window: (f64, f64)) -> (f64, f64) {
 }
 
 async fn hidden_for(st: &St, t: &Target, a: &Access) -> Res<HashSet<String>> {
-    if a.sees_hidden() {
+    if a.owner {
         Ok(HashSet::new())
     } else {
         hidden_projects(st, t.user.id).await
@@ -333,8 +408,9 @@ pub(crate) fn parse_time(s: &str) -> Option<f64> {
             return Some(at(d.and_utc()));
         }
     }
-    NaiveDate::parse_from_str(s, "%Y-%m-%d")
-        .ok()
+    ["%Y-%m-%d", "%Y/%m/%d"]
+        .iter()
+        .find_map(|f| NaiveDate::parse_from_str(s, f).ok())
         .and_then(|d| d.and_hms_opt(0, 0, 0))
         .map(|d| at(d.and_utc()))
 }
@@ -631,7 +707,7 @@ async fn stats(
     // An explicit project filter still respects the hidden-name boundary.
     let hidden_for_count = if projects.is_none() { HashSet::new() } else { hidden.clone() };
     let not_ai = |class: &str| !no_ai || category(class) != "ai coding";
-    let coarse = to_the_day(&caller, &access);
+    let coarse = to_the_day(&access);
 
     if p.is_true("total_seconds") {
         // Only this branch reads filter_by_category, and not in strict (test_param) mode. Parallax credit is
@@ -741,7 +817,7 @@ async fn projects(
     let caller = authenticate(&st, &h, &ext, &p).await?;
     let (t, access) = open(&st, &caller, &ident, "projects").await?;
     let hidden = hidden_for(&st, &t, &access).await?;
-    let (since, until) = window_for(to_the_day(&caller, &access), clamp_window((
+    let (since, until) = window_for(to_the_day(&access), clamp_window((
         lenient(&p, &["since", "start", "start_date"], ((now() - 30.0 * DAY) / DAY).floor() * DAY),
         lenient(&p, &["until", "until_date", "end", "end_date"], now()),
     )));
@@ -797,14 +873,14 @@ async fn project_rows(
             &[&t.user.id, &win.0, &win.1, &MAX_TIME, &only_names],
         )
         .await?;
-    let repos: HashMap<String, Option<String>> = c
+    let repos: HashMap<String, (Option<String>, bool)> = c
         .query(
-            "SELECT id, repo_url FROM projects WHERE user_id = $1",
+            "SELECT id, repo_url, archived FROM projects WHERE user_id = $1",
             &[&t.user.id],
         )
         .await?
         .iter()
-        .map(|r| (r.get(0), r.get(1)))
+        .map(|r| (r.get(0), (r.get(1), r.get(2))))
         .collect();
 
     struct Beats {
@@ -851,12 +927,12 @@ async fn project_rows(
                 "name": name,
                 "total_seconds": total,
                 "languages": b.map(|b| b.languages.clone()).unwrap_or_default(),
-                "repo_url": repos.get(name).cloned().flatten(),
+                "repo_url": repos.get(name).and_then(|r| r.0.clone()),
                 "total_heartbeats": b.map_or(0, |b| b.count),
                 "first_heartbeat": stamp(first),
                 "last_heartbeat": stamp(last),
                 "most_recent_heartbeat": stamp(last),
-                "archived": false,
+                "archived": repos.get(name).is_some_and(|r| r.1),
             });
             (total, row)
         })
@@ -883,7 +959,7 @@ async fn project(
         return Err(err(StatusCode::BAD_REQUEST, "whats the name?"));
     }
     let hidden = hidden_for(&st, &t, &access).await?;
-    let rows = project_rows(&st, &t, &hidden, details_window(&p), Some(&[name]), to_the_day(&caller, &access)).await?;
+    let rows = project_rows(&st, &t, &hidden, details_window(&p), Some(&[name]), to_the_day(&access)).await?;
     rows.into_iter()
         .next()
         .map(Json)
@@ -908,7 +984,7 @@ async fn projects_details(
     let names = bounded_project_list(names)?.unwrap_or_default();
     let only = (!names.is_empty()).then_some(names.as_slice());
     Ok(Json(
-        json!({ "projects": project_rows(&st, &t, &hidden, details_window(&p), only, to_the_day(&caller, &access)).await? }),
+        json!({ "projects": project_rows(&st, &t, &hidden, details_window(&p), only, to_the_day(&access)).await? }),
     ))
 }
 
@@ -921,9 +997,9 @@ async fn heartbeat_spans(
 ) -> Res<Json<Value>> {
     let p = P(q);
     let caller = authenticate(&st, &h, &ext, &p).await?;
-    let (t, access) = open(&st, &caller, &ident, "heartbeats_spans").await?;
+    let (t, access) = open(&st, &caller, &ident, SPANS).await?;
     // When someone was at work, to the second, is not for strangers, public profile or not.
-    if !(access.owner || access.program) {
+    if !access.spans {
         return Err(err(
             StatusCode::FORBIDDEN,
             "spans are only shown to their owner",
@@ -943,14 +1019,111 @@ async fn heartbeat_spans(
     Ok(Json(json!({ "spans": list })))
 }
 
-/// Public for public profiles only; private and missing accounts share one response.
-async fn trust_factor(State(st): State<St>, h: HeaderMap, ext: Extensions, Path(ident): Path<String>) -> Res<Json<Value>> {
-    limits::check(&st, Bucket::Api, &limits::ip_key(limits::client_ip(&ext, &h, &st.config.trusted_proxies)))?;
-    let t = find(&st, &ident).await?.ok_or_else(|| err(StatusCode::NOT_FOUND, "User not found"))?;
-    if !t.user.is_public || t.trust == "banned" {
-        return Err(err(StatusCode::NOT_FOUND, "User not found"));
+/// Public for public profiles, and for a program's connected participants. Private and missing accounts share one
+/// response.
+async fn trust_factor(
+    State(st): State<St>,
+    h: HeaderMap,
+    ext: Extensions,
+    Path(ident): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Res<Json<Value>> {
+    let caller = authenticate(&st, &h, &ext, &P(q)).await?;
+    let t = find_for(&st, &caller, &ident).await?.ok_or_else(missing_user)?;
+    if t.trust == "banned" {
+        return Err(missing_user());
+    }
+    let allowed = match &caller {
+        Caller::Program(k) => connections::allowed(&st.pool.get().await?, k.program_id, t.user.id).await?,
+        _ => None,
+    };
+    if !t.user.is_public && allowed.is_none() {
+        return Err(missing_user());
+    }
+    if let Caller::Program(k) = &caller {
+        programs::audit_read(&st, k, t.user.id, "trust_factor").await?;
+        if let Some(a) = allowed {
+            connections::note_read(&st.pool, a.grant, t.user.id, &k.program).await?;
+        }
     }
     Ok(Json(trust_json(&t.trust)))
+}
+
+/// The person behind an app's token, for the `authenticated` routes, once it has the scope.
+async fn own(st: &St, h: &HeaderMap, ext: &Extensions, p: &P, scope: &str) -> Res<Target> {
+    let Caller::App(a) = authenticate(st, h, ext, p).await? else {
+        return Err(err(StatusCode::UNAUTHORIZED, "invalid_token"));
+    };
+    app_read(st, &a, scope).await?;
+    find(st, &a.user_id.to_string()).await?.ok_or_else(missing_user)
+}
+
+async fn my_profile(State(st): State<St>, h: HeaderMap, ext: Extensions, Query(q): Query<HashMap<String, String>>) -> Res<Json<Value>> {
+    let t = own(&st, &h, &ext, &P(q), "profile").await?;
+    let r = st.pool.get().await?.query_one("SELECT email, slack_id FROM users WHERE id = $1", &[&t.user.id]).await?;
+    let email: Option<String> = r.get(0);
+    Ok(Json(json!({
+        "id": t.user.id,
+        "username": t.user.username,
+        "display_name": t.user.display_name,
+        "emails": email.into_iter().collect::<Vec<_>>(),
+        "slack_id": r.get::<_, Option<String>>(1),
+        "github_username": null,
+        "trust_factor": trust_json(&t.trust),
+    })))
+}
+
+fn date_param(p: &P, key: &str, default: NaiveDate) -> Res<NaiveDate> {
+    match p.get(key) {
+        None => Ok(default),
+        // A full time counts as its UTC day.
+        Some(s) => NaiveDate::parse_from_str(s, "%Y-%m-%d")
+            .ok()
+            .or_else(|| parse_time(s).and_then(|t| DateTime::from_timestamp(t.floor() as i64, 0)).map(|t| t.date_naive()))
+            .ok_or_else(|| unprocessable(format!("Invalid {key}"))),
+    }
+}
+
+/// Counted time over whole UTC days, both ends included.
+async fn my_hours(State(st): State<St>, h: HeaderMap, ext: Extensions, Query(q): Query<HashMap<String, String>>) -> Res<Json<Value>> {
+    let p = P(q);
+    let t = own(&st, &h, &ext, &p, "read").await?;
+    let today = Utc::now().date_naive();
+    let week_ago = today.checked_sub_days(chrono::Days::new(7)).unwrap_or(today);
+    let (from, to) = (date_param(&p, "start_date", week_ago)?, date_param(&p, "end_date", today)?);
+    let midnight = |d: NaiveDate| d.and_hms_opt(0, 0, 0).map_or(0.0, |t| t.and_utc().timestamp() as f64);
+    let (start, end) = clamp_window((midnight(from), midnight(to) + DAY));
+    let spans = load_carved(&st, t.user.id, start, end).await?;
+    let total = total_secs(&union(spans.iter().filter(|s| s.end > s.start).map(|s| (s.start, s.end)).collect()));
+    let from = DateTime::from_timestamp(start as i64, 0).map_or(from, |d| d.date_naive());
+    Ok(Json(json!({ "start_date": from.to_string(), "end_date": to.to_string(), "total_seconds": total.round() as i64 })))
+}
+
+/// The last year unless the app asks for less.
+async fn my_projects(State(st): State<St>, h: HeaderMap, ext: Extensions, Query(q): Query<HashMap<String, String>>) -> Res<Json<Value>> {
+    let p = P(q);
+    let t = own(&st, &h, &ext, &p, "read").await?;
+    let hidden = hidden_projects(&st, t.user.id).await?;
+    let window = clamp_window((lenient(&p, &["start", "start_date"], now() - 366.0 * DAY), lenient(&p, &["end", "end_date"], now())));
+    let names: Option<Vec<String>> = p.get("projects").map(|s| csv(s).iter().map(|n| n.trim().to_string()).collect());
+    let all = p.is_true("include_archived");
+    let projects: Vec<Value> = project_rows(&st, &t, &hidden, window, names.as_deref(), false)
+        .await?
+        .into_iter()
+        .filter(|r| all || r["archived"] == false)
+        .map(|r| {
+            json!({ "name": r["name"], "total_seconds": r["total_seconds"], "most_recent_heartbeat": r["most_recent_heartbeat"],
+                    "languages": r["languages"], "archived": r["archived"] })
+        })
+        .collect();
+    Ok(Json(json!({ "projects": projects })))
+}
+
+async fn my_streak(State(st): State<St>, h: HeaderMap, ext: Extensions, Query(q): Query<HashMap<String, String>>) -> Res<Json<Value>> {
+    let t = own(&st, &h, &ext, &P(q), "read").await?;
+    let today = Utc::now().with_timezone(&t.user.tz()).date_naive();
+    let days = streak::current(&st.pool.get().await?, t.user.id, today).await?;
+    Ok(Json(json!({ "streak_days": days })))
 }
 
 async fn board(
@@ -962,7 +1135,7 @@ async fn board(
 ) -> Res<Json<Value>> {
     let p = P(q);
     // The leaderboard is everyone's data, which a personal token never reads.
-    if matches!(authenticate(&st, &h, &ext, &p).await?, Caller::Token(_)) {
+    if matches!(authenticate(&st, &h, &ext, &p).await?, Caller::Token(_) | Caller::App(_)) {
         return Err(err(StatusCode::FORBIDDEN, "API tokens read only their owner's data"));
     }
     let limit = p.get("limit").map_or(1000, to_i).clamp(1, 200);
@@ -1018,40 +1191,48 @@ async fn weekly_board(
     board(st, h, ext, q, Period::Week).await
 }
 
+/// Only a participant who allowed this program `profile` is found. Anyone else answers like nobody at all.
 async fn lookup(
     st: &St,
     h: &HeaderMap,
     ext: &Extensions,
     q: HashMap<String, String>,
-) -> Res<Response> {
+    (column, key, value): (&str, &str, String),
+) -> Res<Json<Value>> {
     let caller = authenticate(st, h, ext, &P(q)).await?;
-    let Caller::Program(_) = caller else {
+    let Caller::Program(k) = caller else {
         return Err(err(StatusCode::UNAUTHORIZED, "Unauthorized"));
     };
-    // These endpoints disclose contact identifiers. A program key alone does not prove
-    // that a user joined that program, so do not resolve whether the identifier exists.
-    Err(err(
-        StatusCode::FORBIDDEN,
-        "program key has no user-specific identity grant",
-    ))
+    let Some((user_id, grant)) = participant(st, &k, column, &value).await? else {
+        let mut missing = missing_user();
+        missing.body[key] = json!(value);
+        return Err(missing);
+    };
+    programs::audit_read(st, &k, user_id, "lookup").await?;
+    connections::note_read(&st.pool, grant, user_id, &k.program).await?;
+    let mut found = json!({ "user_id": user_id });
+    found[key] = json!(value);
+    Ok(Json(found))
 }
 
 async fn lookup_slack_uid(
     State(st): State<St>,
     h: HeaderMap,
     ext: Extensions,
+    Path(uid): Path<String>,
     Query(q): Query<HashMap<String, String>>,
-) -> Res<Response> {
-    lookup(&st, &h, &ext, q).await
+) -> Res<Json<Value>> {
+    lookup(&st, &h, &ext, q, ("slack_id", "slack_uid", uid)).await
 }
 
 async fn lookup_email(
     State(st): State<St>,
     h: HeaderMap,
     ext: Extensions,
+    Path(email): Path<String>,
     Query(q): Query<HashMap<String, String>>,
-) -> Res<Response> {
-    lookup(&st, &h, &ext, q).await
+) -> Res<Json<Value>> {
+    lookup(&st, &h, &ext, q, ("email", "email", email)).await
 }
 
 #[cfg(test)]
@@ -1069,6 +1250,7 @@ mod tests {
         );
         assert_eq!(parse_time("2026-06-01T00:00:00.5Z"), Some(1_780_272_000.5));
         assert_eq!(parse_time("2026-06-01T00:00"), Some(1_780_272_000.0));
+        assert_eq!(parse_time("2026/06/01"), Some(1_780_272_000.0));
         assert_eq!(parse_time("yesterday"), None);
         assert_eq!(parse_time("2026-13-01"), None);
     }

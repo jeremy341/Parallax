@@ -1352,7 +1352,7 @@ fn sessions_that_go_within_a_day_are_announced() {
     b.stop();
     b.pass(5 * 24 * 3_600_000);
     assert_eq!(b.rec.expiring(b.now, b.wall), None);
-    b.pass(24 * 3_600_000);
+    b.pass(25 * 3_600_000);
     let soon = b.rec.expiring(b.now, b.wall).unwrap();
     assert_eq!(soon.count, 1, "not the clip, which stays");
     let session = b.list().into_iter().find(|r| r.expires_at.is_some());
@@ -1746,4 +1746,15 @@ fn a_failure_that_came_in_after_capture_ended_does_not_end_the_next_one() {
     assert!(b.rec.active(b.now).is_some());
     assert_eq!(b.rec.ended(), None);
     fs::remove_dir(&path).unwrap();
+}
+
+#[test]
+fn an_hour_long_buffer_keeps_an_hour_and_no_more() {
+    let mut b = Bench::on();
+    b.rec.set_lookback(60 * 60_000);
+    b.capture(90 * MINUTE);
+    let secs = b.buffered_secs();
+    assert!((59 * MINUTE..=61 * MINUTE).contains(&secs), "{secs}");
+    assert_eq!(b.rec.used(), b.footage_bytes());
+    assert_eq!(b.save(60).unwrap() / 1000 / MINUTE, secs / MINUTE);
 }

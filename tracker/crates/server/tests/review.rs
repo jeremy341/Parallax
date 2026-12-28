@@ -58,6 +58,7 @@ async fn seed(app: &TestApp) -> Browser<'_> {
 
 async fn program_key(app: &TestApp) -> String {
     programs::create(&app.st.pool, None, "stardance", "Stardance", "test").await.unwrap();
+    programs::set_verified(&app.st.pool, None, "stardance", true, "test").await.unwrap();
     programs::new_key(&app.st.pool, None, "stardance", None, "test").await.unwrap().0
 }
 
@@ -112,29 +113,29 @@ async fn review_pages_are_for_staff_only() {
     let mut boss = person(&app, "Boss", "admin").await;
     let csrf = ada.csrf().await;
 
-    for path in ["/review", "/review/@rev", "/review/@ada", "/review/@ada/github"] {
+    for path in ["/staff/review", "/staff/review/@rev", "/staff/review/@ada", "/staff/review/@ada/github"] {
         assert_eq!(ada.get(path).await.status, StatusCode::NOT_FOUND, "{path}");
         assert!(!app.browser().get(path).await.status.is_success(), "{path}");
     }
-    assert_eq!(ada.post("/review/@rev/trust", &[("csrf", &csrf), ("trust", "trusted"), ("reason", "x")]).await.status, StatusCode::NOT_FOUND);
-    assert_eq!(ada.post("/review/@rev/notes", &[("csrf", &csrf), ("body", "x")]).await.status, StatusCode::NOT_FOUND);
-    assert!(!ok(&ada.get("/me").await).contains("href=\"/review\""));
+    assert_eq!(ada.post("/staff/review/@rev/trust", &[("csrf", &csrf), ("trust", "trusted"), ("reason", "x")]).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(ada.post("/staff/review/@rev/notes", &[("csrf", &csrf), ("body", "x")]).await.status, StatusCode::NOT_FOUND);
+    assert!(!ok(&ada.get("/me").await).contains("href=\"/staff/review\""));
 
     for b in [&mut rev, &mut boss] {
-        ok(&b.get("/review").await);
-        let page = b.get("/review/@ada").await;
+        ok(&b.get("/staff/review").await);
+        let page = b.get("/staff/review/@ada").await;
         assert!(ok(&page).contains("@ada"));
         for tag in page.body.split("<script").skip(1) {
             assert!(tag.split('>').next().unwrap().contains("nonce="), "script without a nonce");
         }
         assert!(!page.body.contains("<style"));
-        assert!(ok(&b.get("/me").await).contains("href=\"/review\""));
-        assert_eq!(b.get("/review/@nobody").await.status, StatusCode::NOT_FOUND);
-        assert_eq!(b.get("/review/@ada?from=yesterday").await.status, StatusCode::BAD_REQUEST);
-        let github = b.get("/review/@ada/github").await;
+        assert!(ok(&b.get("/me").await).contains("href=\"/staff/review\""));
+        assert_eq!(b.get("/staff/review/@nobody").await.status, StatusCode::NOT_FOUND);
+        assert_eq!(b.get("/staff/review/@ada?from=yesterday").await.status, StatusCode::BAD_REQUEST);
+        let github = b.get("/staff/review/@ada/github").await;
         assert!(ok(&github).contains("<code>PARALLAX_GITHUB_TOKEN</code>"), "{}", github.body);
-        assert_eq!(b.get("/review/@nobody/github").await.status, StatusCode::NOT_FOUND);
-        assert_eq!(b.get("/review/@ada/github?from=yesterday").await.status, StatusCode::BAD_REQUEST);
+        assert_eq!(b.get("/staff/review/@nobody/github").await.status, StatusCode::NOT_FOUND);
+        assert_eq!(b.get("/staff/review/@ada/github?from=yesterday").await.status, StatusCode::BAD_REQUEST);
     }
     assert!(!ok(&rev.get("/me").await).contains("href=\"/admin\""));
     app.finish().await;
@@ -158,7 +159,7 @@ async fn the_official_number_is_what_the_read_api_returns() {
         "start_date=2026-06-01&end_date=2026-06-04&filter_by_project=ada/site",
         "start_date=2026-06-02T05:00:00Z&end_date=2026-06-03",
     ] {
-        let page = rev.get(&format!("/review/@ada?{q}")).await;
+        let page = rev.get(&format!("/staff/review/@ada?{q}")).await;
         let secs = official(&page);
         let path = api_path(&page);
         assert_eq!(total_seconds(&app, &path, &key).await, secs, "{q} via {path}");
@@ -180,7 +181,7 @@ async fn the_timeline_has_a_row_per_day_with_spans_commits_and_signals() {
     let rev_id = user_id(&app, "rev").await;
     let ada_id = user_id(&app, "ada").await;
 
-    let page = rev.get("/review/@ada?from=2026-06-02&to=2026-06-04").await;
+    let page = rev.get("/staff/review/@ada?from=2026-06-02&to=2026-06-04").await;
     let body = ok(&page);
     let at = |s: &str| body.find(s).unwrap_or_else(|| panic!("{s} missing"));
     assert!(at("id=\"d-2026-06-04\"") < at("id=\"d-2026-06-03\"") && at("id=\"d-2026-06-03\"") < at("id=\"d-2026-06-02\""), "newest first");
@@ -215,7 +216,7 @@ async fn the_timeline_has_a_row_per_day_with_spans_commits_and_signals() {
     assert_eq!((*actor, *target), (Some(rev_id), Some(ada_id)));
     assert_eq!((detail["page"].as_str(), detail["from"].as_str(), detail["to"].as_str()), (Some("user"), Some("2026-06-02"), Some("2026-06-04")));
 
-    let filtered = rev.get("/review/@ada?from=2026-06-02&to=2026-06-04&projects=ada/other").await;
+    let filtered = rev.get("/staff/review/@ada?from=2026-06-02&to=2026-06-04&projects=ada/other").await;
     assert!(ok(&filtered).contains("outside the filter, not counted"));
     assert_eq!(audit_rows(&app, "review.view").await.last().unwrap().2["projects"], serde_json::json!(["ada/other"]));
     app.finish().await;
@@ -249,13 +250,13 @@ async fn trust_follows_roles_and_is_audited() {
     let mut boss = person(&app, "Boss", "admin").await;
     let (rev_id, boss_id, ada_id) = (user_id(&app, "rev").await, user_id(&app, "boss").await, user_id(&app, "ada").await);
 
-    let page = rev.get("/review/@ada").await;
+    let page = rev.get("/staff/review/@ada").await;
     assert!(ok(&page).contains("<option>suspicious</option>") && !page.body.contains("<option>banned</option>"));
     let csrf = page.csrf();
 
-    let r = rev.post("/review/@ada/trust", &trust_form(&csrf, "suspicious", "Two devices at once")).await;
+    let r = rev.post("/staff/review/@ada/trust", &trust_form(&csrf, "suspicious", "Two devices at once")).await;
     assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
-    assert_eq!(r.location(), "/review/@ada?from=2026-06-02&to=2026-06-04#trust");
+    assert_eq!(r.location(), "/staff/review/@ada?from=2026-06-02&to=2026-06-04#trust");
     assert_eq!(trust_of(&app, "ada").await, "suspicious");
 
     for (token, level, reason, status) in [
@@ -264,25 +265,25 @@ async fn trust_follows_roles_and_is_audited() {
         (csrf.as_str(), "banned", "no", StatusCode::FORBIDDEN),
         (csrf.as_str(), "royal", "no", StatusCode::BAD_REQUEST),
     ] {
-        let r = rev.post("/review/@ada/trust", &trust_form(token, level, reason)).await;
+        let r = rev.post("/staff/review/@ada/trust", &trust_form(token, level, reason)).await;
         assert_eq!(r.status, status, "{level} {reason:?}: {}", r.body);
     }
     assert_eq!(trust_of(&app, "ada").await, "suspicious");
 
-    let boss_csrf = boss.get("/review/@ada").await.csrf();
-    let r = boss.post("/review/@ada/trust", &trust_form(&boss_csrf, "banned", "Confirmed with the team")).await;
+    let boss_csrf = boss.get("/staff/review/@ada").await.csrf();
+    let r = boss.post("/staff/review/@ada/trust", &trust_form(&boss_csrf, "banned", "Confirmed with the team")).await;
     assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
-    let locked = rev.get("/review/@ada").await;
+    let locked = rev.get("/staff/review/@ada").await;
     assert!(ok(&locked).contains("Only admins can lift a ban.") && !locked.body.contains("name=\"reason\""));
-    assert_eq!(rev.post("/review/@ada/trust", &trust_form(&csrf, "trusted", "Looks fine")).await.status, StatusCode::FORBIDDEN);
-    assert_eq!(boss.post("/review/@ada/trust", &trust_form(&boss_csrf, "trusted", "Appeal accepted")).await.status, StatusCode::SEE_OTHER);
+    assert_eq!(rev.post("/staff/review/@ada/trust", &trust_form(&csrf, "trusted", "Looks fine")).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(boss.post("/staff/review/@ada/trust", &trust_form(&boss_csrf, "trusted", "Appeal accepted")).await.status, StatusCode::SEE_OTHER);
     assert_eq!(trust_of(&app, "ada").await, "trusted");
 
-    let own = rev.get("/review/@rev").await;
+    let own = rev.get("/staff/review/@rev").await;
     assert!(ok(&own).contains("change your own trust") && !own.body.contains("name=\"reason\""));
-    assert_eq!(rev.post("/review/@rev/trust", &trust_form(&csrf, "trusted", "me")).await.status, StatusCode::BAD_REQUEST);
+    assert_eq!(rev.post("/staff/review/@rev/trust", &trust_form(&csrf, "trusted", "me")).await.status, StatusCode::BAD_REQUEST);
     let ada_csrf = ada.csrf().await;
-    assert_eq!(ada.post("/review/@ada/trust", &trust_form(&ada_csrf, "trusted", "me")).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(ada.post("/staff/review/@ada/trust", &trust_form(&ada_csrf, "trusted", "me")).await.status, StatusCode::NOT_FOUND);
 
     let rows = audit_rows(&app, "trust.set").await;
     let got: Vec<(Option<i64>, Option<i64>, &str, &str, &str)> = rows
@@ -297,7 +298,7 @@ async fn trust_follows_roles_and_is_audited() {
             (Some(boss_id), Some(ada_id), "banned", "trusted", "Appeal accepted"),
         ]
     );
-    let history = rev.get("/review/@ada").await;
+    let history = rev.get("/staff/review/@ada").await;
     let h = ok(&history);
     assert!(h.find("banned to trusted").unwrap() < h.find("unscored to suspicious").unwrap(), "newest first");
     app.finish().await;
@@ -309,23 +310,23 @@ async fn notes_are_added_by_staff_and_listed_newest_first() {
     let mut ada = person(&app, "Ada", "user").await;
     let mut rev = person(&app, "Rev", "reviewer").await;
     let mut boss = person(&app, "Boss", "admin").await;
-    let csrf = rev.get("/review/@ada").await.csrf();
+    let csrf = rev.get("/staff/review/@ada").await.csrf();
 
     for body in ["first <b>note</b>", "second\r\nline two"] {
-        let r = rev.post("/review/@ada/notes", &[("csrf", &csrf), ("body", body), ("back", "from=2026-06-02&to=2026-06-04")]).await;
+        let r = rev.post("/staff/review/@ada/notes", &[("csrf", &csrf), ("body", body), ("back", "from=2026-06-02&to=2026-06-04")]).await;
         assert_eq!(r.status, StatusCode::SEE_OTHER, "{}", r.body);
-        assert_eq!(r.location(), "/review/@ada?from=2026-06-02&to=2026-06-04#notes");
+        assert_eq!(r.location(), "/staff/review/@ada?from=2026-06-02&to=2026-06-04#notes");
     }
     let long = "x".repeat(2001);
-    assert_eq!(rev.post("/review/@ada/notes", &[("csrf", &csrf), ("body", "  \n ")]).await.status, StatusCode::BAD_REQUEST);
-    assert_eq!(rev.post("/review/@ada/notes", &[("csrf", &csrf), ("body", &long)]).await.status, StatusCode::BAD_REQUEST);
-    assert_eq!(rev.post("/review/@ada/notes", &[("csrf", "00"), ("body", "forged")]).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(rev.post("/staff/review/@ada/notes", &[("csrf", &csrf), ("body", "  \n ")]).await.status, StatusCode::BAD_REQUEST);
+    assert_eq!(rev.post("/staff/review/@ada/notes", &[("csrf", &csrf), ("body", &long)]).await.status, StatusCode::BAD_REQUEST);
+    assert_eq!(rev.post("/staff/review/@ada/notes", &[("csrf", "00"), ("body", "forged")]).await.status, StatusCode::FORBIDDEN);
     let ada_csrf = ada.csrf().await;
-    assert_eq!(ada.post("/review/@ada/notes", &[("csrf", &ada_csrf), ("body", "mine")]).await.status, StatusCode::NOT_FOUND);
-    let boss_csrf = boss.get("/review/@ada").await.csrf();
-    assert_eq!(boss.post("/review/@ada/notes", &[("csrf", &boss_csrf), ("body", "from an admin")]).await.status, StatusCode::SEE_OTHER);
+    assert_eq!(ada.post("/staff/review/@ada/notes", &[("csrf", &ada_csrf), ("body", "mine")]).await.status, StatusCode::NOT_FOUND);
+    let boss_csrf = boss.get("/staff/review/@ada").await.csrf();
+    assert_eq!(boss.post("/staff/review/@ada/notes", &[("csrf", &boss_csrf), ("body", "from an admin")]).await.status, StatusCode::SEE_OTHER);
 
-    let page = rev.get("/review/@ada").await;
+    let page = rev.get("/staff/review/@ada").await;
     let body = ok(&page);
     let at = |s: &str| body.find(s).unwrap_or_else(|| panic!("{s} missing"));
     assert!(at("from an admin") < at("second\nline two") && at("second\nline two") < at("first &#60;b&#62;note&#60;/b&#62;"));
@@ -367,7 +368,8 @@ async fn admins_manage_program_keys_in_the_browser() {
     assert_eq!(boss.post("/admin/programs/key", &[("csrf", &csrf), ("slug", "nope")]).await.status, StatusCode::BAD_REQUEST);
 
     let lookup = "/api/v1/users/lookup_email/ada@example.com";
-    assert_eq!(app.api(Method::GET, lookup, None, Some(&key)).await.status, StatusCode::FORBIDDEN);
+    // Nobody has connected, so the key is good and finds nobody.
+    assert_eq!(app.api(Method::GET, lookup, None, Some(&key)).await.status, StatusCode::NOT_FOUND);
     let admin = boss.get("/admin").await;
     let prefix = &key[..11];
     assert!(ok(&admin).contains("Stardance") && admin.body.contains(prefix) && !admin.body.contains(&key));
@@ -402,17 +404,17 @@ async fn the_review_home_lists_the_weeks_busiest() {
     ))
     .await;
 
-    let page = rev.get("/review").await;
+    let page = rev.get("/staff/review").await;
     let body = ok(&page);
     let at = |s: &str| body.find(s).unwrap_or_else(|| panic!("{s} missing"));
-    assert!(at("href=\"/review/@ada?from=") < at("href=\"/review/@bea?from="), "most focus first");
+    assert!(at("href=\"/staff/review/@ada?from=") < at("href=\"/staff/review/@bea?from="), "most focus first");
     for text in ["1h", "20m", "30m", "(private)", "class=\"trust banned\""] {
         assert!(body.contains(text), "{text} missing");
     }
-    assert!(!body.contains("/review/@cy") && !body.contains("27h"), "only the last week, only people with focus time");
+    assert!(!body.contains("/staff/review/@cy") && !body.contains("27h"), "only the last week, only people with focus time");
 
-    let found = rev.get("/review?q=be").await;
-    assert!(ok(&found).contains("href=\"/review/@bea\"") && !found.body.contains("href=\"/review/@ada\""));
+    let found = rev.get("/staff/review?q=be").await;
+    assert!(ok(&found).contains("href=\"/staff/review/@bea\"") && !found.body.contains("href=\"/staff/review/@ada\""));
     let views = audit_rows(&app, "review.view").await;
     assert_eq!(views.last().unwrap().2["q"], "be");
     assert_eq!(views.last().unwrap().2["page"], "home");
@@ -460,7 +462,7 @@ async fn timely_manual_heartbeats_do_not_add_time_without_observed_input() {
     assert_eq!(after, credited, "manual heartbeats without observed editor input do not add official credit");
 
     let mut rev = person(&app, "Rev", "reviewer").await;
-    let page = rev.get("/review/@ada?from=2026-06-02&to=2026-06-02").await;
+    let page = rev.get("/staff/review/@ada?from=2026-06-02&to=2026-06-02").await;
     assert!(page.body.contains("Editor plugins sent 6 heartbeats, 6m counted the Hackatime way."), "{}", page.body);
     app.finish().await;
 }
@@ -531,10 +533,10 @@ async fn the_github_check_compares_what_devices_saw_with_the_repo() {
     let mut rev = person(&app, "Rev", "reviewer").await;
 
     let query = "from=2026-06-02&to=2026-06-04";
-    let review = rev.get(&format!("/review/@ada?{query}")).await;
-    assert!(ok(&review).contains("/review/@ada/github?from=2026-06-02&#38;to=2026-06-04\">Check these commits on GitHub"), "{}", review.body);
+    let review = rev.get(&format!("/staff/review/@ada?{query}")).await;
+    assert!(ok(&review).contains("/staff/review/@ada/github?from=2026-06-02&#38;to=2026-06-04\">Check these commits on GitHub"), "{}", review.body);
 
-    let page = rev.get(&format!("/review/@ada/github?{query}")).await;
+    let page = rev.get(&format!("/staff/review/@ada/github?{query}")).await;
     let body = ok(&page);
     assert!(!body.contains(TOKEN) && !body.contains("PARALLAX_GITHUB_TOKEN"));
     assert!(body.contains(">ada/site</a>") && body.contains(">ada/gone</a>"), "{body}");
@@ -575,7 +577,7 @@ async fn a_rejected_github_token_makes_repos_unreadable_without_showing_it() {
     let app = TestApp::with(&[("PARALLAX_GITHUB_API", &api), ("PARALLAX_GITHUB_TOKEN", "ghp_wrongtoken")]).await;
     seed(&app).await;
     let mut rev = person(&app, "Rev", "reviewer").await;
-    let page = rev.get("/review/@ada/github?from=2026-06-02&to=2026-06-04").await;
+    let page = rev.get("/staff/review/@ada/github?from=2026-06-02&to=2026-06-04").await;
     let body = ok(&page);
     assert!(body.contains("Can't be read</span> GitHub rejected the token (401)."), "{body}");
     assert!(!body.contains("ghp_wrongtoken") && !body.contains("Bad credentials"));
@@ -603,7 +605,7 @@ async fn native_review_uses_the_same_roles_evidence_csrf_and_audit_log() {
     assert_eq!(queue.json()["users"][0]["username"], "ada");
     assert!(queue.json()["users"][0].get("id").is_none());
 
-    let html = reviewer.get("/review/@ada?from=2026-06-02&to=2026-06-04&projects=ada/site").await;
+    let html = reviewer.get("/staff/review/@ada?from=2026-06-02&to=2026-06-04&projects=ada/site").await;
     let response = reviewer.get(&evidence_path).await;
     assert_eq!(response.headers[header::CACHE_CONTROL], "no-store");
     assert_eq!(response.headers[header::CONTENT_TYPE], "application/json");

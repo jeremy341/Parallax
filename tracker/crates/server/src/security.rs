@@ -27,6 +27,10 @@ fn csp(nonce: &str, workspace_frame: bool) -> String {
 #[derive(Clone)]
 struct AstroPage;
 
+/// An answer from the review desk's server, whose own security headers stand.
+#[derive(Clone)]
+pub(crate) struct DeskPage;
+
 /// Only authorized handlers mark dashboard workspace HTML.
 #[derive(Clone)]
 pub(crate) struct WorkspaceDocument;
@@ -55,7 +59,7 @@ fn proven_astro_generated(html: &[u8]) -> bool {
 /// generated hydration scripts. The backend nonce does not apply to those proven pages.
 pub async fn astro_page(req: Request, next: Next) -> Response {
     let path = req.uri().path().to_owned();
-    let app_document = path == "/app" || path.starts_with("/app/");
+    let app_document = path.strip_prefix("/app").is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
     let built_asset = path.starts_with("/_astro/");
     let res = next.run(req).await;
     let (mut parts, body) = res.into_parts();
@@ -120,9 +124,21 @@ pub async fn headers(State(st): State<St>, mut req: Request, next: Next) -> Resp
     let frame_request = is_workspace_frame(req.headers());
     let mut res = next.run(req).await;
     let workspace_frame = frame_request && res.extensions().get::<WorkspaceDocument>().is_some();
-    let astro = res.extensions().get::<AstroPage>().is_some();
+    // A 304 keeps the cached page, whose own policy a new one would replace and so block its scripts.
+    let own_policy = res.extensions().get::<AstroPage>().is_some() || res.status() == StatusCode::NOT_MODIFIED;
+    let desk = res.extensions().get::<DeskPage>().is_some();
     let h = res.headers_mut();
-    if !astro {
+    if desk {
+        // The server only adds what the desk left out.
+        h.entry(header::X_CONTENT_TYPE_OPTIONS).or_insert(HeaderValue::from_static("nosniff"));
+        h.entry(header::X_FRAME_OPTIONS).or_insert(HeaderValue::from_static("DENY"));
+        h.entry(header::REFERRER_POLICY).or_insert(HeaderValue::from_static("same-origin"));
+        if st.config.https() {
+            h.insert("strict-transport-security", HeaderValue::from_static("max-age=31536000"));
+        }
+        return res;
+    }
+    if !own_policy {
         if let Ok(v) = HeaderValue::from_str(&csp(&nonce, workspace_frame)) {
             h.insert(header::CONTENT_SECURITY_POLICY, v);
         }
@@ -259,6 +275,35 @@ mod tests {
             .await
             .unwrap();
         assert!(res.extensions().get::<AstroPage>().is_none());
+    }
+
+    #[tokio::test]
+    async fn program_pages_are_not_kept_and_a_not_modified_answer_brings_no_policy() {
+        let config = crate::config::Config::from_vars(|k| {
+            let value = match k {
+                "DATABASE_URL" => "postgres://nobody@127.0.0.1:1/none",
+                "PUBLIC_URL" => "http://127.0.0.1",
+                "PARALLAX_AUTH" => "mock",
+                "HCA_CLIENT_SECRET" => "test-secret",
+                _ => return None,
+            };
+            Some(value.to_string())
+        })
+        .unwrap();
+        let pool = crate::db::pool("postgres://nobody@127.0.0.1:1/none").unwrap();
+        let st = crate::App::new(config, pool).unwrap();
+        let routes = Router::new()
+            .route("/app/", get(|| async { StatusCode::OK }))
+            .route("/app/x", get(|| async { StatusCode::OK }))
+            .route("/docs/", get(|| async { StatusCode::NOT_MODIFIED }))
+            .layer(from_fn(astro_page))
+            .layer(axum::middleware::from_fn_with_state(st, headers));
+        let ask = |path: &str| routes.clone().oneshot(Request::get(path).body(Body::empty()).unwrap());
+        for path in ["/app/", "/app/x"] {
+            assert_eq!(ask(path).await.unwrap().headers()[header::CACHE_CONTROL], "no-store", "{path}");
+        }
+        let res = ask("/docs/").await.unwrap();
+        assert!(res.headers().get(header::CONTENT_SECURITY_POLICY).is_none(), "{:?}", res.headers());
     }
 
     #[test]

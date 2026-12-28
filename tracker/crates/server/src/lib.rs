@@ -8,8 +8,10 @@ pub mod audit;
 pub mod auth;
 pub mod cli;
 pub mod config;
+pub mod connections;
 pub mod credit;
 pub mod db;
+pub mod desk;
 pub mod downloads;
 pub mod github;
 pub mod intake;
@@ -20,10 +22,12 @@ pub mod live;
 pub mod outbound;
 pub mod prices;
 pub mod programs;
+pub mod proof;
 pub mod security;
 pub mod serve;
 pub mod signals;
 pub mod streak;
+pub mod submissions;
 pub mod tokens;
 pub mod util;
 pub mod wakatime;
@@ -37,7 +41,7 @@ use anyhow::Result;
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::StatusCode;
 use axum::middleware::{from_fn, from_fn_with_state};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post, put};
 use axum::Router;
 use deadpool_postgres::Pool;
 
@@ -48,14 +52,18 @@ pub struct App {
     pub config: Config,
     pub pool: Pool,
     pub http: reqwest::Client,
+    pub desk: reqwest::Client,
     pub oidc: auth::oidc::Cache,
     pub mock: Option<auth::mock::Provider>,
     pub limits: limits::Limiter,
     pub receiving: limits::Gate,
     pub storing: tokio::sync::Semaphore,
     pub exports: limits::Gate,
+    pub proof_uploads: limits::Gate,
     pub live: live::Hub,
     pub boards: web::leaderboards::Cache,
+    /// Tests set this to decide which approvals get a second look. Unset, the server draws random numbers.
+    pub second_roll: std::sync::OnceLock<fn() -> u64>,
 }
 
 pub type St = Arc<App>;
@@ -67,15 +75,18 @@ impl App {
             .redirect(reqwest::redirect::Policy::none())
             .user_agent(concat!("parallax-server/", env!("CARGO_PKG_VERSION")))
             .build()?;
+        let desk = desk::client()?;
         let mock = match config.auth {
             AuthMode::Mock => Some(auth::mock::Provider::new()?),
             AuthMode::Hca => None,
         };
-        Ok(Arc::new(App { config, pool, http, oidc: auth::oidc::Cache::default(), mock, limits: limits::Limiter::default(),
+        Ok(Arc::new(App { config, pool, http, desk, oidc: auth::oidc::Cache::default(), mock, limits: limits::Limiter::default(),
             receiving: limits::Gate::new(intake::RECEIVING, intake::RECEIVING_PER_USER),
             storing: tokio::sync::Semaphore::new(intake::STORING),
             exports: limits::Gate::new(web::export::EXPORTS, 1),
-            live: live::Hub::default(), boards: web::leaderboards::Cache::default() }))
+            proof_uploads: limits::Gate::new(16, 2),
+            live: live::Hub::default(), boards: web::leaderboards::Cache::default(),
+            second_roll: Default::default() }))
     }
 }
 
@@ -131,11 +142,17 @@ pub fn router(st: St) -> Router {
         .route("/api/app/webhooks", get(api::webhooks::list).post(api::webhooks::create))
         .route("/api/app/webhooks/delete", post(api::webhooks::delete))
         .route("/api/app/webhooks/test", post(api::webhooks::test))
+        .route("/api/app/apps", get(api::connect::list))
+        .route("/api/app/apps/disconnect", post(api::connect::disconnect))
+        .route("/oauth/authorize", get(web::connect::page).post(web::connect::decide))
         .route("/api/app/prompts", get(api::app::prompts))
         .route("/api/app/devices/unlink", post(web::settings::unlink_device))
         .route("/api/app/review", get(web::review::home))
         .route("/api/app/review/@{username}", get(web::review::person_page))
         .route("/api/app/review/@{username}/github", get(web::review::github_page))
+        .route("/api/app/review/@{username}/proof", get(web::proof::requests))
+        .route("/api/app/review/proof/{id}/pictures/{at_ms}", get(web::proof::picture))
+        .route("/api/app/review/proof/{id}/decision", post(web::proof::decide).layer(DefaultBodyLimit::max(32 * KB)))
         .route("/api/app/review/@{username}/trust", post(web::review::set_trust))
         .route("/api/app/review/@{username}/notes", post(web::review::add_note).layer(DefaultBodyLimit::max(32 * KB)))
         .route("/leaderboards", get(web::leaderboards::redirect))
@@ -163,13 +180,19 @@ pub fn router(st: St) -> Router {
         .route("/admin/programs", post(web::admin::create_program))
         .route("/admin/programs/key", post(web::admin::create_key))
         .route("/admin/programs/revoke", post(web::admin::revoke_key))
-        .route("/review", get(web::review::home))
-        .route("/review/@{username}", get(web::review::person_page))
-        .route("/review/@{username}/github", get(web::review::github_page))
-        .route("/review/@{username}/trust", post(web::review::set_trust))
+        .route("/admin/programs/connect", post(web::admin::set_addresses))
+        .route("/admin/programs/verify", post(web::admin::set_verified))
+        .route("/admin/programs/lead", post(web::admin::add_lead))
+        .route("/staff/review", get(web::review::home))
+        .route("/staff/review/@{username}", get(web::review::person_page))
+        .route("/staff/review/@{username}/github", get(web::review::github_page))
+        .route("/staff/review/@{username}/trust", post(web::review::set_trust))
         // A 2000 character note can be four times that in UTF-8, and three times that again
         // percent-encoded.
-        .route("/review/@{username}/notes", post(web::review::add_note).layer(DefaultBodyLimit::max(32 * KB)))
+        .route("/staff/review/@{username}/notes", post(web::review::add_note).layer(DefaultBodyLimit::max(32 * KB)))
+        .merge(submissions::routes())
+        .merge(web::programs::routes())
+        .merge(web::forms::routes())
         // The public profile JSON read by the site's profile page. Visitors see only public profiles.
         .route("/api/app/profile", get(api::public_profile::profile))
         .route("/api/app/profile/project", get(api::public_profile::project))
@@ -195,7 +218,13 @@ pub fn router(st: St) -> Router {
         .route("/api/v1/device/exchange", post(api::device::exchange).layer(DefaultBodyLimit::max(4 * KB)))
         .route("/api/v1/device/me", get(api::device::me))
         .route("/api/v1/device/logout", post(api::device::logout))
+        .route("/oauth/token", post(api::connect::token).layer(DefaultBodyLimit::max(4 * KB)))
+        .route("/oauth/revoke", post(api::connect::revoke).layer(DefaultBodyLimit::max(4 * KB)))
         .route("/api/v1/events", post(api::events::upload).layer(DefaultBodyLimit::max(8 * KB * KB)))
+        .route("/api/v1/proof", get(api::proof::list).put(api::proof::set).layer(DefaultBodyLimit::max(KB)))
+        .route("/api/v1/proof/{id}/pictures/{at_ms}", put(api::proof::picture))
+        .route("/api/v1/proof/{id}/pictures", delete(api::proof::withdraw))
+        .route("/api/v1/proof/{id}/send", post(api::proof::send))
         .route("/api/v1/device/tracking-preferences", get(api::device::tracking_preferences))
         .route("/api/v1/tokens", get(tokens::state).post(tokens::upload).layer(DefaultBodyLimit::max(KB * KB)))
         .route("/api/v1/users/{username}/spans", get(api::stats::spans))
@@ -203,6 +232,7 @@ pub fn router(st: St) -> Router {
         .route("/api/hackatime/v1/users/current/heartbeats.bulk", post(wakatime::bulk))
         .route("/api/v1/users/current/heartbeats", post(wakatime::one))
         .route("/api/v1/users/current/heartbeats.bulk", post(wakatime::bulk))
+        .merge(submissions::api_routes())
         .layer(DefaultBodyLimit::max(2 * KB * KB))
         .merge(api::read::router());
     if st.mock.is_some() {
@@ -233,7 +263,10 @@ pub fn router(st: St) -> Router {
     let mut router = Router::new()
         .merge(web)
         .merge(api)
-        .merge(public);
+        .merge(public)
+        .merge(desk::routes()
+            .layer(from_fn_with_state(st.clone(), security::same_origin))
+            .layer(by_ip(Bucket::Desk)));
     if let Some(site) = site {
         use tower_http::services::{ServeDir, ServeFile};
         // Registered Axum routes take precedence over Astro files.

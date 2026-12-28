@@ -1,0 +1,44 @@
+/* Parallax's calm system (site/DESIGN.md) under the token names the desk's parts use. */
+:root {
+  color-scheme: light dark;
+
+  --canvas: light-dark(#f5f4f2, #0e0e0f);
+  --surface: light-dark(#ffffff, #19191b);
+  --raised: light-dark(#efedea, #232326);
+  --surface-hover: color-mix(in srgb, var(--text) 5%, var(--surface));
+  --line: light-dark(#e7e4e0, #29292d);
+  --line-strong: light-dark(#d8d4cf, #3a3a40);
+  --control-edge: light-dark(#8b8882, #7d7d84);
+  --focus: light-dark(#a4490f, #f0965a);
+  --text: light-dark(#1b1a18, #f4f2ee);
+  --muted: light-dark(#66635e, #9b9993);
+  --accent: light-dark(#d9702f, #e8813f);
+  --accent-hover: light-dark(#c4601f, #f09452);
+  --accent-ink: #111111;
+  --accent-text: light-dark(#a4490f, #f0965a);
+  --accent-tint: color-mix(in srgb, var(--accent) 16%, transparent);
+  --ok: light-dark(#176b3a, #3dbb72);
+  --bad: light-dark(#b0291f, #ef6a5e);
+  --warn: light-dark(#8a4b00, #e3a93f);
+  /* The decisions chart, checked against both surfaces. */
+  --chart-approved: light-dark(#176b3a, #2f9d5f);
+  --chart-changes: light-dark(#d18a1f, #cf9633);
+  --chart-rejected: light-dark(#b0291f, #d9554a);
+
+  --sans: "Geist Variable", "Segoe UI", system-ui, sans-serif;
+  --mono: "Geist Mono Variable", ui-monospace, Consolas, monospace;
+
+  --r-card: 16px;
+  --r-control: 10px;
+  --r-item: 8px;
+  --page-wide: 1344px;
+  --page-pad: 32px;
+  --frame-pad: 10px;
+  --topbar: 57px;
+  --rail-w: 248px;
+  --shadow-float: 0 0 0 1px var(--line), 0 8px 24px rgb(0 0 0 / 0.16);
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+@media (max-width: 760px) { :root { --page-pad: 16px; } }

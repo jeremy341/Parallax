@@ -7,6 +7,7 @@ use chrono::NaiveDate;
 use parallax_core::{total_secs, union, Interval};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use tokio_postgres::GenericClient;
 
 use crate::{accounts, aliases};
 use crate::auth::{User, USER_COLUMNS};
@@ -80,11 +81,11 @@ pub(crate) fn clamp_window((start, end): (f64, f64)) -> (f64, f64) {
 }
 
 pub async fn load_spans(st: &St, user_id: i64, start: f64, end: f64) -> Res<Vec<Span>> {
-    Ok(load_stored_spans(st, user_id, start, end).await?.into_iter().map(|(span, _)| span).collect())
+    let c = st.pool.get().await?;
+    Ok(load_stored_spans(&**c, user_id, start, end).await?.into_iter().map(|(span, _)| span).collect())
 }
 
-async fn load_stored_spans(st: &St, user_id: i64, start: f64, end: f64) -> Res<Vec<(Span, bool)>> {
-    let c = st.pool.get().await?;
+async fn load_stored_spans(c: &impl GenericClient, user_id: i64, start: f64, end: f64) -> Res<Vec<(Span, bool)>> {
     let rows = c
         .query(
             "SELECT s.start_ts, s.end_ts, COALESCE(a.canonical, s.project), s.class, s.device_id, s.rule FROM spans s
@@ -110,7 +111,13 @@ async fn load_stored_spans(st: &St, user_id: i64, start: f64, end: f64) -> Res<V
 
 /// Each second goes to one project across all of the user's devices, as `user_days` has it.
 pub async fn load_carved(st: &St, user_id: i64, start: f64, end: f64) -> Res<Vec<Span>> {
-    let pieces = load_stored_spans(st, user_id, start, end)
+    let c = st.pool.get().await?;
+    carved(&**c, user_id, start, end).await
+}
+
+/// `load_carved` on a connection the caller already holds.
+pub async fn carved(c: &impl GenericClient, user_id: i64, start: f64, end: f64) -> Res<Vec<Span>> {
+    let pieces = load_stored_spans(c, user_id, start, end)
         .await?
         .into_iter()
         .filter(|(s, _)| s.end > s.start)

@@ -14,7 +14,7 @@ const lines = [
 ];
 const rows = [
   ["In the log", "Times, focus classes, project names, relative file paths, commit details, word counts, model names, and input seconds. Supported features can also record reply availability, Markdown document fingerprints, and answer metadata."],
-  ["Not in the log", "Your code, your prompts, the agent's replies, window titles, web addresses, and screenshots."],
+  ["Not in the log", "Your code, your prompts, the agent's replies, window titles, web addresses, screenshots and recordings. Pictures leave your computer only if you turn on picture checks and choose to send them."],
   ["Where it goes", "Local mode keeps the event log on this computer. When linked, recorded events also sync to your Parallax server. WakaTime forwarding is a separate route."],
 ];
 

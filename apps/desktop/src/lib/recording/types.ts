@@ -24,7 +24,7 @@ export type RecordingSource = Surface & {
 export type KeptKind = 'clip' | 'manual' | 'session';
 
 export type RecorderSettings = {
-  /** 5, 15 or 30 */
+  /** 5, 15, 30 or 60 */
   buffer_min: number;
   /** What the button and the shortcut save; never more than `buffer_min` */
   save_min: number;

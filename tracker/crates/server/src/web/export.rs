@@ -102,6 +102,41 @@ const SECTIONS: &[(&str, &str)] = &[
          FROM token_hours WHERE user_id = $1 ORDER BY hour, device_id, harness, model, project",
     ),
     (
+        "proof_requests",
+        "SELECT json_build_object('id', id, 'device_id', device_id, 'reason', reason, 'start', start_ts, 'end', end_ts,
+            'created_at', created_at, 'sent_at', sent_at, 'decision', decision, 'note', note, 'decided_at', decided_at)
+         FROM proof_requests WHERE user_id = $1 ORDER BY id",
+    ),
+    (
+        "submissions",
+        // What a program sent in about the person, and what was decided. A held decision, reviewers, notes, picture
+        // answers and checks nobody cited stay out.
+        "SELECT json_build_object('program', p.name, 'title', s.title, 'description', s.description, 'repo_url', s.repo_url,
+            'demo_url', s.demo_url, 'projects', s.projects, 'from', s.from_day, 'to', s.to_day,
+            'status', CASE WHEN s.status IN ('second_look', 'ban_proposed') THEN 'waiting' ELSE s.status END,
+            'claimed_secs', s.claimed_secs, 'counted_secs', s.counted_secs, 'approved_secs', s.approved_secs,
+            'submitted_at', s.submitted_at,
+            'decisions', (SELECT COALESCE(json_agg(json_build_object('at', d.decided_at, 'outcome', CASE WHEN d.outcome = 'ban' THEN 'rejected' ELSE d.outcome END,
+                              'approved_secs', d.approved_secs, 'reasons', d.reasons, 'message', d.message, 'cuts', d.cuts,
+                              'checks', (SELECT COALESCE(jsonb_agg(jsonb_build_object('title', c->'title', 'explanation', c->'explanation',
+                                             'honest', c->'honest')), '[]') FROM jsonb_array_elements(d.checks) c)) ORDER BY d.id), '[]')
+                          FROM submission_decisions d WHERE d.submission_id = s.id AND d.state IN ('final', 'reopened')),
+            'appeals', (SELECT COALESCE(json_agg(json_build_object('at', a.at, 'text', a.body, 'answered_at', a.answered_at) ORDER BY a.id), '[]')
+                        FROM submission_appeals a WHERE a.submission_id = s.id))
+         FROM submissions s JOIN programs p ON p.id = s.program_id WHERE s.user_id = $1 ORDER BY s.id",
+    ),
+    (
+        "program_bans",
+        "SELECT json_build_object('program', p.name, 'message', b.message, 'at', b.at, 'until', b.until, 'lifted_at', b.lifted_at)
+         FROM program_bans b JOIN programs p ON p.id = b.program_id WHERE b.user_id = $1 ORDER BY b.id",
+    ),
+    (
+        "connected_apps",
+        "SELECT json_build_object('app', p.name, 'allowed', g.scopes,
+            'connected_at', g.created_at, 'expires_at', g.expires_at, 'last_read_at', g.last_read_at, 'ended_at', g.revoked_at)
+         FROM app_grants g JOIN programs p ON p.id = g.program_id WHERE g.user_id = $1 ORDER BY g.id",
+    ),
+    (
         "events",
         "SELECT json_build_object('device_id', e.device_id, 'seq', e.seq, 'received_at', e.received_at, 'event', e.body)
          FROM events e JOIN devices d ON d.id = e.device_id WHERE d.user_id = $1 ORDER BY e.device_id, e.seq",
@@ -115,7 +150,7 @@ async fn write(st: &St, user_id: i64, out: &mut Out) -> Result<()> {
         .query_one(
             "SELECT json_build_object('id', id, 'username', username, 'display_name', display_name, 'email', email,
                 'slack_id', slack_id, 'hca_id', hca_sub, 'verification_status', verification_status, 'ysws_eligible', ysws_eligible,
-                'role', role, 'is_public', is_public, 'show_ai_tools', show_ai_tools, 'hide_projects', hide_projects, 'tokens_on', tokens_on, 'tokens_public', tokens_public, 'timezone', timezone, 'created_at', created_at)
+                'role', role, 'is_public', is_public, 'show_ai_tools', show_ai_tools, 'hide_projects', hide_projects, 'tokens_on', tokens_on, 'tokens_public', tokens_public, 'timezone', timezone, 'proof_since', proof_since, 'created_at', created_at)
              FROM users WHERE id = $1",
             &[&user_id],
         )

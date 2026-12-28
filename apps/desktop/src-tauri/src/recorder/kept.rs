@@ -23,8 +23,10 @@ use super::writer::Job;
 /// A session is kept from this long before the first sign of project work until this long after the last one. The
 /// counting rule looks ten minutes around an event too, so the time it counts is on the footage.
 pub(super) const AROUND_WORK_MS: i64 = 10 * 60_000;
-/// Sessions are kept without anyone asking, so they go after a week unless the user says otherwise.
-pub(super) const EXPIRE_MS: i64 = 7 * 24 * 3_600_000;
+/// Sessions are kept without anyone asking, so they go after a week unless the user says otherwise. The half hour on
+/// top is for proof requests: one asks for up to 30 minutes and is due a week after the last of them, so a session that
+/// holds any of those minutes is still there then.
+pub(super) const EXPIRE_MS: i64 = 7 * 24 * 3_600_000 + 30 * 60_000;
 /// How long before that the user is told.
 pub(super) const WARN_MS: i64 = 24 * 3_600_000;
 const KEPT: &str = "kept";
@@ -210,6 +212,10 @@ impl Recorder {
                 file,
             });
         }
+    }
+
+    pub(super) fn kept_ids(&self) -> Vec<String> {
+        self.kept.iter().map(|kept| kept.id.clone()).collect()
     }
 
     pub(super) fn is_kept(&self, run: &str, seq: u32) -> bool {

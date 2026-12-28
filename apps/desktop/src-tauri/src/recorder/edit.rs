@@ -243,7 +243,7 @@ impl Recorder {
     }
 
     /// `source` as far as it is on the disk, which is all a reviewer can get.
-    fn written_source(&self, id: &str) -> Result<(&Run, Source), String> {
+    pub(super) fn written_source(&self, id: &str) -> Result<(&Run, Source), String> {
         let (run, segments) = self.segments(&self.kept[self.position(id)?]);
         run.and_then(|run| {
             let readable = segments.into_iter().filter(|s| s.readable());
@@ -254,7 +254,7 @@ impl Recorder {
         .ok_or_else(|| "This recording cannot be read, so it cannot be edited.".to_string())
     }
 
-    fn review_of(&self, (run, source): (&Run, Source)) -> Result<(Source, Edits, Outcome), String> {
+    pub(super) fn review_of(&self, (run, source): (&Run, Source)) -> Result<(Source, Edits, Outcome), String> {
         let edits = self.edits_of(&run.id)?;
         let outcome = source.review(&edits);
         Ok((source, edits, outcome))

@@ -38,12 +38,14 @@ export function columnsOf(days: DayTotal[], entries?: Entry[], weekly = false): 
   return [...out.values()];
 }
 
-const describe = (c: Column) => {
+const describe = (c: Column, agent: boolean) => {
   const parts = c.split ? splitParts(c.split).filter((p) => p.seconds >= 60).map((p) => `${p.label.toLowerCase()} ${duration(p.seconds)}`) : [];
-  return `${duration(c.counted_s)} counted${parts.length ? ` (${parts.join(", ")})` : ""}, agent ran ${duration(c.agent_s)}`;
+  return `${duration(c.counted_s)} counted${parts.length ? ` (${parts.join(", ")})` : ""}${agent ? `, agent ran ${duration(c.agent_s)}` : ""}`;
 };
 
-export function DayColumns({ columns, label, weekly = false }: { columns: Column[]; label: string; weekly?: boolean }) {
+/** `agent` false: agent runtime is not known per column, so it is neither drawn nor named. `onSelect` makes a column
+    a choice, for a list below that follows it. */
+export function DayColumns({ columns, label, weekly = false, agent = true, selected, onSelect }: { columns: Column[]; label: string; weekly?: boolean; agent?: boolean; selected?: string; onSelect?: (key: string) => void }) {
   const [picked, setPicked] = useState<number | null>(null);
   const [stop, setStop] = useState(columns.length - 1);
   const items = useRef<(HTMLButtonElement | null)[]>([]);
@@ -75,7 +77,7 @@ export function DayColumns({ columns, label, weekly = false }: { columns: Column
         ) : (
           <span><i aria-hidden="true" className="swatch" style={{ background: "var(--counted)" }} />Counted</span>
         )}
-        <span><i aria-hidden="true" className="swatch swatch-stripe" />Agent runtime, not added</span>
+        {agent && <span><i aria-hidden="true" className="swatch swatch-stripe" />Agent runtime, not added</span>}
       </p>
       <ul className="columns" data-many={columns.length > 31 || undefined} aria-label={`${label}. Arrow keys move between columns.`}>
         {columns.map((c, i) => (
@@ -84,13 +86,14 @@ export function DayColumns({ columns, label, weekly = false }: { columns: Column
               ref={(node) => { items.current[i] = node; }}
               type="button"
               className="column"
-              data-on={picked === i || undefined}
+              data-on={picked === i || (picked === null && selected === c.key) || undefined}
+              aria-pressed={onSelect ? selected === c.key : undefined}
               tabIndex={i === tabStop ? 0 : -1}
-              aria-label={`${weekly ? "Week from " : ""}${c.label}: ${describe(c)}`}
+              aria-label={`${weekly ? "Week from " : ""}${c.label}: ${describe(c, agent)}`}
               onPointerEnter={() => setPicked(i)}
               onFocus={() => { setPicked(i); setStop(i); }}
               onBlur={() => setPicked(null)}
-              onClick={() => setPicked(i)}
+              onClick={() => { setPicked(i); onSelect?.(c.key); }}
               onKeyDown={(event) => key(event, i)}
             >
               <span className="column-stack" aria-hidden="true">
@@ -100,9 +103,9 @@ export function DayColumns({ columns, label, weekly = false }: { columns: Column
                   c.counted_s > 0 && <i style={{ height: height(c.counted_s), background: "var(--counted)" }} />
                 )}
               </span>
-              <span className="flex h-full w-[30%] max-w-2 items-end" aria-hidden="true">
+              {agent && <span className="flex h-full w-[30%] max-w-2 items-end" aria-hidden="true">
                 <span className="column-agent !w-full" style={{ height: height(c.agent_s) }} />
-              </span>
+              </span>}
             </button>
           </li>
         ))}
@@ -114,7 +117,7 @@ export function DayColumns({ columns, label, weekly = false }: { columns: Column
       </div>
       <p className="columns-reading">
         {at ? (
-          <><b>{weekly ? `Week from ${at.label}` : at.label}</b> · {describe(at)}</>
+          <><b>{weekly ? `Week from ${at.label}` : at.label}</b> · {describe(at, agent)}</>
         ) : (
           <>Point at a column to read it.</>
         )}

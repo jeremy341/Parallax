@@ -1,6 +1,6 @@
 mod common;
 
-use axum::http::{Method, StatusCode};
+use axum::http::{header, Method, StatusCode};
 use common::TestApp;
 use parallax_server::{accounts, limits::Bucket};
 use serde_json::json;
@@ -127,5 +127,24 @@ async fn public_read_filters_and_date_windows_are_bounded() {
     assert_eq!(heartbeat_spans.status, StatusCode::OK, "{}", heartbeat_spans.body);
     assert_eq!(heartbeat_spans.json()["spans"].as_array().unwrap().len(), 1, "the owner-only spans API uses the same window cap");
 
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn one_programs_server_can_use_what_its_key_allows_and_is_told_when_to_come_back() {
+    let app = TestApp::new().await;
+    let games = common::review::program(&app, "games").await;
+    common::review::person(&app, "Ada").await;
+    let path = "/api/v1/users/ada/stats?features=";
+    for i in 0..300 {
+        let res = app.api(Method::GET, path, None, Some(&games.key)).await;
+        assert_eq!(res.status, StatusCode::OK, "{i}: {}", res.body);
+    }
+
+    // The only key of this database.
+    exhaust(&app, Bucket::Program, "1");
+    let res = app.api(Method::GET, "/api/v1/program/submissions", None, Some(&games.key)).await;
+    assert_eq!(res.status, StatusCode::TOO_MANY_REQUESTS, "{}", res.body);
+    assert!(res.headers.contains_key(header::RETRY_AFTER), "{:?}", res.headers);
     app.finish().await;
 }

@@ -23,6 +23,38 @@ pub fn data_dir() -> std::path::PathBuf {
     )
 }
 
+/// A call about proof requests (`tracker/docs/proof.md`), which the tracker passes on to the server. Blocks.
+pub fn proof_call(
+    post: bool,
+    path: &str,
+    body: Option<(&str, &[u8])>,
+) -> Result<(u16, Vec<u8>), String> {
+    BridgeClient::new()
+        .proof(post, path, body)
+        .map_err(|error| error.to_string())
+}
+
+/// `proof_call` to a tracker with a data folder and port of its own, for the end-to-end run.
+#[cfg(all(test, windows))]
+pub fn proof_call_at(
+    dir: &std::path::Path,
+    port: u16,
+    post: bool,
+    path: &str,
+    body: Option<(&str, &[u8])>,
+) -> Result<(u16, Vec<u8>), String> {
+    struct Folder(std::ffi::OsString);
+    impl paths::Environment for Folder {
+        fn value(&self, key: &str) -> Option<std::ffi::OsString> {
+            (key == "PARALLAX_DIR").then(|| self.0.clone())
+        }
+    }
+    let folder = std::sync::Arc::new(Folder(dir.into()));
+    BridgeClient::with_environment(folder, paths::OperatingSystem::Windows, port)
+        .proof(post, path, body)
+        .map_err(|error| error.to_string())
+}
+
 async fn run_command(
     operation: impl FnOnce() -> Result<DaemonStatus, BridgeError> + Send + 'static,
 ) -> Result<DaemonStatus, String> {

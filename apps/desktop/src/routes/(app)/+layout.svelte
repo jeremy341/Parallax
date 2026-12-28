@@ -8,6 +8,7 @@
   import CommandPalette from '$lib/shell/CommandPalette.svelte';
   import { NAV, WELCOME_DONE_KEY } from '$lib/shell/nav';
   import { pageShortcut } from '$lib/shell/shortcuts';
+  import { proof } from '$lib/stores/proof.svelte';
 
   let { children } = $props();
 
@@ -23,7 +24,11 @@
     // The tray menu or a second launch asks this window to show a page. This layout can be left before listening has
     // begun (the first run goes to /welcome at once), and a listener that stayed would take that page away again.
     const stop = onNavigate((p) => goto('/' + p.replace(/^\//, '')));
-    return () => void stop.then((un) => un());
+    const disconnect = proof.connect();
+    return () => {
+      disconnect();
+      void stop.then((un) => un());
+    };
   });
 
   function onShortcut(e: KeyboardEvent) {

@@ -11,6 +11,7 @@ use super::{render_workspace, Base, Ctx};
 use crate::accounts::{self, ROLES};
 use crate::audit;
 use crate::auth::{Session, SignedIn};
+use crate::connections;
 use crate::programs::{self, ProgramInfo};
 use crate::util::{clean, err, refused_or_internal, Res};
 use crate::St;
@@ -215,6 +216,25 @@ pub async fn create_key(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, F
 }
 
 #[derive(Deserialize)]
+pub struct AddressForm {
+    csrf: String,
+    slug: String,
+    /// One per line. Empty turns connecting off.
+    #[serde(default)]
+    addresses: String,
+}
+
+pub async fn set_addresses(State(st): State<St>, SignedIn(s): SignedIn, Form(f): Form<AddressForm>) -> Res<Response> {
+    admin(&st, &s).await?;
+    s.check_csrf(&f.csrf)?;
+    let addresses: Vec<String> = f.addresses.split_whitespace().map(String::from).collect();
+    connections::set_addresses(&st.pool, Some(s.user.id), f.slug.trim(), &addresses, "admin")
+        .await
+        .map_err(refused_or_internal)?;
+    Ok(Redirect::to("/admin#programs").into_response())
+}
+
+#[derive(Deserialize)]
 pub struct RevokeForm {
     csrf: String,
     prefix: String,
@@ -223,6 +243,34 @@ pub struct RevokeForm {
 pub async fn revoke_key(State(st): State<St>, SignedIn(s): SignedIn, Form(f): Form<RevokeForm>) -> Res<Response> {
     admin(&st, &s).await?;
     s.check_csrf(&f.csrf)?;
-    programs::revoke(&st.pool, Some(s.user.id), &f.prefix, "admin").await.map_err(refused_or_internal)?;
+    programs::revoke(&st.pool, Some(s.user.id), None, &f.prefix, "admin").await.map_err(refused_or_internal)?;
+    Ok(Redirect::to("/admin#programs").into_response())
+}
+
+#[derive(Deserialize)]
+pub struct VerifyForm {
+    csrf: String,
+    slug: String,
+    verified: bool,
+}
+
+pub async fn set_verified(State(st): State<St>, SignedIn(s): SignedIn, Form(f): Form<VerifyForm>) -> Res<Response> {
+    admin(&st, &s).await?;
+    s.check_csrf(&f.csrf)?;
+    programs::set_verified(&st.pool, Some(s.user.id), f.slug.trim(), f.verified, "admin").await.map_err(refused_or_internal)?;
+    Ok(Redirect::to("/admin#programs").into_response())
+}
+
+#[derive(Deserialize)]
+pub struct LeadForm {
+    csrf: String,
+    slug: String,
+    username: String,
+}
+
+pub async fn add_lead(State(st): State<St>, SignedIn(s): SignedIn, Form(f): Form<LeadForm>) -> Res<Response> {
+    admin(&st, &s).await?;
+    s.check_csrf(&f.csrf)?;
+    programs::add_lead(&st.pool, Some(s.user.id), f.slug.trim(), &f.username, "admin").await.map_err(refused_or_internal)?;
     Ok(Redirect::to("/admin#programs").into_response())
 }

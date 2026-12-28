@@ -47,6 +47,8 @@ struct UserBody {
 struct MeBody {
     user: UserBody,
     csrf: String,
+    /// Whether the site links to the programs tool: the person is a member of a program.
+    reviews: bool,
 }
 
 #[derive(Serialize)]
@@ -413,8 +415,9 @@ pub(crate) fn reply<T: Serialize>(r: Res<T>) -> Response {
     res
 }
 
-async fn me_body(s: Option<Session>) -> Res<MeBody> {
+async fn me_body(st: &St, s: Option<Session>) -> Res<MeBody> {
     let s = signed(s)?;
+    let reviews = crate::programs::menu(&st.pool, s.user.id).await?;
     let u = &s.user;
     Ok(MeBody {
         user: UserBody {
@@ -426,11 +429,12 @@ async fn me_body(s: Option<Session>) -> Res<MeBody> {
             is_public: u.is_public,
         },
         csrf: s.csrf(),
+        reviews,
     })
 }
 
-pub async fn me(MaybeSignedIn(s): MaybeSignedIn) -> Response {
-    reply(me_body(s).await)
+pub async fn me(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn) -> Response {
+    reply(me_body(&st, s).await)
 }
 
 #[derive(Deserialize)]

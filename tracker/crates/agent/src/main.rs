@@ -1,6 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod api;
+mod api_proof;
 mod browser;
 mod classify;
 mod diag;
@@ -16,6 +17,8 @@ mod log;
 mod logs;
 mod platform;
 mod ports;
+#[cfg(test)]
+mod proof_e2e;
 mod project_ids;
 mod recorder;
 mod reading_pref;

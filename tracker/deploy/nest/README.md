@@ -17,6 +17,22 @@ Before configuring production, confirm the exact proxy peer address or CIDR on N
 
 The CLI links a device after browser approval. The daemon then sends activity events to `POST /api/v1/events` on this Parallax server using the device token. Hack Club Auth supplies identity. It does not receive tracker events.
 
+## Review desk
+
+The desk under `/review` is a Node app beside the server ([`review/`](../../../review/README.md)). The automatic deploy
+below does not build or update it: do these steps by hand, and again after a desk change.
+
+1. On Linux x86-64 (the same as the container), in `review/`: `bun install --frozen-lockfile && bun run build`.
+2. Copy `review/.next/standalone/` to `/srv/parallax/review` on the container, owned by root and readable by all.
+3. Install Node 20.9 or newer as `/usr/bin/node`. Debian bookworm's own package is too old.
+4. Install [`parallax-review.service`](parallax-review.service) in `/etc/systemd/system/`, then
+   `systemctl daemon-reload && systemctl enable --now parallax-review.service`.
+5. Add `PARALLAX_REVIEW_APP=http://127.0.0.1:18788` to `/etc/parallax/server.env` and restart `parallax.service`.
+6. Open `https://parallax.dino.icu/review`. Without the desk running that page says it is not answering; the rest of
+   Parallax is not affected.
+
+The desk listens on loopback only. Do not point a domain at port `18788`.
+
 ## Installer release
 
 Set these GitHub Actions settings before publishing a release:
@@ -89,7 +105,7 @@ published downloads, manual fallback files, mounted or running releases, and
 failed-artifact markers alone. Use the systemd unit to run deployments so the
 host lock also covers retention. Binary rollback does not reverse database schema
 migrations: maintain a backup and verify migration compatibility before rollout.
-For migrations 0021 and 0022 follow [the V11 deploy and rollback note](../../docs/deploy-v11.md).
+For migrations 0021 to 0026 follow [the deploy and rollback note](../../docs/deploy-v11.md).
 Disable future deploys with `systemctl disable --now parallax-deploy.timer`.
 
 ## Automatic delivery of signed desktop releases
@@ -111,3 +127,19 @@ a regular `LATEST` file, not a symlink. After `systemctl daemon-reload`, run
 `/api/install-status`. Then run `systemctl enable --now parallax-release.timer`.
 Disable the timer before an operator rollback so it does not re-promote the release.
 No signing key, SSH key, or GitHub token is installed for this public pull service.
+
+## Proof pictures (off by default)
+
+The server asks for and stores [proof pictures](../../docs/proof.md) only when `PARALLAX_PROOF_DIR` is set. Do not set
+it until the privacy text says that pictures can be uploaded. The service may not write outside its state directory, so
+give it one with `systemctl edit parallax.service`:
+
+```ini
+[Service]
+StateDirectory=parallax-proof
+StateDirectoryMode=0700
+Environment=PARALLAX_PROOF_DIR=/var/lib/parallax-proof
+```
+
+Check the free disk space first and set `PARALLAX_PROOF_MAX_BYTES` below it (default 2 GiB).
+
