@@ -51,7 +51,7 @@ export const PLAN_STEPS: PlanStep[] = [
     code: 'W6',
     title: 'Preview, private cuts and independent review',
     what: 'You see what would be shared, cut what you want private and remove optional metadata. A reviewer sees exactly what you approved, nothing else.',
-    today: 'A review console for tracked time exists. In the app you can cut time, cover areas of the picture and preview what a reviewer would get. There is no packet, nothing can be sent, and no reviewer has seen one.'
+    today: 'A review console for tracked time exists. In the app you can cut time, cover areas of the picture and preview what a reviewer would get. There is no packet for a submission. Pictures can be sent only to answer a check.'
   },
   {
     code: 'W7 to W8',
@@ -77,7 +77,7 @@ export const CONTROLS: string[] = [
 ];
 
 export const NEVER: string[] = [
-  'Nothing is uploaded or shared. The pictures stay on this computer, encrypted for your Windows account.',
+  'Nothing is uploaded by itself. The pictures stay on this computer, encrypted for your Windows account. They leave it only if you turn on picture checks and send them yourself.',
   'No sound, no camera, no keys, and no AI model looks at the pictures.',
   'Recording and saved clips do not change counted time, and tracking never turns capture on or off.',
   'It is not smooth video. Anything that shows only between two pictures can be missed.'

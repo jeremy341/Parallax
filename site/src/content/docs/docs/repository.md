@@ -15,6 +15,7 @@ description: "Where things are."
 | `tracker/extension` | The browser extension, not published |
 | `tracker/packaging` | Install scripts and the GNOME Shell extension |
 | `site/` | The Astro landing page, docs, and signed-in dashboard |
+| `review/` | The review desk for programs, a Next.js app served at `/review` |
 | `tracker/NOTICE.md` | Upstream attribution |
 
 The active Rust workspace is `tracker/`. The server in `tracker/crates/server` handles Hack Club sign-in, device pairing, activity uploads, the dashboard API, profiles, the leaderboard, and role-gated administration.

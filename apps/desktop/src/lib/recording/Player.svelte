@@ -2,17 +2,19 @@
   import { onMount, tick } from 'svelte';
   import { Button, ErrorState, IconButton, InfoButton, Skeleton, Tabs, toast } from '$lib/ui';
   import { recordingEdit, recordingEdits, recordingEraseCut, recordingFrame, recordingOpen, recordingReviewFrame } from '$lib/ipc';
+  import { proof } from '$lib/stores/proof.svelte';
   import { recorder } from '$lib/stores/recorder.svelte';
   import AreaLayer from './AreaLayer.svelte';
   import EditPanel from './EditPanel.svelte';
   import ReviewFacts from './ReviewFacts.svelte';
   import Strip from './Strip.svelte';
-  import type { Area, Change, Edited, Playback } from './types';
+  import type { Area, Change, Edited, Playback, TimeRange } from './types';
   import { LEFT_OUT_WORDS, nearest, ownBlocks, pictureEvery, pictureRange, reviewBlocks, skippedBlocks, stopwatch, surfaceName, timeOfDay } from './words';
 
   /** One recording by its source time. Two views: the user's own, where they cut and cover, and the one a reviewer would
-   *  get. The second is drawn from `edited.review` and `recordingReviewFrame` alone, so it cannot show more than that. */
-  let { id, onclose }: { id: string; onclose: () => void } = $props();
+   *  get. The second is drawn from `edited.review` and `recordingReviewFrame` alone, so it cannot show more than that.
+   *  With `limit` it shows only that part, for a proof request, which has a preview of its own. */
+  let { id, onclose, limit, onedited }: { id: string; onclose: () => void; limit?: TimeRange; onedited?: () => void } = $props();
 
   type View = 'own' | 'review';
   const PER_SECOND = 6;
@@ -38,12 +40,18 @@
   const base = $derived(play?.recording.started_at ?? 0);
   const review = $derived(edited?.review ?? null);
   const isReview = $derived(view === 'review');
-  const times = $derived(isReview ? (review?.pictures.map((p) => p.at_ms) ?? []) : (play?.frames.map((f) => base + f.t_ms) ?? []));
+  const touches = (r: TimeRange) => !limit || (r.start_ms < limit.end_ms && r.end_ms > limit.start_ms);
+  const frames = $derived(play?.frames.filter((f) => touches({ start_ms: base + f.t_ms, end_ms: base + f.t_ms + 1 })) ?? []);
+  const times = $derived(isReview ? (review?.pictures.map((p) => p.at_ms) ?? []) : frames.map((f) => base + f.t_ms));
   const now = $derived(times[at] ?? base);
-  const span = $derived(review?.span ?? { start_ms: base, end_ms: base + (play?.recording.length_ms ?? 1) });
-  const blocks = $derived(!play ? [] : isReview && review ? reviewBlocks(review) : ownBlocks(play.stretches, base, review?.cuts ?? []));
+  const span = $derived(limit ?? review?.span ?? { start_ms: base, end_ms: base + (play?.recording.length_ms ?? 1) });
+  const all = $derived(!play ? [] : isReview && review ? reviewBlocks(review) : ownBlocks(play.stretches, base, review?.cuts ?? []));
+  const within = (r: TimeRange) => (limit ? { start_ms: Math.max(r.start_ms, limit.start_ms), end_ms: Math.min(r.end_ms, limit.end_ms) } : r);
+  const blocks = $derived(all.filter((b) => touches(b.range)).map((b) => ({ ...b, range: within(b.range) })));
+  /** The edits that lie in the part on show. */
+  const listed = $derived(edited && { ...edited, cuts: edited.cuts.filter((c) => touches(c.range)), masks: edited.masks.filter((m) => touches(m.range)) });
   const skipped = $derived(at > 0 ? skippedBlocks(blocks, times[at - 1], now) : []);
-  const leftOut = $derived(isReview ? undefined : edited?.left_out.find((l) => l.n === play?.frames[at]?.n)?.why);
+  const leftOut = $derived(isReview ? undefined : edited?.left_out.find((l) => l.n === frames[at]?.n)?.why);
   const masks = $derived((edited?.masks ?? []).filter((m) => now >= m.range.start_ms && now < m.range.end_ms));
   const selection = $derived(picked && !isReview && times.length ? pictureRange(times, picked[0], picked[1]) : null);
   const left = $derived(edited ? edited.review.covered_ms : (play?.recording.captured_ms ?? 0));
@@ -58,7 +66,7 @@
   async function show(i: number) {
     at = i;
     const mine = ++latest;
-    const load = isReview ? () => recordingReviewFrame(id, times[i]) : () => recordingFrame(id, play!.frames[i].n);
+    const load = isReview ? () => recordingReviewFrame(id, times[i]) : () => recordingFrame(id, frames[i].n);
     let next: typeof picture = null;
     let problem: string | null = null;
     let url: string | null = null;
@@ -141,6 +149,8 @@
     busy = true;
     try {
       edited = await action();
+      onedited?.();
+      void proof.edited();
       return true;
     } catch (e) {
       toast.error(failed, e instanceof Error ? e.message : undefined);
@@ -186,7 +196,7 @@
     <div aria-busy="true"><Skeleton height="320px" /></div>
   {:else}
     <div class="top">
-      {#if edited}
+      {#if edited && !limit}
         <Tabs
           variant="segmented"
           label="Whose view"
@@ -199,16 +209,20 @@
           onchange={changeView}
         />
       {/if}
-      <p class="left">
-        <span role="status"><b class="num">{stopwatch(left)}</b> covered{isReview || left === captured ? '' : ` of ${stopwatch(captured)} captured`}</span>
-        <InfoButton label="About covered time">
-          <p>Time that two pictures taken in a row show, less what you cut. Covering an area takes no time away.</p>
-          <p>This is not counted time. Nothing here changes what the tracker counts.</p>
-        </InfoButton>
-      </p>
+      {#if limit}
+        <p class="left">Only the minutes asked for are shown. Cuts and covered areas stay on this recording.</p>
+      {:else}
+        <p class="left">
+          <span role="status"><b class="num">{stopwatch(left)}</b> covered{isReview || left === captured ? '' : ` of ${stopwatch(captured)} captured`}</span>
+          <InfoButton label="About covered time">
+            <p>Time that two pictures taken in a row show, less what you cut. Covering an area takes no time away.</p>
+            <p>This is not counted time. Nothing here changes what the tracker counts.</p>
+          </InfoButton>
+        </p>
+      {/if}
     </div>
 
-    <div class="panel" id="play-panel" role={edited ? 'tabpanel' : undefined} aria-labelledby={edited ? `play-tab-${view}` : undefined}>
+    <div class="panel" id="play-panel" role={edited && !limit ? 'tabpanel' : undefined} aria-labelledby={edited && !limit ? `play-tab-${view}` : undefined}>
       {#if !times.length}
         <p class="none">{isReview ? 'Nothing is left that a reviewer could see.' : 'There are no pictures in this recording.'}</p>
       {:else}
@@ -225,7 +239,7 @@
           {/if}
         </div>
 
-        <Strip {blocks} {span} at={now} picked={selection} label="Timeline from {timeOfDay(span.start_ms)} to {timeOfDay(span.end_ms)}: {stopwatch(left)} covered{captured === left ? '' : `, ${stopwatch(captured - left)} cut`}" />
+        <Strip {blocks} {span} at={now} picked={selection} label="Timeline from {timeOfDay(span.start_ms)} to {timeOfDay(span.end_ms)}{limit ? '' : `: ${stopwatch(left)} covered${captured === left ? '' : `, ${stopwatch(captured - left)} cut`}`}" />
 
         <div class="controls">
           <Button size="sm" icon={playing ? 'pause' : 'play'} onclick={toggle}>{playing ? 'Pause' : 'Play'}</Button>
@@ -258,8 +272,8 @@
         <ErrorState compact message={editError} onretry={loadEdits} />
       {:else if edited && isReview}
         <ReviewFacts {edited} />
-      {:else if edited && times.length}
-        <EditPanel bind:this={panel} {edited} {times} {at} bind:picked bind:area size={picture} {busy} onchange={change} onerase={erase} onshow={go} />
+      {:else if listed && times.length}
+        <EditPanel bind:this={panel} edited={listed} part={limit !== undefined} {times} {at} bind:picked bind:area size={picture} {busy} onchange={change} onerase={erase} onshow={go} />
       {/if}
     </div>
   {/if}

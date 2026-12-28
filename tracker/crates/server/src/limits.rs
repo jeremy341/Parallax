@@ -11,8 +11,9 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
+use crate::auth::session_cookie;
 use crate::config::Cidr;
-use crate::util::AppError;
+use crate::util::{cookie, hash, AppError};
 use crate::St;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -34,6 +35,10 @@ pub enum Bucket {
     Export,
     Rewind,
     TrackingComparison,
+    Connect,
+    ConnectToken,
+    ConnectRead,
+    Desk,
 }
 
 impl Bucket {
@@ -49,8 +54,9 @@ impl Bucket {
             Bucket::Events => (0.5, 60.0),
             Bucket::Heartbeats => (0.1, 200.0),
             Bucket::Api => (0.5, 60.0),
-            Bucket::ApiRouter => (0.1, 120.0),
-            Bucket::ApiLookup => (0.5, 120.0),
+            // 20 a second: a program's one server must be able to use what its key allows.
+            Bucket::ApiRouter => (0.05, 600.0),
+            Bucket::ApiLookup => (0.05, 600.0),
             Bucket::ApiKey => (0.5, 60.0),
             Bucket::FailedAuth => (1.0, 10.0),
             Bucket::Public => (0.1, 120.0),
@@ -58,6 +64,14 @@ impl Bucket {
             Bucket::Export => (600.0, 3.0),
             Bucket::TrackingComparison => (10.0, 6.0),
             Bucket::Rewind => (6.0 * 3600.0, 3.0),
+            // Seeing and answering the consent page, per person.
+            Bucket::Connect => (2.0, 30.0),
+            // Per address. A program's one server trades codes for everyone who connects at once.
+            Bucket::ConnectToken => (0.2, 120.0),
+            // Per connection.
+            Bucket::ConnectRead => (10.0, 30.0),
+            // The review desk's pages and files, per IP.
+            Bucket::Desk => (0.05, 1_200.0),
         }
     }
 }
@@ -67,6 +81,8 @@ pub struct Limiter {
     epoch: Instant,
     hash: RandomState,
     shards: [Mutex<HashMap<(Bucket, String), f64>>; SHARDS],
+    /// Tests stop the clock, so that how many requests a burst allows does not depend on how fast they are sent.
+    stopped: std::sync::OnceLock<f64>,
 }
 
 const SHARDS: usize = 16;
@@ -79,6 +95,7 @@ impl Default for Limiter {
             epoch: Instant::now(),
             hash: RandomState::new(),
             shards: std::array::from_fn(|_| Mutex::new(HashMap::with_capacity(MAX_ENTRIES_PER_SHARD))),
+            stopped: Default::default(),
         }
     }
 }
@@ -91,10 +108,19 @@ impl Limiter {
         hash.finish() as usize % SHARDS
     }
 
+    fn now(&self) -> f64 {
+        self.stopped.get().copied().unwrap_or_else(|| self.epoch.elapsed().as_secs_f64())
+    }
+
+    /// Fills every bucket, and from here on nothing is given back. For tests.
+    pub fn stop_clock(&self) {
+        let _ = self.stopped.set(self.now().ceil() + 86_400.0);
+    }
+
     pub fn check(&self, bucket: Bucket, key: &str) -> Result<(), u64> {
         let (interval, burst) = bucket.quota();
         let tolerance = interval * (burst - 1.0);
-        let now = self.epoch.elapsed().as_secs_f64();
+        let now = self.now();
         let entry = (bucket, key.to_string());
         let mut map = self.shards[self.shard(bucket, key)].lock().unwrap_or_else(|p| p.into_inner());
         let tat = map.get(&entry).copied().unwrap_or(now).max(now);
@@ -111,7 +137,7 @@ impl Limiter {
     }
 
     pub fn cleanup(&self) {
-        let now = self.epoch.elapsed().as_secs_f64();
+        let now = self.now();
         for shard in &self.shards {
             shard.lock().unwrap_or_else(|p| p.into_inner()).retain(|_, tat| *tat > now);
         }
@@ -214,10 +240,25 @@ pub fn ip_key(ip: IpAddr) -> String {
 }
 
 pub async fn by_ip(State((st, bucket)): State<(St, Bucket)>, req: Request, next: Next) -> Response {
-    if let Err(error) = check_ip(&st, bucket, req.extensions(), req.headers()) {
+    let checked = match desk_session(&st, bucket, &req) {
+        Some(key) => check(&st, bucket, &key),
+        None => check_ip(&st, bucket, req.extensions(), req.headers()).map(drop),
+    };
+    if let Err(error) = checked {
         return error.into_response();
     }
     next.run(req).await
+}
+
+/// The review desk calls from this machine for all its visitors, so its calls are counted by session. A request a
+/// proxy passed on carries `X-Forwarded-For` and is counted by address as usual.
+fn desk_session(st: &St, bucket: Bucket, req: &Request) -> Option<String> {
+    let desk = bucket == Bucket::Web
+        && req.uri().path().starts_with("/api/programs")
+        && !req.headers().contains_key("x-forwarded-for")
+        && client_ip(req.extensions(), req.headers(), &[]).to_canonical().is_loopback();
+    let token = cookie(req.headers(), session_cookie(&st.config)).filter(|_| desk)?;
+    Some(format!("session:{}", hash(&token)))
 }
 
 #[cfg(test)]

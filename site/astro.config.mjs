@@ -66,6 +66,7 @@ export default defineConfig({
           label: "The tracker",
           items: ["docs/commands", "docs/install", "docs/exclude-and-pause", "docs/agents", "docs/wakatime"],
         },
+        { label: "Programs", items: ["docs/submissions", "docs/programs", "docs/reviewing"] },
         { label: "Project", items: ["docs/repository", "docs/site", "docs/credits"] },
       ],
     }),
@@ -76,6 +77,6 @@ export default defineConfig({
   // PUBLIC_URL must be this dev server's address.
   vite: {
     plugins: [tailwindcss()],
-    server: { proxy: Object.fromEntries(["/api", "/auth", "/mock-auth", "/device", "/admin", "/review", "/settings", "/static"].map((path) => [path, "http://127.0.0.1:8787"])) },
+    server: { proxy: Object.fromEntries(["/api", "/auth", "/mock-auth", "/device", "/admin", "/review", "/settings", "/oauth", "/static"].map((path) => [path, "http://127.0.0.1:8787"])) },
   },
 });

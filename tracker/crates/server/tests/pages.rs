@@ -305,11 +305,11 @@ async fn an_empty_server_renders_its_pages() {
     shots.page("settings-error", StatusCode::BAD_REQUEST, &newbie.post("/settings/profile", &[("csrf", &csrf), ("username", "x"), ("timezone", "UTC")]).await);
 
     let mut rev = person(&app, "Rev", "reviewer").await;
-    shots.ok("review-home-empty", &rev.get("/review").await);
-    shots.ok("review-home-no-match", &rev.get("/review?q=zzz").await);
-    shots.ok("review-new-user", &rev.get("/review/@newbie").await);
-    shots.ok("github-unconfigured", &rev.get("/review/@newbie/github").await);
-    shots.page("bad-request", StatusCode::BAD_REQUEST, &rev.get("/review/@newbie?from=yesterday").await);
+    shots.ok("review-home-empty", &rev.get("/staff/review").await);
+    shots.ok("review-home-no-match", &rev.get("/staff/review?q=zzz").await);
+    shots.ok("review-new-user", &rev.get("/staff/review/@newbie").await);
+    shots.ok("github-unconfigured", &rev.get("/staff/review/@newbie/github").await);
+    shots.page("bad-request", StatusCode::BAD_REQUEST, &rev.get("/staff/review/@newbie?from=yesterday").await);
 
     let mut boss = person(&app, "Boss", "admin").await;
     shots.ok("admin-empty", &boss.get("/admin").await);
@@ -395,28 +395,28 @@ async fn a_busy_server_renders_its_pages() {
 
     let mut rev = person(&app, "Rev", "reviewer").await;
     let window = "from=2026-06-02&to=2026-06-04";
-    shots.ok("review-home", &rev.get("/review").await);
-    shots.ok("review-home-search", &rev.get("/review?q=b").await);
-    shots.ok("review-home-search-dan", &rev.get("/review?q=dan").await);
-    shots.ok("review", &rev.get(&format!("/review/@ada?{window}")).await);
-    shots.ok("review-filtered", &rev.get(&format!("/review/@ada?{window}&projects=ada/site")).await);
-    shots.ok("review-program-window", &rev.get("/review/@ada?start_date=2026-06-02&end_date=2026-06-04").await);
-    shots.ok("review-too-long", &rev.get("/review/@ada?from=2025-01-01&to=2026-06-04").await);
-    shots.ok("review-recent", &rev.get("/review/@ada").await);
-    shots.ok("review-other-user", &rev.get("/review/@dan").await);
-    shots.ok("review-self", &rev.get("/review/@rev").await);
-    shots.ok("review-banned", &rev.get("/review/@mal").await);
-    shots.ok("review-private", &rev.get("/review/@cy").await);
-    shots.ok("review-bulk", &rev.get("/review/@bulk?from=2026-06-02&to=2026-06-15").await);
-    shots.ok("github", &rev.get(&format!("/review/@ada/github?{window}")).await);
-    shots.ok("github-filtered", &rev.get(&format!("/review/@ada/github?{window}&projects=ada/gone")).await);
-    shots.ok("github-no-repos", &rev.get("/review/@dan/github").await);
-    shots.ok("github-bulk", &rev.get("/review/@bulk/github?from=2026-06-02&to=2026-06-02").await);
+    shots.ok("review-home", &rev.get("/staff/review").await);
+    shots.ok("review-home-search", &rev.get("/staff/review?q=b").await);
+    shots.ok("review-home-search-dan", &rev.get("/staff/review?q=dan").await);
+    shots.ok("review", &rev.get(&format!("/staff/review/@ada?{window}")).await);
+    shots.ok("review-filtered", &rev.get(&format!("/staff/review/@ada?{window}&projects=ada/site")).await);
+    shots.ok("review-program-window", &rev.get("/staff/review/@ada?start_date=2026-06-02&end_date=2026-06-04").await);
+    shots.ok("review-too-long", &rev.get("/staff/review/@ada?from=2025-01-01&to=2026-06-04").await);
+    shots.ok("review-recent", &rev.get("/staff/review/@ada").await);
+    shots.ok("review-other-user", &rev.get("/staff/review/@dan").await);
+    shots.ok("review-self", &rev.get("/staff/review/@rev").await);
+    shots.ok("review-banned", &rev.get("/staff/review/@mal").await);
+    shots.ok("review-private", &rev.get("/staff/review/@cy").await);
+    shots.ok("review-bulk", &rev.get("/staff/review/@bulk?from=2026-06-02&to=2026-06-15").await);
+    shots.ok("github", &rev.get(&format!("/staff/review/@ada/github?{window}")).await);
+    shots.ok("github-filtered", &rev.get(&format!("/staff/review/@ada/github?{window}&projects=ada/gone")).await);
+    shots.ok("github-no-repos", &rev.get("/staff/review/@dan/github").await);
+    shots.ok("github-bulk", &rev.get("/staff/review/@bulk/github?from=2026-06-02&to=2026-06-02").await);
     let rev_csrf = rev.csrf().await;
     let back = "from=2026-06-02&to=2026-06-04";
-    rev.post("/review/@ada/trust", &[("csrf", &rev_csrf), ("trust", "trusted"), ("reason", "checked the spans"), ("back", back)]).await;
-    rev.post("/review/@ada/notes", &[("csrf", &rev_csrf), ("body", "Looked at the long day.\nLooks fine."), ("back", back)]).await;
-    shots.ok("review-with-notes", &rev.get(&format!("/review/@ada?{window}")).await);
+    rev.post("/staff/review/@ada/trust", &[("csrf", &rev_csrf), ("trust", "trusted"), ("reason", "checked the spans"), ("back", back)]).await;
+    rev.post("/staff/review/@ada/notes", &[("csrf", &rev_csrf), ("body", "Looked at the long day.\nLooks fine."), ("back", back)]).await;
+    shots.ok("review-with-notes", &rev.get(&format!("/staff/review/@ada?{window}")).await);
 
     let mut boss = person(&app, "Boss", "admin").await;
     let boss_csrf = boss.csrf().await;

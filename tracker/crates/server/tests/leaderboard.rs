@@ -131,7 +131,7 @@ async fn changing_trust_invalidates_the_cached_dashboard_board() {
     assert!(before.body.contains(r#""username":"ada""#), "the public participant should be in the cached board");
 
     let csrf = admin.csrf().await;
-    let saved = admin.post("/review/@ada/trust", &[("csrf", &csrf), ("trust", "banned"), ("reason", "policy test")]).await;
+    let saved = admin.post("/staff/review/@ada/trust", &[("csrf", &csrf), ("trust", "banned"), ("reason", "policy test")]).await;
     assert!(saved.status.is_redirection(), "{} {}", saved.status, saved.body);
     let after = admin.get("/api/app/leaderboard").await;
     assert!(!after.body.contains(r#""username":"ada""#), "the trust change must invalidate the cached board");

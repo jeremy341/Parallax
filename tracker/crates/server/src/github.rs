@@ -12,6 +12,8 @@ const MAX_HISTORY_PAGES: usize = MAX_HISTORY.div_ceil(100);
 const TIMEOUT: Duration = Duration::from_secs(15);
 
 const COMMIT_FIELDS: &str = "oid additions deletions changedFilesIfAvailable committedDate";
+/// Asked with the first page of history.
+const REPO_FIELDS: &str = "createdAt parent { nameWithOwner visibility } readme: object(expression: \"HEAD:README.md\") { __typename } readmeLower: object(expression: \"HEAD:readme.md\") { __typename } readmePlain: object(expression: \"HEAD:README\") { __typename } ";
 const HISTORY_FIELD: &str = "defaultBranchRef { name target { ... on Commit { history(since: $since, until: $until, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { oid committedDate additions deletions changedFilesIfAvailable author { name user { login } } } } } } }";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,6 +68,9 @@ pub fn request(repo: &Repo, shas: &[String], history: Option<&History>) -> Value
         vars["since"] = json!(h.window.since);
         vars["until"] = json!(h.window.until);
         vars["cursor"] = json!(h.cursor);
+        if h.cursor.is_none() {
+            body.push_str(REPO_FIELDS);
+        }
         body.push_str(HISTORY_FIELD);
     }
     for (i, sha) in shas.iter().enumerate() {
@@ -102,14 +107,37 @@ fn commit(v: &Value) -> Option<Commit> {
     })
 }
 
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct About {
+    pub created: Option<i64>,
+    pub fork: bool,
+    /// `owner/name` of the repository this was forked from, when that one is public.
+    pub fork_of: Option<String>,
+    pub readme: bool,
+}
+
+fn about(repo: &Value) -> About {
+    let parent = repo.get("parent").filter(|p| p.is_object());
+    About {
+        created: repo.get("createdAt").and_then(Value::as_str).and_then(|d| DateTime::parse_from_rfc3339(d).ok()).map(|d| d.timestamp()),
+        fork: parent.is_some(),
+        fork_of: parent
+            .filter(|p| p.get("visibility").and_then(Value::as_str) == Some("PUBLIC"))
+            .and_then(|p| p.get("nameWithOwner").and_then(Value::as_str))
+            .map(String::from),
+        readme: ["readme", "readmeLower", "readmePlain"].iter().any(|k| repo.get(k).is_some_and(Value::is_object)),
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Parsed {
+    pub about: About,
     pub found: Vec<Option<Commit>>,
     pub history: Vec<Commit>,
     pub next: Option<String>,
 }
 
-const UNREADABLE: &str = "not found, or private without access";
+pub const UNREADABLE: &str = "not found, or private without access";
 
 /// Only the error type GitHub gave, when it is a plain word, never the body.
 fn failure(v: &Value) -> String {
@@ -136,7 +164,7 @@ pub fn parse(v: &Value, asked: usize) -> Result<Parsed, String> {
         .filter(|h| h.pointer("/pageInfo/hasNextPage").and_then(Value::as_bool) == Some(true))
         .and_then(|h| h.pointer("/pageInfo/endCursor").and_then(Value::as_str))
         .map(String::from);
-    Ok(Parsed { found, history: nodes.map_or_else(Vec::new, |n| n.iter().filter_map(commit).collect()), next })
+    Ok(Parsed { about: about(repo), found, history: nodes.map_or_else(Vec::new, |n| n.iter().filter_map(commit).collect()), next })
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -190,6 +218,7 @@ impl Api<'_> {
 }
 
 pub struct Fetched {
+    pub about: About,
     pub found: Vec<Option<Commit>>,
     pub history: Vec<Commit>,
     pub more_history: bool,
@@ -201,6 +230,7 @@ pub async fn fetch(api: &Api<'_>, repo: &Repo, shas: &[String], window: &Window)
     let first = chunks.next().unwrap_or(&[]);
     let body = request(repo, first, Some(&History { window, cursor: None }));
     let mut page = parse(&api.send(&body).await?, first.len())?;
+    let about = std::mem::take(&mut page.about);
     let mut found = std::mem::take(&mut page.found);
     let mut history = std::mem::take(&mut page.history);
     for _ in 1..MAX_HISTORY_PAGES {
@@ -215,7 +245,7 @@ pub async fn fetch(api: &Api<'_>, repo: &Repo, shas: &[String], window: &Window)
     }
     let more_history = history.len() > MAX_HISTORY || page.next.is_some();
     history.truncate(MAX_HISTORY);
-    Ok(Fetched { found, history, more_history })
+    Ok(Fetched { about, found, history, more_history })
 }
 
 #[cfg(test)]
@@ -314,7 +344,7 @@ mod tests {
     #[test]
     fn empty_repos_and_last_pages_have_no_history_or_cursor() {
         let empty = json!({ "data": { "repository": { "visibility": "PUBLIC", "defaultBranchRef": null } } });
-        assert_eq!(parse(&empty, 0).unwrap(), Parsed { found: vec![], history: vec![], next: None });
+        assert_eq!(parse(&empty, 0).unwrap(), Parsed { about: About::default(), found: vec![], history: vec![], next: None });
         let last = json!({ "data": { "repository": { "visibility": "PUBLIC", "defaultBranchRef": { "target": { "history": { "pageInfo": { "hasNextPage": false, "endCursor": "x" }, "nodes": [] } } } } } });
         assert_eq!(parse(&last, 0).unwrap().next, None);
     }
@@ -335,6 +365,19 @@ mod tests {
         for body in [request(&repo(), &[], None), request(&repo(), &["abc1234".into()], None)] {
             assert!(body["query"].as_str().unwrap().contains("visibility"), "every query asks");
         }
+    }
+
+    #[test]
+    fn a_fork_its_age_and_readme_are_read() {
+        let v = json!({ "data": { "repository": {
+            "visibility": "PUBLIC", "createdAt": "2026-06-02T05:31:00Z",
+            "parent": { "nameWithOwner": "them/template", "visibility": "PUBLIC" }, "readmeLower": { "__typename": "Blob" }
+        } } });
+        let a = parse(&v, 0).unwrap().about;
+        assert_eq!((a.created, a.fork, a.fork_of.as_deref(), a.readme), (Some(1_780_378_260), true, Some("them/template"), true));
+        let hidden = json!({ "data": { "repository": { "visibility": "PUBLIC", "parent": { "nameWithOwner": "x/secret", "visibility": "PRIVATE" }, "readme": null } } });
+        let a = parse(&hidden, 0).unwrap().about;
+        assert_eq!((a.fork, a.fork_of, a.readme), (true, None, false));
     }
 
     #[test]

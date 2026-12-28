@@ -74,7 +74,7 @@ pub async fn run(cmd: Command) -> Result<()> {
         }
         Command::ProgramRevoke { prefix } => {
             let pool = migrated_pool().await?;
-            let (slug, full) = programs::revoke(&pool, None, &prefix, "cli").await?;
+            let (slug, full) = programs::revoke(&pool, None, None, &prefix, "cli").await?;
             println!("revoked {full} ({slug})");
         }
         Command::Rebuild { username } => {

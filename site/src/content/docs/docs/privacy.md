@@ -31,6 +31,40 @@ Project names and file paths can reveal what you are working on. Treat the log a
 
 The tracker reads agents' own log files to get its counts. It does not copy the text into its log.
 
+## Picture checks
+
+A picture check is a request for pictures of your screen. It is not one of the automatic checks on a
+[submission](/docs/submissions/), which only read what was already recorded.
+
+Pictures are never part of the log. The only pictures that ever leave your computer are ones you choose to send for a
+picture check. Picture checks are **off by default** and need a server that allows them. The desktop app has them on its
+Recording page, and they are turned on there.
+
+With them on, the server can ask for pictures of a few short stretches of your counted time, at most 30 minutes each.
+You can cut or cover parts before sending, and what you cut is not uploaded. Reviewers can then look at what you sent,
+and your account activity says when they do. You can take pictures back until a reviewer has answered. They are deleted
+30 days after an answer, 60 days after sending if nobody answered, and at the due date if never sent. They are stored on
+the server without extra encryption.
+
+## Programs
+
+If you allow a program to [review your work](/docs/submissions/) and it sends a submission in, its reviewers see the
+times, kinds of work, commit sizes and file counts of the chosen projects and dates, what the checks found, and pictures
+you sent for that time. Your other projects are not named. Removing the program closes all of that at once.
+
+The program's reviewers can also write about you and your work, and Parallax keeps it with the program:
+
+- notes, and answers to the program's own review questions;
+- a hold on a submission, with its reason;
+- requests for a fraud review, and fraud scores from 0 to 100 with a note. A person gives the score, never a computer;
+- the decision, your appeal and a history of what happened;
+- a proposed or confirmed ban from that program, with the message to you and a note for their team.
+
+You see the decision, its message, your appeal and a confirmed ban's message. The rest you do not see, and
+the program's site does not get the notes, answers, scores or reviewers' names from Parallax. What reviewers already
+wrote stays with the program after you remove it. [Your data export](/app/settings/) has your submissions, final
+decisions and bans, not the reviewers' notes.
+
 ## Optional documentation context
 
 This experimental option is not part of the standard install. In a development build of the browser add-on, the switch is **off by default**. To opt in, open its popup and check **Include documentation-tab context**. Uncheck it to stop future documentation classification. The choice is local to that browser profile; [dashboard Settings → Time tracking](/app/settings/#tracking) explains where to find it but cannot switch it on remotely.
@@ -52,6 +86,7 @@ The native foreground observer looks only for a Markdown filename in the identif
 - **Local mode:** [tracking in local mode](/docs/first-look/#start-local-tracking) keeps your log on your computer and skips account sync.
 - **Linked computers:** if you connect your tracker to an account, it sends batches of recorded events to the Parallax server you linked, normally `https://parallax.dino.icu`. The [dashboard](/app/) uses this data to show your activity. Keep in mind that project names, relative file paths, and activity times can be sensitive even without code or prompt text.
 - **Visibility:** sharing a profile is separate from signing in or linking a computer. The signed-in [leaderboard](/app/leaderboard/) includes only public profiles. Use [Settings](/app/settings/) to control profile visibility and manage linked computers.
+- **Connected apps:** a program can ask to connect to your account. Nothing is shared until you press **Authorize**, and the page says what it asks for: your profile (username, account number, name, email, Slack ID and trust level), your hours (every stretch of counted time with its start and end, your projects with their repository and languages, kinds of work, agent runtime, your streak and your trust level, also if your profile is private), or review of what it sends in. Hidden projects are not named, and it cannot change your record. Access lasts while the program keeps using it, and ends by itself after 90 days without a read. Remove one in [Settings → Connected apps](/app/settings/#apps) and it ends at once. Parallax can't control what a program does with what it has already read.
 - **WakaTime heartbeats:** if your editor plugins are pointed at Parallax, each heartbeat is passed on to where it went before, such as Hackatime. See [WakaTime and Hackatime](/docs/wakatime/).
 - **Token stats:** if you connect an account, you can opt in to token totals in [Settings](/settings). Supported readers report token counts and model names without prompt text. Sharing those totals on your public profile is a separate choice. Local mode skips token collection and upload.
 

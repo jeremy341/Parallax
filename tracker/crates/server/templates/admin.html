@@ -92,11 +92,22 @@
   </section>
   <section id="programs">
     <h2>Programs</h2>
-    <p class="muted">Program keys read any user's stats, including hidden projects. A new key is shown once.</p>
+    <p class="muted">A verified program's keys read public profiles. Any program reads the people who connected to it. A new key is shown once.</p>
     {% for p in programs %}
       <div class="card px prog">
         <h3>{{ p.name }} <code>{{ p.slug }}</code></h3>
-        <p class="muted small">Created {{ p.created_at }} UTC</p>
+        <p class="muted small">Created {{ p.created_at }} UTC · {% if p.verified %}Verified{% else %}Not verified{% endif %} · Leads: {% for l in p.leads %}{{ l }} {% else %}none{% endfor %}</p>
+        <form method="post" action="/admin/programs/verify" class="inline">
+          <input type="hidden" name="csrf" value="{{ base.csrf }}">
+          <input type="hidden" name="slug" value="{{ p.slug }}">
+          <input type="hidden" name="verified" value="{% if p.verified %}false{% else %}true{% endif %}">
+          <button class="btn light px">{% if p.verified %}Remove verification{% else %}Mark verified{% endif %}</button>
+        </form>
+        <form method="post" action="/admin/programs/lead" class="inline">
+          <input type="hidden" name="csrf" value="{{ base.csrf }}">
+          <input type="hidden" name="slug" value="{{ p.slug }}">
+          <input type="text" name="username" required maxlength="80" placeholder="username" aria-label="Username of a new {{ p.slug }} lead"><button class="btn px">Add lead</button>
+        </form>
         {% if p.keys.is_empty() %}
           <p class="muted">No keys yet.</p>
         {% else %}
@@ -137,6 +148,15 @@
           <input type="hidden" name="csrf" value="{{ base.csrf }}">
           <input type="hidden" name="slug" value="{{ p.slug }}">
           <input type="text" name="name" maxlength="80" placeholder="Key name, like the program's server" aria-label="Name for a new {{ p.slug }} key"><button class="btn px">New key</button>
+        </form>
+        <form method="post" action="/admin/programs/connect" class="form">
+          <input type="hidden" name="csrf" value="{{ base.csrf }}">
+          <input type="hidden" name="slug" value="{{ p.slug }}">
+          <h4>Let people connect</h4>
+          <p class="muted small">{{ p.connected }} connected now. A connected app reads what each person allows: their profile, their counted time, or the review of what they submit. Only add an address the program controls: it receives their sign-in. Removing an address disconnects everyone who used it.</p>
+          <label>Return addresses, one per line (https, or http on localhost; matched exactly)<textarea name="addresses" rows="2" spellcheck="false" placeholder="https://program.example.com/parallax/callback">{% for a in p.addresses %}{{ a }}
+{% endfor %}</textarea></label>
+          <button class="btn px">Save connect settings</button>
         </form>
       </div>
     {% endfor %}

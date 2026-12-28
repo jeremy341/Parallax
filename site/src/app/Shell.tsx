@@ -42,6 +42,7 @@ export function Shell({ children, staffPage, profilePage, settingsPage, account 
   // Sidebar links reflect the signed-in role; the destination still checks authorization.
   const admin = !demo && user?.role === "admin";
   const staff = admin || (!demo && user?.role === "reviewer");
+  const reviews = currentAccount.state === "ready" && currentAccount.data.reviews === true;
   const drawer = useRef<HTMLDialogElement>(null);
   const follow = (event: MouseEvent<HTMLAnchorElement>) => {
     navigateWithinApp(event);
@@ -68,6 +69,7 @@ export function Shell({ children, staffPage, profilePage, settingsPage, account 
           <a className="ui-nav-row" aria-current={settingsPage ? "page" : undefined} href={settingsHref(location)} onClick={follow}>
             <Icon name="settings" />Settings
           </a>
+          {reviews && <a className="ui-nav-row" href="/review/"><Icon name="review" />Program reviews</a>}
           <a className="ui-nav-row" href="/docs/"><Icon name="docs" />Docs</a>
         </div>
         {staff && <div className="app-nav-group">

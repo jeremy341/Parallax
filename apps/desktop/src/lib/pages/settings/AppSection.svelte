@@ -1,6 +1,7 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { Toggle, slideSelected, toast } from '$lib/ui';
-  import { setAutostart } from '$lib/ipc';
+  import { noticeGet, noticeSet, setAutostart } from '$lib/ipc';
   import { theme } from '$lib/theme.svelte';
   import { daemon } from '$lib/stores/daemon.svelte';
   import SettingsSection from './SettingsSection.svelte';
@@ -13,6 +14,29 @@
   $effect(() => {
     if (info && !autostartBusy) autostart = info.autostart;
   });
+
+  let tell = $state(true);
+  let tellBusy = $state(true);
+  onMount(async () => {
+    try {
+      tell = await noticeGet();
+      tellBusy = false;
+    } catch {
+      // The switch stays off limits: its value is not known.
+    }
+  });
+
+  async function changeTell(on: boolean) {
+    tellBusy = true;
+    try {
+      tell = await noticeSet(on);
+    } catch (reason) {
+      tell = !on;
+      toast.error('Could not change notifications', reason instanceof Error ? reason.message : 'The app could not change this.');
+    } finally {
+      tellBusy = false;
+    }
+  }
 
   const MODES = [
     { id: 'system', label: 'System' },
@@ -89,6 +113,18 @@
     </div>
     {#if autostartError}<p class="set-err" role="alert">{autostartError}</p>{/if}
     {#if daemon.mock}<p class="set-hint">Browser preview: this switch changes nothing on your computer.</p>{/if}
+
+    {#if info?.os === 'windows'}
+      <div class="set-row">
+        <Toggle
+          label="Tell me when pictures are asked for"
+          description="A Windows notification, only while picture checks are on."
+          bind:checked={tell}
+          disabled={tellBusy}
+          onchange={(on) => void changeTell(on)}
+        />
+      </div>
+    {/if}
 
     <div class="set-row">
       <div class="set-row-text">

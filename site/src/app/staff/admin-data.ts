@@ -38,6 +38,8 @@ export interface AdminProgram {
   slug: string;
   name: string;
   createdAt: string;
+  verified: boolean;
+  leads: string;
   keys: AdminProgramKey[];
 }
 
@@ -94,12 +96,22 @@ function readUsers(table: HTMLTableElement | null): AdminUser[] {
   });
 }
 
+/** The line under a program's name on /admin: "Created … UTC · Verified · Leads: a b". */
+export function programLine(line: string) {
+  const [created = "", verified = "", leads = ""] = line.split("·").map((part) => part.trim());
+  return {
+    createdAt: created.replace(/^Created\s+/, "").replace(/\s+UTC$/, ""),
+    verified: verified === "Verified",
+    leads: leads.replace(/^Leads:\s*/, "").replace(/\s+/g, " "),
+  };
+}
+
 function readPrograms(root: Element): AdminProgram[] {
   return Array.from(root.querySelectorAll<HTMLElement>("#programs .prog")).map((card) => {
     const heading = card.querySelector("h3");
     const slug = text(heading?.querySelector("code") ?? null);
     const name = heading?.firstChild?.textContent?.trim() || text(heading).replace(slug, "").trim();
-    const createdAt = text(card.querySelector("p.small")).replace(/^Created\s+/, "").replace(/\s+UTC$/, "");
+    const about = programLine(text(card.querySelector("p.small")));
     const keys = Array.from(card.querySelectorAll("table tbody tr")).map((row) => {
       const cells = Array.from(row.querySelectorAll(":scope > td"));
       const action = text(cells[4] ?? null);
@@ -112,7 +124,7 @@ function readPrograms(root: Element): AdminProgram[] {
         revokedAt: revokedMatch?.[1] ?? "",
       };
     });
-    return { slug, name, createdAt, keys };
+    return { slug, name, ...about, keys };
   }).filter((program) => program.slug.length > 0);
 }
 

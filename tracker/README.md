@@ -43,7 +43,7 @@ The [Nest setup](deploy/nest/README.md) connects the public domain, Hack Club Au
 
 ## Privacy
 
-When account sync is configured and enabled, Parallax sends times, counts, project names and file paths associated with your work. The tracker does not take screenshots.
+When account sync is configured and enabled, Parallax sends times, counts, project names and file paths associated with your work. The tracker does not take screenshots. The desktop app can record your screen when you start it, and pictures of it leave your computer only if you turn on picture checks and send them yourself.
 
 - `parallax exclude <folder>` keeps a folder out completely.
 - `parallax pause [30m|1h|2h|tomorrow]` pauses tracking, `parallax resume` starts it again.

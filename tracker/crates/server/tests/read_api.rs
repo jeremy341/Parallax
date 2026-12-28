@@ -95,6 +95,7 @@ async fn program_key(app: &TestApp, slug: &str) -> String {
     programs::create(&app.st.pool, None, slug, "A program", "test")
         .await
         .unwrap();
+    programs::set_verified(&app.st.pool, None, slug, true, "test").await.unwrap();
     programs::new_key(&app.st.pool, None, slug, Some("site"), "test")
         .await
         .unwrap()
@@ -710,7 +711,7 @@ async fn program_keys_read_public_data_but_do_not_expand_user_scope() {
     };
     assert_ne!(stored[0].get::<_, String>(0), key, "only a hash is kept");
 
-    programs::revoke(&app.st.pool, None, &key[..11], "test")
+    programs::revoke(&app.st.pool, None, None, &key[..11], "test")
         .await
         .unwrap();
     let r = get(&app, &url, Some(&key)).await;
@@ -801,18 +802,10 @@ async fn program_reads_are_audited_at_most_once_per_hour() {
         "an hour later the same read is logged again"
     );
 
-    assert_eq!(
-        get(&app, "/api/v1/users/lookup_slack_uid/U0ADA", Some(&key))
-            .await
-            .status,
-        StatusCode::FORBIDDEN
-    );
-    assert_eq!(
-        get(&app, "/api/v1/users/lookup_slack_uid/U0ADA", Some(&key))
-            .await
-            .status,
-        StatusCode::FORBIDDEN
-    );
+    for _ in 0..2 {
+        let found = get(&app, "/api/v1/users/lookup_slack_uid/U0ADA", Some(&key)).await;
+        assert_eq!(found.status, StatusCode::NOT_FOUND, "she has not connected");
+    }
     assert_eq!(
         audit_rows(&app, "program.read").await.len(),
         5,
@@ -1247,12 +1240,12 @@ async fn program_keys_cannot_resolve_identifiers_without_user_grants() {
         "/api/v1/users/lookup_email/who@example.com",
     ] {
         let r = get(&app, path, Some(&key)).await;
-        assert_eq!(r.status, StatusCode::FORBIDDEN, "{path}: {}", r.body);
-        assert!(
-            !r.body.contains("U0ADA") && !r.body.contains("ada@example.com"),
-            "{path}: {}",
-            r.body
-        );
+        // The same answer whether there is such a person or not: what was asked, and that nobody is found.
+        let asked = path.rsplit('/').next().unwrap().replace("%40", "@");
+        let field = if path.contains("lookup_email") { "email" } else { "slack_uid" };
+        let mut expected = json!({ "error": "User not found" });
+        expected[field] = json!(asked);
+        assert_eq!((r.status, r.json()), (StatusCode::NOT_FOUND, expected), "{path}");
     }
 
     for path in ["lookup_slack_uid/U0ADA", "lookup_email/ada@example.com"] {
@@ -1265,7 +1258,7 @@ async fn program_keys_cannot_resolve_identifiers_without_user_grants() {
             );
         }
     }
-    programs::revoke(&app.st.pool, None, &key[..11], "test")
+    programs::revoke(&app.st.pool, None, None, &key[..11], "test")
         .await
         .unwrap();
     assert_eq!(

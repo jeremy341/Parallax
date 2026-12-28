@@ -2,6 +2,7 @@
   import { page } from '$app/state';
   import { Icon } from '$lib/ui';
   import { daemon } from '$lib/stores/daemon.svelte';
+  import { proof } from '$lib/stores/proof.svelte';
   import { recorder } from '$lib/stores/recorder.svelte';
   import { NAV } from './nav';
   import Logo from './Logo.svelte';
@@ -42,7 +43,8 @@
             <Icon name={item.icon} size={18} />
             <span class="lbl">{item.label}</span>
             {#if item.note}<span class="note">{item.note}</span>{/if}
-            {#if item.id === 'recording' && recording}<span class="rec" class:on={recorder.phase === 'on'}><i aria-hidden="true"></i>{recording}</span>{/if}
+            {#if item.id === 'recording' && recording}<span class="rec" class:on={recorder.phase === 'on'}><i aria-hidden="true"></i>{recording}</span>
+            {:else if item.id === 'recording' && proof.open.length}<span class="asked"><i aria-hidden="true"></i><span class="sr-only">Pictures were asked for</span></span>{/if}
           </a>
         </li>
       {/each}
@@ -153,6 +155,13 @@
   .rec.on i {
     background: var(--off);
   }
+  .asked i {
+    display: block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
   .foot {
     margin-top: auto;
     display: flex;
@@ -244,7 +253,8 @@
       display: none;
     }
     /* Only the dot fits, on the icon's corner. */
-    .rec {
+    .rec,
+    .asked {
       position: absolute;
       top: 7px;
       right: 9px;

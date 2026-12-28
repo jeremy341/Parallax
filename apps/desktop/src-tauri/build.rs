@@ -16,6 +16,8 @@ const COMMANDS: &[&str] = &[
     "window_close_to_tray",
     "quit_app",
     "take_action_error",
+    "notice_get",
+    "notice_set",
     "recording_status",
     "recording_sources",
     "recording_start",
@@ -36,6 +38,12 @@ const COMMANDS: &[&str] = &[
     "recording_edit",
     "recording_erase_cut",
     "recording_review_frame",
+    "proof_list",
+    "proof_set",
+    "proof_prepare",
+    "proof_picture",
+    "proof_send",
+    "proof_withdraw",
 ];
 
 fn main() {

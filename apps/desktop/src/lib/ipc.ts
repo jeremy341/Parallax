@@ -7,11 +7,14 @@
  *
  * Pick a mock state with
  * `?mock=ok|down|missing|refused|paused|off|signedout|pairing|local|rejected|update|required|error|uploaderr`.
- * It is remembered in sessionStorage so client-side navigation keeps it.
+ * It is remembered in sessionStorage so client-side navigation keeps it. Proof requests have states of their own, see
+ * `proof/mock.ts`.
  */
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { mockRecorder } from './recording/mock';
+import { mockProof } from './proof/mock';
+import type { Checks, Prepared, Sending } from './proof/types';
 import type { Change, Edited, Playback, RecorderSettings, Recording, RecordingSource, RecordingStatus } from './recording/types';
 
 export type DaemonStatus = {
@@ -286,6 +289,15 @@ export async function setAutostart(on: boolean): Promise<AppInfo> {
   return call<AppInfo>('set_autostart', { on });
 }
 
+/** Whether Windows is told to notify about new picture requests. */
+export async function noticeGet(): Promise<boolean> {
+  return isMock ? true : call('notice_get');
+}
+
+export async function noticeSet(on: boolean): Promise<boolean> {
+  return isMock ? on : call('notice_set', { on });
+}
+
 export async function openMainWindow(page?: string): Promise<void> {
   if (isMock) {
     window.location.assign('/' + (page ?? 'today').replace(/^\//, ''));
@@ -425,6 +437,52 @@ export async function recordingEraseCut(id: string): Promise<Edited> {
 export async function recordingReviewFrame(id: string, at_ms: number): Promise<Blob> {
   if (isMock) return mockRecorder.reviewPicture(id, at_ms);
   return pictureBlob(await call<ArrayBuffer>('recording_review_frame', { id, atMs: at_ms }));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Proof requests. The page only ever names a request: which pictures are sent is worked out on the Rust side.
+// ---------------------------------------------------------------------------------------------------------------
+
+/** The mock follows the daemon mock: no account, no checks. */
+function mockChecks(checks: () => Checks): Checks {
+  mockInit();
+  if (mockStatus.problem || !mockStatus.reachable) throw new Error('The tracker is not running or did not answer.');
+  if (mockStatus.local_only) return { state: 'unsupported', on: false, requests: [], sending: null };
+  if (!mockStatus.username) return { state: 'signed_out', on: false, requests: [], sending: null };
+  return checks();
+}
+
+export async function proofList(): Promise<Checks> {
+  return isMock ? mockChecks(mockProof.list) : call('proof_list');
+}
+
+export async function proofSet(on: boolean): Promise<Checks> {
+  return isMock ? mockChecks(() => mockProof.set(on)) : call('proof_set', { on });
+}
+
+/** What would be sent for a request. Sends nothing. */
+export async function proofPrepare(id: number): Promise<Prepared> {
+  return isMock ? mockProof.prepare(id) : call('proof_prepare', { id });
+}
+
+/** One picture as the very bytes that would be sent. */
+export async function proofPicture(id: number, at_ms: number): Promise<Blob> {
+  if (isMock) return mockProof.picture(id, at_ms);
+  return pictureBlob(await call<ArrayBuffer>('proof_picture', { id, atMs: at_ms }));
+}
+
+export async function proofSend(id: number, version: string): Promise<Sending> {
+  return isMock ? mockProof.send(id) : call('proof_send', { id, version });
+}
+
+export async function proofWithdraw(id: number): Promise<Checks> {
+  return isMock ? mockProof.withdraw(id) : call('proof_withdraw', { id });
+}
+
+/** `proof://sending`: how far a send is. */
+export async function onProofSending(cb: (s: Sending) => void): Promise<UnlistenFn> {
+  if (isMock) return mockProof.listen(cb);
+  return listen<Sending>('proof://sending', (e) => cb(e.payload));
 }
 
 // ---------------------------------------------------------------------------------------------------------------

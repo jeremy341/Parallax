@@ -30,7 +30,17 @@ pub struct Config {
     /// What one account may store in a UTC day, over all its devices and editors.
     pub daily_upload_rows: i64,
     pub daily_upload_bytes: i64,
+    /// Where pictures sent as proof are kept. Unset, the server asks for none and takes none.
+    pub proof_dir: Option<std::path::PathBuf>,
+    /// What all pictures together may take.
+    pub proof_max_bytes: i64,
+    /// Lets a program's webhook be `http` on this computer, for trying things out. Only with test sign-ins.
+    pub local_webhooks: bool,
+    /// The review desk's own server, which `/review` is passed on to. Unset, there is no desk.
+    pub review_app: Option<String>,
 }
+
+const PROOF_MAX_BYTES: i64 = 2 * 1024 * 1024 * 1024;
 
 // A day of heavy use is tens of thousands of rows; these leave room for a computer that sends months of its log at once.
 const DAILY_UPLOAD_ROWS: i64 = 1_000_000;
@@ -159,7 +169,19 @@ impl Config {
         };
         let daily_upload_rows = quota("PARALLAX_DAILY_UPLOAD_ROWS", DAILY_UPLOAD_ROWS)?;
         let daily_upload_bytes = quota("PARALLAX_DAILY_UPLOAD_BYTES", DAILY_UPLOAD_BYTES)?;
+        let proof_dir = var("PARALLAX_PROOF_DIR").map(std::path::PathBuf::from);
+        if proof_dir.as_ref().is_some_and(|d| !d.is_absolute()) {
+            bail!("PARALLAX_PROOF_DIR must be an absolute path");
+        }
+        let proof_max_bytes = quota("PARALLAX_PROOF_MAX_BYTES", PROOF_MAX_BYTES)?;
+        let local_webhooks = matches!(auth, AuthMode::Mock) && var("PARALLAX_LOCAL_WEBHOOKS").as_deref() == Some("1");
+        let review_app = var("PARALLAX_REVIEW_APP")
+            .map(|v| origin(&v))
+            .transpose()
+            .context("PARALLAX_REVIEW_APP must be an http(s) origin like http://127.0.0.1:3100")?;
         Ok(Config {
+            review_app,
+            local_webhooks,
             database_url,
             public_url,
             bind,
@@ -177,6 +199,8 @@ impl Config {
             latest_agent_version: latest.to_string(),
             daily_upload_rows,
             daily_upload_bytes,
+            proof_dir,
+            proof_max_bytes,
         })
     }
 
@@ -319,6 +343,17 @@ impl Cidr {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn local_webhooks_need_test_sign_ins() {
+        let with = |auth: &str, local: &str| {
+            let vars = [("DATABASE_URL", "postgres://x/y"), ("PARALLAX_AUTH", auth), ("PARALLAX_LOCAL_WEBHOOKS", local),
+                        ("HCA_CLIENT_ID", "id"), ("HCA_CLIENT_SECRET", "secret")];
+            super::Config::from_vars(|k| vars.iter().find(|v| v.0 == k).map(|v| v.1.to_string())).unwrap().local_webhooks
+        };
+        assert!(with("mock", "1"));
+        assert!(!with("mock", "") && !with("mock", "true") && !with("hca", "1"));
+    }
+
     use super::*;
     use std::collections::HashMap;
 

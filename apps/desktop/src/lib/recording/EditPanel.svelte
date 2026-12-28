@@ -15,11 +15,13 @@
     area: Area | null;
     size: { width: number; height: number } | null;
     busy: boolean;
+    /** The pictures on show are only a part of the recording */
+    part?: boolean;
     onchange: (change: Change) => Promise<boolean>;
     onerase: () => Promise<boolean>;
     onshow: (at_ms: number) => void;
   };
-  let { edited, times, at, picked = $bindable(), area = $bindable(), size, busy, onchange, onerase, onshow }: Props = $props();
+  let { edited, times, at, picked = $bindable(), area = $bindable(), size, busy, part = false, onchange, onerase, onshow }: Props = $props();
 
   let erasing = $state(false);
 
@@ -27,7 +29,7 @@
   const range = $derived(pictureRange(times, ends[0], ends[1]));
   const count = $derived(Math.abs(ends[1] - ends[0]) + 1);
   const all = $derived(count === times.length);
-  const which = $derived(picked && count > 1 ? (all ? `the whole recording, ${plural(count, 'picture')}` : `${rangeWords(range)}, ${plural(count, 'picture')}`) : `the picture from ${rangeWords(range)}`);
+  const which = $derived(picked && count > 1 ? (all ? `${part ? 'all shown' : 'the whole recording'}, ${plural(count, 'picture')}` : `${rangeWords(range)}, ${plural(count, 'picture')}`) : `the picture from ${rangeWords(range)}`);
 
   async function cut() {
     if (await onchange({ do: 'cut', range })) picked = null;
@@ -78,7 +80,7 @@
       {#if picked}
         <Button size="sm" variant="ghost" onclick={() => (picked = null)}>Only this picture</Button>
       {:else}
-        <Button size="sm" variant="ghost" onclick={() => (picked = [0, times.length - 1])}>Whole recording</Button>
+        <Button size="sm" variant="ghost" onclick={() => (picked = [0, times.length - 1])}>{part ? 'All shown' : 'Whole recording'}</Button>
       {/if}
       <span class="do">
         <Button size="sm" icon="area" disabled={busy || !size} onclick={draw}>Cover an area</Button>
@@ -112,7 +114,8 @@
     </ul>
   {/if}
 
-  {#if edited.cut_pictures}
+  <!-- Not where only a part is shown: cuts outside it would go too. -->
+  {#if edited.cut_pictures && !part}
     <div class="erase">
       <p>{plural(edited.cut_pictures, 'cut picture')} still on this computer, for you only.</p>
       <Button size="sm" variant="danger" icon="trash" disabled={busy} onclick={() => (erasing = true)}>Delete for good</Button>

@@ -1,4 +1,5 @@
 //! What the page can ask for about edits. Nothing here sends anything anywhere, and nothing writes down what was cut.
+//! Sending for a proof request is in `proof.rs`.
 
 use tauri::ipc::Response;
 use tauri::{AppHandle, Manager, State};

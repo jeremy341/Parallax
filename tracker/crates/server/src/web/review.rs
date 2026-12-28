@@ -69,7 +69,7 @@ fn staff(s: &Session) -> Res<()> {
 
 /// The legacy HTML and native app share the same role checks and handlers.
 pub struct ReviewAccess {
-    session: Session,
+    pub(super) session: Session,
     json: bool,
 }
 
@@ -925,17 +925,55 @@ async fn reading_gap_signal(st: &St, uid: i64, tz: Tz, f: &Filter) -> Res<Option
     if rows.is_empty() { return Ok(None); }
     let evidence = rows.iter().take(20).map(|r| {
         let (start, end, project): (f64, f64, String) = (r.get(0), r.get(1), r.get(2));
-        signals::Evidence {
-            day: Some(local_day(tz, start)),
-            text: format!("{} to {} · {project} · {} outside the automatic estimate",
-                at(tz, start, "%H:%M:%S"), at(tz, end, "%Y-%m-%d %H:%M:%S"), short(end - start)),
-        }
+        let text = format!("{} to {} · {project} · {} outside the automatic estimate",
+            at(tz, start, "%H:%M:%S"), at(tz, end, "%Y-%m-%d %H:%M:%S"), short(end - start));
+        signals::Evidence::new(Some(local_day(tz, start)), text).over(start, end)
     }).collect();
     Ok(Some(Signal {
         id: "reading-pilot",
         level: signals::Level::Info,
         title: "Reading or thinking needs review · temporary pilot",
         explanation: "Metadata suggested a quiet work interval, but automatic credit was capped or input coverage was missing. This flag does not imply fraud, change trust, or indicate that a screen recording exists.",
+        evidence,
+        more: rows.len().saturating_sub(20),
+    }))
+}
+
+/// Time this person sent to more than one program. Only the site's reviewers can see across programs.
+async fn two_programs_signal(st: &St, uid: i64, tz: Tz, f: &Filter) -> Res<Option<Signal>> {
+    let c = st.pool.get().await?;
+    let rows = c
+        .query(
+            "SELECT p.name, q.name, min(greatest(x.start, y.start)), max(least(x.\"end\", y.\"end\")),
+                    sum(least(x.\"end\", y.\"end\") - greatest(x.start, y.start))
+             FROM submissions a
+             JOIN submissions b ON b.user_id = a.user_id AND b.program_id > a.program_id AND b.status <> 'withdrawn'
+             JOIN programs p ON p.id = a.program_id JOIN programs q ON q.id = b.program_id
+             CROSS JOIN LATERAL jsonb_to_recordset(a.stretches) AS x(start float8, \"end\" float8)
+             CROSS JOIN LATERAL jsonb_to_recordset(b.stretches) AS y(start float8, \"end\" float8)
+             WHERE a.user_id = $1 AND a.status <> 'withdrawn' AND x.start < y.\"end\" AND y.start < x.\"end\"
+               AND x.start < $3 AND x.\"end\" > $2
+             GROUP BY a.id, b.id, p.name, q.name ORDER BY 3 LIMIT 21",
+            &[&uid, &f.start, &f.end],
+        )
+        .await?;
+    if rows.is_empty() {
+        return Ok(None);
+    }
+    let evidence = rows
+        .iter()
+        .take(20)
+        .map(|r| {
+            let (one, other, start, end, secs): (&str, &str, f64, f64, f64) = (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4));
+            let text = format!("{} to {one} and to {other}", short(secs));
+            signals::Evidence::new(Some(local_day(tz, start)), text).over(start, end)
+        })
+        .collect();
+    Ok(Some(Signal {
+        id: "two_programs",
+        level: signals::Level::Notice,
+        title: "Same time sent to two programs",
+        explanation: "Counted time of this person is in submissions to two programs. Neither program is told. Some programs allow it.",
         evidence,
         more: rows.len().saturating_sub(20),
     }))
@@ -963,12 +1001,13 @@ pub async fn person_page(
     let devices = load_devices(&st, uid, tz).await?;
     let names: HashMap<i64, String> = devices.iter().map(|(id, d)| (*id, d.name.clone())).collect();
     let ids: Vec<i64> = devices.iter().map(|(id, _)| *id).collect();
-    let (pieces, agents, facts, extra, reading_signal) = tokio::try_join!(
+    let (pieces, agents, facts, extra, reading_signal, two_programs) = tokio::try_join!(
         load_pieces(&st, uid, f.start, f.end),
         load_agent_runs(&st, uid, f.start, f.end),
         signals::load(&st, uid, &ids, (f.start, f.end)),
         extras(&st, uid, tz, &f),
         reading_gap_signal(&st, uid, tz, &f),
+        two_programs_signal(&st, uid, tz, &f),
     )?;
 
     let empty = HashSet::new();
@@ -979,8 +1018,9 @@ pub async fn person_page(
     let agent = total_secs(&union(
         agents.iter().filter(|a| counts(a.project.as_deref(), f.only(), &empty)).map(|a| (a.start, a.end)).collect(),
     ));
-    let mut signals = signals::detect(&signals::Inputs { tz, devices: &names, spans: &all, facts: &facts });
+    let mut signals = signals::detect(&signals::Inputs { tz, devices: &names, spans: &all, facts: &facts, within: None });
     if let Some(flag) = reading_signal { signals.insert(0, flag); }
+    if let Some(flag) = two_programs { signals.insert(0, flag); }
 
     let query = f.query(tz);
     let mut classes = carve(&counted);
@@ -995,7 +1035,7 @@ pub async fn person_page(
     );
     let by_project = breakdown(by(&counted, |s| s.project.clone().unwrap_or_default()), |_| None, |name| {
         let only = Filter { projects: vec![name.to_string()], ..f.clone() };
-        Some(format!("/review/@{}?{}", p.user.username, only.query(tz)))
+        Some(format!("/staff/review/@{}?{}", p.user.username, only.query(tz)))
     });
 
     let days = Timeline { tz, filter: &f, pieces: &pieces, counted: &counted, agents: &agents, commits: &extra.commits, names: &names }.days();
@@ -1305,9 +1345,9 @@ pub async fn github_page(
 fn back(username: &str, qs: &str, anchor: &str) -> String {
     let ok = qs.len() <= 2048 && qs.bytes().all(|b| b.is_ascii_alphanumeric() || b"%&=._~-".contains(&b));
     if ok && !qs.is_empty() {
-        format!("/review/@{username}?{qs}#{anchor}")
+        format!("/staff/review/@{username}?{qs}#{anchor}")
     } else {
-        format!("/review/@{username}#{anchor}")
+        format!("/staff/review/@{username}#{anchor}")
     }
 }
 
@@ -1428,7 +1468,7 @@ pub async fn home(State(st): State<St>, ctx: Ctx, ReviewAccess { session: s, jso
             let found = signals::for_user(&st, id, tz, (day_start(tz, first), day_start(tz, next_day(last)))).await?;
             let (focus, agent): (f64, f64) = (r.get(6), r.get(7));
             Ok::<_, crate::util::AppError>(TopRow {
-                href: format!("/review/@{username}?from={first}&to={last}"),
+                href: format!("/staff/review/@{username}?from={first}&to={last}"),
                 username,
                 name: r.get(2),
                 focus: short(focus),
@@ -1517,7 +1557,7 @@ mod tests {
         let tz: Tz = "America/New_York".parse().unwrap();
         for pairs in [vec![("from", "2026-11-01"), ("to", "2026-11-05"), ("projects", "a/b,c")], vec![("start_date", "2026-11-01T10:00:00Z"), ("end_date", "2026-11-02")]] {
             let f = Filter::parse(&q(&pairs), tz, NOW).unwrap();
-            let uri: axum::http::Uri = format!("/review/@ada?{}", f.query(tz)).parse().unwrap();
+            let uri: axum::http::Uri = format!("/staff/review/@ada?{}", f.query(tz)).parse().unwrap();
             let again = Query::<ReviewQ>::try_from_uri(&uri).unwrap().0;
             assert_eq!(Filter::parse(&again, tz, NOW).unwrap(), f);
         }
@@ -1525,10 +1565,10 @@ mod tests {
 
     #[test]
     fn back_links_keep_only_our_own_query_strings() {
-        assert_eq!(back("ada", "from=2026-11-01&to=2026-11-02&projects=a%2Fb", "notes"), "/review/@ada?from=2026-11-01&to=2026-11-02&projects=a%2Fb#notes");
-        assert_eq!(back("ada", "x=1#y", "trust"), "/review/@ada#trust");
-        assert_eq!(back("ada", "a=//evil.example", "trust"), "/review/@ada#trust");
-        assert_eq!(back("ada", "", "notes"), "/review/@ada#notes");
+        assert_eq!(back("ada", "from=2026-11-01&to=2026-11-02&projects=a%2Fb", "notes"), "/staff/review/@ada?from=2026-11-01&to=2026-11-02&projects=a%2Fb#notes");
+        assert_eq!(back("ada", "x=1#y", "trust"), "/staff/review/@ada#trust");
+        assert_eq!(back("ada", "a=//evil.example", "trust"), "/staff/review/@ada#trust");
+        assert_eq!(back("ada", "", "notes"), "/staff/review/@ada#notes");
     }
 
     #[test]
