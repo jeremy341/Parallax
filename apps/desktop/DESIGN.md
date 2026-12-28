@@ -13,7 +13,7 @@ Defined in `src/app.css`; components only use them. The names differ from the we
   `--accent-ink`; orange text uses `--accent-text`. Links are ink and underlined.
 - **The split:** `--edit`, `--talk`, `--term`, `--gap`, `--other`. `--series` is a list of one measure. `--stripe` and
   `--hatch-fill` are agent runtime.
-- **Names in weekly bars:** `--cat-1` to `--cat-5` and `--cat-other`, always with a legend (`colourMap` in
+- **Names in weekly bars and rings:** `--cat-1` to `--cat-5` and `--cat-other`, always with a legend (`colourMap` in
   `lib/data/analytics.ts`).
 - `--ok`, `--off`, `--warn`: dots, words and the tinted square behind an error icon.
 - **Wells.** Inputs, tracks and secondary buttons have no border; they are a fill that steps away from what they sit on.
@@ -50,7 +50,9 @@ scope anywhere else.
 
 - `lib/ui`: the primitives (see its README). `lib/calm`: the split bar, key, rows, series list, facts, day columns and
   your day by the hour (`DayStrip.svelte`: one solid orange column per hour, counted minutes of 60, no agent; the line
-  above it reads an hour on hover, tap or focus). `lib/charts`: the chart frame, weekly bars, calendar, heatmap and exact timeline.
+  above it reads an hour on hover, tap or focus). `lib/charts`: the chart frame, weekly bars, calendar, heatmap, exact timeline, ring (`Donut.svelte`: at most five
+  names and "Other" around a total, with a key that carries the numbers) and treemap (long lists such as languages; one
+  orange, paler as the share shrinks). Ring and treemap follow bklit UI's look, written in Svelte.
 - Buttons: primary = accent fill, secondary = a well, ghost = text only. Focus is a 2 px `--accent` ring, 2 px offset.
 - Status: a dot and a word. No bordered capsules.
 - Tables: hairline row separators, right-aligned tabular numbers, row hover `--hover`.

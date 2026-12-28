@@ -2,10 +2,14 @@
 	import { page } from '$app/state';
 	import { dashboard } from '$lib/data/dashboard.svelte';
 	import { select, view } from '$lib/data/view.svelte';
-	import { totalsBy, type Total } from '$lib/data/analytics';
+	import { OTHER_COLOUR, TOP_SLICES, colourMap, topAndRest, totalsBy, type Total } from '$lib/data/analytics';
+	import { splitOf, splitParts } from '$lib/data/split';
 	import { duration, kindInfo, projectName, systemName, unreported } from '$lib/data/format';
 	import SeriesList from '$lib/calm/SeriesList.svelte';
+	import SplitKey from '$lib/calm/SplitKey.svelte';
 	import type { SeriesRow } from '$lib/calm/types';
+	import Donut from '$lib/charts/Donut.svelte';
+	import Treemap from '$lib/charts/Treemap.svelte';
 	import { PageHeader } from '$lib/ui';
 	import PageState from '$lib/charts/page/PageState.svelte';
 	import Filters from '$lib/pages/projects/Filters.svelte';
@@ -20,6 +24,33 @@
 	const rowsOf = (items: { id: string; label: string; seconds: number }[]): SeriesRow[] => items.filter((i) => i.seconds > 0).map((i) => ({ key: i.id, label: i.label, value: i.seconds }));
 	const fromTotals = (totals: Total[], label: (n: string) => string) => rowsOf(totals.map((t) => ({ id: t.name, label: label(t.name), seconds: t.counted_s })));
 	const sumOf = (rows: SeriesRow[]) => rows.reduce((n, r) => n + r.value, 0);
+
+	/** The ring's parts. A name keeps its colour, taken from its place in the whole history, whatever the filters are. */
+	function ringParts(totals: Total[], history: Total[], label: (n: string) => string) {
+		const { shown, rest } = topAndRest(totals, TOP_SLICES);
+		const names = shown.map((t) => t.name).filter((n) => n !== '');
+		const colours = colourMap(names, topAndRest(history, history.length).shown.map((t) => t.name).filter((n) => n !== ''));
+		const parts = shown.map((t) => ({ id: t.name, label: label(t.name), seconds: t.counted_s, colour: colours.get(t.name) ?? OTHER_COLOUR }));
+		return rest > 0 ? [...parts, { id: ' rest', label: 'Other', seconds: rest, colour: OTHER_COLOUR }] : parts;
+	}
+
+	/** The treemap's boxes: one orange, paler as the share shrinks, so the area and the colour say the same thing. */
+	const TINTS = [100, 76, 60, 46, 36, 28, 20];
+	function mapParts(totals: Total[]) {
+		const { shown, rest } = topAndRest(totals, TINTS.length);
+		let rank = 0;
+		const parts = shown.map((t) => {
+			const tint = t.name === '' ? undefined : TINTS[Math.min(rank++, TINTS.length - 1)];
+			return {
+				id: t.name,
+				label: unreported(t.name),
+				seconds: t.counted_s,
+				colour: tint === undefined ? OTHER_COLOUR : `color-mix(in srgb, var(--accent) ${tint}%, var(--surface))`,
+				ink: tint !== undefined && tint >= 70 ? 'var(--accent-ink)' : 'var(--ink)'
+			};
+		});
+		return rest > 0 ? [...parts, { id: ' rest', label: 'Other', seconds: rest, colour: OTHER_COLOUR, ink: 'var(--ink)' }] : parts;
+	}
 </script>
 
 <svelte:head><title>Languages &amp; Tools · Parallax</title></svelte:head>
@@ -60,12 +91,6 @@
 					<NoResults path={PATH} title="Nothing counted in this range" description="No counted time matches this range and these filters." />
 				{:else}
 					{@const tp = projects.find((p) => p.name !== '' && p.counted_s > 0)}
-					{@const lists = [
-						{ title: 'Languages', rows: fromTotals(langs, unreported), none: 'No counted time in this range has a language.' },
-						{ title: 'Apps and editors', rows: fromTotals(eds, unreported), none: 'No counted time in this range has an app or editor.' },
-						{ title: 'Operating systems', rows: fromTotals(oss, systemName), none: 'No counted time in this range has a system.' },
-						{ title: 'Kinds of counted time', rows: fromTotals(kinds, (n) => kindInfo(n).label), none: 'No counted time by kind in this range.' }
-					]}
 					<p class="total">
 						<b class="num">{duration(sumOf(fromTotals(kinds, (n) => n)))}</b> counted · {view.rangeLabel}{tp ? ` · Top project: ${projectName(tp.name)}, ${duration(tp.counted_s)}` : ''}
 					</p>
@@ -75,10 +100,30 @@
 						<p class="note"><a href="/settings?tab=tools">Which editors and agent apps the tracker has heard from</a></p>
 					{/if}
 					<div class="two-up">
-						{#each lists as d (d.title)}
-							{@render card(d.title, d.rows, d.none, view.rangeLabel)}
-						{/each}
+						<section class="box">
+							<div class="card-head"><h2>Apps and editors</h2><span class="hint">{view.rangeLabel}</span></div>
+							<Donut label="Counted time by app or editor" parts={ringParts(eds, totalsBy(data.history ?? [], 'editor'), unreported)} />
+						</section>
+						<section class="box">
+							<div class="card-head"><h2>Languages</h2><span class="hint">{view.rangeLabel}</span></div>
+							<Treemap label="Counted time by language" parts={mapParts(langs)} />
+							<details class="disclosure">
+								<summary>Every language</summary>
+								<div><SeriesList share rows={fromTotals(langs, unreported)} /></div>
+							</details>
+						</section>
 					</div>
+					<section class="box">
+						<div class="card-head"><h2>Kinds of counted time</h2><span class="hint">{view.rangeLabel}</span></div>
+						<SplitKey label="Counted time by kind" parts={splitParts(splitOf(kinds.map((t) => ({ kind: t.name, seconds: t.counted_s }))))} />
+					</section>
+					<!-- One system is not a chart. -->
+					{#if oss.filter((t) => t.counted_s > 0).length > 1}
+						<section class="box">
+							<div class="card-head"><h2>Operating systems</h2><span class="hint">{view.rangeLabel}</span></div>
+							<Donut label="Counted time by operating system" parts={ringParts(oss, totalsBy(data.history ?? [], 'os'), systemName)} />
+						</section>
+					{/if}
 				{/if}
 			{/if}
 		{/snippet}
@@ -90,6 +135,14 @@
 		display: grid;
 		gap: var(--s-3);
 		align-content: start;
+	}
+	/* The ring is shorter than the card beside it: keep it in the middle. */
+	.two-up > .box {
+		display: flex;
+		flex-direction: column;
+	}
+	.two-up > .box > :global(.donut) {
+		margin-block: auto;
 	}
 	.note {
 		margin: 0;

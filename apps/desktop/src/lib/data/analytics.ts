@@ -224,6 +224,20 @@ export function colourMap(shown: string[], order: string[]): Map<string, string>
 	return new Map([...slots].map(([name, slot]) => [name, CATEGORY[slot]]));
 }
 
+/**
+ * The names a part-of-whole chart draws, largest first, and the seconds in the rest. Past `top` names the others are
+ * added together, unless that would be only one of them. Time with no name keeps its own row.
+ */
+export function topAndRest(totals: readonly { name: string; counted_s: number }[], top: number) {
+	const some = totals.filter((t) => t.counted_s > 0).sort((a, b) => b.counted_s - a.counted_s);
+	const named = some.filter((t) => t.name !== '');
+	const kept = new Set(named.length > top + 1 ? named.slice(0, top) : named);
+	return {
+		shown: some.filter((t) => t.name === '' || kept.has(t)),
+		rest: named.filter((t) => !kept.has(t)).reduce((n, t) => n + t.counted_s, 0)
+	};
+}
+
 /** The Monday that starts the week of a date. */
 export const weekStart = (date: string) => shiftIso(date, -weekdayIndex(date));
 
