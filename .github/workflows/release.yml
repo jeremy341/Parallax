@@ -335,3 +335,13 @@ jobs:
             ! gh release upload "$GITHUB_REF_NAME" extension-dist/*.zip; then
             echo "::warning::could not attach the optional browser extension ZIPs; desktop release remains published"
           fi
+
+  # The Windows installer of the desktop app, and what its updater reads.
+  desktop:
+    needs: [publish]
+    permissions:
+      contents: write
+    uses: ./.github/workflows/desktop.yml
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}

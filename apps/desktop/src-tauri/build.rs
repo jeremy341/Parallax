@@ -45,6 +45,9 @@ const COMMANDS: &[&str] = &[
     "proof_picture",
     "proof_send",
     "proof_withdraw",
+    "update_status",
+    "update_check",
+    "update_install",
 ];
 
 fn main() {
