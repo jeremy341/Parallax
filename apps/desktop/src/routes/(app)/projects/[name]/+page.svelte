@@ -17,6 +17,7 @@
 	import Donut from '$lib/charts/Donut.svelte';
 	import StackedBars from '$lib/charts/StackedBars.svelte';
 	import Treemap from '$lib/charts/Treemap.svelte';
+	import OnlyOne from '$lib/pages/languages/OnlyOne.svelte';
 	import { manageSource, type ProjectSettings } from '$lib/data/extra';
 	import DayColumns from '$lib/calm/DayColumns.svelte';
 	import Facts from '$lib/calm/Facts.svelte';
@@ -157,14 +158,7 @@
 			<!-- This computer's report says which app and which language; a server's history does too, where it has one.
 			     A ring or a treemap of one thing says nothing, so a single app or language is put in words. -->
 			{#if apps.length === 1 || languages.length === 1}
-				<p class="box only">
-					{#if apps.length === 1}
-						<span><i class="swatch" style:background={apps[0].colour} aria-hidden="true"></i>All counted time in the last 30 days was in <b>{apps[0].id ? apps[0].label : 'an app that wasn’t reported'}</b>.</span>
-					{/if}
-					{#if languages.length === 1}
-						<span><i class="swatch" style:background={languages[0].colour} aria-hidden="true"></i>{#if languages[0].id}All counted time in the last 30 days was <b>{languages[0].label}</b>.{:else}No editor plugin reported a language in the last 30 days.{/if}</span>
-					{/if}
-				</p>
+				<OnlyOne app={apps.length === 1 ? apps[0] : undefined} language={languages.length === 1 ? languages[0] : undefined} when="in the last 30 days" />
 			{/if}
 			{#if apps.length > 1 || languages.length > 1}
 				<div class="pair">
@@ -184,7 +178,7 @@
 					{/if}
 				</div>
 			{:else if !languages.length && month > 0}
-				<p class="box only">No editor plugin reported a language in the last 30 days.</p>
+				<p class="box muted">No editor plugin reported a language in the last 30 days.</p>
 			{/if}
 
 			{#if own}
@@ -202,7 +196,7 @@
 				{#snippet actions()}
 					<div class="seen">
 						<span class="muted">{p.commit_count} seen</span>
-						<InfoButton label="About Recent commits" text={['Commits are context only. They add no time.', 'The bar is the lines a commit changed, on the scale of the largest listed: solid for added, striped for removed.']} />
+						<InfoButton label="About Recent commits" text={['Commits are context only. They add no time.', 'The bar is the lines a commit changed, on the scale of the largest listed: solid for added, outlined for removed.']} />
 					</div>
 				{/snippet}
 				{@const largest = Math.max(1, ...p.commits.map((c) => c.added + c.removed))}
@@ -221,7 +215,7 @@
 										<td class="n">{c.files}</td>
 										<td class="n">+{c.added}</td>
 										<td class="n">−{c.removed}</td>
-										<!-- The two numbers before it, as a bar: solid for added, striped for removed. -->
+										<!-- The two numbers before it, as a bar: solid for added, outlined for removed. -->
 										<td class="size" aria-hidden="true">
 											<span style:width="{((c.added + c.removed) / largest) * 100}%">
 												{#if c.added > 0}<i style:flex-grow={c.added}></i>{/if}{#if c.removed > 0}<i class="gone" style:flex-grow={c.removed}></i>{/if}
@@ -371,21 +365,9 @@
 		background: var(--series);
 	}
 	.size i.gone {
-		background: var(--hatch-fill);
-	}
-	.only {
-		display: flex;
-		flex-wrap: wrap;
-		gap: var(--s-2) var(--s-5);
-		margin: 0;
-		color: var(--muted);
-	}
-	.only .swatch {
-		margin-right: var(--s-2);
-	}
-	.only b {
-		color: var(--ink);
-		font-weight: 600;
+		min-width: 4px;
+		background: none;
+		box-shadow: inset 0 0 0 1px var(--series);
 	}
 	.pair {
 		display: grid;

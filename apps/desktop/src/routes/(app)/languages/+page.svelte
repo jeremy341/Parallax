@@ -20,6 +20,7 @@
 	import { PageHeader } from '$lib/ui';
 	import PageState from '$lib/charts/page/PageState.svelte';
 	import AppLanguages from '$lib/pages/languages/AppLanguages.svelte';
+	import OnlyOne from '$lib/pages/languages/OnlyOne.svelte';
 	import Filters from '$lib/pages/projects/Filters.svelte';
 	import NoResults from '$lib/pages/projects/NoResults.svelte';
 	import type { Entry } from '$lib/data/types';
@@ -77,6 +78,7 @@
 				{@const langs = (chosen?.length ? data.languages.filter((l) => chosen.includes(l.name)) : data.languages).filter((l) => l.seconds > 0)}
 				{@const split = splitOf(data.classes.map((c) => ({ kind: c.id, seconds: c.seconds })))}
 				<p class="note">Last 30 days, across all projects. The language filter narrows the language list only.</p>
+				{@const parts = mapParts(langs.map((l) => ({ name: l.name, counted_s: l.seconds, agent_s: 0 })))}
 				{#if !chosen?.length}
 					<section class="hero-card solo" aria-label="Counted in the last 30 days">
 						<div class="hero-main">
@@ -85,22 +87,31 @@
 							{#if splitSum(split) > 0}<SplitKey label="Counted time by kind" parts={splitParts(split)} />{/if}
 						</div>
 					</section>
+				{:else if splitSum(split) > 0}
+					<!-- The filter narrows the languages only, so a total beside them would mislead; the kinds still hold. -->
+					<section class="box">
+						<div class="card-head"><h2>Kinds of counted time</h2><span class="hint">Last 30 days</span></div>
+						<SplitKey label="Counted time by kind" parts={splitParts(split)} />
+					</section>
 				{/if}
-				<section class="box">
-					{#if langs.length}
-						{@const parts = mapParts(langs.map((l) => ({ name: l.name, counted_s: l.seconds, agent_s: 0 })))}
-						<ChartFrame title="Languages" heading={2} meta={['Last 30 days']} table={partTable('Counted time by language, last 30 days', 'Language', parts)}>
-							<Treemap label="Counted time by language" {parts} />
-						</ChartFrame>
-						<details class="disclosure">
-							<summary>Every language</summary>
-							<div><SeriesList share rows={rowsOf(langs.map((l) => ({ id: l.name, label: unreported(l.name), seconds: l.seconds })))} /></div>
-						</details>
-					{:else}
-						<div class="card-head"><h2>Languages</h2></div>
-						<p class="quiet">No editor plugin reported a language in the last 30 days.</p>
-					{/if}
-				</section>
+				{#if parts.length === 1}
+					<OnlyOne language={parts[0]} when="in the last 30 days" />
+				{:else}
+					<section class="box">
+						{#if parts.length}
+							<ChartFrame title="Languages" heading={2} meta={['Last 30 days']} table={partTable('Counted time by language, last 30 days', 'Language', parts)}>
+								<Treemap label="Counted time by language" {parts} />
+							</ChartFrame>
+							<details class="disclosure">
+								<summary>Every language</summary>
+								<div><SeriesList share rows={rowsOf(langs.map((l) => ({ id: l.name, label: unreported(l.name), seconds: l.seconds })))} /></div>
+							</details>
+						{:else}
+							<div class="card-head"><h2>Languages</h2></div>
+							<p class="quiet">No editor plugin reported a language in the last 30 days.</p>
+						{/if}
+					</section>
+				{/if}
 				<p class="note">Which editor or system the time was in cannot be told from this server’s totals. That needs the detailed history.</p>
 			{:else}
 				{@const total = sumTotals(s.entries).counted_s}
@@ -139,25 +150,39 @@
 						<Facts items={facts(s.entries, total)} />
 					</section>
 
-					<div class="two-up">
-						<section class="box ring">
-							<ChartFrame title="Apps and editors" heading={2} meta={[view.rangeLabel]} table={partTable('Counted time by app or editor', 'App or editor', ring)}>
-								<Donut label="Counted time by app or editor" parts={ring} />
-							</ChartFrame>
-							{#if data.local?.labels}
-								<p class="foot"><a href="/settings?tab=tools">Which editors and agent apps the tracker has heard from</a></p>
+					{#snippet heard()}
+						{#if data.local?.labels}
+							<p class="foot"><a href="/settings?tab=tools">Which editors and agent apps the tracker has heard from</a></p>
+						{/if}
+					{/snippet}
+					{#if ring.length === 1 || map.length === 1}
+						<OnlyOne app={ring.length === 1 ? ring[0] : undefined} language={map.length === 1 ? map[0] : undefined} when="in this range">
+							{#if ring.length === 1}{@render heard()}{/if}
+						</OnlyOne>
+					{/if}
+					{#if ring.length > 1 || map.length > 1}
+						<div class="two-up" class:solo={ring.length < 2 || map.length < 2}>
+							{#if ring.length > 1}
+								<section class="box ring">
+									<ChartFrame title="Apps and editors" heading={2} meta={[view.rangeLabel]} table={partTable('Counted time by app or editor', 'App or editor', ring)}>
+										<Donut label="Counted time by app or editor" parts={ring} />
+									</ChartFrame>
+									{@render heard()}
+								</section>
 							{/if}
-						</section>
-						<section class="box">
-							<ChartFrame title="Languages" heading={2} meta={[view.rangeLabel]} table={partTable('Counted time by language', 'Language', map)}>
-								<Treemap label="Counted time by language" parts={map} />
-							</ChartFrame>
-							<details class="disclosure">
-								<summary>Every language</summary>
-								<div><SeriesList share rows={fromTotals(langs)} /></div>
-							</details>
-						</section>
-					</div>
+							{#if map.length > 1}
+								<section class="box">
+									<ChartFrame title="Languages" heading={2} meta={[view.rangeLabel]} table={partTable('Counted time by language', 'Language', map)}>
+										<Treemap label="Counted time by language" parts={map} />
+									</ChartFrame>
+									<details class="disclosure">
+										<summary>Every language</summary>
+										<div><SeriesList share rows={fromTotals(langs)} /></div>
+									</details>
+								</section>
+							{/if}
+						</div>
+					{/if}
 
 					{#if over}
 						<section class="box">
@@ -165,8 +190,8 @@
 						</section>
 					{/if}
 
-					<!-- One app in one language is not a comparison. -->
-					{#if cross.rows.some((r) => r.id !== '') && cross.columns.some((c) => c.id !== '') && (cross.rows.length > 1 || cross.columns.length > 1)}
+					<!-- With one app or one language it would only repeat the ring or the treemap. -->
+					{#if cross.rows.some((r) => r.id !== '') && cross.columns.some((c) => c.id !== '') && cross.rows.length > 1 && cross.columns.length > 1}
 						<section class="box">
 							<AppLanguages entries={s.entries} rangeLabel={view.rangeLabel} />
 						</section>
