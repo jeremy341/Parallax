@@ -32,13 +32,13 @@ const MARKS = {
 // How much of the lighter side colour shows on the face below or above, and on the face at either end.
 const SIDE_MIX = [0.3, 0.15];
 
-// The logo's two squares around its centre, in logo units (40 by 40). `way` is which way each moves when they part;
+// The logo's two squares around its centre, in logo units (34 by 34). `way` is which way each moves when they part;
 // the later one is in front.
-const SIDE = 29;
-const ROUND = 7.5;
+const SIDE = 25;
+const ROUND = 6.5;
 const SQUARES = [
-  { x: -20, y: -20, way: -1 },
-  { x: -9, y: -9, way: 1 }
+  { x: -17, y: -17, way: -1 },
+  { x: -8, y: -8, way: 1 }
 ];
 // The extrusion stays shallow.
 const clampX = (v) => Math.max(-0.8, Math.min(0.8, v));
@@ -444,8 +444,8 @@ export function mountStage(host, options) {
       const angle = noise(i, 7) * Math.PI * 2;
       const force = 260 + noise(i, 8) * 900;
       sparks.push({
-        x: now.x + (noise(i, 9) - 0.5) * now.unit * 36,
-        y: now.y + (noise(i, 10) - 0.5) * now.unit * 36,
+        x: now.x + (noise(i, 9) - 0.5) * now.unit * 32,
+        y: now.y + (noise(i, 10) - 0.5) * now.unit * 32,
         vx: Math.cos(angle) * force,
         vy: Math.sin(angle) * force - 160,
         born: time,

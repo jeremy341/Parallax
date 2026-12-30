@@ -43,7 +43,7 @@ export function ConnectedMoment() {
         // Whichever brand is on screen: the sidebar's, or the top bar's on a narrow window.
         const brand = [...document.querySelectorAll(".app-sidebar .app-brand svg, .app-header-brand svg")].find((logo) => logo.getBoundingClientRect().width > 0);
         overlay.dataset.leaving = "";
-        stage.set({ field: "clear", slot: brand ?? slot.current, units: brand ? 40 : 60, leanX: 0, leanY: 0 });
+        stage.set({ field: "clear", slot: brand ?? slot.current, units: brand ? 34 : 60, leanX: 0, leanY: 0 });
       }, 2350),
       window.setTimeout(skip, 3050),
     ];
