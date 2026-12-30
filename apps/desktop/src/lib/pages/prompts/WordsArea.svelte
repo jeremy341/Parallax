@@ -63,7 +63,7 @@
 <ChartFrame
 	title="Words in prompts"
 	heading={2}
-	meta={[`In prompts, per day, ${rangeLabel}`]}
+	meta={[`Per day, ${rangeLabel}`]}
 	notes={['The words in the prompts connected tools reported, added up for each day. Only the counts are kept, never the text.', 'Hover the chart, or focus it and use the left and right arrow keys, to read one day.']}
 	{table}
 >
