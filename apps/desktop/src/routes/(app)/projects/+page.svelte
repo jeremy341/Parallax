@@ -22,14 +22,14 @@
 	import NoResults from '$lib/pages/projects/NoResults.svelte';
 	import Lanes from '$lib/pages/projects/Lanes.svelte';
 	import ProjectList from '$lib/pages/projects/ProjectList.svelte';
-	import Radial from '$lib/pages/projects/Radial.svelte';
+	import Shares from '$lib/pages/projects/Shares.svelte';
 	import { activity, matchesName, SORT_OPTIONS, sortRows, withArchived, type ProjectRow, type ProjectSort } from '$lib/pages/projects/rows';
 
 	const PATH = '/projects';
 	/** Past this many days a square is a week. */
 	const DAILY_UP_TO = 62;
 	const LANES = 9;
-	const ARCS = 6;
+	const SHARES = 6;
 	$effect(() => {
 		dashboard.ensure(page.url);
 		view.attach(page.url, PATH);
@@ -94,10 +94,10 @@
 		];
 	}
 
-	/** The largest projects for the radial chart, and what is left over. */
-	function arcs(rows: ProjectRow[]) {
+	/** The largest projects for the share bars, and what is left over. */
+	function shares(rows: ProjectRow[]) {
 		const sorted = rows.filter((r) => r.counted_s > 0).sort((a, b) => b.counted_s - a.counted_s);
-		const shown = sorted.length > ARCS + 1 ? sorted.slice(0, ARCS) : sorted;
+		const shown = sorted.length > SHARES + 1 ? sorted.slice(0, SHARES) : sorted;
 		const left = sorted.slice(shown.length);
 		const names = shortNames(shown.map((r) => r.name));
 		return {
@@ -157,7 +157,7 @@
 
 					<!-- One day has no "when", and one project has no share to compare. -->
 					{@const when = s.entries && s.dates.length > 1 ? lanesOf(s.entries, s.dates, s.dates.length > DAILY_UP_TO, LANES) : undefined}
-					{@const share = arcs(rows)}
+					{@const share = shares(rows)}
 					{#if when?.lanes.length || share.items.length > 1}
 						<div class="pair">
 							{#if when?.lanes.length}
@@ -167,7 +167,7 @@
 							{/if}
 							{#if share.items.length > 1}
 								<section class="box">
-									<Radial items={share.items} rest={share.rest} total={sum.counted_s} rangeLabel={rangeText} />
+									<Shares items={share.items} rest={share.rest} total={sum.counted_s} rangeLabel={rangeText} />
 								</section>
 							{/if}
 						</div>

@@ -17,7 +17,7 @@
   import { appShares, lengthByApp, promptDays, usualWeek, wordsOf, type Words } from '$lib/data/prompts';
   import AppShare from './prompts/AppShare.svelte';
   import LengthByApp from './prompts/LengthByApp.svelte';
-  import WeekRadar from './prompts/WeekRadar.svelte';
+  import WeekColumns from './prompts/WeekColumns.svelte';
   import WordsArea from './prompts/WordsArea.svelte';
 
   type Range = '7' | '14' | '30';
@@ -164,7 +164,7 @@
               </section>
             {/if}
             <section class="box">
-              <WeekRadar week={usualWeek(data.per_day)} rangeLabel={rangeLabel(data)} />
+              <WeekColumns week={usualWeek(data.per_day)} rangeLabel={rangeLabel(data)} />
             </section>
           </div>
 

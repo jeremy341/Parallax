@@ -13,7 +13,7 @@
 	import { asTotals, colourOf, mapParts, ringParts } from '$lib/data/parts';
 	import Calendar from '$lib/charts/Calendar.svelte';
 	import ChartFrame from '$lib/charts/ChartFrame.svelte';
-	import Clock from '$lib/charts/Clock.svelte';
+	import HourTotals from '$lib/charts/HourTotals.svelte';
 	import Donut from '$lib/charts/Donut.svelte';
 	import StackedBars from '$lib/charts/StackedBars.svelte';
 	import Treemap from '$lib/charts/Treemap.svelte';
@@ -187,7 +187,7 @@
 						<Calendar seconds={countedByDate(own.all)} end={today} since={own.since} title="Every day on this project" />
 					</section>
 					<section class="box">
-						<Clock seconds={weekdayHours(own.all).reduce((sum, day) => sum.map((s, h) => s + day[h]))} rangeLabel={dashboard.isLocal ? 'Last 90 days' : 'Last 12 months'} />
+						<HourTotals hours={weekdayHours(own.all).reduce((sum, day) => sum.map((s, h) => s + day[h]))} rangeLabel={dashboard.isLocal ? 'Last 90 days' : 'Last 12 months'} />
 					</section>
 				</div>
 			{/if}
