@@ -3,8 +3,8 @@ title: "Programs and review"
 description: "Connecting a program, what it can see, how review works and how to appeal."
 ---
 
-A program is a site that uses Parallax, such as a coding event. You send your project in on the program's own site, not
-in Parallax.
+A program is a site that uses Parallax, such as a coding event. You send your project in on the program's own site, or
+on its [submit link](#submit-links).
 
 Connecting, sending and deciding change nothing about your counted time or your trust level. Checks only inform; a
 person decides and says why. No check uses a model.
@@ -26,9 +26,18 @@ staff.
 read is in your account activity. **Remove** ends it at once. Times, commits, checks and pictures of its submissions then
 close to its reviewers, and it can no longer approve them. What the program already sent or read stays with it.
 
+## Submit links
+
+A program can send you to a Parallax page that asks for the project, the days, a demo link and a few words. Pressing
+**Send** there gives that program's reviewers the look described below, for that project and those days, and takes you to
+the program's form with your hours, the review page and what you typed filled in. The page names the site you go to.
+
+It does not let the program send in your other work or read your hours. The program shows in Connected apps, where
+**Remove** closes the review.
+
 ## Who looks
 
-The program's own reviewers, when the program sends your submission in. They see what the program sent, your name,
+The program's own reviewers, when your submission is sent in. They see what was sent, your name,
 username, timezone, the date you joined and how many computers you use. They do not see your trust level there. For the
 chosen projects and dates they see:
 

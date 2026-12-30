@@ -48,7 +48,7 @@ the server without extra encryption.
 
 ## Programs
 
-If you allow a program to [review your work](/docs/submissions/) and it sends a submission in, its reviewers see the
+If you allow a program to [review your work](/docs/submissions/) and it sends a submission in, or you send one on its [submit link](/docs/submissions/#submit-links), its reviewers see the
 times, kinds of work, commit sizes and file counts of the chosen projects and dates, what the checks found, and pictures
 you sent for that time. Your other projects are not named. Removing the program closes all of that at once.
 

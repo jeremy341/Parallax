@@ -7,6 +7,9 @@ This page is for the developer of a program's site. You keep your own site and y
 gives you three things: participants connect to you with OAuth, you read their hours, and, if you want, your people
 check a submission in [Parallax Review](/review/) and the decision comes back to you.
 
+If you only want hours and a review page on your form, a [submit link](#the-quick-way-a-submit-link) does that with no
+code at all.
+
 The repository has a small program that does all of it, in one Node file: `examples/program`.
 
 ## Make a program
@@ -23,6 +26,46 @@ The client id is your program's short name. Keep the secret and keys on your ser
 A new program is **not verified**, and the consent page says so. Its keys read participants who connected it; for
 everyone else they get what anybody without a key gets. A Parallax admin marks a program verified. Then its keys read
 public profiles too. Ask whoever runs your Parallax server.
+
+## The quick way: a submit link
+
+Link to this from your form, your site or your Slack channel:
+
+```text
+https://parallax.dino.icu/submit/my-program
+```
+
+The person signs in with Hack Club, picks the project, adds a demo link and a few words, and lands on your form with
+their hours and a review page filled in. You approve, cut or reject on that review page. No app, secret or key.
+
+To turn it on, open **Developers** in [/review/](/review/) and save your form's address. Put these names where each
+value belongs, after the `?`. This one fills an Airtable form:
+
+```text
+https://airtable.com/appXXXXXXXX/shrXXXXXXXX?prefill_Hours={hours}&prefill_Review={review_url}&prefill_Code={repo_url}
+```
+
+| Name | What is filled in |
+| --- | --- |
+| `{hours}` | Hours asked for, like `12.50` |
+| `{review_url}` | The review page, for your reviewers only |
+| `{submission_id}` | The id to use with the API |
+| `{project}` | The project's name |
+| `{title}`, `{description}` | What the person wrote |
+| `{repo_url}`, `{demo_url}` | Their links |
+| `{username}` | Their Parallax username |
+
+The address is `https` with a domain name, or `http` on your own computer while you develop.
+
+- **A person can edit what is filled into a form.** Decide from the review page, or read the submission with
+  `GET /api/v1/program/submissions/{submission_id}`, not from the hours in your sheet.
+- All free time of the project in the chosen days is asked for, at most the last 92 days. Add `?from=2026-12-01` to the
+  link to start the days at your program's first day.
+- Using the link lets your reviewers see that submission's evidence. It does not let your keys send other work for the
+  person, or read their hours. They can remove your program in Settings, which closes the review.
+- Sending a project again before it is approved is a new round of the same submission. After approval it is a new one
+  with only the new time.
+- The decision reaches you as any other does: on the review page, by webhook and by API.
 
 ## Connect a participant
 
@@ -222,7 +265,7 @@ curl https://parallax.dino.icu/api/v1/program/submissions \
 
 | Field | Meaning |
 | --- | --- |
-| `external_id` | Your own id for it, 1 to 100 characters |
+| `external_id` | Your own id for it, 1 to 100 characters, not beginning with `link-` (your submit link's) |
 | `participant` | Account id, username or Slack ID |
 | `title`, `description`, `repo_url`, `demo_url` | What the reviewer reads and opens |
 | `projects` | 1 to 20 project names |

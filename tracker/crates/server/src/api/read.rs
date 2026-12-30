@@ -1034,7 +1034,8 @@ async fn trust_factor(
         return Err(missing_user());
     }
     let allowed = match &caller {
-        Caller::Program(k) => connections::allowed(&st.pool.get().await?, k.program_id, t.user.id).await?,
+        // Someone who only used the submit link allowed a review, not this.
+        Caller::Program(k) => connections::allowed(&st.pool.get().await?, k.program_id, t.user.id).await?.filter(|a| !a.link_only),
         _ => None,
     };
     if !t.user.is_public && allowed.is_none() {

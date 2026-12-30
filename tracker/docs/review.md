@@ -42,7 +42,7 @@ to five. The maker is its first **lead**.
 | Public profiles: hours, projects | a verified program's key (as before), or nothing at all for whole days |
 | `profile`: account id, username, name, email, Slack ID, trust level | the participant pressed Authorize for `profile` |
 | `read`: counted hours, projects and their times, also of a private profile | the participant pressed Authorize for `read` |
-| `review`: what the review page shows, for the projects and dates of a submission | the participant pressed Authorize for `review`, and the program sent that submission |
+| `review`: what the review page shows, for the projects and dates of a submission | the participant pressed Authorize for `review` and the program sent that submission, or the participant sent it on the program's submit link |
 
 - A project the participant hid stays hidden: its time is in totals, its name is never given, and it cannot be submitted
   (the answer is the same as for a project that does not exist).
@@ -102,6 +102,24 @@ allowed `profile`; everybody else is the same 404 `{ "error": "User not found", 
 
 Not offered, on purpose: `authenticated/api_keys` (it would hand over a key that can write time),
 `authenticated/heartbeats/latest` (it names the open file), Hackatime's admin API.
+
+## Submit link
+
+`GET /submit/{slug}` is a server page for a program that has a `form_url` (migration 0030), and a 404 without one.
+Signed out, it goes to Hack Club sign-in and back. The person picks one project, the days (the last 92, or from the
+link's `?from=`), a demo link and a description; title and repository link stand in from the project when left empty.
+`POST /submit/{slug}` makes the submission by the same code as the API, asking for all the free time, and then moves on
+to `form_url` with its names replaced, percent-encoded, once. The names: `hours`, `review_url`, `submission_id`,
+`project`, `title`, `repo_url`, `demo_url`, `description`, `username`, only after the `?`. The address comes from the
+program's settings, never from the link.
+
+- **Permission.** Send adds `review` to the person's connection, or makes one whose `redirect_uri` is `submit-link` and
+  whose token nobody holds. That one lets the program review what was sent and nothing else: its keys cannot send
+  (`not_connected`), read hours or read the trust level with it. It shows in Settings, and removing it closes the review.
+  Changing the return addresses does not end it.
+- **external_id** is `link-{user}-{project hash}`, with a number after approval. A program cannot send ids beginning
+  `link-`. Sending a waiting one again changes nothing; after changes asked, not accepted or withdrawn it is a new round.
+- A refused send stores nothing, the connection included.
 
 ## Sending submissions
 
@@ -306,6 +324,7 @@ Web session, JSON, never cached. Writes carry a `csrf` field. Times are `_ms` si
 | `POST .../team/role`, `.../team/remove` | leads: `{ csrf, username, role }`; `{ csrf, username }`, which anybody may do for themselves |
 | `GET /api/programs/{p}/developers` | leads: `Developers` |
 | `POST .../developers/addresses` | leads: `{ csrf, addresses: [url] }` gives `{ disconnected }` |
+| `POST .../developers/form` | leads: `{ csrf, url }` gives `{ form_url }`; an empty `url` turns the submit link off |
 | `POST .../developers/secret` | leads: `{ csrf }` gives `{ client_secret }`, shown once |
 | `POST .../developers/keys`, `.../keys/revoke` | leads: `{ csrf, name }` gives `{ key, prefix }`, shown once; `{ csrf, prefix }` |
 | `POST .../developers/webhooks`, `.../webhooks/delete`, `.../webhooks/test` | leads: `{ csrf, url }` gives `{ id, secret }`, shown once; `{ csrf, id }`. Every endpoint gets every event |
@@ -332,7 +351,7 @@ Workspace  QueueRow + { program: { slug, name }, description, repo_url, demo_url
              second_look: bool, replies: [{ name, text }], can: { claim, decide, second, reopen } }
 Settings   { slug, name, about, verified, second_look, second_look_hours, second_look_one_in, appeal_days,
              checks: [{ id, title, explanation, level, on }], replies: [{ name, text }] }
-Developers { client_id, has_secret, addresses, connected, keys: [{ prefix, name, created_ms, last_used_ms }],
+Developers { client_id, has_secret, addresses, connected, form_url, submit_url, keys: [{ prefix, name, created_ms, last_used_ms }],
              webhooks: [{ id, url, created_ms, off_reason, last_status, last_attempt_ms }],
              deliveries: [{ id, webhook_id, event, submission_id, state: pending|sent|failed|dropped, attempts, last_status, last_error, created_ms }] }
 ```

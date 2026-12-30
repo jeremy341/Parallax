@@ -1,6 +1,7 @@
 import { Addresses } from "@/components/program/developers/Addresses";
 import { Client } from "@/components/program/developers/Client";
 import { Keys } from "@/components/program/developers/Keys";
+import { SubmitLink } from "@/components/program/developers/SubmitLink";
 import { Deliveries, Webhooks } from "@/components/program/developers/Webhooks";
 import { Callout, PageHeader } from "@/components/ui";
 import { count } from "@/lib/format";
@@ -23,6 +24,7 @@ export default async function DevelopersPage({ params }: { params: Promise<{ pro
       />
       <div className="rv-column rv-narrow">
         {!desk.verified && <Callout tone="warning">Not verified: your keys read connected participants only. Ask Parallax staff to verify the program.</Callout>}
+        <SubmitLink {...props} />
         <Client {...props} />
         <Addresses {...props} />
         <Keys {...props} />

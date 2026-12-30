@@ -19,6 +19,9 @@ const MAY_READ = {
   review: "Review of what you submit: for projects and dates the program sends in, times, commits (sizes, not code), what the checks found, and pictures you chose to send. Also your username, name, time zone, join date and number of computers.",
 };
 
+// A program reached only through its submit link has no address of its own, and can send nothing in by itself.
+const BY_LINK = "Review of what you sent on its submit link: for that project and those dates, times, commits (sizes, not code), what the checks found, and pictures you chose to send. Also your username, name, time zone, join date and number of computers.";
+
 const words: Intl.DateTimeFormatOptions = { day: "numeric", month: "long", year: "numeric" };
 const moment = (iso: string, timeZone: string) => new Date(iso).toLocaleDateString("en-GB", { ...words, timeZone });
 
@@ -90,9 +93,9 @@ export function ConnectedApps({ csrf, timezone }: { csrf: string; timezone: stri
             <div className="settings-item">
               <div className="min-w-0">
                 <p className="ui-label break-words">{app.app}{!app.verified && <span className="ui-caption"> · Not verified</span>}</p>
-                <p className="ui-mono break-all text-dim">{app.host}</p>
+                {app.host ? <p className="ui-mono break-all text-dim">{app.host}</p> : <p className="ui-caption">Through its submit link</p>}
                 <ul className="mt-2 grid gap-1" aria-label={`${app.app} may read`}>
-                  {Object.entries(MAY_READ).map(([scope, text]) => app.scopes.includes(scope) && <li key={scope}>{text}</li>)}
+                  {Object.entries(MAY_READ).map(([scope, text]) => app.scopes.includes(scope) && <li key={scope}>{scope === "review" && !app.host ? BY_LINK : text}</li>)}
                 </ul>
                 <p className="ui-caption mt-2">{lastRead(app)} · connected {moment(app.connected_at, timezone)} · ends {moment(app.expires_at, timezone)} if not used</p>
               </div>

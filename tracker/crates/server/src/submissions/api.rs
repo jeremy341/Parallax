@@ -27,6 +27,8 @@ const OPEN_MAX: i64 = 100;
 const CLAIM_MIN: i64 = 60;
 const LISTED: i64 = 500;
 const EXTERNAL_MAX: usize = 100;
+/// External ids beginning so are the submit link's, which a program cannot make itself.
+pub(super) const LINK_ID: &str = "link-";
 
 fn invalid(message: &str) -> AppError {
     coded(StatusCode::BAD_REQUEST, "invalid", message)
@@ -119,22 +121,22 @@ async fn found(st: &St, key: &Key, id: i64) -> Res<(Sub, Value)> {
 }
 
 #[derive(Deserialize)]
-struct In {
-    external_id: String,
-    participant: Value,
-    title: String,
-    description: String,
-    repo_url: String,
-    demo_url: String,
-    projects: Vec<String>,
-    from: String,
-    to: String,
-    claimed_secs: Option<i64>,
+pub(super) struct In {
+    pub external_id: String,
+    pub participant: Value,
+    pub title: String,
+    pub description: String,
+    pub repo_url: String,
+    pub demo_url: String,
+    pub projects: Vec<String>,
+    pub from: String,
+    pub to: String,
+    pub claimed_secs: Option<i64>,
 }
 
 /// The request once everything that does not depend on the participant has been checked.
-struct Sending {
-    external_id: String,
+pub(super) struct Sending {
+    pub external_id: String,
     title: String,
     description: String,
     repo_url: String,
@@ -145,7 +147,7 @@ struct Sending {
     claimed: Option<i64>,
 }
 
-fn check(f: In) -> Res<(String, Sending)> {
+pub(super) fn check(f: In) -> Res<(String, Sending)> {
     let participant = match &f.participant {
         Value::String(s) => s.trim().to_string(),
         Value::Number(n) => n.to_string(),
@@ -200,11 +202,14 @@ async fn participant(st: &St, key: &Key, ident: &str) -> Res<(i64, i64)> {
             &format!(
                 "SELECT u.id, g.id, 1 AS way FROM app_grants g JOIN programs p ON p.id = g.program_id JOIN users u ON u.id = g.user_id
                  WHERE g.program_id = $1 AND (u.id = $3 OR u.username = lower($2)) AND 'review' = ANY(g.scopes) AND {live}
+                   AND g.redirect_uri <> '{link}'
                  UNION ALL
                  SELECT u.id, g.id, 0 FROM app_grants g JOIN programs p ON p.id = g.program_id JOIN users u ON u.id = g.user_id
                  WHERE g.program_id = $1 AND u.slack_id = $2 AND 'profile' = ANY(g.scopes) AND 'review' = ANY(g.scopes) AND {live}
+                   AND g.redirect_uri <> '{link}'
                  ORDER BY 3, 1",
-                live = connections::LIVE
+                live = connections::LIVE,
+                link = connections::SUBMIT_LINK
             ),
             &[&key.program_id, &ident, &numeric],
         )
@@ -214,7 +219,8 @@ async fn participant(st: &St, key: &Key, ident: &str) -> Res<(i64, i64)> {
 }
 
 /// Makes a submission, or a new round of one that was not accepted as it was. Answers whether it was only a repeat.
-async fn submit(st: &St, key: &Key, user_id: i64, f: &Sending) -> Res<(i64, bool)> {
+/// `by_link` is the person sending it themselves on the program's submit link, which is also how they allow the review.
+pub(super) async fn submit(st: &St, key: &Key, user_id: i64, f: &Sending, by_link: bool) -> Res<(i64, bool)> {
     let content = hash(&serde_json::to_string(&json!([
         user_id, f.title, f.description, f.repo_url, f.demo_url, f.projects, f.from.to_string(), f.to.to_string(), f.claimed
     ]))?);
@@ -228,6 +234,10 @@ async fn submit(st: &St, key: &Key, user_id: i64, f: &Sending) -> Res<(i64, bool
         .query_opt("SELECT timezone, trust FROM users WHERE id = $1 FOR NO KEY UPDATE", &[&user_id])
         .await?
         .ok_or_else(not_connected)?;
+    if by_link {
+        // Rolled back with everything else if the submission is refused.
+        connections::link_review(&tx, key.program_id, &key.program, user_id).await?;
+    }
     if !connections::allowed(&tx, key.program_id, user_id).await?.is_some_and(|a| a.has("review")) {
         return Err(not_connected());
     }
@@ -246,6 +256,10 @@ async fn submit(st: &St, key: &Key, user_id: i64, f: &Sending) -> Res<(i64, bool
             let sub = Sub::lock(&tx, id).await?.ok_or_else(missing)?;
             if sub.live() {
                 let same: bool = tx.query_one("SELECT content_hash = $2 FROM submissions WHERE id = $1", &[&id, &content]).await?.get(0);
+                // Sending again is how a person gives back a look they took away, so that stays even if nothing is new.
+                if by_link {
+                    tx.commit().await?;
+                }
                 return match same {
                     true => Ok((id, true)),
                     false => Err(coded(StatusCode::CONFLICT, "busy", "This submission is being reviewed with other content.")),
@@ -345,8 +359,9 @@ async fn submit(st: &St, key: &Key, user_id: i64, f: &Sending) -> Res<(i64, bool
         }
     };
     let what = if again.is_some() { "Sent again" } else { "Sent" };
-    record(&tx, id, None, "program", &format!("{what} with {} claimed", short(claimed as f64)), None).await?;
-    audit::log(&tx, None, "submission.send", Some(user_id), json!({ "submission": id, "program": key.program })).await?;
+    let (actor, how) = if by_link { (Some(user_id), " through the submit link") } else { (None, "") };
+    record(&tx, id, None, "program", &format!("{what}{how} with {} claimed", short(claimed as f64)), None).await?;
+    audit::log(&tx, actor, "submission.send", Some(user_id), json!({ "submission": id, "program": key.program })).await?;
     tx.commit().await?;
     Ok((id, false))
 }
@@ -354,8 +369,11 @@ async fn submit(st: &St, key: &Key, user_id: i64, f: &Sending) -> Res<(i64, bool
 async fn send_body(st: &St, h: &HeaderMap, ext: &Extensions, form: Result<Json<Value>, JsonRejection>) -> Res<(StatusCode, Value)> {
     let key = program(st, h, ext).await?;
     let (ident, sending) = check(parsed(form)?)?;
+    if sending.external_id.starts_with(LINK_ID) {
+        return Err(invalid("An external_id beginning with link- belongs to your submit link."));
+    }
     let (user_id, grant) = participant(st, &key, &ident).await?;
-    let (id, repeat) = submit(st, &key, user_id, &sending).await?;
+    let (id, repeat) = submit(st, &key, user_id, &sending, false).await?;
     // Sending renews the connection as a read does.
     connections::note_read(&st.pool, grant, user_id, &key.program).await?;
     if !repeat {

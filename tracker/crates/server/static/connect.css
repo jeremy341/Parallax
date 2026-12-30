@@ -82,6 +82,27 @@ body.cn:has(.cn-ask) { display: flex; min-height: 100vh; min-height: 100dvh; fle
 .cn form.cn-me { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: center; column-gap: 6px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .cn-me button { min-height: 44px; border: 0; background: none; padding: 0; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 
+/* The submit link's form. */
+.cn .cn-submit .cn-warn { margin-top: 0; }
+.cn .cn-error { box-shadow: inset 3px 0 0 var(--accent); }
+.cn form.cn-fields { display: grid; min-width: 0; gap: 14px; margin-top: 4px; }
+.cn-fields fieldset { min-width: 0; margin: 0; border: 0; padding: 0; }
+.cn-fields legend { padding: 0 0 6px; font-weight: 600; }
+.cn-fields label { display: grid; min-width: 0; gap: 6px; font-weight: 600; }
+.cn-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.cn-fields input:not([type="radio"], [type="hidden"]), .cn-fields textarea { width: 100%; min-width: 0; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--canvas); padding: 10px 12px; color: var(--ink); font: inherit; font-weight: 450; }
+.cn-fields textarea { resize: vertical; }
+.cn-fields ::placeholder { color: var(--muted); }
+.cn-projects { display: grid; max-height: 232px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; }
+.cn-projects label { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 44px; padding: 6px 12px; border-bottom: 1px solid var(--line); font-weight: 450; cursor: pointer; }
+.cn-projects label:last-child { border-bottom: 0; }
+.cn-projects label:has(:checked) { background: var(--raised); }
+.cn-projects input { margin: 0; accent-color: var(--accent); }
+.cn-projects span { overflow-wrap: anywhere; }
+.cn-projects small { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.cn .cn-fields .cn-fine { margin: 0; text-align: left; }
+.cn-fields .cn-actions .cn-btn { border-radius: 12px; }
+
 .cn-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 8px; }
 .cn-btn { display: inline-flex; min-height: 44px; min-width: 0; align-items: center; justify-content: center; border: 0; border-radius: 10px; background: var(--raised); padding: 0 20px; color: var(--ink); font: 600 13px/1 "Geist Sans", system-ui, sans-serif; text-decoration: none; cursor: pointer; transition: background-color .12s ease, scale .12s ease; }
 .cn a.cn-btn { color: var(--ink); }
