@@ -29,7 +29,7 @@
 	const say = (v: number) => (timed ? duration(v) : Math.round(v).toLocaleString('en-US'));
 	const sayExactly = (v: number) => (timed ? exactDuration(v) : say(v));
 	const HEIGHT = 250;
-	const M = { top: 12, right: 8, bottom: 30, left: 44 };
+	const M = { top: 12, right: 8, bottom: 30, left: 50 };
 	let width = $state(720);
 	const plotW = $derived(Math.max(60, width - M.left - M.right));
 	const plotH = HEIGHT - M.top - M.bottom;
@@ -45,6 +45,12 @@
 		for (let t = 0; t <= top + 1e-9; t += step) ticks.push(t);
 		return { top, ticks };
 	});
+	/** An axis label. Time reads as on the other charts: "15m", "1h", "1h 15m". */
+	const tick = (t: number) => {
+		if (!timed) return t.toLocaleString('en-US');
+		const minutes = Math.round(t * 60);
+		return minutes > 0 && minutes % 60 === 0 ? `${minutes / 60}h` : duration(minutes * 60);
+	};
 	const y = (at: number) => M.top + plotH - (at / axis.top) * plotH;
 	const band = $derived(plotW / stacks.length);
 	const barW = $derived(Math.max(3, Math.min(52, band * 0.72)));
@@ -133,7 +139,7 @@
 			<svg viewBox="0 0 {width} {HEIGHT}" height={HEIGHT} aria-hidden="true" onpointermove={onMove} onpointerleave={() => ((active = null), (pointer = false))}>
 				{#each axis.ticks as t (t)}
 					{#if t === 0}<line x1={M.left} x2={M.left + plotW} y1={y(t)} y2={y(t)} stroke="var(--line-strong)" stroke-width="1" />{/if}
-					<text x={M.left - 8} y={y(t) + 4} text-anchor="end">{timed ? `${t} h` : t.toLocaleString('en-US')}</text>
+					<text x={M.left - 8} y={y(t) + 4} text-anchor="end">{tick(t)}</text>
 				{/each}
 				<g {@attach intro}>
 					{#each stacks as w, i (w.date)}
