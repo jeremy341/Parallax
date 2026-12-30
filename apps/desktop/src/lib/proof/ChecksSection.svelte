@@ -109,20 +109,28 @@
     font-size: var(--text-card);
   }
   dl {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s-2);
     margin: 0;
     font-size: 13px;
   }
   dl div {
-    display: grid;
-    grid-template-columns: 120px minmax(0, 1fr);
-    gap: var(--s-3);
-    padding: 4px 0;
+    padding: var(--s-3) var(--s-4);
+    border-radius: var(--r-control);
+    background: var(--well);
   }
   dt {
     color: var(--muted);
+    font-size: var(--text-xs);
   }
   dd {
-    margin: 0;
+    margin: 2px 0 0;
+  }
+  @media (max-width: 860px) {
+    dl {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
   ul {
     list-style: none;
