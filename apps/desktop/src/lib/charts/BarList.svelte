@@ -54,8 +54,8 @@
 <style>
 	ul { display: grid; gap: var(--s-4); margin: 0; padding: 0; list-style: none; }
 	.top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3); margin-bottom: 6px; }
-	.name { min-width: 0; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
-	small { margin-left: 4px; color: var(--muted); font-size: 11px; font-weight: 400; }
+	.name { min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
+	small { margin-left: 4px; color: var(--muted); font-size: 11px; font-weight: 400; white-space: nowrap; }
 	a { text-decoration: none; }
 	a:hover { text-decoration: underline; }
 	b { flex: none; font-weight: 600; }
