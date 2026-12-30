@@ -41,10 +41,10 @@ body.cn { margin: 0; background: var(--canvas); color: var(--ink); font: 450 13p
 .cn-top, .cn-main { width: min(560px, 100%); margin-inline: auto; padding-inline: 16px; }
 .cn-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; }
 .cn a.cn-brand { display: inline-flex; min-height: 44px; align-items: center; gap: 9px; font-size: 15px; font-weight: 700; letter-spacing: -.02em; text-decoration: none; }
-.cn-brand svg { width: 26px; }
+.cn-brand svg { width: 22px; }
 .cn-ink { fill: var(--ink); }
 .cn-bar { fill: var(--accent); }
-.cn-faded { fill: var(--ink); opacity: .35; }
+.cn-over { fill: color-mix(in srgb, var(--accent) 55%, var(--ink)); }
 .cn form.cn-account { display: flex; min-width: 0; align-items: center; gap: 10px; color: var(--muted); }
 .cn-account span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cn-account button { min-height: 44px; flex: none; border: 0; background: none; padding: 0; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
@@ -62,7 +62,7 @@ body.cn:has(.cn-ask) { display: flex; min-height: 100vh; min-height: 100dvh; fle
 .cn-head { min-width: 0; padding: 24px 20px 18px; text-align: center; }
 .cn-pair { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 16px; }
 .cn-tile { display: grid; width: 52px; height: 52px; place-items: center; border-radius: 14px; background: var(--raised); font-size: 22px; font-weight: 700; }
-.cn-tile svg { width: 32px; }
+.cn-tile svg { width: 30px; }
 .cn-dots { display: flex; gap: 4px; }
 .cn-dots i { width: 4px; height: 4px; border-radius: 4px; background: var(--muted); opacity: .5; }
 .cn .cn-ask h1 { font-size: 19px; line-height: 25px; text-wrap: balance; }

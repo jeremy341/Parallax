@@ -14,7 +14,7 @@ export default function GiantName() {
   const id = useId();
   return (
     <div id="closing-wordmark" className="flex items-center gap-[3vw] select-none">
-      <Logo className="w-[20%] flex-none" />
+      <Logo className="w-[16%] flex-none" />
       <svg
         className="footer-wordmark isolate min-w-0 flex-1 overflow-visible"
         viewBox="-10 0 520 112"

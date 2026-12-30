@@ -14,7 +14,7 @@ export default function Nav({ githubIcon }: { githubIcon: ReactNode }) {
     >
       <div className="pointer-events-auto relative flex max-w-full items-center gap-1 rounded-full border border-line bg-card/90 p-[7px] backdrop-blur-[14px]">
         <a className="mr-1.5 grid h-[34px] place-items-center border-r border-line pr-3 pl-2.5 max-[861px]:mr-0 max-[861px]:border-0" href="#top" aria-label="Back to top">
-          <Logo className="w-7" />
+          <Logo className="w-6" />
         </a>
         {links.map(([id, text]) => (
           <a
