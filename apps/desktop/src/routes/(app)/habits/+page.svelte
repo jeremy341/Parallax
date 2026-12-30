@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Habits: the range's total with how often you showed up, then when: every day hour by hour, the week, the parts of
+	// Habits: the range's total with how often you showed up, then when: the hours of the day, the week, the parts of
 	// the day, the calendar and how long the days were.
 	import { page } from '$app/state';
 	import Facts from '$lib/calm/Facts.svelte';
@@ -8,9 +8,9 @@
 	import DayBands from '$lib/charts/DayBands.svelte';
 	import DayLengths from '$lib/charts/DayLengths.svelte';
 	import DayStrip from '$lib/charts/DayStrip.svelte';
-	import HourDots from '$lib/charts/HourDots.svelte';
+	import HourTotals from '$lib/charts/HourTotals.svelte';
 	import PageState from '$lib/charts/page/PageState.svelte';
-	import WeekdayRadar from '$lib/charts/WeekdayRadar.svelte';
+	import WeekdayColumns from '$lib/charts/WeekdayColumns.svelte';
 	import { countedByDate, rhythm } from '$lib/data/analytics';
 	import { dashboard } from '$lib/data/dashboard.svelte';
 	import { duration, shortDate } from '$lib/data/format';
@@ -93,7 +93,7 @@
 					{@render summary(data, m)}
 					{#if m.dates.length >= WEEK}
 						<div class="pair">
-							<section class="box"><WeekdayRadar days={weekdayAverages(m.dates, m.seconds)} rangeLabel={view.rangeLabel} /></section>
+							<section class="box"><WeekdayColumns days={weekdayAverages(m.dates, m.seconds)} rangeLabel={view.rangeLabel} /></section>
 							<section class="box"><DayLengths buckets={dayLengths(m.dates, m.seconds)} rangeLabel={view.rangeLabel} /></section>
 						</div>
 					{/if}
@@ -118,12 +118,12 @@
 					<!-- One day hour by hour is what Today is for. -->
 					{#if dates.length > 1}
 						<section class="box">
-							<HourDots {dates} {grid} rangeLabel={view.rangeLabel} />
+							<HourTotals {hours} rangeLabel={view.rangeLabel} />
 						</section>
 					{/if}
 					<div class="pair">
 						{#if dates.length >= WEEK}
-							<section class="box"><WeekdayRadar days={weekdayAverages(dates, seconds)} rangeLabel={view.rangeLabel} /></section>
+							<section class="box"><WeekdayColumns days={weekdayAverages(dates, seconds)} rangeLabel={view.rangeLabel} /></section>
 						{/if}
 						<section class="box"><DayBands {hours} rangeLabel={view.rangeLabel} /></section>
 					</div>

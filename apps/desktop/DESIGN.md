@@ -62,21 +62,20 @@ scope anywhere else.
   - `StackedBars.svelte`: a column per day or week, split by name.
   - `Donut.svelte`: at most five names and "Other" around a total, with a key that carries the numbers.
   - `Treemap.svelte`: long lists such as languages; the biggest seven and "Other".
-  - `Clock.svelte`: counted time in each of the 24 hours around a dial, midnight at the top.
+  - `Columns.svelte` and `BarList.svelte`: plain columns, and plain or stacked horizontal bars on one scale.
   - Trends: `TrendColumns` (by activity or app, by day or week, with the average), `PeriodTotal` (the running total
-    against the period before), `ProjectTrends` (a small chart per project), `ShareArea` (languages' share by week),
-    `ChangeDots` (the last seven days against the seven before).
-  - Habits: `DayStrip`, `HourDots` (a dot per date and hour), `WeekdayRadar`, `DayBands` (time of day as arcs),
+    against the period before), `ProjectTrends` (a small chart per project), `ChangeBars` (the last seven days beside
+    the seven before). Languages week by week is `StackedBars`.
+  - Habits: `DayStrip`, `HourTotals` (24 columns, also on a project's page), `WeekdayColumns`, `DayBands` (four bars),
     `DayLengths`.
-  Ring, treemap, radar, arcs and dial follow bklit UI's look, written in Svelte. The calendar starts at the month the
-  history starts in.
+  Use ordinary shapes: columns, bars, stacked bars, a ring, a calendar. No radar, dial, arcs, dot matrices or
+  dumbbells: they were tried and read badly. The calendar starts at the month the history starts in.
 - Parts one page owns sit beside it in `lib/pages`:
   - `projects/Lanes`: a lane per project, a square per day (per week past 62 days), stronger accent for more time.
-  - `projects/Radial`: shares as arcs, each named at its start so colour is not needed; the longest is three quarters of
-    a turn.
-  - `languages/AppLanguages`: a table of app by language, dot area for time, with the duration written.
+  - `projects/Shares`: each project's share of the range as a bar.
+  - `languages/AppLanguages`: a bar per app, split by language, the durations written under it.
   - `languages/OnlyOne`: a comparison of one thing is written as a sentence, not drawn.
-  - `prompts/`: share by app, average length by app, a weekday radar and words per day. A chart of one measure is ink.
+  - `prompts/`: share by app, average length by app, weekday columns and words per day. A chart of one measure is ink.
 - Today, under its top card: your day by the hour with the exact timeline behind a disclosure, then pairs of cards, the
   running total beside the apps' ring and the projects beside the languages' treemap. A pair stacks under 1060 px. A part
   whose numbers can't be told (no app names, one app, a split that doesn't add up to the counted time) is left out.

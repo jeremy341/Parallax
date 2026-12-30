@@ -7,13 +7,13 @@
 	import GroupKey from '$lib/calm/GroupKey.svelte';
 	import SplitKey from '$lib/calm/SplitKey.svelte';
 	import SplitRows from '$lib/calm/SplitRows.svelte';
-	import ChangeDots from '$lib/charts/ChangeDots.svelte';
+	import ChangeBars from '$lib/charts/ChangeBars.svelte';
 	import ChartFrame from '$lib/charts/ChartFrame.svelte';
 	import Donut from '$lib/charts/Donut.svelte';
 	import PageState from '$lib/charts/page/PageState.svelte';
 	import PeriodTotal from '$lib/charts/PeriodTotal.svelte';
 	import ProjectTrends from '$lib/charts/ProjectTrends.svelte';
-	import ShareArea from '$lib/charts/ShareArea.svelte';
+	import StackedBars from '$lib/charts/StackedBars.svelte';
 	import Treemap from '$lib/charts/Treemap.svelte';
 	import TrendColumns, { type TrendColumn } from '$lib/charts/TrendColumns.svelte';
 	import { applyFilters, countedByDate, perDay, stacksOf, sumTotals, totalsBy, type Series } from '$lib/data/analytics';
@@ -129,8 +129,8 @@
 			unreported,
 			(name) => colourOf('language', name, name)
 		);
-		const stacks = weekly?.stacks.filter((s) => s.total > 0) ?? [];
-		return { parts: mapParts(totals), weekly: weekly && stacks.length >= 3 ? { series: weekly.series, stacks } : undefined };
+		const filled = weekly?.stacks.filter((s) => s.total > 0).length ?? 0;
+		return { parts: mapParts(totals), weekly: weekly && filled >= 3 ? weekly : undefined };
 	}
 </script>
 
@@ -270,7 +270,7 @@
 							{#if mix}
 								<section class="box">
 									{#if mix.weekly}
-										<ShareArea title="Languages week by week" series={mix.weekly.series} stacks={mix.weekly.stacks} by="language" />
+										<StackedBars series={mix.weekly.series} stacks={mix.weekly.stacks} weekly heading={2} title="Languages week by week" rangeLabel={view.rangeLabel} by="language" />
 									{:else}
 										<ChartFrame
 											title="Languages"
@@ -285,7 +285,7 @@
 							{/if}
 							{#if change}
 								<section class="box">
-									<ChangeDots {...change} />
+									<ChangeBars {...change} />
 								</section>
 							{/if}
 						</div>
