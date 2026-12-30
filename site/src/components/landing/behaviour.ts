@@ -27,13 +27,12 @@ if (nav) {
   update();
 }
 
-// The two rows of the hero mark part with the pointer.
+// The two squares of the hero mark part with the pointer.
 const mark = document.querySelector<SVGSVGElement>("[data-hero-mark]");
 if (mark) {
-  const [upper, lower] = mark.querySelectorAll<SVGGElement>(".hero-mark-row");
+  const parts = mark.querySelectorAll<SVGElement>(".hero-mark-row");
   const shift = (offset: number) => {
-    upper.style.setProperty("--hero-pointer-shift", `${offset}px`);
-    lower.style.setProperty("--hero-pointer-shift", `${-offset}px`);
+    for (const part of parts) part.style.setProperty("--hero-pointer-shift", `${offset * Number(part.dataset.way)}px`);
   };
   mark.addEventListener("pointermove", (event) => {
     if (event.pointerType === "touch" || !matchMedia("(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)").matches) return;

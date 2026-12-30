@@ -1,5 +1,6 @@
-// The home hero, drawn in big pixels with an ordered (Bayer) dither. The logo is four slabs in 3D with its two rows
-// at different depths, so moving the viewpoint (pointer or scroll) shifts one against the other: real parallax.
+// The home hero, drawn in big pixels with an ordered (Bayer) dither. The logo is two rounded slabs in 3D at different
+// depths, so moving the viewpoint (pointer or scroll) shifts one against the other: real parallax. Where their faces
+// cross on screen takes a third colour, and that shape changes with the viewpoint.
 // The pointer also stirs the field, a click sends a ring through it, and the bottom edge is a dithered wave.
 // Reduced motion gets one still, complete frame. No library: a few quads on a small 2D canvas.
 const hero = document.querySelector<HTMLElement>("[data-hero]");
@@ -15,27 +16,32 @@ if (hero && place && canvas && context) {
   const INK = 0xff111111;
 
   // Dark to light. A face's brightness picks a place on its ramp; the dither mixes the two nearest colours.
-  const ramps = { paper: [DEEP, ORANGE, PAPER], ink: [INK, DEEP, ORANGE], faded: [INK, DEEP, ORANGE] };
+  const ramps = { paper: [DEEP, ORANGE, PAPER], ink: [INK, DEEP, ORANGE], both: [INK, DEEP, ORANGE] };
   // Brightness of each side before the light: front, top, bottom, left, right.
-  const tones = { paper: [0.99, 0.74, 0.05, 0.14, 0.04], ink: [0.0, 0.62, 0.2, 0.46, 0.34], faded: [0.26, 0.74, 0.14, 0.42, 0.3] };
+  const tones = { paper: [0.99, 0.74, 0.05, 0.14, 0.04], ink: [0.0, 0.62, 0.2, 0.46, 0.34] };
 
-  // The logo's blocks around its centre, in logo units. `z` is how near each row stands.
-  const blocks = [
-    { x: -26, y: -16, w: 12, h: 13, z: 3, kind: "ink" },
-    { x: -12, y: -16, w: 24, h: 13, z: 3, kind: "paper" },
-    { x: -12, y: 3, w: 24, h: 13, z: -11, kind: "paper" },
-    { x: 14, y: 3, w: 12, h: 13, z: -11, kind: "faded" },
+  // The logo's two squares around its centre, in logo units. `z` is how near each stands, `way` which way it parts.
+  const SIDE = 26;
+  const ROUND = 7;
+  const squares = [
+    { x: -18, y: -18, z: -7, way: -1, kind: "ink" },
+    { x: -8, y: -8, z: 2, way: 1, kind: "paper" },
   ] as const;
   const DEPTH = 9;
   const CAMERA = 150;
-  // Corners are numbered by bits: x (1), y (2), z (4). Each side lists its corners and its outward normal.
-  const sides = [
-    { corners: [4, 5, 7, 6], normal: [0, 0, 1] },
-    { corners: [0, 1, 5, 4], normal: [0, -1, 0] },
-    { corners: [2, 3, 7, 6], normal: [0, 1, 0] },
-    { corners: [0, 2, 6, 4], normal: [-1, 0, 0] },
-    { corners: [1, 3, 7, 5], normal: [1, 0, 0] },
-  ];
+
+  // A square's outline, clockwise from its top left corner: each corner as a few straight steps.
+  const STEPS = 5;
+  const outline: [number, number][] = [
+    [ROUND, ROUND, Math.PI],
+    [SIDE - ROUND, ROUND, Math.PI * 1.5],
+    [SIDE - ROUND, SIDE - ROUND, 0],
+    [ROUND, SIDE - ROUND, Math.PI * 0.5],
+  ].flatMap(([cx, cy, from]) =>
+    Array.from({ length: STEPS + 1 }, (_, i): [number, number] => {
+      const angle = from + (i / STEPS) * Math.PI * 0.5;
+      return [cx + ROUND * Math.cos(angle), cy + ROUND * Math.sin(angle)];
+    }));
 
   let bayer = [[0]];
   for (let size = 1; size < 8; size *= 2) {
@@ -81,17 +87,19 @@ if (hero && place && canvas && context) {
     hero.setAttribute("data-drawn", "");
   };
 
-  // Current values ease towards their targets. yaw and pitch are the viewpoint.
-  const now = { yaw: -0.5, pitch: 0.34, x: 0, y: 0, scroll: 0 };
+  // Current values ease towards their targets. yaw and pitch are the viewpoint: from this side the back square's depth
+  // carries it away from the front one, so the two never close up into one shape.
+  const now = { yaw: 0.42, pitch: -0.26, x: 0, y: 0, scroll: 0 };
   let pointer: { x: number; y: number } | null = null;
   let previous: { x: number; y: number } | null = null;
   let rings: { x: number; y: number; born: number }[] = [];
   let began = 0;
 
   type Point = [number, number];
-  const fill = (quad: Point[], paint: (col: number, row: number, x: number, y: number) => void) => {
-    const xs = quad.map((p) => p[0]);
-    const ys = quad.map((p) => p[1]);
+  // A convex shape, cell by cell.
+  const fill = (shape: Point[], paint: (col: number, row: number, x: number, y: number) => void) => {
+    const xs = shape.map((p) => p[0]);
+    const ys = shape.map((p) => p[1]);
     const right = Math.min(cols - 1, Math.ceil(Math.max(...xs) / cell));
     const bottom = Math.min(rows - 1, Math.ceil(Math.max(...ys) / cell));
     for (let row = Math.max(0, Math.floor(Math.min(...ys) / cell)); row <= bottom; row++) {
@@ -100,9 +108,9 @@ if (hero && place && canvas && context) {
         const x = (col + 0.5) * cell;
         let turn = 0;
         let inside = true;
-        for (let e = 0; e < 4 && inside; e++) {
-          const [ax, ay] = quad[e];
-          const [bx, by] = quad[(e + 1) & 3];
+        for (let e = 0; e < shape.length && inside; e++) {
+          const [ax, ay] = shape[e];
+          const [bx, by] = shape[(e + 1) % shape.length];
           const cross = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
           if (cross !== 0) {
             if (turn && cross > 0 !== turn > 0) inside = false;
@@ -114,7 +122,10 @@ if (hero && place && canvas && context) {
     }
   };
 
-  // The mark: each block's eight corners turned to the viewpoint, then its visible sides, far to near.
+  // Which cells the back square's front covers, so the front square can tell where the two cross.
+  let under: Uint8Array = new Uint8Array(0);
+
+  // The mark: each square's outline turned to the viewpoint, then its visible sides, the back square first.
   const drawMark = (time: number, appear: number) => {
     const cy = Math.cos(now.yaw), sy = Math.sin(now.yaw);
     const cp = Math.cos(now.pitch), sp = Math.sin(now.pitch);
@@ -122,54 +133,75 @@ if (hero && place && canvas && context) {
       const z1 = -x * sy + z * cy;
       return [x * cy + z * sy, y * cp - z1 * sp, y * sp + z1 * cp];
     };
-    // Scrolling pulls the rows apart in depth and sideways.
+    // Scrolling pulls the squares apart, in depth and along their diagonal.
     const spread = now.scroll * 6;
-    const solids = blocks.map((block) => {
-      const side = block.z > 0 ? -1 : 1;
-      const x = block.x + side * spread * 0.6;
-      const z = block.z - side * spread;
-      const turned = Array.from({ length: 8 }, (_, i) => turn(x + (i & 1) * block.w, block.y + ((i >> 1) & 1) * block.h, z + (i >> 2) * DEPTH));
-      const screen: Point[] = turned.map(([px, py, pz]) => {
-        const scale = (CAMERA / (CAMERA - pz)) * unit;
-        return [centreX + px * scale, centreY + py * scale];
-      });
-      return { kind: block.kind, turned, screen };
-    });
 
     // Light comes from where the pointer is.
     const lightX = (now.x - centreX) / Math.max(1, width);
     const lightY = (now.y - centreY) / Math.max(1, height);
     const length = Math.hypot(lightX * 2, lightY * 2, 0.8);
     const light = [(lightX * 2) / length, (lightY * 2) / length, 0.8 / length];
-    const faces: { quad: Point[]; depth: number; level: number; kind: (typeof blocks)[number]["kind"]; front: boolean }[] = [];
-    for (const { kind, turned, screen } of solids) {
-      sides.forEach(({ corners, normal }, i) => {
-        const facing = turn(normal[0], normal[1], normal[2]);
-        const middle = [0, 1, 2].map((axis) => corners.reduce((sum, c) => sum + turned[c][axis], 0) / 4);
-        if (-facing[0] * middle[0] - facing[1] * middle[1] + facing[2] * (CAMERA - middle[2]) <= 0) return;
-        const lit = facing[0] * light[0] + facing[1] * light[1] + facing[2] * light[2];
-        faces.push({ quad: corners.map((c) => screen[c]), depth: middle[2], level: tones[kind][i] + (i ? 0.2 * (lit - 0.25) : 0), kind, front: i === 0 });
-      });
-    }
-    faces.sort((a, b) => a.depth - b.depth);
 
     const reach = unit * 30;
     // A band of light crosses the slabs every few seconds.
     const sweep = still.matches ? -1e4 : ((time * 0.22) % 1) * (width + height * 2) * 1.2;
-    for (const { quad, level, kind, front } of faces) {
-      const ramp = ramps[kind];
-      fill(quad, (col, row, x, y) => {
-        if (appear < 1 && limit(col + 3, row + 5) > appear) return;
-        const glow = Math.max(0, 1 - Math.hypot(x - now.x, y - now.y) / reach);
-        const band = Math.max(0, 1 - Math.abs(x + y * 0.8 - sweep) / (unit * 7));
-        let value = level + glow * (front ? 0.2 : 0.12) + band * 0.16;
-        // Front faces fade a little away from the light, so the dither shows without turning to noise.
-        if (front && kind === "paper") value -= (1 - glow) * 0.08;
-        if (kind === "ink" && front) value = glow * 0.2 + band * 0.22;
-        const step = Math.max(0, Math.min(0.999, value)) * (ramp.length - 1);
-        const low = Math.floor(step);
-        pixels[row * cols + col] = step - low > limit(col, row) ? ramp[low + 1] : ramp[low];
+    if (under.length !== cols * rows) under = new Uint8Array(cols * rows);
+    under.fill(0);
+
+    for (const square of squares) {
+      const x = square.x + square.way * spread * 0.5;
+      const y = square.y + square.way * spread * 0.35;
+      const z = square.z + square.way * spread;
+      const near = outline.map(([px, py]) => turn(x + px, y + py, z + DEPTH));
+      const far = outline.map(([px, py]) => turn(x + px, y + py, z));
+      const project = ([px, py, pz]: number[]): Point => {
+        const scale = (CAMERA / (CAMERA - pz)) * unit;
+        return [centreX + px * scale, centreY + py * scale];
+      };
+      const tone = tones[square.kind];
+
+      const faces: { shape: Point[]; depth: number; level: number; front: boolean }[] = [];
+      const add = (corners: number[][], normal: number[], base: number, front: boolean) => {
+        const facing = turn(normal[0], normal[1], normal[2]);
+        const middle = [0, 1, 2].map((axis) => corners.reduce((sum, c) => sum + c[axis], 0) / corners.length);
+        if (-facing[0] * middle[0] - facing[1] * middle[1] + facing[2] * (CAMERA - middle[2]) <= 0) return;
+        const lit = facing[0] * light[0] + facing[1] * light[1] + facing[2] * light[2];
+        faces.push({ shape: corners.map(project), depth: middle[2], level: base + (front ? 0 : 0.2 * (lit - 0.25)), front });
+      };
+      add(near, [0, 0, 1], tone[0], true);
+      outline.forEach(([ax, ay], i) => {
+        const j = (i + 1) % outline.length;
+        const [bx, by] = outline[j];
+        const run = Math.hypot(bx - ax, by - ay);
+        if (run < 0.01) return;
+        // Outwards from the edge. A rounded corner blends the two sides it joins.
+        const nx = (by - ay) / run;
+        const ny = -(bx - ax) / run;
+        const base = tone[ny < 0 ? 1 : 2] * ny * ny + tone[nx < 0 ? 3 : 4] * nx * nx;
+        add([near[i], near[j], far[j], far[i]], [nx, ny, 0], base, false);
       });
+      faces.sort((a, b) => a.depth - b.depth);
+
+      for (const { shape, level, front } of faces) {
+        fill(shape, (col, row, px, py) => {
+          if (appear < 1 && limit(col + 3, row + 5) > appear) return;
+          const at = row * cols + col;
+          if (front && square.way < 0) under[at] = 1;
+          const both = front && square.way > 0 && under[at] === 1;
+          const kind = both ? "both" : square.kind;
+          const ramp = ramps[kind];
+          const glow = Math.max(0, 1 - Math.hypot(px - now.x, py - now.y) / reach);
+          const band = Math.max(0, 1 - Math.abs(px + py * 0.8 - sweep) / (unit * 7));
+          let value = level + glow * (front ? 0.2 : 0.12) + band * 0.16;
+          // Front faces fade a little away from the light, so the dither shows without turning to noise.
+          if (front && kind === "paper") value -= (1 - glow) * 0.08;
+          if (kind === "ink" && front) value = glow * 0.2 + band * 0.22;
+          if (both) value = 0.5 + glow * 0.18 + band * 0.18;
+          const step = Math.max(0, Math.min(0.999, value)) * (ramp.length - 1);
+          const low = Math.floor(step);
+          pixels[at] = step - low > limit(col, row) ? ramp[low + 1] : ramp[low];
+        });
+      }
     }
   };
 
@@ -256,8 +288,8 @@ if (hero && place && canvas && context) {
     }
     // Without a pointer the viewpoint drifts, and the light circles the mark.
     const goal = pointer
-      ? { yaw: -0.22 + Math.max(-0.6, Math.min(0.6, ((pointer.x - centreX) / width) * 1.5)), pitch: 0.2 + Math.max(-0.4, Math.min(0.4, ((centreY - pointer.y) / height) * 1.1)), x: pointer.x, y: pointer.y }
-      : { yaw: -0.5 + 0.24 * Math.sin(time * 0.6), pitch: 0.34 + 0.12 * Math.sin(time * 0.43), x: centreX + unit * 24 * Math.cos(time * 0.5), y: centreY + unit * 14 * Math.sin(time * 0.7) };
+      ? { yaw: 0.22 + Math.max(-0.6, Math.min(0.6, ((pointer.x - centreX) / width) * 1.5)), pitch: -0.18 + Math.max(-0.3, Math.min(0.4, ((centreY - pointer.y) / height) * 1.1)), x: pointer.x, y: pointer.y }
+      : { yaw: 0.42 + 0.2 * Math.sin(time * 0.6), pitch: -0.26 + 0.12 * Math.sin(time * 0.43), x: centreX + unit * 24 * Math.cos(time * 0.5), y: centreY + unit * 14 * Math.sin(time * 0.7) };
     const scroll = Math.min(1, window.scrollY / (height * 0.6));
     now.yaw += (goal.yaw - now.yaw) * 0.11;
     now.pitch += (goal.pitch - now.pitch) * 0.11;
@@ -268,7 +300,7 @@ if (hero && place && canvas && context) {
   };
 
   const rest = () => {
-    Object.assign(now, { yaw: -0.5, pitch: 0.34, x: centreX - unit * 10, y: centreY - unit * 12, scroll: 0 });
+    Object.assign(now, { yaw: 0.42, pitch: -0.26, x: centreX - unit * 10, y: centreY - unit * 12, scroll: 0 });
     heat?.fill(0);
     rings = [];
     draw(0);

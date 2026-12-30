@@ -22,26 +22,33 @@ def read_icon():
     for rect in svg.findall("{http://www.w3.org/2000/svg}rect"):
         cx, cy = (float(rect.get(axis, "0")) for axis in ("x", "y"))
         w, h, r = (float(rect.get(axis, "0")) for axis in ("width", "height", "rx"))
-        color = bytes.fromhex(rect.attrib["fill"].lstrip("#"))
-        alpha = float(rect.get("fill-opacity", "1"))
-        shapes.append((cx, cy, w, h, r, color, alpha))
-    if len(shapes) != 5:
-        raise ValueError("expected the background and four rectangles in the Parallax icon")
-    return shapes
+        shapes.append((cx, cy, w, h, r, bytes.fromhex(rect.attrib["fill"].lstrip("#"))))
+    paths = svg.findall("{http://www.w3.org/2000/svg}path")
+    if len(shapes) != 3 or len(paths) != 1:
+        raise ValueError("expected the background, two squares and their overlap in the Parallax icon")
+    # The one path is where the two squares overlap, so it is drawn as exactly that.
+    return shapes, bytes.fromhex(paths[0].attrib["fill"].lstrip("#"))
 
 
-def sample(shapes, x, y):
-    pixel = None
-    for cx, cy, w, h, radius, color, alpha in shapes:
-        if not (cx <= x < cx + w and cy <= y < cy + h):
-            continue
-        if radius:
-            dx = x - min(max(x, cx + radius), cx + w - radius)
-            dy = y - min(max(y, cy + radius), cy + h - radius)
-            if dx * dx + dy * dy > radius * radius:
-                continue
-        pixel = color if alpha == 1 else bytes(round(a * (1 - alpha) + b * alpha) for a, b in zip(pixel, color))
-    return pixel
+def inside(shape, x, y):
+    cx, cy, w, h, radius, _ = shape
+    if not (cx <= x < cx + w and cy <= y < cy + h):
+        return False
+    dx = x - min(max(x, cx + radius), cx + w - radius)
+    dy = y - min(max(y, cy + radius), cy + h - radius)
+    return dx * dx + dy * dy <= radius * radius
+
+
+def sample(icon, x, y):
+    (background, back, front), overlap = icon
+    if not inside(background, x, y):
+        return None
+    on_back, on_front = inside(back, x, y), inside(front, x, y)
+    if on_back and on_front:
+        return overlap
+    if on_front:
+        return front[5]
+    return back[5] if on_back else background[5]
 
 
 def render(shapes, size):

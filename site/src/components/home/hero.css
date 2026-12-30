@@ -24,7 +24,7 @@
   padding-inline: var(--gut);
 }
 
-.hero-logo { --ink: var(--hero-ink); --accent: var(--hero-paper); }
+.hero-logo { --ink: var(--hero-ink); --accent: var(--hero-paper); --overlap: #935025; }
 
 .hero-link, .hero-signin {
   display: inline-flex;
@@ -163,7 +163,7 @@
   .hero-body { padding-top: 26px; }
   .hero-sub { margin-top: 18px; }
   .hero-mark { --unit: 2vw; margin-top: 2px; }
-  .hero-logo { width: 32px; }
+  .hero-logo { width: 28px; }
   .hero-brand { gap: 9px; font-size: 20px; }
   .hero-link { height: 40px; padding: 0 9px; font-size: 14px; }
   .hero-link.hero-icon { padding: 0 9px; }
