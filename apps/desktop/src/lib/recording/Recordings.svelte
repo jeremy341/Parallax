@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Dialog, EmptyState, ErrorState, IconButton, InfoButton, Skeleton, toast } from '$lib/ui';
+  import { Button, Dialog, EmptyState, ErrorState, Icon, IconButton, InfoButton, Skeleton, toast } from '$lib/ui';
   import { recordingDelete, recordingList, recordingSetForever } from '$lib/ipc';
   import { recorder } from '$lib/stores/recorder.svelte';
   import Player from './Player.svelte';
@@ -70,6 +70,7 @@
     <h2 id="recs-h">Kept recordings</h2>
     {#if status}
       <span class="space">
+        <i class="used" aria-hidden="true"><i style:width="{Math.min(100, (status.used_bytes / status.limit_bytes) * 100)}%"></i></i>
         {fileSize(status.used_bytes)} of {fileSize(status.limit_bytes)} used
         <InfoButton label="About the space for recordings">
           <p>The buffer and everything kept may use {fileSize(status.limit_bytes)} together. When that is full, the oldest of the buffer goes first, and then capture turns off. What is kept is never deleted to make room.</p>
@@ -97,10 +98,16 @@
     <ul>
       {#each list as r (r.id)}
         <li>
+          <span class="kind" aria-hidden="true"><Icon name={r.kind === 'clip' ? 'cut' : r.kind === 'manual' ? 'lock' : 'projects'} size={18} /></span>
           <div class="what">
             <h3 title={surfaceName(r.surface)}>{surfaceName(r.surface)}</h3>
             <p>{kindWords(r)}{r.ongoing ? ', still going on' : ''}</p>
-            <p class="num">{when(r)}, {stopwatch(r.captured_ms)} captured of {stopwatch(r.length_ms)}, {r.frames} {r.frames === 1 ? 'picture' : 'pictures'}, {fileSize(r.bytes)}</p>
+            <dl class="meta num">
+              <div><dt>When</dt><dd>{when(r)}</dd></div>
+              <div><dt>Captured</dt><dd>{stopwatch(r.captured_ms)} of {stopwatch(r.length_ms)}</dd></div>
+              <div><dt>Pictures</dt><dd>{r.frames}</dd></div>
+              <div><dt>Size</dt><dd>{fileSize(r.bytes)}</dd></div>
+            </dl>
             {#if r.end && r.end !== 'user'}<p class="end">{END_WORDS[r.end]}</p>{/if}
             {#if r.expires_at === null}
               <p>Stays until you delete it</p>
@@ -169,13 +176,52 @@
   }
   li {
     display: flex;
-    align-items: center;
-    gap: var(--s-2);
-    padding: var(--s-3) 0;
+    align-items: flex-start;
+    gap: var(--s-3);
+    padding: var(--s-4) 0;
     border-top: 1px solid var(--line);
+  }
+  .kind {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: var(--r-control);
+    background: var(--well);
+    color: var(--muted);
+  }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-2) var(--s-6);
+    margin: var(--s-2) 0;
+  }
+  .meta dt {
+    color: var(--muted);
+    font-size: var(--text-xs);
+  }
+  .meta dd {
+    margin: 0;
+    font-size: var(--text-md);
+  }
+  .used {
+    width: 64px;
+    height: 6px;
+    margin-right: var(--s-1);
+    overflow: hidden;
+    border-radius: var(--r-bar);
+    background: var(--track);
+  }
+  .used i {
+    display: block;
+    min-width: 2px;
+    height: 100%;
+    background: var(--neutral);
   }
   li:first-child {
     border-top: 0;
+    padding-top: var(--s-1);
   }
   .what {
     flex: 1;
