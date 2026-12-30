@@ -12,6 +12,7 @@
 	const most = $derived(Math.max(1, ...buckets.map((b) => b.days)));
 	const total = $derived(buckets.reduce((n, b) => n + b.days, 0));
 	const common = $derived(buckets.reduce((best, b) => (b.days > best.days ? b : best), buckets[0]));
+	const tied = $derived(buckets.filter((b) => b.days === common.days).length > 1);
 	const worded = (label: string) => (label === 'None' ? 'had nothing counted' : label === '4h+' ? 'had 4 hours or more' : label.startsWith('<') ? 'had under 15 minutes' : `had ${label}`);
 
 	const table = $derived({
@@ -24,7 +25,7 @@
 <ChartFrame
 	title="How long your days are"
 	heading={2}
-	meta={[`${common.days} of ${total} days ${worded(common.label)}, more than any other length`]}
+	meta={[`${common.days} of ${total} days ${worded(common.label)}, ${tied ? 'as many as' : 'more than'} any other length`]}
 	notes={['Each column is how many days of the range had that much counted time. A day on the line between two lengths is in the longer one.']}
 	{table}
 >

@@ -48,7 +48,7 @@
 			hours
 				? { label: 'Busiest hour', value: clock(busiest), note: `${duration(hours[busiest])} in that hour` }
 				: { label: 'Average day', value: duration(r.worked_average_s), note: `over ${plural(r.worked)} with counted time` },
-			{ label: 'Current streak', value: plural(data.streak_days), note: 'ignores the filters' },
+			{ label: 'Current streak', value: plural(data.streak_days), note: 'ignores range and filters' },
 			{ label: 'Longest streak', value: plural(m.longest), note: 'in this range' }
 		];
 	}
