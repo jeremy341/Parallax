@@ -1,20 +1,26 @@
 <script lang="ts">
+	// One project: its counted total and split, its last 30 days, the apps and languages they went on, when it has been
+	// worked on (every day and every hour of the day), and its commits.
 	import { onMount, untrack } from 'svelte';
 	import { page } from '$app/state';
 	import { getSource } from '$lib/data/source';
 	import { Loader } from '$lib/data/load.svelte';
 	import { dashboard } from '$lib/data/dashboard.svelte';
 	import { viewQuery } from '$lib/data/view.svelte';
-	import { duration, projectName, unixDate, unreported } from '$lib/data/format';
-	import { asTotals, mapParts, ringParts } from '$lib/data/parts';
+	import { countedByDate, stacksOf, totalsBy, weekdayHours } from '$lib/data/analytics';
+	import { projectHistory } from '$lib/data/breakdown';
+	import { duration, percentText, projectName, unixDate, unreported } from '$lib/data/format';
+	import { asTotals, colourOf, mapParts, ringParts } from '$lib/data/parts';
+	import Calendar from '$lib/charts/Calendar.svelte';
+	import ChartFrame from '$lib/charts/ChartFrame.svelte';
+	import Clock from '$lib/charts/Clock.svelte';
 	import Donut from '$lib/charts/Donut.svelte';
+	import StackedBars from '$lib/charts/StackedBars.svelte';
 	import Treemap from '$lib/charts/Treemap.svelte';
 	import { manageSource, type ProjectSettings } from '$lib/data/extra';
 	import DayColumns from '$lib/calm/DayColumns.svelte';
 	import Facts from '$lib/calm/Facts.svelte';
-	import SeriesList from '$lib/calm/SeriesList.svelte';
 	import SplitKey from '$lib/calm/SplitKey.svelte';
-	import { brandColour } from '$lib/data/brand';
 	import { columnsOf } from '$lib/data/day-columns';
 	import { splitOf, splitParts, splitSum } from '$lib/data/split';
 	import { ErrorState, InfoButton, PageHeader, Skeleton } from '$lib/ui';
@@ -50,8 +56,24 @@
 	let refreshing = $state(false);
 	async function refresh() {
 		refreshing = true;
+		dashboard.refresh(); // the charts by app and by hour come from its history
 		await loader.run(true);
 		refreshing = false;
+	}
+
+	/** This project's hourly history, where the dashboard has one that agrees with the 30 days on this page. */
+	function historyOf(p: Project) {
+		const data = dashboard.state.status === 'ready' ? dashboard.state.data : undefined;
+		if (!data?.history) return undefined;
+		const own = projectHistory(data.history, p.name, p.days.map((d) => d.date), p.days.reduce((sum, d) => sum + d.counted_s, 0));
+		const since = data.history.reduce((first, e) => (first === '' || e.date < first ? e.date : first), '');
+		return own && { ...own, since };
+	}
+
+	/** A ring's or a treemap's numbers as a table. */
+	function partTable(caption: string, column: string, parts: { label: string; seconds: number }[]) {
+		const total = parts.reduce((n, part) => n + part.seconds, 0);
+		return { caption, columns: [column, 'Counted', 'Share'], rows: parts.map((part) => [part.label, duration(part.seconds), percentText((part.seconds / total) * 100)]) };
 	}
 
 	/** A project with no saved settings yet: the server's own values, not zeros. */
@@ -86,6 +108,22 @@
 		{#snippet children(p)}
 			{@const split = splitOf(p.classes.map((c) => ({ kind: c.id, seconds: c.seconds })))}
 			{@const month = p.days.reduce((sum, d) => sum + d.counted_s, 0)}
+			{@const own = historyOf(p)}
+			{@const today = p.days[p.days.length - 1]?.date ?? ''}
+			<!-- Apart from the app's own report, agent runtime is drawn beside the days, so they aren't stacked by app. -->
+			{@const byApp =
+				dashboard.isLocal && own
+					? stacksOf(
+							own.recent.map((e) => ({ date: e.date, name: e.editor, value: e.counted_s })),
+							p.days.map((d) => d.date),
+							false,
+							unreported,
+							(app) => colourOf('editor', app, app)
+						)
+					: undefined}
+			{@const appTotals = p.apps ? asTotals(p.apps) : own ? totalsBy(own.recent, 'editor') : []}
+			{@const apps = appTotals.some((a) => a.name !== '' && a.counted_s > 0) ? ringParts(appTotals, 'editor', unreported) : []}
+			{@const languages = mapParts(asTotals(p.languages))}
 			<p class="seen-line mono">{dashboard.isLocal ? 'Counted from' : 'First seen'} {unixDate(p.first_seen)} · {dashboard.isLocal ? 'last on' : 'last seen'} {unixDate(p.last_seen)}</p>
 
 			<section class="hero-card" aria-label="This project">
@@ -101,49 +139,80 @@
 						{ label: 'Last 7 days', value: duration(p.week_counted_s), note: 'counted' },
 						...(p.week_agent_s === undefined ? [] : [{ label: 'Agent runtime', value: duration(p.week_agent_s), note: 'last 7 days, not added', striped: true }]),
 						{ label: dashboard.isLocal ? 'Last 90 days' : 'All time', value: duration(p.total_counted_s), note: 'counted' },
-						{ label: 'Commits', value: String(p.commit_count) }
+						{ label: 'Commits', value: String(p.commit_count) },
+						...(p.week_agent_s === undefined ? [{ label: 'Days with counted time', value: `${p.days.filter((d) => d.counted_s > 0).length} of ${p.days.length}`, note: 'last 30 days' }] : [])
 					]}
 				/>
 			</section>
 
-			<section class="box" aria-labelledby="days-h">
-				<div class="card-head"><h2 id="days-h">Last 30 days</h2></div>
-				<DayColumns columns={columnsOf(p.days)} label={dashboard.isLocal ? 'Counted time per day' : 'Counted time and agent runtime per day'} noAgent={dashboard.isLocal} />
+			<section class="box" aria-label="The last 30 days">
+				{#if byApp}
+					<StackedBars series={byApp.series} stacks={byApp.stacks} heading={2} title="Day by day" rangeLabel="Last 30 days" by="app" />
+				{:else}
+					<div class="card-head"><h2>Last 30 days</h2></div>
+					<DayColumns columns={columnsOf(p.days, own?.recent)} label={dashboard.isLocal ? 'Counted time per day' : 'Counted time and agent runtime per day'} noAgent={dashboard.isLocal} />
+				{/if}
 			</section>
 
-			<!-- This computer's report says which app and which language; a server says languages only. -->
-			{#if p.apps?.length}
-				<div class="two-up">
-					<section class="box" aria-labelledby="apps-h">
-						<div class="card-head"><h2 id="apps-h">Apps and editors</h2><span class="hint">Last 30 days</span></div>
-						<Donut label="Counted time by app or editor" parts={ringParts(asTotals(p.apps), 'editor', unreported)} />
+			<!-- This computer's report says which app and which language; a server's history does too, where it has one.
+			     A ring or a treemap of one thing says nothing, so a single app or language is put in words. -->
+			{#if apps.length === 1 || languages.length === 1}
+				<p class="box only">
+					{#if apps.length === 1}
+						<span><i class="swatch" style:background={apps[0].colour} aria-hidden="true"></i>All counted time in the last 30 days was in <b>{apps[0].id ? apps[0].label : 'an app that wasn’t reported'}</b>.</span>
+					{/if}
+					{#if languages.length === 1}
+						<span><i class="swatch" style:background={languages[0].colour} aria-hidden="true"></i>{#if languages[0].id}All counted time in the last 30 days was <b>{languages[0].label}</b>.{:else}No editor plugin reported a language in the last 30 days.{/if}</span>
+					{/if}
+				</p>
+			{/if}
+			{#if apps.length > 1 || languages.length > 1}
+				<div class="pair">
+					{#if apps.length > 1}
+						<section class="box">
+							<ChartFrame title="Apps and editors" heading={2} meta={['Last 30 days']} table={partTable('Counted time by app or editor, last 30 days', 'App or editor', apps)}>
+								<Donut label="Counted time by app or editor" parts={apps} />
+							</ChartFrame>
+						</section>
+					{/if}
+					{#if languages.length > 1}
+						<section class="box">
+							<ChartFrame title="Languages" heading={2} meta={['Last 30 days']} table={partTable('Counted time by language, last 30 days', 'Language', languages)}>
+								<Treemap label="Counted time by language" parts={languages} />
+							</ChartFrame>
+						</section>
+					{/if}
+				</div>
+			{:else if !languages.length && month > 0}
+				<p class="box only">No editor plugin reported a language in the last 30 days.</p>
+			{/if}
+
+			{#if own}
+				<div class="pair">
+					<section class="box">
+						<Calendar seconds={countedByDate(own.all)} end={today} since={own.since} title="Every day on this project" />
 					</section>
-					<section class="box" aria-labelledby="languages-h">
-						<div class="card-head"><h2 id="languages-h">Languages</h2><span class="hint">Last 30 days</span></div>
-						<Treemap label="Counted time by language" parts={mapParts(asTotals(p.languages))} />
+					<section class="box">
+						<Clock seconds={weekdayHours(own.all).reduce((sum, day) => sum.map((s, h) => s + day[h]))} rangeLabel={dashboard.isLocal ? 'Last 90 days' : 'Last 12 months'} />
 					</section>
 				</div>
-			{:else if !dashboard.isLocal}
-				<section class="box" aria-labelledby="languages-h">
-					<div class="card-head"><h2 id="languages-h">Languages</h2><span class="hint">Last 30 days</span></div>
-					<SeriesList rows={p.languages.map((l) => ({ key: l.name, label: unreported(l.name), value: l.seconds, colour: brandColour('language', l.name) }))} empty="No editor plugin reported a language." />
-				</section>
 			{/if}
 
 			<Section title="Recent commits" note={dashboard.isSample ? 'Invented sample commits: no repository, no link.' : dashboard.isLocal ? 'Commits made in this computer’s repositories in the last 90 days. Pulled ones are left out.' : undefined}>
 				{#snippet actions()}
 					<div class="seen">
 						<span class="muted">{p.commit_count} seen</span>
-						<InfoButton label="About Recent commits" text={['Commits are context only. They add no time.']} />
+						<InfoButton label="About Recent commits" text={['Commits are context only. They add no time.', 'The bar is the lines a commit changed, on the scale of the largest listed: solid for added, striped for removed.']} />
 					</div>
 				{/snippet}
+				{@const largest = Math.max(1, ...p.commits.map((c) => c.added + c.removed))}
 				{#if p.commits.length === 0}
 					<p class="muted">No commits seen yet.</p>
 				{:else}
 					<div class="scroll">
 						<table id="commits">
 							<caption class="sr-only">Recent commits</caption>
-							<thead><tr><th scope="col">Commit</th><th scope="col">When</th><th scope="col" class="n">Files</th><th scope="col" class="n">Added</th><th scope="col" class="n">Removed</th></tr></thead>
+							<thead><tr><th scope="col">Commit</th><th scope="col">When</th><th scope="col" class="n">Files</th><th scope="col" class="n">Added</th><th scope="col" class="n">Removed</th><th scope="col" class="size" aria-hidden="true">Lines changed</th></tr></thead>
 							<tbody>
 								{#each allCommits ? p.commits : p.commits.slice(0, FIRST_COMMITS) as c (c.short)}
 									<tr>
@@ -152,6 +221,12 @@
 										<td class="n">{c.files}</td>
 										<td class="n">+{c.added}</td>
 										<td class="n">−{c.removed}</td>
+										<!-- The two numbers before it, as a bar: solid for added, striped for removed. -->
+										<td class="size" aria-hidden="true">
+											<span style:width="{((c.added + c.removed) / largest) * 100}%">
+												{#if c.added > 0}<i style:flex-grow={c.added}></i>{/if}{#if c.removed > 0}<i class="gone" style:flex-grow={c.removed}></i>{/if}
+											</span>
+										</td>
 									</tr>
 								{/each}
 							</tbody>
@@ -277,5 +352,57 @@
 	code {
 		font-family: var(--mono);
 		font-size: 13px;
+	}
+	.size {
+		width: 24%;
+		min-width: 90px;
+	}
+	.size span {
+		display: flex;
+		min-width: 2px;
+		height: 8px;
+		gap: 2px;
+	}
+	.size i {
+		display: block;
+		min-width: 2px;
+		flex-basis: 0;
+		border-radius: 2px;
+		background: var(--series);
+	}
+	.size i.gone {
+		background: var(--hatch-fill);
+	}
+	.only {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--s-2) var(--s-5);
+		margin: 0;
+		color: var(--muted);
+	}
+	.only .swatch {
+		margin-right: var(--s-2);
+	}
+	.only b {
+		color: var(--ink);
+		font-weight: 600;
+	}
+	.pair {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: var(--s-3);
+	}
+	.pair > :only-child {
+		grid-column: 1 / -1;
+	}
+	@media (max-width: 1060px) {
+		.pair {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+	@media (forced-colors: active) {
+		.size i {
+			border: 1px solid CanvasText;
+		}
 	}
 </style>
