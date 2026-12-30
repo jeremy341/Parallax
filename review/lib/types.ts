@@ -302,6 +302,9 @@ export interface Developers {
   has_secret: boolean;
   addresses: string[];
   connected: number;
+  /** Where the submit link sends people on to; empty while it is off. */
+  form_url: string;
+  submit_url: string;
   keys: { prefix: string; name: string; created_ms: number; last_used_ms: number | null }[];
   webhooks: { id: number; url: string; created_ms: number; off_reason: string | null; last_status: number | null; last_attempt_ms: number | null }[];
   deliveries: { id: number; webhook_id: number; event: string; submission_id: number | null; state: "pending" | "sent" | "failed" | "dropped"; attempts: number; last_status: number | null; last_error: string | null; created_ms: number }[];
