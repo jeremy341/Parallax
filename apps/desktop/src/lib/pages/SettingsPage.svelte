@@ -1,7 +1,7 @@
 <script lang="ts">
   import { afterNavigate, replaceState } from '$app/navigation';
   import { onMount } from 'svelte';
-  import { PageHeader, Tabs } from '$lib/ui';
+  import { PageHeader } from '$lib/ui';
   import { extraSource, type SettingsSummary } from '$lib/data/extra';
   import { Loader } from './loader.svelte';
   import { MOVED, SECTIONS, type SectionId } from './settings/sections';
@@ -12,6 +12,7 @@
   import TrackingSection from './settings/TrackingSection.svelte';
   import DataSection from './settings/DataSection.svelte';
   import AboutSection from './settings/AboutSection.svelte';
+  import SectionNav from './settings/SectionNav.svelte';
   import './settings/settings.css';
 
   // Server-backed profile data, shared by the Account and Privacy sections. Sample data until the app is connected.
@@ -43,24 +44,20 @@
 <div class="page">
   <PageHeader title="Settings" />
 
-  <Tabs
-    items={SECTIONS.map((s) => ({ id: s.id, label: s.label }))}
-    bind:value={tab}
-    label="Settings sections"
-    idPrefix="settings"
-    onchange={onTab}
-  />
+  <div class="set-layout">
+    <SectionNav bind:value={tab} onchange={onTab} />
 
-  <div role="tabpanel" id="settings-panel" aria-labelledby={`settings-tab-${tab}`}>
-    <!-- Keyed, so the section that takes over fades up. -->
-    {#key tab}
-      <div class="set-panel">
-        {#if tab === 'app'}<AppSection /><AboutSection />
-        {:else if tab === 'account'}<AccountSection {profile} />
-        {:else if tab === 'privacy'}<PrivacySection {profile} />
-        {:else if tab === 'tools'}<ToolsSection />
-        {:else}<TrackingSection /><DataSection />{/if}
-      </div>
-    {/key}
+    <div role="tabpanel" id="settings-panel" aria-labelledby={`settings-tab-${tab}`}>
+      <!-- Keyed, so the section that takes over fades up. -->
+      {#key tab}
+        <div class="set-panel">
+          {#if tab === 'app'}<AppSection /><AboutSection />
+          {:else if tab === 'account'}<AccountSection {profile} />
+          {:else if tab === 'privacy'}<PrivacySection {profile} />
+          {:else if tab === 'tools'}<ToolsSection />
+          {:else}<TrackingSection /><DataSection />{/if}
+        </div>
+      {/key}
+    </div>
   </div>
 </div>

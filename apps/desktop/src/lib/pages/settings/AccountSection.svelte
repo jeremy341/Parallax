@@ -72,7 +72,7 @@
   {:else if account}
     <p class="set-text">{account.text}</p>
     {#if status.reachable}
-      <dl class="set-facts spaced">
+      <dl class="set-tiles spaced">
         <div><dt>Username</dt><dd>{status.username ?? 'None'}</dd></div>
         <div><dt>Server</dt><dd class="mono selectable">{status.server ?? 'None'}</dd></div>
         <div>
@@ -120,7 +120,7 @@
       />
     {:else}
       {@const p = profile.state.data.profile}
-      <dl class="set-facts">
+      <dl class="set-tiles two" class:spaced={sample}>
         <div><dt>Display name</dt><dd>{p.display_name || 'None'}</dd></div>
         <div><dt>Public profile</dt><dd>{p.is_public ? 'Visible to others' : 'Private'}</dd></div>
         <div><dt>Time zone</dt><dd>{p.timezone}</dd></div>
@@ -132,3 +132,10 @@
     <Button size="sm" icon="external" onclick={() => void openWebsite('/app/settings/')}>Edit profile on the website</Button>
   </div>
 </SettingsSection>
+
+<style>
+  /* Four values read better two by two. */
+  .two {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+</style>
