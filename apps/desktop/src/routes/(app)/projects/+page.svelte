@@ -81,7 +81,9 @@
 			: agent === undefined
 				? { label: 'Agent runtime', value: 'Not reported', missing: true }
 				: { label: 'Agent runtime', value: duration(agent), note: 'not added', striped: true };
-		const active = entries ? new Set(entries.filter((e) => e.counted_s > 0 && e.project !== '' && e.date >= shiftIso(data.today.date, -6)).map((e) => e.project)).size : undefined;
+		// Only where the range holds all of the last seven days: otherwise the count would be of part of them.
+		const whole = dates.includes(data.today.date) && dates.includes(shiftIso(data.today.date, -6));
+		const active = entries && whole ? new Set(entries.filter((e) => e.counted_s > 0 && e.project !== '' && e.date >= shiftIso(data.today.date, -6)).map((e) => e.project)).size : undefined;
 		return [
 			{ label: 'Projects with time', value: String(named.length), note: active === undefined ? undefined : `${active} in the last 7 days` },
 			top
@@ -190,7 +192,7 @@
 							text={[
 								data.local ? 'Where your counted time went. This computer’s report doesn’t split agent runtime by project.' : 'Where your counted time went. Agent runtime sits in its own column and is never added.',
 								`${data.local ? 'Counted time' : 'Counted time and agent runtime'} for this range: ${rangeText}, for the projects shown.`,
-								'The small columns are counted time in each of the last twelve weeks, whatever the range.'
+								...(known.size ? ['The small columns are counted time in each of the last twelve weeks, whatever the range.'] : [])
 							]}
 						/>
 					</div>
