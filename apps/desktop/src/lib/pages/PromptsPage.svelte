@@ -127,7 +127,7 @@
           description="Not every computer or tool sends prompt counts. When one does, the totals appear here. This is not zero prompts."
         />
       {:else if data.total_prompts === 0}
-        <EmptyState level={2} icon="prompts" title="No prompts in this range" description="No tool reported a prompt between {rangeLabel(data)}." />
+        <EmptyState level={2} icon="prompts" title="No prompts in this range" description="No tool reported a prompt from {rangeLabel(data)}." />
       {:else}
         {@const days = byDay(data)}
         {@const apps = shares(data)}
