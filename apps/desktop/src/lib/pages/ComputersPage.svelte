@@ -50,7 +50,7 @@
 <svelte:head><title>Computers · Parallax</title></svelte:head>
 
 <div class="page">
-  <PageHeader title="Computers" help={['The computers linked to your account that send time to Parallax, and this one.']} {sample} />
+  <PageHeader title="Computers" help={['The computers linked to your account that send time to Parallax, and this one.']} />
 
   {#if !status}
     <section class="box" aria-labelledby="this-h">
