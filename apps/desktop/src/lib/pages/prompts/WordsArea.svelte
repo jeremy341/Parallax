@@ -54,14 +54,14 @@
 	}
 
 	const table = $derived({
-		caption: `Words written in prompts per day, ${rangeLabel}`,
+		caption: `Words in prompts per day, ${rangeLabel}`,
 		columns: ['Date', 'Words', 'Prompts'],
 		rows: days.map((d) => [shortDate(d.date), n(d.words), n(d.prompts)])
 	});
 </script>
 
 <ChartFrame
-	title="Words you wrote"
+	title="Words in prompts"
 	heading={2}
 	meta={[`In prompts, per day, ${rangeLabel}`]}
 	notes={['The words in the prompts connected tools reported, added up for each day. Only the counts are kept, never the text.', 'Hover the chart, or focus it and use the left and right arrow keys, to read one day.']}
@@ -73,7 +73,7 @@
 			class="pxc-plot"
 			role="group"
 			tabindex="0"
-			aria-label="Words written in prompts per day. Use the left and right arrow keys to read each day."
+			aria-label="Words in prompts per day. Use the left and right arrow keys to read each day."
 			onkeydown={onKey}
 			onblur={() => !pointer && (active = null)}
 		>

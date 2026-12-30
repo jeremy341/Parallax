@@ -72,8 +72,8 @@
         note: p.avg_words === null ? 'No word counts were reported.' : 'per prompt'
       },
       written !== undefined && written > 0
-        ? { label: 'Words written', value: count(written), note: 'in those prompts' }
-        : { label: 'Words written', value: 'Not reported', missing: true },
+        ? { label: 'Words in prompts', value: count(written), note: 'pasted text included' }
+        : { label: 'Words in prompts', value: 'Not reported', missing: true },
       { label: 'Days with a prompt', value: `${days.active} of ${days.days}`, note: 'days in this range' },
       days.busiest
         ? { label: 'Busiest day', value: shortDate(days.busiest.date), note: `${count(days.busiest.prompts)} ${days.busiest.prompts === 1 ? 'prompt' : 'prompts'}` }
