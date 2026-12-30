@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Toggle, slideSelected, toast } from '$lib/ui';
+  import { Toggle, toast } from '$lib/ui';
   import { noticeGet, noticeSet, setAutostart } from '$lib/ipc';
   import { theme } from '$lib/theme.svelte';
   import { daemon } from '$lib/stores/daemon.svelte';
@@ -82,23 +82,27 @@
   ]}
 >
   <div class="set-rows">
-    <div class="set-row">
-      <div class="set-row-text">
-        <span class="set-label" id="appearance-label">Appearance</span>
-      </div>
-      <div class="set-control">
-        <div class="set-seg" role="radiogroup" aria-labelledby="appearance-label" tabindex="-1" onkeydown={onModeKey} use:slideSelected>
-          {#each MODES as m (m.id)}
-            <button
-              type="button"
-              role="radio"
-              data-mode={m.id}
-              aria-checked={theme.mode === m.id}
-              tabindex={theme.mode === m.id ? 0 : -1}
-              onclick={() => theme.setMode(m.id)}>{m.label}</button
-            >
-          {/each}
-        </div>
+    <div class="set-row block">
+      <span class="set-label" id="appearance-label">Appearance</span>
+      <div class="looks" role="radiogroup" aria-labelledby="appearance-label" tabindex="-1" onkeydown={onModeKey}>
+        {#each MODES as m (m.id)}
+          <button
+            type="button"
+            role="radio"
+            data-mode={m.id}
+            aria-checked={theme.mode === m.id}
+            tabindex={theme.mode === m.id ? 0 : -1}
+            onclick={() => theme.setMode(m.id)}
+          >
+            <!-- A small drawing of the window in that look. System is half of each. -->
+            <span class="preview" aria-hidden="true">
+              {#each m.id === 'system' ? ['light', 'dark'] : [m.id] as look (look)}
+                <span class="win {look}"><i></i><span><i></i><i></i></span></span>
+              {/each}
+            </span>
+            <span class="pick"><i aria-hidden="true"></i>{m.label}</span>
+          </button>
+        {/each}
       </div>
     </div>
 
@@ -134,3 +138,118 @@
     </div>
   </div>
 </SettingsSection>
+
+<style>
+  .looks {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 180px));
+    gap: var(--s-3);
+    margin-top: var(--s-3);
+  }
+  .looks button {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-2);
+    padding: var(--s-2);
+    border: 0;
+    border-radius: 12px;
+    background: var(--well);
+    color: var(--muted);
+    text-align: left;
+    cursor: pointer;
+    transition:
+      color var(--m-out) var(--ease),
+      scale var(--m-out) var(--ease);
+  }
+  .looks button:hover,
+  .looks button[aria-checked='true'] {
+    color: var(--ink);
+  }
+  .looks button[aria-checked='true'] {
+    box-shadow: inset 0 0 0 2px var(--accent);
+    font-weight: 600;
+  }
+  /* The two looks are drawn side by side whatever the app is set to, so their colours are written out here: each
+     is that look's canvas, card, muted and accent from app.css. */
+  .preview {
+    position: relative;
+    display: block;
+    height: 72px;
+    overflow: hidden;
+    border-radius: var(--r-block);
+  }
+  .win {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    gap: 6px;
+    padding: 7px;
+    background: var(--c-bg);
+  }
+  .win.light {
+    --c-bg: #f5f4f2;
+    --c-card: #ffffff;
+    --c-line: #dedbd6;
+    --c-accent: #d9702f;
+  }
+  .win.dark {
+    --c-bg: #0e0e0f;
+    --c-card: #19191b;
+    --c-line: #33333a;
+    --c-accent: #e8813f;
+  }
+  .win + .win {
+    clip-path: polygon(62% 0, 100% 0, 100% 100%, 38% 100%);
+  }
+  .win > i {
+    width: 18%;
+    border-radius: 3px;
+    background: var(--c-line);
+  }
+  .win > span {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .win > span i {
+    flex: 1;
+    border-radius: 4px;
+    background: var(--c-card);
+  }
+  .win > span i:first-child {
+    background:
+      linear-gradient(var(--c-accent), var(--c-accent)) 7px 60% / 60% 5px no-repeat,
+      var(--c-card);
+  }
+  .pick {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    padding: 0 var(--s-1);
+    font-size: var(--text-md);
+  }
+  .pick i {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1.5px var(--neutral);
+  }
+  button[aria-checked='true'] .pick i {
+    box-shadow: inset 0 0 0 3px var(--accent);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .looks button:active {
+      scale: 0.98;
+      transition-duration: var(--m-press);
+    }
+  }
+  @media (forced-colors: active) {
+    .looks button[aria-checked='true'] {
+      outline: 2px solid Highlight;
+    }
+    .preview {
+      display: none;
+    }
+  }
+</style>
