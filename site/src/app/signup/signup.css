@@ -44,7 +44,7 @@
 
 /* 60 logo units wide; the drawing goes where this box is. */
 .signed-out-mark { position: fixed; top: 50%; right: 2vw; width: min(44vw, 640px); aspect-ratio: 3 / 2; translate: 0 -50%; pointer-events: none; }
-.signed-out-still { --ink: var(--ink-on); --accent: var(--paper-on); --overlap: #935025; position: absolute; inset: 0; width: calc(100% * 2 / 3); height: 100%; margin: auto; }
+.signed-out-still { --ink: var(--ink-on); --accent: var(--paper-on); --overlap: #935025; position: absolute; inset: 0; width: calc(100% * 34 / 60); height: 85%; margin: auto; }
 .signed-out[data-drawn] .signed-out-still { visibility: hidden; }
 
 @keyframes signup-word { from { translate: 0 108%; } }
@@ -55,7 +55,7 @@
   .signed-out-top,
   .signed-out-body,
   .signed-out-mark { flex: none; }
-  .signed-out-mark { position: relative; top: auto; right: auto; order: 1; width: min(78vw, 420px); margin: auto 0 -10px clamp(14px, 5vw, 80px); translate: none; }
+  .signed-out-mark { position: relative; top: auto; right: auto; order: 1; width: min(78vw, 420px); margin: auto 0 8px clamp(14px, 5vw, 80px); translate: none; }
   .signed-out-body { order: 2; align-self: stretch; margin-bottom: auto; padding-block: 16px 40px; }
 }
 

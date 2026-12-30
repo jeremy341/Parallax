@@ -288,7 +288,7 @@ if (hero && place && canvas && context) {
     }
     // Without a pointer the viewpoint drifts, and the light circles the mark.
     const goal = pointer
-      ? { yaw: 0.22 + Math.max(-0.6, Math.min(0.6, ((pointer.x - centreX) / width) * 1.5)), pitch: -0.18 + Math.max(-0.3, Math.min(0.4, ((centreY - pointer.y) / height) * 1.1)), x: pointer.x, y: pointer.y }
+      ? { yaw: 0.25 + Math.max(-0.45, Math.min(0.45, ((pointer.x - centreX) / width) * 1.5)), pitch: -0.22 + Math.max(-0.25, Math.min(0.25, ((centreY - pointer.y) / height) * 1.1)), x: pointer.x, y: pointer.y }
       : { yaw: 0.42 + 0.2 * Math.sin(time * 0.6), pitch: -0.26 + 0.12 * Math.sin(time * 0.43), x: centreX + unit * 24 * Math.cos(time * 0.5), y: centreY + unit * 14 * Math.sin(time * 0.7) };
     const scroll = Math.min(1, window.scrollY / (height * 0.6));
     now.yaw += (goal.yaw - now.yaw) * 0.11;

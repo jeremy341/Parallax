@@ -90,7 +90,7 @@ body.su { margin: 0; background: #d9702f; font: 400 16px/1.5 "Geist Sans", syste
 
 /* 60 logo units wide; the drawing goes where this box is. */
 .su-mark { position: fixed; top: 50%; right: 2vw; z-index: 0; width: min(42vw, 620px); aspect-ratio: 3 / 2; translate: 0 -50%; pointer-events: none; }
-.su-mark svg { position: absolute; inset: 0; width: 66.7%; height: 100%; margin: auto; }
+.su-mark svg { position: absolute; inset: 0; width: 56.7%; height: 85%; margin: auto; }
 .su-stage[data-drawn] .su-mark svg { visibility: hidden; }
 
 /* Shown only if the hand-back to the computer did not happen by itself. */
