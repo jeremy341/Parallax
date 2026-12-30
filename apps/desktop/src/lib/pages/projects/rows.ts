@@ -12,6 +12,8 @@ export interface ProjectRow {
   agent_s: number | undefined;
   /** "" when no editor reported a language. */
   language: string;
+  /** The app or editor most of it was in. Left out when none was reported. */
+  app?: string;
   archived: boolean;
   /** Left out when it does not account for the counted total: the bar is then one neutral piece. */
   split?: Split;
