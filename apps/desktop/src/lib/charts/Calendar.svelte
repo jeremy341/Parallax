@@ -104,7 +104,7 @@
 	meta={[`${withYear(firstSunday)} to ${withYear(end)}`]}
 	notes={[
 		'Each square is the counted time of one day. Darker means more.',
-		'Weeks start on Sunday. The calendar follows the filters, not the date range.',
+		'Weeks start on Sunday. The date range does not change the calendar.',
 		...(maxWeeks < tracked ? ['Only the newest weeks are shown so the squares stay readable.'] : []),
 		'Hover a square, or focus the chart and use the arrow keys, to read one day.'
 	]}

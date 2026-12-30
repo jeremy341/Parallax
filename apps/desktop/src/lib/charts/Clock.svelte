@@ -58,7 +58,7 @@
 	{title}
 	heading={2}
 	meta={[rangeLabel]}
-	notes={['Counted time in each hour of the day, all chosen days added together. A longer wedge means more.', 'Hover a wedge, or focus the chart and use the arrow keys, to read one hour.']}
+	notes={['Counted time in each hour of the day, added up over the days named above. A longer wedge means more.', 'Hover a wedge, or focus the chart and use the arrow keys, to read one hour.']}
 	{table}
 >
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -- one tab stop, arrow keys inside, a live readout: the composite-widget pattern -->

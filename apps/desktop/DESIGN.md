@@ -52,7 +52,7 @@ scope anywhere else.
 ## Components
 
 - `lib/ui`: the primitives (see its README). `lib/calm`: the split bar, key, rows, series list, facts and day columns.
-  `lib/charts`: the chart frame, calendar, heatmap, exact timeline and:
+  `lib/charts`: the chart frame, calendar, exact timeline and:
   - `HourColumns.svelte`: your day on Today, a column of counted time per hour, stacked by app where the report names
     apps and solid orange where it doesn't. The axis is scaled to the busiest hour, not to 60 minutes, because a day of
     short pieces would otherwise be a row of slivers (the website's "Your day" keeps the whole hour).
@@ -63,11 +63,29 @@ scope anywhere else.
   - `Donut.svelte`: at most five names and "Other" around a total, with a key that carries the numbers.
   - `Treemap.svelte`: long lists such as languages; the biggest seven and "Other".
   - `Clock.svelte`: counted time in each of the 24 hours around a dial, midnight at the top.
-  Ring, treemap and dial follow bklit UI's look, written in Svelte. The calendar starts at the month the history
-  starts in, and a few months of it sit beside the dial.
+  - Trends: `TrendColumns` (by activity or app, by day or week, with the average), `PeriodTotal` (the running total
+    against the period before), `ProjectTrends` (a small chart per project), `ShareArea` (languages' share by week),
+    `ChangeDots` (the last seven days against the seven before).
+  - Habits: `DayStrip`, `HourDots` (a dot per date and hour), `WeekdayRadar`, `DayBands` (time of day as arcs),
+    `DayLengths`.
+  Ring, treemap, radar, arcs and dial follow bklit UI's look, written in Svelte. The calendar starts at the month the
+  history starts in.
+- Parts one page owns sit beside it in `lib/pages`:
+  - `projects/Lanes`: a lane per project, a square per day (per week past 62 days), stronger accent for more time.
+  - `projects/Radial`: shares as arcs, each named at its start so colour is not needed; the longest is three quarters of
+    a turn.
+  - `languages/AppLanguages`: a table of app by language, dot area for time, with the duration written.
+  - `languages/OnlyOne`: a comparison of one thing is written as a sentence, not drawn.
+  - `prompts/`: share by app, average length by app, a weekday radar and words per day. A chart of one measure is ink.
 - Today, under its top card: your day by the hour with the exact timeline behind a disclosure, then pairs of cards, the
   running total beside the apps' ring and the projects beside the languages' treemap. A pair stacks under 1060 px. A part
   whose numbers can't be told (no app names, one app, a split that doesn't add up to the counted time) is left out.
+- Every chart page opens with a summary card (the total, then up to four facts) and builds its charts under it. Paired
+  cards stack under 1060 px. A day before the history starts is never drawn or averaged.
+- Settings has a section list beside the content, a row of it at 960 px and below. The appearance previews write out
+  both themes' colours: change them with the tokens.
+- Recording: the recorder card carries the buffer meter and the current settings.
+- Computers: a summary card for this computer, then a grid of cards for the linked ones.
 - Buttons: primary = accent fill, secondary = a well, ghost = text only. Focus is a 2 px `--accent` ring, 2 px offset.
 - Status: a dot and a word. No bordered capsules.
 - Tables: hairline row separators, right-aligned tabular numbers, row hover `--hover`.
