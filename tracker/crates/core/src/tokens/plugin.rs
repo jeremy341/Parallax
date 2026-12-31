@@ -1,8 +1,9 @@
 //! Token counts another tool's plug-in, or the person's own script, writes as JSON lines (tracker/docs/token-plugins.md).
 //! Files are read, never run. Only the fields below are taken from a line; anything else in it is ignored.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -21,6 +22,11 @@ const MAX_ID: usize = 128;
 const MAX_TOOL: usize = 32;
 const MAX_MODEL: usize = 100;
 const MAX_PROJECT: usize = 1024;
+// What one run of the tracker takes in from the folder. The server's daily upload allowance is shared with real
+// activity, so a script that goes wrong must not use it up.
+const MAX_REPLIES: usize = 200_000;
+const MAX_PAIRS: usize = 64;
+const MAX_FOLDERS: usize = 100;
 /// A clock a little ahead is fine, a date in the future is not.
 const AHEAD: f64 = 3600.0;
 /// Names a line can't use: the tools Parallax reads itself, however they are spelled.
@@ -70,6 +76,8 @@ fn local_folder(s: &str) -> bool {
 }
 
 fn parse(line: &str, now: f64, since: f64) -> Option<Use> {
+    // Windows editors and scripts often start a file with a byte order mark.
+    let line = line.trim_start_matches('\u{feff}');
     // An array would fill the same fields by position.
     if line.len() > MAX_LINE || !line.trim_start().starts_with('{') {
         return None;
@@ -110,15 +118,38 @@ fn files(dir: &Path) -> Vec<(PathBuf, u64)> {
     files
 }
 
+/// Whether there is room for this one, which is then taken.
+fn room<T: Hash + Eq>(held: &mut HashSet<T>, value: T, max: usize) -> bool {
+    held.contains(&value) || (held.len() < max && held.insert(value))
+}
+
+#[derive(Default)]
+struct Held {
+    replies: HashSet<u64>,
+    pairs: HashSet<(String, String)>,
+    folders: HashSet<PathBuf>,
+}
+
+impl Held {
+    fn admit(&mut self, u: &Use) -> bool {
+        let mut reply = DefaultHasher::new();
+        (&u.harness, &u.key).hash(&mut reply);
+        room(&mut self.pairs, (u.harness.to_string(), u.model.clone()), MAX_PAIRS)
+            && u.cwd.as_ref().is_none_or(|cwd| room(&mut self.folders, cwd.clone(), MAX_FOLDERS))
+            && room(&mut self.replies, reply.finish(), MAX_REPLIES)
+    }
+}
+
 pub struct Plugin {
     dir: PathBuf,
     // How far each file has been read: the end of its last whole line.
     offsets: HashMap<PathBuf, u64>,
+    held: Held,
 }
 
 impl Plugin {
     pub fn new(dir: PathBuf) -> Plugin {
-        Plugin { dir, offsets: HashMap::new() }
+        Plugin { dir, offsets: HashMap::new(), held: Held::default() }
     }
 }
 
@@ -145,7 +176,9 @@ impl Reader for Plugin {
             // A last line with no newline yet is still being written.
             let Some(end) = new.iter().rposition(|&b| b == b'\n') else { continue };
             *offset += end as u64 + 1;
-            out.extend(new[..end].split(|&b| b == b'\n').filter_map(|l| parse(std::str::from_utf8(l).ok()?, now, since)));
+            let held = &mut self.held;
+            let uses = new[..end].split(|&b| b == b'\n').filter_map(|l| parse(std::str::from_utf8(l).ok()?, now, since));
+            out.extend(uses.filter(|u| held.admit(u)));
         }
         out
     }
@@ -237,6 +270,27 @@ mod tests {
         let got = read(&dir, T - 86400.0);
         assert_eq!(ids(&got), ["good"]);
         assert!(!format!("{got:?}").contains("secret"), "nothing else in a line is kept");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_folder_that_goes_wrong_is_capped_and_a_byte_order_mark_is_not() {
+        let dir = testing::dir("plugin-caps");
+        let models: String = (0..MAX_PAIRS + 5).map(|i| line(&format!("m{i}"), "").replace(r#""model":"m""#, &format!(r#""model":"m{i}""#)) + "\n").collect();
+        testing::write(&dir.join("a.jsonl"), &format!("\u{feff}{models}"));
+        let mut r = Plugin::new(dir.clone());
+        let got = r.read(0.0);
+        assert_eq!((got.len(), got[0].key.as_str()), (MAX_PAIRS, "m0"));
+        // A pair already in stays readable.
+        testing::append(&dir.join("a.jsonl"), &(line("again", "").replace(r#""model":"m""#, r#""model":"m0""#) + "\n"));
+        assert_eq!(ids(&r.read(0.0)), ["again"]);
+        let folder = |i: usize| if cfg!(windows) { format!("C:/w/{i}") } else { format!("/w/{i}") };
+        let folders: String = (0..MAX_FOLDERS + 5).map(|i| line(&format!("p{i}"), &format!(r#","project":"{}""#, folder(i))) + "\n").collect();
+        fs::remove_file(dir.join("a.jsonl")).unwrap();
+        testing::write(&dir.join("b.jsonl"), &folders);
+        assert_eq!(Plugin::new(dir.clone()).read(0.0).iter().filter(|u| u.cwd.is_some()).count(), MAX_FOLDERS);
+        let mut held = HashSet::new();
+        assert!(room(&mut held, 1, 1) && room(&mut held, 1, 1) && !room(&mut held, 2, 1));
         let _ = fs::remove_dir_all(dir);
     }
 
