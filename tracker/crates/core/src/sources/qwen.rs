@@ -1,7 +1,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::{work, words, Found, Source, Tail};
 use crate::stat;
@@ -34,6 +34,8 @@ struct Turn {
     model: Option<String>,
     armed: bool,
     open: bool,
+    // The turn open is one no person's prompt began.
+    background: bool,
     last_ts: f64,
     reply_words: usize,
     tools: usize,
@@ -53,17 +55,22 @@ impl Turn {
         }
         self.open = false;
         self.armed = false;
-        out.push(Found {
-            ts,
-            cwd: self.cwd.clone(),
-            kind: Kind::ReplyDone {
-                session: self.session.clone(),
-                reply_words: self.reply_words,
-                tools: self.tools,
-                files_changed: self.files.len(),
-                model: self.model.clone(),
-            },
-        });
+        let session = self.session.clone();
+        let kind = if self.background {
+            Kind::BackgroundDone { session }
+        } else {
+            Kind::ReplyDone { session, reply_words: self.reply_words, tools: self.tools, files_changed: self.files.len(), model: self.model.clone() }
+        };
+        out.push(Found { ts, cwd: self.cwd.clone(), kind });
+    }
+
+    // A turn a program or an agent began.
+    fn unprompted(&mut self, ts: f64, out: &mut Vec<Found>) {
+        self.open = true;
+        self.background = true;
+        self.armed = false;
+        self.last_ts = ts;
+        out.push(Found { ts, cwd: self.cwd.clone(), kind: Kind::BackgroundStart { session: self.session.clone() } });
     }
 
     fn file(&mut self, p: &str) {
@@ -157,9 +164,14 @@ fn feed(t: &mut Turn, e: &Value, out: &mut Vec<Found>) {
     agent_work(t, e, ts, &ps, out);
     match e.get("type").and_then(Value::as_str) {
         Some("user") => {
-            if matches!(e.get("subtype").and_then(Value::as_str), Some("cron" | "notification"))
-                || ps.iter().any(|p| p.get("functionResponse").is_some())
-            {
+            if ps.iter().any(|p| p.get("functionResponse").is_some()) {
+                return;
+            }
+            // A schedule or a finished background task: into a running turn, or the start of a turn of no person's.
+            if matches!(e.get("subtype").and_then(Value::as_str), Some("cron" | "notification")) {
+                if !t.open {
+                    t.unprompted(ts, out);
+                }
                 return;
             }
             let prompt = unmarked(&text(&ps));
@@ -171,6 +183,7 @@ fn feed(t: &mut Turn, e: &Value, out: &mut Vec<Found>) {
             t.close(last.min(ts), out);
             t.armed = true;
             t.open = true;
+            t.background = false;
             t.last_ts = ts;
             t.reply_words = 0;
             t.tools = 0;
@@ -260,11 +273,27 @@ impl Source for Qwen {
     }
 
     fn state(&self) -> Value {
-        self.tail.state()
+        let mut state = self.tail.state();
+        // Only the turns nobody began: their end is what a restart must not lose.
+        let open = self.turns.iter().filter(|(_, t)| t.open && t.background);
+        state["bg"] = Value::Object(open.map(|(p, t)| (p.to_string_lossy().into_owned(), json!({ "ts": t.last_ts, "session": t.session, "cwd": t.cwd }))).collect());
+        state
     }
 
     fn restore(&mut self, state: &Value) {
         self.tail.restore(state);
+        for (path, v) in state.get("bg").and_then(Value::as_object).into_iter().flatten() {
+            let text = |k: &str| v.get(k).and_then(Value::as_str);
+            let turn = Turn {
+                session: text("session").unwrap_or_default().to_string(),
+                cwd: text("cwd").map(PathBuf::from),
+                open: true,
+                background: true,
+                last_ts: v.get("ts").and_then(Value::as_f64).unwrap_or(0.0),
+                ..Turn::default()
+            };
+            self.turns.insert(PathBuf::from(path), turn);
+        }
     }
 }
 
@@ -314,7 +343,30 @@ mod tests {
 
         let forked = USER.replace(r#""type":"user","#, r#""type":"user","forkedFrom":"q0","#);
         let cron = USER.replace(r#""type":"user","#, r#""type":"user","subtype":"cron","#);
-        assert!(run(&[&forked, &cron, CALL, DONE]).is_empty());
+        assert!(run(&[&forked, CALL, DONE]).is_empty());
+        assert_eq!(names(&run(&[&cron, CALL, DONE])), ["background_start", "background_done"]);
+        // Into a turn a person began it adds nothing.
+        assert_eq!(names(&run(&[USER, CALL, &cron, DONE])), ["prompt", "agent_start", "reply_done"]);
+    }
+
+    #[test]
+    fn a_turn_nobody_began_is_ended_after_a_restart() {
+        let dir = std::env::temp_dir().join(format!("parallax-qwen-bg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let f = dir.join("-w-p/chats/q1.jsonl");
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(&f, "").unwrap();
+        let mut src = Qwen::new(vec![dir.clone()]);
+        assert!(src.poll().is_empty());
+        let cron = USER.replace(r#""type":"user","#, r#""type":"user","subtype":"cron","#);
+        std::fs::write(&f, format!("{cron}\n")).unwrap();
+        let mut out = src.poll();
+        let mut again = Qwen::new(vec![dir.clone()]);
+        again.restore(&serde_json::from_str(&src.state().to_string()).unwrap());
+        std::fs::write(&f, format!("{cron}\n{DONE}\n")).unwrap();
+        out.extend(again.poll());
+        assert_eq!(names(&out), ["background_start", "background_done"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
