@@ -60,50 +60,37 @@ for you, and Parallax does not ask you to write any.
 ## Picture checks
 
 A picture check is a request for pictures of your screen. It is not one of the automatic checks on a
-[submission](/docs/submissions/), which only read what was already recorded.
+[program](/docs/submissions/) can read, which only look at what was already recorded.
 
 Pictures are never part of the log. The only pictures that ever leave your computer are ones you choose to send for a
 picture check. Picture checks are **off by default** and need a server that allows them. The desktop app has them on its
 Recording page, and they are turned on there.
 
 With them on, the server can ask for pictures of a few short stretches of your counted time, at most 30 minutes each.
-You can cut or cover parts before sending, and what you cut is not uploaded. Reviewers can then look at what you sent,
-and your account activity says when they do. You can take pictures back until a reviewer has answered. They are deleted
+You can cut or cover parts before sending, and what you cut is not uploaded. Parallax staff, and programs you allowed,
+can then look at what you sent, and your account activity says when they do. You can take pictures back until it is
+answered. They are deleted
 30 days after an answer, 60 days after sending if nobody answered, and at the due date if never sent. They are stored on
 the server without extra encryption.
 
 ## Programs
 
-If you allow a program to [review your work](/docs/submissions/) and it sends a submission in, or you send one on its [submit link](/docs/submissions/#submit-links), its reviewers see the
-times, kinds of work, commit sizes and file counts of the chosen projects and dates, what the checks found, and pictures
-you sent for that time. Your other projects are not named. Removing the program closes all of that at once.
+A [program](/docs/submissions/) reads only what you allow it, and reviews in its own tool. Parallax keeps no decision
+about your work and is not told the program's. Removing the program in Settings stops the reading at once.
 
-The program's reviewers can also write about you and your work, and Parallax keeps it with the program:
+When a program asks for a claim, or you use its [submit link](/docs/submissions/#submit-links), the server keeps a signed
+copy of what the record showed: the counted stretches with their project names, the totals per day, how far each
+computer's log had got with its latest receipt, and how much was uploaded late. It does not change afterwards, also if
+your counted time does or you hide a project later.
 
-- notes, and answers to the program's own review questions;
-- a hold on a submission, with its reason;
-- requests for a fraud review, and fraud scores from 0 to 100 with a note. A person gives the score, never a computer;
-- the decision, your appeal and a history of what happened;
-- a proposed or confirmed ban from that program, with the message to you and a note for their team.
-
-The reviewers also see how much of the time was first uploaded more than 48 hours late, and how much of that has no
-upload receipt from around then. They are amounts of time only, and change nothing that is counted.
-They also see whether those computers reported being a virtual machine or a remote session, as context.
-
-When a submission is sent, the server keeps a signed copy of what stood behind it: the counted stretches with their
-project names, the totals per day, how far each computer's log had got with its latest receipt, and the late-upload
-amounts. It does not change afterwards, also if your counted time does or you hide a project later. You can download it,
-and so can the program's reviewers and the program's server while the program is connected.
-
-You see the decision, its message, your appeal and a confirmed ban's message. The rest you do not see, and
-the program's site does not get the notes, answers, scores or reviewers' names from Parallax. What reviewers already
-wrote stays with the program after you remove it. [Your data export](/app/settings/) has your submissions, final
-decisions and bans, not the reviewers' notes.
+Older servers had a review desk inside Parallax. What was stored there (submissions, decisions, program bans and
+reviewers' notes) is still in the database and nothing serves it, except that [your data export](/app/settings/) keeps
+your submissions, final decisions and bans, and their signed claims stay yours.
 
 ### What a program's server can fetch
 
 When you allow a program to review your work, you also tick projects and a date range on the same page. For those, and
-only those, the program's own server can fetch, whether or not anything was submitted:
+only those, the program's own server can fetch:
 
 - your counted time, and your timeline: when you worked, on which project, the kind of work, agent runtime, input seen
   and late uploads. Computers are numbers, not names;
