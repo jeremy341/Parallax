@@ -57,6 +57,10 @@ let recordings: Playback[] = [
 let status: RecordingStatus = {
   rev: 1,
   supported: true,
+  system: 'windows',
+  unavailable: null,
+  screens_off: null,
+  sealed_away: null,
   active: null,
   ended: null,
   buffered_ms: 0,

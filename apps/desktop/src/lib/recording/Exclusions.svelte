@@ -2,12 +2,13 @@
   import { Button, IconButton, InfoButton } from '$lib/ui';
   import { recordingSources } from '$lib/ipc';
   import { recorder } from '$lib/stores/recorder.svelte';
-  import { EXCLUSION_LIMITS } from './words';
+  import { EXCLUSION_LIMITS, NOTIFICATION_WORDS } from './words';
 
   /** Which apps are never captured, and what that cannot promise. */
   const uid = $props.id();
   const settings = $derived(recorder.status?.settings);
   const apps = $derived(settings?.exclude_apps ?? []);
+  const system = $derived(recorder.status?.system ?? 'windows');
 
   let name = $state('');
   let open = $state<string[]>([]);
@@ -39,12 +40,11 @@
     <div class="head">
       <h2 id="{uid}-h">Never captured</h2>
       <InfoButton label="About what is never captured">
-        {#each EXCLUSION_LIMITS as limit (limit)}<p>{limit}</p>{/each}
+        {#each EXCLUSION_LIMITS[system] as limit (limit)}<p>{limit}</p>{/each}
       </InfoButton>
     </div>
     <p class="note">
-      While one of these apps, or a private window of Edge or Firefox, has a window on the captured screen, no picture is taken until it is minimized or closed. A Windows notification or a preview from the
-      taskbar stops pictures while it shows. Chrome and Brave do not say that a window is private: exclude the whole browser, or capture one window instead of a screen.
+      While one of these apps, or a private window of Edge or Firefox, has a window on the captured screen, no picture is taken until it is minimized or closed. {NOTIFICATION_WORDS[system]} Chrome and Brave do not say that a window is private: exclude the whole browser, or capture one window instead of a screen.
     </p>
 
     <ul>

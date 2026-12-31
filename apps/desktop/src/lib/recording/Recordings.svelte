@@ -4,7 +4,7 @@
   import { recorder } from '$lib/stores/recorder.svelte';
   import Player from './Player.svelte';
   import type { Recording } from './types';
-  import { END_WORDS, fileSize, kindWords, stopwatch, surfaceName } from './words';
+  import { END_WORDS, fileSize, kindWords, SEALED_WORDS, stopwatch, surfaceName } from './words';
 
   /** Close enough to the limit, or to its date, to say so. */
   const NEARLY_FULL = 0.9;
@@ -74,8 +74,7 @@
         <InfoButton label="About the space for recordings">
           <p>The buffer and everything kept may use {fileSize(status.limit_bytes)} together. When that is full, the oldest of the buffer goes first, and then capture turns off. What is kept is never deleted to make room.</p>
           <p>
-            The pictures and their logs, which name the screen or window, are encrypted by Windows for your account. Another account, or someone with only the disk, cannot open them. Programs you run
-            yourself can. Resetting your Windows password from outside makes them unreadable for good.
+            The pictures and their logs, which name the screen or window, {SEALED_WORDS[status.system]}
           </p>
           <p class="mono path">{status.folder}</p>
         </InfoButton>

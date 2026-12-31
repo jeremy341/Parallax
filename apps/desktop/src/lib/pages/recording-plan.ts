@@ -27,7 +27,7 @@ export const PLAN_STEPS: PlanStep[] = [
     code: 'W2',
     title: 'Capture on your computer, local archive',
     what: 'Only surfaces you pick are captured, with a visible indicator and an immediate pause. The first recorder keeps everything local.',
-    today: 'Partly built. On Windows a replay buffer holds the last minutes of one screen or window, encrypted, and keeps clips and project sessions on this computer. There is no smooth video, and nothing for macOS or Linux.'
+    today: 'Partly built. A replay buffer holds the last minutes of one screen or window, encrypted, and keeps clips and project sessions on this computer. It works on Windows. It is written for Linux on X11 and not yet tested there. It is written for macOS, never run, and cannot be turned on. Not on Wayland. There is no smooth video.'
   },
   {
     code: 'W3',
@@ -77,7 +77,7 @@ export const CONTROLS: string[] = [
 ];
 
 export const NEVER: string[] = [
-  'Nothing is uploaded by itself. The pictures stay on this computer, encrypted for your Windows account. They leave it only if you turn on picture checks and send them yourself.',
+  'Nothing is uploaded by itself. The pictures stay on this computer, encrypted for your account. They leave it only if you turn on picture checks and send them yourself.',
   'No sound, no camera, no keys, and no AI model looks at the pictures.',
   'Recording and saved clips do not change counted time, and tracking never turns capture on or off.',
   'It is not smooth video. Anything that shows only between two pictures can be missed.'
