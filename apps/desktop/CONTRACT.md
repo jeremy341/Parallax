@@ -227,19 +227,23 @@ The rules of the buffer, the files, cuts, covers and sending are the same code. 
   no windows, so with them only single windows are offered.
 - A screen: all shown windows of the root and everything inside them are looked at, with the X server held, before and
   after a wait of 500 ms in which nothing may open, close or move, and the picture is read while it is still held.
+  Then the server is let go and they are looked at once more. The same after reading a window.
 - A window: read from the pixmap the compositor keeps for it, so what covers it is not in it. A private window lying
   over it stops the picture too, because a window that grows gets what is on the screen there until it draws. A window
-  that knows `_NET_WM_PING` and does not answer is not read.
+  that knows `_NET_WM_PING` and does not answer is not read. A window whose process the server cannot tell is not
+  offered.
 - A program is known by the file name of its process (X-Resource says which) and by `WM_CLASS`, with the names Linux
   packages give browsers. A window with neither is never in a picture. So is a notification window.
 - Locked: logind says the session is inactive or locked, a screen saver on the session bus says it is on, or another
-  program holds the keyboard. Also when logind cannot be asked.
+  program holds the keyboard. Also when logind or the session bus cannot be asked, or a screen saver that runs fails to
+  answer (one that says it does not support the question is passed over).
 - Sealed with XChaCha20-Poly1305 (`aead.rs`), a new random nonce each time and the same context as with DPAPI as
   associated data. The key is in the Secret Service (`secret_service.rs`); it is made only when the user presses Start.
   No key store, a locked keyring or a GNOME keyring without a password: no recording. What is on the disk is read back
-  only once the key is there, so a locked keyring deletes nothing.
+  only once the key is there, so a locked keyring deletes nothing. It is read back also where nothing can be recorded
+  right now, as in a Wayland session.
 - Limits: the indicator is in pictures of a screen (`contentProtected` does nothing here); a program that draws nothing
-  where its window grew keeps what was on the screen there; whether another key store than GNOME's protects its key
+  where its window grew keeps what was on the screen there, a private window too, and pictures of it then show that; whether another key store than GNOME's protects its key
   with a password cannot be told.
 
 **Linux on Wayland** is not offered: an app cannot see which windows are on a shared screen.

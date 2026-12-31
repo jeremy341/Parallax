@@ -12,6 +12,10 @@ def said(state):
         return file.read().strip() == "1"
 
 
+class NotSupported(dbus.DBusException):
+    _dbus_error_name = "org.freedesktop.DBus.Error.NotSupported"
+
+
 class Session(dbus.service.Object):
     @dbus.service.method("org.freedesktop.DBus.Properties", in_signature="ss", out_signature="v")
     def Get(self, interface, name):
@@ -23,6 +27,11 @@ class Session(dbus.service.Object):
 class Saver(dbus.service.Object):
     @dbus.service.method("org.freedesktop.ScreenSaver", out_signature="b")
     def GetActive(self):
+        # As GNOME's stand-in for this name answers.
+        if said("saver_unsupported"):
+            raise NotSupported("This method is not implemented")
+        if said("saver_broken"):
+            raise dbus.DBusException("Something went wrong")
         return said("saver")
 
 

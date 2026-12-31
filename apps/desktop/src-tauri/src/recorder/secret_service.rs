@@ -56,29 +56,33 @@ pub fn key(make: bool) -> Result<[u8; 32], String> {
         .and_then(|bus| bus.method_timeout(ANSWER_WAIT).build())
         .map_err(no_store)?;
     let attributes = HashMap::from([("application", "app.parallax.desktop"), ("use", "recording")]);
-    let (open, locked): (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>) = read(call(
-        &bus,
-        PATH,
-        MANAGER,
-        "SearchItems",
-        &(&attributes,),
-    )?)?;
     let session = call(&bus, PATH, MANAGER, "OpenSession", &("plain", Value::from("")))?;
     let (_, session): (OwnedValue, OwnedObjectPath) = read(session)?;
-    let (item, made) = match (open.into_iter().next(), locked.into_iter().next()) {
-        (Some(item), _) => (item, false),
-        (None, Some(item)) => {
+    let (item, made) = match find(&bus, &attributes)? {
+        Some((item, false)) => (item, false),
+        Some((item, true)) => {
             if !make {
                 return Err("The keyring is locked.".to_string());
             }
             unlock(&bus, &item)?;
             (item, false)
         }
-        (None, None) => {
+        None => {
             if !make {
-                return Err("The keyring has no recording key yet.".to_string());
+                return Err("The keyring is locked, or has no recording key yet.".to_string());
             }
-            (create(&bus, &session, &attributes)?, true)
+            let collection = default_collection(&bus)?;
+            unlock(&bus, &collection)?;
+            // Some stores show nothing of what is in a locked keyring. A second key would make the first useless.
+            match find(&bus, &attributes)? {
+                Some((item, locked)) => {
+                    if locked {
+                        unlock(&bus, &item)?;
+                    }
+                    (item, false)
+                }
+                None => (create(&bus, &collection, &session, &attributes)?, true),
+            }
         }
     };
     let secret = call(&bus, item.as_str(), ITEM, "GetSecret", &(&session,))?;
@@ -97,16 +101,31 @@ pub fn key(make: bool) -> Result<[u8; 32], String> {
         .map_err(|_| "The recording key in the keyring is damaged.".to_string())
 }
 
-fn create(
+/// The first item with these attributes, and whether it is locked.
+fn find(
     bus: &Connection,
-    session: &OwnedObjectPath,
     attributes: &HashMap<&str, &str>,
-) -> Result<OwnedObjectPath, String> {
+) -> Result<Option<(OwnedObjectPath, bool)>, String> {
+    let found = call(bus, PATH, MANAGER, "SearchItems", &(attributes,))?;
+    let (open, locked): (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>) = read(found)?;
+    let open = open.into_iter().next().map(|item| (item, false));
+    Ok(open.or_else(|| locked.into_iter().next().map(|item| (item, true))))
+}
+
+fn default_collection(bus: &Connection) -> Result<OwnedObjectPath, String> {
     let collection: OwnedObjectPath = read(call(bus, PATH, MANAGER, "ReadAlias", &("default",))?)?;
     if collection.as_str() == "/" {
         return Err("There is no default keyring to keep the key in. Make one first.".to_string());
     }
-    unlock(bus, &collection)?;
+    Ok(collection)
+}
+
+fn create(
+    bus: &Connection,
+    collection: &OwnedObjectPath,
+    session: &OwnedObjectPath,
+    attributes: &HashMap<&str, &str>,
+) -> Result<OwnedObjectPath, String> {
     let mut key = [0_u8; 32];
     getrandom::fill(&mut key).map_err(|_| "No random bytes to make a key from.".to_string())?;
     let properties = HashMap::from([

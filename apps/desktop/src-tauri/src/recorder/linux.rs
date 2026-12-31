@@ -5,7 +5,7 @@
 //! are on a shared screen, so there is no recording there at all.
 //!
 //! While the windows are looked at and the picture is read, the X server is held, so that nothing can open, move or
-//! close in between.
+//! close in between. Then it is let go and they are looked at once more.
 
 use std::collections::hash_map::{Entry, HashMap};
 use std::path::Path;
@@ -656,22 +656,20 @@ fn describe_window(x: &X, top: Window, excluded: &[String]) -> Option<(Source, T
         return None;
     }
     let area = x.area(top)?;
-    let process = x.process(window);
+    // An id is used again after its window closes. Without the process there is no telling the next one apart.
+    let process = x.process(window)?;
     let source = Source {
-        id: format!("window:{window}:{}", process.unwrap_or(0)),
+        id: format!("window:{window}:{process}"),
         kind: SurfaceKind::Window,
         name,
-        app: process.and_then(program),
+        app: program(process),
         width: area.width.unsigned_abs(),
         height: area.height.unsigned_abs(),
         primary: false,
         minimized: state == ICONIC || !x.is_shown(top)?,
         excluded: judge(&facts, excluded).is_some(),
     };
-    let target = Target::Window {
-        window,
-        process: process.unwrap_or(0),
-    };
+    let target = Target::Window { window, process };
     Some((source, target))
 }
 
@@ -685,7 +683,7 @@ pub fn is_gone(target: &Target) -> bool {
     };
     let asked = x.conn.get_window_attributes(*window);
     let there = asked.ok().is_some_and(|asked| asked.reply().is_ok());
-    !there || x.process(*window).unwrap_or(0) != *process
+    !there || x.process(*window) != Some(*process)
 }
 
 /// One connection to a bus, made when it is first needed.
@@ -730,9 +728,10 @@ fn session_locked() -> bool {
     of_session("Active") != Some(true) || of_session("LockedHint") != Some(false) || saver_is_on()
 }
 
+/// Whether a screen saver is on, or one that runs cannot be asked.
 fn saver_is_on() -> bool {
     let Some(bus) = session_bus() else {
-        return false;
+        return true;
     };
     SAVERS.iter().any(|(name, path)| {
         // Asked of those that run only, so that none is started by the question.
@@ -745,12 +744,28 @@ fn saver_is_on() -> bool {
                 &(name,),
             )
             .and_then(|reply| reply.body().deserialize::<bool>());
-        running.unwrap_or(false)
-            && bus
-                .call_method(Some(*name), *path, Some(*name), "GetActive", &())
-                .and_then(|reply| reply.body().deserialize::<bool>())
-                .unwrap_or(true)
+        match running {
+            Ok(false) => return false,
+            Ok(true) => {}
+            Err(_) => return true,
+        }
+        let active = bus
+            .call_method(Some(*name), *path, Some(*name), "GetActive", &())
+            .and_then(|reply| reply.body().deserialize::<bool>());
+        active.unwrap_or_else(|error| !cannot_say(&error))
     })
+}
+
+/// GNOME has a program that takes the name of the common screen saver and only says that it cannot tell. The other
+/// names and logind are asked then.
+fn cannot_say(error: &zbus::Error) -> bool {
+    let zbus::Error::MethodError(name, _, _) = error else {
+        return false;
+    };
+    matches!(
+        name.as_str(),
+        "org.freedesktop.DBus.Error.NotSupported" | "org.freedesktop.DBus.Error.UnknownMethod"
+    )
 }
 
 /// What a person would call "something else is on the screen now". Nothing in it is written down.
@@ -812,7 +827,7 @@ fn grab_screen(x: &X, name: &str, excluded: &[String]) -> Result<Shot, Not> {
             x.changed();
         }
         std::thread::sleep(FADE);
-        let _held = x.hold().ok_or(Miss::Failed)?;
+        let held = x.hold().ok_or(Miss::Failed)?;
         // What the compositor still shows of something that has just gone is not in the list of windows any more.
         if x.changed() {
             continue;
@@ -830,6 +845,9 @@ fn grab_screen(x: &X, name: &str, excluded: &[String]) -> Result<Shot, Not> {
             visible: None,
             withheld: false,
         };
+        // A page can be drawn before its title says what it is. What was held back while reading is heard now.
+        drop(held);
+        x.check(&area, excluded)?;
         return Ok(Shot {
             pixels,
             width: area.width,
@@ -874,7 +892,7 @@ fn grab_window(x: &X, window: Window, excluded: &[String]) -> Result<Shot, Not> 
         return Err(Miss::NotResponding.into());
     }
 
-    let _held = x.hold().ok_or(Miss::Failed)?;
+    let held = x.hold().ok_or(Miss::Failed)?;
     if x.keyboard_held() {
         return Err(Miss::Locked.into());
     }
@@ -884,19 +902,23 @@ fn grab_window(x: &X, window: Window, excluded: &[String]) -> Result<Shot, Not> 
         return Err(Miss::Hidden.into());
     }
     let area = x.area(top).ok_or(Miss::Failed)?;
-    let mut covers = Vec::new();
-    let shown = x.shown().ok_or(Miss::Failed)?;
-    for (other, there) in shown.into_iter().skip_while(|(other, _)| *other != top).skip(1) {
-        // A window gets the pixels that are on the screen where it grows, until it draws over them. So a private
-        // window that lies over it stops the picture too.
-        if there.overlaps(&area) {
-            let facts = x.facts(other).ok_or(Miss::Failed)?;
-            if let Some(app) = judge(&facts, excluded).filter(|_| !facts.ours) {
-                return Err(Not::Private(app));
+    // A window gets the pixels that are on the screen where it grows, until it draws over them. So a private window
+    // that lies over it stops the picture too.
+    let above = || {
+        let mut covers = Vec::new();
+        let shown = x.shown().ok_or(Miss::Failed)?;
+        for (other, there) in shown.into_iter().skip_while(|(other, _)| *other != top).skip(1) {
+            if there.overlaps(&area) {
+                let facts = x.facts(other).ok_or(Miss::Failed)?;
+                if let Some(app) = judge(&facts, excluded).filter(|_| !facts.ours) {
+                    return Err(Not::Private(app));
+                }
             }
+            covers.push(there);
         }
-        covers.push(there);
-    }
+        Ok(covers)
+    };
+    let covers = above()?;
     let screens: Vec<Area> = x.monitors().ok_or(Miss::Failed)?.into_iter().map(|m| m.area).collect();
     let pixmap = x.conn.generate_id().map_err(|_| Miss::Failed)?;
     let named = x.conn.composite_name_window_pixmap(top, pixmap);
@@ -912,6 +934,10 @@ fn grab_window(x: &X, window: Window, excluded: &[String]) -> Result<Shot, Not> 
         visible: Some(percent_visible(&area, &covers, &screens)),
         withheld: false,
     };
+    // As for a screen: the title may follow what was drawn.
+    drop(held);
+    check()?;
+    above()?;
     Ok(Shot {
         pixels: pixels.ok_or(Miss::Failed)?,
         width: area.width,

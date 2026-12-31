@@ -19,7 +19,7 @@ export HOME=/tmp/home XDG_RUNTIME_DIR=/tmp/run XDG_SESSION_TYPE=x11 DISPLAY=:99 
 mkdir -p "$HOME" "$XDG_RUNTIME_DIR" /tmp/session
 chmod 700 "$XDG_RUNTIME_DIR"
 echo 1 >/tmp/session/Active
-for state in LockedHint saver logind_gone; do echo 0 >"/tmp/session/$state"; done
+for state in LockedHint saver saver_unsupported saver_broken logind_gone; do echo 0 >"/tmp/session/$state"; done
 
 Xvfb :99 -screen 0 1600x900x24 -listen tcp -ac >/tmp/xvfb.log 2>&1 &
 sleep 2
@@ -38,10 +38,11 @@ dunst >/tmp/dunst.log 2>&1 &
 echo -n "a password" | gnome-keyring-daemon --unlock --components=secrets >/dev/null
 sleep 2
 
-failed=0
+# A file, because some checks run in a shell of their own.
+rm -f /tmp/failed
 check() {
     echo "== $1"
-    "$checks" "$1" || { echo "FAILED: $1"; failed=1; }
+    "$checks" "$1" || { echo "FAILED: $1"; touch /tmp/failed; }
 }
 
 echo "== the key store"
@@ -65,4 +66,4 @@ sleep 1
 for name in $("$checks" | grep -v '_key_'); do
     check "$name"
 done
-[ "$failed" = 0 ] && echo "ALL CHECKS PASSED" || { echo "SOME CHECKS FAILED"; exit 1; }
+[ ! -e /tmp/failed ] && echo "ALL CHECKS PASSED" || { echo "SOME CHECKS FAILED"; exit 1; }
