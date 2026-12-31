@@ -50,6 +50,7 @@ function page(body, { protocol = 'https:', incognito = false, on = true } = {}) 
   const event = (list) => ({ addListener: (fn) => list.push(fn), removeListener: (fn) => list.splice(list.indexOf(fn), 1) });
   const sandbox = {
     TextEncoder, crypto, Uint8Array, AbortController,
+    Date: { now: () => now },
     NodeFilter: { SHOW_TEXT: 4 },
     location: { protocol, get href() { return state.href; } },
     innerHeight: 1000,
@@ -200,7 +201,7 @@ test('a report the background refused is sent again, and it can ask for it', asy
   assert.equal(p.sent.length, 2);
   p.state.reply = { ok: true };
   p.state.messages[0]({ type: 'parallax-text-again' });
-  await p.wait(1000);
+  await p.wait(3000);
   assert.equal(p.sent.length, 3);
 });
 
@@ -227,6 +228,33 @@ test('nothing runs in a private window, on a plain http page or with the setting
     assert.equal(p.sent.length, 0, JSON.stringify(options));
     assert.equal(p.state.observers.length, 0);
   }
+});
+
+test('steady scrolling sends at most one set every two seconds, and then the last', async () => {
+  const paragraphs = Array.from({ length: 40 }, (_, i) => h('p', { box: [i * 1000, 500] }, words(20)));
+  const p = page(h('body', {}, h('main', {}, ...paragraphs)));
+  await p.wait(2000);
+  for (let i = 1; i <= 20; i++) {
+    p.state.scrollY = i * 1000;
+    p.fire('scroll');
+    await p.wait(1050);
+  }
+  await p.wait(3000);
+  // 21 seconds and a little: one at the start, then no closer together than two seconds.
+  assert.ok(p.sent.length <= 13, `${p.sent.length} reports`);
+  const [last] = p.blocks();
+  p.state.messages[0]({ type: 'parallax-text-again' });
+  await p.wait(3000);
+  assert.deepEqual(p.blocks(), [last]);
+});
+
+test('asked again, it says what is on screen, also when that is nothing new', async () => {
+  const p = page(article());
+  await p.wait(3000);
+  p.state.messages[0]({ type: 'parallax-text-again' });
+  await p.wait(3000);
+  assert.equal(p.sent.length, 2);
+  assert.deepEqual(p.sent[1], p.sent[0]);
 });
 
 test('at most 64 parts are reported', async () => {

@@ -8,6 +8,8 @@
 
   const { MAX_PARTS, wordsIn, cut, shown, keyOf } = globalThis.parallaxParts;
   const QUIET_MS = 1000;
+  // Changed parts go at most this often: the app takes a flood as nothing on screen.
+  const GAP_MS = 2000;
   const BLOCKS = 'p,li,pre,h1,h2,h3,h4,h5,h6,dt,dd,td,th,figcaption,blockquote,summary,caption,div,section';
   const LEFT_OUT = 'nav,header,footer,aside,script,style,noscript,template,svg,form,input,textarea,select,button,'
     + '[contenteditable]:not([contenteditable="false"]),[role="navigation"],[role="banner"],[role="complementary"],[role="contentinfo"]';
@@ -23,6 +25,7 @@
   let looking = false;
   let address = '';
   let last = '[]';
+  let sentAt = -Infinity;
   let round = 0;
   let watch;
   let changes;
@@ -88,6 +91,15 @@
   function send(blocks) {
     const said = JSON.stringify(blocks);
     if (said === last) return;
+    if (blocks.length) {
+      const wait = sentAt + GAP_MS - Date.now();
+      if (wait > 0) {
+        clearTimeout(timer);
+        timer = setTimeout(look, wait);
+        return;
+      }
+      sentAt = Date.now();
+    }
     last = said;
     const failed = () => { if (last === said) last = ''; };
     try {
@@ -149,7 +161,8 @@
 
   function asked(message) {
     if (message?.type !== 'parallax-text-again') return;
-    last = '[]';
+    // Whatever is on screen now is said, also when it is what was said before.
+    last = '';
     soon();
   }
 

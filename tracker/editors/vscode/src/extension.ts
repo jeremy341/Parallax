@@ -199,7 +199,10 @@ export function activate(context: vscode.ExtensionContext): void {
     void send({ event: 'run', editor, folder: folder.fsPath, tool: toolOf(group, script), exit: exitOf(e.exitCode), seconds });
   };
 
-  const timer = setInterval(ping, PING_MS);
+  const timer = setInterval(() => {
+    ping();
+    screen.again();
+  }, PING_MS);
   context.subscriptions.push(
     { dispose: () => clearInterval(timer) },
     { dispose: leaveDiff },

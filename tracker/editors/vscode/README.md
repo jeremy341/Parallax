@@ -34,6 +34,8 @@ This is so that reading a file can count. The file is cut into blocks of 10 line
 half of its lines are; folded lines are not. Its words are the runs of letters, digits and underscores in all of its
 lines, at most 400. At most 64 blocks are reported, about a second after the screen stops moving, and nothing is while
 the window is in the background or what is in front is not a file on disk (a new file, output, settings, a diff).
+Changes go at most every two seconds, and the set on screen is said again with each "I am here" report, since
+`parallaxd` forgets it over a pause.
 
 `parallaxd` keeps no path: it writes a scrambled code for each block, with the number of words, to the log, which is
 uploaded with the rest of the log. [Reading files and docs pages](../../docs/screen-reading.md) says what counts.

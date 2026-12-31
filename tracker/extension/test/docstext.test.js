@@ -60,10 +60,15 @@ function browser({ on = true, granted = true, family = 'chrome' } = {}) {
     },
     windows: { WINDOW_ID_NONE: -1, getLastFocused: async () => ({ id: 7, focused: state.focused }) },
   };
-  const docs = createDocsText(ext, { family, send: async (body) => { if (!state.up) throw new Error('off'); sent.push(body); } });
+  const tabs = [];
+  const docs = createDocsText(ext, {
+    family,
+    send: async (body) => { if (!state.up) throw new Error('off'); tabs.push('text'); sent.push(body); },
+    sendTab: async (body) => tabs.push(body),
+  });
   const sender = (tab = 1, over = {}) => ({ id: 'me', frameId: 0, url: 'https://docs.rs/serde', tab: { id: tab }, ...over });
   const say = (blocks = [block], from = sender()) => docs.message({ type: 'parallax-text', blocks }, from);
-  return { ext, docs, calls, sent, local, state, sender, say, did: (name) => calls.filter((c) => c[0] === name) };
+  return { ext, docs, calls, sent, tabs, local, state, sender, say, did: (name) => calls.filter((c) => c[0] === name) };
 }
 
 test('with the setting on and access allowed the script is registered once and put into open tabs', async () => {
@@ -173,6 +178,36 @@ test('a tab chosen in a window behind leaves the page in front as it was', async
   await b.docs.tabActivated(9);
   assert.equal(b.sent.length, 1);
   assert.deepEqual(b.did('ask'), []);
+});
+
+test('the tab report says docs before the text goes, and empty text needs none', async () => {
+  const b = browser({ family: 'firefox' });
+  await b.say();
+  await b.say([]);
+  assert.deepEqual(b.tabs, [{ browser: 'firefox', kind: 'docs' }, 'text', 'text']);
+});
+
+test('once a minute the page in front is asked for its text again', async () => {
+  const b = browser();
+  await b.docs.tick();
+  assert.deepEqual(b.did('ask'), [['ask', 1, 'parallax-text-again']]);
+  b.state.focused = false;
+  await b.docs.tick();
+  b.state.focused = true;
+  b.local.optionalBrowserContext = false;
+  await b.docs.tick();
+  assert.equal(b.did('ask').length, 1);
+});
+
+test('empty text is sent when the setting goes off or the access is removed', async () => {
+  for (const end of [(b) => (b.local.optionalBrowserContext = false), (b) => (b.state.granted = false)]) {
+    const b = browser();
+    await b.docs.sync();
+    await b.say();
+    end(b);
+    await b.docs.sync();
+    assert.deepEqual(b.sent.map((s) => s.blocks.length), [1, 0]);
+  }
 });
 
 test('a report the app did not take is answered so', async () => {
