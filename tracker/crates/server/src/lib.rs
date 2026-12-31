@@ -15,6 +15,7 @@ pub mod environment;
 pub mod desk;
 pub mod downloads;
 pub mod github;
+pub mod hackatime;
 pub mod intake;
 pub mod jobs;
 pub mod leaderboard;
@@ -198,6 +199,7 @@ pub fn router(st: St) -> Router {
         // A 2000 character note can be four times that in UTF-8, and three times that again
         // percent-encoded.
         .route("/staff/review/@{username}/notes", post(web::review::add_note).layer(DefaultBodyLimit::max(32 * KB)))
+        .merge(api::hackatime::routes())
         .merge(submissions::routes())
         .merge(web::programs::routes())
         .merge(web::forms::routes())
