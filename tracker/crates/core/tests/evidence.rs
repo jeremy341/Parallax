@@ -1,13 +1,16 @@
 //! The kinds that are evidence only: older readers take them, the chain holds, and nothing is counted for them.
 
+use parallax_core::attest::Receipt;
 use parallax_core::credit::Rule;
-use parallax_core::event::{verify_chain, Class, Event, Exit, Kind, Tool, GENESIS};
+use parallax_core::event::{verify_chain, Class, Event, Exit, Kind, Remote, Tool, Vm, GENESIS};
 
 fn evidence() -> Vec<Kind> {
     vec![
         Kind::DiffReview { seconds: 90, lines: 12 },
         Kind::ToolRun { tool: Tool::Test, exit: Exit::Failed, seconds: 7, editor: None },
         Kind::Note {},
+        Kind::Environment { vm: Vm::None, remote: Remote::NotSeen },
+        Kind::Receipt(Receipt { key_id: "k".into(), device: 1, head: "h".into(), at_ms: 1, events: 1, nonce: "n".into(), sig: "s".into() }),
     ]
 }
 
