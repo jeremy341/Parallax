@@ -196,7 +196,6 @@ async fn store(st: &St, d: &Device, id: i64, at_ms: i64, bytes: &[u8]) -> Res<i6
     Ok(others + 1)
 }
 
-/// Hands the pictures of a request over to reviewers.
 #[derive(Deserialize, Default)]
 struct SendForm {
     /// The version of the Send text the person saw. Left out by a tracker whose text said less.
@@ -204,6 +203,7 @@ struct SendForm {
     terms: i32,
 }
 
+/// Hands the pictures of a request over to reviewers.
 pub async fn send(State(st): State<St>, h: HeaderMap, Path(id): Path<i64>, body: Bytes) -> Res<Json<Value>> {
     dir(&st)?;
     let form: SendForm = serde_json::from_slice(&body).unwrap_or_default();

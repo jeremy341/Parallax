@@ -43,13 +43,13 @@ pub enum Bucket {
 }
 
 impl Bucket {
-    // Web, Auth and DeviceStart are per IP, and a club meeting or a hackathon puts dozens of people behind one address.
     /// Requests a second, and how many may come at once.
     pub fn rate(self) -> (u64, u64) {
         let (interval, burst) = self.quota();
         ((1.0 / interval).round() as u64, burst as u64)
     }
 
+    // Web, Auth and DeviceStart are per IP, and a club meeting or a hackathon puts dozens of people behind one address.
     fn quota(self) -> (f64, f64) {
         match self {
             Bucket::Web => (0.1, 300.0),

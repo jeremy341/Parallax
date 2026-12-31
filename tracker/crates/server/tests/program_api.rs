@@ -72,6 +72,16 @@ async fn a_key_reads_only_who_allowed_it_in_the_projects_and_dates_they_ticked()
     ))
     .await;
 
+    // A remote session during the diary's hours only.
+    for (seq, ts, remote) in [(900002, at + 1.5 * H, "ssh"), (900003, at + 4.5 * H, "not_seen")] {
+        app.exec(&format!(
+            "INSERT INTO events (device_id, seq, ts, kind, body)
+             SELECT id, {seq}, {ts}, 'environment', '{{\"vm\": \"none\", \"remote\": \"{remote}\"}}'::jsonb FROM devices WHERE user_id = {}",
+            ada.id
+        ))
+        .await;
+    }
+
     let key = read(&app, &one, "/key").await;
     assert_eq!((key["kind"].as_str(), key["program"]["slug"].as_str()), (Some("program_key"), Some("one")));
     assert_eq!(key["rate_limit"], json!({ "per_second": 20, "burst": 400 }));
@@ -114,6 +124,9 @@ async fn a_key_reads_only_who_allowed_it_in_the_projects_and_dates_they_ticked()
         assert!(!timeline.body.contains(hidden), "{hidden}: {}", timeline.body);
     }
     let stretches = timeline.json()["stretches"].as_array().unwrap().clone();
+    assert_eq!(timeline.json()["environment"]["remote_sessions"], json!([]), "seen only during a project that was not allowed");
+    let its_own = read(&app, &two, &format!("{person}/timeline?{}", days())).await;
+    assert_eq!(its_own["environment"]["remote_sessions"], json!(["ssh"]));
     assert_eq!(stretches.len(), 1, "{stretches:?}");
     assert_eq!((stretches[0]["project"].as_str(), stretches[0]["computer"].as_i64()), (Some("game"), Some(1)));
     assert_eq!(stretches[0]["end_ms"].as_i64().unwrap() - stretches[0]["start_ms"].as_i64().unwrap(), 3_600_000);
