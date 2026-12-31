@@ -7,6 +7,7 @@ fn evidence() -> Vec<Kind> {
     vec![
         Kind::DiffReview { seconds: 90, lines: 12 },
         Kind::ToolRun { tool: Tool::Test, exit: Exit::Failed, seconds: 7, editor: None },
+        Kind::Note {},
     ]
 }
 

@@ -46,6 +46,13 @@ while paused or with tracking off.
 other, from a fixed list of known tools), whether it passed, failed or was stopped, and how long it took. The command,
 its arguments, the task's name and everything it printed stay where they were.
 
+## Notes
+
+`parallax note` writes what you type into `notes.jsonl` in Parallax's data folder. That file is never uploaded. The log
+gets only that a note was written and when: no text, length or project. `parallax notes delete` removes the note from
+this computer; the line in the log saying one was written stays, as the log is never rewritten. Nothing reads your notes
+for you, and Parallax does not ask you to write any.
+
 ## Picture checks
 
 A picture check is a request for pictures of your screen. It is not one of the automatic checks on a
