@@ -2072,6 +2072,18 @@ mod tests {
     }
 
     #[test]
+    fn a_diff_review_keeps_the_project_and_two_numbers() {
+        let (ctx, rx) = ctx();
+        let root = plugin_project("review");
+        report(&ctx, &json!({ "event": "review", "folder": root, "file": root.join("src").join("a.rs"), "seconds": 42, "lines": 7 }));
+        let [e] = &events(&rx)[..] else { panic!("one event") };
+        let line = serde_json::to_value(e).unwrap();
+        assert_eq!((line["kind"].as_str(), line["project"].as_str(), line["seconds"].as_u64(), line["lines"].as_u64()), (Some("diff_review"), Some("review"), Some(42), Some(7)));
+        assert!(!line.to_string().contains("a.rs"), "{line}");
+        assert_eq!(report(&ctx, &json!({ "event": "review", "file": root, "seconds": 1, "lines": 1, "text": "x" })).status, 400, "nothing else is taken");
+    }
+
+    #[test]
     fn the_plugin_is_answered_but_not_recorded_for_excluded_folders_or_with_tracking_off() {
         let root = plugin_project("kept-out");
         let data = root.parent().unwrap().join("data");

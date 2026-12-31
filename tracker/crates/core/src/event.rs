@@ -263,6 +263,13 @@ pub enum Kind {
     ProjectAlias {
         from: String,
     },
+    /// Evidence only, no rule counts it: a diff was in front and scrolled or selected in, in Parallax's editor plugin.
+    /// `seconds` ends at `ts`, gaps with nothing moving counted as a minute at most. `lines` is how many changed lines
+    /// were on screen.
+    DiffReview {
+        seconds: u32,
+        lines: u32,
+    },
     Pause {
         until: f64,
     },
@@ -315,6 +322,7 @@ impl Kind {
             Kind::AiHeartbeat { .. } => "ai_heartbeat",
             Kind::WakatimeSetup { .. } => "wakatime_setup",
             Kind::ProjectAlias { .. } => "project_alias",
+            Kind::DiffReview { .. } => "diff_review",
             Kind::Pause { .. } => "pause",
             Kind::Resume {} => "resume",
             Kind::Unknown => "unknown",
