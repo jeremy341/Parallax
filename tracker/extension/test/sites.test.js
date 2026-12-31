@@ -46,6 +46,7 @@ test('the background sends a category only to an app that says it wants one', as
     },
     fetch: async (address, init) => {
       if (init.method === 'POST') sent.push(JSON.parse(init.body));
+      if (init.method !== 'POST' && !status) throw new Error('timed out');
       return { ok: true, json: async () => (init.method === 'POST' ? {} : status) };
     },
   };
@@ -69,6 +70,8 @@ test('the background sends a category only to an app that says it wants one', as
   assert.equal(await report(), undefined, 'an older app says nothing of the setting');
   status = { window_kinds: false };
   assert.equal(await report(), undefined);
+  status = null;
+  assert.equal(await report(), undefined, 'the tab is still reported');
   status = { window_kinds: true };
   assert.equal(await report(), 'video');
   url = 'https://example.com/';
