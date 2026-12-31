@@ -10,12 +10,12 @@ A second counts when you were doing something for a project and the log shows wh
 
 | What you did | What proves it | What it earns |
 | --- | --- | --- |
-| Worked with your hands | Keyboard or mouse input with an editor, terminal, test, docs or agent window in front | Each second with input, and the 30 s after it |
-| Changed code yourself | An editor plugin or a saved file that no agent edit explains | The 30 s before and after |
+| Worked with your hands | Keyboard or mouse input with an editor, terminal, test, docs or agent window in front | Each second with input, and the 30 s after it while that window stays in front |
+| Changed code yourself | An editor plugin or a saved file that no agent explains (see below) | The 30 s before and after, while some computer of yours is not idle |
 | Wrote a prompt | A prompt in an agent's log | 35 words a minute. A pasted prompt counts at most 60 words |
-| Read a reply | The reply's length, and you there or answering it | 230 words a minute, plus 60 s to decide what next if you are at the computer, at most 15 minutes, within 2 hours of the reply |
+| Read a reply | The reply's length, and you there or answering it | 230 words a minute, plus 60 s to decide what next if you are at the computer, at most 15 minutes, within 2 hours of the reply and before your next prompt there |
 | Answered a question or plan | The question, the answer and their times | Reading it, writing the answer and 15 s to choose, at most 10 minutes |
-| Switched away for a moment | Counted time for the same project on both sides | Gaps of 30 s or less |
+| Switched away for a moment | Counted time for the same project on both sides, and a window that isn't that project's in front in between | Gaps of 30 s or less |
 
 ## While an agent is running
 
@@ -25,18 +25,33 @@ This applies to the project the agent is working in.
 - **In your editor, terminal, tests or docs, input counts, with 5 s after it instead of 30.** You are working alongside it.
 - Changes you make yourself count in full.
 
+A turn runs from its prompt, or the agent starting, to its reply. It is not running during the last 10 minutes it waited on a question you then answered. One with no reply yet runs as far as that computer's log goes, and never more than 4 hours after it last started. A turn whose project nothing shows is taken to run in all of them, so it can only lower the count.
+
 ## Prompts, and where you typed them
 
 - If the agent app's log says a person typed the prompt there (Claude desktop, Codex app, OpenCode desktop, T3 Code on the web, desktop or phone), its words count even when none of your computers saw input. This covers the phone.
-- Otherwise (a command line agent) the words are placed only on seconds where a computer of yours had input, at most 10 minutes back.
+- Otherwise (a command line agent) the words are placed only on seconds where the computer that logged the prompt had input in an agent, terminal or editor window that shows the prompt's project or none, at most 10 minutes back and not past the prompt before it in that session.
 - A prompt another program sent (a scheduled task, a delegated task's wake-up, an agent messaging an agent, a headless run) is not a prompt.
 
-A reply read with no computer on counts only when you answered it with a person-typed prompt: the reading time, without the 60 s, just before that answer.
+A reply is read while you are not idle with one of these in front: an agent, terminal or editor window that shows its project, or the app its prompt was typed in. What that doesn't cover counts only when you answered the reply with a prompt the app says a person typed: the reading time, without the 60 s, just before you began typing. This covers the phone.
+
+- The 60 s come once for each prompt of yours. A reply that follows another, such as after a background command, gets its reading time only.
+- A reply counts only in a session you wrote to in the 4 hours before it. Agents that other agents started don't earn reading time.
+- Two replies read in the same time share it. Nothing is added up.
+
+An answered question works the same way: placed on the time you were there before the answer, or straight before it when the session's prompts are typed in such an app.
+
+## Your own changes
+
+- An editor plugin's save counts unless the plugin puts the new lines down to AI, or an agent edited that file within 2 minutes. If an agent that writes through the editor (Cursor, Copilot, Cline, Roo Code, Kilo) is running there, the plugin must have seen you type.
+- A saved file with no plugin behind it could come from any program, so it counts only when no agent ran in the project in the 2 minutes before, that computer had input in the 30 s before, and the window in front is not a browser.
 
 ## Which project
 
 - A window shows its own project.
 - A terminal or agent window that shows none takes the project of the prompt you sent from it.
+- An editor window takes the project its plugin names, where it has one.
+- A terminal or agent window without a project takes it from your next prompt there, at most 10 minutes ahead, or else from the last one, at most 2 hours back.
 - A docs window takes the project you were working in during the 5 minutes before.
 - A prompt or reply from an agent started outside a project takes the one project its session edited.
 - Anything still without a project is not counted.
@@ -47,11 +62,25 @@ One person, one timeline. The rule reads all your computers' logs together.
 
 - Time is credited once, however many computers saw it.
 - A window on one computer takes a project from another computer's prompt only when the log says the prompt was typed in the same app (for example T3 Code connected to a server), the window has no project of its own, and the prompt was sent from 60 s before the window came to the front to 10 minutes after it left.
-- A pause on any computer pauses all of them.
+- A timed pause on any computer pauses all of them. Switching tracking off stops only that computer, so an old one left switched off doesn't stop the rest.
+- Agents are followed on whatever computer they run on: your editor on a laptop counts as working alongside an agent on a server.
 
 ## Never counted
 
 Agent runtime, watching, idle time, paused time, prompts no person wrote, an unknown browser tab.
+
+## When two things explain the same second
+
+One second goes to one project and one kind of work, in this order:
+
+1. input in an editor, terminal, test or docs window
+2. input in an agent window
+3. the seconds after input
+4. your own changes
+5. words: writing, then answering, then reading
+6. a moment switched away
+
+So hands win over words, also across projects. Input in an agent window that a prompt, answer or reply of the same project explains is shown as writing or reading, not as input. A tie between two computers goes to the one added first.
 
 ## Constants
 
@@ -63,6 +92,9 @@ Agent runtime, watching, idle time, paused time, prompts no person wrote, an unk
 | Reading speed | 230 words a minute | A common adult silent reading figure |
 | Decide what next | 60 s | |
 | One reply | 15 minutes | |
+| Answer: choose | 15 s | |
+| Written before a prompt | 10 minutes | |
+| Reply stays readable | 2 hours | |
 
 These are choices, not measurements. They should be checked against a real pilot.
 
@@ -95,3 +127,5 @@ These become the rule's tests. Unless said otherwise a prompt has 150 words (4m1
 - A command line prompt typed over SSH from a computer without Parallax earns nothing.
 - A computer that cannot report single seconds of input counts whole minutes, and nothing while an agent runs except your own changes.
 - Dictation with no key presses earns only the prompt's words.
+- A computer that reports no presence at all counts only through prompts its agent apps say a person typed.
+- Long quiet reading of anything but an agent's reply: after 30 s without input a file or a docs page stops counting.
