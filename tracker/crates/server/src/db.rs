@@ -34,6 +34,7 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (27, "app_connections", include_str!("../migrations/0027_app_connections.sql")),
     (28, "proof", include_str!("../migrations/0028_proof.sql")),
     (29, "programs_review", include_str!("../migrations/0029_programs_review.sql")),
+    (31, "parallax_1_prospective_cutover", include_str!("../migrations/0031_parallax_1_prospective_cutover.sql")),
 ];
 const MIGRATION_LOCK: i64 = 0x6b61_6972_6f73;
 

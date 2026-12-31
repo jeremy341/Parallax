@@ -332,7 +332,7 @@ pub async fn lock_user(tx: &Transaction<'_>, user_id: i64) -> Result<Tz> {
 /// When the live rule began to count for this account: each rule's start was stored at its migration for the accounts there
 /// were then. Credit before it stays as the rule of its day stored it. An account made since has no such time.
 async fn effective_from(tx: &Transaction<'_>, user_id: i64) -> Result<Option<f64>> {
-    Ok(tx.query_one("SELECT GREATEST(v10_effective_from, v11_effective_from) FROM users WHERE id = $1", &[&user_id]).await?.get(0))
+    Ok(tx.query_one("SELECT GREATEST(v10_effective_from, v11_effective_from, p1_effective_from) FROM users WHERE id = $1", &[&user_id]).await?.get(0))
 }
 
 /// Where the credit begins that credit_v11 labels from events before `from` and a batch starting there can still relabel.

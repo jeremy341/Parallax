@@ -563,7 +563,7 @@ async fn overlapping_devices_count_once() {
         let c = app.st.pool.get().await.unwrap();
         c.query_one("SELECT sum(end_ts - start_ts) FROM spans WHERE user_id = $1", &[&uid]).await.unwrap().get(0)
     };
-    assert!((spans - 1200.0).abs() < 1e-6, "per-device spans keep their own time: {spans}");
+    assert!((spans - 900.0).abs() < 1e-6, "one computer's span holds each second: {spans}");
 
     assert_eq!(app.api(Method::GET, "/api/v1/users/ada/stats", None, None).await.status, StatusCode::OK);
     let csrf = b.csrf().await;
