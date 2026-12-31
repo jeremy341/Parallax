@@ -1,9 +1,9 @@
 //! The dashboard's side of a person's Hackatime account. Everything here is for its owner alone. The key goes in and
 //! never comes back out.
 
-use axum::extract::{DefaultBodyLimit, State};
+use axum::extract::{DefaultBodyLimit, FromRequest, Request, State};
 use axum::http::StatusCode;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Days, NaiveDate, SecondsFormat, Utc};
@@ -216,8 +216,16 @@ async fn file_body(st: &St, s: Option<Session>, req: FileRequest) -> Res<Value> 
     Ok(json!({ "ok": true, "days": totals.keys().map(|k| k.0).collect::<std::collections::BTreeSet<_>>().len() }))
 }
 
-async fn file(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Json(req): Json<FileRequest>) -> Response {
-    reply(file_body(&st, s, req).await)
+/// The file is read only for someone signed in.
+async fn file(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, request: Request) -> Response {
+    let s = match signed(s) {
+        Ok(s) => s,
+        Err(e) => return reply::<Value>(Err(e)),
+    };
+    match Json::<FileRequest>::from_request(request, &st).await {
+        Ok(Json(req)) => reply(file_body(&st, Some(s), req).await),
+        Err(e) => e.into_response(),
+    }
 }
 
 #[derive(Deserialize)]
