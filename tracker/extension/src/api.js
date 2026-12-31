@@ -1,4 +1,4 @@
-// Nothing here ever carries a URL, title or page content.
+// Nothing here ever carries a URL, title or page content; of a documentation page, only word counts and hashed keys.
 // A supporting agent can use this version to choose extension compatibility policy.
 import { EXTENSION_VERSION } from './version.js';
 
@@ -22,6 +22,18 @@ export function sendTab({ browser, kind, port }) {
       'X-Parallax-Extension-Version': EXTENSION_VERSION,
     },
     body: JSON.stringify(body),
+  });
+}
+
+// Which parts of a documentation page are on screen; none when no page text is in front.
+export function sendText({ browser, blocks }) {
+  return request('/v1/browser/text', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Parallax-Extension-Version': EXTENSION_VERSION,
+    },
+    body: JSON.stringify({ browser, blocks: blocks.map(({ key, words }) => ({ key, words })) }),
   });
 }
 
