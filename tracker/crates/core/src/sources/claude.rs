@@ -104,6 +104,8 @@ struct Turn {
     started: Option<String>,
     armed: bool,
     open: bool,
+    // The turn open is one no person's prompt began.
+    background: bool,
     last_ts: f64,
     reply_words: usize,
     tools: usize,
@@ -132,7 +134,7 @@ impl Turn {
         let mut state = json!({ "session": self.session, "cwd": self.cwd, "resumable": self.resumable, "woke": self.woke, "t3_prompt": self.t3_prompt });
         if self.open {
             state["open"] = json!({
-                "armed": self.armed, "last_ts": self.last_ts, "reply_words": self.reply_words, "tools": self.tools, "files": self.files, "model": self.model,
+                "armed": self.armed, "background": self.background, "last_ts": self.last_ts, "reply_words": self.reply_words, "tools": self.tools, "files": self.files, "model": self.model,
             });
         }
         state
@@ -152,6 +154,7 @@ impl Turn {
             let count = |k: &str| open.get(k).and_then(Value::as_u64).unwrap_or(0) as usize;
             turn.open = true;
             turn.armed = open.get("armed").and_then(Value::as_bool) == Some(true);
+            turn.background = open.get("background").and_then(Value::as_bool) == Some(true);
             turn.last_ts = open.get("last_ts").and_then(Value::as_f64).unwrap_or(0.0);
             (turn.reply_words, turn.tools) = (count("reply_words"), count("tools"));
             turn.files = open.get("files").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
@@ -179,7 +182,7 @@ impl Turn {
     }
 
     fn wake(&mut self, ts: f64) {
-        if !self.open && self.resumable {
+        if !self.open {
             self.woke = Some(ts);
         }
     }
@@ -198,17 +201,22 @@ impl Turn {
         }
         self.open = false;
         self.armed = false;
-        out.push(Found {
-            ts,
-            cwd: self.start(),
-            kind: Kind::ReplyDone {
-                session: self.session.clone(),
-                reply_words: self.reply_words,
-                tools: self.tools,
-                files_changed: self.files.len(),
-                model: self.model.clone(),
-            },
-        });
+        let session = self.session.clone();
+        let kind = if self.background {
+            Kind::BackgroundDone { session }
+        } else {
+            Kind::ReplyDone { session, reply_words: self.reply_words, tools: self.tools, files_changed: self.files.len(), model: self.model.clone() }
+        };
+        out.push(Found { ts, cwd: self.start(), kind });
+    }
+
+    // A turn a program or an agent began.
+    fn unprompted(&mut self, e: &Value, ts: f64, out: &mut Vec<Found>) {
+        let session = e.get("sessionId").and_then(Value::as_str).unwrap_or_default().to_string();
+        self.resumable = false;
+        self.begin(session.clone(), ts);
+        self.background = true;
+        out.push(Found { ts, cwd: self.start(), kind: Kind::BackgroundStart { session } });
     }
 }
 
@@ -412,7 +420,7 @@ fn feed(turn: &mut Turn, e: &Value, t3: &mut T3Code, out: &mut Vec<Found>) {
             turn.woke = None;
             // sdk-cli (`claude -p`), sdk-ts and sdk-py sessions are driven by programs, not typed.
             if e.get("entrypoint").and_then(Value::as_str).is_some_and(|p| p.starts_with("sdk")) {
-                turn.resumable = false;
+                turn.unprompted(e, ts, out);
                 return;
             }
             // T3 Code keeps no message for the prompt it wakes a thread with, so this is not one of its messages.
@@ -422,7 +430,7 @@ fn feed(turn: &mut Turn, e: &Value, t3: &mut T3Code, out: &mut Vec<Found>) {
             }
             let typed = typed_in_t3(turn, e, ts, t3);
             if typed == Some(false) {
-                turn.resumable = false;
+                turn.unprompted(e, ts, out);
                 return;
             }
             let session = e.get("sessionId").and_then(Value::as_str).unwrap_or_default().to_string();
@@ -471,8 +479,11 @@ fn feed(turn: &mut Turn, e: &Value, t3: &mut T3Code, out: &mut Vec<Found>) {
     let answers = ty == "assistant" && e.pointer("/message/model").and_then(Value::as_str) != Some("<synthetic>");
     if let Some(woke) = turn.woke.take_if(|_| answers && !turn.open).filter(|woke| ts - woke <= WAKE_WAIT) {
         let session = e.get("sessionId").and_then(Value::as_str).map_or_else(|| turn.session.clone(), str::to_string);
+        // Waking after a person's turn carries it on; otherwise nobody's prompt is behind it.
         turn.begin(session.clone(), ts);
-        out.push(Found { ts: woke, cwd: turn.start(), kind: Kind::AgentStart { session } });
+        turn.background = !turn.resumable;
+        let kind = if turn.background { Kind::BackgroundStart { session } } else { Kind::AgentStart { session } };
+        out.push(Found { ts: woke, cwd: turn.start(), kind });
     }
     if !turn.open {
         return;
@@ -622,7 +633,7 @@ impl Source for Claude {
         let mut state = self.tail.state();
         if let Some(m) = state.as_object_mut() {
             m.insert("seen".into(), json!(self.seen.order));
-            let kept = self.turns.iter().filter(|(_, t)| t.open || t.resumable || t.t3_prompt.is_some());
+            let kept = self.turns.iter().filter(|(_, t)| t.open || t.resumable || t.woke.is_some() || t.t3_prompt.is_some());
             let turns: Map<String, Value> = kept.map(|(p, t)| (p.to_string_lossy().into_owned(), t.state())).collect();
             m.insert("turns".into(), Value::Object(turns));
         }
@@ -927,7 +938,7 @@ mod tests {
             assert_eq!(run(&[&p, TOOL, RES, DONE]).len(), 3, "{ep}");
         }
         let sdk = P.replace(r#""type":"user","#, r#""type":"user","entrypoint":"sdk-cli","#);
-        assert!(run(&[&sdk, TOOL, RES, DONE]).is_empty());
+        assert_eq!(kinds(&run(&[&sdk, TOOL, RES, DONE])), ["background_start", "background_done"]);
         let compact = P.replace(r#""type":"user","#, r#""type":"user","isCompactSummary":true,"#);
         assert!(run(&[&compact, TOOL, RES, DONE]).is_empty());
         let side = P.replace(r#""type":"user","#, r#""type":"user","isSidechain":true,"#);
@@ -956,7 +967,7 @@ mod tests {
         let at = |l: &str, s: u32| l.replace("2026-11-19T10:00", "2026-11-07T05:00").replace(r#""type":"#, r#""entrypoint":"t3-code","type":"#).replace(":00Z", &format!(":{s:02}Z"));
         let q = r#"{"type":"attachment","sessionId":"s1","timestamp":"2026-11-19T10:00:00Z","attachment":{"type":"queued_command","prompt":"also update the docs please","commandMode":"prompt","origin":{"kind":"human"}}}"#;
         let lines = [at(P, 11), at(&q, 31)];
-        for (first, second, kinds) in [("user", "user", vec!["prompt", "prompt"]), ("agent", "user", vec!["prompt"]), ("user", "agent", vec!["prompt"]), ("agent", "agent", vec![])] {
+        for (first, second, kinds) in [("user", "user", vec!["prompt", "prompt"]), ("agent", "user", vec!["background_start", "prompt"]), ("user", "agent", vec!["prompt"]), ("agent", "agent", vec!["background_start"])] {
             let mut s = super::super::t3code::tests::store("claude");
             s.thread("p1", "s1");
             s.message("p1", 10, first, if first == "user" { "web" } else { "mcp" }, "");
@@ -1040,7 +1051,7 @@ mod tests {
         // T3 Code keeps no message for a prompt it writes itself.
         let own = prompt_line("Update on something the app watches for you");
         let out = run_in_t3(&mut T3Code::new(vec![s.path.clone()]), &[t3_line(P, 11), t3_line(&q, 31), t3_line(DONE, 40), t3_line(&own, 60), t3_line(DONE, 70)]);
-        assert_eq!(kinds(&out), ["prompt", "prompt", "reply_done"]);
+        assert_eq!(kinds(&out), ["prompt", "prompt", "reply_done", "background_start", "background_done"]);
 
         let mut s = super::super::t3code::tests::store("queued-agent-then");
         s.thread("p1", "s1");
@@ -1089,9 +1100,9 @@ mod tests {
     fn a_wake_up_nobody_is_behind_or_the_agent_does_not_answer_is_no_turn() {
         let answer = at(DONE, "10:03:20");
         assert_eq!(kinds(&run(&[P, TOOL, &at(NOTE, "10:00:20"), DONE])), ["prompt", "agent_start", "reply_done"], "still in the turn");
-        assert!(run(&[NOTE, &answer]).is_empty(), "no prompt was seen");
+        assert_eq!(kinds(&run(&[NOTE, &answer])), ["background_start", "background_done"], "no prompt was seen");
         let sdk = P.replace(r#""type":"user","#, r#""type":"user","entrypoint":"sdk-cli","#);
-        assert!(run(&[&sdk, DONE, NOTE, &answer]).is_empty(), "a program prompts this session");
+        assert_eq!(kinds(&run(&[&sdk, DONE, NOTE, &answer])), ["background_start", "background_done", "background_start", "background_done"], "a program prompts this session");
         let late = at(DONE, "10:20:00");
         assert_eq!(kinds(&run(&[P, DONE, NOTE, &late])), ["prompt", "reply_done"]);
         let notice = answer.replace("claude-opus-5-5", "<synthetic>");
@@ -1127,7 +1138,8 @@ mod tests {
         let mut s = super::super::t3code::tests::store("delegated-agent");
         s.thread("p1", "s1");
         s.message("p1", 10, "agent", "mcp", "");
-        assert!(run_in_t3(&mut T3Code::new(vec![s.path.clone()]), &lines[..4]).is_empty());
+        let out = run_in_t3(&mut T3Code::new(vec![s.path.clone()]), &lines[..4]);
+        assert_eq!(kinds(&out), ["background_start", "background_done", "background_start", "background_done"]);
     }
 
     #[test]
@@ -1154,9 +1166,24 @@ mod tests {
             src = new();
             src.restore(&serde_json::from_str(&state.to_string()).unwrap());
         }
-        assert_eq!(kinds(&out), ["prompt", "agent_start", "reply_done", "agent_start", "reply_done"], "a prompt T3 Code wrote is still not one");
+        assert_eq!(kinds(&out), ["prompt", "agent_start", "reply_done", "agent_start", "reply_done", "background_start", "background_done"], "a prompt T3 Code wrote is still not one");
         assert!(matches!(&out[2].kind, Kind::ReplyDone { reply_words: 4, tools: 1, files_changed: 1, model: Some(m), .. } if m == "claude-opus-5-5"), "{out:?}");
         assert!(out.iter().all(|f| f.cwd.as_deref() == Some(Path::new("/w")) && f.kind.session() == Some("s1")), "{out:?}");
+        // A turn a program began is ended after a restart too, as is one the agent wakes for in it.
+        let mut out = Vec::new();
+        for l in [t3_line(&prompt_line("from another agent"), 120), t3_line(TOOL, 125), t3_line(DONE, 130)] {
+            let l = l.replace(r#""entrypoint":"t3-code""#, r#""entrypoint":"sdk-cli""#).replace(r#""sessionId":"s1""#, r#""sessionId":"s2""#);
+            if !dir.join("-w/s2.jsonl").exists() {
+                std::fs::write(dir.join("-w/s2.jsonl"), "").unwrap();
+                out.extend(src.poll());
+            }
+            append(&dir.join("-w/s2.jsonl"), &[l]);
+            out.extend(src.poll());
+            let state = src.state();
+            src = new();
+            src.restore(&serde_json::from_str(&state.to_string()).unwrap());
+        }
+        assert_eq!(kinds(&out), ["background_start", "background_done"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1264,7 +1291,7 @@ mod tests {
         let patch = r#"{"filePath":"/w/p/a.rs","structuredPatch":[{"lines":["+x"]}]}"#;
         let out = run(&[&sdk, &result("e1", patch)]);
         assert_eq!(edits(&out), [("/w/p/a.rs".into(), 1, 0)]);
-        assert_eq!(out.len(), 1);
+        assert_eq!(kinds(&out), ["background_start", "agent_edit"]);
     }
 
     fn shell_result(id: &str, stdout: &str, error: bool, diff: &str) -> String {
