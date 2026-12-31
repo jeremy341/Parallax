@@ -321,7 +321,6 @@ fn as_jpeg(file: Vec<u8>) -> Result<Vec<u8>, String> {
     smaller(&file, PICTURE_BYTES).ok_or_else(|| "A picture could not be made into one that can be sent.".to_string())
 }
 
-#[cfg(windows)]
 fn smaller(file: &[u8], most: usize) -> Option<Vec<u8>> {
     use image::codecs::jpeg::JpegEncoder;
     use image::imageops::{resize, FilterType};
@@ -338,12 +337,6 @@ fn smaller(file: &[u8], most: usize) -> Option<Vec<u8>> {
         let (width, height) = picture.dimensions();
         picture = resize(&picture, width * 3 / 4, height * 3 / 4, FilterType::Triangle);
     }
-    None
-}
-
-/// There is nothing to convert: only Windows can capture.
-#[cfg(not(windows))]
-fn smaller(_: &[u8], _: usize) -> Option<Vec<u8>> {
     None
 }
 
@@ -637,7 +630,6 @@ mod tests {
         run(&server, &mut Uploaded::default(), &[plan("v", &[1, 2])]).unwrap();
     }
 
-    #[cfg(windows)]
     #[test]
     fn a_picture_leaves_as_a_jpeg_under_the_limit() {
         use image::codecs::png::PngEncoder;

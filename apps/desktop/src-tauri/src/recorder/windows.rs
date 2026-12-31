@@ -45,17 +45,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_TRANSPARENT,
 };
 
-use encode::{smallest, use_com, Pixels};
-
+use super::encode::{keep, use_com, Pixels};
 use super::footage::{Clock, Miss, SurfaceKind};
 use super::private::{has_private_app_id, in_the_way};
 use super::replay::{Grab, Seen};
 use super::Source;
 
-#[path = "encode.rs"]
-pub(super) mod encode;
-
-pub const SUPPORTED: bool = true;
+pub const SYSTEM: &str = "windows";
 
 const MONITORINFOF_PRIMARY: u32 = 1;
 /// A window that is closed or minimized fades out for a quarter of a second, and Windows says it is gone from the start.
@@ -104,6 +100,16 @@ pub fn clock() -> Clock {
 fn use_real_pixels() {
     // SAFETY: changes the calling thread only.
     unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+}
+
+/// Why nothing can be recorded here, and why whole screens cannot. Windows can do both.
+pub fn limits() -> (Option<String>, Option<String>) {
+    (None, None)
+}
+
+/// Windows has no leave to ask for.
+pub fn permit() -> Result<(), String> {
+    Ok(())
 }
 
 /// An ordinary window is on one virtual desktop only, so switching to another would hide the indicator while the
@@ -861,22 +867,6 @@ impl Drop for Canvas {
             let _ = DeleteDC(self.dc);
         }
     }
-}
-
-/// The picture as it is kept, unless all of it has one colour.
-fn keep(pixels: &Pixels<'_>, seen: Seen) -> Result<Grab, Miss> {
-    if pixels.is_blank() {
-        return Err(Miss::Blank);
-    }
-    let (width, height) = pixels.kept_size();
-    let scaled = (width, height) != (pixels.width, pixels.height);
-    let file = smallest(pixels.bgr(width, height), width, height, scaled);
-    Ok(Grab::Frame {
-        file: file.map_err(|_| Miss::Failed)?,
-        width,
-        height,
-        seen,
-    })
 }
 
 #[cfg(test)]

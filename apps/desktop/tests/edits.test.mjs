@@ -51,7 +51,7 @@ test('what is skipped between two pictures is told, but not the seconds around a
 	assert.equal(ownBlocks(lost, 0, [range(0, 20_000)]).length, 2);
 	const review = { covered: [range(0, 10), range(40, 50)], gaps: [{ range: range(10, 20), reason: 'locked' }], cuts: [range(20, 40)] };
 	assert.deepEqual(reviewBlocks(review).map((b) => b.kind), ['yes', 'no', 'cut', 'yes']);
-	assert.deepEqual(skippedBlocks(reviewBlocks(review), 10, 40).map((b) => b.words), ['The computer was locked or showed a Windows security prompt', 'Cut']);
+	assert.deepEqual(skippedBlocks(reviewBlocks(review), 10, 40).map((b) => b.words), ['The computer was locked or showed a security prompt', 'Cut']);
 });
 
 test('one and many', () => {

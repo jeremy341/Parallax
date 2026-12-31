@@ -1,22 +1,14 @@
 //! What happens to the pixels once they are read: a picture of one colour is refused, a large one is scaled down, and
 //! the rest becomes a PNG or a JPEG file, whichever is smaller. Text and windows are mostly flat colour, which PNG
 //! keeps exactly and in little room; a photograph is far smaller as JPEG. The encoders are the ones that come with
-//! Windows. JPEG keeps the colour of every pixel (4:4:4), so that an area covered later leaves no trace around it.
+//! Windows, and elsewhere those of the `image` crate. JPEG keeps the colour of every pixel (4:4:4), so that an area covered later leaves no trace around it.
 
-use std::sync::OnceLock;
-
-use windows::core::{Result, GUID, PWSTR};
-use windows::Win32::Foundation::E_FAIL;
-use windows::Win32::Graphics::Imaging::{
-    CLSID_WICImagingFactory, GUID_ContainerFormatJpeg, GUID_ContainerFormatPng,
-    GUID_WICPixelFormat24bppBGR, IWICImagingFactory, WICBitmapEncoderNoCache,
-    WICJpegYCrCbSubsampling444, WICPngFilterNone,
-};
-use windows::Win32::System::Com::StructuredStorage::{CreateStreamOnHGlobal, PROPBAG2};
-use windows::Win32::System::Com::{
-    CoCreateInstance, CoIncrementMTAUsage, CLSCTX_INPROC_SERVER, STREAM_SEEK_END, STREAM_SEEK_SET,
-};
-use windows::Win32::System::Variant::VARIANT;
+use super::footage::Miss;
+use super::replay::{Grab, Seen};
+#[cfg(windows)]
+use wic::{jpeg, png};
+#[cfg(windows)]
+pub(super) use wic::use_com;
 
 /// Frames are scaled down to fit this, so a 4K screen does not fill the space four times as fast.
 pub const MAX_EDGE: u32 = 1920;
@@ -26,7 +18,7 @@ const JPEG_QUALITY: f32 = 0.8;
 /// would be smaller still, but loses the faint stripes and panels of light and dark windows.
 const SHADE_STEP: u16 = 8;
 
-/// Rows of blue, green, red and an unused byte, as GDI draws them. `bytes` starts at the first pixel that shows.
+/// Rows of blue, green, red and an unused byte, as GDI and X servers draw them. `bytes` starts at the first pixel that shows.
 pub struct Pixels<'a> {
     pub bytes: &'a [u8],
     /// From the start of one row to the start of the next
@@ -143,22 +135,30 @@ fn narrow_row(row: &[u8], across: &[Span], out: &mut [u32]) {
     }
 }
 
-/// Lets every thread of this process use COM from now on, without setting itself up for it.
-pub(super) fn use_com() -> Result<()> {
-    static JOINED: OnceLock<bool> = OnceLock::new();
-    // SAFETY: the count is never given back, so there is nothing to keep.
-    let joined = JOINED.get_or_init(|| unsafe { CoIncrementMTAUsage() }.is_ok());
-    joined.then_some(()).ok_or_else(|| E_FAIL.into())
+/// The picture as it is kept, unless all of it has one colour.
+pub fn keep(pixels: &Pixels<'_>, seen: Seen) -> Result<Grab, Miss> {
+    if pixels.is_blank() {
+        return Err(Miss::Blank);
+    }
+    let (width, height) = pixels.kept_size();
+    let scaled = (width, height) != (pixels.width, pixels.height);
+    let file = smallest(pixels.bgr(width, height), width, height, scaled);
+    Ok(Grab::Frame {
+        file: file.ok_or(Miss::Failed)?,
+        width,
+        height,
+        seen,
+    })
 }
 
 /// The file a picture is kept in. `scaled` says that its pixels are averages of a larger one.
-pub fn smallest(mut bgr: Vec<u8>, width: u32, height: u32, scaled: bool) -> Result<Vec<u8>> {
-    let jpeg = jpeg(&bgr, width, height)?;
+pub fn smallest(mut bgr: Vec<u8>, width: u32, height: u32, scaled: bool) -> Option<Vec<u8>> {
+    let jpeg = jpeg(&bgr, width, height).ok()?;
     if scaled {
         round_shades(&mut bgr);
     }
-    let png = png(&bgr, width, height)?;
-    Ok(if png.len() < jpeg.len() { png } else { jpeg })
+    let png = png(&bgr, width, height).ok()?;
+    Some(if png.len() < jpeg.len() { png } else { jpeg })
 }
 
 /// To the nearest step. Black stays black and white stays white.
@@ -169,78 +169,142 @@ fn round_shades(bgr: &mut [u8]) {
     }
 }
 
-fn jpeg(bgr: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
-    let options = [
-        ("ImageQuality", VARIANT::from(JPEG_QUALITY)),
-        (
-            "JpegYCrCbSubsampling",
-            VARIANT::from(WICJpegYCrCbSubsampling444.0 as u8),
-        ),
-    ];
-    file(&GUID_ContainerFormatJpeg, &options, bgr, width, height)
+#[cfg(windows)]
+mod wic {
+    use std::sync::OnceLock;
+
+    use windows::core::{Result, GUID, PWSTR};
+    use windows::Win32::Foundation::E_FAIL;
+    use windows::Win32::Graphics::Imaging::{
+        CLSID_WICImagingFactory, GUID_ContainerFormatJpeg, GUID_ContainerFormatPng,
+        GUID_WICPixelFormat24bppBGR, IWICImagingFactory, WICBitmapEncoderNoCache,
+        WICJpegYCrCbSubsampling444, WICPngFilterNone,
+    };
+    use windows::Win32::System::Com::StructuredStorage::{CreateStreamOnHGlobal, PROPBAG2};
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoIncrementMTAUsage, CLSCTX_INPROC_SERVER, STREAM_SEEK_END,
+        STREAM_SEEK_SET,
+    };
+    use windows::Win32::System::Variant::VARIANT;
+
+    use super::JPEG_QUALITY;
+
+    /// Lets every thread of this process use COM from now on, without setting itself up for it.
+    pub fn use_com() -> Result<()> {
+        static JOINED: OnceLock<bool> = OnceLock::new();
+        // SAFETY: the count is never given back, so there is nothing to keep.
+        let joined = JOINED.get_or_init(|| unsafe { CoIncrementMTAUsage() }.is_ok());
+        joined.then_some(()).ok_or_else(|| E_FAIL.into())
+    }
+
+    pub(super) fn jpeg(bgr: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
+        let options = [
+            ("ImageQuality", VARIANT::from(JPEG_QUALITY)),
+            (
+                "JpegYCrCbSubsampling",
+                VARIANT::from(WICJpegYCrCbSubsampling444.0 as u8),
+            ),
+        ];
+        file(&GUID_ContainerFormatJpeg, &options, bgr, width, height)
+    }
+
+    pub(super) fn png(bgr: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
+        // Windows come out smaller, and sooner, without a filter than with any of them.
+        let options = [("FilterOption", VARIANT::from(WICPngFilterNone.0 as u8))];
+        file(&GUID_ContainerFormatPng, &options, bgr, width, height)
+    }
+
+    /// A picture file of `width` × `height` pixels of blue, green and red.
+    fn file(
+        format: &GUID,
+        settings: &[(&str, VARIANT)],
+        bgr: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<Vec<u8>> {
+        if bgr.len() != width as usize * height as usize * 3 {
+            return Err(E_FAIL.into());
+        }
+        use_com()?;
+        // SAFETY: the calls of the Windows Imaging Component in the order it asks for. What is passed outlives its call,
+        // and the file is read back into a buffer of its size.
+        unsafe {
+            let factory: IWICImagingFactory =
+                CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+            let stream = CreateStreamOnHGlobal(Default::default(), true)?;
+            let encoder = factory.CreateEncoder(format, std::ptr::null())?;
+            encoder.Initialize(&stream, WICBitmapEncoderNoCache)?;
+            let (mut frame, mut options) = (None, None);
+            encoder.CreateNewFrame(&mut frame, &mut options)?;
+            let (frame, options) = frame.zip(options).ok_or(E_FAIL)?;
+            for (name, value) in settings {
+                let mut name: Vec<u16> = name.encode_utf16().chain([0]).collect();
+                let option = PROPBAG2 {
+                    pstrName: PWSTR(name.as_mut_ptr()),
+                    ..Default::default()
+                };
+                options.Write(1, &option, value)?;
+            }
+            frame.Initialize(&options)?;
+            frame.SetSize(width, height)?;
+            let mut pixel_format = GUID_WICPixelFormat24bppBGR;
+            frame.SetPixelFormat(&mut pixel_format)?;
+            if pixel_format != GUID_WICPixelFormat24bppBGR {
+                return Err(E_FAIL.into());
+            }
+            frame.WritePixels(height, width * 3, bgr)?;
+            frame.Commit()?;
+            encoder.Commit()?;
+            let mut length = 0;
+            stream.Seek(0, STREAM_SEEK_END, Some(&mut length))?;
+            stream.Seek(0, STREAM_SEEK_SET, None)?;
+            let mut file = vec![0; usize::try_from(length).map_err(|_| E_FAIL)?];
+            let mut read = 0;
+            let asked = u32::try_from(file.len()).map_err(|_| E_FAIL)?;
+            stream
+                .Read(file.as_mut_ptr().cast(), asked, Some(&mut read))
+                .ok()?;
+            if read != asked {
+                return Err(E_FAIL.into());
+            }
+            Ok(file)
+        }
+    }
 }
 
-fn png(bgr: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
-    // Windows come out smaller, and sooner, without a filter than with any of them.
-    let options = [("FilterOption", VARIANT::from(WICPngFilterNone.0 as u8))];
-    file(&GUID_ContainerFormatPng, &options, bgr, width, height)
+#[cfg(not(windows))]
+fn jpeg(bgr: &[u8], width: u32, height: u32) -> image::ImageResult<Vec<u8>> {
+    use image::codecs::jpeg::JpegEncoder;
+    let mut file = Vec::new();
+    let quality = (JPEG_QUALITY * 100.0) as u8;
+    let encoder = JpegEncoder::new_with_quality(&mut file, quality);
+    image::ImageEncoder::write_image(encoder, &rgb(bgr, width, height)?, width, height, RGB)?;
+    Ok(file)
 }
 
-/// A picture file of `width` × `height` pixels of blue, green and red.
-fn file(
-    format: &GUID,
-    settings: &[(&str, VARIANT)],
-    bgr: &[u8],
-    width: u32,
-    height: u32,
-) -> Result<Vec<u8>> {
+#[cfg(not(windows))]
+fn png(bgr: &[u8], width: u32, height: u32) -> image::ImageResult<Vec<u8>> {
+    use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+    let mut file = Vec::new();
+    let encoder =
+        PngEncoder::new_with_quality(&mut file, CompressionType::Default, FilterType::NoFilter);
+    image::ImageEncoder::write_image(encoder, &rgb(bgr, width, height)?, width, height, RGB)?;
+    Ok(file)
+}
+
+#[cfg(not(windows))]
+const RGB: image::ExtendedColorType = image::ExtendedColorType::Rgb8;
+
+/// The `image` crate wants red first, and panics on a picture of the wrong length.
+#[cfg(not(windows))]
+fn rgb(bgr: &[u8], width: u32, height: u32) -> image::ImageResult<Vec<u8>> {
     if bgr.len() != width as usize * height as usize * 3 {
-        return Err(E_FAIL.into());
+        let wrong = image::error::ParameterErrorKind::DimensionMismatch;
+        return Err(image::ImageError::Parameter(
+            image::error::ParameterError::from_kind(wrong),
+        ));
     }
-    use_com()?;
-    // SAFETY: the calls of the Windows Imaging Component in the order it asks for. What is passed outlives its call,
-    // and the file is read back into a buffer of its size.
-    unsafe {
-        let factory: IWICImagingFactory =
-            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
-        let stream = CreateStreamOnHGlobal(Default::default(), true)?;
-        let encoder = factory.CreateEncoder(format, std::ptr::null())?;
-        encoder.Initialize(&stream, WICBitmapEncoderNoCache)?;
-        let (mut frame, mut options) = (None, None);
-        encoder.CreateNewFrame(&mut frame, &mut options)?;
-        let (frame, options) = frame.zip(options).ok_or(E_FAIL)?;
-        for (name, value) in settings {
-            let mut name: Vec<u16> = name.encode_utf16().chain([0]).collect();
-            let option = PROPBAG2 {
-                pstrName: PWSTR(name.as_mut_ptr()),
-                ..Default::default()
-            };
-            options.Write(1, &option, value)?;
-        }
-        frame.Initialize(&options)?;
-        frame.SetSize(width, height)?;
-        let mut pixel_format = GUID_WICPixelFormat24bppBGR;
-        frame.SetPixelFormat(&mut pixel_format)?;
-        if pixel_format != GUID_WICPixelFormat24bppBGR {
-            return Err(E_FAIL.into());
-        }
-        frame.WritePixels(height, width * 3, bgr)?;
-        frame.Commit()?;
-        encoder.Commit()?;
-        let mut length = 0;
-        stream.Seek(0, STREAM_SEEK_END, Some(&mut length))?;
-        stream.Seek(0, STREAM_SEEK_SET, None)?;
-        let mut file = vec![0; usize::try_from(length).map_err(|_| E_FAIL)?];
-        let mut read = 0;
-        let asked = u32::try_from(file.len()).map_err(|_| E_FAIL)?;
-        stream
-            .Read(file.as_mut_ptr().cast(), asked, Some(&mut read))
-            .ok()?;
-        if read != asked {
-            return Err(E_FAIL.into());
-        }
-        Ok(file)
-    }
+    Ok(bgr.chunks_exact(3).flat_map(|p| [p[2], p[1], p[0]]).collect())
 }
 
 #[cfg(test)]

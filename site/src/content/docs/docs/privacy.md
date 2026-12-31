@@ -105,6 +105,17 @@ Pictures are never part of the log. The only pictures that ever leave your compu
 picture check. Picture checks are **off by default** and need a server that allows them. The desktop app has them on its
 Recording page, and they are turned on there.
 
+The pictures come from the desktop app's screen recorder, which is off until you pick a screen or window and press
+Start. What it takes stays on your computer, encrypted for your account. Where it works:
+
+- **Windows:** yes.
+- **Linux on X11:** written, not yet tried. It needs a compositing window manager, logind and a keyring with a password.
+  On desktops that draw their own notifications and window previews, as GNOME and KDE do, only single windows can be
+  recorded.
+- **Linux on Wayland:** no. An app there cannot see which windows are on a shared screen, so it could not keep private
+  programs out of the pictures.
+- **macOS:** written, never run, and it cannot be turned on.
+
 With them on, the server can ask for pictures of a few short stretches of your counted time, at most 30 minutes each.
 You can cut or cover parts before sending, and what you cut is not uploaded. Reviewers can then look at what you sent,
 and your account activity says when they do. You can take pictures back until a reviewer has answered. They are deleted

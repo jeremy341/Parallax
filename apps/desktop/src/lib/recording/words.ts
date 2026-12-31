@@ -8,13 +8,13 @@ export const SHORTCUTS = ['Ctrl+Alt+F10', 'Ctrl+Shift+F9', 'Alt+F10'];
 export const GAP_WORDS: Record<Gap, string> = {
   asleep: 'The computer was asleep',
   stalled: 'The app could not take a picture in time',
-  locked: 'The computer was locked or showed a Windows security prompt',
+  locked: 'The computer was locked or showed a security prompt',
   hidden: 'The window was minimized or hidden',
   blocked: 'The window does not allow being captured',
   not_responding: 'The window was not responding',
   screen_missing: 'The screen was disconnected',
   blank: 'The picture came back blank',
-  failed: 'Windows did not return a picture',
+  failed: 'The system did not return a picture',
   private: 'Something that is never captured was on the screen',
   lost: 'The picture was taken, but its file is missing or cut short'
 };
@@ -53,15 +53,57 @@ export function expiringWords(status: RecordingStatus, date: (ms: number) => str
     : `${soon.count} kept sessions are deleted within a day, the first on ${date(soon.next_at)}. Keep them in the list below if you need them.`;
 }
 
-/** What leaving apps out cannot promise. Every line is true of src-tauri/src/recorder/windows.rs and private.rs. */
-export const EXCLUSION_LIMITS = [
-  'Apps are known by the name of their program. A website is not an app: Discord in a browser is part of that browser.',
-  'An excluded app that is open behind other windows stops the pictures too, because what shines through cannot be told. Minimize it to go on.',
-  'Windows notifications and previews of windows are recognized by how Windows 11 draws them now, so an update to Windows can change that.',
-  'The taskbar itself is captured, with the names, icons and badges it shows.',
-  'Firefox set to be private at all times is known only by the words in its title. Opera, Vivaldi and Arc may not say that a window is private.',
-  'Capturing a single window is safer than capturing a screen: nothing else is in the picture.'
-];
+type System = RecordingStatus['system'];
+
+const BY_NAME = 'Apps are known by the name of their program. A website is not an app: Discord in a browser is part of that browser.';
+const BEHIND = 'An excluded app that is open behind other windows stops the pictures too, because what shines through cannot be told. Minimize it to go on.';
+const SILENT = 'Firefox set to be private at all times is known only by the words in its title. Opera, Vivaldi and Arc may not say that a window is private.';
+const ONE_WINDOW = 'Capturing a single window is safer than capturing a screen: nothing else is in the picture.';
+
+/** What leaving apps out cannot promise. Every line is true of private.rs and the file of that system in src-tauri/src/recorder. */
+export const EXCLUSION_LIMITS: Record<System, string[]> = {
+  windows: [
+    BY_NAME,
+    BEHIND,
+    'Windows notifications and previews of windows are recognized by how Windows 11 draws them now, so an update to Windows can change that.',
+    'The taskbar itself is captured, with the names, icons and badges it shows.',
+    SILENT,
+    ONE_WINDOW
+  ],
+  linux: [
+    BY_NAME,
+    BEHIND,
+    'Notifications are recognized when they are windows of their own that say what they are. Some desktops draw them without a window, so with those only single windows can be captured.',
+    'Panels and docks are captured, with what they show. So is the small recording indicator.',
+    'A program on another computer, shown here through SSH, is known only by what its window says about itself.',
+    'A program that draws nothing where its window has just grown can keep, inside it, what was on the screen there.',
+    'While another program holds the keyboard, as an open menu or a full-screen game does, no picture is taken.',
+    SILENT,
+    ONE_WINDOW
+  ],
+  macos: [
+    BY_NAME,
+    BEHIND,
+    'Notifications, the Dock and the icons in the menu bar are left out of pictures.',
+    'Safari and Chrome may not say that a window is private: exclude the whole browser.',
+    SILENT,
+    ONE_WINDOW
+  ]
+};
+
+/** The sentence above the list, about what stops pictures besides the apps in it. */
+export const NOTIFICATION_WORDS: Record<System, string> = {
+  windows: 'A Windows notification or a preview from the taskbar stops pictures while it shows.',
+  linux: 'A notification stops pictures of its screen while it shows.',
+  macos: 'Notifications are left out of the picture.'
+};
+
+/** Who holds the key of the recordings, and what loses it. */
+export const SEALED_WORDS: Record<System, string> = {
+  windows: 'are encrypted by Windows for your account. Another account, or someone with only the disk, cannot open them. Programs you run yourself can. Resetting your Windows password from outside makes them unreadable for good.',
+  linux: 'are encrypted with a key that only your keyring holds. Another account, or someone with only the disk, cannot open them. Programs you run yourself can. Losing the key, or the keyring, makes them unreadable for good.',
+  macos: 'are encrypted with a key that only your keychain holds. Another account, or someone with only the disk, cannot open them. Programs you run yourself can. Losing the key, or the keychain, makes them unreadable for good.'
+};
 
 /** 754000 → "12:34", 3754000 → "1:02:34". */
 export function stopwatch(ms: number): string {

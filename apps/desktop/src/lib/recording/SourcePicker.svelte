@@ -35,6 +35,10 @@
     else await load();
   }
 
+  const screensOff = $derived(recorder.status?.screens_off);
+  // Only Windows can keep a window of its own out of a picture of the screen.
+  const indicator = $derived(recorder.status && recorder.status.system !== 'windows' ? ' The small recording indicator is in pictures of a screen.' : '');
+
   const about = (s: RecordingSource) =>
     [s.kind === 'screen' ? `${s.width} × ${s.height}` : s.app, s.primary && 'main screen', s.minimized && 'minimized', s.excluded && 'never captured'].filter(Boolean).join(', ');
 </script>
@@ -42,7 +46,7 @@
 <Dialog
   bind:open
   title="What should the replay buffer capture?"
-  description="Everything visible there is captured, including messages, names and passwords on show. While an app you excluded is on a captured screen, no picture is taken. A window is captured even while others cover it. Nothing from before you press Start is in the buffer."
+  description="Everything visible there is captured, including messages, names and passwords on show. While an app you excluded is on a captured screen, no picture is taken. A window is captured even while others cover it. Nothing from before you press Start is in the buffer.{indicator}"
 >
   {#if error}
     <ErrorState compact message={error} onretry={load} />
@@ -61,7 +65,7 @@
               <span class="about">{about(s)}</span>
             </label>
           {:else}
-            <p class="none">None open.</p>
+            <p class="none">{(g.title === 'Screens' && screensOff) || 'None open.'}</p>
           {/each}
         </fieldset>
       {/each}
