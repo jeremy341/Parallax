@@ -1,10 +1,12 @@
-// Tells the local parallaxd which workspace folder is in front, that a file was saved, and how many of its lines were
-// typed. Text is looked at here and never sent or kept, and nothing goes anywhere but 127.0.0.1.
+// Tells the local parallaxd which workspace folder is in front, that a file was saved and how many of its lines were
+// typed, and which parts of the file in front are on screen. Text is looked at here and never sent or kept, and nothing
+// goes anywhere but 127.0.0.1.
 
 import * as vscode from 'vscode';
 import { send } from './daemon';
-import { Hands } from './hand';
+import { Hands, Touched } from './hand';
 import { hunks, Hunk, Stretch } from './review';
+import { blocksOnScreen, Reporter, TextReport } from './screen';
 import { exitOf, toolOf } from './tasks';
 
 const PING_MS = 30_000;
@@ -14,6 +16,8 @@ const ACTIVE_MS = 60_000;
 const LEFT_MS = 3000;
 /** VS Code says a document is dirty only after the change that made it so. */
 const DIRTY_MS = 300;
+/** A file written just before it was opened is noticed just after. */
+const OPENED_MS = 2000;
 
 function editorName(): string {
   const name = vscode.env.appName.toLowerCase();
@@ -46,6 +50,11 @@ async function compare(before: vscode.Uri, after: vscode.Uri): Promise<Hunk[]> {
 
 const onDisk = (doc: vscode.TextDocument) => doc.uri.scheme === 'file';
 const keyOf = (doc: vscode.TextDocument) => doc.uri.toString();
+/** Windows names one file in either case. */
+const fileKey = (uri: vscode.Uri) => (process.platform === 'win32' ? uri.fsPath.toLowerCase() : uri.fsPath);
+
+/** Says nothing is on screen any more, before the window goes. */
+let leaving: (() => Promise<unknown>) | undefined;
 
 export function activate(context: vscode.ExtensionContext): void {
   const editor = editorName();
@@ -64,6 +73,44 @@ export function activate(context: vscode.ExtensionContext): void {
     const doc = vscode.window.activeTextEditor?.document;
     return (doc && folderOf(doc.uri)) ?? vscode.workspace.workspaceFolders?.[0];
   };
+
+  const touched = new Touched();
+  const opened = new WeakMap<vscode.TextDocument, number>();
+
+  /** The text in front: the active editor's, when it is a file of this computer and not one side of a diff. */
+  const onScreen = (): TextReport => {
+    const front = vscode.window.activeTextEditor;
+    const tab = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+    if (!vscode.window.state.focused || !front || !onDisk(front.document) || tab instanceof vscode.TabInputTextDiff) {
+      return { event: 'text', editor, folder: null, file: null, blocks: [] };
+    }
+    const doc = front.document;
+    const file = fileKey(doc.uri);
+    return {
+      event: 'text',
+      editor,
+      folder: vscode.workspace.getWorkspaceFolder(doc.uri)?.uri.fsPath ?? null,
+      file: doc.uri.fsPath,
+      blocks: blocksOnScreen(
+        doc.lineCount,
+        front.visibleRanges.map((r) => [r.start.line, r.end.line] as const),
+        (line) => doc.lineAt(line).text,
+        (line) => touched.has(file, line),
+      ),
+    };
+  };
+  const screen = new Reporter(onScreen, (report) => send(report));
+
+  // Agents write files that are not open. Nothing says which lines, so none of such a file counts as read.
+  const written = (uri: vscode.Uri) => {
+    const file = fileKey(uri);
+    const doc = vscode.workspace.textDocuments.find((d) => onDisk(d) && fileKey(d.uri) === file);
+    // An open one reloads and says what changed, unless it was opened only just now.
+    if (doc && Date.now() - (opened.get(doc) ?? 0) > OPENED_MS) return;
+    touched.all(file);
+    screen.soon();
+  };
+  const watcher = vscode.workspace.createFileSystemWatcher('**/*');
 
   // The diff in front, while the window is focused.
   let diff: Diff | undefined;
@@ -152,27 +199,39 @@ export function activate(context: vscode.ExtensionContext): void {
     void send({ event: 'run', editor, folder: folder.fsPath, tool: toolOf(group, script), exit: exitOf(e.exitCode), seconds });
   };
 
-  const timer = setInterval(ping, PING_MS);
+  const timer = setInterval(() => {
+    ping();
+    screen.again();
+  }, PING_MS);
   context.subscriptions.push(
     { dispose: () => clearInterval(timer) },
     { dispose: leaveDiff },
+    watcher,
+    watcher.onDidCreate(written),
+    watcher.onDidChange(written),
+    vscode.workspace.onDidOpenTextDocument((doc) => opened.set(doc, Date.now())),
     vscode.tasks.onDidStartTaskProcess(taskStarted),
     vscode.tasks.onDidEndTaskProcess(taskEnded),
-    vscode.window.tabGroups.onDidChangeTabs(lookForDiff),
-    vscode.window.tabGroups.onDidChangeTabGroups(lookForDiff),
+    vscode.window.tabGroups.onDidChangeTabs(() => (lookForDiff(), screen.soon())),
+    vscode.window.tabGroups.onDidChangeTabGroups(() => (lookForDiff(), screen.soon())),
     vscode.window.onDidChangeVisibleTextEditors(showSides),
     vscode.window.onDidChangeWindowState((state) => {
       if (!state.focused) leftAt = Date.now();
       lookForDiff();
       if (state.focused) used();
       else ping();
+      // Leaving is said at once, so it cannot arrive after another window's text.
+      if (state.focused) screen.soon();
+      else screen.now();
     }),
     vscode.window.onDidChangeActiveTextEditor((e) => {
       if (e) cursors.set(e, { selections: e.selections, chosen: false });
       lookForDiff();
       used();
+      screen.soon();
     }),
     vscode.window.onDidChangeTextEditorVisibleRanges((e) => {
+      screen.soon();
       inDiff(e.textEditor.document);
       // A log scrolling by itself in the output panel is nobody.
       if (LOCAL_SCHEMES.includes(e.textEditor.document.uri.scheme)) used();
@@ -188,6 +247,8 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.workspace.onDidChangeTextDocument((e) => {
       if (!onDisk(e.document) || e.contentChanges.length === 0) return;
+      touched.change(fileKey(e.document.uri), e.contentChanges);
+      screen.soon();
       const front = vscode.window.activeTextEditor;
       const active = front?.document === e.document;
       const cursor = front && active ? (cursors.get(front) ?? { selections: front.selections, chosen: false }) : undefined;
@@ -224,6 +285,10 @@ export function activate(context: vscode.ExtensionContext): void {
   if (front) cursors.set(front, { selections: front.selections, chosen: false });
   ping();
   lookForDiff();
+  screen.soon();
+  leaving = () => screen.stop();
 }
 
-export function deactivate(): void {}
+export function deactivate(): Promise<unknown> | undefined {
+  return leaving?.();
+}

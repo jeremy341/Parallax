@@ -26,6 +26,7 @@ mod project_ids;
 mod recorder;
 mod reading_pref;
 mod relay;
+mod screen;
 mod sessions;
 mod shadow;
 mod status;
@@ -70,6 +71,8 @@ pub enum Msg {
     PresenceLost,
     Resumed,
     Idled,
+    /// The screen was unlocked and the computer awake at every look from `from` to `to` (`platform::watch_awake`).
+    Awake { from: f64, to: f64 },
     Pause(f64),
     Resume,
     SetTracking(bool, Option<mpsc::SyncSender<bool>>),
@@ -180,6 +183,7 @@ fn run(replace: Option<u32>, local_only: bool) -> Result<()> {
     let (ftx, frx) = mpsc::channel();
     focus::spawn(frx, tx.clone(), wtx, browser.clone(), excluded.clone(), tracking.clone(), reading);
     let backends = platform::spawn(Sinks { foreground: ftx, events: tx.clone() });
+    platform::watch_awake(tx.clone());
     let waka = api::Wakatime { shadow, sessions, bound };
     api::spawn(api::Ctx::new(paths::API_PORT, dir.clone(), status.clone(), browser, excluded, tx.clone(), relay, waka), paths::API_PORT);
     diag!("parallaxd: started, log dir {}", dir.display());

@@ -19,6 +19,10 @@ use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
+use windows_sys::Win32::System::RemoteDesktop::{
+    WTSActive, WTSFreeMemory, WTSQuerySessionInformationW, WTSSessionInfoEx, WTSINFOEXW, WTS_CURRENT_SERVER_HANDLE,
+    WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK, WTS_SESSIONSTATE_UNLOCK,
+};
 use windows_sys::Win32::System::SystemInformation::GetTickCount;
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetProcessId, GetProcessIoCounters, OpenProcess, QueryFullProcessImageNameW, IO_COUNTERS,
@@ -465,6 +469,33 @@ fn focus(out: Sender<Option<Foreground>>) {
     }
 }
 
+/// Whether this session is locked, or not the one at the screen. An elevated prompt's desktop is neither.
+pub fn lock_probe() -> impl FnMut() -> Option<bool> {
+    session_locked
+}
+
+fn session_locked() -> Option<bool> {
+    let (mut info, mut bytes) = (null_mut(), 0u32);
+    let ok = unsafe { WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSSessionInfoEx, &mut info, &mut bytes) };
+    if ok == 0 || info.is_null() {
+        return None;
+    }
+    let locked = (bytes as usize >= size_of::<WTSINFOEXW>())
+        .then(|| unsafe { &*info.cast::<WTSINFOEXW>() })
+        .filter(|info| info.Level == 1)
+        .and_then(|info| {
+            let level = unsafe { info.Data.WTSInfoExLevel1 };
+            match level.SessionFlags as u32 {
+                _ if level.SessionState != WTSActive => Some(true),
+                WTS_SESSIONSTATE_LOCK => Some(true),
+                WTS_SESSIONSTATE_UNLOCK => Some(false),
+                _ => None,
+            }
+        });
+    unsafe { WTSFreeMemory(info.cast()) };
+    locked
+}
+
 fn idle_ms() -> Option<u32> {
     let mut info = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
     (unsafe { GetLastInputInfo(&mut info) } != 0).then(|| unsafe { GetTickCount() }.wrapping_sub(info.dwTime))
@@ -722,6 +753,15 @@ mod tests {
             let next = std::iter::from_fn(|| rx.recv_timeout(POLL * 3).ok()).find(|m| !matches!(m, Msg::InputReady | Msg::Input(_)));
             assert!(matches!(next, Some(Msg::Idled)), "idle for {ms} ms but no Idled");
         }
+    }
+
+    // Only reads this session's state.
+    #[test]
+    #[ignore = "asks Windows about this session, needs one that is signed in"]
+    fn lock_probe_answers_for_this_session() {
+        let locked = lock_probe()();
+        println!("locked: {locked:?}");
+        assert!(locked.is_some(), "WTSSessionInfoEx says whether the session is locked");
     }
 
     // Needs an interactive desktop; .github/workflows/windows-check.yml runs it on a GitHub runner.

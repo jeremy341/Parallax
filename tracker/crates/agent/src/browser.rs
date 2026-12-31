@@ -45,6 +45,11 @@ impl BrowserState {
         }
     }
 
+    /// Whether this family's own latest report, still fresh, was a docs page.
+    pub fn docs(&self, family: &str) -> bool {
+        self.tabs.lock().is_ok_and(|tabs| tabs.get(family).is_some_and(|(tab, at)| tab.class == Class::Docs && at.elapsed() < FRESH))
+    }
+
     pub fn current(&self, app: &str) -> Option<Tab> {
         let family = family(app)?;
         let tabs = self.tabs.lock().ok()?;

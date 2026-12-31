@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Parallax",
   "version": "0.1.20",
-  "description": "Reports coarse tab categories to the Parallax app on this device. Page paths, query strings, titles, and content stay in the browser; localhost ports are sent only to map test apps to projects.",
+  "description": "Reports tab categories to the Parallax app on this computer. Page paths, query strings, titles, and content stay in the browser; localhost ports are sent only to map test apps to projects. On the listed documentation sites, if you turn it on, the number of words on screen and a scrambled code for which part it is also go to the app.",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -11,6 +11,16 @@
   },
   "permissions": ["tabs", "alarms", "storage"],
   "host_permissions": ["http://127.0.0.1:24826/*"],
+  "optional_permissions": ["scripting"],
+  "optional_host_permissions": [
+    "https://docs.rs/*",
+    "https://doc.rust-lang.org/*",
+    "https://developer.mozilla.org/*",
+    "https://learn.microsoft.com/*",
+    "https://docs.python.org/*",
+    "https://developer.apple.com/*",
+    "https://docs.github.com/*"
+  ],
   "action": {
     "default_title": "Parallax",
     "default_popup": "popup.html",
