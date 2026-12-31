@@ -48,7 +48,9 @@ async function reportActiveTab() {
 async function wantedCategory(url) {
   const category = categoryOf(url);
   if (!category) return undefined;
-  return (await fetchStatus()).window_kinds === true ? category : undefined;
+  // A status that can't be read costs the category, never the report.
+  const status = await fetchStatus().catch(() => null);
+  return status?.window_kinds === true ? category : undefined;
 }
 
 let running = false;

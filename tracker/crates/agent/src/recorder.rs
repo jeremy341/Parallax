@@ -1052,8 +1052,8 @@ mod tests {
     }
 
     #[test]
-    fn a_window_kind_changes_neither_the_total_nor_what_is_logged_with_paths_or_titles() {
-        let (mut rec, _dir) = noting("kinds-total");
+    fn a_window_kind_is_an_aside_and_its_journal_line_is_its_name_alone() {
+        let (mut rec, _dir) = noting("kinds-aside");
         front(&mut rec, Some(Category::Video));
         let written = rec.today.events.last().unwrap().clone();
         assert_eq!(describe(&written), "window_kind");

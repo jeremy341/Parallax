@@ -128,10 +128,14 @@ pub fn of(window: &Classified, wclass: &str, title: &str, browser: &BrowserState
     if window.class != Class::BrowserUnknown {
         return of_program(&window.app, wclass);
     }
+    of_browser(&window.app, title, browser)
+}
+
+pub fn of_browser(app: &str, title: &str, browser: &BrowserState) -> Option<Category> {
     if private(title) {
         return None;
     }
-    browser.category(&window.app, title).or_else(|| of_title(title))
+    browser.category(app, title).or_else(|| of_title(title))
 }
 
 #[cfg(test)]
