@@ -27,7 +27,8 @@ export function HackatimeSettings({ csrf }: { csrf: string }) {
     setProblem("");
     setBusy(true);
     try {
-      await change(path, { ...await body(), csrf });
+      // A year of Hackatime days can take the server half a minute.
+      await change(path, { ...await body(), csrf }, 45_000);
       reload();
     } catch (error) {
       setProblem(error instanceof SyntaxError ? "That file isn't JSON. Unzip the download and pick the .json file in it." : said(error));
@@ -84,7 +85,7 @@ export function HackatimeSettings({ csrf }: { csrf: string }) {
     {data.connected && <div className="grid justify-items-start gap-2">
       <h3 className="ui-label">Send to Hackatime</h3>
       <p>Sends your counted time to your Hackatime account as heartbeats marked as coming from Parallax: the project's name, the times, and the language where an editor plugin reported one. No prompts, notes, file names or file contents. Hidden projects are left out.</p>
-      <p><strong>If another Hackatime plugin also reports from your editor, the same work is counted twice there.</strong></p>
+      <p><strong>If another Hackatime plugin also reports from your editor, the same work is counted twice there.</strong> That includes heartbeats the Parallax tracker on your computer already passes on to Hackatime.</p>
       <p className="ui-caption">Starts from the moment you turn it on and runs about 15 minutes behind. After a break, a stretch under two minutes is left out.</p>
       <Button size="sm" variant={data.send ? "quiet" : "primary"} disabled={busy} onClick={() => void send("/api/app/hackatime/send", () => ({ on: !data.send }))}>
         {data.send ? "Stop sending" : "Start sending"}

@@ -30,7 +30,7 @@ export function useOwn<T>(path: string, sample?: () => T) {
 }
 
 /** Sends a change. The error is the server's own sentence where it gave one. */
-export async function change<T = unknown>(path: string, body: object): Promise<T> {
+export async function change<T = unknown>(path: string, body: object, wait = 20_000): Promise<T> {
   return await withRequestTimeout(async signal => {
     const response = await fetch(path, {
       method: "POST", credentials: "same-origin", cache: "no-store", signal,
@@ -40,7 +40,7 @@ export async function change<T = unknown>(path: string, body: object): Promise<T
     const answer = await response.json().catch(() => ({})) as { error?: string };
     if (!response.ok) throw new Error(answer.error ?? `The server answered ${response.status}.`);
     return answer as T;
-  }, 20_000, "The server took too long to respond.");
+  }, wait, "The server took too long to respond.");
 }
 
 export const said = (error: unknown) => error instanceof Error ? error.message : "That didn't work. Try again.";
