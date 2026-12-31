@@ -18,7 +18,8 @@ description: "What Parallax observes, what it infers, and what remains unmeasure
 | Agent attribution | Tool logs and window focus can be stale, incomplete or mismatched across projects. Model labels and actor origins are observations, not proof. |
 | Agents that never report an end | If an agent crashes or its log never says it finished, the rule takes it as working for up to four hours. |
 | Foreground only | Background videos or music and second monitors may not tell us what someone is concentrating on. |
-| Browser context | The extension reports localhost testing by default. Optional [documentation context](/docs/privacy/#optional-documentation-context) is off by default and reports only the coarse docs class. Browsing history, full URLs and page titles are not collected. |
+| Browser context | The extension reports localhost testing by default. Optional [documentation context](/docs/privacy/#optional-documentation-context) is off by default and reports the coarse docs class and, if you allow access to the listed sites, how many words are on screen. Browsing history, full URLs and page titles are not collected. |
+| Text on screen | The word counts are what the plugin or extension says; a program that fakes input and scrolls looks like reading. The editor cannot tell its own scroll from yours, and does not know of changes made before it started. |
 | Computer clocks | No second counts twice, but badly wrong clocks can put time in the wrong place. |
 | External tracking | Hackatime applies its own heartbeat time calculation; its displayed duration can differ. |
 

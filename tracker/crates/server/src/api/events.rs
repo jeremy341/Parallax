@@ -8,7 +8,9 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use deadpool_postgres::GenericClient;
 use parallax_core::credit::{PAUSE_MAX_SECS, TRACKING_OFF_UNTIL};
-use parallax_core::event::{verify_chain, MAX_CHANGES, MAX_PATH_LEN};
+use parallax_core::event::{
+    verify_chain, MAX_CHANGES, MAX_PATH_LEN, TEXT_BLOCKS_MAX, TEXT_BLOCK_WORDS_MAX, TEXT_KEY_LEN,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -87,7 +89,25 @@ fn client_fields_error(v: &Value, ts: f64, limit: f64) -> Option<&'static str> {
             .filter(|words| *words <= MAX_REPLY_WORDS)
             .is_none()
             .then_some("bad_count"),
+        "back" => {
+            let since = v.get("since").and_then(Value::as_f64).filter(|t| t.is_finite());
+            since.filter(|t| *t > 0.0 && *t < ts).is_none().then_some("bad_since")
+        }
+        "screen_text" => (!text_blocks_fit(v)).then_some("bad_blocks"),
         _ => None,
+    }
+}
+
+/// No blocks, or at most as many as a tracker writes, each with a key and a count the rule reads.
+fn text_blocks_fit(v: &Value) -> bool {
+    let fits = |b: &Value| {
+        let key = b.get("key").and_then(Value::as_str);
+        key.is_some_and(|k| k.len() == TEXT_KEY_LEN && k.bytes().all(|c| c.is_ascii_hexdigit()))
+            && b.get("words").and_then(Value::as_u64).is_some_and(|w| w <= u64::from(TEXT_BLOCK_WORDS_MAX))
+    };
+    match v.get("blocks") {
+        None => true,
+        Some(blocks) => blocks.as_array().is_some_and(|l| l.len() <= TEXT_BLOCKS_MAX && l.iter().all(fits)),
     }
 }
 

@@ -6,6 +6,7 @@ mod desktop_tests;
 mod gnome;
 mod hyprland;
 mod kwin;
+mod lock;
 mod niri;
 mod presence;
 mod procs;
@@ -16,6 +17,8 @@ mod wayland_idle;
 mod x11;
 
 use std::path::PathBuf;
+
+pub use lock::lock_probe;
 
 use parallax_core::exclude::Exclusions;
 

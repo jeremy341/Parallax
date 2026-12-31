@@ -40,7 +40,7 @@ Open **Activity timeline** on the [Today page](https://parallax.dino.icu/app/) t
 
 Run the daemon with `--local` if you do not want to link an account. Local mode skips sync, editor setup and agent history imports. Use `parallax pause 30m` and `parallax resume` to control tracking, or `parallax exclude <folder>` to keep future activity in a folder out of the log.
 
-The log can include project names, file paths and activity times. It does not include actual keys, code, full prompts or replies, screenshots or recordings. The optional browser extension's documentation-tab setting is off by default; when enabled, it reports only a coarse category, not the URL, title or page text. The extension is not part of the standard tracker install. See [what is recorded and where it goes](https://parallax.dino.icu/docs/privacy/). Screen recording is not part of the current pilot.
+The log can include project names, file paths and activity times. It does not include actual keys, code, full prompts or replies, screenshots or recordings. The optional browser extension's documentation-tab setting is off by default; when enabled, it reports a coarse category and, if you allow access to the listed documentation sites, how many words are on screen with a scrambled code for which part; not the URL, title or page text. The editor plugin reports the same kind of numbers for files. Both are uploaded with the rest of the log if the computer is linked. The extension is not part of the standard tracker install. See [what is recorded and where it goes](https://parallax.dino.icu/docs/privacy/). Screen recording is not part of the current pilot.
 
 ## Build the tracker on Windows
 
