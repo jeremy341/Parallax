@@ -5,9 +5,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use super::t3code::T3Code;
 use super::{snapshot, uri_path, work, words, Found, Source, Tail};
 use crate::stat;
-use crate::event::Kind;
+use crate::event::{App, Kind};
 use crate::parse::timestamp;
 use crate::{prompt_shape, prompt_stats};
 
@@ -48,6 +49,8 @@ pub fn omp_roots() -> Vec<PathBuf> {
 
 #[derive(Default)]
 struct Turn {
+    // The session's file, which is what T3 Code knows a Pi session by. Empty for Oh My Pi, which it does not drive.
+    log: String,
     known: bool,
     foreign: bool,
     session: String,
@@ -181,7 +184,7 @@ fn tool_path(p: &str) -> Option<String> {
     (!p.is_empty()).then(|| p.to_string())
 }
 
-fn prompt(t: &mut Turn, m: &Value, ts: f64, out: &mut Vec<Found>) {
+fn prompt(t: &mut Turn, m: &Value, ts: f64, t3: &mut T3Code, out: &mut Vec<Found>) {
     let text = typed(&text(m));
     let image = blocks(m).iter().any(|b| b.get("type").and_then(Value::as_str) == Some("image"));
     if text.trim().is_empty() && !image {
@@ -189,6 +192,11 @@ fn prompt(t: &mut Turn, m: &Value, ts: f64, out: &mut Vec<Found>) {
     }
     let last = t.last_ts;
     t.close(last.min(ts), out);
+    // T3 Code drives Pi over RPC, so only its store says who sent the prompt.
+    let typed = if t.log.is_empty() { None } else { t3.sent(&t.log, ts, &text, true) };
+    if typed == Some(false) {
+        return;
+    }
     let (words, pasted) = prompt_stats(&text);
     t.armed = true;
     t.open = true;
@@ -206,7 +214,7 @@ fn prompt(t: &mut Turn, m: &Value, ts: f64, out: &mut Vec<Found>) {
             session: t.session.clone(),
             shape: Some(prompt_shape(&text)),
             version: None,
-            via: None,
+            via: (typed == Some(true)).then_some(App::T3Code),
         },
     });
 }
@@ -290,7 +298,7 @@ fn result(t: &mut Turn, m: &Value, ts: f64, out: &mut Vec<Found>) {
     }
 }
 
-fn feed(t: &mut Turn, e: &Value, out: &mut Vec<Found>) {
+fn feed(t: &mut Turn, e: &Value, t3: &mut T3Code, out: &mut Vec<Found>) {
     let ty = e.get("type").and_then(Value::as_str).unwrap_or("");
     if ty == "session" {
         t.header(e);
@@ -316,7 +324,7 @@ fn feed(t: &mut Turn, e: &Value, out: &mut Vec<Found>) {
         "message" => {
             let Some(m) = e.get("message") else { return };
             match m.get("role").and_then(Value::as_str) {
-                Some("user") => prompt(t, m, ts, out),
+                Some("user") => prompt(t, m, ts, t3, out),
                 Some("assistant") => reply(t, e.get("id").and_then(Value::as_str), m, ts, out),
                 Some("toolResult") => result(t, m, ts, out),
                 _ => {}
@@ -330,11 +338,12 @@ pub struct Pi {
     harness: &'static str,
     tail: Tail,
     turns: HashMap<PathBuf, Turn>,
+    t3: T3Code,
 }
 
 impl Pi {
     pub fn new(roots: Vec<PathBuf>) -> Pi {
-        Pi { harness: "pi", tail: Tail::new(roots, "jsonl", |_| false), turns: HashMap::new() }
+        Pi { harness: "pi", tail: Tail::new(roots, "jsonl", |_| false), turns: HashMap::new(), t3: T3Code::new(super::t3code::default_dbs()) }
     }
 
     pub fn omp(roots: Vec<PathBuf>) -> Pi {
@@ -350,7 +359,7 @@ impl Pi {
                 }
             }
         });
-        Pi { harness: "omp", tail, turns: HashMap::new() }
+        Pi { harness: "omp", tail, turns: HashMap::new(), t3: T3Code::new(Vec::new()) }
     }
 }
 
@@ -361,17 +370,20 @@ impl Source for Pi {
 
     fn poll(&mut self) -> Vec<Found> {
         let mut out = Vec::new();
-        let turns = &mut self.turns;
+        let (turns, t3, harness) = (&mut self.turns, &mut self.t3, self.harness);
         self.tail.poll(|path, line| {
             let t = turns.entry(path.to_path_buf()).or_default();
             if !t.known {
                 t.head(path);
+                if harness == "pi" {
+                    t.log = path.to_string_lossy().into_owned();
+                }
             }
             if t.foreign {
                 return;
             }
             if let Ok(e) = serde_json::from_str::<Value>(line) {
-                feed(t, &e, &mut out);
+                feed(t, &e, t3, &mut out);
             }
         });
         let now = snapshot::now();
@@ -384,11 +396,14 @@ impl Source for Pi {
     }
 
     fn state(&self) -> Value {
-        self.tail.state()
+        let mut state = self.tail.state();
+        state["t3"] = self.t3.state();
+        state
     }
 
     fn restore(&mut self, state: &Value) {
         self.tail.restore(state);
+        self.t3.restore(state);
     }
 }
 
@@ -396,11 +411,36 @@ impl Source for Pi {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_prompt_t3_code_sent_for_no_person_is_not_one() {
+        let dir = std::env::temp_dir().join(format!("parallax-pi-t3-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("s.jsonl");
+        let lines: Vec<String> = session().iter().map(|l| l.replace("2026-11-24T10:15", "2026-11-07T05:00")).collect();
+        for (by, source, typed) in [("agent", "mcp", false), ("user", "web", true)] {
+            let mut s = super::super::t3code::tests::store("pi");
+            s.thread("p1", &log.to_string_lossy());
+            s.message("p1", 40, by, source, "");
+            std::fs::write(&log, "").unwrap();
+            let mut src = Pi::new(vec![dir.clone()]);
+            src.t3 = T3Code::new(vec![s.path.clone()]);
+            src.poll();
+            std::fs::write(&log, lines.join("\n") + "\n").unwrap();
+            let out = src.poll();
+            let prompts: Vec<_> = out.iter().filter_map(|f| match f.kind { Kind::Prompt { via, .. } => Some(via), _ => None }).collect();
+            assert_eq!(prompts, if typed { vec![Some(App::T3Code)] } else { vec![] }, "{by}");
+            // What the agent changed is kept either way.
+            assert!(names(&out).contains(&"agent_edit"), "{by}");
+            assert_eq!(names(&out).contains(&"reply_done"), typed, "{by}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn run(lines: &[&str]) -> Vec<Found> {
         let mut t = Turn::default();
         let mut out = Vec::new();
         for l in lines {
-            feed(&mut t, &serde_json::from_str(l).unwrap(), &mut out);
+            feed(&mut t, &serde_json::from_str(l).unwrap(), &mut T3Code::new(Vec::new()), &mut out);
         }
         out
     }
@@ -501,7 +541,7 @@ mod tests {
         let mut t = Turn::default();
         let mut out = Vec::new();
         for l in [HEADER, USER, &failed("ffff0002", "45.000")] {
-            feed(&mut t, &serde_json::from_str(l).unwrap(), &mut out);
+            feed(&mut t, &serde_json::from_str(l).unwrap(), &mut T3Code::new(Vec::new()), &mut out);
         }
         let at = timestamp(&serde_json::json!({ "timestamp": "2026-11-24T10:15:45.000Z" })).unwrap();
         t.settle(at + 5.0, &mut out);
