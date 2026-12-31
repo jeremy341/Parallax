@@ -11,7 +11,9 @@ use crate::credit::{
     editor_marks, fills, latest, meet, minus, outside, refocus, within, Credit, CreditClass, HEARTBEAT_LAG_SECS,
     IN_EDITOR, PAUSE_MAX_SECS, TRACKING_OFF_UNTIL, TURN_MAX_SECS,
 };
-use crate::event::{decode_input_mask, App, Class, Event, Kind, INPUT_WINDOW_SECS};
+use crate::event::{
+    decode_input_mask, App, Class, Event, Kind, Place, INPUT_WINDOW_SECS, TEXT_BLOCKS_MAX, TEXT_BLOCK_WORDS_MAX, TEXT_KEY_LEN,
+};
 use crate::{union, Interval, MIN_PROMPT_WORDS, PASTE_TYPED_WORDS_CAP, READ_WPM, TYPE_WPM};
 
 /// Input counts this long after it, while its window stays in front.
@@ -50,6 +52,20 @@ pub const TRIP_SECS: f64 = 30.0;
 /// The seconds after input go past the computer's last event only when its log goes on within this long of the input,
 /// so an event never changes what was counted long before it.
 pub const LOG_REACH_SECS: f64 = 3600.0;
+/// A part of a file or page pays only when the computer showed it nowhere this long before.
+pub const TEXT_FRESH_SECS: f64 = 24.0 * 3600.0;
+/// And only this long after it first did.
+pub const TEXT_PAYS_SECS: f64 = 900.0;
+/// The person showed it when they had input from this long before it appeared
+pub const SHOWN_BEFORE_SECS: f64 = 5.0;
+/// to this long after.
+pub const SHOWN_AFTER_SECS: f64 = 1.0;
+/// The window that shows text can be reported this long after the text.
+pub const FOCUS_LAG_SECS: f64 = 5.0;
+/// A quiet stretch may outlast the reading time that was left by this much.
+pub const QUIET_SLACK_SECS: f64 = 30.0;
+/// A docs window showing page text keeps a borrowed project at most this long after the work it came from.
+pub const DOCS_READING_SECS: f64 = 3600.0;
 
 /// Times further from 1970 than this are not times.
 const TS_LIMIT: f64 = 1e11;
@@ -63,7 +79,8 @@ const OWN: u8 = 3;
 const TYPED: u8 = 4;
 const ANSWERED: u8 = 5;
 const READ: u8 = 6;
-const TRIP: u8 = 7;
+const SCREEN: u8 = 7;
+const TRIP: u8 = 8;
 
 #[derive(Clone, Copy)]
 struct Claim {
@@ -477,8 +494,8 @@ fn input_of(c: &Computer, running: &Running, docs: bool) -> Vec<Interval> {
 }
 
 /// Names the docs windows that show no project after the latest work, on any computer, in the DOCS_SECS before each moment:
-/// input in a work window that is not docs, or a prompt.
-fn name_docs(computers: &mut [Computer]) {
+/// input in a work window that is not docs, or a prompt. A window that shows page text keeps that project while it does.
+fn name_docs(computers: &mut [Computer], shown: &[Vec<Shown>]) {
     let unnamed = |p: &Piece| p.class == Class::Docs && p.project.is_none();
     if !computers.iter().any(|c| c.pieces.iter().any(unnamed)) {
         return;
@@ -502,7 +519,8 @@ fn name_docs(computers: &mut [Computer]) {
         }
     }
     prompts.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    for c in computers.iter_mut() {
+    for (c, shown) in computers.iter_mut().zip(shown) {
+        let pages = in_front(shown, Place::Docs);
         let mut out = Vec::with_capacity(c.pieces.len());
         for piece in std::mem::take(&mut c.pieces) {
             if !unnamed(&piece) {
@@ -530,8 +548,12 @@ fn name_docs(computers: &mut [Computer]) {
             let mut at = piece.lo;
             for (i, s) in seen.iter().enumerate() {
                 let next = seen.get(i + 1).map_or(f64::INFINITY, |n| n.lo);
-                let (lo, hi) = (s.lo.max(at), next.min(s.hi + DOCS_SECS).min(piece.hi));
+                let (lo, mut hi) = (s.lo.max(at), next.min(s.hi + DOCS_SECS).min(piece.hi));
                 if hi > lo {
+                    let cap = next.min(s.hi + DOCS_READING_SECS).min(piece.hi);
+                    if cap > hi {
+                        hi = showing(&pages, piece.window, hi).min(cap);
+                    }
                     if lo > at {
                         out.push(Piece { lo: at, hi: lo, ..piece });
                     }
@@ -544,6 +566,246 @@ fn name_docs(computers: &mut [Computer]) {
             }
         }
         c.pieces = out;
+    }
+}
+
+/// Where a window showed some text: from when to when that window was in front with it.
+#[derive(Clone, Copy)]
+struct Front {
+    lo: f64,
+    hi: f64,
+    window: usize,
+}
+
+/// One `screen_text` event.
+struct Shown {
+    ts: f64,
+    place: Place,
+    /// Each part's key and words; none when the text went away.
+    blocks: Vec<(u64, u32)>,
+    front: Option<Front>,
+}
+
+fn text_key(key: &str) -> Option<u64> {
+    (key.len() == TEXT_KEY_LEN && key.bytes().all(|b| b.is_ascii_hexdigit())).then(|| u64::from_str_radix(key, 16).ok()).flatten()
+}
+
+/// The text a computer had in front, in the order written. It lasts until the next event of its place or until the
+/// window that shows it leaves.
+fn shown(c: &Computer) -> Vec<Shown> {
+    let mut out: Vec<Shown> = Vec::new();
+    let mut last: HashMap<u8, usize> = HashMap::new();
+    for e in &c.ev {
+        let Kind::ScreenText { place, blocks } = &e.kind else { continue };
+        if let Some(front) = last.insert(*place as u8, out.len()).and_then(|i| out[i].front.as_mut()) {
+            front.hi = front.hi.min(e.ts);
+        }
+        let mut parts: Vec<(u64, u32)> = Vec::new();
+        for b in blocks.iter().take(TEXT_BLOCKS_MAX) {
+            if let Some(key) = text_key(&b.key).filter(|k| parts.iter().all(|p| p.0 != *k)) {
+                parts.push((key, b.words.min(TEXT_BLOCK_WORDS_MAX)));
+            }
+        }
+        let fits = |p: &&Piece| {
+            p.known && match place {
+                Place::Editor => p.class == Class::Editor,
+                Place::Docs => p.class == Class::Docs,
+                Place::Unknown => false,
+            }
+        };
+        let front = (!parts.is_empty())
+            .then(|| pieces_in(&c.pieces, e.ts, e.ts + FOCUS_LAG_SECS + EPS).filter(fits).last())
+            .flatten()
+            .map(|p| Front { lo: e.ts.max(p.front), hi: p.left, window: p.window });
+        out.push(Shown { ts: e.ts, place: *place, blocks: parts, front });
+    }
+    out
+}
+
+/// The stretches one place's text was in front, with their windows.
+fn in_front(shown: &[Shown], place: Place) -> Vec<Front> {
+    shown.iter().filter(|s| s.place == place).filter_map(|s| s.front).filter(|f| f.hi > f.lo).collect()
+}
+
+/// How long from `t` on the window goes on showing some text.
+fn showing(list: &[Front], window: usize, t: f64) -> f64 {
+    let mut end = t;
+    for f in &list[list.partition_point(|f| f.hi <= t)..] {
+        if f.window != window || f.lo > end + EPS {
+            break;
+        }
+        end = end.max(f.hi);
+    }
+    end
+}
+
+/// A part that can still pay.
+struct Block {
+    shown: f64,
+    left: f64,
+}
+
+/// What the parts `ids`, newest shown first, pay from `lo` to `hi`, one after another.
+fn spend(blocks: &[Block], ids: &[usize], lo: f64, hi: f64) -> Vec<(usize, f64)> {
+    let mut at = lo;
+    let mut out = Vec::new();
+    for &i in ids {
+        let take = blocks[i].left.min(blocks[i].shown + TEXT_PAYS_SECS - at).min(hi - at);
+        if take > EPS {
+            out.push((i, take));
+            at += take;
+        }
+    }
+    out
+}
+
+/// Reading a file or a page without touching anything: a quiet stretch between two inputs, with the same text in front
+/// all through, as long as the parts on screen had reading time left when it began.
+fn screen(d: usize, c: &Computer, shown: &[Shown], running: &Running, holes: &[Interval], out: &mut Vec<Claim>) {
+    if shown.is_empty() {
+        return;
+    }
+    let inputs = minus(&c.masked, holes);
+    let mut blocks: Vec<Block> = Vec::new();
+    // Each key's last mention, and the part it pays for if it does.
+    let mut keys: HashMap<u64, (f64, Option<usize>)> = HashMap::new();
+    let mut ids: Vec<Vec<usize>> = Vec::with_capacity(shown.len());
+    for s in shown {
+        let by_hand = s.front.is_some_and(|f| {
+            let project = pieces_in(&c.pieces, f.lo, f.lo + EPS).next().and_then(|p| p.project);
+            !within(&inputs, s.ts - SHOWN_BEFORE_SECS, s.ts + SHOWN_AFTER_SECS).is_empty() && !running.during(project, s.ts, s.ts)
+        });
+        let mut live = Vec::new();
+        for &(key, words) in &s.blocks {
+            let entry = keys.entry(key).or_insert((f64::NEG_INFINITY, None));
+            if s.ts - entry.0 > TEXT_FRESH_SECS {
+                entry.1 = by_hand.then(|| {
+                    blocks.push(Block { shown: s.ts, left: 60.0 * f64::from(words) / READING_WPM });
+                    blocks.len() - 1
+                });
+            }
+            entry.0 = s.ts;
+            live.extend(entry.1);
+        }
+        live.sort_by(|&a, &b| blocks[b].shown.total_cmp(&blocks[a].shown).then(a.cmp(&b)));
+        ids.push(live);
+    }
+    let mut spans: Vec<(Front, usize)> =
+        shown.iter().enumerate().filter_map(|(i, s)| Some((s.front.filter(|f| f.hi > f.lo)?, i))).collect();
+    spans.sort_by(|a, b| a.0.lo.total_cmp(&b.0.lo));
+    // Every second a part is in front uses it up, whatever else claims the second.
+    let (mut next, mut done) = (0, f64::NEG_INFINITY);
+    let mut drain = |blocks: &mut Vec<Block>, to: f64| {
+        while let Some(&(front, i)) = spans.get(next) {
+            let (lo, hi) = (front.lo.max(done), front.hi.min(to));
+            if hi > lo {
+                for (block, used) in spend(blocks, &ids[i], lo, hi) {
+                    blocks[block].left -= used;
+                }
+                done = hi;
+            }
+            if front.hi > to {
+                break;
+            }
+            next += 1;
+        }
+    };
+    for pair in inputs.windows(2) {
+        let (a, b) = (pair[0].1, pair[1].0);
+        if b - a <= AFTER_INPUT_SECS + EPS {
+            continue;
+        }
+        // The text that last input brought up may be written a little after it.
+        let at = (a + SHOWN_BEFORE_SECS).min(b - EPS);
+        let first = spans.partition_point(|s| s.0.hi <= at);
+        let Some(&(front, i)) = spans.get(first).filter(|s| s.0.lo <= at) else { continue };
+        let from = a.max(front.lo);
+        let mut until = front.hi;
+        for &(f, j) in &spans[first + 1..] {
+            if until >= b - EPS || f.window != front.window || f.lo > until + EPS || shown[j].blocks != shown[i].blocks {
+                break;
+            }
+            until = f.hi;
+        }
+        if until < b - EPS {
+            continue;
+        }
+        // Past idle only a `back` says the screen stayed on and unlocked.
+        let went_idle = c.cuts.get(c.cuts.partition_point(|&t| t < a - EPS)).is_some_and(|&t| t < b);
+        if went_idle && !returned(c, a, b) {
+            continue;
+        }
+        drain(&mut blocks, from);
+        let left: f64 = spend(&blocks, &ids[i], from, f64::INFINITY).iter().map(|p| p.1).sum();
+        if left <= EPS || b - a > left + QUIET_SLACK_SECS + EPS {
+            continue;
+        }
+        let hole = holes.get(holes.partition_point(|h| h.1 <= from)).map_or(f64::INFINITY, |h| h.0.max(from));
+        let end = b.min(hole);
+        for p in pieces_in(&c.pieces, from, end) {
+            let (lo, hi) = (p.lo.max(from), p.hi.min(end));
+            let stop = running.next(p.project, lo);
+            if let Some(project) = p.project {
+                claim(out, (lo, hi.min(stop)), SCREEN, d, project, CreditClass::Reading);
+            }
+            if stop < hi {
+                break;
+            }
+        }
+    }
+}
+
+/// Whether a `back` says input returned at `b` after the idle stretch that began with the input ending at `a`.
+fn returned(c: &Computer, a: f64, b: f64) -> bool {
+    let first = c.ev.partition_point(|e| e.ts < b - 2.0);
+    c.ev[first..]
+        .iter()
+        .take_while(|e| e.ts <= b + 10.0)
+        .any(|e| matches!(e.kind, Kind::Back { since } if since >= a - 2.0 && since <= a + 1.0))
+}
+
+/// A quiet time a `back` ends, on a computer whose front window stayed the same all through it.
+struct Away {
+    since: f64,
+    end: f64,
+    /// What that window showed: the project of a window prompts are written in, and an agent window's app.
+    showed: Vec<(Option<u32>, Option<App>)>,
+}
+
+impl Away {
+    /// Every computer's, by when they began.
+    fn all(computers: &[Computer], holes: &[Vec<Interval>]) -> Vec<Away> {
+        let mut out = Vec::new();
+        for (c, holes) in computers.iter().zip(holes) {
+            for e in &c.ev {
+                let Kind::Back { since } = e.kind else { continue };
+                // No reply has more reading time than this left.
+                if !sane(since) || since >= e.ts || e.ts - since > REPLY_MAX_SECS + QUIET_SLACK_SECS {
+                    continue;
+                }
+                let idle = c.cuts.get(c.cuts.partition_point(|&t| t < since)).is_some_and(|&t| t <= e.ts);
+                if !idle || !within(holes, since, e.ts).is_empty() {
+                    continue;
+                }
+                let pieces: Vec<&Piece> = pieces_in(&c.pieces, since, e.ts).collect();
+                let Some(front) = pieces.first().filter(|p| p.lo <= since) else { continue };
+                if pieces.iter().any(|p| p.window != front.window) {
+                    continue;
+                }
+                let showed = pieces
+                    .iter()
+                    .map(|p| (p.project.filter(|_| is_talking(p.class)), p.app.filter(|_| is_agent_window(p.class))))
+                    .collect();
+                out.push(Away { since, end: e.ts, showed });
+            }
+        }
+        out.sort_by(|a, b| a.since.total_cmp(&b.since).then(a.end.total_cmp(&b.end)));
+        out
+    }
+
+    /// Whether a reply of `project`, prompted in `app`, could be read there.
+    fn shows(&self, project: u32, app: Option<App>) -> bool {
+        self.showed.iter().all(|&(p, a)| p == Some(project) || (app.is_some() && a == app))
     }
 }
 
@@ -705,7 +967,7 @@ fn typing(d: usize, c: &Computer, out: &mut Vec<Claim>) {
 }
 
 /// Reading replies, and answering questions.
-fn reading(d: usize, c: &Computer, seen: &Seen, out: &mut Vec<Claim>) {
+fn reading(d: usize, c: &Computer, seen: &Seen, aways: &[Away], out: &mut Vec<Claim>) {
     // Each session's prompts so far: when, the app it was typed in, and whether a reply has had the minute for it.
     let mut prompted: HashMap<&str, (f64, Option<App>, bool)> = HashMap::new();
     let mut following: HashMap<&str, Vec<usize>> = HashMap::new();
@@ -727,7 +989,23 @@ fn reading(d: usize, c: &Computer, seen: &Seen, out: &mut Vec<Claim>) {
                 let words = (60.0 * *reply_words as f64 / READING_WPM).min(REPLY_MAX_SECS);
                 let next = following.get(session.as_str()).and_then(|l| l.get(l.partition_point(|&p| p < i))).map(|&p| c.ev[p]);
                 let until = next.map_or(f64::INFINITY, |n| n.ts).min(e.ts + REPLY_READABLE_SECS);
-                let placed = earliest(&seen.between(project, app, e.ts, until), (words + decide).min(REPLY_MAX_SECS));
+                let budget = (words + decide).min(REPLY_MAX_SECS);
+                let mut readable = seen.between(project, app, e.ts, until);
+                // Read without touching anything, past idle: the whole of a quiet time the reply has the reading time
+                // left for, or nothing of it.
+                let first = aways.partition_point(|a| a.since < e.ts - REPLY_MAX_SECS - QUIET_SLACK_SECS);
+                for away in aways[first..].iter().take_while(|a| a.since < until) {
+                    let (from, to) = (away.since.max(e.ts), away.end.min(until));
+                    if to <= from || !away.shows(project, app) {
+                        continue;
+                    }
+                    let left = budget - measure(&within(&earliest(&readable, budget), e.ts, from));
+                    if away.end - away.since <= left + QUIET_SLACK_SECS + EPS {
+                        readable.push((from, to));
+                        readable = union(readable);
+                    }
+                }
+                let placed = earliest(&readable, budget);
                 for &iv in &placed {
                     claim(out, iv, READ, d, project, CreditClass::Reading);
                 }
@@ -894,7 +1172,8 @@ pub fn parallax_1(devices: &[&[Event]]) -> Vec<(usize, Credit)> {
     for c in &mut computers {
         c.input = input_of(c, &running, false);
     }
-    name_docs(&mut computers);
+    let shown: Vec<Vec<Shown>> = computers.iter().map(shown).collect();
+    name_docs(&mut computers, &shown);
     for c in &mut computers {
         c.input = input_of(c, &running, true);
     }
@@ -909,11 +1188,13 @@ pub fn parallax_1(devices: &[&[Event]]) -> Vec<(usize, Credit)> {
     }
 
     let seen = Seen::new(&computers);
+    let aways = Away::all(&computers, &holes);
     let mut claims = Vec::new();
     for (d, c) in computers.iter().enumerate() {
         hands(d, c, &running, &holes[d], &mut claims);
         typing(d, c, &mut claims);
-        reading(d, c, &seen, &mut claims);
+        reading(d, c, &seen, &aways, &mut claims);
+        screen(d, c, &shown[d], &running, &holes[d], &mut claims);
     }
     own_changes(&computers, &names, &running, &in_editor, &mut claims);
 
