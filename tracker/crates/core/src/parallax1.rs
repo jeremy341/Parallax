@@ -11,7 +11,7 @@ use crate::credit::{
     editor_marks, fills, latest, meet, minus, outside, refocus, within, Credit, CreditClass, HEARTBEAT_LAG_SECS,
     IN_EDITOR, PAUSE_MAX_SECS, TRACKING_OFF_UNTIL, TURN_MAX_SECS,
 };
-use crate::event::{decode_input_mask, App, Class, Event, Kind};
+use crate::event::{decode_input_mask, App, Class, Event, Kind, INPUT_WINDOW_SECS};
 use crate::{union, Interval, MIN_PROMPT_WORDS, PASTE_TYPED_WORDS_CAP, READ_WPM, TYPE_WPM};
 
 /// Input counts this long after it, while its window stays in front.
@@ -50,7 +50,6 @@ pub const TRIP_SECS: f64 = 30.0;
 /// so an event never changes what was counted long before it.
 pub const LOG_REACH_SECS: f64 = 3600.0;
 
-const INPUT_WINDOW_SECS: f64 = 60.0;
 /// Times further from 1970 than this are not times.
 const TS_LIMIT: f64 = 1e11;
 const EPS: f64 = 1e-6;
@@ -541,7 +540,7 @@ fn claim(out: &mut Vec<Claim>, (lo, hi): Interval, rank: u8, device: usize, proj
 }
 
 /// Input in a work window, and the AFTER_INPUT_SECS after it in that window.
-fn hands(d: usize, c: &Computer, running: &Running, out: &mut Vec<Claim>) {
+fn hands(d: usize, c: &Computer, running: &Running, paused: &[Interval], out: &mut Vec<Claim>) {
     for &(s, e) in &c.input {
         for p in pieces_in(&c.pieces, s, e) {
             let (Some(class), Some(project)) = (hands_class(p.class), p.project) else { continue };
@@ -560,7 +559,9 @@ fn hands(d: usize, c: &Computer, running: &Running, out: &mut Vec<Claim>) {
         let Some(at) = first.checked_sub(1) else { continue };
         let front = c.pieces[at];
         let idle = c.cuts.get(c.cuts.partition_point(|&t| t < e)).copied().unwrap_or(f64::INFINITY);
-        let end = (e + AFTER_INPUT_SECS).min(front.left).min(idle).min(c.reach(e + LOG_REACH_SECS));
+        // A pause ends them too, and input inside one has none.
+        let pause = paused.get(paused.partition_point(|h| h.1 < e)).map_or(f64::INFINITY, |h| h.0);
+        let end = (e + AFTER_INPUT_SECS).min(front.left).min(idle).min(pause).min(c.reach(e + LOG_REACH_SECS));
         let whole_minute = c.masked.get(c.masked.partition_point(|iv| iv.1 < e - EPS)).map_or(true, |iv| iv.0 >= e - EPS);
         for p in c.pieces[at..].iter().take_while(|p| p.lo < end && p.window == front.window) {
             let (Some(class), Some(project)) = (hands_class(p.class), p.project) else { continue };
@@ -827,14 +828,19 @@ fn trips(computers: &[Computer], running: &Running, holes: &[Vec<Interval>], cou
     }
     gaps.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)));
     let taken = union(counted.iter().map(|c| (c.lo, c.hi)).collect());
+    // Where each project's own agent window was in front while it ran.
     let mut watched: HashMap<u32, Vec<Interval>> = HashMap::new();
+    for p in computers.iter().flat_map(|c| c.pieces.iter()).filter(|p| is_agent_window(p.class)) {
+        if let Some(project) = p.project {
+            watched.entry(project).or_default().push((p.lo, p.hi));
+        }
+    }
+    for (&project, list) in watched.iter_mut() {
+        *list = meet(&union(std::mem::take(list)), running.of(Some(project)));
+    }
     let mut out: Vec<Claim> = Vec::new();
     for (lo, hi, project, device) in gaps {
-        let watching = watched.entry(project).or_insert_with(|| {
-            let own = computers.iter().flat_map(|c| c.pieces.iter());
-            let own = own.filter(|p| is_agent_window(p.class) && p.project == Some(project)).map(|p| (p.lo, p.hi));
-            meet(&union(own.collect()), running.of(Some(project)))
-        });
+        let watching = watched.get(&project).map_or(&[][..], Vec::as_slice);
         let mut free = minus(&minus(&[(lo, hi)], &taken), watching);
         let earlier: Vec<Interval> = out.iter().rev().take_while(|t| t.hi > lo - TRIP_SECS).map(|t| (t.lo, t.hi)).collect();
         free = minus(&free, &union(earlier));
@@ -868,18 +874,19 @@ pub fn parallax_1(devices: &[&[Event]]) -> Vec<(usize, Credit)> {
         c.input = input_of(c, &running, true);
     }
 
+    // A timed pause on any computer pauses all of them; tracking switched off stops only that one.
+    let timed = union(computers.iter().flat_map(|c| c.paused.iter().copied()).collect());
+    let holes: Vec<Vec<Interval>> = computers.iter().map(|c| union([timed.clone(), c.off.clone()].concat())).collect();
+
     let seen = Seen::new(&computers);
     let mut claims = Vec::new();
     for (d, c) in computers.iter().enumerate() {
-        hands(d, c, &running, &mut claims);
+        hands(d, c, &running, &holes[d], &mut claims);
         typing(d, c, &mut claims);
         reading(d, c, &seen, &mut claims);
     }
     own_changes(&computers, &names, &running, &in_editor, &mut claims);
 
-    // A timed pause on any computer pauses all of them; tracking switched off stops only that one.
-    let timed = union(computers.iter().flat_map(|c| c.paused.iter().copied()).collect());
-    let holes: Vec<Vec<Interval>> = computers.iter().map(|c| union([timed.clone(), c.off.clone()].concat())).collect();
     let mut unpaused = Vec::with_capacity(claims.len());
     for c in claims {
         let holes = &holes[c.device as usize];
