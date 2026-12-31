@@ -3,6 +3,7 @@ mod local_report;
 mod notice;
 mod recorder;
 mod tray;
+mod updates;
 #[cfg(any(target_os = "linux", test))]
 mod webkit;
 mod webviews;
@@ -147,6 +148,7 @@ fn quit_app(app: AppHandle) -> Result<(), String> {
 fn after_poll(app: &AppHandle) {
     webviews::discard_idle(app);
     notice::tick(app);
+    updates::tick(app);
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -164,6 +166,7 @@ pub fn run() {
                 .build(),
         )
         .plugin(recorder::shortcut_plugin())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             bridge::daemon_status,
             bridge::daemon_pause,
@@ -212,7 +215,10 @@ pub fn run() {
             recorder::proof_prepare,
             recorder::proof_picture,
             recorder::proof_send,
-            recorder::proof_withdraw
+            recorder::proof_withdraw,
+            updates::update_status,
+            updates::update_check,
+            updates::update_install
         ])
         .on_window_event(|window, event| match event {
             // Neither window is ever destroyed by closing it: the app stays in the tray.
@@ -236,9 +242,13 @@ pub fn run() {
         .setup(|app| {
             recorder::init(app.handle())?;
             tray::build_tray(app.handle())?;
-            if let Err(error) = webviews::open_first(app.handle()) {
-                eprintln!("parallax-desktop: {error}");
+            // After an update installed from the tray, the app comes back without a window.
+            if !updates::take_stay_hidden(app.handle()) {
+                if let Err(error) = webviews::open_first(app.handle()) {
+                    eprintln!("parallax-desktop: {error}");
+                }
             }
+            updates::start(app.handle());
             bridge::spawn_status_poller(app.handle().clone(), after_poll);
             Ok(())
         })

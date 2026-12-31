@@ -64,6 +64,12 @@ export type AppInfo = {
 
 export type PauseDuration = 'half_hour' | 'hour' | 'tomorrow';
 
+/** The app's own update. `off` is a build that does not update itself. `version` is the newer one. */
+export type AppUpdate = {
+  state: 'off' | 'unknown' | 'checking' | 'current' | 'downloading' | 'ready' | 'failed';
+  version: string | null;
+};
+
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 export const isMock = !isTauri;
 
@@ -364,6 +370,24 @@ export async function appInfo(): Promise<AppInfo> {
 export async function setAutostart(on: boolean): Promise<AppInfo> {
   if (isMock) return { ...(await appInfo()), autostart: on };
   return call<AppInfo>('set_autostart', { on });
+}
+
+export async function updateStatus(): Promise<AppUpdate> {
+  return isMock ? { state: 'off', version: null } : call<AppUpdate>('update_status');
+}
+
+export async function updateCheck(): Promise<AppUpdate> {
+  return isMock ? { state: 'off', version: null } : call<AppUpdate>('update_check');
+}
+
+/** Restarts the app into the downloaded version. */
+export async function updateInstall(): Promise<void> {
+  if (!isMock) await call('update_install');
+}
+
+export async function onAppUpdate(cb: (s: AppUpdate) => void): Promise<UnlistenFn> {
+  if (isMock) return () => {};
+  return listen<AppUpdate>('app://update', (event) => cb(event.payload));
 }
 
 /** Whether Windows is told to notify about new picture requests. */
