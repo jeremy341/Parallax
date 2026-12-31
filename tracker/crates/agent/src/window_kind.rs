@@ -14,9 +14,9 @@ use crate::classify::Classified;
 
 const FILE: &str = "window-kinds.json";
 
-/// Device-local, like Off. A file that can't be read is off.
+/// A switch kept in its own file, off by default. Device-local, like Off. A file that can't be read is off.
 pub struct Setting {
-    dir: PathBuf,
+    path: PathBuf,
     on: AtomicBool,
 }
 
@@ -27,8 +27,13 @@ struct Stored {
 
 impl Setting {
     pub fn open(dir: &Path) -> Setting {
-        let on = fs::read(dir.join(FILE)).ok().and_then(|b| serde_json::from_slice::<Stored>(&b).ok()).is_some_and(|s| s.on);
-        Setting { dir: dir.to_path_buf(), on: AtomicBool::new(on) }
+        Setting::named(dir, FILE)
+    }
+
+    pub fn named(dir: &Path, file: &str) -> Setting {
+        let path = dir.join(file);
+        let on = fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Stored>(&b).ok()).is_some_and(|s| s.on);
+        Setting { path, on: AtomicBool::new(on) }
     }
 
     pub fn on(&self) -> bool {
@@ -37,7 +42,7 @@ impl Setting {
 
     /// Stored before it takes effect.
     pub fn set(&self, on: bool) -> io::Result<()> {
-        atomic_write_private(&self.dir.join(FILE), &serde_json::to_vec(&Stored { on })?)?;
+        atomic_write_private(&self.path, &serde_json::to_vec(&Stored { on })?)?;
         self.on.store(on, Ordering::Relaxed);
         Ok(())
     }
