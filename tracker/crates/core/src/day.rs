@@ -106,7 +106,8 @@ mod tests {
         assert!((read - (60.0 * 400.0 / 230.0 + 60.0)).abs() < 0.01, "{read}");
     }
 
-    /// Text shown 23 hours before is in the journal two days back, and still pays nothing again.
+    /// Text shown just before midnight and read into the day, last shown under 24 hours earlier: that was just before
+    /// midnight two days back, in the journal file of that day.
     #[test]
     fn text_shown_within_a_day_is_read_from_two_days_back() {
         let date = NaiveDate::from_ymd_opt(2026, 11, 20).unwrap();
@@ -121,21 +122,21 @@ mod tests {
             std::fs::write(dir.join(format!("events-{day}.jsonl")), lines).unwrap();
         };
         std::fs::create_dir_all(&dir).unwrap();
-        let present = |t: f64, mask: &str| Event::new(start + t, None, Kind::Present { input: Some(mask.into()) });
-        let today = [
-            Event::new(start + 100.0, Some("demo/project".into()), Kind::Focus { class: Class::Editor, app: None }),
-            text(101.0),
-            present(120.0, "fffffffffffffff"),
-            present(240.0, "000000000000001"),
-        ];
-        write(date, &today);
+        // Input in the seconds [from, to) of the minute that ends at `t`.
+        let present = |t: f64, from: u32, to: u32| {
+            let bits: u64 = (from..to).map(|i| 1 << i).sum();
+            Event::new(start + t, None, Kind::Present { input: Some(format!("{bits:015x}")) })
+        };
+        let yesterday = date.pred_opt().unwrap();
+        let focus = Event::new(start - 100.0, Some("demo/project".into()), Kind::Focus { class: Class::Editor, app: None });
+        write(yesterday, &[focus, text(-30.0), present(0.0, 20, 40)]);
+        write(date, &[present(120.0, 0, 1)]);
         let secs = || total_credit_secs(&clip(Rule::Parallax1.apply(&load(&dir, date).unwrap()), date));
         let fresh = secs();
-        // Just before midnight two days ago, 23 hours before the text is shown again.
-        let two_back = date.pred_opt().and_then(|d| d.pred_opt()).unwrap();
-        write(two_back, &[text(101.0 - 23.0 * 3600.0 - 3600.0 * 1.5)]);
-        let before = secs();
+        write(yesterday.pred_opt().unwrap(), &[text(-86_410.0)]);
+        let spent = secs();
         std::fs::remove_dir_all(&dir).ok();
-        assert!(before + 30.0 < fresh, "{before} {fresh}");
+        // The 80 s quiet stretch over midnight goes; the 30 s after each input stay.
+        assert!(fresh - spent > 45.0, "{fresh} {spent}");
     }
 }

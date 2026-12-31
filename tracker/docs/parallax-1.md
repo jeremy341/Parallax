@@ -171,5 +171,5 @@ Rows A to L have no screen text and no `back`, so none of them changes. The new 
 - A computer that reports no presence at all counts only through prompts its agent apps say a person typed.
 - Reading anything with no screen text: a PDF viewer, an app without a plugin, a browser without the extension, a computer that reports whole minutes. After 30 s without input it stops counting.
 - Whether the words on screen were read. A program that fakes input and scrolls looks like reading, and the word counts are what the plugin or extension says.
-- Text shown the same minute on two computers, or in the editor and the browser, pays on each. Seconds still count once.
+- The same text on two computers, or in the editor and the browser, pays on each. Seconds still count once.
 - A still reader with less reading time left than they need, for example on a second look at the same page within a day.
