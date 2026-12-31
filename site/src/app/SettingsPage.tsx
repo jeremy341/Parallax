@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type ComponentProps, type FormEvent
 import { Gate, Shell } from "./Shell";
 import { ConnectedApps } from "./ConnectedApps";
 import { HackatimeSettings } from "./HackatimeSettings";
+import { SlackSettings } from "./SlackSettings";
 import { SignedOut } from "./signup/SignedOut";
 import { isDemo, useLocation, useMe } from "./api";
 import { RepositoryLink } from "./project-management";
@@ -22,7 +23,7 @@ const settingsGroups = [
   { label: "Tracking", items: [["tracking", "Time tracking"]] },
   { label: "Privacy", items: [["projects", "Projects"], ["apps", "Connected apps"], ["tokens", "Token stats"]] },
   { label: "Devices", items: [["devices", "Computers"]] },
-  { label: "Integrations", items: [["editor", "Editor key"], ["hackatime", "Hackatime"]] },
+  { label: "Integrations", items: [["editor", "Editor key"], ["hackatime", "Hackatime"], ["slack", "Slack"]] },
   { label: "Data", items: [["data", "Your data"], ["danger", "Danger zone"]] },
 ] as const;
 
@@ -149,6 +150,12 @@ function Settings({ data, csrf, refresh, refreshError }: Actions & { data: Setti
     <TokenSettings data={data} {...actions} />
     <ComputerSettings data={data} {...actions} />
     <EditorSettings data={data} {...actions} />
+    <Section id="hackatime" title="Hackatime" meta="Bring in your Hackatime figures, or send your counted time there.">
+      <HackatimeSettings csrf={csrf} />
+    </Section>
+    <Section id="slack" title="Slack" meta="Ask Slack for today's time and your goals.">
+      <SlackSettings csrf={csrf} />
+    </Section>
     <DataExportSettings />
     <DangerSettings data={data} csrf={csrf} />
     </div>

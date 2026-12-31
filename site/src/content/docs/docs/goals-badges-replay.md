@@ -1,5 +1,5 @@
 ---
-title: Goals, badges and replay
+title: Goals, badges, replay and Slack
 description: A daily or weekly coding target, a badge for a project, and one day played back.
 ---
 
@@ -24,3 +24,9 @@ one. On the project's page, under **Badge**, make one and copy the Markdown.
 
 **Replay**, on the Today page's day, plays back a day's counted time by project and kind of work. It is built from the
 times Parallax already stores. Nothing on your screen is recorded, and only you can open it.
+
+## Slack
+
+If your server has a Slack app, open **Settings → Slack**, make a code and type `/parallax link CODE` in Slack.
+`/parallax` then shows today's time and your goals, to you alone. `/parallax daily on` sends the same to you as a direct
+message after 21:00, on days with counted time. Nothing is posted to channels.
