@@ -4,6 +4,7 @@
 
 mod api;
 pub(crate) mod checks;
+mod claims;
 mod decide;
 mod mine;
 mod moves;
@@ -72,6 +73,8 @@ pub fn routes() -> Router<St> {
     let body = || DefaultBodyLimit::max(128 * 1024);
     Router::new()
         .route("/api/app/apps/reviews", get(mine::reviews))
+        .route("/api/app/claims/{id}", get(claims::own))
+        .route("/api/programs/{p}/submissions/{id}/claim-file", get(claims::desk))
         .route("/api/programs/{p}", get(reviewer::desk))
         .route("/api/programs/{p}/queue", get(reviewer::queue))
         .route("/api/programs/{p}/next", post(reviewer::next))

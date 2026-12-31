@@ -64,6 +64,11 @@ The program's reviewers can also write about you and your work, and Parallax kee
 The reviewers also see how much of the time was first uploaded more than 48 hours late, and how much of that has no
 upload receipt from around then. They are amounts of time only, and change nothing that is counted.
 
+When a submission is sent, the server keeps a signed copy of what stood behind it: the counted stretches with their
+project names, the totals per day, how far each computer's log had got with its latest receipt, and the late-upload
+amounts. It does not change afterwards, also if your counted time does or you hide a project later. You can download it,
+and so can the program's reviewers while the program is connected.
+
 You see the decision, its message, your appeal and a confirmed ban's message. The rest you do not see, and
 the program's site does not get the notes, answers, scores or reviewers' names from Parallax. What reviewers already
 wrote stays with the program after you remove it. [Your data export](/app/settings/) has your submissions, final

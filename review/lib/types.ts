@@ -169,6 +169,10 @@ export interface Workspace extends Omit<QueueRow, RowOnly> {
   version: number;
   person: { username: string; name: string | null; timezone: string | null; joined_ms: number | null; computers: number | null };
   counted_now_secs: number;
+  /** What upload receipts say about when the record was written. Null while the program may not look. */
+  written?: { counted_secs: number; uploaded_late_secs: number; late_without_receipt_secs: number; receipts_in_use: boolean } | null;
+  /** The claim frozen when it was sent, beside the record as it is now. */
+  frozen?: { round: number; hash: string; signed: boolean; made_ms: number; counted_secs: number; still_counted_secs: number; differs: boolean } | null;
   agent_secs: number;
   input_secs: number;
   kinds: { kind: string; secs: number }[];
