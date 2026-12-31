@@ -1,9 +1,10 @@
 // The program API: crates/server/src/submissions/api.rs, routed in submissions/mod.rs (api_routes). Server side only:
 // the key is a secret, and these routes send no CORS headers.
+import { Claims, People, readKey, type Send } from "./data.js";
 import { ParallaxError } from "./errors.js";
 import { checkCredential, Transport, type Call, type ClientOptions, type RequestOptions } from "./http.js";
 import { ProgramReads } from "./read.js";
-import type { NewSubmission, Submission, SubmissionStatus } from "./types.js";
+import type { NewSubmission, ProgramKey, Submission, SubmissionStatus } from "./types.js";
 
 const ROOT = "/api/v1/program/submissions";
 /** The most one list answer holds (`LISTED` in submissions/api.rs). */
@@ -94,14 +95,25 @@ export class Submissions {
   }
 }
 
-/** A program key (`kp_`): participants' time, the leaderboard and the program's submissions. */
+/** A program key (`kp_`): participants' time and evidence, claims, the leaderboard and the program's submissions. */
 export class ProgramClient extends ProgramReads {
   readonly submissions: Submissions;
+  readonly people: People;
+  readonly claims: Claims;
+  readonly #send: Send;
 
   constructor(options: ClientOptions & { key: string }) {
     const key = checkCredential(options.key, "kp_", "key");
     const transport = new Transport(options);
     super(transport, key);
     this.submissions = new Submissions(transport, key);
+    this.#send = (call, request) => transport.send({ ...call, authorization: `Bearer ${key}`, secrets: [key] }, request);
+    this.people = new People(this.#send);
+    this.claims = new Claims(this.#send);
+  }
+
+  /** What the key is, what it can read and how often. */
+  key(options?: RequestOptions): Promise<ProgramKey> {
+    return readKey(this.#send, options);
   }
 }

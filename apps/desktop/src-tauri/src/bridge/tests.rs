@@ -699,7 +699,11 @@ fn every_proof_call_goes_out_as_the_tracker_takes_it() {
             "/v1/proof/7/pictures/90",
             Some(("image/jpeg", b"picture")),
         ),
-        (true, "/v1/proof/7/send", None),
+        (
+            true,
+            "/v1/proof/7/send",
+            Some(("application/json", br#"{"terms":1}"#)),
+        ),
         (true, "/v1/proof/7/withdraw", None),
     ];
     let server = FakeServer::new(vec![(200, "{}".into()); 5]);

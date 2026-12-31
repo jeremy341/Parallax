@@ -49,7 +49,7 @@ export async function finish(callbackUrl: string, session: { state: string; code
 | `PublicClient` | none | `user(who)` for public profiles (whole days, no `spans`), `leaderboard` |
 | `PersonalClient` | `pat_` token | `my`: your own stats, projects and spans |
 | `AppClient` | `app_` token | `me`, `hours`, `projects`, `streak`, and `my` |
-| `ProgramClient` | `kp_` key | `user(who)`, `lookupEmail`, `lookupSlackId`, `leaderboard`, `submissions` |
+| `ProgramClient` | `kp_` key | `key()`, `people`, `claims` ([program-api.md](../../docs/program-api.md), proposed), `user(who)`, `lookupEmail`, `lookupSlackId`, `leaderboard`, `submissions` |
 | `OAuthClient` | client id, and `pls_` secret on a server | `authorize`, `exchangeCode`, `revoke` |
 
 `verifyWebhook` checks a delivery. Give it the raw body:

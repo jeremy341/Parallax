@@ -103,7 +103,8 @@ fn ask(account: &Account, call: Call, body: Vec<u8>) -> (u16, Value) {
         Call::List => (Method::GET, String::new(), None),
         Call::Set => (Method::PUT, String::new(), Some("application/json")),
         Call::Picture { id, at_ms } => (Method::PUT, format!("/{id}/pictures/{at_ms}"), Some("image/jpeg")),
-        Call::Send { id } => (Method::POST, format!("/{id}/send"), None),
+        // Only what the app sent: it says which Send text the person saw, and this computer must not say it for them.
+        Call::Send { id } => (Method::POST, format!("/{id}/send"), (!body.is_empty()).then_some("application/json")),
         Call::Withdraw { id } => (Method::DELETE, format!("/{id}/pictures"), None),
     };
     // Never follows a redirect: pictures and the token go to the server signed in to and nowhere else.
