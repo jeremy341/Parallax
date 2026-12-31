@@ -17,6 +17,7 @@ use crate::exclusions::Excluded;
 use crate::diag::diag;
 use crate::log::Log;
 use crate::platform::Backends;
+use crate::programs;
 use crate::screen::Front;
 use crate::status::{self, Shared};
 use crate::tracking::Tracking;
@@ -35,6 +36,8 @@ const MAX_HELD_BYTES: usize = 4 * 1024 * 1024;
 const RETRY_EVERY: Duration = Duration::from_secs(5);
 // A session can be taken over remotely while the tracker runs.
 const LOOK_EVERY: Duration = Duration::from_secs(60);
+// The recorder looks every ten seconds. A longer gap is the computer asleep, so it is left out.
+const MAX_GAP_SECS: f64 = 30.0;
 
 pub struct Recorder {
     excluded: Option<Arc<Excluded>>,
@@ -68,6 +71,11 @@ pub struct Recorder {
     window: Option<Category>,
     window_noted: Option<Category>,
     idled: bool,
+    // The kept list of programs in front, the one in front now, when it was last counted up to and whether the setting
+    // was on then.
+    programs: Option<Arc<programs::Kept>>,
+    front: Option<programs::Front>,
+    counted: Option<(f64, bool)>,
     paused_until: Option<f64>,
     pauses: Pauses,
     // The newest focus seen while paused, written when tracking resumes so credit starts from the
@@ -320,6 +328,9 @@ impl Recorder {
             window: None,
             window_noted: None,
             idled: false,
+            programs: None,
+            front: None,
+            counted: None,
             paused_until,
             pauses: Pauses::load(dir),
             held_focus: None,
@@ -341,6 +352,28 @@ impl Recorder {
         status::set(&self.status, |s| s.window_kinds = setting.on());
         self.window_kinds = Some(setting);
         self
+    }
+
+    /// Keeps which program is in front while that setting is on.
+    pub fn keep_programs(mut self, kept: Arc<programs::Kept>) -> Recorder {
+        status::set(&self.status, |s| s.programs = kept.setting.on());
+        self.programs = Some(kept);
+        self
+    }
+
+    /// Adds the time since the last look to the program in front. Called before anything changes, so the time is what
+    /// was so up to now.
+    fn count_program(&mut self) {
+        let Some(kept) = self.programs.clone() else { return };
+        let (at, on) = (now(), kept.setting.on());
+        let last = self.counted.replace((at, on));
+        if let (Some((from, true)), Some(front)) = (last, &self.front) {
+            let seconds = at - from;
+            if on && self.active && !self.paused() && !self.blind() && seconds > 0.0 && seconds <= MAX_GAP_SECS {
+                kept.add(front, from, seconds);
+            }
+        }
+        kept.save(false);
     }
 
     /// Writes what the window in front is for, when the log doesn't already say so. Nothing while paused, off or idle: a
@@ -599,6 +632,7 @@ impl Recorder {
         self.forget_idle();
         self.held_focus = None;
         self.window = None;
+        self.front = None;
         self.paused_until = None;
         self.pauses.end(at);
         self.log.forget_focus();
@@ -613,6 +647,7 @@ impl Recorder {
     }
 
     fn handle(&mut self, msg: Msg) -> bool {
+        self.count_program();
         match msg {
             Msg::Event(_) | Msg::Hook(_) | Msg::Input(_) | Msg::Window(_) if self.blind() => {}
             // Left with the reader, which hands them over again.
@@ -715,6 +750,7 @@ impl Recorder {
                 self.window = category;
                 self.note_window();
             }
+            Msg::Program(front) => self.front = front,
             Msg::SetWindowKinds(enabled, reply) => {
                 let _ = reply.send(self.set_window_kinds(enabled));
             }
@@ -728,6 +764,9 @@ impl Recorder {
             }
             Msg::Quit => {
                 self.flush_pending_input(now());
+                if let Some(kept) = &self.programs {
+                    kept.save(true);
+                }
                 if !self.flush() {
                     diag!("parallaxd: quitting with {} events that could not be saved", self.held.events.len());
                 }
@@ -758,6 +797,7 @@ impl Recorder {
     }
 
     fn tick(&mut self) {
+        self.count_program();
         if self.paused_until.is_some_and(|u| now() >= u) {
             self.resume(false);
         }
@@ -971,6 +1011,102 @@ mod tests {
         if category.is_some() {
             rec.handle(Msg::Window(category));
         }
+    }
+
+    /// A recorder keeping programs, with the setting as given.
+    fn keeping(name: &str, on: bool) -> (Recorder, TestDir, Arc<programs::Kept>) {
+        let (rec, dir) = recorder(name);
+        let kept = programs::Kept::open(&dir.0);
+        kept.setting.set(on).unwrap();
+        (rec.keep_programs(kept.clone()), dir, kept)
+    }
+
+    // As if the recorder last looked this long ago, then what arrives next.
+    fn after(rec: &mut Recorder, seconds: f64, msg: Msg) {
+        if let Some(counted) = &mut rec.counted {
+            counted.0 -= seconds;
+        }
+        rec.handle(msg);
+    }
+
+    // Whole seconds kept, by program: the hour can turn during a test.
+    fn seconds(kept: &programs::Kept) -> std::collections::BTreeMap<String, f64> {
+        let today = Local::now().date_naive();
+        let mut sum = std::collections::BTreeMap::new();
+        for row in [today.pred_opt().unwrap(), today].into_iter().flat_map(|day| kept.day(day)) {
+            *sum.entry(row.program).or_insert(0.0) += row.seconds;
+        }
+        sum.values_mut().for_each(|s: &mut f64| *s = s.round());
+        sum
+    }
+
+    fn program(name: &str) -> Msg {
+        Msg::Program(Some((name.into(), None)))
+    }
+
+    #[test]
+    fn a_program_is_counted_only_while_the_person_is_there_and_tracking_is_on() {
+        let (mut rec, _dir, kept) = keeping("programs-count", true);
+        rec.handle(program("code"));
+        after(&mut rec, 10.0, program("code"));
+        assert!(seconds(&kept).is_empty(), "nothing until a presence backend says the person is there");
+        rec.handle(Msg::PresenceReady);
+        after(&mut rec, 10.0, program("chrome"));
+        after(&mut rec, 5.0, Msg::Idled);
+        after(&mut rec, 20.0, Msg::Resumed);
+        after(&mut rec, 3.0, Msg::Pause(now() + 1000.0));
+        after(&mut rec, 20.0, Msg::Resume);
+        // Asleep: a gap far longer than the recorder's own looks.
+        after(&mut rec, 3600.0, program("chrome"));
+        assert!(rec.set_tracking(false));
+        after(&mut rec, 20.0, program("code"));
+        assert!(rec.set_tracking(true));
+        after(&mut rec, 20.0, program("code"));
+        after(&mut rec, 2.0, Msg::Program(None));
+        after(&mut rec, 20.0, program("code"));
+        let got = seconds(&kept);
+        assert_eq!(got.get("VS Code"), Some(&12.0), "{got:?}");
+        assert_eq!(got.get("Chrome"), Some(&8.0), "{got:?}");
+    }
+
+    #[test]
+    fn nothing_is_kept_while_the_setting_is_off() {
+        let (mut rec, dir, kept) = keeping("programs-off", false);
+        rec.handle(Msg::PresenceReady);
+        rec.handle(program("code"));
+        after(&mut rec, 10.0, program("code"));
+        kept.setting.set(true).unwrap();
+        after(&mut rec, 10.0, program("code"));
+        assert!(seconds(&kept).is_empty(), "nothing from before it was turned on");
+        rec.handle(Msg::Quit);
+        assert!(!dir.0.join(programs::FILE).exists());
+    }
+
+    #[test]
+    fn a_programs_name_is_in_its_own_file_and_in_nothing_else_the_tracker_keeps() {
+        let (mut rec, dir, kept) = keeping("programs-private", true);
+        rec.handle(Msg::PresenceReady);
+        front(&mut rec, None);
+        rec.handle(program("zzsentinel"));
+        after(&mut rec, 10.0, program("zzsentinel"));
+        rec.handle(Msg::Idled);
+        rec.handle(Msg::Quit);
+        assert_eq!(seconds(&kept).get("Zzsentinel"), Some(&10.0));
+        let mut own = 0;
+        for entry in std::fs::read_dir(&dir.0).unwrap() {
+            let entry = entry.unwrap();
+            let text = String::from_utf8_lossy(&std::fs::read(entry.path()).unwrap_or_default()).to_lowercase();
+            if entry.file_name() == programs::FILE {
+                own += 1;
+                assert!(text.contains("zzsentinel"));
+            } else {
+                // The event logs are all that is uploaded.
+                assert!(!text.contains("zzsentinel"), "{:?}", entry.file_name());
+            }
+        }
+        assert_eq!(own, 1);
+        assert!(!format!("{:?}", rec.status.read().unwrap()).to_lowercase().contains("zzsentinel"));
+        assert!(!rec.today.events.iter().any(|e| serde_json::to_string(e).unwrap().to_lowercase().contains("zzsentinel")));
     }
 
     #[test]
