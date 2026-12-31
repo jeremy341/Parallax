@@ -3,7 +3,7 @@ import { ParallaxError } from "./errors.js";
 import type { Call, RequestOptions } from "./http.js";
 import type {
   AllowedWindow, Claim, NewClaim, PeopleLookup, Person, PersonChecks, PersonPictures, PersonTime, PersonTimeline,
-  PictureBytes, ProgramKey,
+  PersonWindows, PictureBytes, ProgramKey,
 } from "./types.js";
 
 const ROOT = "/api/v1/program";
@@ -53,6 +53,11 @@ export class People {
 
   async checks(id: number, q: DaysQuery, options?: RequestOptions): Promise<PersonChecks> {
     return (await this.#get(id, "checks", q, options)) as PersonChecks;
+  }
+
+  /** Totals by kind of window, only for what was ticked on a consent page that named them (else `not_allowed`). */
+  async windows(id: number, q: DaysQuery, options?: RequestOptions): Promise<PersonWindows> {
+    return (await this.#get(id, "windows", q, options)) as PersonWindows;
   }
 
   async pictures(id: number, q: DaysQuery, options?: RequestOptions): Promise<PersonPictures> {

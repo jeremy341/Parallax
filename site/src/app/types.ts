@@ -144,6 +144,19 @@ export interface Project {
   commits: Commit[]; // newest first, at most 15
 }
 
+export type WindowKindId = "video" | "social" | "game" | "chat" | "debugging" | "code_review" | "deploying" | "planning" | "design" | "meeting" | "mail";
+
+/** GET /api/app/windows?from=&to=&project=. Seconds of counted time by what the window in front was for. */
+export interface WindowDays {
+  from: string;
+  to: string;
+  ever: boolean; // whether any computer has ever reported a window kind
+  counted_s: number;
+  known_s: number; // counted time with a window of any kind in front; the rest is not known
+  hint: { id: WindowKindId; seconds: number }[]; // video, social, game, chat
+  labels: { id: WindowKindId; seconds: number }[]; // the finer kinds of work
+}
+
 /** GET /api/app/prompts?from=&to=&project=. Prompt counts are not sent for every device; `reported` says whether any were. */
 export interface Prompts {
   generated_at: number; // unix seconds
