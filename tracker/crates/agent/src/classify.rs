@@ -9,6 +9,8 @@ use parallax_core::exclude::Exclusions;
 use parallax_core::project::{own_folder, project_of, Project};
 use parallax_core::sources::{opencode, t3code, wsl};
 
+use crate::herdr;
+
 const TERMINALS: &[&str] = &[
     "kitty", "alacritty", "foot", "footclient", "wezterm", "wezterm-gui", "gnome-terminal",
     "gnome-terminal-server", "konsole", "xterm", "urxvt", "st", "tilix", "terminator", "ghostty",
@@ -229,6 +231,9 @@ pub trait Procs {
     fn exe(&self, pid: u32) -> Option<PathBuf>;
     fn cwd(&self, pid: u32) -> Option<PathBuf>;
     fn cmdline(&self, pid: u32) -> Vec<String>;
+    fn herdr_socket(&self, session: Option<&str>) -> Option<PathBuf> {
+        herdr::socket_path(session)
+    }
     /// The terminal device the process runs on, where the system can tell.
     #[cfg(unix)]
     fn tty(&self, _pid: u32) -> Option<u64> {
@@ -509,9 +514,33 @@ fn wsl_folder<P: Procs>(p: &P, pid: u32) -> Option<PathBuf> {
     p.cwd(pid).filter(|f| !wsl::is_wsl_path(f))
 }
 
+/// What the `herdr` the terminal itself runs shows, when it runs one.
+fn herdr_window<P: Procs>(p: &P, desc: &[(u32, usize)]) -> Option<herdr::Launch> {
+    desc.iter()
+        .filter(|(c, _)| (p.name(*c) == "herdr" || p.comm(*c) == "herdr") && foreground_program(p, desc, *c) == Some(*c))
+        .max_by_key(|(c, d)| (*d, *c))
+        .and_then(|&(c, _)| herdr::launch(&p.cmdline(c)))
+}
+
+// The pane's processes are under herdr's server, so the pane's folder and agent are all there is to go by. Without an
+// answer the window names no project: the folder herdr was started in says nothing about the pane in front.
+fn classify_herdr<P: Procs>(p: &P, launch: herdr::Launch, titled_agent: bool, g: &Guard) -> (Class, Option<Project>) {
+    let pane = match launch {
+        herdr::Launch::Here(session) => p.herdr_socket(session.as_deref()).and_then(|s| herdr::current_pane(&s)),
+        herdr::Launch::Elsewhere => None,
+    };
+    let agent = pane.as_ref().map_or(titled_agent, |pane| pane.agent);
+    let project = pane.and_then(|pane| pane.cwd).and_then(|c| g.project(&c));
+    (if agent { Class::AgentTerminal } else { Class::Terminal }, project)
+}
+
 fn classify_terminal<P: Procs>(p: &P, pid: u32, console: bool, titled_agent: bool, g: &Guard) -> (Class, Option<Project>) {
     let mut desc = terminal_tree(p, pid, console);
     desc.retain(|(c, _)| !is_console_host(&p.name(*c)));
+    // Before looking for an agent: herdr's server, and every pane's agent with it, can be under the window's `herdr`.
+    if let Some(launch) = herdr_window(p, &desc) {
+        return classify_herdr(p, launch, titled_agent, g);
+    }
     let agent = desc.iter().filter(|(c, _)| is_agent_cli(p, *c)).max_by_key(|(c, d)| (*d, *c));
     if let Some(&(a, _)) = agent {
         return (Class::AgentTerminal, p.cwd(a).and_then(|c| g.project(&c)));
@@ -609,11 +638,12 @@ mod tests {
         tree: Tree,
         procs: HashMap<u32, (&'static str, Option<PathBuf>, Vec<String>)>,
         exes: HashMap<u32, PathBuf>,
+        herdr: Option<PathBuf>,
     }
 
     impl Fake {
         fn new(list: &[(u32, u32, &'static str)]) -> Fake {
-            let mut f = Fake { tree: Tree::default(), procs: HashMap::new(), exes: HashMap::new() };
+            let mut f = Fake { tree: Tree::default(), procs: HashMap::new(), exes: HashMap::new(), herdr: None };
             for &(pid, ppid, name) in list {
                 f.tree.insert(pid, ppid);
                 f.procs.insert(pid, (name, None, Vec::new()));
@@ -639,6 +669,10 @@ mod tests {
 
     impl Procs for Fake {
         const TITLE_HINTS: bool = true;
+
+        fn herdr_socket(&self, _session: Option<&str>) -> Option<PathBuf> {
+            self.herdr.clone()
+        }
 
         fn tree(&self) -> &Tree {
             &self.tree
@@ -901,6 +935,37 @@ mod tests {
             let mounted = format!("/mnt/{}{}", path[..1].to_lowercase(), &path[2..]);
             assert_eq!(got(&["wsl.exe", "--cd", &mounted]).1, Some(other));
         }
+    }
+
+    #[test]
+    fn a_herdr_window_shows_the_focused_pane() {
+        let (started, pane) = (repo("herdr-started"), repo("herdr-pane"));
+        // As on Windows: the server, and another pane's agent, under the window's own herdr.
+        let f = |reply: Option<String>| {
+            let mut f = Fake::new(&[
+                (10, 1, "WindowsTerminal.exe"),
+                (11, 10, "pwsh.exe"),
+                (12, 11, "herdr.exe"),
+                (13, 12, "herdr.exe"),
+                (14, 13, "claude.exe"),
+            ])
+            .cwd(12, &started)
+            .cwd(14, &started)
+            .args(12, &["herdr"])
+            .args(13, &["herdr", "server"]);
+            f.herdr = reply.map(|r| herdr::fake::serve(r, Duration::ZERO));
+            f
+        };
+        let got = |f: &Fake, ex: &Exclusions| {
+            let c = super::classify_with(f, 10, "", "", ex);
+            (c.class, c.project.map(|p| p.root))
+        };
+        let none = Exclusions::default();
+        assert_eq!(got(&f(Some(herdr::fake::pane(&pane, Some("claude")))), &none), (Class::AgentTerminal, Some(pane.clone())));
+        assert_eq!(got(&f(Some(herdr::fake::pane(&pane, None))), &none), (Class::Terminal, Some(pane.clone())));
+        assert_eq!(got(&f(None), &none), (Class::Terminal, None), "no answer, no guess");
+        let ex = excluding(pane.parent().unwrap(), std::slice::from_ref(&pane));
+        assert_eq!(got(&f(Some(herdr::fake::pane(&pane, None))), &ex), (Class::Other, None));
     }
 
     #[test]

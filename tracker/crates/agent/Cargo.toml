@@ -71,4 +71,4 @@ chrono-tz = "=0.10.4"
 libc = "=0.2.190"
 
 [target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_UI_Accessibility"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_System_IO", "Win32_System_Pipes", "Win32_UI_Accessibility"] }
