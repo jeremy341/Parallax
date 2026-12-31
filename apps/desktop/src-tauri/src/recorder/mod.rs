@@ -222,8 +222,12 @@ impl Shared {
     /// Reads back what is on the disk, once, and as soon as it can be opened. With `make` the user asked for
     /// recording just now.
     fn load(&self, make: bool) -> Result<(), String> {
-        if lock(&self.inner).loaded {
-            return Ok(());
+        {
+            let inner = lock(&self.inner);
+            // With nothing on the disk the key store is left alone until the user asks for recording.
+            if inner.loaded || !(make || inner.recorder.has_footage()) {
+                return Ok(());
+            }
         }
         // Not while the recorder is held: the key store may ask the user for a password.
         let ready = seal::ready(make);
@@ -340,9 +344,8 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
             #[cfg(not(windows))]
             {
                 let _ = locked.send(());
-                if platform::limits().0.is_none() {
-                    let _ = shared.load(false);
-                }
+                // Also where nothing can be recorded now: what was recorded can still be watched, and still expires.
+                let _ = shared.load(false);
             }
             publish(&house);
             keep_house(&house);
@@ -818,9 +821,7 @@ pub fn recording_set_settings(app: AppHandle, settings: Settings) -> Result<Stat
 #[tauri::command(async)]
 pub fn recording_list(shared: State<'_, Shared>) -> Vec<Recording> {
     // A key store that was locked at the start of the app may be open by now.
-    if platform::limits().0.is_none() {
-        let _ = shared.load(false);
-    }
+    let _ = shared.load(false);
     lock(&shared.inner).recorder.list(platform::clock())
 }
 

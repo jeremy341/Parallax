@@ -31,6 +31,7 @@ const CHECKS: &[(&str, fn())] = &[
     ("a_program_that_hangs_is_not_read_and_leaves_nothing_on_the_screen", a_program_that_hangs_is_not_read_and_leaves_nothing_on_the_screen),
     ("what_a_window_that_never_draws_holds_after_being_covered", what_a_window_that_never_draws_holds_after_being_covered),
     ("nothing_is_captured_while_locked_or_switched_away", nothing_is_captured_while_locked_or_switched_away),
+    ("nothing_is_captured_without_a_session_bus", nothing_is_captured_without_a_session_bus),
     ("nothing_is_captured_under_wayland_or_without_a_server", nothing_is_captured_under_wayland_or_without_a_server),
     ("without_a_compositor_or_with_one_that_draws_itself", without_a_compositor_or_with_one_that_draws_itself),
     ("what_is_kept_is_sealed_and_opens_after_a_restart", what_is_kept_is_sealed_and_opens_after_a_restart),
@@ -389,7 +390,7 @@ fn nothing_is_captured_while_locked_or_switched_away() {
             assert!(matches!(taken, Grab::Miss(Miss::Locked)), "{}", what(&taken));
         }
     };
-    for (state, value) in [("LockedHint", "1"), ("Active", "0"), ("saver", "1"), ("logind_gone", "1")] {
+    for (state, value) in [("LockedHint", "1"), ("Active", "0"), ("saver", "1"), ("saver_broken", "1"), ("logind_gone", "1")] {
         let before = platform::context(&work.target());
         say(state, value);
         println!("{state}={value}");
@@ -398,6 +399,10 @@ fn nothing_is_captured_while_locked_or_switched_away() {
         say(state, if state == "Active" { "1" } else { "0" });
         assert!(matches!(grab(&work.target()), Grab::Frame { .. }));
     }
+    // A screen saver that says it cannot tell is not a locked screen.
+    say("saver_unsupported", "1");
+    assert!(matches!(grab(&work.target()), Grab::Frame { .. }));
+    say("saver_unsupported", "0");
     // A locker that tells nobody, as i3lock does, is known by its hold on the keyboard.
     let mut locker = Command::new("i3lock").args(["-n", "-c", "000000"]).spawn().unwrap();
     sleep(Duration::from_secs(1));
@@ -407,6 +412,16 @@ fn nothing_is_captured_while_locked_or_switched_away() {
     let _ = locker.wait();
     settle();
     assert!(matches!(grab(&work.target()), Grab::Frame { .. }));
+}
+
+/// Without it no screen saver can be asked. The bus is connected to on first use, so this needs its own process.
+fn nothing_is_captured_without_a_session_bus() {
+    let work = Win::open("work-app", &[GREEN, "100", "100", "300", "200"]);
+    std::env::set_var("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent");
+    for target in [screen("LEFT"), work.target()] {
+        let taken = grab(&target);
+        assert!(matches!(taken, Grab::Miss(Miss::Locked)), "{}", what(&taken));
+    }
 }
 
 fn nothing_is_captured_under_wayland_or_without_a_server() {
