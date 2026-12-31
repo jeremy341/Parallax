@@ -191,6 +191,15 @@ impl BridgeClient {
         self.mutate("/v1/tracking", Some(body))
     }
 
+    pub fn set_window_kinds(&self, enabled: bool) -> Result<DaemonStatus, BridgeError> {
+        let body: &[u8] = if enabled {
+            br#"{"enabled":true}"#
+        } else {
+            br#"{"enabled":false}"#
+        };
+        self.mutate("/v1/window-kinds", Some(body))
+    }
+
     pub fn start(&self) -> Result<DaemonStatus, BridgeError> {
         match self.fetch_status() {
             Ok(_) => return Err(BridgeError::AlreadyRunning),

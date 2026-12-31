@@ -590,6 +590,8 @@ pub struct Classified {
     pub class: Class,
     pub project: Option<Project>,
     pub app: String,
+    /// The window is one of an excluded folder's.
+    pub excluded: bool,
 }
 
 pub fn classify_with<P: Procs>(p: &P, pid: u32, wclass: &str, title: &str, ex: &Exclusions) -> Classified {
@@ -597,9 +599,9 @@ pub fn classify_with<P: Procs>(p: &P, pid: u32, wclass: &str, title: &str, ex: &
     let g = Guard { ex, hit: Cell::new(false) };
     let (class, project) = classify_parts(p, pid, &app, wclass, title, &g);
     if g.hit.get() {
-        return Classified { class: Class::Other, project: None, app };
+        return Classified { class: Class::Other, project: None, app, excluded: true };
     }
-    Classified { class, project, app }
+    Classified { class, project, app, excluded: false }
 }
 
 fn classify_parts<P: Procs>(p: &P, pid: u32, name: &str, wclass: &str, title: &str, g: &Guard) -> (Class, Option<Project>) {
@@ -996,7 +998,7 @@ mod tests {
         let dir = repo("console");
         let f = Fake::new(&[(20, 1, "cmd.exe"), (21, 20, "conhost.exe")]).cwd(20, &dir);
         for owner in [20, 21] {
-            let Classified { class, project, app } = classify_with(&f, owner, CONSOLE_WINDOW, "C:\\Windows\\system32\\cmd.exe");
+            let Classified { class, project, app, .. } = classify_with(&f, owner, CONSOLE_WINDOW, "C:\\Windows\\system32\\cmd.exe");
             assert_eq!(class, Class::Terminal, "{app}");
             assert_eq!(project.unwrap().root, dir);
         }
@@ -1263,6 +1265,8 @@ mod tests {
         };
         let none = Exclusions::default();
         let nowhere = (Class::Other, None);
+        assert!(super::classify_with(&editor(&a), 10, "", "", &ex).excluded);
+        assert!(!super::classify_with(&editor(&ab), 10, "", "", &ex).excluded);
 
         assert_eq!(result(&shell(&a), &none), (Class::Terminal, Some(a.clone())));
         assert_eq!(result(&shell(&a), &ex), nowhere);

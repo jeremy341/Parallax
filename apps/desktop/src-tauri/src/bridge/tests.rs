@@ -279,6 +279,7 @@ fn daemon_up_maps_status_and_reads_the_install_folder() {
     assert_eq!(status.paused_until, None);
     assert!(!status.tracking_off);
     assert!(!status.tracking_error);
+    assert_eq!(status.window_kinds, None, "a tracker without the setting");
     assert_eq!(status.username.as_deref(), Some("sample"));
     assert_eq!(status.server.as_deref(), Some("https://parallax.example"));
     assert_eq!(status.last_upload, Some(1_800_000_000.0));

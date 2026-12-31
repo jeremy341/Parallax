@@ -169,6 +169,7 @@ pub fn run() {
             bridge::daemon_pause,
             bridge::daemon_resume,
             bridge::daemon_set_tracking,
+            bridge::daemon_set_window_kinds,
             bridge::daemon_start,
             local_report::local_report,
             app_info,
