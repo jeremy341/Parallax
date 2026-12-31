@@ -38,7 +38,6 @@ pub enum Bucket {
     Connect,
     ConnectToken,
     ConnectRead,
-    Desk,
     Hackatime,
     SlackCommand,
     SlackLink,
@@ -80,7 +79,6 @@ impl Bucket {
             // Per connection.
             Bucket::ConnectRead => (10.0, 30.0),
             // The review desk's pages and files, per IP.
-            Bucket::Desk => (0.05, 1_200.0),
             // Saving a key and importing each call Hackatime, per person.
             Bucket::Hackatime => (30.0, 6.0),
             // Both per Slack account. Link codes are long, and guessing them is slowed as well.

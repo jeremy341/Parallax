@@ -58,7 +58,6 @@ pub struct App {
     pub config: Config,
     pub pool: Pool,
     pub http: reqwest::Client,
-    pub desk: reqwest::Client,
     pub oidc: auth::oidc::Cache,
     pub mock: Option<auth::mock::Provider>,
     pub limits: limits::Limiter,
@@ -81,12 +80,11 @@ impl App {
             .redirect(reqwest::redirect::Policy::none())
             .user_agent(concat!("parallax-server/", env!("CARGO_PKG_VERSION")))
             .build()?;
-        let desk = desk::client()?;
         let mock = match config.auth {
             AuthMode::Mock => Some(auth::mock::Provider::new()?),
             AuthMode::Hca => None,
         };
-        Ok(Arc::new(App { config, pool, http, desk, oidc: auth::oidc::Cache::default(), mock, limits: limits::Limiter::default(),
+        Ok(Arc::new(App { config, pool, http, oidc: auth::oidc::Cache::default(), mock, limits: limits::Limiter::default(),
             receiving: limits::Gate::new(intake::RECEIVING, intake::RECEIVING_PER_USER),
             storing: tokio::sync::Semaphore::new(intake::STORING),
             exports: limits::Gate::new(web::export::EXPORTS, 1),
@@ -205,7 +203,6 @@ pub fn router(st: St) -> Router {
         .merge(api::slack::routes())
         .merge(submissions::routes())
         .merge(web::programs::routes())
-        .merge(web::forms::routes())
         // The public profile JSON read by the site's profile page. Visitors see only public profiles.
         .route("/api/app/profile", get(api::public_profile::profile))
         .route("/api/app/profile/project", get(api::public_profile::project))
@@ -280,9 +277,7 @@ pub fn router(st: St) -> Router {
         .merge(web)
         .merge(api)
         .merge(public)
-        .merge(desk::routes()
-            .layer(from_fn_with_state(st.clone(), security::same_origin))
-            .layer(by_ip(Bucket::Desk)));
+        .merge(desk::routes().layer(by_ip(Bucket::Public)));
     if let Some(site) = site {
         use tower_http::services::{ServeDir, ServeFile};
         // Registered Axum routes take precedence over Astro files.

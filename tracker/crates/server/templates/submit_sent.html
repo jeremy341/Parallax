@@ -1,12 +1,12 @@
 {% extends "connect_base.html" %}
 
-{% block meta %}{% if !waiting %}<meta http-equiv="refresh" content="0;url={{ to }}">{% endif %}{% endblock %}
+{% block meta %}{% if open == 0 %}<meta http-equiv="refresh" content="0;url={{ to }}">{% endif %}{% endblock %}
 
 {% block body %}
   <section class="cn-card" role="status">
-    <h1>{% if waiting %}Already waiting for review{% else %}Sent{% endif %}</h1>
-    {% if waiting %}
-      <p>“{{ title }}” is still with {{ app }}'s reviewers, so what you typed just now was not saved. Their form gets the one you sent before.</p>
+    <h1>Allowed: {{ hours }}</h1>
+    {% if open > 0 %}
+      <p>Parallax has asked you for pictures of these dates and not had them yet (open requests: {{ open }}). Send them in the Parallax app before they are due and {{ app }} can fetch them.</p>
     {% else %}
       <p>Taking you to {{ app }}'s form.</p>
     {% endif %}

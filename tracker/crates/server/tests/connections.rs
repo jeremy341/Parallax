@@ -820,7 +820,7 @@ async fn clients_may_encode_and_spell_their_headers_as_the_standard_lets_them() 
     let read = |auth: String| Request::get("/api/v1/authenticated/hours").header(header::AUTHORIZATION, auth).body(Body::empty()).unwrap();
     let res = app.send(read(format!("bearer {token}"))).await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
-    for path in ["/api/v1/authenticated/hours", "/api/v1/program/submissions"] {
+    for path in ["/api/v1/authenticated/hours", "/api/v1/program/key"] {
         let res = app.api(Method::GET, path, None, Some("app_nope")).await;
         assert_eq!(res.status, StatusCode::UNAUTHORIZED, "{path}: {}", res.body);
         assert_eq!(res.headers.get(header::WWW_AUTHENTICATE).map(|v| v.to_str().unwrap()), Some("Bearer"), "{path}");

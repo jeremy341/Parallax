@@ -145,7 +145,7 @@ async fn one_programs_server_can_use_what_its_key_allows_and_is_told_when_to_com
     app.st.limits.stop_clock();
     // The only key of this database.
     exhaust(&app, Bucket::Program, "1");
-    let res = app.api(Method::GET, "/api/v1/program/submissions", None, Some(&games.key)).await;
+    let res = app.api(Method::GET, "/api/v1/program/key", None, Some(&games.key)).await;
     assert_eq!(res.status, StatusCode::TOO_MANY_REQUESTS, "{}", res.body);
     assert!(res.headers.contains_key(header::RETRY_AFTER), "{:?}", res.headers);
     app.finish().await;

@@ -1,7 +1,7 @@
 mod common;
 
 use axum::http::{Method, StatusCode};
-use common::review::{ago, api, connect, disconnect, member, ok, person, program, submit, ALL, INTAKE};
+use common::review::{ago, allow, api, date, ok, person, program};
 use common::{day_seconds, upload, user_id, Chain, TestApp};
 use parallax_core::attest::{PublicKey, Receipt, ServerKey};
 use parallax_core::claim::{self, Signed};
@@ -200,106 +200,76 @@ async fn late_time_is_told_apart_by_whether_a_receipt_from_around_then_precedes_
 }
 
 #[tokio::test]
-async fn a_claim_is_frozen_at_sending_and_verifies_offline() {
+async fn a_claim_verifies_offline_from_the_programs_copy_and_from_the_owners_export() {
     let app = TestApp::with(&[KEY]).await;
-    let program = program(&app, "games").await;
+    let games = program(&app, "games").await;
     let mut ada = person(&app, "Ada").await;
-    let mut rex = person(&app, "Rex").await;
-    let mut eve = person(&app, "Eve").await;
-    member(&app, &program, &rex, "reviewer").await;
     let mut chain = Chain::default();
     chain.editing("ada/game", ago(2.0) + 3600.0, ago(2.0) + 7200.0);
     accepted(&app, &ada.token, &mut chain).await;
-    connect(&app, &program, &ada, ALL).await;
-    let id = submit(&app, &program, &ada, "ext-1", "ada/game", 3000.0).await;
+    allow(&app, &mut ada, &games, "review", &["ada/game"], &date(ago(3.0)), &date(ago(1.0))).await;
+    let body = serde_json::json!({ "user": "ada", "projects": ["ada/game"], "start": date(ago(3.0)), "end": date(ago(1.0)),
+                                    "external_ref": "ext-1" });
+    let answer = ok(&api(&app, &games, "/api/v1/program/claims", Some(body)).await);
     let keys: Vec<PublicKey> =
         serde_json::from_value(app.api(Method::GET, "/api/v1/keys", None, None).await.json()["keys"].clone()).unwrap();
 
-    let file = ada.read(&format!("/api/app/claims/{id}")).await;
-    let signed: Signed = serde_json::from_value(file.clone()).unwrap();
-    let claim = claim::verify(&signed, &keys).unwrap();
-    assert_eq!((claim["submission"].as_i64(), claim["round"].as_i64()), (Some(id), Some(1)));
+    let theirs: Signed = serde_json::from_value(serde_json::json!({
+        "claim": answer["claim"], "hash": answer["hash"], "key_id": answer["key_id"], "signature": answer["signature"],
+    }))
+    .unwrap();
+    let claim = claim::verify(&theirs, &keys).unwrap();
     assert!(claim["counted_secs"].as_i64().unwrap() >= 3500, "{claim}");
     assert_eq!(claim["spans"][0]["project"], "ada/game");
-    let chains: serde_json::Value = serde_json::from_str(signed.chains.as_deref().unwrap()).unwrap();
-    assert_eq!(chains[0]["receipt"]["events"], chains[0]["events"]);
     assert!(claim.get("chains").is_none() && claim["chains_hash"].is_string(), "{claim}");
     assert!(!claim["rules"].as_array().unwrap().is_empty() && !claim["days"].as_array().unwrap().is_empty());
+    assert!(theirs.chains.is_none(), "a program is not told how much each computer recorded");
 
-    // Only the participant and the program's reviewers.
-    assert_eq!(eve.get(&format!("/api/app/claims/{id}")).await.status, StatusCode::NOT_FOUND);
-    let desk = format!("/api/programs/games/submissions/{id}/claim-file");
-    assert_eq!(rex.read(&desk).await, file);
-    assert_ne!(eve.get(&desk).await.status, StatusCode::OK);
+    let export = ada.read("/settings/export").await;
+    let file = export["program_claims"][0]["file"].clone();
+    let mine: Signed = serde_json::from_value(file).unwrap();
+    claim::verify(&mine, &keys).unwrap();
+    let chains: serde_json::Value = serde_json::from_str(mine.chains.as_deref().unwrap()).unwrap();
+    assert_eq!(chains[0]["receipt"]["events"], chains[0]["events"]);
+    app.finish().await;
+}
 
-    let workspace = format!("/api/programs/games/submissions/{id}");
-    let seen = rex.read(&workspace).await;
-    assert_eq!(seen["frozen"]["differs"], false, "{}", seen["frozen"]);
-    assert_eq!(seen["written"]["counted_secs"], claim["written"]["counted_secs"]);
-    assert_eq!(seen["environment"], serde_json::json!({ "virtual_machines": [], "remote_sessions": [] }));
-    let mut later = Chain::default();
-    later.push(ago(2.0) + 3700.0, None, Kind::Environment { vm: Vm::Kvm, remote: Remote::Ssh });
+/// What the old review desk left in the database still reaches its owner, and still verifies.
+#[tokio::test]
+async fn a_claim_of_an_old_submission_is_still_its_owners() {
+    let app = TestApp::with(&[KEY]).await;
+    let games = program(&app, "games").await;
+    let mut ada = person(&app, "Ada").await;
+    let mut eve = person(&app, "Eve").await;
+    let server_key = ServerKey::parse(KEY.1).unwrap();
+    let said = serde_json::json!({ "type": claim::TYPE, "submission": 1, "round": 1, "chains_hash": claim::hash("[]") });
+    let frozen = claim::freeze(&said, Some(&server_key));
     let c = app.st.pool.get().await.unwrap();
+    let id: i64 = c
+        .query_one(
+            "INSERT INTO submissions (user_id, program_id, external_id, content_hash, title, description, repo_url, repo_key,
+                 demo_url, projects, tz, from_day, to_day, start_ts, end_ts, claimed_secs, counted_secs, agent_secs, stretches, github_state)
+             SELECT $1, id, 'old', 'h', 't', 'd', '', '', '', '{ada/game}', 'UTC', '2026-01-01', '2026-01-02', 0, 1, 60, 60, 0, '[]', 'off'
+             FROM programs WHERE slug = $2 RETURNING id",
+            &[&ada.id, &games.slug],
+        )
+        .await
+        .unwrap()
+        .get(0);
     c.execute(
-        "INSERT INTO events (device_id, seq, ts, kind, body) SELECT id, 100000, $2, 'environment', $3 FROM devices WHERE user_id = $1",
-        &[&ada.id, &(ago(2.0) + 3700.0), &later.events[0]],
+        "INSERT INTO claims (submission_id, round, body, hash, key_id, sig, chains) VALUES ($1, 1, $2, $3, $4, $5, '[]')",
+        &[&id, &frozen.claim, &frozen.hash, &frozen.key_id, &frozen.signature],
     )
     .await
     .unwrap();
     drop(c);
-    assert_eq!(rex.read(&workspace).await["environment"], serde_json::json!({ "virtual_machines": ["kvm"], "remote_sessions": ["ssh"] }));
-
-    // The count changes afterwards; the claim does not.
-    let c = app.st.pool.get().await.unwrap();
-    c.execute("DELETE FROM spans WHERE user_id = $1 AND start_ts > (SELECT min(start_ts) FROM spans WHERE user_id = $1)", &[&ada.id])
-        .await
-        .unwrap();
-    c.execute("UPDATE spans SET end_ts = start_ts + 60 WHERE user_id = $1", &[&ada.id]).await.unwrap();
-    drop(c);
-    let seen = rex.read(&workspace).await;
-    assert_eq!(seen["frozen"]["differs"], true, "{}", seen["frozen"]);
-    assert!(seen["frozen"]["still_counted_secs"].as_i64().unwrap() <= 60);
-    assert_eq!(ada.read(&format!("/api/app/claims/{id}")).await, file);
-    app.finish().await;
-}
-
-#[tokio::test]
-async fn a_program_reads_the_claims_of_its_own_submissions_while_connected() {
-    let app = TestApp::with(&[KEY]).await;
-    let games = program(&app, "games").await;
-    let tools = program(&app, "tools").await;
-    let mut ada = person(&app, "Ada").await;
-    let mut chain = Chain::default();
-    chain.editing("ada/game", ago(2.0) + 3600.0, ago(2.0) + 7200.0);
-    accepted(&app, &ada.token, &mut chain).await;
-    connect(&app, &games, &ada, ALL).await;
-    let id = submit(&app, &games, &ada, "ext-1", "ada/game", 3000.0).await;
-    let at = format!("{INTAKE}/{id}/claim");
-
-    let file = ok(&api(&app, &games, &at, None).await);
-    let mut mine = ada.read(&format!("/api/app/claims/{id}")).await;
-    let records = mine.as_object_mut().unwrap().remove("chains").unwrap();
-    assert_eq!(file, mine, "the same claim without the chain records");
-    // Nothing about how much each computer recorded, or when it last uploaded.
-    let head = serde_json::from_str::<serde_json::Value>(records.as_str().unwrap()).unwrap()[0]["head"].as_str().unwrap().to_string();
-    let text = file.to_string();
-    for hidden in [head.as_str(), "receipt\\\":", "nonce", "events\\\":", "device\\\":"] {
-        assert!(!text.contains(hidden), "{hidden}: {text}");
-    }
     let keys: Vec<PublicKey> =
         serde_json::from_value(app.api(Method::GET, "/api/v1/keys", None, None).await.json()["keys"].clone()).unwrap();
-    claim::verify(&serde_json::from_value(file.clone()).unwrap(), &keys).unwrap();
-    let mine = ada.read(&format!("/api/app/claims/{id}")).await;
-    assert_eq!(api(&app, &tools, &at, None).await.status, StatusCode::NOT_FOUND);
-    assert_eq!(app.api(Method::GET, &at, None, None).await.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(api(&app, &games, &format!("{at}?round=2"), None).await.status, StatusCode::NOT_FOUND);
-    let read = app.count("SELECT count(*) FROM audit_log WHERE action = 'program.read' AND target_user_id = $1 AND detail->>'endpoint' = 'claim'", ada.id).await;
-    assert_eq!(read, 1);
-
-    disconnect(&app, &games, &ada).await;
-    let shut = api(&app, &games, &at, None).await;
-    assert!(shut.status.is_client_error() && !shut.body.contains("signature"), "{} {}", shut.status, shut.body);
-    // The participant still has theirs.
-    assert_eq!(ada.read(&format!("/api/app/claims/{id}")).await, mine);
+    let file: Signed = serde_json::from_value(ada.read(&format!("/api/app/claims/{id}")).await).unwrap();
+    claim::verify(&file, &keys).unwrap();
+    assert_eq!(eve.get(&format!("/api/app/claims/{id}")).await.status, StatusCode::NOT_FOUND);
+    let export = ada.read("/settings/export").await;
+    assert_eq!(export["program_claims"][0]["file"]["hash"], frozen.hash);
+    assert_eq!(export["program_claims"][0]["program"], "GAMES");
     app.finish().await;
 }

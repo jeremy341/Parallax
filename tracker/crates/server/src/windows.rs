@@ -28,7 +28,7 @@ pub struct Window {
 }
 
 /// The windows of a connection, as the projects are called now. A project since hidden is left out.
-pub async fn load(c: &deadpool_postgres::Client, grant: i64, user_id: i64) -> Res<Vec<Window>> {
+pub async fn load(c: &impl GenericClient, grant: i64, user_id: i64) -> Res<Vec<Window>> {
     let map = aliases::map(c, user_id).await?;
     let hidden: HashSet<String> =
         c.query("SELECT id FROM projects WHERE user_id = $1 AND hidden", &[&user_id]).await?.iter().map(|r| r.get(0)).collect();
