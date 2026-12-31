@@ -105,6 +105,8 @@ export function createDocsText(ext, { family, send }) {
       return { ok: false };
     }
     if (!(await enabled())) return { ok: false };
+    // Access taken away in the browser's own settings leaves scripts running in tabs already open.
+    if (blocks.length && !(await ext.permissions.contains(wordAccess(firefox)))) return { ok: false };
     // A tab may take back what it showed after it is no longer in front.
     if (blocks.length === 0 ? (await shown()) !== tab.id : !(await inFront(tab.id))) return { ok: false };
     await setShown(blocks.length ? tab.id : null);
@@ -122,6 +124,8 @@ export function createDocsText(ext, { family, send }) {
     sync: (options) => next(() => syncNow(options)),
     message: (message, sender) => next(() => accept(message, sender)),
     tabActivated: (tabId) => next(async () => {
+      // A tab chosen in a window behind changes nothing about the page in front.
+      if (!(await inFront(tabId))) return;
       if ((await shown()) !== tabId) await clearNow();
       if (await enabled()) await again(tabId);
     }),
