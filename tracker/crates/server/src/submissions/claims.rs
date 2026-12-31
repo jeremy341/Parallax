@@ -3,11 +3,12 @@
 
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
+use chrono::NaiveDate;
 use parallax_core::claim::{self, Signed};
 use parallax_core::event::canonical_text;
 use parallax_core::{total_secs, Interval};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use tokio_postgres::{GenericClient, Transaction};
 
 use super::{ms, not_found, reply, time, viewed, Stretch, Sub, Viewer};
@@ -18,15 +19,20 @@ use crate::receipts;
 use crate::util::{now, Res};
 use crate::St;
 
-pub(super) async fn freeze(st: &St, tx: &Transaction<'_>, id: i64) -> Res<()> {
-    let sub = Sub::load(tx, id).await?.ok_or_else(not_found)?;
-    let held = time::intervals(&sub.stretches);
-    let (start, end) = (sub.start, sub.until_sent().1);
-    let spans = carved(tx, sub.user_id, start, end).await?;
+/// What a claim says about the record behind some stretches, and the chain records its `chains_hash` commits to.
+async fn stood_behind(
+    tx: &Transaction<'_>,
+    user_id: i64,
+    tz: chrono_tz::Tz,
+    (start, end): Interval,
+    stretches: &[Stretch],
+) -> Res<(Map<String, Value>, String)> {
+    let held = time::intervals(stretches);
+    let spans = carved(tx, user_id, start, end).await?;
     let rules: Vec<String> = tx
         .query(
             "SELECT DISTINCT rule FROM spans WHERE user_id = $1 AND start_ts < $3 AND end_ts > $2 ORDER BY 1",
-            &[&sub.user_id, &start, &end],
+            &[&user_id, &start, &end],
         )
         .await?
         .iter()
@@ -59,24 +65,41 @@ pub(super) async fn freeze(st: &St, tx: &Transaction<'_>, id: i64) -> Res<()> {
         })
         .collect();
     let chains = canonical_text(&Value::Array(chains));
-    let stretches: Vec<Value> = sub
-        .stretches
+    let spans_said: Vec<Value> = stretches
         .iter()
         .map(|s| json!({ "start_ms": ms(s.start), "end_ms": ms(s.end), "kind": s.kind, "project": s.project }))
         .collect();
-    let days: Vec<Value> = time::by_day(sub.tz, &sub.stretches)
+    let days: Vec<Value> = time::by_day(tz, stretches)
         .iter()
         .map(|(day, (secs, _))| json!({ "day": day.to_string(), "secs": secs.floor() as i64 }))
         .collect();
     let written = receipts::written(tx, &spans, &held).await?;
-    let document = json!({
+    let mut out = Map::new();
+    out.insert("rules".into(), json!(rules));
+    out.insert("spans".into(), json!(spans_said));
+    out.insert("days".into(), json!(days));
+    out.insert("chains_hash".into(), json!(claim::hash(&chains)));
+    out.insert("written".into(), json!(written));
+    Ok((out, chains))
+}
+
+fn signed_text(st: &St, mut said: Map<String, Value>, record: Map<String, Value>) -> Signed {
+    said.extend(record);
+    claim::freeze(&Value::Object(said), st.config.server_key.as_ref())
+}
+
+pub(super) async fn freeze(st: &St, tx: &Transaction<'_>, id: i64) -> Res<()> {
+    let sub = Sub::load(tx, id).await?.ok_or_else(not_found)?;
+    let (record, chains) = stood_behind(tx, sub.user_id, sub.tz, (sub.start, sub.until_sent().1), &sub.stretches).await?;
+    let Value::Object(said) = json!({
         "type": claim::TYPE, "server": st.config.public_url, "submission": sub.id, "external_id": sub.external_id,
         "program": sub.slug, "round": sub.round, "participant": { "id": sub.user_id, "username": sub.username },
         "made_at_ms": ms(now()), "timezone": sub.tz.name(), "from": sub.from.to_string(), "to": sub.to.to_string(),
-        "rules": rules, "claimed_secs": sub.claimed, "counted_secs": sub.counted, "spans": stretches, "days": days,
-        "chains_hash": claim::hash(&chains), "written": written,
-    });
-    let frozen = claim::freeze(&document, st.config.server_key.as_ref());
+        "claimed_secs": sub.claimed, "counted_secs": sub.counted,
+    }) else {
+        unreachable!("an object was written")
+    };
+    let frozen = signed_text(st, said, record);
     tx.execute(
         "INSERT INTO claims (submission_id, round, body, hash, key_id, sig, chains) VALUES ($1, $2, $3, $4, $5, $6, $7)
          ON CONFLICT DO NOTHING",
@@ -84,6 +107,47 @@ pub(super) async fn freeze(st: &St, tx: &Transaction<'_>, id: i64) -> Res<()> {
     )
     .await?;
     Ok(())
+}
+
+/// A claim a program asks for about a person's projects and dates, with no submission behind it.
+pub(super) struct Asked<'a> {
+    pub program_id: i64,
+    pub program: &'a str,
+    pub user_id: i64,
+    pub username: &'a str,
+    pub tz: chrono_tz::Tz,
+    pub range: Interval,
+    pub from: NaiveDate,
+    pub to: NaiveDate,
+    pub projects: &'a [String],
+    pub stretches: &'a [Stretch],
+    pub external_ref: &'a str,
+    pub request_hash: &'a str,
+    pub claimed_secs: Option<i64>,
+    pub settled: bool,
+}
+
+/// Freezes it and gives the new claim's id.
+pub(super) async fn freeze_asked(st: &St, tx: &Transaction<'_>, a: &Asked<'_>) -> Res<i64> {
+    let (record, chains) = stood_behind(tx, a.user_id, a.tz, a.range, a.stretches).await?;
+    let Value::Object(said) = json!({
+        "type": claim::TYPE, "server": st.config.public_url, "program": a.program, "external_ref": a.external_ref,
+        "participant": { "id": a.user_id, "username": a.username }, "made_at_ms": ms(now()), "timezone": a.tz.name(),
+        "from": a.from.to_string(), "to": a.to.to_string(), "projects": a.projects, "claimed_secs": a.claimed_secs,
+        "counted_secs": time::secs(a.stretches), "final": a.settled,
+    }) else {
+        unreachable!("an object was written")
+    };
+    let frozen = signed_text(st, said, record);
+    let row = tx
+        .query_one(
+            "INSERT INTO claims (program_id, user_id, external_ref, request_hash, body, hash, key_id, sig, chains)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
+            &[&a.program_id, &a.user_id, &a.external_ref, &a.request_hash, &frozen.claim, &frozen.hash, &frozen.key_id,
+              &frozen.signature, &chains],
+        )
+        .await?;
+    Ok(row.get(0))
 }
 
 /// The claim of one round, the latest unless told. None for a submission sent before claims were kept.

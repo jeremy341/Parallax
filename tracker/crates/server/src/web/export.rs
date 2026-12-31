@@ -131,9 +131,16 @@ const SECTIONS: &[(&str, &str)] = &[
          FROM program_bans b JOIN programs p ON p.id = b.program_id WHERE b.user_id = $1 ORDER BY b.id",
     ),
     (
+        "program_claims",
+        "SELECT json_build_object('program', p.name, 'claim', c.body::json)
+         FROM claims c JOIN programs p ON p.id = c.program_id WHERE c.user_id = $1 ORDER BY c.id",
+    ),
+    (
         "connected_apps",
         "SELECT json_build_object('app', p.name, 'allowed', g.scopes,
-            'connected_at', g.created_at, 'expires_at', g.expires_at, 'last_read_at', g.last_read_at, 'ended_at', g.revoked_at)
+            'connected_at', g.created_at, 'expires_at', g.expires_at, 'last_read_at', g.last_read_at, 'ended_at', g.revoked_at,
+            'evidence', (SELECT COALESCE(json_agg(json_build_object('projects', w.projects, 'from', w.from_day, 'to', w.to_day) ORDER BY w.id), '[]')
+                         FROM grant_windows w WHERE w.grant_id = g.id))
          FROM app_grants g JOIN programs p ON p.id = g.program_id WHERE g.user_id = $1 ORDER BY g.id",
     ),
     (

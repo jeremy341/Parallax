@@ -331,9 +331,17 @@ pub fn verify_claim(args: &[String]) -> Result<bool> {
     let s = |v: &serde_json::Value| v.as_str().unwrap_or("?").to_string();
     let hours = |v: &serde_json::Value| format!("{:.2} h", v.as_f64().unwrap_or(0.0) / 3600.0);
     println!("ok: signed by {} with key {}", s(&claim["server"]), signed.key_id.as_deref().unwrap_or("?"));
-    println!("submission {} to {}, round {}, by {}", claim["submission"], s(&claim["program"]), claim["round"], s(&claim["participant"]["username"]));
-    println!("{} to {} ({}): counted {}, claimed {}", s(&claim["from"]), s(&claim["to"]), s(&claim["timezone"]),
-        hours(&claim["counted_secs"]), hours(&claim["claimed_secs"]));
+    let who = s(&claim["participant"]["username"]);
+    match claim["submission"].is_null() {
+        true => println!("claim {} for {}, by {who}", s(&claim["external_ref"]), s(&claim["program"])),
+        false => println!("submission {} to {}, round {}, by {who}", claim["submission"], s(&claim["program"]), claim["round"]),
+    }
+    let claimed = match claim["claimed_secs"].is_null() {
+        true => "nothing stated".to_string(),
+        false => hours(&claim["claimed_secs"]),
+    };
+    println!("{} to {} ({}): counted {}, claimed {claimed}", s(&claim["from"]), s(&claim["to"]), s(&claim["timezone"]),
+        hours(&claim["counted_secs"]));
     println!("uploaded more than 48 hours late {}, of that with no receipt from around then {}",
         hours(&claim["written"]["uploaded_late_secs"]), hours(&claim["written"]["late_without_receipt_secs"]));
     println!("chain records: {}", match signed.chains {

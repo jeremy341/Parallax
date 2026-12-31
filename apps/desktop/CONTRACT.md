@@ -264,7 +264,8 @@ Rust: `src-tauri/src/recorder/proof.rs`. The server's side is in `tracker/docs/p
 
 - The app does not talk to the server. The daemon passes the calls on with the device token, at these signed local
   endpoints (`tracker/crates/agent/src/api_proof.rs`): `GET /v1/proof`, `POST /v1/proof` `{ "on" }`,
-  `POST /v1/proof/{id}/pictures/{at_ms}` (one JPEG, at most 4 MiB), `POST /v1/proof/{id}/send` and
+  `POST /v1/proof/{id}/pictures/{at_ms}` (one JPEG, at most 4 MiB), `POST /v1/proof/{id}/send` (the app sends
+  `{ "terms": 1 }`, passed on as sent) and
   `POST /v1/proof/{id}/withdraw`. It answers `signed_out` without an account and `unsupported` for a server without
   checks, which hides the section.
 - The page names a request and nothing else: no pictures, paths or times. Rust reads the request again, takes the

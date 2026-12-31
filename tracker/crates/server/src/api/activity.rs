@@ -108,6 +108,12 @@ fn data_label(endpoint: Option<&str>) -> &'static str {
         Some("projects_details") => "project details",
         Some("heartbeats_spans") => "activity spans",
         Some("submissions") => "submissions",
+        Some("lookup") => "account",
+        Some("time") => "time totals",
+        Some("timeline") => "timeline",
+        Some("checks") => "check results",
+        Some("pictures") => "pictures",
+        Some("claim") => "claim",
         _ => "data",
     }
 }

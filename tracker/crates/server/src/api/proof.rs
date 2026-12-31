@@ -1,6 +1,7 @@
 //! A device's side of proof: what it is asked for, and sending the pictures. Nobody else can see a picture until the
 //! device has sent the whole request, and until then it can take them back.
 
+use axum::body::Bytes;
 use axum::extract::{Path, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -196,8 +197,16 @@ async fn store(st: &St, d: &Device, id: i64, at_ms: i64, bytes: &[u8]) -> Res<i6
 }
 
 /// Hands the pictures of a request over to reviewers.
-pub async fn send(State(st): State<St>, h: HeaderMap, Path(id): Path<i64>) -> Res<Json<Value>> {
+#[derive(Deserialize, Default)]
+struct SendForm {
+    /// The version of the Send text the person saw. Left out by a tracker whose text said less.
+    #[serde(default)]
+    terms: i32,
+}
+
+pub async fn send(State(st): State<St>, h: HeaderMap, Path(id): Path<i64>, body: Bytes) -> Res<Json<Value>> {
     dir(&st)?;
+    let form: SendForm = serde_json::from_slice(&body).unwrap_or_default();
     let d = device::auth(&st, &h).await?;
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
@@ -215,7 +224,9 @@ pub async fn send(State(st): State<St>, h: HeaderMap, Path(id): Path<i64>) -> Re
     if pictures < 2 {
         return Err(err(StatusCode::CONFLICT, "add at least two pictures first"));
     }
-    tx.execute("UPDATE proof_requests SET sent_at = now() WHERE id = $1", &[&id]).await?;
+    // Never more than the person could have seen, so a later version is not granted by guessing it.
+    let terms = form.terms.clamp(0, 1);
+    tx.execute("UPDATE proof_requests SET sent_at = now(), send_terms = $2 WHERE id = $1", &[&id, &terms]).await?;
     audit::log(&tx, Some(d.user_id), "proof.send", Some(d.user_id), json!({ "request": id, "pictures": pictures })).await?;
     tx.commit().await?;
     Ok(Json(json!({ "status": "sent" })))
@@ -237,7 +248,7 @@ pub async fn withdraw(State(st): State<St>, h: HeaderMap, Path(id): Path<i64>) -
         return Err(err(StatusCode::CONFLICT, "a reviewer has already answered"));
     }
     tx.execute("DELETE FROM proof_pictures WHERE request_id = $1", &[&id]).await?;
-    tx.execute("UPDATE proof_requests SET sent_at = NULL WHERE id = $1", &[&id]).await?;
+    tx.execute("UPDATE proof_requests SET sent_at = NULL, send_terms = 0 WHERE id = $1", &[&id]).await?;
     match tokio::fs::remove_dir_all(proof::folder(dir, id)).await {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
         _ => {}

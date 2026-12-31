@@ -100,6 +100,22 @@ the program's site does not get the notes, answers, scores or reviewers' names f
 wrote stays with the program after you remove it. [Your data export](/app/settings/) has your submissions, final
 decisions and bans, not the reviewers' notes.
 
+### What a program's server can fetch
+
+When you allow a program to review your work, you also tick projects and a date range on the same page. For those, and
+only those, the program's own server can fetch, whether or not anything was submitted:
+
+- your counted time, and your timeline: when you worked, on which project, the kind of work, agent runtime, input seen
+  and late uploads. Computers are numbers, not names;
+- what the checks found;
+- the pictures you send for a [picture check](#picture-checks) from a tracker that says so before you send. Your tracker
+  asks first; a program cannot ask for pictures;
+- signed claims: a frozen copy of the record it asked for.
+
+**It can keep copies**, also after you remove it. It never gets the text of your prompts, notes or check-ins, file
+contents, or commits. If you connected a program before this page listed projects and dates, it can fetch none of this
+until you connect it again.
+
 ## Optional documentation context
 
 This experimental option is not part of the standard install. In a development build of the browser add-on, the switch is **off by default**. To opt in, open its popup and check **Include documentation-tab context**. Uncheck it to stop future documentation classification. The choice is local to that browser profile; [dashboard Settings → Time tracking](/app/settings/#tracking) explains where to find it but cannot switch it on remotely.
@@ -121,7 +137,7 @@ The native foreground observer looks only for a Markdown filename in the identif
 - **Local mode:** [tracking in local mode](/docs/first-look/#start-local-tracking) keeps your log on your computer and skips account sync.
 - **Linked computers:** if you connect your tracker to an account, it sends batches of recorded events to the Parallax server you linked, normally `https://parallax.dino.icu`. The [dashboard](/app/) uses this data to show your activity. Keep in mind that project names, relative file paths, and activity times can be sensitive even without code or prompt text.
 - **Visibility:** sharing a profile is separate from signing in or linking a computer. The signed-in [leaderboard](/app/leaderboard/) includes only public profiles. Use [Settings](/app/settings/) to control profile visibility and manage linked computers.
-- **Connected apps:** a program can ask to connect to your account. Nothing is shared until you press **Authorize**, and the page says what it asks for: your profile (username, account number, name, email, Slack ID and trust level), your hours (every stretch of counted time with its start and end, your projects with their repository and languages, kinds of work, agent runtime, your streak and your trust level, also if your profile is private), or review of what it sends in. Hidden projects are not named, and it cannot change your record. Access lasts while the program keeps using it, and ends by itself after 90 days without a read. Remove one in [Settings → Connected apps](/app/settings/#apps) and it ends at once. Parallax can't control what a program does with what it has already read.
+- **Connected apps:** a program can ask to connect to your account. Nothing is shared until you press **Authorize**, and the page says what it asks for: your profile (username, account number, name, email, Slack ID and trust level), your hours (every stretch of counted time with its start and end, your projects with their repository and languages, kinds of work, agent runtime, your streak and your trust level, also if your profile is private), or review of your work (your time, timeline, check results and sent pictures for the projects and dates you tick, which it can keep copies of). Hidden projects are not named, and it cannot change your record. Access lasts while the program keeps using it, and ends by itself after 90 days without a read. Remove one in [Settings → Connected apps](/app/settings/#apps) and it ends at once. Parallax can't control what a program does with what it has already read.
 - **WakaTime heartbeats:** if your editor plugins are pointed at Parallax, each heartbeat is passed on to where it went before, such as Hackatime. See [WakaTime and Hackatime](/docs/wakatime/).
 - **Token stats:** if you connect an account, you can opt in to token totals in [Settings](/settings). Supported readers report token counts and model names without prompt text. Sharing those totals on your public profile is a separate choice. Local mode skips token collection and upload.
 

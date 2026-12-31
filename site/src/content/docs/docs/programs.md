@@ -36,7 +36,7 @@ https://parallax.dino.icu/oauth/authorize?client_id=my-program&redirect_uri=http
 | --- | --- |
 | `profile` | Account id, username, name, email, Slack ID and trust level |
 | `read` | Every stretch of counted time with its start and end, projects with their repository and languages, kinds of work, agent runtime, the streak and the trust level, also of a private profile. Hidden projects are not named |
-| `review` | For the projects and dates of a submission you send: what the review page shows |
+| `review` | For the projects and dates the person ticks: [their record](#read-a-persons-record). For a submission you send: what the review page shows |
 
 Without `scope` you get `profile`. `state` can be up to 1,024 characters and comes back unchanged; check it. The person
 is asked every time, and connecting again adds to what they allowed before. There is one token per person and program:
@@ -223,6 +223,30 @@ const delivery = await verifyWebhook({ secret: process.env.PARALLAX_WEBHOOK_SECR
 | Scopes `profile`, `read` | Add `review` if you send submissions | Hidden projects are never named; in `stats` their time is `Private projects` |
 
 Dates work as on Hackatime: `end_date` is left out on `/users/.../stats` and included on `authenticated/hours`.
+
+## Read a person's record
+
+**Proposed, to be agreed.** You review in your own tool: fetch the evidence, decide there, and tell the person there.
+Nothing comes back to Parallax. Commits are not included; read your repositories yourself.
+
+The person allows `review` and ticks projects and a date range on the consent page. Everything below is limited to that,
+and stops the moment they remove your program. Send your key in the header.
+
+| Request | Answer |
+| --- | --- |
+| `GET /api/v1/program/key` | What your key is, what it reads and its rate limit |
+| `POST /api/v1/program/people/lookup` | Send `{ "id" }`, `{ "username" }`, `{ "email" }` or `{ "slack_id" }`: who it is and what they ticked. Email and Slack ID need `profile` |
+| `GET /api/v1/program/people/{id}/time?start=&end=&projects=a,b` | Time per project and `final` |
+| `GET /api/v1/program/people/{id}/timeline?...` | Each stretch: times, project, kind, agent and input seconds. No text of prompts, notes or check-ins |
+| `GET /api/v1/program/people/{id}/checks?...` | What the checks noticed. For information only |
+| `GET /api/v1/program/people/{id}/pictures?...` | Pictures they sent, then `.../pictures/{request}/{at_ms}` for one |
+| `POST /api/v1/program/claims` | `{ "user", "projects", "start", "end", "external_ref", "hours_claimed" }`: a signed copy of the record |
+| `GET /api/v1/program/claims/{id}` | The claim, and `still_matches`: whether the figures are the same today |
+
+`start` and `end` are days in the person's time zone. Leave `projects` out for everything ticked for those days.
+`final` is true when every computer has sent well past the end of the dates; while a computer is silent it is false.
+The same `external_ref` with the same content returns the claim you have, other content is `409 conflict`. Outside what
+was ticked is `403 not_allowed`; a person who did not allow you is `404 not_found`, the same as nobody.
 
 ## Send a submission
 

@@ -147,7 +147,7 @@
         {/if}
         {#if confirming}
           <div class="question" role="group" aria-label="Confirm sending" tabindex="-1" bind:this={question}>
-            <p>Reviewers get these {count} pictures, as you see them here. You can take them back until a reviewer answers.</p>
+            <p>Reviewers get these {count} pictures, as you see them here. A program you allowed can also fetch them for the projects and dates you allowed, and can keep copies, also after you disconnect it. You can take them back until a reviewer answers.</p>
             <div class="row">
               <Button variant="primary" onclick={send}>Send them</Button>
               <Button onclick={notNow}>Not now</Button>

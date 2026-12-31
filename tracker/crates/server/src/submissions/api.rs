@@ -45,7 +45,7 @@ fn decided(message: &str) -> AppError {
     coded(StatusCode::CONFLICT, "decided", message)
 }
 
-fn answer(r: Res<(StatusCode, Value)>) -> Response {
+pub(super) fn answer(r: Res<(StatusCode, Value)>) -> Response {
     let mut wait = None;
     let (status, body) = r.unwrap_or_else(|mut e| {
         wait = e.retry_after;
@@ -73,7 +73,7 @@ fn answer(r: Res<(StatusCode, Value)>) -> Response {
 }
 
 /// The program of the key in the `Authorization` header.
-async fn program(st: &St, h: &HeaderMap, ext: &Extensions) -> Res<Key> {
+pub(super) async fn program(st: &St, h: &HeaderMap, ext: &Extensions) -> Res<Key> {
     let ip_key = limits::check_ip(st, Bucket::ApiLookup, ext, h)?;
     let key = match bearer(h) {
         Some(k) => programs::key_by_token(st, &k).await?,
@@ -87,7 +87,7 @@ async fn program(st: &St, h: &HeaderMap, ext: &Extensions) -> Res<Key> {
     Ok(key)
 }
 
-fn parsed<T: serde::de::DeserializeOwned>(body: Result<Json<Value>, JsonRejection>) -> Res<T> {
+pub(super) fn parsed<T: serde::de::DeserializeOwned>(body: Result<Json<Value>, JsonRejection>) -> Res<T> {
     let Ok(Json(value)) = body else { return Err(invalid("The request must be JSON of at most 64 KB.")) };
     serde_json::from_value(value).map_err(|e| invalid(&format!("Something is missing or has the wrong type: {e}.")))
 }

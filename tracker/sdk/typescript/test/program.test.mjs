@@ -77,3 +77,39 @@ test("errors carry the server's code", async (t) => {
       && e.availableSecs === (code === "no_time" ? 30 : undefined));
   }
 });
+
+test("key, lookup and the reads about a person", async (t) => {
+  const { server, program } = await client(t, (req) => (req.path.endsWith("/pictures/4/99")
+    ? { text: "jpeg", headers: { "content-type": "image/jpeg" } } : { json: {} }));
+  const days = { start: "2026-12-01", end: "2026-12-07" };
+  await program.key();
+  await program.people.lookup({ email: "ada@example.org" });
+  await program.people.time(3, { ...days, projects: ["ada/site", "game"] });
+  await program.people.timeline(3, days);
+  await program.people.checks(3, days);
+  await program.people.pictures(3, days);
+  const picture = await program.people.picture(3, 4, 99);
+  assert.deepEqual([picture.content_type, Buffer.from(picture.bytes).toString()], ["image/jpeg", "jpeg"]);
+  const root = "/api/v1/program";
+  assert.deepEqual(server.seen.map((r) => [r.method, r.path]), [
+    ["GET", `${root}/key`], ["POST", `${root}/people/lookup`], ["GET", `${root}/people/3/time`],
+    ["GET", `${root}/people/3/timeline`], ["GET", `${root}/people/3/checks`], ["GET", `${root}/people/3/pictures`],
+    ["GET", `${root}/people/3/pictures/4/99`],
+  ]);
+  assert.equal(server.seen[1].body, '{"email":"ada@example.org"}');
+  assert.deepEqual(server.seen[1].query, {});
+  assert.deepEqual(server.seen[2].query, { ...days, projects: "ada/site,game" });
+  assert.deepEqual(server.seen[3].query, days);
+  assert.ok(server.seen.every((r) => r.headers.authorization === `Bearer ${KEY}`));
+  await assert.rejects(program.people.time(0, days), ParallaxError);
+});
+
+test("claims: 201 is new, 200 is the one already held", async (t) => {
+  const input = { user: "ada", projects: ["game"], start: "2026-12-01", end: "2026-12-07", external_ref: "ship-1", hours_claimed: 5 };
+  const { server, program } = await client(t, (_, n) => ({ status: n === 1 ? 201 : 200, json: { id: 8 } }));
+  assert.equal((await program.claims.create(input)).created, true);
+  assert.equal((await program.claims.create(input)).created, false);
+  assert.equal((await program.claims.get(8)).id, 8);
+  assert.deepEqual(JSON.parse(server.seen[0].body), input);
+  assert.deepEqual([server.seen[2].method, server.seen[2].path], ["GET", "/api/v1/program/claims/8"]);
+});

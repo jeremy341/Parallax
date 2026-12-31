@@ -17,7 +17,7 @@ The program sends you to Parallax, which shows what it asks for. Nothing is shar
 | --- | --- |
 | Profile | Username, account number, name, email, Slack ID and trust level |
 | Hours | Every stretch of counted time with its start and end, your projects with their repository and languages, kinds of work, agent runtime, your streak and your trust level, also if your profile is private |
-| Review | For the projects and dates of a submission: what a reviewer sees |
+| Review | For the projects and dates you tick when you connect: your time, timeline, check results and sent pictures, which it can keep copies of. For a submission it sends: what a reviewer sees |
 
 Hidden projects are not named to a program. A program marked **Not verified** has not been checked by the server's
 staff.
@@ -49,7 +49,9 @@ see that the same time was sent to two programs.
 ## Picture requests
 
 If you turned on [picture checks](/docs/privacy/#picture-checks), reviewers see the requests that overlap the time in
-your submission, and the pictures you sent. Only reviewers see them. They are deleted 30 days after the first answer.
+your submission, and the pictures you sent. Reviewers see them, and the program's
+server can fetch them for the projects and dates you ticked, and keep copies. The server deletes its own 30 days after
+the first answer. See [Privacy](/docs/privacy/#what-a-programs-server-can-fetch).
 
 ## The answer
 

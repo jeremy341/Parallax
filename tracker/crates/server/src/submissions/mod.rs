@@ -5,6 +5,7 @@
 mod api;
 pub(crate) mod checks;
 mod claims;
+mod data;
 mod decide;
 mod mine;
 mod moves;
@@ -104,6 +105,15 @@ pub fn routes() -> Router<St> {
 pub fn api_routes() -> Router<St> {
     let body = || DefaultBodyLimit::max(64 * 1024);
     Router::new()
+        .route("/api/v1/program/key", get(data::key))
+        .route("/api/v1/program/people/lookup", post(data::lookup).layer(body()))
+        .route("/api/v1/program/people/{id}/time", get(data::time_of))
+        .route("/api/v1/program/people/{id}/timeline", get(data::timeline))
+        .route("/api/v1/program/people/{id}/checks", get(data::checks_of))
+        .route("/api/v1/program/people/{id}/pictures", get(data::pictures))
+        .route("/api/v1/program/people/{id}/pictures/{request}/{at_ms}", get(data::picture))
+        .route("/api/v1/program/claims", post(data::claim_new).layer(body()))
+        .route("/api/v1/program/claims/{id}", get(data::claim_get))
         .route("/api/v1/program/submissions", get(api::list).post(api::send).layer(body()))
         .route("/api/v1/program/submissions/{id}", get(api::one))
         .route("/api/v1/program/submissions/{id}/claim", get(api::claim))

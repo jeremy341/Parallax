@@ -206,3 +206,143 @@ export interface TokenResponse {
   scope: string;
   created_at: number;
 }
+
+// The rest is crates/server/src/submissions/data.rs.
+
+export interface ProgramKey {
+  kind: "program_key";
+  prefix: string;
+  program: { slug: string; name: string; verified: boolean };
+  reads: string[];
+  only: string;
+  rate_limit: { per_second: number; burst: number };
+}
+
+/** Projects the person ticked and the days, `YYYY-MM-DD`, in their time zone. */
+export interface AllowedWindow {
+  projects: string[];
+  start: string;
+  end: string;
+}
+
+/** Exactly one of them. */
+export type PeopleLookup = { id: number } | { email: string } | { slack_id: string } | { username: string };
+
+export interface Person {
+  id: number;
+  username: string;
+  timezone: string;
+  scopes: Scope[];
+  allowed: AllowedWindow[];
+}
+
+export interface PersonTime {
+  user_id: number;
+  start: string;
+  end: string;
+  timezone: string;
+  projects: Array<{ name: string; total_seconds: number }>;
+  total_seconds: number;
+  /** Every computer has sent well past the end of the dates. A late upload can still change the figure. */
+  final: boolean;
+}
+
+export interface TimelineStretch {
+  start_ms: number;
+  end_ms: number;
+  project: string;
+  kind: string;
+  rule: string;
+  /** A number standing for one computer, the same across reads. */
+  computer: number;
+  agent_secs: number;
+  /** Seconds of the stretch with input seen on any of their computers. `null` when none reports input. */
+  input_secs: number | null;
+  uploaded_late_secs: number;
+  late_without_receipt_secs: number;
+}
+
+export interface Written {
+  counted_secs: number;
+  uploaded_late_secs: number;
+  late_without_receipt_secs: number;
+  receipts_in_use: boolean;
+}
+
+export interface PersonTimeline {
+  user_id: number;
+  username: string;
+  name: string | null;
+  timezone: string;
+  joined_ms: number;
+  computers: number;
+  start: string;
+  end: string;
+  projects: string[];
+  total_seconds: number;
+  final: boolean;
+  stretches: TimelineStretch[];
+  written: Written;
+  environment: { virtual_machines: string[]; remote_sessions: string[] };
+}
+
+export interface PersonChecks {
+  user_id: number;
+  start: string;
+  end: string;
+  projects: string[];
+  /** For information. Nothing here adds, removes or blocks time. */
+  checks: Array<{
+    id: string;
+    level: string;
+    title: string;
+    explanation: string;
+    honest: string;
+    evidence: Array<{ text: string; day: string | null; start_ms: number | null; end_ms: number | null }>;
+    more: number;
+  }>;
+  clear: Array<{ id: string; title: string }>;
+}
+
+export interface PersonPictures {
+  user_id: number;
+  start: string;
+  end: string;
+  pictures: Array<{ request: number; at_ms: number; type: "picture"; content_type: string; bytes: number; why: string }>;
+}
+
+export interface PictureBytes {
+  content_type: string;
+  bytes: Uint8Array;
+}
+
+export interface NewClaim {
+  /** Account id or username. */
+  user: string | number;
+  projects: string[];
+  start: string;
+  end: string;
+  /** Your own id, 1 to 200 characters, one claim for each person. */
+  external_ref: string;
+  hours_claimed?: number;
+}
+
+export interface Claim {
+  id: number;
+  external_ref: string;
+  user_id: number;
+  projects: string[];
+  start: string;
+  end: string;
+  /** The signed text. Keep it with `hash`, `key_id` and `signature`. */
+  claim: string;
+  hash: string;
+  key_id: string | null;
+  signature: string | null;
+  counted_secs: number;
+  counted_now_secs: number;
+  final: boolean;
+  still_matches: boolean;
+  /** Ids of your own claims for this person that cover some of the same minutes. */
+  overlaps: number[];
+}
