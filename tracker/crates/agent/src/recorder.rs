@@ -1075,11 +1075,11 @@ mod tests {
         rec.handle(Msg::PresenceReady);
         rec.handle(program("code"));
         after(&mut rec, 10.0, program("code"));
+        kept.save(true);
+        assert!(!dir.0.join(programs::FILE).exists());
         kept.setting.set(true).unwrap();
         after(&mut rec, 10.0, program("code"));
         assert!(seconds(&kept).is_empty(), "nothing from before it was turned on");
-        rec.handle(Msg::Quit);
-        assert!(!dir.0.join(programs::FILE).exists());
     }
 
     #[test]
