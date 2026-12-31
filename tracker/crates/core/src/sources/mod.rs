@@ -12,6 +12,7 @@ pub mod freebuff;
 pub mod gemini;
 pub mod hermes;
 pub mod junie;
+pub mod kimi;
 pub mod opencode;
 pub mod pi;
 pub mod qoder;
@@ -83,6 +84,7 @@ pub fn all() -> Vec<Box<dyn Source>> {
         Box::new(freebuff::Freebuff::new(freebuff::default_root())),
         Box::new(claude::Claude::qoder(qoder::default_root())),
         Box::new(zed::Zed::new(zed::default_db())),
+        Box::new(kimi::Kimi::new(kimi::default_root())),
     ]
 }
 
