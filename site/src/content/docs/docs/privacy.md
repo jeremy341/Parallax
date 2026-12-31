@@ -145,7 +145,11 @@ only those, the program's own server can fetch, whether or not anything was subm
 - what the checks found;
 - the pictures you send for a [picture check](#picture-checks) from a tracker that says so before you send. Your tracker
   asks first; a program cannot ask for pictures;
-- signed claims: a frozen copy of the record it asked for.
+- signed claims: a frozen copy of the record it asked for;
+- totals of how much counted time had a video, social, game or chat window in front, and how much had a window of a
+  known kind at all, if you have window kinds on. Never when, or which site. A video can be a tutorial and a chat can be
+  about the work. Only for projects and dates you ticked on a page that said so: ones ticked before are not included
+  until you tick them again.
 
 **It can keep copies**, also after you remove it. It never gets the text of your prompts, notes or check-ins, file
 contents, or commits. If you connected a program before this page listed projects and dates, it can fetch none of this

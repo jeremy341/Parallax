@@ -43,6 +43,7 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (37, "hackatime", include_str!("../migrations/0037_hackatime.sql")),
     (38, "slack", include_str!("../migrations/0038_slack.sql")),
     (39, "program_api", include_str!("../migrations/0039_program_api.sql")),
+    (40, "window_kinds", include_str!("../migrations/0040_window_kinds.sql")),
 ];
 const MIGRATION_LOCK: i64 = 0x6b61_6972_6f73;
 

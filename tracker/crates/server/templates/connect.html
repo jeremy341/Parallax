@@ -56,6 +56,9 @@
         {% if review %}
           <fieldset class="cn-allow">
             <legend>Projects and dates it can fetch</legend>
+            {# Records that the sentence under it was shown: without it a program is given no window kinds. #}
+            <input type="hidden" name="window_terms" value="1">
+            <p class="cn-dim">For projects and dates you tick now, it also gets totals of counted time with a video, social, game or chat window in front, and how much of the time had a window of a known kind at all. Never when, or which site.</p>
             {% for line in before %}<p class="cn-dim">Already allowed: {{ line }}</p>{% endfor %}
             {% for p in projects %}
               <label><input type="checkbox" name="pick{{ loop.index0 }}" value="{{ p }}"> <span>{{ p }}</span></label>

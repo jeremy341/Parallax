@@ -15,6 +15,7 @@ import { BadgeSettings } from "./BadgeSettings";
 import { ArchiveAction, RepositoryEditor, RepositoryLink, safeProjectLink } from "./project-management";
 import type { Project } from "./types";
 import "./projects/projects.css";
+import { useWindowDays, WindowLabels } from "./WindowKinds";
 
 
 export default function ProjectPage() {
@@ -43,6 +44,7 @@ export default function ProjectPage() {
               <div className="two-up">
                 <Widget title="How the time was counted" hint="Last 30 days">
                   <SeriesList share rows={classRows} empty="No counted time in the last 30 days." />
+                  <ProjectWindowLabels name={p.name} days={p.days} />
                 </Widget>
                 <Widget title="Languages" hint="Last 30 days">
                   <SeriesList share rows={languageRows} empty="No editor plugin has reported a language yet." />
@@ -99,6 +101,11 @@ export default function ProjectPage() {
       </Gate>
     </Shell>
   );
+}
+
+function ProjectWindowLabels({ name, days }: { name: string; days: Project["days"] }) {
+  const windows = useWindowDays(days[0]?.date ?? "", days[days.length - 1]?.date ?? "", name);
+  return <WindowLabels days={windows} />;
 }
 
 function ProjectHeader({ project: p, csrf, demo, location }: { project: Project; csrf?: string; demo: boolean; location: string }) {
