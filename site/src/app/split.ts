@@ -6,11 +6,11 @@ import type { Entry, TodaySpan } from "./types";
 
 export const GROUPS = [
   { id: "edit", label: "Editing", colour: "var(--edit)", classes: ["editing"] },
-  { id: "talk", label: "Prompting, reading", colour: "var(--talk)", classes: ["typing", "reading"] },
+  { id: "talk", label: "Agents, reading", colour: "var(--talk)", classes: ["interaction", "typing", "reading", "docs"] },
   { id: "term", label: "Terminal, testing", colour: "var(--term)", classes: ["terminal", "testing"] },
   { id: "gap", label: "Short gaps", colour: "var(--gap)", classes: ["bridge", "trip"] },
-  // Observed interaction and documentation, unclassified time, and kinds a newer server may add.
-  { id: "other", label: "Other", colour: "var(--other)", classes: ["interaction", "docs", "other"] },
+  // Unclassified time, and kinds a newer server may add.
+  { id: "other", label: "Other", colour: "var(--other)", classes: ["other"] },
 ] as const;
 
 export type GroupId = (typeof GROUPS)[number]["id"];
