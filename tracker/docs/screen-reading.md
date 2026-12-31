@@ -26,11 +26,14 @@ nothing is counted across idle.
   230 a minute.
 - It pays only when shown by the person: that computer had input from 5 s before to 1 s after the event, and no agent was
   running in the project. Shown any other way, it is spent and pays nothing.
-- It pays only while it is on screen, that window is in front, no agent runs in the project, and at most 15 minutes after it
-  was first shown. When several blocks can pay, the one shown last pays first. Seconds with input use it up like any others.
+- Its time is used up by every second it is on screen in that window, whatever else claims the second, for at most 15
+  minutes after it was first shown. When several blocks can pay, the one shown last pays first. What one event shows lasts
+  an hour at most, so nothing hangs on an older event.
+- It never adds time while an agent runs in the project.
 - **A quiet stretch** is the time between two inputs on a computer. Past the normal 30 s after input it counts only if input
   came back with the same text and window in front, within the time the blocks on screen had left when it began, plus 30 s. If
-  it went past idle, a `back` must say so as well. Otherwise the stretch keeps only its normal 30 s.
+  it went past idle, a `back` must say so as well. A pause or an agent starting ends the stretch there; otherwise it keeps
+  only its normal 30 s. The same text means the same parts.
 - It ranks after reading replies and before a moment switched away, and shows as reading.
 - A docs window that borrowed its project keeps it while it stays in front and shows page text, at most an hour after the work
   it came from.

@@ -14,10 +14,25 @@ A second counts when you were doing something for a project and the log shows wh
 | Changed code yourself | An editor plugin or a saved file that no agent explains (see below) | The 30 s before and after, while some computer of yours is not idle |
 | Wrote a prompt | A prompt in an agent's log | 35 words a minute. A pasted prompt counts at most 60 words |
 | Read a reply | The reply's length, and you there or answering it | 230 words a minute, plus 60 s to decide what next if you are at the computer, at most 15 minutes, within 2 hours of the reply and before your next prompt there |
+| Read a file or a docs page without touching anything | The parts of text on screen, shown by your input | Their words at 230 a minute, once a day for each part (see below) |
 | Answered a question or plan | The question, the answer and their times | Reading it, writing the answer and 15 s to choose, at most 10 minutes |
 | Switched away for a moment | Counted time for the same project on both sides, and a window that isn't that project's in front in between, on the computer whose input or own change is beside the gap | Gaps of 30 s or less |
 
 An event written only for review (a kind the rule doesn't know, an upload receipt, a note, a test run) never makes a computer's log go further.
+
+## Still reading
+
+The editor plugin and the browser extension say which parts of a file or page are on screen, as salted keys and word counts, never the text (design: [screen-reading.md](screen-reading.md)).
+
+- A part **pays once**: only when no such event of that computer named it in the 24 hours before. It is worth its words at 230 a minute, at most 400 words.
+- It pays only when you showed it: that computer had input from 5 s before to 1 s after the event, a window of the same kind was in front (its own event may come up to 5 s later) and no agent ran in the project. Shown any other way it is spent and pays nothing.
+- Its time is used up by every second it is in front, at most for 15 minutes after it was first shown, the part shown last first.
+- **A quiet stretch**, between two inputs, counts past the normal 30 s only when input came back with the same text in the same window, no later than the time the parts on screen had left plus 30 s. It then counts whole. If the computer went idle in it, a `back` must say the screen stayed on and unlocked. A pause, tracking switched off or an agent starting ends it there. Another window or other text means it keeps only the 30 s.
+- A docs window with a borrowed project keeps it while it shows page text, at most an hour after the work it came from.
+- What an event says is on screen lasts an hour at most.
+- A computer that reports whole minutes of input has none of this.
+
+A **reply** can be read the same way: a quiet stretch across idle that a `back` ends, on an unchanged window where the reply could be read, counts from the reply on when the whole stretch, from the last input, is at most the reading time the reply had left plus 30 s. It counts no more than that reading time. A longer stretch counts nothing of it, and neither does one with a pause or another window in it.
 
 The 30 s after input stay in the same front window and end at idle or a pause. They go past the computer's last event only when its log goes on within an hour of the input.
 
@@ -81,8 +96,9 @@ One second goes to one project and one kind of work, in this order:
 2. input in an agent window
 3. the seconds after input
 4. your own changes
-5. words: writing, then answering, then reading
-6. a moment switched away
+5. words: writing, then answering, then reading a reply
+6. reading a file or page without input
+7. a moment switched away
 
 So hands win over words, also across projects. Input in an agent window that a prompt, answer or reply of the same project explains is shown as writing or reading, not as input. A tie between two computers goes to the one added first.
 
@@ -99,6 +115,11 @@ So hands win over words, also across projects. Input in an agent window that a p
 | Answer: choose | 15 s | |
 | Written before a prompt | 10 minutes | |
 | Reply stays readable | 2 hours | |
+| A part of text pays again | after 24 hours | Going back over the same code or page is not new reading |
+| A part of text pays | within 15 minutes | |
+| Input that shows a part | 5 s before to 1 s after | A scroll and the screen catching up |
+| Quiet stretch past the reading time | 30 s | The same pause the rule already allows after input |
+| Borrowed project while reading a page | 1 hour | |
 
 These are choices, not measurements. They should be checked against a real pilot.
 
@@ -125,6 +146,22 @@ These become the rule's tests. Unless said otherwise a prompt has 150 words (4m1
 | K | Paused for the whole of E | 0 | 0 |
 | L | E on two computers at the same time | 10m00 | 10m00 |
 
+Rows A to L have no screen text and no `back`, so none of them changes. The new ones, with the editor in front unless said, and "2 min of text" meaning two parts of 230 words:
+
+| | Scenario | `parallax_1` |
+| --- | --- | --- |
+| M | 20 s of input, still for 100 s with 2 min of text, then one scroll | 2m31, without the text 1m21 |
+| N | 2 min of text, away 30 min | the input and the 30 s after it |
+| O | Idle 50 s into a 90 s quiet stretch, with a `back` and without one | 2m00, 1m00 |
+| P | One part of a minute's text, a second of input every 40 s for 10 min | at most 1 min more than without the text |
+| Q | Scrolling to and fro between two parts, 100 s at each | each pays its first minute's worth only; the stretches are too long to count |
+| R | Looked at another window and back, 4 min of text | what was left still pays |
+| S | M with an agent running in the project, in another project | 0m31, as without the text; 2m31 |
+| T | Text scrolled by something else (no input) | as without the text |
+| U | A docs page of 16 min of text, read in four screens of 3 min with a scroll between | all 12 min, in the editor's project |
+| V | A 400 word reply read still, input back after 140 s, with a `back` | 2m44, the whole reading time, without one 2m00 |
+| W | The same, input back after 340 s | 2m00, as without a `back` |
+
 ## What it cannot see
 
 - A program that fakes input (a mouse jiggler) looks like hands. The review checks have to catch it.
@@ -132,4 +169,7 @@ These become the rule's tests. Unless said otherwise a prompt has 150 words (4m1
 - A computer that cannot report single seconds of input counts whole minutes, and nothing while an agent runs except your own changes.
 - Dictation with no key presses earns only the prompt's words.
 - A computer that reports no presence at all counts only through prompts its agent apps say a person typed.
-- Long quiet reading of anything but an agent's reply: after 30 s without input a file or a docs page stops counting.
+- Reading anything with no screen text: a PDF viewer, an app without a plugin, a browser without the extension, a computer that reports whole minutes. After 30 s without input it stops counting.
+- Whether the words on screen were read. A program that fakes input and scrolls looks like reading, and the word counts are what the plugin or extension says.
+- Text shown the same minute on two computers, or in the editor and the browser, pays on each. Seconds still count once.
+- A still reader with less reading time left than they need, for example on a second look at the same page within a day.
