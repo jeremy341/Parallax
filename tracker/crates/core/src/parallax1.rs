@@ -591,7 +591,7 @@ fn text_key(key: &str) -> Option<u64> {
 }
 
 /// The text a computer had in front, in the order written. It lasts until the next event of its place or until the
-/// window that shows it leaves.
+/// window that shows it leaves, and never longer than DOCS_READING_SECS, so nothing hangs on an event older than that.
 fn shown(c: &Computer) -> Vec<Shown> {
     let mut out: Vec<Shown> = Vec::new();
     let mut last: HashMap<u8, usize> = HashMap::new();
@@ -616,7 +616,7 @@ fn shown(c: &Computer) -> Vec<Shown> {
         let front = (!parts.is_empty())
             .then(|| pieces_in(&c.pieces, e.ts, e.ts + FOCUS_LAG_SECS + EPS).filter(fits).last())
             .flatten()
-            .map(|p| Front { lo: e.ts.max(p.front), hi: p.left, window: p.window });
+            .map(|p| Front { lo: e.ts.max(p.front), hi: p.left.min(e.ts + DOCS_READING_SECS), window: p.window });
         out.push(Shown { ts: e.ts, place: *place, blocks: parts, front });
     }
     out
