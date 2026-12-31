@@ -861,3 +861,13 @@ fn the_rule_is_replayable_by_name() {
     let log = sorted(hand_edit("app"));
     assert_eq!(Rule::Parallax1.apply(&log), p1(&[log.clone()]).into_iter().map(|(_, c)| c).collect::<Vec<_>>());
 }
+
+/// An event for review only, late in a log with a turn still open and input just before the end.
+#[test]
+fn a_kind_the_rule_does_not_know_does_not_make_the_log_go_further() {
+    let mut log = vec![window(0.0, Class::Editor, Some("app")), start(30.0, Some("app"), "a")];
+    log.extend(present(0, 540));
+    let counted = p1(&[log.clone()]);
+    log.push(ev(3000.0, Some("app"), Kind::Unknown));
+    assert_eq!(p1(&[log]), counted);
+}
