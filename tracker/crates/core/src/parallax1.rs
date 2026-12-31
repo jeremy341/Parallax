@@ -97,6 +97,8 @@ struct Piece {
 struct Computer<'a> {
     /// In time order, the journal's order kept between equal times.
     ev: Vec<&'a Event>,
+    /// When its log goes on: every event but those of `Kind::is_aside`.
+    log: Vec<f64>,
     labels: Vec<Option<u32>>,
     presence: Vec<Interval>,
     /// Input seconds the computer reported one by one, and whole minutes from one that can't.
@@ -114,7 +116,7 @@ struct Computer<'a> {
 impl Computer<'_> {
     /// How far the log goes, looking no later than `t`.
     fn reach(&self, t: f64) -> f64 {
-        self.ev[..self.ev.partition_point(|e| e.ts <= t)].last().map_or(f64::MIN, |e| e.ts)
+        self.log[..self.log.partition_point(|&at| at <= t)].last().copied().unwrap_or(f64::MIN)
     }
 }
 
@@ -346,7 +348,8 @@ fn computer<'a>(events: &'a [Event], names: &Names) -> Computer<'a> {
     let on = |list: Vec<Interval>| minus(&union(list), &off);
     let (presence, masked, blanket) = (on(presence), on(masked), on(blanket));
     let pieces = windows(&ev, names);
-    Computer { ev, labels, presence, masked, blanket, input: Vec::new(), cuts, paused, off, pieces }
+    let log = ev.iter().filter(|e| !e.kind.is_aside()).map(|e| e.ts).collect();
+    Computer { ev, log, labels, presence, masked, blanket, input: Vec::new(), cuts, paused, off, pieces }
 }
 
 /// The front windows, editor ones split by the projects their plugin names.
