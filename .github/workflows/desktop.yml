@@ -1,10 +1,16 @@
 name: desktop
 
-# Builds the Windows installer of the desktop app and attaches it to an existing release.
-# Run it against a vX.Y.Z tag after the release workflow has published that release.
-# The installer is not code signed, and the app has no updater.
+# Builds the Windows installer of the desktop app, signs it for the app's updater and attaches both to a release.
+# The release workflow calls it after publishing; it can also be run by hand against a vX.Y.Z tag.
+# The installer is not code signed. The updater has its own key: apps/desktop/scripts/updater-key.ps1 makes it.
 on:
   workflow_dispatch:
+  workflow_call:
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY:
+        required: false
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
+        required: false
 
 permissions:
   contents: read
@@ -27,6 +33,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      # Installed apps compare this version with their own, so it has to be the one the tag names.
+      - name: check the version
+        shell: bash
+        run: |
+          set -eu
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "tauri.conf.json says $version, the tag says $GITHUB_REF_NAME"; exit 1; }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
@@ -36,6 +49,13 @@ jobs:
           workspaces: apps/desktop/src-tauri
       - run: npm ci --no-audit --no-fund
       - run: npm run tauri build -- --bundles nsis
+      # Signing is a step of its own, so the key is not there while dependencies are installed and built.
+      - name: sign the installer for the updater
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: node scripts/update-manifest.mjs
       - name: attach the installer to the release
         shell: bash
         env:
@@ -46,4 +66,8 @@ jobs:
           shopt -s nullglob
           installers=(src-tauri/target/release/bundle/nsis/*-setup.exe)
           [ "${#installers[@]}" -eq 1 ] || { echo "expected one installer, found ${#installers[@]}"; exit 1; }
-          gh release upload "$GITHUB_REF_NAME" "${installers[0]}"
+          gh release upload "$GITHUB_REF_NAME" "${installers[0]}" --clobber
+          # Last, so that no app is told about an installer that is not there yet.
+          if [ -f src-tauri/target/release/bundle/nsis/latest.json ]; then
+            gh release upload "$GITHUB_REF_NAME" src-tauri/target/release/bundle/nsis/latest.json --clobber
+          fi

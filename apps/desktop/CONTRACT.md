@@ -39,6 +39,14 @@ Dev: `npm run dev` (Vite on fixed port 1420) or `npm run tauri dev`. Build: `npm
 - Titlebar is drawn by the frontend (`data-tauri-drag-region`); backend grants the window permissions and exposes
   `window_minimize`, `window_toggle_maximize`, `window_close_to_tray` commands.
 
+## The app's own update
+
+`updates.rs`, main window only: `update_status()`, `update_check()` and `update_install()`. The first two answer
+`{ state, version }`, where `state` is `off`, `unknown`, `checking`, `current`, `downloading`, `ready` or `failed`.
+Changes are also sent as the `app://update` event. `update_install` restarts the app, and refuses while the recorder
+holds pictures. Unasked, an update installs only while neither the main nor the tray window is shown, and the app then
+starts again without a window.
+
 ## IPC (backend implements, frontend calls through `src/lib/ipc.ts`)
 
 All commands return `Result<T, String>` (frontend sees a rejected promise with a plain, user-readable message).
