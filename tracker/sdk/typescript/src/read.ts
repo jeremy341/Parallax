@@ -140,6 +140,8 @@ export class OwnReads extends UserReads {
   async spans(query: SpansQuery = {}, options?: RequestOptions): Promise<Span[]> {
     // `project` takes one name as it is; `filter_by_project` is split at commas.
     const one = query.projects?.length === 1 ? query.projects[0] : undefined;
+    // A blank value reads as no filter and would answer with every project.
+    if (one !== undefined && one.trim() === "") throw new ParallaxError("projects needs a name that is not blank");
     const body = await this.#get<{ spans: Span[] }>("/api/v1/users/{who}/heartbeats/spans", this.#path, {
       start_date: query.start_date,
       end_date: query.end_date,
