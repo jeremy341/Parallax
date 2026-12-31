@@ -83,6 +83,8 @@ within the reply's remaining reading time plus 30 s, counts from the reply on. A
 - The same text on two computers, or in the browser and the editor, pays on each. Seconds still count once.
 - A lock that lasted under half a second can be missed. On Linux, a desktop with no screen saver service never gets
   `back`, and one whose service is not the thing that locks can be believed wrongly.
-- Two editor windows share one "what is in front", so the last report wins.
+- Two editor windows share one "what is in front", and so do two browsers, so the last report wins: an empty one from
+  either takes the other's text back.
+- After a pause, Off or the rate limit, text comes back only when the plugin or extension reports it again.
 - The editor plugin leaves out lines something other than your typing changed while the editor was open. It cannot know about
   changes made before it started.
