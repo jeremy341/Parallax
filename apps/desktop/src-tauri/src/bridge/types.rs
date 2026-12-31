@@ -13,6 +13,8 @@ pub struct DaemonStatus {
     pub paused_until: Option<f64>,
     pub tracking_off: bool,
     pub tracking_error: bool,
+    /// The `window_kind` setting; none from a tracker that has no such setting.
+    pub window_kinds: Option<bool>,
     /// Why the tracker can't write its log, while it can't.
     pub save_error: Option<String>,
     pub username: Option<String>,
@@ -56,6 +58,8 @@ pub(super) struct DaemonWireStatus {
     paused_until: Option<f64>,
     tracking_off: bool,
     tracking_error: bool,
+    #[serde(default)]
+    window_kinds: Option<bool>,
     save_error: Option<String>,
     /// Why nothing is recorded, shown where a failure to save is: either way nothing new reaches the disk.
     #[serde(default)]
@@ -86,6 +90,7 @@ impl DaemonWireStatus {
             paused_until: self.paused_until,
             tracking_off: self.tracking_off,
             tracking_error: self.tracking_error,
+            window_kinds: self.window_kinds,
             save_error: self.save_error.or(self.exclusions_error),
             username: self.username,
             server: self.server,

@@ -6,8 +6,8 @@ mod propgen;
 
 use std::time::Instant;
 
-use parallax_core::credit::{Credit, Rule, PAUSE_MAX_SECS, TRACKING_OFF_UNTIL, TURN_MAX_SECS};
-use parallax_core::event::{decode_input_mask, App, Class, Event, Kind, Place, TextBlock};
+use parallax_core::credit::{agent_turns, total_credit_secs, Credit, Rule, PAUSE_MAX_SECS, TRACKING_OFF_UNTIL, TURN_MAX_SECS};
+use parallax_core::event::{decode_input_mask, App, Category, Class, Event, Kind, Place, TextBlock};
 use parallax_core::parallax1::{parallax_1, TRIP_SECS};
 use propgen::{cases, generate, meet, norm, seed, Iv, Profile, Rng};
 
@@ -377,6 +377,45 @@ fn thirty_days_on_three_computers_take_about_a_second() {
 
 /// Logs with neither `screen_text` nor `back` count exactly as they did before the rule read those kinds: the digest was
 /// taken from the rule as it was then. Fixed seeds, whatever the environment says.
+/// `window_kind` is for hints and labels: no total and no agent turn may come out differently with it in the log.
+#[test]
+fn window_kinds_change_no_total_and_no_agent_turn() {
+    const CATEGORIES: [Option<Category>; 5] = [None, Some(Category::Video), Some(Category::Chat), Some(Category::CodeReview), Some(Category::Unknown)];
+    property("window kinds", FULL, 200, |rng, logs| {
+        let mut with = logs.clone();
+        for log in &mut with {
+            let Some(span) = span(&vec![log.clone()]) else { continue };
+            let mut extra = Vec::new();
+            for e in log.iter() {
+                // Right after what ends one, where the tracker writes it, and at any other time, before and after the log too.
+                if matches!(e.kind, Kind::Focus { .. } | Kind::Idle {}) && rng.chance(0.7) || rng.chance(0.1) {
+                    let at = if rng.chance(0.5) { e.ts } else { rng.range(span.0 - 7200.0, span.1 + 7200.0) };
+                    let category = CATEGORIES[rng.below(CATEGORIES.len())];
+                    extra.push(Event::new(at, None, Kind::WindowKind { category }));
+                }
+            }
+            log.extend(extra);
+            log.sort_by(|a, b| a.ts.total_cmp(&b.ts));
+        }
+        if run(&logs) != run(&with) {
+            return Err("parallax_1 differs".into());
+        }
+        for (plain, noted) in logs.iter().zip(&with) {
+            if agent_turns(plain) != agent_turns(noted) {
+                return Err("agent turns differ".into());
+            }
+            for name in ["v1", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "parallax_1"] {
+                let rule = Rule::parse(name).expect("a rule");
+                let total = |log: &[Event]| total_credit_secs(&rule.apply(log));
+                if total(plain) != total(noted) {
+                    return Err(format!("{name} totals {} without and {} with", total(plain), total(noted)));
+                }
+            }
+        }
+        Ok(())
+    });
+}
+
 #[test]
 fn logs_without_screen_reading_count_as_before() {
     let mut all = blake3::Hasher::new();

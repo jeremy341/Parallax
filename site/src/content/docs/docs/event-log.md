@@ -46,6 +46,7 @@ This is a real line, spread out, with the hashes shortened:
 | `editor_document` | An optional project-scoped fingerprint of the active Markdown document |
 | `screen_text` | Which parts of a file or docs page are in front, at each change: whether it is an editor or a docs page, and per part a salted hash and a word count. No text, path, title or address |
 | `back` | Input returned after going idle, and when the last input before it was. Written only when the screen was seen to be unlocked and the computer awake all through |
+| `window_kind` | Only if you [turned it on](/docs/privacy/#what-windows-are-for): what the window in front is for, one word from a fixed list, or nothing when that stops being known. Never counted |
 | `answered` | When and how a person answered an agent question, plan, or permission request, with word counts |
 | `file_save`, `diff`, `commit` | Saved and changed files, line counts, commit ids and git's dates |
 | `agent_edit`, `agent_commit` | What the agent edited and committed |

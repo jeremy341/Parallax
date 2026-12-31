@@ -12,6 +12,7 @@ use crate::platform::{self, Foreground};
 use crate::reading_pref::ReadingPref;
 use crate::tracking::Tracking;
 use crate::watch::Watch;
+use crate::window_kind;
 use crate::{now, Msg};
 
 const RECHECK: Duration = Duration::from_secs(15);
@@ -19,14 +20,17 @@ const RECHECK: Duration = Duration::from_secs(15);
 // and OpenCode desktop changes project when another tab opens.
 const RECHECK_HOST: Duration = Duration::from_secs(3);
 
-pub fn spawn(reports: Receiver<Option<Foreground>>, events: Sender<Msg>, watch: Sender<Watch>, browser: Arc<BrowserState>, excluded: Arc<Excluded>, tracking: Arc<Tracking>, reading: Arc<ReadingPref>) {
-    thread::spawn(move || run(&reports, &events, &watch, &browser, &excluded, &tracking, &reading));
+#[allow(clippy::too_many_arguments)]
+pub fn spawn(reports: Receiver<Option<Foreground>>, events: Sender<Msg>, watch: Sender<Watch>, browser: Arc<BrowserState>, excluded: Arc<Excluded>, tracking: Arc<Tracking>, reading: Arc<ReadingPref>, kinds: Arc<window_kind::Setting>) {
+    thread::spawn(move || run(&reports, &events, &watch, &browser, &excluded, &tracking, &reading, &kinds));
 }
 
-fn run(reports: &Receiver<Option<Foreground>>, events: &Sender<Msg>, watch: &Sender<Watch>, browser: &BrowserState, excluded: &Excluded, tracking: &Tracking, reading: &ReadingPref) {
+#[allow(clippy::too_many_arguments)]
+fn run(reports: &Receiver<Option<Foreground>>, events: &Sender<Msg>, watch: &Sender<Watch>, browser: &BrowserState, excluded: &Excluded, tracking: &Tracking, reading: &ReadingPref, kinds: &window_kind::Setting) {
     let mut current: Option<Foreground> = None;
     let mut last: Option<(Class, Option<String>, Option<App>)> = None;
     let mut document: Option<(u32, u64, String, String)> = None;
+    let mut kind = None;
     let mut recheck = RECHECK;
     let mut epoch = tracking.epoch();
     loop {
@@ -42,24 +46,35 @@ fn run(reports: &Receiver<Option<Foreground>>, events: &Sender<Msg>, watch: &Sen
         }
         let next_epoch = tracking.epoch();
         if next_epoch != epoch {
-            last = None;
+            (last, kind) = (None, None);
             document = None; // Send fresh focus even if the foreground application did not change.
             browser.clear();
             epoch = next_epoch;
         }
         if !tracking.active() || !excluded.known() {
             // Send fresh focus once collecting starts again.
-            (last, document) = (None, None);
+            (last, document, kind) = (None, None, None);
             recheck = RECHECK_HOST;
             continue;
         }
         recheck = RECHECK;
         let mut doc = None;
+        let mut next_kind = None;
         let state = match &current {
             None => (Class::Other, None, None),
             Some(fg) => {
                 let excluded = excluded.current();
                 let mut c = platform::classify(fg, &excluded);
+                if kinds.on() {
+                    let browsing = c.class == Class::BrowserUnknown;
+                    // Only a browser's category comes from its title, which macOS has to be asked for.
+                    let title = browsing.then(|| platform::editor_document_title(fg)).flatten();
+                    next_kind = window_kind::of(&c, &fg.wclass, title.as_deref().unwrap_or_default(), browser);
+                    // The extension's report wakes nothing, and a Mac may not report a change of title.
+                    if browsing {
+                        recheck = RECHECK_HOST;
+                    }
+                }
                 if reading.enabled() && c.class == Class::Editor && fg.window != 0 {
                     let title = platform::editor_document_title(fg);
                     if fg.title.is_empty() && c.project.is_none() {
@@ -109,6 +124,14 @@ fn run(reports: &Receiver<Option<Foreground>>, events: &Sender<Msg>, watch: &Sen
                 return;
             }
             last = Some(state);
+            // The recorder forgets the window's category at each focus.
+            kind = None;
+        }
+        if kind != next_kind {
+            if events.send(Msg::Window(next_kind)).is_err() {
+                return;
+            }
+            kind = next_kind;
         }
     }
 }
@@ -127,6 +150,43 @@ fn title_document_key(project: &str, window_class: &str, title: &str) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The reader against this test's own process, which is no program on any list: only the window class names it.
+    #[test]
+    fn a_focus_comes_before_its_category_and_a_title_is_never_passed_on() {
+        let data = std::env::temp_dir().join(format!("parallax-focus-kinds-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        std::fs::create_dir_all(&data).unwrap();
+        let setting = Arc::new(window_kind::Setting::open(&data));
+        let (reports, rx) = std::sync::mpsc::channel();
+        let (events, msgs) = std::sync::mpsc::channel();
+        let (watch, _watched) = std::sync::mpsc::channel();
+        spawn(rx, events, watch, Arc::default(), Arc::new(Excluded::new(data.clone())), Arc::new(Tracking::open(data.clone())), Arc::default(), setting.clone());
+        let secret = "Quarterly layoffs - YouTube - Google Chrome";
+        let front = |wclass: &str| Some(Foreground { pid: std::process::id(), wclass: wclass.into(), title: secret.into(), sessions: Vec::new(), window: 1 });
+        let next = || match msgs.recv_timeout(Duration::from_secs(20)).expect("a message") {
+            Msg::Event(e) => {
+                assert!(!serde_json::to_string(&e).unwrap().contains("layoffs"));
+                e.kind.name().to_string()
+            }
+            Msg::Window(category) => format!("{category:?}"),
+            _ => panic!("another message"),
+        };
+
+        reports.send(front("discord")).unwrap();
+        assert_eq!(next(), "focus");
+        assert!(msgs.recv_timeout(Duration::from_millis(300)).is_err(), "off: nothing is looked up");
+        setting.set(true).unwrap();
+        reports.send(front("discord")).unwrap();
+        assert_eq!(next(), "Some(Chat)");
+        // Another program of the same class: its category changes, with no new focus.
+        reports.send(front("vlc")).unwrap();
+        assert_eq!(next(), "Some(Video)");
+        // A browser, by its window class on no list and so read by program: not one, and so no category.
+        reports.send(front("nothing-known")).unwrap();
+        assert_eq!(next(), "None");
+        let _ = std::fs::remove_dir_all(data);
+    }
 
     #[test]
     fn only_the_foreground_document_slot_can_supply_a_key() {

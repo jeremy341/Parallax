@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use parallax_core::event::Class;
+use parallax_core::event::{Category, Class};
 
 const FRESH: Duration = Duration::from_secs(90);
 
@@ -15,6 +15,15 @@ pub struct Tab {
 #[derive(Default)]
 pub struct BrowserState {
     tabs: Mutex<HashMap<&'static str, (Tab, Instant)>>,
+    categories: Mutex<HashMap<&'static str, Reported>>,
+}
+
+/// What the extension last said the tab is for. It stays with the window title it was first seen beside, held in memory
+/// only: the extension says nothing for a private window, so another title must not get another tab's answer.
+struct Reported {
+    category: Option<Category>,
+    at: Instant,
+    title: Option<String>,
 }
 
 pub fn family(app: &str) -> Option<&'static str> {
@@ -43,6 +52,27 @@ impl BrowserState {
         if let Ok(mut tabs) = self.tabs.lock() {
             tabs.clear();
         }
+        if let Ok(mut categories) = self.categories.lock() {
+            categories.clear();
+        }
+    }
+
+    pub fn report_category(&self, family: &'static str, category: Option<Category>) {
+        if let Ok(mut categories) = self.categories.lock() {
+            categories.insert(family, Reported { category, at: Instant::now(), title: None });
+        }
+    }
+
+    /// The category of the tab this browser shows, for the window titled `title`.
+    pub fn category(&self, app: &str, title: &str) -> Option<Category> {
+        let family = family(app)?;
+        let mut categories = self.categories.lock().ok()?;
+        let key = [Some(family), matches!(family, "brave" | "vivaldi" | "arc").then_some("chrome")]
+            .into_iter()
+            .flatten()
+            .find(|f| categories.get(f).is_some_and(|r| r.at.elapsed() < FRESH))?;
+        let reported = categories.get_mut(key)?;
+        (reported.title.get_or_insert_with(|| title.to_string()) == title).then_some(reported.category).flatten()
     }
 
     /// Whether this family's own latest report, still fresh, was a docs page.

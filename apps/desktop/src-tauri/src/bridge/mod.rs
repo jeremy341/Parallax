@@ -102,6 +102,11 @@ pub async fn daemon_set_tracking(on: bool) -> Result<DaemonStatus, String> {
 }
 
 #[tauri::command]
+pub async fn daemon_set_window_kinds(on: bool) -> Result<DaemonStatus, String> {
+    run_state_change(move || BridgeClient::new().set_window_kinds(on)).await
+}
+
+#[tauri::command]
 pub async fn daemon_start() -> Result<DaemonStatus, String> {
     run_state_change(|| BridgeClient::new().start()).await
 }

@@ -32,6 +32,8 @@ export type DaemonStatus = {
   paused_until: number | null;
   tracking_off: boolean;
   tracking_error: boolean;
+  /** Whether what known windows are for is noted; null when the tracker has no such setting. */
+  window_kinds: boolean | null;
   /** Why the tracker cannot write its log, while it cannot. */
   save_error: string | null;
   username: string | null;
@@ -112,6 +114,7 @@ function baseMock(): DaemonStatus {
     paused_until: null,
     tracking_off: false,
     tracking_error: false,
+    window_kinds: false,
     save_error: null,
     username: 'sample-user',
     server: 'https://parallax.example',
@@ -266,6 +269,17 @@ export async function daemonSetTracking(on: boolean): Promise<DaemonStatus> {
     return { ...mockStatus };
   }
   return call<DaemonStatus>('daemon_set_tracking', { on });
+}
+
+export async function daemonSetWindowKinds(on: boolean): Promise<DaemonStatus> {
+  if (isMock) {
+    mockInit();
+    if (!mockStatus.reachable) throw new Error('The tracker is not running.');
+    mockStatus = { ...mockStatus, window_kinds: on };
+    mockEmit();
+    return { ...mockStatus };
+  }
+  return call<DaemonStatus>('daemon_set_window_kinds', { on });
 }
 
 export async function daemonStart(): Promise<DaemonStatus> {
