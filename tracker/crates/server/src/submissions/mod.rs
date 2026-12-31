@@ -106,6 +106,7 @@ pub fn api_routes() -> Router<St> {
     Router::new()
         .route("/api/v1/program/submissions", get(api::list).post(api::send).layer(body()))
         .route("/api/v1/program/submissions/{id}", get(api::one))
+        .route("/api/v1/program/submissions/{id}/claim", get(api::claim))
         .route("/api/v1/program/submissions/{id}/withdraw", post(api::withdraw).layer(body()))
         .route("/api/v1/program/submissions/{id}/appeal", post(api::appeal).layer(body()))
 }

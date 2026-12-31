@@ -439,6 +439,28 @@ pub async fn one(State(st): State<St>, h: HeaderMap, ext: Extensions, Path(id): 
     answer(one_body(&st, &h, &ext, &id).await)
 }
 
+async fn claim_body(st: &St, h: &HeaderMap, ext: &Extensions, id: &str, round: Option<i32>) -> Res<(StatusCode, Value)> {
+    let key = program(st, h, ext).await?;
+    let (sub, _) = found(st, &key, id.parse().map_err(|_| missing())?).await?;
+    // It says what was counted when, so it closes with the connection, like the reviewers' evidence.
+    if !sub.connected {
+        return Err(not_connected());
+    }
+    let file = claims::for_program(&**st.pool.get().await?, &sub, round).await?.ok_or_else(missing)?;
+    programs::audit_read(st, &key, sub.user_id, "claim").await?;
+    Ok((StatusCode::OK, file))
+}
+
+#[derive(Deserialize)]
+pub struct ClaimQ {
+    round: Option<i32>,
+}
+
+/// What stood behind a submission when it was sent, signed (`docs/claims.md`).
+pub async fn claim(State(st): State<St>, h: HeaderMap, ext: Extensions, Path(id): Path<String>, Query(q): Query<ClaimQ>) -> Response {
+    answer(claim_body(&st, &h, &ext, &id, q.round).await)
+}
+
 #[derive(Deserialize)]
 struct Nothing {}
 

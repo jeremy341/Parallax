@@ -20,6 +20,11 @@ round.
 | --- | --- |
 | The participant | `GET /api/app/claims/{submission}` |
 | A reviewer of the program, while it is connected | `GET /api/programs/{p}/submissions/{id}/claim-file` |
+| The program's server, with its key, while it is connected | `GET /api/v1/program/submissions/{id}/claim` |
+
+**To be agreed with Joel:** the program endpoint and the shape of the claim are a proposal. It follows the rules of the
+other program reads (the key's own program, the `review` scope still allowed, each read in the person's activity log). It
+gives a program's server one thing it did not get before: the stretches, with start and end, of what it sent in.
 
 ## Checking one
 

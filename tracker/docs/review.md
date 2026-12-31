@@ -116,6 +116,7 @@ program banned is refused with 403 `banned`; repeating one that is already in is
 | `GET /api/v1/program/submissions/{id}` | `Out` |
 | `POST /api/v1/program/submissions/{id}/withdraw` | `{}`. Takes back one that waits or was sent back for changes, and closes an open appeal. Repeating it is 200. A ban the team proposed on it stays for a lead to decide ([review-desk.md](review-desk.md)) |
 | `POST /api/v1/program/submissions/{id}/appeal` | `{ text }`. See Appeals |
+| `GET /api/v1/program/submissions/{id}/claim?round=` | The [signed claim](claims.md): `{ round, claim, hash, key_id, signature }`. `not_connected` once the participant removes the program; 404 for a submission sent before claims were kept. Proposed, to be agreed with Joel |
 
 ```
 In   { external_id,              the program's own id, 1 to 100 characters
