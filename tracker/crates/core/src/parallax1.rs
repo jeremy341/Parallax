@@ -46,6 +46,9 @@ pub const OWN_CHANGE_SECS: f64 = 30.0;
 /// An agent's edit of the same file this close to a save explains it, and so does an agent running this long before it.
 pub const AGENT_EDIT_SECS: f64 = 120.0;
 pub const TRIP_SECS: f64 = 30.0;
+/// The seconds after input go past the computer's last event only when its log goes on within this long of the input,
+/// so an event never changes what was counted long before it.
+pub const LOG_REACH_SECS: f64 = 3600.0;
 
 const INPUT_WINDOW_SECS: f64 = 60.0;
 /// Times further from 1970 than this are not times.
@@ -95,7 +98,6 @@ struct Computer<'a> {
     /// In time order, the journal's order kept between equal times.
     ev: Vec<&'a Event>,
     labels: Vec<Option<u32>>,
-    last: f64,
     presence: Vec<Interval>,
     /// Input seconds the computer reported one by one, and whole minutes from one that can't.
     masked: Vec<Interval>,
@@ -107,6 +109,13 @@ struct Computer<'a> {
     paused: Vec<Interval>,
     off: Vec<Interval>,
     pieces: Vec<Piece>,
+}
+
+impl Computer<'_> {
+    /// How far the log goes, looking no later than `t`.
+    fn reach(&self, t: f64) -> f64 {
+        self.ev[..self.ev.partition_point(|e| e.ts <= t)].last().map_or(f64::MIN, |e| e.ts)
+    }
 }
 
 fn sane(t: f64) -> bool {
@@ -222,9 +231,9 @@ impl Running {
     }
 }
 
-/// The turns of one computer's sessions, in pieces: each prompt or agent start runs until the session's next one, its
-/// reply or TURN_MAX later, and one nothing ends as far as the computer's log goes. The second list is those of agents
-/// that write through the editor.
+/// The turns of one computer's sessions, in pieces: each prompt or agent start runs until the session's next one or its
+/// reply, at most TURN_MAX later. One nothing ends in that time runs as far as the computer's log goes within it. The
+/// second list is those of agents that write through the editor.
 fn turns(c: &Computer, names: &Names) -> (Vec<(Option<u32>, Interval)>, Vec<(Option<u32>, Interval)>) {
     #[derive(Clone, Copy)]
     struct Open<'a> {
@@ -233,14 +242,14 @@ fn turns(c: &Computer, names: &Names) -> (Vec<(Option<u32>, Interval)>, Vec<(Opt
         harness: Option<(&'a str, f64)>,
     }
     let mut open: HashMap<&str, Open> = HashMap::new();
-    let mut done: HashMap<&str, Vec<(Open, f64)>> = HashMap::new();
+    let mut done: HashMap<&str, Vec<(Open, Option<f64>)>> = HashMap::new();
     let mut answered: HashMap<&str, Vec<Interval>> = HashMap::new();
     for (e, label) in c.ev.iter().zip(&c.labels) {
         match &e.kind {
             Kind::Prompt { session, .. } | Kind::AgentStart { session } => {
                 let last = open.remove(session.as_str());
                 if let Some(o) = last {
-                    done.entry(session).or_default().push((o, e.ts));
+                    done.entry(session).or_default().push((o, Some(e.ts)));
                 }
                 let fresh = |at: f64| e.ts < at + TURN_MAX_SECS;
                 let project = label.or(names.id(e.project.as_deref())).map(|p| (p, e.ts));
@@ -253,7 +262,7 @@ fn turns(c: &Computer, names: &Names) -> (Vec<(Option<u32>, Interval)>, Vec<(Opt
             }
             Kind::ReplyDone { session, .. } => {
                 if let Some(o) = open.remove(session.as_str()) {
-                    done.entry(session).or_default().push((o, e.ts));
+                    done.entry(session).or_default().push((o, Some(e.ts)));
                 }
             }
             Kind::Answered { session, asked, .. } if sane(*asked) && *asked < e.ts => {
@@ -263,13 +272,14 @@ fn turns(c: &Computer, names: &Names) -> (Vec<(Option<u32>, Interval)>, Vec<(Opt
         }
     }
     for (session, o) in open {
-        done.entry(session).or_default().push((o, c.last));
+        done.entry(session).or_default().push((o, None));
     }
     let (mut all, mut in_editor) = (Vec::new(), Vec::new());
     for (session, list) in done {
         let holes = union(answered.remove(session).unwrap_or_default());
-        for (o, until) in list {
-            let until = until.min(o.from + TURN_MAX_SECS);
+        for (o, ended) in list {
+            let cap = o.from + TURN_MAX_SECS;
+            let until = ended.filter(|&t| t <= cap).unwrap_or_else(|| c.reach(cap));
             if until <= o.from {
                 continue;
             }
@@ -334,9 +344,8 @@ fn computer<'a>(events: &'a [Event], names: &Names) -> Computer<'a> {
     }
     let on = |list: Vec<Interval>| minus(&union(list), &off);
     let (presence, masked, blanket) = (on(presence), on(masked), on(blanket));
-    let last = ev.last().map_or(f64::MIN, |e| e.ts);
     let pieces = windows(&ev, names);
-    Computer { ev, labels, last, presence, masked, blanket, input: Vec::new(), cuts, paused, off, pieces }
+    Computer { ev, labels, presence, masked, blanket, input: Vec::new(), cuts, paused, off, pieces }
 }
 
 /// The front windows, editor ones split by the projects their plugin names.
@@ -488,7 +497,7 @@ fn name_docs(computers: &mut [Computer]) {
                 continue;
             }
             // Past the computer's last event nothing is credited anyway.
-            let end = piece.hi.min(c.last.max(piece.lo) + INPUT_WINDOW_SECS);
+            let end = piece.hi.min(c.reach(f64::INFINITY).max(piece.lo) + INPUT_WINDOW_SECS);
             let from = piece.lo - DOCS_SECS;
             let mut near: Vec<Claim> = Vec::new();
             let mut add = |lo: f64, hi: f64, project: u32| {
@@ -551,7 +560,7 @@ fn hands(d: usize, c: &Computer, running: &Running, out: &mut Vec<Claim>) {
         let Some(at) = first.checked_sub(1) else { continue };
         let front = c.pieces[at];
         let idle = c.cuts.get(c.cuts.partition_point(|&t| t < e)).copied().unwrap_or(f64::INFINITY);
-        let end = (e + AFTER_INPUT_SECS).min(front.left).min(idle).min(c.last);
+        let end = (e + AFTER_INPUT_SECS).min(front.left).min(idle).min(c.reach(e + LOG_REACH_SECS));
         let whole_minute = c.masked.get(c.masked.partition_point(|iv| iv.1 < e - EPS)).map_or(true, |iv| iv.0 >= e - EPS);
         for p in c.pieces[at..].iter().take_while(|p| p.lo < end && p.window == front.window) {
             let (Some(class), Some(project)) = (hands_class(p.class), p.project) else { continue };
