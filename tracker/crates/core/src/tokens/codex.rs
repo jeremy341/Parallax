@@ -61,7 +61,7 @@ fn reply(run: &Run, e: &Value, p: &Value, since: f64) -> Option<Use> {
         cache_write: written,
     };
     let (model, cwd) = (run.model.clone()?, run.cwd.clone());
-    keep(Use { ts: unix(e.get("timestamp").and_then(Value::as_str))?, harness: "codex", model, cwd, key: format!("codex:{}", totals.join(",")), n }, since)
+    keep(Use { ts: unix(e.get("timestamp").and_then(Value::as_str))?, harness: "codex".into(), model, cwd, key: format!("codex:{}", totals.join(",")), n }, since)
 }
 
 impl Reader for Codex {

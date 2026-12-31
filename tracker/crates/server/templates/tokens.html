@@ -22,7 +22,7 @@
           {% call m::trows("Top models", t.models) %}{% endcall %}
         </section>
       </div>
-      <p class="muted small fine">Cost is an estimate at public API prices, not what you paid.{% if t.unpriced %} Models with no known price are left out of it.{% endif %}</p>
+      <p class="muted small fine">Cost is an estimate at public API prices, not what you paid.{% if t.unpriced %} Models with no known price are left out of it.{% endif %}{% if t.self_reported %} Totals include self-reported counts.{% endif %}</p>
     {% endif %}
   </section>
 {% endif %}
