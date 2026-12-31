@@ -43,7 +43,7 @@ const AGENT_APPS: &[&str] = &[
     // On a Mac the Antigravity IDE's program is `Electron`, so only its bundle id `com.google.antigravity-ide` names it.
     "com.google.antigravity",
 ];
-const AGENT_CLIS: &[&str] = &["claude", "codex", "opencode", "agy", "gemini", "qwen", "kilo", "copilot", "pi", "omp", "hermes", "amp"];
+const AGENT_CLIS: &[&str] = &["claude", "codex", "opencode", "agy", "gemini", "qwen", "kilo", "copilot", "pi", "omp", "hermes", "amp", "freebuff", "codebuff", "qodercli", "kimi", "fx", "grok"];
 const EDITORS: &[&str] = &[
     "code", "code-oss", "vscode", "codium", "vscodium", "cursor", "windsurf", "zed", "zeditor",
     "zed-editor", "dev.zed.zed", "nvim", "neovide", "vim", "gvim", "nano", "helix", "hx", "emacs",
@@ -135,10 +135,10 @@ fn is_agent_app(name: &str, wclass: &str) -> bool {
 
 pub fn is_agent_title(title: &str) -> bool {
     let lower = title.to_lowercase();
-    // Pi titles its terminal "π - <folder>"; "pi" and "amp" are inside too many words to look for.
+    // Pi titles its terminal "π - <folder>"; "pi", "amp", "fx" and "grok" are inside too many words to look for.
     title.starts_with(|c: char| c == '✳' || ('\u{2800}'..='\u{28ff}').contains(&c))
         || title.starts_with("π - ")
-        || AGENT_CLIS.iter().filter(|n| !matches!(**n, "pi" | "omp" | "amp")).any(|n| lower.contains(n))
+        || AGENT_CLIS.iter().filter(|n| !matches!(**n, "pi" | "omp" | "amp" | "fx" | "grok")).any(|n| lower.contains(n))
 }
 
 /// An editor by its executable or window class alone (a JetBrains IDE started through java needs its command line too).
