@@ -275,8 +275,8 @@ The answer is `201`, or `200` for a repeat:
 
 `GET /api/v1/program/submissions/{id}/claim` (with `?round=` for an earlier round) answers
 `{ round, claim, hash, key_id, signature }`. `claim` is JSON text, signed exactly as written: the counted stretches with
-their projects, the counting rules, totals per day, each computer's log head with the server's latest upload receipt, and
-how much was uploaded more than 48 hours late (`written`). Check it with `parallax verify-claim` and the keys from
+their projects, the counting rules, totals per day, how much was uploaded more than 48 hours late (`written`), and
+`chains_hash`, which commits to each computer's log head and latest upload receipt without showing them. Check it with `parallax verify-claim` and the keys from
 `GET /api/v1/keys`, or check the ed25519 `signature` over the bytes of `claim` yourself. It never changes, so keep it
 beside what you pay out. It stops being served when the participant removes your program. This interface is still a
 proposal and may change.
