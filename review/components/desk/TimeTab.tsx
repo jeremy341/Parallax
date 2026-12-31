@@ -31,6 +31,8 @@ export function TimeTab() {
         ["Uploaded late", w.written?.uploaded_late_secs ? hours(w.written.uploaded_late_secs) : null],
         ["Late, no receipt from then", w.written?.late_without_receipt_secs ? hours(w.written.late_without_receipt_secs) : null],
         ["Frozen claim still counted", w.frozen?.differs ? `${hours(w.frozen.still_counted_secs)} of ${hours(w.frozen.counted_secs)}` : null],
+        ["Virtual machine", w.environment?.virtual_machines.join(", ") || null],
+        ["Remote session", w.environment?.remote_sessions.join(", ") || null],
         ["With input", w.connected ? hours(w.input_secs) : null],
         ["Agent time, not counted", w.connected ? hours(w.agent_secs) : null],
         ["Dates", `${dayLabel(w.from)} to ${dayLabel(w.to)}`],

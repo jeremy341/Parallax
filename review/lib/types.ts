@@ -173,6 +173,8 @@ export interface Workspace extends Omit<QueueRow, RowOnly> {
   written?: { counted_secs: number; uploaded_late_secs: number; late_without_receipt_secs: number; receipts_in_use: boolean } | null;
   /** The claim frozen when it was sent, beside the record as it is now. */
   frozen?: { round: number; hash: string; signed: boolean; made_ms: number; counted_secs: number; still_counted_secs: number; differs: boolean } | null;
+  /** Virtual machines and remote sessions the computers behind this time reported. Context only. */
+  environment?: { virtual_machines: string[]; remote_sessions: string[] } | null;
   agent_secs: number;
   input_secs: number;
   kinds: { kind: string; secs: number }[];

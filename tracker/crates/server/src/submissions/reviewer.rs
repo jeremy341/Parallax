@@ -24,6 +24,7 @@ use super::{
 use super::{spans, visible_commits};
 use crate::api::stats::carved;
 use crate::auth::MaybeSignedIn;
+use crate::environment;
 use crate::receipts;
 use crate::util::{err, now, Res};
 use crate::web::forms;
@@ -487,12 +488,16 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64, q: HashMap<String, Str
     };
     let shown: &[super::Stretch] = if open { &sub.stretches } else { &[] };
     // What upload receipts say about when this time's record was written: seconds only.
-    let written = match open {
+    let (written, machines) = match open {
         true => {
             let spans = carved(&**c, sub.user_id, sub.start, sub.until_sent().1).await?;
-            Some(receipts::written(&**c, &spans, &time::intervals(shown)).await?)
+            let held = time::intervals(shown);
+            let devices: Vec<i64> =
+                spans.iter().filter(|s| held.iter().any(|&(a, b)| s.start < b && s.end > a)).map(|s| s.device_id).collect();
+            let machines = environment::seen(&**c, &devices, (sub.start, sub.until_sent().1)).await?;
+            (Some(receipts::written(&**c, &spans, &held).await?), Some(machines))
         }
-        false => None,
+        false => (None, None),
     };
     let days = time::by_day(sub.tz, shown);
     let mut kinds: std::collections::BTreeMap<&str, f64> = Default::default();
@@ -748,6 +753,7 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64, q: HashMap<String, Str
             ("first_answers", first_answers.unwrap_or_else(|| json!([]))), ("my_replies", my_replies), ("around", json!(around)),
             ("written", json!(written)),
             ("frozen", json!(frozen)),
+            ("environment", json!(machines)),
         ];
         row.extend(desk.map(|(name, value)| (name.to_string(), value)));
     }

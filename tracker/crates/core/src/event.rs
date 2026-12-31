@@ -86,6 +86,36 @@ pub enum App {
     Unknown,
 }
 
+/// The hypervisor a computer runs under. `None` is a computer that shows no sign of one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Vm {
+    None,
+    Hyperv,
+    Vmware,
+    Virtualbox,
+    Kvm,
+    Xen,
+    Parallels,
+    Qemu,
+    Apple,
+    Other,
+    #[serde(other)]
+    Unknown,
+}
+
+/// The kind of remote session the tracker runs in. `NotSeen` covers only the kinds the system can tell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Remote {
+    NotSeen,
+    Rdp,
+    Vnc,
+    Ssh,
+    #[serde(other)]
+    Unknown,
+}
+
 /// What the agent was waiting on when it asked the person something.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -269,6 +299,11 @@ pub enum Kind {
     Resume {},
     /// The server's receipt for an earlier upload, sealed in so that what follows was written after it. Never credited.
     Receipt(crate::attest::Receipt),
+    /// Written at start and when it changes. Context for reviewers, never credited.
+    Environment {
+        vm: Vm,
+        remote: Remote,
+    },
     #[serde(other)]
     Unknown,
 }
@@ -320,6 +355,7 @@ impl Kind {
             Kind::Pause { .. } => "pause",
             Kind::Resume {} => "resume",
             Kind::Receipt(_) => "receipt",
+            Kind::Environment { .. } => "environment",
             Kind::Unknown => "unknown",
         }
     }
