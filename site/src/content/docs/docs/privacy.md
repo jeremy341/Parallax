@@ -31,6 +31,29 @@ Project names and file paths can reveal what you are working on. Treat the log a
 
 The tracker reads agents' own log files to get its counts. It does not copy the text into its log.
 
+## The editor plugin
+
+Parallax's plugin for VS Code and editors built on it is optional. With it, the log also gets, per project: that the
+focused editor window showed it while you were using it, and for each save the file's path, its language, how many lines
+you typed and how many changed any other way. The plugin looks at the size and position of each change to tell these
+apart and keeps no text. When you look through a diff, the log gets how long and how many changed lines came on screen;
+the two sides are compared inside the editor. It talks only to the tracker on your computer, which keeps nothing from excluded folders, or
+while paused or with tracking off.
+
+## Test, build and lint runs
+
+`parallax run -- <command>`, and the editor plugin when a task ends, log for that project: the kind (test, build, lint or
+other, from a fixed list of known tools), whether it passed, failed or was stopped, how long it took, and for a task
+which editor ran it. The command,
+its arguments, the task's name and everything it printed stay where they were.
+
+## Notes
+
+`parallax note` writes what you type into `notes.jsonl` in Parallax's data folder. That file is never uploaded. The log
+gets only that a note was written and when: no text, length or project. `parallax notes delete` removes the note from
+this computer; the line in the log saying one was written stays, as the log is never rewritten. Nothing reads your notes
+for you, and Parallax does not ask you to write any.
+
 ## Picture checks
 
 A picture check is a request for pictures of your screen. It is not one of the automatic checks on a
