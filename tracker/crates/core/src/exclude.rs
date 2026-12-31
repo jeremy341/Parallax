@@ -34,6 +34,12 @@ fn parts(path: &Path) -> Vec<String> {
                 base += 1;
                 match p.kind() {
                     Prefix::Disk(d) | Prefix::VerbatimDisk(d) => format!("{}:", d as char),
+                    // A share reads the same with its links resolved (`\\?\UNC\`) as without.
+                    Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => {
+                        let server = server.to_string_lossy();
+                        let server = if server.eq_ignore_ascii_case("wsl$") { "wsl.localhost".into() } else { server };
+                        format!(r"\\{server}\{}", share.to_string_lossy())
+                    }
                     _ => p.as_os_str().to_string_lossy().into_owned(),
                 }
             }
@@ -55,7 +61,9 @@ impl Exclusions {
         if self.roots.is_empty() {
             return false;
         }
-        self.covers_as_written(path) || resolved(path).is_some_and(|p| self.covers_as_written(&p))
+        // Resolving the links of a path inside WSL would start a stopped distribution.
+        self.covers_as_written(path)
+            || (!crate::sources::wsl::is_wsl_path(path) && resolved(path).is_some_and(|p| self.covers_as_written(&p)))
     }
 
     fn covers_as_written(&self, path: &Path) -> bool {
@@ -161,6 +169,16 @@ pub fn remove(data: &Path, path: &Path) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_wsl_folder_is_covered_however_its_share_is_written() {
+        let ex = Exclusions { roots: vec![PathBuf::from(r"\\?\UNC\wsl.localhost\Ubuntu\home\a\secret")] };
+        for path in [r"\\wsl.localhost\Ubuntu\home\a\secret\x", r"\\wsl$\Ubuntu\home\a\secret"] {
+            assert!(ex.covers(Path::new(path)), "{path}");
+        }
+        assert!(!ex.covers(Path::new(r"\\wsl.localhost\Debian\home\a\secret")));
+    }
 
     fn abs(path: &str) -> PathBuf {
         PathBuf::from(format!("{}{path}", if cfg!(windows) { "C:" } else { "" }))
