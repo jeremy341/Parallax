@@ -871,3 +871,26 @@ fn a_kind_the_rule_does_not_know_does_not_make_the_log_go_further() {
     log.push(ev(3000.0, Some("app"), Kind::Unknown));
     assert_eq!(p1(&[log]), counted);
 }
+
+// Reading that is completely still (docs/screen-reading.md).
+
+/// A reply of `words` shown in the agent app at 1 min and read without touching anything: the computer goes idle at 2 min
+/// and input returns at `back`.
+fn still_reply(words: usize, back: u32) -> Vec<Event> {
+    let done = ev(60.0, Some("app"), Kind::ReplyDone { session: "a".into(), reply_words: words, tools: 0, files_changed: 0, model: None });
+    let end = (back / 60 + 1) * 60;
+    vec![
+        app_window(0.0, Some("app"), App::T3Code), t3_prompt(5.0, "app", "a"), done, seconds(60, 59, 60),
+        idle_minute(120), idle(121.0), seconds(end, back, back + 1),
+    ]
+}
+
+fn idle_minute(end: u32) -> Event {
+    mask(end as f64, "000000000000000")
+}
+
+#[test]
+fn a_reply_is_cut_at_idle_without_a_back() {
+    // From the reply to idle, and the minute the present written after the return covers.
+    close(class(&p1(&[still_reply(2000, 400)]), CreditClass::Reading), 60.0 + 60.0);
+}
