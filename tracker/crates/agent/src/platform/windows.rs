@@ -398,6 +398,13 @@ fn foreground(buf: &mut [u16], sessions: &Sessions, consoles: &[Pseudo]) -> Opti
     Some((hwnd as usize, Foreground { pid, wclass, title, sessions, window: hwnd as usize as u64 }))
 }
 
+/// For reading WSL: which distributions have a session open from Windows.
+pub fn wsl_command_lines() -> Vec<Vec<String>> {
+    let mut snap = Snapshot::default();
+    snap.refresh();
+    snap.names.iter().filter(|(_, name)| *name == "wsl").map(|(&pid, _)| snap.cmdline(pid)).collect()
+}
+
 pub fn process_cwd(pid: u32) -> Option<PathBuf> {
     process_string(pid, CURRENT_DIR).map(PathBuf::from)
 }

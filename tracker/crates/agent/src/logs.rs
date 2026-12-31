@@ -242,6 +242,8 @@ pub fn spawn(
     shadow: Arc<Shadow>,
     tracking: Arc<Tracking>,
 ) {
+    #[cfg(windows)]
+    wsl::set_clients(crate::platform::wsl_command_lines);
     thread::spawn(move || {
         let mut srcs = sources::all();
         let saved: Value = fs::read_to_string(&state_path)
