@@ -35,6 +35,7 @@ pub mod tokens;
 pub mod update;
 pub mod upload;
 pub mod wakatime;
+pub mod window_time;
 #[cfg(feature = "client")]
 pub mod wakatime_cli;
 

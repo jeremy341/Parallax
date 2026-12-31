@@ -7,8 +7,9 @@ mod propgen;
 use std::time::Instant;
 
 use parallax_core::credit::{Credit, Rule, PAUSE_MAX_SECS, TRACKING_OFF_UNTIL, TURN_MAX_SECS};
-use parallax_core::event::{decode_input_mask, App, Class, Event, Kind, Place, TextBlock};
+use parallax_core::event::{decode_input_mask, App, Category, Class, Event, Kind, Place, TextBlock};
 use parallax_core::parallax1::{parallax_1, TRIP_SECS};
+use parallax_core::window_time::{window_time, Computer, Counted};
 use propgen::{cases, generate, meet, norm, seed, Iv, Profile, Rng};
 
 type Logs = Vec<Vec<Event>>;
@@ -421,4 +422,51 @@ fn screen_reading_adds_to_the_logs_it_is_in() {
         stretches += usize::from(gain > 1.0);
     }
     assert!(added > 2_000.0 && stretches > 20, "only {added} s added in {stretches} logs");
+}
+
+/// `window_kind` events, wherever they fall and whatever project they name, change no credit. What `window_time` then
+/// reads from that credit never exceeds it.
+#[test]
+fn window_kinds_change_no_total() {
+    use Category::*;
+    let kinds = [Some(Video), Some(Social), Some(Game), Some(Chat), Some(Design), Some(Mail), Some(Unknown), None];
+    let mut seen = 0.0;
+    property("window kinds", FULL, 200, |rng, logs| {
+        let with: Logs = logs
+            .iter()
+            .map(|log| {
+                let mut out = Vec::new();
+                for e in log {
+                    if rng.chance(0.3) {
+                        let at = if rng.chance(0.5) { e.ts } else { e.ts + rng.range(-90.0, 90.0) };
+                        let project = if rng.chance(0.2) { Some("only-here".to_string()) } else { e.project.clone() };
+                        out.push(Event::new(at, project, Kind::WindowKind { category: rng.pick(&kinds) }));
+                    }
+                    out.push(e.clone());
+                }
+                out.sort_by(|a, b| a.ts.total_cmp(&b.ts));
+                out
+            })
+            .collect();
+        let (plain, credit) = (run(&logs), run(&with));
+        if plain != credit {
+            return Err("window kinds changed the credit".into());
+        }
+        let counted: Vec<Vec<Counted>> = (0..with.len())
+            .map(|d| {
+                let of = credit.iter().filter(|(i, _)| *i == d);
+                of.map(|(_, c)| Counted { start: c.start, end: c.end, project: c.project.clone() }).collect()
+            })
+            .collect();
+        let computers: Vec<Computer> = with.iter().zip(&counted).map(|(events, counted)| Computer { events, counted }).collect();
+        let time = window_time(&computers, (f64::MIN, f64::MAX));
+        let total: f64 = credit.iter().map(|(_, c)| c.end - c.start).sum();
+        let by: f64 = time.by.values().sum();
+        seen += by;
+        if (time.counted - total).abs() > 1e-3 || time.known > time.counted + 1e-3 || by > time.known + 1e-3 {
+            return Err(format!("{time:?} of {total}"));
+        }
+        Ok(())
+    });
+    assert!(seen > 10_000.0, "only {seen} s had a category");
 }

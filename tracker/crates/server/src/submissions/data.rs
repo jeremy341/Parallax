@@ -10,6 +10,7 @@ use axum::http::{header, Extensions, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use chrono::NaiveDate;
+use parallax_core::event::Category;
 use parallax_core::{total_secs, union, Interval};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -25,7 +26,7 @@ use crate::limits::Bucket;
 use crate::programs::{self, Key};
 use crate::util::{clean, err, hash, now, AppError, Res};
 use crate::windows::{self, Window, DAYS_MAX, PROJECTS_MAX};
-use crate::{connections, environment, proof, receipts, signals, St};
+use crate::{connections, environment, proof, receipts, signals, window_kinds, St};
 
 /// The version of the Send text that says a program's server can fetch and keep the pictures.
 const SEND_TERMS: i32 = 1;
@@ -220,7 +221,7 @@ pub async fn key(State(st): State<St>, h: HeaderMap, ext: Extensions) -> Respons
                 json!({
                     "kind": "program_key", "prefix": key.prefix,
                     "program": { "slug": key.program, "name": r.get::<_, &str>(0), "verified": key.verified },
-                    "reads": ["time", "timeline", "checks", "pictures", "claims"],
+                    "reads": ["time", "timeline", "checks", "pictures", "windows", "claims"],
                     "only": "people who allowed this program, in the projects and dates they ticked",
                     "rate_limit": { "per_second": per_second, "burst": burst },
                 }),
@@ -302,6 +303,31 @@ async fn time_body(st: &St, h: &HeaderMap, ext: &Extensions, id: &str, q: Window
 
 pub async fn time_of(State(st): State<St>, h: HeaderMap, ext: Extensions, Path(id): Path<String>, Query(q): Query<WindowQ>) -> Response {
     answer(time_body(&st, &h, &ext, &id, q).await)
+}
+
+/// Totals only, over the whole of what was asked: no times of day, days or sites. Only for projects and dates ticked on a
+/// consent page that said a program gets this.
+async fn windows_body(st: &St, h: &HeaderMap, ext: &Extensions, id: &str, q: WindowQ) -> Res<(StatusCode, Value)> {
+    let (key, mut p) = about(st, h, ext, id).await?;
+    p.windows = window_kinds::told_windows(&st.pool.get().await?, p.grant, p.id, &p.windows).await?;
+    let a = of_query(&p, &q)?;
+    let found = window_kinds::load(&**st.pool.get().await?, p.id, Some(&a.projects), a.range).await?;
+    let by = window_kinds::by_category(&found);
+    let kinds: BTreeMap<Category, u64> = [Category::Video, Category::Social, Category::Game, Category::Chat]
+        .map(|c| (c, by.get(&c).copied().unwrap_or(0.0) as u64))
+        .into();
+    read_by(st, &key, &p, "windows").await?;
+    Ok((
+        StatusCode::OK,
+        json!({
+            "user_id": p.id, "start": a.start.to_string(), "end": a.end.to_string(), "projects": a.projects,
+            "total_seconds": found.counted as u64, "known_seconds": found.known as u64, "seconds": kinds,
+        }),
+    ))
+}
+
+pub async fn windows_of(State(st): State<St>, h: HeaderMap, ext: Extensions, Path(id): Path<String>, Query(q): Query<WindowQ>) -> Response {
+    answer(windows_body(&st, &h, &ext, &id, q).await)
 }
 
 /// Seconds of `of` that lie inside `within`.
