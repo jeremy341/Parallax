@@ -35,6 +35,9 @@ description: "Read logs, control the tracker, and connect an account."
 | Command | Does |
 | --- | --- |
 | `parallax run [--] <command> [args…]` | Runs the command as it is (same input, output, signals and exit code), then logs whether it was a test, build, lint or something else, whether it passed, and how long it took. Never the command or its output. No rule counts it |
+| `parallax note "text"` | Writes a note or a plan into a file on this computer. The log gets only that a note was written |
+| `parallax notes` | Lists your notes |
+| `parallax notes delete <number>` | Deletes a note |
 
 ## Set up
 

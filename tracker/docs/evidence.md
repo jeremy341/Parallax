@@ -48,6 +48,12 @@ input, for example to treat terminal time around a run they started (input in a 
 the run began) as work on that project, or to give the minute after a failed run to reading it when there is input. It
 should never count the run's own length.
 
+## Notes (`note`)
+
+Only `ts`: the person wrote a note with `parallax note`. The text stays in `notes.jsonl` and is never uploaded. It shows
+someone at a command line, or a program acting as them: agents can run the command too. At most a rule could treat it
+like input at that second.
+
 ## One thing to watch
 
 `agent_turns` runs a turn with no reply "as far as the log goes", and any event moves that end, these included (as

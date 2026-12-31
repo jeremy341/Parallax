@@ -300,6 +300,8 @@ pub enum Kind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         editor: Option<String>,
     },
+    /// Evidence only: a note was written with `parallax note`. The note stays on the computer; nothing about it is here.
+    Note {},
     Pause {
         until: f64,
     },
@@ -354,6 +356,7 @@ impl Kind {
             Kind::ProjectAlias { .. } => "project_alias",
             Kind::DiffReview { .. } => "diff_review",
             Kind::ToolRun { .. } => "tool_run",
+            Kind::Note {} => "note",
             Kind::Pause { .. } => "pause",
             Kind::Resume {} => "resume",
             Kind::Unknown => "unknown",

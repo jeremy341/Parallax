@@ -2100,6 +2100,21 @@ mod tests {
     }
 
     #[test]
+    fn a_note_leaves_only_that_one_was_written() {
+        let (ctx, rx) = ctx();
+        let root = plugin_project("note");
+        report(&ctx, &json!({ "event": "note", "folder": root }));
+        let [e] = &events(&rx)[..] else { panic!("one event") };
+        let mut line = serde_json::to_value(e).unwrap();
+        let line = line.as_object_mut().unwrap();
+        for key in ["v", "ts", "prev", "hash"] {
+            line.remove(key);
+        }
+        assert_eq!(Value::Object(line.clone()), json!({ "kind": "note" }));
+        assert_eq!(report(&ctx, &json!({ "event": "note", "folder": root, "text": "secret" })).status, 400, "a note's text has no way in");
+    }
+
+    #[test]
     fn the_plugin_is_answered_but_not_recorded_for_excluded_folders_or_with_tracking_off() {
         let root = plugin_project("kept-out");
         let data = root.parent().unwrap().join("data");

@@ -51,6 +51,8 @@ pub enum Report {
     Review { folder: Option<PathBuf>, file: Option<PathBuf>, seconds: u32, lines: u32 },
     /// A test, build or lint run that ended. No editor: `parallax run`, whose folder is where it ran.
     Run { folder: PathBuf, tool: Tool, exit: Exit, seconds: u32, editor: Option<Editor> },
+    /// `parallax note` in this folder. The folder is only to honour exclusions; the text never comes here.
+    Note { folder: PathBuf },
 }
 
 const MAX_REVIEW_SECS: u32 = 24 * 60 * 60;
@@ -142,6 +144,7 @@ pub fn event(report: Report, heard: &Heard, ex: &Exclusions) -> Option<Event> {
             let kind = Kind::DiffReview { seconds: seconds.min(MAX_REVIEW_SECS), lines: lines.min(MAX_REVIEW_LINES) };
             (seconds > 0).then(|| Event::new(at, Some(project.id), kind))
         }
+        Report::Note { folder } => (!ex.covers(&folder)).then(|| Event::new(at, None, Kind::Note {})),
         Report::Run { folder, tool, exit, seconds, editor } => {
             let project = project_for(&folder, ex)?;
             let editor = editor.map(|e| e.name().to_string());
