@@ -15,7 +15,7 @@ A second counts when you were doing something for a project and the log shows wh
 | Wrote a prompt | A prompt in an agent's log | 35 words a minute. A pasted prompt counts at most 60 words |
 | Read a reply | The reply's length, and you there or answering it | 230 words a minute, plus 60 s to decide what next if you are at the computer, at most 15 minutes, within 2 hours of the reply and before your next prompt there |
 | Answered a question or plan | The question, the answer and their times | Reading it, writing the answer and 15 s to choose, at most 10 minutes |
-| Switched away for a moment | Counted time for the same project on both sides, and a window that isn't that project's in front in between | Gaps of 30 s or less |
+| Switched away for a moment | Counted time for the same project on both sides, and a window that isn't that project's in front in between, on the computer whose input or own change is beside the gap | Gaps of 30 s or less |
 
 The 30 s after input stay in the same front window and end at idle or a pause. They go past the computer's last event only when its log goes on within an hour of the input.
 

@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use parallax_core::credit::{Credit, Rule, PAUSE_MAX_SECS, TRACKING_OFF_UNTIL, TURN_MAX_SECS};
 use parallax_core::event::{App, Class, Event, Kind};
-use parallax_core::parallax1::parallax_1;
+use parallax_core::parallax1::{parallax_1, TRIP_SECS};
 use propgen::{cases, generate, meet, norm, seed, Iv, Profile, Rng};
 
 type Logs = Vec<Vec<Event>>;
@@ -214,7 +214,8 @@ fn a_bounded_stretch_of_the_log_counts_the_same() {
     assert!(compared > 10_000.0, "the property compared only {compared} s");
 }
 
-/// An event changes credit at most TURN_MAX before it, and an hour: a turn runs as far as its computer's log goes.
+/// An event changes credit at most TURN_MAX before it (and the length of a trip): a turn runs as far as its computer's
+/// log goes.
 /// Edits are left out, since they relabel a session's earlier events.
 #[test]
 fn later_events_leave_earlier_credit_alone() {
@@ -224,7 +225,7 @@ fn later_events_leave_earlier_credit_alone() {
         let Some((lo, hi)) = span(&logs) else { return Ok(()) };
         let t = rng.range(lo, hi);
         let cut: Logs = logs.iter().map(|l| l.iter().filter(|e| e.ts <= t).cloned().collect()).collect();
-        let to = t - TURN_MAX_SECS - 3600.0;
+        let to = t - TURN_MAX_SECS - TRIP_SECS;
         let (full, part) = (between(&run(&logs), f64::MIN, to), between(&run(&cut), f64::MIN, to));
         compared += full.iter().map(|x| (x.2 - x.1) as f64 / 100.0).sum::<f64>();
         if full != part {
