@@ -40,6 +40,25 @@ fn the_chain_holds_and_a_reader_that_does_not_know_a_kind_keeps_reading() {
     }
 }
 
+/// A turn with no reply runs as far as the log goes, and any event moves that end.
+#[test]
+fn evidence_after_a_turn_still_open_changes_nothing_counted() {
+    let mut log = work();
+    let agent = |ts: f64, kind| {
+        let mut e = Event::new(1_700_000_000.0 + ts, Some("o/app".into()), kind);
+        e.harness = Some("claude_code".into());
+        e
+    };
+    log.push(agent(30.0, Kind::Prompt { words: 20, pasted: false, model: None, session: "s".into(), shape: None, version: None, via: None }));
+    log.push(agent(31.0, Kind::AgentStart { session: "s".into() }));
+    log.sort_by(|a, b| a.ts.total_cmp(&b.ts));
+    let mut with = log.clone();
+    for (i, kind) in evidence().into_iter().enumerate() {
+        with.push(Event::new(1_700_003_000.0 + i as f64, Some("o/app".into()), kind));
+    }
+    assert_eq!(format!("{:?}", Rule::CURRENT.apply(&with)), format!("{:?}", Rule::CURRENT.apply(&log)));
+}
+
 #[test]
 fn evidence_is_never_counted() {
     let mut with = work();

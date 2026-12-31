@@ -1,5 +1,5 @@
 // Tells the local parallaxd which workspace folder is in front, that a file was saved, and how many of its lines were
-// typed. No file contents, no keys, and nothing goes anywhere but 127.0.0.1.
+// typed. Text is looked at here and never sent or kept, and nothing goes anywhere but 127.0.0.1.
 
 import * as vscode from 'vscode';
 import { send } from './daemon';
@@ -29,6 +29,9 @@ interface Diff {
   after: vscode.Uri;
   stretch: Stretch;
   changes: Promise<Hunk[]>;
+  /** Where the changed side is, read while the diff is in front. */
+  file?: string;
+  folder?: string;
 }
 
 /** The changed lines of a diff, compared in memory. None when a side can't be read. */
@@ -73,9 +76,7 @@ export function activate(context: vscode.ExtensionContext): void {
     void left.changes.then((changes) => {
       const seen = left.stretch.end(at, changes);
       if (!seen) return;
-      const file = LOCAL_SCHEMES.includes(left.after.scheme) ? left.after.fsPath : undefined;
-      const folder = folderOf(left.after)?.uri ?? (file ? undefined : frontFolder()?.uri);
-      void send({ event: 'review', file, folder: folder?.scheme === 'file' ? folder.fsPath : undefined, ...seen });
+      void send({ event: 'review', file: left.file, folder: left.folder, ...seen });
     });
   };
 
@@ -93,7 +94,13 @@ export function activate(context: vscode.ExtensionContext): void {
     if (diff?.id === id) return showSides();
     leaveDiff();
     if (!open || !id) return;
-    diff = { id, before: open.original, after: open.modified, stretch: new Stretch(Date.now()), changes: compare(open.original, open.modified) };
+    const file = LOCAL_SCHEMES.includes(open.modified.scheme) ? open.modified.fsPath : undefined;
+    // A pull request's view names no local file: the folder in front as it opens is its project.
+    const folder = folderOf(open.modified)?.uri ?? (file ? undefined : frontFolder()?.uri);
+    diff = {
+      id, before: open.original, after: open.modified, stretch: new Stretch(Date.now()), changes: compare(open.original, open.modified),
+      file, folder: folder?.scheme === 'file' ? folder.fsPath : undefined,
+    };
     showSides();
   };
 

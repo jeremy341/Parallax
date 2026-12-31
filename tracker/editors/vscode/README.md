@@ -10,7 +10,8 @@ For VS Code and editors built on it (VSCodium, Cursor, Windsurf). It tells the P
 - that a task ran (test, build, lint or other), whether it passed, and how long it took. Not its name or command.
   Test results from the Test Explorer are not seen: VS Code does not yet give those to published extensions.
 
-It reads no file contents beyond the size and position of each change, sends nothing online, and opens no port. It talks
+It looks at text only inside the editor: what a change inserted, to tell a keystroke from anything else, and the two
+sides of a diff, to count changed lines. None of it is kept or sent. It sends nothing online and opens no port. It talks
 to `parallaxd` on `127.0.0.1` with the same signed calls the `parallax` command uses. `parallaxd` keeps nothing from
 excluded folders, or while paused or with tracking off.
 
