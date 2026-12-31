@@ -7,6 +7,7 @@ pub(crate) mod checks;
 mod claims;
 mod data;
 mod decide;
+mod link;
 mod mine;
 mod moves;
 mod records;
@@ -28,6 +29,7 @@ use serde_json::{json, Value};
 use tokio_postgres::{GenericClient, Transaction};
 
 pub use checks::Check;
+pub(crate) use link::set_form;
 
 use crate::auth::Session;
 use crate::util::{err, Res};
@@ -69,13 +71,14 @@ fn outcome_text(outcome: &str) -> &'static str {
     }
 }
 
-/// The dashboard's endpoints for one program's submissions, and what a participant reads about their own.
+/// The dashboard's endpoints for one program's submissions, what a participant reads about their own, and the submit link.
 pub fn routes() -> Router<St> {
     let body = || DefaultBodyLimit::max(128 * 1024);
     Router::new()
         .route("/api/app/apps/reviews", get(mine::reviews))
         .route("/api/app/claims/{id}", get(claims::own))
         .route("/api/programs/{p}/submissions/{id}/claim-file", get(claims::desk))
+        .route("/submit/{program}", get(link::page).post(link::send).layer(body()))
         .route("/api/programs/{p}", get(reviewer::desk))
         .route("/api/programs/{p}/queue", get(reviewer::queue))
         .route("/api/programs/{p}/next", post(reviewer::next))
@@ -239,7 +242,8 @@ async fn record(tx: &Transaction<'_>, id: i64, actor: Option<i64>, by: &str, tex
 /// evidence is closed to the reviewers, and the submission cannot be approved.
 const CONNECTED: &str = "EXISTS (SELECT 1 FROM app_grants g JOIN programs gp ON gp.id = g.program_id
     WHERE g.program_id = s.program_id AND g.user_id = s.user_id AND g.revoked_at IS NULL AND g.expires_at > now()
-      AND g.token_hash IS NOT NULL AND g.redirect_uri = ANY(gp.redirect_uris) AND 'review' = ANY(g.scopes))";
+      AND g.token_hash IS NOT NULL AND (g.redirect_uri = ANY(gp.redirect_uris) OR g.redirect_uri = 'submit-link')
+      AND 'review' = ANY(g.scopes))";
 
 /// Proof requests of a submission: about minutes it counted, begun before it was sent. `$1` the person, `$2` when it was
 /// sent, `$3` and `$4` the starts and ends of its counted stretches.

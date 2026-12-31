@@ -384,6 +384,7 @@ function developers(p: Program, action: string | undefined, body: Body): unknown
   const delivery = (webhook_id: number, event: string) =>
     d.deliveries.unshift({ id: id(), webhook_id, event, submission_id: null, state: "sent", attempts: 1, last_status: 200, last_error: null, created_ms: Date.now() });
   if (action === "addresses") d.addresses = body.addresses;
+  else if (action === "form") d.form_url = body.url;
   else if (action === "secret") return (d.has_secret = true), { client_secret: `pls_demo_${id()}` };
   else if (action === "keys") {
     const prefix = `kp_demo${id()}`;
@@ -401,6 +402,7 @@ function developers(p: Program, action: string | undefined, body: Body): unknown
     Object.assign(again, { state: "sent", attempts: 1, last_status: 200, last_error: null });
   } else missing();
   audit(p, "Developer settings changed", action);
+  if (action === "form") return { form_url: d.form_url };
   return action === "addresses" ? { disconnected: 0 } : { saved: true };
 }
 

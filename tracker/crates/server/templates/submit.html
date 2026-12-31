@@ -1,0 +1,40 @@
+{% extends "connect_base.html" %}
+
+{% block body %}
+  <section class="cn-card cn-submit" aria-labelledby="send">
+    <h1 id="send">Send your project to {{ app }}</h1>
+    <p class="cn-dim">{{ app }}'s form opens next, with your hours and a review page filled in.</p>
+    {% if !verified %}<p class="cn-warn">Not verified by Parallax. Only continue if you know this program.</p>{% endif %}
+    {% if let Some(error) = error %}<p class="cn-warn cn-error" role="alert">{{ error }}</p>{% endif %}
+
+    {% if projects.is_empty() %}
+      <p>Parallax has no projects for you yet. Set up tracking, work on something, then open this link again.</p>
+      <p class="cn-actions"><a class="cn-btn cn-primary" href="/">Set up tracking</a></p>
+    {% else %}
+      <form class="cn-fields" method="post" action="/submit/{{ slug }}">
+        <input type="hidden" name="csrf" value="{{ base.csrf }}">
+        <fieldset>
+          <legend>Project</legend>
+          <div class="cn-projects">
+            {% for p in projects %}
+              <label><input type="radio" name="project" value="{{ p.id }}" required{% if p.id == typed.project %} checked{% endif %}><span>{{ p.id }}</span><small>{{ p.free }}</small></label>
+            {% endfor %}
+          </div>
+        </fieldset>
+        <div class="cn-two">
+          <label>From<input type="date" name="from" value="{{ typed.from }}" required></label>
+          <label>To<input type="date" name="to" value="{{ typed.to }}" required></label>
+        </div>
+        <label>Title<input type="text" name="title" value="{{ typed.title }}" maxlength="120" placeholder="Empty uses the project's name"></label>
+        <label>Repository link<input type="url" name="repo_url" value="{{ typed.repo_url }}" maxlength="500" placeholder="Empty uses the project's public one"></label>
+        <label>Demo link<input type="url" name="demo_url" value="{{ typed.demo_url }}" maxlength="500" required></label>
+        <label>What you made<textarea name="description" rows="4" maxlength="4000" required>{{ typed.description }}</textarea></label>
+
+        <p class="cn-fine">{{ app }}'s reviewers see, for this project and these dates: times, commits (sizes, not code), what the checks found, and pictures you chose to send. Also your username, name, time zone, join date and number of computers. No code or prompts.</p>
+        {% if widens %}<p class="cn-fine">{{ app }} is already connected to your account. Sending also lets it send your work in for review itself.</p>{% endif %}
+        <p class="cn-actions"><button class="cn-btn cn-primary" type="submit">Send to {{ app }}</button></p>
+        <p class="cn-fine">You'll go to <strong>{{ host }}</strong>. Remove {{ app }} in Settings to close the review.</p>
+      </form>
+    {% endif %}
+  </section>
+{% endblock %}

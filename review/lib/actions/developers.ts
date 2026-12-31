@@ -6,6 +6,9 @@ import { run } from "./run";
 export async function saveAddresses(...args: Parameters<Api["saveAddresses"]>) {
   return run((api) => api.saveAddresses(...args));
 }
+export async function saveSubmitForm(...args: Parameters<Api["saveSubmitForm"]>) {
+  return run((api) => api.saveSubmitForm(...args));
+}
 export async function newSecret(...args: Parameters<Api["newSecret"]>) {
   return run((api) => api.newSecret(...args));
 }

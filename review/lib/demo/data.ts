@@ -136,6 +136,7 @@ function program(slug: string, name: string, members: Member[], list: Sub[], now
     bans: [],
     dev: {
       client_id: slug, has_secret: true, addresses: ["https://example.test/callback"], connected: 24,
+      form_url: "https://example.test/form?hours={hours}&review={review_url}", submit_url: `https://parallax.dino.icu/submit/${slug}`,
       keys: [{ prefix: "kp_demo01", name: "Website", created_ms: now - 20 * DAY, last_used_ms: now - HOUR }],
       webhooks: [{ id: 1, url: "https://example.test/hook", created_ms: now - 20 * DAY, off_reason: null, last_status: 200, last_attempt_ms: now - 2 * HOUR }],
       deliveries: [
