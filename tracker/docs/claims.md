@@ -12,6 +12,11 @@ reopening do not touch it. The desk shows how much of it is still counted today.
 A server without a key still keeps the claim, unsigned. Submissions sent before this have none. Deleting the account
 deletes its claims with its submissions.
 
+A program can also ask for a claim about a person's projects and dates with no submission behind it
+([program-api.md](program-api.md#claims)). It has the same type, `external_ref` in place of `submission`, `projects`,
+`final`, and `claimed_secs` null when the program stated no hours. Only that program fetches it, and only while the
+person still allows those projects and dates. The person gets it in the account export.
+
 ## Fetching one
 
 The file is `{round, claim, hash, key_id, signature}`, where `claim` is the signed text. `?round=N` asks for an earlier

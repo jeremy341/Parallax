@@ -18,6 +18,7 @@ use crate::auth::{MaybeSignedIn, Session};
 use crate::connections::{stamp, union_scopes, CODE_PREFIX, TOKEN_PREFIX};
 use crate::limits::{self, Bucket};
 use crate::util::{err, form_decode, hash, random_token, scheme, Res};
+use crate::windows;
 use crate::St;
 
 /// OAuth's words, so ordinary libraries understand them.
@@ -236,6 +237,8 @@ pub struct Connected {
     /// The site the app sends people back to: where the hours go.
     host: String,
     scopes: Vec<String>,
+    /// The projects and dates the person ticked for it.
+    allowed: Vec<windows::Window>,
     verified: bool,
     connected_at: String,
     expires_at: String,
@@ -244,10 +247,8 @@ pub struct Connected {
 
 async fn list_apps(st: &St, session: Option<Session>) -> Res<Vec<Connected>> {
     let session = signed(session)?;
-    let rows = st
-        .pool
-        .get()
-        .await?
+    let c = st.pool.get().await?;
+    let rows = c
         // One row an app: the connection, or else the newest code still waiting to be traded.
         .query(
             "SELECT * FROM (
@@ -261,9 +262,10 @@ async fn list_apps(st: &St, session: Option<Session>) -> Res<Vec<Connected>> {
             &[&session.user.id],
         )
         .await?;
-    Ok(rows
-        .iter()
-        .map(|r| Connected {
+    let mut apps = Vec::with_capacity(rows.len());
+    for r in &rows {
+        apps.push(Connected {
+            allowed: windows::load(&c, r.get(0), session.user.id).await?,
             id: r.get(0),
             app: r.get(1),
             host: host_of(r.get(2)),
@@ -272,8 +274,9 @@ async fn list_apps(st: &St, session: Option<Session>) -> Res<Vec<Connected>> {
             connected_at: stamp(r.get(3)),
             expires_at: stamp(r.get(4)),
             last_read_at: r.get::<_, Option<DateTime<Utc>>>(5).map(stamp),
-        })
-        .collect())
+        });
+    }
+    Ok(apps)
 }
 
 /// Registered addresses are checked URLs with a host, so this always finds one.

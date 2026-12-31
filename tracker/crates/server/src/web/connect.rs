@@ -1,23 +1,28 @@
 //! The consent page at `/oauth/authorize`: which app is asking, what it will be able to read, Authorize or Cancel. Nothing
 //! is ever allowed without a person pressing Authorize on this page, not even for an app they allowed before.
 
+use std::collections::HashMap;
+
 use askama::Template;
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::Form;
+use chrono::{Days, NaiveDate};
 use deadpool_postgres::GenericClient;
 use parallax_core::pkce;
 use serde::Deserialize;
 use serde_json::json;
 
 use super::{render, Base, Ctx};
+use crate::aliases::canon_projects;
 use crate::audit;
 use crate::auth::{MaybeSignedIn, SignedIn};
 use crate::connections::{self, Program, ACCESS_DAYS, CODE_PREFIX, CODE_SECS};
+use crate::credit::local_day;
 use crate::limits::{self, Bucket};
-use crate::util::{err, hash, random_token, urlenc, Res};
-use crate::St;
+use crate::util::{clean, err, hash, now, random_token, urlenc, Res};
+use crate::{windows, St};
 
 /// What an app puts in the link, and what the page's form sends back.
 #[derive(Deserialize, Default)]
@@ -29,6 +34,9 @@ pub struct Ask {
     code_challenge: Option<String>,
     code_challenge_method: Option<String>,
     scope: Option<String>,
+    /// The dates a program asks about, offered in the form. The person can change them.
+    from: Option<String>,
+    to: Option<String>,
 }
 
 /// A request that passed every check.
@@ -38,6 +46,8 @@ struct Request {
     state: Option<String>,
     challenge: Option<String>,
     scopes: Vec<String>,
+    from: Option<NaiveDate>,
+    to: Option<NaiveDate>,
 }
 
 impl Request {
@@ -54,6 +64,11 @@ impl Request {
         }
         if let Some(challenge) = &self.challenge {
             url.push_str(&format!("&code_challenge={}&code_challenge_method=S256", urlenc(challenge)));
+        }
+        for (name, day) in [("from", self.from), ("to", self.to)] {
+            if let Some(day) = day {
+                url.push_str(&format!("&{name}={day}"));
+            }
         }
         url
     }
@@ -99,7 +114,9 @@ async fn check(st: &St, a: Ask) -> Res<Result<Request, &'static str>> {
     let Some(scopes) = connections::parse_scopes(a.scope.as_deref()) else {
         return Ok(Err("The scopes are profile, read and review."));
     };
-    Ok(Ok(Request { program, redirect_uri, state, challenge, scopes }))
+    let day = |d: Option<String>| d.and_then(|d| NaiveDate::parse_from_str(&d, "%Y-%m-%d").ok());
+    let (from, to) = (day(a.from), day(a.to));
+    Ok(Ok(Request { program, redirect_uri, state, challenge, scopes, from, to }))
 }
 
 /// What the person allowed this program before, which connecting again keeps.
@@ -145,6 +162,36 @@ struct ConsentPage {
     verified: bool,
     days: i32,
     initial: String,
+    /// The person's projects to tick, newest first, and the dates offered.
+    projects: Vec<String>,
+    from: String,
+    to: String,
+    /// What this program already has, one line each.
+    before: Vec<String>,
+}
+
+/// The dates the form opens with: what the program asked about, or the last 92 days.
+fn offered(today: NaiveDate, from: Option<NaiveDate>, to: Option<NaiveDate>) -> (NaiveDate, NaiveDate) {
+    let to = to.unwrap_or(today);
+    let usual = to.checked_sub_days(Days::new(91)).unwrap_or(to);
+    (from.filter(|f| *f <= to).unwrap_or(usual), to)
+}
+
+/// What the person ticked. Nothing ticked allows no project; the program can still send work in for review.
+fn ticked(form: &HashMap<String, String>, today: NaiveDate) -> Result<Option<windows::Window>, &'static str> {
+    let mut projects: Vec<String> = form.iter().filter(|(k, _)| k.starts_with("pick")).map(|(_, v)| clean(v, 200)).collect();
+    projects.sort();
+    projects.dedup();
+    if projects.is_empty() {
+        return Ok(None);
+    }
+    let day = |name: &str| form.get(name).and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok());
+    let (Some(start), Some(end)) = (day("allow_from"), day("allow_to")) else { return Err("Choose both dates.") };
+    let latest = today.checked_add_days(Days::new(windows::DAYS_MAX as u64)).unwrap_or(today);
+    if start > end || (end - start).num_days() >= windows::DAYS_MAX || end > latest || projects.len() > windows::PROJECTS_MAX {
+        return Err("Choose dates at most a year long and ending at most a year from now, and at most 50 projects.");
+    }
+    Ok(Some(windows::Window { projects, start, end }))
 }
 
 /// `GET /oauth/authorize`. A link that doesn't check out says so before asking anyone to sign in.
@@ -157,14 +204,45 @@ pub async fn page(State(st): State<St>, ctx: Ctx, MaybeSignedIn(s): MaybeSignedI
         return Ok(Redirect::to(&format!("/auth/login?next={}", urlenc(&r.here()))).into_response());
     };
     limits::check(&st, Bucket::Connect, &s.user.id.to_string())?;
-    let before = allowed_before(&st.pool.get().await?, s.user.id, r.program.id).await?;
+    let c = st.pool.get().await?;
+    let before = allowed_before(&c, s.user.id, r.program.id).await?;
     let all = connections::union_scopes(&r.scopes.iter().map(String::as_str).collect::<Vec<_>>(), &before);
     let has = |scope: &str| all.iter().any(|s| s == scope);
+    let tz: chrono_tz::Tz = c
+        .query_one("SELECT timezone FROM users WHERE id = $1", &[&s.user.id])
+        .await?
+        .get::<_, &str>(0)
+        .parse()
+        .unwrap_or(chrono_tz::UTC);
+    let (from, to) = offered(local_day(tz, now()), r.from, r.to);
+    let (mut projects, mut already) = (Vec::new(), Vec::new());
+    if has("review") {
+        projects = c
+            .query(
+                concat!("SELECT id FROM ", canon_projects!(), " p WHERE NOT hidden ORDER BY last_seen DESC, id LIMIT $2"),
+                &[&s.user.id, &(windows::PROJECTS_MAX as i64)],
+            )
+            .await?
+            .iter()
+            .map(|r| r.get(0))
+            .collect();
+        if let Some(live) = connections::allowed(&c, r.program.id, s.user.id).await? {
+            already = windows::load(&c, live.grant, s.user.id)
+                .await?
+                .iter()
+                .map(|w| format!("{}: {} to {}", w.projects.join(", "), w.start, w.end))
+                .collect();
+        }
+    }
     render(&ConsentPage {
         base: Base::new(&st, &ctx, "Connect an app · Parallax"),
         host: crate::api::connect::host_of(&r.redirect_uri),
         days: ACCESS_DAYS,
         initial: r.program.name.chars().take(1).flat_map(char::to_uppercase).collect(),
+        projects,
+        from: from.to_string(),
+        to: to.to_string(),
+        before: already,
         app: r.program.name,
         client_id: r.program.slug,
         redirect_uri: r.redirect_uri,
@@ -186,6 +264,8 @@ pub struct Answer {
     decision: String,
     #[serde(flatten)]
     ask: Ask,
+    #[serde(flatten)]
+    rest: HashMap<String, String>,
 }
 
 #[derive(Template)]
@@ -217,6 +297,13 @@ pub async fn decide(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form(
     };
 
     let mut c = st.pool.get().await?;
+    let tz: chrono_tz::Tz = c
+        .query_one("SELECT timezone FROM users WHERE id = $1", &[&s.user.id])
+        .await?
+        .get::<_, &str>(0)
+        .parse()
+        .unwrap_or(chrono_tz::UTC);
+    let today = local_day(tz, now());
     let tx = c.transaction().await?;
     if !allowed {
         audit::log(&tx, Some(s.user.id), "app.deny", Some(s.user.id), json!({ "program": r.program.slug })).await?;
@@ -235,14 +322,37 @@ pub async fn decide(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form(
     }
     let before = allowed_before(&tx, s.user.id, r.program.id).await?;
     let scopes = connections::union_scopes(&r.scopes.iter().map(String::as_str).collect::<Vec<_>>(), &before);
+    let window = match scopes.iter().any(|s| s == "review") {
+        true => match ticked(&f.rest, today) {
+            Ok(window) => window,
+            Err(why) => return invalid(&st, &ctx, why),
+        },
+        false => None,
+    };
+    if let Some(w) = &window {
+        // A hidden project is never named to a program, so it cannot be allowed either.
+        let known: i64 = tx
+            .query_one(concat!("SELECT count(*) FROM ", canon_projects!(), " p WHERE id = ANY($2) AND NOT hidden"), &[&s.user.id, &w.projects])
+            .await?
+            .get(0);
+        if known != w.projects.len() as i64 {
+            return invalid(&st, &ctx, "Some of these projects are not on your list. Go back and try again.");
+        }
+    }
     // A token from before keeps working until this code is traded for the next one.
-    tx.execute(
-        "INSERT INTO app_grants (user_id, program_id, redirect_uri, expires_at, code_hash, code_challenge, code_expires_at, scopes)
-         VALUES ($1, $2, $3, now() + make_interval(days => $4), $5, $6, now() + make_interval(secs => $7), $8)",
-        &[&s.user.id, &r.program.id, &r.redirect_uri, &ACCESS_DAYS, &hash(&code), &r.challenge, &CODE_SECS, &scopes],
-    )
-    .await?;
-    let detail = json!({ "program": r.program.slug, "scopes": scopes });
+    let grant: i64 = tx
+        .query_one(
+            "INSERT INTO app_grants (user_id, program_id, redirect_uri, expires_at, code_hash, code_challenge, code_expires_at, scopes)
+             VALUES ($1, $2, $3, now() + make_interval(days => $4), $5, $6, now() + make_interval(secs => $7), $8) RETURNING id",
+            &[&s.user.id, &r.program.id, &r.redirect_uri, &ACCESS_DAYS, &hash(&code), &r.challenge, &CODE_SECS, &scopes],
+        )
+        .await?
+        .get(0);
+    windows::carry(&*tx, s.user.id, r.program.id, grant).await?;
+    if let Some(w) = &window {
+        windows::add(&*tx, grant, w).await?;
+    }
+    let detail = json!({ "program": r.program.slug, "scopes": scopes, "window": window });
     audit::log(&tx, Some(s.user.id), "app.connect", Some(s.user.id), detail).await?;
     tx.commit().await?;
     let to = r.answer(format!("code={code}"));

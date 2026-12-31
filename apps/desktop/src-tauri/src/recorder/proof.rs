@@ -296,7 +296,9 @@ fn deliver(
         if plan().version != version {
             return Err(CHANGED.to_string());
         }
-        match patiently(call, &format!("/v1/proof/{id}/send"), None, wait) {
+        // Version 1 of the Send text, the one that says programs can fetch the pictures and keep them.
+        let terms: (&str, &[u8]) = ("application/json", br#"{"terms":1}"#);
+        match patiently(call, &format!("/v1/proof/{id}/send"), Some(terms), wait) {
             // The answer to an earlier try got lost on the way.
             Err(words) if words == "Already sent." => Ok(()),
             sent => sent.map(drop),
