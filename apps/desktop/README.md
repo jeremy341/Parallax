@@ -8,8 +8,9 @@ A Tauri 2 and SvelteKit shell around the Parallax daemon.
 - Today, Projects, Trends, Languages & Tools, Habits, Prompts and Settings → Tools show what the installed tracker
   counted on this computer, and say so. The app is not connected to the account yet: Computers and the account parts
   of Settings are labelled sample data, as is everything in a plain browser. Daemon status is live. The screen recorder
-  is real: a replay buffer of the last minutes, Windows only, that stays on this computer. Pictures leave it only if the
-  user turns on checks and sends them.
+  is real: a replay buffer of the last minutes that stays on this computer. It works on Windows; for Linux on X11 and
+  for macOS it is written, never run and cannot be turned on, and on Wayland it is not offered. Pictures leave the
+  computer only if the user turns on checks and sends them.
 - Seams between the Rust side and the frontend are in [CONTRACT.md](CONTRACT.md). Looks are in [DESIGN.md](DESIGN.md).
 
 ## Systems

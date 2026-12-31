@@ -615,7 +615,6 @@ fn whatever_is_cut_the_rest_agrees_with_the_tracker_and_holds_nothing_private() 
     }
 }
 
-#[cfg(windows)]
 mod covering {
     use image::codecs::jpeg::JpegEncoder;
     use image::codecs::png::PngEncoder;
