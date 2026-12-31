@@ -35,7 +35,7 @@
       {:else if recorder.phase === 'unknown'}
         Whether the screen is being captured is not known
       {:else if recorder.phase === 'off'}
-        {supported ? 'Replay buffer off' : 'Not available on this system yet'}
+        {supported ? 'Replay buffer off' : 'Recording is not available here'}
       {:else}
         Checking the recorder
       {/if}
@@ -59,7 +59,7 @@
     {:else if recorder.phase === 'unknown'}
       <p class="line">{recorder.error}</p>
     {:else if !supported}
-      <p class="line">This works on Windows only for now. macOS and Linux need their own way to capture a screen, and that is not built.</p>
+      <p class="line">{status?.unavailable}</p>
     {:else if recorder.phase === 'off'}
       <p class="line">
         Pick a screen or a window. Parallax then takes a picture of it {status ? pictureEvery(status.interval_ms) : ''} and holds the last {settings?.buffer_min} minutes, so you can save something after it happened.
@@ -68,6 +68,9 @@
     {/if}
     {#if recorder.ended}
       <p class="line strong">Capture is over. {END_WORDS[recorder.ended]}.</p>
+    {/if}
+    {#if status?.sealed_away}
+      <p class="line strong">Your recordings cannot be opened right now, so they are not listed. {status.sealed_away}</p>
     {/if}
     {#if expiring}
       <p class="line strong">{expiring}</p>
