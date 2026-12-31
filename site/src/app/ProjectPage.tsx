@@ -11,6 +11,7 @@ import { columnsOf, DayColumns } from "./ui/DayColumns";
 import { EmptyState } from "./ui/EmptyState";
 import { Icon } from "./ui/icons";
 import { Widget } from "./ui/Widget";
+import { BadgeSettings } from "./BadgeSettings";
 import { ArchiveAction, RepositoryEditor, RepositoryLink, safeProjectLink } from "./project-management";
 import type { Project } from "./types";
 import "./projects/projects.css";
@@ -47,6 +48,8 @@ export default function ProjectPage() {
                   <SeriesList share rows={languageRows} empty="No editor plugin has reported a language yet." />
                 </Widget>
               </div>
+
+              {!demo && csrf && !p.hidden && <BadgeSettings key={"badge:" + p.name} project={p.name} csrf={csrf} />}
 
               <Widget title="Recent commits" meta="Commits are shown as context. They do not add time to the counted total.">
                 {p.commits.length === 0 ? (
