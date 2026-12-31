@@ -9,6 +9,7 @@ export type TrackerComparison = KairosComparison | HackatimeComparison;
 
 const MAX_BYTES = 32 * 1024 * 1024;
 const MAX_DAY_ROWS = 250_000;
+const HEAD_BYTES = 4096;
 
 const KAIROS_FORMAT = "kairos-export";
 const KAIROS_ERROR = "Choose a Kairos JSON export from Settings.";
@@ -43,6 +44,16 @@ function calendarDate(value: unknown, timezone: unknown): string | undefined {
   }
 }
 
+function hackatimeTotal(info: Record<string, unknown> | undefined): HackatimeComparison {
+  const range = record(info?.date_range);
+  if (typeof info?.exported_at !== "string" || !Number.isFinite(Date.parse(info.exported_at)) ||
+      !date(range?.start_date) || !date(range?.end_date) || range.start_date > range.end_date ||
+      !seconds(info.total_duration_seconds) || !Number.isSafeInteger(info.total_heartbeats)) {
+    throw new Error(HACKATIME_ERROR);
+  }
+  return { source: "hackatime", total: { start: range.start_date, end: range.end_date, seconds: info.total_duration_seconds } };
+}
+
 export function parseTrackerExport(value: unknown, source: TrackerSource): TrackerComparison {
   const root = record(value);
   if (source === "kairos") {
@@ -66,29 +77,37 @@ export function parseTrackerExport(value: unknown, source: TrackerSource): Track
     return { source, through, days: [...days] };
   }
 
-  // Hackatime app/jobs/heartbeat_export_job.rb puts the provider-computed duration
-  // and exact export range in export_info before the raw heartbeat rows.
   const info = record(root?.export_info);
-  const range = record(info?.date_range);
-  if (root?.format === KAIROS_FORMAT || !Array.isArray(root?.heartbeats) ||
-      typeof info?.exported_at !== "string" || !Number.isFinite(Date.parse(info.exported_at)) ||
-      !date(range?.start_date) || !date(range?.end_date) || range.start_date > range.end_date ||
-      !seconds(info?.total_duration_seconds) || !Number.isSafeInteger(info.total_heartbeats) ||
-      info.total_heartbeats !== root.heartbeats.length) {
+  if (root?.format === KAIROS_FORMAT || !Array.isArray(root?.heartbeats) || info?.total_heartbeats !== root.heartbeats.length) {
     throw new Error(HACKATIME_ERROR);
   }
-  return { source, total: { start: range.start_date, end: range.end_date, seconds: info.total_duration_seconds } };
+  return hackatimeTotal(info);
+}
+
+// Hackatime app/jobs/heartbeat_export_job.rb writes {"export_info":{…},"heartbeats":[…]}: the provider-computed duration
+// and the exact export range come first. A long history is hundreds of megabytes of rows, so a big file is read only at
+// its two ends. The rows are not counted, so the last bytes are checked to catch a cut-off download.
+async function readLargeHackatimeExport(file: Blob): Promise<HackatimeComparison> {
+  const head = await file.slice(0, HEAD_BYTES).text();
+  const match = /^\s*\{\s*"export_info"\s*:\s*(\{[\s\S]*?\})\s*,\s*"heartbeats"\s*:\s*\[/.exec(head);
+  if (!match || !(await file.slice(-64).text()).trimEnd().endsWith("]}")) throw new Error(HACKATIME_ERROR);
+  let info: unknown;
+  try {
+    info = JSON.parse(match[1]);
+  } catch {
+    throw new Error(HACKATIME_ERROR);
+  }
+  return hackatimeTotal(record(info));
 }
 
 export async function readTrackerExport(file: Blob, source: TrackerSource): Promise<TrackerComparison> {
-  if (file.size > MAX_BYTES) {
-    throw new Error(source === "hackatime"
-      ? "This file is over 32 MB. Request a shorter Hackatime date range and choose its extracted JSON."
-      : "This export is over the 32 MB browser limit.");
-  }
   const header = new Uint8Array(await file.slice(0, 2).arrayBuffer());
   if (header[0] === 0x50 && header[1] === 0x4b) {
     throw new Error("Unzip the export on your computer, then choose the JSON file inside.");
+  }
+  if (file.size > MAX_BYTES) {
+    if (source === "hackatime") return readLargeHackatimeExport(file);
+    throw new Error("This export is over the 32 MB browser limit.");
   }
   let value: unknown;
   try {

@@ -1,6 +1,5 @@
 // The hero's install command: start on the visitor's system, and copy it.
-const install = document.querySelector<HTMLElement>("[data-install]");
-if (install) {
+for (const install of document.querySelectorAll<HTMLElement>("[data-install]")) {
   const agent = navigator.userAgent;
   const unix = install.querySelector<HTMLInputElement>('input[value="unix"]');
   if (unix && /Mac|Linux|X11/i.test(agent) && !/Win|Android|iPhone|iPad/i.test(agent)) unix.checked = true;
