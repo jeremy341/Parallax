@@ -52,6 +52,10 @@ whether the window in front is a `video`, `social`, `game`, `chat`, `debugging`,
   does Firefox set to always browse privately, and Brave has not been checked,
   so such a window whose title ends like a listed site's, a YouTube video say, is noted as one.
 
+## Programs in front
+
+Off until you turn it on, in the desktop app's Privacy settings or with `parallax programs on`. Your computer then keeps, per hour, the names of the programs that were in front, for how long, and the project where known, so the desktop app can show them. No window titles or addresses. It is never uploaded, is deleted after 90 days, and you can delete it at any time.
+
 ## The editor plugin
 
 Parallax's plugin for VS Code and editors built on it is optional. With it, the log also gets, per project: that the
