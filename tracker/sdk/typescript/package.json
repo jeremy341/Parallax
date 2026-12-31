@@ -1,0 +1,19 @@
+{
+  "name": "@parallax/sdk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TypeScript client for Parallax's read API, program API, account connection and webhooks.",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "sideEffects": false,
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+  },
+  "files": ["dist", "src"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "tsc -p tsconfig.json && node --test test/http.test.mjs test/read.test.mjs test/program.test.mjs test/oauth.test.mjs test/webhooks.test.mjs"
+  },
+  "devDependencies": { "typescript": "^5.9.3" }
+}
