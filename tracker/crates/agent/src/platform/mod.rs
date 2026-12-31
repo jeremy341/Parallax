@@ -24,7 +24,7 @@ pub use linux::{classify, process_cwd, spawn};
 pub use macos::{classify, document_title, process_cwd, spawn};
 #[cfg(windows)]
 #[allow(unused_imports)]
-pub use windows::{classify, process_cwd, spawn};
+pub use windows::{classify, process_cwd, spawn, wsl_command_lines};
 
 /// Turns idle-time readings into the instant of the newest input, once for each reading that shows new input.
 #[derive(Default)]
