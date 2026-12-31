@@ -60,9 +60,8 @@ like input at that second.
 ## One thing to watch
 
 `agent_turns` runs a turn with no reply "as far as the log goes", and any event moves that end, these included (as
-heartbeats and `present` already do). A rule that wants evidence to change nothing should leave these kinds out of that. A test with a turn left
-open and evidence long after it counts the same under `credit_v10` and `parallax_1`; the agent runtime figure does get
-longer.
+heartbeats and `present` already do), so the agent runtime figure can get longer. Counted time can't: `parallax_1` leaves
+the kinds of `Kind::is_aside` out of how far a log goes. A new kind that is only evidence belongs there.
 
 ## Dictation: planned, nothing collected
 

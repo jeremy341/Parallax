@@ -430,7 +430,15 @@ impl Kind {
     /// Written beside the log for review, not a sign that the computer goes on: uploading or taking a note must not change
     /// what is counted. A kind this version doesn't know is one, so that an older reader counts the same.
     pub fn is_aside(&self) -> bool {
-        matches!(self, Kind::Unknown)
+        matches!(
+            self,
+            Kind::Unknown
+                | Kind::DiffReview { .. }
+                | Kind::ToolRun { .. }
+                | Kind::Note {}
+                | Kind::Receipt(_)
+                | Kind::Environment { .. }
+        )
     }
 
     /// Something the person or their agents did, not a fact recorded about a project (commits, diffs, renames, what an agent's tool calls changed) or a kind this version doesn't know.
