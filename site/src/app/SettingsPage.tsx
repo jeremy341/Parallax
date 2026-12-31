@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ComponentProps, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Gate, Shell } from "./Shell";
 import { ConnectedApps } from "./ConnectedApps";
+import { HackatimeSettings } from "./HackatimeSettings";
 import { SignedOut } from "./signup/SignedOut";
 import { isDemo, useLocation, useMe } from "./api";
 import { RepositoryLink } from "./project-management";
@@ -21,7 +22,7 @@ const settingsGroups = [
   { label: "Tracking", items: [["tracking", "Time tracking"]] },
   { label: "Privacy", items: [["projects", "Projects"], ["apps", "Connected apps"], ["tokens", "Token stats"]] },
   { label: "Devices", items: [["devices", "Computers"]] },
-  { label: "Integrations", items: [["editor", "Editor key"]] },
+  { label: "Integrations", items: [["editor", "Editor key"], ["hackatime", "Hackatime"]] },
   { label: "Data", items: [["data", "Your data"], ["danger", "Danger zone"]] },
 ] as const;
 
