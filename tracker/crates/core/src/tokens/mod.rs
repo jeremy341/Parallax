@@ -5,6 +5,7 @@
 mod antigravity;
 mod claude;
 mod codex;
+mod grok;
 mod opencode;
 pub mod plugin;
 
@@ -57,6 +58,7 @@ pub fn all() -> Vec<Box<dyn Reader>> {
         Box::new(codex::Codex::new(sources::codex::default_roots())),
         Box::new(opencode::OpenCode::new(sources::opencode::default_db())),
         Box::new(antigravity::Antigravity::new(sources::antigravity::default_roots())),
+        Box::new(grok::Grok::new(sources::grok::default_root())),
         Box::new(plugin::Plugin::new(crate::paths::data_dir().join(plugin::FOLDER))),
     ]
 }
