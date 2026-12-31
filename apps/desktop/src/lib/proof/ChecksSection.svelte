@@ -50,11 +50,11 @@
         </div>
         <div>
           <dt>Who sees it</dt>
-          <dd>Reviewers, and programs you allowed for the projects and dates you allowed. A program can keep copies, also after you disconnect it. Pictures on the server are deleted 30 days after review, or 60 days after sending if nobody reviews them.</dd>
+          <dd>Parallax staff, and programs you allowed for the projects and dates you allowed. A program can keep copies, also after you disconnect it. Pictures on the server are deleted 30 days after review, or 60 days after sending if nobody reviews them.</dd>
         </div>
         <div>
           <dt>If you do not send</dt>
-          <dd>Nothing changes by itself. Reviewers see it was not sent.</dd>
+          <dd>Nothing changes by itself. Parallax staff see it was not sent.</dd>
         </div>
       </dl>
 
@@ -69,10 +69,10 @@
                 {#if r.status === 'open'}
                   <p>Send by {dayWords(r.due_ms)}.{proof.aside.includes(r.id) ? ' You chose not to send.' : ''}</p>
                   {#if r.pictures && sendingId !== r.id}
-                    <p>{plural(r.pictures, 'picture')} on the server, not handed to reviewers. Nobody can see them.</p>
+                    <p>{plural(r.pictures, 'picture')} on the server, not handed over. Nobody can see them.</p>
                   {/if}
                 {/if}
-                {#if r.note}<p class="said">Reviewer: {r.note}</p>{/if}
+                {#if r.note}<p class="said">Staff: {r.note}</p>{/if}
               </div>
               <div class="acts">
                 {#if r.status === 'open'}

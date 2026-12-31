@@ -32,6 +32,8 @@ submissions, decisions, bans and claims, and `/api/app/claims/{submission}` stil
    `{title}`, `{description}`, `{repo_url}` and `{demo_url}` are no longer filled in, so a lead saves the form again.
 3. Program bans stop applying: a program that wants one keeps its own list.
 
+Program webhooks stop: anything still queued for one stays in the database and is not sent.
+
 After deploying, stop and remove the desk's service and `PARALLAX_REVIEW_APP`; the server ignores the setting.
 
 Migration 0029 adds an index on `spans` and one on `commits`. Each build reads the whole table and blocks writes to it
