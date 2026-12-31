@@ -9,6 +9,7 @@ mod dirwatch;
 mod exclusions;
 mod focus;
 mod git;
+mod herdr;
 mod http;
 #[cfg(unix)]
 mod ingest;
