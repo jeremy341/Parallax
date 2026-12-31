@@ -24,6 +24,10 @@ const SHELLS: &[&str] = &[
     "bash", "zsh", "fish", "sh", "dash", "nu", "xonsh", "tcsh", "ksh", "elvish", "pwsh", "powershell", "cmd",
     "wsl",
 ];
+// Their shell is on another computer. Matched by the whole name: ssh-agent and ssh-add are not these.
+const REMOTE_CLIENTS: &[&str] = &["ssh", "slogin", "autossh", "mosh", "mosh-client", "et"];
+// Programs that only start the next one.
+const WRAPPERS: &[&str] = &["login", "sudo", "doas", "su", "env", "sshpass", "nohup", "time"];
 const BROWSERS: &[&str] = &[
     "firefox", "chromium", "chrome", "google-chrome", "brave", "zen", "librewolf", "vivaldi",
     "msedge", "microsoft-edge", "opera", "arc", "safari",
@@ -415,6 +419,70 @@ fn terminal_tree<P: Procs>(p: &P, pid: u32, console: bool) -> Vec<(u32, usize)> 
     all
 }
 
+// Whether an ssh only forwards ports (-N, -W) or leaves for the background (-f): nobody types into it.
+fn is_tunnel<P: Procs>(p: &P, pid: u32) -> bool {
+    let name = p.name(pid);
+    if !["ssh", "slogin", "autossh"].contains(&name.as_str()) {
+        return false;
+    }
+    // The options that take a value. autossh's own -M takes one too, ssh's does not.
+    let valued = if name == "autossh" { "BbcDEeFIiJLlmOoPpQRSWwM" } else { "BbcDEeFIiJLlmOoPpQRSWw" };
+    let args = p.cmdline(pid);
+    let mut rest = args.iter().skip(1);
+    let mut host = false;
+    while let Some(arg) = rest.next() {
+        let Some(flags) = arg.strip_prefix('-') else {
+            // The second word that is no option starts the command run on the server.
+            if host {
+                break;
+            }
+            host = true;
+            continue;
+        };
+        if flags == "-" {
+            break;
+        }
+        for (i, c) in flags.char_indices() {
+            if matches!(c, 'N' | 'f' | 'W') {
+                return true;
+            }
+            if valued.contains(c) {
+                if i + 1 == flags.len() {
+                    rest.next();
+                }
+                break;
+            }
+        }
+    }
+    false
+}
+
+fn is_remote_client<P: Procs>(p: &P, pid: u32) -> bool {
+    let (name, comm) = (p.name(pid), p.comm(pid));
+    if REMOTE_CLIENTS.contains(&name.as_str()) || REMOTE_CLIENTS.contains(&comm.as_str()) {
+        return true;
+    }
+    // mosh is a Perl script until the connection is up.
+    name.starts_with("perl") && p.cmdline(pid).iter().take(3).any(|a| Path::new(a).file_name().is_some_and(|n| n == "mosh"))
+}
+
+/// Whether the program the terminal itself started on the way to `deep`, past shells and wrappers, is a remote client.
+/// The ssh that git, scp, rsync or an editor starts is theirs, not the terminal's.
+fn is_remote_shell<P: Procs>(p: &P, desc: &[(u32, usize)], deep: u32) -> bool {
+    let mut path = vec![deep];
+    while let Some(up) = p.tree().parent(path[path.len() - 1]) {
+        if path.len() > desc.len() || !desc.iter().any(|(c, _)| *c == up) {
+            break;
+        }
+        path.push(up);
+    }
+    let passes = |pid: u32| {
+        let (name, comm) = (p.name(pid), p.comm(pid));
+        is_one_of(SHELLS, &name) || is_one_of(SHELLS, &comm) || WRAPPERS.contains(&name.as_str())
+    };
+    path.into_iter().rev().find(|&pid| !passes(pid)).is_some_and(|pid| is_remote_client(p, pid))
+}
+
 fn classify_terminal<P: Procs>(p: &P, pid: u32, console: bool, titled_agent: bool, g: &Guard) -> (Class, Option<Project>) {
     let mut desc = terminal_tree(p, pid, console);
     desc.retain(|(c, _)| !is_console_host(&p.name(*c)));
@@ -422,7 +490,16 @@ fn classify_terminal<P: Procs>(p: &P, pid: u32, console: bool, titled_agent: boo
     if let Some(&(a, _)) = agent {
         return (Class::AgentTerminal, p.cwd(a).and_then(|c| g.project(&c)));
     }
+    desc.retain(|(c, _)| !is_tunnel(p, *c));
     let deepest = desc.iter().max_by_key(|(c, d)| (*d, *c)).map(|&(c, _)| c);
+    if let Some(deep) = deepest.filter(|&d| is_remote_shell(p, &desc, d)) {
+        // The folder is this computer's and the shell is on another, so it names no project. An excluded one still hides
+        // the window.
+        if let Some(folder) = p.cwd(deep) {
+            g.project(&folder);
+        }
+        return (if titled_agent { Class::AgentTerminal } else { Class::Terminal }, None);
+    }
     if titled_agent {
         return (Class::AgentTerminal, deepest.and_then(|d| p.cwd(d)).and_then(|c| g.project(&c)));
     }
@@ -707,6 +784,60 @@ mod tests {
         let f = Fake::new(&[(10, 1, "WindowsTerminal.exe"), (12, 10, "cmd.exe"), (13, 12, "node.exe")])
             .args(13, &["node.exe", "server.js"]);
         assert_eq!(class_of(&f, 10, ""), Class::Other);
+    }
+
+    #[test]
+    fn an_ssh_window_takes_nothing_from_the_local_folder() {
+        let dir = repo("ssh");
+        let shell = |client: &'static str| Fake::new(&[(10, 1, "kitty"), (11, 10, "bash"), (12, 11, client)]).cwd(11, &dir).cwd(12, &dir);
+        for client in ["ssh", "ssh.exe", "slogin", "autossh", "mosh-client", "et"] {
+            let c = classify_with(&shell(client), 10, "", "me@box: ~");
+            assert_eq!((c.class, c.project), (Class::Terminal, None), "{client}");
+            let c = classify_with(&shell(client), 10, "", "\u{2733} Fix the build");
+            assert_eq!((c.class, c.project), (Class::AgentTerminal, None), "{client}");
+        }
+        // mosh is a script until the connection is up, and starts ssh itself.
+        let f = Fake::new(&[(10, 1, "kitty"), (11, 10, "bash"), (12, 11, "perl"), (13, 12, "ssh")])
+            .cwd(13, &dir)
+            .args(12, &["perl", "/usr/bin/mosh", "box"]);
+        assert_eq!(classify_with(&f, 10, "", "").project, None);
+        assert_eq!(classify_with(&f, 10, "", "").class, Class::Terminal);
+        // Under sudo, and with a ProxyCommand below it.
+        let f = Fake::new(&[(10, 1, "kitty"), (11, 10, "bash"), (12, 11, "sudo"), (13, 12, "ssh"), (14, 13, "nc")]).cwd(14, &dir);
+        let c = classify_with(&f, 10, "", "");
+        assert_eq!((c.class, c.project), (Class::Terminal, None));
+
+        let ex = excluding(dir.parent().unwrap(), std::slice::from_ref(&dir));
+        assert_eq!(super::classify_with(&shell("ssh"), 10, "", "", &ex).class, Class::Other);
+    }
+
+    #[test]
+    fn ssh_that_another_program_runs_is_not_a_remote_shell() {
+        let dir = repo("ssh-child");
+        for parent in ["git", "scp", "rsync", "code", "make"] {
+            let f = Fake::new(&[(10, 1, "kitty"), (11, 10, "bash"), (12, 11, parent), (13, 12, "ssh")]).cwd(11, &dir).cwd(13, &dir);
+            let c = classify_with(&f, 10, "", "");
+            assert_eq!((c.class, c.project.map(|p| p.root)), (Class::Testing, Some(dir.clone())), "{parent}");
+        }
+        for helper in ["ssh-agent", "ssh-add", "sshd"] {
+            let f = Fake::new(&[(10, 1, "kitty"), (11, 10, "bash"), (12, 11, helper)]).cwd(12, &dir);
+            assert_eq!(class_of(&f, 10, ""), Class::Testing, "{helper}");
+        }
+    }
+
+    #[test]
+    fn a_tunnel_leaves_the_terminal_as_it_was() {
+        let dir = repo("tunnel");
+        for args in [&["ssh", "-N", "-L", "80:x:80", "box"][..], &["ssh", "-fNL", "80:x:80", "box"], &["ssh", "-p", "22", "box", "-N"], &["ssh", "-W", "h:22", "jump"]] {
+            let f = Fake::new(&[(10, 1, "kitty"), (11, 10, "bash"), (12, 11, "ssh")]).cwd(11, &dir).cwd(12, &dir).args(12, args);
+            let c = classify_with(&f, 10, "", "");
+            assert_eq!((c.class, c.project.map(|p| p.root)), (Class::Terminal, Some(dir.clone())), "{args:?}");
+        }
+        // A value that looks like a flag, and flags of the command run on the server.
+        for args in [&["ssh", "-l", "Nina", "box"][..], &["ssh", "-i", "-f", "box"], &["ssh", "box", "tail", "-f", "log"], &["ssh", "-M", "box"]] {
+            let f = Fake::new(&[(10, 1, "kitty"), (11, 10, "bash"), (12, 11, "ssh")]).cwd(11, &dir).args(12, args);
+            assert_eq!(classify_with(&f, 10, "", "").project, None, "{args:?}");
+        }
     }
 
     #[test]
