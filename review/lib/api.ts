@@ -131,6 +131,7 @@ export function createApi(send: Send, caller: Caller) {
 
     developers: (p: string) => get<T.Developers>(at(p, "/developers")),
     saveAddresses: (p: string, body: Secret & { addresses: string[] }) => post<{ disconnected: number }>(at(p, "/developers/addresses"), body),
+    saveSubmitForm: (p: string, body: Secret & { url: string }) => post<{ form_url: string }>(at(p, "/developers/form"), body),
     newSecret: (p: string, body: Secret) => post<{ client_secret: string }>(at(p, "/developers/secret"), body),
     newKey: (p: string, body: Secret & { name: string }) => post<{ key: string; prefix: string }>(at(p, "/developers/keys"), body),
     revokeKey: (p: string, body: Secret & { prefix: string }) => post(at(p, "/developers/keys/revoke"), body),

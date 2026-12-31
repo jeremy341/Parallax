@@ -5,7 +5,7 @@ import { createApi, type ApiError } from "@/lib/api";
 import { demoSend, resetDemo } from "@/lib/demo";
 import { alsoMay, ownList } from "@/lib/desk/rules";
 import { repliesProblem } from "@/lib/desk/macros";
-import { addressProblem } from "@/lib/developers";
+import { addressProblem, formProblem } from "@/lib/developers";
 import { blankField, cleanFields, fieldsProblem, move, MOST_FIELDS } from "@/lib/fields";
 import { who } from "@/lib/format";
 import { mayOpen, NAV } from "@/lib/nav";
@@ -39,6 +39,22 @@ describe("who may open which page", () => {
     const found = new Set<string>();
     for await (const file of new Glob("**/page.tsx").scan("app/[program]")) found.add(file.replaceAll("\\", "/").replace("(tabs)/", "").replace(/\/?page\.tsx$/, ""));
     for (const item of NAV) expect(found).toContain(item.path);
+  });
+});
+
+describe("the submit link's form", () => {
+  test("names stand only after the ?", () => {
+    expect(formProblem("")).toBeNull();
+    expect(formProblem("https://forms.example.com/f?h={hours}&r={review_url}")).toBeNull();
+    expect(formProblem("http://localhost:3000/f?h={hours}")).toBeNull();
+    for (const bad of ["http://forms.example.com/f", "https://forms.example.com/{hours}", "https://forms.example.com/f?a={email}", "https://forms.example.com/f?a={hours", "https://forms.example.com/f#x", "nonsense"]) {
+      expect(formProblem(bad)).not.toBeNull();
+    }
+  });
+  test("the demo saves and turns it off", async () => {
+    const api = createApi(demoSend, { cookie: null, origin: null });
+    await api.saveSubmitForm("harbor-jam", { csrf: "demo", url: "" });
+    expect((await api.developers("harbor-jam")).form_url).toBe("");
   });
 });
 
