@@ -142,6 +142,10 @@ const SECTIONS: &[(&str, &str)] = &[
          FROM goals WHERE user_id = $1 ORDER BY id",
     ),
     (
+        "badges",
+        "SELECT json_build_object('project', project, 'label', label, 'created_at', created_at) FROM badges WHERE user_id = $1 ORDER BY project",
+    ),
+    (
         "events",
         "SELECT json_build_object('device_id', e.device_id, 'seq', e.seq, 'received_at', e.received_at, 'event', e.body)
          FROM events e JOIN devices d ON d.id = e.device_id WHERE d.user_id = $1 ORDER BY e.device_id, e.seq",
