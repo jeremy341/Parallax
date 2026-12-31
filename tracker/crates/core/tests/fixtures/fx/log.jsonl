@@ -1,0 +1,11 @@
+{"v":1,"seq":1,"ts":1798000000000,"kind":"session_created","id":"s1","workspace":"/w/p","role":"root","host":"app","crc":"00000000"}
+{"v":1,"seq":2,"ts":1798000001000,"kind":"turn_started","turn":1,"crc":"00000000"}
+{"v":1,"seq":3,"ts":1798000001000,"kind":"item","turn":1,"type":"user","data":{"text":"please fix the failing parser test now","images":[],"work_id":null},"crc":"00000000"}
+{"v":1,"seq":4,"ts":1798000002000,"kind":"item","turn":1,"type":"model_call","data":{"model":"m1","provider":"p","outcome":"ok"},"crc":"00000000"}
+{"v":1,"seq":5,"ts":1798000003000,"kind":"item","turn":1,"type":"steering","data":{"text":"the docs too"},"crc":"00000000"}
+{"v":1,"seq":6,"ts":1798000004000,"kind":"item","turn":1,"type":"tool_call","data":{"call_id":"c1","tool_name":"shell","arguments_json":"{\"action\": \"run\", \"command\": \"git commit -am x\"}","unknown":1},"crc":"00000000"}
+{"v":1,"seq":7,"ts":1798000005000,"kind":"item","turn":1,"type":"tool_result","data":{"call_id":"c1","tool_name":"shell","status":"success","preview":"[main abc1234] x"},"crc":"00000000"}
+{"v":1,"seq":8,"ts":1798000006000,"kind":"item","turn":1,"type":"tool_call","data":{"call_id":"c2","tool_name":"edit_file","arguments_json":"{}"},"crc":"00000000"}
+{"v":1,"seq":9,"ts":1798000007000,"kind":"item","turn":1,"type":"tool_result","data":{"call_id":"c2","tool_name":"edit_file","status":"success","committed_file_presentation":{"path":"a.rs","kind":"edited","lines":[],"additions":2,"deletions":1,"truncated":false}},"crc":"00000000"}
+{"v":1,"seq":10,"ts":1798000008000,"kind":"item","turn":1,"type":"assistant","data":{"text":"Fixed it in a.rs."},"crc":"00000000"}
+{"v":1,"seq":11,"ts":1798000009000,"kind":"turn_committed","turn":1,"crc":"00000000"}

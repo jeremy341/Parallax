@@ -23,7 +23,7 @@ With an account connected to a Parallax server, token stats can be enabled in ac
 
 ## Works with
 
-The tracker classifies common coding agents, editors and terminals. Its history readers include Claude Code, Codex, T3 Code, OpenCode, Antigravity, GitHub Copilot and Copilot CLI, Cursor, Cline, Roo Code, Kilo, Gemini CLI, Qwen Code, Pi and OMP, Hermes Agent, Junie, Warp, Command Code, Amp, Freebuff, Qoder CLI, Zed agent and Kimi Code. Detection and project attribution depend on platform metadata and the history available from each tool. An optional browser extension can classify localhost tabs as testing; that category alone adds no time.
+The tracker classifies common coding agents, editors and terminals. Its history readers include Claude Code, Codex, T3 Code, OpenCode, Antigravity, GitHub Copilot and Copilot CLI, Cursor, Cline, Roo Code, Kilo, Gemini CLI, Qwen Code, Pi and OMP, Hermes Agent, Junie, Warp, Command Code, Amp, Freebuff, Qoder CLI, Zed agent, Kimi Code and fx. Detection and project attribution depend on platform metadata and the history available from each tool. An optional browser extension can classify localhost tabs as testing; that category alone adds no time.
 
 With the optional editor integration configured, WakaTime editor plugins can send heartbeats to Parallax for relay. See the [install documentation](../site/src/content/docs/docs/install.md) for the changes that setup makes.
 
