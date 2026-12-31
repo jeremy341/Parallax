@@ -287,6 +287,15 @@ fn idle_and_the_end_of_the_log_end_it() {
 }
 
 #[test]
+fn a_daemon_start_leaves_the_front_window_unknown_until_the_next_focus() {
+    let mut log = hand_edit("app");
+    log.push(ev(330.0, None, Kind::Start { version: "1".into(), os: "linux".into() }));
+    close(secs(&p1(&[log.clone()])), 330.0);
+    log.push(window(420.0, Class::Editor, Some("app")));
+    close(secs(&p1(&[log])), 510.0);
+}
+
+#[test]
 fn an_event_much_later_changes_nothing_before_it() {
     let mut log = vec![window(0.0, Class::Editor, Some("app")), seconds(60, 0, 60)];
     close(secs(&p1(&[log.clone()])), 60.0);
