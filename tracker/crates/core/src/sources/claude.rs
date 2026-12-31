@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Map, Value};
 
 use super::claude_history::History;
+use super::qoder;
 use super::t3code::T3Code;
 use super::{string_words, work, words, Found, Source, Tail};
 use crate::stat;
@@ -241,6 +242,8 @@ pub struct Claude {
     t3: T3Code,
     seen: Seen,
     folders: BTreeSet<PathBuf>,
+    /// Set when this reads Qoder CLI, which writes Claude Code's transcript shape.
+    qoder: Option<qoder::Adapter>,
 }
 
 impl Claude {
@@ -248,8 +251,14 @@ impl Claude {
         Claude::with_t3(roots, T3Code::new(super::t3code::default_dbs()))
     }
 
+    pub fn qoder(root: PathBuf) -> Claude {
+        // Tests must not read this computer's T3 Code store.
+        let dbs = if cfg!(test) { Vec::new() } else { super::t3code::default_dbs() };
+        Claude { qoder: Some(qoder::Adapter::new(root.clone())), ..Claude::with_t3(vec![root.join("projects")], T3Code::new(dbs)) }
+    }
+
     fn with_t3(roots: Vec<PathBuf>, t3: T3Code) -> Claude {
-        Claude { history: History::new(&roots), tail: Tail::new(roots, "jsonl", skip), turns: HashMap::new(), t3, seen: Seen::default(), folders: BTreeSet::new() }
+        Claude { history: History::new(&roots), tail: Tail::new(roots, "jsonl", skip), turns: HashMap::new(), t3, seen: Seen::default(), folders: BTreeSet::new(), qoder: None }
     }
 }
 
@@ -568,18 +577,22 @@ fn queued_prompt(e: &Value) -> Option<(String, bool)> {
 
 impl Source for Claude {
     fn harness(&self) -> &'static str {
-        "claude-code"
+        if self.qoder.is_some() { "qoder" } else { "claude-code" }
     }
 
     fn name(&self) -> &'static str {
-        "claude_code"
+        if self.qoder.is_some() { "qoder" } else { "claude_code" }
     }
 
     fn poll(&mut self) -> Vec<Found> {
         let mut out = Vec::new();
         let (turns, t3, seen, folders) = (&mut self.turns, &mut self.t3, &mut self.seen, &mut self.folders);
+        let qoder = &mut self.qoder;
         self.tail.poll(|path, line| {
-            let Ok(e) = serde_json::from_str::<Value>(line) else { return };
+            let Ok(mut e) = serde_json::from_str::<Value>(line) else { return };
+            if let Some(q) = qoder {
+                q.line(path, &mut e);
+            }
             // `/branch` copies a session's lines into a new one, each saying what it was forked from. Skipping them
             // also covers copies of lines reported too long ago to still be in `seen`.
             if e.get("forkedFrom").is_some() {

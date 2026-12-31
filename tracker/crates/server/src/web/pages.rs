@@ -331,6 +331,7 @@ pub fn tool_name(id: &str) -> String {
         "hermes" => "Hermes",
         "amp" => "Amp",
         "freebuff" => "Freebuff",
+        "qoder" => "Qoder CLI",
         other => return other.to_string(),
     }
     .to_string()
