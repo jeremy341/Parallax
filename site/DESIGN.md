@@ -29,25 +29,31 @@ system setting. The rules for copy below apply to the docs too.
 
 ## The home page
 
-`src/pages/index.astro` renders `src/components/home/`: the orange hero (`Hero.tsx`), then one quiet page under it
-(`Below.tsx`, `below.css`). `Homepage.astro` and its sections are the previous page, kept for the development-only
-`/hero-preview/` routes.
+`src/pages/index.astro` renders `src/components/home/`: the orange hero (`Hero.tsx`), a floating bar (`Topbar.tsx`), and
+the sections under the hero (`Below.tsx`, `below.css`). `Homepage.astro` and its sections are the previous page, kept
+for the development-only `/hero-preview/` routes.
 
-The hero is the only loud part. Below it: one canvas, modest headings, a lot of room, very few words, and at most about
-three screens on a desktop with the hero included. No pointer effects, sliders, typing demos, wordmarks or pixel edges.
+The whole page has the hero's size. `--s` (on `body`, in `Home.astro`) is 1px up to a 1440 by 860 window and grows
+with bigger ones, up to 1.8px, so type, controls and cards keep their proportions on large screens. Big headings, few
+words, one wide thing under each. Orange bands alternate with the quiet ground and dissolve into it through the hero's
+ordered dither (`Dither.tsx`). No pointer effects below the hero, no typing demos or wordmarks.
 
 | Part | What is there |
 | --- | --- |
 | How it counts | One sentence and one still example of a turn: what counts and what doesn't |
-| Your time beside the agent's | The two figures, never added, and the dashboard's hourly columns, for an example day labelled as one |
-| Privacy | Three statements and a link |
+| Your time beside the agent's (orange) | The two figures, huge and never added, and the dashboard's hourly columns, for an example day labelled as one |
+| Privacy | What goes into the log, beside what never does |
 | Questions | Four disclosures and a link to the FAQ |
-| Footer | One small line of links |
+| Start counting (orange) | The install command again, then one small line of links |
 
-The day graph is the only thing that answers the pointer (`landing/day.ts`): point, tap or use the arrow keys to read an
-hour. Without scripts the columns and both figures are all there.
+**Floating bar:** the orange bar from the hero's colours, centred at the top once the hero has scrolled away
+(`landing/topbar.ts`): the mark, the sections, Docs, Sign in and Install, with the section in view marked. Narrow
+windows keep the mark, Sign in and Install.
 
-**Hero:** one flat field of the logo's orange in both themes (`hero.css`). Headline, one line, the install command (the
+The day graph is the one thing that answers the pointer (`landing/day.ts`): point, tap or use the arrow keys to read an
+hour. Without scripts the columns and both figures are all there, and the bar stays hidden.
+
+**Hero:** one flat field of the logo's orange in both themes (`hero.css`), always at least the full height of the window. Headline, one line, the install command (the
 same as `docs/install.md`), and the logo drawn huge in big pixels with an ordered dither (`landing/dither.ts`, a small
 2D canvas, no 3D library). The logo is four slabs with its two rows at different depths, so moving the pointer or
 scrolling shifts one view against the other. The pointer stirs the field, a click sends a ring through it, and the
