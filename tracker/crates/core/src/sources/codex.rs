@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 use walkdir::WalkDir;
 
+use super::t3code::T3Code;
 use super::{string_words, uri_path, work, words, Found, Source, Tail};
 use crate::stat;
 use crate::event::{App, Ask, Kind};
@@ -45,6 +46,8 @@ struct Turn {
     // for automations, reviews and reconnects, which say so).
     desktop: bool,
     composer: bool,
+    // A session T3 Code started, which its store knows from the first prompt on or a moment after.
+    from_t3: bool,
     armed: bool,
     open: bool,
     last_ts: f64,
@@ -86,7 +89,9 @@ impl Turn {
         if let Some(v) = p.get("cli_version").and_then(Value::as_str) {
             self.version = Some(v.to_string());
         }
-        self.desktop = p.get("originator").and_then(Value::as_str) == Some("Codex Desktop");
+        let originator = p.get("originator").and_then(Value::as_str);
+        self.desktop = originator == Some("Codex Desktop");
+        self.from_t3 = originator == Some("T3 Code");
     }
 
     // Tail skips history on first run, so a session's metadata line may never reach feed().
@@ -126,13 +131,18 @@ impl Turn {
         });
     }
 
-    fn prompt(&mut self, ts: f64, text: &str, image: bool, out: &mut Vec<Found>) {
+    fn prompt(&mut self, ts: f64, text: &str, image: bool, t3: &mut T3Code, out: &mut Vec<Found>) {
         let text = text.split_once(IDE_REQUEST).map_or(text, |(_, r)| r).trim();
         if INJECTED.iter().any(|p| text.starts_with(p)) || (text.is_empty() && !image) {
             return;
         }
         let last = self.last_ts;
         self.close(last.min(ts), out);
+        // T3 Code's rollouts look the same whoever sent the prompt. Its store says who.
+        let typed = t3.sent(&self.session, ts, text, self.from_t3);
+        if typed == Some(false) {
+            return;
+        }
         let (words, pasted) = prompt_stats(text);
         self.armed = true;
         self.open = true;
@@ -150,7 +160,7 @@ impl Turn {
                 session: self.session.clone(),
                 shape: Some(prompt_shape(text)),
                 version: self.version.clone(),
-                via: (self.desktop && self.composer).then_some(App::CodexApp),
+                via: if typed == Some(true) { Some(App::T3Code) } else { (self.desktop && self.composer).then_some(App::CodexApp) },
             },
         });
     }
@@ -243,7 +253,7 @@ fn agent_work(t: &mut Turn, ts: f64, ty: &str, p: &Value, out: &mut Vec<Found>) 
     }
 }
 
-fn feed(t: &mut Turn, e: &Value, out: &mut Vec<Found>) {
+fn feed(t: &mut Turn, e: &Value, t3: &mut T3Code, out: &mut Vec<Found>) {
     let Some(ts) = timestamp(e) else { return };
     let Some(p) = e.get("payload") else { return };
     let ty = e.get("type").and_then(Value::as_str).unwrap_or("");
@@ -255,6 +265,18 @@ fn feed(t: &mut Turn, e: &Value, out: &mut Vec<Found>) {
     agent_work(t, ts, ty, p, out);
     if t.skip {
         return;
+    }
+    // Kept whether or not the turn is open: a person may answer a question in a turn nobody typed.
+    if ty == "response_item" && pt == "function_call" && p.get("name").and_then(Value::as_str) == Some("request_user_input") {
+        if let Some(id) = p.get("call_id").and_then(Value::as_str) {
+            let shown = p
+                .get("arguments")
+                .and_then(Value::as_str)
+                .and_then(|a| serde_json::from_str::<Value>(a).ok())
+                .and_then(|a| a.get("questions").map(|q| string_words(q, usize::MAX)))
+                .unwrap_or(0);
+            work::remember(&mut t.asks, id.to_string(), (ts, shown));
+        }
     }
     match (ty, pt) {
         ("turn_context", _) => {
@@ -273,7 +295,7 @@ fn feed(t: &mut Turn, e: &Value, out: &mut Vec<Found>) {
         }
         ("event_msg", "task_complete" | "turn_aborted") => t.close(ts, out),
         ("event_msg", "user_message") if !t.items => {
-            t.prompt(ts, p.get("message").and_then(Value::as_str).unwrap_or(""), false, out);
+            t.prompt(ts, p.get("message").and_then(Value::as_str).unwrap_or(""), false, t3, out);
         }
         ("event_msg", "item_completed") => {
             let Some(item) = p.get("item") else { return };
@@ -288,7 +310,7 @@ fn feed(t: &mut Turn, e: &Value, out: &mut Vec<Found>) {
                         .filter_map(|c| c.get("text").and_then(Value::as_str))
                         .collect();
                     let image = content.iter().any(|c| c.get("type").and_then(Value::as_str) == Some("image"));
-                    t.prompt(ts, &text.join("\n"), image, out);
+                    t.prompt(ts, &text.join("\n"), image, t3, out);
                 }
                 Some("FileChange") if t.open => {
                     t.last_ts = ts;
@@ -316,15 +338,6 @@ fn feed(t: &mut Turn, e: &Value, out: &mut Vec<Found>) {
                 out.push(Found { ts, cwd: t.cwd.clone(), kind: Kind::AgentStart { session: t.session.clone() } });
             }
             t.tools += 1;
-            if let (Some("request_user_input"), Some(id)) = (p.get("name").and_then(Value::as_str), p.get("call_id").and_then(Value::as_str)) {
-                let shown = p
-                    .get("arguments")
-                    .and_then(Value::as_str)
-                    .and_then(|a| serde_json::from_str::<Value>(a).ok())
-                    .and_then(|a| a.get("questions").map(|q| string_words(q, usize::MAX)))
-                    .unwrap_or(0);
-                work::remember(&mut t.asks, id.to_string(), (ts, shown));
-            }
             // exec wraps patches in escaped JS strings; its FileChange items already name the files
             if p.get("name").and_then(Value::as_str) != Some("exec") {
                 let args: Option<Value> =
@@ -357,6 +370,7 @@ pub struct Codex {
     // with a new time, migrating an old one rewrites it, a compressed one is put back), and those must not be reported twice.
     read: HashMap<String, f64>,
     archived: Vec<PathBuf>,
+    t3: T3Code,
 }
 
 // An archived thread can be opened again months later.
@@ -365,7 +379,7 @@ const READ_KEPT: f64 = 365.0 * 86400.0;
 impl Codex {
     pub fn new(roots: Vec<PathBuf>) -> Codex {
         let archived = roots.iter().filter_map(|r| Some(r.parent()?.join("archived_sessions"))).collect();
-        Codex { tail: Tail::new(roots, "jsonl", |_| false), turns: HashMap::new(), read: HashMap::new(), archived }
+        Codex { tail: Tail::new(roots, "jsonl", |_| false), turns: HashMap::new(), read: HashMap::new(), archived, t3: T3Code::new(super::t3code::default_dbs()) }
     }
 }
 
@@ -382,7 +396,7 @@ impl Source for Codex {
 
     fn poll(&mut self) -> Vec<Found> {
         let mut out = Vec::new();
-        let (turns, read) = (&mut self.turns, &mut self.read);
+        let (turns, read, t3) = (&mut self.turns, &mut self.read, &mut self.t3);
         // A rollout read from its start still sets up its turn from the lines already read, but reports only what's newer.
         let mut cuts: HashMap<PathBuf, Option<f64>> = HashMap::new();
         self.tail.poll_lines(|path, line, from_start| {
@@ -394,7 +408,7 @@ impl Source for Codex {
             }
             let cut = if from_start { *cuts.entry(path.to_path_buf()).or_insert_with(|| read.get(&t.session).copied()) } else { None };
             let before = out.len();
-            feed(t, &e, &mut out);
+            feed(t, &e, t3, &mut out);
             if cut.is_some_and(|c| ts <= c) {
                 out.truncate(before);
             }
@@ -413,11 +427,13 @@ impl Source for Codex {
     fn state(&self) -> Value {
         let mut state = self.tail.state();
         state["read"] = json!(self.read);
+        state["t3"] = self.t3.state();
         state
     }
 
     fn restore(&mut self, state: &Value) {
         self.tail.restore(state);
+        self.t3.restore(state);
         if let Some(read) = state.get("read").and_then(Value::as_object) {
             self.read.extend(read.iter().filter_map(|(k, v)| Some((k.clone(), v.as_f64()?))));
             return;
@@ -439,11 +455,42 @@ impl Source for Codex {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_prompt_t3_code_sent_for_no_person_is_not_one() {
+        let meta = META.replace(r#""source":"cli""#, r#""originator":"T3 Code","source":"vscode""#);
+        let ask = r#"{"timestamp":"2026-11-19T10:00:07Z","type":"response_item","payload":{"type":"function_call","name":"request_user_input","call_id":"q1","arguments":"{}"}}"#;
+        let answer = r#"{"timestamp":"2026-11-19T10:00:09Z","type":"response_item","payload":{"type":"function_call_output","call_id":"q1","output":"yes"}}"#;
+        let lines: Vec<String> = [meta.as_str(), START, CTX, USER, SAY, TOOL, ask, answer, EDIT, FINAL, DONE].iter().map(|l| l.replace("2026-11-19T10:00", "2026-11-07T05:00").replace("2026-11-19T10:01", "2026-11-07T05:01")).collect();
+        let through = |t3: &mut T3Code| {
+            let (mut t, mut out) = (Turn::default(), Vec::new());
+            lines.iter().for_each(|l| feed(&mut t, &serde_json::from_str(l).unwrap(), t3, &mut out));
+            out
+        };
+        for (by, source, via) in [("agent", "mcp", None), ("user", "web", Some(App::T3Code)), ("user", "mobile", Some(App::T3Code))] {
+            let mut s = super::super::t3code::tests::store("codex");
+            s.thread("p1", "s1");
+            s.message("p1", 0, by, source, "");
+            let out = through(&mut T3Code::new(vec![s.path.clone()]));
+            match via {
+                Some(app) => {
+                    assert_eq!(names(&out), ["prompt", "agent_start", "answered", "reply_done"], "{by}");
+                    assert!(matches!(out[0].kind, Kind::Prompt { via: Some(v), .. } if v == app));
+                }
+                None => assert_eq!(names(&out), ["answered"], "{by}"),
+            }
+        }
+        // A session the store has never heard of stays as it was.
+        let s = super::super::t3code::tests::store("codex-other");
+        let out = through(&mut T3Code::new(vec![s.path.clone()]));
+        assert_eq!(names(&out), ["prompt", "agent_start", "answered", "reply_done"]);
+        assert!(matches!(out[0].kind, Kind::Prompt { via: None, .. }));
+    }
+
     fn run(lines: &[&str]) -> Vec<Found> {
         let mut t = Turn::default();
         let mut out = Vec::new();
         for l in lines {
-            feed(&mut t, &serde_json::from_str(l).unwrap(), &mut out);
+            feed(&mut t, &serde_json::from_str(l).unwrap(), &mut T3Code::new(Vec::new()), &mut out);
         }
         out
     }
