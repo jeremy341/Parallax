@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use tokio_postgres::types::ToSql;
 
 use super::{
-    appeal_of, coded, decide, link, ms, needed, record, repo_key, run, select, time, Decision, Sub, NOTE_MAX, TEXT_MAX, TITLE_MAX,
+    appeal_of, claims, coded, decide, link, ms, needed, record, repo_key, run, select, time, Decision, Sub, NOTE_MAX, TEXT_MAX, TITLE_MAX,
 };
 use crate::aliases::{self, canon_projects};
 use crate::credit::local_day;
@@ -344,6 +344,7 @@ async fn submit(st: &St, key: &Key, user_id: i64, f: &Sending) -> Res<(i64, bool
             id
         }
     };
+    claims::freeze(st, &tx, id).await?;
     let what = if again.is_some() { "Sent again" } else { "Sent" };
     record(&tx, id, None, "program", &format!("{what} with {} claimed", short(claimed as f64)), None).await?;
     audit::log(&tx, None, "submission.send", Some(user_id), json!({ "submission": id, "program": key.program })).await?;

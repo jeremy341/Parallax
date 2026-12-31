@@ -2,6 +2,7 @@ pub mod account;
 pub mod attest;
 pub mod brand;
 pub mod capture;
+pub mod claim;
 pub mod credit;
 pub mod day;
 pub mod evidence;

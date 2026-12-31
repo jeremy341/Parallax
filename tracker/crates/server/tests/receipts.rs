@@ -1,8 +1,10 @@
 mod common;
 
 use axum::http::{Method, StatusCode};
+use common::review::{ago, connect, member, person, program, submit, ALL};
 use common::{day_seconds, upload, user_id, Chain, TestApp};
 use parallax_core::attest::{PublicKey, Receipt, ServerKey};
+use parallax_core::claim::{self, Signed};
 use parallax_core::event::Kind;
 use parallax_server::api::stats::load_carved;
 use parallax_server::receipts::{written, Written};
@@ -182,5 +184,55 @@ async fn late_time_is_told_apart_by_whether_a_receipt_from_around_then_precedes_
     let w = measure(fresh - 60.0, fresh + 1000.0).await;
     assert_eq!((w.uploaded_late_secs, w.late_without_receipt_secs), (0, 0), "{w:?}");
     assert_eq!(written(&**app.st.pool.get().await.unwrap(), &[], &[]).await.unwrap(), Written::default());
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn a_claim_is_frozen_at_sending_and_verifies_offline() {
+    let app = TestApp::with(&[KEY]).await;
+    let program = program(&app, "games").await;
+    let mut ada = person(&app, "Ada").await;
+    let mut rex = person(&app, "Rex").await;
+    let mut eve = person(&app, "Eve").await;
+    member(&app, &program, &rex, "reviewer").await;
+    let mut chain = Chain::default();
+    chain.editing("ada/game", ago(2.0) + 3600.0, ago(2.0) + 7200.0);
+    accepted(&app, &ada.token, &mut chain).await;
+    connect(&app, &program, &ada, ALL).await;
+    let id = submit(&app, &program, &ada, "ext-1", "ada/game", 3000.0).await;
+    let keys: Vec<PublicKey> =
+        serde_json::from_value(app.api(Method::GET, "/api/v1/keys", None, None).await.json()["keys"].clone()).unwrap();
+
+    let file = ada.read(&format!("/api/app/claims/{id}")).await;
+    let signed: Signed = serde_json::from_value(file.clone()).unwrap();
+    let claim = claim::verify(&signed, &keys).unwrap();
+    assert_eq!((claim["submission"].as_i64(), claim["round"].as_i64()), (Some(id), Some(1)));
+    assert!(claim["counted_secs"].as_i64().unwrap() >= 3500, "{claim}");
+    assert_eq!(claim["spans"][0]["project"], "ada/game");
+    assert_eq!(claim["chains"][0]["receipt"]["events"], claim["chains"][0]["events"]);
+    assert!(!claim["rules"].as_array().unwrap().is_empty() && !claim["days"].as_array().unwrap().is_empty());
+
+    // Only the participant and the program's reviewers.
+    assert_eq!(eve.get(&format!("/api/app/claims/{id}")).await.status, StatusCode::NOT_FOUND);
+    let desk = format!("/api/programs/games/submissions/{id}/claim-file");
+    assert_eq!(rex.read(&desk).await, file);
+    assert_ne!(eve.get(&desk).await.status, StatusCode::OK);
+
+    let workspace = format!("/api/programs/games/submissions/{id}");
+    let seen = rex.read(&workspace).await;
+    assert_eq!(seen["frozen"]["differs"], false, "{}", seen["frozen"]);
+    assert_eq!(seen["written"]["counted_secs"], claim["written"]["counted_secs"]);
+
+    // The count changes afterwards; the claim does not.
+    let c = app.st.pool.get().await.unwrap();
+    c.execute("DELETE FROM spans WHERE user_id = $1 AND start_ts > (SELECT min(start_ts) FROM spans WHERE user_id = $1)", &[&ada.id])
+        .await
+        .unwrap();
+    c.execute("UPDATE spans SET end_ts = start_ts + 60 WHERE user_id = $1", &[&ada.id]).await.unwrap();
+    drop(c);
+    let seen = rex.read(&workspace).await;
+    assert_eq!(seen["frozen"]["differs"], true, "{}", seen["frozen"]);
+    assert!(seen["frozen"]["still_counted_secs"].as_i64().unwrap() <= 60);
+    assert_eq!(ada.read(&format!("/api/app/claims/{id}")).await, file);
     app.finish().await;
 }
