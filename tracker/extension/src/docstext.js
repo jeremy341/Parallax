@@ -29,7 +29,7 @@ export function isDocsAddress(address) {
 export function checkedBlocks(blocks) {
   if (!Array.isArray(blocks) || blocks.length > MAX_PARTS) return null;
   const ok = blocks.every((b) => b && Object.keys(b).length === 2 && typeof b.key === 'string' && /^[0-9a-f]{16}$/.test(b.key)
-    && Number.isInteger(b.words) && b.words >= 10 && b.words <= 1000 && b.words % 10 === 0);
+    && Number.isInteger(b.words) && b.words >= 5 && b.words <= 1000 && b.words % 5 === 0);
   return ok ? blocks.map(({ key, words }) => ({ key, words })) : null;
 }
 

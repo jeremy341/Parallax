@@ -21,17 +21,17 @@ function matches(el, selector) {
 
 class Element {
   constructor(tag, attrs, children, box) {
-    Object.assign(this, { tag, attrs, box, parentElement: null, texts: [], children: [] });
+    Object.assign(this, { tag, attrs, box, parentElement: null, nodes: [], children: [] });
     for (const child of children) {
-      if (typeof child === 'string') this.texts.push({ data: child, parentElement: this });
-      else (child.parentElement = this, this.children.push(child));
+      if (typeof child === 'string') this.nodes.push({ data: child, parentElement: this });
+      else (child.parentElement = this, this.children.push(child), this.nodes.push(child));
     }
   }
   closest(selector) { for (let el = this; el; el = el.parentElement) if (matches(el, selector)) return el; return null; }
   contains(other) { for (let el = other; el; el = el.parentElement) if (el === this) return true; return false; }
   getBoundingClientRect() { return { top: this.box[0] - this.page.scrollY, height: this.box[1] }; }
   get page() { return this.parentElement ? this.parentElement.page : this.owner; }
-  *walk() { yield* this.texts; for (const child of this.children) yield* child.walk(); }
+  *walk() { for (const node of this.nodes) if (node instanceof Element) yield* node.walk(); else yield node; }
   find(selector) { if (matches(this, selector)) return this; for (const c of this.children) { const f = c.find(selector); if (f) return f; } return null; }
 }
 const h = (tag, attrs, ...children) => new Element(tag, attrs, children, attrs.box ?? [0, 0]);
@@ -123,11 +123,18 @@ test('the leaf text of the main content that is on screen is reported after a qu
   await p.wait(2000);
   assert.equal(p.sent.length, 1);
   // The paragraph, then the parts of the 200-word block that are half on screen (500 high each, from 300).
-  assert.deepEqual(p.counts(), [50, 50]);
+  assert.deepEqual(p.counts(), [45, 50]);
   p.state.scrollY = 2500;
   p.fire('scroll');
   await p.wait(1000);
   assert.deepEqual(p.counts(), [30]);
+});
+
+test('coloured code keeps its words apart', async () => {
+  const spans = Array.from({ length: 20 }, () => [h('span', {}, 'word'), ' ']).flat();
+  const p = page(h('body', {}, h('main', {}, h('pre', { box: [100, 100] }, ...spans))));
+  await p.wait(3000);
+  assert.deepEqual(p.counts(), [20]);
 });
 
 test('no text, title or address is in any message', async () => {

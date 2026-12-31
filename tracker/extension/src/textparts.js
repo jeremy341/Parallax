@@ -6,12 +6,12 @@
 
   const wordsIn = (text) => text.match(/[\p{L}\p{M}\p{N}_]+(?:['’][\p{L}\p{M}\p{N}_]+)*/gu)?.length ?? 0;
 
-  // An element's text as parts of about 50 words. The count sent is rounded to tens so it says less about which page it
-  // is, and four words or fewer are not worth a part.
+  // An element's text as parts of about 50 words. The count sent is rounded down to fives: it says less about which page
+  // it is, and never more than is there. Four words or fewer are not worth a part.
   function cut(words) {
     if (words <= 4) return { parts: 0, words: 0 };
     const parts = Math.max(1, Math.round(words / PART_WORDS));
-    return { parts, words: Math.max(10, Math.round(words / parts / 10) * 10) };
+    return { parts, words: Math.floor(words / parts / 5) * 5 };
   }
 
   // Which of an element's parts, all of one height, have at least half of that height in the viewport.

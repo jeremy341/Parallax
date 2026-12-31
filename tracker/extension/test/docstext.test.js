@@ -21,7 +21,7 @@ test('only https on a listed host is a documentation address', () => {
   }
 });
 
-test('only keys and word counts in tens pass', () => {
+test('only keys and word counts in fives pass', () => {
   assert.deepEqual(checkedBlocks([block]), [block]);
   assert.deepEqual(checkedBlocks([]), []);
   for (const bad of [

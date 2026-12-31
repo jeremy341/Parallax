@@ -9,15 +9,19 @@ test('words are counted as runs of letters and digits', () => {
   assert.equal(wordsIn(' -> () {} '), 0);
 });
 
-test('an element is cut into parts of about fifty words, counted in tens', () => {
+test('an element is cut into parts of about fifty words, counted in fives, never more than there are', () => {
   assert.deepEqual(cut(0), { parts: 0, words: 0 });
   assert.deepEqual(cut(4), { parts: 0, words: 0 });
-  assert.deepEqual(cut(5), { parts: 1, words: 10 });
+  assert.deepEqual(cut(5), { parts: 1, words: 5 });
   assert.deepEqual(cut(14), { parts: 1, words: 10 });
-  assert.deepEqual(cut(47), { parts: 1, words: 50 });
+  assert.deepEqual(cut(47), { parts: 1, words: 45 });
   assert.deepEqual(cut(74), { parts: 1, words: 70 });
+  for (let words = 0; words < 2000; words++) {
+    const got = cut(words);
+    assert.ok(got.parts * got.words <= words, `never more than the ${words} words there are`);
+  }
   assert.deepEqual(cut(200), { parts: 4, words: 50 });
-  assert.deepEqual(cut(230), { parts: 5, words: 50 });
+  assert.deepEqual(cut(230), { parts: 5, words: 45 });
 });
 
 test('a part is on screen when at least half of its height is', () => {
