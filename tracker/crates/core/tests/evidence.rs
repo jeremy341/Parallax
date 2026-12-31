@@ -1,10 +1,13 @@
 //! The kinds that are evidence only: older readers take them, the chain holds, and nothing is counted for them.
 
 use parallax_core::credit::Rule;
-use parallax_core::event::{verify_chain, Class, Event, Kind, GENESIS};
+use parallax_core::event::{verify_chain, Class, Event, Exit, Kind, Tool, GENESIS};
 
 fn evidence() -> Vec<Kind> {
-    vec![Kind::DiffReview { seconds: 90, lines: 12 }]
+    vec![
+        Kind::DiffReview { seconds: 90, lines: 12 },
+        Kind::ToolRun { tool: Tool::Test, exit: Exit::Failed, seconds: 7, editor: None },
+    ]
 }
 
 fn work() -> Vec<Event> {

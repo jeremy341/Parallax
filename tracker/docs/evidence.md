@@ -36,6 +36,18 @@ capped at a reading rate so that 4 changed lines do not earn an hour: for exampl
 a second that input or words already count. `seconds` with `lines: 0` is a diff too large to compare, or a side that
 could not be read.
 
+## Test, build and lint runs (`tool_run`)
+
+`project`, `tool` (`test`, `build`, `lint`, `other`), `exit` (`ok`, `failed`, `stopped`), `seconds` ending at `ts`, and
+`editor` when an editor task ran it (none for `parallax run`). The kind comes from a fixed list in
+`crates/cli/src/run.rs`, or for a task from its Test/Build group or plain name. A task that runs `parallax run` is
+reported twice. Test Explorer results are not collected: VS Code's API for reading them is still proposed.
+
+It says nothing about who started it: agents run tests all the time. A rule could use it only next to the person's own
+input, for example to treat terminal time around a run they started (input in a terminal window in the seconds before
+the run began) as work on that project, or to give the minute after a failed run to reading it when there is input. It
+should never count the run's own length.
+
 ## One thing to watch
 
 `agent_turns` runs a turn with no reply "as far as the log goes", and any event moves that end, these included (as

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use parallax_core::event::{Event, Kind, MAX_PATH_LEN};
+use parallax_core::event::{Event, Exit, Kind, Tool, MAX_PATH_LEN};
 use parallax_core::exclude::Exclusions;
 use parallax_core::project::{own_folder, project_of, Project};
 use serde::Deserialize;
@@ -49,6 +49,8 @@ pub enum Report {
     Save { editor: Editor, folder: Option<PathBuf>, file: PathBuf, language: Option<String>, human_lines: u32, ai_lines: u32 },
     /// A diff that was in front and then left. `file` is the changed side, where it is a file of this computer.
     Review { folder: Option<PathBuf>, file: Option<PathBuf>, seconds: u32, lines: u32 },
+    /// A test, build or lint run that ended. No editor: `parallax run`, whose folder is where it ran.
+    Run { folder: PathBuf, tool: Tool, exit: Exit, seconds: u32, editor: Option<Editor> },
 }
 
 const MAX_REVIEW_SECS: u32 = 24 * 60 * 60;
@@ -139,6 +141,11 @@ pub fn event(report: Report, heard: &Heard, ex: &Exclusions) -> Option<Event> {
             let project = file.or(folder).and_then(|p| project_for(&p, ex))?;
             let kind = Kind::DiffReview { seconds: seconds.min(MAX_REVIEW_SECS), lines: lines.min(MAX_REVIEW_LINES) };
             (seconds > 0).then(|| Event::new(at, Some(project.id), kind))
+        }
+        Report::Run { folder, tool, exit, seconds, editor } => {
+            let project = project_for(&folder, ex)?;
+            let editor = editor.map(|e| e.name().to_string());
+            Some(Event::new(at, Some(project.id), Kind::ToolRun { tool, exit, seconds: seconds.min(MAX_REVIEW_SECS), editor }))
         }
     }
 }

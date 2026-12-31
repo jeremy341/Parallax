@@ -30,6 +30,12 @@ description: "Read logs, control the tracker, and connect an account."
 | `parallax status` | Shows whether `parallaxd` is running, with today's time |
 | `parallax doctor` | Prints details to copy when asking for help. Read it before you share it |
 
+## Note what a command was for
+
+| Command | Does |
+| --- | --- |
+| `parallax run [--] <command> [args…]` | Runs the command as it is (same input, output, signals and exit code), then logs whether it was a test, build, lint or something else, whether it passed, and how long it took. Never the command or its output. No rule counts it |
+
 ## Set up
 
 | Command | Does |
