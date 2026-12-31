@@ -59,7 +59,8 @@ const delivery = await verifyWebhook({ secret: process.env.PARALLAX_WEBHOOK_SECR
 if (delivery.known && delivery.event === "submission.decided") store(delivery.data);
 ```
 
-It throws `ParallaxWebhookError` for a missing header, a wrong signature, or a timestamp more than 300 seconds away.
+It checks `Parallax-Signature-V2`, which covers the delivery id, and throws `ParallaxWebhookError` for a missing header,
+a wrong signature, or a timestamp more than 300 seconds away.
 Drop repeats by `delivery.delivery`, and keep the submission with the newest `updated_ms`.
 
 Field names in results and query objects are the server's own (`total_seconds`, `start_date`). The full list of routes,
