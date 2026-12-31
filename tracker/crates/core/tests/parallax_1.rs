@@ -496,6 +496,13 @@ fn a_timed_pause_stops_every_computer_and_tracking_off_only_its_own() {
 }
 
 #[test]
+fn input_inside_a_pause_earns_nothing_after_it() {
+    let mut log = vec![window(0.0, Class::Editor, Some("app")), seconds(60, 0, 60)];
+    log.extend([ev(0.0, None, Kind::Pause { until: T0 + 60.0 }), mask(120.0, "000000000000000")]);
+    close(secs(&p1(&[log])), 0.0);
+}
+
+#[test]
 fn words_on_a_computer_with_tracking_off_are_dropped() {
     let log = vec![ev(0.0, None, Kind::Pause { until: 253_402_300_799.0 }), t3_prompt(300.0, "app", "a")];
     close(secs(&p1(&[log])), 0.0);
