@@ -36,7 +36,7 @@ fn id_secs(id: &str) -> Option<f64> {
 fn elapsed(s: &str) -> Option<f64> {
     let mut total = 0.0;
     for part in s.split_whitespace() {
-        let (n, unit) = part.split_at(part.len().checked_sub(1)?);
+        let (n, unit) = part.split_at_checked(part.len().checked_sub(1)?)?;
         let n: f64 = n.parse().ok()?;
         total += n * match unit {
             "s" => 1.0,
@@ -282,6 +282,13 @@ mod tests {
             }
         }
         messages
+    }
+
+    #[test]
+    fn a_length_in_another_form_is_no_length() {
+        assert_eq!(elapsed("1h 5m"), Some(3900.0));
+        assert_eq!(elapsed("3µ"), None);
+        assert_eq!(elapsed("soon"), None);
     }
 
     #[test]
