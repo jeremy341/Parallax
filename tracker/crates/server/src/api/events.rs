@@ -199,6 +199,9 @@ pub async fn upload(State(st): State<St>, request: Request) -> Res<Response> {
     }
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
+    // The user row before the device row, as everywhere: storing credit writes rows of the user's other devices, which
+    // locks each of those rows a little, so one upload must not hold its device while it waits for another's user lock.
+    credit::lock_user(&tx, dev.user_id).await?;
     let r = tx
         .query_opt("SELECT head, event_count, last_event_ts FROM devices WHERE id = $1 AND revoked_at IS NULL FOR UPDATE", &[&dev.id])
         .await?
