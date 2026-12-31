@@ -1,14 +1,25 @@
-//! Token counts the harnesses log for each reply, read from the stores Parallax already reads for focus time.
-//! Only counts, the model's name and the folder come out of here, never what was said.
+//! Token counts the harnesses log for each reply, read from the stores Parallax already reads for focus time, and
+//! from the files other tools' plug-ins write. Only counts, the model's name and the folder come out of here, never
+//! what was said.
 
 mod antigravity;
 mod claude;
 mod codex;
 mod opencode;
+pub mod plugin;
 
+use std::borrow::Cow;
 use std::path::PathBuf;
 
 use crate::sources::{self, Tail};
+
+/// The tools Parallax reads itself. Counts under any other name come from a plug-in file and are shown as
+/// self-reported, by the server as well as here.
+pub const BUILT_IN: [&str; 5] = ["claude-code", "codex", "opencode", "antigravity", "grok-build"];
+
+pub fn self_reported(harness: &str) -> bool {
+    !BUILT_IN.contains(&harness)
+}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Counts {
@@ -27,7 +38,7 @@ impl Counts {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Use {
     pub ts: f64,
-    pub harness: &'static str,
+    pub harness: Cow<'static, str>,
     pub model: String,
     pub cwd: Option<PathBuf>,
     /// Names one model reply across files, so the copies a harness makes of it are one reply.
@@ -46,6 +57,7 @@ pub fn all() -> Vec<Box<dyn Reader>> {
         Box::new(codex::Codex::new(sources::codex::default_roots())),
         Box::new(opencode::OpenCode::new(sources::opencode::default_db())),
         Box::new(antigravity::Antigravity::new(sources::antigravity::default_roots())),
+        Box::new(plugin::Plugin::new(crate::paths::data_dir().join(plugin::FOLDER))),
     ]
 }
 
@@ -99,8 +111,8 @@ fn real_logs() {
 
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
     let since = now - 30.0 * 86400.0;
-    let mut out: BTreeMap<&str, BTreeMap<String, [u64; 4]>> = BTreeMap::new();
-    let mut replies: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut out: BTreeMap<String, BTreeMap<String, [u64; 4]>> = BTreeMap::new();
+    let mut replies: BTreeMap<String, usize> = BTreeMap::new();
     for mut reader in all() {
         // A file is read at most 64 MB at a time, so a big backlog takes a few reads. OpenCode reads its newest
         // rows again each time, so this stops once a read brings nothing new.
@@ -116,8 +128,8 @@ fn real_logs() {
             }
         }
         for u in seen.values() {
-            replies.entry(u.harness).and_modify(|n| *n += 1).or_insert(1);
-            let m = out.entry(u.harness).or_default().entry(u.model.clone()).or_default();
+            replies.entry(u.harness.to_string()).and_modify(|n| *n += 1).or_insert(1);
+            let m = out.entry(u.harness.to_string()).or_default().entry(u.model.clone()).or_default();
             for (i, v) in [u.n.input, u.n.output, u.n.cache_read, u.n.cache_write].into_iter().enumerate() {
                 m[i] += v;
             }

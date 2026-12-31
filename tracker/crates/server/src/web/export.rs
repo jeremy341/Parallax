@@ -98,7 +98,7 @@ const SECTIONS: &[(&str, &str)] = &[
     (
         "token_hours",
         "SELECT json_build_object('device_id', device_id, 'hour', hour, 'harness', harness, 'model', model, 'project', project,
-            'input', input, 'output', output, 'cache_read', cache_read, 'cache_write', cache_write)
+            'input', input, 'output', output, 'cache_read', cache_read, 'cache_write', cache_write, 'self_reported', self_reported)
          FROM token_hours WHERE user_id = $1 ORDER BY hour, device_id, harness, model, project",
     ),
     (

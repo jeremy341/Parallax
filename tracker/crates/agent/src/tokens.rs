@@ -257,7 +257,7 @@ impl Tokens {
                 model: u.model.chars().take(MODEL_LEN).collect(),
                 project,
             };
-            self.totals.add(hash(u.harness, &u.key), u.ts, key, u.n);
+            self.totals.add(hash(&u.harness, &u.key), u.ts, key, u.n);
         }
         self.totals.prune(now - KEEP);
     }
@@ -270,14 +270,25 @@ impl Tokens {
             self.sent.clear();
             self.sent_for = Some(me);
         }
-        let rows = self.totals.changed(&self.sent);
+        let mut rows = self.totals.changed(&self.sent);
+        // A server from before the mark would show plug-in counts as if Parallax had read them. They wait for one
+        // that marks them, without being noted as sent.
+        if rows.iter().any(|r| tokens::self_reported(&r.harness)) {
+            let server = answer(client.get(&url).bearer_auth(&acct.token))?;
+            if !server.on {
+                return Ok(false);
+            }
+            if !server.marks_self_reported {
+                rows.retain(|r| !tokens::self_reported(&r.harness));
+            }
+        }
         if rows.is_empty() {
-            return answer(client.get(&url).bearer_auth(&acct.token));
+            return Ok(answer(client.get(&url).bearer_auth(&acct.token))?.on);
         }
         let mut on = true;
         for batch in rows.chunks(BATCH) {
             let body = json!({ "hours": batch }).to_string();
-            on = answer(client.post(&url).bearer_auth(&acct.token).header("Content-Type", "application/json").body(body))?;
+            on = answer(client.post(&url).bearer_auth(&acct.token).header("Content-Type", "application/json").body(body))?.on;
             for r in batch {
                 let sent = self.sent.entry(r.key()).or_default();
                 *sent = larger(*sent, r.counts());
@@ -307,12 +318,18 @@ impl Tokens {
     }
 }
 
-fn answer(req: RequestBuilder) -> Result<bool, Fail> {
+struct Answer {
+    on: bool,
+    marks_self_reported: bool,
+}
+
+fn answer(req: RequestBuilder) -> Result<Answer, Fail> {
     let res = req.send().map_err(|e| Fail::Retry(e.to_string()))?;
     match res.status() {
         StatusCode::OK => {
             let v: Value = res.json().map_err(|e| Fail::Retry(format!("unreadable answer: {e}")))?;
-            v["on"].as_bool().ok_or_else(|| Fail::Retry("the answer has no \"on\"".into()))
+            let on = v["on"].as_bool().ok_or_else(|| Fail::Retry("the answer has no \"on\"".into()))?;
+            Ok(Answer { on, marks_self_reported: v["marks_self_reported"] == json!(true) })
         }
         StatusCode::UNAUTHORIZED => Err(Fail::Rejected),
         s => Err(Fail::Retry(format!("server answered {s}"))),
@@ -384,6 +401,7 @@ mod tests {
         gets: usize,
         posts: Vec<Value>,
         force: Option<u16>,
+        marks: bool,
     }
 
     fn read_request(s: &mut TcpStream) -> Option<(String, String, Vec<u8>)> {
@@ -454,8 +472,8 @@ mod tests {
                         continue;
                     }
                 }
-                let on = srv.on;
-                reply(&mut s, 200, &json!({ "on": on }));
+                let (on, marks) = (srv.on, srv.marks);
+                reply(&mut s, 200, &json!({ "on": on, "marks_self_reported": marks }));
             }
         });
         url
@@ -480,7 +498,7 @@ mod tests {
 
     fn reply_at(ts: f64, harness: &'static str, model: &str, cwd: Option<&Path>, key: &str, n: [u64; 4]) -> Use {
         let n = Counts { input: n[0], output: n[1], cache_read: n[2], cache_write: n[3] };
-        Use { ts, harness, model: model.to_string(), cwd: cwd.map(Path::to_path_buf), key: key.to_string(), n }
+        Use { ts, harness: harness.into(), model: model.to_string(), cwd: cwd.map(Path::to_path_buf), key: key.to_string(), n }
     }
 
     struct Stub(VecDeque<Vec<Use>>);
@@ -699,6 +717,27 @@ mod tests {
 
     fn srv_url(srv: &Arc<Mutex<Srv>>) -> String {
         stub(srv.clone())
+    }
+
+    #[test]
+    fn plug_in_counts_wait_for_a_server_that_marks_them() {
+        let dir = tmp("plug-in");
+        let uses = vec![
+            reply_at(NOW - 10.0, "codex", "gpt", None, "k1", [1, 0, 0, 0]),
+            reply_at(NOW - 10.0, "my-agent", "m", None, "k2", [2, 0, 0, 0]),
+        ];
+        let srv = Arc::new(Mutex::new(Srv { on: true, ..Srv::default() }));
+        let acct = account(&stub(srv.clone()));
+        let client = Client::new();
+        let mut t = state(&dir, readers(vec![uses]).0);
+        t.tick(&acct, &client, NOW).unwrap();
+        let tools = |v: &Value| v["hours"].as_array().unwrap().iter().map(|r| r["harness"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(srv.lock().unwrap().posts.iter().flat_map(|v| tools(v)).collect::<Vec<_>>(), ["codex"]);
+        assert_eq!(saved(&dir).hours.len(), 1, "what was held back is not noted as sent");
+        srv.lock().unwrap().marks = true;
+        t.tick(&acct, &client, NOW + 300.0).unwrap();
+        assert_eq!(tools(srv.lock().unwrap().posts.last().unwrap()), ["my-agent"]);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
