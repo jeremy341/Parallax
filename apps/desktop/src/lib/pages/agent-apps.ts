@@ -20,7 +20,8 @@ export const AGENTS = [
 	['junie', 'Junie'],
 	['warp', 'Warp'],
 	['command-code', 'Command Code'],
-	['amp', 'Amp']
+	['amp', 'Amp'],
+	['freebuff', 'Freebuff']
 ] as const;
 
 export const AGENT_APPS = AGENTS.map(([, name]) => name);
