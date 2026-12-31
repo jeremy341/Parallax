@@ -85,6 +85,6 @@ Other rules are `v1` and `v3` to `v9`. V6 to V9 and V11 support `--tune KEY=VALU
 
 ## Review flags without recording
 
-Reviewers can see timed notices for near-continuous input, missing input coverage, overlapping devices, and quiet stretches that were not counted. A flag never changes credit or trust on its own. Missing signals are not proof of inactivity.
+Reviewers can see timed notices for near-continuous input, missing input coverage, two computers in use at once, and quiet stretches that were not counted. A flag never changes credit or trust on its own. Missing signals are not proof of inactivity.
 
 Read [Privacy](/docs/privacy/) for what is recorded.

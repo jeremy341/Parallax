@@ -140,6 +140,7 @@ pub struct Facts {
     pub(crate) missing_input: Vec<Presence>,
     pub(crate) regular_input: Vec<Presence>,
     input: Vec<Interval>,
+    pub(crate) device_input: BTreeMap<i64, Vec<Interval>>,
     input_reported: bool,
     pub input_truncated: bool,
     pub backends: Vec<Backends>,
@@ -409,9 +410,25 @@ fn unbroken_input(i: &Inputs) -> Option<Signal> {
     )
 }
 
-pub(crate) fn overlaps(spans: &[&Span]) -> Vec<(f64, f64, BTreeSet<i64>)> {
+/// How long after a second with input a computer still counts as in use.
+const AFTER_INPUT: f64 = 30.0;
+
+/// When two computers were both at it. `parallax_1` stores a second that two computers share on only one of them, so
+/// each computer's own input during counted time is read beside its spans.
+pub(crate) fn overlaps(spans: &[&Span], input: &BTreeMap<i64, Vec<Interval>>) -> Vec<(f64, f64, BTreeSet<i64>)> {
+    let mut per = device_credit(spans);
+    let counted = union(spans.iter().map(|s| (s.start, s.end)).collect());
+    for (&device, input) in input {
+        let used = union(input.iter().map(|&(s, e)| (s, e + AFTER_INPUT)).collect());
+        let iv = per.entry(device).or_default();
+        for (s, e) in used {
+            let first = counted.partition_point(|c| c.1 <= s);
+            iv.extend(counted[first..].iter().take_while(|c| c.0 < e).map(|c| (c.0.max(s), c.1.min(e))));
+        }
+        *iv = union(std::mem::take(iv));
+    }
     let mut edges: Vec<(f64, bool, i64)> = Vec::new();
-    for (d, iv) in device_credit(spans) {
+    for (d, iv) in per {
         for (s, e) in iv {
             edges.push((s, true, d));
             edges.push((e, false, d));
@@ -438,7 +455,7 @@ pub(crate) fn overlaps(spans: &[&Span]) -> Vec<(f64, f64, BTreeSet<i64>)> {
 
 fn overlap(i: &Inputs) -> Option<Signal> {
     let mut days: BTreeMap<NaiveDate, (f64, f64, BTreeSet<i64>)> = BTreeMap::new();
-    for (s, e, devs) in overlaps(i.spans) {
+    for (s, e, devs) in overlaps(i.spans, &i.facts.device_input) {
         for (day, iv) in by_day(i.tz, [(s, e)]) {
             let entry = days.entry(day).or_insert((0.0, f64::INFINITY, BTreeSet::new()));
             entry.0 += total_secs(&iv);
@@ -457,8 +474,8 @@ fn overlap(i: &Inputs) -> Option<Signal> {
     signal(
         "overlap",
         Level::Notice,
-        "Counted time on two devices at once",
-        "Two devices had counted time at the same moment for more than 10 minutes in a day. Totals count those seconds once.",
+        "Two devices in use at once",
+        "Two devices had counted time or input at the same moment for more than 10 minutes in a day. Totals count those seconds once.",
         evidence,
     )
 }
@@ -717,6 +734,7 @@ pub async fn load(st: &St, user_id: i64, devices: &[i64], (start, end): (f64, f6
         dense_input: sample_runs(&samples, DENSE_WINDOWS, |s| s.present && s.mask.is_some_and(|m| m.count_ones() >= 57)),
         missing_input: sample_runs(&samples, MISSING_WINDOWS, |s| s.present && s.mask.is_none()),
         input: measured_input(&samples),
+        device_input: samples.chunk_by(|a, b| a.device == b.device).map(|of| (of[0].device, measured_input(of))).collect(),
         regular_input: regular_runs(&samples),
         input_truncated,
         input_reported,
@@ -814,6 +832,19 @@ mod tests {
             Presence { device_id: 1, start: D + 3.0 * H + 120.0, end: D + 5.0 * H },
         ];
         assert!(run(&[], &facts).is_empty(), "a break splits the run");
+    }
+
+    #[test]
+    fn overlap_sees_input_on_a_computer_whose_seconds_are_stored_on_another() {
+        let mut facts = sighted();
+        let one_stored = [span(1, H, 2.0 * H, Some("a/b"))];
+        facts.device_input = [(1, vec![(D + H, D + 2.0 * H)]), (2, vec![(D + 1.5 * H, D + 3.0 * H)])].into();
+        let s = run(&one_stored, &facts);
+        assert_eq!(ids(&s), ["overlap"]);
+        assert_eq!(s[0].evidence[0].text, "30 min on laptop and desktop at once, from 01:30");
+
+        facts.device_input = [(2, vec![(D + 2.0 * H, D + 3.0 * H)])].into();
+        assert!(run(&one_stored, &facts).is_empty(), "input while nothing was counted is not at once");
     }
 
     #[test]
