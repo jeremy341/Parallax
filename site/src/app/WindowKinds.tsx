@@ -25,7 +25,8 @@ const nameOf = (id: string) => (Object.hasOwn(NAMES, id) ? NAMES[id as WindowKin
 export function useWindowDays(from: string, to: string, project?: string): WindowDays | undefined {
   const query = `from=${from}&to=${to}${project ? `&project=${encodeURIComponent(project)}` : ""}`;
   const load = useLoad<WindowDays>(`/api/app/windows?${query}`, () => sampleWindows(isDemo() ? new URLSearchParams(window.location.search).get("demo") : null), from !== "");
-  return load.state === "ready" ? load.data : undefined;
+  // An empty `from` asks for nothing, also after it asked before.
+  return from !== "" && load.state === "ready" ? load.data : undefined;
 }
 
 /** The finer kinds of work, under a list of the usual ones. */
