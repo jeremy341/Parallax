@@ -23,6 +23,24 @@
   async function setWindowKinds(on: boolean) {
     if (!(await daemon.setWindowKinds(on))) noting = !on;
   }
+
+  const programs = $derived(daemon.status?.reachable ? daemon.status.programs : null);
+  let keeping = $state(false);
+  let deleted = $state(false);
+  let asking = $state(false);
+  $effect(() => {
+    keeping = programs === true;
+  });
+
+  async function setPrograms(on: boolean) {
+    deleted = false;
+    if (!(await daemon.setPrograms(on))) keeping = !on;
+  }
+
+  async function deletePrograms() {
+    asking = false;
+    deleted = await daemon.deletePrograms();
+  }
 </script>
 
 <SettingsSection id="privacy" title="Privacy" about={['What Parallax records on this computer, and how to limit it.']}>
@@ -38,6 +56,27 @@
       disabled={daemon.busy}
       onchange={setWindowKinds}
     />
+  </SettingsSection>
+{/if}
+
+{#if programs != null}
+  <SettingsSection id="programs" title="Programs in front">
+    <Toggle
+      bind:checked={keeping}
+      label="Keep which programs were in front"
+      description="Their names and for how long, by hour, so Today can show them. No window titles or addresses. It stays on this computer, is never uploaded, and is deleted after 90 days."
+      disabled={daemon.busy}
+      onchange={setPrograms}
+    />
+    <div class="set-actions">
+      {#if asking}
+        <Button size="sm" disabled={daemon.busy} onclick={() => void deletePrograms()}>Yes, delete it</Button>
+        <Button size="sm" variant="ghost" onclick={() => (asking = false)}>Keep it</Button>
+      {:else}
+        <Button size="sm" disabled={daemon.busy} onclick={() => (asking = true)}>Delete what was kept</Button>
+      {/if}
+    </div>
+    {#if deleted}<p class="set-hint" role="status">Deleted.</p>{/if}
   </SettingsSection>
 {/if}
 

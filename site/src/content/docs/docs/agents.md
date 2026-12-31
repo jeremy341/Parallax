@@ -52,6 +52,10 @@ The fx reader is untested with a real session.
 
 The Grok Build reader is untested with a real session.
 
+## Token counts from other tools
+
+With token stats on, the tracker reads token counts from Claude Code, Codex, OpenCode, Antigravity and Grok Build. The Grok Build counts are untested with a real session. For any other tool, its plug-in or your own script can write them into a folder on your computer: [how to write one](https://github.com/jeremy341/Parallax/blob/main/tracker/docs/token-plugins.md). Those counts are marked self-reported and are never counted as time.
+
 "Agent edits traced" means the agent's log says which files it changed, so the tracker can separate the agent's edits from yours.
 
 :::caution

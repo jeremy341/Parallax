@@ -5,6 +5,7 @@
 	import DayStrip from '$lib/calm/DayStrip.svelte';
 	import Facts from '$lib/calm/Facts.svelte';
 	import GroupKey from '$lib/calm/GroupKey.svelte';
+	import ProgramHours from '$lib/calm/ProgramHours.svelte';
 	import SeriesList from '$lib/calm/SeriesList.svelte';
 	import SplitKey from '$lib/calm/SplitKey.svelte';
 	import SplitRows from '$lib/calm/SplitRows.svelte';
@@ -205,6 +206,8 @@
 			{/if}
 		{/snippet}
 	</PageState>
+
+	<ProgramHours />
 </div>
 
 <style>

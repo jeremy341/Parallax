@@ -44,6 +44,7 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (38, "slack", include_str!("../migrations/0038_slack.sql")),
     (39, "program_api", include_str!("../migrations/0039_program_api.sql")),
     (40, "window_kinds", include_str!("../migrations/0040_window_kinds.sql")),
+    (41, "self_reported_tokens", include_str!("../migrations/0041_self_reported_tokens.sql")),
 ];
 const MIGRATION_LOCK: i64 = 0x6b61_6972_6f73;
 

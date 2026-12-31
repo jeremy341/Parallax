@@ -74,7 +74,7 @@ fn reply(log: &Path, line: &str, since: f64) -> Option<Use> {
         cache_read: usage.cache_read_input_tokens.unwrap_or(0),
         cache_write: usage.cache_creation_input_tokens.unwrap_or(0),
     };
-    keep(Use { ts: unix(e.timestamp.as_deref())?, harness: "claude-code", model: m.model?, cwd, key, n }, since)
+    keep(Use { ts: unix(e.timestamp.as_deref())?, harness: "claude-code".into(), model: m.model?, cwd, key, n }, since)
 }
 
 impl Reader for Claude {
@@ -115,7 +115,7 @@ mod tests {
         let keys: Vec<&str> = got.iter().map(|u| u.key.as_str()).collect();
         assert_eq!(keys, ["claude:msg_1:req_1", "claude:msg_1:req_1", "claude:msg_1:req_1", "claude:msg_2:req_2", "claude:msg_3:req_3"]);
         assert_eq!(got[0].n, Counts { input: 2, output: 258, cache_read: 106621, cache_write: 372 });
-        assert_eq!((got[0].harness, got[0].model.as_str()), ("claude-code", "claude-opus-5-5"));
+        assert_eq!((got[0].harness.as_ref(), got[0].model.as_str()), ("claude-code", "claude-opus-5-5"));
         assert_eq!(got[0].ts, 1_795_702_152.358);
         assert_eq!(got[0].cwd.as_deref(), Some(Path::new("/w/p")), "the folder the log is filed under, not where the agent cd'd");
         let _ = fs::remove_dir_all(&root);

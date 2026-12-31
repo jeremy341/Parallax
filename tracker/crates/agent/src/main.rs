@@ -38,6 +38,7 @@ mod upload;
 mod wakatime;
 mod watch;
 mod window_kind;
+mod programs;
 
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
@@ -81,6 +82,8 @@ pub enum Msg {
     /// `window_kind` from it.
     Window(Option<Category>),
     SetWindowKinds(bool, mpsc::SyncSender<bool>),
+    /// The program in front, for the kept list (`programs`). Never written to the event log.
+    Program(Option<programs::Front>),
     Quit,
     Backends(Backends),
 }
@@ -165,7 +168,8 @@ fn run(replace: Option<u32>, local_only: bool) -> Result<()> {
     let hooks = !local_only && std::env::var_os("PARALLAX_HOOKS").is_some();
 
     let window_kinds = Arc::new(window_kind::Setting::open(&dir));
-    let recorder = Recorder::open(&dir, status.clone(), hooks, tracking.clone())?.hold_for(excluded.clone()).note_windows(window_kinds.clone());
+    let kept = programs::Kept::open(&dir);
+    let recorder = Recorder::open(&dir, status.clone(), hooks, tracking.clone())?.hold_for(excluded.clone()).note_windows(window_kinds.clone()).keep_programs(kept.clone());
     let (wtx, wrx) = mpsc::channel();
     let (gtx, grx) = mpsc::channel();
     git::spawn(grx, gtx.clone(), tx.clone(), dir.clone(), excluded.clone(), tracking.clone());
@@ -191,7 +195,7 @@ fn run(replace: Option<u32>, local_only: bool) -> Result<()> {
     let backends = platform::spawn(Sinks { foreground: ftx, events: tx.clone() });
     platform::watch_awake(tx.clone());
     let waka = api::Wakatime { shadow, sessions, bound };
-    api::spawn(api::Ctx::new(paths::API_PORT, dir.clone(), status.clone(), browser, excluded, tx.clone(), relay, waka), paths::API_PORT);
+    api::spawn(api::Ctx::new(paths::API_PORT, dir.clone(), status.clone(), browser, excluded, tx.clone(), relay, waka).with_programs(kept), paths::API_PORT);
     diag!("parallaxd: started, log dir {}", dir.display());
 
     thread::Builder::new().name("recorder".into()).spawn(move || {
