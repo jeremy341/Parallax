@@ -894,3 +894,251 @@ fn a_reply_is_cut_at_idle_without_a_back() {
     // From the reply to idle, and the minute the present written after the return covers.
     close(class(&p1(&[still_reply(2000, 400)]), CreditClass::Reading), 60.0 + 60.0);
 }
+
+use parallax_core::event::{Place, TextBlock};
+
+/// Text of `words` in parts of at most 230 words, so each part is 60 s at most, keys counting from `first`.
+fn blocks(first: u64, words: u32) -> Vec<TextBlock> {
+    (0..words.div_ceil(230)).map(|i| TextBlock { key: format!("{:016x}", first + u64::from(i)), words: (words - 230 * i).min(230) }).collect()
+}
+
+fn text(t: f64, place: Place, list: Vec<TextBlock>) -> Event {
+    ev(t, None, Kind::ScreenText { place, blocks: list })
+}
+
+/// The editor in front with `words` on screen from 10 s, input in [0, 20) and then nothing until `back`.
+fn still(words: u32, back: u32) -> Vec<Event> {
+    let mut e = vec![window(0.0, Class::Editor, Some("app")), text(10.0, Place::Editor, blocks(1, words)), seconds(60, 0, 20)];
+    e.extend((2..back / 60 + 1).map(|m| idle_minute(m * 60)));
+    e.push(seconds((back / 60 + 1) * 60, back, back + 1));
+    e
+}
+
+/// The same, but the computer went idle at `idle_at`, writing its last present then, and says it came back.
+fn away(words: u32, idle_at: u32, back: u32, say_back: bool) -> Vec<Event> {
+    let mut e = vec![window(0.0, Class::Editor, Some("app")), text(10.0, Place::Editor, blocks(1, words))];
+    e.extend([seconds(60, 0, 20), idle(f64::from(idle_at)), seconds((back / 60 + 1) * 60, back, back + 1)]);
+    if say_back {
+        e.push(ev(f64::from(back), None, Kind::Back { since: T0 + 19.5 }));
+    }
+    e
+}
+
+fn reading(log: Vec<Event>) -> f64 {
+    secs(&p1(&[log]))
+}
+
+#[test]
+fn still_reading_then_scrolling_counts_the_whole_stretch() {
+    // Two minutes of text, quiet for 100 s of them: 20 s of input, the quiet, and the second input came back with
+    // plus the 30 s after it.
+    close(reading(still(460, 120)), 121.0 + 30.0);
+    close(class(&p1(&[still(460, 120)]), CreditClass::Reading), 120.0 - 50.0);
+    // The same text without the event: the input and the 30 s after it.
+    let mut bare = still(460, 120);
+    bare.retain(|e| !matches!(e.kind, Kind::ScreenText { .. }));
+    close(reading(bare), 50.0 + 31.0);
+}
+
+#[test]
+fn coming_back_too_late_keeps_only_the_thirty_seconds() {
+    // 30 min away with two minutes of text.
+    let log = away(460, 300, 1800, true);
+    close(reading(log), 20.0 + 30.0 + 31.0);
+}
+
+#[test]
+fn past_idle_only_a_back_counts_it() {
+    // 90 s quiet, two minutes of text left, idle at 70 s.
+    close(reading(away(460, 70, 110, true)), 120.0);
+    close(reading(away(460, 70, 110, false)), 50.0 + 10.0);
+}
+
+#[test]
+fn a_quiet_stretch_needs_the_text_to_have_been_shown_by_hand() {
+    let mut log = still(460, 120);
+    // Scrolled by something else: no input from 5 s before it to 1 s after.
+    log[1] = text(40.0, Place::Editor, blocks(1, 460));
+    close(reading(log), 50.0 + 31.0);
+    // Shown in a window of another kind.
+    let mut log = still(460, 120);
+    log[1] = text(10.0, Place::Docs, blocks(1, 460));
+    close(reading(log), 81.0);
+    // The window's event a little late still finds it.
+    let mut log = still(460, 120);
+    log[0] = window(13.0, Class::Editor, Some("app"));
+    close(reading(log), 151.0 - 13.0);
+}
+
+#[test]
+fn a_nudge_on_one_screen_pays_the_words_once() {
+    let mut log = vec![window(0.0, Class::Editor, Some("app")), text(0.5, Place::Editor, blocks(1, 230))];
+    // One second of input every 40 s for 10 min.
+    for m in 0..10u32 {
+        let t = m * 60;
+        let bits: u64 = (0..60).filter(|i| (t + i) % 40 == 0).map(|i| 1 << i).sum();
+        log.push(mask(f64::from(t + 60), &format!("{bits:015x}")));
+    }
+    let with = reading(log.clone());
+    log.retain(|e| !matches!(e.kind, Kind::ScreenText { .. }));
+    let without = reading(log);
+    assert!(with > without + 1.0 && with <= without + 60.0, "{with} vs {without}");
+}
+
+#[test]
+fn scrolling_up_and_down_pays_each_part_once() {
+    let mut log = vec![window(0.0, Class::Editor, Some("app"))];
+    log.push(seconds(60, 0, 1));
+    log.push(text(0.5, Place::Editor, blocks(1, 230)));
+    // Back and forth between two screens, one second of input at each.
+    for i in 1..8u32 {
+        let at = i * 100;
+        log.push(seconds((at / 60 + 1) * 60, at, at + 1));
+        log.push(text(f64::from(at) + 0.5, Place::Editor, blocks(1 + u64::from(i % 2), 230)));
+    }
+    // 60 s of text in each of two parts, each gap 99 s: longer than any one has left, plus 30.
+    // The computer's log ends 20 s after the last input.
+    close(reading(log), 7.0 * 31.0 + 20.0);
+}
+
+#[test]
+fn switching_away_and_back_keeps_what_was_left() {
+    let mut log = vec![window(0.0, Class::Editor, Some("app")), text(5.0, Place::Editor, blocks(1, 920)), seconds(60, 0, 10)];
+    log.push(window(10.5, Class::Other, None));
+    log.push(window(12.0, Class::Editor, Some("app")));
+    log.push(text(12.5, Place::Editor, blocks(1, 920)));
+    log.push(seconds(60, 11, 14));
+    log.push(seconds(180, 150, 151));
+    let out = p1(&[log]);
+    // 4 min of text, about 13 s used: the 136 s quiet stretch counts.
+    close(secs(&out), 151.0 - 0.5 + 29.0);
+}
+
+#[test]
+fn an_agent_in_the_project_stops_it_and_one_elsewhere_does_not() {
+    let mut log = still(460, 120);
+    log.push(start(0.0, Some("app"), "a"));
+    close(reading(log), 20.0 + 5.0 + 1.0 + 5.0);
+    let mut log = still(460, 120);
+    log.push(start(0.0, Some("other"), "a"));
+    close(reading(log), 151.0);
+    // One that starts in the middle cuts the stretch there.
+    let mut log = still(460, 120);
+    log.push(start(70.0, Some("app"), "a"));
+    close(reading(log), 70.0 + 6.0);
+}
+
+#[test]
+fn a_new_view_or_window_keeps_only_the_thirty_seconds() {
+    let mut log = still(460, 120);
+    log.push(text(60.0, Place::Editor, vec![]));
+    close(reading(log), 81.0);
+    let mut log = still(460, 120);
+    log.push(window(60.0, Class::Editor, Some("other")));
+    close(of(&p1(&[log]), "app"), 50.0);
+}
+
+#[test]
+fn a_pause_ends_the_stretch() {
+    let mut log = still(460, 120);
+    log.push(ev(70.0, None, Kind::Pause { until: T0 + 80.0 }));
+    close(reading(log), 70.0 + 31.0 - 0.0);
+}
+
+#[test]
+fn a_computer_of_whole_minutes_has_no_screen_reading() {
+    let mut log = vec![window(0.0, Class::Editor, Some("app")), text(10.0, Place::Editor, blocks(1, 460))];
+    log.push(ev(60.0, None, Kind::Present { input: None }));
+    log.push(ev(180.0, None, Kind::Present { input: None }));
+    close(class(&p1(&[log]), CreditClass::Reading), 0.0);
+}
+
+#[test]
+fn a_part_shown_within_a_day_pays_nothing_again() {
+    let day = 86_400;
+    let shown_before = |ago: u32| {
+        let at = 2 * day;
+        let mut log = vec![text(f64::from(at - ago), Place::Editor, blocks(1, 460))];
+        log.extend([window(f64::from(at), Class::Editor, Some("app")), text(f64::from(at) + 10.0, Place::Editor, blocks(1, 460))]);
+        log.push(seconds(at + 60, at, at + 20));
+        log.push(seconds(at + 180, at + 120, at + 121));
+        secs(&p1(&[log]))
+    };
+    close(shown_before(23 * 3600), 81.0);
+    close(shown_before(25 * 3600), 151.0);
+}
+
+#[test]
+fn junk_in_text_events_counts_nothing_and_does_not_panic() {
+    let mut log = still(460, 120);
+    let junk: Vec<TextBlock> = (0..1000)
+        .map(|i| TextBlock { key: ["", "xyz", "+000000000000001", "0000000000000001"][i % 4].into(), words: u32::MAX })
+        .collect();
+    log[1] = text(10.0, Place::Editor, junk);
+    // The one good key: 400 words at most, 104 s, so the 99 s quiet stretch fits.
+    close(reading(log), 151.0);
+    let mut log = still(0, 120);
+    log[1] = text(10.0, Place::Editor, vec![TextBlock { key: "0000000000000001".into(), words: 0 }]);
+    log.push(text(f64::NAN, Place::Unknown, vec![]));
+    log.push(ev(30.0, None, Kind::Back { since: f64::NAN }));
+    log.push(ev(30.0, None, Kind::Back { since: T0 + 1e12 }));
+    close(reading(log), 81.0);
+}
+
+// A docs page read in parts.
+
+#[test]
+fn a_long_page_read_in_parts_keeps_its_project() {
+    let mut log = vec![window(0.0, Class::Editor, Some("app"))];
+    log.push(seconds(60, 0, 30));
+    log.push(window(30.0, Class::Docs, None));
+    // Four screens of 3 min of text each, one scroll of 2 s between them.
+    for i in 0..4u32 {
+        let at = 30 + i * 180;
+        log.push(seconds((at / 60 + 1) * 60, at % 60 + at / 60 * 60, at % 60 + at / 60 * 60 + 2));
+        log.push(text(f64::from(at) + 0.5, Place::Docs, blocks(10 * u64::from(i) + 1, 920)));
+    }
+    log.extend((1..=13).map(|m| idle_minute(m * 60)));
+    log.push(seconds(780, 750, 751));
+    let out = p1(&[log.clone()]);
+    // All but each scroll and the 30 s after it.
+    close(class(&out, CreditClass::Reading), 4.0 * (180.0 - 32.0));
+    assert!(of(&out, "app") > 750.0, "{out:?}");
+    log.retain(|e| !matches!(e.kind, Kind::ScreenText { .. }));
+    assert!(secs(&p1(&[log])) < 200.0);
+}
+
+// Replies.
+
+#[test]
+fn a_reply_read_fully_still_counts_up_to_the_return() {
+    // 400 words and the minute to decide are 164 s. 140 s quiet since the last input, and idle after one minute.
+    let log = |back: u32, say: bool| {
+        let mut e = still_reply(400, back);
+        if say {
+            e.push(ev(f64::from(back), None, Kind::Back { since: T0 + 59.5 }));
+        }
+        class(&p1(&[e]), CreditClass::Reading)
+    };
+    // Today: to idle, and the minute the present after the return covers.
+    close(log(200, false), 120.0);
+    // The whole reading time.
+    close(log(200, true), 60.0 * 400.0 / 230.0 + 60.0);
+    // Longer than what is left and 30 s: nothing of it.
+    close(log(400, true), 120.0);
+}
+
+#[test]
+fn a_reply_is_not_counted_across_a_pause_or_a_window_change() {
+    let base = || {
+        let mut e = still_reply(400, 200);
+        e.push(ev(200.0, None, Kind::Back { since: T0 + 59.5 }));
+        e
+    };
+    let mut log = base();
+    log.push(ev(150.0, None, Kind::Pause { until: T0 + 155.0 }));
+    close(class(&p1(&[log]), CreditClass::Reading), 120.0);
+    let mut log = base();
+    log.push(window(150.0, Class::Other, None));
+    close(class(&p1(&[log]), CreditClass::Reading), 60.0);
+}
