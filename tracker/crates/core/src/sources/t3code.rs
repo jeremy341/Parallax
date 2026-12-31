@@ -179,7 +179,9 @@ impl T3Code {
     /// What `typed` says of a prompt, for a harness with no mark of its own on a T3 Code session. It keeps the time of
     /// each session's prompt before. `wait` as in `typed`.
     pub fn sent(&mut self, session: &str, ts: f64, text: &str, wait: bool) -> Option<bool> {
-        let typed = self.look_up(session, self.last.get(session).copied(), ts, wait)?;
+        // A log read again from its start gives prompts older than the last one.
+        let after = self.last.get(session).copied().filter(|after| *after < ts);
+        let typed = self.look_up(session, after, ts, wait)?;
         // T3 Code keeps no message for the prompt it wakes a thread with.
         if wakes_thread(text) {
             return Some(false);
@@ -330,7 +332,7 @@ pub(crate) mod tests {
 
     impl Store {
         pub(crate) fn thread(&self, id: &str, session: &str) {
-            let payload = format!(r#"{{"id":"{id}","driver":"claudeAgent","nativeThreadRef":{{"driver":"claudeAgent","nativeId":"{session}","strength":"strong"}}}}"#);
+            let payload = serde_json::json!({ "id": id, "nativeThreadRef": { "nativeId": session, "strength": "strong" } }).to_string();
             self.conn.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?1, ?2)", [id, &payload]).unwrap();
         }
 
