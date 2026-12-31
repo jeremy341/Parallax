@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { DOCS_HOSTS } from '../src/classify.js';
+import { DOCS_HOSTS, SITE_CATEGORIES } from '../src/classify.js';
 
 const manifest = JSON.parse(await readFile(new URL('../manifest.json', import.meta.url), 'utf8'));
 const popup = await readFile(new URL('../src/popup.html', import.meta.url), 'utf8');
@@ -17,5 +17,8 @@ test('extension disclosures explain the local port and opt-in docs classificatio
   }
   assert.match(popup, /uploads them with the rest of your log/i);
   for (const host of DOCS_HOSTS) assert.ok(popup.includes(host), `the popup lists ${host}`);
+  assert.match(popup, /If you turn on window kinds in the Parallax app, what a listed site is for/i);
+  assert.match(popup, /The site's name stays in the browser\. It is off by default/i);
+  for (const category of new Set(SITE_CATEGORIES.values())) assert.ok(popup.includes(category), `the popup names ${category}`);
   assert.doesNotMatch(popup, /Only a coarse docs\/testing\/other class is reported/);
 });

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use chrono::{Local, NaiveDate};
 use parallax_core::credit::{total_credit_secs, Rule};
-use parallax_core::event::{input_bits, load_events, log_files, Event, Kind, Place, INPUT_WINDOW_SECS};
+use parallax_core::event::{input_bits, load_events, log_files, Category, Event, Kind, Place, INPUT_WINDOW_SECS};
 use parallax_core::event::{Remote, Vm};
 use parallax_core::day;
 
@@ -20,6 +20,7 @@ use crate::platform::Backends;
 use crate::screen::Front;
 use crate::status::{self, Shared};
 use crate::tracking::Tracking;
+use crate::window_kind;
 use crate::{now, Msg};
 
 const PRESENT_EVERY: Duration = Duration::from_secs(60);
@@ -61,6 +62,12 @@ pub struct Recorder {
     returned: Option<f64>,
     // What is in front in an editor and on a docs page.
     screen: [Front; 2],
+    // The `window_kind` setting, what the window in front was last said to be for, what the log now says it is, and
+    // whether the computer is idle.
+    window_kinds: Option<Arc<window_kind::Setting>>,
+    window: Option<Category>,
+    window_noted: Option<Category>,
+    idled: bool,
     paused_until: Option<f64>,
     pauses: Pauses,
     // The newest focus seen while paused, written when tracking resumes so credit starts from the
@@ -309,6 +316,10 @@ impl Recorder {
             away: None,
             returned: None,
             screen: Default::default(),
+            window_kinds: None,
+            window: None,
+            window_noted: None,
+            idled: false,
             paused_until,
             pauses: Pauses::load(dir),
             held_focus: None,
@@ -325,6 +336,37 @@ impl Recorder {
         self
     }
 
+    /// Writes `window_kind` while the setting is on.
+    pub fn note_windows(mut self, setting: Arc<window_kind::Setting>) -> Recorder {
+        status::set(&self.status, |s| s.window_kinds = setting.on());
+        self.window_kinds = Some(setting);
+        self
+    }
+
+    /// Writes what the window in front is for, when the log doesn't already say so. Nothing while paused, off or idle: a
+    /// pause and idle have ended it already.
+    fn note_window(&mut self) {
+        if self.paused() || self.idled {
+            return;
+        }
+        let category = self.window.filter(|_| self.window_kinds.as_ref().is_some_and(|s| s.on()));
+        if category != self.window_noted {
+            self.write(Event::new(now(), None, Kind::WindowKind { category }));
+        }
+    }
+
+    fn set_window_kinds(&mut self, enabled: bool) -> bool {
+        let Some(setting) = self.window_kinds.clone() else { return false };
+        if let Err(e) = setting.set(enabled) {
+            diag!("parallaxd: could not change the window kinds setting: {e}");
+            return false;
+        }
+        status::set(&self.status, |s| s.window_kinds = enabled);
+        // Ends a known category when turned off.
+        self.note_window();
+        true
+    }
+
     fn write(&mut self, e: Event) {
         // All recorder output passes here. While Off, only a control boundary may be written.
         if !self.tracking.active() && !matches!(&e.kind, Kind::Pause { until } if *until == INDEFINITE) {
@@ -333,6 +375,11 @@ impl Recorder {
         // While the excluded folders are unknown, only what says nothing about what was being done.
         if self.blind() && !matches!(&e.kind, Kind::Start { .. } | Kind::Backends { .. } | Kind::Environment { .. } | Kind::Pause { .. } | Kind::Resume {}) {
             return;
+        }
+        match e.kind {
+            Kind::WindowKind { category } => self.window_noted = category,
+            Kind::Focus { .. } | Kind::Idle {} | Kind::Pause { .. } => self.window_noted = None,
+            _ => {}
         }
         // Oldest first, so the log and its hash chain stay in the order things happened.
         if self.flush() {
@@ -523,6 +570,7 @@ impl Recorder {
             f.ts = now();
             self.write(f);
         }
+        self.note_window();
         self.start_presence();
         self.publish();
     }
@@ -550,6 +598,7 @@ impl Recorder {
         self.inputs.clear();
         self.forget_idle();
         self.held_focus = None;
+        self.window = None;
         self.paused_until = None;
         self.pauses.end(at);
         self.log.forget_focus();
@@ -565,7 +614,7 @@ impl Recorder {
 
     fn handle(&mut self, msg: Msg) -> bool {
         match msg {
-            Msg::Event(_) | Msg::Hook(_) | Msg::Input(_) if self.blind() => {}
+            Msg::Event(_) | Msg::Hook(_) | Msg::Input(_) | Msg::Window(_) if self.blind() => {}
             // Left with the reader, which hands them over again.
             Msg::Logs(_, done) if self.blind() => {
                 let _ = done.send((0, true));
@@ -573,6 +622,7 @@ impl Recorder {
             Msg::Event(e) | Msg::Hook(e) if !self.tracking.allows(e.ts) || !self.tracking.allows(happened_at(&e)) => {}
             Msg::Event(e) | Msg::Hook(e) if self.paused() => {
                 if matches!(e.kind, Kind::Focus { .. }) {
+                    self.window = None;
                     self.held_focus = Some(e);
                 }
             }
@@ -583,6 +633,10 @@ impl Recorder {
                 if matches!(&e.kind, Kind::EditorDocument { key: Some(_) }) && !corroborated_document(&self.today.events, &e) {
                     e.project = None;
                     e.kind = Kind::EditorDocument { key: None };
+                }
+                // Another window: what it is for comes next.
+                if matches!(e.kind, Kind::Focus { .. }) {
+                    self.window = None;
                 }
                 self.write(e);
             }
@@ -611,6 +665,8 @@ impl Recorder {
                 self.tracks_input = false;
                 self.forget_idle();
                 self.start_presence();
+                self.idled = false;
+                self.note_window();
             }
             Msg::InputReady => self.tracks_input = true,
             Msg::Input(t) => {
@@ -631,10 +687,14 @@ impl Recorder {
                 self.tracks_input = false;
                 self.next_present = None;
                 self.forget_idle();
+                self.idled = false;
             }
             Msg::Resumed => {
                 self.active = true;
                 self.start_presence();
+                // Idle ended it, and the same window in front sends no new focus.
+                self.idled = false;
+                self.note_window();
             }
             Msg::Idled => {
                 self.next_present = None;
@@ -643,6 +703,7 @@ impl Recorder {
                     let at = now();
                     self.flush_pending_input(at);
                     (self.away, self.returned) = (None, None);
+                    self.idled = true;
                     if !self.paused() {
                         self.write(Event::new(at, None, Kind::Idle {}));
                         self.away = self.last_input.filter(|_| self.tracks_input).map(|since| Away { since, until: None });
@@ -650,6 +711,13 @@ impl Recorder {
                 }
             }
             Msg::Awake { from, to } => self.awake(from, to),
+            Msg::Window(category) => {
+                self.window = category;
+                self.note_window();
+            }
+            Msg::SetWindowKinds(enabled, reply) => {
+                let _ = reply.send(self.set_window_kinds(enabled));
+            }
             Msg::Pause(until) => self.pause(until),
             Msg::Resume => self.resume(true),
             Msg::SetTracking(enabled, reply) => {
@@ -868,6 +936,128 @@ mod tests {
             Kind::Present { input } => input.clone(),
             other => panic!("not a present: {other:?}"),
         }
+    }
+
+    /// A recorder with the `window_kind` setting on, and the window kinds its log holds: the category, or "-" where one
+    /// ends without another.
+    fn noting(name: &str) -> (Recorder, TestDir) {
+        let (rec, dir) = recorder(name);
+        let setting = Arc::new(window_kind::Setting::open(&dir.0));
+        setting.set(true).unwrap();
+        (rec.note_windows(setting), dir)
+    }
+
+    fn logged(rec: &Recorder) -> Vec<String> {
+        rec.today
+            .events
+            .iter()
+            .filter_map(|e| match e.kind {
+                Kind::WindowKind { category } => {
+                    assert_eq!(e.project, None);
+                    Some(category.map_or("-".to_string(), |c| serde_json::to_value(c).unwrap().as_str().unwrap().to_string()))
+                }
+                Kind::Focus { .. } => Some("focus".to_string()),
+                Kind::Idle {} => Some("idle".to_string()),
+                Kind::Pause { .. } => Some("pause".to_string()),
+                Kind::Resume {} => Some("resume".to_string()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn front(rec: &mut Recorder, category: Option<Category>) {
+        let class = parallax_core::event::Class::Other;
+        rec.handle(Msg::Event(Event::new(now(), None, Kind::Focus { class, app: None })));
+        if category.is_some() {
+            rec.handle(Msg::Window(category));
+        }
+    }
+
+    #[test]
+    fn a_window_kind_is_written_at_each_change_and_again_after_each_focus() {
+        let (mut rec, _dir) = noting("kinds-change");
+        rec.handle(Msg::Window(None));
+        front(&mut rec, None);
+        assert_eq!(logged(&rec), ["focus"], "nothing for a window that is not known");
+        for category in [Some(Category::Video), Some(Category::Video), Some(Category::Chat), None, None, Some(Category::Mail)] {
+            rec.handle(Msg::Window(category));
+        }
+        front(&mut rec, Some(Category::Mail));
+        front(&mut rec, None);
+        rec.handle(Msg::Window(None));
+        assert_eq!(logged(&rec), ["focus", "video", "chat", "-", "mail", "focus", "mail", "focus"]);
+        assert!(!rec.today.events.iter().any(|e| matches!(e.kind, Kind::Present { .. })), "no other event comes of it");
+    }
+
+    #[test]
+    fn idle_ends_a_window_kind_and_the_same_window_has_it_again_after() {
+        let (mut rec, _dir) = noting("kinds-idle");
+        rec.handle(Msg::PresenceReady);
+        front(&mut rec, Some(Category::Video));
+        rec.handle(Msg::Idled);
+        rec.handle(Msg::Window(Some(Category::Social)));
+        assert_eq!(logged(&rec), ["focus", "video", "idle"], "nothing while idle");
+        rec.handle(Msg::Resumed);
+        rec.handle(Msg::Resumed);
+        assert_eq!(logged(&rec), ["focus", "video", "idle", "social"]);
+    }
+
+    #[test]
+    fn nothing_is_written_while_paused_and_the_window_in_front_has_it_after() {
+        let (mut rec, _dir) = noting("kinds-pause");
+        front(&mut rec, Some(Category::Video));
+        rec.handle(Msg::Pause(now() + 1000.0));
+        rec.handle(Msg::Window(Some(Category::Chat)));
+        assert_eq!(logged(&rec), ["focus", "video", "pause"]);
+        rec.handle(Msg::Resume);
+        assert_eq!(logged(&rec), ["focus", "video", "pause", "resume", "chat"], "the same window as before the pause");
+
+        rec.handle(Msg::Pause(now() + 1000.0));
+        front(&mut rec, Some(Category::Game));
+        rec.handle(Msg::Resume);
+        assert_eq!(logged(&rec)[5..], ["pause", "resume", "focus", "game"], "another window, held until the resume");
+
+        rec.handle(Msg::Pause(now() + 1000.0));
+        front(&mut rec, None);
+        rec.handle(Msg::Resume);
+        assert_eq!(logged(&rec)[9..], ["pause", "resume", "focus"], "the category of the window left is not carried over");
+    }
+
+    #[test]
+    fn off_writes_no_window_kind_and_keeps_none_for_later() {
+        let (mut rec, _dir) = noting("kinds-off");
+        front(&mut rec, Some(Category::Video));
+        assert!(rec.set_tracking(false));
+        rec.handle(Msg::Window(Some(Category::Chat)));
+        assert!(rec.set_tracking(true));
+        assert_eq!(logged(&rec), ["focus", "video", "pause", "resume"], "the focus reader says it again after On");
+    }
+
+    #[test]
+    fn turning_the_setting_off_ends_a_known_category_first() {
+        let (mut rec, dir) = noting("kinds-setting");
+        front(&mut rec, Some(Category::Video));
+        assert!(rec.set_window_kinds(false));
+        assert!(!rec.status.read().unwrap().window_kinds);
+        rec.handle(Msg::Window(Some(Category::Chat)));
+        front(&mut rec, Some(Category::Chat));
+        assert_eq!(logged(&rec), ["focus", "video", "-", "focus"]);
+        assert!(!window_kind::Setting::open(&dir.0).on());
+        assert!(rec.set_window_kinds(true));
+        assert_eq!(logged(&rec)[4..], ["chat"]);
+
+        let (mut plain, _dir) = recorder("kinds-never-on");
+        front(&mut plain, Some(Category::Video));
+        assert_eq!(logged(&plain), ["focus"], "off until turned on");
+    }
+
+    #[test]
+    fn a_window_kind_is_an_aside_and_its_journal_line_is_its_name_alone() {
+        let (mut rec, _dir) = noting("kinds-aside");
+        front(&mut rec, Some(Category::Video));
+        let written = rec.today.events.last().unwrap().clone();
+        assert_eq!(describe(&written), "window_kind");
+        assert!(written.kind.is_aside());
     }
 
     #[test]

@@ -1,4 +1,4 @@
-// Nothing here ever carries a URL, title or page content; of a documentation page, only word counts and hashed keys.
+// Nothing here ever carries a URL, host name, title or page content; of a documentation page, only word counts and hashed keys.
 // A supporting agent can use this version to choose extension compatibility policy.
 import { EXTENSION_VERSION } from './version.js';
 
@@ -12,9 +12,10 @@ async function request(path, init) {
   return res.json();
 }
 
-export function sendTab({ browser, kind, port }) {
+export function sendTab({ browser, kind, port, category }) {
   const body = { browser, kind };
   if (kind === 'local') body.port = port;
+  if (category) body.category = category;
   return request('/v1/browser/tab', {
     method: 'POST',
     headers: {

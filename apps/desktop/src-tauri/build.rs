@@ -5,6 +5,7 @@ const COMMANDS: &[&str] = &[
     "daemon_pause",
     "daemon_resume",
     "daemon_set_tracking",
+    "daemon_set_window_kinds",
     "daemon_start",
     "local_report",
     "app_info",

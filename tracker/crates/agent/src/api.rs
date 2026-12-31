@@ -32,7 +32,7 @@ use crate::status::{self, Shared, Signin, Status};
 use crate::tray::pause::Pause;
 use crate::wakatime::Via;
 use crate::{now, platform, ports, wakatime, Msg};
-use parallax_core::event::{Class, Event, Kind, Place, TextBlock, TEXT_KEY_LEN};
+use parallax_core::event::{Category, Class, Event, Kind, Place, TextBlock, TEXT_KEY_LEN};
 
 const MAX_BODY: usize = 16 * 1024;
 const MAX_HEARTBEAT_BODY: usize = 1024 * 1024;
@@ -400,6 +400,7 @@ fn handle_request_inner(ctx: &Ctx, request: &mut Request) -> Resp {
                 | Route::Pause
                 | Route::Resume
                 | Route::Tracking
+                | Route::WindowKinds
                 | Route::Heartbeats
                 | Route::Shadow
                 | Route::Evidence
@@ -455,6 +456,7 @@ enum Route {
     Pause,
     Resume,
     Tracking,
+    WindowKinds,
     Heartbeats,
     Shadow,
     Today,
@@ -578,6 +580,7 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
         "/v1/resume" => (Route::Resume, "POST"),
         "/v1/evidence" => (Route::Evidence, "POST"),
         "/v1/tracking" => (Route::Tracking, "POST"),
+        "/v1/window-kinds" => (Route::WindowKinds, "POST"),
         "/wakatime/v1/users/current/heartbeats" | "/wakatime/v1/users/current/heartbeats.bulk" => {
             (Route::Heartbeats, "POST")
         }
@@ -592,7 +595,7 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
     };
     let v1 = matches!(
         route,
-        Route::Status | Route::Tab | Route::Text | Route::Pause | Route::Resume | Route::Tracking | Route::Evidence | Route::Proof(_)
+        Route::Status | Route::Tab | Route::Text | Route::Pause | Route::Resume | Route::Tracking | Route::WindowKinds | Route::Evidence | Route::Proof(_)
     );
     if route == Route::Challenge && req.origin.is_some() {
         return Err(fail(403, "this call is for the parallax CLI"));
@@ -601,7 +604,7 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
         && (req.origin.is_some()
             || !matches!(
                 route,
-                Route::Challenge | Route::Status | Route::Pause | Route::Resume | Route::Tracking | Route::Evidence
+                Route::Challenge | Route::Status | Route::Pause | Route::Resume | Route::Tracking | Route::WindowKinds | Route::Evidence
             ))
     {
         return Err(Resp::error(404, "not found in local mode"));
@@ -632,7 +635,7 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
         Route::Proof(call) if req.origin.is_some() || (call != api_proof::Call::List && req.client != Some("cli")) => {
             return Err(fail(403, "this call is for the parallax app"))
         }
-        Route::Pause | Route::Resume | Route::Tracking
+        Route::Pause | Route::Resume | Route::Tracking | Route::WindowKinds
             if req.origin.is_some() || req.client != Some("cli") || !req.authed =>
         {
             return Err(fail(403, "this call is for the parallax CLI"));
@@ -705,6 +708,7 @@ fn dispatch(ctx: &Ctx, req: &Req, route: Route, body: &[u8]) -> Resp {
         Route::Pause => pause(ctx, body),
         Route::Resume => resume(ctx, body),
         Route::Tracking => set_tracking(ctx, body),
+        Route::WindowKinds => set_window_kinds(ctx, body),
         Route::Evidence => report_evidence(ctx, body),
         Route::Heartbeats => heartbeats(ctx, body, req, Via::Relay),
         Route::Shadow => heartbeats(ctx, body, req, Via::Shadow),
@@ -800,6 +804,9 @@ struct TabReport {
     browser: Browser,
     kind: TabKind,
     port: Option<u16>,
+    /// What the site is for, by its host name, which stays in the browser. Sent only while /v1/status says
+    /// `window_kinds`.
+    category: Option<Category>,
 }
 
 fn tab(ctx: &Ctx, body: &[u8]) -> Resp {
@@ -815,6 +822,9 @@ fn tab(ctx: &Ctx, body: &[u8]) -> Resp {
         Err(message) => return Resp::error(400, message),
     };
     ctx.browser.report(report.browser.family(), tab);
+    // A category from a newer extension that this version doesn't know is none.
+    let on = ctx.status.read().is_ok_and(|s| s.window_kinds);
+    ctx.browser.report_category(report.browser.family(), report.category.filter(|&c| on && c != Category::Unknown));
     ctx.mark_extension_seen();
     Resp::json(200, &serde_json::json!({}))
 }
@@ -951,6 +961,22 @@ fn set_tracking(ctx: &Ctx, body: &[u8]) -> Resp {
             500,
             "could not read or save the tracking setting; it was not changed",
         ),
+        Err(_) => Resp::error(503, "recorder did not confirm; check parallax status"),
+    }
+}
+
+fn set_window_kinds(ctx: &Ctx, body: &[u8]) -> Resp {
+    let req: TrackingReq = match parse(body) {
+        Ok(req) => req,
+        Err(resp) => return resp,
+    };
+    let (reply, done) = std::sync::mpsc::sync_channel(1);
+    if ctx.msgs.send(Msg::SetWindowKinds(req.enabled, reply)).is_err() {
+        return Resp::error(503, "recorder is not running");
+    }
+    match done.recv_timeout(Duration::from_secs(2)) {
+        Ok(true) => Resp::json(200, &serde_json::json!({ "enabled": req.enabled })),
+        Ok(false) => Resp::error(500, "could not save the setting; it was not changed"),
         Err(_) => Resp::error(503, "recorder did not confirm; check parallax status"),
     }
 }
@@ -2470,6 +2496,34 @@ mod tests {
                 writeln!(log, "{}", serde_json::to_string(&e).unwrap()).unwrap();
             }
         }
+    }
+
+    #[test]
+    fn a_tabs_category_is_kept_only_while_the_setting_is_on() {
+        let (ctx, _rx) = ctx_with(PORT, no_exclusions());
+        let send = |category: &str| {
+            let body = format!(r#"{{"browser":"firefox","kind":"other","category":"{category}"}}"#);
+            assert_eq!(handle(&ctx, &post("/v1/browser/tab", Some(EXT), None), body.as_bytes()).status, 200);
+            ctx.browser.category("firefox", "A page — Mozilla Firefox")
+        };
+        assert_eq!(send("video"), None, "off");
+        status::set(&ctx.status, |s| s.window_kinds = true);
+        assert_eq!(json_of(&handle(&ctx, &authed("GET", "/v1/status"), b""))["window_kinds"], true);
+        assert_eq!(send("video"), Some(Category::Video));
+        assert_eq!(send("a_later_one"), None);
+        assert_eq!(send("video"), Some(Category::Video));
+        let plain = br#"{"browser":"firefox","kind":"other"}"#;
+        assert_eq!(handle(&ctx, &post("/v1/browser/tab", Some(EXT), None), plain).status, 200);
+        assert_eq!(ctx.browser.category("firefox", "A page — Mozilla Firefox"), None, "a host that is not listed");
+    }
+
+    #[test]
+    fn only_the_command_turns_window_kinds_on() {
+        let (ctx, rx) = ctx_with(PORT, no_exclusions());
+        let body = br#"{"enabled":true}"#;
+        assert_eq!(handle(&ctx, &post("/v1/window-kinds", Some(EXT), None), body).status, 401);
+        assert_ne!(handle(&ctx, &post("/v1/window-kinds", None, None), body).status, 200);
+        assert!(rx.try_recv().is_err());
     }
 
     #[test]

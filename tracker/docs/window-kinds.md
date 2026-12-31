@@ -15,7 +15,9 @@ on. `window_kind` is an event the rule does not read (`Kind::is_aside`), so a lo
 - On the person's computer only, by fixed lists: the program, the end of a window title (`... - YouTube - Google Chrome`), or,
   with the browser extension, the site's host name. No model.
 - Only the category is written. The title, address, host name and program name are not written or uploaded.
-- What is not on a list has no category. A private or incognito window the tracker can recognise has none.
+- What is not on a list has no category. A private or incognito window the tracker can recognise has none. Chrome's window
+  titles do not say, so a title alone can give an Incognito window a category. The lists are in
+  `crates/agent/src/window_kind.rs` and `extension/src/classify.js`.
 - **Off until the person turns it on** in the tracker's settings, because it says something new about them. Off, nothing is
   looked up or written.
 - Nothing is written while paused, with tracking off, or for an excluded folder's window.

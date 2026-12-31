@@ -10,6 +10,7 @@
     "allow-daemon-pause",
     "allow-daemon-resume",
     "allow-daemon-set-tracking",
+    "allow-daemon-set-window-kinds",
     "allow-daemon-start",
     "allow-local-report",
     "allow-set-autostart",
