@@ -45,6 +45,7 @@ test("a filter that would widen or split is refused before sending", async (t) =
   for (const filter_by_project of [[], [""], ["a,b"]]) {
     assert.throws(() => my.stats({ filter_by_project }), ParallaxError);
   }
+  for (const projects of [[], [""], ["  "]]) await assert.rejects(my.spans({ projects }), ParallaxError);
   assert.equal(server.seen.length, 0);
 });
 

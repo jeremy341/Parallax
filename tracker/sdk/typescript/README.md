@@ -71,8 +71,10 @@ scopes and limits is in [For programs](../../../site/src/content/docs/docs/progr
   sends them. `429` is a `ParallaxRateLimitError` with `retryAfter` in seconds, when the server says.
 - `ParallaxTimeoutError` (default 30 s, `timeoutMs`), `ParallaxNetworkError`, and your own `signal`'s reason when you
   abort.
-- **Nothing is retried**, reads or writes. A write that timed out may have happened: sending a submission again with the
-  same `external_id` and content is safe, and never trade an OAuth code twice.
+- **Nothing is retried**, reads or writes. A write that timed out may have happened. Before you send a submission again,
+  look with `submissions.list({ external_id })`: the same content changes nothing only while it still waits; after
+  `changes`, `rejected` or `withdrawn` it starts a new round, and after `approved` it is refused with `decided`.
+  Never trade an OAuth code twice.
 - Redirects are not followed, and `baseUrl` must be `https` except on `localhost`, `127.0.0.1` or `[::1]`.
 - Keys and tokens travel in the `Authorization` header, and errors and printed clients do not hold them. Two requests
   have to put a secret in the form body because the server reads it there: the code and verifier in `exchangeCode`, and
