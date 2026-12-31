@@ -1622,3 +1622,30 @@ fn v8_editor_time_the_gate_refused_is_not_bridged() {
     assert_eq!(secs_by(&c, CreditClass::Bridge, Some("o/r")) + secs_by(&c, CreditClass::Trip, Some("o/r")), 0.0, "{c:?}");
     assert_eq!(secs_by(&credit(true), CreditClass::Editing, Some("o/r")), 120.0, "a hand edit vouches for it");
 }
+
+#[test]
+fn turns_nobody_began_earn_nothing_under_any_rule() {
+    use parallax_core::credit::{credit_v10_with_project_reading_review, credit_v10_with_reading_review, unsettled_labels};
+    let plain = pinned_v11_events();
+    let mut events = plain.clone();
+    // All over the log: the sessions of the turns in it and one of their own, in its projects, another and none.
+    let projects = [Some("o/r"), Some("x/y"), Some("only/background"), None];
+    for n in 0..2500u32 {
+        let session = if n % 2 == 0 { "s" } else { "background" }.to_string();
+        let kind = if n % 4 < 2 { Kind::BackgroundStart { session } } else { Kind::BackgroundDone { session } };
+        events.push(ev(f64::from(n) * 7.0 + 3.0, projects[(n / 3) as usize % 4], kind));
+    }
+    events.sort_by(|a, b| a.ts.total_cmp(&b.ts));
+    let all = |events: &[Event]| {
+        let rules = [Rule::V1, Rule::V3, Rule::V4, Rule::V5, Rule::V6, Rule::V7, Rule::V8, Rule::V9, Rule::V10, Rule::V11];
+        let mut out: Vec<String> = rules.iter().map(|r| format!("{:?}", r.apply(events))).collect();
+        out.push(format!("{:?}", (agent_turns(events), agent_runtime(events))));
+        out.push(format!("{:?}", (unattributed_ai_secs(events), unsettled_labels(events, 0.0))));
+        out.push(format!("{:?}", credit_v10_with_reading_review(events)));
+        out.push(format!("{:?}", credit_v10_with_project_reading_review(events)));
+        out
+    };
+    for (n, (with, without)) in all(&events).iter().zip(all(&plain).iter()).enumerate() {
+        assert_eq!(with, without, "output {n}");
+    }
+}
