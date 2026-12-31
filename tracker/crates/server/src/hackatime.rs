@@ -76,7 +76,11 @@ pub fn totals(answer: &Value) -> Option<BTreeMap<(NaiveDate, String), f64>> {
     for day in answer["data"].as_array()? {
         let date: NaiveDate = day["range"]["date"].as_str()?.parse().ok()?;
         for p in day["projects"].as_array()? {
-            let secs = p["total_seconds"].as_f64().filter(|s| *s > 0.0 && *s <= 90_000.0)?;
+            let secs = p["total_seconds"].as_f64().filter(|s| (0.0..=90_000.0).contains(s))?;
+            // A project with a single heartbeat that day has no time.
+            if secs == 0.0 {
+                continue;
+            }
             *out.entry((date, short(p["name"].as_str()?))).or_default() += secs;
         }
     }

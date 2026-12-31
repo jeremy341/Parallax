@@ -48,7 +48,7 @@ Settings → Hackatime in the dashboard connects the server to your own Hackatim
 
 **Send.** Off until you turn it on, and only time from then on. Parallax sends your counted time as heartbeats with the editor `parallax`, carrying the project's name, the times, and a language where an editor plugin reported one. No prompts, notes, file names or file contents. Agent runtime and hidden projects are left out.
 
-- If another Hackatime plugin also reports from your editor, the same work is counted twice there.
+- If another Hackatime plugin also reports from your editor, the same work is counted twice there. So it is if the Parallax tracker on your computer already passes editor heartbeats on to Hackatime, as it does when it took over as the primary route (see above).
 - Time is sent about 15 minutes after it happens. A stretch already accepted is not sent again. Time that arrives more than seven days late is not sent.
 - Hackatime adds up the gaps between heartbeats, two minutes at most each. After a break, a stretch under two minutes is left out, and the first stretch Hackatime ever gets, or the first of a day, can show up to two minutes short there.
 - If Hackatime can't be reached, Parallax tries again later. If it refuses the key, sending stops and the dashboard says so.

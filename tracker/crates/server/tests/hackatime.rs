@@ -47,7 +47,10 @@ async fn answer(State(fake): State<Shared>, method: Method, uri: Uri, headers: H
     if uri.path().ends_with("/summaries") {
         return Json(f.summaries.clone()).into_response();
     }
-    Json(json!({ "data": {} })).into_response()
+    if uri.path() == "/api/hackatime/v1/users/current" {
+        return Json(json!({ "data": {} })).into_response();
+    }
+    StatusCode::NOT_FOUND.into_response()
 }
 
 async fn start() -> (TestApp, Shared) {
@@ -125,7 +128,7 @@ async fn imported_time_is_shown_apart_and_never_counted() {
     connect(&mut ada).await;
     let day = common::review::date(ago(2.0));
     fake.lock().unwrap().summaries = json!({ "data": [
-        { "range": { "date": day }, "projects": [{ "name": "old/site", "total_seconds": 3600 }, { "name": "", "total_seconds": 60 }] }
+        { "range": { "date": day }, "projects": [{ "name": "old/site", "total_seconds": 3600 }, { "name": "", "total_seconds": 60 }, { "name": "one/beat", "total_seconds": 0 }] }
     ]});
     let before = ada.read("/api/app/dashboard").await["today"].clone();
     let r = ada.send("/api/app/hackatime/import", json!({})).await;
