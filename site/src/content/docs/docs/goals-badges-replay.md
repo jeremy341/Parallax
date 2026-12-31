@@ -1,9 +1,9 @@
 ---
-title: Goals, badges, replay and Slack
-description: A daily or weekly coding target, a badge for a project, and one day played back.
+title: Goals, badges, weeks, days and Slack
+description: A daily or weekly coding target, a badge for a project, one week beside the last, and one day opened up.
 ---
 
-All three use the counted time you already see on your dashboard. Agent runtime is never part of them.
+These use the counted time you already see on your dashboard. Agent runtime is never part of them.
 
 ## Goals
 
@@ -20,10 +20,23 @@ one. On the project's page, under **Badge**, make one and copy the Markdown.
 - **Turn off** ends the address. A browser or image proxy may keep showing its copy for five minutes, sometimes longer.
 - A hidden project has no badge, and hiding a project stops its badge until you show it again.
 
-## Replay
+## Week
 
-**Replay**, on the Today page's day, plays back a day's counted time by project and kind of work. It is built from the
-times Parallax already stores. Nothing on your screen is recorded, and only you can open it.
+**Week** sets one week beside the one before: counted time, days worked, the best day, the top project, your goals and
+the days in a row. A week that is still running is compared with the same days of the week before; a finished one with
+the whole of it. Goals are measured against the target as it is set now, because earlier targets are not kept. Only you
+can open it, and nothing extra is stored for it.
+
+## A day
+
+Open a day from **Today**, from the list of days under **Week**, or from a column on a project's page. It shows the
+day's stretches in order: work on one project on one computer, where a pause of more than 5 minutes starts a new one.
+Open a stretch, or choose a project or kind of work, to see its start and end, computer, kinds of work and the
+languages your editor plugin reported. AI tool prompts and window kinds are kept for a day and a project, not for a
+stretch. **Play** runs through the day's counted time.
+
+The day is in the page's address, so you can keep a link to it. It is built from what Parallax already stores. Nothing
+on your screen is recorded, and only you can open it.
 
 ## Slack
 

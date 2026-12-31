@@ -150,6 +150,7 @@ pub fn router(st: St) -> Router {
         .route("/api/app/badges", get(api::badges::list).post(api::badges::make))
         .route("/api/app/badges/delete", post(api::badges::remove))
         .route("/api/app/replay", get(api::replay::replay))
+        .route("/api/app/week", get(api::week::get))
         .route("/api/app/tokens", get(api::api_tokens::list).post(api::api_tokens::create))
         .route("/api/app/tokens/revoke", post(api::api_tokens::revoke))
         .route("/api/app/webhooks", get(api::webhooks::list).post(api::webhooks::create))

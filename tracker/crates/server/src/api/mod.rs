@@ -15,3 +15,4 @@ pub mod replay;
 pub mod slack;
 pub mod stats;
 pub mod webhooks;
+pub mod week;

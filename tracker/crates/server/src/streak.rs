@@ -24,15 +24,26 @@ pub fn count(qualifying: &HashSet<NaiveDate>, today: NaiveDate) -> u32 {
 }
 
 pub async fn current(c: &impl GenericClient, user_id: i64, today: NaiveDate) -> Result<u32> {
-    let from = today.checked_sub_days(Days::new(MAX_DAYS)).unwrap_or(NaiveDate::MIN);
+    Ok(count(&qualifying(c, user_id, today, NaiveDate::MAX).await?, today))
+}
+
+/// The streak as it stood when a past `day` was over: a day that stayed short of the minimum ends it.
+pub async fn at_end_of(c: &impl GenericClient, user_id: i64, day: NaiveDate) -> Result<u32> {
+    // Counted from the day after, which has nothing in it, so `day` gets no grace.
+    Ok(count(&qualifying(c, user_id, day, day).await?, day.succ_opt().unwrap_or(day)))
+}
+
+/// The qualifying days up to `to`, as far back before `day` as a streak is counted.
+async fn qualifying(c: &impl GenericClient, user_id: i64, day: NaiveDate, to: NaiveDate) -> Result<HashSet<NaiveDate>> {
+    let from = day.checked_sub_days(Days::new(MAX_DAYS)).unwrap_or(NaiveDate::MIN);
     let rows = c
         .query(
-            "SELECT day FROM user_days WHERE user_id = $1 AND day >= $2 AND class <> 'agent'
-             GROUP BY day HAVING sum(seconds) >= $3",
-            &[&user_id, &from, &DAY_SECONDS],
+            "SELECT day FROM user_days WHERE user_id = $1 AND day >= $2 AND day <= $3 AND class <> 'agent'
+             GROUP BY day HAVING sum(seconds) >= $4",
+            &[&user_id, &from, &to, &DAY_SECONDS],
         )
         .await?;
-    Ok(count(&rows.iter().map(|r| r.get(0)).collect(), today))
+    Ok(rows.iter().map(|r| r.get(0)).collect())
 }
 
 #[cfg(test)]

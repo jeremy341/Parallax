@@ -43,21 +43,44 @@ async fn stored_days(st: &St, user_id: i64, from: NaiveDate, to: NaiveDate) -> R
     Ok(rows.iter().map(|r| (r.get(0), r.get(1))).collect())
 }
 
-/// `now` is a parameter so tests can pick the time.
-pub async fn counted(st: &St, user_id: i64, tz: Tz, now: f64) -> Res<Counted> {
+/// The Monday of the week `day` is in.
+pub fn monday_of(day: NaiveDate) -> NaiveDate {
+    day.checked_sub_days(Days::new(day.weekday().num_days_from_monday().into())).unwrap_or(day)
+}
+
+/// Today's counted seconds by project and class.
+pub async fn today_by(st: &St, user_id: i64, tz: Tz, now: f64) -> Res<BTreeMap<(String, String), f64>> {
     let today = local_day(tz, now);
-    let monday = today.checked_sub_days(Days::new(today.weekday().num_days_from_monday().into())).unwrap_or(today);
     let start = day_start(tz, today);
     let end = today.succ_opt().map_or(start + 86_400.0, |next| day_start(tz, next));
-    let mut day = ByProject::new();
+    let mut by = BTreeMap::new();
     for span in load_carved(st, user_id, start, (now + 60.0).min(end)).await? {
         if span.class != "agent" {
-            *day.entry(span.project.unwrap_or_default()).or_default() += span.end - span.start;
+            *by.entry((span.project.unwrap_or_default(), span.class)).or_default() += span.end - span.start;
         }
     }
     // An older upload may have totals and no intervals, as the dashboard allows for.
-    if day.is_empty() {
-        day = stored_days(st, user_id, today, today).await?;
+    if by.is_empty() {
+        let c = st.pool.get().await?;
+        let rows = c
+            .query(
+                "SELECT project, class, sum(seconds)::float8 FROM user_days
+                 WHERE user_id = $1 AND day = $2 AND class <> 'agent' GROUP BY project, class",
+                &[&user_id, &today],
+            )
+            .await?;
+        by = rows.iter().map(|r| ((r.get(0), r.get(1)), r.get(2))).collect();
+    }
+    Ok(by)
+}
+
+/// `now` is a parameter so tests can pick the time.
+pub async fn counted(st: &St, user_id: i64, tz: Tz, now: f64) -> Res<Counted> {
+    let today = local_day(tz, now);
+    let monday = monday_of(today);
+    let mut day = ByProject::new();
+    for ((project, _), secs) in today_by(st, user_id, tz, now).await? {
+        *day.entry(project).or_default() += secs;
     }
     let mut week = match today.pred_opt().filter(|_| today > monday) {
         Some(yesterday) => stored_days(st, user_id, monday, yesterday).await?,
