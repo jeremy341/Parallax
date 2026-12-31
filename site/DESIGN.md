@@ -106,7 +106,7 @@ the docs header art and the signing-in and first-run screens.
 | Group | Kinds | Dark | Light |
 |---|---|---|---|
 | Editing | `editing` | #e8813f | #d9702f |
-| Prompting, reading (estimates) | `typing`, `reading` | #f3b58a | #f0b083 |
+| Agents, reading | `interaction`, `typing`, `reading`, `docs` | #f3b58a | #f0b083 |
 | Terminal, testing | `terminal`, `testing` | #8f4a22 | #8f4a22 |
 | Short gaps | `bridge`, `trip` | #55555c | #b6b2ac |
 | Other (only when not zero) | anything else | #85838a | #7f7b75 |
