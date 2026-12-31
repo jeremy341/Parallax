@@ -61,7 +61,7 @@ fn step(conv: &mut Conv, log: &Path, e: &Value, since: f64) -> Option<Use> {
         conv.cwd = workspace(root, &id);
     }
     let key = format!("antigravity:{}:{id}:{}", root.display(), e.get("step_index").and_then(Value::as_i64)?);
-    keep(Use { ts: ts(e)?, harness: "antigravity", model: conv.model.clone()?, cwd: conv.cwd.clone(), key, n }, since)
+    keep(Use { ts: ts(e)?, harness: "antigravity".into(), model: conv.model.clone()?, cwd: conv.cwd.clone(), key, n }, since)
 }
 
 impl Reader for Antigravity {
@@ -114,7 +114,7 @@ mod tests {
         let got = Antigravity::new(vec![root.clone()]).read(SINCE);
         assert_eq!(got.len(), 2, "a step with no counts is not a use");
         assert_eq!(got[0].n, Counts { input: 3112, output: 238, cache_read: 10496, cache_write: 0 });
-        assert_eq!((got[0].harness, got[0].model.as_str(), got[0].ts), ("antigravity", "gemini-3.8-flash-high", 1_795_512_765.0));
+        assert_eq!((got[0].harness.as_ref(), got[0].model.as_str(), got[0].ts), ("antigravity", "gemini-3.8-flash-high", 1_795_512_765.0));
         assert_eq!(got[0].cwd.as_deref(), Some(Path::new("/w/my p")));
         assert_ne!(got[0].key, got[1].key);
         let _ = fs::remove_dir_all(&root);

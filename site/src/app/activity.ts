@@ -140,7 +140,7 @@ export function countedBreakdown(spans: TodaySpan[], dayHours: number): CreditBr
   return { rows, seconds, overlaps: seconds - union > 0.01 };
 }
 
-export function activityClock(detail?: TodayDetail) {
+export function activityClock(detail?: Partial<Pick<TodayDetail, "day_start_ts" | "day_end_ts" | "timezone">>) {
   const start = detail?.day_start_ts;
   const end = detail?.day_end_ts;
   const elapsed = start !== undefined && end !== undefined ? (end - start) / 3600 : 24;

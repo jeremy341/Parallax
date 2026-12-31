@@ -22,6 +22,7 @@ description: "What goes into the log, what never does, and where it goes."
 - With the optional extension documentation context enabled, a coarse `docs` class. The URL, title and page text stay in the browser.
 - With the editor plugin or that extension option, the [numbers and codes](#text-on-screen) for the parts of a file or page on screen.
 - When input came back after the computer had gone idle while the screen stayed unlocked and the computer awake: the time of the last input before that.
+- If you turn it on, [what known windows are for](#what-windows-are-for): one word from a fixed list.
 
 :::note
 Project names and file paths can reveal what you are working on. Treat the log as private.
@@ -31,10 +32,29 @@ Project names and file paths can reveal what you are working on. Treat the log a
 
 - Your code.
 - The text of your prompts or of the agent's replies.
-- Window titles and web addresses.
+- Window titles, web addresses, site names and program names.
 - Screenshots or recordings.
 
 The tracker reads agents' own log files to get its counts. It does not copy the text into its log.
+
+## What windows are for
+
+Off until you turn it on, in the desktop app's Privacy settings or with `parallax window-kinds on`. The tracker then notes
+whether the window in front is a `video`, `social`, `game`, `chat`, `debugging`, `code_review`, `deploying`, `planning`,
+`design`, `meeting` or `mail` window.
+
+- It is decided on your computer by fixed lists: the program, the end of a browser window's title, or, with the browser
+  extension, the site's host name, which stays in the browser.
+- Only that word and the time are logged, and uploaded with the rest of the log. A window on no list gets nothing.
+- Nothing is noted while paused, with tracking off, or for an excluded folder's window.
+- It changes no time. Turning it off stops new entries; what was noted before stays.
+- A private or incognito window gets nothing when its title says it is one. **Chrome and Chromium window titles do not**, nor
+  does Firefox set to always browse privately, and Brave has not been checked,
+  so such a window whose title ends like a listed site's, a YouTube video say, is noted as one.
+
+## Programs in front
+
+Off until you turn it on, in the desktop app's Privacy settings or with `parallax programs on`. Your computer then keeps, per hour, the names of the programs that were in front, for how long, and the project where known, so the desktop app can show them. No window titles or addresses. It is never uploaded, is deleted after 90 days, and you can delete it at any time.
 
 ## The editor plugin
 
@@ -116,7 +136,11 @@ only those, the program's own server can fetch:
 - what the checks found;
 - the pictures you send for a [picture check](#picture-checks) from a tracker that says so before you send. Your tracker
   asks first; a program cannot ask for pictures;
-- signed claims: a frozen copy of the record it asked for.
+- signed claims: a frozen copy of the record it asked for;
+- totals of how much counted time had a video, social, game or chat window in front, and how much had a window of a
+  known kind at all, if you have window kinds on. Never when, or which site. A video can be a tutorial and a chat can be
+  about the work. Only for projects and dates you ticked on a page that said so: ones ticked before are not included
+  until you tick them again.
 
 **It can keep copies**, also after you remove it. It never gets the text of your prompts, notes or check-ins, file
 contents, or commits. If you connected a program before this page listed projects and dates, it can fetch none of this
@@ -147,7 +171,7 @@ The native foreground observer looks only for a Markdown filename in the identif
 - **Visibility:** sharing a profile is separate from signing in or linking a computer. The signed-in [leaderboard](/app/leaderboard/) includes only public profiles. Use [Settings](/app/settings/) to control profile visibility and manage linked computers.
 - **Connected apps:** a program can ask to connect to your account. Nothing is shared until you press **Authorize**, and the page says what it asks for: your profile (username, account number, name, email, Slack ID and trust level), your hours (every stretch of counted time with its start and end, your projects with their repository and languages, kinds of work, agent runtime, your streak and your trust level, also if your profile is private), or review of your work (your time, timeline, check results and sent pictures for the projects and dates you tick, which it can keep copies of). Hidden projects are not named, and it cannot change your record. Access lasts while the program keeps using it, and ends by itself after 90 days without a read. Remove one in [Settings → Connected apps](/app/settings/#apps) and it ends at once. Parallax can't control what a program does with what it has already read.
 - **WakaTime heartbeats:** if your editor plugins are pointed at Parallax, each heartbeat is passed on to where it went before, such as Hackatime. See [WakaTime and Hackatime](/docs/wakatime/).
-- **Token stats:** if you connect an account, you can opt in to token totals in [Settings](/settings). Supported readers report token counts and model names without prompt text. Sharing those totals on your public profile is a separate choice. Local mode skips token collection and upload.
+- **Token stats:** if you connect an account, you can opt in to token totals in [Settings](/settings). Supported readers report token counts and model names without prompt text. Counts that [another tool's plug-in](/docs/agents/#token-counts-from-other-tools) writes on your computer are sent the same way, marked self-reported. Sharing those totals on your public profile is a separate choice. Local mode skips token collection and upload.
 
 ## On a shared computer
 

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Button, Pill } from '$lib/ui';
+  import { Button, Pill, Toggle } from '$lib/ui';
+  import { daemon } from '$lib/stores/daemon.svelte';
   import { extraSource, type SettingsSummary } from '$lib/data/extra';
   import type { Loader } from '../loader.svelte';
   import SampleNote from '../SampleNote.svelte';
@@ -11,11 +12,73 @@
   let { profile }: Props = $props();
 
   const sample = extraSource.kind === 'sample';
+
+  // Absent while the tracker can't be reached, or is one without this setting.
+  const windowKinds = $derived(daemon.status?.reachable ? daemon.status.window_kinds : null);
+  let noting = $state(false);
+  $effect(() => {
+    noting = windowKinds === true;
+  });
+
+  async function setWindowKinds(on: boolean) {
+    if (!(await daemon.setWindowKinds(on))) noting = !on;
+  }
+
+  const programs = $derived(daemon.status?.reachable ? daemon.status.programs : null);
+  let keeping = $state(false);
+  let deleted = $state(false);
+  let asking = $state(false);
+  $effect(() => {
+    keeping = programs === true;
+  });
+
+  async function setPrograms(on: boolean) {
+    deleted = false;
+    if (!(await daemon.setPrograms(on))) keeping = !on;
+  }
+
+  async function deletePrograms() {
+    asking = false;
+    deleted = await daemon.deletePrograms();
+  }
 </script>
 
 <SettingsSection id="privacy" title="Privacy" about={['What Parallax records on this computer, and how to limit it.']}>
   <PrivacyChoices />
 </SettingsSection>
+
+{#if windowKinds != null}
+  <SettingsSection id="windows" title="What windows are for">
+    <Toggle
+      bind:checked={noting}
+      label="Note what known windows are for"
+      description="Such as a video, a chat or a code review, told from fixed lists on this computer. Only that word is logged and uploaded, never the title, address or program name. It changes no time."
+      disabled={daemon.busy}
+      onchange={setWindowKinds}
+    />
+  </SettingsSection>
+{/if}
+
+{#if programs != null}
+  <SettingsSection id="programs" title="Programs in front">
+    <Toggle
+      bind:checked={keeping}
+      label="Keep which programs were in front"
+      description="Their names and for how long, by hour, so Today can show them. No window titles or addresses. It stays on this computer, is never uploaded, and is deleted after 90 days."
+      disabled={daemon.busy}
+      onchange={setPrograms}
+    />
+    <div class="set-actions">
+      {#if asking}
+        <Button size="sm" disabled={daemon.busy} onclick={() => void deletePrograms()}>Yes, delete it</Button>
+        <Button size="sm" variant="ghost" onclick={() => (asking = false)}>Keep it</Button>
+      {:else}
+        <Button size="sm" disabled={daemon.busy} onclick={() => (asking = true)}>Delete what was kept</Button>
+      {/if}
+    </div>
+    {#if deleted}<p class="set-hint" role="status">Deleted.</p>{/if}
+  </SettingsSection>
+{/if}
 
 <SettingsSection id="recorded" title="What is recorded">
   <div class="set-two">

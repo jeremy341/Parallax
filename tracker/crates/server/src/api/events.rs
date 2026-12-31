@@ -456,6 +456,20 @@ mod tests {
         }
     }
 
+    /// A newer tracker's category must not hold up its uploads.
+    #[test]
+    fn window_kind_passes_the_upload_checks_whatever_its_category() {
+        use parallax_core::event::{Category, Event, Kind};
+        for (category, read) in [("video", Some(Category::Video)), ("a_later_one", Some(Category::Unknown))] {
+            let event = serde_json::json!({ "v": 1, "ts": 1_700_000_000.0, "kind": "window_kind", "category": category });
+            assert_eq!(client_fields_error(&event, 1_700_000_000.0, 1_700_000_300.0), None, "{event}");
+            let parsed: Event = serde_json::from_value(event).unwrap();
+            assert_eq!(parsed.kind, Kind::WindowKind { category: read });
+        }
+        let ended = serde_json::json!({ "kind": "window_kind" });
+        assert_eq!(client_fields_error(&ended, 1_700_000_000.0, 1_700_000_300.0), None);
+    }
+
     #[test]
     fn repo_urls() {
         assert_eq!(repo_url("example/parallax").as_deref(), Some("https://github.com/example/parallax"));

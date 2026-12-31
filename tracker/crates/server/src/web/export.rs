@@ -98,7 +98,7 @@ const SECTIONS: &[(&str, &str)] = &[
     (
         "token_hours",
         "SELECT json_build_object('device_id', device_id, 'hour', hour, 'harness', harness, 'model', model, 'project', project,
-            'input', input, 'output', output, 'cache_read', cache_read, 'cache_write', cache_write)
+            'input', input, 'output', output, 'cache_read', cache_read, 'cache_write', cache_write, 'self_reported', self_reported)
          FROM token_hours WHERE user_id = $1 ORDER BY hour, device_id, harness, model, project",
     ),
     (
@@ -143,7 +143,7 @@ const SECTIONS: &[(&str, &str)] = &[
         "connected_apps",
         "SELECT json_build_object('app', p.name, 'allowed', g.scopes,
             'connected_at', g.created_at, 'expires_at', g.expires_at, 'last_read_at', g.last_read_at, 'ended_at', g.revoked_at,
-            'evidence', (SELECT COALESCE(json_agg(json_build_object('projects', w.projects, 'from', w.from_day, 'to', w.to_day) ORDER BY w.id), '[]')
+            'evidence', (SELECT COALESCE(json_agg(json_build_object('projects', w.projects, 'from', w.from_day, 'to', w.to_day, 'window_kinds', w.window_terms > 0) ORDER BY w.id), '[]')
                          FROM grant_windows w WHERE w.grant_id = g.id))
          FROM app_grants g JOIN programs p ON p.id = g.program_id WHERE g.user_id = $1 ORDER BY g.id",
     ),

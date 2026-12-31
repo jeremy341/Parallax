@@ -97,6 +97,7 @@ export function ConnectedApps({ csrf, timezone }: { csrf: string; timezone: stri
                     {app.allowed.map((a, i) => <li key={i} className="break-words">{a.projects.join(", ")}: {day(a.start)} to {day(a.end)}</li>)}
                   </ul>
                   : <p className="mt-2">No projects or dates are ticked, so it can't fetch your timeline, checks or pictures.</p>)}
+                {app.scopes.includes("review") && !!app.allowed?.length && <p className="mt-2">For those ticked since window kinds were added, also totals of counted time with a video, social, game or chat window in front, and how much of it had a window of a known kind.</p>}
                 <p className="ui-caption mt-2">{lastRead(app)} · connected {moment(app.connected_at, timezone)} · ends {moment(app.expires_at, timezone)} if not used</p>
               </div>
               <div className="settings-device-actions">

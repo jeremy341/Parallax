@@ -42,6 +42,7 @@ pub fn api_routes() -> Router<St> {
         .route("/api/v1/program/people/{id}/time", get(data::time_of))
         .route("/api/v1/program/people/{id}/timeline", get(data::timeline))
         .route("/api/v1/program/people/{id}/checks", get(data::checks_of))
+        .route("/api/v1/program/people/{id}/windows", get(data::windows_of))
         .route("/api/v1/program/people/{id}/pictures", get(data::pictures))
         .route("/api/v1/program/people/{id}/pictures/{request}/{at_ms}", get(data::picture))
         .route("/api/v1/program/claims", post(data::claim_new).layer(body()))

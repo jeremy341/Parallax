@@ -276,6 +276,7 @@ and stops the moment they remove your program. Send your key in the header.
 | `GET /api/v1/program/people/{id}/timeline?...` | Each stretch: times, project, kind, agent and input seconds. No text of prompts, notes or check-ins |
 | `GET /api/v1/program/people/{id}/checks?...` | What the checks noticed. For information only |
 | `GET /api/v1/program/people/{id}/pictures?...` | Pictures they sent, then `.../pictures/{request}/{at_ms}` for one |
+| `GET /api/v1/program/people/{id}/windows?...` | Seconds of counted time with a video, social, game or chat window in front, and how much had any known window kind. Totals only, and only for what was ticked on a consent page that named them |
 | `POST /api/v1/program/claims` | `{ "user", "projects", "start", "end", "external_ref", "hours_claimed" }`: a signed copy of the record |
 | `GET /api/v1/program/claims/{id}` | The claim, and `still_matches`: whether the figures are the same today |
 

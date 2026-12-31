@@ -22,7 +22,7 @@ use crate::connections::{self, Program, ACCESS_DAYS, CODE_PREFIX, CODE_SECS};
 use crate::credit::local_day;
 use crate::limits::{self, Bucket};
 use crate::util::{clean, err, hash, now, random_token, urlenc, Res};
-use crate::{windows, St};
+use crate::{window_kinds, windows, St};
 
 /// What an app puts in the link, and what the page's form sends back.
 #[derive(Deserialize, Default)]
@@ -351,6 +351,10 @@ pub async fn decide(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form(
     windows::carry(&tx, s.user.id, r.program.id, grant).await?;
     if let Some(w) = &window {
         windows::add(&tx, grant, w).await?;
+        // Only a page that carried the sentence about window kinds says so: one opened before it did not.
+        if f.rest.get("window_terms").is_some_and(|v| v == "1") {
+            window_kinds::told(&tx, grant).await?;
+        }
     }
     let detail = json!({ "program": r.program.slug, "scopes": scopes, "window": window });
     audit::log(&tx, Some(s.user.id), "app.connect", Some(s.user.id), detail).await?;

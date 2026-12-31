@@ -2,8 +2,8 @@
 // Counted time and agent runtime are shown apart and are never added together.
 import { useState } from "react";
 import { Gate, Shell, navigateWithinApp } from "./Shell";
-import { isDemo, navHref, useLocation, useMe, useProject } from "./api";
-import { countedClassDisplay, duration, unixDate } from "./format";
+import { isDemo, navHref, replayHref, useLocation, useMe, useProject } from "./api";
+import { countedClassDisplay, duration, shortDate, unixDate } from "./format";
 import { accountsFor, splitOf, splitParts } from "./split";
 import { Facts, PageHead, SeriesList, SplitWithKey } from "./ui/calm";
 import { DataTable } from "./ui/DataTable";
@@ -15,6 +15,7 @@ import { BadgeSettings } from "./BadgeSettings";
 import { ArchiveAction, RepositoryEditor, RepositoryLink, safeProjectLink } from "./project-management";
 import type { Project } from "./types";
 import "./projects/projects.css";
+import { useWindowDays, WindowLabels } from "./WindowKinds";
 
 
 export default function ProjectPage() {
@@ -37,12 +38,13 @@ export default function ProjectPage() {
               <ProjectHeader key={name + ":" + p.name} project={p} csrf={csrf} demo={demo} location={location} />
 
               <Widget title="Last 30 days">
-                <DayColumns columns={columnsOf(p.days)} label="The last 30 days of this project" />
+                <ProjectDays key={p.name} project={p} location={location} />
               </Widget>
 
               <div className="two-up">
                 <Widget title="How the time was counted" hint="Last 30 days">
                   <SeriesList share rows={classRows} empty="No counted time in the last 30 days." />
+                  <ProjectWindowLabels name={p.name} days={p.days} />
                 </Widget>
                 <Widget title="Languages" hint="Last 30 days">
                   <SeriesList share rows={languageRows} empty="No editor plugin has reported a language yet." />
@@ -99,6 +101,26 @@ export default function ProjectPage() {
       </Gate>
     </Shell>
   );
+}
+
+/** The days as columns. Choosing one gives the way into it. */
+function ProjectDays({ project: p, location }: { project: Project; location: string }) {
+  const [chosen, setChosen] = useState<string>();
+  return (
+    <>
+      <DayColumns columns={columnsOf(p.days)} label="The last 30 days of this project" selected={chosen ?? ""} onSelect={setChosen} />
+      <p className="ui-caption" role="status">
+        {chosen
+          ? <a className="ui-link" href={`${replayHref(chosen, location)}&project=${encodeURIComponent(p.name)}`} onClick={navigateWithinApp}>Open {shortDate(chosen)} in this project</a>
+          : "Choose a day to open it."}
+      </p>
+    </>
+  );
+}
+
+function ProjectWindowLabels({ name, days }: { name: string; days: Project["days"] }) {
+  const windows = useWindowDays(days[0]?.date ?? "", days[days.length - 1]?.date ?? "", name);
+  return <WindowLabels days={windows} />;
 }
 
 function ProjectHeader({ project: p, csrf, demo, location }: { project: Project; csrf?: string; demo: boolean; location: string }) {

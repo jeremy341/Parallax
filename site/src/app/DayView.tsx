@@ -16,6 +16,7 @@ import { Facts, GroupKey, PageHead, SeriesList, SplitRows, SplitWithKey, type Fa
 import { EmptyState } from "./ui/EmptyState";
 import { Icon } from "./ui/icons";
 import { Widget } from "./ui/Widget";
+import { FocusHint, useWindowDays, WindowLabels } from "./WindowKinds";
 import "./today/today.css";
 
 /** A date like "Saturday, December 26". */
@@ -38,6 +39,7 @@ export default function DayView({ data }: { data: Dashboard }) {
   const hasCountedTime = counted > 0;
   const available = breakdown.rows.length > 0 && !breakdown.overlaps;
   const online = data.devices.filter((d) => d.online).length;
+  const windows = useWindowDays(data.today.date, data.today.date);
 
   const history = data.history;
   const usual = history === undefined ? usualDayFromDays(data.days, data.today.date) : usualDay(history, data.today.date);
@@ -100,7 +102,7 @@ export default function DayView({ data }: { data: Dashboard }) {
         <Facts items={facts} />
       </section>
 
-      <Widget title="Your day" actions={<a className="ui-link" href={replayHref(data.today.date)} onClick={navigateWithinApp}>Replay</a>}>
+      <Widget title="Your day" actions={<a className="ui-link" href={replayHref(data.today.date)} onClick={navigateWithinApp}>Open the day</a>}>
         <DayStrip spans={data.today_spans} detail={detail} />
         <ExactTimeline data={data} />
       </Widget>
@@ -124,6 +126,8 @@ export default function DayView({ data }: { data: Dashboard }) {
           ) : (
             <EmptyState title="No categories yet" />
           )}
+          <WindowLabels days={windows} />
+          <FocusHint days={windows} whose="today’s" />
         </Widget>
       </div>
 

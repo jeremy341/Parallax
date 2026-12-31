@@ -1,6 +1,6 @@
 import { fetchStatus, sendTab, sendText } from './api.js';
 import { detectBrowser } from './browser.js';
-import { classify, isReportableTab } from './classify.js';
+import { categoryOf, classify, isReportableTab } from './classify.js';
 import { createDocsText } from './docstext.js';
 import { updateToolbarBadge } from './update.js';
 
@@ -41,7 +41,16 @@ async function reportActiveTab() {
   const [tab] = await ext.tabs.query({ active: true, windowId: win.id });
   if (!isReportableTab(tab)) return;
   const result = classify(tab.url, { context: await contextEnabled() });
-  await sendTab({ browser: family, ...result });
+  await sendTab({ browser: family, ...result, category: await wantedCategory(tab.url) });
+}
+
+// Sent only when the app says it wants it: an older app refuses a report with a field it doesn't know.
+async function wantedCategory(url) {
+  const category = categoryOf(url);
+  if (!category) return undefined;
+  // A status that can't be read costs the category, never the report.
+  const status = await fetchStatus().catch(() => null);
+  return status?.window_kinds === true ? category : undefined;
 }
 
 let running = false;
@@ -82,7 +91,8 @@ ext.tabs.onActivated.addListener((active) => {
   settle(docsText.tabActivated(active.tabId));
 });
 ext.tabs.onUpdated.addListener((id, change, tab) => {
-  if (tab.active && (change.url || change.status === 'complete')) report();
+  // A new title is reported too: the app holds a site's category to the window title it arrived beside.
+  if (tab.active && (change.url || change.title || change.status === 'complete')) report();
   if (change.url) settle(docsText.tabMoved(id, change.url));
 });
 ext.tabs.onRemoved.addListener((id) => settle(docsText.tabGone(id)));

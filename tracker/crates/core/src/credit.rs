@@ -1771,8 +1771,8 @@ pub fn agent_runtime(events: &[Event]) -> Vec<Interval> {
 /// next agent_start nor its reply_done ends runs until the last event at most TURN_MAX after it, so a turn still
 /// running counts as far as the log goes and a later recompute extends it.
 pub fn agent_turns(events: &[Event]) -> Vec<(Interval, Option<&str>)> {
-    // Screen text and returns from idle say nothing of how long a turn ran.
-    let mut ev: Vec<&Event> = events.iter().filter(|e| !matches!(e.kind, Kind::ScreenText { .. } | Kind::Back { .. })).collect();
+    // Screen text, returns from idle and window kinds say nothing of how long a turn ran.
+    let mut ev: Vec<&Event> = events.iter().filter(|e| !matches!(e.kind, Kind::ScreenText { .. } | Kind::Back { .. } | Kind::WindowKind { .. })).collect();
     ev.sort_by(|a, b| a.ts.total_cmp(&b.ts));
     let times: Vec<f64> = ev.iter().map(|e| e.ts).collect();
     turns_v7(&ev, agent_start, TURN_MAX_SECS)

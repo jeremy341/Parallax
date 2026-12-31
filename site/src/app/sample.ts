@@ -1,7 +1,8 @@
 // Keep invented dashboard values here so pages share one sample source; demo pages label the data as sample data.
 import { datesIn, fromIso, iso, perDay, total, totalsBy } from "./analytics.ts";
 import { lengthSeconds, segments } from "./day.ts";
-import type { ClassId, ClassTotal, Dashboard, DayTotal, Entry, Me, Period, Project, ProjectTotal, Prompts, TodaySpan } from "./types";
+import type { ReplayDay } from "./replay.ts";
+import type { ClassId, ClassTotal, Dashboard, DayTotal, Entry, Me, Period, Project, ProjectTotal, Prompts, TodaySpan, Week, WindowDays } from "./types";
 
 const H = 3600;
 
@@ -272,5 +273,82 @@ export function samplePrompts(from: string, to: string, project: string | null):
     avg_words: 14.6,
     per_tool: tools.map((t) => ({ id: t.id, name: t.name, prompts: Math.round(all * t.share) })),
     per_day,
+  };
+}
+
+/** `?demo=1` shows a day with window kinds; `?demo=unknown` a day nothing is known about, `?demo=never` no setting. */
+export function sampleWindows(variant: string | null): WindowDays {
+  const day = { from: "2026-12-28", to: "2026-12-28", ever: variant !== "never" && variant !== "empty", counted_s: 14_400, known_s: 9_300 };
+  if (variant === "never" || variant === "empty" || variant === "unknown") return { ...day, known_s: 0, hint: [], labels: [] };
+  return {
+    ...day,
+    hint: [{ id: "video", seconds: 540 }, { id: "chat", seconds: 180 }],
+    labels: [{ id: "debugging", seconds: 3_900 }, { id: "code_review", seconds: 2_400 }, { id: "planning", seconds: 1_500 }],
+  };
+}
+
+const shiftDays = (date: string, days: number) => {
+  const d = fromIso(date);
+  d.setDate(d.getDate() + days);
+  return iso(d);
+};
+
+/** A made-up day for the day page. `?demo=empty` shows a day with nothing in it. */
+export function sampleDay(params: URLSearchParams): ReplayDay {
+  const today = iso(new Date());
+  const date = params.get("date") || today;
+  const start = fromIso(date).getTime() / 1000;
+  const day = { date, today, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, day_start_ts: start, day_end_ts: fromIso(shiftDays(date, 1)).getTime() / 1000 };
+  if (params.get("demo") === "empty") return { ...day, stored_s: 0, computers: [], spans: [], languages: [], tools: [] };
+  const span = (from_h: number, to_h: number, project: string, kind: string, computer = 0) => ({ start_s: from_h * H, end_s: to_h * H, project, kind, computer });
+  const spans = [
+    span(8.1, 8.25, GAME, "typing"), span(8.25, 8.55, GAME, "reading"), span(8.56, 9.4, GAME, "editing"), span(9.4, 9.6, GAME, "terminal"),
+    span(10.2, 11.5, GAME, "editing"), span(11.55, 11.9, "", "terminal"),
+    span(14, 14.3, SITE, "testing", 1), span(14.3, 15.1, SITE, "editing", 1), span(16.5, 17.9, SITE, "terminal", 1),
+  ];
+  return {
+    ...day,
+    stored_s: lengthSeconds(spans.map((s) => period(s.start_s / H, s.end_s / H))),
+    computers: ["Sample laptop", "Sample desktop"],
+    spans,
+    languages: spans.filter((s) => s.kind === "editing" || s.kind === "testing").map((s) => ({ start_s: s.start_s, end_s: s.end_s, language: s.project === GAME ? "Rust" : "TypeScript" })),
+    tools: [{ project: GAME, name: "Claude Code", prompts: 14 }, { project: SITE, name: "Codex", prompts: 6 }],
+  };
+}
+
+/** A made-up week. `?demo=empty` is an account with nothing counted, `?demo=first` one in its first week. */
+export function sampleWeek(params: URLSearchParams): Week {
+  const variant = params.get("demo");
+  const today = iso(new Date());
+  const monday = (date: string) => shiftDays(date, -((fromIso(date).getDay() + 6) % 7));
+  const from = monday(params.get("week") || today);
+  const running = from === monday(today);
+  const first_day = variant === "empty" ? null : variant === "first" ? monday(today) : shiftDays(monday(today), -5 * 7);
+  const compared_days = running ? ((fromIso(today).getDay() + 6) % 7) + 1 : 7;
+  const hours = [3.2, 4.6, 0, 2.8, 5.1, 1.4, 0];
+  const days = hours.map((h, i) => {
+    const date = shiftDays(from, i);
+    const seconds = first_day && date >= first_day && date <= today ? h * H : 0;
+    return { date, counted_s: seconds, kinds: classes(seconds).map((c) => ({ kind: c.id, seconds: c.seconds })) };
+  });
+  const sum = (counted: { date: string; counted_s: number }[]) => {
+    const worked = counted.filter((d) => d.counted_s > 0);
+    const best = worked.reduce<(typeof worked)[number] | null>((most, d) => (!most || d.counted_s > most.counted_s ? d : most), null);
+    const all = worked.reduce((a, d) => a + d.counted_s, 0);
+    return { counted_s: all, days_worked: worked.length, best: best && { date: best.date, counted_s: best.counted_s }, top: all ? { project: GAME, counted_s: Math.round(all * 0.6) } : null };
+  };
+  const total = sum(days.slice(0, compared_days));
+  const before = shiftDays(from, -7);
+  const previous = first_day && first_day <= shiftDays(before, compared_days - 1)
+    ? sum(Array.from({ length: compared_days }, (_, i) => ({ date: shiftDays(before, i), counted_s: shiftDays(before, i) >= first_day ? [2.5, 3.9, 1.2, 3.4, 4, 0, 0.8][i] * H : 0 })))
+    : null;
+  return {
+    from, to: shiftDays(from, 6), today, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, running, first_day, compared_days, days, total, previous,
+    streak: total.counted_s ? 2 : 0,
+    goals: variant === "empty" || variant === "first" ? [] : [
+      { id: 1, period: "day", project: null, target_s: 4 * H, made: null, done_s: total.counted_s, reached_days: days.slice(0, compared_days).filter((d) => d.counted_s >= 4 * H).length },
+      { id: 2, period: "week", project: null, target_s: 20 * H, made: shiftDays(from, 1), done_s: total.counted_s, reached_days: 0 },
+    ],
+    later_goals: 0,
   };
 }
