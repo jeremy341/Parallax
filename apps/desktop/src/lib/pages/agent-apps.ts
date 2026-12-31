@@ -1,7 +1,8 @@
 /** Agent apps the tracker has a reader for: `sources::all()` in tracker/crates/core/src/sources/mod.rs. The id is
  * what the tracker writes in its log. */
 export const AGENTS = [
-	['claude-code', 'Claude Code'],
+	// The CLI, the desktop app and its sessions are all one Claude.
+	['claude-code', 'Claude'],
 	['codex', 'Codex'],
 	['t3-code', 'T3 Code'],
 	['opencode', 'OpenCode'],
@@ -33,3 +34,31 @@ export const AGENT_APPS = AGENTS.map(([, name]) => name);
 
 /** The name to print for an id from the log. One this app doesn't know is printed as it is. */
 export const agentName = (id: string) => (id === '' ? 'Not reported' : (AGENTS.find(([known]) => known === id)?.[1] ?? id));
+
+/** What else a span can be labelled with: windows the tracker knows, and editors as their WakaTime plugins name themselves. */
+const OTHER_TOOLS: Record<string, string> = {
+	'claude-desktop': 'Claude',
+	'web-agent': 'Web agent',
+	editor: 'Editor',
+	terminal: 'Terminal',
+	docs: 'Docs',
+	vscode: 'VS Code',
+	'vscode-insiders': 'VS Code Insiders',
+	vscodium: 'VSCodium',
+	zed: 'Zed',
+	neovim: 'Neovim',
+	vim: 'Vim',
+	emacs: 'Emacs',
+	sublimetext: 'Sublime Text',
+	intellijidea: 'IntelliJ IDEA',
+	pycharm: 'PyCharm',
+	webstorm: 'WebStorm',
+	rustrover: 'RustRover',
+	androidstudio: 'Android Studio',
+	visualstudio: 'Visual Studio',
+	xcode: 'Xcode',
+	godot: 'Godot'
+};
+
+/** The name to print for the app or editor of a counted span. */
+export const toolName = (id: string) => (Object.hasOwn(OTHER_TOOLS, id) ? OTHER_TOOLS[id] : agentName(id));

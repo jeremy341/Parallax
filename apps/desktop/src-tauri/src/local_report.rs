@@ -30,6 +30,11 @@ pub struct Span {
     pub end: f64,
     pub project: Option<String>,
     pub class: String,
+    /// The agent app or editor, and the language, as the tracker labels them. Missing when it can't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -53,7 +58,7 @@ pub struct Commit {
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Prompted {
     pub date: String,
-    /// Empty when the log does not say which app.
+    /// Empty when the log does not say which app. A session T3 Code ran is T3 Code's, whichever agent it drove.
     pub agent: String,
     pub prompts: u64,
     pub words: u64,
@@ -71,6 +76,8 @@ pub struct Heard {
 pub struct LocalReport {
     /// The counting rule the installed tracker used, e.g. "credit_v11".
     pub rule: String,
+    /// Whether the installed tracker labels its spans. An older one doesn't.
+    pub labels: bool,
     /// The first date that was asked about. Nothing older is in the report.
     pub since: String,
     /// Oldest first. A date with no log on or beside it is left out: nothing was counted.
@@ -116,6 +123,7 @@ type Print = Vec<Option<(u64, SystemTime)>>;
 struct Cached {
     print: Print,
     rule: String,
+    labels: bool,
     day: Day,
 }
 
@@ -196,22 +204,23 @@ pub fn build(cli: &Path, dir: &Path, today: NaiveDate) -> Result<LocalReport, Fa
                 .lock()
                 .ok()
                 .and_then(|cache| cache.get(&date).filter(|c| c.print == print).cloned());
-            let (rule, day) = match held {
-                Some(c) => (c.rule, c.day),
+            let (rule, labels, day) = match held {
+                Some(c) => (c.rule, c.labels, c.day),
                 None => {
-                    let (rule, day) = report_day(cli, date)?;
+                    let (rule, labels, day) = report_day(cli, date)?;
                     if let Ok(mut cache) = CACHE.lock() {
                         let cached = Cached {
                             print,
                             rule: rule.clone(),
+                            labels,
                             day: day.clone(),
                         };
                         cache.insert(date, cached);
                     }
-                    (rule, day)
+                    (rule, labels, day)
                 }
             };
-            done.push((date, rule, day));
+            done.push((date, rule, labels, day));
         }
     };
     let mut reported = thread::scope(|scope| {
@@ -225,9 +234,12 @@ pub fn build(cli: &Path, dir: &Path, today: NaiveDate) -> Result<LocalReport, Fa
     reported.sort_by_key(|(date, ..)| *date);
 
     // The newest day names the rule. With no log at all, ask about today.
-    let rule = match reported.last() {
-        Some((_, rule, _)) => rule.clone(),
-        None => report_day(cli, today)?.0,
+    let (rule, labels) = match reported.last() {
+        Some((_, rule, labels, _)) => (rule.clone(), *labels),
+        None => {
+            let (rule, labels, _) = report_day(cli, today)?;
+            (rule, labels)
+        }
     };
     let Logged {
         commits,
@@ -236,8 +248,9 @@ pub fn build(cli: &Path, dir: &Path, today: NaiveDate) -> Result<LocalReport, Fa
     } = read_logs(dir, &dates);
     Ok(LocalReport {
         rule,
+        labels,
         since: (today - Days::new(DAYS - 1)).to_string(),
-        days: reported.into_iter().map(|(_, _, day)| day).collect(),
+        days: reported.into_iter().map(|(.., day)| day).collect(),
         commits,
         prompts,
         heard,
@@ -249,9 +262,11 @@ struct Summary {
     rule: String,
     #[serde(default)]
     agent_runtime_secs: f64,
+    #[serde(default)]
+    labels: bool,
 }
 
-fn report_day(cli: &Path, date: NaiveDate) -> Result<(String, Day), Failure> {
+fn report_day(cli: &Path, date: NaiveDate) -> Result<(String, bool, Day), Failure> {
     let date = date.to_string();
     let spans = run(cli, &["report", "--date", &date, "--json", "--spans"])?;
     let spans: Vec<Span> = serde_json::from_slice(&spans).map_err(|_| Failure::TooOld)?;
@@ -262,7 +277,7 @@ fn report_day(cli: &Path, date: NaiveDate) -> Result<(String, Day), Failure> {
         agent_s: summary.agent_runtime_secs.max(0.0),
         spans,
     };
-    Ok((summary.rule, day))
+    Ok((summary.rule, summary.labels, day))
 }
 
 /// Reads a pipe to its end on its own thread, keeping at most `limit` bytes, so the child is never left blocked.
@@ -324,7 +339,10 @@ struct Line {
     project: Option<String>,
     harness: Option<String>,
     editor: Option<String>,
+    session: Option<String>,
     sha: Option<String>,
+    /// How a commit got into the repository. "arrived": pulled or merged in, so it was not made here.
+    via: Option<String>,
     #[serde(default)]
     files: u32,
     #[serde(default)]
@@ -336,6 +354,31 @@ struct Line {
     words: u64,
 }
 
+const T3: &str = "t3-code";
+/// T3 Code notes a reply it shows within this long of the agent's own log saying the reply ended.
+const T3_SECS: f64 = 2.0;
+
+/// The sessions T3 Code ran: it noted at least half of their replies. The same rule as the tracker's labels
+/// (`tracker/crates/core/src/label.rs`). `offers` is when T3 Code noted a reply, by project.
+fn t3_sessions(
+    offers: &HashMap<Option<String>, Vec<f64>>,
+    replies: &[(String, Option<String>, f64)],
+) -> HashSet<String> {
+    let mut seen: HashMap<&str, (usize, usize)> = HashMap::new();
+    for (session, project, ts) in replies {
+        let noted = offers
+            .get(project)
+            .is_some_and(|at| at.iter().any(|t| (t - ts).abs() <= T3_SECS));
+        let count = seen.entry(session).or_default();
+        count.0 += 1;
+        count.1 += usize::from(noted);
+    }
+    seen.into_iter()
+        .filter(|(_, (all, noted))| noted * 2 >= *all)
+        .map(|(session, _)| session.to_string())
+        .collect()
+}
+
 fn local_date(ts: f64) -> Option<String> {
     let at = DateTime::from_timestamp(ts as i64, 0)?;
     Some(at.with_timezone(&Local).date_naive().to_string())
@@ -345,7 +388,10 @@ pub fn read_logs(dir: &Path, dates: &[NaiveDate]) -> Logged {
     let mut commits: HashMap<String, Commit> = HashMap::new();
     let mut replaced: HashSet<String> = HashSet::new();
     let mut heard = Heard::default();
-    let mut prompts: BTreeMap<(String, String), (u64, u64)> = BTreeMap::new();
+    // Which app a prompt was in is only known once the whole log has said which sessions T3 Code ran.
+    let mut asked: Vec<(String, String, Option<String>, u64)> = Vec::new();
+    let mut offers: HashMap<Option<String>, Vec<f64>> = HashMap::new();
+    let mut replies: Vec<(String, Option<String>, f64)> = Vec::new();
     for &date in dates {
         let Ok(file) = File::open(log_path(dir, date)) else {
             continue;
@@ -377,9 +423,18 @@ pub fn read_logs(dir: &Path, dates: &[NaiveDate]) -> Logged {
             if line.kind == "prompt" {
                 if let Some(date) = local_date(line.ts) {
                     let agent = line.harness.clone().unwrap_or_default();
-                    let held = prompts.entry((date, agent)).or_default();
-                    held.0 += 1;
-                    held.1 += line.words;
+                    asked.push((date, agent, line.session.clone(), line.words));
+                }
+            }
+            if line.kind == "reading_offer" && line.harness.as_deref() == Some(T3) {
+                offers
+                    .entry(line.project.clone())
+                    .or_default()
+                    .push(line.ts);
+            }
+            if line.kind == "reply_done" {
+                if let Some(session) = line.session.clone() {
+                    replies.push((session, line.project.clone(), line.ts));
                 }
             }
             if line.kind == "heartbeat" {
@@ -387,7 +442,7 @@ pub fn read_logs(dir: &Path, dates: &[NaiveDate]) -> Logged {
                     newest(&mut heard.editors, editor);
                 }
             }
-            if line.kind == "commit" {
+            if line.kind == "commit" && line.via.as_deref() != Some("arrived") {
                 if let Some(sha) = line.sha.clone() {
                     replaced.extend(line.replaces.clone());
                     commits.entry(sha.clone()).or_insert(Commit {
@@ -407,6 +462,15 @@ pub fn read_logs(dir: &Path, dates: &[NaiveDate]) -> Logged {
         .filter(|c| !replaced.contains(&c.sha))
         .collect();
     commits.sort_by(|a, b| b.at.total_cmp(&a.at).then_with(|| a.sha.cmp(&b.sha)));
+    let t3 = t3_sessions(&offers, &replies);
+    let mut prompts: BTreeMap<(String, String), (u64, u64)> = BTreeMap::new();
+    for (date, agent, session, words) in asked {
+        let through_t3 = session.is_some_and(|s| t3.contains(&s));
+        let agent = if through_t3 { T3.to_string() } else { agent };
+        let held = prompts.entry((date, agent)).or_default();
+        held.0 += 1;
+        held.1 += words;
+    }
     let prompts = prompts
         .into_iter()
         .map(|((date, agent), (prompts, words))| Prompted {
@@ -516,6 +580,50 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    #[test]
+    fn pulled_commits_are_not_this_computers() {
+        let dir = folder("arrived");
+        let lines = [
+            r#"{"v":1,"ts":210,"project":"a","kind":"commit","sha":"made","files":1,"added":1,"removed":0,"via":"commit"}"#,
+            r#"{"v":1,"ts":220,"project":"a","kind":"commit","sha":"pulled","files":9,"added":90,"removed":0,"via":"arrived"}"#,
+            r#"{"v":1,"ts":230,"project":"a","kind":"commit","sha":"made","files":1,"added":1,"removed":0,"via":"arrived"}"#,
+        ];
+        fs::write(dir.join("events-2026-12-10.jsonl"), lines.join("\n")).unwrap();
+        let logged = read_logs(&dir, &[date("2026-12-10")]);
+        assert_eq!(
+            logged
+                .commits
+                .iter()
+                .map(|c| c.sha.as_str())
+                .collect::<Vec<_>>(),
+            ["made"]
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_prompt_in_a_session_t3_code_ran_is_t3_codes() {
+        let dir = folder("t3");
+        let lines = [
+            r#"{"v":1,"ts":100,"project":"a","harness":"claude-code","kind":"prompt","session":"in-t3","words":4}"#,
+            r#"{"v":1,"ts":101,"project":"a","harness":"claude-code","kind":"prompt","session":"alone","words":2}"#,
+            r#"{"v":1,"ts":150,"project":"a","harness":"claude-code","kind":"reply_done","session":"in-t3"}"#,
+            r#"{"v":1,"ts":151,"project":"a","harness":"t3-code","kind":"reading_offer"}"#,
+            r#"{"v":1,"ts":400,"project":"a","harness":"claude-code","kind":"reply_done","session":"alone"}"#,
+        ];
+        fs::write(dir.join("events-2026-12-10.jsonl"), lines.join("\n")).unwrap();
+        let logged = read_logs(&dir, &[date("2026-12-10")]);
+        assert_eq!(
+            logged
+                .prompts
+                .iter()
+                .map(|p| (p.agent.as_str(), p.prompts, p.words))
+                .collect::<Vec<_>>(),
+            [("claude-code", 1, 2), ("t3-code", 1, 4)]
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     /// By hand, on a computer with the tracker installed: `cargo test -- --ignored installed`. It reads the log the
     /// tracker's own environment names (PARALLAX_DIR when set) and prints sizes only.
     #[test]
@@ -525,8 +633,9 @@ mod tests {
         let started = Instant::now();
         let report = build(&cli, &crate::bridge::data_dir(), Local::now().date_naive()).unwrap();
         println!(
-            "rule {} days {} spans {} commits {} prompt rows {} agents {} in {:?}",
+            "rule {} labels {} days {} spans {} commits {} prompt rows {} agents {} in {:?}",
             report.rule,
+            report.labels,
             report.days.len(),
             report.days.iter().map(|d| d.spans.len()).sum::<usize>(),
             report.commits.len(),

@@ -27,6 +27,8 @@ export interface SeriesRow {
 	note?: string;
 	/** Agent runtime. */
 	striped?: boolean;
+	/** The name's own colour, for a language or an app. Without it the bar is neutral. */
+	colour?: string;
 	title?: string;
 	href?: string;
 }

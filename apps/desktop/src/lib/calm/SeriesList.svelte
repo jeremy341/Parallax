@@ -19,7 +19,7 @@
 					{#if r.href}<a href={r.href}>{r.label}</a>{:else}{r.label}{/if}
 					{#if r.note}<small>{r.note}</small>{/if}
 				</span>
-				<span class="series-track" aria-hidden="true"><i data-stripe={r.striped ? '' : undefined} style:width="{Math.min(100, (r.value / most) * 100)}%"></i></span>
+				<span class="series-track" aria-hidden="true"><i data-stripe={r.striped ? '' : undefined} style:width="{Math.min(100, (r.value / most) * 100)}%" style:background={r.colour}></i></span>
 				<span class="value mono">{r.text ?? duration(r.value)}{#if share}<span class="sr-only">, {percentText((r.value / total) * 100)}</span>{/if}</span>
 			</li>
 		{/each}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Button, Pill, Toggle } from '$lib/ui';
+  import { Button, Icon, Toggle } from '$lib/ui';
   import { daemon } from '$lib/stores/daemon.svelte';
   import { extraSource, type SettingsSummary } from '$lib/data/extra';
   import type { Loader } from '../loader.svelte';
@@ -41,6 +41,25 @@
     asking = false;
     deleted = await daemon.deletePrograms();
   }
+
+  const IN_LOG = [
+    'Times of events.',
+    'The class of the front window, and a recognized agent app when there is one.',
+    'Project names.',
+    'Paths of saved, edited and committed files, relative to the project.',
+    "Line counts, commit ids and git's commit dates.",
+    'Word counts for prompts, answers and replies.',
+    'Model and agent names, and session ids, where the agent\'s log has them.',
+    'Which seconds had input (keyboard and mouse together, not the keys).',
+    'How many words of a file or docs page were on screen, from the editor plugin or browser extension.',
+    'What a window is for, such as a video or a code review, if you turn that on.'
+  ];
+  const NOT_IN_LOG = [
+    'Your code.',
+    "The text of your prompts or of the agent's replies.",
+    'Window titles and web addresses.',
+    'Pictures of your screen. Those exist only once you turn the replay buffer on, on the Recording page, and stay out of the log.'
+  ];
 </script>
 
 <SettingsSection id="privacy" title="Privacy" about={['What Parallax records on this computer, and how to limit it.']}>
@@ -82,26 +101,16 @@
 
 <SettingsSection id="recorded" title="What is recorded">
   <div class="set-two">
-    <div>
+    <div class="list-well">
       <h3 class="set-h">In the log</h3>
-      <ul class="set-list">
-        <li>Times of events.</li>
-        <li>The class of the front window, and a recognized agent app when there is one.</li>
-        <li>Project names.</li>
-        <li>Paths of saved, edited and committed files, relative to the project.</li>
-        <li>Line counts, commit ids and git's commit dates.</li>
-        <li>Word counts for prompts, answers and replies.</li>
-        <li>Model and agent names, and session ids, where the agent's log has them.</li>
-        <li>Which seconds had input (keyboard and mouse together, not the keys).</li>
+      <ul class="set-list marked">
+        {#each IN_LOG as line (line)}<li><Icon name="check" size={14} />{line}</li>{/each}
       </ul>
     </div>
-    <div>
+    <div class="list-well">
       <h3 class="set-h">Not in the log</h3>
-      <ul class="set-list">
-        <li>Your code.</li>
-        <li>The text of your prompts or of the agent's replies.</li>
-        <li>Window titles and web addresses.</li>
-        <li>Pictures of your screen. Those exist only once you turn the replay buffer on, on the Recording page, and stay out of the log.</li>
+      <ul class="set-list marked">
+        {#each NOT_IN_LOG as line (line)}<li><Icon name="close" size={14} />{line}</li>{/each}
       </ul>
     </div>
   </div>
@@ -134,3 +143,21 @@
     </div>
   </div>
 </SettingsSection>
+
+<style>
+  .list-well {
+    padding: var(--s-4);
+    border-radius: var(--r-control);
+    background: var(--well);
+  }
+  .marked li {
+    display: flex;
+    gap: var(--s-2);
+    padding: 4px 0;
+  }
+  .marked li :global(svg) {
+    flex: none;
+    margin-top: 3px;
+    color: var(--ink);
+  }
+</style>

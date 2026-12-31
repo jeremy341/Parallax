@@ -5,7 +5,7 @@ use parallax_core::attest::PublicKey;
 use parallax_core::claim::{self, Signed};
 use parallax_core::credit::{agent_runtime, credit_v6_with, credit_v7_with, credit_v8_with, credit_v9_with, credit_v11_with, total_credit_secs, unattributed_ai_secs, CreditClass, Rule, V6Params};
 use parallax_core::event::{load_events, log_files, verify_chain, Event, GENESIS};
-use parallax_core::{day, paths};
+use parallax_core::{day, label, paths};
 use anyhow::{bail, Context, Result};
 use chrono::{Local, NaiveDate};
 use serde::Serialize;
@@ -119,6 +119,8 @@ struct Summary {
     unattributed_ai_secs: Option<f64>,
     agent_runtime_secs: f64,
     event_counts: BTreeMap<String, usize>,
+    /// `--spans` names the app or editor and the language of each span.
+    labels: bool,
 }
 
 fn summarize(date: NaiveDate, events: &[Event], rule: Rule) -> Summary {
@@ -163,6 +165,7 @@ fn summarize(date: NaiveDate, events: &[Event], rule: Rule) -> Summary {
         unattributed_ai_secs: (rule == Rule::V3).then(|| unattributed_ai_secs(&on_the_day)),
         agent_runtime_secs: agent_runtime(events).iter().map(|&(s, e)| (e.min(end) - s.max(start)).max(0.0)).sum(),
         event_counts,
+        labels: true,
     }
 }
 
@@ -198,7 +201,7 @@ fn print_spans(o: &Opts) -> Result<()> {
         Some(d) => day::clip(credits, d),
         None => credits,
     };
-    println!("{}", serde_json::to_string(&credits)?);
+    println!("{}", serde_json::to_string(&label::label(&credits, &events))?);
     Ok(())
 }
 
