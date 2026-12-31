@@ -19,6 +19,7 @@ pub mod qwen;
 pub(crate) mod quiet;
 pub mod t3code;
 pub mod warp;
+pub mod zed;
 mod snapshot;
 mod tail;
 mod work;
@@ -81,6 +82,7 @@ pub fn all() -> Vec<Box<dyn Source>> {
         Box::new(amp::Amp::with_plugin(amp::default_dir(), amp::installed_cli())),
         Box::new(freebuff::Freebuff::new(freebuff::default_root())),
         Box::new(claude::Claude::qoder(qoder::default_root())),
+        Box::new(zed::Zed::new(zed::default_db())),
     ]
 }
 
