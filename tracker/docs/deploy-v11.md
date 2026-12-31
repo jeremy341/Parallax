@@ -146,9 +146,9 @@ These two lines were tried against the migration's SQL only, not with a server b
 
 ## If `main` also has 0028 and 0029
 
-Proof requests and the program API with its review desk. Back up first, and follow [Upgrading](review.md#upgrading) and
+Proof requests and programs. Back up first, and follow [Upgrading](review.md#upgrading) and
 [Rolling back](review.md#rolling-back) in the review notes. An older server refuses to start on a database that has them.
-The desk is a second service: see [the Nest notes](../deploy/nest/README.md).
+If the running server has the review desk, follow [Upgrading](review.md#upgrading) before deploying a version without it.
 
 ## After the deploy: the installers
 

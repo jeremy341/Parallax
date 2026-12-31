@@ -1,12 +1,11 @@
 # Parallax server
 
-## Programs, OAuth and review
+## Programs and OAuth
 
 A program plugs in much as it would with Hackatime: it registers return addresses, gets a client secret and keys, sends
-participants through OAuth, reads their hours with their consent, sends their projects in for review, and hears the
-decision by webhook. Its own members review in a workspace of its own, the review desk at `/review/`. One program never sees anything of
-another. [`docs/review.md`](../../docs/review.md) is the full contract: roles, scopes, every endpoint, the webhooks, the
-checks and the upgrade and rollback SQL.
+participants through OAuth and reads, with their consent, their hours and their record. It reviews in its own tool;
+Parallax makes no decision. One program never sees anything of another. [`docs/review.md`](../../docs/review.md) says
+what there is, and how to upgrade from the review desk.
 
 Anyone signed in can make a program; staff verify it on `/admin`. An unverified one reads only the people who connected
 to it. Return addresses are `https` with a domain name, or `http` on this computer, matched character for character.
@@ -21,18 +20,11 @@ in totals and its name is never given.
 
 ### Program API
 
-With the program's key (`kp_`) as a bearer token:
-
-| Method and path | Result |
-| --- | --- |
-| `POST /api/v1/program/submissions` | Sends a project in; the same `external_id` and content is the same submission |
-| `GET /api/v1/program/submissions`, `.../{id}` | What became of them |
-| `POST .../{id}/withdraw`, `.../{id}/appeal` | Takes one back; passes on a participant's appeal |
-
-The code is in `src/submissions/` and `src/web/programs.rs`, the tests in `tests/submissions.rs`, `tests/programs.rs` and
-`tests/connections.rs`. Nothing there changes counted time or trust levels. Set `PARALLAX_GITHUB_TOKEN` to have commits
-and repositories checked. A program's webhooks use the delivery engine below. For trying them out, a server run with
-`PARALLAX_AUTH=mock` and `PARALLAX_LOCAL_WEBHOOKS=1` also takes `http` addresses on `localhost`; no other server does.
+With the program's key (`kp_`) as a bearer token: `/api/v1/program/key`, `.../people/*` and `.../claims`, in
+[`docs/program-api.md`](../../docs/program-api.md). The code is in `src/submissions/` and `src/web/programs.rs`, the
+tests in `tests/program_api.rs`, `tests/programs.rs`, `tests/submit_link.rs` and `tests/connections.rs`. Nothing there
+changes counted time or trust levels. A server run with `PARALLAX_AUTH=mock` and `PARALLAX_LOCAL_WEBHOOKS=1` also takes
+`http` webhook addresses on `localhost`; no other server does.
 
 ## Signed webhooks
 

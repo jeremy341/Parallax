@@ -14,9 +14,9 @@ it was written: a whole history can be invented offline and uploaded in one go. 
 4. The server accepts a sealed receipt only when it signed it and issued it for that device. For each run of a chain it
    stores both bounds (`chain_stretches`). A receipt it does not accept is ignored; the upload is still taken.
 
-## What a reviewer sees
+## What a claim says
 
-Seconds only, as `written` on a submission:
+Seconds only, as `written`:
 
 - `counted_secs`: the counted time looked at.
 - `uploaded_late_secs`: first uploaded more than 48 hours after it happened.
