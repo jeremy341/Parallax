@@ -9,6 +9,7 @@ pub mod copilot;
 pub mod copilot_cli;
 pub mod cursor;
 pub mod freebuff;
+pub mod fx;
 pub mod gemini;
 pub mod hermes;
 pub mod junie;
@@ -85,6 +86,7 @@ pub fn all() -> Vec<Box<dyn Source>> {
         Box::new(claude::Claude::qoder(qoder::default_root())),
         Box::new(zed::Zed::new(zed::default_db())),
         Box::new(kimi::Kimi::new(kimi::default_root())),
+        Box::new(fx::Fx::new(fx::default_root())),
     ]
 }
 

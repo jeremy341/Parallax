@@ -334,6 +334,7 @@ pub fn tool_name(id: &str) -> String {
         "qoder" => "Qoder CLI",
         "zed" => "Zed agent",
         "kimi-code" => "Kimi Code",
+        "fx" => "fx",
         other => return other.to_string(),
     }
     .to_string()
