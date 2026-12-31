@@ -32,7 +32,7 @@ The "Yes" and "No" answers come from the code: a reader that turns the agent's f
 
 [Oh My Pi](https://github.com/can1357/oh-my-pi/blob/main/docs/session.md) has its own harness identity. The reader uses local JSONL under `~/.omp/agent/sessions` or the Linux XDG sessions directory. To point Parallax at a custom store, set `PARALLAX_OMP_SESSION_DIR` to the sessions directory in the tracker’s environment. It projects prompts, replies, and recognized tool results into the same metadata as Pi. It does not read nested subagent journals, archived sessions, or remote stores.
 
-The tracker recognizes T3 Code’s desktop window and uses its local V2 database to resolve matching projects and distinguish directly entered Claude prompts. It can also emit a content-free marker when a completed assistant reply is available in a local T3 project. This complements provider logs rather than duplicating agent runtime. Missing, remote-only, or unsupported databases do not provide these signals.
+The tracker recognizes T3 Code’s desktop window and uses its local V2 database to resolve matching projects and tell which prompts a person typed there, on the web, desktop or phone, for Claude Code, Codex, OpenCode, Copilot CLI and Pi. Prompts an agent or a scheduled task sent through it are left out. It can also emit a content-free marker when a completed assistant reply is available in a local T3 project. This complements provider logs rather than duplicating agent runtime. Missing, remote-only, or unsupported databases do not provide these signals.
 
 "Agent edits traced" means the agent's log says which files it changed, so the tracker can separate the agent's edits from yours.
 

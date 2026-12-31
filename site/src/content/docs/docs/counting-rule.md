@@ -35,7 +35,7 @@ Unlike V10, V11 does not count every second with input. In an agent's window it 
 - When an agent was started outside a project, V11 puts its prompts and replies in the one project its session edited. If it edited several, they stay without a project. This changes only the label, never the time.
 - **Pauses are never counted.** A new pause replaces the one before it, so shortening a pause gives you back the time after the new deadline. Tracking off holds until you turn it on again. Any other pause ends after 25 hours if no resume was recorded.
 
-V11 can still differ from Kairos when the two apps recorded different activity: one was not running, or one missed a prompt or read a window's project differently. Three parts of Kairos's rule are not in V11 because Parallax does not record what they need: when a queued prompt was sent, screenshots of creative work, and which windows are T3 Code's, which Kairos uses to match prompts and to follow agents T3 Code runs on another computer.
+V11 can still differ from Kairos when the two apps recorded different activity: one was not running, or one missed a prompt or read a window's project differently. Three parts of Kairos's rule are not in V11 because Parallax does not record what they need: when a queued prompt was sent, screenshots of creative work, and, for agents T3 Code runs on another computer, the link Kairos makes to follow them.
 
 ## Compare V11 with earlier rules
 
