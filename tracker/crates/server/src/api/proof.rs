@@ -1,6 +1,7 @@
 //! A device's side of proof: what it is asked for, and sending the pictures. Nobody else can see a picture until the
 //! device has sent the whole request, and until then it can take them back.
 
+use axum::body::Bytes;
 use axum::extract::{Path, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};

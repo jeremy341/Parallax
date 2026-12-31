@@ -14,10 +14,16 @@ use crate::util::Res;
 pub const DAYS_MAX: i64 = 366;
 pub const PROJECTS_MAX: usize = 50;
 
+fn day<S: serde::Serializer>(d: &NaiveDate, s: S) -> Result<S::Ok, S::Error> {
+    s.collect_str(d)
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Window {
     pub projects: Vec<String>,
+    #[serde(serialize_with = "day")]
     pub start: NaiveDate,
+    #[serde(serialize_with = "day")]
     pub end: NaiveDate,
 }
 

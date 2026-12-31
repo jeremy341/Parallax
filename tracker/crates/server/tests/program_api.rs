@@ -208,6 +208,7 @@ async fn a_key_reads_only_who_allowed_it_in_the_projects_and_dates_they_ticked()
     allow(&app, &mut ada, &one, "review", &[], &date(ago(10.0)), &date(ago(2.0))).await;
     refused(&get(&app, &one, &format!("{person}/time?{}", days())).await, StatusCode::FORBIDDEN, "not_allowed");
 
+    app.st.limits.stop_clock();
     let mut limited = false;
     for _ in 0..700 {
         let res = get(&app, &two, "/key").await;
@@ -271,8 +272,9 @@ async fn picture(app: &TestApp, p: &Person<'_>, at: f64, send: Option<Option<Val
         .query_one(
             &format!(
                 "INSERT INTO proof_requests (user_id, device_id, reason, day, start_ts, end_ts, due_ts)
-                 SELECT user_id, id, 'random', '{}', {at}, {}, {} FROM devices WHERE user_id = {} ORDER BY id LIMIT 1 RETURNING id",
-                date(at),
+                 SELECT user_id, id, 'random', date '2026-01-01' + {}, {at}, {}, {} FROM devices WHERE user_id = {} ORDER BY id LIMIT 1 RETURNING id",
+                // One request a day for each reason, so each gets a day of its own.
+                at as i64 % 100_000,
                 at + 600.0,
                 now() + 86_400.0,
                 p.id
@@ -328,7 +330,7 @@ async fn only_pictures_sent_as_fetchable_and_taken_on_an_allowed_project_are_giv
     assert!(res.body.contains(&format!("picture {} 0", shown.0)));
     assert_eq!(res.headers[header::CONTENT_TYPE], "image/png");
     assert_eq!(res.headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
-    assert_eq!(res.headers[header::CACHE_CONTROL], "private, no-store");
+    assert_eq!(res.headers[header::CACHE_CONTROL], "no-store");
 
     for (request, at_ms) in [old_app, kept_back, other_work] {
         let res = get(&app, &one, &format!("{person}/pictures/{request}/{at_ms}")).await;

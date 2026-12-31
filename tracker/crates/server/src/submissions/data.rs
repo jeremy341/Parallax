@@ -294,7 +294,7 @@ async fn time_body(st: &St, h: &HeaderMap, ext: &Extensions, id: &str, q: Window
     Ok((
         StatusCode::OK,
         json!({
-            "user_id": p.id, "start": a.start, "end": a.end, "timezone": p.tz.name(), "projects": projects,
+            "user_id": p.id, "start": a.start.to_string(), "end": a.end.to_string(), "timezone": p.tz.name(), "projects": projects,
             "total_seconds": time::secs(&counted), "final": settled,
         }),
     ))
@@ -368,7 +368,7 @@ async fn timeline_body(st: &St, h: &HeaderMap, ext: &Extensions, id: &str, q: Wi
         StatusCode::OK,
         json!({
             "user_id": p.id, "username": p.username, "name": p.name, "timezone": p.tz.name(), "joined_ms": ms(p.joined),
-            "computers": number.len(), "start": a.start, "end": a.end, "projects": a.projects,
+            "computers": number.len(), "start": a.start.to_string(), "end": a.end.to_string(), "projects": a.projects,
             "total_seconds": time::secs(&counted), "final": settled, "stretches": rows, "written": written,
             "environment": environment,
         }),
@@ -415,7 +415,7 @@ async fn checks_body(st: &St, h: &HeaderMap, ext: &Extensions, id: &str, q: Wind
     Ok((
         StatusCode::OK,
         json!({
-            "user_id": p.id, "start": a.start, "end": a.end, "projects": a.projects,
+            "user_id": p.id, "start": a.start.to_string(), "end": a.end.to_string(), "projects": a.projects,
             "checks": found.checks.iter().map(without_commits).collect::<Vec<_>>(),
             "clear": found.clear.iter().map(|id| json!({ "id": id, "title": checks::title(id) })).collect::<Vec<_>>(),
         }),
@@ -503,7 +503,7 @@ async fn pictures_body(st: &St, h: &HeaderMap, ext: &Extensions, id: &str, q: Wi
         })
         .collect();
     read_by(st, &key, &p, "pictures").await?;
-    Ok((StatusCode::OK, json!({ "user_id": p.id, "start": a.start, "end": a.end, "pictures": pictures })))
+    Ok((StatusCode::OK, json!({ "user_id": p.id, "start": a.start.to_string(), "end": a.end.to_string(), "pictures": pictures })))
 }
 
 pub async fn pictures(State(st): State<St>, h: HeaderMap, ext: Extensions, Path(id): Path<String>, Query(q): Query<WindowQ>) -> Response {
@@ -529,7 +529,6 @@ async fn picture_body(st: &St, h: &HeaderMap, ext: &Extensions, id: &str, reques
     read_by(st, &key, &p, "pictures").await?;
     let headers = [
         (header::CONTENT_TYPE, picture.mime),
-        (header::CACHE_CONTROL, "private, no-store".to_string()),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
     ];
     Ok((headers, bytes).into_response())
@@ -573,7 +572,7 @@ async fn claim_answer(st: &St, key: &Key, id: i64) -> Res<(Person, Value)> {
     let text = |name: &str| said[name].as_str().map(String::from);
     let frozen_names: Vec<String> = serde_json::from_value(said["projects"].clone())?;
     // Projects merged since are asked about under the name they have now.
-    let map = aliases::map(&**st.pool.get().await?, p.id).await?;
+    let map = aliases::map(&st.pool.get().await?, p.id).await?;
     let projects: Vec<String> = frozen_names.iter().map(|n| aliases::canonical(&map, n).to_string()).collect();
     let a = asked(&p, text("from").as_deref(), text("to").as_deref(), Some(projects))?;
     let current = time::counted(&**st.pool.get().await?, p.id, &a.projects, a.range).await?;
@@ -609,7 +608,7 @@ async fn claim_answer(st: &St, key: &Key, id: i64) -> Res<(Person, Value)> {
         .collect();
     let settled = settled(st, p.id, a.range.1).await?;
     let answer = json!({
-        "id": id, "external_ref": row.get::<_, &str>(1), "user_id": p.id, "projects": a.projects, "start": a.start, "end": a.end,
+        "id": id, "external_ref": row.get::<_, &str>(1), "user_id": p.id, "projects": a.projects, "start": a.start.to_string(), "end": a.end.to_string(),
         "claim": body, "hash": row.get::<_, &str>(3), "key_id": row.get::<_, Option<&str>>(4),
         "signature": row.get::<_, Option<&str>>(5),
         "counted_secs": counted, "counted_now_secs": now_secs, "final": settled,
@@ -631,7 +630,7 @@ async fn claim_new_body(st: &St, h: &HeaderMap, ext: &Extensions, form: Result<J
     }
     let p = named(st, &key, &f.user).await?;
     let a = asked(&p, Some(&f.start), Some(&f.end), Some(f.projects))?;
-    let request = hash(&serde_json::to_string(&json!([a.projects, a.start, a.end, f.hours_claimed]))?);
+    let request = hash(&serde_json::to_string(&json!([a.projects, a.start.to_string(), a.end.to_string(), f.hours_claimed]))?);
     let settled = settled(st, p.id, a.range.1).await?;
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
