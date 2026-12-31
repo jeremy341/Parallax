@@ -9,6 +9,7 @@ use common::review::{self, ago, H};
 use common::{day_seconds, upload, user_id, Browser, TestApp};
 use parallax_core::credit::{Rule, TRACKING_OFF_UNTIL};
 use parallax_core::event::{App, Class, Event, Kind, GENESIS, VERSION};
+use parallax_server::signals;
 use parallax_server::credit::{rebuild_all, rebuild_stale, rebuild_user};
 use parallax_server::{db, util::now};
 use serde_json::Value;
@@ -433,5 +434,19 @@ async fn a_submission_holds_what_the_computers_counted_together() {
         m
     });
     assert_eq!(seen.values().sum::<i64>(), 600_000);
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn two_computers_with_input_at_once_are_still_flagged_when_one_holds_the_seconds() {
+    let app = TestApp::new().await;
+    let (_ada, user, tokens) = person(&app, "Ada", 2).await;
+    let log = sorted([vec![window(0.0, Class::Editor, Some("ada/site"))], present(0, 1800)].concat());
+    for token in &tokens {
+        send(&app, token, sealed(&log, &mut GENESIS.to_string())).await;
+    }
+    assert!(spans(&app, user).await.iter().all(|s| s.0 == 0), "a tie goes to the computer added first");
+    let found = signals::for_user(&app.st, user, chrono_tz::UTC, (T0 - 3600.0, T0 + 3600.0)).await.unwrap();
+    assert!(found.iter().any(|s| s.id == "overlap"), "{:?}", found.iter().map(|s| s.id).collect::<Vec<_>>());
     app.finish().await;
 }
