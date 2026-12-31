@@ -1,7 +1,7 @@
 mod common;
 
 use axum::http::{Method, StatusCode};
-use common::review::{ago, connect, member, person, program, submit, ALL};
+use common::review::{ago, api, connect, disconnect, member, ok, person, program, submit, ALL, INTAKE};
 use common::{day_seconds, upload, user_id, Chain, TestApp};
 use parallax_core::attest::{PublicKey, Receipt, ServerKey};
 use parallax_core::claim::{self, Signed};
@@ -233,6 +233,35 @@ async fn a_claim_is_frozen_at_sending_and_verifies_offline() {
     let seen = rex.read(&workspace).await;
     assert_eq!(seen["frozen"]["differs"], true, "{}", seen["frozen"]);
     assert!(seen["frozen"]["still_counted_secs"].as_i64().unwrap() <= 60);
+    assert_eq!(ada.read(&format!("/api/app/claims/{id}")).await, file);
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn a_program_reads_the_claims_of_its_own_submissions_while_connected() {
+    let app = TestApp::with(&[KEY]).await;
+    let games = program(&app, "games").await;
+    let tools = program(&app, "tools").await;
+    let mut ada = person(&app, "Ada").await;
+    let mut chain = Chain::default();
+    chain.editing("ada/game", ago(2.0) + 3600.0, ago(2.0) + 7200.0);
+    accepted(&app, &ada.token, &mut chain).await;
+    connect(&app, &games, &ada, ALL).await;
+    let id = submit(&app, &games, &ada, "ext-1", "ada/game", 3000.0).await;
+    let at = format!("{INTAKE}/{id}/claim");
+
+    let file = ok(&api(&app, &games, &at, None).await);
+    assert_eq!(file, ada.read(&format!("/api/app/claims/{id}")).await);
+    assert_eq!(api(&app, &tools, &at, None).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(app.api(Method::GET, &at, None, None).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(api(&app, &games, &format!("{at}?round=2"), None).await.status, StatusCode::NOT_FOUND);
+    let read = app.count("SELECT count(*) FROM audit_log WHERE action = 'program.read' AND target_user_id = $1 AND detail->>'endpoint' = 'claim'", ada.id).await;
+    assert_eq!(read, 1);
+
+    disconnect(&app, &games, &ada).await;
+    let shut = api(&app, &games, &at, None).await;
+    assert!(shut.status.is_client_error() && !shut.body.contains("signature"), "{} {}", shut.status, shut.body);
+    // The participant still has theirs.
     assert_eq!(ada.read(&format!("/api/app/claims/{id}")).await, file);
     app.finish().await;
 }

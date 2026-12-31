@@ -161,3 +161,8 @@ pub async fn desk(
         .await,
     )
 }
+
+/// The same file for the program's server.
+pub(super) async fn for_program(c: &impl GenericClient, sub: &Sub, round: Option<i32>) -> Res<Option<Value>> {
+    Ok(load(c, sub.id, round).await?.map(|(round, frozen)| file(round, frozen)))
+}

@@ -67,7 +67,7 @@ upload receipt from around then. They are amounts of time only, and change nothi
 When a submission is sent, the server keeps a signed copy of what stood behind it: the counted stretches with their
 project names, the totals per day, how far each computer's log had got with its latest receipt, and the late-upload
 amounts. It does not change afterwards, also if your counted time does or you hide a project later. You can download it,
-and so can the program's reviewers while the program is connected.
+and so can the program's reviewers and the program's server while the program is connected.
 
 You see the decision, its message, your appeal and a confirmed ban's message. The rest you do not see, and
 the program's site does not get the notes, answers, scores or reviewers' names from Parallax. What reviewers already

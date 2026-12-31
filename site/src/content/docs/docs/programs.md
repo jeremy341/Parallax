@@ -244,6 +244,7 @@ The answer is `201`, or `200` for a repeat:
 | --- | --- |
 | `GET /api/v1/program/submissions?status=&since_ms=&after_id=&external_id=` | `{ "submissions": [..] }`, at most 500, oldest id first |
 | `GET /api/v1/program/submissions/{id}` | One submission |
+| `GET /api/v1/program/submissions/{id}/claim` | [What stood behind it when you sent it](#the-signed-claim), signed by the server |
 | `POST /api/v1/program/submissions/{id}/withdraw` | Body `{}`. Takes back one that is not decided. If the reviewers are still looking at it, sending the same `external_id` again can answer `busy` for a while |
 | `POST /api/v1/program/submissions/{id}/appeal` | Body `{ "text": ".." }`. See [Appeals](#appeals) |
 
@@ -252,6 +253,16 @@ The answer is `201`, or `200` for a repeat:
 - Inside your program, one stretch of time counts once. Time in a submission that waits, is appealed or is approved is
   left out of the next; `counted_secs` says what was free.
 - Times, checks and commits stop at the moment you send.
+
+### The signed claim
+
+`GET /api/v1/program/submissions/{id}/claim` (with `?round=` for an earlier round) answers
+`{ round, claim, hash, key_id, signature }`. `claim` is JSON text, signed exactly as written: the counted stretches with
+their projects, the counting rules, totals per day, each computer's log head with the server's latest upload receipt, and
+how much was uploaded more than 48 hours late (`written`). Check it with `parallax verify-claim` and the keys from
+`GET /api/v1/keys`, or check the ed25519 `signature` over the bytes of `claim` yourself. It never changes, so keep it
+beside what you pay out. It stops being served when the participant removes your program. This interface is still a
+proposal and may change.
 
 ## Get the decision
 
