@@ -159,8 +159,9 @@ test('all extension manifests reference valid current mark PNGs at their declare
       assert.equal(image.height, Number(size), `${manifestName} ${file} height matches`);
       assert.ok(colorCount(image, canonicalBackground) > 0, `${manifestName} ${file} uses the SVG background ${canonicalBackground}`);
       assert.equal(colorCount(image, '#3a33a3'), 0, `${manifestName} ${file} is not the blue placeholder`);
-      assert.ok(colorCount(image, '#3ecbf5') > 0, `${manifestName} ${file} contains the cyan Parallax mark`);
-      assert.ok(colorCount(image, '#ff4f9f') > 0, `${manifestName} ${file} contains the pink Parallax mark`);
+      assert.ok(colorCount(image, '#eef0f4') > 0, `${manifestName} ${file} contains the back square`);
+      assert.ok(colorCount(image, '#ef8d4e') > 0, `${manifestName} ${file} contains the orange front square`);
+      assert.ok(colorCount(image, '#f8cba9') > 0, `${manifestName} ${file} contains their overlap`);
     }
     for (const [size, file] of Object.entries(manifest.action.default_icon)) {
       const image = decodePng(readFileSync(resolve(source, file)));

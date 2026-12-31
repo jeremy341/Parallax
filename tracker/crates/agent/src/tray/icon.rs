@@ -1,7 +1,7 @@
-use parallax_core::brand::{IconRect, ICON_RECTS, ICON_SIZE};
+use parallax_core::brand::{IconSquare, ICON_SIZE, ICON_SQUARES, ICON_SQUARE_RADIUS};
 
 #[cfg(any(test, not(target_os = "macos")))]
-use parallax_core::brand::{ICON_BACKGROUND, ICON_CORNER_RADIUS};
+use parallax_core::brand::{ICON_BACKGROUND, ICON_CORNER_RADIUS, ICON_OVERLAP};
 
 /// macOS tints its menu bar template automatically; a paused mark is fainter.
 const PAUSED_FADE: u32 = 45;
@@ -15,11 +15,21 @@ fn coord(n: u32, size: u32) -> f32 {
     (n as f32 + 0.5) * ICON_SIZE as f32 / size as f32
 }
 
-fn ink_at(x: f32, y: f32) -> Option<&'static IconRect> {
-    ICON_RECTS.iter().find(|r| {
-        (r.x as f32..(r.x + r.width) as f32).contains(&x)
-            && (r.y as f32..(r.y + r.height) as f32).contains(&y)
-    })
+/// Whether a point is on a square with rounded corners.
+fn rounded(x: f32, y: f32, left: u32, top: u32, side: u32, radius: u32) -> bool {
+    let (left, top, side, radius) = (left as f32, top as f32, side as f32, radius as f32);
+    if x < left || x >= left + side || y < top || y >= top + side {
+        return false;
+    }
+    let dx = x - x.clamp(left + radius, left + side - radius);
+    let dy = y - y.clamp(top + radius, top + side - radius);
+    dx * dx + dy * dy <= radius * radius
+}
+
+/// Which of the back and front squares a point is on.
+fn ink_at(x: f32, y: f32) -> (bool, bool) {
+    let on = |s: &IconSquare| rounded(x, y, s.x, s.y, s.side, ICON_SQUARE_RADIUS);
+    (on(&ICON_SQUARES[0]), on(&ICON_SQUARES[1]))
 }
 
 fn raster(size: u32, sample: impl Fn(f32, f32) -> [u8; 4]) -> Image {
@@ -39,12 +49,9 @@ fn blend(from: u8, to: u8, alpha: u32) -> u8 {
 
 #[cfg(any(test, not(target_os = "macos")))]
 pub fn on_field(paused: bool, size: u32) -> Image {
-    let radius = ICON_CORNER_RADIUS as f32;
+    let alpha = 255 * if paused { PAUSED_FADE } else { 100 } / 100;
     raster(size, |x, y| {
-        let nearest = |v: f32| v.clamp(radius, ICON_SIZE as f32 - radius);
-        let dx = x - nearest(x);
-        let dy = y - nearest(y);
-        if dx * dx + dy * dy > radius * radius {
+        if !rounded(x, y, 0, 0, ICON_SIZE, ICON_CORNER_RADIUS) {
             return [0; 4];
         }
         let mut pixel = [
@@ -53,9 +60,14 @@ pub fn on_field(paused: bool, size: u32) -> Image {
             ICON_BACKGROUND[2],
             255,
         ];
-        if let Some(mark) = ink_at(x, y) {
-            let alpha = mark.alpha as u32 * if paused { PAUSED_FADE } else { 100 } / 100;
-            for (channel, color) in pixel.iter_mut().zip(mark.rgb) {
+        let mark = match ink_at(x, y) {
+            (true, true) => Some(ICON_OVERLAP),
+            (_, true) => Some(ICON_SQUARES[1].rgb),
+            (true, _) => Some(ICON_SQUARES[0].rgb),
+            _ => None,
+        };
+        if let Some(rgb) = mark {
+            for (channel, color) in pixel.iter_mut().zip(rgb) {
                 *channel = blend(*channel, color, alpha);
             }
         }
@@ -63,10 +75,12 @@ pub fn on_field(paused: bool, size: u32) -> Image {
     })
 }
 
+/// One colour, so the shared part is cut out, as in the single colour mark.
 #[cfg(any(test, target_os = "macos"))]
 pub fn template(paused: bool, size: u32) -> Image {
     raster(size, |x, y| {
-        let alpha = ink_at(x, y).map_or(0, |mark| mark.alpha as u32);
+        let (back, front) = ink_at(x, y);
+        let alpha = if back != front { 255 } else { 0 };
         let alpha = alpha * if paused { PAUSED_FADE } else { 100 } / 100;
         [0, 0, 0, alpha as u8]
     })
@@ -90,18 +104,18 @@ mod tests {
     fn field_icon_uses_the_current_parallax_mark() {
         let img = on_field(false, 64);
         assert_eq!(px(&img, 0, 0), [0, 0, 0, 0]);
-        assert_eq!(px(&img, 30, 9), [0x09, 0x09, 0x0b, 255]);
-        assert_eq!(px(&img, 10, 22), [0xf4, 0xf4, 0xf5, 255]);
-        assert_eq!(px(&img, 30, 22), [0x3e, 0xcb, 0xf5, 255]);
-        assert_eq!(px(&img, 30, 41), [0xff, 0x4f, 0x9f, 255]);
-        assert_eq!(px(&img, 50, 41), [103, 103, 105, 255]);
-        assert_eq!(px(&img, 30, 31), [0x09, 0x09, 0x0b, 255]);
+        assert_eq!(px(&img, 50, 9), [0x17, 0x19, 0x1d, 255]);
+        assert_eq!(px(&img, 16, 16), [0xee, 0xf0, 0xf4, 255]);
+        assert_eq!(px(&img, 48, 48), [0xef, 0x8d, 0x4e, 255]);
+        assert_eq!(px(&img, 32, 32), [0xf8, 0xcb, 0xa9, 255]);
+        // The squares' corners are rounded.
+        assert_eq!(px(&img, 10, 10), [0x17, 0x19, 0x1d, 255]);
     }
 
     #[test]
     fn paused_field_is_dimmed() {
-        let active = px(&on_field(false, 32), 15, 11);
-        let paused = px(&on_field(true, 32), 15, 11);
+        let active = px(&on_field(false, 32), 8, 8);
+        let paused = px(&on_field(true, 32), 8, 8);
         assert!(paused[1] < active[1]);
         assert_eq!(paused[3], 255);
     }
@@ -111,11 +125,10 @@ mod tests {
         let img = template(false, 64);
         assert!(img.rgba.chunks(4).all(|p| p[..3] == [0, 0, 0]));
         assert_eq!(px(&img, 0, 0)[3], 0);
-        assert_eq!(px(&img, 30, 22)[3], 255);
-        assert_eq!(px(&img, 30, 41)[3], 255);
-        assert_eq!(px(&img, 50, 41)[3], 102);
-        assert_eq!(px(&img, 30, 31)[3], 0);
-        assert_eq!(px(&template(true, 64), 30, 22)[3], 114);
+        assert_eq!(px(&img, 16, 16)[3], 255);
+        assert_eq!(px(&img, 48, 48)[3], 255);
+        assert_eq!(px(&img, 32, 32)[3], 0);
+        assert_eq!(px(&template(true, 64), 16, 16)[3], 114);
     }
 
     #[test]

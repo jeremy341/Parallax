@@ -17,7 +17,7 @@ export default function Hero({ children, githubIcon, variant, customWordmark }: 
     <header className={`relative flex ${standardMark ? "min-h-[max(100svh,600px)]" : "min-h-[max(100svh,720px)]"} flex-col overflow-hidden bg-canvas pb-[clamp(88px,12svh,112px)]`}>
       <div className={`${wrap} relative z-[3] flex items-center justify-between gap-4 pt-[26px]`}>
         <a className="flex items-center gap-3 text-[23px] font-bold tracking-[-.025em]" href="/">
-          <Logo className="w-9" />
+          <Logo className="w-7" />
           <span>Parallax</span>
         </a>
         <div className="flex gap-2.5">
