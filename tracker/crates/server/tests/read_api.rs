@@ -4,7 +4,8 @@ use axum::body::Body;
 use axum::http::{header, Method, Request, StatusCode};
 use base64::Engine;
 use common::{day_seconds, upload, user_id, Chain, Resp, TestApp};
-use parallax_server::{accounts, programs};
+use parallax_core::{credit::Rule, event::Event};
+use parallax_server::{accounts, credit::rebuild_all, programs};
 use serde_json::{json, Value};
 
 const D: f64 = 1_780_272_000.0;
@@ -1418,6 +1419,23 @@ async fn stat_total(app: &TestApp, path: String) -> f64 {
         .unwrap()
 }
 
+/// What a server stored before `parallax_1`: each computer counted alone, so two computers' spans can overlap.
+async fn store_as_v11(app: &TestApp, name: &str, rows: Vec<Value>) {
+    let events: Vec<Event> = rows.into_iter().map(|r| serde_json::from_value(r).unwrap()).collect();
+    let c = app.st.pool.get().await.unwrap();
+    let dev = c.query_one("SELECT id, user_id FROM devices WHERE name = $1", &[&name]).await.unwrap();
+    let (dev, user): (i64, i64) = (dev.get(0), dev.get(1));
+    c.execute("DELETE FROM spans WHERE device_id = $1", &[&dev]).await.unwrap();
+    for span in Rule::V11.apply(&events) {
+        c.execute(
+            "INSERT INTO spans (device_id,user_id,start_ts,end_ts,project,class,rule) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+            &[&dev, &user, &span.start, &span.end, &span.project, &span.class.as_str(), &Rule::V11.name()],
+        )
+        .await
+        .unwrap();
+    }
+}
+
 #[tokio::test]
 async fn projects_share_each_second_across_a_users_devices_as_the_days_do() {
     let app = TestApp::new().await;
@@ -1432,10 +1450,9 @@ async fn projects_share_each_second_across_a_users_devices_as_the_days_do() {
         let token = ada.pair(name).await;
         let mut chain = Chain::default();
         chain.editing(project, t0 + from, t0 + to);
-        assert_eq!(
-            upload(&app, &token, chain.take()).await.status,
-            StatusCode::OK
-        );
+        let rows = chain.take();
+        assert_eq!(upload(&app, &token, rows.clone()).await.status, StatusCode::OK);
+        store_as_v11(&app, name, rows).await;
     }
     let mut bea = app.browser();
     bea.sign_in("Bea Hacker", "bea@example.com").await;
@@ -1448,7 +1465,10 @@ async fn projects_share_each_second_across_a_users_devices_as_the_days_do() {
     );
 
     let (ada_id, bea_id) = (user_id(&app, "ada").await, user_id(&app, "bea").await);
-    let c = app.st.pool.get().await.unwrap();
+    let mut c = app.st.pool.get().await.unwrap();
+    let tx = c.transaction().await.unwrap();
+    rebuild_all(&tx, ada_id, chrono_tz::UTC).await.unwrap();
+    tx.commit().await.unwrap();
     let (wall, per_device): (f64, f64) = {
         let r = c.query_one("SELECT max(end_ts) - min(start_ts), sum(end_ts - start_ts) FROM spans WHERE user_id = $1", &[&ada_id]).await.unwrap();
         (r.get(0), r.get(1))

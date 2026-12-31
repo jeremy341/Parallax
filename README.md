@@ -32,9 +32,9 @@ The [installation guide](https://parallax.dino.icu/docs/install/) explains what 
 
 ## What counts
 
-The current rule, V11, counts the way [Kairos](https://github.com/hackclub/kairos) does. It counts the prompts you type, the replies you read while at the computer, your own editing, terminal and testing time, and short gaps between them. Typing and reading are estimates from word counts. Input in an agent window beyond that adds nothing, and agent runtime by itself adds no human time. Pauses are never counted. A review flag does not add credit or imply fraud.
+The rule is `parallax_1`: your hands count first, and words only add what your hands cannot show. It counts keyboard and mouse input in work windows, your own changes to code, the prompts you write, the replies you read and the questions you answer, across all your computers with no second counted twice. Typing and reading are estimates from word counts. Watching an agent work counts nothing, and agent runtime by itself adds no human time. Days counted under an older rule keep their count. Pauses are never counted. A review flag does not add credit or imply fraud.
 
-Open **Activity timeline** on the [Today page](https://parallax.dino.icu/app/) to inspect human work, AI-assisted work, and agent runtime on one clock. Expand **Show tracking evidence** to see raw input. In [**Settings → Time tracking**](https://parallax.dino.icu/app/settings/#tracking), replay a synced day using V8, V9, V10 or V11 without changing your saved totals. See [the counting rule](https://parallax.dino.icu/docs/counting-rule/) for evidence, caps and known gaps.
+Open **Activity timeline** on the [Today page](https://parallax.dino.icu/app/) to inspect human work, AI-assisted work, and agent runtime on one clock. Expand **Show tracking evidence** to see raw input. In [**Settings → Time tracking**](https://parallax.dino.icu/app/settings/#tracking), replay a synced day using `parallax_1` or V8 to V11 without changing your saved totals. See [the counting rule](https://parallax.dino.icu/docs/counting-rule/) for evidence, caps and known gaps.
 
 ## Keep the log on your computer
 

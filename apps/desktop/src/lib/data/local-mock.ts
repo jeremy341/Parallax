@@ -4,7 +4,7 @@ import { addDays, iso } from './analytics';
 import type { LocalReport, LocalSpan } from './local';
 
 const PROJECTS = ['sample-game', 'sample-site', null];
-const KINDS = ['editing', 'typing', 'reading', 'terminal', 'bridge'];
+const KINDS = ['editing', 'typing', 'reading', 'terminal', 'trip'];
 
 export function mockState(): string {
 	if (typeof window === 'undefined') return '';
@@ -19,7 +19,7 @@ export function mockState(): string {
 export async function mockLocalReport(now = new Date(), state = mockState()): Promise<LocalReport> {
 	if (state === 'local-error') throw new Error('The tracker couldn’t report from its own log. Run “parallax doctor” to see why.');
 	const since = iso(addDays(now, -89));
-	const report: LocalReport = { rule: 'credit_v11', since, days: [], commits: [], prompts: [], heard: { agents: {}, editors: {} } };
+	const report: LocalReport = { rule: 'parallax_1', since, days: [], commits: [], prompts: [], heard: { agents: {}, editors: {} } };
 	if (state === 'local-empty') return report;
 	for (let ago = 34; ago >= 0; ago--) {
 		const day = addDays(now, -ago);

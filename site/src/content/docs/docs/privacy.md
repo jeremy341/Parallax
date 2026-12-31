@@ -104,7 +104,7 @@ decisions and bans, not the reviewers' notes.
 
 This experimental option is not part of the standard install. In a development build of the browser add-on, the switch is **off by default**. To opt in, open its popup and check **Include documentation-tab context**. Uncheck it to stop future documentation classification. The choice is local to that browser profile; [dashboard Settings → Time tracking](/app/settings/#tracking) explains where to find it but cannot switch it on remotely.
 
-On supported documentation sites, the extension labels the active tab as `docs`. It does not send the URL, hostname, title, or page contents. The current counting rule gives documentation tabs no time. V10, which you can still compare, needs observed input and a project as well. Localhost testing is separate. This option is not screen recording or general browsing telemetry.
+On supported documentation sites, the extension labels the active tab as `docs`. It does not send the URL, hostname, title, or page contents. The current counting rule counts your input there only when you worked in a project during the 5 minutes before. Localhost testing is separate. This option is not screen recording or general browsing telemetry.
 
 ## Optional Markdown reading
 

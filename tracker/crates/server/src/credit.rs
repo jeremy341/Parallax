@@ -1,5 +1,5 @@
-//! The user row is locked for the day rebuild, so concurrent uploads from two devices of one user
-//! serialize there and each sees the other's committed spans.
+//! Everything that writes a user's credit locks the user row first (before any of the user's device rows), so concurrent
+//! uploads from two devices of one user serialize there and each sees the other's committed events and spans.
 
 use std::collections::{BTreeMap, HashMap};
 use std::cmp::Ordering;
@@ -8,8 +8,9 @@ use std::ops::Bound::{Excluded, Unbounded};
 use anyhow::Result;
 use chrono::{DateTime, Days, NaiveDate, Offset, TimeZone};
 use chrono_tz::Tz;
-use parallax_core::credit::{agent_turns, reading_review_gaps, unsettled_labels, Rule, FILL_SECS, REVISION, TURN_MAX_SECS};
+use parallax_core::credit::{agent_turns, reading_review_gaps, unsettled_labels, Credit, Rule, FILL_SECS, REVISION, TURN_MAX_SECS};
 use parallax_core::event::Event;
+use parallax_core::parallax1::{ANSWER_REACH_SECS, TRIP_SECS};
 use parallax_core::union;
 use serde_json::Value;
 use tokio_postgres::Transaction;
@@ -19,6 +20,11 @@ pub const RULE: Rule = Rule::CURRENT;
 // reaches back at most this far: the rule's typing lookback, answer window and edit evidence must each be at most
 // SETTLE.
 const SETTLE: f64 = 3600.0;
+// parallax_1 reaches further: a turn runs as far as its computer's log goes within TURN_MAX, and a trip hangs on the time
+// after it, so an event changes credit at most this long before it (props test `later_events_leave_earlier_credit_alone`).
+const JOINED_SETTLE: f64 = TURN_MAX_SECS + TRIP_SECS;
+// A relabeled answer reaches this far before itself, and a trip beside it further (`unsettled_labels` allows for less).
+const JOINED_RELABEL: f64 = ANSWER_REACH_SECS + TRIP_SECS;
 // Credit at or after the cut may depend on events up to this far before it: a reply can be read until read_expiry
 // after it finished, and bridging time leans on credit up to BRIDGE_MAX before it (and on input up to two BRIDGE_MAX
 // before it), so read_expiry plus BRIDGE_MAX must be at most CONTEXT (a reply from before the loaded events has
@@ -109,6 +115,8 @@ fn split(start: f64, end: f64) -> impl Iterator<Item = (f64, f64)> {
 /// What an upload reads again: the state left by the events before `$2`, the agent events from `$3`, the edits from `$4` and
 /// every event from `$2` on, for device `$1`.
 ///
+/// parallax_1 reads these for every computer of the user (props test `a_bounded_stretch_of_the_log_counts_the_same`).
+///
 /// State can be arbitrarily old (tracking switched off is a pause with no end), so those lookups have no time bound and
 /// migration 0023's partial indexes keep them from reading the whole history. The heartbeat with the newest `at` is the
 /// one exception: `at` is within 600 s of `ts`, so with `n` the newest heartbeat by `ts` that qualifies, the winner has
@@ -137,12 +145,20 @@ pub const CONTEXT_EVENTS: &str = "(SELECT seq, body FROM events WHERE device_id 
                               OR COALESCE((n.body->'human_lines') > '0'::jsonb AND jsonb_typeof(n.body->'human_lines') = 'number', false))
                                       ORDER BY n.ts DESC LIMIT 1) - 1201
                          ORDER BY (h.body->>'at')::numeric DESC, h.seq DESC LIMIT 1)
-             UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $3 AND ts < $2 AND kind IN ('agent_start', 'prompt', 'reply_done'))
+             UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $3 AND ts < $2 AND kind IN
+                         ('agent_start', 'prompt', 'reply_done', 'answered', 'background_start', 'background_done'))
              UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $4 AND ts < $2 AND kind = 'agent_edit')
              UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $2)";
 
-/// Runs inside the upload transaction, which holds the device row lock.
+/// Runs inside the upload transaction, which holds the user row lock and then the device's.
 pub async fn recompute_device(tx: &Transaction<'_>, device_id: i64, user_id: i64, from: f64, to: f64) -> Result<()> {
+    recompute(tx, user_id, &[device_id], from, to).await
+}
+
+/// Stores again what events at or after `from` can change. `changed` are the devices whose events are new: their agent time
+/// and review gaps are stored again too. A rule that joins computers takes one call for any of them and replaces the spans
+/// of all of them; any other takes one device at a time.
+async fn recompute(tx: &Transaction<'_>, user_id: i64, changed: &[i64], from: f64, to: f64) -> Result<()> {
     let tz = lock_user(tx, user_id).await?;
     let effective_from = effective_from(tx, user_id).await?;
     // Historical uploads are retained for comparison, but cannot revise published
@@ -151,33 +167,104 @@ pub async fn recompute_device(tx: &Transaction<'_>, device_id: i64, user_id: i64
         return Ok(());
     }
     let floor = effective_from.unwrap_or(f64::NEG_INFINITY);
+    let joins = RULE.joins();
+    let (settle, relabel) = if joins { (JOINED_SETTLE, JOINED_RELABEL) } else { (SETTLE, 0.0) };
     // A prompt, reply or answer that names no project is labeled by its session's edits, which can arrive later (credit_v11),
     // so the credit of one whose turn or FILL window reaches `from` is stored again from where it begins.
-    let cut = (from - SETTLE).min(unsettled(tx, device_id, from).await?).max(floor);
+    let mut cut = from - settle;
+    for &device in changed {
+        cut = cut.min(unsettled(tx, device, from).await? - relabel);
+    }
+    let cut = cut.max(floor);
     // An agent turn that runs at the cut is rewritten from its start (below), and where it ends depends on every event
     // up to TURN_MAX after it.
     let ctx = cut - CONTEXT.max(TURN_MAX_SECS);
-    let rows = tx
-        .query(CONTEXT_EVENTS, &[&device_id, &ctx, &(ctx - AGENT_CONTEXT), &(ctx - EDIT_CONTEXT)])
-        .await?;
-    let mut rows: Vec<(i64, Value)> = rows.iter().map(|r| (r.get(0), r.get(1))).collect();
-    rows.sort_by_key(|r| r.0);
-    let events: Vec<Event> = rows.into_iter().filter_map(|(_, b)| serde_json::from_value(b).ok()).collect();
 
-    let computed = RULE.apply(&events);
-    let review = reading_review_gaps(&events, &computed);
-    let credits: Vec<Piece> = computed.into_iter()
-        .filter(|c| c.end > cut)
-        .flat_map(|c| {
-            split(c.start.max(cut), c.end).map(move |(s, e)| Piece { start: s, end: e, project: c.project.clone(), class: c.class.as_str().into(), typing_first: false })
+    // Every device whose rows from the cut are replaced, in the order added (parallax_1 gives a tie to the first).
+    let devices: Vec<i64> = if joins {
+        let rows = tx.query("SELECT id FROM devices WHERE user_id = $1 ORDER BY id", &[&user_id]).await?;
+        rows.iter().map(|r| r.get(0)).collect()
+    } else {
+        changed.to_vec()
+    };
+    // One whose log ends this long before the context can't touch credit after the cut: nothing it holds lasts a day but a
+    // pause (25 h), which is over before the cut, and tracking switched off, which stops only itself.
+    let read: Vec<i64> = if joins {
+        let rows = tx
+            .query(
+                "SELECT id FROM devices WHERE user_id = $1 AND (id = ANY($2) OR last_event_ts IS NULL OR last_event_ts >= $3) ORDER BY id",
+                &[&user_id, &changed, &(ctx - AGENT_CONTEXT)],
+            )
+            .await?;
+        rows.iter().map(|r| r.get(0)).collect()
+    } else {
+        changed.to_vec()
+    };
+    let mut logs: Vec<Vec<Event>> = Vec::with_capacity(read.len());
+    for &device in &read {
+        let rows = tx
+            .query(CONTEXT_EVENTS, &[&device, &ctx, &(ctx - AGENT_CONTEXT), &(ctx - EDIT_CONTEXT)])
+            .await?;
+        let mut rows: Vec<(i64, Value)> = rows.iter().map(|r| (r.get(0), r.get(1))).collect();
+        rows.sort_by_key(|r| r.0);
+        logs.push(rows.into_iter().filter_map(|(_, b)| serde_json::from_value(b).ok()).collect());
+    }
+
+    let computed = RULE.apply_joined(&logs.iter().map(Vec::as_slice).collect::<Vec<_>>());
+    let credits: Vec<(i64, Piece)> = computed.iter()
+        .filter(|(_, c)| c.end > cut)
+        .flat_map(|(d, c)| {
+            let device = read[*d];
+            split(c.start.max(cut), c.end).map(move |(s, e)| (device, Piece { start: s, end: e, project: c.project.clone(), class: c.class.as_str().into(), typing_first: false }))
         })
-        .filter(|p| p.end > p.start)
+        .filter(|(_, p)| p.end > p.start)
         .collect();
 
-    // A temporary review signal is stored separately and cannot affect counted spans or trust.
-    tx.execute("DELETE FROM reading_review_gaps WHERE device_id = $1 AND start_ts >= $2", &[&device_id, &cut]).await?;
-    truncate(tx, "reading_review_gaps", device_id, cut).await?;
-    let flags: Vec<Piece> = review.into_iter().filter(|flag| flag.end > cut)
+    let mut hi = replace(tx, "spans", &devices, cut, to.max(cut)).await?;
+    let owners: Vec<i64> = credits.iter().map(|c| c.0).collect();
+    let starts: Vec<f64> = credits.iter().map(|(_, p)| p.start).collect();
+    let ends: Vec<f64> = credits.iter().map(|(_, p)| p.end).collect();
+    let projects: Vec<Option<&str>> = credits.iter().map(|(_, p)| p.project.as_deref()).collect();
+    let classes: Vec<&str> = credits.iter().map(|(_, p)| p.class.as_str()).collect();
+    tx.execute(
+        "INSERT INTO spans (device_id, user_id, start_ts, end_ts, project, class, rule)
+         SELECT d, $1, s, e, p, c, $7 FROM UNNEST($2::bigint[], $3::float8[], $4::float8[], $5::text[], $6::text[]) AS t(d, s, e, p, c)",
+        &[&user_id, &owners, &starts, &ends, &projects, &classes, &RULE.name()],
+    )
+    .await?;
+    hi = credits.iter().map(|(_, p)| p.end).fold(hi, f64::max);
+
+    let mut first = cut;
+    for &device in changed {
+        let Some(at) = read.iter().position(|&d| d == device) else { continue };
+        let events = &logs[at];
+        // A temporary review signal is stored separately and cannot affect counted spans or trust. Where computers are
+        // joined, time another one counted can arrive later, so it is taken out when the signal is read, not here.
+        let counted: Vec<Credit> = if joins { Vec::new() } else { computed.iter().filter(|(d, _)| *d == at).map(|(_, c)| c.clone()).collect() };
+        store_review(tx, device, user_id, cut, events, &counted).await?;
+        let (agent_cut, end) = store_agents(tx, device, user_id, cut, floor, events).await?;
+        (first, hi) = (first.min(agent_cut), hi.max(end));
+    }
+    rebuild_days(tx, user_id, tz, local_day(tz, first), local_day(tz, hi)).await
+}
+
+/// Ends the devices' rows at `cut`, returning the latest end among those it took away, or `hi` if that is later.
+async fn replace(tx: &Transaction<'_>, table: &str, devices: &[i64], cut: f64, hi: f64) -> Result<f64> {
+    let old: Option<f64> = tx
+        .query_one(
+            &format!("SELECT max(end_ts) FROM {table} WHERE device_id = ANY($1) AND start_ts >= $3 AND end_ts > $2"),
+            &[&devices, &cut, &(cut - MAX_SPAN)],
+        )
+        .await?
+        .get(0);
+    tx.execute(&format!("DELETE FROM {table} WHERE device_id = ANY($1) AND start_ts >= $2"), &[&devices, &cut]).await?;
+    truncate(tx, table, devices, cut).await?;
+    Ok(hi.max(old.unwrap_or(cut)))
+}
+
+async fn store_review(tx: &Transaction<'_>, device_id: i64, user_id: i64, cut: f64, events: &[Event], counted: &[Credit]) -> Result<()> {
+    replace(tx, "reading_review_gaps", &[device_id], cut, cut).await?;
+    let flags: Vec<Piece> = reading_review_gaps(events, counted).into_iter().filter(|flag| flag.end > cut)
         .flat_map(|flag| {
             split(flag.start.max(cut), flag.end).map(move |(start, end)| Piece {
                 start, end, project: Some(flag.project.clone()), class: String::new(), typing_first: false,
@@ -191,8 +278,12 @@ pub async fn recompute_device(tx: &Transaction<'_>, device_id: i64, user_id: i64
          SELECT $1, $2, s, e, p FROM UNNEST($3::float8[], $4::float8[], $5::text[]) AS t(s, e, p)",
         &[&device_id, &user_id, &starts, &ends, &projects],
     ).await?;
+    Ok(())
+}
 
-    let turns: Vec<(Option<String>, (f64, f64))> = agent_turns(&events).into_iter().map(|(iv, project)| (project.map(str::to_string), iv)).collect();
+/// Stores one device's agent time again, returning where it was stored from and the latest end touched.
+async fn store_agents(tx: &Transaction<'_>, device_id: i64, user_id: i64, cut: f64, floor: f64, events: &[Event]) -> Result<(f64, f64)> {
+    let turns: Vec<(Option<String>, (f64, f64))> = agent_turns(events).into_iter().map(|(iv, project)| (project.map(str::to_string), iv)).collect();
     // A turn's agent time grows until it ends, which can be up to TURN_MAX after it started, so one that runs at the
     // cut is stored again from its start.
     let agent_cut = turns.iter().filter(|(_, (s, e))| *s < cut && *e > cut).map(|(_, (s, _))| *s).fold(cut, f64::min).max(floor);
@@ -209,31 +300,7 @@ pub async fn recompute_device(tx: &Transaction<'_>, device_id: i64, user_id: i64
         })
         .filter(|p| p.end > p.start)
         .collect();
-
-    let mut hi = to.max(cut);
-    for (table, cut) in [("spans", cut), ("agent_spans", agent_cut)] {
-        let old: Option<f64> = tx
-            .query_one(
-                &format!("SELECT max(end_ts) FROM {table} WHERE device_id = $1 AND start_ts >= $3 AND end_ts > $2"),
-                &[&device_id, &cut, &(cut - MAX_SPAN)],
-            )
-            .await?
-            .get(0);
-        hi = hi.max(old.unwrap_or(cut));
-        tx.execute(&format!("DELETE FROM {table} WHERE device_id = $1 AND start_ts >= $2"), &[&device_id, &cut]).await?;
-        truncate(tx, table, device_id, cut).await?;
-    }
-
-    let starts: Vec<f64> = credits.iter().map(|p| p.start).collect();
-    let ends: Vec<f64> = credits.iter().map(|p| p.end).collect();
-    let projects: Vec<Option<&str>> = credits.iter().map(|p| p.project.as_deref()).collect();
-    let classes: Vec<&str> = credits.iter().map(|p| p.class.as_str()).collect();
-    tx.execute(
-        "INSERT INTO spans (device_id, user_id, start_ts, end_ts, project, class, rule)
-         SELECT $1, $2, s, e, p, c, $7 FROM UNNEST($3::float8[], $4::float8[], $5::text[], $6::text[]) AS t(s, e, p, c)",
-        &[&device_id, &user_id, &starts, &ends, &projects, &classes, &RULE.name()],
-    )
-    .await?;
+    let hi = replace(tx, "agent_spans", &[device_id], agent_cut, agent_cut).await?;
     let starts: Vec<f64> = agents.iter().map(|p| p.start).collect();
     let ends: Vec<f64> = agents.iter().map(|p| p.end).collect();
     let projects: Vec<Option<&str>> = agents.iter().map(|p| p.project.as_deref()).collect();
@@ -243,17 +310,15 @@ pub async fn recompute_device(tx: &Transaction<'_>, device_id: i64, user_id: i64
         &[&device_id, &user_id, &starts, &ends, &projects],
     )
     .await?;
-
-    hi = credits.iter().chain(&agents).map(|p| p.end).fold(hi, f64::max);
-    rebuild_days(tx, user_id, tz, local_day(tz, agent_cut), local_day(tz, hi)).await
+    Ok((agent_cut, agents.iter().map(|p| p.end).fold(hi, f64::max)))
 }
 
 /// Ends at `cut` what runs across it. No stored row is longer than MAX_SPAN (a CHECK on each of these tables), so one that
 /// ends after `cut` starts at `cut - MAX_SPAN` or later, and the (device_id, start_ts) index finds it.
-async fn truncate(tx: &Transaction<'_>, table: &str, device_id: i64, cut: f64) -> Result<()> {
+async fn truncate(tx: &Transaction<'_>, table: &str, devices: &[i64], cut: f64) -> Result<()> {
     tx.execute(
-        &format!("UPDATE {table} SET end_ts = $2 WHERE device_id = $1 AND start_ts >= $3 AND end_ts > $2"),
-        &[&device_id, &cut, &(cut - MAX_SPAN)],
+        &format!("UPDATE {table} SET end_ts = $2 WHERE device_id = ANY($1) AND start_ts >= $3 AND end_ts > $2"),
+        &[&devices, &cut, &(cut - MAX_SPAN)],
     )
     .await?;
     Ok(())
@@ -267,7 +332,7 @@ pub async fn lock_user(tx: &Transaction<'_>, user_id: i64) -> Result<Tz> {
 /// When the live rule began to count for this account: each rule's start was stored at its migration for the accounts there
 /// were then. Credit before it stays as the rule of its day stored it. An account made since has no such time.
 async fn effective_from(tx: &Transaction<'_>, user_id: i64) -> Result<Option<f64>> {
-    Ok(tx.query_one("SELECT GREATEST(v10_effective_from, v11_effective_from) FROM users WHERE id = $1", &[&user_id]).await?.get(0))
+    Ok(tx.query_one("SELECT GREATEST(v10_effective_from, v11_effective_from, p1_effective_from) FROM users WHERE id = $1", &[&user_id]).await?.get(0))
 }
 
 /// Where the credit begins that credit_v11 labels from events before `from` and a batch starting there can still relabel.
@@ -293,8 +358,18 @@ pub async fn rebuild_user(pool: &deadpool_postgres::Pool, user_id: i64) -> Resul
             &[&user_id],
         )
         .await?;
-    for r in &devices {
-        recompute_device(&tx, r.get(0), user_id, r.get(1), r.get(2)).await?;
+    if RULE.joins() {
+        // One pass covers them all, from the first event any of them holds.
+        let ids: Vec<i64> = devices.iter().map(|r| r.get(0)).collect();
+        let ends = devices.iter().map(|r| (r.get::<_, f64>(1), r.get::<_, f64>(2)));
+        let (lo, hi) = ends.fold((f64::INFINITY, f64::NEG_INFINITY), |a, b| (a.0.min(b.0), a.1.max(b.1)));
+        if !ids.is_empty() {
+            recompute(&tx, user_id, &ids, lo, hi).await?;
+        }
+    } else {
+        for r in &devices {
+            recompute_device(&tx, r.get(0), user_id, r.get(1), r.get(2)).await?;
+        }
     }
     // The per-device pass refreshes the affected days at and after the cutover.
     // For upgraded accounts, leave pre-cutover materialized days intact.
@@ -715,6 +790,29 @@ mod tests {
         // up to one more TURN_MAX before that; the server reads them from AGENT_CONTEXT before its context, which is
         // itself at least TURN_MAX before the cut.
         assert!(2.0 * TURN_MAX_SECS <= AGENT_CONTEXT, "turns can run {TURN_MAX_SECS} s, the server reads {AGENT_CONTEXT} s of them");
+
+        // parallax_1: what the props test loads (`context`) and how far back it says an event reaches.
+        use parallax_core::credit::PAUSE_MAX_SECS;
+        use parallax_core::parallax1 as p1;
+        assert_eq!(JOINED_SETTLE, TURN_MAX_SECS + p1::TRIP_SECS);
+        let context = CONTEXT.max(TURN_MAX_SECS);
+        assert!(TURN_MAX_SECS <= context, "credit at a time needs every event from {TURN_MAX_SECS} s before it, the server loads {context} s");
+        assert!(24.0 * 3600.0 <= context + AGENT_CONTEXT, "and a day of the sessions' events");
+        for (name, secs) in [
+            ("an answer", p1::ANSWER_REACH_SECS),
+            ("a prompt's writing", p1::WRITING_MAX_SECS),
+            ("a reply", p1::REPLY_READABLE_SECS),
+            ("a window's next prompt", p1::NEXT_PROMPT_SECS),
+            ("the log after input", p1::LOG_REACH_SECS),
+        ] {
+            assert!(secs + p1::TRIP_SECS <= JOINED_SETTLE, "{name} reaches {secs} s back, further than {JOINED_SETTLE}");
+        }
+        assert!(p1::ANSWER_REACH_SECS + p1::TRIP_SECS <= JOINED_RELABEL);
+        assert!(p1::LAST_PROMPT_SECS + p1::BEFORE_FRONT_SECS <= context && p1::DOCS_SECS <= context && p1::WRITTEN_TO_SECS <= context + AGENT_CONTEXT);
+        // Edits label a reply's prompt up to TURN_MAX and FILL before it.
+        assert!(EDIT_CONTEXT >= TURN_MAX_SECS + FILL_SECS);
+        // A device left out ended this long before the context, so even a pause it began is over before the cut.
+        assert!(PAUSE_MAX_SECS - AGENT_CONTEXT < context);
     }
 
     #[test]
