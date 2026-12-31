@@ -509,6 +509,21 @@ fn tracking_toggle_uses_enabled_and_returns_refreshed_status() {
 }
 
 #[test]
+fn the_kept_programs_are_asked_for_signed_and_as_this_computers_program() {
+    let day = json!({ "on": true, "date": "2026-12-31", "any": true, "rows": [{ "hour": 14, "program": "VS Code", "project": null, "seconds": 2040.0 }] });
+    let server = FakeServer::new(vec![(200, day.to_string())]);
+    let (client, data) = client(server.port, &[]);
+    let got = client.programs(Some("2026-12-31")).unwrap();
+    assert_eq!((got.on, got.rows[0].program.as_str(), got.rows[0].seconds), (true, "VS Code", 2040.0));
+    assert!(client.programs(Some("2026-12-31&x=1")).is_err(), "only a date goes into the request");
+    let requests = server.finish();
+    let request = requests[0].to_ascii_lowercase();
+    assert!(request.starts_with("get /v1/programs?date=2026-12-31 http/1.1"));
+    assert!(request.contains("x-parallax-client: cli"));
+    let _ = std::fs::remove_dir_all(data);
+}
+
+#[test]
 fn data_and_install_paths_match_each_daemon_platform() {
     let windows = TestEnvironment::new(&[("LOCALAPPDATA", "C:/Users/Test/AppData/Local")]);
     assert_eq!(

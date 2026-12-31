@@ -62,6 +62,7 @@ type DaemonStatus = {
   tracking_off: boolean;
   tracking_error: boolean;
   window_kinds: boolean | null;   // null: a tracker without the setting
+  programs: boolean | null;       // the programs in front are kept on this computer; null: a tracker that can't
   save_error: string | null;     // why the daemon cannot write its log, while it cannot
   username: string | null;
   server: string | null;
@@ -82,6 +83,10 @@ daemon_pause(duration: 'half_hour'|'hour'|'tomorrow'): DaemonStatus
 daemon_resume(): DaemonStatus
 daemon_set_tracking(on: boolean): DaemonStatus
 daemon_set_window_kinds(on: boolean): DaemonStatus
+daemon_set_programs(on: boolean): DaemonStatus
+daemon_delete_programs(): DaemonStatus
+daemon_programs(date?: string): ProgramDay    // main only; today without a date. tracker/docs/programs-in-front.md
+                                              // ProgramDay = { on, date, any, rows: { hour, program, project, seconds }[] }
 daemon_start(): DaemonStatus                  // start through the installed service (systemd, launchd), otherwise detached
                                               // from the app; rejects if the tracker does not answer in time
 app_info(): AppInfo

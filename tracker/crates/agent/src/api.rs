@@ -1009,7 +1009,7 @@ fn kept_programs(ctx: &Ctx, path: &str) -> Resp {
         Some(Err(_)) => return Resp::error(400, "date must be YYYY-MM-DD"),
         None => chrono::Local::now().date_naive(),
     };
-    Resp::json(200, &serde_json::json!({ "on": kept.setting.on(), "date": day.to_string(), "rows": kept.day(day) }))
+    Resp::json(200, &serde_json::json!({ "on": kept.setting.on(), "date": day.to_string(), "any": kept.any(), "rows": kept.day(day) }))
 }
 
 fn set_programs(ctx: &Ctx, body: &[u8]) -> Resp {

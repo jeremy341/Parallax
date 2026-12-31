@@ -34,6 +34,8 @@ export type DaemonStatus = {
   tracking_error: boolean;
   /** Whether what known windows are for is noted; null when the tracker has no such setting. */
   window_kinds: boolean | null;
+  /** Whether the programs in front are kept on this computer; null from a tracker that can't. */
+  programs: boolean | null;
   /** Why the tracker cannot write its log, while it cannot. */
   save_error: string | null;
   username: string | null;
@@ -115,6 +117,7 @@ function baseMock(): DaemonStatus {
     tracking_off: false,
     tracking_error: false,
     window_kinds: false,
+    programs: true,
     save_error: null,
     username: 'sample-user',
     server: 'https://parallax.example',
@@ -280,6 +283,64 @@ export async function daemonSetWindowKinds(on: boolean): Promise<DaemonStatus> {
     return { ...mockStatus };
   }
   return call<DaemonStatus>('daemon_set_window_kinds', { on });
+}
+
+/** One day of the programs kept on this computer (tracker/docs/programs-in-front.md). */
+export type ProgramDay = {
+  on: boolean;
+  date: string;
+  /** Whether any day at all has something kept. */
+  any: boolean;
+  rows: { hour: number; program: string; project: string | null; seconds: number }[];
+};
+
+export async function daemonSetPrograms(on: boolean): Promise<DaemonStatus> {
+  if (isMock) {
+    mockInit();
+    if (!mockStatus.reachable) throw new Error('The tracker is not running.');
+    mockStatus = { ...mockStatus, programs: on };
+    mockEmit();
+    return { ...mockStatus };
+  }
+  return call<DaemonStatus>('daemon_set_programs', { on });
+}
+
+let mockDeleted = false;
+
+export async function daemonDeletePrograms(): Promise<DaemonStatus> {
+  if (isMock) {
+    mockInit();
+    if (!mockStatus.reachable) throw new Error('The tracker is not running.');
+    mockDeleted = true;
+    return { ...mockStatus };
+  }
+  return call<DaemonStatus>('daemon_delete_programs');
+}
+
+/** SAMPLE values, for the browser mock alone. */
+function mockPrograms(date: string): ProgramDay {
+  const rows: ProgramDay['rows'] = [];
+  const add = (hour: number, program: string, minutes: number, project: string | null = null) =>
+    rows.push({ hour, program, project, seconds: minutes * 60 });
+  if (!mockDeleted) {
+    add(9, 'VS Code', 41, 'sample-user/site');
+    add(9, 'Chrome', 9);
+    add(10, 'Windows Terminal', 22, 'sample-user/site');
+    add(10, 'VS Code', 26, 'sample-user/site');
+    add(14, 'VS Code', 34, 'sample-user/parallax');
+    add(14, 'Chrome', 12);
+    add(14, 'Discord', 3);
+  }
+  return { on: mockStatus.programs === true, date, any: !mockDeleted, rows };
+}
+
+export async function daemonPrograms(date: string): Promise<ProgramDay> {
+  if (isMock) {
+    mockInit();
+    if (!mockStatus.reachable) throw new Error('The tracker is not running.');
+    return mockPrograms(date);
+  }
+  return call<ProgramDay>('daemon_programs', { date });
 }
 
 export async function daemonStart(): Promise<DaemonStatus> {
