@@ -287,6 +287,25 @@ fn idle_and_the_end_of_the_log_end_it() {
 }
 
 #[test]
+fn an_event_much_later_changes_nothing_before_it() {
+    let mut log = vec![window(0.0, Class::Editor, Some("app")), seconds(60, 0, 60)];
+    close(secs(&p1(&[log.clone()])), 60.0);
+    // Within the hour the log went on, so the 30 s count.
+    log.push(mask(3600.0, "000000000000000"));
+    close(secs(&p1(&[log.clone()])), 90.0);
+    log.pop();
+    log.push(mask(90_000.0, "000000000000000"));
+    close(secs(&p1(&[log])), 60.0);
+    // A reply more than four hours on doesn't stretch its turn back either.
+    let mut here = vec![window(0.0, Class::Editor, Some("app"))];
+    here.extend(present(0, 600));
+    let server = vec![start(0.0, Some("app"), "a"), reply(20_000.0, "app", "a")];
+    let mut edits = vec![window(0.0, Class::AgentApp, Some("app"))];
+    edits.extend(present(0, 600));
+    close(secs(&p1(&[edits, server])), 600.0);
+}
+
+#[test]
 fn a_turn_starting_inside_the_thirty_seconds_cuts_them() {
     let base = |at: f64| {
         vec![window(0.0, Class::Editor, Some("app")), seconds(60, 0, 10), mask(120.0, "000000000000000"), start(at, Some("app"), "a")]
