@@ -185,6 +185,14 @@ pub enum Kind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         model: Option<String>,
     },
+    /// An agent turn no person's prompt began: an agent, a schedule or a program sent it, or the agent woke itself. Written
+    /// instead of `agent_start` and `reply_done`, only so that such a turn leaves a trace. Never credited.
+    BackgroundStart {
+        session: String,
+    },
+    BackgroundDone {
+        session: String,
+    },
     /// A completed reply became available in an agent UI. No text, ID, or runtime is recorded.
     ReadingOffer {},
     /// Focused editor document fingerprint, with no stored title or basename. None breaks continuity.
@@ -376,6 +384,8 @@ impl Kind {
             Kind::Prompt { .. } => "prompt",
             Kind::AgentStart { .. } => "agent_start",
             Kind::ReplyDone { .. } => "reply_done",
+            Kind::BackgroundStart { .. } => "background_start",
+            Kind::BackgroundDone { .. } => "background_done",
             Kind::ReadingOffer {} => "reading_offer",
             Kind::EditorDocument { .. } => "editor_document",
             Kind::Answered { .. } => "answered",
@@ -408,6 +418,8 @@ impl Kind {
             Kind::Prompt { session, .. }
             | Kind::AgentStart { session }
             | Kind::ReplyDone { session, .. }
+            | Kind::BackgroundStart { session }
+            | Kind::BackgroundDone { session }
             | Kind::Answered { session, .. }
             | Kind::AgentEdit { session, .. }
             | Kind::AgentCommit { session, .. } => Some(session),

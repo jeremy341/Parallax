@@ -1,0 +1,305 @@
+//! parallax_1 over random logs split across computers: it never panics, never counts a second twice or in a pause, and
+//! credit at a time needs only a bounded stretch of the log before it.
+
+#[allow(dead_code)]
+mod propgen;
+
+use std::time::Instant;
+
+use parallax_core::credit::{Credit, Rule, PAUSE_MAX_SECS, TRACKING_OFF_UNTIL, TURN_MAX_SECS};
+use parallax_core::event::{App, Class, Event, Kind};
+use parallax_core::parallax1::{parallax_1, TRIP_SECS};
+use propgen::{cases, generate, meet, norm, seed, Iv, Profile, Rng};
+
+type Logs = Vec<Vec<Event>>;
+
+const FULL: Profile = Profile {
+    events: 250,
+    gaps_of_days: true,
+    crashed_turns: true,
+    long_turns: true,
+    projectless_replies: true,
+    queued_heartbeats: true,
+    long_pauses: true,
+    hostile: false,
+    wild: false,
+    parent_folder: false,
+};
+
+fn app_of(rng: &mut Rng) -> Option<App> {
+    rng.chance(0.4).then(|| if rng.chance(0.7) { App::T3Code } else { App::CodexApp })
+}
+
+/// The generator's one journal shared out over up to three computers, each session's events staying together, with some
+/// prompts typed in agent apps and some windows showing them.
+fn computers(rng: &mut Rng, p: Profile) -> Logs {
+    let events = generate(rng, p);
+    let n = rng.below(3) + 1;
+    let home: Vec<usize> = (0..4).map(|_| rng.below(n)).collect();
+    let mut out: Logs = vec![Vec::new(); n];
+    let mut front = 0;
+    for mut e in events {
+        let device = match e.kind.session() {
+            Some(s) => home[s.bytes().last().map_or(0, usize::from) % home.len()],
+            None => {
+                if matches!(e.kind, Kind::Focus { .. }) {
+                    front = rng.below(n);
+                }
+                if matches!(e.kind, Kind::Focus { .. } | Kind::Present { .. } | Kind::Idle {}) {
+                    front
+                } else {
+                    rng.below(n)
+                }
+            }
+        };
+        // One session in four is a program's.
+        let background = |s: &str| s.bytes().last().is_some_and(|b| b % 4 == 3);
+        e.kind = match e.kind {
+            Kind::AgentStart { session } if background(&session) => Kind::BackgroundStart { session },
+            Kind::ReplyDone { session, .. } if background(&session) => Kind::BackgroundDone { session },
+            kind => kind,
+        };
+        match &mut e.kind {
+            Kind::Prompt { via, .. } => *via = app_of(rng),
+            Kind::Focus { class: Class::AgentApp, app } => *app = app_of(rng),
+            Kind::Focus { class: Class::AgentTerminal | Class::Terminal, .. } if rng.chance(0.4) => e.project = None,
+            _ => {}
+        }
+        if matches!(e.kind, Kind::Focus { class: Class::AgentApp, app: Some(_) }) && rng.chance(0.5) {
+            e.project = None;
+        }
+        out[device].push(e);
+    }
+    out
+}
+
+fn run(logs: &Logs) -> Vec<(usize, Credit)> {
+    let slices: Vec<&[Event]> = logs.iter().map(Vec::as_slice).collect();
+    parallax_1(&slices)
+}
+
+fn check_shape(out: &[(usize, Credit)], devices: usize) -> Result<(), String> {
+    for (d, c) in out {
+        if *d >= devices || !c.start.is_finite() || !c.end.is_finite() || c.end <= c.start || c.project.is_none() {
+            return Err(format!("bad credit {d} {c:?}"));
+        }
+    }
+    match out.windows(2).find(|w| w[0].1.end > w[1].1.start + 1e-6) {
+        Some(w) => Err(format!("overlap or out of order: {w:?}")),
+        None => Ok(()),
+    }
+}
+
+fn property(name: &str, profile: Profile, n: usize, mut check: impl FnMut(&mut Rng, Logs) -> Result<(), String>) {
+    let base = seed();
+    for i in 0..cases(n) {
+        let s = base.wrapping_add(i as u64);
+        let mut rng = Rng::new(s);
+        let logs = computers(&mut rng, profile);
+        if let Err(m) = check(&mut rng, logs) {
+            panic!("{name}, seed {s}: {m}");
+        }
+    }
+}
+
+#[test]
+fn nothing_hostile_panics_or_counts_twice() {
+    for (name, p) in [("full", FULL), ("hostile", Profile { hostile: true, ..FULL }), ("wild", Profile { hostile: true, wild: true, ..FULL })] {
+        property(name, p, 120, |_, logs| check_shape(&run(&logs), logs.len()));
+    }
+    let absurd = |ts: f64, kind: Kind| Event::new(ts, Some("a".into()), kind);
+    let log = vec![
+        absurd(f64::NAN, Kind::Present { input: None }),
+        absurd(1e300, Kind::Present { input: None }),
+        absurd(100.0, Kind::Pause { until: f64::NAN }),
+        absurd(100.0, Kind::Heartbeat { at: f64::INFINITY, editor: None, language: None, category: None, path: None, write: true, ai_lines: None, human_lines: None }),
+        absurd(100.0, Kind::Prompt { words: usize::MAX, pasted: false, model: None, session: "s".into(), shape: None, version: None, via: Some(App::Unknown) }),
+        absurd(101.0, Kind::Answered { session: "s".into(), asked: f64::NEG_INFINITY, why: parallax_core::event::Ask::Plan, shown_words: usize::MAX, answer_words: usize::MAX }),
+        absurd(102.0, Kind::ReplyDone { session: "s".into(), reply_words: usize::MAX, tools: 0, files_changed: 0, model: None }),
+        absurd(103.0, Kind::Present { input: Some("zz".into()) }),
+    ];
+    check_shape(&run(&vec![log]), 1).unwrap();
+}
+
+/// Every timed pause's window, paired in the journal's order, holds nothing on any computer.
+#[test]
+fn nothing_counts_in_a_pause() {
+    property("pause", FULL, 200, |_, logs| {
+        let mut paused: Vec<Iv> = Vec::new();
+        for log in &logs {
+            let marks: Vec<&Event> = log.iter().filter(|e| matches!(e.kind, Kind::Pause { .. } | Kind::Resume {})).collect();
+            for (i, e) in marks.iter().enumerate() {
+                let Kind::Pause { until } = e.kind else { continue };
+                if until < TRACKING_OFF_UNTIL && until > e.ts {
+                    let end = until.min(e.ts + PAUSE_MAX_SECS).min(marks.get(i + 1).map_or(f64::INFINITY, |n| n.ts));
+                    paused.push((e.ts, end));
+                }
+            }
+        }
+        let paused = norm(paused);
+        let counted = norm(run(&logs).iter().map(|(_, c)| (c.start, c.end)).collect());
+        match meet(&paused, &counted).iter().find(|iv| iv.1 - iv.0 > 1e-3) {
+            Some(iv) => Err(format!("counted in a pause: {iv:?}")),
+            None => Ok(()),
+        }
+    });
+}
+
+/// With two projects it may, by a trip: a second two computers claim goes to the one added first, which moves the gaps
+/// in each project's time.
+#[test]
+fn the_order_of_computers_does_not_change_the_total() {
+    property("order", FULL, 200, |rng, mut logs| {
+        for e in logs.iter_mut().flatten() {
+            if e.project.is_some() {
+                e.project = Some("ada/site".into());
+            }
+        }
+        let total = |out: &[(usize, Credit)]| out.iter().map(|(_, c)| c.end - c.start).sum::<f64>();
+        let a = total(&run(&logs));
+        let mut shuffled = logs.clone();
+        rng.shuffle(&mut shuffled);
+        let b = total(&run(&shuffled));
+        if (a - b).abs() > 1e-3 {
+            return Err(format!("{a} s, shuffled {b} s"));
+        }
+        Ok(())
+    });
+}
+
+/// The credit from `from` to `to`, joined where one kind of work goes on.
+fn between(out: &[(usize, Credit)], from: f64, to: f64) -> Vec<(usize, i64, i64, String, &'static str)> {
+    let mut list: Vec<(usize, i64, i64, String, &'static str)> = Vec::new();
+    for (d, c) in out {
+        let (s, e) = (c.start.max(from), c.end.min(to));
+        if e - s <= 1e-3 {
+            continue;
+        }
+        let next = (*d, (s * 100.0).round() as i64, (e * 100.0).round() as i64, c.project.clone().unwrap_or_default(), c.class.as_str());
+        match list.last_mut() {
+            Some(l) if (l.0, &l.3, l.4) == (next.0, &next.3, next.4) && next.1 - l.2 <= 1 => l.2 = next.2,
+            _ => list.push(next),
+        }
+    }
+    list
+}
+
+/// What a server would have to load to count from `t`: everything from TURN_MAX back, a day of the agents' events, and
+/// the last focus, idle, daemon and pause state before that.
+fn context(log: &[Event], t: f64) -> Vec<Event> {
+    let near = t - TURN_MAX_SECS;
+    let last = |wanted: fn(&Kind) -> bool| log.iter().rposition(|e| e.ts < near && wanted(&e.kind));
+    let seeds = [
+        last(|k| matches!(k, Kind::Focus { .. })),
+        last(|k| matches!(k, Kind::Idle {})),
+        last(|k| matches!(k, Kind::Start { .. } | Kind::Backends { .. })),
+        last(|k| matches!(k, Kind::Pause { .. } | Kind::Resume {})),
+    ];
+    log.iter()
+        .enumerate()
+        .filter(|(i, e)| e.ts >= near || seeds.contains(&Some(*i)) || (e.kind.session().is_some() && e.ts >= t - 24.0 * 3600.0))
+        .map(|(_, e)| e.clone())
+        .collect()
+}
+
+fn span(logs: &Logs) -> Option<Iv> {
+    let times = logs.iter().flatten().map(|e| e.ts);
+    let lo = times.clone().fold(f64::INFINITY, f64::min);
+    // The generator's last replies come long after everything else.
+    let hi = times.filter(|t| *t < lo + 5e8).fold(f64::NEG_INFINITY, f64::max);
+    (hi > lo).then_some((lo, hi))
+}
+
+#[test]
+fn a_bounded_stretch_of_the_log_counts_the_same() {
+    let mut compared = 0.0;
+    property("context", FULL, 400, |rng, logs| {
+        let Some((lo, hi)) = span(&logs) else { return Ok(()) };
+        let t = rng.range(lo, hi);
+        let cut: Logs = logs.iter().map(|l| context(l, t)).collect();
+        let (full, part) = (between(&run(&logs), t, f64::MAX), between(&run(&cut), t, f64::MAX));
+        compared += full.iter().map(|x| (x.2 - x.1) as f64 / 100.0).sum::<f64>();
+        if full != part {
+            let odd = full.iter().zip(&part).find(|(a, b)| a != b).map(|(a, b)| format!("{a:?} vs {b:?}"));
+            return Err(format!("from {t}: {} and {} spans, {odd:?}", full.len(), part.len()));
+        }
+        Ok(())
+    });
+    assert!(compared > 10_000.0, "the property compared only {compared} s");
+}
+
+/// An event changes credit at most TURN_MAX before it (and the length of a trip): a turn runs as far as its computer's
+/// log goes.
+/// Edits are left out, since they relabel a session's earlier events.
+#[test]
+fn later_events_leave_earlier_credit_alone() {
+    let mut compared = 0.0;
+    property("prefix", FULL, 400, |rng, mut logs| {
+        logs.iter_mut().for_each(|l| l.retain(|e| !matches!(e.kind, Kind::AgentEdit { .. })));
+        let Some((lo, hi)) = span(&logs) else { return Ok(()) };
+        let t = rng.range(lo, hi);
+        let cut: Logs = logs.iter().map(|l| l.iter().filter(|e| e.ts <= t).cloned().collect()).collect();
+        let to = t - TURN_MAX_SECS - TRIP_SECS;
+        let (full, part) = (between(&run(&logs), f64::MIN, to), between(&run(&cut), f64::MIN, to));
+        compared += full.iter().map(|x| (x.2 - x.1) as f64 / 100.0).sum::<f64>();
+        if full != part {
+            let odd = full.iter().zip(&part).find(|(a, b)| a != b).map(|(a, b)| format!("{a:?} vs {b:?}"));
+            return Err(format!("up to {to}: {} and {} spans, {odd:?}", full.len(), part.len()));
+        }
+        Ok(())
+    });
+    assert!(compared > 10_000.0, "the property compared only {compared} s");
+}
+
+#[test]
+fn one_computer_through_the_rule_name_is_the_same() {
+    property("name", FULL, 50, |_, logs| {
+        let one: Vec<Credit> = run(&vec![logs[0].clone()]).into_iter().map(|(_, c)| c).collect();
+        (Rule::Parallax1.apply(&logs[0]) == one).then_some(()).ok_or_else(|| "differs".to_string())
+    });
+}
+
+/// Three computers for thirty days of twelve busy hours each: `cargo test --release -p parallax-core --test
+/// parallax_1_props -- --ignored --nocapture`.
+#[test]
+#[ignore = "timing, run in release"]
+fn thirty_days_on_three_computers_take_about_a_second() {
+    let mut rng = Rng::new(1);
+    let mut logs: Logs = vec![Vec::new(); 3];
+    for (d, log) in logs.iter_mut().enumerate() {
+        for day in 0..30 {
+            let start = 1_800_000_000.0 + f64::from(day) * 86_400.0;
+            for minute in 1..=720u32 {
+                let t = start + f64::from(minute) * 60.0;
+                let project = ["a", "b", "c", "d"][rng.below(4)];
+                for k in 0..2 {
+                    let class = [Class::Editor, Class::AgentApp, Class::Terminal, Class::BrowserUnknown, Class::Docs, Class::AgentTerminal][rng.below(6)];
+                    let app = (class == Class::AgentApp).then_some(App::T3Code);
+                    let shown = rng.chance(0.6).then(|| project.to_string());
+                    log.push(Event::new(t - 55.0 + 25.0 * f64::from(k), shown, Kind::Focus { class, app }));
+                }
+                let bits = rng.next() & rng.next() & ((1 << 60) - 1);
+                log.push(Event::new(t, None, Kind::Present { input: Some(format!("{bits:015x}")) }));
+                let session = format!("{d}-{}", rng.below(4));
+                if minute % 7 == 0 {
+                    let via = rng.chance(0.5).then_some(App::T3Code);
+                    log.push(Event::new(t + 1.0, Some(project.into()), Kind::Prompt { words: 80, pasted: false, model: None, session: session.clone(), shape: None, version: None, via }));
+                }
+                if minute % 7 == 3 {
+                    log.push(Event::new(t + 1.0, Some(project.into()), Kind::ReplyDone { session, reply_words: 300, tools: 4, files_changed: 1, model: None }));
+                }
+                if minute % 5 == 0 {
+                    log.push(Event::new(t + 2.0, Some(project.into()), Kind::Heartbeat { at: t + 2.0, editor: None, language: None, category: None, path: Some("a.rs".into()), write: true, ai_lines: None, human_lines: None }));
+                }
+            }
+        }
+        log.sort_by(|a, b| a.ts.total_cmp(&b.ts));
+    }
+    let events: usize = logs.iter().map(Vec::len).sum();
+    let started = Instant::now();
+    let out = run(&logs);
+    let took = started.elapsed();
+    println!("{events} events, {} credits, {took:?}", out.len());
+    check_shape(&out, 3).unwrap();
+    assert!(cfg!(debug_assertions) || took.as_secs_f64() < 5.0, "{took:?}");
+}

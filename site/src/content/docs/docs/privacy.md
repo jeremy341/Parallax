@@ -14,6 +14,7 @@ description: "What goes into the log, what never does, and where it goes."
 - Model and agent names where the agent's log has them, and session ids.
 - Receipts the server gives for uploads: its time, the server's number for your computer, how far the log had got, a random value and a signature. They go back up with the log.
 - Whether the computer is a virtual machine (which kind of hypervisor: VMware, KVM and so on) and whether it is being used remotely (RDP, VNC or SSH), at start and when that changes. Nothing else about the machine.
+- When an agent works on a prompt no person sent (another agent, a schedule, a script or the agent itself began the turn), the times it started and finished, with the session and project. No text and no counts. A folder where only such turns ran is in the log, and so in your project list, because of them.
 - Which seconds had input (keyboard and mouse together, not actual keys).
 - For supported T3 Code installs, a completed reply marker with a project and time, not message text, titles, IDs, or file content. The reader opens the local database read-only. Reading estimates can use already-recorded relative file paths; no new tab history is collected.
 - If **Note quiet Markdown reading** is enabled, a project-scoped document fingerprint may be recorded. The title and filename are not stored.

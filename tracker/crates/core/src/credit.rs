@@ -17,7 +17,7 @@ const EDIT_EVIDENCE_SECS: f64 = 120.0;
 pub const EDIT_TRACED: [&str; 7] = ["claude-code", "codex", "opencode", "gemini-cli", "qwen-code", "copilot-cli", "antigravity"];
 // Agents that live in the editor and save their changes through it, like the person does. kilo also names the Kilo
 // CLI, whose turns this only makes stricter.
-const IN_EDITOR: [&str; 5] = ["cursor", "copilot", "cline", "roo-code", "kilo"];
+pub(crate) const IN_EDITOR: [&str; 5] = ["cursor", "copilot", "cline", "roo-code", "kilo"];
 const PRESENT_SECS: f64 = 60.0;
 // Docs and web agent tabs carry no project; they borrow one from project activity this recent.
 const INFER_SECS: f64 = 15.0 * 60.0;
@@ -109,6 +109,8 @@ pub enum Rule {
     V9,
     V10,
     V11,
+    /// Parallax's own rule (`parallax1`, docs/parallax-1.md), here for one computer.
+    Parallax1,
 }
 
 impl Rule {
@@ -126,10 +128,15 @@ impl Rule {
             Rule::V9 => "credit_v9",
             Rule::V10 => "credit_v10",
             Rule::V11 => "credit_v11",
+            Rule::Parallax1 => "parallax_1",
         }
     }
 
     pub fn parse(s: &str) -> Option<Rule> {
+        // Not a credit_ rule, so it takes no such prefix.
+        if matches!(s, "parallax_1" | "parallax1") {
+            return Some(Rule::Parallax1);
+        }
         match s.strip_prefix("credit_").unwrap_or(s) {
             "v1" => Some(Rule::V1),
             "v3" => Some(Rule::V3),
@@ -157,6 +164,7 @@ impl Rule {
             Rule::V9 => credit_v9(events),
             Rule::V10 => credit_v10(events),
             Rule::V11 => credit_v11(events),
+            Rule::Parallax1 => crate::parallax1::parallax_1(&[events]).into_iter().map(|(_, c)| c).collect(),
         }
     }
 }
@@ -1101,12 +1109,12 @@ fn bridged(
 }
 
 /// A sorted, disjoint list less another.
-fn minus(list: &[Interval], holes: &[Interval]) -> Vec<Interval> {
+pub(crate) fn minus(list: &[Interval], holes: &[Interval]) -> Vec<Interval> {
     list.iter().flat_map(|&(lo, hi)| outside(&within(holes, lo, hi), lo, hi)).collect()
 }
 
 /// [lo, hi) less a sorted, disjoint list inside it.
-fn outside(list: &[Interval], lo: f64, hi: f64) -> Vec<Interval> {
+pub(crate) fn outside(list: &[Interval], lo: f64, hi: f64) -> Vec<Interval> {
     let mut out = Vec::new();
     let mut cur = lo;
     for &(s, e) in list {
@@ -1167,12 +1175,12 @@ fn fits(s: &Span, project: Option<&str>, here: Option<Here>, v7: bool) -> bool {
 }
 
 /// The part of a sorted, disjoint list inside [lo, hi).
-fn within(list: &[Interval], lo: f64, hi: f64) -> Vec<Interval> {
+pub(crate) fn within(list: &[Interval], lo: f64, hi: f64) -> Vec<Interval> {
     let first = list.partition_point(|w| w.1 <= lo);
     list[first..].iter().take_while(|w| w.0 < hi).map(|w| (w.0.max(lo), w.1.min(hi))).collect()
 }
 
-fn meet(a: &[Interval], b: &[Interval]) -> Vec<Interval> {
+pub(crate) fn meet(a: &[Interval], b: &[Interval]) -> Vec<Interval> {
     let (mut i, mut j) = (0, 0);
     let mut out = Vec::new();
     while i < a.len() && j < b.len() {
@@ -1202,7 +1210,7 @@ fn in_front(spans: &[Span], base: &[Interval], project: Option<&str>, here: Opti
 }
 
 /// The latest `budget` seconds of a sorted, disjoint list.
-fn latest(list: &[Interval], budget: f64) -> Vec<Interval> {
+pub(crate) fn latest(list: &[Interval], budget: f64) -> Vec<Interval> {
     let mut left = budget;
     let mut out = Vec::new();
     for &(s, e) in list.iter().rev() {
@@ -1717,7 +1725,7 @@ fn edited<'a>(ev: &[&'a Event], log: &SessionLog, lo: f64, inside: impl Fn(f64) 
 /// a prompt, or when that prompt is TURN_MAX_SECS or more back) to the session's next prompt, at most TURN_MAX_SECS. If
 /// all the turn's edits that name a project name the same one, that is the project. Else, when none of the turn's edits
 /// names one, the single project all the session's edits within FILL_SECS of the turn's prompt name.
-fn fills<'a>(ev: &[&'a Event]) -> Vec<Option<&'a str>> {
+pub(crate) fn fills<'a>(ev: &[&'a Event]) -> Vec<Option<&'a str>> {
     let mut out = own_projects(ev);
     let logs = session_logs(ev);
     let mut turns: HashMap<(&str, usize), Option<&str>> = HashMap::new();

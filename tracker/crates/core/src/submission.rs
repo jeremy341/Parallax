@@ -306,6 +306,8 @@ pub fn validate(packet: &Packet) -> Result<(), &'static str> {
     if packet.previous_digest.as_deref().is_some_and(|d| !valid_digest(d)) {
         return Err("invalid digest");
     }
+    // Not parallax_1: it reads all of a person's computers together, and counted from one computer's log alone it can
+    // claim time that another one's pause or agent takes away.
     let rule = Rule::parse(&packet.accounting_rule).filter(|r| r.name() == packet.accounting_rule);
     if !matches!(rule, Some(Rule::V8 | Rule::V9 | Rule::V10 | Rule::V11)) {
         return Err("unknown accounting rule");
