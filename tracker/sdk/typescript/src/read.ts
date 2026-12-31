@@ -250,7 +250,7 @@ export class AppClient {
   }
 }
 
-/** The reads a program key makes. `ProgramClient` in program.ts adds submissions. */
+/** The reads a program key makes. `ProgramClient` in program.ts adds people and claims. */
 export class ProgramReads {
   readonly #get: Get;
   readonly leaderboard: LeaderboardReads;

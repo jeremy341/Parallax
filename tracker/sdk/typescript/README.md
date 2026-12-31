@@ -40,8 +40,6 @@ export async function finish(callbackUrl: string, session: { state: string; code
 }
 ```
 
-[`examples/program`](../../../examples/program) is a whole program written without this package.
-
 ## Clients
 
 | Client | Credential | What it does |
@@ -49,33 +47,30 @@ export async function finish(callbackUrl: string, session: { state: string; code
 | `PublicClient` | none | `user(who)` for public profiles (whole days, no `spans`), `leaderboard` |
 | `PersonalClient` | `pat_` token | `my`: your own stats, projects and spans |
 | `AppClient` | `app_` token | `me`, `hours`, `projects`, `streak`, and `my` |
-| `ProgramClient` | `kp_` key | `key()`, `people`, `claims` ([program-api.md](../../docs/program-api.md), proposed), `user(who)`, `lookupEmail`, `lookupSlackId`, `leaderboard`, `submissions` |
+| `ProgramClient` | `kp_` key | `key()`, `people`, `claims` ([program-api.md](../../docs/program-api.md), proposed), `user(who)`, `lookupEmail`, `lookupSlackId`, `leaderboard` |
 | `OAuthClient` | client id, and `pls_` secret on a server | `authorize`, `exchangeCode`, `revoke` |
 
 `verifyWebhook` checks a delivery. Give it the raw body:
 
 ```ts
 const delivery = await verifyWebhook({ secret: process.env.PARALLAX_WEBHOOK_SECRET!, headers: req.headers, body: rawBody });
-if (delivery.known && delivery.event === "submission.decided") store(delivery.data);
+if (delivery.known && delivery.event === "day.summary") store(delivery.data);
 ```
 
 It checks `Parallax-Signature-V2`, which covers the delivery id, and throws `ParallaxWebhookError` for a missing header,
 a wrong signature, or a timestamp more than 300 seconds away.
-Drop repeats by `delivery.delivery`, and keep the submission with the newest `updated_ms`.
+Drop repeats by `delivery.delivery`. Webhooks are a person's own: programs get none.
 
 Field names in results and query objects are the server's own (`total_seconds`, `start_date`). The full list of routes,
 scopes and limits is in [For programs](../../../site/src/content/docs/docs/programs.md).
 
 ## Errors, timeouts and retries
 
-- `ParallaxApiError` has `status`, `route`, the server's `error`, and `code` and `availableSecs` where the program API
-  sends them. `429` is a `ParallaxRateLimitError` with `retryAfter` in seconds, when the server says.
+- `ParallaxApiError` has `status`, `route`, the server's `error`, and `code` where the program API sends one. `429` is a `ParallaxRateLimitError` with `retryAfter` in seconds, when the server says.
 - `ParallaxTimeoutError` (default 30 s, `timeoutMs`), `ParallaxNetworkError`, and your own `signal`'s reason when you
   abort.
-- **Nothing is retried**, reads or writes. A write that timed out may have happened. Before you send a submission again,
-  look with `submissions.list({ external_id })`: the same content changes nothing only while it still waits; after
-  `changes`, `rejected` or `withdrawn` it starts a new round, and after `approved` it is refused with `decided`.
-  Never trade an OAuth code twice.
+- **Nothing is retried**, reads or writes. A write that timed out may have happened. Sending a claim again with the
+  same `external_ref` answers with the one already held. Never trade an OAuth code twice.
 - Redirects are not followed, and `baseUrl` must be `https` except on `localhost`, `127.0.0.1` or `[::1]`.
 - Keys and tokens travel in the `Authorization` header, and errors and printed clients do not hold them. Two requests
   have to put a secret in the form body because the server reads it there: the code and verifier in `exchangeCode`, and
@@ -84,13 +79,12 @@ scopes and limits is in [For programs](../../../site/src/content/docs/docs/progr
 ## In a browser
 
 Only the read API (`/api/v1/users/...`, `/authenticated/...`, the leaderboard) sends CORS headers. `exchangeCode`,
-`revoke` and `ProgramClient.submissions` need a server, or a page on the same origin as Parallax. From another origin
+`revoke` and `ProgramClient`'s program routes need a server, or a page on the same origin as Parallax. From another origin
 the browser hides `Retry-After`, so `retryAfter` is `undefined`. Never ship a program key or client secret to a browser.
 
 ## What the API does not offer
 
-- A program cannot read the evidence behind a submission or its checks, or decide one. Reviewers do that in Parallax
-  Review, signed in.
+- There are no decisions: Parallax says what was counted, and your program decides what to do with it.
 - No route creates or lists personal tokens, program keys, client secrets or webhooks with a token: they are managed in
   the browser.
 - No refresh token and no expiry date for an app token, and no route that tells an existing token its scopes.
