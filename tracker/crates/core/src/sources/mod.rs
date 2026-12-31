@@ -14,6 +14,7 @@ pub mod hermes;
 pub mod junie;
 pub mod opencode;
 pub mod pi;
+pub mod qoder;
 pub mod qwen;
 pub(crate) mod quiet;
 pub mod t3code;
@@ -79,6 +80,7 @@ pub fn all() -> Vec<Box<dyn Source>> {
         Box::new(commandcode::CommandCode::new(commandcode::default_root())),
         Box::new(amp::Amp::with_plugin(amp::default_dir(), amp::installed_cli())),
         Box::new(freebuff::Freebuff::new(freebuff::default_root())),
+        Box::new(claude::Claude::qoder(qoder::default_root())),
     ]
 }
 
