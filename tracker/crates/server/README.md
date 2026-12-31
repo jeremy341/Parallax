@@ -62,15 +62,16 @@ Content-Type: application/json
 Parallax-Event: device.connected
 Parallax-Delivery: 1234          (unique per delivery; use it to ignore repeats)
 Parallax-Timestamp: 1800000000   (Unix seconds)
-Parallax-Signature: v1=<hex>
+Parallax-Signature-V2: v2=<hex>
+Parallax-Signature: v1=<hex>     (older, does not cover the delivery id)
 
 {"event":"device.connected","created_at":"2027-01-01T07:00:00Z","data":{...}}
 ```
 
 ### Verifying a signature
 
-The signature is the lowercase hex HMAC-SHA256, keyed with the endpoint's `whsec_` secret, over the timestamp, a `.`, and
-the exact body bytes:
+Check `Parallax-Signature-V2`: `v2=` and the lowercase hex HMAC-SHA256, keyed with the endpoint's `whsec_` secret, over
+`v2.`, the delivery id, a `.`, the timestamp, a `.`, and the exact body bytes:
 
 ```python
 import hashlib, hmac, time
@@ -79,11 +80,16 @@ def verify(secret: str, headers: dict, body: bytes) -> bool:
     timestamp = headers["Parallax-Timestamp"]
     if abs(time.time() - int(timestamp)) > 300:   # refuse replays older than five minutes
         return False
-    mac = hmac.new(secret.encode(), timestamp.encode() + b"." + body, hashlib.sha256).hexdigest()
-    return hmac.compare_digest("v1=" + mac, headers["Parallax-Signature"])
+    signed = f"v2.{headers['Parallax-Delivery']}.{timestamp}.".encode() + body
+    mac = hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
+    return hmac.compare_digest("v2=" + mac, headers.get("Parallax-Signature-V2", ""))
 ```
 
 Check the signature over the raw body before parsing it. Deliveries are retried, so store `Parallax-Delivery` and ignore one you have already handled.
+
+`Parallax-Signature` (`v1=`, over `<timestamp>.<body>`) is still sent for receivers written before v2. It does not cover
+the delivery id, so a captured request passes it again under a new id until the timestamp is too old. Don't fall back to it
+when v2 is missing.
 
 ### Delivery
 

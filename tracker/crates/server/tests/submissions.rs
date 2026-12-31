@@ -901,6 +901,8 @@ async fn webhooks_tell_a_program_what_became_of_its_submissions() {
                 let header = |name: &str| h[name].to_str().unwrap().to_string();
                 let at: i64 = header("parallax-timestamp").parse().unwrap();
                 assert_eq!(header("parallax-signature"), parallax_server::webhooks::signature(&secret, at, body.as_bytes()));
+                let id: i64 = header("parallax-delivery").parse().unwrap();
+                assert_eq!(header("parallax-signature-v2"), parallax_server::webhooks::signature_v2(&secret, id, at, body.as_bytes()));
                 let value: Value = serde_json::from_str(&body).unwrap();
                 assert_eq!(header("parallax-event"), value["event"].as_str().unwrap());
                 (header("parallax-delivery"), value)

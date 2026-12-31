@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::attest::{PublicKey, ServerKey};
 
-pub const TYPE: &str = "parallax-claim-v1";
+pub const TYPE: &str = "parallax-claim-v2";
 
 /// As it is stored and downloaded. `claim` is the exact text that was hashed and signed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -18,12 +18,21 @@ pub struct Signed {
     pub key_id: Option<String>,
     #[serde(default)]
     pub signature: Option<String>,
+    /// The chain records behind `chains_hash` in the claim, as hashed. Given to the participant and the reviewers, not
+    /// to programs: they show how much was recorded outside what was sent in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chains: Option<String>,
+}
+
+pub fn hash(text: &str) -> String {
+    blake3::hash(text.as_bytes()).to_hex().to_string()
 }
 
 pub fn freeze(document: &Value, key: Option<&ServerKey>) -> Signed {
     let claim = crate::event::canonical_text(document);
     Signed {
-        hash: blake3::hash(claim.as_bytes()).to_hex().to_string(),
+        hash: hash(&claim),
+        chains: None,
         key_id: key.map(|k| k.public().key_id),
         signature: key.map(|k| k.sign(claim.as_bytes())),
         claim,
@@ -33,7 +42,7 @@ pub fn freeze(document: &Value, key: Option<&ServerKey>) -> Signed {
 /// The claim, once the hash and the signature by one of `keys` hold. The keys must come from the server, never from
 /// the file being checked.
 pub fn verify(signed: &Signed, keys: &[PublicKey]) -> Result<Value> {
-    if blake3::hash(signed.claim.as_bytes()).to_hex().to_string() != signed.hash {
+    if hash(&signed.claim) != signed.hash {
         bail!("the claim was changed: its hash does not match");
     }
     let (Some(key_id), Some(signature)) = (&signed.key_id, &signed.signature) else {
@@ -48,6 +57,11 @@ pub fn verify(signed: &Signed, keys: &[PublicKey]) -> Result<Value> {
     let claim: Value = serde_json::from_str(&signed.claim).context("the claim is not JSON")?;
     if claim["type"] != TYPE {
         bail!("not a claim this version knows");
+    }
+    if let Some(chains) = &signed.chains {
+        if claim["chains_hash"].as_str() != Some(&hash(chains)) {
+            bail!("the chain records are not the ones the claim was made with");
+        }
     }
     Ok(claim)
 }
@@ -71,5 +85,13 @@ mod tests {
         changed.hash = blake3::hash(changed.claim.as_bytes()).to_hex().to_string();
         assert!(verify(&changed, &[key.public()]).is_err(), "a fixed up hash is still not signed");
         assert!(verify(&freeze(&json!({ "type": TYPE }), None), &[key.public()]).is_err());
+
+        let records = r#"[{"device":1,"events":9}]"#;
+        let mut with = freeze(&json!({ "type": TYPE, "chains_hash": hash(records) }), Some(&key));
+        assert!(verify(&with, &[key.public()]).is_ok(), "the records may be left out");
+        with.chains = Some(records.into());
+        assert!(verify(&with, &[key.public()]).is_ok());
+        with.chains = Some(records.replace('9', "8"));
+        assert!(verify(&with, &[key.public()]).is_err());
     }
 }

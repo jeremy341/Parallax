@@ -1,5 +1,5 @@
-// Signing as in crates/server/src/webhooks.rs: its test `signature_covers_the_timestamp_and_the_exact_body` gives the
-// secret, time and body below, and `request_headers` the header names. node:crypto signs here, independently of the SDK.
+// Signing as in crates/server/src/webhooks.rs: its test `v2_also_covers_the_delivery_id` gives the secret, delivery,
+// time and body below, and `request_headers` the header names. node:crypto signs here, independently of the SDK.
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import test from "node:test";
@@ -8,9 +8,10 @@ import { ParallaxWebhookError, verifyWebhook } from "../dist/index.js";
 const secret = "whsec_test";
 const now = 1_800_000_000;
 const body = '{"event":"device.connected","data":{}}';
-const sign = (raw, at = now, key = secret) => "v1=" + createHmac("sha256", key).update(`${at}.`).update(raw).digest("hex");
+const sign = (raw, at = now, key = secret, id = 17) =>
+  "v2=" + createHmac("sha256", key).update(`v2.${id}.${at}.`).update(raw).digest("hex");
 const headers = (raw, at = now) => ({
-  "parallax-signature": sign(raw, at), "parallax-timestamp": String(at), "parallax-delivery": "17",
+  "parallax-signature-v2": sign(raw, at), "parallax-timestamp": String(at), "parallax-delivery": "17",
   "parallax-event": "device.connected",
 });
 // webhooks.rs (envelope)
@@ -18,10 +19,10 @@ const envelope = (event, data) => JSON.stringify({ event, created_at: "2027-01-0
 const refused = (input, reason) => assert.rejects(verifyWebhook({ secret, now, ...input }),
   (e) => e instanceof ParallaxWebhookError && e.reason === reason && !e.message.includes(secret));
 
-test("a fixed signature, computed with openssl, so the format cannot drift with the helper", async () => {
+test("a fixed signature, computed outside the SDK, so the format cannot drift with the helper", async () => {
   const raw = envelope("device.connected", { device: { name: "ada-laptop", os: "linux" } });
   const got = await verifyWebhook({ secret, now, body: raw, headers: {
-    "parallax-signature": "v1=8dece6ea07d1b4b9ae3be0bf7e3fccd773bf02416630669ea46beb83c105a59e",
+    "parallax-signature-v2": "v2=0651a2718701aeea36e33a53827b94c1277375de41ceedfa312ba20965607978",
     "parallax-timestamp": String(now), "parallax-delivery": "17",
   } });
   assert.deepEqual([got.known, got.event, got.delivery, got.data.device.name], [true, "device.connected", "17", "ada-laptop"]);
@@ -42,10 +43,15 @@ test("another time, body or secret does not match", async () => {
   const raw = envelope("webhook.test", { message: "This is a test event from Parallax." });
   await refused({ body: raw, headers: { ...headers(raw), "parallax-timestamp": String(now + 1) } }, "bad_signature");
   await refused({ body: raw + " ", headers: headers(raw) }, "bad_signature");
-  await refused({ body: raw, headers: { ...headers(raw), "parallax-signature": sign(raw, now, "whsec_other") } }, "bad_signature");
-  await refused({ body: raw, headers: { ...headers(raw), "parallax-signature": sign(raw).slice(0, -1) } }, "bad_signature");
-  await refused({ body: raw, headers: { ...headers(raw), "parallax-signature": undefined } }, "missing_header");
+  await refused({ body: raw, headers: { ...headers(raw), "parallax-signature-v2": sign(raw, now, "whsec_other") } }, "bad_signature");
+  await refused({ body: raw, headers: { ...headers(raw), "parallax-signature-v2": sign(raw).slice(0, -1) } }, "bad_signature");
+  await refused({ body: raw, headers: { ...headers(raw), "parallax-signature-v2": undefined } }, "missing_header");
   await refused({ body: raw, headers: { ...headers(raw), "parallax-delivery": undefined } }, "missing_header");
+  // A captured request replayed under a new id, and one that only carries the older signature.
+  await refused({ body: raw, headers: { ...headers(raw), "parallax-delivery": "18" } }, "bad_signature");
+  const v1 = "v1=" + createHmac("sha256", secret).update(`${now}.`).update(raw).digest("hex");
+  await refused({ body: raw, headers: { ...headers(raw), "parallax-signature-v2": undefined, "parallax-signature": v1 } },
+    "missing_header");
 });
 
 test("the timestamp is checked both ways", async () => {

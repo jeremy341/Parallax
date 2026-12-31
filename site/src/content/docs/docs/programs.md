@@ -275,8 +275,8 @@ The answer is `201`, or `200` for a repeat:
 
 `GET /api/v1/program/submissions/{id}/claim` (with `?round=` for an earlier round) answers
 `{ round, claim, hash, key_id, signature }`. `claim` is JSON text, signed exactly as written: the counted stretches with
-their projects, the counting rules, totals per day, each computer's log head with the server's latest upload receipt, and
-how much was uploaded more than 48 hours late (`written`). Check it with `parallax verify-claim` and the keys from
+their projects, the counting rules, totals per day, how much was uploaded more than 48 hours late (`written`), and
+`chains_hash`, which commits to each computer's log head and latest upload receipt without showing them. Check it with `parallax verify-claim` and the keys from
 `GET /api/v1/keys`, or check the ed25519 `signature` over the bytes of `claim` yourself. It never changes, so keep it
 beside what you pay out. It stops being served when the participant removes your program. This interface is still a
 proposal and may change.
@@ -334,12 +334,12 @@ const seen = new Set(); // use your database
 
 export function receive(headers, rawBody) {
   const timestamp = headers["parallax-timestamp"];
-  const expected = "v1=" + createHmac("sha256", process.env.PARALLAX_WEBHOOK_SECRET)
-    .update(`${timestamp}.`).update(rawBody).digest("hex");
-  const given = Buffer.from(headers["parallax-signature"] ?? "");
+  const id = headers["parallax-delivery"];
+  const expected = "v2=" + createHmac("sha256", process.env.PARALLAX_WEBHOOK_SECRET)
+    .update(`v2.${id}.${timestamp}.`).update(rawBody).digest("hex");
+  const given = Buffer.from(headers["parallax-signature-v2"] ?? "");
   if (given.length !== expected.length || !timingSafeEqual(given, Buffer.from(expected))) return 401;
   if (!(Math.abs(Date.now() / 1000 - Number(timestamp)) <= 300)) return 401;
-  const id = headers["parallax-delivery"];
   if (seen.has(id)) return 200;
   handle(JSON.parse(rawBody));
   seen.add(id); // only once it worked, so a failure is tried again

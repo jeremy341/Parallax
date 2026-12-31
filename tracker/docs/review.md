@@ -147,8 +147,9 @@ Out  { id, external_id, participant: { id, username }, title, repo_url, demo_url
 ## Webhooks
 
 A lead adds up to three addresses. Signing, retries (6 attempts over about 9 hours), and switching off after 10 failures
-in a row are the ones of the account webhooks: `Parallax-Signature: v1=` and the hex HMAC-SHA256 of
-`<Parallax-Timestamp>.<raw body>`, plus `Parallax-Delivery` and `Parallax-Event`.
+in a row are the ones of the account webhooks: `Parallax-Signature-V2: v2=` and the hex HMAC-SHA256 of
+`v2.<Parallax-Delivery>.<Parallax-Timestamp>.<raw body>`, plus `Parallax-Event`. The older `Parallax-Signature: v1=`
+(no delivery id in it) is still sent; see [the server README](../crates/server/README.md#signed-webhooks).
 
 | Event | When | `data` |
 | --- | --- | --- |

@@ -3,8 +3,9 @@
 Status: built, not deployed.
 
 When a program sends a submission in, the server freezes what stands behind it in the same transaction, once for each
-round: the counted stretches, the counting rules that stored them, the totals per day, each computer's chain head, event
-count and latest [receipt](receipts.md), and the late-upload figures. It hashes the canonical JSON (BLAKE3) and signs it
+round: the counted stretches, the counting rules that stored them, the totals per day, the late-upload figures, and
+`chains_hash`, the hash of the chain records (each computer's chain head, event count and latest
+[receipt](receipts.md)). It hashes the canonical JSON (BLAKE3) and signs it
 with `PARALLAX_SERVER_KEY`. The text is stored as it was signed and never rewritten: later counting, cuts, appeals and
 reopening do not touch it. The desk shows how much of it is still counted today.
 
@@ -15,6 +16,10 @@ deletes its claims with its submissions.
 
 The file is `{round, claim, hash, key_id, signature}`, where `claim` is the signed text. `?round=N` asks for an earlier
 round.
+
+The participant and the reviewers also get `chains`: the records as JSON text, whose BLAKE3 hash is the claim's
+`chains_hash`. A program's server does not, because the counts, heads and receipt times show work outside the projects
+that were sent in. `parallax verify-claim` checks `chains` against the hash when the file has it.
 
 | Who | Address |
 | --- | --- |
