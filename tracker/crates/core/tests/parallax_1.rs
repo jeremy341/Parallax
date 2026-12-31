@@ -857,7 +857,7 @@ fn the_rule_is_replayable_by_name() {
     assert_eq!(Rule::Parallax1.name(), "parallax_1");
     assert_eq!(Rule::parse(Rule::Parallax1.name()), Some(Rule::Parallax1));
     assert_eq!(Rule::parse("credit_parallax_1"), None);
-    assert_eq!(Rule::CURRENT, Rule::V11);
+    assert_eq!(Rule::CURRENT, Rule::Parallax1);
     let log = sorted(hand_edit("app"));
     assert_eq!(Rule::Parallax1.apply(&log), p1(&[log.clone()]).into_iter().map(|(_, c)| c).collect::<Vec<_>>());
 }
