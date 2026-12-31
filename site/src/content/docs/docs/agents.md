@@ -32,6 +32,7 @@ The tracker reads each agent's own log files. These have a reader in `tracker/cr
 | Zed agent | Yes |
 | Kimi Code | Yes |
 | fx | Yes |
+| Grok Build | Yes |
 
 The "Yes" and "No" answers come from the code: a reader that turns the agent's file changes into edit events is "Yes". They have not been checked against a live log from every agent. Junie's reader was checked against a sample log, which records the path of each changed file. Warp's table keeps only the prompts, and its conversation record counts changed files without naming them. The Command Code reader reads prompts only, because the sample it was built from has no assistant or tool records to check.
 
@@ -48,6 +49,8 @@ The Zed reader is untested with a real session: the one `threads.db` it was chec
 The Kimi Code reader is untested with a real session. A `-p` run is told apart by its permission mode and the terminal's input history, so in `auto` mode a prompt typed in the web UI is left out too.
 
 The fx reader is untested with a real session.
+
+The Grok Build reader is untested with a real session.
 
 "Agent edits traced" means the agent's log says which files it changed, so the tracker can separate the agent's edits from yours.
 

@@ -11,6 +11,7 @@ pub mod cursor;
 pub mod freebuff;
 pub mod fx;
 pub mod gemini;
+pub mod grok;
 pub mod hermes;
 pub mod junie;
 pub mod kimi;
@@ -87,6 +88,7 @@ pub fn all() -> Vec<Box<dyn Source>> {
         Box::new(zed::Zed::new(zed::default_db())),
         Box::new(kimi::Kimi::new(kimi::default_root())),
         Box::new(fx::Fx::new(fx::default_root())),
+        Box::new(grok::Grok::new(grok::default_root())),
     ]
 }
 
