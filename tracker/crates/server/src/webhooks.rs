@@ -4,8 +4,9 @@
 //! the target (outbound.rs), signs the body, and retries with backoff. The day summary is queued the same way, once per
 //! endpoint per local day.
 //!
-//! Each request carries `Parallax-Signature: v1=<hex>`, the HMAC-SHA256 of `<Parallax-Timestamp>.<raw body>` with the
-//! endpoint's secret, plus `Parallax-Delivery` (an id to deduplicate on) and `Parallax-Event`. The README says how to check it.
+//! Each request carries `Parallax-Signature-V2: v2=<hex>`, the HMAC-SHA256 of `v2.<Parallax-Delivery>.<Parallax-Timestamp>.<raw
+//! body>` with the endpoint's secret, plus `Parallax-Event`. The older `Parallax-Signature: v1=<hex>` (no delivery id, so it
+//! can't stop a replay under a new id) is still sent for receivers that check it. The README says how to check them.
 
 use std::time::Duration;
 
@@ -118,6 +119,12 @@ pub fn signature(secret: &str, timestamp: i64, body: &[u8]) -> String {
     format!("v1={}", mac(secret.as_bytes(), &[ts.as_bytes(), &b"."[..], body]))
 }
 
+/// `Parallax-Signature-V2`: binds the delivery id, so a captured request can't pass as a new delivery.
+pub fn signature_v2(secret: &str, delivery: i64, timestamp: i64, body: &[u8]) -> String {
+    let head = format!("v2.{delivery}.{timestamp}.");
+    format!("v2={}", mac(secret.as_bytes(), &[head.as_bytes(), body]))
+}
+
 fn mac(key: &[u8], parts: &[&[u8]]) -> String {
     let key = hmac::Key::new(hmac::HMAC_SHA256, key);
     let mut ctx = hmac::Context::with_key(&key);
@@ -187,7 +194,7 @@ async fn send(st: &St, job: &Claimed) -> std::result::Result<u16, (&'static str,
     };
     let body = serde_json::to_vec(&job.payload).map_err(|_| ("encode", false))?;
     let timestamp = Utc::now().timestamp();
-    let headers = request_headers(job, timestamp, &signature(&job.secret, timestamp, &body)).ok_or(("headers", false))?;
+    let headers = request_headers(job, timestamp, &body).ok_or(("headers", false))?;
     let sent = match ip {
         Some(ip) => outbound::post_pinned(&url, ip, headers, body).await,
         None => outbound::post_local(&url, headers, body).await,
@@ -195,14 +202,15 @@ async fn send(st: &St, job: &Claimed) -> std::result::Result<u16, (&'static str,
     sent.map_err(|label| (label, true))
 }
 
-fn request_headers(job: &Claimed, timestamp: i64, signature: &str) -> Option<HeaderMap> {
+fn request_headers(job: &Claimed, timestamp: i64, body: &[u8]) -> Option<HeaderMap> {
     let event = job.payload.get("event")?.as_str()?;
     let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     headers.insert("parallax-event", HeaderValue::from_str(event).ok()?);
     headers.insert("parallax-delivery", HeaderValue::from_str(&job.id.to_string()).ok()?);
     headers.insert("parallax-timestamp", HeaderValue::from_str(&timestamp.to_string()).ok()?);
-    headers.insert("parallax-signature", HeaderValue::from_str(signature).ok()?);
+    headers.insert("parallax-signature", HeaderValue::from_str(&signature(&job.secret, timestamp, body)).ok()?);
+    headers.insert("parallax-signature-v2", HeaderValue::from_str(&signature_v2(&job.secret, job.id, timestamp, body)).ok()?);
     Some(headers)
 }
 
@@ -391,6 +399,14 @@ mod tests {
         assert_ne!(sig, signature("whsec_test", 1_800_000_001, body), "a new timestamp changes the signature");
         assert_ne!(sig, signature("whsec_test", 1_800_000_000, br#"{"event":"device.connected","data":{ }}"#), "a changed body changes it");
         assert_ne!(sig, signature("whsec_other", 1_800_000_000, body), "another secret changes it");
+    }
+
+    #[test]
+    fn v2_also_covers_the_delivery_id() {
+        let body = br#"{"event":"device.connected","data":{}}"#;
+        let sig = signature_v2("whsec_test", 17, 1_800_000_000, body);
+        assert_eq!(sig, format!("v2={}", mac(b"whsec_test", &[&b"v2.17.1800000000."[..], &body[..]])));
+        assert_ne!(sig, signature_v2("whsec_test", 18, 1_800_000_000, body), "another id changes it");
     }
 
     #[test]

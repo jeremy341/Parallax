@@ -334,12 +334,12 @@ const seen = new Set(); // use your database
 
 export function receive(headers, rawBody) {
   const timestamp = headers["parallax-timestamp"];
-  const expected = "v1=" + createHmac("sha256", process.env.PARALLAX_WEBHOOK_SECRET)
-    .update(`${timestamp}.`).update(rawBody).digest("hex");
-  const given = Buffer.from(headers["parallax-signature"] ?? "");
+  const id = headers["parallax-delivery"];
+  const expected = "v2=" + createHmac("sha256", process.env.PARALLAX_WEBHOOK_SECRET)
+    .update(`v2.${id}.${timestamp}.`).update(rawBody).digest("hex");
+  const given = Buffer.from(headers["parallax-signature-v2"] ?? "");
   if (given.length !== expected.length || !timingSafeEqual(given, Buffer.from(expected))) return 401;
   if (!(Math.abs(Date.now() / 1000 - Number(timestamp)) <= 300)) return 401;
-  const id = headers["parallax-delivery"];
   if (seen.has(id)) return 200;
   handle(JSON.parse(rawBody));
   seen.add(id); // only once it worked, so a failure is tried again
