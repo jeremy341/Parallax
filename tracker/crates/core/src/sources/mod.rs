@@ -8,6 +8,7 @@ pub mod commandcode;
 pub mod copilot;
 pub mod copilot_cli;
 pub mod cursor;
+pub mod freebuff;
 pub mod gemini;
 pub mod hermes;
 pub mod junie;
@@ -77,6 +78,7 @@ pub fn all() -> Vec<Box<dyn Source>> {
         Box::new(warp::Warp::new(warp::default_db())),
         Box::new(commandcode::CommandCode::new(commandcode::default_root())),
         Box::new(amp::Amp::with_plugin(amp::default_dir(), amp::installed_cli())),
+        Box::new(freebuff::Freebuff::new(freebuff::default_root())),
     ]
 }
 
