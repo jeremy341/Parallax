@@ -9,7 +9,8 @@ use std::thread;
 use std::time::Duration;
 
 use parallax_core::exclude::Exclusions;
-use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType};
+use objc2_core_foundation::{CFBoolean, CFDictionary, CFString, CFType};
+use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType, CGSessionCopyCurrentDictionary};
 
 use crate::classify::{classify_with, Classified};
 use crate::diag::diag;
@@ -63,6 +64,21 @@ fn focus(out: Sender<Option<Foreground>>) {
 fn typed_within(secs: f64) -> bool {
     let key = CGEventSource::seconds_since_last_event_type(CGEventSourceStateID::HIDSystemState, CGEventType::KeyDown);
     key.is_finite() && key <= secs + 0.2
+}
+
+/// Whether this session is locked, or not the one on the console. None without a session at the window server.
+pub fn lock_probe() -> impl FnMut() -> Option<bool> {
+    session_locked
+}
+
+fn session_locked() -> Option<bool> {
+    let session = CGSessionCopyCurrentDictionary()?;
+    // SAFETY: the session dictionary is keyed by CFString.
+    let session = unsafe { session.cast_unchecked::<CFDictionary<CFString, CFType>>() };
+    let flag = |key: &'static str| session.get(&CFString::from_static_str(key)).and_then(|v| v.downcast::<CFBoolean>().ok()).map(|b| b.value());
+    // The lock key is there only while locked, so a dictionary without the console key is not one to trust.
+    let on_console = flag("kCGSSessionOnConsoleKey")?;
+    Some(!on_console || flag("CGSSessionScreenIsLocked") == Some(true))
 }
 
 fn idle_secs() -> Option<f64> {
