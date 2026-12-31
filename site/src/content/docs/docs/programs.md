@@ -196,6 +196,23 @@ async function read(who) {
 for (const who of participants) save(who, await read(who));
 ```
 
+## TypeScript SDK
+
+The repository has a client for everything on this page, in `tracker/sdk/typescript`: the read routes, submissions, the
+connect flow with PKCE, and webhook checks. It has no runtime dependencies and runs on Node 20 or newer and in edge
+runtimes. It is not published to a package registry, so build it from the repository. It has been tested against a local
+stand-in, not yet against a running Parallax server. Its README lists what a browser on another origin cannot call.
+
+```ts
+import { ProgramClient, verifyWebhook } from "@parallax/sdk";
+
+const parallax = new ProgramClient({ baseUrl: "https://parallax.dino.icu", key: process.env.PARALLAX_KEY! });
+
+const stats = await parallax.user("sample-sam").stats({ features: ["projects"] });
+const { submission, repeat } = await parallax.submissions.send(entry);
+const delivery = await verifyWebhook({ secret: process.env.PARALLAX_WEBHOOK_SECRET!, headers: req.headers, body: rawBody });
+```
+
 ## Coming from Hackatime
 
 | The same | Change | Different |
