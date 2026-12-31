@@ -3,7 +3,7 @@ use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::t3code::T3Code;
 use super::{snapshot, uri_path, work, words, Found, Source, Tail};
@@ -61,6 +61,8 @@ struct Turn {
     model: Option<String>,
     armed: bool,
     open: bool,
+    // The turn open is one no person's prompt began.
+    background: bool,
     last_ts: f64,
     failed: Option<(String, f64)>,
     reply_words: usize,
@@ -109,17 +111,22 @@ impl Turn {
         }
         self.open = false;
         self.armed = false;
-        out.push(Found {
-            ts,
-            cwd: self.cwd.clone(),
-            kind: Kind::ReplyDone {
-                session: self.session.clone(),
-                reply_words: self.reply_words,
-                tools: self.tools,
-                files_changed: self.files.len(),
-                model: self.model.clone(),
-            },
-        });
+        let session = self.session.clone();
+        let kind = if self.background {
+            Kind::BackgroundDone { session }
+        } else {
+            Kind::ReplyDone { session, reply_words: self.reply_words, tools: self.tools, files_changed: self.files.len(), model: self.model.clone() }
+        };
+        out.push(Found { ts, cwd: self.cwd.clone(), kind });
+    }
+
+    // A turn a program or an agent began.
+    fn unprompted(&mut self, ts: f64, out: &mut Vec<Found>) {
+        self.open = true;
+        self.background = true;
+        self.armed = false;
+        self.last_ts = ts;
+        out.push(Found { ts, cwd: self.cwd.clone(), kind: Kind::BackgroundStart { session: self.session.clone() } });
     }
 
     fn settle(&mut self, now: f64, out: &mut Vec<Found>) {
@@ -190,16 +197,23 @@ fn prompt(t: &mut Turn, m: &Value, ts: f64, t3: &mut T3Code, out: &mut Vec<Found
     if text.trim().is_empty() && !image {
         return;
     }
-    let last = t.last_ts;
-    t.close(last.min(ts), out);
     // T3 Code drives Pi over RPC, so only its store says who sent the prompt.
-    let typed = if t.log.is_empty() { None } else { t3.sent(&t.log, ts, &text, true) };
+    let typed = if t.log.is_empty() { None } else { t3.sent(&t.log, ts, &text, true, false) };
+    // A program's message into a running turn begins none: the turn stays whose it was.
+    // A failed turn is over, whether or not it has been settled.
+    let running = t.open && t.failed.is_none();
+    if typed == Some(false) && running {
+        return;
+    }
+    t.close(t.last_ts.min(ts), out);
     if typed == Some(false) {
+        t.unprompted(ts, out);
         return;
     }
     let (words, pasted) = prompt_stats(&text);
     t.armed = true;
     t.open = true;
+    t.background = false;
     t.last_ts = ts;
     t.reply_words = 0;
     t.tools = 0;
@@ -398,12 +412,27 @@ impl Source for Pi {
     fn state(&self) -> Value {
         let mut state = self.tail.state();
         state["t3"] = self.t3.state();
+        // Only the turns nobody began: their end is what a restart must not lose.
+        let open = self.turns.iter().filter(|(_, t)| t.open && t.background);
+        state["bg"] = Value::Object(open.map(|(p, t)| (p.to_string_lossy().into_owned(), json!({ "ts": t.last_ts, "cwd": t.cwd, "failed": t.failed }))).collect());
         state
     }
 
     fn restore(&mut self, state: &Value) {
         self.tail.restore(state);
         self.t3.restore(state);
+        for (path, v) in state.get("bg").and_then(Value::as_object).into_iter().flatten() {
+            let mut t = Turn::default();
+            t.head(Path::new(path));
+            if self.harness == "pi" {
+                t.log = path.clone();
+            }
+            (t.open, t.background) = (true, true);
+            t.last_ts = v.get("ts").and_then(Value::as_f64).unwrap_or(0.0);
+            t.cwd = v.get("cwd").and_then(Value::as_str).map(PathBuf::from).or(t.cwd);
+            t.failed = v.get("failed").cloned().and_then(|f| serde_json::from_value(f).ok());
+            self.turns.insert(PathBuf::from(path), t);
+        }
     }
 }
 
@@ -432,7 +461,40 @@ mod tests {
             // What the agent changed is kept either way.
             assert!(names(&out).contains(&"agent_edit"), "{by}");
             assert_eq!(names(&out).contains(&"reply_done"), typed, "{by}");
+            assert_eq!(names(&out).iter().filter(|n| n.starts_with("background_")).count(), if typed { 0 } else { 2 }, "{by}");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_turn_nobody_began_is_ended_after_a_restart() {
+        let dir = std::env::temp_dir().join(format!("parallax-pi-bg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("s.jsonl");
+        let lines: Vec<String> = session().iter().map(|l| l.replace("2026-11-24T10:15", "2026-11-07T05:00")).collect();
+        let mut s = super::super::t3code::tests::store("pi-bg");
+        s.thread("p1", &log.to_string_lossy());
+        s.message("p1", 0, "agent", "mcp", "");
+        let new = || {
+            let mut src = Pi::new(vec![dir.clone()]);
+            src.t3 = T3Code::new(vec![s.path.clone()]);
+            src
+        };
+        std::fs::write(&log, "").unwrap();
+        let mut src = new();
+        src.poll();
+        let mut out = Vec::new();
+        for n in 1..=lines.len() {
+            std::fs::write(&log, lines[..n].join("\n") + "\n").unwrap();
+            out.extend(src.poll());
+            let state = src.state();
+            src = new();
+            src.restore(&serde_json::from_str(&state.to_string()).unwrap());
+        }
+        let background: Vec<_> = out.iter().filter(|f| f.kind.name().starts_with("background_")).collect();
+        assert_eq!(background.iter().map(|f| f.kind.name()).collect::<Vec<_>>(), ["background_start", "background_done"], "{out:?}");
+        assert!(background.iter().all(|f| f.cwd.as_deref() == Some(Path::new("/home/u/proj"))), "{out:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
