@@ -6,6 +6,7 @@ mod browser;
 mod classify;
 mod diag;
 mod dirwatch;
+mod environment;
 mod exclusions;
 mod focus;
 mod git;

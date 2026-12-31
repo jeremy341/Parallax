@@ -27,6 +27,11 @@ pub async fn record(c: &impl GenericClient, config: &Config, device: i64, first_
         if !config.published_keys().iter().any(|k| k.signed(&r)) {
             continue;
         }
+        let at = r.at_ms as f64 / 1000.0;
+        // Nothing newer than what is sealed already: a log that repeats one costs no lookups.
+        if sealed.is_some_and(|s| at <= s) {
+            continue;
+        }
         // Signed by this server is not enough: it has to be one issued for this chain.
         let issued = c
             .query_opt(
@@ -34,8 +39,7 @@ pub async fn record(c: &impl GenericClient, config: &Config, device: i64, first_
                 &[&device, &r.nonce, &r.events, &r.head, &r.at_ms],
             )
             .await?;
-        let at = r.at_ms as f64 / 1000.0;
-        if issued.is_some() && sealed.is_none_or(|s| at > s) {
+        if issued.is_some() {
             sealed = Some(at);
             runs.push((i, sealed));
         }

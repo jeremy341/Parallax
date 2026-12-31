@@ -5,7 +5,7 @@ use common::review::{ago, api, connect, disconnect, member, ok, person, program,
 use common::{day_seconds, upload, user_id, Chain, TestApp};
 use parallax_core::attest::{PublicKey, Receipt, ServerKey};
 use parallax_core::claim::{self, Signed};
-use parallax_core::event::Kind;
+use parallax_core::event::{Kind, Remote, Vm};
 use parallax_server::api::stats::load_carved;
 use parallax_server::receipts::{written, Written};
 use parallax_server::util::now;
@@ -107,6 +107,7 @@ async fn receipts_in_a_log_change_no_counted_time() {
         let seal = |chain: &mut Chain, t: f64| {
             if seals {
                 chain.push(t, None, Kind::Receipt(key.receipt(1, "ab", 1, (t * 1000.0) as i64, "cd")));
+                chain.push(t, None, Kind::Environment { vm: Vm::Vmware, remote: Remote::Rdp });
             }
         };
         chain.editing("a/b", midnight - 1800.0, midnight - 900.0);
@@ -222,6 +223,18 @@ async fn a_claim_is_frozen_at_sending_and_verifies_offline() {
     let seen = rex.read(&workspace).await;
     assert_eq!(seen["frozen"]["differs"], false, "{}", seen["frozen"]);
     assert_eq!(seen["written"]["counted_secs"], claim["written"]["counted_secs"]);
+    assert_eq!(seen["environment"], serde_json::json!({ "virtual_machines": [], "remote_sessions": [] }));
+    let mut later = Chain::default();
+    later.push(ago(2.0) + 3700.0, None, Kind::Environment { vm: Vm::Kvm, remote: Remote::Ssh });
+    let c = app.st.pool.get().await.unwrap();
+    c.execute(
+        "INSERT INTO events (device_id, seq, ts, kind, body) SELECT id, 100000, $2, 'environment', $3 FROM devices WHERE user_id = $1",
+        &[&ada.id, &(ago(2.0) + 3700.0), &later.events[0]],
+    )
+    .await
+    .unwrap();
+    drop(c);
+    assert_eq!(rex.read(&workspace).await["environment"], serde_json::json!({ "virtual_machines": ["kvm"], "remote_sessions": ["ssh"] }));
 
     // The count changes afterwards; the claim does not.
     let c = app.st.pool.get().await.unwrap();

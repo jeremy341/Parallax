@@ -11,6 +11,7 @@ pub mod config;
 pub mod connections;
 pub mod credit;
 pub mod db;
+pub mod environment;
 pub mod desk;
 pub mod downloads;
 pub mod github;

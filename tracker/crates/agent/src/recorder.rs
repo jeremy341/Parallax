@@ -9,8 +9,10 @@ use anyhow::Result;
 use chrono::{Local, NaiveDate};
 use parallax_core::credit::{total_credit_secs, Rule};
 use parallax_core::event::{input_bits, load_events, log_files, Event, Kind, INPUT_WINDOW_SECS};
+use parallax_core::event::{Remote, Vm};
 use parallax_core::day;
 
+use crate::environment;
 use crate::exclusions::Excluded;
 use crate::diag::diag;
 use crate::log::Log;
@@ -29,6 +31,8 @@ const PAUSE_LOG_DAYS: usize = 14;
 // ordinary work.
 const MAX_HELD_BYTES: usize = 4 * 1024 * 1024;
 const RETRY_EVERY: Duration = Duration::from_secs(5);
+// A session can be taken over remotely while the tracker runs.
+const LOOK_EVERY: Duration = Duration::from_secs(60);
 
 pub struct Recorder {
     excluded: Option<Arc<Excluded>>,
@@ -56,6 +60,9 @@ pub struct Recorder {
     held_focus: Option<Event>,
     today: Today,
     next_status: Instant,
+    // The last virtual machine and remote session state written, and when to look again. Unset until `run` starts.
+    environment: Option<(Vm, Remote)>,
+    next_environment: Option<Instant>,
 }
 
 /// Events the log would not take (a full disk, say), oldest first, until it does.
@@ -276,6 +283,8 @@ impl Recorder {
             held_focus: None,
             today: Today::load(dir, Local::now().date_naive()),
             next_status: Instant::now(),
+            environment: None,
+            next_environment: None,
         })
     }
 
@@ -291,7 +300,7 @@ impl Recorder {
             return;
         }
         // While the excluded folders are unknown, only what says nothing about what was being done.
-        if self.blind() && !matches!(&e.kind, Kind::Start { .. } | Kind::Backends { .. } | Kind::Pause { .. } | Kind::Resume {}) {
+        if self.blind() && !matches!(&e.kind, Kind::Start { .. } | Kind::Backends { .. } | Kind::Environment { .. } | Kind::Pause { .. } | Kind::Resume {}) {
             return;
         }
         // Oldest first, so the log and its hash chain stay in the order things happened.
@@ -391,6 +400,14 @@ impl Recorder {
         });
         if self.tracking.active() {
             self.write(Event::new(now(), None, Kind::Backends { focus: b.focus.into(), idle: b.idle.into() }));
+        }
+    }
+
+    /// Writes what `look` found, if it is new.
+    fn note_environment(&mut self, (vm, remote): (Vm, Remote)) {
+        if self.tracking.active() && self.environment != Some((vm, remote)) {
+            self.environment = Some((vm, remote));
+            self.write(Event::new(now(), None, Kind::Environment { vm, remote }));
         }
     }
 
@@ -589,6 +606,10 @@ impl Recorder {
         if !self.held.is_empty() && Instant::now() >= self.next_retry && self.flush() {
             self.publish();
         }
+        if self.next_environment.is_some_and(|t| Instant::now() >= t) {
+            self.note_environment(environment::look());
+            self.next_environment = Some(Instant::now() + LOOK_EVERY);
+        }
         if Instant::now() >= self.next_status {
             self.publish();
         }
@@ -628,6 +649,8 @@ impl Recorder {
             }
         }
         self.set_backends(&backends);
+        self.note_environment(environment::look());
+        self.next_environment = Some(Instant::now() + LOOK_EVERY);
         loop {
             match rx.recv_timeout(self.next_wake()) {
                 Ok(msg) => {
@@ -1031,6 +1054,18 @@ mod tests {
             [("file_save", Some("p0")), ("file_save", Some("p1")), ("file_save", Some("p2")), ("focus", Some("new")), ("pause", None)]
         );
         assert!(held.is_empty() && held.bytes == 0);
+    }
+
+    #[test]
+    fn the_machine_is_noted_at_first_and_on_change() {
+        let (mut rec, _dir) = recorder("environment");
+        let noted = |rec: &Recorder| rec.today.events.iter().filter(|e| matches!(e.kind, Kind::Environment { .. })).count();
+        rec.note_environment((Vm::None, Remote::NotSeen));
+        rec.note_environment((Vm::None, Remote::NotSeen));
+        assert_eq!(noted(&rec), 1);
+        rec.note_environment((Vm::None, Remote::Rdp));
+        rec.note_environment((Vm::None, Remote::NotSeen));
+        assert_eq!(noted(&rec), 3);
     }
 
     #[test]
