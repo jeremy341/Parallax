@@ -49,7 +49,7 @@ fn parse(args: &[String], allow_json: bool) -> Result<Opts> {
             "--spans" if allow_json => o.spans = true,
             "--rule" if allow_json => {
                 let v = inline.or_else(|| it.next().cloned()).context("--rule needs a value")?;
-                o.rule = Rule::parse(&v).context("--rule must be v1, v3, v4, v5, v6, v7, v8, v9, v10 or v11")?;
+                o.rule = Rule::parse(&v).context("--rule must be v1, v3, v4, v5, v6, v7, v8, v9, v10, v11 or parallax_1")?;
             }
             "--tune" if allow_json => {
                 let v = inline.or_else(|| it.next().cloned()).context("--tune needs key=value")?;
@@ -60,7 +60,7 @@ fn parse(args: &[String], allow_json: bool) -> Result<Opts> {
                 let v = inline.or_else(|| it.next().cloned()).context("--date needs a value")?;
                 o.date = Some(NaiveDate::parse_from_str(&v, "%Y-%m-%d").context("--date must be YYYY-MM-DD")?);
             }
-            other => bail!("unknown argument {other:?}\nusage: parallax report [--date YYYY-MM-DD] [--rule v1|v3|v4|v5|v6|v7|v8|v9|v10|v11] [--json [--spans [--tune KEY=VALUE]...]] | parallax verify [--date YYYY-MM-DD]"),
+            other => bail!("unknown argument {other:?}\nusage: parallax report [--date YYYY-MM-DD] [--rule v1|v3|v4|v5|v6|v7|v8|v9|v10|v11|parallax_1] [--json [--spans [--tune KEY=VALUE]...]] | parallax verify [--date YYYY-MM-DD]"),
         }
     }
     if tuned && !(o.spans && matches!(o.rule, Rule::V6 | Rule::V7 | Rule::V8 | Rule::V9 | Rule::V11)) {

@@ -338,6 +338,7 @@ fn unknown_versions_rules_and_fields_are_rejected() {
     assert_eq!(parse(version, "\"version\": 2"), "not a submission packet");
     assert_eq!(parse("credit_v11", "credit_v12"), "unknown accounting rule");
     assert_eq!(parse("credit_v11", "v11"), "unknown accounting rule");
+    assert_eq!(parse("credit_v11", "parallax_1"), "unknown accounting rule");
     assert_eq!(parse("pictures_v1", "pictures_v2"), "unknown coverage rule");
     assert_eq!(parse(version, "\"contract_version\": 2, \"note\": 1"), "malformed packet");
     assert_eq!(parse("\"start_ms\"", "\"note\": 1, \"start_ms\""), "malformed packet");
