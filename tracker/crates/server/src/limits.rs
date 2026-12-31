@@ -40,6 +40,8 @@ pub enum Bucket {
     ConnectRead,
     Desk,
     Hackatime,
+    SlackCommand,
+    SlackLink,
 }
 
 impl Bucket {
@@ -75,6 +77,9 @@ impl Bucket {
             Bucket::Desk => (0.05, 1_200.0),
             // Saving a key and importing each call Hackatime, per person.
             Bucket::Hackatime => (30.0, 6.0),
+            // Both per Slack account. Link codes are long, and guessing them is slowed as well.
+            Bucket::SlackCommand => (2.0, 20.0),
+            Bucket::SlackLink => (60.0, 5.0),
         }
     }
 }

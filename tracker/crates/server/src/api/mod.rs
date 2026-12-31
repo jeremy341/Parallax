@@ -12,5 +12,6 @@ pub mod proof;
 pub mod public_profile;
 pub mod read;
 pub mod replay;
+pub mod slack;
 pub mod stats;
 pub mod webhooks;

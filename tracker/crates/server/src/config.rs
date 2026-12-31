@@ -39,6 +39,8 @@ pub struct Config {
     pub local_webhooks: bool,
     /// The review desk's own server, which `/review` is passed on to. Unset, there is no desk.
     pub review_app: Option<String>,
+    /// The Slack app, if both its signing secret and bot token are set.
+    pub slack: Option<crate::slack::Slack>,
     /// Where Hackatime is. Only a server with test sign-ins can point it elsewhere.
     pub hackatime_url: String,
     /// Signs upload receipts and claims. Unset, the server issues neither.
@@ -207,7 +209,20 @@ impl Config {
             .transpose()
             .context("PARALLAX_HACKATIME_URL must be an http(s) origin")?
             .unwrap_or_else(|| crate::hackatime::DEFAULT_URL.into());
+        let slack_url = var("PARALLAX_SLACK_URL")
+            .filter(|_| matches!(auth, AuthMode::Mock))
+            .map(|v| origin(&v))
+            .transpose()
+            .context("PARALLAX_SLACK_URL must be an http(s) origin")?
+            .unwrap_or_else(|| crate::slack::DEFAULT_URL.into());
+        let slack = match (var("PARALLAX_SLACK_SIGNING_SECRET"), var("PARALLAX_SLACK_BOT_TOKEN")) {
+            (Some(signing_secret), Some(bot_token)) if !signing_secret.is_empty() && !bot_token.is_empty() => {
+                Some(crate::slack::Slack { signing_secret, bot_token, url: slack_url })
+            }
+            _ => None,
+        };
         Ok(Config {
+            slack,
             hackatime_url,
             server_key,
             old_keys,
