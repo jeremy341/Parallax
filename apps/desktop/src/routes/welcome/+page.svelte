@@ -298,7 +298,7 @@
                 <p>Editor plugins that send WakaTime-compatible heartbeats are set up by the Parallax installer.</p>
                 <p>
                   The app cannot show what the tracker found on this computer. <span class="mono selectable">parallax doctor</span>
-                  in a terminal reports on the Claude Code, Codex and OpenCode folders and the editor heartbeat route. A reader
+                  in a terminal reports on the Claude, Codex and OpenCode folders and the editor heartbeat route. A reader
                   does not mean every version of a tool has been tried.
                 </p>
               </div>

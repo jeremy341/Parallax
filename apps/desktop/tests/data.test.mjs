@@ -42,3 +42,62 @@ test('a kind from a newer server stays in the split as Other', () => {
 	const b = countedBreakdown([{ start_h: 1, end_h: 2, class: 'future_kind' }], 24);
 	assert.deepEqual(b.rows.map((r) => [r.id, r.seconds]), [['other', 3600]]);
 });
+
+test('a part-of-whole chart keeps the largest names, adds up the rest and loses nothing', async () => {
+  const { topAndRest } = await import('../src/lib/data/analytics.ts');
+  const totals = [['b', 5], ['', 7], ['a', 9], ['c', 3], ['d', 1], ['e', 0]].map(([name, counted_s]) => ({ name, counted_s }));
+  const { shown, rest } = topAndRest(totals, 2);
+  assert.deepEqual(shown.map((t) => t.name), ['a', '', 'b']);
+  assert.equal(rest, 4);
+  // One name over the limit is printed itself rather than hidden behind "Other".
+  assert.equal(topAndRest(totals, 3).rest, 0);
+});
+
+test('a treemap gives each value its share of the area, inside the rectangle', async () => {
+  const { squarify } = await import('../src/lib/charts/treemap.ts');
+  const values = [9, 6, 4, 3, 2, 1, 1];
+  const boxes = squarify(values, 400, 260);
+  assert.equal(boxes.length, values.length);
+  boxes.forEach((b, i) => {
+    assert.ok(Math.abs(b.w * b.h - (values[i] / 26) * 400 * 260) < 0.01);
+    assert.ok(b.x >= -0.01 && b.y >= -0.01 && b.x + b.w <= 400.01 && b.y + b.h <= 260.01);
+  });
+  assert.deepEqual(squarify([], 400, 260), []);
+  assert.deepEqual(squarify([1], 0, 260), []);
+});
+
+test('languages and apps have their own colours, with text that reads on each', async () => {
+  const { brandColour, inkOn } = await import('../src/lib/data/brand.ts');
+  assert.equal(brandColour('language', 'Python'), '#3572a5');
+  assert.equal(brandColour('editor', 'T3 Code'), brandColour('editor', 't3-code'));
+  assert.notEqual(brandColour('language', 'C'), brandColour('language', 'C#'));
+  assert.equal(brandColour('language', 'Brainfuck'), undefined);
+  assert.equal(inkOn('#3572a5'), '#ffffff');
+  assert.equal(inkOn('#f1e05a'), '#111111');
+});
+
+test('columns stack the largest names per day or week, and lose nothing', async () => {
+  const { stacksOf } = await import('../src/lib/data/analytics.ts');
+  const dates = ['2026-12-20', '2026-12-21', '2026-12-22'];
+  const rows = [
+    { date: '2026-12-20', name: 'A', value: 10 },
+    { date: '2026-12-22', name: 'B', value: 30 },
+    { date: '2026-12-22', name: '', value: 5 },
+    { date: '2026-11-01', name: 'A', value: 99 }
+  ];
+  const by = (weekly) => stacksOf(rows, dates, weekly, (n) => n || 'Not reported', () => 'red');
+  const days = by(false);
+  assert.deepEqual(days.series.map((s) => [s.label, s.value]), [['B', 30], ['A', 10], ['Not reported', 5]]);
+  assert.deepEqual(days.stacks.map((s) => [s.date, s.total, s.values]), [['2026-12-20', 10, [0, 10, 0]], ['2026-12-21', 0, [0, 0, 0]], ['2026-12-22', 35, [30, 0, 5]]]);
+  assert.deepEqual(by(true).stacks.map((s) => [s.date, s.days, s.total]), [['2026-12-14', 1, 10], ['2026-12-21', 2, 35]]);
+  // Nothing with a name is nothing to tell apart.
+  assert.equal(stacksOf([{ date: dates[0], name: '', value: 1 }], dates, false, (n) => n, () => 'red'), undefined);
+});
+
+test('a project folder named by a code is called an unnamed folder', async () => {
+  const { projectName } = await import('../src/lib/data/format.ts');
+  assert.equal(projectName('67eb4586ca667318'), 'Unnamed folder 67eb');
+  assert.equal(projectName('0f8fad5b-d9cb-469f-a165-70867728950e'), 'Unnamed folder 0f8f');
+  for (const name of ['jeremy341/Parallax', 'deadbeef', '202612282026', 'facade-of-code']) assert.equal(projectName(name), name);
+  assert.equal(projectName(''), 'No project');
+});

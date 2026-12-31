@@ -41,24 +41,28 @@
 
 <SettingsSection id="data" title="Your data" about={['Export a copy of your data, or delete your account. Both are done on the website.']}>
   <div class="set-rows">
-    <div class="set-row block">
-      <h3 class="set-h">Export my data</h3>
-      <p class="set-text">
-        The website builds the export and downloads it there. It includes your profile, computers, projects, tracked time, editor heartbeats, token stats, and events. This app does not make or keep a copy.
-      </p>
-      <div class="set-actions">
+    <div class="set-row">
+      <div class="set-row-text">
+        <h3 class="set-h">Export my data</h3>
+        <p class="set-text">
+          The website builds the export and downloads it there. It includes your profile, computers, projects, tracked time, editor heartbeats, token stats, and events. This app does not make or keep a copy.
+        </p>
+      </div>
+      <div class="set-control">
         <Button icon="external" onclick={() => void openWebsite('/app/settings/#data')}>Export my data</Button>
       </div>
     </div>
 
-    <div class="set-row block">
-      <h3 class="set-h">Delete my account</h3>
-      <p class="set-text">
-        Deleting happens on the website only. This app cannot delete your account or any data, and no button on this page deletes anything.
-      </p>
-      <div class="set-actions">
+    <div class="set-row">
+      <div class="set-row-text">
+        <h3 class="set-h">Delete my account</h3>
+        <p class="set-text">
+          Deleting happens on the website only. This app cannot delete your account or any data, and no button on this page deletes anything.
+        </p>
+        <p class="set-inline-hint">Asks you to confirm first.</p>
+      </div>
+      <div class="set-control">
         <Button variant="danger" onclick={askDelete}>Delete my account…</Button>
-        <span class="set-inline-hint">Asks you to confirm first.</span>
       </div>
     </div>
   </div>
