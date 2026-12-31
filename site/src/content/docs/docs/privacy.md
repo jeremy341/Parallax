@@ -19,7 +19,9 @@ description: "What goes into the log, what never does, and where it goes."
 - For supported T3 Code installs, a completed reply marker with a project and time, not message text, titles, IDs, or file content. The reader opens the local database read-only. Reading estimates can use already-recorded relative file paths; no new tab history is collected.
 - If **Note quiet Markdown reading** is enabled, a project-scoped document fingerprint may be recorded. The title and filename are not stored.
 - When a supported agent log records an answer, its type, timing, and word counts may be stored; the answer text is not.
-- With the optional extension documentation context enabled, only a coarse `docs` class. The URL, title and page text stay in the browser.
+- With the optional extension documentation context enabled, a coarse `docs` class, and with access to the listed sites, the [numbers and codes](#text-on-screen) for the parts of a documentation page on screen. The URL, title and page text stay in the browser.
+- With the editor plugin or that extension option, the [numbers and codes](#text-on-screen) for the parts of a file or page on screen.
+- When input came back after the computer had gone idle while the screen stayed unlocked and the computer awake: the time of the last input before that.
 
 :::note
 Project names and file paths can reveal what you are working on. Treat the log as private.
@@ -42,6 +44,23 @@ you typed and how many changed any other way. The plugin looks at the size and p
 apart and keeps no text. When you look through a diff, the log gets how long and how many changed lines came on screen;
 the two sides are compared inside the editor. It talks only to the tracker on your computer, which keeps nothing from excluded folders, or
 while paused or with tracking off.
+
+It also reports which parts of the file in front are on screen, for [text on screen](#text-on-screen).
+
+## Text on screen
+
+So that reading a file or a documentation page can count, the log gets which parts of it were on screen: for each, a
+code and a number of words, and whether it was in an editor or a documentation page. No text, path, title or address.
+
+- The code is 16 characters made from a secret kept on your computer and which part of which file or page it is. The
+  same part gets the same code each time on that computer. Someone who reads the log cannot turn it back into a name.
+- The editor plugin counts the words in blocks of 10 lines. It leaves out blocks with lines that changed while the editor
+  was open.
+- The browser extension cuts a page into parts of about 50 words and rounds each count to tens. It does this only with
+  [documentation context](#optional-documentation-context) on and access to the listed sites allowed.
+
+These numbers and codes are uploaded to Parallax with the rest of the log. Programs and their reviewers are not shown
+them. Your own [data export](/app/settings/) has the whole log, these included.
 
 ## Test, build and lint runs
 
@@ -120,7 +139,9 @@ until you connect it again.
 
 This experimental option is not part of the standard install. In a development build of the browser add-on, the switch is **off by default**. To opt in, open its popup and check **Include documentation-tab context**. Uncheck it to stop future documentation classification. The choice is local to that browser profile; [dashboard Settings → Time tracking](/app/settings/#tracking) explains where to find it but cannot switch it on remotely.
 
-On supported documentation sites, the extension labels the active tab as `docs`. It does not send the URL, hostname, title, or page contents. The current counting rule counts your input there only when you worked in a project during the 5 minutes before. Localhost testing is separate. This option is not screen recording or general browsing telemetry.
+On the listed documentation sites (docs.rs, doc.rust-lang.org, developer.mozilla.org, learn.microsoft.com, docs.python.org, developer.apple.com and docs.github.com), the extension labels the active tab as `docs`. It does not send the URL, hostname, title, or page contents. The current counting rule counts your input there only when you worked in a project during the 5 minutes before.
+
+When you turn the option on, your browser also asks for access to those sites, over `https` only. If you allow it, the number of words on screen and a scrambled code for which part it is go to the Parallax app on your computer ([text on screen](#text-on-screen)). If you refuse, you still get the `docs` label, without words. Private and incognito windows are never read. Turning the option off removes the access. If you had the option on before this was added, no words are sent until you press **Allow word counts** in the popup. Localhost testing is separate. This option is not screen recording or general browsing telemetry.
 
 ## Optional Markdown reading
 

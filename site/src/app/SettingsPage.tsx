@@ -359,7 +359,7 @@ function TrackingSettings({ timezone, data, csrf, refresh }: Actions & { timezon
     </form>
     <div className="settings-note">
       <h3 className="ui-label">Optional browser context</h3>
-      <p className={caption}>Open the Parallax extension in each browser and turn on <strong>Include documentation-tab context</strong> if you want it. It is off by default and only shares a coarse documentation label from supported sites, not URLs, titles, or page content.</p>
+      <p className={caption}>Open the Parallax extension in each browser and turn on <strong>Include documentation-tab context</strong> if you want it. It is off by default. It shares a documentation label and, if you allow access to the listed sites, how many words are on screen with a scrambled code for which part; never URLs, titles, or page content.</p>
       <a className="underline underline-offset-4" href="/docs/privacy/#optional-documentation-context">Browser context and privacy</a>
     </div>
   </Section>;
