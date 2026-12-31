@@ -60,6 +60,8 @@ would only sit in your file.
 - Links, sub-folders, files over 16 MiB (start a new file, for example each month), and more than 32 files (the first 32
   by name are read).
 - Counts older than 30 days.
+- Past 200,000 replies, 64 pairs of `tool` and `model`, or 100 project folders, anything new, until the tracker is
+  restarted. Keep `model` to the model's name: what changes on every line uses up the pairs.
 - A line whose `project` is in an [excluded folder](../README.md), or is not a path on this computer (a network share, a
   relative path). **A line with no `project` can't be matched to an excluded folder**, so say where the work was.
 - Everything, unless **token stats** are turned on in your Parallax settings, and anything from while tracking was off.
