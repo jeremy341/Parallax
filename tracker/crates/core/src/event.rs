@@ -351,9 +351,44 @@ pub enum Kind {
         vm: Vm,
         remote: Remote,
     },
+    /// What text is in front, written when it changes (docs/screen-reading.md). No blocks: none any more. Holds no text,
+    /// path, title or address.
+    ScreenText {
+        place: Place,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        blocks: Vec<TextBlock>,
+    },
+    /// Input returned after an idle stretch that began at the input at `since`. Only written when the screen was seen to be
+    /// unlocked and the computer awake all through it.
+    Back {
+        since: f64,
+    },
     #[serde(other)]
     Unknown,
 }
+
+/// The kind of window a `ScreenText` is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Place {
+    Editor,
+    Docs,
+    #[serde(other)]
+    Unknown,
+}
+
+/// A fixed part of a file or page. `key` is TEXT_KEY_LEN hex digits of a salted hash of the file or page and the part's
+/// number, the same every time it is shown on that computer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextBlock {
+    pub key: String,
+    pub words: u32,
+}
+
+pub const TEXT_KEY_LEN: usize = 16;
+/// The most words one block, and blocks one event, can say.
+pub const TEXT_BLOCK_WORDS_MAX: u32 = 400;
+pub const TEXT_BLOCKS_MAX: usize = 64;
 
 pub const INPUT_WINDOW_SECS: f64 = 60.0;
 
@@ -408,6 +443,8 @@ impl Kind {
             Kind::Resume {} => "resume",
             Kind::Receipt(_) => "receipt",
             Kind::Environment { .. } => "environment",
+            Kind::ScreenText { .. } => "screen_text",
+            Kind::Back { .. } => "back",
             Kind::Unknown => "unknown",
         }
     }
@@ -438,6 +475,8 @@ impl Kind {
                 | Kind::Note {}
                 | Kind::Receipt(_)
                 | Kind::Environment { .. }
+                | Kind::ScreenText { .. }
+                | Kind::Back { .. }
         )
     }
 
