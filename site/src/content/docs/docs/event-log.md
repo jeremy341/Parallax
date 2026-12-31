@@ -49,6 +49,8 @@ This is a real line, spread out, with the hashes shortened:
 | `heartbeat`, `ai_heartbeat` | Editor and agent heartbeats in WakaTime's format |
 | `project_alias` | A project was renamed or gained a remote |
 | `pause`, `resume` | Pausing and resuming |
+| `environment` | Whether the computer is a virtual machine and whether the session is remote, at start and on change. Never counted |
+| `receipt` | The server's signed receipt for an earlier upload, so that later lines show they were written after it. Never counted |
 
 ## The hash chain
 

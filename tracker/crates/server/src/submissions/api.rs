@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use tokio_postgres::types::ToSql;
 
 use super::{
-    appeal_of, coded, decide, link, ms, needed, record, repo_key, run, select, time, Decision, Sub, NOTE_MAX, TEXT_MAX, TITLE_MAX,
+    appeal_of, claims, coded, decide, link, ms, needed, record, repo_key, run, select, time, Decision, Sub, NOTE_MAX, TEXT_MAX, TITLE_MAX,
 };
 use crate::aliases::{self, canon_projects};
 use crate::credit::local_day;
@@ -344,6 +344,7 @@ async fn submit(st: &St, key: &Key, user_id: i64, f: &Sending) -> Res<(i64, bool
             id
         }
     };
+    claims::freeze(st, &tx, id).await?;
     let what = if again.is_some() { "Sent again" } else { "Sent" };
     record(&tx, id, None, "program", &format!("{what} with {} claimed", short(claimed as f64)), None).await?;
     audit::log(&tx, None, "submission.send", Some(user_id), json!({ "submission": id, "program": key.program })).await?;
@@ -436,6 +437,28 @@ async fn one_body(st: &St, h: &HeaderMap, ext: &Extensions, id: &str) -> Res<(St
 
 pub async fn one(State(st): State<St>, h: HeaderMap, ext: Extensions, Path(id): Path<String>) -> Response {
     answer(one_body(&st, &h, &ext, &id).await)
+}
+
+async fn claim_body(st: &St, h: &HeaderMap, ext: &Extensions, id: &str, round: Option<i32>) -> Res<(StatusCode, Value)> {
+    let key = program(st, h, ext).await?;
+    let (sub, _) = found(st, &key, id.parse().map_err(|_| missing())?).await?;
+    // It says what was counted when, so it closes with the connection, like the reviewers' evidence.
+    if !sub.connected {
+        return Err(not_connected());
+    }
+    let file = claims::for_program(&**st.pool.get().await?, &sub, round).await?.ok_or_else(missing)?;
+    programs::audit_read(st, &key, sub.user_id, "claim").await?;
+    Ok((StatusCode::OK, file))
+}
+
+#[derive(Deserialize)]
+pub struct ClaimQ {
+    round: Option<i32>,
+}
+
+/// What stood behind a submission when it was sent, signed (`docs/claims.md`).
+pub async fn claim(State(st): State<St>, h: HeaderMap, ext: Extensions, Path(id): Path<String>, Query(q): Query<ClaimQ>) -> Response {
+    answer(claim_body(&st, &h, &ext, &id, q.round).await)
 }
 
 #[derive(Deserialize)]

@@ -10,6 +10,7 @@ use parallax_core::{total_secs, union, Interval};
 use crate::aliases::canon_commits;
 use crate::api::stats::{load_pieces, Span};
 use crate::credit::{day_start, local_day};
+use crate::receipts::{self, LateRun};
 use crate::util::{human, Res};
 use crate::St;
 
@@ -28,7 +29,7 @@ const MISSING_WINDOWS: usize = 5;
 // Less than a minute from a blind device or a late upload is a daemon start, not a pattern.
 const MIN_SECS: f64 = 60.0;
 const MAX_EVIDENCE: usize = 12;
-const BACKENDS_LOOKBACK: f64 = 92.0 * 86_400.0;
+pub(crate) const BACKENDS_LOOKBACK: f64 = 92.0 * 86_400.0;
 const MAX_ROWS: i64 = 50_000;
 // Input samples are one a minute, so a heavy quarter year passes MAX_ROWS: they are read in pages. The second figure is
 // past two devices sampling around the clock for a year, and reaching it is told, not silently treated as no evidence.
@@ -144,6 +145,8 @@ pub struct Facts {
     pub input_truncated: bool,
     pub backends: Vec<Backends>,
     pub late: Vec<LateBatch>,
+    /// Late time with no receipt from near it chained before it.
+    pub unsealed: Vec<LateRun>,
     pub commits: HashMap<String, i64>,
     pub saves: HashMap<String, i64>,
     pub dated: Vec<DatedCommit>,
@@ -536,7 +539,10 @@ fn late_upload(i: &Inputs) -> Option<Signal> {
         let secs = total_secs(&parts);
         if let (true, Some(first), Some(last)) = (secs >= MIN_SECS, parts.first(), parts.last()) {
             let delay = later(shortest, longest);
-            let text = format!("{} on {}: {} of counted time, uploaded {delay} later", span_text(i.tz, first.0, last.1), i.device(device), human(secs));
+            let mut text = format!("{} on {}: {} of counted time, uploaded {delay} later", span_text(i.tz, first.0, last.1), i.device(device), human(secs));
+            if i.facts.unsealed.iter().any(|r| r.device_id == device && r.start < last.1 && r.end > first.0) {
+                text.push_str(", with no receipt from around then");
+            }
             evidence.push((first.0, Evidence::new(Some(local_day(i.tz, first.0)), text).over(first.0, last.1)));
         }
     }
@@ -709,6 +715,7 @@ pub async fn load(st: &St, user_id: i64, devices: &[i64], (start, end): (f64, f6
             c.query(DATED, &[&user_id, &start, &end, &DATED_BEHIND, &DATED_AHEAD, &MAX_ROWS]).await
         },
     )?;
+    let unsealed = receipts::late_runs(&**c, devices, (start, end)).await?.into_iter().filter(|r| r.seals && !r.sealed).collect();
     let input_truncated = samples.is_none();
     let samples = samples.unwrap_or_default();
     let input_reported = samples.iter().any(|s| s.present && s.mask.is_some());
@@ -722,6 +729,7 @@ pub async fn load(st: &St, user_id: i64, devices: &[i64], (start, end): (f64, f6
         input_reported,
         backends: backends.iter().map(|r| Backends { device_id: r.get(0), ts: r.get(1), focus: r.get(2), idle: r.get(3) }).collect(),
         late: late.iter().map(|r| LateBatch { device_id: r.get(0), received: r.get(1), first: r.get(2), last: r.get(3) }).collect(),
+        unsealed,
         saves: saves.iter().map(|r| (r.get(0), r.get(1))).collect(),
         commits: commits.iter().map(|r| (r.get(0), r.get(1))).collect(),
         dated: dated

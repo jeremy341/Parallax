@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::attest::Receipt;
 use crate::event::log_files;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -128,6 +129,24 @@ pub fn locate_next(dir: &Path, hash: &str) -> Option<State> {
         true
     });
     found
+}
+
+pub fn receipt_path(dir: &Path) -> PathBuf {
+    dir.join("receipt.json")
+}
+
+/// Leaves the server's receipt for the recorder, the only writer of the log, to seal before its next event.
+pub fn offer_receipt(dir: &Path, receipt: &Receipt) {
+    if let Ok(bytes) = serde_json::to_vec(receipt) {
+        let _ = crate::account::atomic_write_private(&receipt_path(dir), &bytes);
+    }
+}
+
+pub fn take_receipt(dir: &Path) -> Option<Receipt> {
+    let path = receipt_path(dir);
+    let bytes = fs::read(&path).ok()?;
+    let _ = fs::remove_file(&path);
+    serde_json::from_slice(&bytes).ok()
 }
 
 pub fn reanchor_path(dir: &Path) -> PathBuf {

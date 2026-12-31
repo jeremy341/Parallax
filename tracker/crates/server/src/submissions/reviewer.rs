@@ -14,6 +14,7 @@ use serde_json::{json, Map, Value};
 use tokio_postgres::GenericClient;
 
 use super::checks::{self, RepoFacts};
+use super::claims;
 use super::decide::{locked, taken, DROPPED_BAN, PROPOSED_BAN, SENT_BACK};
 use super::rules::{self, may, Act};
 use super::{
@@ -21,7 +22,10 @@ use super::{
     CLAIM_MINUTES, CONNECTED, LIVE, NOTE_MAX, OVERLAPS,
 };
 use super::{spans, visible_commits};
+use crate::api::stats::carved;
 use crate::auth::MaybeSignedIn;
+use crate::environment;
+use crate::receipts;
 use crate::util::{err, now, Res};
 use crate::web::forms;
 use crate::{audit, connections, proof, web, St};
@@ -474,14 +478,27 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64, q: HashMap<String, Str
     let (_, sent_end) = sub.until_sent();
     // Without the connection nothing about the record itself is read: only what was sent, the figures and the decisions.
     let open = sub.connected;
-    let counted_now = match open {
+    let (counted_now, frozen) = match open {
         true => {
             let counted = time::counted(&**c, sub.user_id, &names.canonical, sub.until_sent()).await?;
-            time::counted_now(&**c, &sub, &counted).await?
+            let now = time::counted_now(&**c, &sub, &counted).await?;
+            (now, claims::compared(&**c, &sub, &counted, now).await?)
         }
-        false => sub.counted,
+        false => (sub.counted, None),
     };
     let shown: &[super::Stretch] = if open { &sub.stretches } else { &[] };
+    // What upload receipts say about when this time's record was written: seconds only.
+    let (written, machines) = match open {
+        true => {
+            let spans = carved(&**c, sub.user_id, sub.start, sub.until_sent().1).await?;
+            let held = time::intervals(shown);
+            let devices: Vec<i64> =
+                spans.iter().filter(|s| held.iter().any(|&(a, b)| s.start < b && s.end > a)).map(|s| s.device_id).collect();
+            let machines = environment::seen(&**c, &devices, (sub.start, sub.until_sent().1)).await?;
+            (Some(receipts::written(&**c, &spans, &held).await?), Some(machines))
+        }
+        false => (None, None),
+    };
     let days = time::by_day(sub.tz, shown);
     let mut kinds: std::collections::BTreeMap<&str, f64> = Default::default();
     for s in shown {
@@ -734,6 +751,9 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64, q: HashMap<String, Str
         let desk = [
             ("can", json!(can)), ("hold", json!(hold)), ("fraud", json!(fraud)), ("ban", json!(proposal)), ("fields", json!(fields)),
             ("first_answers", first_answers.unwrap_or_else(|| json!([]))), ("my_replies", my_replies), ("around", json!(around)),
+            ("written", json!(written)),
+            ("frozen", json!(frozen)),
+            ("environment", json!(machines)),
         ];
         row.extend(desk.map(|(name, value)| (name.to_string(), value)));
     }

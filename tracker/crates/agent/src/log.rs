@@ -3,7 +3,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use parallax_core::event::{log_files, Event, Kind, GENESIS};
-use parallax_core::upload::take_reanchor;
+use parallax_core::upload::{take_reanchor, take_receipt};
 use anyhow::{Context, Result};
 use chrono::Local;
 use serde_json::Value;
@@ -86,6 +86,11 @@ impl Log {
                     self.write(f)?;
                 }
             }
+        }
+        // Sealed with the next event rather than as it arrives, so a receipt alone never makes something to upload.
+        if let Some(receipt) = take_receipt(&self.dir) {
+            let now = chrono::Utc::now().timestamp_millis() as f64 / 1000.0;
+            self.write(Event::new(now, None, Kind::Receipt(receipt)))?;
         }
         let written = self.write(e)?;
         if matches!(written.kind, Kind::Focus { .. }) {
