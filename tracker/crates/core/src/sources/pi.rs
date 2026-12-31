@@ -199,16 +199,15 @@ fn prompt(t: &mut Turn, m: &Value, ts: f64, t3: &mut T3Code, out: &mut Vec<Found
     }
     // T3 Code drives Pi over RPC, so only its store says who sent the prompt.
     let typed = if t.log.is_empty() { None } else { t3.sent(&t.log, ts, &text, true, false) };
-    // A message into a turn already running begins none.
-    let running = t.open;
-    if typed == Some(false) && running && t.background {
+    // A program's message into a running turn begins none: the turn stays whose it was.
+    // A failed turn is over, whether or not it has been settled.
+    let running = t.open && t.failed.is_none();
+    if typed == Some(false) && running {
         return;
     }
     t.close(t.last_ts.min(ts), out);
     if typed == Some(false) {
-        if !running {
-            t.unprompted(ts, out);
-        }
+        t.unprompted(ts, out);
         return;
     }
     let (words, pasted) = prompt_stats(&text);
