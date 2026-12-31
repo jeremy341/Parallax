@@ -139,7 +139,7 @@ test('only the tab that showed text may take it back, also from behind', async (
 
 test('the background takes the text back when the tab or window is left, and asks the one in front', async () => {
   for (const leave of [
-    (b) => b.docs.tabActivated(3),
+    (b) => ((b.state.front = 3), b.docs.tabActivated(3)),
     (b) => b.docs.windowFocused(-1),
     (b) => b.docs.tabGone(1),
     (b) => b.docs.tabMoved(1, 'https://example.com/'),
@@ -156,6 +156,23 @@ test('the background takes the text back when the tab or window is left, and ask
   await b.docs.windowFocused(7);
   assert.equal(b.sent.length, 1);
   assert.deepEqual(b.did('ask').map((c) => c[1]), [1, 1]);
+});
+
+test('access taken away stops reports from scripts still in open tabs', async () => {
+  const b = browser();
+  await b.say();
+  b.state.granted = false;
+  assert.deepEqual(await b.say(), { ok: false });
+  assert.deepEqual(await b.say([]), { ok: true });
+  assert.deepEqual(b.sent.map((s) => s.blocks.length), [1, 0]);
+});
+
+test('a tab chosen in a window behind leaves the page in front as it was', async () => {
+  const b = browser();
+  await b.say();
+  await b.docs.tabActivated(9);
+  assert.equal(b.sent.length, 1);
+  assert.deepEqual(b.did('ask'), []);
 });
 
 test('a report the app did not take is answered so', async () => {

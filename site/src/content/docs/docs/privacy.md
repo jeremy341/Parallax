@@ -19,7 +19,7 @@ description: "What goes into the log, what never does, and where it goes."
 - For supported T3 Code installs, a completed reply marker with a project and time, not message text, titles, IDs, or file content. The reader opens the local database read-only. Reading estimates can use already-recorded relative file paths; no new tab history is collected.
 - If **Note quiet Markdown reading** is enabled, a project-scoped document fingerprint may be recorded. The title and filename are not stored.
 - When a supported agent log records an answer, its type, timing, and word counts may be stored; the answer text is not.
-- With the optional extension documentation context enabled, a coarse `docs` class, and with access to the listed sites, the [numbers and codes](#text-on-screen) for the parts of a documentation page on screen. The URL, title and page text stay in the browser.
+- With the optional extension documentation context enabled, a coarse `docs` class. The URL, title and page text stay in the browser.
 - With the editor plugin or that extension option, the [numbers and codes](#text-on-screen) for the parts of a file or page on screen.
 - When input came back after the computer had gone idle while the screen stayed unlocked and the computer awake: the time of the last input before that.
 
