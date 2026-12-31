@@ -95,7 +95,7 @@ impl CreditClass {
 
 /// Bump it whenever the live rule (`Rule::CURRENT`), `agent_turns` or the server's span and day building would store something different (a test
 /// pins the output): a server rebuilds every user stored under an older revision when it starts.
-pub const REVISION: i32 = 16;
+pub const REVISION: i32 = 17;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rule {
@@ -114,7 +114,7 @@ pub enum Rule {
 }
 
 impl Rule {
-    pub const CURRENT: Rule = Rule::V11;
+    pub const CURRENT: Rule = Rule::Parallax1;
 
     pub fn name(self) -> &'static str {
         match self {
@@ -166,6 +166,20 @@ impl Rule {
             Rule::V11 => credit_v11(events),
             Rule::Parallax1 => crate::parallax1::parallax_1(&[events]).into_iter().map(|(_, c)| c).collect(),
         }
+    }
+
+    /// Whether the rule counts all of a person's computers together.
+    pub const fn joins(self) -> bool {
+        matches!(self, Rule::Parallax1)
+    }
+
+    /// What one person's computers counted, one journal each in the order the computers were added: each credit with its
+    /// computer's position. A rule that doesn't join them counts each alone.
+    pub fn apply_joined(self, devices: &[&[Event]]) -> Vec<(usize, Credit)> {
+        if self.joins() {
+            return crate::parallax1::parallax_1(devices);
+        }
+        devices.iter().enumerate().flat_map(|(d, events)| self.apply(events).into_iter().map(move |c| (d, c))).collect()
     }
 }
 

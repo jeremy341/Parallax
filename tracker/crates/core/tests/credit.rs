@@ -668,8 +668,8 @@ fn pinned_v9_events() -> Vec<Event> {
 fn stored_credit_is_pinned_to_the_revision() {
     let events = pinned_v11_events();
     let out = format!("{:?}{:?}", Rule::CURRENT.apply(&events), agent_turns(&events));
-    assert_eq!(blake3::hash(out.as_bytes()).to_hex().to_string(), "b10c6b4204683f6dcf4003abdab1a33848429618ddb9d2bc020dbfcfe9dd7868", "{out}");
-    assert_eq!(REVISION, 16);
+    assert_eq!(blake3::hash(out.as_bytes()).to_hex().to_string(), "badbe0043cab6593f82cf6c4e2fa1363ac33e003a58198a469cac8d9c76ba150", "{out}");
+    assert_eq!(REVISION, 17);
 }
 
 // pinned_v9_events plus what only v11 reads: a prompt typed in an agent terminal that shows no project, and a pause that
@@ -714,7 +714,7 @@ fn reply_of(ts: f64, session: &str, project: Option<&str>, reply_words: usize) -
 }
 
 #[test]
-fn v11_is_live_and_earlier_rules_remain_replayable() {
+fn parallax_1_is_live_and_earlier_rules_remain_replayable() {
     assert_eq!(Rule::parse("v6"), Some(Rule::V6));
     assert_eq!(Rule::parse("credit_v6"), Some(Rule::V6));
     assert_eq!(Rule::V6.name(), "credit_v6");
@@ -726,7 +726,7 @@ fn v11_is_live_and_earlier_rules_remain_replayable() {
     assert_eq!(Rule::V9.name(), "credit_v9");
     assert_eq!(Rule::parse("v10"), Some(Rule::V10));
     assert_eq!(Rule::V10.name(), "credit_v10");
-    assert_eq!(Rule::CURRENT, Rule::V11);
+    assert_eq!(Rule::CURRENT, Rule::Parallax1);
     let events = vec![focus(0.0, Class::Editor, Some("o/r")), present(60.0), present(120.0)];
     assert_eq!(Rule::V6.apply(&events), credit_v6(&events));
     assert_eq!(credit_v6_with(&events, &V6Params::default()), credit_v6(&events));

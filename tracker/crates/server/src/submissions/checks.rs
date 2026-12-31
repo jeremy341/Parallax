@@ -98,7 +98,7 @@ pub const CATALOGUE: &[(&str, &str, &str, &str, &str)] = &[
      "Games, drawing, long typing, or assistive input."),
     ("missing_input", "info", "Input could not be seen", "For some stretches the computer could not say whether there was input.",
      "Some systems do not let a program see input."),
-    ("overlap", "notice", "Counted time on two devices at once", "Counted time on two devices at the same moment for more than 10 minutes in a day. Totals count those seconds once.",
+    ("overlap", "notice", "Two devices in use at once", "Two devices had counted time or input at the same moment for more than 10 minutes in a day. Totals count those seconds once.",
      "A test machine beside a laptop."),
     ("no_output", "notice", "Long project time with no commits or saves", "5 hours or more on a project with no commits and no saved files.",
      "Research, planning, design work, or an editor without the add-on."),

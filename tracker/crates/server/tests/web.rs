@@ -361,7 +361,8 @@ async fn profiles_show_only_what_the_owner_allows() {
     let body = page.json();
     assert_eq!(body["user"]["username"], "ada");
     let all_time = body["all_time_counted_s"].as_f64().unwrap();
-    assert!((1650.0..1710.0).contains(&all_time), "public profile total includes hidden project time: {all_time}");
+    // 1200 s and 480 s of input, and the 30 s after the first.
+    assert!((all_time - 1710.0).abs() < 1.0, "public profile total includes hidden project time: {all_time}");
 
     let own = ada.get(profile).await;
     assert!(own.body.contains("ada/secret"));

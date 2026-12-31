@@ -216,6 +216,9 @@ pub fn report(args: &[String]) -> Result<()> {
     }
     println!("Parallax report for {} (rule {})", s.date, s.rule);
     println!("Observed/rule time {}", dur(s.active_secs));
+    if o.rule.joins() {
+        println!("  (this computer's log only: the server counts all your computers together, so its total can differ)");
+    }
     println!("  interaction      {}", dur(s.by_class.interaction));
     println!("  typing           {}", dur(s.by_class.typing));
     println!("  reading/thinking {}", dur(s.by_class.reading_thinking));

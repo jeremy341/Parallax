@@ -21,7 +21,7 @@ No. It can show that input happened, that agents ran and that files changed. It 
 
 ## Can an agent running alone add time?
 
-No. An agent turn alone never adds time, and the report shows agent runtime separately. What counts is the prompt you typed, the reply you had in front of you while at the computer, your own editing, and terminal and testing time. Typing and reading are estimates from word counts. A mouse nudge shows you were there, but does not prove attention. See [Will my time still count?](/docs/counting-rule/#will-my-time-still-count).
+No. An agent turn alone never adds time, and the report shows agent runtime separately. What counts is your input in work windows, your own changes to code, the prompts you typed, the replies you read and the questions you answered. Typing and reading are estimates from word counts. A mouse nudge shows you were there, but does not prove attention. See [Will my time still count?](/docs/counting-rule/#will-my-time-still-count).
 
 ## Why is my dashboard empty?
 

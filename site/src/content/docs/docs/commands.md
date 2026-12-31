@@ -9,10 +9,10 @@ description: "Read logs, control the tracker, and connect an account."
 
 | Command | Does |
 | --- | --- |
-| `parallax report [--date YYYY-MM-DD]` | Counts one day. Defaults to today |
+| `parallax report [--date YYYY-MM-DD]` | Counts one day from this computer's log. Defaults to today. Your account counts all computers together, so its total can differ |
 | `parallax report --rule v7` | Counts with an [older rule](/docs/counting-rule/) |
 | `parallax report --json` | Prints the result as JSON |
-| `parallax report --json --spans [--rule v1, v3, v4, v5, v6, v7, v8, v9, v10, or v11] [--tune KEY=VALUE]` | Prints each counted stretch. Tuning requires a `--rule` of v6, v7, v8, v9, or v11. |
+| `parallax report --json --spans [--rule v1, v3, v4, v5, v6, v7, v8, v9, v10, v11, or parallax_1] [--tune KEY=VALUE]` | Prints each counted stretch. Tuning requires a `--rule` of v6, v7, v8, v9, or v11. |
 | `parallax verify [--date YYYY-MM-DD]` | Checks the [hash chain](/docs/event-log/#the-hash-chain) |
 | `parallax verify-claim FILE --keys KEYS.json` | Checks a server's signed [submission claim](/docs/submissions/) offline. `KEYS.json` is the server's `/api/v1/keys`, saved; `--key ID:KEY` also works |
 | `parallax analyze [--days N] [--json] [--think-secs S] [DIR…]` | An older estimate made straight from agent session files. With no folder given, it reads Claude Code's session folders (`~/.claude/projects` and `~/.claude-work/projects`) when they exist. |
