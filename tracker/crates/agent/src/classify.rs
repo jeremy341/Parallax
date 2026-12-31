@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use parallax_core::event::{App, Class};
 use parallax_core::exclude::Exclusions;
 use parallax_core::project::{own_folder, project_of, Project};
-use parallax_core::sources::{opencode, t3code};
+use parallax_core::sources::{opencode, t3code, wsl};
 
 const TERMINALS: &[&str] = &[
     "kitty", "alacritty", "foot", "footclient", "wezterm", "wezterm-gui", "gnome-terminal",
@@ -466,9 +466,9 @@ fn is_remote_client<P: Procs>(p: &P, pid: u32) -> bool {
     name.starts_with("perl") && p.cmdline(pid).iter().take(3).any(|a| Path::new(a).file_name().is_some_and(|n| n == "mosh"))
 }
 
-/// Whether the program the terminal itself started on the way to `deep`, past shells and wrappers, is a remote client.
-/// The ssh that git, scp, rsync or an editor starts is theirs, not the terminal's.
-fn is_remote_shell<P: Procs>(p: &P, desc: &[(u32, usize)], deep: u32) -> bool {
+/// The program the terminal itself runs on the way to `deep`, past shells and wrappers: the ssh that git, scp, rsync or
+/// an editor starts is theirs, not the terminal's. `wsl` is a shell that is also an answer.
+fn foreground_program<P: Procs>(p: &P, desc: &[(u32, usize)], deep: u32) -> Option<u32> {
     let mut path = vec![deep];
     while let Some(up) = p.tree().parent(path[path.len() - 1]) {
         if path.len() > desc.len() || !desc.iter().any(|(c, _)| *c == up) {
@@ -478,9 +478,35 @@ fn is_remote_shell<P: Procs>(p: &P, desc: &[(u32, usize)], deep: u32) -> bool {
     }
     let passes = |pid: u32| {
         let (name, comm) = (p.name(pid), p.comm(pid));
-        is_one_of(SHELLS, &name) || is_one_of(SHELLS, &comm) || WRAPPERS.contains(&name.as_str())
+        name != "wsl" && (is_one_of(SHELLS, &name) || is_one_of(SHELLS, &comm) || WRAPPERS.contains(&name.as_str()))
     };
-    path.into_iter().rev().find(|&pid| !passes(pid)).is_some_and(|pid| is_remote_client(p, pid))
+    path.into_iter().rev().find(|&pid| !passes(pid))
+}
+
+/// The folder a `wsl` window's shell started in: where `wsl.exe` was run, unless it was told to start elsewhere. A
+/// folder that only exists inside the distribution is not looked at.
+fn wsl_folder<P: Procs>(p: &P, pid: u32) -> Option<PathBuf> {
+    let args = p.cmdline(pid);
+    let mut rest = args.iter().skip(1);
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            // What follows is the command run inside.
+            "--" | "-e" | "--exec" => break,
+            "~" => return None,
+            "--cd" => {
+                let to = rest.next()?;
+                return match to.starts_with('/') {
+                    true => to.starts_with("/mnt/").then(|| wsl::windows_path(Path::new(""), to)).flatten(),
+                    false => Some(PathBuf::from(to)).filter(|f| f.is_absolute() && !wsl::is_wsl_path(f)),
+                };
+            }
+            "-d" | "--distribution" | "-u" | "--user" => {
+                rest.next();
+            }
+            _ => {}
+        }
+    }
+    p.cwd(pid).filter(|f| !wsl::is_wsl_path(f))
 }
 
 fn classify_terminal<P: Procs>(p: &P, pid: u32, console: bool, titled_agent: bool, g: &Guard) -> (Class, Option<Project>) {
@@ -492,13 +518,19 @@ fn classify_terminal<P: Procs>(p: &P, pid: u32, console: bool, titled_agent: boo
     }
     desc.retain(|(c, _)| !is_tunnel(p, *c));
     let deepest = desc.iter().max_by_key(|(c, d)| (*d, *c)).map(|&(c, _)| c);
-    if let Some(deep) = deepest.filter(|&d| is_remote_shell(p, &desc, d)) {
+    let front = deepest.and_then(|d| foreground_program(p, &desc, d));
+    if let Some(deep) = deepest.filter(|_| front.is_some_and(|f| is_remote_client(p, f))) {
         // The folder is this computer's and the shell is on another, so it names no project. An excluded one still hides
         // the window.
         if let Some(folder) = p.cwd(deep) {
             g.project(&folder);
         }
         return (if titled_agent { Class::AgentTerminal } else { Class::Terminal }, None);
+    }
+    // A terminal even with no project: the agent inside can't be seen, and its prompt may name one.
+    if let Some(wsl) = front.filter(|&f| p.name(f) == "wsl") {
+        let project = wsl_folder(p, wsl).and_then(|f| g.project(&f));
+        return (if titled_agent { Class::AgentTerminal } else { Class::Terminal }, project);
     }
     if titled_agent {
         return (Class::AgentTerminal, deepest.and_then(|d| p.cwd(d)).and_then(|c| g.project(&c)));
@@ -837,6 +869,37 @@ mod tests {
         for args in [&["ssh", "-l", "Nina", "box"][..], &["ssh", "-i", "-f", "box"], &["ssh", "box", "tail", "-f", "log"], &["ssh", "-M", "box"]] {
             let f = Fake::new(&[(10, 1, "kitty"), (11, 10, "bash"), (12, 11, "ssh")]).cwd(11, &dir).args(12, args);
             assert_eq!(classify_with(&f, 10, "", "").project, None, "{args:?}");
+        }
+    }
+
+    #[test]
+    fn a_wsl_window_is_a_terminal_with_the_folder_it_started_in() {
+        let dir = repo("wsl");
+        // wsl.exe starts helpers of its own below it.
+        let f = |args: &[&str]| {
+            Fake::new(&[(10, 1, "WindowsTerminal.exe"), (11, 10, "pwsh.exe"), (12, 11, "wsl.exe"), (13, 12, "wslhost.exe")])
+                .cwd(12, &dir)
+                .cwd(13, &dir)
+                .args(12, args)
+        };
+        let got = |args: &[&str]| {
+            let c = classify_with(&f(args), 10, "", "");
+            (c.class, c.project.map(|p| p.root))
+        };
+        let here = (Class::Terminal, Some(dir.clone()));
+        assert_eq!(got(&["wsl.exe"]), here);
+        assert_eq!(got(&["wsl.exe", "-d", "Ubuntu", "--", "ls", "~"]), here);
+        let elsewhere = (Class::Terminal, None);
+        assert_eq!(got(&["wsl.exe", "-d", "Ubuntu", "--cd", "~"]), elsewhere);
+        assert_eq!(got(&["wsl.exe", "~"]), elsewhere);
+        assert_eq!(got(&["wsl.exe", "--cd", "/home/a/game"]), elsewhere);
+        assert_eq!(classify_with(&f(&["wsl.exe", "~"]), 10, "", "\u{2733} Fix the build").class, Class::AgentTerminal);
+        #[cfg(windows)]
+        {
+            let other = repo("wsl-cd");
+            let path = other.to_string_lossy().replace('\\', "/");
+            let mounted = format!("/mnt/{}{}", path[..1].to_lowercase(), &path[2..]);
+            assert_eq!(got(&["wsl.exe", "--cd", &mounted]).1, Some(other));
         }
     }
 
