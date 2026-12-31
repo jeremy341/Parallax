@@ -7,7 +7,7 @@ mod propgen;
 use std::time::Instant;
 
 use parallax_core::credit::{Credit, Rule, PAUSE_MAX_SECS, TRACKING_OFF_UNTIL, TURN_MAX_SECS};
-use parallax_core::event::{App, Class, Event, Kind};
+use parallax_core::event::{decode_input_mask, App, Class, Event, Kind, Place, TextBlock};
 use parallax_core::parallax1::{parallax_1, TRIP_SECS};
 use propgen::{cases, generate, meet, norm, seed, Iv, Profile, Rng};
 
@@ -73,6 +73,72 @@ fn computers(rng: &mut Rng, p: Profile) -> Logs {
     out
 }
 
+/// The same logs with what screen reading adds: text in editor and docs windows from a small set of parts, some of it
+/// junk, and a `back` after most idle stretches. Drawn apart from the generator, so the logs stay what they were.
+fn with_reading(rng: &mut Rng, mut logs: Logs) -> Logs {
+    for log in &mut logs {
+        log.sort_by(|a, b| a.ts.total_cmp(&b.ts));
+        let mut extra = Vec::new();
+        let mut last_input = None;
+        let mut idle = None;
+        let mut place = Place::Editor;
+        for e in log.iter_mut() {
+            match &mut e.kind {
+                // More windows that can show text, and more stretches with nothing touched.
+                Kind::Focus { class, app } if rng.chance(0.2) => {
+                    *class = if rng.chance(0.5) { Class::Editor } else { Class::Docs };
+                    *app = None;
+                }
+                Kind::Present { input: Some(mask) } if rng.chance(0.5) => {
+                    *mask = format!("{:015x}", decode_input_mask(mask).unwrap_or(0) & (1 << rng.below(60)));
+                }
+                _ => {}
+            }
+            let mut text = match &e.kind {
+                Kind::Focus { class: Class::Editor, .. } => {
+                    place = Place::Editor;
+                    rng.chance(0.8)
+                }
+                Kind::Focus { class: Class::Docs, .. } => {
+                    place = Place::Docs;
+                    rng.chance(0.8)
+                }
+                Kind::Present { .. } => rng.chance(0.2),
+                _ => false,
+            };
+            if let Kind::Present { input: Some(mask) } = &e.kind {
+                let bits = decode_input_mask(mask).unwrap_or(0);
+                if bits != 0 {
+                    let at = e.ts - 60.0 + f64::from(63 - bits.leading_zeros());
+                    if let Some(since) = idle.take().and(last_input) {
+                        if rng.chance(0.8) {
+                            extra.push(Event::new(at + 0.5, None, Kind::Back { since }));
+                        }
+                    }
+                    last_input = Some(at + 0.5);
+                    text |= rng.chance(0.2);
+                }
+            }
+            if matches!(e.kind, Kind::Idle {}) {
+                idle = Some(());
+            }
+            if text {
+                let blocks = (0..rng.below(5))
+                    .map(|_| {
+                        let key = if rng.chance(0.05) { "not a key".to_string() } else { format!("{:016x}", rng.below(400)) };
+                        TextBlock { key, words: if rng.chance(0.05) { u32::MAX } else { rng.below(400) as u32 } }
+                    })
+                    .collect();
+                let at = e.ts + if rng.chance(0.5) { 0.0 } else { rng.range(-4.0, 4.0) };
+                extra.push(Event::new(at, None, Kind::ScreenText { place, blocks }));
+            }
+        }
+        log.extend(extra);
+        log.sort_by(|a, b| a.ts.total_cmp(&b.ts));
+    }
+    logs
+}
+
 fn run(logs: &Logs) -> Vec<(usize, Credit)> {
     let slices: Vec<&[Event]> = logs.iter().map(Vec::as_slice).collect();
     parallax_1(&slices)
@@ -96,6 +162,7 @@ fn property(name: &str, profile: Profile, n: usize, mut check: impl FnMut(&mut R
         let s = base.wrapping_add(i as u64);
         let mut rng = Rng::new(s);
         let logs = computers(&mut rng, profile);
+        let logs = with_reading(&mut Rng::new(s ^ 0x5EED), logs);
         if let Err(m) = check(&mut rng, logs) {
             panic!("{name}, seed {s}: {m}");
         }
@@ -197,7 +264,10 @@ fn context(log: &[Event], t: f64) -> Vec<Event> {
     ];
     log.iter()
         .enumerate()
-        .filter(|(i, e)| e.ts >= near || seeds.contains(&Some(*i)) || (e.kind.session().is_some() && e.ts >= t - 24.0 * 3600.0))
+        .filter(|(i, e)| {
+            let text = matches!(e.kind, Kind::ScreenText { .. }) && e.ts >= near - 24.0 * 3600.0;
+            e.ts >= near || text || seeds.contains(&Some(*i)) || (e.kind.session().is_some() && e.ts >= t - 24.0 * 3600.0)
+        })
         .map(|(_, e)| e.clone())
         .collect()
 }
@@ -295,6 +365,7 @@ fn thirty_days_on_three_computers_take_about_a_second() {
         }
         log.sort_by(|a, b| a.ts.total_cmp(&b.ts));
     }
+    let logs = with_reading(&mut Rng::new(2), logs);
     let events: usize = logs.iter().map(Vec::len).sum();
     let started = Instant::now();
     let out = run(&logs);
@@ -302,4 +373,52 @@ fn thirty_days_on_three_computers_take_about_a_second() {
     println!("{events} events, {} credits, {took:?}", out.len());
     check_shape(&out, 3).unwrap();
     assert!(cfg!(debug_assertions) || took.as_secs_f64() < 5.0, "{took:?}");
+}
+
+/// Logs with neither `screen_text` nor `back` count exactly as they did before the rule read those kinds: the digest was
+/// taken from the rule as it was then. Fixed seeds, whatever the environment says.
+#[test]
+fn logs_without_screen_reading_count_as_before() {
+    let mut all = blake3::Hasher::new();
+    for (p, n) in [(FULL, 300u64), (Profile { hostile: true, ..FULL }, 100), (Profile { hostile: true, wild: true, ..FULL }, 100), (Profile::CLEAN, 100)] {
+        for s in 0..n {
+            let mut rng = Rng::new(0xA5_0000 + s);
+            all.update(format!("{:?}", run(&computers(&mut rng, p))).as_bytes());
+        }
+    }
+    assert_eq!(all.finalize().to_hex().to_string(), "478df8c148f626aa6e40f9b08a11ea7b90c671b0acd6827469b61c3adcb8a428");
+}
+
+/// What the properties above would miss: that the added events count for something at all, that taking them out again
+/// gives the old count, and that text nobody can read changes nothing.
+#[test]
+fn screen_reading_adds_to_the_logs_it_is_in() {
+    let total = |out: &[(usize, Credit)]| out.iter().map(|(_, c)| c.end - c.start).sum::<f64>();
+    let (mut added, mut stretches) = (0.0, 0);
+    for seed in 0..cases(200) as u64 {
+        let logs = computers(&mut Rng::new(seed), FULL);
+        let read = with_reading(&mut Rng::new(seed ^ 0x5EED), logs.clone());
+        let plain: Logs = read
+            .iter()
+            .map(|l| l.iter().filter(|e| !matches!(e.kind, Kind::ScreenText { .. } | Kind::Back { .. })).cloned().collect())
+            .collect();
+        let empty: Logs = read
+            .iter()
+            .map(|l| {
+                let mut l = l.clone();
+                l.retain(|e| !matches!(e.kind, Kind::Back { .. }));
+                l.iter_mut().for_each(|e| {
+                    if let Kind::ScreenText { blocks, .. } = &mut e.kind {
+                        blocks.clear();
+                    }
+                });
+                l
+            })
+            .collect();
+        assert_eq!(run(&empty), run(&plain), "seed {seed}");
+        let gain = total(&run(&read)) - total(&run(&plain));
+        added += gain.max(0.0);
+        stretches += usize::from(gain > 1.0);
+    }
+    assert!(added > 2_000.0 && stretches > 20, "only {added} s added in {stretches} logs");
 }

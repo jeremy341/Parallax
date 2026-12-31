@@ -114,8 +114,9 @@ fn split(start: f64, end: f64) -> impl Iterator<Item = (f64, f64)> {
     (0..n).map(move |i| (start + step * i as f64, if i + 1 == n { end } else { start + step * (i + 1) as f64 }))
 }
 
-/// What an upload reads again: the state left by the events before `$2`, the agent events from `$3`, the edits from `$4` and
-/// every event from `$2` on, for device `$1`.
+/// What an upload reads again: the state left by the events before `$2`, the agent events and screen text from `$3`, the
+/// edits from `$4` and every event from `$2` on, for device `$1`. parallax_1 pays a part of a file or page only when no
+/// screen text named it in the day before.
 ///
 /// parallax_1 reads these for every computer of the user (props test `a_bounded_stretch_of_the_log_counts_the_same`).
 ///
@@ -148,7 +149,7 @@ pub const CONTEXT_EVENTS: &str = "(SELECT seq, body FROM events WHERE device_id 
                                       ORDER BY n.ts DESC LIMIT 1) - 1201
                          ORDER BY (h.body->>'at')::numeric DESC, h.seq DESC LIMIT 1)
              UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $3 AND ts < $2 AND kind IN
-                         ('agent_start', 'prompt', 'reply_done', 'answered', 'background_start', 'background_done'))
+                         ('agent_start', 'prompt', 'reply_done', 'answered', 'background_start', 'background_done', 'screen_text'))
              UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $4 AND ts < $2 AND kind = 'agent_edit')
              UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $2)";
 
@@ -811,6 +812,9 @@ mod tests {
         }
         assert!(p1::ANSWER_REACH_SECS + p1::TRIP_SECS <= JOINED_RELABEL);
         assert!(p1::LAST_PROMPT_SECS + p1::BEFORE_FRONT_SECS <= context && p1::DOCS_SECS <= context && p1::WRITTEN_TO_SECS <= context + AGENT_CONTEXT);
+        // A part on screen was shown at most TEXT_PAYS before, and pays only when nothing named it in the day before that.
+        assert!(p1::TEXT_FRESH_SECS <= AGENT_CONTEXT && p1::TEXT_PAYS_SECS <= context && p1::DOCS_READING_SECS <= context);
+        assert!(p1::TEXT_PAYS_SECS + p1::QUIET_SLACK_SECS + p1::TRIP_SECS <= JOINED_SETTLE);
         // Edits label a reply's prompt up to TURN_MAX and FILL before it.
         assert!(EDIT_CONTEXT >= TURN_MAX_SECS + FILL_SECS);
         // A device left out ended this long before the context, so even a pause it began is over before the cut.
