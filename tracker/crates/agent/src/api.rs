@@ -2460,7 +2460,8 @@ mod tests {
         let dir = PathBuf::from(std::env::var_os("PARALLAX_TRY_DIR").expect("PARALLAX_TRY_DIR"));
         let port: u16 = std::env::var("PARALLAX_TRY_PORT").unwrap().parse().unwrap();
         std::fs::write(dir.join(SECRET_FILE), SECRET).unwrap();
-        let (ctx, rx) = ctx_with(port, Arc::new(Excluded::new(dir.clone())));
+        let (mut ctx, rx) = ctx_with(port, Arc::new(Excluded::new(dir.clone())));
+        Arc::get_mut(&mut ctx).unwrap().salt = Salt::new(Some(dir.clone()));
         let server = Arc::new(Server::http(("127.0.0.1", port)).unwrap());
         thread::spawn(move || serve(server, &ctx));
         let mut log = std::fs::File::create(dir.join("events.jsonl")).unwrap();
