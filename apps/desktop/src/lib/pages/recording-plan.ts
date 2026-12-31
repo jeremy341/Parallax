@@ -27,7 +27,7 @@ export const PLAN_STEPS: PlanStep[] = [
     code: 'W2',
     title: 'Capture on your computer, local archive',
     what: 'Only surfaces you pick are captured, with a visible indicator and an immediate pause. The first recorder keeps everything local.',
-    today: 'Partly built. A replay buffer holds the last minutes of one screen or window, encrypted, and keeps clips and project sessions on this computer. It works on Windows. It is written for Linux on X11 and not yet tested there. It is written for macOS, never run, and cannot be turned on. Not on Wayland. There is no smooth video.'
+    today: 'Partly built. A replay buffer holds the last minutes of one screen or window, encrypted, and keeps clips and project sessions on this computer. It works on Windows. It is written for Linux on X11 and for macOS, never run on either, and cannot be turned on there. Not on Wayland. There is no smooth video.'
   },
   {
     code: 'W3',
