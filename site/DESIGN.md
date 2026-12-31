@@ -188,11 +188,6 @@ indicated rather than rendered as zero work.
 - The server does not send `together_s` for daily totals, so there is no chart splitting a day into "you", "both" and
   "agent only".
 
-### Parallax Review
-
-The desk a program's reviewers work in is its own app in `review/`, served at `/review/` (see `review/README.md`). The
-site only links to it, and shows a participant their answers under Settings → Connected apps (`src/app/AppReviews.tsx`).
-
 ## Rules for copy
 
 1. Every claim matches something the code does today, or it is labelled prototype or planned.
