@@ -15,7 +15,7 @@ npm run dev
 
 `npm run build` writes the finished site to `site/dist`. Search in these docs only works in a build, not in the development server.
 
-The hosted site serves the landing page and docs alongside the [dashboard](/app/). The dashboard uses signed-in, same-origin API requests to the Rust server. [Installation](/docs/install/) lives in the docs. The signed-in [leaderboard](/app/leaderboard/) and role-gated staff review and admin tools live inside the dashboard. A program's reviewers use a separate app, the [review desk](/review/). To try the dashboard without an account or tracker data, open `/app/?demo=1` for labeled sample data.
+The hosted site serves the landing page and docs alongside the [dashboard](/app/). The dashboard uses signed-in, same-origin API requests to the Rust server. [Installation](/docs/install/) lives in the docs. The signed-in [leaderboard](/app/leaderboard/) and role-gated staff review and admin tools live inside the dashboard. Program leads manage their keys at [/app/programs/](/app/programs/). To try the dashboard without an account or tracker data, open `/app/?demo=1` for labeled sample data.
 
 ## Where the numbers come from
 
