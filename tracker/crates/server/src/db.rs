@@ -39,6 +39,7 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (34, "claim_chains", include_str!("../migrations/0034_claim_chains.sql")),
     (35, "goals", include_str!("../migrations/0035_goals.sql")),
     (36, "badges", include_str!("../migrations/0036_badges.sql")),
+    (37, "hackatime", include_str!("../migrations/0037_hackatime.sql")),
 ];
 const MIGRATION_LOCK: i64 = 0x6b61_6972_6f73;
 

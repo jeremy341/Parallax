@@ -39,6 +39,7 @@ pub enum Bucket {
     ConnectToken,
     ConnectRead,
     Desk,
+    Hackatime,
 }
 
 impl Bucket {
@@ -72,6 +73,8 @@ impl Bucket {
             Bucket::ConnectRead => (10.0, 30.0),
             // The review desk's pages and files, per IP.
             Bucket::Desk => (0.05, 1_200.0),
+            // Saving a key and importing each call Hackatime, per person.
+            Bucket::Hackatime => (30.0, 6.0),
         }
     }
 }

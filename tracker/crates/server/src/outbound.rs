@@ -17,6 +17,8 @@ pub const MAX_URL_LEN: usize = 2048;
 const LOOKUP_TIMEOUT: Duration = Duration::from_secs(5);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+/// A year of daily totals takes longer to put together than a delivery takes to accept.
+const EXCHANGE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Addresses that are never public: the IANA special-purpose registries (IPv4 and IPv6), plus the Azure wire server,
 /// which is a public-looking address that serves VM metadata.
@@ -246,6 +248,45 @@ async fn post(client: reqwest::ClientBuilder, url: &Url, headers: HeaderMap, bod
             }
         })?;
     Ok(response.status().as_u16())
+}
+
+/// A request whose answer is read, up to `max` bytes, for the one service the server talks to on a person's behalf.
+/// The same rules as a delivery: a public address, pinned, no redirects, no proxy. `allow_local` lets a test server
+/// on this computer stand in.
+pub async fn exchange(
+    url: &Url,
+    method: reqwest::Method,
+    headers: HeaderMap,
+    body: Vec<u8>,
+    max: usize,
+    allow_local: bool,
+) -> Result<(u16, Vec<u8>), &'static str> {
+    let builder = match parse_local_target(url.as_str()).filter(|_| allow_local) {
+        Some(local) => {
+            let port = local.port_or_known_default().ok_or("bad-url")?;
+            client().resolve_to_addrs("localhost", &[SocketAddr::from(([127, 0, 0, 1], port))])
+        }
+        None => {
+            if url.scheme() != "https" || url.port().is_some() {
+                return Err("bad-url");
+            }
+            let host = url.host_str().ok_or("bad-url")?;
+            check_name(host).map_err(Refused::label)?;
+            let ip = public_address(host).await.map_err(Refused::label)?;
+            client().https_only(true).resolve_to_addrs(host, &[SocketAddr::new(ip, PORT)])
+        }
+    };
+    let request = builder.timeout(EXCHANGE_TIMEOUT).build().map_err(|_| "client")?.request(method, url.clone()).headers(headers).body(body);
+    let mut response = request.send().await.map_err(|e| if e.is_timeout() { "timeout" } else { "connect" })?;
+    let status = response.status().as_u16();
+    let mut answer = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| "answer")? {
+        if answer.len() + chunk.len() > max {
+            return Err("answer-too-big");
+        }
+        answer.extend_from_slice(&chunk);
+    }
+    Ok((status, answer))
 }
 
 #[cfg(test)]

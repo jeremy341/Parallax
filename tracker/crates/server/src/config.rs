@@ -39,6 +39,8 @@ pub struct Config {
     pub local_webhooks: bool,
     /// The review desk's own server, which `/review` is passed on to. Unset, there is no desk.
     pub review_app: Option<String>,
+    /// Where Hackatime is. Only a server with test sign-ins can point it elsewhere.
+    pub hackatime_url: String,
     /// Signs upload receipts and claims. Unset, the server issues neither.
     pub server_key: Option<ServerKey>,
     /// Public keys that signed before this one, still honoured and published.
@@ -199,7 +201,14 @@ impl Config {
         if ids.iter().enumerate().any(|(i, id)| ids[..i].contains(id)) {
             bail!("each server key needs its own id");
         }
+        let hackatime_url = var("PARALLAX_HACKATIME_URL")
+            .filter(|_| matches!(auth, AuthMode::Mock))
+            .map(|v| origin(&v))
+            .transpose()
+            .context("PARALLAX_HACKATIME_URL must be an http(s) origin")?
+            .unwrap_or_else(|| crate::hackatime::DEFAULT_URL.into());
         Ok(Config {
+            hackatime_url,
             server_key,
             old_keys,
             review_app,
