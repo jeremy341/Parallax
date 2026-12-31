@@ -28,6 +28,7 @@ pub fn spawn(st: St) {
     crate::prices::spawn(st.clone());
     tokio::spawn(crate::webhooks::run(st.clone()));
     tokio::spawn(crate::hackatime::run(st.clone()));
+    tokio::spawn(crate::slack::run(st.clone()));
     let github = st.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(GITHUB_EVERY);

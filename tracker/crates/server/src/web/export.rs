@@ -151,6 +151,11 @@ const SECTIONS: &[(&str, &str)] = &[
          FROM hackatime_days WHERE user_id = $1 ORDER BY day, project",
     ),
     (
+        "slack_link",
+        "SELECT json_build_object('team_id', team_id, 'slack_user_id', slack_user_id, 'daily_summary', daily, 'linked_at', linked_at)
+         FROM slack_links WHERE user_id = $1",
+    ),
+    (
         "events",
         "SELECT json_build_object('device_id', e.device_id, 'seq', e.seq, 'received_at', e.received_at, 'event', e.body)
          FROM events e JOIN devices d ON d.id = e.device_id WHERE d.user_id = $1 ORDER BY e.device_id, e.seq",

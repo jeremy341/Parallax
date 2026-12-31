@@ -27,6 +27,7 @@ pub mod programs;
 pub mod proof;
 pub mod receipts;
 pub mod security;
+pub mod slack;
 pub mod serve;
 pub mod signals;
 pub mod streak;
@@ -200,6 +201,7 @@ pub fn router(st: St) -> Router {
         // percent-encoded.
         .route("/staff/review/@{username}/notes", post(web::review::add_note).layer(DefaultBodyLimit::max(32 * KB)))
         .merge(api::hackatime::routes())
+        .merge(api::slack::routes())
         .merge(submissions::routes())
         .merge(web::programs::routes())
         .merge(web::forms::routes())
@@ -227,6 +229,7 @@ pub fn router(st: St) -> Router {
         .route("/api/v1/device/poll", post(api::device::poll).layer(DefaultBodyLimit::max(4 * KB)))
         .route("/api/v1/device/exchange", post(api::device::exchange).layer(DefaultBodyLimit::max(4 * KB)))
         .route("/api/v1/device/me", get(api::device::me))
+        .route("/api/slack/command", post(api::slack::command).layer(DefaultBodyLimit::max(8 * KB)))
         .route("/api/v1/device/logout", post(api::device::logout))
         .route("/oauth/token", post(api::connect::token).layer(DefaultBodyLimit::max(4 * KB)))
         .route("/oauth/revoke", post(api::connect::revoke).layer(DefaultBodyLimit::max(4 * KB)))
