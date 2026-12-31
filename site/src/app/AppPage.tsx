@@ -16,7 +16,7 @@ import { LocationProvider, useLocation } from "./api";
 import { Gate, Shell } from "./Shell";
 import { PageSkeleton } from "./ui/Skeleton";
 
-export type AppRoute = "dashboard" | "computers" | "project" | "profile" | "settings" | "review" | "admin" | "leaderboard" | "replay";
+export type AppRoute = "dashboard" | "computers" | "project" | "profile" | "settings" | "review" | "admin" | "leaderboard" | "replay" | "programs";
 
 const initialPaths: Record<AppRoute, string> = {
   dashboard: "/app/",
@@ -28,6 +28,7 @@ const initialPaths: Record<AppRoute, string> = {
   admin: "/app/admin/",
   leaderboard: "/app/leaderboard/",
   replay: "/app/replay/",
+  programs: "/app/programs/",
 };
 
 function routeFor(location: string): AppRoute {
@@ -40,13 +41,14 @@ function routeFor(location: string): AppRoute {
   if (path.startsWith("/app/review")) return "review";
   if (path.startsWith("/app/admin")) return "admin";
   if (path.startsWith("/app/replay")) return "replay";
+  if (path.startsWith("/app/programs")) return "programs";
   return "dashboard";
 }
 
 /** The sidebar around a page that isn't there yet. The account is left to the page, which asks for it itself. */
 function Frame({ route, children, account }: { route: AppRoute; children: ReactNode; account?: { state: "loading" } }) {
   return (
-    <Shell account={account} settingsPage={route === "settings"} profilePage={route === "profile"} staffPage={route === "review" || route === "admin" ? route : undefined}>
+    <Shell account={account} settingsPage={route === "settings"} profilePage={route === "profile"} programsPage={route === "programs"} staffPage={route === "review" || route === "admin" ? route : undefined}>
       {children}
     </Shell>
   );
@@ -73,6 +75,7 @@ const pages: Record<AppRoute, ComponentType> = {
   admin: load("admin", () => import("./StaffPage")),
   leaderboard: load("leaderboard", () => import("./LeaderboardPage")),
   replay: load("replay", () => import("./ReplayPage")),
+  programs: load("programs", () => import("./ProgramsPage")),
 };
 
 export default function AppPage({ initialPage, Initial }: { initialPage: AppRoute; Initial: ComponentType }) {
