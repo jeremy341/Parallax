@@ -43,7 +43,8 @@ while paused or with tracking off.
 ## Test, build and lint runs
 
 `parallax run -- <command>`, and the editor plugin when a task ends, log for that project: the kind (test, build, lint or
-other, from a fixed list of known tools), whether it passed, failed or was stopped, and how long it took. The command,
+other, from a fixed list of known tools), whether it passed, failed or was stopped, how long it took, and for a task
+which editor ran it. The command,
 its arguments, the task's name and everything it printed stay where they were.
 
 ## Notes
