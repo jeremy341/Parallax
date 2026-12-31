@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Touched } from '../out/hand.js';
-import { blocksOnScreen, Reporter, wordsIn, MAX_BLOCKS, MAX_WORDS, QUIET_MS } from '../out/screen.js';
+import { blocksOnScreen, Reporter, wordsIn, GAP_MS, MAX_BLOCKS, MAX_WORDS, QUIET_MS } from '../out/screen.js';
 
 const at = (line, character) => ({ line, character });
 const change = (from, to, text, fromChar = 0, toChar = 0) => ({ range: { start: at(from, fromChar), end: at(to, toChar) }, rangeLength: 1, text });
@@ -69,7 +69,7 @@ const empty = { event: 'text', editor: 'vscode', folder: null, file: null, block
 const settle = () => new Promise(setImmediate);
 
 function reporter(t, ok = () => true) {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const sent = [];
   const state = { report: full(0) };
   const r = new Reporter(() => state.report, async (report) => (sent.push(report), ok()));
@@ -106,7 +106,7 @@ test('leaving is said at once, after what was before it, and coming back says th
   r.now();
   state.report = full(0);
   r.soon();
-  t.mock.timers.tick(QUIET_MS);
+  t.mock.timers.tick(GAP_MS);
   await settle();
   await settle();
   assert.deepEqual(sent, [full(0), empty, full(0)]);
@@ -133,6 +133,7 @@ test('a report that did not arrive is sent again at the next chance', async (t) 
   r.now();
   await settle();
   up = true;
+  t.mock.timers.tick(GAP_MS);
   r.now();
   await settle();
   assert.equal(sent.length, 2);
@@ -143,6 +144,46 @@ test('a report that did not arrive is sent again at the next chance', async (t) 
   r.now();
   await settle();
   assert.equal(sent.length, 4, 'a lost "nothing in front" too');
+});
+
+test('changed blocks go at most every two seconds, and the last set always goes', async (t) => {
+  const { r, sent, state } = reporter(t);
+  for (let i = 0; i < 40; i++) {
+    state.report = full(i);
+    r.now();
+    t.mock.timers.tick(100);
+    await settle();
+  }
+  t.mock.timers.tick(GAP_MS);
+  await settle();
+  assert.equal(sent.length, 3);
+  assert.deepEqual(sent.at(-1), full(39));
+});
+
+test('leaving does not wait for the gap', async (t) => {
+  const { r, sent, state } = reporter(t);
+  r.now();
+  state.report = empty;
+  r.now();
+  await settle();
+  await settle();
+  assert.deepEqual(sent, [full(0), empty]);
+});
+
+test('the set on screen is said again, and nothing is when no text is in front', async (t) => {
+  const { r, sent, state } = reporter(t);
+  r.now();
+  t.mock.timers.tick(30_000);
+  r.again();
+  await settle();
+  await settle();
+  assert.deepEqual(sent, [full(0), full(0)]);
+  state.report = empty;
+  r.now();
+  r.again();
+  await settle();
+  await settle();
+  assert.deepEqual(sent, [full(0), full(0), empty]);
 });
 
 test('no line of the file is in what is sent', () => {

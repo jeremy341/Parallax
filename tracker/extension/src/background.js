@@ -32,7 +32,7 @@ const family = detectBrowser({
   hasBrowserInfo: typeof ext.runtime.getBrowserInfo === 'function',
 });
 
-const docsText = createDocsText(ext, { family, send: sendText });
+const docsText = createDocsText(ext, { family, send: sendText, sendTab });
 const settle = (work) => void work.catch(() => {});
 
 async function reportActiveTab() {
@@ -99,7 +99,9 @@ ext.runtime.onMessage.addListener((message, sender, reply) => {
   return true;
 });
 ext.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === REPORT_ALARM) report();
+  if (alarm.name !== REPORT_ALARM) return;
+  report();
+  settle(docsText.tick());
 });
 
 ensureAlarm(REPORT_ALARM, 1);

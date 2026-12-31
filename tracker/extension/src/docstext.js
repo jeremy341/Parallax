@@ -33,7 +33,7 @@ export function checkedBlocks(blocks) {
   return ok ? blocks.map(({ key, words }) => ({ key, words })) : null;
 }
 
-export function createDocsText(ext, { family, send }) {
+export function createDocsText(ext, { family, send, sendTab }) {
   const firefox = family === 'firefox';
   let queue = Promise.resolve();
   // One thing at a time, so what is in front is reported in the order it happened.
@@ -111,6 +111,8 @@ export function createDocsText(ext, { family, send }) {
     if (blocks.length === 0 ? (await shown()) !== tab.id : !(await inFront(tab.id))) return { ok: false };
     await setShown(blocks.length ? tab.id : null);
     try {
+      // The app takes text only from a browser whose own latest tab report says docs.
+      if (blocks.length) await sendTab({ browser: family, kind: 'docs' });
       await send({ browser: family, blocks });
     } catch {
       return { ok: false };
@@ -123,6 +125,14 @@ export function createDocsText(ext, { family, send }) {
   return {
     sync: (options) => next(() => syncNow(options)),
     message: (message, sender) => next(() => accept(message, sender)),
+    // Once a minute: the app forgets the text on a pause or a flood, so the page in front says it again.
+    tick: () => next(async () => {
+      if (!(await enabled())) return;
+      const win = await ext.windows.getLastFocused();
+      if (!win?.focused) return;
+      const [tab] = await ext.tabs.query({ active: true, windowId: win.id });
+      if (tab) await again(tab.id);
+    }),
     tabActivated: (tabId) => next(async () => {
       // A tab chosen in a window behind changes nothing about the page in front.
       if (!(await inFront(tabId))) return;
