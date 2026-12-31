@@ -90,6 +90,10 @@ impl Kept {
         self.store().rows().filter(|r| r.day == day).collect()
     }
 
+    pub fn any(&self) -> bool {
+        !self.store().seconds.is_empty()
+    }
+
     /// Writes what changed, at most every minute unless `now`, and lets go of what is too old.
     pub fn save(&self, now: bool) {
         let mut store = self.store();
