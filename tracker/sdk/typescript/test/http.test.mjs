@@ -9,8 +9,7 @@ import { serving } from "./fake.mjs";
 
 const KEY = "kp_" + "k".repeat(43);
 const TOKEN = "app_" + "t".repeat(43);
-const submission = { external_id: "e", participant: 1, title: "t", description: "d", repo_url: "u", demo_url: "u",
-  projects: ["p"], from: "2026-12-01", to: "2026-12-02" };
+const claim = { user: "ada", projects: ["game"], start: "2026-12-01", end: "2026-12-07", external_ref: "ship-1" };
 
 test("http is accepted for this computer only", () => {
   for (const baseUrl of ["https://parallax.example", "http://localhost:8787", "http://127.0.0.1:8787", "http://[::1]:8787"]) {
@@ -48,7 +47,7 @@ test("429 carries Retry-After and nothing is sent twice", async (t) => {
   const server = await serving(t, () => ({ status: 429, json: { error: "rate_limited", code: "rate_limited" },
     headers: { "retry-after": "7" } }));
   const program = new ProgramClient({ baseUrl: server.baseUrl, key: KEY });
-  for (const call of [() => program.submissions.send(submission), () => program.user("ada").stats()]) {
+  for (const call of [() => program.claims.create(claim), () => program.user("ada").stats()]) {
     await assert.rejects(call(), (e) => e instanceof ParallaxRateLimitError && e.status === 429 && e.retryAfter === 7);
   }
   assert.equal(server.seen.length, 2);
@@ -63,7 +62,7 @@ test("a server error is not retried and errors hold no key or private path", asy
   const shown = (e) => inspect(e, { depth: 10 }) + JSON.stringify(e);
   await assert.rejects(program.lookupEmail("sam@example.org"), (e) =>
     e instanceof ParallaxApiError && e.status === 404 && !shown(e).includes("sam@") && !shown(e).includes(KEY));
-  await assert.rejects(program.submissions.send(submission), (e) => e.status === 502 && !shown(e).includes(KEY));
+  await assert.rejects(program.claims.create(claim), (e) => e.status === 502 && !shown(e).includes(KEY));
   assert.equal(server.seen.length, 2);
 });
 

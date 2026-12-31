@@ -9,14 +9,13 @@ export interface ApiErrorInit {
   error?: string | undefined;
   code?: string | undefined;
   retryAfter?: number | undefined;
-  availableSecs?: number | undefined;
 }
 
 /**
  * Parallax answered with a status that is not a success.
  *
  * `error` is the server's own `error` string. On the OAuth endpoints it is a word such as `invalid_grant`.
- * `code` is set by the program API (crates/server/src/submissions/api.rs).
+ * `code` is set by the program API (crates/server/src/submissions/data.rs).
  */
 export class ParallaxApiError extends ParallaxError {
   override name = "ParallaxApiError";
@@ -27,8 +26,6 @@ export class ParallaxApiError extends ParallaxError {
   readonly code: string | undefined;
   /** Seconds, from `Retry-After`. Not readable by a browser calling from another origin. */
   readonly retryAfter: number | undefined;
-  /** With `code: "no_time"`: the counted seconds that are free to claim. */
-  readonly availableSecs: number | undefined;
 
   constructor(init: ApiErrorInit) {
     super(`${init.route} answered ${init.status}${init.error ? `: ${init.error}` : ""}`);
@@ -37,7 +34,6 @@ export class ParallaxApiError extends ParallaxError {
     this.error = init.error;
     this.code = init.code;
     this.retryAfter = init.retryAfter;
-    this.availableSecs = init.availableSecs;
   }
 }
 

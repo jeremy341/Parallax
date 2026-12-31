@@ -140,7 +140,7 @@ export class Transport {
 }
 
 function apiError(route: string, res: Response, data: unknown, secrets: readonly string[]): ParallaxApiError {
-  const body = (data ?? {}) as { error?: unknown; code?: unknown; available_secs?: unknown };
+  const body = (data ?? {}) as { error?: unknown; code?: unknown };
   const clean = (v: unknown) =>
     typeof v === "string" ? secrets.reduce((s, secret) => s.split(secret).join("[redacted]"), v).slice(0, 500) : undefined;
   const wait = res.headers.get("retry-after");
@@ -151,6 +151,5 @@ function apiError(route: string, res: Response, data: unknown, secrets: readonly
     error: clean(body.error),
     code: clean(body.code),
     retryAfter: wait !== null && /^\d+$/.test(wait) ? Number(wait) : undefined,
-    availableSecs: typeof body.available_secs === "number" ? body.available_secs : undefined,
   });
 }

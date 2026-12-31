@@ -55,7 +55,7 @@ test("another time, body or secret does not match", async () => {
 });
 
 test("the timestamp is checked both ways", async () => {
-  const raw = envelope("submission.closed", { id: 9 });
+  const raw = envelope("webhook.test", { message: "x" });
   for (const at of [now - 300, now + 300]) await verifyWebhook({ secret, now, body: raw, headers: headers(raw, at) });
   for (const at of [now - 301, now + 301]) await refused({ body: raw, headers: headers(raw, at) }, "stale");
   await verifyWebhook({ secret, now, body: raw, headers: headers(raw, now - 900), toleranceSecs: 1000 });

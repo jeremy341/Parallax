@@ -1,21 +1,15 @@
 // Webhooks: crates/server/src/webhooks.rs (signature, request_headers, envelope).
 import { ParallaxWebhookError } from "./errors.js";
-import type { Submission } from "./types.js";
 
 export type WebhookEvent =
-  // Program endpoints: submissions/mod.rs (announce), decide.rs
-  | { event: "submission.decided"; data: Submission & { kind: "decision" | "appeal" } }
-  | { event: "submission.reopened"; data: Submission & { reason: string } }
-  | { event: "submission.closed"; data: Submission }
   // A person's own endpoints: api/device.rs, webhooks.rs (summarize)
   | { event: "device.connected"; data: { device: { name: string; os: string } } }
   | { event: "device.retired"; data: { device: { name: string; os: string } } }
   | { event: "day.summary"; data: { date: string; counted_seconds: number; agent_seconds: number } }
-  // api/webhooks.rs (test), web/programs.rs
+  // api/webhooks.rs (test)
   | { event: "webhook.test"; data: { message: string } };
 
 const KNOWN: ReadonlySet<string> = new Set<WebhookEvent["event"]>([
-  "submission.decided", "submission.reopened", "submission.closed",
   "device.connected", "device.retired", "day.summary", "webhook.test",
 ]);
 
