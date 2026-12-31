@@ -6,6 +6,7 @@ use rusqlite::{params, Connection, OpenFlags};
 use serde_json::{json, Map, Value};
 
 use super::quiet::Quiet;
+use super::t3code::T3Code;
 use super::{work, words, Found, Source};
 use crate::event::{App, Kind};
 use crate::{prompt_shape, prompt_stats};
@@ -502,6 +503,7 @@ pub struct OpenCode {
     cursor: i64,
     progress: HashMap<String, Progress>,
     quiet: Quiet,
+    t3: T3Code,
 }
 
 impl OpenCode {
@@ -510,7 +512,7 @@ impl OpenCode {
     }
 
     pub fn named(name: &'static str, harness: &'static str, db: PathBuf) -> OpenCode {
-        OpenCode { name, harness, db, since: None, cursor: 0, progress: HashMap::new(), quiet: Quiet::default() }
+        OpenCode { name, harness, db, since: None, cursor: 0, progress: HashMap::new(), quiet: Quiet::default(), t3: T3Code::new(super::t3code::default_dbs()) }
     }
 
     fn replay(&mut self, sid: &str, cwd: Option<PathBuf>, version: Option<String>, msgs: &[Msg], since: i64, out: &mut Vec<Found>) {
@@ -524,6 +526,13 @@ impl OpenCode {
             }
             if u.created > st.u {
                 *st = Progress { u: u.created, w: st.w, wid: std::mem::take(&mut st.wid), ..Progress::default() };
+                // Agents in T3 Code write the same rows whoever sent the prompt. Its store says who.
+                let typed = (self.harness == "opencode").then(|| self.t3.sent(sid, secs(u.created), &u.text, true)).flatten();
+                if typed == Some(false) {
+                    // Nor is what the agent then does a turn of the person's.
+                    (st.started, st.done) = (true, true);
+                    continue;
+                }
                 let (words, pasted) = prompt_stats(&u.text);
                 out.push(Found {
                     ts: secs(u.created),
@@ -535,7 +544,7 @@ impl OpenCode {
                         session: sid.to_string(),
                         shape: Some(prompt_shape(&u.text)),
                         version: version.clone(),
-                        via: (u.app && self.harness == "opencode").then_some(App::OpencodeDesktop),
+                        via: if typed == Some(true) { Some(App::T3Code) } else { (u.app && self.harness == "opencode").then_some(App::OpencodeDesktop) },
                     },
                 });
             }
@@ -646,10 +655,11 @@ impl Source for OpenCode {
             .iter()
             .map(|(k, p)| (k.clone(), json!({ "u": p.u, "s": p.started, "d": p.done, "w": p.w, "wid": p.wid })))
             .collect();
-        json!({ "since": self.since, "cursor": self.cursor, "sessions": sessions })
+        json!({ "since": self.since, "cursor": self.cursor, "sessions": sessions, "t3": self.t3.state() })
     }
 
     fn restore(&mut self, state: &Value) {
+        self.t3.restore(state);
         if let Some(s) = state.get("since").and_then(Value::as_i64) {
             self.since = Some(s);
         }
@@ -927,6 +937,41 @@ mod tests {
             _ => None,
         }).collect();
         assert_eq!(via, [Some(App::OpencodeDesktop), None]);
+    }
+
+    #[test]
+    fn a_prompt_t3_code_sent_for_no_person_is_not_one() {
+        // 2026-11-07T05:00:00Z, where the test store counts from.
+        const T: i64 = 1_794_027_600_000;
+        for v2 in [false, true] {
+            let db = Db::new(&format!("t3-sent-{v2}"), v2);
+            history(&db);
+            let mut s = super::super::t3code::tests::store(&format!("opencode-{v2}"));
+            s.thread("p1", "s1");
+            let mut src = OpenCode::new(db.path.clone());
+            src.t3 = T3Code::new(vec![s.path.clone()]);
+            src.poll();
+            let mut turn = |n: i64, by: &str, source: &str| {
+                let at = T + n * 100_000;
+                s.message("p1", n as u32 * 100, by, source, "");
+                db.user("s1", &format!("u{n}"), at + 1_000, "please fix the failing parser test now");
+                db.assistant("s1", &format!("a{n}"), at + 2_000, None);
+                db.tool("s1", &format!("a{n}"), 1, at + 3_000, "bash", None);
+                let mut out = src.poll();
+                db.finish(&format!("a{n}"), at + 2_000, at + 4_000, "stop");
+                out.extend(src.poll());
+                out
+            };
+            assert!(turn(1, "agent", "mcp").is_empty(), "v2 {v2}");
+            let out = turn(2, "user", "mobile");
+            assert_eq!(names(&out), ["prompt", "agent_start", "reply_done"], "v2 {v2}");
+            assert!(matches!(out[0].kind, Kind::Prompt { via: Some(App::T3Code), .. }));
+            // A session the store has never heard of stays as it was.
+            db.session("other", None);
+            db.user("other", "o1", T + 900_000, "please fix the failing parser test now");
+            let out = src.poll();
+            assert!(matches!(&out[..], [Found { kind: Kind::Prompt { via: None, .. }, .. }]), "v2 {v2}");
+        }
     }
 
     #[test]
