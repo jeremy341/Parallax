@@ -492,9 +492,12 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64, q: HashMap<String, Str
         true => {
             let spans = carved(&**c, sub.user_id, sub.start, sub.until_sent().1).await?;
             let held = time::intervals(shown);
-            let devices: Vec<i64> =
-                spans.iter().filter(|s| held.iter().any(|&(a, b)| s.start < b && s.end > a)).map(|s| s.device_id).collect();
-            let machines = environment::seen(&**c, &devices, (sub.start, sub.until_sent().1)).await?;
+            let used: Vec<environment::Used> = spans
+                .iter()
+                .filter(|s| held.iter().any(|&(a, b)| s.start < b && s.end > a))
+                .map(|s| (s.device_id, s.start, s.end))
+                .collect();
+            let machines = environment::seen(&**c, &used).await?;
             (Some(receipts::written(&**c, &spans, &held).await?), Some(machines))
         }
         false => (None, None),
