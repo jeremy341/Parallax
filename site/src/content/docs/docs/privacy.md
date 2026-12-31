@@ -31,6 +31,14 @@ Project names and file paths can reveal what you are working on. Treat the log a
 
 The tracker reads agents' own log files to get its counts. It does not copy the text into its log.
 
+## The editor plugin
+
+Parallax's plugin for VS Code and editors built on it is optional. With it, the log also gets, per project: that the
+focused editor window showed it while you were using it, and for each save the file's path, its language, how many lines
+you typed and how many changed any other way. The plugin looks at the size and position of each change to tell these
+apart and keeps no text. It talks only to the tracker on your computer, which keeps nothing from excluded folders, or
+while paused or with tracking off.
+
 ## Picture checks
 
 A picture check is a request for pictures of your screen. It is not one of the automatic checks on a
