@@ -656,6 +656,22 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_nobody_began_is_ended_after_a_restart() {
+        let mut db = Db::new("bg-restart");
+        db.session("c1", "cron", Some("/home/u/proj"), "{}", None);
+        let mut src = Hermes::new(vec![db.dir.clone()]);
+        assert!(src.poll().is_empty());
+        db.row("c1", "user", Some("write the nightly summary"), &[]);
+        let mut out = src.poll();
+        let mut again = Hermes::new(vec![db.dir.clone()]);
+        again.restore(&serde_json::from_str(&src.state().to_string()).unwrap());
+        db.row("c1", "assistant", Some("Done."), &[("ts", "1795534300.0"), ("finish", "stop")]);
+        out.extend(again.poll());
+        assert_eq!(names(&out), ["background_start", "background_done"]);
+        assert!(out.iter().all(|f| f.kind.session() == Some("c1") && f.cwd.as_deref() == Some(Path::new("/home/u/proj"))), "{out:?}");
+    }
+
+    #[test]
     fn hermes_own_rows_and_compaction_copies_are_not_prompts() {
         let mut db = Db::new("synthetic");
         let mut src = started(&mut db, "tui");

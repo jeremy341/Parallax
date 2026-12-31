@@ -688,6 +688,28 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_nobody_began_is_ended_after_a_restart() {
+        let dir = std::env::temp_dir().join(format!("parallax-agy-bg-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let root = dir.join("antigravity-cli");
+        let log = root.join("brain/h1").join(TRANSCRIPT);
+        // A prompt history without this run: `agy -p`.
+        write(&root.join("history.jsonl"), "");
+        write(&log, "");
+        let mut src = Antigravity::new(vec![root.clone()]);
+        assert!(src.poll().is_empty());
+        write(&log, &format!("{USER}\n"));
+        let mut out = src.poll();
+        let mut again = Antigravity::new(vec![root.clone()]);
+        again.restore(&serde_json::from_str(&src.state().to_string()).unwrap());
+        write(&log, &format!("{USER}\n{DONE}\n"));
+        out.extend(again.poll());
+        assert_eq!(names(&out), ["background_start", "background_done"]);
+        assert!(out.iter().all(|f| f.kind.session() == Some("h1")), "{out:?}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_reply_read_as_it_arrives_is_done_when_its_line_showed_up() {
         let dir = std::env::temp_dir().join(format!("parallax-agy-seen-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
