@@ -467,6 +467,12 @@ fn feed(turn: &mut Turn, e: &Value, t3: &mut T3Code, out: &mut Vec<Found>) {
             let session = e.get("sessionId").and_then(Value::as_str).unwrap_or_default().to_string();
             let (words, pasted) = prompt_stats(&text);
             let shape = Some(prompt_shape(&text));
+            // Into a turn nobody began, a person's prompt ends that one and begins theirs.
+            if turn.open && turn.background {
+                turn.close(ts, out);
+                turn.begin(session.clone(), ts);
+                (turn.armed, turn.resumable) = (true, true);
+            }
             out.push(Found {
                 ts,
                 cwd: turn.start(),
@@ -967,7 +973,7 @@ mod tests {
         let at = |l: &str, s: u32| l.replace("2026-11-19T10:00", "2026-11-07T05:00").replace(r#""type":"#, r#""entrypoint":"t3-code","type":"#).replace(":00Z", &format!(":{s:02}Z"));
         let q = r#"{"type":"attachment","sessionId":"s1","timestamp":"2026-11-19T10:00:00Z","attachment":{"type":"queued_command","prompt":"also update the docs please","commandMode":"prompt","origin":{"kind":"human"}}}"#;
         let lines = [at(P, 11), at(&q, 31)];
-        for (first, second, kinds) in [("user", "user", vec!["prompt", "prompt"]), ("agent", "user", vec!["background_start", "prompt"]), ("user", "agent", vec!["prompt"]), ("agent", "agent", vec!["background_start"])] {
+        for (first, second, kinds) in [("user", "user", vec!["prompt", "prompt"]), ("agent", "user", vec!["background_start", "background_done", "prompt"]), ("user", "agent", vec!["prompt"]), ("agent", "agent", vec!["background_start"])] {
             let mut s = super::super::t3code::tests::store("claude");
             s.thread("p1", "s1");
             s.message("p1", 10, first, if first == "user" { "web" } else { "mcp" }, "");
@@ -1185,6 +1191,14 @@ mod tests {
         }
         assert_eq!(kinds(&out), ["background_start", "background_done"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_persons_queued_prompt_takes_over_a_turn_nobody_began() {
+        let sdk = P.replace(r#""type":"user","#, r#""type":"user","entrypoint":"sdk-cli","#);
+        let q = r#"{"type":"attachment","sessionId":"s1","timestamp":"2026-11-19T10:00:03Z","attachment":{"type":"queued_command","prompt":"also update the docs please","commandMode":"prompt","origin":{"kind":"human"}}}"#;
+        let out = run(&[&sdk, q, TOOL, RES, DONE, &at(NOTE, "10:03:00"), &at(DONE, "10:03:20")]);
+        assert_eq!(kinds(&out), ["background_start", "background_done", "prompt", "agent_start", "reply_done", "agent_start", "reply_done"]);
     }
 
     #[test]

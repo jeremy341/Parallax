@@ -202,16 +202,14 @@ fn feed(s: &mut Sess, e: &Value, t3: &mut T3Code, out: &mut Vec<Found>) {
             s.vscode = in_vscode(&s.path);
             // T3 Code drives Copilot through its SDK, so only its store says who sent the prompt.
             let typed = if s.vscode { None } else { t3.sent(&s.session, ts, text, true, false) };
-            // A message into a turn already running begins none.
+            // A program's message into a running turn begins none: the turn stays whose it was.
             let running = s.open;
-            if typed == Some(false) && running && s.background {
+            if typed == Some(false) && running {
                 return;
             }
             s.close(s.last_ts.min(ts), out);
             if typed == Some(false) {
-                if !running {
-                    s.unprompted(ts, out);
-                }
+                s.unprompted(ts, out);
                 return;
             }
             s.armed = true;

@@ -153,16 +153,13 @@ impl Turn {
         // T3 Code's rollouts look the same whoever sent the prompt. Its store says who.
         let typed = t3.sent(&self.session, ts, text, self.from_t3, self.from_t3);
         self.began = None;
-        let running = self.open;
-        // More from a program into a turn it began already.
-        if typed == Some(false) && running && self.background {
+        // A program's message into a running turn begins none: the turn stays whose it was.
+        if typed == Some(false) && self.open {
             return;
         }
         self.close(last.min(ts), out);
         if typed == Some(false) {
-            if !running {
-                self.unprompted(ts, out);
-            }
+            self.unprompted(ts, out);
             return;
         }
         let (words, pasted) = prompt_stats(text);
@@ -684,6 +681,21 @@ mod tests {
     }
 
     // A turn a program began, or that Codex began itself, is ended after a restart too.
+    #[test]
+    fn a_programs_message_into_a_persons_running_turn_leaves_it_theirs() {
+        let mut s = super::super::t3code::tests::store("codex-steer");
+        s.thread("p1", "s1");
+        s.message("p1", 0, "user", "web", "");
+        s.message("p1", 3, "agent", "mcp", "");
+        let mut t3 = T3Code::new(vec![s.path.clone()]);
+        let (mut t, mut out) = (Turn::default(), Vec::new());
+        let at = |l: &str, time: &str| l.replace("2026-11-19T10:00:01", time).replace("2026-11-19T", "2026-11-07T").replace("T10:0", "T05:0").replace("T09:59", "T04:59");
+        for l in [at(META, "x"), at(START, "x"), at(USER, "2026-11-07T05:00:01"), at(SAY, "x"), at(USER, "2026-11-07T05:00:04"), at(TOOL, "x"), at(DONE, "x")] {
+            feed(&mut t, &serde_json::from_str(&l).unwrap(), &mut t3, &mut out);
+        }
+        assert_eq!(names(&out), ["prompt", "agent_start", "reply_done"]);
+    }
+
     #[test]
     fn a_restart_keeps_the_end_of_a_turn_nobody_began() {
         for (name, meta) in [("bg-exec", META.replace(r#""source":"cli""#, r#""source":"exec""#)), ("bg-own", META.to_string())] {

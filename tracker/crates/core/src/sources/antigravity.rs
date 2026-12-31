@@ -530,19 +530,20 @@ impl Source for Antigravity {
 
     fn restore(&mut self, state: &Value) {
         self.tail.restore(state);
+        for (p, m) in state.get("models").and_then(Value::as_object).into_iter().flatten() {
+            if let Some(m) = m.as_str() {
+                self.models.insert(PathBuf::from(p), m.to_string());
+            }
+        }
         for (path, v) in state.get("bg").and_then(Value::as_object).into_iter().flatten() {
             let path = PathBuf::from(path);
-            let mut c = Conv::default();
+            // `poll` sets these up only for a conversation it has not met.
+            let mut c = Conv { model: self.models.get(&path).cloned(), ..Conv::default() };
             c.init(&path);
             (c.open, c.background) = (true, true);
             c.last_ts = v.get("ts").and_then(Value::as_f64).unwrap_or(0.0);
             c.waiting = v.get("waiting").cloned().and_then(|w| serde_json::from_value(w).ok()).unwrap_or_default();
             self.convs.insert(path, c);
-        }
-        for (p, m) in state.get("models").and_then(Value::as_object).into_iter().flatten() {
-            if let Some(m) = m.as_str() {
-                self.models.insert(PathBuf::from(p), m.to_string());
-            }
         }
     }
 }
@@ -667,8 +668,10 @@ mod tests {
         );
         let out = src.poll();
         // The headless run is a turn of no person's; the subagent's is part of its parent's.
-        assert_eq!(names(&out), ["prompt", "background_start", "background_done", "agent_start"]);
-        assert!(out[1..3].iter().all(|f| f.kind.session() == Some("h1")));
+        // Both conversations' replies are stamped as read now, so each is looked at by itself.
+        let of = |id: &str| out.iter().filter(|f| f.kind.session() == Some(id)).map(|f| f.kind.name()).collect::<Vec<_>>();
+        assert_eq!((of("c1"), of("h1")), (vec!["prompt", "agent_start"], vec!["background_start", "background_done"]));
+        assert_eq!(out.len(), 4);
         assert_eq!(out[0].cwd.as_deref(), Some(Path::new("/w/p")));
         assert!(matches!(&out[0].kind, Kind::Prompt { session, version: Some(v), .. } if session == "c1" && v == "1.5.14"));
 
@@ -706,6 +709,12 @@ mod tests {
         out.extend(again.poll());
         assert_eq!(names(&out), ["background_start", "background_done"]);
         assert!(out.iter().all(|f| f.kind.session() == Some("h1")), "{out:?}");
+        // The restored conversation keeps the model the state had for it.
+        let mut with = src.state();
+        with["models"] = json!({ log.to_string_lossy(): "some-model" });
+        let mut restored = Antigravity::new(vec![root.clone()]);
+        restored.restore(&with);
+        assert_eq!(restored.convs[&log].model.as_deref(), Some("some-model"));
         let _ = fs::remove_dir_all(&dir);
     }
 
