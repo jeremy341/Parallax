@@ -22,6 +22,7 @@ use tiny_http::{Header, Method, Request, Response, Server};
 use crate::api_proof::{self, Proof};
 use crate::browser::{BrowserState, Tab};
 use crate::diag::diag;
+use crate::evidence;
 use crate::exclusions::Excluded;
 use crate::relay::{Entry, Relay};
 use crate::sessions::Sessions;
@@ -79,6 +80,7 @@ pub struct Ctx {
     bound: Arc<AtomicBool>,
     in_flight: AtomicUsize,
     extension_seen: Mutex<Option<Instant>>,
+    plugin_heard: evidence::Heard,
 }
 
 /// What the WakaTime calls need besides the editor key.
@@ -156,6 +158,7 @@ impl Ctx {
             bound: waka.bound,
             in_flight: AtomicUsize::new(0),
             extension_seen: Mutex::new(None),
+            plugin_heard: Default::default(),
         }
     }
 
@@ -393,6 +396,7 @@ fn handle_request_inner(ctx: &Ctx, request: &mut Request) -> Resp {
                 | Route::Tracking
                 | Route::Heartbeats
                 | Route::Shadow
+                | Route::Evidence
                 | Route::Proof(_) => read_body(request.as_reader(), limit, &mut body),
                 _ => Ok(()),
             };
@@ -447,6 +451,7 @@ enum Route {
     Heartbeats,
     Shadow,
     Today,
+    Evidence,
     Preflight,
     Proof(api_proof::Call),
 }
@@ -563,6 +568,7 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
         "/v1/browser/tab" => (Route::Tab, "POST"),
         "/v1/pause" => (Route::Pause, "POST"),
         "/v1/resume" => (Route::Resume, "POST"),
+        "/v1/evidence" => (Route::Evidence, "POST"),
         "/v1/tracking" => (Route::Tracking, "POST"),
         "/wakatime/v1/users/current/heartbeats" | "/wakatime/v1/users/current/heartbeats.bulk" => {
             (Route::Heartbeats, "POST")
@@ -578,7 +584,7 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
     };
     let v1 = matches!(
         route,
-        Route::Status | Route::Tab | Route::Pause | Route::Resume | Route::Tracking | Route::Proof(_)
+        Route::Status | Route::Tab | Route::Pause | Route::Resume | Route::Tracking | Route::Evidence | Route::Proof(_)
     );
     if route == Route::Challenge && req.origin.is_some() {
         return Err(fail(403, "this call is for the parallax CLI"));
@@ -587,7 +593,7 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
         && (req.origin.is_some()
             || !matches!(
                 route,
-                Route::Challenge | Route::Status | Route::Pause | Route::Resume | Route::Tracking
+                Route::Challenge | Route::Status | Route::Pause | Route::Resume | Route::Tracking | Route::Evidence
             ))
     {
         return Err(Resp::error(404, "not found in local mode"));
@@ -612,6 +618,7 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
         }
     }
     match route {
+        Route::Evidence if req.origin.is_some() => return Err(fail(403, "this call is for Parallax's editor plugin and command")),
         Route::Tab if ext.is_none() => return Err(fail(403, "extension origin required")),
         // For the desktop app alone: an extension never reads or sends proof.
         Route::Proof(call) if req.origin.is_some() || (call != api_proof::Call::List && req.client != Some("cli")) => {
@@ -689,6 +696,7 @@ fn dispatch(ctx: &Ctx, req: &Req, route: Route, body: &[u8]) -> Resp {
         Route::Pause => pause(ctx, body),
         Route::Resume => resume(ctx, body),
         Route::Tracking => set_tracking(ctx, body),
+        Route::Evidence => report_evidence(ctx, body),
         Route::Heartbeats => heartbeats(ctx, body, req, Via::Relay),
         Route::Shadow => heartbeats(ctx, body, req, Via::Shadow),
         Route::Today => Resp::json(
@@ -955,6 +963,27 @@ fn oversize_json_array(body: &[u8], max: usize) -> bool {
     false
 }
 
+/// What the editor plugin and the command report. Answered the same whatever is kept, so a caller learns nothing about
+/// what is excluded. The recorder drops it while paused.
+fn report_evidence(ctx: &Ctx, body: &[u8]) -> Resp {
+    let report: evidence::Report = match parse(body) {
+        Ok(report) => report,
+        Err(resp) => return resp,
+    };
+    if !ctx.excluded.known() {
+        return Resp::error(503, "exclusions.json can't be read, so nothing is taken");
+    }
+    if tracking_off(ctx) {
+        return Resp::json(200, &serde_json::json!({}));
+    }
+    if let Some(e) = evidence::event(report, &ctx.plugin_heard, &ctx.excluded.current()) {
+        if ctx.msgs.send(Msg::Event(e)).is_err() {
+            return Resp::error(503, "recorder is not running");
+        }
+    }
+    Resp::json(200, &serde_json::json!({}))
+}
+
 /// The body to pass on without the heartbeats from excluded folders: as it came when none is, none when all are.
 fn without_excluded(ctx: &Ctx, beats: &serde_json::Value, body: &[u8]) -> Option<Vec<u8>> {
     let ex = ctx.excluded.current();
@@ -1004,7 +1033,8 @@ fn heartbeats(ctx: &Ctx, body: &[u8], req: &Req, via: Via) -> Resp {
         &ctx.excluded.current(),
     );
     if on {
-        for e in events {
+        for mut e in events {
+            ctx.plugin_heard.defer(&mut e);
             if ctx.msgs.send(Msg::Event(e)).is_err() {
                 return Resp::error(503, "recorder is not running");
             }
@@ -1947,6 +1977,185 @@ mod tests {
         assert_ne!(first, second);
         assert_eq!(std::fs::read_to_string(local_api_secret_path(&dir)).unwrap(), second);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn plugin_project(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("parallax-evidence-{}-{name}", std::process::id())).join(name);
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        root
+    }
+
+    fn report(ctx: &Ctx, body: &Value) -> Resp {
+        let r = Req { authed: true, content_type: Some("application/json"), ..req("POST", "/v1/evidence") };
+        handle(ctx, &r, body.to_string().as_bytes())
+    }
+
+    fn events(rx: &Receiver<Msg>) -> Vec<parallax_core::event::Event> {
+        rx.try_iter().filter_map(|m| if let Msg::Event(e) = m { Some(e) } else { None }).collect()
+    }
+
+    fn save(root: &Path, human: u32, ai: u32) -> Value {
+        json!({ "event": "save", "editor": "cursor", "folder": root, "file": root.join("src").join("a.rs"), "language": "rust", "human_lines": human, "ai_lines": ai })
+    }
+
+    fn focus(root: &Path, focused: bool, active: bool) -> Value {
+        json!({ "event": "focus", "editor": "vscode", "folder": root, "focused": focused, "active": active })
+    }
+
+    #[test]
+    fn plugin_reports_need_the_signature_and_no_origin() {
+        let (ctx, rx) = ctx();
+        let body = focus(&plugin_project("auth"), true, true).to_string();
+        let unsigned = Req { content_type: Some("application/json"), ..req("POST", "/v1/evidence") };
+        assert_eq!(handle(&ctx, &unsigned, body.as_bytes()).status, 401);
+        let page = Req { origin: Some(EXT), authed: true, ..unsigned };
+        assert_eq!(handle(&ctx, &page, body.as_bytes()).status, 403);
+        assert_eq!(handle(&ctx, &Req { method: "OPTIONS", origin: Some(EXT), ..unsigned }, b"").status, 403);
+        assert!(events(&rx).is_empty());
+    }
+
+    #[test]
+    fn a_save_is_a_heartbeat_that_keeps_typed_and_other_lines_apart() {
+        let (ctx, rx) = ctx();
+        let root = plugin_project("save");
+        for (human, ai) in [(3, 0), (0, 40), (0, 0)] {
+            assert_eq!(report(&ctx, &save(&root, human, ai)).status, 200);
+        }
+        let got: Vec<_> = events(&rx)
+            .into_iter()
+            .map(|e| match e.kind {
+                Kind::Heartbeat { write, human_lines, ai_lines, path, category, .. } => {
+                    assert_eq!((e.project.as_deref(), path.as_deref(), category.as_deref()), (Some("save"), Some("src/a.rs"), Some("parallax")));
+                    (write, human_lines, ai_lines)
+                }
+                k => panic!("{k:?}"),
+            })
+            .collect();
+        assert_eq!(got, [(true, Some(3), Some(0)), (true, Some(0), Some(40)), (false, Some(0), Some(0))]);
+    }
+
+    #[test]
+    fn only_a_focused_window_in_use_names_its_project() {
+        let (ctx, rx) = ctx();
+        let root = plugin_project("focus");
+        report(&ctx, &focus(&root, false, true));
+        report(&ctx, &focus(&root, true, false));
+        assert!(events(&rx).is_empty());
+        report(&ctx, &focus(&root, true, true));
+        assert!(matches!(events(&rx)[..], [ref e] if matches!(e.kind, Kind::Heartbeat { write: false, path: None, .. })));
+    }
+
+    #[test]
+    fn a_wakatime_plugin_vouches_for_no_edit_while_parallaxs_own_reports_the_project() {
+        let (ctx, rx) = ctx();
+        let root = plugin_project("both");
+        let beat = json!({ "entity": root.join("src").join("a.rs"), "type": "file", "time": 1_700_000_000.0, "is_write": true, "human_line_changes": 9,
+            "user_agent": "wakatime/v1.102.1 (windows) go1.22 vscode/1.95.0 vscode-wakatime/24.6.2" });
+        let key_auth = format!("Bearer {KEY}");
+        let relayed = |ctx: &Ctx| {
+            let r = Req { authorization: Some(key_auth.as_str()), content_type: Some("application/json"), ..req("POST", "/wakatime/v1/users/current/heartbeats") };
+            assert_eq!(handle(ctx, &r, beat.to_string().as_bytes()).status, 202);
+        };
+        let claim = |rx: &Receiver<Msg>| match &events(rx)[..] {
+            [e] => match e.kind {
+                Kind::Heartbeat { write, human_lines, .. } => (write, human_lines),
+                ref k => panic!("{k:?}"),
+            },
+            other => panic!("{other:?}"),
+        };
+        relayed(&ctx);
+        assert_eq!(claim(&rx), (true, Some(9)), "without the plugin it is taken as before");
+        report(&ctx, &focus(&root, false, false));
+        relayed(&ctx);
+        assert_eq!(claim(&rx), (false, None));
+    }
+
+    #[test]
+    fn a_diff_review_keeps_the_project_and_two_numbers() {
+        let (ctx, rx) = ctx();
+        let root = plugin_project("review");
+        report(&ctx, &json!({ "event": "review", "folder": root, "file": root.join("src").join("a.rs"), "seconds": 42, "lines": 7 }));
+        let [e] = &events(&rx)[..] else { panic!("one event") };
+        let line = serde_json::to_value(e).unwrap();
+        assert_eq!((line["kind"].as_str(), line["project"].as_str(), line["seconds"].as_u64(), line["lines"].as_u64()), (Some("diff_review"), Some("review"), Some(42), Some(7)));
+        assert!(!line.to_string().contains("a.rs"), "{line}");
+        assert_eq!(report(&ctx, &json!({ "event": "review", "file": root, "seconds": 1, "lines": 1, "text": "x" })).status, 400, "nothing else is taken");
+    }
+
+    #[test]
+    fn a_run_keeps_its_kind_how_it_ended_and_how_long() {
+        let (ctx, rx) = ctx();
+        let root = plugin_project("run");
+        report(&ctx, &json!({ "event": "run", "folder": root, "tool": "test", "exit": "failed", "seconds": 3 }));
+        let [e] = &events(&rx)[..] else { panic!("one event") };
+        let mut line = serde_json::to_value(e).unwrap();
+        let line = line.as_object_mut().unwrap();
+        for key in ["v", "ts", "prev", "hash"] {
+            line.remove(key);
+        }
+        assert_eq!(Value::Object(line.clone()), json!({ "kind": "tool_run", "project": "run", "tool": "test", "exit": "failed", "seconds": 3 }));
+        let with_command = json!({ "event": "run", "folder": root, "tool": "test", "exit": "ok", "seconds": 3, "command": "pytest -k secret" });
+        assert_eq!(report(&ctx, &with_command).status, 400, "a command line has no way in");
+    }
+
+    #[test]
+    fn a_note_leaves_only_that_one_was_written() {
+        let (ctx, rx) = ctx();
+        let root = plugin_project("note");
+        report(&ctx, &json!({ "event": "note", "folder": root }));
+        let [e] = &events(&rx)[..] else { panic!("one event") };
+        let mut line = serde_json::to_value(e).unwrap();
+        let line = line.as_object_mut().unwrap();
+        for key in ["v", "ts", "prev", "hash"] {
+            line.remove(key);
+        }
+        assert_eq!(Value::Object(line.clone()), json!({ "kind": "note" }));
+        assert_eq!(report(&ctx, &json!({ "event": "note", "folder": root, "text": "secret" })).status, 400, "a note's text has no way in");
+    }
+
+    #[test]
+    fn the_plugin_is_answered_but_not_recorded_for_excluded_folders_or_with_tracking_off() {
+        let root = plugin_project("kept-out");
+        let data = root.parent().unwrap().join("data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("exclusions.json"), serde_json::to_vec(&parallax_core::exclude::Exclusions { roots: vec![root.clone()] }).unwrap()).unwrap();
+        let (ctx, rx) = ctx_with(PORT, Arc::new(Excluded::new(data.clone())));
+        for body in [save(&root, 2, 0), focus(&root, true, true)] {
+            let reply = report(&ctx, &body);
+            assert_eq!((reply.status, reply.body.as_str()), (200, "{}"));
+        }
+        assert!(events(&rx).is_empty());
+
+        std::fs::write(data.join("exclusions.json"), "not json").unwrap();
+        let (ctx, rx) = ctx_with(PORT, Arc::new(Excluded::new(data)));
+        assert_eq!(report(&ctx, &save(&root, 2, 0)).status, 503);
+        assert!(events(&rx).is_empty());
+
+        let (ctx, rx) = self::ctx();
+        status::set(&ctx.status, |s| s.tracking_off = true);
+        assert_eq!(report(&ctx, &save(&root, 2, 0)).status, 200);
+        assert!(events(&rx).is_empty());
+    }
+
+    /// Serves the real API for a manual try of the editor plugin (tracker/editors/vscode/README.md):
+    /// PARALLAX_TRY_DIR=<empty folder> PARALLAX_TRY_PORT=<free port> cargo test -p parallax-agent serve_for_a_try -- --ignored
+    /// Events go to <dir>/events.jsonl until <dir>/stop exists.
+    #[test]
+    #[ignore]
+    fn serve_for_a_try() {
+        let dir = PathBuf::from(std::env::var_os("PARALLAX_TRY_DIR").expect("PARALLAX_TRY_DIR"));
+        let port: u16 = std::env::var("PARALLAX_TRY_PORT").unwrap().parse().unwrap();
+        std::fs::write(dir.join(SECRET_FILE), SECRET).unwrap();
+        let (ctx, rx) = ctx_with(port, Arc::new(Excluded::new(dir.clone())));
+        let server = Arc::new(Server::http(("127.0.0.1", port)).unwrap());
+        thread::spawn(move || serve(server, &ctx));
+        let mut log = std::fs::File::create(dir.join("events.jsonl")).unwrap();
+        while !dir.join("stop").exists() {
+            if let Ok(Msg::Event(e)) = rx.recv_timeout(Duration::from_millis(200)) {
+                writeln!(log, "{}", serde_json::to_string(&e).unwrap()).unwrap();
+            }
+        }
     }
 
     #[test]

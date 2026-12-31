@@ -43,6 +43,18 @@ pub fn call(method: Method, path: &str, body: Option<&Value>) -> Result<Reply> {
     call_at(API_PORT, &file, method, path, body)
 }
 
+/// Tells parallaxd something for its log. Nothing happens, quickly, when it is not running.
+pub fn evidence(body: &Value) -> Result<()> {
+    // For trying a command against a parallaxd that is not the running one. The secret is never sent to either.
+    let port = std::env::var("PARALLAX_API_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(API_PORT);
+    // Refused connections take seconds on Windows.
+    std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(300)).map_err(|_| Failed::NotRunning)?;
+    let file = paths::data_dir().join("local-api.secret");
+    let reply = call_at(port, &file, Method::POST, "/v1/evidence", Some(body))?;
+    anyhow::ensure!(reply.ok, "parallaxd did not take it");
+    Ok(())
+}
+
 fn call_at(
     port: u16,
     secret_file: &Path,

@@ -86,6 +86,27 @@ pub enum App {
     Unknown,
 }
 
+/// What kind of command or task ran, by a fixed list of known tools. Never the command itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tool {
+    Test,
+    Build,
+    Lint,
+    #[serde(other)]
+    Other,
+}
+
+/// How it ended: exit code zero, another code, or ended by a signal or Ctrl-C.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Exit {
+    Ok,
+    Failed,
+    #[serde(other)]
+    Stopped,
+}
+
 /// What the agent was waiting on when it asked the person something.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -263,6 +284,24 @@ pub enum Kind {
     ProjectAlias {
         from: String,
     },
+    /// Evidence only, no rule counts it: a diff was in front and scrolled or selected in, in Parallax's editor plugin.
+    /// `seconds` ends at `ts`, gaps with nothing moving counted as a minute at most. `lines` is how many changed lines
+    /// were on screen.
+    DiffReview {
+        seconds: u32,
+        lines: u32,
+    },
+    /// Evidence only: a test, build or lint run through `parallax run` or an editor task, which ran for `seconds` up to
+    /// `ts`. Says nothing of who started it: an agent can too. `editor` is none for `parallax run`.
+    ToolRun {
+        tool: Tool,
+        exit: Exit,
+        seconds: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        editor: Option<String>,
+    },
+    /// Evidence only: a note was written with `parallax note`. The note stays on the computer; nothing about it is here.
+    Note {},
     Pause {
         until: f64,
     },
@@ -315,6 +354,9 @@ impl Kind {
             Kind::AiHeartbeat { .. } => "ai_heartbeat",
             Kind::WakatimeSetup { .. } => "wakatime_setup",
             Kind::ProjectAlias { .. } => "project_alias",
+            Kind::DiffReview { .. } => "diff_review",
+            Kind::ToolRun { .. } => "tool_run",
+            Kind::Note {} => "note",
             Kind::Pause { .. } => "pause",
             Kind::Resume {} => "resume",
             Kind::Unknown => "unknown",
