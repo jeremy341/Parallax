@@ -1,0 +1,70 @@
+//! Counted time by project, read the way the dashboard reads it: today from the stored intervals, as its headline is,
+//! and earlier days from the materialized daily totals. Goals and the Slack reply use this, so their figures agree.
+//! Agent runtime is never part of it.
+
+use std::collections::BTreeMap;
+
+use chrono::{Datelike, Days, NaiveDate};
+use chrono_tz::Tz;
+
+use crate::api::stats::load_carved;
+use crate::credit::{day_start, local_day};
+use crate::util::Res;
+use crate::St;
+
+/// Seconds by project; "" is time with no project.
+pub type ByProject = BTreeMap<String, f64>;
+
+pub struct Counted {
+    pub today: NaiveDate,
+    /// The Monday of this week.
+    pub monday: NaiveDate,
+    pub day: ByProject,
+    pub week: ByProject,
+}
+
+/// The counted total, of one project or of all.
+pub fn of(by: &ByProject, project: Option<&str>) -> f64 {
+    match project {
+        Some(p) => by.get(p).copied().unwrap_or(0.0),
+        None => by.values().sum(),
+    }
+}
+
+async fn stored_days(st: &St, user_id: i64, from: NaiveDate, to: NaiveDate) -> Res<ByProject> {
+    let c = st.pool.get().await?;
+    let rows = c
+        .query(
+            "SELECT project, sum(seconds)::float8 FROM user_days
+             WHERE user_id = $1 AND day >= $2 AND day <= $3 AND class <> 'agent' GROUP BY project",
+            &[&user_id, &from, &to],
+        )
+        .await?;
+    Ok(rows.iter().map(|r| (r.get(0), r.get(1))).collect())
+}
+
+/// `now` is a parameter so tests can pick the time.
+pub async fn counted(st: &St, user_id: i64, tz: Tz, now: f64) -> Res<Counted> {
+    let today = local_day(tz, now);
+    let monday = today.checked_sub_days(Days::new(today.weekday().num_days_from_monday().into())).unwrap_or(today);
+    let start = day_start(tz, today);
+    let end = today.succ_opt().map_or(start + 86_400.0, |next| day_start(tz, next));
+    let mut day = ByProject::new();
+    for span in load_carved(st, user_id, start, (now + 60.0).min(end)).await? {
+        if span.class != "agent" {
+            *day.entry(span.project.unwrap_or_default()).or_default() += span.end - span.start;
+        }
+    }
+    // An older upload may have totals and no intervals, as the dashboard allows for.
+    if day.is_empty() {
+        day = stored_days(st, user_id, today, today).await?;
+    }
+    let mut week = match today.pred_opt().filter(|_| today > monday) {
+        Some(yesterday) => stored_days(st, user_id, monday, yesterday).await?,
+        None => ByProject::new(),
+    };
+    for (project, secs) in &day {
+        *week.entry(project.clone()).or_default() += secs;
+    }
+    Ok(Counted { today, monday, day, week })
+}

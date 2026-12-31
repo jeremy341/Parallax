@@ -31,6 +31,7 @@ pub mod signals;
 pub mod streak;
 pub mod submissions;
 pub mod tokens;
+pub mod totals;
 pub mod util;
 pub mod wakatime;
 pub mod web;
@@ -139,6 +140,8 @@ pub fn router(st: St) -> Router {
         .route("/api/app/projects", get(api::project_management::list))
         .route("/api/app/projects/archive", post(api::project_management::archive))
         .route("/api/app/projects/repository", post(api::project_management::repository))
+        .route("/api/app/goals", get(api::goals::list).post(api::goals::set))
+        .route("/api/app/goals/delete", post(api::goals::delete))
         .route("/api/app/tokens", get(api::api_tokens::list).post(api::api_tokens::create))
         .route("/api/app/tokens/revoke", post(api::api_tokens::revoke))
         .route("/api/app/webhooks", get(api::webhooks::list).post(api::webhooks::create))
