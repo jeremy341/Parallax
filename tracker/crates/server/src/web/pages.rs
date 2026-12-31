@@ -333,6 +333,7 @@ pub fn tool_name(id: &str) -> String {
         "freebuff" => "Freebuff",
         "qoder" => "Qoder CLI",
         "zed" => "Zed agent",
+        "kimi-code" => "Kimi Code",
         other => return other.to_string(),
     }
     .to_string()
