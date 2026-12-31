@@ -227,7 +227,7 @@ not a measurement: there has been no pilot. Codes are the check ids. `notice` ch
 
 | What someone does | What notices it | Data it needs | Have it? | Wrongly flagged |
 | --- | --- | --- | --- | --- |
-| Upload an invented log | the hash chain catches editing after the upload, not inventing. `late_upload`; the shape checks above; picture checks | upload times | partly | late uploads: common after travel |
+| Upload an invented log | the hash chain catches editing after the upload, not inventing. `late_upload`, which also says where no [upload receipt](receipts.md) from around then precedes the time; the shape checks above; picture checks | upload times and receipts | partly | late uploads: common after travel |
 | Copy a friend's log | `copied_record`: the same counted stretches, to the millisecond, in another account | counted stretches of all accounts | yes, not used before | almost never, except one person with two accounts |
 | Backdate commits | `commit_dates` | git dates against when they were seen | yes | rare: rebases |
 | Commit someone else's work | `shared_commits`: the same commits in another account; `repo_other_people`: most commits on the branch in these dates were not seen by this person's computers | commits, GitHub | yes | common for teams. It says "ask who did what" |

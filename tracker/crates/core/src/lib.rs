@@ -1,4 +1,5 @@
 pub mod account;
+pub mod attest;
 pub mod brand;
 pub mod capture;
 pub mod credit;

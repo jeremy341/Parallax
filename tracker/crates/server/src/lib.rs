@@ -23,6 +23,7 @@ pub mod outbound;
 pub mod prices;
 pub mod programs;
 pub mod proof;
+pub mod receipts;
 pub mod security;
 pub mod serve;
 pub mod signals;
@@ -221,6 +222,7 @@ pub fn router(st: St) -> Router {
         .route("/oauth/token", post(api::connect::token).layer(DefaultBodyLimit::max(4 * KB)))
         .route("/oauth/revoke", post(api::connect::revoke).layer(DefaultBodyLimit::max(4 * KB)))
         .route("/api/v1/events", post(api::events::upload).layer(DefaultBodyLimit::max(8 * KB * KB)))
+        .route("/api/v1/keys", get(api::events::keys))
         .route("/api/v1/proof", get(api::proof::list).put(api::proof::set).layer(DefaultBodyLimit::max(KB)))
         .route("/api/v1/proof/{id}/pictures/{at_ms}", put(api::proof::picture))
         .route("/api/v1/proof/{id}/pictures", delete(api::proof::withdraw))

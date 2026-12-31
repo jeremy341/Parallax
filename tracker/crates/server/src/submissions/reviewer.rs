@@ -21,7 +21,9 @@ use super::{
     CLAIM_MINUTES, CONNECTED, LIVE, NOTE_MAX, OVERLAPS,
 };
 use super::{spans, visible_commits};
+use crate::api::stats::carved;
 use crate::auth::MaybeSignedIn;
+use crate::receipts;
 use crate::util::{err, now, Res};
 use crate::web::forms;
 use crate::{audit, connections, proof, web, St};
@@ -482,6 +484,14 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64, q: HashMap<String, Str
         false => sub.counted,
     };
     let shown: &[super::Stretch] = if open { &sub.stretches } else { &[] };
+    // What upload receipts say about when this time's record was written: seconds only.
+    let written = match open {
+        true => {
+            let spans = carved(&**c, sub.user_id, sub.start, sub.until_sent().1).await?;
+            Some(receipts::written(&**c, &spans, &time::intervals(shown)).await?)
+        }
+        false => None,
+    };
     let days = time::by_day(sub.tz, shown);
     let mut kinds: std::collections::BTreeMap<&str, f64> = Default::default();
     for s in shown {
@@ -734,6 +744,7 @@ async fn workspace_body(st: &St, viewer: Viewer, id: i64, q: HashMap<String, Str
         let desk = [
             ("can", json!(can)), ("hold", json!(hold)), ("fraud", json!(fraud)), ("ban", json!(proposal)), ("fields", json!(fields)),
             ("first_answers", first_answers.unwrap_or_else(|| json!([]))), ("my_replies", my_replies), ("around", json!(around)),
+            ("written", json!(written)),
         ];
         row.extend(desk.map(|(name, value)| (name.to_string(), value)));
     }

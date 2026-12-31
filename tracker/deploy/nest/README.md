@@ -128,6 +128,11 @@ a regular `LATEST` file, not a symlink. After `systemctl daemon-reload`, run
 Disable the timer before an operator rollback so it does not re-promote the release.
 No signing key, SSH key, or GitHub token is installed for this public pull service.
 
+## Upload receipts (off by default)
+
+Set `PARALLAX_SERVER_KEY` to sign [upload receipts](../../docs/receipts.md). Keep the value out of the repository and
+back it up: a lost key only means a new key id.
+
 ## Proof pictures (off by default)
 
 The server asks for and stores [proof pictures](../../docs/proof.md) only when `PARALLAX_PROOF_DIR` is set. Do not set
