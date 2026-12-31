@@ -159,6 +159,8 @@ pub async fn week(st: &St, user_id: i64, tz: Tz, day: NaiveDate, at: f64) -> Res
     let compared_days = if running { (today - from).num_days() as u32 + 1 } else { 7 };
     let before = from.checked_sub_days(Days::new(7)).unwrap_or(from);
 
+    // Read before a connection is held: it takes its own.
+    let live = if running { totals::today_by(st, user_id, tz, at).await? } else { BTreeMap::new() };
     let c = st.pool.get().await?;
     let rows = c
         .query(
@@ -175,12 +177,9 @@ pub async fn week(st: &St, user_id: i64, tz: Tz, day: NaiveDate, at: f64) -> Res
         .query_one("SELECT min(day) FROM user_days WHERE user_id = $1 AND class <> 'agent' AND seconds > 0", &[&user_id])
         .await?
         .get(0);
-    if running {
-        let by = totals::today_by(st, user_id, tz, at).await?;
-        if !by.is_empty() {
-            first_day = Some(first_day.map_or(today, |first| first.min(today)));
-            days.insert(today, by);
-        }
+    if !live.is_empty() {
+        first_day = Some(first_day.map_or(today, |first| first.min(today)));
+        days.insert(today, live);
     }
 
     let streak = if running {
