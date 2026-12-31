@@ -527,7 +527,8 @@ impl OpenCode {
             if u.created > st.u {
                 *st = Progress { u: u.created, w: st.w, wid: std::mem::take(&mut st.wid), ..Progress::default() };
                 // Agents in T3 Code write the same rows whoever sent the prompt. Its store says who.
-                let typed = (self.harness == "opencode").then(|| self.t3.sent(sid, secs(u.created), &u.text, true)).flatten();
+                // One from OpenCode's own app was not sent by T3 Code, even in a session it once ran.
+                let typed = (self.harness == "opencode" && !u.app).then(|| self.t3.sent(sid, secs(u.created), &u.text, true)).flatten();
                 if typed == Some(false) {
                     // Nor is what the agent then does a turn of the person's.
                     (st.started, st.done) = (true, true);
@@ -966,6 +967,12 @@ mod tests {
             let out = turn(2, "user", "mobile");
             assert_eq!(names(&out), ["prompt", "agent_start", "reply_done"], "v2 {v2}");
             assert!(matches!(out[0].kind, Kind::Prompt { via: Some(App::T3Code), .. }));
+            // OpenCode's own app, in a session T3 Code ran.
+            let meta = json!({ "displayText": "hello", "agent": "build" });
+            if v2 {
+                db.msg("s1", "own", T + 800_000, &json!({ "text": "hello there", "metadata": meta, "time": { "created": T + 800_000 } }).to_string());
+                assert!(matches!(src.poll().first().map(|f| &f.kind), Some(Kind::Prompt { via: Some(App::OpencodeDesktop), .. })));
+            }
             // A session the store has never heard of stays as it was.
             db.session("other", None);
             db.user("other", "o1", T + 900_000, "please fix the failing parser test now");
