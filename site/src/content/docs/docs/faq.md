@@ -37,11 +37,11 @@ The [dashboard leaderboard](/app/leaderboard/) ranks counted work time for publi
 
 ## Can a program see my hours?
 
-Only what your profile already shows publicly, until you connect it and press **Authorize**. See [Programs and review](/docs/submissions/#connecting) for what each permission shows.
+Only what your profile already shows publicly, until you connect it and press **Authorize**. See [Programs](/docs/submissions/#connecting) for what each permission shows.
 
 ## Who decides about my submission?
 
-A person on the program's side. Checks only point at things to look at. See [Programs and review](/docs/submissions/).
+The program, in its own tool. Parallax makes no decision. See [Programs](/docs/submissions/).
 
 ## Is this a Hack Club product?
 
