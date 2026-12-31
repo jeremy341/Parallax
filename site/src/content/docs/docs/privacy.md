@@ -56,7 +56,7 @@ code and a number of words, and whether it was in an editor or a documentation p
   same part gets the same code each time on that computer. Someone who reads the log cannot turn it back into a name.
 - The editor plugin counts the words in blocks of 10 lines. It leaves out blocks with lines that changed while the editor
   was open.
-- The browser extension cuts a page into parts of about 50 words and rounds each count to tens. It does this only with
+- The browser extension cuts a page into parts of about 50 words and rounds each count down to fives. It does this only with
   [documentation context](#optional-documentation-context) on and access to the listed sites allowed.
 
 These numbers and codes are uploaded to Parallax with the rest of the log. Programs and their reviewers are not shown

@@ -39,9 +39,11 @@
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const parent = node.parentElement;
-      if (!parent || !/\S/.test(node.data)) continue;
+      if (!parent) continue;
       const block = parent.closest('pre') ?? parent.closest(BLOCKS);
       if (!block || !root.contains(block)) continue;
+      // The space between two coloured words of code is a text of its own; alone it makes no part.
+      if (!texts.has(block) && !/\S/.test(node.data)) continue;
       const out = parent.closest(LEFT_OUT);
       if (out && out !== root && root.contains(out)) continue;
       if (!texts.has(block)) texts.set(block, []);
