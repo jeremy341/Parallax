@@ -669,7 +669,7 @@ fn stored_credit_is_pinned_to_the_revision() {
     let events = pinned_v11_events();
     let out = format!("{:?}{:?}", Rule::CURRENT.apply(&events), agent_turns(&events));
     assert_eq!(blake3::hash(out.as_bytes()).to_hex().to_string(), "badbe0043cab6593f82cf6c4e2fa1363ac33e003a58198a469cac8d9c76ba150", "{out}");
-    assert_eq!(REVISION, 17);
+    assert_eq!(REVISION, 18);
 }
 
 // pinned_v9_events plus what only v11 reads: a prompt typed in an agent terminal that shows no project, and a pause that
