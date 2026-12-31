@@ -107,7 +107,7 @@ const CLAUDE_DESKTOP: &[&str] = &["claude-desktop", "com.anthropic.claude", "com
 // On Windows the app is ChatGPT.exe in the package OpenAI.Codex.
 const CODEX_APP: &[&str] = &["codex", "com.openai.codex", "openai.codex"];
 
-/// Which agent app an `agent_app` window belongs to, for the ones whose logs say a prompt was typed in them.
+/// Which agent app an `agent_app` window belongs to, for the ones a prompt can be said to be typed in.
 pub fn agent_app(name: &str, wclass: &str) -> Option<App> {
     let wclass = wclass.to_lowercase();
     if is_one_of(CLAUDE_DESKTOP, name) || is_one_of(CLAUDE_DESKTOP, &wclass) || name == "claude" || wclass == "claude" {
@@ -116,6 +116,8 @@ pub fn agent_app(name: &str, wclass: &str) -> Option<App> {
         Some(App::CodexApp)
     } else if is_opencode_desktop(name, &wclass) {
         Some(App::OpencodeDesktop)
+    } else if is_one_of(T3_CODE, name) || is_one_of(T3_CODE, &wclass) {
+        Some(App::T3Code)
     } else {
         None
     }
@@ -1035,11 +1037,19 @@ mod tests {
             ("chatgpt", "OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0", None),
             ("ai.opencode", "ai.opencode.desktop", Some(App::OpencodeDesktop)),
             ("opencode", "", Some(App::OpencodeDesktop)),
-            ("t3code", "com.t3tools.t3code", None),
+            ("t3code", "com.t3tools.t3code", Some(App::T3Code)),
+            ("t3-code", "", Some(App::T3Code)),
+            ("electron", "com.t3tools.t3code", Some(App::T3Code)),
             ("antigravity", "", None),
         ];
         for (name, wclass, app) in cases {
             assert_eq!(agent_app(name, wclass), app, "{name} {wclass}");
         }
+        for exe in ["T3 Code.exe", "T3 Code (Beta).exe", "T3 Code (Alpha).exe", "T3 Code (Nightly).exe"] {
+            assert_eq!(agent_app(&normalize(exe), ""), Some(App::T3Code), "{exe}");
+        }
+        // T3 Code on the web is a browser tab, never this app.
+        assert!(!is_agent_app("chrome", "google-chrome") && !is_agent_app(&normalize("msedge.exe"), ""));
+        assert_eq!(agent_app("firefox", "firefox"), None);
     }
 }
