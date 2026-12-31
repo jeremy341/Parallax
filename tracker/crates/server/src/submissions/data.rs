@@ -179,7 +179,7 @@ async fn about(st: &St, h: &HeaderMap, ext: &Extensions, id: &str) -> Res<(Key, 
 /// Whether nothing more is expected for time up to `end`. Every computer still signed in has sent what happened well
 /// after it: uploads go in order, and an event can change credit only a few hours before itself. A computer that has been
 /// silent keeps this false. A late upload of old events can still change a final figure; a claim's `still_matches` says so.
-async fn settled(st: &St, user_id: i64, end: f64) -> Res<bool> {
+pub(super) async fn settled(st: &St, user_id: i64, end: f64) -> Res<bool> {
     if now() < end + SETTLED_AFTER {
         return Ok(false);
     }
@@ -382,7 +382,7 @@ pub async fn timeline(State(st): State<St>, h: HeaderMap, ext: Extensions, Path(
 async fn checks_body(st: &St, h: &HeaderMap, ext: &Extensions, id: &str, q: WindowQ) -> Res<(StatusCode, Value)> {
     let (key, p) = about(st, h, ext, id).await?;
     let a = of_query(&p, &q)?;
-    let (names, devices, stretches, off) = {
+    let (names, devices, stretches) = {
         let c = st.pool.get().await?;
         let map = aliases::map(&c, p.id).await?;
         let mut recorded = a.projects.clone();
@@ -391,8 +391,7 @@ async fn checks_body(st: &St, h: &HeaderMap, ext: &Extensions, id: &str, q: Wind
         let devices: HashMap<i64, String> =
             computers(&c, p.id).await?.into_iter().map(|(id, n)| (id, format!("computer {n}"))).collect();
         let stretches = time::counted(&**c, p.id, &a.projects, a.range).await?;
-        let off: Vec<String> = c.query_one("SELECT checks_off FROM programs WHERE id = $1", &[&key.program_id]).await?.get(0);
-        (names, devices, stretches, off)
+        (names, devices, stretches)
     };
     let record = Record {
         user_id: p.id,
@@ -405,9 +404,7 @@ async fn checks_body(st: &St, h: &HeaderMap, ext: &Extensions, id: &str, q: Wind
     };
     let (mut found, _) = run::record_checks(st, &record).await?;
     let c = st.pool.get().await?;
-    run::proof_checks(&c, p.id, key.program_id, p.tz, &stretches, a.range.1, &mut found).await?;
-    found.clear.retain(|id| !off.contains(id));
-    found.checks.retain(|c| !off.contains(&c.id));
+    run::proof_checks(&c, p.id, p.tz, &stretches, a.range.1, &mut found).await?;
     let mut found = found.sorted();
     found.clear.sort_by_key(|id| checks::place(id));
     drop(c);
@@ -624,6 +621,9 @@ async fn claim_new_body(st: &St, h: &HeaderMap, ext: &Extensions, form: Result<J
     let external_ref = f.external_ref.trim();
     if external_ref.is_empty() || external_ref.chars().count() > REF_MAX || external_ref.chars().any(char::is_control) {
         return Err(invalid("The external_ref must be 1 to 200 characters."));
+    }
+    if external_ref.starts_with(super::link::REF) {
+        return Err(invalid("An external_ref starting with link- is kept for the submit link."));
     }
     if f.hours_claimed.is_some_and(|h| !(0.0..=HOURS_MAX).contains(&h)) {
         return Err(invalid("hours_claimed must be 0 to 10000."));

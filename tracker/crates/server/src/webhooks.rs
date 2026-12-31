@@ -147,9 +147,6 @@ struct Claimed {
 /// Sends every delivery that is due now, a few at a time. Returns how many were claimed.
 pub async fn deliver_due(st: &St) -> Result<usize> {
     // Removing an app happens in several places and by running out, so it is looked for here and not at each of them.
-    if let Err(e) = crate::submissions::announce_closed(st).await {
-        tracing::warn!(error = format!("{e:#}"), "looking for removed programs failed");
-    }
     let rows = st.pool.get().await?.query(CLAIM, &[&BATCH]).await?;
     let jobs: Vec<Claimed> = rows
         .iter()

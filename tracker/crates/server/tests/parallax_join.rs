@@ -413,12 +413,11 @@ async fn a_v11_span_past_the_switch_is_replaced_by_the_first_upload_from_any_com
 }
 
 #[tokio::test]
-async fn a_submission_holds_what_the_computers_counted_together() {
+async fn a_claim_holds_what_the_computers_counted_together() {
     let app = TestApp::new().await;
     let mut ada = review::person(&app, "Ada").await;
     let second = ada.browser.pair("server").await;
     let games = review::program(&app, "games").await;
-    review::connect(&app, &games, &ada, review::ALL).await;
     let at = ago(3.0) + 10.0 * H;
     // Scenario D: the server's words and the laptop's hands, ten minutes together.
     let shift = |log: Vec<Event>| log.into_iter().map(|mut e| { e.ts += at - T0; e }).collect::<Vec<_>>();
@@ -426,8 +425,11 @@ async fn a_submission_holds_what_the_computers_counted_together() {
     let server = shift(vec![prompt(300.0, "a", Some(App::T3Code)), start(301.0, "a"), reply(1500.0, "a")]);
     send(&app, &ada.token.clone(), sealed(&sorted(laptop), &mut GENESIS.to_string())).await;
     send(&app, &second, sealed(&server, &mut GENESIS.to_string())).await;
-    let res = review::api(&app, &games, review::INTAKE, Some(review::sent("ada", "g-1", "ada/site", 600.0))).await;
-    assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
+    let (from, to) = (review::date(ago(3.0)), review::date(ago(1.0)));
+    review::allow(&app, &mut ada, &games, "review", &["ada/site"], &from, &to).await;
+    let body = serde_json::json!({ "user": "ada", "projects": ["ada/site"], "start": from, "end": to, "external_ref": "g-1" });
+    let res = review::api(&app, &games, "/api/v1/program/claims", Some(body)).await;
+    assert!(res.status.is_success(), "{}", res.body);
     assert_eq!(res.json()["counted_secs"], 600);
     let seen: BTreeMap<String, i64> = days(&app, ada.id).await.into_iter().filter(|d| d.2 != "agent").fold(BTreeMap::new(), |mut m, d| {
         *m.entry(d.0).or_default() += d.3;

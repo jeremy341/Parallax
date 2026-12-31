@@ -132,8 +132,12 @@ const SECTIONS: &[(&str, &str)] = &[
     ),
     (
         "program_claims",
-        "SELECT json_build_object('program', p.name, 'claim', c.body::json)
-         FROM claims c JOIN programs p ON p.id = c.program_id WHERE c.user_id = $1 ORDER BY c.id",
+        // Each `file` is what `parallax verify-claim` reads. Claims for submissions to the old review desk are here too.
+        "SELECT json_build_object('program', p.name, 'file', json_build_object('claim', c.body, 'hash', c.hash,
+            'key_id', c.key_id, 'signature', c.sig, 'chains', c.chains))
+         FROM claims c LEFT JOIN submissions s ON s.id = c.submission_id
+         JOIN programs p ON p.id = COALESCE(c.program_id, s.program_id)
+         WHERE COALESCE(c.user_id, s.user_id) = $1 ORDER BY c.id",
     ),
     (
         "connected_apps",

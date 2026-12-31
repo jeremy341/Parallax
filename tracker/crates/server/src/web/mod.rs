@@ -2,7 +2,6 @@ pub mod admin;
 pub mod connect;
 pub mod device;
 pub mod export;
-pub mod forms;
 pub mod leaderboards;
 pub mod pages;
 pub mod programs;

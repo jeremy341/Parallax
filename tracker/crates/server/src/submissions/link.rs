@@ -1,6 +1,6 @@
-//! A program's submit link, `/submit/{slug}`. Its own form sends a person here; they sign in, pick the project and land
-//! back on that form with the review page and the hours filled in. Pressing Send is their permission for the program to
-//! review what they sent: it needs no app, no key and no code on the program's side.
+//! A program's submit link, `/submit/{slug}`. Its own form sends a person here; they sign in, tick projects and dates,
+//! allow the program to read them, and land back on that form with their id, hours and a signed claim. It needs no app,
+//! no key and no code on the program's side.
 //!
 //! The form's address comes from the program's settings and never from the link, so nobody can send a person elsewhere
 //! with what they typed.
@@ -18,24 +18,26 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio_postgres::GenericClient;
 
-use super::api::{self, In, LINK_ID};
-use super::{refuse, run, time};
+use super::{claims, data, refuse, time};
 use crate::aliases::canon_projects;
 use crate::auth::{MaybeSignedIn, SignedIn};
 use crate::credit::local_day;
 use crate::limits::{self, Bucket};
-use crate::programs::{self, Key};
 use crate::util::{clean, hash, now, short, urlenc, Res};
 use crate::web::{render, Base, Ctx};
-use crate::{audit, connections, outbound, St};
+use crate::windows::{self, Window};
+use crate::{audit, connections, outbound, programs, St};
 
+/// Starts the `external_ref` of a claim made here, so a program's own claims can't take one.
+pub(super) const REF: &str = "link-";
 const FORM_URL_MAX: usize = 2000;
-/// The names a program can put in its form's address, each replaced by that part of the submission.
-const PLACEHOLDERS: [&str; 9] =
-    ["hours", "review_url", "submission_id", "project", "title", "repo_url", "demo_url", "description", "username"];
-/// The first day offered is this many before today, the most a submission can span.
+/// The names a program can put in its form's address, each replaced by that part of the claim.
+const PLACEHOLDERS: [&str; 7] = ["hours", "claim_id", "user_id", "username", "project", "from", "to"];
+/// The first day offered is this many before today.
 const BACK_DAYS: u64 = 91;
 const PROJECTS_LISTED: i64 = 30;
+
+const TITLE: &str = "Send your project · Parallax";
 
 /// The form's address as it will be opened. Empty turns the link off; `Err` says what to change.
 fn check_form_url(raw: &str) -> Result<String, String> {
@@ -137,31 +139,34 @@ async fn linked(c: &impl GenericClient, slug: &str) -> Res<Option<Linked>> {
         .map(|r| Linked { id: r.get(0), slug: r.get(1), name: r.get(2), verified: r.get(3), form_url: r.get(4) }))
 }
 
-/// What the person typed, kept when the page has to be shown again.
+/// What the person ticked, kept when the page has to be shown again. The projects are the `pick…` fields.
 #[derive(Deserialize, Default)]
 pub struct Typed {
     #[serde(default)]
     csrf: String,
     #[serde(default)]
-    project: String,
-    #[serde(default)]
     from: String,
     #[serde(default)]
     to: String,
-    #[serde(default)]
-    title: String,
-    #[serde(default)]
-    repo_url: String,
-    #[serde(default)]
-    demo_url: String,
-    #[serde(default)]
-    description: String,
+    #[serde(flatten)]
+    rest: HashMap<String, String>,
+}
+
+impl Typed {
+    fn projects(&self) -> Vec<String> {
+        let mut picked: Vec<String> =
+            self.rest.iter().filter(|(k, _)| k.starts_with("pick")).map(|(_, v)| clean(v, 200)).filter(|v| !v.is_empty()).collect();
+        picked.sort();
+        picked.dedup();
+        picked
+    }
 }
 
 struct Choice {
     id: String,
-    free: String,
+    time: String,
     secs: i64,
+    ticked: bool,
 }
 
 #[derive(Template)]
@@ -172,10 +177,9 @@ struct SubmitPage {
     slug: String,
     host: String,
     verified: bool,
-    /// The program is already connected as an app, and sending also lets it send work in by itself.
-    widens: bool,
     projects: Vec<Choice>,
-    typed: Typed,
+    from: String,
+    to: String,
     error: Option<String>,
 }
 
@@ -184,9 +188,9 @@ struct SubmitPage {
 struct SentPage {
     base: Base,
     app: String,
-    title: String,
-    /// It was sent before and is still waiting, so nothing typed just now was saved.
-    waiting: bool,
+    hours: String,
+    /// Picture requests about these dates that are still open. With any, the person goes on when they choose.
+    open: i64,
     to: String,
 }
 
@@ -195,8 +199,6 @@ struct SentPage {
 struct OffPage {
     base: Base,
 }
-
-const TITLE: &str = "Send your project · Parallax";
 
 /// Private pages: nothing on them is kept by a browser or a proxy.
 fn private(mut res: Response) -> Response {
@@ -220,11 +222,12 @@ async fn days(st: &St, user_id: i64, from: Option<&str>) -> Res<(chrono_tz::Tz, 
     Ok((tz, asked.map_or(first, |d| d.clamp(first, today)), today))
 }
 
-/// The person's projects with the time each still has free for this program in these dates, the most first.
-async fn choices(st: &St, program_id: i64, user_id: i64, from: &str, to: &str) -> Res<Vec<Choice>> {
+/// The person's projects with their counted time in these dates, the most first.
+async fn choices(st: &St, user_id: i64, typed: &Typed) -> Res<Vec<Choice>> {
     let (tz, offered_from, today) = days(st, user_id, None).await?;
     let date = |d: &str| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok();
-    let range = time::range(tz, date(from).unwrap_or(offered_from), date(to).unwrap_or(today));
+    let range = time::range(tz, date(&typed.from).unwrap_or(offered_from), date(&typed.to).unwrap_or(today));
+    let picked = typed.projects();
     let c = st.pool.get().await?;
     let ids: Vec<String> = c
         .query(
@@ -236,17 +239,16 @@ async fn choices(st: &St, program_id: i64, user_id: i64, from: &str, to: &str) -
         .map(|r| r.get(0))
         .collect();
     let counted = time::counted(&**c, user_id, &ids, range).await?;
-    let free = time::without(&counted, &time::taken(&**c, program_id, user_id, 0).await?);
     let mut by_project: HashMap<&str, Vec<super::Stretch>> = HashMap::new();
-    for stretch in &free {
+    for stretch in &counted {
         by_project.entry(&stretch.project).or_default().push(stretch.clone());
     }
     let mut out: Vec<Choice> = ids
         .iter()
         .map(|id| {
             let secs = by_project.get(id.as_str()).map_or(0, |s| time::secs(s));
-            let free = if secs < 60 { "no time free".to_string() } else { short(secs as f64) };
-            Choice { id: id.clone(), free, secs }
+            let time = if secs < 60 { "no time".to_string() } else { short(secs as f64) };
+            Choice { id: id.clone(), time, secs, ticked: picked.contains(id) }
         })
         .collect();
     // Stable, so projects with the same time stay newest first.
@@ -254,23 +256,9 @@ async fn choices(st: &St, program_id: i64, user_id: i64, from: &str, to: &str) -
     Ok(out)
 }
 
-/// The page with its form, empty the first time and as typed after a refusal.
-async fn form(st: &St, ctx: &Ctx, program: Linked, user_id: i64, mut typed: Typed, error: Option<String>) -> Res<Response> {
-    let projects = choices(st, program.id, user_id, &typed.from, &typed.to).await?;
-    if typed.project.is_empty() {
-        typed.project = projects.first().filter(|p| p.secs >= 60).map(|p| p.id.clone()).unwrap_or_default();
-    }
-    let widens = st
-        .pool
-        .get()
-        .await?
-        .query_opt(
-            "SELECT 1 FROM app_grants WHERE user_id = $1 AND program_id = $2 AND revoked_at IS NULL AND expires_at > now()
-               AND token_hash IS NOT NULL AND redirect_uri <> $3 AND NOT ('review' = ANY(scopes))",
-            &[&user_id, &program.id, &connections::SUBMIT_LINK],
-        )
-        .await?
-        .is_some();
+/// The page with its form, empty the first time and as ticked after a refusal.
+async fn form(st: &St, ctx: &Ctx, program: Linked, user_id: i64, typed: Typed, error: Option<String>) -> Res<Response> {
+    let projects = choices(st, user_id, &typed).await?;
     let status = if error.is_some() { StatusCode::UNPROCESSABLE_ENTITY } else { StatusCode::OK };
     let mut res = render(&SubmitPage {
         base: Base::new(st, ctx, TITLE),
@@ -278,9 +266,9 @@ async fn form(st: &St, ctx: &Ctx, program: Linked, user_id: i64, mut typed: Type
         app: program.name,
         slug: program.slug,
         verified: program.verified,
-        widens,
         projects,
-        typed,
+        from: typed.from,
+        to: typed.to,
         error,
     })?;
     *res.status_mut() = status;
@@ -313,72 +301,89 @@ pub async fn page(
     form(&st, &ctx, program, s.user.id, typed, None).await
 }
 
-/// One id for each project, so sending it again is a new round of the same submission until one is approved.
-async fn external_id(st: &St, program_id: i64, user_id: i64, project: &str) -> Res<String> {
-    let short_hash: String = hash(project).chars().take(16).collect();
-    let base = format!("{LINK_ID}{user_id}-{short_hash}");
-    let row = st
-        .pool
-        .get()
-        .await?
-        .query_one(
-            "SELECT count(*), (array_agg(external_id ORDER BY id DESC))[1], (array_agg(status ORDER BY id DESC))[1]
-             FROM submissions WHERE program_id = $1 AND user_id = $2 AND (external_id = $3 OR starts_with(external_id, $3 || '-'))",
-            &[&program_id, &user_id, &base],
-        )
-        .await?;
-    let sent: i64 = row.get(0);
-    Ok(match (row.get::<_, Option<String>>(1), row.get::<_, Option<String>>(2).as_deref()) {
-        (Some(_), Some("approved")) => format!("{base}-{}", sent + 1),
-        (Some(last), _) => last,
-        _ => base,
-    })
-}
-
-/// The form's address filled with what this submission holds.
-async fn filled(st: &St, program: &Linked, external_id: &str) -> Res<(String, String)> {
-    let r = st
-        .pool
-        .get()
-        .await?
-        .query_one(
-            "SELECT s.id, s.title, s.description, s.repo_url, s.demo_url, s.projects, s.claimed_secs, u.username
-             FROM submissions s JOIN users u ON u.id = s.user_id WHERE s.program_id = $1 AND s.external_id = $2",
-            &[&program.id, &external_id],
-        )
-        .await?;
-    let id: i64 = r.get(0);
-    let title: String = r.get(1);
-    let to = fill(&program.form_url, |name| match name {
-        "hours" => format!("{:.2}", r.get::<_, i64>(6) as f64 / 3600.0),
-        "review_url" => format!("{}/review/{}/s/{id}", st.config.public_url, program.slug),
-        "submission_id" => id.to_string(),
-        "project" => r.get::<_, Vec<String>>(5).join(", "),
-        "title" => title.clone(),
-        "repo_url" => r.get(3),
-        "demo_url" => r.get(4),
-        "description" => r.get(2),
-        "username" => r.get(7),
-        _ => String::new(),
-    });
-    Ok((title, to))
-}
-
-fn sent(st: &St, ctx: &Ctx, app: String, title: String, waiting: bool, to: String) -> Res<Response> {
-    Ok(private(render(&SentPage { base: Base::new(st, ctx, TITLE), app, title, waiting, to })?))
-}
-
-/// What to tell the person about a refusal, in their words rather than the program's.
-fn why(body: &Value, app: &str) -> String {
-    match body["code"].as_str() {
-        Some("no_time") => "There's no counted time left to send for this project in these dates.".into(),
-        Some("banned") => format!("You can't send work to {app}."),
-        Some("not_connected") => "Your account can't send work right now.".into(),
-        _ => body["error"].as_str().unwrap_or("That didn't work. Try again.").to_string(),
+/// The projects and dates ticked, or what to tell the person.
+async fn chosen(st: &St, user_id: i64, typed: &Typed) -> Res<Result<(chrono_tz::Tz, Window), &'static str>> {
+    let (tz, _, today) = days(st, user_id, None).await?;
+    let date = |d: &str| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok();
+    let projects = typed.projects();
+    let (Some(start), Some(end)) = (date(&typed.from), date(&typed.to)) else { return Ok(Err("Choose both dates.")) };
+    if projects.is_empty() || projects.len() > windows::PROJECTS_MAX {
+        return Ok(Err("Tick the projects you want to send."));
     }
+    if start > end || end > today || (end - start).num_days() >= windows::DAYS_MAX {
+        return Ok(Err("The dates must be in order, not later than today and at most a year apart."));
+    }
+    let known: i64 = st
+        .pool
+        .get()
+        .await?
+        .query_one(concat!("SELECT count(*) FROM ", canon_projects!(), " p WHERE id = ANY($2) AND NOT hidden"), &[&user_id, &projects])
+        .await?
+        .get(0);
+    if known != projects.len() as i64 {
+        return Ok(Err("Some of these projects are not on your list."));
+    }
+    Ok(Ok((tz, Window { projects, start, end })))
 }
 
-/// `POST /submit/{program}`: the person sends their project in.
+/// The claim for what was just allowed, made once for the same record, and how many seconds it holds. `None` with no
+/// counted time to send.
+async fn allow(st: &St, program: &Linked, user_id: i64, username: &str, tz: chrono_tz::Tz, w: &Window) -> Res<Option<(i64, i64)>> {
+    let range = time::range(tz, w.start, w.end);
+    let settled = data::settled(st, user_id, range.1).await?;
+    let mut c = st.pool.get().await?;
+    let tx = c.transaction().await?;
+    // One at a time for a person, so two presses make one claim.
+    tx.query_one("SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE", &[&user_id]).await?;
+    let stretches = time::counted(&*tx, user_id, &w.projects, range).await?;
+    let secs = time::secs(&stretches);
+    if secs < 60 {
+        return Ok(None);
+    }
+    connections::link_review(&tx, program.id, &program.slug, user_id).await?;
+    let grant = connections::allowed(&tx, program.id, user_id).await?.map(|a| a.grant).ok_or_else(|| refuse("Your account can't send work right now."))?;
+    if !windows::load(&tx, grant, user_id).await?.contains(w) {
+        windows::add(&tx, grant, w).await?;
+        let detail = json!({ "program": program.slug, "scopes": ["review"], "window": w, "via": connections::SUBMIT_LINK });
+        audit::log(&tx, Some(user_id), "app.connect", Some(user_id), detail).await?;
+    }
+    let spans: Vec<Value> = stretches.iter().map(|s| json!([s.start, s.end, s.project])).collect();
+    let request = hash(&serde_json::to_string(&json!([w.projects, w.start.to_string(), w.end.to_string(), spans]))?);
+    let external_ref = format!("{REF}{}", request.chars().take(24).collect::<String>());
+    let held = tx
+        .query_opt(
+            "SELECT id FROM claims WHERE program_id = $1 AND user_id = $2 AND external_ref = $3",
+            &[&program.id, &user_id, &external_ref],
+        )
+        .await?;
+    let id = match held {
+        Some(r) => r.get(0),
+        None => {
+            let asked = claims::Asked {
+                program_id: program.id,
+                program: &program.slug,
+                user_id,
+                username,
+                tz,
+                range,
+                from: w.start,
+                to: w.end,
+                projects: &w.projects,
+                stretches: &stretches,
+                external_ref: &external_ref,
+                request_hash: &request,
+                claimed_secs: None,
+                settled,
+            };
+            claims::freeze_asked(st, &tx, &asked).await?
+        }
+    };
+    programs::changed(&tx, &program.slug, Some(user_id), "participant", "Sent through the submit link", None).await?;
+    tx.commit().await?;
+    Ok(Some((id, secs)))
+}
+
+/// `POST /submit/{program}`: the person allows it and goes on to the program's form.
 pub async fn send(
     State(st): State<St>,
     ctx: Ctx,
@@ -389,79 +394,38 @@ pub async fn send(
     s.check_csrf(&typed.csrf)?;
     limits::check(&st, Bucket::Connect, &s.user.id.to_string())?;
     let Some(program) = linked(&**st.pool.get().await?, &slug).await? else { return off(&st, &ctx) };
-    let project = clean(&typed.project, 200);
-    let known = st
+    let (tz, window) = match chosen(&st, s.user.id, &typed).await? {
+        Ok(chosen) => chosen,
+        Err(why) => return form(&st, &ctx, program, s.user.id, typed, Some(why.into())).await,
+    };
+    let Some((claim, secs)) = allow(&st, &program, s.user.id, &s.user.username, tz, &window).await? else {
+        let why = "There's no counted time to send for these projects in these dates.".to_string();
+        return form(&st, &ctx, program, s.user.id, typed, Some(why)).await;
+    };
+    let to = fill(&program.form_url, |name| match name {
+        "hours" => format!("{:.2}", secs as f64 / 3600.0),
+        "claim_id" => claim.to_string(),
+        "user_id" => s.user.id.to_string(),
+        "username" => s.user.username.clone(),
+        "project" => window.projects.join(", "),
+        "from" => window.start.to_string(),
+        "to" => window.end.to_string(),
+        _ => String::new(),
+    });
+    let range = time::range(tz, window.start, window.end);
+    let open: i64 = st
         .pool
         .get()
         .await?
-        .query_opt(concat!("SELECT repo_url FROM ", canon_projects!(), " p WHERE id = $2 AND NOT hidden"), &[&s.user.id, &project])
-        .await?;
-    let Some(known) = known else {
-        return form(&st, &ctx, program, s.user.id, typed, Some("Choose a project.".into())).await;
-    };
-    // Left empty, the project's own name and public repository stand in.
-    let repo: Option<String> = known.get(0);
-    let title = Some(typed.title.trim()).filter(|t| !t.is_empty()).unwrap_or(&project).to_string();
-    let repo_url = Some(typed.repo_url.trim()).filter(|r| !r.is_empty()).map(String::from).or(repo).unwrap_or_default();
-    let external_id = external_id(&st, program.id, s.user.id, &project).await?;
-    let checked = api::check(In {
-        external_id: external_id.clone(),
-        participant: json!(s.user.id),
-        title: title.chars().take(super::TITLE_MAX).collect(),
-        description: typed.description.clone(),
-        repo_url,
-        demo_url: typed.demo_url.clone(),
-        projects: vec![project],
-        from: typed.from.clone(),
-        to: typed.to.clone(),
-        claimed_secs: None,
-    });
-    let sending = match checked {
-        Ok((_, sending)) => sending,
-        Err(e) => {
-            let message = why(&e.body, &program.name);
-            return form(&st, &ctx, program, s.user.id, typed, Some(message)).await;
-        }
-    };
-    let key = Key {
-        id: 0,
-        program_id: program.id,
-        program: program.slug.clone(),
-        prefix: String::new(),
-        verified: program.verified,
-    };
-    match api::submit(&st, &key, s.user.id, &sending, true).await {
-        Ok((id, repeat)) => {
-            if !repeat {
-                // The submission is in; checks that fail here are run again by the background tick.
-                if let Err(e) = run::run(&st, id).await {
-                    tracing::warn!(id, error = %e.body, "submission checks failed");
-                }
-            }
-            let (title, to) = filled(&st, &program, &external_id).await?;
-            sent(&st, &ctx, program.name, title, false, to)
-        }
-        // Still waiting from before, with other words: the form gets that one.
-        Err(e) if e.body["code"] == "busy" => {
-            let held = st
-                .pool
-                .get()
-                .await?
-                .query_opt("SELECT 1 FROM submissions WHERE program_id = $1 AND external_id = $2", &[&program.id, &external_id])
-                .await?;
-            if held.is_none() {
-                let message = why(&e.body, &program.name);
-                return form(&st, &ctx, program, s.user.id, typed, Some(message)).await;
-            }
-            let (title, to) = filled(&st, &program, &external_id).await?;
-            sent(&st, &ctx, program.name, title, true, to)
-        }
-        Err(e) if e.status.is_server_error() => Err(e),
-        Err(e) => {
-            let message = why(&e.body, &program.name);
-            form(&st, &ctx, program, s.user.id, typed, Some(message)).await
-        }
-    }
+        .query_one(
+            "SELECT count(*) FROM proof_requests WHERE user_id = $1 AND sent_at IS NULL AND purged_at IS NULL
+               AND due_ts > $2 AND start_ts < $4 AND end_ts > $3",
+            &[&s.user.id, &now(), &range.0, &range.1],
+        )
+        .await?
+        .get(0);
+    let page = SentPage { base: Base::new(&st, &ctx, TITLE), app: program.name, hours: short(secs as f64), open, to };
+    Ok(private(render(&page)?))
 }
 
 #[cfg(test)]
@@ -470,7 +434,7 @@ mod tests {
 
     #[test]
     fn form_addresses() {
-        let ok = "https://forms.example.com/f?prefill_Hours={hours}&prefill_Review={review_url}";
+        let ok = "https://forms.example.com/f?prefill_Hours={hours}&prefill_Review={claim_id}";
         assert_eq!(check_form_url(ok).unwrap(), ok);
         assert_eq!(check_form_url("  ").unwrap(), "");
         assert!(check_form_url("http://localhost:3000/f?h={hours}").is_ok());

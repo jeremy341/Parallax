@@ -7,64 +7,15 @@ use std::path::PathBuf;
 
 use axum::body::Body;
 use axum::http::{header, Method, Request, StatusCode};
-use common::review::{self, ago, date, Person, Program, H};
-use common::{form, query_of, Resp, TestApp};
+use common::review::{self, ago, allow, date, Person, Program, H};
+use common::{Resp, TestApp};
 use parallax_core::attest::PublicKey;
-use parallax_core::{claim, pkce};
-use parallax_server::util::{now, urlenc};
+use parallax_core::claim;
+use parallax_server::util::now;
 use serde_json::{json, Value};
 
-const BACK: &str = "https://hours.example.com/callback";
-const VERIFIER: &str = "a-verifier-of-at-least-forty-three-characters-000";
 const KEY: (&str, &str) = ("PARALLAX_SERVER_KEY", "k1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=");
 const ROOT: &str = "/api/v1/program";
-
-/// The person's own answer on the consent page, then the program trading its code.
-async fn allow(app: &TestApp, p: &mut Person<'_>, program: &Program, scope: &str, projects: &[&str], from: &str, to: &str) {
-    let challenge = pkce::challenge(VERIFIER);
-    let page = p
-        .get(&format!(
-            "/oauth/authorize?response_type=code&client_id={}&redirect_uri={}&scope={scope}&code_challenge={challenge}&code_challenge_method=S256",
-            program.slug,
-            urlenc(BACK)
-        ))
-        .await;
-    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
-    let csrf = page.csrf();
-    let spaced = scope.replace('+', " ");
-    let names: Vec<String> = (0..projects.len()).map(|i| format!("pick{i}")).collect();
-    let mut pairs = vec![
-        ("csrf", csrf.as_str()),
-        ("client_id", program.slug.as_str()),
-        ("redirect_uri", BACK),
-        ("response_type", "code"),
-        ("code_challenge", challenge.as_str()),
-        ("code_challenge_method", "S256"),
-        ("scope", spaced.as_str()),
-        ("allow_from", from),
-        ("allow_to", to),
-        ("decision", "authorize"),
-    ];
-    pairs.extend(names.iter().map(String::as_str).zip(projects.iter().copied()));
-    let res = p.browser.post("/oauth/authorize", &pairs).await;
-    assert_eq!(res.status, StatusCode::OK, "{}", res.body);
-    let at = res.body.find("content=\"0;url=").expect("a page that moves on") + "content=\"0;url=".len();
-    let to = res.body[at..].split('"').next().unwrap().replace("&#38;", "&").replace("&amp;", "&");
-    let code = query_of(&to)["code"].clone();
-    let body = form(&[
-        ("grant_type", "authorization_code"),
-        ("code", &code),
-        ("client_id", &program.slug),
-        ("redirect_uri", BACK),
-        ("code_verifier", VERIFIER),
-    ]);
-    let req = Request::post("/oauth/token")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .body(Body::from(body))
-        .unwrap();
-    let res = app.send(req).await;
-    assert_eq!(res.status, StatusCode::OK, "{}", res.body);
-}
 
 async fn get(app: &TestApp, program: &Program, path: &str) -> Resp {
     review::api(app, program, &format!("{ROOT}{path}"), None).await

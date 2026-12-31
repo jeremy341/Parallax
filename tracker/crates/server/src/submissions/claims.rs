@@ -1,18 +1,18 @@
-//! The frozen claim of each round of a submission (`docs/claims.md`). Made once, in the transaction that takes the
-//! submission; later counting, cuts and appeals leave it alone.
+//! Signed claims (`docs/claims.md`): the record behind some projects and dates, frozen once. Later counting and cuts
+//! leave it alone. Claims made for the submissions of the old review desk are kept, and their owner can still fetch them.
 
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use chrono::NaiveDate;
 use parallax_core::claim::{self, Signed};
 use parallax_core::event::canonical_text;
-use parallax_core::{total_secs, Interval};
+use parallax_core::Interval;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use tokio_postgres::{GenericClient, Transaction};
+use tokio_postgres::Transaction;
 
-use super::{ms, not_found, reply, time, viewed, Stretch, Sub, Viewer};
-use crate::api::app::signed;
+use super::{ms, not_found, time, Stretch};
+use crate::api::app::{reply, signed};
 use crate::api::stats::carved;
 use crate::auth::MaybeSignedIn;
 use crate::receipts;
@@ -88,27 +88,6 @@ fn signed_text(st: &St, mut said: Map<String, Value>, record: Map<String, Value>
     claim::freeze(&Value::Object(said), st.config.server_key.as_ref())
 }
 
-pub(super) async fn freeze(st: &St, tx: &Transaction<'_>, id: i64) -> Res<()> {
-    let sub = Sub::load(tx, id).await?.ok_or_else(not_found)?;
-    let (record, chains) = stood_behind(tx, sub.user_id, sub.tz, (sub.start, sub.until_sent().1), &sub.stretches).await?;
-    let Value::Object(said) = json!({
-        "type": claim::TYPE, "server": st.config.public_url, "submission": sub.id, "external_id": sub.external_id,
-        "program": sub.slug, "round": sub.round, "participant": { "id": sub.user_id, "username": sub.username },
-        "made_at_ms": ms(now()), "timezone": sub.tz.name(), "from": sub.from.to_string(), "to": sub.to.to_string(),
-        "claimed_secs": sub.claimed, "counted_secs": sub.counted,
-    }) else {
-        unreachable!("an object was written")
-    };
-    let frozen = signed_text(st, said, record);
-    tx.execute(
-        "INSERT INTO claims (submission_id, round, body, hash, key_id, sig, chains) VALUES ($1, $2, $3, $4, $5, $6, $7)
-         ON CONFLICT DO NOTHING",
-        &[&sub.id, &sub.round, &frozen.claim, &frozen.hash, &frozen.key_id, &frozen.signature, &chains],
-    )
-    .await?;
-    Ok(())
-}
-
 /// A claim a program asks for about a person's projects and dates, with no submission behind it.
 pub(super) struct Asked<'a> {
     pub program_id: i64,
@@ -150,95 +129,36 @@ pub(super) async fn freeze_asked(st: &St, tx: &Transaction<'_>, a: &Asked<'_>) -
     Ok(row.get(0))
 }
 
-/// The claim of one round, the latest unless told. None for a submission sent before claims were kept.
-pub(super) async fn load(c: &impl GenericClient, submission: i64, round: Option<i32>) -> Res<Option<(i32, Signed)>> {
-    Ok(c.query_opt(
-        "SELECT round, body, hash, key_id, sig, chains FROM claims WHERE submission_id = $1 AND round = COALESCE($2, round)
-         ORDER BY round DESC LIMIT 1",
-        &[&submission, &round],
-    )
-    .await?
-    .map(|r| (r.get(0), Signed { claim: r.get(1), hash: r.get(2), key_id: r.get(3), signature: r.get(4), chains: r.get(5) })))
-}
-
-/// The frozen figures of the current round beside the record as it is now. `current` is what the chosen projects and
-/// dates count today, and `counted_now` the figure the desk already shows.
-pub(super) async fn compared(c: &impl GenericClient, sub: &Sub, current: &[Stretch], counted_now: i64) -> Res<Option<Value>> {
-    let Some((round, frozen)) = load(c, sub.id, Some(sub.round)).await? else { return Ok(None) };
-    let claim: Value = serde_json::from_str(&frozen.claim)?;
-    let current = time::intervals(current);
-    let still: Vec<Interval> = claim["spans"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|s| Some((s["start_ms"].as_f64()? / 1000.0, s["end_ms"].as_f64()? / 1000.0)))
-        .flat_map(|(a, b)| current.iter().filter_map(move |&(c, d)| (a.max(c) < b.min(d)).then(|| (a.max(c), b.min(d)))))
-        .collect();
-    let counted = claim["counted_secs"].as_i64().unwrap_or(0);
-    let still = total_secs(&still).round() as i64;
-    Ok(Some(json!({
-        "round": round, "hash": frozen.hash, "signed": frozen.signature.is_some(), "made_ms": claim["made_at_ms"],
-        "counted_secs": counted, "still_counted_secs": still.min(counted),
-        "differs": still < counted - 1 || (counted_now - counted).abs() > 1,
-    })))
-}
-
-fn file(round: i32, frozen: Signed) -> Value {
-    let mut file = json!({ "round": round, "claim": frozen.claim, "hash": frozen.hash, "key_id": frozen.key_id, "signature": frozen.signature });
-    if let Some(chains) = frozen.chains {
-        file["chains"] = chains.into();
-    }
-    file
-}
-
 #[derive(Deserialize)]
 pub struct Round {
     round: Option<i32>,
 }
 
-/// The participant's own.
+/// The participant's own claim for a submission they sent to the old review desk, the latest round unless told.
 pub async fn own(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Path(id): Path<i64>, Query(q): Query<Round>) -> Response {
     reply(
         async {
             let user = signed(s)?.user;
-            let c = st.pool.get().await?;
-            c.query_opt("SELECT 1 FROM submissions WHERE id = $1 AND user_id = $2", &[&id, &user.id]).await?.ok_or_else(not_found)?;
-            let (round, frozen) = load(&**c, id, q.round).await?.ok_or_else(not_found)?;
-            Ok(file(round, frozen))
+            let r = st
+                .pool
+                .get()
+                .await?
+                .query_opt(
+                    "SELECT c.round, c.body, c.hash, c.key_id, c.sig, c.chains FROM claims c JOIN submissions s ON s.id = c.submission_id
+                     WHERE s.id = $1 AND s.user_id = $2 AND c.round = COALESCE($3, c.round) ORDER BY c.round DESC LIMIT 1",
+                    &[&id, &user.id, &q.round],
+                )
+                .await?
+                .ok_or_else(not_found)?;
+            let mut file = json!({
+                "round": r.get::<_, i32>(0), "claim": r.get::<_, String>(1), "hash": r.get::<_, String>(2),
+                "key_id": r.get::<_, Option<String>>(3), "signature": r.get::<_, Option<String>>(4),
+            });
+            if let Some(chains) = r.get::<_, Option<String>>(5) {
+                file["chains"] = chains.into();
+            }
+            Ok(file)
         }
         .await,
     )
-}
-
-/// A reviewer of the program it was sent to, while the participant lets the program look.
-pub async fn desk(
-    State(st): State<St>,
-    MaybeSignedIn(s): MaybeSignedIn,
-    Path((program, id)): Path<(String, i64)>,
-    Query(q): Query<Round>,
-) -> Response {
-    reply(
-        async {
-            let viewer = Viewer::of(&st, s, &program).await?;
-            let mut c = st.pool.get().await?;
-            let tx = c.transaction().await?;
-            let sub = Sub::load(&*tx, id).await?.filter(|s| viewer.sees(s) && s.connected).ok_or_else(not_found)?;
-            viewed(&tx, viewer.id, &sub).await?;
-            let (round, frozen) = load(&*tx, id, q.round).await?.ok_or_else(not_found)?;
-            tx.commit().await?;
-            Ok(file(round, frozen))
-        }
-        .await,
-    )
-}
-
-/// The file for the program's server: without the chain records. A claim of the first format had them in its text,
-/// so it is not given out.
-pub(super) async fn for_program(c: &impl GenericClient, sub: &Sub, round: Option<i32>) -> Res<Option<Value>> {
-    let Some((round, mut frozen)) = load(c, sub.id, round).await? else { return Ok(None) };
-    if serde_json::from_str::<Value>(&frozen.claim)?["type"] != claim::TYPE {
-        return Ok(None);
-    }
-    frozen.chains = None;
-    Ok(Some(file(round, frozen)))
 }

@@ -37,8 +37,6 @@ pub struct Config {
     pub proof_max_bytes: i64,
     /// Lets a program's webhook be `http` on this computer, for trying things out. Only with test sign-ins.
     pub local_webhooks: bool,
-    /// The review desk's own server, which `/review` is passed on to. Unset, there is no desk.
-    pub review_app: Option<String>,
     /// The Slack app, if both its signing secret and bot token are set.
     pub slack: Option<crate::slack::Slack>,
     /// Where Hackatime is. Only a server with test sign-ins can point it elsewhere.
@@ -184,10 +182,6 @@ impl Config {
         }
         let proof_max_bytes = quota("PARALLAX_PROOF_MAX_BYTES", PROOF_MAX_BYTES)?;
         let local_webhooks = matches!(auth, AuthMode::Mock) && var("PARALLAX_LOCAL_WEBHOOKS").as_deref() == Some("1");
-        let review_app = var("PARALLAX_REVIEW_APP")
-            .map(|v| origin(&v))
-            .transpose()
-            .context("PARALLAX_REVIEW_APP must be an http(s) origin like http://127.0.0.1:3100")?;
         let server_key = var("PARALLAX_SERVER_KEY")
             .map(|v| ServerKey::parse(&v).context("PARALLAX_SERVER_KEY must be id:seed, the seed 32 bytes in base64"))
             .transpose()?;
@@ -226,7 +220,6 @@ impl Config {
             hackatime_url,
             server_key,
             old_keys,
-            review_app,
             local_webhooks,
             database_url,
             public_url,
