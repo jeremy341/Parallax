@@ -807,23 +807,28 @@ fn worded(counted: Vec<Claim>, typed: &HashMap<u32, Vec<Interval>>, read: &HashM
     out
 }
 
-/// A short look elsewhere: a gap of at most TRIP_SECS between a project's time by hand on one computer, with a window that
-/// isn't the project's in front there in between. Only seconds nothing else has, never while the project's own agent
+/// A short look elsewhere: a gap of at most TRIP_SECS in a project's counted time, with a window that isn't the project's
+/// in front in between on the computer whose hands (or own change) are beside the gap. Only seconds nothing else has, never while the project's own agent
 /// window was in front with a turn running, and an earlier trip before a later one.
 fn trips(computers: &[Computer], running: &Running, holes: &[Vec<Interval>], counted: &[Claim]) -> Vec<Claim> {
     let mut last: HashMap<u32, Claim> = HashMap::new();
     let mut gaps: Vec<(f64, f64, u32, u32)> = Vec::new();
     for c in counted {
         let Some(before) = last.insert(c.project, *c) else { continue };
-        let (lo, hi, d) = (before.hi, c.lo, c.device as usize);
-        if before.device != c.device || before.rank > AFTER || c.rank > AFTER || hi - lo <= EPS || hi - lo > TRIP_SECS + EPS {
+        let (lo, hi) = (before.hi, c.lo);
+        if hi - lo <= EPS || hi - lo > TRIP_SECS + EPS {
             continue;
         }
-        let computer = &computers[d];
-        let stopped = computer.cuts.get(computer.cuts.partition_point(|&t| t <= lo)).is_some_and(|&t| t < hi);
-        let away = pieces_in(&computer.pieces, lo, hi).any(|p| p.known && p.project != Some(c.project));
-        if away && !stopped && within(&holes[d], lo, hi).is_empty() {
-            gaps.push((lo, hi, c.project, c.device));
+        let looked_away = |d: u32| {
+            let computer = &computers[d as usize];
+            let stopped = computer.cuts.get(computer.cuts.partition_point(|&t| t <= lo)).is_some_and(|&t| t < hi);
+            let away = pieces_in(&computer.pieces, lo, hi).any(|p| p.known && p.project != Some(c.project));
+            away && !stopped && within(&holes[d as usize], lo, hi).is_empty()
+        };
+        // Words alone, say from a phone, put nobody at a computer.
+        let beside = [before, *c].into_iter().filter(|x| x.rank <= OWN).map(|x| x.device);
+        if let Some(d) = beside.into_iter().find(|&d| looked_away(d)) {
+            gaps.push((lo, hi, c.project, d));
         }
     }
     gaps.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)));
@@ -877,6 +882,11 @@ pub fn parallax_1(devices: &[&[Event]]) -> Vec<(usize, Credit)> {
     // A timed pause on any computer pauses all of them; tracking switched off stops only that one.
     let timed = union(computers.iter().flat_map(|c| c.paused.iter().copied()).collect());
     let holes: Vec<Vec<Interval>> = computers.iter().map(|c| union([timed.clone(), c.off.clone()].concat())).collect();
+    // Nothing is seen in a pause, so words aren't placed there.
+    for c in &mut computers {
+        c.presence = minus(&c.presence, &timed);
+        c.input = minus(&c.input, &timed);
+    }
 
     let seen = Seen::new(&computers);
     let mut claims = Vec::new();

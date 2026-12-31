@@ -297,8 +297,7 @@ fn an_event_much_later_changes_nothing_before_it() {
     log.push(mask(90_000.0, "000000000000000"));
     close(secs(&p1(&[log])), 60.0);
     // A reply more than four hours on doesn't stretch its turn back either.
-    let mut here = vec![window(0.0, Class::Editor, Some("app"))];
-    here.extend(present(0, 600));
+    // The server's log shows nothing in those four hours, so watching it counts.
     let server = vec![start(0.0, Some("app"), "a"), reply(20_000.0, "app", "a")];
     let mut edits = vec![window(0.0, Class::AgentApp, Some("app"))];
     edits.extend(present(0, 600));
@@ -612,6 +611,16 @@ fn reading_needs_a_prompt_in_the_session_and_ends_at_the_next_one() {
 }
 
 #[test]
+fn a_pause_does_not_use_up_the_reading_time() {
+    let mut log = looking(1800);
+    log.extend(asked_and_answered(&[(100.0, "a")]));
+    log.push(ev(100.0, None, Kind::Pause { until: T0 + 400.0 }));
+    let out = p1(&[log]);
+    close(secs(&out), READ + 60.0);
+    assert_eq!(out[0].1.start, T0 + 400.0);
+}
+
+#[test]
 fn a_long_reply_is_read_for_fifteen_minutes_at_most() {
     let mut log = looking(3600);
     log.extend([prompt_of(1.0, Some("app"), "a", 2, false, None)]);
@@ -781,6 +790,15 @@ fn a_trip_needs_a_window_elsewhere_and_no_pause() {
     let mut log = glance(100, 125);
     log.extend([ev(105.0, None, Kind::Pause { until: T0 + 110.0 })]);
     close(class(&p1(&[log]), CreditClass::Trip), 0.0);
+}
+
+#[test]
+fn a_look_away_before_your_own_change_is_a_trip_too() {
+    let mut log = vec![window(0.0, Class::Editor, Some("app")), window(100.0, Class::BrowserUnknown, None), window(120.0, Class::Editor, Some("app"))];
+    log.extend([mask(60.0, ALL), seconds(120, 60, 100), mask(180.0, "000000000000000"), save(150.0, "a.rs", None, None)]);
+    let out = p1(&[log]);
+    close(secs(&out), 180.0);
+    close(class(&out, CreditClass::Trip), 20.0);
 }
 
 #[test]
