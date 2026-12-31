@@ -807,10 +807,13 @@ fn worded(counted: Vec<Claim>, typed: &HashMap<u32, Vec<Interval>>, read: &HashM
     out
 }
 
+/// Each computer's own claims of input, the seconds after it and own changes, by project.
+type ByHand = HashMap<(u32, u32), Vec<Interval>>;
+
 /// A short look elsewhere: a gap of at most TRIP_SECS in a project's counted time, with a window that isn't the project's
-/// in front in between on the computer whose hands (or own change) are beside the gap. Only seconds nothing else has, never while the project's own agent
+/// in front in between on a computer whose hands (or own change) are beside the gap, whichever of them got the second. Only seconds nothing else has, never while the project's own agent
 /// window was in front with a turn running, and an earlier trip before a later one.
-fn trips(computers: &[Computer], running: &Running, holes: &[Vec<Interval>], counted: &[Claim]) -> Vec<Claim> {
+fn trips(computers: &[Computer], running: &Running, holes: &[Vec<Interval>], by_hand: &ByHand, counted: &[Claim]) -> Vec<Claim> {
     let mut last: HashMap<u32, Claim> = HashMap::new();
     let mut gaps: Vec<(f64, f64, u32, u32)> = Vec::new();
     for c in counted {
@@ -826,7 +829,10 @@ fn trips(computers: &[Computer], running: &Running, holes: &[Vec<Interval>], cou
             away && !stopped && within(&holes[d as usize], lo, hi).is_empty()
         };
         // Words alone, say from a phone, put nobody at a computer.
-        let beside = [before, *c].into_iter().filter(|x| x.rank <= OWN).map(|x| x.device);
+        let at = |list: &[Interval], t: f64| list.get(list.partition_point(|iv| iv.1 <= t)).is_some_and(|iv| iv.0 <= t);
+        let beside = (0..computers.len() as u32).filter(|&d| {
+            by_hand.get(&(c.project, d)).is_some_and(|l| at(l, lo - 1e-3) || at(l, hi + 1e-3))
+        });
         if let Some(d) = beside.into_iter().find(|&d| looked_away(d)) {
             gaps.push((lo, hi, c.project, d));
         }
@@ -907,7 +913,11 @@ pub fn parallax_1(devices: &[&[Event]]) -> Vec<(usize, Credit)> {
 
     let mut typed: HashMap<u32, Vec<Interval>> = HashMap::new();
     let mut read: HashMap<u32, Vec<Interval>> = HashMap::new();
+    let mut by_hand = ByHand::new();
     for c in &unpaused {
+        if c.rank <= OWN {
+            by_hand.entry((c.project, c.device)).or_default().push((c.lo, c.hi));
+        }
         match c.rank {
             TYPED => typed.entry(c.project).or_default().push((c.lo, c.hi)),
             ANSWERED | READ => read.entry(c.project).or_default().push((c.lo, c.hi)),
@@ -916,9 +926,10 @@ pub fn parallax_1(devices: &[&[Event]]) -> Vec<(usize, Credit)> {
     }
     typed.values_mut().for_each(|l| *l = union(std::mem::take(l)));
     read.values_mut().for_each(|l| *l = union(std::mem::take(l)));
+    by_hand.values_mut().for_each(|l| *l = union(std::mem::take(l)));
 
     let mut counted = worded(strongest(unpaused), &typed, &read);
-    let away = trips(&computers, &running, &holes, &counted);
+    let away = trips(&computers, &running, &holes, &by_hand, &counted);
     counted.extend(away);
     counted.sort_by(|a, b| a.lo.total_cmp(&b.lo));
 
