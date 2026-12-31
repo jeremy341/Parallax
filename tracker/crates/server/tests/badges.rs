@@ -100,10 +100,33 @@ async fn a_replay_is_the_owners_day_in_order() {
 
     let got = ada.read(&format!("/api/app/replay?date={}", day(midnight))).await;
     let spans = got["spans"].as_array().unwrap();
-    assert!(!spans.is_empty() && got["day_s"] == 86_400.0, "{got}");
+    assert!(!spans.is_empty() && got["day_end_ts"].as_f64().unwrap() - got["day_start_ts"].as_f64().unwrap() == 86_400.0, "{got}");
     assert_eq!((spans[0]["project"].as_str(), spans[0]["start_s"].as_f64()), (Some("ada/game"), Some(0.0)));
     let secs: f64 = spans.iter().map(|s| s["end_s"].as_f64().unwrap() - s["start_s"].as_f64().unwrap()).sum();
     assert!((secs - 600.0).abs() < 90.0, "{secs}");
+    assert_eq!((got["computers"].as_array().unwrap().len(), spans[0]["computer"].as_u64()), (1, Some(0)));
+    assert!((got["stored_s"].as_f64().unwrap() - secs).abs() < 1.0, "{got}");
+    // Languages are cut to the counted time; tools are the day's prompt counts.
+    app.exec(&format!(
+        "INSERT INTO heartbeats (user_id, time, entity_hash, language) VALUES ({0}, {1}, 'a', 'Rust'), ({0}, {2}, 'b', 'Go')",
+        ada.id, midnight - 60.0, midnight + 3600.0
+    ))
+    .await;
+    app.exec(&format!(
+        "INSERT INTO user_tool_days (user_id, day, project, harness, prompts) VALUES ({}, '{}', 'ada/game', 'claude-code', 4)",
+        ada.id,
+        day(midnight)
+    ))
+    .await;
+    let with = ada.read(&format!("/api/app/replay?date={}", day(midnight))).await;
+    let told: Vec<&str> = with["languages"].as_array().unwrap().iter().map(|l| l["language"].as_str().unwrap()).collect();
+    assert!(!told.is_empty() && told.iter().all(|l| *l == "Rust"), "{with}");
+    let rust: f64 = with["languages"].as_array().unwrap().iter().map(|l| l["end_s"].as_f64().unwrap() - l["start_s"].as_f64().unwrap()).sum();
+    assert!((rust - 60.0).abs() < 1.0, "{rust}");
+    assert_eq!((with["tools"][0]["project"].as_str(), with["tools"][0]["prompts"].as_i64()), (Some("ada/game"), Some(4)));
+    let other = eve.read(&format!("/api/app/replay?date={}", day(midnight))).await;
+    assert_eq!((&other["languages"], &other["tools"], &other["computers"]), (&json!([]), &json!([]), &json!([])));
+
     let before = ada.read(&format!("/api/app/replay?date={}", day(midnight - 1.0))).await;
     assert!(before["spans"].as_array().unwrap().iter().all(|s| s["end_s"].as_f64().unwrap() <= 86_400.0));
 

@@ -30,25 +30,49 @@ pub struct Goal {
 /// Each of the person's goals with the counted time of its period so far, daily ones first.
 pub async fn progress(st: &St, user_id: i64, tz: Tz, at: f64) -> Res<(Vec<Goal>, totals::Counted)> {
     let counted = totals::counted(st, user_id, tz, at).await?;
+    let goals = targets(st, user_id)
+        .await?
+        .into_iter()
+        .map(|t| {
+            let by = if t.period == "day" { &counted.day } else { &counted.week };
+            Goal { id: t.id, done_s: totals::of(by, t.project.as_deref()), period: t.period, project: t.project, target_s: t.target_s }
+        })
+        .collect();
+    Ok((goals, counted))
+}
+
+/// A goal as it is set now. An earlier target is not kept.
+pub struct Target {
+    pub id: i64,
+    pub period: String,
+    pub project: Option<String>,
+    pub target_s: i64,
+    /// When the goal was made, in Unix seconds. Changing the target leaves it.
+    pub made: f64,
+}
+
+/// The person's goals, daily ones first.
+pub async fn targets(st: &St, user_id: i64) -> Res<Vec<Target>> {
     let c = st.pool.get().await?;
     let map = aliases::map(&c, user_id).await?;
     let rows = c
         .query(
-            "SELECT id, period, project, target_secs FROM goals WHERE user_id = $1 ORDER BY period, project NULLS FIRST, id",
+            "SELECT id, period, project, target_secs, extract(epoch FROM created_at)::float8 FROM goals
+             WHERE user_id = $1 ORDER BY period, project NULLS FIRST, id",
             &[&user_id],
         )
         .await?;
-    let goals = rows
+    Ok(rows
         .iter()
-        .map(|r| {
-            let period: String = r.get(1);
+        .map(|r| Target {
+            id: r.get(0),
+            period: r.get(1),
             // A project merged since the goal was set is followed to where it went.
-            let project = r.get::<_, Option<String>>(2).map(|p| aliases::canonical(&map, &p).to_string());
-            let by = if period == "day" { &counted.day } else { &counted.week };
-            Goal { id: r.get(0), done_s: totals::of(by, project.as_deref()), period, project, target_s: r.get::<_, i32>(3).into() }
+            project: r.get::<_, Option<String>>(2).map(|p| aliases::canonical(&map, &p).to_string()),
+            target_s: r.get::<_, i32>(3).into(),
+            made: r.get(4),
         })
-        .collect();
-    Ok((goals, counted))
+        .collect())
 }
 
 async fn list_body(st: &St, s: Option<Session>) -> Res<Value> {
