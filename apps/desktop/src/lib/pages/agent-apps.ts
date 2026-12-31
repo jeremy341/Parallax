@@ -25,7 +25,8 @@ export const AGENTS = [
 	['qoder', 'Qoder CLI'],
 	['zed', 'Zed agent'],
 	['kimi-code', 'Kimi Code'],
-	['fx', 'fx']
+	['fx', 'fx'],
+	['grok-build', 'Grok Build']
 ] as const;
 
 export const AGENT_APPS = AGENTS.map(([, name]) => name);
