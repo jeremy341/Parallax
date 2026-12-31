@@ -114,6 +114,7 @@ fn data_label(endpoint: Option<&str>) -> &'static str {
         Some("checks") => "check results",
         Some("pictures") => "pictures",
         Some("claim") => "claim",
+        Some("windows") => "window kind totals",
         _ => "data",
     }
 }

@@ -10,6 +10,7 @@ use axum::http::{header, Method, Request, StatusCode};
 use common::review::{self, ago, date, Person, Program, H};
 use common::{form, query_of, Resp, TestApp};
 use parallax_core::attest::PublicKey;
+use parallax_core::event::{Category, Event, Kind};
 use parallax_core::{claim, pkce};
 use parallax_server::util::{now, urlenc};
 use serde_json::{json, Value};
@@ -21,6 +22,13 @@ const ROOT: &str = "/api/v1/program";
 
 /// The person's own answer on the consent page, then the program trading its code.
 async fn allow(app: &TestApp, p: &mut Person<'_>, program: &Program, scope: &str, projects: &[&str], from: &str, to: &str) {
+    answer_consent(app, p, program, scope, projects, from, to, false).await
+}
+
+/// `told`: the form carries the field that stands for the sentence about window kinds. Without it, it is what a page
+/// opened before that sentence existed sends.
+#[allow(clippy::too_many_arguments)]
+async fn answer_consent(app: &TestApp, p: &mut Person<'_>, program: &Program, scope: &str, projects: &[&str], from: &str, to: &str, told: bool) {
     let challenge = pkce::challenge(VERIFIER);
     let page = p
         .get(&format!(
@@ -30,6 +38,9 @@ async fn allow(app: &TestApp, p: &mut Person<'_>, program: &Program, scope: &str
         ))
         .await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    if scope.contains("review") {
+        assert!(page.body.contains("name=\"window_terms\" value=\"1\"") && page.body.contains("video, social, game or chat"));
+    }
     let csrf = page.csrf();
     let spaced = scope.replace('+', " ");
     let names: Vec<String> = (0..projects.len()).map(|i| format!("pick{i}")).collect();
@@ -46,6 +57,9 @@ async fn allow(app: &TestApp, p: &mut Person<'_>, program: &Program, scope: &str
         ("decision", "authorize"),
     ];
     pairs.extend(names.iter().map(String::as_str).zip(projects.iter().copied()));
+    if told {
+        pairs.push(("window_terms", "1"));
+    }
     let res = p.browser.post("/oauth/authorize", &pairs).await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
     let at = res.body.find("content=\"0;url=").expect("a page that moves on") + "content=\"0;url=".len();
@@ -427,4 +441,81 @@ async fn a_claim_freezes_the_window_once_for_each_ref_and_says_when_it_no_longer
     disconnect_all(&mut ada).await;
     refused(&get(&app, &one, &path).await, StatusCode::NOT_FOUND, "not_found");
     app.finish().await;
+}
+
+/// Window kind events as a tracker's upload would store them.
+async fn windows_seen(app: &TestApp, user_id: i64, seen: &[(f64, Kind)]) {
+    for (i, (ts, kind)) in seen.iter().enumerate() {
+        let body = serde_json::to_string(&Event::new(*ts, None, kind.clone())).unwrap();
+        app.exec(&format!(
+            "INSERT INTO events (device_id, seq, ts, kind, body)
+             SELECT id, {}, {ts}, '{}', '{body}'::jsonb FROM devices WHERE user_id = {user_id}",
+            800_000 + i,
+            kind.name()
+        ))
+        .await;
+    }
+}
+
+fn in_front(category: Category) -> Kind {
+    Kind::WindowKind { category: Some(category) }
+}
+
+#[tokio::test]
+async fn window_kind_totals_go_only_to_programs_whose_consent_page_said_so() {
+    let app = TestApp::new().await;
+    let mut ada = review::person(&app, "Ada").await;
+    let one = review::program(&app, "one").await;
+    let at = worked(&app, &ada).await;
+    // Ten minutes of video with input in them and design for the rest of `game`, video all through `diary`, with no
+    // input, and a chat in the hidden project.
+    let mut seen = vec![(at, in_front(Category::Video))];
+    seen.extend((1..=10).map(|m| (at + 60.0 * f64::from(m), Kind::Present { input: None })));
+    seen.push((at + 600.0, in_front(Category::Design)));
+    seen.push((at + H, Kind::Idle {}));
+    seen.push((at + 2.0 * H, in_front(Category::Video)));
+    seen.push((at + 5.0 * H, in_front(Category::Chat)));
+    windows_seen(&app, ada.id, &seen).await;
+    let path = format!("/people/{}/windows?{}", ada.id, days());
+    let (from, to) = (date(ago(10.0)), date(ago(2.0)));
+
+    // A consent page without the sentence: the rest of the record opens, this does not.
+    allow(&app, &mut ada, &one, "review", &["game"], &from, &to).await;
+    read(&app, &one, &format!("/people/{}/time?{}", ada.id, days())).await;
+    refused(&get(&app, &one, &path).await, StatusCode::FORBIDDEN, "not_allowed");
+    // Allowing again without ticking carries the old window over as it was.
+    allow(&app, &mut ada, &one, "review", &[], &from, &to).await;
+    refused(&get(&app, &one, &path).await, StatusCode::FORBIDDEN, "not_allowed");
+
+    answer_consent(&app, &mut ada, &one, "review", &["game"], &from, &to, true).await;
+    let found = read(&app, &one, &path).await;
+    assert_eq!(found["projects"], json!(["game"]));
+    assert_eq!((found["total_seconds"].as_u64(), found["known_seconds"].as_u64()), (Some(3600), Some(3600)), "{found}");
+    assert_eq!(found["seconds"], json!({ "video": 600, "social": 0, "game": 0, "chat": 0 }), "no finer labels, no other project");
+    // Nothing says when, which day, or anything else.
+    let keys: Vec<&str> = found.as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(keys, ["end", "known_seconds", "projects", "seconds", "start", "total_seconds", "user_id"]);
+    refused(&get(&app, &one, &format!("{path}&projects=diary")).await, StatusCode::FORBIDDEN, "not_allowed");
+    refused(&get(&app, &one, &format!("/people/{}/windows?start={}&end={to}", ada.id, date(ago(30.0)))).await, StatusCode::FORBIDDEN, "not_allowed");
+    let other = review::program(&app, "two").await;
+    refused(&get(&app, &other, &path).await, StatusCode::NOT_FOUND, "not_found");
+
+    // Told windows stay told through a later consent. `diary` is added by a page without the sentence, so it stays out,
+    // though the rest of the API opens it.
+    allow(&app, &mut ada, &one, "review", &["diary"], &from, &to).await;
+    assert_eq!(read(&app, &one, &path).await["projects"], json!(["game"]));
+    refused(&get(&app, &one, &format!("{path}&projects=diary")).await, StatusCode::FORBIDDEN, "not_allowed");
+    answer_consent(&app, &mut ada, &one, "review", &["diary", "game"], &from, &to, true).await;
+    let found = read(&app, &one, &path).await;
+    // The diary's two hours had a video in front and no input: known, but not video time.
+    assert_eq!((found["total_seconds"].as_u64(), found["known_seconds"].as_u64()), (Some(10800), Some(10800)));
+    assert_eq!(found["seconds"]["video"].as_u64(), Some(600));
+
+    // Nothing known reads as nothing known, never as no video.
+    app.exec("DELETE FROM events WHERE kind = 'window_kind'").await;
+    let found = read(&app, &one, &path).await;
+    assert_eq!((found["total_seconds"].as_u64(), found["known_seconds"].as_u64()), (Some(10800), Some(0)));
+
+    disconnect_all(&mut ada).await;
+    refused(&get(&app, &one, &path).await, StatusCode::NOT_FOUND, "not_found");
 }

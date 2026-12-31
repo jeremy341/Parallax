@@ -38,6 +38,7 @@ pub mod util;
 pub mod wakatime;
 pub mod web;
 pub mod webhooks;
+pub mod window_kinds;
 pub mod windows;
 
 use std::sync::Arc;
@@ -139,6 +140,7 @@ pub fn router(st: St) -> Router {
         .route("/api/app/settings", get(web::settings::data))
         .route("/api/app/settings/tracking-comparison", get(api::app::tracking_comparison))
         .route("/api/app/dashboard", get(api::app::dashboard))
+        .route("/api/app/windows", get(window_kinds::days))
         .route("/api/app/project", get(api::app::project))
         .route("/api/app/projects", get(api::project_management::list))
         .route("/api/app/projects/archive", post(api::project_management::archive))
