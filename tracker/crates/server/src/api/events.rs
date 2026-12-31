@@ -408,7 +408,19 @@ async fn store_heartbeats(tx: &impl GenericClient, user_id: i64, events: &[Value
 
 #[cfg(test)]
 mod tests {
-    use super::repo_url;
+    use super::{client_fields_error, repo_url};
+
+    /// A server that predates a kind takes it the same way: it checks only the kinds it knows.
+    #[test]
+    fn evidence_kinds_pass_the_upload_checks() {
+        for event in [
+            serde_json::json!({ "kind": "diff_review", "seconds": 8, "lines": 4 }),
+            serde_json::json!({ "kind": "tool_run", "tool": "test", "exit": "ok", "seconds": 1 }),
+            serde_json::json!({ "kind": "note" }),
+        ] {
+            assert_eq!(client_fields_error(&event, 1_700_000_000.0, 1_700_000_300.0), None, "{event}");
+        }
+    }
 
     #[test]
     fn repo_urls() {

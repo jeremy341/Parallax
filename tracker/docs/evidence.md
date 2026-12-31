@@ -21,6 +21,9 @@ While the plugin reports a project (last heard within 5 minutes), `parallaxd` re
 heartbeats for it with `write: false` and no `human_lines`, since that plugin cannot tell an agent's save from a typed
 one. What is passed on to Hackatime is unchanged. Before the plugin's first report they are recorded as they came.
 
+On the server they are also rows in `heartbeats`. The category keeps them out of the Hackatime-style total of gaps
+between `coding` heartbeats; a reviewer's heartbeat count and its gap figure do include them.
+
 Errs towards missing work: see "What counts as typed" in [the plugin's README](../editors/vscode/README.md). It can be
 fooled by a program typing single characters at the cursor through VS Code's `type` command.
 
@@ -58,3 +61,26 @@ like input at that second.
 
 `agent_turns` runs a turn with no reply "as far as the log goes", and any event moves that end, these included (as
 heartbeats and `present` already do). A rule that wants evidence to change nothing should leave these kinds out of that.
+
+## Dictation: planned, nothing collected
+
+What was wanted: that the person spoke a prompt, so words that arrive with no key presses can be taken as their own.
+Nothing content-free says that reliably today. Looked into on 2026-12-31, without recording any audio:
+
+| System | What can be seen | Why it is not enough |
+| --- | --- | --- |
+| Windows voice typing (Win+H) | No documented API says it is listening. Old SAPI pages name a text-services compartment (`GUID_COMPARTMENT_SPEECH_DICTATIONSTAT`); not tried, and voice typing is not known to set it | Unproven |
+| Windows, apps such as Wispr Flow | `HKCU\...\CapabilityAccessManager\ConsentStore\microphone` keeps each app's last microphone start and stop (a stop of 0 while in use). Community documented, not by Microsoft | Says an app held the microphone, not that words were dictated or where. Only the last use is kept. On the one computer checked there was no entry for voice typing or Wispr Flow, so it is not known what either writes |
+| macOS | From 14.4, Core Audio says which process has audio input running | Nothing found says how system Dictation shows up there, or tells it from a call. Needs a Mac to test |
+| Linux | PipeWire and PulseAudio list the programs recording | As above, and there is no one dictation program |
+
+The key combination that starts dictation is not seen either: Parallax records that there was input, never which key.
+
+If it is built, the honest form is: "a dictation app you named was using the microphone for N seconds", an opt-in,
+recorded as evidence and never as words. It first needs trying on each system with the real apps, including whether an
+app keeps the microphone open while idle. Until then dictation earns what it does now: the prompt's words.
+
+Sources: [ConsentStore notes](https://windowsir.blogspot.com/2020/06/plugin-spotlight-consentstore.html),
+[Microsoft Q&A on Win+H status](https://learn.microsoft.com/en-us/answers/questions/1611117/how-to-get-system-win-h-voice-input-status-result),
+[speech recognition constants](https://msdn.microsoft.com/en-us/library/ms629029.aspx),
+[`kAudioProcessPropertyIsRunningInput`](https://developer.apple.com/documentation/coreaudio/kaudioprocesspropertyisrunninginput).
