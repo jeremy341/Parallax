@@ -196,7 +196,7 @@ fn feed(s: &mut Sess, e: &Value, t3: &mut T3Code, out: &mut Vec<Found>) {
             let last = s.last_ts;
             s.close(last.min(ts), out);
             // T3 Code drives Copilot through its SDK, so only its store says who sent the prompt.
-            let typed = if s.vscode { None } else { t3.sent(&s.session, ts, text, true) };
+            let typed = if s.vscode { None } else { t3.sent(&s.session, ts, text, true, false) };
             if typed == Some(false) {
                 return;
             }

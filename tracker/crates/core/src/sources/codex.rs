@@ -139,7 +139,7 @@ impl Turn {
         let last = self.last_ts;
         self.close(last.min(ts), out);
         // T3 Code's rollouts look the same whoever sent the prompt. Its store says who.
-        let typed = t3.sent(&self.session, ts, text, self.from_t3);
+        let typed = t3.sent(&self.session, ts, text, self.from_t3, self.from_t3);
         if typed == Some(false) {
             return;
         }

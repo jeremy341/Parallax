@@ -528,7 +528,7 @@ impl OpenCode {
                 *st = Progress { u: u.created, w: st.w, wid: std::mem::take(&mut st.wid), ..Progress::default() };
                 // Agents in T3 Code write the same rows whoever sent the prompt. Its store says who.
                 // One from OpenCode's own app was not sent by T3 Code, even in a session it once ran.
-                let typed = (self.harness == "opencode" && !u.app).then(|| self.t3.sent(sid, secs(u.created), &u.text, true)).flatten();
+                let typed = (self.harness == "opencode" && !u.app).then(|| self.t3.sent(sid, secs(u.created), &u.text, true, false)).flatten();
                 if typed == Some(false) {
                     // Nor is what the agent then does a turn of the person's.
                     (st.started, st.done) = (true, true);

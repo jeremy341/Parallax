@@ -193,7 +193,7 @@ fn prompt(t: &mut Turn, m: &Value, ts: f64, t3: &mut T3Code, out: &mut Vec<Found
     let last = t.last_ts;
     t.close(last.min(ts), out);
     // T3 Code drives Pi over RPC, so only its store says who sent the prompt.
-    let typed = if t.log.is_empty() { None } else { t3.sent(&t.log, ts, &text, true) };
+    let typed = if t.log.is_empty() { None } else { t3.sent(&t.log, ts, &text, true, false) };
     if typed == Some(false) {
         return;
     }
