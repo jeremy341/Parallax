@@ -20,7 +20,7 @@ const KNOWN: ReadonlySet<string> = new Set<WebhookEvent["event"]>([
 ]);
 
 export type WebhookDelivery = {
-  /** `Parallax-Delivery`: the same on a retry, for dropping repeats. It is not covered by the signature. */
+  /** `Parallax-Delivery`: the same on a retry, for dropping repeats. The signature covers it. */
   delivery: string;
   created_at: string;
 } & (({ known: true } & WebhookEvent) | { known: false; event: string; data: unknown });
@@ -67,21 +67,23 @@ export async function verifyWebhook(input: VerifyInput): Promise<WebhookDelivery
   else if (body instanceof ArrayBuffer) bytes = new Uint8Array(body);
   else throw new TypeError("body must be the raw bytes or text, not parsed JSON");
 
-  const given = header(headers, "parallax-signature");
+  // Only v2: accepting the older header too would let a replay through by leaving this one out.
+  const given = header(headers, "parallax-signature-v2");
   const timestamp = header(headers, "parallax-timestamp");
   const delivery = header(headers, "parallax-delivery");
 
-  const prefix = new TextEncoder().encode(`${timestamp}.`);
+  const prefix = new TextEncoder().encode(`v2.${delivery}.${timestamp}.`);
   const signed = new Uint8Array(prefix.length + bytes.length);
   signed.set(prefix);
   signed.set(bytes, prefix.length);
   const key = await crypto.subtle.importKey(
     "raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, signed));
-  const expected = "v1=" + Array.from(mac, (b) => b.toString(16).padStart(2, "0")).join("");
+  const expected = "v2=" + Array.from(mac, (b) => b.toString(16).padStart(2, "0")).join("");
   if (!same(expected, given)) throw new ParallaxWebhookError("bad_signature");
 
   const now = input.now ?? Date.now() / 1000;
+  if (!/^\d+$/.test(delivery)) throw new ParallaxWebhookError("bad_signature");
   if (!/^\d+$/.test(timestamp) || !(Math.abs(now - Number(timestamp)) <= tolerance)) {
     throw new ParallaxWebhookError("stale");
   }

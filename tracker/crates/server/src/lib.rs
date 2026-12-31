@@ -15,6 +15,7 @@ pub mod environment;
 pub mod desk;
 pub mod downloads;
 pub mod github;
+pub mod hackatime;
 pub mod intake;
 pub mod jobs;
 pub mod leaderboard;
@@ -26,11 +27,13 @@ pub mod programs;
 pub mod proof;
 pub mod receipts;
 pub mod security;
+pub mod slack;
 pub mod serve;
 pub mod signals;
 pub mod streak;
 pub mod submissions;
 pub mod tokens;
+pub mod totals;
 pub mod util;
 pub mod wakatime;
 pub mod web;
@@ -139,6 +142,11 @@ pub fn router(st: St) -> Router {
         .route("/api/app/projects", get(api::project_management::list))
         .route("/api/app/projects/archive", post(api::project_management::archive))
         .route("/api/app/projects/repository", post(api::project_management::repository))
+        .route("/api/app/goals", get(api::goals::list).post(api::goals::set))
+        .route("/api/app/goals/delete", post(api::goals::delete))
+        .route("/api/app/badges", get(api::badges::list).post(api::badges::make))
+        .route("/api/app/badges/delete", post(api::badges::remove))
+        .route("/api/app/replay", get(api::replay::replay))
         .route("/api/app/tokens", get(api::api_tokens::list).post(api::api_tokens::create))
         .route("/api/app/tokens/revoke", post(api::api_tokens::revoke))
         .route("/api/app/webhooks", get(api::webhooks::list).post(api::webhooks::create))
@@ -192,6 +200,8 @@ pub fn router(st: St) -> Router {
         // A 2000 character note can be four times that in UTF-8, and three times that again
         // percent-encoded.
         .route("/staff/review/@{username}/notes", post(web::review::add_note).layer(DefaultBodyLimit::max(32 * KB)))
+        .merge(api::hackatime::routes())
+        .merge(api::slack::routes())
         .merge(submissions::routes())
         .merge(web::programs::routes())
         .merge(web::forms::routes())
@@ -219,6 +229,7 @@ pub fn router(st: St) -> Router {
         .route("/api/v1/device/poll", post(api::device::poll).layer(DefaultBodyLimit::max(4 * KB)))
         .route("/api/v1/device/exchange", post(api::device::exchange).layer(DefaultBodyLimit::max(4 * KB)))
         .route("/api/v1/device/me", get(api::device::me))
+        .route("/api/slack/command", post(api::slack::command).layer(DefaultBodyLimit::max(8 * KB)))
         .route("/api/v1/device/logout", post(api::device::logout))
         .route("/oauth/token", post(api::connect::token).layer(DefaultBodyLimit::max(4 * KB)))
         .route("/oauth/revoke", post(api::connect::revoke).layer(DefaultBodyLimit::max(4 * KB)))
@@ -252,6 +263,7 @@ pub fn router(st: St) -> Router {
 
     let public = Router::new()
         .route("/healthz", get(health))
+        .route("/badge/{file}", get(api::badges::serve))
         .route("/static/{*path}", get(assets::serve))
         .route("/og.png", get(web::pages::og))
         .route("/parallax-og.png", get(web::pages::og))

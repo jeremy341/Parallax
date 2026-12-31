@@ -4,6 +4,7 @@
 use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use parallax_core::claim::{self, Signed};
+use parallax_core::event::canonical_text;
 use parallax_core::{total_secs, Interval};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -57,6 +58,7 @@ pub(super) async fn freeze(st: &St, tx: &Transaction<'_>, id: i64) -> Res<()> {
             json!({ "device": r.get::<_, i64>(0), "head": r.get::<_, Option<String>>(1), "events": r.get::<_, i64>(2), "receipt": receipt })
         })
         .collect();
+    let chains = canonical_text(&Value::Array(chains));
     let stretches: Vec<Value> = sub
         .stretches
         .iter()
@@ -72,13 +74,13 @@ pub(super) async fn freeze(st: &St, tx: &Transaction<'_>, id: i64) -> Res<()> {
         "program": sub.slug, "round": sub.round, "participant": { "id": sub.user_id, "username": sub.username },
         "made_at_ms": ms(now()), "timezone": sub.tz.name(), "from": sub.from.to_string(), "to": sub.to.to_string(),
         "rules": rules, "claimed_secs": sub.claimed, "counted_secs": sub.counted, "spans": stretches, "days": days,
-        "chains": chains, "written": written,
+        "chains_hash": claim::hash(&chains), "written": written,
     });
     let frozen = claim::freeze(&document, st.config.server_key.as_ref());
     tx.execute(
-        "INSERT INTO claims (submission_id, round, body, hash, key_id, sig) VALUES ($1, $2, $3, $4, $5, $6)
+        "INSERT INTO claims (submission_id, round, body, hash, key_id, sig, chains) VALUES ($1, $2, $3, $4, $5, $6, $7)
          ON CONFLICT DO NOTHING",
-        &[&sub.id, &sub.round, &frozen.claim, &frozen.hash, &frozen.key_id, &frozen.signature],
+        &[&sub.id, &sub.round, &frozen.claim, &frozen.hash, &frozen.key_id, &frozen.signature, &chains],
     )
     .await?;
     Ok(())
@@ -87,12 +89,12 @@ pub(super) async fn freeze(st: &St, tx: &Transaction<'_>, id: i64) -> Res<()> {
 /// The claim of one round, the latest unless told. None for a submission sent before claims were kept.
 pub(super) async fn load(c: &impl GenericClient, submission: i64, round: Option<i32>) -> Res<Option<(i32, Signed)>> {
     Ok(c.query_opt(
-        "SELECT round, body, hash, key_id, sig FROM claims WHERE submission_id = $1 AND round = COALESCE($2, round)
+        "SELECT round, body, hash, key_id, sig, chains FROM claims WHERE submission_id = $1 AND round = COALESCE($2, round)
          ORDER BY round DESC LIMIT 1",
         &[&submission, &round],
     )
     .await?
-    .map(|r| (r.get(0), Signed { claim: r.get(1), hash: r.get(2), key_id: r.get(3), signature: r.get(4) })))
+    .map(|r| (r.get(0), Signed { claim: r.get(1), hash: r.get(2), key_id: r.get(3), signature: r.get(4), chains: r.get(5) })))
 }
 
 /// The frozen figures of the current round beside the record as it is now. `current` is what the chosen projects and
@@ -118,7 +120,11 @@ pub(super) async fn compared(c: &impl GenericClient, sub: &Sub, current: &[Stret
 }
 
 fn file(round: i32, frozen: Signed) -> Value {
-    json!({ "round": round, "claim": frozen.claim, "hash": frozen.hash, "key_id": frozen.key_id, "signature": frozen.signature })
+    let mut file = json!({ "round": round, "claim": frozen.claim, "hash": frozen.hash, "key_id": frozen.key_id, "signature": frozen.signature });
+    if let Some(chains) = frozen.chains {
+        file["chains"] = chains.into();
+    }
+    file
 }
 
 #[derive(Deserialize)]
@@ -162,7 +168,13 @@ pub async fn desk(
     )
 }
 
-/// The same file for the program's server.
+/// The file for the program's server: without the chain records. A claim of the first format had them in its text,
+/// so it is not given out.
 pub(super) async fn for_program(c: &impl GenericClient, sub: &Sub, round: Option<i32>) -> Res<Option<Value>> {
-    Ok(load(c, sub.id, round).await?.map(|(round, frozen)| file(round, frozen)))
+    let Some((round, mut frozen)) = load(c, sub.id, round).await? else { return Ok(None) };
+    if serde_json::from_str::<Value>(&frozen.claim)?["type"] != claim::TYPE {
+        return Ok(None);
+    }
+    frozen.chains = None;
+    Ok(Some(file(round, frozen)))
 }
