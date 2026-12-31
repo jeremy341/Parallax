@@ -22,6 +22,7 @@ description: "What goes into the log, what never does, and where it goes."
 - With the optional extension documentation context enabled, a coarse `docs` class. The URL, title and page text stay in the browser.
 - With the editor plugin or that extension option, the [numbers and codes](#text-on-screen) for the parts of a file or page on screen.
 - When input came back after the computer had gone idle while the screen stayed unlocked and the computer awake: the time of the last input before that.
+- If you turn it on, [what known windows are for](#what-windows-are-for): one word from a fixed list.
 
 :::note
 Project names and file paths can reveal what you are working on. Treat the log as private.
@@ -31,10 +32,25 @@ Project names and file paths can reveal what you are working on. Treat the log a
 
 - Your code.
 - The text of your prompts or of the agent's replies.
-- Window titles and web addresses.
+- Window titles, web addresses, site names and program names.
 - Screenshots or recordings.
 
 The tracker reads agents' own log files to get its counts. It does not copy the text into its log.
+
+## What windows are for
+
+Off until you turn it on, in the desktop app's Privacy settings or with `parallax window-kinds on`. The tracker then notes
+whether the window in front is a `video`, `social`, `game`, `chat`, `debugging`, `code_review`, `deploying`, `planning`,
+`design`, `meeting` or `mail` window.
+
+- It is decided on your computer by fixed lists: the program, the end of a browser window's title, or, with the browser
+  extension, the site's host name, which stays in the browser.
+- Only that word and the time are logged, and uploaded with the rest of the log. A window on no list gets nothing.
+- Nothing is noted while paused, with tracking off, or for an excluded folder's window.
+- It changes no time. Turning it off stops new entries; what was noted before stays.
+- A private or incognito window gets nothing when its title says it is one. **Chrome and Chromium window titles do not**, nor
+  does Firefox set to always browse privately, and Brave has not been checked,
+  so such a window whose title ends like a listed site's, a YouTube video say, is noted as one.
 
 ## The editor plugin
 

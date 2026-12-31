@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { Button, Pill } from '$lib/ui';
+  import { Button, Pill, Toggle } from '$lib/ui';
+  import { daemon } from '$lib/stores/daemon.svelte';
   import { extraSource, type SettingsSummary } from '$lib/data/extra';
   import type { Loader } from '../loader.svelte';
   import SampleNote from '../SampleNote.svelte';
@@ -11,11 +12,34 @@
   let { profile }: Props = $props();
 
   const sample = extraSource.kind === 'sample';
+
+  // Absent while the tracker can't be reached, or is one without this setting.
+  const windowKinds = $derived(daemon.status?.reachable ? daemon.status.window_kinds : null);
+  let noting = $state(false);
+  $effect(() => {
+    noting = windowKinds === true;
+  });
+
+  async function setWindowKinds(on: boolean) {
+    if (!(await daemon.setWindowKinds(on))) noting = !on;
+  }
 </script>
 
 <SettingsSection id="privacy" title="Privacy" about={['What Parallax records on this computer, and how to limit it.']}>
   <PrivacyChoices />
 </SettingsSection>
+
+{#if windowKinds != null}
+  <SettingsSection id="windows" title="What windows are for">
+    <Toggle
+      bind:checked={noting}
+      label="Note what known windows are for"
+      description="Such as a video, a chat or a code review, told from fixed lists on this computer. Only that word is logged and uploaded, never the title, address or program name. It changes no time."
+      disabled={daemon.busy}
+      onchange={setWindowKinds}
+    />
+  </SettingsSection>
+{/if}
 
 <SettingsSection id="recorded" title="What is recorded">
   <div class="set-two">
