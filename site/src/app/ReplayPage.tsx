@@ -19,15 +19,14 @@ import { FocusHint, useWindowDays, WindowLabels } from "./WindowKinds";
 /** The whole day plays in this long, whatever its length. */
 const PLAY_MS = 20_000;
 
-/** What is chosen to look inside: a project, a kind of work, or one stretch by the second it starts. */
-type Choice = { project: string } | { kind: string } | { at: number } | null;
+/** What the stretches are narrowed to, if anything. */
+type Choice = { project: string } | { kind: string } | null;
 
 function choiceIn(params: URLSearchParams): Choice {
   const project = params.get("project");
   if (project !== null) return { project };
   const kind = params.get("kind");
-  if (kind) return { kind };
-  return params.has("at") ? { at: Number(params.get("at")) } : null;
+  return kind ? { kind } : null;
 }
 
 /** Writes the address. Another day is a step back can return from; a choice within it is not. */
@@ -44,7 +43,7 @@ const choose = (choice: Choice) =>
   show({
     project: choice && "project" in choice ? choice.project : null,
     kind: choice && "kind" in choice ? choice.kind : null,
-    at: choice && "at" in choice ? String(choice.at) : null,
+    at: null,
   });
 const goTo = (date: string) => show({ date, project: null, kind: null, at: null }, true);
 
@@ -91,13 +90,14 @@ export default function ReplayPage() {
             <a className="ui-link" href={dashboardHref(location)} onClick={navigateWithinApp}>Today</a>
           </nav>
         )}
-        <Gate load={load}>{(day) => <Day key={day.date} day={day} choice={choiceIn(params)} />}</Gate>
+        {/* The open stretch is named by the second it starts. */}
+        <Gate load={load}>{(day) => <Day key={day.date} day={day} choice={choiceIn(params)} open={params.has("at") ? Number(params.get("at")) : undefined} />}</Gate>
       </div>
     </Shell>
   );
 }
 
-function Day({ day, choice }: { day: ReplayDay; choice: Choice }) {
+function Day({ day, choice, open }: { day: ReplayDay; choice: Choice; open: number | undefined }) {
   const first = day.spans[0]?.start_s ?? 0;
   const last = day.spans.reduce((end, span) => Math.max(end, span.end_s), first);
   const [at, setAt] = useState(last);
@@ -135,7 +135,7 @@ function Day({ day, choice }: { day: ReplayDay; choice: Choice }) {
   }
   const seen = atMoment(day.spans, at);
   /** A name in the lists that opens what is inside it. */
-  const pick = (next: Exclude<Choice, null>, label: string, on: boolean) => (
+  const pick = (next: NonNullable<Choice>, label: string, on: boolean) => (
     <button type="button" className="ui-link cursor-pointer text-left" aria-pressed={on} onClick={() => {
       choose(on ? null : next);
       if (!on) inside.current?.focus();
@@ -163,18 +163,17 @@ function Day({ day, choice }: { day: ReplayDay; choice: Choice }) {
         <FocusHint days={windows} whose="this day’s" />
       </Widget>
     </div>
-    <div ref={inside} tabIndex={-1} className="grid min-w-0 gap-3">
-      <Inside day={day} choice={choice} time={time} />
+    <div ref={inside} tabIndex={-1} role="region" aria-label="Inside the day" className="grid min-w-0 gap-3">
+      <Inside day={day} choice={choice} open={open} time={time} />
     </div>
   </>;
 }
 
 /** The stretches, all of them or those of the chosen project or kind, and what is in the choice. */
-function Inside({ day, choice, time }: { day: ReplayDay; choice: Choice; time: (seconds: number) => string }) {
+function Inside({ day, choice, open, time }: { day: ReplayDay; choice: Choice; open: number | undefined; time: (seconds: number) => string }) {
   const all = stretches(day.spans);
   const project = choice && "project" in choice ? choice.project : undefined;
   const kind = choice && "kind" in choice ? choice.kind : undefined;
-  const open = choice && "at" in choice ? choice.at : undefined;
   const chosen = project !== undefined ? day.spans.filter((s) => s.project === project)
     : kind !== undefined ? day.spans.filter((s) => s.kind === kind)
     : undefined;
@@ -182,16 +181,12 @@ function Inside({ day, choice, time }: { day: ReplayDay; choice: Choice; time: (
   const title = project !== undefined ? nameOf(project) : kind !== undefined ? kindName(kind) : undefined;
 
   return <>
-    {title !== undefined ? (
+    {title !== undefined && (
       <Widget title={title} meta={project !== undefined ? "This project on this day" : "This kind of work on this day"}
         actions={<Button size="sm" variant="ghost" onClick={() => choose(null)}>Show the whole day</Button>}>
         {chosen!.length
           ? <Details day={day} spans={chosen!} time={time} project={project} tools={project !== undefined ? day.tools.filter((t) => t.project === project) : undefined} />
           : <EmptyState title="Nothing counted for this on this day" />}
-      </Widget>
-    ) : (
-      <Widget title="Languages and AI tools" meta="Over the whole day, as far as editor plugins and agents reported them.">
-        <Reported languages={languagesIn(day.spans, day.languages)} tools={day.tools} />
       </Widget>
     )}
     <Widget title="Stretches" meta="Work on one project on one computer. A pause of more than 5 minutes starts a new one. Open one to see what is in it.">
@@ -201,6 +196,11 @@ function Inside({ day, choice, time }: { day: ReplayDay; choice: Choice; time: (
         ))}
       </ol>
     </Widget>
+    {title === undefined && (
+      <Widget title="Languages and AI tools" meta="Over the whole day, as far as editor plugins and agents reported them.">
+        <Reported languages={languagesIn(day.spans, day.languages)} tools={day.tools} />
+      </Widget>
+    )}
   </>;
 }
 
@@ -212,7 +212,7 @@ function StretchRow({ day, stretch, time, open }: { day: ReplayDay; stretch: Str
   const split = splitOf(stretch.spans.map((s) => ({ kind: s.kind, seconds: s.end_s - s.start_s })));
   return (
     <li ref={row}>
-      <button type="button" aria-expanded={open} aria-controls={panel} onClick={() => choose(open ? null : { at: Math.round(stretch.start_s) })}>
+      <button type="button" aria-expanded={open} aria-controls={panel} onClick={() => show({ at: open ? null : String(Math.round(stretch.start_s)) })}>
         <span className="stretch-time">{time(stretch.start_s)}–{time(stretch.end_s)}</span>
         <span className="stretch-name">{nameOf(stretch.project)}</span>
         <span className="stretch-length">{duration(stretch.seconds)}</span>
@@ -264,7 +264,7 @@ function Reported({ languages, tools }: { languages: Map<string, number>; tools?
       <SeriesList empty="No editor plugin reported a language." rows={rowsOf(languages, (name) => name)} />
       {tools && <>
         <p className="ui-caption mt-3">AI tool prompts</p>
-        <SeriesList empty="No prompts reported." rows={rowsOf(prompts, (name) => name).map((r) => ({ ...r, text: `${r.value} ${r.value === 1 ? "prompt" : "prompts"}` }))} />
+        <SeriesList empty="No prompts reported." rows={rowsOf(prompts, (name) => name).map((r) => ({ ...r, text: String(r.value) }))} />
       </>}
     </>
   );

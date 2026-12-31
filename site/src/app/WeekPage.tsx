@@ -66,7 +66,7 @@ function Recap({ week }: { week: Week }) {
       ? { label: "Best day", value: weekday(total.best.date), note: duration(total.best.counted_s) }
       : { label: "Best day", value: "None", missing: true },
     total.top
-      ? { label: "Top project", value: <span className="break-words">{total.top.project}</span>, note: duration(total.top.counted_s) }
+      ? { label: "Top project", value: <span title={total.top.project}>{total.top.project}</span>, note: duration(total.top.counted_s) }
       : { label: "Top project", value: total.counted_s > 0 ? "No project named" : "None", missing: true },
     { label: running ? "Days in a row" : "Days in a row at its end", value: String(week.streak), note: "of 15 minutes or more" },
   ];
@@ -139,7 +139,7 @@ function Goals({ week }: { week: Week }) {
             const done = daily ? goal.reached_days : goal.done_s;
             const of = daily ? compared_days : goal.target_s;
             const name = `${daily ? "Each day" : "The week"} · ${goal.project ?? "all projects"}`;
-            const value = daily ? `${done} of ${of} ${of === 1 ? "day" : "days"}` : duration(done);
+            const value = daily ? `${done} of ${of}` : duration(done);
             return (
               <li key={goal.id}>
                 <span className="series-name">
@@ -150,7 +150,7 @@ function Goals({ week }: { week: Week }) {
                     {goal.made && ` · set on ${weekday(goal.made)} ${running ? "this" : "that"} week`}
                   </small>
                 </span>
-                <span className="series-track" role="progressbar" aria-label={name} aria-valuemin={0} aria-valuemax={of} aria-valuenow={Math.round(Math.min(done, of))} aria-valuetext={value}>
+                <span className="series-track" role="progressbar" aria-label={name} aria-valuemin={0} aria-valuemax={of} aria-valuenow={Math.round(Math.min(done, of))} aria-valuetext={daily ? `${value} days` : value}>
                   <i style={{ width: `${Math.min(100, (done / of) * 100)}%` }} />
                 </span>
                 <span className="series-value">{value}</span>
