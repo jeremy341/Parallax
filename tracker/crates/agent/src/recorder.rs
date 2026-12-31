@@ -230,7 +230,7 @@ fn happened_at(e: &Event) -> f64 {
     match &e.kind {
         Kind::Heartbeat { at, .. } | Kind::AiHeartbeat { at, .. } => *at,
         Kind::Commit { committed: Some(at), .. } => *at as f64,
-        Kind::DiffReview { seconds, .. } => e.ts - f64::from(*seconds),
+        Kind::DiffReview { seconds, .. } | Kind::ToolRun { seconds, .. } => e.ts - f64::from(*seconds),
         _ => e.ts,
     }
 }
@@ -247,6 +247,7 @@ fn describe(e: &Event) -> String {
         Kind::AgentEdit { added, removed, .. } => s.push_str(&format!(" added={added} removed={removed}")),
         Kind::ProjectAlias { from } => s.push_str(&format!(" from={from}")),
         Kind::DiffReview { seconds, lines } => s.push_str(&format!(" seconds={seconds} lines={lines}")),
+        Kind::ToolRun { tool, exit, seconds, .. } => s.push_str(&format!(" tool={tool:?} exit={exit:?} seconds={seconds}")),
         _ => {}
     }
     if let Some(p) = &e.project {
@@ -484,7 +485,7 @@ impl Recorder {
                 }
             }
             Msg::Event(e) | Msg::Hook(e) if self.pauses.contain(e.ts) || self.pauses.contain(happened_at(&e)) => {}
-            Msg::Event(e) if matches!(e.kind, Kind::DiffReview { .. }) && self.pauses.overlap(happened_at(&e), e.ts) => {}
+            Msg::Event(e) if matches!(e.kind, Kind::DiffReview { .. } | Kind::ToolRun { .. }) && self.pauses.overlap(happened_at(&e), e.ts) => {}
             Msg::Event(mut e) => {
                 if matches!(&e.kind, Kind::EditorDocument { key: Some(_) }) && !corroborated_document(&self.today.events, &e) {
                     e.project = None;

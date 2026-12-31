@@ -40,6 +40,12 @@ apart and keeps no text. When you look through a diff, the log gets how long and
 the two sides are compared inside the editor. It talks only to the tracker on your computer, which keeps nothing from excluded folders, or
 while paused or with tracking off.
 
+## Test, build and lint runs
+
+`parallax run -- <command>`, and the editor plugin when a task ends, log for that project: the kind (test, build, lint or
+other, from a fixed list of known tools), whether it passed, failed or was stopped, and how long it took. The command,
+its arguments, the task's name and everything it printed stay where they were.
+
 ## Picture checks
 
 A picture check is a request for pictures of your screen. It is not one of the automatic checks on a

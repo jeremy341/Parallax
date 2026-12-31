@@ -5,6 +5,7 @@ import * as vscode from 'vscode';
 import { send } from './daemon';
 import { Hands } from './hand';
 import { hunks, Hunk, Stretch } from './review';
+import { exitOf, toolOf } from './tasks';
 
 const PING_MS = 30_000;
 /** Someone is using the window when they moved, typed or scrolled this recently. */
@@ -125,10 +126,31 @@ export function activate(context: vscode.ExtensionContext): void {
     if (!sentActive || `true ${frontFolder()?.uri.fsPath}` !== sentFocus || usedAt - sentAt >= PING_MS) ping();
   };
 
+  const running = new Map<vscode.TaskExecution, number>();
+
+  const taskStarted = (e: vscode.TaskProcessStartEvent) => {
+    // A watcher that stays up is not a run.
+    if (!e.execution.task.isBackground) running.set(e.execution, Date.now());
+  };
+
+  const taskEnded = (e: vscode.TaskProcessEndEvent) => {
+    const started = running.get(e.execution);
+    running.delete(e.execution);
+    const { task } = e.execution;
+    const folder = typeof task.scope === 'object' ? task.scope.uri : frontFolder()?.uri;
+    if (started === undefined || folder?.scheme !== 'file') return;
+    const group = task.group?.id === vscode.TaskGroup.Test.id ? 'test' : task.group?.id === vscode.TaskGroup.Build.id ? 'build' : undefined;
+    const script = task.definition.type === 'npm' ? String(task.definition.script) : task.name;
+    const seconds = Math.round((Date.now() - started) / 1000);
+    void send({ event: 'run', editor, folder: folder.fsPath, tool: toolOf(group, script), exit: exitOf(e.exitCode), seconds });
+  };
+
   const timer = setInterval(ping, PING_MS);
   context.subscriptions.push(
     { dispose: () => clearInterval(timer) },
     { dispose: leaveDiff },
+    vscode.tasks.onDidStartTaskProcess(taskStarted),
+    vscode.tasks.onDidEndTaskProcess(taskEnded),
     vscode.window.tabGroups.onDidChangeTabs(lookForDiff),
     vscode.window.tabGroups.onDidChangeTabGroups(lookForDiff),
     vscode.window.onDidChangeVisibleTextEditors(showSides),

@@ -2084,6 +2084,22 @@ mod tests {
     }
 
     #[test]
+    fn a_run_keeps_its_kind_how_it_ended_and_how_long() {
+        let (ctx, rx) = ctx();
+        let root = plugin_project("run");
+        report(&ctx, &json!({ "event": "run", "folder": root, "tool": "test", "exit": "failed", "seconds": 3 }));
+        let [e] = &events(&rx)[..] else { panic!("one event") };
+        let mut line = serde_json::to_value(e).unwrap();
+        let line = line.as_object_mut().unwrap();
+        for key in ["v", "ts", "prev", "hash"] {
+            line.remove(key);
+        }
+        assert_eq!(Value::Object(line.clone()), json!({ "kind": "tool_run", "project": "run", "tool": "test", "exit": "failed", "seconds": 3 }));
+        let with_command = json!({ "event": "run", "folder": root, "tool": "test", "exit": "ok", "seconds": 3, "command": "pytest -k secret" });
+        assert_eq!(report(&ctx, &with_command).status, 400, "a command line has no way in");
+    }
+
+    #[test]
     fn the_plugin_is_answered_but_not_recorded_for_excluded_folders_or_with_tracking_off() {
         let root = plugin_project("kept-out");
         let data = root.parent().unwrap().join("data");

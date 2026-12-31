@@ -6,7 +6,9 @@ For VS Code and editors built on it (VSCodium, Cursor, Windsurf). It tells the P
 - that a file was saved, its path and language, how many of its lines you typed and how many changed any other way;
 - that you looked through a diff (the source control view, a pull request, anything opened as one): for how long, and how
   many of its changed lines came on screen. It compares the two sides in memory and sends only those two numbers. This is
-  kept as evidence and no rule counts it.
+  kept as evidence and no rule counts it;
+- that a task ran (test, build, lint or other), whether it passed, and how long it took. Not its name or command.
+  Test results from the Test Explorer are not seen: VS Code does not yet give those to published extensions.
 
 It reads no file contents beyond the size and position of each change, sends nothing online, and opens no port. It talks
 to `parallaxd` on `127.0.0.1` with the same signed calls the `parallax` command uses. `parallaxd` keeps nothing from
