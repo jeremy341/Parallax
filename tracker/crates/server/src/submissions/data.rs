@@ -359,8 +359,9 @@ async fn timeline_body(st: &St, h: &HeaderMap, ext: &Extensions, id: &str, q: Wi
         }
     }
     let written = receipts::written(&**c, &spans, &held).await?;
-    let used: Vec<i64> = spans.iter().filter(|s| held.iter().any(|&(x, y)| s.start < y && s.end > x)).map(|s| s.device_id).collect();
-    let environment = environment::seen(&**c, &used, a.range).await?;
+    // Only while an allowed project was counted: what the computer was at other times is not theirs to know.
+    let used: Vec<environment::Used> = spans.iter().map(|s| (s.device_id, s.start, s.end)).collect();
+    let environment = environment::seen(&**c, &used).await?;
     drop(c);
     let settled = settled(st, p.id, end).await?;
     read_by(st, &key, &p, "timeline").await?;
