@@ -107,6 +107,36 @@ pub enum Exit {
     Stopped,
 }
 
+/// The hypervisor a computer runs under. `None` is a computer that shows no sign of one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Vm {
+    None,
+    Hyperv,
+    Vmware,
+    Virtualbox,
+    Kvm,
+    Xen,
+    Parallels,
+    Qemu,
+    Apple,
+    Other,
+    #[serde(other)]
+    Unknown,
+}
+
+/// The kind of remote session the tracker runs in. `NotSeen` covers only the kinds the system can tell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Remote {
+    NotSeen,
+    Rdp,
+    Vnc,
+    Ssh,
+    #[serde(other)]
+    Unknown,
+}
+
 /// What the agent was waiting on when it asked the person something.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -306,6 +336,13 @@ pub enum Kind {
         until: f64,
     },
     Resume {},
+    /// The server's receipt for an earlier upload, sealed in so that what follows was written after it. Never credited.
+    Receipt(crate::attest::Receipt),
+    /// Written at start and when it changes. Context for reviewers, never credited.
+    Environment {
+        vm: Vm,
+        remote: Remote,
+    },
     #[serde(other)]
     Unknown,
 }
@@ -359,6 +396,8 @@ impl Kind {
             Kind::Note {} => "note",
             Kind::Pause { .. } => "pause",
             Kind::Resume {} => "resume",
+            Kind::Receipt(_) => "receipt",
+            Kind::Environment { .. } => "environment",
             Kind::Unknown => "unknown",
         }
     }
@@ -438,6 +477,13 @@ fn strip_nul(v: &mut Value) -> bool {
         Value::Object(m) => m.values_mut().fold(false, |any, x| strip_nul(x) | any),
         _ => false,
     }
+}
+
+/// Keys sorted and no spaces: what hashes and signatures are made over.
+pub fn canonical_text(v: &Value) -> String {
+    let mut text = String::new();
+    canonical(v, &mut text);
+    text
 }
 
 fn canonical(v: &Value, out: &mut String) {

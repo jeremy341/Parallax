@@ -166,6 +166,8 @@ impl Pairing {
 fn keep(dir: &Path, acct: &Account, resumed: bool) -> Result<()> {
     // Waits for a batch parallaxd is sending, which then counts as uploaded.
     let lock = upload::lock(dir).context("locking upload.json")?;
+        // A receipt from the account signed out is not this one's to seal.
+        let _ = fs::remove_file(upload::receipt_path(dir));
     let old = account::load(dir).filter(|old| old.token != acct.token);
     if !resumed {
         match State::load(dir).last_hash {

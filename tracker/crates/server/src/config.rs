@@ -1,6 +1,7 @@
 use std::net::{IpAddr, SocketAddr};
 
 use anyhow::{bail, Context, Result};
+use parallax_core::attest::{PublicKey, ServerKey};
 use reqwest::Url;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +39,10 @@ pub struct Config {
     pub local_webhooks: bool,
     /// The review desk's own server, which `/review` is passed on to. Unset, there is no desk.
     pub review_app: Option<String>,
+    /// Signs upload receipts and claims. Unset, the server issues neither.
+    pub server_key: Option<ServerKey>,
+    /// Public keys that signed before this one, still honoured and published.
+    pub old_keys: Vec<PublicKey>,
 }
 
 const PROOF_MAX_BYTES: i64 = 2 * 1024 * 1024 * 1024;
@@ -179,7 +184,24 @@ impl Config {
             .map(|v| origin(&v))
             .transpose()
             .context("PARALLAX_REVIEW_APP must be an http(s) origin like http://127.0.0.1:3100")?;
+        let server_key = var("PARALLAX_SERVER_KEY")
+            .map(|v| ServerKey::parse(&v).context("PARALLAX_SERVER_KEY must be id:seed, the seed 32 bytes in base64"))
+            .transpose()?;
+        let old_keys = var("PARALLAX_SERVER_OLD_KEYS")
+            .map(|v| {
+                v.split(',')
+                    .map(|k| PublicKey::parse(k).context("PARALLAX_SERVER_OLD_KEYS must be a comma list of id:publickey"))
+                    .collect::<Result<Vec<_>>>()
+            })
+            .transpose()?
+            .unwrap_or_default();
+        let ids: Vec<&str> = server_key.iter().map(|k| k.id.as_str()).chain(old_keys.iter().map(|k| k.key_id.as_str())).collect();
+        if ids.iter().enumerate().any(|(i, id)| ids[..i].contains(id)) {
+            bail!("each server key needs its own id");
+        }
         Ok(Config {
+            server_key,
+            old_keys,
             review_app,
             local_webhooks,
             database_url,
@@ -202,6 +224,11 @@ impl Config {
             proof_dir,
             proof_max_bytes,
         })
+    }
+
+    /// The current key first.
+    pub fn published_keys(&self) -> Vec<PublicKey> {
+        self.server_key.iter().map(ServerKey::public).chain(self.old_keys.iter().cloned()).collect()
     }
 
     pub fn provider_url(&self, url: &str) -> String {

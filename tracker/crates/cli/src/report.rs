@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 use std::fs;
 
+use parallax_core::attest::PublicKey;
+use parallax_core::claim::{self, Signed};
 use parallax_core::credit::{agent_runtime, credit_v6_with, credit_v7_with, credit_v8_with, credit_v9_with, credit_v11_with, total_credit_secs, unattributed_ai_secs, CreditClass, Rule, V6Params};
 use parallax_core::event::{load_events, log_files, verify_chain, Event, GENESIS};
 use parallax_core::{day, paths};
@@ -289,6 +291,51 @@ pub fn verify(args: &[String]) -> Result<bool> {
     Ok(true)
 }
 
+const CLAIM_USAGE: &str = "usage: parallax verify-claim FILE (--key ID:KEY | --keys KEYS.json)\n\
+KEYS.json is the server's /api/v1/keys, saved. The keys must come from the server, never from whoever gave you the claim.";
+
+/// Offline: the claim file and the server's public keys, nothing else.
+pub fn verify_claim(args: &[String]) -> Result<bool> {
+    let (mut file, mut keys) = (None, Vec::new());
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--key" => {
+                let text = it.next().context(CLAIM_USAGE)?;
+                keys.push(PublicKey::parse(text).context("--key must be ID:KEY, the key in base64")?);
+            }
+            "--keys" => {
+                let path = it.next().context(CLAIM_USAGE)?;
+                let text = fs::read_to_string(path).with_context(|| format!("reading {path}"))?;
+                let mut saved: serde_json::Value = serde_json::from_str(&text).with_context(|| format!("{path} is not JSON"))?;
+                let list: Vec<PublicKey> = serde_json::from_value(saved["keys"].take()).with_context(|| format!("{path} lists no keys"))?;
+                keys.extend(list);
+            }
+            other if !other.starts_with('-') && file.is_none() => file = Some(other),
+            _ => bail!("{CLAIM_USAGE}"),
+        }
+    }
+    let (Some(file), false) = (file, keys.is_empty()) else { bail!("{CLAIM_USAGE}") };
+    let text = fs::read_to_string(file).with_context(|| format!("reading {file}"))?;
+    let signed: Signed = serde_json::from_str(&text).with_context(|| format!("{file} is not a claim file"))?;
+    let claim = match claim::verify(&signed, &keys) {
+        Ok(claim) => claim,
+        Err(e) => {
+            println!("NOT VERIFIED: {e}");
+            return Ok(false);
+        }
+    };
+    let s = |v: &serde_json::Value| v.as_str().unwrap_or("?").to_string();
+    let hours = |v: &serde_json::Value| format!("{:.2} h", v.as_f64().unwrap_or(0.0) / 3600.0);
+    println!("ok: signed by {} with key {}", s(&claim["server"]), signed.key_id.as_deref().unwrap_or("?"));
+    println!("submission {} to {}, round {}, by {}", claim["submission"], s(&claim["program"]), claim["round"], s(&claim["participant"]["username"]));
+    println!("{} to {} ({}): counted {}, claimed {}", s(&claim["from"]), s(&claim["to"]), s(&claim["timezone"]),
+        hours(&claim["counted_secs"]), hours(&claim["claimed_secs"]));
+    println!("uploaded more than 48 hours late {}, of that with no receipt from around then {}",
+        hours(&claim["written"]["uploaded_late_secs"]), hours(&claim["written"]["late_without_receipt_secs"]));
+    Ok(true)
+}
+
 fn no_logs_message() -> &'static str {
     "No Parallax event logs found. Run parallax doctor to check tracker setup."
 }
@@ -298,6 +345,23 @@ mod tests {
     use parallax_core::event::Kind;
 
     use super::*;
+
+    #[test]
+    fn a_claim_file_is_checked_against_the_saved_keys() {
+        let key = parallax_core::attest::ServerKey::parse("k1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=").unwrap();
+        let signed = claim::freeze(&serde_json::json!({ "type": claim::TYPE, "counted_secs": 3600 }), Some(&key));
+        let dir = std::env::temp_dir().join(format!("parallax-claim-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (file, keys) = (dir.join("claim.json"), dir.join("keys.json"));
+        fs::write(&keys, serde_json::json!({ "keys": [key.public()], "signing": true }).to_string()).unwrap();
+        let check = || verify_claim(&[file.display().to_string(), "--keys".into(), keys.display().to_string()]).unwrap();
+        fs::write(&file, serde_json::to_string(&signed).unwrap()).unwrap();
+        assert!(check());
+        fs::write(&file, serde_json::to_string(&signed).unwrap().replace("3600", "9600")).unwrap();
+        assert!(!check());
+        assert!(verify_claim(&[file.display().to_string()]).is_err(), "no key, no check");
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     fn args(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()

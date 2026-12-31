@@ -18,6 +18,7 @@ use crate::credit;
 use crate::intake::{self, Capped};
 use crate::limits::{self, Bucket};
 use crate::live;
+use crate::receipts;
 use crate::util::{err, hash, now, Res};
 use crate::St;
 
@@ -369,10 +370,20 @@ pub async fn upload(State(st): State<St>, request: Request) -> Res<Response> {
             credit::rebuild_all(&tx, dev.user_id, tz).await?;
         }
     }
+    let receipt = receipts::record(&tx, &st.config, dev.id, first_seq, events, new_head.as_deref().unwrap_or_default()).await?;
     intake::charge(&tx, &st, dev.user_id, events.len(), size).await?;
     tx.commit().await?;
     live::publish(&st, dev.user_id);
-    Ok(Json(json!({ "accepted": n, "last_hash": new_head })).into_response())
+    let mut answer = json!({ "accepted": n, "last_hash": new_head });
+    if let Some(receipt) = receipt {
+        answer["receipt"] = json!(receipt);
+    }
+    Ok(Json(answer).into_response())
+}
+
+/// The public keys receipts and claims are signed with, the current one first.
+pub async fn keys(State(st): State<St>) -> Response {
+    Json(json!({ "keys": st.config.published_keys(), "signing": st.config.server_key.is_some() })).into_response()
 }
 
 async fn store_heartbeats(tx: &impl GenericClient, user_id: i64, events: &[Value], rows: &[Row], limit: f64) -> Res<()> {

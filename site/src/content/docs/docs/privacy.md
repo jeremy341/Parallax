@@ -12,6 +12,8 @@ description: "What goes into the log, what never does, and where it goes."
 - Line counts, commit ids and git's commit dates.
 - Word counts for prompts, answers and replies, plus counts describing how a prompt was laid out.
 - Model and agent names where the agent's log has them, and session ids.
+- Receipts the server gives for uploads: its time, the server's number for your computer, how far the log had got, a random value and a signature. They go back up with the log.
+- Whether the computer is a virtual machine (which kind of hypervisor: VMware, KVM and so on) and whether it is being used remotely (RDP, VNC or SSH), at start and when that changes. Nothing else about the machine.
 - Which seconds had input (keyboard and mouse together, not actual keys).
 - For supported T3 Code installs, a completed reply marker with a project and time, not message text, titles, IDs, or file content. The reader opens the local database read-only. Reading estimates can use already-recorded relative file paths; no new tab history is collected.
 - If **Note quiet Markdown reading** is enabled, a project-scoped document fingerprint may be recorded. The title and filename are not stored.
@@ -82,6 +84,15 @@ The program's reviewers can also write about you and your work, and Parallax kee
 - requests for a fraud review, and fraud scores from 0 to 100 with a note. A person gives the score, never a computer;
 - the decision, your appeal and a history of what happened;
 - a proposed or confirmed ban from that program, with the message to you and a note for their team.
+
+The reviewers also see how much of the time was first uploaded more than 48 hours late, and how much of that has no
+upload receipt from around then. They are amounts of time only, and change nothing that is counted.
+They also see whether those computers reported being a virtual machine or a remote session, as context.
+
+When a submission is sent, the server keeps a signed copy of what stood behind it: the counted stretches with their
+project names, the totals per day, how far each computer's log had got with its latest receipt, and the late-upload
+amounts. It does not change afterwards, also if your counted time does or you hide a project later. You can download it,
+and so can the program's reviewers and the program's server while the program is connected.
 
 You see the decision, its message, your appeal and a confirmed ban's message. The rest you do not see, and
 the program's site does not get the notes, answers, scores or reviewers' names from Parallax. What reviewers already

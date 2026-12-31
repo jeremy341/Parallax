@@ -28,10 +28,21 @@ export function TimeTab() {
         ["Claimed", hours(w.claimed_secs)],
         ["Counted when sent", hours(w.counted_secs)],
         ["Counted now", w.counted_now_secs === w.counted_secs ? null : hours(w.counted_now_secs)],
+        ["Uploaded late", w.written?.uploaded_late_secs ? hours(w.written.uploaded_late_secs) : null],
+        ["Late, no receipt from then", w.written?.receipts_in_use && w.written.late_without_receipt_secs ? hours(w.written.late_without_receipt_secs) : null],
+        ["Frozen claim still counted", w.frozen?.differs ? `${hours(w.frozen.still_counted_secs)} of ${hours(w.frozen.counted_secs)}` : null],
+        ["Virtual machine", w.environment?.virtual_machines.join(", ") || null],
+        ["Remote session", w.environment?.remote_sessions.join(", ") || null],
         ["With input", w.connected ? hours(w.input_secs) : null],
         ["Agent time, not counted", w.connected ? hours(w.agent_secs) : null],
         ["Dates", `${dayLabel(w.from)} to ${dayLabel(w.to)}`],
       ]} />
+      {w.frozen && (
+        <p className="text-sm">
+          <a href={`/api/programs/${w.program.slug}/submissions/${w.id}/claim-file`} download={`claim-${w.id}.json`}>Claim as sent</a>
+          <span className="hc-muted">{w.frozen.signed ? " · signed" : " · not signed"}{w.frozen.differs ? " · the numbers differ now" : ""}</span>
+        </p>
+      )}
       {w.kinds.length > 0 && <p className="text-sm"><span className="hc-muted">Kinds: </span>{w.kinds.map((k) => `${k.kind} ${hours(k.secs)}`).join(" · ")}</p>}
       {w.days.length > 0 && (
         <ul className="dk-days" aria-label="Counted time by day">
