@@ -24,8 +24,6 @@ use crate::outbound;
 use crate::St;
 
 pub const EVENTS: [&str; 3] = ["device.connected", "device.retired", "day.summary"];
-/// What a program's endpoints are sent: every one of them gets every one.
-pub const PROGRAM_EVENTS: [&str; 3] = ["submission.decided", "submission.reopened", "submission.closed"];
 pub const TEST_EVENT: &str = "webhook.test";
 pub const MAX_ENDPOINTS: i64 = 3;
 /// Events waiting for one endpoint. An endpoint that can't be reached is switched off long before this fills.
@@ -97,20 +95,6 @@ pub async fn queue_for_endpoint(tx: &Transaction<'_>, user_id: i64, endpoint_id:
         )
         .await?;
     Ok(queued == 1)
-}
-
-/// Queues an event about a submission for each of the program's endpoints, in the transaction that caused it.
-pub async fn queue_for_program(tx: &Transaction<'_>, program_id: i64, submission_id: i64, event: &str, data: Value) -> Result<u64> {
-    let queued = tx
-        .execute(
-            "INSERT INTO webhook_deliveries (endpoint_id, event, payload, submission_id)
-             SELECT e.id, $2::text, $3::jsonb, $5 FROM webhook_endpoints e
-             WHERE e.program_id = $1 AND $2::text = ANY(e.events) AND e.disabled_at IS NULL
-               AND (SELECT count(*) FROM webhook_deliveries d WHERE d.endpoint_id = e.id AND d.state = 'pending') < $4",
-            &[&program_id, &event, &envelope(event, data), &MAX_PENDING, &submission_id],
-        )
-        .await?;
-    Ok(queued)
 }
 
 /// `Parallax-Signature` for one delivery: `v1=` and the lowercase hex HMAC-SHA256 of `<timestamp>.<body>`.
