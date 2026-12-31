@@ -47,7 +47,12 @@ pub enum Report {
     Focus { editor: Editor, folder: PathBuf, focused: bool, active: bool },
     /// `human_lines` were typed, `ai_lines` are every other line the save changed: agents, formatters, pastes.
     Save { editor: Editor, folder: Option<PathBuf>, file: PathBuf, language: Option<String>, human_lines: u32, ai_lines: u32 },
+    /// A diff that was in front and then left. `file` is the changed side, where it is a file of this computer.
+    Review { folder: Option<PathBuf>, file: Option<PathBuf>, seconds: u32, lines: u32 },
 }
+
+const MAX_REVIEW_SECS: u32 = 24 * 60 * 60;
+const MAX_REVIEW_LINES: u32 = 100_000;
 
 /// The projects the plugin was last heard from in.
 #[derive(Default)]
@@ -126,6 +131,14 @@ pub fn event(report: Report, heard: &Heard, ex: &Exclusions) -> Option<Event> {
             let write = human_lines > 0 || ai_lines > 0;
             let kind = heartbeat(editor, short_name(language), path, write, Some(human_lines.into()), Some(ai_lines.into()));
             Some(Event::new(at, Some(project.id), kind))
+        }
+        Report::Review { folder, file, seconds, lines } => {
+            if [&folder, &file].into_iter().flatten().any(|p| ex.covers(p)) {
+                return None;
+            }
+            let project = file.or(folder).and_then(|p| project_for(&p, ex))?;
+            let kind = Kind::DiffReview { seconds: seconds.min(MAX_REVIEW_SECS), lines: lines.min(MAX_REVIEW_LINES) };
+            (seconds > 0).then(|| Event::new(at, Some(project.id), kind))
         }
     }
 }

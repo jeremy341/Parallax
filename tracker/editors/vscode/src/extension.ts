@@ -4,6 +4,7 @@
 import * as vscode from 'vscode';
 import { send } from './daemon';
 import { Hands } from './hand';
+import { hunks, Hunk, Stretch } from './review';
 
 const PING_MS = 30_000;
 /** Someone is using the window when they moved, typed or scrolled this recently. */
@@ -16,6 +17,27 @@ const DIRTY_MS = 300;
 function editorName(): string {
   const name = vscode.env.appName.toLowerCase();
   return name.includes('cursor') ? 'cursor' : name.includes('windsurf') ? 'windsurf' : name.includes('codium') ? 'vscodium' : 'vscode';
+}
+
+/** Schemes whose path is a file of this computer: itself, and git's earlier versions of it. */
+const LOCAL_SCHEMES = ['file', 'git'];
+
+interface Diff {
+  id: string;
+  before: vscode.Uri;
+  after: vscode.Uri;
+  stretch: Stretch;
+  changes: Promise<Hunk[]>;
+}
+
+/** The changed lines of a diff, compared in memory. None when a side can't be read. */
+async function compare(before: vscode.Uri, after: vscode.Uri): Promise<Hunk[]> {
+  try {
+    const [a, b] = await Promise.all([before, after].map(async (uri) => (await vscode.workspace.openTextDocument(uri)).getText().split(/\r?\n/)));
+    return hunks(a, b) ?? [];
+  } catch {
+    return [];
+  }
 }
 
 const onDisk = (doc: vscode.TextDocument) => doc.uri.scheme === 'file';
@@ -31,9 +53,55 @@ export function activate(context: vscode.ExtensionContext): void {
   let sentAt = 0;
   let sentActive = false;
 
+  const folderOf = (uri: vscode.Uri) =>
+    vscode.workspace.getWorkspaceFolder(LOCAL_SCHEMES.includes(uri.scheme) ? vscode.Uri.file(uri.fsPath) : uri);
+
   const frontFolder = (): vscode.WorkspaceFolder | undefined => {
     const doc = vscode.window.activeTextEditor?.document;
-    return (doc && vscode.workspace.getWorkspaceFolder(doc.uri)) ?? vscode.workspace.workspaceFolders?.[0];
+    return (doc && folderOf(doc.uri)) ?? vscode.workspace.workspaceFolders?.[0];
+  };
+
+  // The diff in front, while the window is focused.
+  let diff: Diff | undefined;
+
+  const leaveDiff = () => {
+    const left = diff;
+    diff = undefined;
+    if (!left) return;
+    const at = Date.now();
+    void left.changes.then((changes) => {
+      const seen = left.stretch.end(at, changes);
+      if (!seen) return;
+      const file = LOCAL_SCHEMES.includes(left.after.scheme) ? left.after.fsPath : undefined;
+      const folder = folderOf(left.after)?.uri ?? (file ? undefined : frontFolder()?.uri);
+      void send({ event: 'review', file, folder: folder?.scheme === 'file' ? folder.fsPath : undefined, ...seen });
+    });
+  };
+
+  const showSides = () => {
+    if (!diff) return;
+    for (const e of vscode.window.visibleTextEditors) {
+      if (e.document.uri.toString() === diff.after.toString()) diff.stretch.show(e.visibleRanges.map((r) => [r.start.line, r.end.line]));
+    }
+  };
+
+  const lookForDiff = () => {
+    const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+    const open = input instanceof vscode.TabInputTextDiff && vscode.window.state.focused ? input : undefined;
+    const id = open && `${open.original} ${open.modified}`;
+    if (diff?.id === id) return showSides();
+    leaveDiff();
+    if (!open || !id) return;
+    diff = { id, before: open.original, after: open.modified, stretch: new Stretch(Date.now()), changes: compare(open.original, open.modified) };
+    showSides();
+  };
+
+  /** Scrolling or selecting in either side of the diff in front. */
+  const inDiff = (doc: vscode.TextDocument) => {
+    const uri = doc.uri.toString();
+    if (!diff || (uri !== diff.before.toString() && uri !== diff.after.toString())) return;
+    showSides();
+    diff.stretch.move(Date.now());
   };
 
   // Every window says it is open now and then, so parallaxd knows the plugin covers its project.
@@ -60,20 +128,31 @@ export function activate(context: vscode.ExtensionContext): void {
   const timer = setInterval(ping, PING_MS);
   context.subscriptions.push(
     { dispose: () => clearInterval(timer) },
+    { dispose: leaveDiff },
+    vscode.window.tabGroups.onDidChangeTabs(lookForDiff),
+    vscode.window.tabGroups.onDidChangeTabGroups(lookForDiff),
+    vscode.window.onDidChangeVisibleTextEditors(showSides),
     vscode.window.onDidChangeWindowState((state) => {
       if (!state.focused) leftAt = Date.now();
+      lookForDiff();
       if (state.focused) used();
       else ping();
     }),
     vscode.window.onDidChangeActiveTextEditor((e) => {
       if (e) cursors.set(e, { selections: e.selections, chosen: false });
+      lookForDiff();
       used();
     }),
-    vscode.window.onDidChangeTextEditorVisibleRanges(used),
+    vscode.window.onDidChangeTextEditorVisibleRanges((e) => {
+      inDiff(e.textEditor.document);
+      // A log scrolling by itself in the output panel is nobody.
+      if (LOCAL_SCHEMES.includes(e.textEditor.document.uri.scheme)) used();
+    }),
     vscode.window.onDidChangeTextEditorSelection((e) => {
       const keyboard = e.kind === vscode.TextEditorSelectionChangeKind.Keyboard;
       const person = keyboard || e.kind === vscode.TextEditorSelectionChangeKind.Mouse;
       cursors.set(e.textEditor, { selections: e.selections, chosen: person });
+      if (person) inDiff(e.textEditor.document);
       if (!onDisk(e.textEditor.document)) return;
       hands.selection(keyOf(e.textEditor.document), keyboard, e.selections.map((s) => s.active), Date.now());
       if (person) used();
@@ -115,6 +194,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const front = vscode.window.activeTextEditor;
   if (front) cursors.set(front, { selections: front.selections, chosen: false });
   ping();
+  lookForDiff();
 }
 
 export function deactivate(): void {}
