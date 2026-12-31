@@ -194,7 +194,7 @@ mod tests {
 
     // The worked example in the docs: the first fenced block marked `jsonl`.
     fn example() -> String {
-        DOC.split("```jsonl\n").nth(1).and_then(|s| s.split("```").next()).expect("an example in the docs").to_string()
+        DOC.replace("\r\n", "\n").split("```jsonl\n").nth(1).and_then(|s| s.split("```").next()).expect("an example in the docs").to_string()
     }
 
     fn read(dir: &Path, since: f64) -> Vec<Use> {
