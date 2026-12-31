@@ -130,6 +130,7 @@ fn marks(events: &[Event]) -> Marks<'_> {
                     Some(App::ClaudeDesktop) => Some("claude-desktop"),
                     Some(App::CodexApp) => Some("codex"),
                     Some(App::OpencodeDesktop) => Some("opencode"),
+                    Some(App::T3Code) => Some(T3),
                     Some(App::Unknown) | None => None,
                 };
                 out.windows.push((e.ts, app));
