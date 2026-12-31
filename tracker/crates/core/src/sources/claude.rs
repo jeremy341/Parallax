@@ -420,7 +420,8 @@ fn feed(turn: &mut Turn, e: &Value, t3: &mut T3Code, out: &mut Vec<Found>) {
                 turn.wake(ts);
                 return;
             }
-            if typed_in_t3(turn, e, ts, t3) == Some(false) {
+            let typed = typed_in_t3(turn, e, ts, t3);
+            if typed == Some(false) {
                 turn.resumable = false;
                 return;
             }
@@ -432,7 +433,7 @@ fn feed(turn: &mut Turn, e: &Value, t3: &mut T3Code, out: &mut Vec<Found>) {
             out.push(Found {
                 ts,
                 cwd: turn.start(),
-                kind: Kind::Prompt { words, pasted, model: None, session, shape, version: version(e), via: typed_in_desktop(e, "/origin/kind") },
+                kind: Kind::Prompt { words, pasted, model: None, session, shape, version: version(e), via: via(typed, e, "/origin/kind") },
             });
             return;
         }
@@ -461,7 +462,7 @@ fn feed(turn: &mut Turn, e: &Value, t3: &mut T3Code, out: &mut Vec<Found>) {
             out.push(Found {
                 ts,
                 cwd: turn.start(),
-                kind: Kind::Prompt { words, pasted, model: None, session, shape, version: version(e), via: typed_in_desktop(e, "/attachment/origin/kind") },
+                kind: Kind::Prompt { words, pasted, model: None, session, shape, version: version(e), via: via(typed, e, "/attachment/origin/kind") },
             });
         }
         return;
@@ -537,6 +538,11 @@ fn feed(turn: &mut Turn, e: &Value, t3: &mut T3Code, out: &mut Vec<Found>) {
 // A prompt typed while the agent was still running gets folded into the running turn.
 fn version(e: &Value) -> Option<String> {
     e.get("version").and_then(Value::as_str).map(str::to_string)
+}
+
+// The app the prompt was typed in: T3 Code where its store says so, else what Claude Code's own line says.
+fn via(t3: Option<bool>, e: &Value, origin: &str) -> Option<App> {
+    if t3 == Some(true) { Some(App::T3Code) } else { typed_in_desktop(e, origin) }
 }
 
 // Claude desktop names itself in `entrypoint` (`-3p` when it runs on a gateway) and marks what a person typed with origin "human".
@@ -1036,13 +1042,26 @@ mod tests {
         let out = run_in_t3(&mut T3Code::new(vec![s.path.clone()]), &[t3_line(P, 11), t3_line(&q, 31), t3_line(DONE, 40), t3_line(&own, 60), t3_line(DONE, 70)]);
         assert_eq!(kinds(&out), ["prompt", "prompt", "reply_done"]);
 
-        let mut s = super::super::t3code::tests::store("queued-phone");
+        let mut s = super::super::t3code::tests::store("queued-agent-then");
         s.thread("p1", "s1");
         s.message("p1", 10, "user", "web", "");
-        s.message("p1", 30, "user", "mobile", "");
+        s.message("p1", 30, "agent", "mcp", "");
         s.message("p1", 60, "user", "web", "");
         let out = run_in_t3(&mut T3Code::new(vec![s.path.clone()]), &[t3_line(P, 11), t3_line(&q, 31), t3_line(DONE, 40), t3_line(P, 61), t3_line(DONE, 70)]);
         assert_eq!(kinds(&out), ["prompt", "reply_done", "prompt", "reply_done"]);
+    }
+
+    #[test]
+    fn a_prompt_t3_codes_store_calls_typed_names_t3_code() {
+        let mut s = super::super::t3code::tests::store("via");
+        s.thread("p1", "s1");
+        s.message("p1", 10, "user", "mobile", "");
+        s.message("p1", 30, "user", "web", "");
+        let lines = [t3_line(P, 11), t3_line(&queued(json!("also update the docs please")), 31)];
+        let via = |out: Vec<Found>| out.iter().filter_map(|f| match f.kind { Kind::Prompt { via, .. } => Some(via), _ => None }).collect::<Vec<_>>();
+        assert_eq!(via(run_in_t3(&mut T3Code::new(vec![s.path.clone()]), &lines)), [Some(App::T3Code); 2]);
+        // With no store to ask, nothing names the app.
+        assert_eq!(via(run_in_t3(&mut T3Code::new(Vec::new()), &lines[..1])), [None]);
     }
 
     fn at(line: &str, time: &str) -> String {
