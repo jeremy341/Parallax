@@ -333,6 +333,10 @@ pub fn verify_claim(args: &[String]) -> Result<bool> {
         hours(&claim["counted_secs"]), hours(&claim["claimed_secs"]));
     println!("uploaded more than 48 hours late {}, of that with no receipt from around then {}",
         hours(&claim["written"]["uploaded_late_secs"]), hours(&claim["written"]["late_without_receipt_secs"]));
+    println!("chain records: {}", match signed.chains {
+        Some(_) => "in the file, and the ones the claim commits to",
+        None => "not in the file; the claim holds only their hash",
+    });
     Ok(true)
 }
 

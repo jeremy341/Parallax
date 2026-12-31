@@ -221,7 +221,9 @@ async fn a_claim_is_frozen_at_sending_and_verifies_offline() {
     assert_eq!((claim["submission"].as_i64(), claim["round"].as_i64()), (Some(id), Some(1)));
     assert!(claim["counted_secs"].as_i64().unwrap() >= 3500, "{claim}");
     assert_eq!(claim["spans"][0]["project"], "ada/game");
-    assert_eq!(claim["chains"][0]["receipt"]["events"], claim["chains"][0]["events"]);
+    let chains: serde_json::Value = serde_json::from_str(signed.chains.as_deref().unwrap()).unwrap();
+    assert_eq!(chains[0]["receipt"]["events"], chains[0]["events"]);
+    assert!(claim.get("chains").is_none() && claim["chains_hash"].is_string(), "{claim}");
     assert!(!claim["rules"].as_array().unwrap().is_empty() && !claim["days"].as_array().unwrap().is_empty());
 
     // Only the participant and the program's reviewers.
@@ -275,7 +277,19 @@ async fn a_program_reads_the_claims_of_its_own_submissions_while_connected() {
     let at = format!("{INTAKE}/{id}/claim");
 
     let file = ok(&api(&app, &games, &at, None).await);
-    assert_eq!(file, ada.read(&format!("/api/app/claims/{id}")).await);
+    let mut mine = ada.read(&format!("/api/app/claims/{id}")).await;
+    let records = mine.as_object_mut().unwrap().remove("chains").unwrap();
+    assert_eq!(file, mine, "the same claim without the chain records");
+    // Nothing about how much each computer recorded, or when it last uploaded.
+    let head = serde_json::from_str::<serde_json::Value>(records.as_str().unwrap()).unwrap()[0]["head"].as_str().unwrap().to_string();
+    let text = file.to_string();
+    for hidden in [head.as_str(), "receipt\\\":", "nonce", "events\\\":", "device\\\":"] {
+        assert!(!text.contains(hidden), "{hidden}: {text}");
+    }
+    let keys: Vec<PublicKey> =
+        serde_json::from_value(app.api(Method::GET, "/api/v1/keys", None, None).await.json()["keys"].clone()).unwrap();
+    claim::verify(&serde_json::from_value(file.clone()).unwrap(), &keys).unwrap();
+    let mine = ada.read(&format!("/api/app/claims/{id}")).await;
     assert_eq!(api(&app, &tools, &at, None).await.status, StatusCode::NOT_FOUND);
     assert_eq!(app.api(Method::GET, &at, None, None).await.status, StatusCode::UNAUTHORIZED);
     assert_eq!(api(&app, &games, &format!("{at}?round=2"), None).await.status, StatusCode::NOT_FOUND);
@@ -286,6 +300,6 @@ async fn a_program_reads_the_claims_of_its_own_submissions_while_connected() {
     let shut = api(&app, &games, &at, None).await;
     assert!(shut.status.is_client_error() && !shut.body.contains("signature"), "{} {}", shut.status, shut.body);
     // The participant still has theirs.
-    assert_eq!(ada.read(&format!("/api/app/claims/{id}")).await, file);
+    assert_eq!(ada.read(&format!("/api/app/claims/{id}")).await, mine);
     app.finish().await;
 }
