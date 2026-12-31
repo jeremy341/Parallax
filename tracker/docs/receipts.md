@@ -20,7 +20,9 @@ Seconds only, as `written` on a submission:
 
 - `counted_secs`: the counted time looked at.
 - `uploaded_late_secs`: first uploaded more than 48 hours after it happened.
-- `late_without_receipt_secs`: of that, with no receipt from within 48 hours of it chained before it.
+- `late_without_receipt_secs`: of that, on a computer that has sealed receipts, with none from within 48 hours of it
+  chained before it. A computer that never sealed one (an older tracker, a server without a key) is only "uploaded
+  late". Time from before a computer's first receipt cannot have one, so it can show here on a computer that seals now.
 - `receipts_in_use`: whether any computer behind the time ever sealed a receipt.
 
 The `late_upload` check also says where no receipt from around then precedes the time. Only events the recorder writes as
@@ -46,4 +48,5 @@ key to `PARALLAX_SERVER_OLD_KEYS=id:publickey,...` and set a new `id:seed`; rece
 - A forger who got one receipt and went quiet can later invent the time since, up to 48 hours back, and it reads like a
   computer that was on time or nearly so. Older than that it reads as uploaded late.
 - Time within 48 hours of an upload is never called late.
+- A forger who leaves receipts out altogether is only shown as uploaded late.
 - A receipt pins the lower bound only for what follows it in the chain, not for what was recorded before it.
