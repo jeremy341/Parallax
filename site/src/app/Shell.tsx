@@ -51,7 +51,7 @@ export function Shell({ children, staffPage, profilePage, settingsPage, programs
   const sidebar = (
     <div className="app-sidebar-inner">
       <a className="app-brand" href={dashboardHref(location)} onClick={follow}>
-        <Logo className="h-5 w-8 shrink-0" />
+        <Logo className="h-6 w-6 shrink-0" />
         <span>Parallax</span>
       </a>
       <nav aria-label="Dashboard" className="app-sidebar-nav ui-scroll">
@@ -103,7 +103,7 @@ export function Shell({ children, staffPage, profilePage, settingsPage, programs
                 <span aria-hidden="true">☰</span>
               </button>
               <a className="app-header-brand" href={dashboardHref(location)} onClick={follow}>
-                <Logo className="h-4 w-[26px] shrink-0" />
+                <Logo className="h-5 w-5 shrink-0" />
                 <span>Parallax</span>
               </a>
               <a className="app-header-action" href="/docs/">Documentation <span aria-hidden="true">↗</span></a>

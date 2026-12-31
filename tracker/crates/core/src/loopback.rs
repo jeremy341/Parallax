@@ -191,7 +191,7 @@ padding:40px 7vw;background:#d9702f;color:#111;font:500 19px/1.45 system-ui,sans
 main{max-width:30rem}\
 h1{margin:0 0 20px;color:#fffaf6;font-size:clamp(40px,6vw,76px);font-weight:800;line-height:1;letter-spacing:-.045em}\
 p{margin:0}\
-svg{width:min(80vw,460px);overflow:visible;shape-rendering:crispEdges}\
+svg{width:min(60vw,340px);overflow:visible}\
 h1,p{animation:rise .55s cubic-bezier(.23,1,.32,1) both}p{animation-delay:80ms}\
 .d rect{animation:fly .9s cubic-bezier(.23,1,.32,1) both;animation-delay:var(--d)}\
 .d{animation:out 1ms 1.35s forwards}\
@@ -201,44 +201,57 @@ h1,p{animation:rise .55s cubic-bezier(.23,1,.32,1) both}p{animation-delay:80ms}\
 @keyframes in{to{opacity:1}}@keyframes out{to{visibility:hidden}}\
 @media (prefers-reduced-motion:reduce){h1,p{animation:none}.d{display:none}.s{opacity:1;animation:none}}";
 
-// The logo's four pieces (brand/parallax-mark.svg): x, width, y, and the fill.
-const PIECES: [(u32, u32, u32, &str); 4] = [
-    (6, 12, 16, "#111"),
-    (20, 24, 16, "#fffaf6"),
-    (20, 24, 35, "#fffaf6"),
-    (46, 12, 35, "#935025"),
-];
+// The logo (brand/parallax-mark.svg), in the colours it takes on orange: the back square, the front one, and their
+// overlap.
+const INKS: [&str; 3] = ["#111", "#fffaf6", "#935025"];
+const SOLID: &str = "<rect x=\"6\" y=\"6\" width=\"38\" height=\"38\" rx=\"10\" fill=\"#111\"/>\
+<rect x=\"20\" y=\"20\" width=\"38\" height=\"38\" rx=\"10\" fill=\"#fffaf6\"/>\
+<path fill=\"#935025\" d=\"M30 20h14v14a10 10 0 0 1-10 10H20V30a10 10 0 0 1 10-10z\"/>";
 
-/// The logo, assembled from dots that fly in and then give way to the four clean pieces.
-fn mark() -> String {
-    const ROW: f32 = 13.0 / 6.0;
-    let mut dots = String::new();
-    let mut solid = String::new();
-    let mut n: u32 = 0;
-    for (x, w, y, fill) in PIECES {
-        solid.push_str(&format!(
-            "<path fill=\"{fill}\" d=\"M{x} {y}h{w}v13h-{w}z\"/>"
-        ));
-        dots.push_str(&format!("<g fill=\"{fill}\">"));
-        for row in 0..6 {
-            for col in 0..w / 2 {
-                n += 1;
-                // A fixed scatter: the same dots start in the same places every time.
-                let seed = n.wrapping_mul(2_654_435_761);
-                let (dx, dy, delay) = ((seed >> 8) % 61, (seed >> 16) % 49, (seed >> 24) % 40);
-                dots.push_str(&format!(
-                    "<rect x=\"{}\" y=\"{:.2}\" width=\"2.05\" height=\"2.22\" style=\"--x:{}px;--y:{}px;--d:{}ms\"/>",
-                    x + col * 2,
-                    y as f32 + row as f32 * ROW,
-                    dx as i32 - 30,
-                    dy as i32 - 24,
-                    delay * 10
-                ));
-            }
-        }
-        dots.push_str("</g>");
+/// Whether a point is on one of the logo's squares, 38 units wide with corners of radius 10.
+fn on_square(at: f32, x: f32, y: f32) -> bool {
+    if x < at || x > at + 38.0 || y < at || y > at + 38.0 {
+        return false;
     }
-    format!("<svg viewBox=\"6 16 52 32\" aria-hidden=\"true\"><g class=d>{dots}</g><g class=s>{solid}</g></svg>")
+    let dx = x - x.clamp(at + 10.0, at + 28.0);
+    let dy = y - y.clamp(at + 10.0, at + 28.0);
+    dx * dx + dy * dy <= 100.0
+}
+
+/// The logo, assembled from dots that fly in and then give way to the clean shapes.
+fn mark() -> String {
+    const CELLS: u32 = 16;
+    const STEP: f32 = 52.0 / CELLS as f32;
+    let mut dots: [String; 3] = Default::default();
+    let mut n: u32 = 0;
+    for row in 0..CELLS {
+        for col in 0..CELLS {
+            let (x, y) = (6.0 + col as f32 * STEP, 6.0 + row as f32 * STEP);
+            let (cx, cy) = (x + STEP / 2.0, y + STEP / 2.0);
+            let ink = match (on_square(6.0, cx, cy), on_square(20.0, cx, cy)) {
+                (true, true) => 2,
+                (false, true) => 1,
+                (true, false) => 0,
+                _ => continue,
+            };
+            n += 1;
+            // A fixed scatter: the same dots start in the same places every time.
+            let seed = n.wrapping_mul(2_654_435_761);
+            let (dx, dy, delay) = ((seed >> 8) % 61, (seed >> 16) % 49, (seed >> 24) % 40);
+            dots[ink].push_str(&format!(
+                "<rect x=\"{x:.2}\" y=\"{y:.2}\" width=\"3.3\" height=\"3.3\" style=\"--x:{}px;--y:{}px;--d:{}ms\"/>",
+                dx as i32 - 30,
+                dy as i32 - 24,
+                delay * 10
+            ));
+        }
+    }
+    let dots: String = INKS
+        .iter()
+        .zip(dots)
+        .map(|(fill, rects)| format!("<g fill=\"{fill}\">{rects}</g>"))
+        .collect();
+    format!("<svg viewBox=\"6 6 52 52\" aria-hidden=\"true\"><g class=d>{dots}</g><g class=s>{SOLID}</g></svg>")
 }
 
 fn page(heading: &str, text: &str) -> String {

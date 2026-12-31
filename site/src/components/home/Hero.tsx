@@ -26,7 +26,7 @@ export default function Hero({ githubIcon }: { githubIcon: ReactNode }) {
     <header className="hero" data-hero>
       <div className="hero-wrap relative z-[2] flex items-center justify-between gap-3 pt-6">
         <a className="hero-brand flex items-center gap-3 text-[23px] font-bold tracking-[-.025em]" href="/">
-          <Logo className="hero-logo w-10" />
+          <Logo className="hero-logo w-8" />
           <span>Parallax</span>
         </a>
         <nav aria-label="Main" className="flex items-center gap-1">
@@ -73,11 +73,10 @@ export default function Hero({ githubIcon }: { githubIcon: ReactNode }) {
       <canvas className="hero-field" aria-hidden="true" />
       {/* Holds the mark's place. The flat logo shows until the script has drawn the dithered one on the canvas. */}
       <div className="hero-mark" data-mark aria-hidden="true">
-        <svg viewBox="2 12 60 40">
-          <rect x="6" y="16" width="12" height="13" fill="var(--hero-ink)" />
-          <rect x="20" y="16" width="24" height="13" fill="var(--hero-paper)" />
-          <rect x="20" y="35" width="24" height="13" fill="var(--hero-paper)" />
-          <rect x="46" y="35" width="12" height="13" fill="var(--hero-ink)" fillOpacity=".35" />
+        <svg viewBox="0 0 60 40">
+          <rect x="12" y="2" width="26" height="26" rx="7" fill="var(--hero-ink)" />
+          <rect x="22" y="12" width="26" height="26" rx="7" fill="var(--hero-paper)" />
+          <path d="M29 12h9v9a7 7 0 0 1-7 7h-9v-9a7 7 0 0 1 7-7z" fill="#935025" />
         </svg>
       </div>
 
