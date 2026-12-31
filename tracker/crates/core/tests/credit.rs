@@ -736,6 +736,7 @@ fn v11_is_live_and_earlier_rules_remain_replayable() {
     assert_eq!(credit_v8_with(&events, &V6Params::default()), credit_v8(&events));
     assert_eq!(Rule::V9.apply(&events), credit_v9(&events));
     assert_eq!(Rule::V10.apply(&events), parallax_core::credit::credit_v10(&events));
+    assert_eq!((Rule::parse("parallax_1"), Rule::Parallax1.name()), (Some(Rule::Parallax1), "parallax_1"));
     assert_eq!(credit_v9_with(&events, &V6Params::default()), credit_v9(&events));
 }
 
