@@ -4,6 +4,7 @@ pub mod app;
 pub mod connect;
 pub mod device;
 pub mod events;
+pub mod goals;
 pub mod project_management;
 pub mod proof;
 pub mod public_profile;
