@@ -4,8 +4,9 @@
 //! the target (outbound.rs), signs the body, and retries with backoff. The day summary is queued the same way, once per
 //! endpoint per local day.
 //!
-//! Each request carries `Parallax-Signature: v1=<hex>`, the HMAC-SHA256 of `<Parallax-Timestamp>.<raw body>` with the
-//! endpoint's secret, plus `Parallax-Delivery` (an id to deduplicate on) and `Parallax-Event`. The README says how to check it.
+//! Each request carries `Parallax-Signature-V2: v2=<hex>`, the HMAC-SHA256 of `v2.<Parallax-Delivery>.<Parallax-Timestamp>.<raw
+//! body>` with the endpoint's secret, plus `Parallax-Event`. The older `Parallax-Signature: v1=<hex>` (no delivery id, so it
+//! can't stop a replay under a new id) is still sent for receivers that check it. The README says how to check them.
 
 use std::time::Duration;
 
@@ -23,8 +24,6 @@ use crate::outbound;
 use crate::St;
 
 pub const EVENTS: [&str; 3] = ["device.connected", "device.retired", "day.summary"];
-/// What a program's endpoints are sent: every one of them gets every one.
-pub const PROGRAM_EVENTS: [&str; 3] = ["submission.decided", "submission.reopened", "submission.closed"];
 pub const TEST_EVENT: &str = "webhook.test";
 pub const MAX_ENDPOINTS: i64 = 3;
 /// Events waiting for one endpoint. An endpoint that can't be reached is switched off long before this fills.
@@ -48,7 +47,7 @@ const CLAIM: &str = "WITH due AS (
         LEFT JOIN users u ON u.id = e.user_id
         WHERE d.state = 'pending' AND d.next_attempt_at <= now()
           AND (d.leased_until IS NULL OR d.leased_until < now())
-          AND e.disabled_at IS NULL AND u.trust IS DISTINCT FROM 'banned'
+          AND e.disabled_at IS NULL AND e.program_id IS NULL AND u.trust IS DISTINCT FROM 'banned'
         ORDER BY d.next_attempt_at
         LIMIT $1
         FOR UPDATE OF d SKIP LOCKED
@@ -98,24 +97,16 @@ pub async fn queue_for_endpoint(tx: &Transaction<'_>, user_id: i64, endpoint_id:
     Ok(queued == 1)
 }
 
-/// Queues an event about a submission for each of the program's endpoints, in the transaction that caused it.
-pub async fn queue_for_program(tx: &Transaction<'_>, program_id: i64, submission_id: i64, event: &str, data: Value) -> Result<u64> {
-    let queued = tx
-        .execute(
-            "INSERT INTO webhook_deliveries (endpoint_id, event, payload, submission_id)
-             SELECT e.id, $2::text, $3::jsonb, $5 FROM webhook_endpoints e
-             WHERE e.program_id = $1 AND $2::text = ANY(e.events) AND e.disabled_at IS NULL
-               AND (SELECT count(*) FROM webhook_deliveries d WHERE d.endpoint_id = e.id AND d.state = 'pending') < $4",
-            &[&program_id, &event, &envelope(event, data), &MAX_PENDING, &submission_id],
-        )
-        .await?;
-    Ok(queued)
-}
-
 /// `Parallax-Signature` for one delivery: `v1=` and the lowercase hex HMAC-SHA256 of `<timestamp>.<body>`.
 pub fn signature(secret: &str, timestamp: i64, body: &[u8]) -> String {
     let ts = timestamp.to_string();
     format!("v1={}", mac(secret.as_bytes(), &[ts.as_bytes(), &b"."[..], body]))
+}
+
+/// `Parallax-Signature-V2`: binds the delivery id, so a captured request can't pass as a new delivery.
+pub fn signature_v2(secret: &str, delivery: i64, timestamp: i64, body: &[u8]) -> String {
+    let head = format!("v2.{delivery}.{timestamp}.");
+    format!("v2={}", mac(secret.as_bytes(), &[head.as_bytes(), body]))
 }
 
 fn mac(key: &[u8], parts: &[&[u8]]) -> String {
@@ -140,9 +131,6 @@ struct Claimed {
 /// Sends every delivery that is due now, a few at a time. Returns how many were claimed.
 pub async fn deliver_due(st: &St) -> Result<usize> {
     // Removing an app happens in several places and by running out, so it is looked for here and not at each of them.
-    if let Err(e) = crate::submissions::announce_closed(st).await {
-        tracing::warn!(error = format!("{e:#}"), "looking for removed programs failed");
-    }
     let rows = st.pool.get().await?.query(CLAIM, &[&BATCH]).await?;
     let jobs: Vec<Claimed> = rows
         .iter()
@@ -187,7 +175,7 @@ async fn send(st: &St, job: &Claimed) -> std::result::Result<u16, (&'static str,
     };
     let body = serde_json::to_vec(&job.payload).map_err(|_| ("encode", false))?;
     let timestamp = Utc::now().timestamp();
-    let headers = request_headers(job, timestamp, &signature(&job.secret, timestamp, &body)).ok_or(("headers", false))?;
+    let headers = request_headers(job, timestamp, &body).ok_or(("headers", false))?;
     let sent = match ip {
         Some(ip) => outbound::post_pinned(&url, ip, headers, body).await,
         None => outbound::post_local(&url, headers, body).await,
@@ -195,14 +183,15 @@ async fn send(st: &St, job: &Claimed) -> std::result::Result<u16, (&'static str,
     sent.map_err(|label| (label, true))
 }
 
-fn request_headers(job: &Claimed, timestamp: i64, signature: &str) -> Option<HeaderMap> {
+fn request_headers(job: &Claimed, timestamp: i64, body: &[u8]) -> Option<HeaderMap> {
     let event = job.payload.get("event")?.as_str()?;
     let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     headers.insert("parallax-event", HeaderValue::from_str(event).ok()?);
     headers.insert("parallax-delivery", HeaderValue::from_str(&job.id.to_string()).ok()?);
     headers.insert("parallax-timestamp", HeaderValue::from_str(&timestamp.to_string()).ok()?);
-    headers.insert("parallax-signature", HeaderValue::from_str(signature).ok()?);
+    headers.insert("parallax-signature", HeaderValue::from_str(&signature(&job.secret, timestamp, body)).ok()?);
+    headers.insert("parallax-signature-v2", HeaderValue::from_str(&signature_v2(&job.secret, job.id, timestamp, body)).ok()?);
     Some(headers)
 }
 
@@ -391,6 +380,14 @@ mod tests {
         assert_ne!(sig, signature("whsec_test", 1_800_000_001, body), "a new timestamp changes the signature");
         assert_ne!(sig, signature("whsec_test", 1_800_000_000, br#"{"event":"device.connected","data":{ }}"#), "a changed body changes it");
         assert_ne!(sig, signature("whsec_other", 1_800_000_000, body), "another secret changes it");
+    }
+
+    #[test]
+    fn v2_also_covers_the_delivery_id() {
+        let body = br#"{"event":"device.connected","data":{}}"#;
+        let sig = signature_v2("whsec_test", 17, 1_800_000_000, body);
+        assert_eq!(sig, format!("v2={}", mac(b"whsec_test", &[&b"v2.17.1800000000."[..], &body[..]])));
+        assert_ne!(sig, signature_v2("whsec_test", 18, 1_800_000_000, body), "another id changes it");
     }
 
     #[test]

@@ -1,7 +1,5 @@
 // Settings → Connected apps: what each program may read, when it last did, and a Remove button that stops it at once.
-// Below it, what programs answered to work they sent in for review.
 import { useEffect, useRef, useState } from "react";
-import { AppReviews } from "./AppReviews";
 import { ago } from "./format";
 import { withRequestTimeout } from "./request-timeout";
 import { Button } from "./ui/Button";
@@ -10,17 +8,19 @@ import { Skeleton } from "./ui/Skeleton";
 
 interface ConnectedApp {
   id: number; app: string; host: string; connected_at: string; expires_at: string; last_read_at: string | null;
-  scopes: string[]; verified: boolean;
+  scopes: string[]; verified: boolean; allowed?: { projects: string[]; start: string; end: string }[];
 }
 
 const MAY_READ = {
   profile: "Your profile: account number, username, name, email, Slack ID and trust level.",
   read: "Your hours: every stretch of counted time with its start and end, your projects with their repository and languages, kinds of work, agent runtime, your streak and your trust level, also if your profile is private. Hidden projects are not named.",
-  review: "Review of what you submit: for projects and dates the program sends in, times, commits (sizes, not code), what the checks found, and pictures you chose to send. Also your username, name, time zone, join date and number of computers.",
+  review: "Review of your work: for the projects and dates listed below, your time, your timeline, what the checks found and the pictures you send. It can keep copies. Also your username, name, time zone, join date and number of computers.",
 };
 
 const words: Intl.DateTimeFormatOptions = { day: "numeric", month: "long", year: "numeric" };
 const moment = (iso: string, timeZone: string) => new Date(iso).toLocaleDateString("en-GB", { ...words, timeZone });
+
+const day = (date: string) => moment(`${date}T00:00:00Z`, "UTC");
 
 const lastRead = (app: ConnectedApp) =>
   app.last_read_at ? `Last read ${ago((Date.now() - Date.parse(app.last_read_at)) / 1000)}` : "Has not read anything yet";
@@ -34,7 +34,6 @@ export function ConnectedApps({ csrf, timezone }: { csrf: string; timezone: stri
   const [pending, setPending] = useState<number | null>(null);
   const [asking, setAsking] = useState<number | null>(null);
   const [revision, setRevision] = useState(0);
-  const [removed, setRemoved] = useState(0);
   const status = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
@@ -67,7 +66,6 @@ export function ConnectedApps({ csrf, timezone }: { csrf: string; timezone: stri
         if (!response.ok && response.status !== 404) throw new Error();
       }, 20_000, "timeout");
       setApps(list => list?.filter(other => other.id !== app.id) ?? null);
-      setRemoved(n => n + 1);
       setNotice({ text: `${app.app} is removed. It can't read anything now.` });
       // The button that had focus is gone, so focus moves to what happened.
       window.requestAnimationFrame(() => status.current?.focus());
@@ -90,10 +88,16 @@ export function ConnectedApps({ csrf, timezone }: { csrf: string; timezone: stri
             <div className="settings-item">
               <div className="min-w-0">
                 <p className="ui-label break-words">{app.app}{!app.verified && <span className="ui-caption"> · Not verified</span>}</p>
-                <p className="ui-mono break-all text-dim">{app.host}</p>
+                {app.host ? <p className="ui-mono break-all text-dim">{app.host}</p> : <p className="ui-caption">Through its submit link</p>}
                 <ul className="mt-2 grid gap-1" aria-label={`${app.app} may read`}>
                   {Object.entries(MAY_READ).map(([scope, text]) => app.scopes.includes(scope) && <li key={scope}>{text}</li>)}
                 </ul>
+                {app.scopes.includes("review") && (app.allowed?.length
+                  ? <ul className="mt-2 grid gap-1" aria-label={`Projects and dates ${app.app} may fetch`}>
+                    {app.allowed.map((a, i) => <li key={i} className="break-words">{a.projects.join(", ")}: {day(a.start)} to {day(a.end)}</li>)}
+                  </ul>
+                  : <p className="mt-2">No projects or dates are ticked, so it can't fetch your timeline, checks or pictures.</p>)}
+                {app.scopes.includes("review") && !!app.allowed?.length && <p className="mt-2">For those ticked since window kinds were added, also totals of counted time with a video, social, game or chat window in front, and how much of it had a window of a known kind.</p>}
                 <p className="ui-caption mt-2">{lastRead(app)} · connected {moment(app.connected_at, timezone)} · ends {moment(app.expires_at, timezone)} if not used</p>
               </div>
               <div className="settings-device-actions">
@@ -103,12 +107,11 @@ export function ConnectedApps({ csrf, timezone }: { csrf: string; timezone: stri
               </div>
             </div>
             {asking === app.id && <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label={`Remove ${app.app}?`}>
-              <p>Remove {app.app}? It can't read anything after this, and reviews it has open are closed: it can no longer approve them.</p>
+              <p>Remove {app.app}? It can't read anything after this. Copies it already fetched stay with it.</p>
               <Button size="sm" variant="primary" autoFocus onClick={() => void remove(app)}>Yes, remove</Button>
               <Button size="sm" variant="ghost" onClick={() => setAsking(null)}>Keep it</Button>
             </div>}
           </li>)}
         </ul>}
-    <AppReviews timezone={timezone} removed={removed} />
   </div>;
 }

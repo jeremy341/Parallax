@@ -35,11 +35,10 @@ All take the device token.
 | `GET /api/v1/proof` | `{ "on", "requests": [...] }` for this computer. `status` is `open`, `sent`, `ok`, `not_ok`, `missed` or `not_reviewed` |
 | `PUT /api/v1/proof` `{ "on": true }` | Turns picture checks on or off for the account. Off stops new requests; open ones stay |
 | `PUT /api/v1/proof/{id}/pictures/{at_ms}` | One PNG or JPEG taken at `at_ms`, at most 4 MiB |
-| `POST /api/v1/proof/{id}/send` | Hands the pictures to reviewers. Needs at least two |
+| `POST /api/v1/proof/{id}/send` `{ "terms": 1 }` | Hands the pictures over. Needs at least two. `terms` says which Send text the person saw; without it a program's server cannot fetch them ([program-api.md](program-api.md)) |
 | `DELETE /api/v1/proof/{id}/pictures` | Takes them back, until a reviewer has answered |
 
-A program's reviewers may answer a request too ([review.md](review.md#picture-checks)). `status` is then the newest
-answer; their notes are not sent to the computer.
+Programs fetch the pictures of what they were allowed ([program-api.md](program-api.md)) and answer in their own tool.
 
 Cuts and covered areas are made on the computer: what is cut is not uploaded.
 

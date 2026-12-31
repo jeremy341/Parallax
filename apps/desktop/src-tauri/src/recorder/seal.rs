@@ -1,5 +1,6 @@
-//! Encryption of everything the recorder keeps, with the protection Windows gives each account (DPAPI). Windows holds
-//! the keys and checks that nothing was altered. Nothing here chooses an algorithm or handles a key.
+//! Encryption of everything the recorder keeps. On Windows it is the protection Windows gives each account (DPAPI):
+//! Windows holds the keys and checks that nothing was altered. Elsewhere it is `aead.rs`, with a key that the key
+//! store of the account holds.
 //!
 //! It keeps other accounts, and whoever gets hold of the disk, from reading the files. It does not keep out a program
 //! that runs as the same user.
@@ -19,11 +20,18 @@ pub const OS: Seal = Seal {
     open: dpapi::open,
 };
 
+/// Whether what is sealed can be opened and new things sealed. Windows always can. `make` says that the user asked
+/// for it just now: only then is a key made, or the user asked to unlock the key store. The error says why not.
+#[cfg(windows)]
+pub fn ready(_make: bool) -> Result<(), String> {
+    Ok(())
+}
+
 #[cfg(not(windows))]
-pub const OS: Seal = Seal {
-    close: |_, _| Err(io::ErrorKind::Unsupported.into()),
-    open: |_, _| Err(io::ErrorKind::Unsupported.into()),
-};
+#[path = "aead.rs"]
+mod aead;
+#[cfg(not(windows))]
+pub use aead::{ready, OS};
 
 #[cfg(windows)]
 mod dpapi {

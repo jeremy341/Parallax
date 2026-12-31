@@ -33,7 +33,7 @@ export function navigateWithinApp(event: MouseEvent<HTMLAnchorElement>) {
   window.dispatchEvent(new Event("parallax:navigate"));
 }
 
-export function Shell({ children, staffPage, profilePage, settingsPage, account }: { children: ReactNode; staffPage?: "admin" | "review"; profilePage?: boolean; settingsPage?: boolean; account?: ReturnType<typeof useMe> }) {
+export function Shell({ children, staffPage, profilePage, settingsPage, programsPage, account }: { children: ReactNode; staffPage?: "admin" | "review"; profilePage?: boolean; settingsPage?: boolean; programsPage?: boolean; account?: ReturnType<typeof useMe> }) {
   const location = useLocation();
   const me = useMe(account === undefined);
   const currentAccount = account ?? me;
@@ -42,7 +42,7 @@ export function Shell({ children, staffPage, profilePage, settingsPage, account 
   // Sidebar links reflect the signed-in role; the destination still checks authorization.
   const admin = !demo && user?.role === "admin";
   const staff = admin || (!demo && user?.role === "reviewer");
-  const reviews = currentAccount.state === "ready" && currentAccount.data.reviews === true;
+  const leads = currentAccount.state === "ready" && currentAccount.data.programs === true;
   const drawer = useRef<HTMLDialogElement>(null);
   const follow = (event: MouseEvent<HTMLAnchorElement>) => {
     navigateWithinApp(event);
@@ -58,7 +58,7 @@ export function Shell({ children, staffPage, profilePage, settingsPage, account 
         <div className="app-nav-group">
           <p className="app-nav-heading">Workspace</p>
           {SIDEBAR.map(([id, label, icon]) => {
-            const current = !staffPage && !settingsPage && !profilePage && id === sidebarSection(location);
+            const current = !staffPage && !settingsPage && !profilePage && !programsPage && id === sidebarSection(location);
             return <a key={id} href={sidebarHref(id, location)} onClick={follow} aria-current={current ? "page" : undefined} className="ui-nav-row">
               <Icon name={icon} />{label}
             </a>;
@@ -69,7 +69,7 @@ export function Shell({ children, staffPage, profilePage, settingsPage, account 
           <a className="ui-nav-row" aria-current={settingsPage ? "page" : undefined} href={settingsHref(location)} onClick={follow}>
             <Icon name="settings" />Settings
           </a>
-          {reviews && <a className="ui-nav-row" href="/review/"><Icon name="review" />Program reviews</a>}
+          {leads && <a className="ui-nav-row" aria-current={programsPage ? "page" : undefined} href="/app/programs/" onClick={follow}><Icon name="review" />Programs</a>}
           <a className="ui-nav-row" href="/docs/"><Icon name="docs" />Docs</a>
         </div>
         {staff && <div className="app-nav-group">

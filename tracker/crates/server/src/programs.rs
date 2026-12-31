@@ -268,14 +268,14 @@ pub async fn event_about(
     Ok(())
 }
 
-/// Whether the account is a member of any program.
+/// Whether the account leads any program.
 pub async fn menu(pool: &Pool, user_id: i64) -> Res<bool> {
     let r = pool
         .get()
         .await?
         .query_one(
             "SELECT EXISTS (SELECT 1 FROM program_members m JOIN users u ON u.id = m.user_id
-             WHERE u.id = $1 AND u.trust <> 'banned')",
+             WHERE u.id = $1 AND m.role = 'lead' AND u.trust <> 'banned')",
             &[&user_id],
         )
         .await?;

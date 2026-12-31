@@ -64,10 +64,10 @@ export const CLASSES: Record<ClassId, KindInfo> = {
 	editing: { label: 'Editing', group: 'observed', note: 'There was evidence that you edited files yourself.' },
 	testing: { label: 'Testing', group: 'observed', note: 'Time in a testing window.' },
 	terminal: { label: 'Terminal', group: 'observed', note: 'Time in a terminal window.' },
-	typing: { label: 'Writing prompts', group: 'estimated', note: "Estimated from the prompt's word count at an assumed 35 words a minute, limited by your input." },
-	reading: { label: 'Reading replies', group: 'estimated', note: 'Estimated for what the agent showed you, at an assumed 230 words a minute, while input continued.' },
-	bridge: { label: 'Short gaps', group: 'joined', note: 'A gap of at most 3 minutes, joined between two moments in one project.' },
-	trip: { label: 'Short trips', group: 'joined', note: 'A short visit to another window inside a joined gap.' },
+	typing: { label: 'Writing prompts', group: 'estimated', note: "Estimated from the prompt's word count at an assumed 35 words a minute." },
+	reading: { label: 'Reading replies', group: 'estimated', note: 'Estimated for what the agent showed you, at an assumed 230 words a minute, while you were there or before you answered.' },
+	bridge: { label: 'Short gaps', group: 'joined', note: 'Counted under older rules: a gap joined between two moments in one project.' },
+	trip: { label: 'Short trips', group: 'joined', note: 'A short visit to another window between two counted moments in one project.' },
 	other: { label: 'Other', group: 'other', note: 'Counted by the rule.' }
 };
 

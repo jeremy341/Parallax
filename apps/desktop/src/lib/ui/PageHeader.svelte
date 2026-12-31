@@ -45,8 +45,8 @@
         <InfoButton
           label="About these numbers"
           text={[
-            `The tracker on this computer counted these from its own log${local.rule ? `, by counting rule ${local.rule.replace(/^credit_/, '').toUpperCase()}` : ''}. Nothing is sent anywhere to show them.`,
-            'Your account on the website puts every linked computer together and may count by a newer rule, so it can differ.',
+            `The tracker on this computer counted these from its own log${local.rule ? `, by counting rule ${local.rule === 'parallax_1' ? local.rule : local.rule.replace(/^credit_/, '').toUpperCase()}` : ''}. Nothing is sent anywhere to show them.`,
+            'Your account on the website counts every linked computer together and may use a newer rule, so it can differ.',
             'The last 90 days are read.'
           ]}
         />

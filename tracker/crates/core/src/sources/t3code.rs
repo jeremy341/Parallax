@@ -1,19 +1,23 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 
 use super::quiet::Quiet;
 
-// T3 Code runs Claude Code through the SDK, so the transcript shows one kind of prompt whether a person typed it in the
+// T3 Code runs agents through their SDKs and servers, so a transcript like Claude Code's shows one kind of prompt whether a person typed it in the
 // app or an agent, the `t3 thread` command, a scheduled task or T3 Code itself sent it. T3 Code's own store says which:
 // each message has `createdBy` (user, agent, system) and `creationSource` (web, mobile, mcp, provider, server), and each
 // user message is a turn item stamped when it was sent, before Claude Code writes it down.
 
 // $T3CODE_HOME, else ~/.t3 on every system (apps/desktop DesktopStatePaths, apps/server config.ts).
 pub fn default_dbs() -> Vec<PathBuf> {
+    // Tests never read the real store of whoever runs them.
+    if cfg!(test) {
+        return Vec::new();
+    }
     let mut homes: Vec<PathBuf> = std::env::var_os("T3CODE_HOME").filter(|h| !h.is_empty()).map(PathBuf::from).into_iter().collect();
     homes.extend(dirs::home_dir().map(|h| h.join(".t3")));
     homes.into_iter().map(|h| h.join("userdata").join("statev2.sqlite")).collect()
@@ -151,85 +155,230 @@ const ITEMS: &str = "
 const WAIT: Duration = Duration::from_millis(500);
 const TRIES: usize = 4;
 const FRESH_SECS: f64 = 15.0;
+// After a store could not be asked, lookups this soon after try once, so a broken store does not stall a long reread.
+const FAILED_PAUSE: Duration = Duration::from_secs(10);
+
+/// Sessions whose last prompt time is kept.
+const LAST_KEPT: usize = 1000;
 
 struct Item {
     at: f64,
     typed: Option<bool>,
 }
 
+// The store is there and could not be asked: locked, busy, unreadable, or the query failed.
+struct Failed;
+
+// What one look at the stores gave.
+enum Answer {
+    Says(bool),
+    // A person's thread that T3 Code has no message of yet.
+    NotYet,
+    Never,
+    // No store, or none with a layout this knows.
+    NoStore,
+    Failed,
+}
+
 pub struct T3Code {
     dbs: Vec<PathBuf>,
+    // Sessions a store answered it never heard of.
     unknown: HashSet<String>,
+    failed: Option<Instant>,
+    // When each session got its last prompt, for `sent`.
+    last: HashMap<String, f64>,
 }
 
 impl T3Code {
     pub fn new(dbs: Vec<PathBuf>) -> T3Code {
-        T3Code { dbs, unknown: HashSet::new() }
+        T3Code { dbs, unknown: HashSet::new(), failed: None, last: HashMap::new() }
+    }
+
+    /// What `typed` says of a prompt, for a harness other than Claude Code. It keeps the time of each session's
+    /// prompt before. `wait` as in `typed`. `marked`: the log itself says T3 Code runs the session, so when the store
+    /// cannot be asked the prompt is not taken for a typed one.
+    pub fn sent(&mut self, session: &str, ts: f64, text: &str, wait: bool, marked: bool) -> Option<bool> {
+        // A log read again from its start gives prompts older than the last one.
+        let after = self.last.get(session).copied().filter(|after| *after < ts);
+        let answer = self.look_up(session, after, ts, wait, false);
+        if matches!(answer, Answer::NotYet | Answer::Never | Answer::NoStore) {
+            return None;
+        }
+        // T3 Code keeps no message for the prompt it wakes a thread with.
+        if wakes_thread(text) {
+            return Some(false);
+        }
+        self.last.insert(session.to_string(), ts);
+        if self.last.len() > LAST_KEPT {
+            let oldest = self.last.iter().min_by(|a, b| a.1.total_cmp(b.1)).map(|(k, _)| k.clone());
+            oldest.and_then(|k| self.last.remove(&k));
+        }
+        match answer {
+            Answer::Says(typed) => Some(typed),
+            _ => marked.then_some(false),
+        }
+    }
+
+    /// What a restart must not lose of `sent`.
+    pub fn state(&self) -> serde_json::Value {
+        serde_json::json!(self.last)
+    }
+
+    pub fn restore(&mut self, state: &serde_json::Value) {
+        if let Some(last) = state.get("t3").cloned().and_then(|v| serde_json::from_value(v).ok()) {
+            self.last = last;
+        }
     }
 
     /// Whether the prompt Claude Code got at `ts` in `session` is one a person typed in the T3 Code app. `after` is the
     /// prompt before it in the session. `None` when T3 Code's store does not say: no store, a layout this does not
-    /// know, or a session it never heard of.
+    /// know, or a session it never heard of. A store that cannot be asked gives `Some(false)`, as the caller only asks
+    /// about sessions Claude Code says T3 Code runs.
     pub fn typed(&mut self, session: &str, after: Option<f64>, ts: f64) -> Option<bool> {
+        match self.look_up(session, after, ts, true, true) {
+            Answer::Says(typed) => Some(typed),
+            Answer::Failed => Some(false),
+            _ => None,
+        }
+    }
+
+    // `wait`: give a session the store has not heard of yet a moment to get there. A store that cannot be asked is
+    // tried again either way. Only "never heard of it" is remembered.
+    fn look_up(&mut self, session: &str, after: Option<f64>, ts: f64, wait: bool, claude: bool) -> Answer {
         if self.unknown.contains(session) {
-            return None;
+            return Answer::Never;
         }
-        let fresh = SystemTime::now().duration_since(UNIX_EPOCH).is_ok_and(|now| now.as_secs_f64() - ts < FRESH_SECS);
-        for attempt in 0..TRIES {
-            if let Some(items) = self.dbs.iter().find_map(|db| items(db, session)) {
-                return verdict(&items, after, ts);
+        let fresh = wait && SystemTime::now().duration_since(UNIX_EPOCH).is_ok_and(|now| now.as_secs_f64() - ts < FRESH_SECS);
+        let tries = if self.failed.is_some_and(|at| at.elapsed() < FAILED_PAUSE) { 1 } else { TRIES };
+        let mut attempt = 1;
+        loop {
+            let answer = self.ask(session, after, ts, claude);
+            let again = match answer {
+                Answer::Failed => true,
+                Answer::NotYet | Answer::Never => fresh,
+                Answer::Says(_) | Answer::NoStore => false,
+            };
+            if again && attempt < tries {
+                attempt += 1;
+                thread::sleep(WAIT);
+                continue;
             }
-            if !fresh || attempt + 1 == TRIES || !self.dbs.iter().any(|db| db.exists()) {
-                break;
+            match answer {
+                Answer::Failed => self.failed = Some(Instant::now()),
+                Answer::Never => {
+                    self.unknown.insert(session.to_string());
+                }
+                _ => {}
             }
-            thread::sleep(WAIT);
+            return answer;
         }
-        self.unknown.insert(session.to_string());
-        None
+    }
+
+    // `claude`: a session with no message at all has no typed prompt, as the entrypoint already says T3 Code runs it.
+    // Another harness's session may be one typed in elsewhere, so there only a thread no person made says that.
+    fn ask(&self, session: &str, after: Option<f64>, ts: f64, claude: bool) -> Answer {
+        let (mut answered, mut failed) = (false, false);
+        for db in &self.dbs {
+            match items(db, session) {
+                Ok(Lookup::Session(false, _)) if !claude => {
+                    return match made_without_a_person(db, session) {
+                        Ok(true) => Answer::Says(false),
+                        Ok(false) => Answer::NotYet,
+                        Err(Failed) => Answer::Failed,
+                    };
+                }
+                Ok(Lookup::Session(_, items)) => return verdict(&items, after, ts).map_or(Answer::NoStore, Answer::Says),
+                Ok(Lookup::NoSession) => answered = true,
+                Ok(Lookup::NoStore) => {}
+                Err(Failed) => failed = true,
+            }
+        }
+        match (failed, answered) {
+            (true, _) => Answer::Failed,
+            (false, true) => Answer::Never,
+            (false, false) => Answer::NoStore,
+        }
     }
 }
 
-fn open_store(db: &Path) -> Option<Connection> {
-    let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX).ok()?;
-    conn.busy_timeout(Duration::from_millis(250)).ok()?;
+fn open_store(db: &Path) -> rusqlite::Result<Connection> {
+    let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+    conn.busy_timeout(Duration::from_millis(250))?;
     // Turn items have no index on their provider thread. Left to itself SQLite builds one for every query, a copy of
     // every item's payload, which took minutes on a store of a few GB. T3 Code's index of user messages is small to scan.
-    conn.pragma_update(None, "automatic_index", false).ok()?;
-    Some(conn)
+    conn.pragma_update(None, "automatic_index", false)?;
+    Ok(conn)
 }
 
-// The user messages T3 Code sent into the Claude Code session `session`, oldest first. `None` when it has no such session.
-fn items(db: &Path, session: &str) -> Option<Vec<Item>> {
-    if !db.exists() {
-        return None;
+// A layout this does not know says nothing, now or on another try.
+fn other_layout(e: &rusqlite::Error) -> bool {
+    let text = e.to_string();
+    text.contains("no such table") || text.contains("no such column")
+}
+
+// Whether an agent or T3 Code itself, not a person, made the app thread of the agent's session `session`.
+fn made_without_a_person(db: &Path, session: &str) -> Result<bool, Failed> {
+    const SQL: &str = "
+        SELECT json_extract(t.payload_json, '$.createdBy') FROM orchestration_v2_projection_provider_threads p
+        JOIN orchestration_v2_projection_threads t ON t.thread_id = p.thread_id
+        WHERE json_extract(p.payload_json, '$.nativeThreadRef.nativeId') = ?1";
+    let by = open_store(db).and_then(|c| c.query_row(SQL, [session], |r| r.get::<_, Option<String>>(0)).optional());
+    match by {
+        Ok(by) => Ok(matches!(by.flatten().as_deref(), Some("agent" | "system"))),
+        Err(e) if other_layout(&e) => Ok(false),
+        Err(_) => Err(Failed),
     }
+}
+
+enum Lookup {
+    NoStore,
+    NoSession,
+    // Whether T3 Code ever sent it a message, a compaction included, and the user messages, oldest first.
+    Session(bool, Vec<Item>),
+}
+
+// What the store has of the agent's session `session`.
+fn items(db: &Path, session: &str) -> Result<Lookup, Failed> {
+    match db.try_exists() {
+        Ok(true) => {}
+        Ok(false) => return Ok(Lookup::NoStore),
+        Err(_) => return Err(Failed),
+    }
+    match query(db, session) {
+        Ok(found) => Ok(found),
+        Err(e) if other_layout(&e) => Ok(Lookup::NoStore),
+        Err(_) => Err(Failed),
+    }
+}
+
+fn query(db: &Path, session: &str) -> rusqlite::Result<Lookup> {
     let conn = open_store(db)?;
-    let mut stmt = conn.prepare(ITEMS).ok()?;
-    let rows = stmt
-        .query_map([session], |r| {
-            Ok((r.get::<_, Option<f64>>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<String>>(4)?))
-        })
-        .ok()?;
-    let mut known = false;
+    let mut stmt = conn.prepare(ITEMS)?;
+    let rows = stmt.query_map([session], |r| {
+        Ok((r.get::<_, Option<f64>>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<String>>(4)?))
+    })?;
+    let (mut known, mut any) = (false, false);
     let mut out = Vec::new();
     for row in rows {
-        let (at, by, source, other, compaction) = row.ok()?;
+        let (at, by, source, other, compaction) = row?;
         known = true;
         // T3 Code compacts a thread left idle by sending `/compact` ahead of the prompt the person typed next. Claude Code
         // logs a command for it and no prompt, so it says nothing about the prompt that follows.
         if compaction.is_some() {
+            any = true;
             continue;
         }
         // A provider thread with no user message yet comes back as one row of nulls.
         let Some(at) = at else { continue };
+        any = true;
         let typed = match (by.as_deref(), source.as_deref()) {
-            (Some(by), Some(source)) => Some(by == "user" && source == "web" && other.is_none()),
+            (Some(by), Some(source)) => Some(by == "user" && matches!(source, "web" | "mobile") && other.is_none()),
             _ => None,
         };
         out.push(Item { at, typed });
     }
     out.sort_by(|a, b| a.at.total_cmp(&b.at));
-    known.then_some(out)
+    Ok(if known { Lookup::Session(any, out) } else { Lookup::NoSession })
 }
 
 /// When a task it delegated ends, T3 Code wakes the thread with a prompt that starts like this.
@@ -257,7 +406,8 @@ pub(crate) mod tests {
     use super::*;
 
     const SCHEMA: &str = "
-        CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT PRIMARY KEY, payload_json TEXT NOT NULL);
+        CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT PRIMARY KEY, thread_id TEXT, payload_json TEXT NOT NULL);
+        CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, payload_json TEXT NOT NULL);
         CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id TEXT PRIMARY KEY, provider_thread_id TEXT, type TEXT NOT NULL, payload_json TEXT NOT NULL);
         CREATE TABLE orchestration_v2_projection_messages (message_id TEXT PRIMARY KEY, payload_json TEXT NOT NULL);";
 
@@ -289,8 +439,14 @@ pub(crate) mod tests {
 
     impl Store {
         pub(crate) fn thread(&self, id: &str, session: &str) {
-            let payload = format!(r#"{{"id":"{id}","driver":"claudeAgent","nativeThreadRef":{{"driver":"claudeAgent","nativeId":"{session}","strength":"strong"}}}}"#);
-            self.conn.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?1, ?2)", [id, &payload]).unwrap();
+            let payload = serde_json::json!({ "id": id, "nativeThreadRef": { "nativeId": session, "strength": "strong" } }).to_string();
+            self.conn.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?1, ?1, ?2)", [id, &payload]).unwrap();
+        }
+
+        // The app thread behind provider thread `id`, made by `by`.
+        pub(crate) fn made_by(&self, id: &str, by: &str) {
+            let payload = serde_json::json!({ "createdBy": by }).to_string();
+            self.conn.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?1, ?2)", [id, &payload]).unwrap();
         }
 
         // `at` is seconds past 2026-11-07T05:00:00Z; `extra` goes into the message as more fields.
@@ -350,6 +506,51 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_message_typed_in_the_phone_app_counts() {
+        let mut s = store("phone");
+        s.thread("p1", "s1");
+        s.message("p1", 10, "user", "mobile", "");
+        assert_eq!(s.typed("s1", None, 11), Some(true));
+    }
+
+    #[test]
+    fn sent_remembers_the_prompt_before_and_leaves_wake_ups_out() {
+        let mut s = store("sent");
+        s.thread("p1", "s1");
+        s.message("p1", 10, "user", "web", "");
+        let mut t3 = T3Code::new(vec![s.path.clone()]);
+        assert_eq!(t3.sent("s1", secs(11), "hi", false, false), Some(true));
+        // Nothing was sent since the prompt at 11.
+        assert_eq!(t3.sent("s1", secs(20), "hi", false, false), Some(false));
+        s.message("p1", 25, "user", "mobile", "");
+        assert_eq!(t3.sent("s1", secs(26), "Delegated task node:x done", false, false), Some(false));
+        // The wake-up did not use up the typed message queued before it.
+        assert_eq!(t3.sent("s1", secs(30), "hi", false, false), Some(true));
+        let mut again = T3Code::new(vec![s.path.clone()]);
+        again.restore(&serde_json::json!({ "t3": t3.state() }));
+        assert_eq!(again.sent("s1", secs(40), "hi", false, false), Some(false));
+        assert_eq!(t3.sent("other", secs(40), "Delegated task node:x", false, false), None);
+    }
+
+    #[test]
+    fn a_thread_t3_code_never_sent_a_message_says_nothing_if_a_person_made_it() {
+        let mut s = store("no-messages");
+        s.thread("p1", "s1");
+        s.made_by("p1", "user");
+        s.thread("p2", "s2");
+        s.made_by("p2", "agent");
+        s.thread("p3", "s3");
+        s.made_by("p3", "system");
+        let mut t3 = T3Code::new(vec![s.path.clone()]);
+        assert_eq!(t3.sent("s1", secs(11), "hi", false, false), None);
+        assert_eq!(t3.sent("s2", secs(11), "hi", false, false), Some(false));
+        assert_eq!(t3.sent("s3", secs(11), "hi", false, false), Some(false));
+        // A message that reaches the store later is seen.
+        s.message("p1", 20, "user", "web", "");
+        assert_eq!(t3.sent("s1", secs(21), "hi", false, false), Some(true));
+    }
+
+    #[test]
     fn looking_up_a_session_does_not_index_the_whole_store() {
         let s = store("plan");
         s.conn.execute_batch("CREATE INDEX user_messages ON orchestration_v2_projection_turn_items(turn_item_id) WHERE type = 'user_message'").unwrap();
@@ -373,13 +574,14 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn messages_from_agents_tools_tasks_and_other_devices_do_not() {
+    fn messages_from_agents_tools_and_tasks_do_not() {
         for (by, source, extra) in [
             ("agent", "mcp", ""),
             ("agent", "provider", ""),
             ("agent", "server", ""),
             ("system", "server", ""),
-            ("user", "mobile", ""),
+            ("user", "provider", ""),
+            ("user", "mobile", r#","scheduledTaskId":"task-1""#),
             ("user", "mcp", ""),
             ("user", "server", ""),
             ("user", "web", r#","scheduledTaskId":"task-1""#),
@@ -421,6 +623,69 @@ pub(crate) mod tests {
         s.thread("p1", "s1");
         s.message("p1", 30, "user", "web", "");
         assert_eq!(s.typed("s1", None, 11), Some(false));
+    }
+
+    #[test]
+    fn a_locked_store_is_not_taken_for_one_that_never_heard_of_the_session() {
+        let mut s = store("locked");
+        s.thread("p1", "s1");
+        s.made_by("p1", "user");
+        s.message("p1", 10, "agent", "mcp", "");
+        let mut t3 = T3Code::new(vec![s.path.clone()]);
+        s.conn.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        // The log says T3 Code runs the session: not a typed prompt. It says nothing: as with no store.
+        assert_eq!(t3.typed("s1", None, secs(11)), Some(false));
+        assert_eq!(t3.sent("s1", secs(11), "hi", false, true), Some(false));
+        assert_eq!(t3.sent("s2", secs(11), "hi", false, false), None);
+        assert_eq!(t3.sent("s2", secs(12), "Delegated task node:x", false, false), Some(false));
+        assert!(t3.unknown.is_empty());
+        s.conn.execute_batch("COMMIT").unwrap();
+        s.thread("p2", "s2");
+        s.message("p2", 20, "user", "web", "");
+        s.message("p1", 20, "user", "web", "");
+        // The prompt that could not be looked up still bounds the next one's stretch.
+        assert_eq!(t3.sent("s1", secs(21), "hi", false, true), Some(true));
+        assert_eq!(t3.sent("s2", secs(21), "hi", false, false), Some(true));
+    }
+
+    #[test]
+    fn a_store_locked_for_a_moment_is_asked_again() {
+        let mut s = store("briefly");
+        s.thread("p1", "s1");
+        s.message("p1", 10, "user", "web", "");
+        s.conn.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        let path = s.path.clone();
+        let asked = std::thread::spawn(move || T3Code::new(vec![path]).typed("s1", None, secs(11)));
+        std::thread::sleep(Duration::from_millis(600));
+        s.conn.execute_batch("COMMIT").unwrap();
+        assert_eq!(asked.join().unwrap(), Some(true));
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_as_a_store_is_not_an_answer() {
+        let dir = scratch("broken");
+        let path = dir.join("statev2.sqlite");
+        std::fs::write(&path, "not a database, whatever its name says, and long enough to have a header").unwrap();
+        let mut t3 = T3Code::new(vec![path]);
+        assert_eq!(t3.typed("s1", None, secs(11)), Some(false));
+        assert_eq!(t3.sent("s1", secs(11), "hi", false, false), None);
+        assert!(t3.unknown.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_a_store_that_answered_is_remembered() {
+        let mut s = store("remembered");
+        let missing = s.path.with_file_name("missing.sqlite");
+        let mut t3 = T3Code::new(vec![missing]);
+        assert_eq!(t3.typed("s1", None, secs(11)), None);
+        assert!(t3.unknown.is_empty());
+        let mut t3 = T3Code::new(vec![s.path.clone()]);
+        assert_eq!(t3.typed("s1", None, secs(11)), None);
+        assert!(t3.unknown.contains("s1"));
+        s.thread("p1", "s1");
+        s.message("p1", 10, "user", "web", "");
+        assert_eq!(t3.typed("s1", None, secs(11)), None);
     }
 
     #[test]

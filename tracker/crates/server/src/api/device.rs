@@ -90,6 +90,9 @@ async fn mint(tx: &tokio_postgres::Transaction<'_>, user_id: i64, new: New<'_>) 
     if banned_account {
         return Err(banned());
     }
+    // The user row before any device row, as an upload takes them, so the two can't wait for each other. It also keeps two
+    // sign-ins from both fitting under the limit.
+    tx.execute("SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE", &[&user_id]).await?;
     let last = new.last_hash.filter(|h| !h.is_empty() && h.len() <= 128 && h.bytes().all(|b| b.is_ascii_alphanumeric()));
     let resumed = match last {
         Some(last) => {
@@ -113,9 +116,7 @@ async fn mint(tx: &tokio_postgres::Transaction<'_>, user_id: i64, new: New<'_>) 
     }
     // Queued for signed webhooks in this transaction, so the event exists only if the sign-in commits.
     webhooks::queue_for_user(tx, user_id, "device.connected", json!({ "device": { "name": new.name, "os": new.os } })).await?;
-    // Locked after this computer's device row, the order an upload takes them in, so two sign-ins can't both fit under the
-    // limit. A device that is uploading right now holds its own row and is skipped rather than waited for.
-    tx.execute("SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE", &[&user_id]).await?;
+    // A device whose row something else holds right now is skipped rather than waited for.
     let retired = tx
         .query(
             "UPDATE devices SET revoked_at = now() WHERE id IN (

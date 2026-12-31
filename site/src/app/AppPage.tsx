@@ -16,7 +16,7 @@ import { LocationProvider, useLocation } from "./api";
 import { Gate, Shell } from "./Shell";
 import { PageSkeleton } from "./ui/Skeleton";
 
-export type AppRoute = "dashboard" | "computers" | "project" | "profile" | "settings" | "review" | "admin" | "leaderboard";
+export type AppRoute = "dashboard" | "computers" | "project" | "profile" | "settings" | "review" | "admin" | "leaderboard" | "replay" | "programs" | "week";
 
 const initialPaths: Record<AppRoute, string> = {
   dashboard: "/app/",
@@ -27,6 +27,9 @@ const initialPaths: Record<AppRoute, string> = {
   review: "/app/review/",
   admin: "/app/admin/",
   leaderboard: "/app/leaderboard/",
+  replay: "/app/replay/",
+  programs: "/app/programs/",
+  week: "/app/week/",
 };
 
 function routeFor(location: string): AppRoute {
@@ -38,13 +41,16 @@ function routeFor(location: string): AppRoute {
   if (path === "/app/settings/" || path === "/app/settings") return "settings";
   if (path.startsWith("/app/review")) return "review";
   if (path.startsWith("/app/admin")) return "admin";
+  if (path.startsWith("/app/replay")) return "replay";
+  if (path.startsWith("/app/programs")) return "programs";
+  if (path.startsWith("/app/week")) return "week";
   return "dashboard";
 }
 
 /** The sidebar around a page that isn't there yet. The account is left to the page, which asks for it itself. */
 function Frame({ route, children, account }: { route: AppRoute; children: ReactNode; account?: { state: "loading" } }) {
   return (
-    <Shell account={account} settingsPage={route === "settings"} profilePage={route === "profile"} staffPage={route === "review" || route === "admin" ? route : undefined}>
+    <Shell account={account} settingsPage={route === "settings"} profilePage={route === "profile"} programsPage={route === "programs"} staffPage={route === "review" || route === "admin" ? route : undefined}>
       {children}
     </Shell>
   );
@@ -70,6 +76,9 @@ const pages: Record<AppRoute, ComponentType> = {
   review: load("review", () => import("./ReviewPage")),
   admin: load("admin", () => import("./StaffPage")),
   leaderboard: load("leaderboard", () => import("./LeaderboardPage")),
+  replay: load("replay", () => import("./ReplayPage")),
+  programs: load("programs", () => import("./ProgramsPage")),
+  week: load("week", () => import("./WeekPage")),
 };
 
 export default function AppPage({ initialPage, Initial }: { initialPage: AppRoute; Initial: ComponentType }) {

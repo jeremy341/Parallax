@@ -9,11 +9,12 @@ description: "Read logs, control the tracker, and connect an account."
 
 | Command | Does |
 | --- | --- |
-| `parallax report [--date YYYY-MM-DD]` | Counts one day. Defaults to today |
+| `parallax report [--date YYYY-MM-DD]` | Counts one day from this computer's log. Defaults to today. Your account counts all computers together, so its total can differ |
 | `parallax report --rule v7` | Counts with an [older rule](/docs/counting-rule/) |
 | `parallax report --json` | Prints the result as JSON |
-| `parallax report --json --spans [--rule v1, v3, v4, v5, v6, v7, v8, v9, v10, or v11] [--tune KEY=VALUE]` | Prints each counted stretch. Tuning requires a `--rule` of v6, v7, v8, v9, or v11. |
+| `parallax report --json --spans [--rule v1, v3, v4, v5, v6, v7, v8, v9, v10, v11, or parallax_1] [--tune KEY=VALUE]` | Prints each counted stretch. Tuning requires a `--rule` of v6, v7, v8, v9, or v11. |
 | `parallax verify [--date YYYY-MM-DD]` | Checks the [hash chain](/docs/event-log/#the-hash-chain) |
+| `parallax verify-claim FILE --keys KEYS.json` | Checks a server's signed [claim](/docs/submissions/#submit-links) offline. `KEYS.json` is the server's `/api/v1/keys`, saved; `--key ID:KEY` also works |
 | `parallax analyze [--days N] [--json] [--think-secs S] [DIR…]` | An older estimate made straight from agent session files. With no folder given, it reads Claude Code's session folders (`~/.claude/projects` and `~/.claude-work/projects`) when they exist. |
 
 ## Control tracking
@@ -26,9 +27,20 @@ description: "Read logs, control the tracker, and connect an account."
 | `parallax exclude --remove PATH` | Records a folder again |
 | `parallax pause [30m\|1h\|2h\|tomorrow]` | Pauses. Defaults to 30 minutes. Needs `parallaxd` running |
 | `parallax resume` | Ends a timed pause |
+| `parallax programs on\|off\|delete` | Keeps [which programs were in front](/docs/privacy/#programs-in-front), on this computer only. Off by default |
+| `parallax window-kinds on\|off` | Notes [what known windows are for](/docs/privacy/#what-windows-are-for). Off by default |
 | `parallax tracking on\|off` | Turns [tracking on or off on this computer](/docs/exclude-and-pause/#turn-tracking-off-or-on). Off persists across restarts |
 | `parallax status` | Shows whether `parallaxd` is running, with today's time |
 | `parallax doctor` | Prints details to copy when asking for help. Read it before you share it |
+
+## Note what a command was for
+
+| Command | Does |
+| --- | --- |
+| `parallax run [--] <command> [args…]` | Runs the command as it is (same input, output, signals and exit code), then logs whether it was a test, build, lint or something else, whether it passed, and how long it took. Never the command or its output. No rule counts it |
+| `parallax note "text"` | Writes a note or a plan into a file on this computer. The log gets only that a note was written |
+| `parallax notes` | Lists your notes |
+| `parallax notes delete <number>` | Deletes a note |
 
 ## Set up
 

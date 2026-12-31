@@ -27,10 +27,6 @@ fn csp(nonce: &str, workspace_frame: bool) -> String {
 #[derive(Clone)]
 struct AstroPage;
 
-/// An answer from the review desk's server, whose own security headers stand.
-#[derive(Clone)]
-pub(crate) struct DeskPage;
-
 /// Only authorized handlers mark dashboard workspace HTML.
 #[derive(Clone)]
 pub(crate) struct WorkspaceDocument;
@@ -126,18 +122,7 @@ pub async fn headers(State(st): State<St>, mut req: Request, next: Next) -> Resp
     let workspace_frame = frame_request && res.extensions().get::<WorkspaceDocument>().is_some();
     // A 304 keeps the cached page, whose own policy a new one would replace and so block its scripts.
     let own_policy = res.extensions().get::<AstroPage>().is_some() || res.status() == StatusCode::NOT_MODIFIED;
-    let desk = res.extensions().get::<DeskPage>().is_some();
     let h = res.headers_mut();
-    if desk {
-        // The server only adds what the desk left out.
-        h.entry(header::X_CONTENT_TYPE_OPTIONS).or_insert(HeaderValue::from_static("nosniff"));
-        h.entry(header::X_FRAME_OPTIONS).or_insert(HeaderValue::from_static("DENY"));
-        h.entry(header::REFERRER_POLICY).or_insert(HeaderValue::from_static("same-origin"));
-        if st.config.https() {
-            h.insert("strict-transport-security", HeaderValue::from_static("max-age=31536000"));
-        }
-        return res;
-    }
     if !own_policy {
         if let Ok(v) = HeaderValue::from_str(&csp(&nonce, workspace_frame)) {
             h.insert(header::CONTENT_SECURITY_POLICY, v);

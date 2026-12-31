@@ -1,4 +1,5 @@
 import { HOST_PERMISSION, fetchStatus } from './api.js';
+import { wordAccess } from './docstext.js';
 import { dashboardUrl, focusTime, pausedNote } from './format.js';
 import { getUpdateNotice, updateToolbarBadge } from './update.js';
 
@@ -85,12 +86,44 @@ $('grant').addEventListener('click', async () => {
 });
 
 const context = $('browser-context');
+const access = wordAccess(typeof ext.runtime?.getBrowserInfo === 'function');
+
+// Says whether words are counted, and offers to allow it when the setting is on without access.
+async function showWords() {
+  let granted = false;
+  try {
+    granted = await ext.permissions.contains(access);
+  } catch {
+  }
+  show('words-state', !context.checked ? null : granted
+    ? 'Word counts are on for the documentation sites listed below.'
+    : 'No word counts yet: the extension has no access to the documentation sites.');
+  $('allow-words').hidden = !context.checked || granted;
+}
+
+// The browser only asks from inside a click, so this must run before anything is awaited.
+async function askForWords() {
+  try {
+    return await ext.permissions.request(access);
+  } catch {
+    return false;
+  }
+}
+
 ext.storage.local.get('optionalBrowserContext').then(value => {
   context.checked = value?.optionalBrowserContext === true;
-}).catch(() => { context.checked = false; });
+}).catch(() => { context.checked = false; }).then(showWords);
 context.addEventListener('change', async () => {
+  const asked = context.checked ? askForWords() : null;
+  // Saved without waiting for the answer: the popup may close while the browser asks.
   try { await ext.storage.local.set({ optionalBrowserContext: context.checked }); }
   catch { context.checked = false; }
+  await asked;
+  await showWords();
+});
+$('allow-words').addEventListener('click', async () => {
+  await askForWords();
+  await showWords();
 });
 
 void refresh();

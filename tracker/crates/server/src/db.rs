@@ -34,6 +34,18 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (27, "app_connections", include_str!("../migrations/0027_app_connections.sql")),
     (28, "proof", include_str!("../migrations/0028_proof.sql")),
     (29, "programs_review", include_str!("../migrations/0029_programs_review.sql")),
+    (30, "submit_link", include_str!("../migrations/0030_submit_link.sql")),
+    (31, "parallax_1_prospective_cutover", include_str!("../migrations/0031_parallax_1_prospective_cutover.sql")),
+    (32, "receipts", include_str!("../migrations/0032_receipts.sql")),
+    (33, "claims", include_str!("../migrations/0033_claims.sql")),
+    (34, "claim_chains", include_str!("../migrations/0034_claim_chains.sql")),
+    (35, "goals", include_str!("../migrations/0035_goals.sql")),
+    (36, "badges", include_str!("../migrations/0036_badges.sql")),
+    (37, "hackatime", include_str!("../migrations/0037_hackatime.sql")),
+    (38, "slack", include_str!("../migrations/0038_slack.sql")),
+    (39, "program_api", include_str!("../migrations/0039_program_api.sql")),
+    (40, "window_kinds", include_str!("../migrations/0040_window_kinds.sql")),
+    (41, "self_reported_tokens", include_str!("../migrations/0041_self_reported_tokens.sql")),
 ];
 const MIGRATION_LOCK: i64 = 0x6b61_6972_6f73;
 

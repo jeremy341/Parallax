@@ -34,6 +34,7 @@ windows-sys = { version = "=0.61.2", features = [
     "Win32_System_Diagnostics_Debug",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_IO",
+    "Win32_System_RemoteDesktop",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
     "Win32_UI_Input_KeyboardAndMouse",
@@ -60,7 +61,7 @@ objc2-core-foundation = { version = "=0.3.2", default-features = false, features
     "std", "CFArray", "CFBundle", "CFDictionary", "CFNumber", "CFString", "CFURL",
 ] }
 objc2-core-graphics = { version = "=0.3.2", default-features = false, features = [
-    "std", "CGEventSource", "CGEventTypes", "CGWindow",
+    "std", "CGEventSource", "CGEventTypes", "CGSession", "CGWindow",
 ] }
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSDate", "NSTimer"] }
 
@@ -71,4 +72,4 @@ chrono-tz = "=0.10.4"
 libc = "=0.2.190"
 
 [target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_UI_Accessibility"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_System_IO", "Win32_System_Pipes", "Win32_UI_Accessibility"] }

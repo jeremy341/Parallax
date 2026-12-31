@@ -1,0 +1,12 @@
+{"type":"turn.prompt","agentId":"main","input":[{"type":"text","text":"please fix the failing parser test now"}],"origin":{"kind":"user"},"time":1798000001000}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"please fix the failing parser test now"}],"toolCalls":[],"id":"prompt_1","origin":{"kind":"user"}},"time":1798000001000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"step.begin","turnId":"0","step":1},"time":1798000002000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"tool.call","toolCallId":"c1","name":"Edit","args":{"path":"a.rs","old_string":"a","new_string":"b"},"someNewField":1},"time":1798000003000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"tool.result","toolCallId":"c1","result":{"output":"ok","isError":false}},"time":1798000004000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"tool.call","toolCallId":"c2","name":"AskUserQuestion","args":{"questions":[{"question":"Which colour?","header":"label","options":[{"label":"Blue"}]}]}},"time":1798000005000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"tool.result","toolCallId":"c2","result":{"output":"{\"answers\": {\"Which colour?\": \"Blue\"}}","isError":false}},"time":1798000009000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","part":{"type":"think","think":"private words"}},"time":1798000010000}
+{"type":"context.append_loop_event","agentId":"main","event":{"type":"content.part","part":{"type":"text","text":"Fixed it in a.rs."}},"time":1798000011000}
+{"type":"turn.ended","agentId":"main","turnId":0,"reason":"completed","replyModel":{"provider":"moonshot","model":"kimi-x"},"time":1798000012000}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"<notification>done</notification>"}],"origin":{"kind":"task","taskId":"t"}},"time":1798000020000}
+{"type":"context.append_message","agentId":"main","message":{"role":"user","content":[{"type":"text","text":"please fix the failing parser test now"}],"origin":{"kind":"system_trigger","name":"subagent"}},"time":1798000030000}

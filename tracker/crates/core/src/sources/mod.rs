@@ -8,18 +8,25 @@ pub mod commandcode;
 pub mod copilot;
 pub mod copilot_cli;
 pub mod cursor;
+pub mod freebuff;
+pub mod fx;
 pub mod gemini;
+pub mod grok;
 pub mod hermes;
 pub mod junie;
+pub mod kimi;
 pub mod opencode;
 pub mod pi;
+pub mod qoder;
 pub mod qwen;
 pub(crate) mod quiet;
 pub mod t3code;
 pub mod warp;
+pub mod zed;
 mod snapshot;
 mod tail;
 mod work;
+pub mod wsl;
 
 use std::path::PathBuf;
 
@@ -55,7 +62,8 @@ pub trait Source: Send {
 }
 
 pub fn all() -> Vec<Box<dyn Source>> {
-    vec![
+    #[allow(unused_mut)]
+    let mut all: Vec<Box<dyn Source>> = vec![
         Box::new(claude::Claude::new(claude::default_roots())),
         Box::new(codex::Codex::new(codex::default_roots())),
         Box::new(t3code::ReadingOffers::new(t3code::default_dbs())),
@@ -77,7 +85,16 @@ pub fn all() -> Vec<Box<dyn Source>> {
         Box::new(warp::Warp::new(warp::default_db())),
         Box::new(commandcode::CommandCode::new(commandcode::default_root())),
         Box::new(amp::Amp::with_plugin(amp::default_dir(), amp::installed_cli())),
-    ]
+        Box::new(freebuff::Freebuff::new(freebuff::default_root())),
+        Box::new(claude::Claude::qoder(qoder::default_root())),
+        Box::new(zed::Zed::new(zed::default_db())),
+        Box::new(kimi::Kimi::new(kimi::default_root())),
+        Box::new(fx::Fx::new(fx::default_root())),
+        Box::new(grok::Grok::new(grok::default_root())),
+    ];
+    #[cfg(windows)]
+    all.extend(wsl::sources());
+    all
 }
 
 pub(crate) fn words(s: &str) -> usize {

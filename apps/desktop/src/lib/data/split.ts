@@ -1,16 +1,16 @@
-// The one split every page draws: counted time in four parts, plus "Other" for kinds the current rule no longer
-// writes. It only regroups what the server counted. Nothing here adds agent runtime, and the parts of a split always
+// The one split every page draws: counted time in four parts, plus "Other" for the kinds outside them. It
+// only regroups what the server counted. Nothing here adds agent runtime, and the parts of a split always
 // add up to the counted seconds that went in.
 import { mergePeriods } from "./activity";
 import type { Entry, TodaySpan } from "./types";
 
 export const GROUPS = [
   { id: "edit", label: "Editing", colour: "var(--edit)", classes: ["editing"] },
-  { id: "talk", label: "Prompting, reading", colour: "var(--talk)", classes: ["typing", "reading"] },
+  { id: "talk", label: "Agents, reading", colour: "var(--talk)", classes: ["interaction", "typing", "reading", "docs"] },
   { id: "term", label: "Terminal, testing", colour: "var(--term)", classes: ["terminal", "testing"] },
   { id: "gap", label: "Short gaps", colour: "var(--gap)", classes: ["bridge", "trip"] },
-  // Observed interaction and documentation (older rule), unclassified time, and kinds a newer server may add.
-  { id: "other", label: "Other", colour: "var(--other)", classes: ["interaction", "docs", "other"] },
+  // Unclassified time, and kinds a newer server may add.
+  { id: "other", label: "Other", colour: "var(--other)", classes: ["other"] },
 ] as const;
 
 export type GroupId = (typeof GROUPS)[number]["id"];

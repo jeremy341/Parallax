@@ -1,6 +1,7 @@
 use std::net::{IpAddr, SocketAddr};
 
 use anyhow::{bail, Context, Result};
+use parallax_core::attest::{PublicKey, ServerKey};
 use reqwest::Url;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,8 +37,14 @@ pub struct Config {
     pub proof_max_bytes: i64,
     /// Lets a program's webhook be `http` on this computer, for trying things out. Only with test sign-ins.
     pub local_webhooks: bool,
-    /// The review desk's own server, which `/review` is passed on to. Unset, there is no desk.
-    pub review_app: Option<String>,
+    /// The Slack app, if both its signing secret and bot token are set.
+    pub slack: Option<crate::slack::Slack>,
+    /// Where Hackatime is. Only a server with test sign-ins can point it elsewhere.
+    pub hackatime_url: String,
+    /// Signs upload receipts and claims. Unset, the server issues neither.
+    pub server_key: Option<ServerKey>,
+    /// Public keys that signed before this one, still honoured and published.
+    pub old_keys: Vec<PublicKey>,
 }
 
 const PROOF_MAX_BYTES: i64 = 2 * 1024 * 1024 * 1024;
@@ -175,12 +182,44 @@ impl Config {
         }
         let proof_max_bytes = quota("PARALLAX_PROOF_MAX_BYTES", PROOF_MAX_BYTES)?;
         let local_webhooks = matches!(auth, AuthMode::Mock) && var("PARALLAX_LOCAL_WEBHOOKS").as_deref() == Some("1");
-        let review_app = var("PARALLAX_REVIEW_APP")
+        let server_key = var("PARALLAX_SERVER_KEY")
+            .map(|v| ServerKey::parse(&v).context("PARALLAX_SERVER_KEY must be id:seed, the seed 32 bytes in base64"))
+            .transpose()?;
+        let old_keys = var("PARALLAX_SERVER_OLD_KEYS")
+            .map(|v| {
+                v.split(',')
+                    .map(|k| PublicKey::parse(k).context("PARALLAX_SERVER_OLD_KEYS must be a comma list of id:publickey"))
+                    .collect::<Result<Vec<_>>>()
+            })
+            .transpose()?
+            .unwrap_or_default();
+        let ids: Vec<&str> = server_key.iter().map(|k| k.id.as_str()).chain(old_keys.iter().map(|k| k.key_id.as_str())).collect();
+        if ids.iter().enumerate().any(|(i, id)| ids[..i].contains(id)) {
+            bail!("each server key needs its own id");
+        }
+        let hackatime_url = var("PARALLAX_HACKATIME_URL")
+            .filter(|_| matches!(auth, AuthMode::Mock))
             .map(|v| origin(&v))
             .transpose()
-            .context("PARALLAX_REVIEW_APP must be an http(s) origin like http://127.0.0.1:3100")?;
+            .context("PARALLAX_HACKATIME_URL must be an http(s) origin")?
+            .unwrap_or_else(|| crate::hackatime::DEFAULT_URL.into());
+        let slack_url = var("PARALLAX_SLACK_URL")
+            .filter(|_| matches!(auth, AuthMode::Mock))
+            .map(|v| origin(&v))
+            .transpose()
+            .context("PARALLAX_SLACK_URL must be an http(s) origin")?
+            .unwrap_or_else(|| crate::slack::DEFAULT_URL.into());
+        let slack = match (var("PARALLAX_SLACK_SIGNING_SECRET"), var("PARALLAX_SLACK_BOT_TOKEN")) {
+            (Some(signing_secret), Some(bot_token)) if !signing_secret.is_empty() && !bot_token.is_empty() => {
+                Some(crate::slack::Slack { signing_secret, bot_token, url: slack_url })
+            }
+            _ => None,
+        };
         Ok(Config {
-            review_app,
+            slack,
+            hackatime_url,
+            server_key,
+            old_keys,
             local_webhooks,
             database_url,
             public_url,
@@ -202,6 +241,11 @@ impl Config {
             proof_dir,
             proof_max_bytes,
         })
+    }
+
+    /// The current key first.
+    pub fn published_keys(&self) -> Vec<PublicKey> {
+        self.server_key.iter().map(ServerKey::public).chain(self.old_keys.iter().cloned()).collect()
     }
 
     pub fn provider_url(&self, url: &str) -> String {

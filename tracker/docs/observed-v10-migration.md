@@ -29,9 +29,9 @@
 
 V10 also distinguishes directly observed interaction from evidence-backed reading or reasoning. See the [site counting rule](../../site/src/content/docs/docs/counting-rule.md) for anchors, limits, and review flags. V10 is no longer the current rule; it remains available for comparison, as V8 and V9 do.
 
-## V11 replaces it
+## V11 replaced it
 
-`credit_v11` is the current rule since stored credit revision 16. It counts the way Kairos does; see the [site counting rule](../../site/src/content/docs/docs/counting-rule.md) and [CHANGES.md](../CHANGES.md).
+`credit_v11` was the rule from stored credit revision 16 until revision 17, where [`parallax_1`](parallax-1.md) took over the same way (migration 0031, `p1_effective_from`). It counts the way Kairos does; see the [site counting rule](../../site/src/content/docs/docs/counting-rule.md) and [CHANGES.md](../CHANGES.md).
 
 - Migration 0021 stores `v11_effective_from` for every account that exists then. The server starts V11 there and never rewrites credit, days or totals before it, as migration 0019 did for V10. The later of the two times is the one that holds.
 - The new revision makes the server recount each stored account once when it starts. For an existing account that recount begins at `v11_effective_from`.

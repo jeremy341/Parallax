@@ -53,7 +53,7 @@ fn query(c: &Connection, schema: Schema, since: f64, from_ms: i64) -> rusqlite::
         // Reasoning is billed as output. 2.x copies 1.x messages under the same ids, and a row is rewritten while it runs.
         let n = Counts { input: count(r, 3)?, output: count(r, 4)? + count(r, 5)?, cache_read: count(r, 6)?, cache_write: count(r, 7)? };
         let (Some(done), Some(model)) = (done, model) else { continue };
-        out.extend(keep(Use { ts: done / 1000.0, harness: "opencode", model, cwd: cwd.map(PathBuf::from), key: format!("opencode:{id}"), n }, since));
+        out.extend(keep(Use { ts: done / 1000.0, harness: "opencode".into(), model, cwd: cwd.map(PathBuf::from), key: format!("opencode:{id}"), n }, since));
     }
     Ok((out, newest))
 }
@@ -131,7 +131,7 @@ mod tests {
         let got = r.read(SINCE);
         assert_eq!(got.len(), 1, "unfinished and count-less messages and the stale 1.x copy are left out");
         let u = &got[0];
-        assert_eq!((u.harness, u.model.as_str(), u.key.as_str()), ("opencode", "deepseek-v4", "opencode:m1"));
+        assert_eq!((u.harness.as_ref(), u.model.as_str(), u.key.as_str()), ("opencode", "deepseek-v4", "opencode:m1"));
         assert_eq!(u.n, Counts { input: 36, output: 17, cache_read: 18536, cache_write: 4 });
         assert_eq!((u.ts, u.cwd.as_deref()), (1_795_512_001.0, Some(Path::new("/w/p"))));
 

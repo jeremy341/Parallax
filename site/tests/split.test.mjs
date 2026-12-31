@@ -11,7 +11,7 @@ test("the split regroups counted time and adds up to it, unknown kinds included"
     { kind: "terminal", seconds: 5 }, { kind: "testing", seconds: 6 }, { kind: "bridge", seconds: 7 },
     { kind: "trip", seconds: 1 }, { kind: "interaction", seconds: 3 }, { kind: "from-a-newer-server", seconds: 4 },
   ]);
-  assert.deepEqual(split, { edit: 100, talk: 30, term: 11, gap: 8, other: 7 });
+  assert.deepEqual(split, { edit: 100, talk: 33, term: 11, gap: 8, other: 4 });
   assert.equal(splitSum(split), 156);
 });
 

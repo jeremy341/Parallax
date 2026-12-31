@@ -106,7 +106,7 @@ the docs header art and the signing-in and first-run screens.
 | Group | Kinds | Dark | Light |
 |---|---|---|---|
 | Editing | `editing` | #e8813f | #d9702f |
-| Prompting, reading (estimates) | `typing`, `reading` | #f3b58a | #f0b083 |
+| Agents, reading | `interaction`, `typing`, `reading`, `docs` | #f3b58a | #f0b083 |
 | Terminal, testing | `terminal`, `testing` | #8f4a22 | #8f4a22 |
 | Short gaps | `bridge`, `trip` | #55555c | #b6b2ac |
 | Other (only when not zero) | anything else | #85838a | #7f7b75 |
@@ -187,11 +187,6 @@ indicated rather than rendered as zero work.
 - **Not reported is not zero.** A figure the server does not send says "Not reported".
 - The server does not send `together_s` for daily totals, so there is no chart splitting a day into "you", "both" and
   "agent only".
-
-### Parallax Review
-
-The desk a program's reviewers work in is its own app in `review/`, served at `/review/` (see `review/README.md`). The
-site only links to it, and shows a participant their answers under Settings → Connected apps (`src/app/AppReviews.tsx`).
 
 ## Rules for copy
 

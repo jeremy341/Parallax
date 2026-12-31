@@ -21,7 +21,11 @@
     <p id="today" class="today" hidden></p>
     <p id="note" class="note" hidden></p>
     <label class="opt-in"><input id="browser-context" type="checkbox"> Include documentation-tab context (optional)</label>
-    <p class="note">Page paths, query strings, titles, and content stay in the browser. For localhost testing, only the port is sent to the Parallax app on this device to map a test app to a project. Optional documentation context is off by default and sends only a docs class.</p>
+    <p id="words-state" class="note" hidden></p>
+    <button id="allow-words" type="button" hidden>Allow word counts</button>
+    <p class="note">Page paths, query strings, titles, and content stay in the browser. For localhost testing, only the port is sent to the Parallax app on this device to map a test app to a project. Documentation context is optional and off by default.</p>
+    <p class="note">On the listed documentation sites, if you turn it on, the number of words on screen and a scrambled code for which part it is go to the Parallax app on this computer, which uploads them with the rest of your log. The sites: docs.rs, doc.rust-lang.org, developer.mozilla.org, learn.microsoft.com, docs.python.org, developer.apple.com, docs.github.com.</p>
+    <p class="note">If you turn on window kinds in the Parallax app, what a listed site is for (video, social, game, chat, deploying, planning, design, meeting or mail) goes to the app on this computer, which uploads it with the rest of your log. The site's name stays in the browser. It is off by default and changes no time.</p>
     <button id="grant" type="button" hidden>Allow access to the Parallax app</button>
     <a id="dashboard" href="https://parallax.dino.icu/me" target="_blank" rel="noopener noreferrer">Open your dashboard</a>
   </main>

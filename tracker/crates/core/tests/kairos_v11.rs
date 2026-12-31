@@ -434,3 +434,55 @@ fn nothing_is_credited_while_paused_away_or_twice() {
     });
     checked.unwrap_or_else(|why| panic!("{why}"));
 }
+
+// --- T3 Code named on prompts and windows ---
+
+// Input for 100 s in a `class` window showing `shows`, then a 35 word prompt for o/r and a 230 word reply read there.
+// `named` is how a build that knows T3 Code writes it down: the window's app and the prompt's `via`.
+fn around_t3(class: Class, shows: Option<&str>, named: bool) -> Vec<Event> {
+    let app = (named && class == Class::AgentApp).then_some(App::T3Code);
+    let mut events = vec![ev(0.0, shows, Kind::Focus { class, app })];
+    let inputs = active(0.0, 100);
+    events.extend((1..=10).map(|m| 60.0 * f64::from(m)).map(|t| present_with(t, &input_bits(t, &inputs))));
+    events.push(prompt(100.0, "t3", Some("o/r"), 35, named.then_some(App::T3Code)));
+    events.push(reply_of(200.0, "t3", Some("o/r"), 230));
+    events.push(ev(530.0, Some("o/r"), Kind::Answered { session: "t3".into(), asked: 500.0, why: Ask::Question, shown_words: 46, answer_words: 0 }));
+    in_order(events)
+}
+
+#[test]
+fn a_t3_window_that_shows_the_prompts_project_counts_as_before() {
+    let (before, after) = (around_t3(Class::AgentApp, Some("o/r"), false), around_t3(Class::AgentApp, Some("o/r"), true));
+    assert_eq!(credit_v11(&after), credit_v11(&before));
+    assert_eq!(credit_v9(&after), credit_v9(&before));
+    assert_eq!(typed_and_read(&credit_v11(&after)).0, 60.0);
+}
+
+#[test]
+fn a_t3_window_showing_another_project_or_none_now_fits_what_was_typed_in_it() {
+    for shows in [None, Some("x/y")] {
+        assert_eq!(typed_and_read(&credit_v11(&around_t3(Class::AgentApp, shows, false))), (0.0, 0.0), "{shows:?}");
+        assert_eq!(typed_and_read(&credit_v11(&around_t3(Class::AgentApp, shows, true))), (60.0, 210.0), "{shows:?}");
+    }
+}
+
+#[test]
+fn a_t3_prompt_no_longer_fits_an_agent_terminal_that_shows_no_project() {
+    assert_eq!(typed_and_read(&credit_v11(&around_t3(Class::AgentTerminal, None, false))), (60.0, 210.0));
+    assert_eq!(typed_and_read(&credit_v11(&around_t3(Class::AgentTerminal, None, true))), (0.0, 0.0));
+}
+
+// The T3 window shows x/y, whose reply came from a command line, while a reply to a prompt typed in T3 Code waits too.
+#[test]
+fn a_reply_typed_in_t3_code_is_now_read_before_the_one_the_window_shows() {
+    let events = |named: bool| {
+        let mut events = around_t3(Class::AgentApp, Some("x/y"), named);
+        events.retain(|e| !matches!(e.kind, Kind::Answered { .. }));
+        events.push(prompt(150.0, "other", Some("x/y"), 1, None));
+        events.push(reply_of(199.0, "other", Some("x/y"), 230));
+        in_order(events)
+    };
+    let first = |named: bool| credit_v11(&events(named)).into_iter().filter(|c| c.class == CreditClass::Reading && c.start <= 200.5 && c.end > 200.5).next().and_then(|c| c.project);
+    assert_eq!(first(false).as_deref(), Some("x/y"));
+    assert_eq!(first(true).as_deref(), Some("o/r"));
+}

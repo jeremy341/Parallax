@@ -80,6 +80,59 @@ pub enum App {
     ClaudeDesktop,
     CodexApp,
     OpencodeDesktop,
+    /// T3 Code on the web, desktop or phone.
+    T3Code,
+    #[serde(other)]
+    Unknown,
+}
+
+/// What kind of command or task ran, by a fixed list of known tools. Never the command itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tool {
+    Test,
+    Build,
+    Lint,
+    #[serde(other)]
+    Other,
+}
+
+/// How it ended: exit code zero, another code, or ended by a signal or Ctrl-C.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Exit {
+    Ok,
+    Failed,
+    #[serde(other)]
+    Stopped,
+}
+
+/// The hypervisor a computer runs under. `None` is a computer that shows no sign of one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Vm {
+    None,
+    Hyperv,
+    Vmware,
+    Virtualbox,
+    Kvm,
+    Xen,
+    Parallels,
+    Qemu,
+    Apple,
+    Other,
+    #[serde(other)]
+    Unknown,
+}
+
+/// The kind of remote session the tracker runs in. `NotSeen` covers only the kinds the system can tell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Remote {
+    NotSeen,
+    Rdp,
+    Vnc,
+    Ssh,
     #[serde(other)]
     Unknown,
 }
@@ -131,6 +184,14 @@ pub enum Kind {
         files_changed: usize,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         model: Option<String>,
+    },
+    /// An agent turn no person's prompt began: an agent, a schedule or a program sent it, or the agent woke itself. Written
+    /// instead of `agent_start` and `reply_done`, only so that such a turn leaves a trace. Never credited.
+    BackgroundStart {
+        session: String,
+    },
+    BackgroundDone {
+        session: String,
     },
     /// A completed reply became available in an agent UI. No text, ID, or runtime is recorded.
     ReadingOffer {},
@@ -261,13 +322,105 @@ pub enum Kind {
     ProjectAlias {
         from: String,
     },
+    /// Evidence only, no rule counts it: a diff was in front and scrolled or selected in, in Parallax's editor plugin.
+    /// `seconds` ends at `ts`, gaps with nothing moving counted as a minute at most. `lines` is how many changed lines
+    /// were on screen.
+    DiffReview {
+        seconds: u32,
+        lines: u32,
+    },
+    /// Evidence only: a test, build or lint run through `parallax run` or an editor task, which ran for `seconds` up to
+    /// `ts`. Says nothing of who started it: an agent can too. `editor` is none for `parallax run`.
+    ToolRun {
+        tool: Tool,
+        exit: Exit,
+        seconds: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        editor: Option<String>,
+    },
+    /// Evidence only: a note was written with `parallax note`. The note stays on the computer; nothing about it is here.
+    Note {},
     Pause {
         until: f64,
     },
     Resume {},
+    /// The server's receipt for an earlier upload, sealed in so that what follows was written after it. Never credited.
+    Receipt(crate::attest::Receipt),
+    /// Written at start and when it changes. Context for reviewers, never credited.
+    Environment {
+        vm: Vm,
+        remote: Remote,
+    },
+    /// What text is in front, written when it changes (docs/screen-reading.md). No blocks: none any more. Holds no text,
+    /// path, title or address.
+    ScreenText {
+        place: Place,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        blocks: Vec<TextBlock>,
+    },
+    /// Input returned after an idle stretch that began at the input at `since`. Only written when the screen was seen to be
+    /// unlocked and the computer awake all through it.
+    Back {
+        since: f64,
+    },
+    /// What the window in front is for, when its title or site is a known one (docs/window-kinds.md). It holds until the
+    /// next one, the next `Focus`, or idle. No category: not known any more. Never the title, address or app name.
+    WindowKind {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        category: Option<Category>,
+    },
     #[serde(other)]
     Unknown,
 }
+
+/// The kind of window a `ScreenText` is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Place {
+    Editor,
+    Docs,
+    #[serde(other)]
+    Unknown,
+}
+
+/// A fixed part of a file or page. `key` is TEXT_KEY_LEN hex digits of a salted hash of the file or page and the part's
+/// number, the same every time it is shown on that computer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextBlock {
+    pub key: String,
+    pub words: u32,
+}
+
+/// What a known window is for. No total reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Category {
+    Video,
+    Social,
+    Game,
+    Chat,
+    Debugging,
+    CodeReview,
+    Deploying,
+    Planning,
+    Design,
+    Meeting,
+    Mail,
+    #[serde(other)]
+    Unknown,
+}
+
+impl Category {
+    /// Those a focus hint is about. A video can be a tutorial, and a chat can be about the work.
+    pub fn may_be_away(self) -> bool {
+        matches!(self, Category::Video | Category::Social | Category::Game | Category::Chat)
+    }
+}
+
+pub const TEXT_KEY_LEN: usize = 16;
+/// The most words one block, and blocks one event, can say.
+pub const TEXT_BLOCK_WORDS_MAX: u32 = 400;
+pub const TEXT_BLOCKS_MAX: usize = 64;
 
 pub const INPUT_WINDOW_SECS: f64 = 60.0;
 
@@ -298,6 +451,8 @@ impl Kind {
             Kind::Prompt { .. } => "prompt",
             Kind::AgentStart { .. } => "agent_start",
             Kind::ReplyDone { .. } => "reply_done",
+            Kind::BackgroundStart { .. } => "background_start",
+            Kind::BackgroundDone { .. } => "background_done",
             Kind::ReadingOffer {} => "reading_offer",
             Kind::EditorDocument { .. } => "editor_document",
             Kind::Answered { .. } => "answered",
@@ -313,8 +468,16 @@ impl Kind {
             Kind::AiHeartbeat { .. } => "ai_heartbeat",
             Kind::WakatimeSetup { .. } => "wakatime_setup",
             Kind::ProjectAlias { .. } => "project_alias",
+            Kind::DiffReview { .. } => "diff_review",
+            Kind::ToolRun { .. } => "tool_run",
+            Kind::Note {} => "note",
             Kind::Pause { .. } => "pause",
             Kind::Resume {} => "resume",
+            Kind::Receipt(_) => "receipt",
+            Kind::Environment { .. } => "environment",
+            Kind::ScreenText { .. } => "screen_text",
+            Kind::Back { .. } => "back",
+            Kind::WindowKind { .. } => "window_kind",
             Kind::Unknown => "unknown",
         }
     }
@@ -325,11 +488,30 @@ impl Kind {
             Kind::Prompt { session, .. }
             | Kind::AgentStart { session }
             | Kind::ReplyDone { session, .. }
+            | Kind::BackgroundStart { session }
+            | Kind::BackgroundDone { session }
             | Kind::Answered { session, .. }
             | Kind::AgentEdit { session, .. }
             | Kind::AgentCommit { session, .. } => Some(session),
             _ => None,
         }
+    }
+
+    /// Written beside the log for review, not a sign that the computer goes on: uploading or taking a note must not change
+    /// what is counted. A kind this version doesn't know is one, so that an older reader counts the same.
+    pub fn is_aside(&self) -> bool {
+        matches!(
+            self,
+            Kind::Unknown
+                | Kind::DiffReview { .. }
+                | Kind::ToolRun { .. }
+                | Kind::Note {}
+                | Kind::Receipt(_)
+                | Kind::Environment { .. }
+                | Kind::ScreenText { .. }
+                | Kind::Back { .. }
+                | Kind::WindowKind { .. }
+        )
     }
 
     /// Something the person or their agents did, not a fact recorded about a project (commits, diffs, renames, what an agent's tool calls changed) or a kind this version doesn't know.
@@ -394,6 +576,13 @@ fn strip_nul(v: &mut Value) -> bool {
         Value::Object(m) => m.values_mut().fold(false, |any, x| strip_nul(x) | any),
         _ => false,
     }
+}
+
+/// Keys sorted and no spaces: what hashes and signatures are made over.
+pub fn canonical_text(v: &Value) -> String {
+    let mut text = String::new();
+    canonical(v, &mut text);
+    text
 }
 
 fn canonical(v: &Value, out: &mut String) {
