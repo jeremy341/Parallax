@@ -4,7 +4,7 @@ Status: built, not deployed. **Not tried in any virtual machine or remote sessio
 made-up answers, and the reading of them was only compiled, on Windows.
 
 The tracker writes an `environment` event at start and when it changes (looked at once a minute): `vm` and `remote`,
-each a word from a fixed list. Reviewers see what was reported as context on a submission. It is not a check, flags
+each a word from a fixed list. Parallax staff see what was reported as context. It is not a check, flags
 nothing and changes no counted time. Cloud development machines and work computers reached from home are ordinary.
 
 | System | Virtual machine | Remote session |

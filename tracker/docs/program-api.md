@@ -85,4 +85,4 @@ place of a submission, so `parallax verify-claim` checks it.
 - No text of prompts, notes or check-ins, no file contents, no commits.
 - No webhook for this API. Poll.
 
-The older `/api/v1/program/submissions` routes are unchanged.
+The older `/api/v1/program/submissions` routes are gone ([review.md](review.md#the-review-desk-that-was-here)).
