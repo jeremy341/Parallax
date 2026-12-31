@@ -23,6 +23,8 @@ const SETTLE: f64 = 3600.0;
 // parallax_1 reaches further: a turn runs as far as its computer's log goes within TURN_MAX, and a trip hangs on the time
 // after it, so an event changes credit at most this long before it (props test `later_events_leave_earlier_credit_alone`).
 const JOINED_SETTLE: f64 = TURN_MAX_SECS + TRIP_SECS;
+/// An event sent this long after a moment can no longer change the credit at it, under either rule.
+pub const SETTLED_AFTER: f64 = if JOINED_SETTLE > SETTLE { JOINED_SETTLE } else { SETTLE };
 // A relabeled answer reaches this far before itself, and a trip beside it further (`unsettled_labels` allows for less).
 const JOINED_RELABEL: f64 = ANSWER_REACH_SECS + TRIP_SECS;
 // Credit at or after the cut may depend on events up to this far before it: a reply can be read until read_expiry

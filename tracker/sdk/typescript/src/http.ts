@@ -26,6 +26,8 @@ export interface Call {
   body?: { type: string; text: string };
   /** Strings that must not show up in an error, should a server or proxy repeat them. */
   secrets?: readonly string[];
+  /** The answer is a file: `data` is its bytes and content type. */
+  binary?: boolean;
 }
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -97,7 +99,8 @@ export class Transport {
     }, timeoutMs);
 
     let res: Response;
-    let text: string;
+    let text = "";
+    let bytes: Uint8Array | undefined;
     try {
       res = await this.#fetch(url.href, {
         method: call.method,
@@ -107,7 +110,8 @@ export class Transport {
         redirect: "manual",
         signal: abort.signal,
       });
-      text = await res.text();
+      if (call.binary && res.ok) bytes = new Uint8Array(await res.arrayBuffer());
+      else text = await res.text();
     } catch (e) {
       if (outer?.aborted) throw outer.reason;
       if (timedOut) throw new ParallaxTimeoutError(`${label} got no answer within ${timeoutMs} ms`);
@@ -122,6 +126,7 @@ export class Transport {
     if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
       throw new ParallaxNetworkError(`${label} was redirected, which is not followed`);
     }
+    if (bytes) return { status: res.status, data: { content_type: res.headers.get("content-type") ?? "", bytes } };
     let data: unknown;
     try {
       data = JSON.parse(text);

@@ -50,7 +50,7 @@
         </div>
         <div>
           <dt>Who sees it</dt>
-          <dd>Reviewers only. Pictures are deleted 30 days after review, or 60 days after sending if nobody reviews them.</dd>
+          <dd>Reviewers, and programs you allowed for the projects and dates you allowed. A program can keep copies, also after you disconnect it. Pictures on the server are deleted 30 days after review, or 60 days after sending if nobody reviews them.</dd>
         </div>
         <div>
           <dt>If you do not send</dt>

@@ -1,3 +1,4 @@
+export { Claims, People, type DaysQuery } from "./data.js";
 export * from "./errors.js";
 export { type ClientOptions, type RequestOptions } from "./http.js";
 export { pkceChallenge, readCallback, OAuthClient, type Authorization, type OAuthOptions } from "./oauth.js";
