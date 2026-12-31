@@ -12,7 +12,7 @@ use reqwest::{Method, StatusCode};
 
 use super::local_auth::{self, Exchange};
 use super::paths::{self, Environment, OperatingSystem, ProcessEnvironment};
-use super::types::{DaemonStatus, DaemonWireStatus};
+use super::types::{DaemonStatus, DaemonWireStatus, ProgramDay};
 
 const API_PORT: u16 = 24826;
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(400);
@@ -191,6 +191,43 @@ impl BridgeClient {
         self.mutate("/v1/tracking", Some(body))
     }
 
+    pub fn set_window_kinds(&self, enabled: bool) -> Result<DaemonStatus, BridgeError> {
+        let body: &[u8] = if enabled {
+            br#"{"enabled":true}"#
+        } else {
+            br#"{"enabled":false}"#
+        };
+        self.mutate("/v1/window-kinds", Some(body))
+    }
+
+    pub fn set_programs(&self, enabled: bool) -> Result<DaemonStatus, BridgeError> {
+        let body: &[u8] = if enabled {
+            br#"{"enabled":true}"#
+        } else {
+            br#"{"enabled":false}"#
+        };
+        self.mutate("/v1/programs/setting", Some(body))
+    }
+
+    pub fn delete_programs(&self) -> Result<DaemonStatus, BridgeError> {
+        self.mutate("/v1/programs/delete", Some(b"{}"))
+    }
+
+    /// The programs kept for a day, today when none is named.
+    pub fn programs(&self, date: Option<&str>) -> Result<ProgramDay, BridgeError> {
+        let path = match date {
+            // It goes into the request line, so nothing but a date does.
+            Some(date) if date.len() == 10 && date.bytes().all(|b| b.is_ascii_digit() || b == b'-') => {
+                format!("/v1/programs?date={date}")
+            }
+            Some(_) => return Err(BridgeError::InvalidStatus),
+            None => "/v1/programs".to_string(),
+        };
+        let response = self.request(Method::GET, &path, None)?;
+        ensure_success(response.status)?;
+        serde_json::from_slice(&response.body).map_err(|_| BridgeError::InvalidStatus)
+    }
+
     pub fn start(&self) -> Result<DaemonStatus, BridgeError> {
         match self.fetch_status() {
             Ok(_) => return Err(BridgeError::AlreadyRunning),
@@ -319,8 +356,9 @@ impl BridgeClient {
             .header(local_auth::NONCE_HEADER, &hello.nonce)
             .header(local_auth::CLIENT_NONCE_HEADER, &client_nonce)
             .header(local_auth::AUTH_HEADER, signature);
+        // Says this is a program on this computer, which a web page can't send without a preflight the tracker refuses.
+        builder = builder.header(CLIENT_HEADER, "cli");
         if method == Method::POST {
-            builder = builder.header(CLIENT_HEADER, "cli");
             if let Some((content_type, body)) = body {
                 builder = builder
                     .header(CONTENT_TYPE, content_type)

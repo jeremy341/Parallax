@@ -16,7 +16,7 @@ import { LocationProvider, useLocation } from "./api";
 import { Gate, Shell } from "./Shell";
 import { PageSkeleton } from "./ui/Skeleton";
 
-export type AppRoute = "dashboard" | "computers" | "project" | "profile" | "settings" | "review" | "admin" | "leaderboard" | "replay" | "programs";
+export type AppRoute = "dashboard" | "computers" | "project" | "profile" | "settings" | "review" | "admin" | "leaderboard" | "replay" | "programs" | "week";
 
 const initialPaths: Record<AppRoute, string> = {
   dashboard: "/app/",
@@ -29,6 +29,7 @@ const initialPaths: Record<AppRoute, string> = {
   leaderboard: "/app/leaderboard/",
   replay: "/app/replay/",
   programs: "/app/programs/",
+  week: "/app/week/",
 };
 
 function routeFor(location: string): AppRoute {
@@ -42,6 +43,7 @@ function routeFor(location: string): AppRoute {
   if (path.startsWith("/app/admin")) return "admin";
   if (path.startsWith("/app/replay")) return "replay";
   if (path.startsWith("/app/programs")) return "programs";
+  if (path.startsWith("/app/week")) return "week";
   return "dashboard";
 }
 
@@ -76,6 +78,7 @@ const pages: Record<AppRoute, ComponentType> = {
   leaderboard: load("leaderboard", () => import("./LeaderboardPage")),
   replay: load("replay", () => import("./ReplayPage")),
   programs: load("programs", () => import("./ProgramsPage")),
+  week: load("week", () => import("./WeekPage")),
 };
 
 export default function AppPage({ initialPage, Initial }: { initialPage: AppRoute; Initial: ComponentType }) {

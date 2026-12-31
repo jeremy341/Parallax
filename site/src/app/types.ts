@@ -144,6 +144,44 @@ export interface Project {
   commits: Commit[]; // newest first, at most 15
 }
 
+export type WindowKindId = "video" | "social" | "game" | "chat" | "debugging" | "code_review" | "deploying" | "planning" | "design" | "meeting" | "mail";
+
+/** GET /api/app/windows?from=&to=&project=. Seconds of counted time by what the window in front was for. */
+/** One week beside the one before (GET /api/app/week). */
+export interface Week {
+  from: string;
+  to: string;
+  today: string;
+  timezone: string;
+  running: boolean;
+  /** The first day with counted time on the account. */
+  first_day: string | null;
+  /** Days of the week that have begun, and of the week before that they are compared with. */
+  compared_days: number;
+  days: { date: string; counted_s: number; kinds: { kind: string; seconds: number }[] }[];
+  total: WeekSum;
+  previous: WeekSum | null;
+  streak: number;
+  goals: { id: number; period: "day" | "week"; project: string | null; target_s: number; made: string | null; done_s: number; reached_days: number }[];
+  later_goals: number;
+}
+export interface WeekSum {
+  counted_s: number;
+  days_worked: number;
+  best: { date: string; counted_s: number } | null;
+  top: { project: string; counted_s: number } | null;
+}
+
+export interface WindowDays {
+  from: string;
+  to: string;
+  ever: boolean; // whether any computer has ever reported a window kind
+  counted_s: number;
+  known_s: number; // counted time with a window of any kind in front; the rest is not known
+  hint: { id: WindowKindId; seconds: number }[]; // video, social, game, chat
+  labels: { id: WindowKindId; seconds: number }[]; // the finer kinds of work
+}
+
 /** GET /api/app/prompts?from=&to=&project=. Prompt counts are not sent for every device; `reported` says whether any were. */
 export interface Prompts {
   generated_at: number; // unix seconds

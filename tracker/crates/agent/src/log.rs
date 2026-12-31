@@ -13,6 +13,8 @@ pub struct Log {
     open: Option<(String, File)>,
     last_hash: String,
     last_focus: Option<Event>,
+    // What the window in front is for, while the log says it is known.
+    last_window: Option<Event>,
     // The newest log's day. Files are read back in name order, so nothing is written to an earlier one when the
     // clock goes back.
     newest: Option<String>,
@@ -50,7 +52,7 @@ impl Log {
         }
         let last_hash = files.iter().rev().find_map(|f| last_hash_in(f)).unwrap_or_else(|| GENESIS.to_string());
         let newest = files.last().and_then(|f| day_of(f));
-        Ok(Log { dir: dir.clone(), open: None, last_hash, last_focus: None, newest })
+        Ok(Log { dir: dir.clone(), open: None, last_hash, last_focus: None, last_window: None, newest })
     }
 
     pub fn dir(&self) -> &std::path::Path {
@@ -63,7 +65,7 @@ impl Log {
     }
 
     pub fn forget_focus(&mut self) {
-        self.last_focus = None;
+        (self.last_focus, self.last_window) = (None, None);
     }
 
     pub fn append(&mut self, e: Event) -> Result<Event> {
@@ -81,7 +83,7 @@ impl Log {
             self.open = Some((day.clone(), file));
             self.newest = Some(day);
             if rolled {
-                if let Some(mut f) = self.last_focus.clone() {
+                for mut f in [self.last_focus.clone(), self.last_window.clone()].into_iter().flatten() {
                     f.ts = e.ts;
                     self.write(f)?;
                 }
@@ -93,8 +95,11 @@ impl Log {
             self.write(Event::new(now, None, Kind::Receipt(receipt)))?;
         }
         let written = self.write(e)?;
-        if matches!(written.kind, Kind::Focus { .. }) {
-            self.last_focus = Some(written.clone());
+        match written.kind {
+            Kind::Focus { .. } => (self.last_focus, self.last_window) = (Some(written.clone()), None),
+            Kind::WindowKind { category } => self.last_window = category.map(|_| written.clone()),
+            Kind::Idle {} | Kind::Pause { .. } => self.last_window = None,
+            _ => {}
         }
         Ok(written)
     }
@@ -173,6 +178,30 @@ mod tests {
         fs::write(dir.join("events-2999-01-01.jsonl"), "").unwrap();
         let b = Log::open(&dir).unwrap().append(present(2.0)).unwrap();
         assert_eq!(b.prev, a.hash);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_new_day_starts_with_the_window_in_front_and_what_it_is_for() {
+        use parallax_core::event::{Category, Class};
+        let dir = tmp("kinds-day");
+        let mut log = Log::open(&dir).unwrap();
+        let focus = Event::new(1.0, None, Kind::Focus { class: Class::Other, app: None });
+        let kind = |category| Event::new(1.0, None, Kind::WindowKind { category });
+        log.append(focus.clone()).unwrap();
+        log.append(kind(Some(Category::Video))).unwrap();
+        let next_day = |log: &mut Log, day: &str, first: Event| {
+            log.newest = Some(day.to_string());
+            log.append(first).unwrap();
+            let names = fs::read_to_string(dir.join(format!("events-{day}.jsonl"))).unwrap();
+            names.lines().map(|l| serde_json::from_str::<Event>(l).unwrap().kind.name().to_string()).collect::<Vec<_>>()
+        };
+        assert_eq!(next_day(&mut log, "2999-01-01", present(2.0)), ["focus", "window_kind", "present"]);
+        log.append(Event::new(3.0, None, Kind::Idle {})).unwrap();
+        assert_eq!(next_day(&mut log, "2999-01-02", present(4.0)), ["focus", "present"], "idle ended it");
+        log.append(kind(Some(Category::Chat))).unwrap();
+        log.append(kind(None)).unwrap();
+        assert_eq!(next_day(&mut log, "2999-01-03", present(5.0)), ["focus", "present"]);
         let _ = fs::remove_dir_all(&dir);
     }
 

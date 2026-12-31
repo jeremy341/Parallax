@@ -31,10 +31,11 @@ Each request takes the key as `Authorization: Bearer kp_…`. Days are `YYYY-MM-
 | `GET /api/v1/program/people/{id}/checks` | What the checks noticed and what was clear |
 | `GET /api/v1/program/people/{id}/pictures` | The pictures the person sent |
 | `GET /api/v1/program/people/{id}/pictures/{request}/{at_ms}` | One picture |
+| `GET /api/v1/program/people/{id}/windows` | Totals of counted time by what kind of window was in front |
 | `POST /api/v1/program/claims` | Freezes and signs the record of some projects and dates |
 | `GET /api/v1/program/claims/{id}` | The claim, and how the record stands today |
 
-The four reads after `lookup` take `start`, `end` and optionally `projects` (comma-separated). Without `projects` they
+The reads of one person after `lookup` take `start`, `end` and optionally `projects` (comma-separated). Without `projects` they
 cover every project allowed for all of those days.
 
 An email or Slack ID finds only a person who also allowed `profile`.
@@ -42,6 +43,26 @@ An email or Slack ID finds only a person who also allowed `profile`.
 **Errors** are `{ "error", "code" }`. A person who did not allow the program and a person who does not exist give the same
 `404 not_found`. A project or day outside what was ticked is `403 not_allowed`. A picture that was not sent, was deleted,
 or falls outside the request is `404`. The rate limit is 20 requests a second with bursts of 400, then `429`.
+
+### `windows`
+
+```json
+{ "user_id": 42, "start": "2026-12-01", "end": "2026-12-14", "projects": ["game"], "total_seconds": 36000,
+  "known_seconds": 21000, "seconds": { "video": 720, "social": 0, "game": 0, "chat": 180 } }
+```
+
+- `total_seconds` is the counted time of the answered projects and dates.
+- `known_seconds` is how much of it had a window of a known kind in front ([window-kinds.md](window-kinds.md)). The rest
+  is not known: the person had the setting off, or the window is on no list. **The two cannot be told apart, and unknown
+  never means focused.**
+- `seconds` is counted time with a video, social, game or chat window in front, only in a minute that also had input. A
+  video can be a tutorial and a chat can be about the work. It is not a decision, not part of any score and no check.
+- One figure for all that was asked: no times, no days, no sites, nothing minute by minute, and none of the finer kinds.
+  Asking for one day answers for that day.
+- **Only projects and dates ticked on a consent page that named these totals.** Anything ticked earlier stays readable
+  by the other requests and not by this one, also after the person connects again without ticking it anew. With nothing
+  such, the answer is `403 not_allowed`. `projects` in the answer says what was covered, which can be less than what
+  `time` covers. The person allows these by ticking the projects and dates again.
 
 ### `final`
 

@@ -48,8 +48,16 @@ function page(body, { protocol = 'https:', incognito = false, on = true } = {}) 
   const listen = (name, fn, options) => (listeners[name] ??= []).push({ fn, signal: options?.signal });
   const fire = (name) => (listeners[name] ?? []).forEach((l) => l.signal?.aborted || l.fn());
   const event = (list) => ({ addListener: (fn) => list.push(fn), removeListener: (fn) => list.splice(list.indexOf(fn), 1) });
+  // Hashing finishes on another thread, so it is waited for and not guessed at.
+  const hashing = new Set();
+  const digest = (...args) => {
+    const work = crypto.subtle.digest(...args);
+    hashing.add(work);
+    void work.finally(() => hashing.delete(work));
+    return work;
+  };
   const sandbox = {
-    TextEncoder, crypto, Uint8Array, AbortController,
+    TextEncoder, crypto: { subtle: { digest } }, Uint8Array, AbortController,
     Date: { now: () => now },
     NodeFilter: { SHOW_TEXT: 4 },
     location: { protocol, get href() { return state.href; } },
@@ -85,8 +93,12 @@ function page(body, { protocol = 'https:', incognito = false, on = true } = {}) 
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
   for (const code of source) vm.runInContext(code, sandbox);
-  // Hashing finishes on another thread, so give it real time and not only turns of the loop.
-  const settle = () => new Promise((done) => setTimeout(done, 10));
+  const settle = async () => {
+    do {
+      await Promise.all(hashing);
+      await new Promise((done) => setImmediate(done));
+    } while (hashing.size);
+  };
   const wait = async (ms) => {
     await settle();
     const end = now + ms;

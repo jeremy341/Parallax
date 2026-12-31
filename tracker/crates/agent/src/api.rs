@@ -24,6 +24,7 @@ use crate::browser::{BrowserState, Tab};
 use crate::diag::diag;
 use crate::evidence;
 use crate::exclusions::Excluded;
+use crate::programs;
 use crate::relay::{Entry, Relay};
 use crate::screen::{self, Salt};
 use crate::sessions::Sessions;
@@ -32,7 +33,7 @@ use crate::status::{self, Shared, Signin, Status};
 use crate::tray::pause::Pause;
 use crate::wakatime::Via;
 use crate::{now, platform, ports, wakatime, Msg};
-use parallax_core::event::{Class, Event, Kind, Place, TextBlock, TEXT_KEY_LEN};
+use parallax_core::event::{Category, Class, Event, Kind, Place, TextBlock, TEXT_KEY_LEN};
 
 const MAX_BODY: usize = 16 * 1024;
 const MAX_HEARTBEAT_BODY: usize = 1024 * 1024;
@@ -83,6 +84,7 @@ pub struct Ctx {
     extension_seen: Mutex<Option<Instant>>,
     plugin_heard: evidence::Heard,
     salt: Salt,
+    programs: Option<Arc<programs::Kept>>,
 }
 
 /// What the WakaTime calls need besides the editor key.
@@ -164,7 +166,13 @@ impl Ctx {
             extension_seen: Mutex::new(None),
             plugin_heard: Default::default(),
             salt: Salt::new(None),
+            programs: None,
         }
+    }
+
+    pub fn with_programs(mut self, kept: Arc<programs::Kept>) -> Ctx {
+        self.programs = Some(kept);
+        self
     }
 
     fn host_ok(&self, host: Option<&str>) -> bool {
@@ -400,6 +408,9 @@ fn handle_request_inner(ctx: &Ctx, request: &mut Request) -> Resp {
                 | Route::Pause
                 | Route::Resume
                 | Route::Tracking
+                | Route::WindowKinds
+                | Route::SetPrograms
+                | Route::DeletePrograms
                 | Route::Heartbeats
                 | Route::Shadow
                 | Route::Evidence
@@ -455,6 +466,11 @@ enum Route {
     Pause,
     Resume,
     Tracking,
+    WindowKinds,
+    /// The programs kept on this computer: read, switched and deleted.
+    Programs,
+    SetPrograms,
+    DeletePrograms,
     Heartbeats,
     Shadow,
     Today,
@@ -578,6 +594,10 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
         "/v1/resume" => (Route::Resume, "POST"),
         "/v1/evidence" => (Route::Evidence, "POST"),
         "/v1/tracking" => (Route::Tracking, "POST"),
+        "/v1/window-kinds" => (Route::WindowKinds, "POST"),
+        "/v1/programs" => (Route::Programs, "GET"),
+        "/v1/programs/setting" => (Route::SetPrograms, "POST"),
+        "/v1/programs/delete" => (Route::DeletePrograms, "POST"),
         "/wakatime/v1/users/current/heartbeats" | "/wakatime/v1/users/current/heartbeats.bulk" => {
             (Route::Heartbeats, "POST")
         }
@@ -592,7 +612,7 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
     };
     let v1 = matches!(
         route,
-        Route::Status | Route::Tab | Route::Text | Route::Pause | Route::Resume | Route::Tracking | Route::Evidence | Route::Proof(_)
+        Route::Status | Route::Tab | Route::Text | Route::Pause | Route::Resume | Route::Tracking | Route::WindowKinds | Route::Programs | Route::SetPrograms | Route::DeletePrograms | Route::Evidence | Route::Proof(_)
     );
     if route == Route::Challenge && req.origin.is_some() {
         return Err(fail(403, "this call is for the parallax CLI"));
@@ -601,7 +621,7 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
         && (req.origin.is_some()
             || !matches!(
                 route,
-                Route::Challenge | Route::Status | Route::Pause | Route::Resume | Route::Tracking | Route::Evidence
+                Route::Challenge | Route::Status | Route::Pause | Route::Resume | Route::Tracking | Route::WindowKinds | Route::Programs | Route::SetPrograms | Route::DeletePrograms | Route::Evidence
             ))
     {
         return Err(Resp::error(404, "not found in local mode"));
@@ -632,7 +652,7 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
         Route::Proof(call) if req.origin.is_some() || (call != api_proof::Call::List && req.client != Some("cli")) => {
             return Err(fail(403, "this call is for the parallax app"))
         }
-        Route::Pause | Route::Resume | Route::Tracking
+        Route::Pause | Route::Resume | Route::Tracking | Route::WindowKinds | Route::Programs | Route::SetPrograms | Route::DeletePrograms
             if req.origin.is_some() || req.client != Some("cli") || !req.authed =>
         {
             return Err(fail(403, "this call is for the parallax CLI"));
@@ -705,6 +725,10 @@ fn dispatch(ctx: &Ctx, req: &Req, route: Route, body: &[u8]) -> Resp {
         Route::Pause => pause(ctx, body),
         Route::Resume => resume(ctx, body),
         Route::Tracking => set_tracking(ctx, body),
+        Route::WindowKinds => set_window_kinds(ctx, body),
+        Route::Programs => kept_programs(ctx, req.path),
+        Route::SetPrograms => set_programs(ctx, body),
+        Route::DeletePrograms => delete_programs(ctx),
         Route::Evidence => report_evidence(ctx, body),
         Route::Heartbeats => heartbeats(ctx, body, req, Via::Relay),
         Route::Shadow => heartbeats(ctx, body, req, Via::Shadow),
@@ -800,6 +824,9 @@ struct TabReport {
     browser: Browser,
     kind: TabKind,
     port: Option<u16>,
+    /// What the site is for, by its host name, which stays in the browser. Sent only while /v1/status says
+    /// `window_kinds`.
+    category: Option<Category>,
 }
 
 fn tab(ctx: &Ctx, body: &[u8]) -> Resp {
@@ -815,6 +842,9 @@ fn tab(ctx: &Ctx, body: &[u8]) -> Resp {
         Err(message) => return Resp::error(400, message),
     };
     ctx.browser.report(report.browser.family(), tab);
+    // A category from a newer extension that this version doesn't know is none.
+    let on = ctx.status.read().is_ok_and(|s| s.window_kinds);
+    ctx.browser.report_category(report.browser.family(), report.category.filter(|&c| on && c != Category::Unknown));
     ctx.mark_extension_seen();
     Resp::json(200, &serde_json::json!({}))
 }
@@ -952,6 +982,54 @@ fn set_tracking(ctx: &Ctx, body: &[u8]) -> Resp {
             "could not read or save the tracking setting; it was not changed",
         ),
         Err(_) => Resp::error(503, "recorder did not confirm; check parallax status"),
+    }
+}
+
+fn set_window_kinds(ctx: &Ctx, body: &[u8]) -> Resp {
+    let req: TrackingReq = match parse(body) {
+        Ok(req) => req,
+        Err(resp) => return resp,
+    };
+    let (reply, done) = std::sync::mpsc::sync_channel(1);
+    if ctx.msgs.send(Msg::SetWindowKinds(req.enabled, reply)).is_err() {
+        return Resp::error(503, "recorder is not running");
+    }
+    match done.recv_timeout(Duration::from_secs(2)) {
+        Ok(true) => Resp::json(200, &serde_json::json!({ "enabled": req.enabled })),
+        Ok(false) => Resp::error(500, "could not save the setting; it was not changed"),
+        Err(_) => Resp::error(503, "recorder did not confirm; check parallax status"),
+    }
+}
+
+fn kept_programs(ctx: &Ctx, path: &str) -> Resp {
+    let Some(kept) = &ctx.programs else { return Resp::error(503, "not running") };
+    let asked = path.split_once('?').and_then(|(_, q)| q.split('&').find_map(|p| p.strip_prefix("date=")));
+    let day = match asked.map(|d| d.parse::<chrono::NaiveDate>()) {
+        Some(Ok(day)) => day,
+        Some(Err(_)) => return Resp::error(400, "date must be YYYY-MM-DD"),
+        None => chrono::Local::now().date_naive(),
+    };
+    Resp::json(200, &serde_json::json!({ "on": kept.setting.on(), "date": day.to_string(), "any": kept.any(), "rows": kept.day(day) }))
+}
+
+fn set_programs(ctx: &Ctx, body: &[u8]) -> Resp {
+    let Some(kept) = &ctx.programs else { return Resp::error(503, "not running") };
+    let req: TrackingReq = match parse(body) {
+        Ok(req) => req,
+        Err(resp) => return resp,
+    };
+    if kept.setting.set(req.enabled).is_err() {
+        return Resp::error(500, "could not save the setting; it was not changed");
+    }
+    status::set(&ctx.status, |s| s.programs = req.enabled);
+    Resp::json(200, &serde_json::json!({ "enabled": req.enabled }))
+}
+
+fn delete_programs(ctx: &Ctx) -> Resp {
+    let Some(kept) = &ctx.programs else { return Resp::error(503, "not running") };
+    match kept.delete() {
+        Ok(()) => Resp::json(200, &serde_json::json!({})),
+        Err(_) => Resp::error(500, "could not delete it"),
     }
 }
 
@@ -2470,6 +2548,76 @@ mod tests {
                 writeln!(log, "{}", serde_json::to_string(&e).unwrap()).unwrap();
             }
         }
+    }
+
+    #[test]
+    fn a_tabs_category_is_kept_only_while_the_setting_is_on() {
+        let (ctx, _rx) = ctx_with(PORT, no_exclusions());
+        let send = |category: &str| {
+            let body = format!(r#"{{"browser":"firefox","kind":"other","category":"{category}"}}"#);
+            assert_eq!(handle(&ctx, &post("/v1/browser/tab", Some(EXT), None), body.as_bytes()).status, 200);
+            ctx.browser.category("firefox", "A page — Mozilla Firefox")
+        };
+        assert_eq!(send("video"), None, "off");
+        status::set(&ctx.status, |s| s.window_kinds = true);
+        assert_eq!(json_of(&handle(&ctx, &authed("GET", "/v1/status"), b""))["window_kinds"], true);
+        assert_eq!(send("video"), Some(Category::Video));
+        assert_eq!(send("a_later_one"), None);
+        assert_eq!(send("video"), Some(Category::Video));
+        let plain = br#"{"browser":"firefox","kind":"other"}"#;
+        assert_eq!(handle(&ctx, &post("/v1/browser/tab", Some(EXT), None), plain).status, 200);
+        assert_eq!(ctx.browser.category("firefox", "A page — Mozilla Firefox"), None, "a host that is not listed");
+    }
+
+    #[test]
+    fn only_the_command_turns_window_kinds_on() {
+        let (ctx, rx) = ctx_with(PORT, no_exclusions());
+        let body = br#"{"enabled":true}"#;
+        assert_eq!(handle(&ctx, &post("/v1/window-kinds", Some(EXT), None), body).status, 401);
+        assert_ne!(handle(&ctx, &post("/v1/window-kinds", None, None), body).status, 200);
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn the_kept_programs_are_for_the_apps_signed_calls_alone() {
+        let data = std::env::temp_dir().join(format!("parallax-api-programs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        std::fs::create_dir_all(&data).unwrap();
+        let kept = programs::Kept::open(&data);
+        let at = crate::now();
+        kept.add(&("secret-program".into(), None), at, 9.0);
+        let (ctx, _rx) = ctx();
+        let ctx = Arc::into_inner(ctx).unwrap().with_programs(kept);
+        let calls = [("GET", "/v1/programs"), ("POST", "/v1/programs/setting"), ("POST", "/v1/programs/delete")];
+        let body = br#"{"enabled":true}"#;
+        for (method, path) in calls {
+            let body: &[u8] = if path.ends_with("setting") { body } else { b"" };
+            let signed = Req { client: Some("cli"), content_type: Some("application/json"), ..authed(method, path) };
+            for (who, call) in [
+                ("unsigned", Req { authed: false, ..signed }),
+                ("an extension", Req { origin: Some(EXT), ..signed }),
+                ("an extension, unsigned", Req { origin: Some(EXT), authed: false, client: None, ..signed }),
+                ("a web page", Req { origin: Some("https://evil.example"), ..signed }),
+                ("no client header", Req { client: None, ..signed }),
+                ("a preflight", Req { method: "OPTIONS", origin: Some(EXT), ..signed }),
+            ] {
+                let got = handle(&ctx, &call, body);
+                assert!(matches!(got.status, 401 | 403), "{path} from {who}: {}", got.status);
+                assert!(!got.body.contains("Secret"), "{}", got.body);
+            }
+        }
+        let signed = |method, path| Req { client: Some("cli"), content_type: Some("application/json"), ..authed(method, path) };
+        let on = |ctx: &Ctx| json_of(&handle(ctx, &authed("GET", "/v1/status"), b""))["programs"] == true;
+        assert!(!on(&ctx), "no refused call switched it on");
+        assert_eq!(handle(&ctx, &signed("POST", "/v1/programs/setting"), body).status, 200);
+        assert!(on(&ctx));
+        let got = json_of(&handle(&ctx, &signed("GET", "/v1/programs"), b""));
+        assert_eq!((got["on"].as_bool(), got["rows"][0]["program"].as_str()), (Some(true), Some("Secret Program")), "{got}");
+        assert_eq!(handle(&ctx, &signed("GET", "/v1/programs?date=yesterday"), b"").status, 400);
+        assert_eq!(json_of(&handle(&ctx, &signed("GET", "/v1/programs?date=2001-01-01"), b""))["rows"], json!([]));
+        assert_eq!(handle(&ctx, &signed("POST", "/v1/programs/delete"), b"").status, 200);
+        assert_eq!(json_of(&handle(&ctx, &signed("GET", "/v1/programs"), b""))["rows"], json!([]));
+        let _ = std::fs::remove_dir_all(data);
     }
 
     #[test]

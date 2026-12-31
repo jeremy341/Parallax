@@ -7,6 +7,7 @@ import {
   daemonPause,
   daemonResume,
   daemonSetTracking,
+  daemonSetWindowKinds, daemonSetPrograms, daemonDeletePrograms,
   daemonStart,
   daemonStatus,
   isMock,
@@ -334,6 +335,18 @@ class DaemonStore {
 
   setTracking(on: boolean) {
     return this.run(() => daemonSetTracking(on), on ? 'Could not turn tracking on' : 'Could not turn tracking off');
+  }
+
+  setWindowKinds(on: boolean) {
+    return this.run(() => daemonSetWindowKinds(on), 'Could not change what is noted about windows');
+  }
+
+  setPrograms(on: boolean) {
+    return this.run(() => daemonSetPrograms(on), 'Could not change what is kept about programs');
+  }
+
+  deletePrograms() {
+    return this.run(() => daemonDeletePrograms(), 'Could not delete what was kept');
   }
 
   startTracker() {

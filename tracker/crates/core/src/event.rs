@@ -363,6 +363,12 @@ pub enum Kind {
     Back {
         since: f64,
     },
+    /// What the window in front is for, when its title or site is a known one (docs/window-kinds.md). It holds until the
+    /// next one, the next `Focus`, or idle. No category: not known any more. Never the title, address or app name.
+    WindowKind {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        category: Option<Category>,
+    },
     #[serde(other)]
     Unknown,
 }
@@ -383,6 +389,32 @@ pub enum Place {
 pub struct TextBlock {
     pub key: String,
     pub words: u32,
+}
+
+/// What a known window is for. No total reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Category {
+    Video,
+    Social,
+    Game,
+    Chat,
+    Debugging,
+    CodeReview,
+    Deploying,
+    Planning,
+    Design,
+    Meeting,
+    Mail,
+    #[serde(other)]
+    Unknown,
+}
+
+impl Category {
+    /// Those a focus hint is about. A video can be a tutorial, and a chat can be about the work.
+    pub fn may_be_away(self) -> bool {
+        matches!(self, Category::Video | Category::Social | Category::Game | Category::Chat)
+    }
 }
 
 pub const TEXT_KEY_LEN: usize = 16;
@@ -445,6 +477,7 @@ impl Kind {
             Kind::Environment { .. } => "environment",
             Kind::ScreenText { .. } => "screen_text",
             Kind::Back { .. } => "back",
+            Kind::WindowKind { .. } => "window_kind",
             Kind::Unknown => "unknown",
         }
     }
@@ -477,6 +510,7 @@ impl Kind {
                 | Kind::Environment { .. }
                 | Kind::ScreenText { .. }
                 | Kind::Back { .. }
+                | Kind::WindowKind { .. }
         )
     }
 
