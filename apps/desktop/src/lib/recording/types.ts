@@ -39,6 +39,14 @@ export type RecordingStatus = {
   /** Grows with every status. An answer with a lower one is out of date. */
   rev: number;
   supported: boolean;
+  /** For the words that differ between systems. */
+  system: 'windows' | 'linux' | 'macos';
+  /** Why nothing can be recorded here, when `supported` is false. */
+  unavailable: string | null;
+  /** Why whole screens cannot be recorded here, although windows can. */
+  screens_off: string | null;
+  /** Why what is on the disk cannot be opened right now, so that it is not listed. */
+  sealed_away: string | null;
   /** Set while the buffer is on, paused or not. */
   active: {
     id: string;

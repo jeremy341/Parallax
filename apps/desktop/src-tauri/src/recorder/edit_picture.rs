@@ -7,7 +7,6 @@ use super::edit_review::Mask;
 /// to whole blocks, so that no block outside one was ever stored together with what it hides. PNG has no blocks, and
 /// the same areas serve both.
 pub const BLOCK: u32 = 16;
-#[cfg(windows)]
 const JPEG_QUALITY: u8 = 90;
 
 /// `at` and `length` along one side of a picture that is `whole` long, grown to whole blocks.
@@ -22,7 +21,6 @@ pub fn to_blocks(at: u32, length: u32, whole: u32) -> (u32, u32) {
 
 /// `size` is what the log says. A picture of another size means that the areas are not where they should be. A PNG
 /// comes back as a PNG and a JPEG as a JPEG.
-#[cfg(windows)]
 pub fn paint_over(file: &[u8], size: (u32, u32), masks: &[Mask]) -> Option<Vec<u8>> {
     use image::codecs::jpeg::JpegEncoder;
     use image::codecs::png::PngEncoder;
@@ -54,13 +52,7 @@ pub fn paint_over(file: &[u8], size: (u32, u32), masks: &[Mask]) -> Option<Vec<u
     Some(out)
 }
 
-/// There is nothing to paint over: only Windows can capture.
-#[cfg(not(windows))]
-pub fn paint_over(_: &[u8], _: (u32, u32), _: &[Mask]) -> Option<Vec<u8>> {
-    None
-}
-
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
     use image::codecs::jpeg::JpegEncoder;
     use image::codecs::png::PngEncoder;

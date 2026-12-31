@@ -1,6 +1,7 @@
-import { fetchStatus, sendTab } from './api.js';
+import { fetchStatus, sendTab, sendText } from './api.js';
 import { detectBrowser } from './browser.js';
-import { classify, isReportableTab } from './classify.js';
+import { categoryOf, classify, isReportableTab } from './classify.js';
+import { createDocsText } from './docstext.js';
 import { updateToolbarBadge } from './update.js';
 
 const ext = globalThis.browser ?? globalThis.chrome;
@@ -31,13 +32,25 @@ const family = detectBrowser({
   hasBrowserInfo: typeof ext.runtime.getBrowserInfo === 'function',
 });
 
+const docsText = createDocsText(ext, { family, send: sendText, sendTab });
+const settle = (work) => void work.catch(() => {});
+
 async function reportActiveTab() {
   const win = await ext.windows.getLastFocused();
   if (!win?.focused) return;
   const [tab] = await ext.tabs.query({ active: true, windowId: win.id });
   if (!isReportableTab(tab)) return;
   const result = classify(tab.url, { context: await contextEnabled() });
-  await sendTab({ browser: family, ...result });
+  await sendTab({ browser: family, ...result, category: await wantedCategory(tab.url) });
+}
+
+// Sent only when the app says it wants it: an older app refuses a report with a field it doesn't know.
+async function wantedCategory(url) {
+  const category = categoryOf(url);
+  if (!category) return undefined;
+  // A status that can't be read costs the category, never the report.
+  const status = await fetchStatus().catch(() => null);
+  return status?.window_kinds === true ? category : undefined;
 }
 
 let running = false;
@@ -69,18 +82,38 @@ async function ensureAlarm(name, periodInMinutes) {
 }
 
 ext.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && Object.hasOwn(changes, CONTEXT_KEY)) report();
+  if (area !== 'local' || !Object.hasOwn(changes, CONTEXT_KEY)) return;
+  report();
+  settle(docsText.sync());
 });
-ext.tabs.onActivated.addListener(report);
-ext.tabs.onUpdated.addListener((_id, change, tab) => {
-  if (tab.active && (change.url || change.status === 'complete')) report();
+ext.tabs.onActivated.addListener((active) => {
+  report();
+  settle(docsText.tabActivated(active.tabId));
 });
+ext.tabs.onUpdated.addListener((id, change, tab) => {
+  // A new title is reported too: the app holds a site's category to the window title it arrived beside.
+  if (tab.active && (change.url || change.title || change.status === 'complete')) report();
+  if (change.url) settle(docsText.tabMoved(id, change.url));
+});
+ext.tabs.onRemoved.addListener((id) => settle(docsText.tabGone(id)));
 ext.windows.onFocusChanged.addListener((windowId) => {
   if (windowId !== ext.windows.WINDOW_ID_NONE) report();
+  settle(docsText.windowFocused(windowId));
+});
+ext.permissions.onAdded.addListener(() => settle(docsText.sync()));
+ext.permissions.onRemoved.addListener(() => settle(docsText.sync()));
+ext.runtime.onInstalled.addListener(() => settle(docsText.sync({ fresh: true })));
+ext.runtime.onMessage.addListener((message, sender, reply) => {
+  if (message?.type !== 'parallax-text') return false;
+  docsText.message(message, sender).then(reply, () => reply({ ok: false }));
+  return true;
 });
 ext.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === REPORT_ALARM) report();
+  if (alarm.name !== REPORT_ALARM) return;
+  report();
+  settle(docsText.tick());
 });
 
 ensureAlarm(REPORT_ALARM, 1);
 report();
+settle(docsText.sync());

@@ -8,7 +8,7 @@ use axum::routing::post;
 use axum::{Json, Router};
 use common::{upload, user_id, Browser, Chain, Resp, TestApp};
 use parallax_core::event::{Class, Kind};
-use parallax_server::{accounts, programs};
+use parallax_server::{accounts, credit::rebuild_all, programs};
 use serde_json::{json, Value};
 
 // 2026-06-01T00:00:00Z. Ada lives in Asia/Kolkata, so her June 2 starts at 18:30 UTC on June 1.
@@ -180,6 +180,20 @@ async fn the_timeline_has_a_row_per_day_with_spans_commits_and_signals() {
     let mut rev = person(&app, "Rev", "reviewer").await;
     let rev_id = user_id(&app, "rev").await;
     let ada_id = user_id(&app, "ada").await;
+    // Time with no project, which only rules before parallax_1 stored.
+    {
+        let mut c = app.st.pool.get().await.unwrap();
+        c.execute(
+            "INSERT INTO spans (device_id,user_id,start_ts,end_ts,project,class,rule)
+             SELECT id, user_id, $2, $3, NULL, 'editing', 'credit_v11' FROM devices WHERE user_id = $1 AND name = 'ada-laptop'",
+            &[&ada_id, &local(0.0, 16.0, 0.0), &local(0.0, 16.0, 10.0)],
+        )
+        .await
+        .unwrap();
+        let tx = c.transaction().await.unwrap();
+        rebuild_all(&tx, ada_id, chrono_tz::Asia::Kolkata).await.unwrap();
+        tx.commit().await.unwrap();
+    }
 
     let page = rev.get("/staff/review/@ada?from=2026-06-02&to=2026-06-04").await;
     let body = ok(&page);

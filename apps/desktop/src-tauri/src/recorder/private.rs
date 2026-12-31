@@ -1,5 +1,6 @@
 //! What is never to be captured: apps the user excluded, and browser windows that say they are private.
-//! Nothing here reads the screen. `windows.rs` asks for every window that is in the way of a picture.
+//! Nothing here reads the screen. `windows.rs`, `linux.rs` and `macos.rs` ask for every window that is in the way of a
+//! picture.
 
 /// Excluded until the user says otherwise: apps that show passwords, and the prompt of Windows that asks for one.
 const USUAL: [&str; 12] = [
@@ -16,6 +17,32 @@ const USUAL: [&str; 12] = [
     "ProtonPass",
     "RoboForm",
 ];
+/// The same elsewhere: the windows that ask for a password, and what keeps them.
+const USUAL_HERE: &[&str] = if cfg!(target_os = "linux") {
+    &[
+        "gcr-prompter",
+        "ksshaskpass",
+        "kwalletd5",
+        "kwalletd6",
+        "lxpolkit",
+        "lxqt-policykit-agent",
+        "pinentry-curses",
+        "pinentry-gnome3",
+        "pinentry-gtk-2",
+        "pinentry-qt",
+        "polkit-gnome-authentication-agent-1",
+        "polkit-kde-authentication-agent-1",
+        "polkit-mate-authentication-agent-1",
+        "seahorse",
+        "ssh-askpass",
+        "x11-ssh-askpass",
+        "xfce-polkit",
+    ]
+} else if cfg!(target_os = "macos") {
+    &["Keychain Access", "Passwords", "SecurityAgent"]
+} else {
+    &[]
+};
 const MOST: usize = 100;
 const LONGEST: usize = 100;
 
@@ -132,7 +159,8 @@ const PRIVATE_TITLES: [&str; 80] = [
 ];
 
 pub fn usual_apps() -> Vec<String> {
-    USUAL.iter().map(ToString::to_string).collect()
+    let all = USUAL.iter().chain(USUAL_HERE);
+    all.map(ToString::to_string).collect()
 }
 
 /// `Code.exe ` → `Code`

@@ -116,7 +116,7 @@ pub fn found(tz: Tz, spans: &[&Span], facts: &Facts) -> Vec<Found> {
 
     // Two computers at once: the longer of a day's overlaps decide, one request a day.
     let mut days: BTreeMap<NaiveDate, (f64, f64, i64, Interval)> = BTreeMap::new();
-    for (start, end, devices) in signals::overlaps(spans) {
+    for (start, end, devices) in signals::overlaps(spans, &facts.device_input) {
         let Some(&device) = devices.iter().next() else { continue };
         let entry = days.entry(local_day(tz, start)).or_insert((0.0, 0.0, device, (start, end)));
         entry.0 += end - start;

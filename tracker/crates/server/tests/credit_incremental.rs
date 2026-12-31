@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use common::{upload, TestApp};
 use parallax_core::credit::{agent_turns, Rule};
-use parallax_core::event::{Class, Event, Kind, GENESIS, VERSION};
+use parallax_core::event::{App, Class, Event, Kind, GENESIS, VERSION};
 use parallax_core::union;
 use parallax_server::credit::rebuild_user;
 use propgen::{generate, measure, minus, norm, run_cases_from, Iv, Profile, Rng, BASE};
@@ -128,8 +128,11 @@ fn reference(events: &[Event]) -> (Vec<Row>, Vec<Row>) {
 }
 
 fn stored_vs_reference(with_agents: bool, stage: &str, spans: &BTreeMap<i64, Vec<Row>>, agents: &BTreeMap<i64, Vec<Row>>, devices: &[(i64, Vec<Event>)]) -> Result<(), String> {
+    let logs: Vec<&[Event]> = devices.iter().map(|d| d.1.as_slice()).collect();
+    let joined = Rule::CURRENT.apply_joined(&logs);
     for (n, (id, events)) in devices.iter().enumerate() {
-        let (credits, runtime) = reference(events);
+        let credits = coalesce(joined.iter().filter(|c| c.0 == n).map(|(_, c)| (c.start, c.end, c.project.clone(), c.class.as_str().to_string())).collect());
+        let runtime = reference(events).1;
         let empty = Vec::new();
         if let Some(d) = diff(&format!("device {n} spans"), stage, spans.get(id).unwrap_or(&empty), "the rule over all events", &credits) {
             return Err(d);
@@ -169,9 +172,8 @@ async fn account(app: &TestApp, zone: &str, wanted: usize) -> (i64, Vec<String>,
     (user, tokens, ids)
 }
 
-async fn case(app: &TestApp, events: &[Event], seed: u64, two: bool, with_agents: bool) -> Result<(), String> {
+async fn case(app: &TestApp, events: &[Event], seed: u64, wanted: usize, with_agents: bool) -> Result<(), String> {
     let mut rng = Rng::new(seed);
-    let wanted = if two { 2 } else { 1 };
     let zone = rng.pick(&ZONES);
     let (user, tokens, ids) = account(app, zone, wanted).await;
     let devices: Vec<(i64, Vec<Event>)> = (0..wanted)
@@ -194,7 +196,7 @@ async fn case(app: &TestApp, events: &[Event], seed: u64, two: bool, with_agents
         queue.push((k, batch));
     }
     let mut tags: Vec<usize> = queue.iter().map(|q| q.0).collect();
-    if two {
+    if wanted > 1 {
         rng.shuffle(&mut tags);
     }
     let mut per: Vec<VecDeque<Vec<Event>>> = (0..wanted).map(|_| VecDeque::new()).collect();
@@ -249,19 +251,64 @@ async fn matches_full_rebuild(app: &TestApp, user: i64, devices: &[(i64, Vec<Eve
 // Each app has its own real upload-router rate limiter.
 const CASES_PER_APP: usize = 4;
 
-fn run(name: &str, default_cases: usize, p: Profile, two: bool, agents: bool) -> Result<(), String> {
+type Make = fn(&mut Rng, Profile) -> Vec<Event>;
+
+fn one_journal(rng: &mut Rng, p: Profile) -> Vec<Event> {
+    generate(rng, p)
+}
+
+/// Two journals of their own, one for each of two computers.
+fn two_journals(rng: &mut Rng, p: Profile) -> Vec<Event> {
+    let mut all = generate(rng, p);
+    let mut other = generate(rng, p);
+    other.iter_mut().for_each(|e| e.v = 2);
+    all.extend(other);
+    all
+}
+
+/// One journal shared out over three computers, each session's events staying on one, so one computer's windows, pauses
+/// and prompts bear on another's: prompts typed in agent apps, windows showing them or no project, programs' turns.
+fn shared_journal(rng: &mut Rng, p: Profile) -> Vec<Event> {
+    let home: Vec<u32> = (0..4).map(|_| rng.below(3) as u32 + 1).collect();
+    let app_of = |rng: &mut Rng| rng.chance(0.4).then(|| if rng.chance(0.7) { App::T3Code } else { App::CodexApp });
+    let mut front = 1;
+    let mut out = generate(rng, p);
+    for e in &mut out {
+        let kind = e.kind.clone();
+        e.v = match kind.session() {
+            Some(s) => home[s.bytes().last().map_or(0, usize::from) % home.len()],
+            None => {
+                if matches!(kind, Kind::Focus { .. }) {
+                    front = rng.below(3) as u32 + 1;
+                }
+                if matches!(kind, Kind::Focus { .. } | Kind::Present { .. } | Kind::Idle {}) { front } else { rng.below(3) as u32 + 1 }
+            }
+        };
+        let background = |s: &str| s.bytes().last().is_some_and(|b| b % 4 == 3);
+        e.kind = match kind {
+            Kind::AgentStart { session } if background(&session) => Kind::BackgroundStart { session },
+            Kind::ReplyDone { session, .. } if background(&session) => Kind::BackgroundDone { session },
+            kind => kind,
+        };
+        match &mut e.kind {
+            Kind::Prompt { via, .. } => *via = app_of(rng),
+            Kind::Focus { class: Class::AgentApp, app } => {
+                *app = app_of(rng);
+                if app.is_some() && rng.chance(0.5) {
+                    e.project = None;
+                }
+            }
+            Kind::Focus { class: Class::AgentTerminal | Class::Terminal, .. } if rng.chance(0.4) => e.project = None,
+            _ => {}
+        }
+    }
+    out
+}
+
+fn run(name: &str, default_cases: usize, p: Profile, make: Make, wanted: usize, agents: bool) -> Result<(), String> {
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
     let app = RefCell::new(rt.block_on(TestApp::new()));
     let used = Cell::new(0);
-    let make = |rng: &mut Rng, p: Profile| {
-        let mut all = generate(rng, p);
-        if two {
-            let mut other = generate(rng, p);
-            other.iter_mut().for_each(|e| e.v = 2);
-            all.extend(other);
-        }
-        all
-    };
     let result = run_cases_from(name, default_cases, 120, p, make, |events, seed| {
         if used.get() == CASES_PER_APP {
             let old = app.replace(rt.block_on(TestApp::new()));
@@ -269,19 +316,35 @@ fn run(name: &str, default_cases: usize, p: Profile, two: bool, agents: bool) ->
             used.set(0);
         }
         used.set(used.get() + 1);
-        rt.block_on(case(&app.borrow(), events, seed, two, agents))
+        rt.block_on(case(&app.borrow(), events, seed, wanted, agents))
     });
     rt.block_on(app.into_inner().finish());
     result
 }
 
 fn check(name: &str, default_cases: usize, p: Profile, two: bool, agents: bool) {
-    if let Err(e) = run(name, default_cases, p, two, agents) {
+    let (make, wanted): (Make, usize) = if two { (two_journals, 2) } else { (one_journal, 1) };
+    check_with(name, default_cases, p, make, wanted, agents);
+}
+
+fn check_with(name: &str, default_cases: usize, p: Profile, make: Make, wanted: usize, agents: bool) {
+    if let Err(e) = run(name, default_cases, p, make, wanted, agents) {
         panic!("{e}");
     }
 }
 
 const HOSTILE: Profile = Profile { hostile: true, ..REALISTIC };
+
+#[test]
+fn incremental_equals_full_for_one_log_shared_over_three_computers() {
+    check_with("three_computers", 40, REALISTIC, shared_journal, 3, true);
+}
+
+#[test]
+fn incremental_equals_full_for_computers_sharing_long_turns_pauses_and_edits_that_name_projects() {
+    let p = Profile { parent_folder: true, projectless_replies: true, long_turns: true, crashed_turns: true, gaps_of_days: true, long_pauses: true, ..REALISTIC };
+    check_with("three_computers_long", 30, p, shared_journal, 3, false);
+}
 
 #[test]
 fn incremental_equals_full_on_one_device() {
@@ -421,7 +484,7 @@ fn incremental_equals_full_for_tracking_off_and_a_shortened_pause_long_before() 
                 assert_eq!(up.status, axum::http::StatusCode::OK, "{}", up.body);
             }
             let all: Vec<Event> = batches.concat();
-            assert_eq!(reference(&all).0.iter().map(|c| c.1 - c.0).sum::<f64>(), 1200.0, "the first and the last ten minutes");
+            assert_eq!(reference(&all).0.iter().map(|c| c.1 - c.0).sum::<f64>(), 1230.0, "the first and the last ten minutes, and the 30 s after the first");
             matches_full_rebuild(&app, user, &[(ids[0], all)], true).await?;
         }
         Ok::<(), String>(())

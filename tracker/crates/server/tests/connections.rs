@@ -205,7 +205,7 @@ async fn an_app_reads_what_the_page_said_and_every_step_is_logged() {
     assert!(page.body.contains("Stardance wants to connect"), "{}", page.body);
     assert!(page.body.contains("hours.example.com"), "it says where the hours go");
     assert!(page.body.contains("Every stretch of counted time with its start and end"));
-    assert!(!page.body.contains("Your profile") && !page.body.contains("Review of what you submit"), "only what is asked");
+    assert!(!page.body.contains("Your profile") && !page.body.contains("Review of your work"), "only what is asked");
     assert!(page.body.contains("Not verified by Parallax. Only continue if you know this program."));
     assert!(page.body.contains(">Authorize</button>") && page.body.contains(">Cancel</button>"));
     assert_eq!(all_grants(&app).await, 0, "looking at the page allows nothing");
@@ -773,7 +773,7 @@ async fn connecting_again_keeps_what_was_allowed_and_unknown_scopes_are_refused(
     let code = plain_code(&mut ada, "").await;
     assert_eq!(trade(code).await.json()["scope"], "profile");
     let page = ada.get(&link("stardance", BACK).replace("scope=read", "scope=review")).await;
-    assert!(page.body.contains("Your profile") && page.body.contains("Review of what you submit"), "the sum of both");
+    assert!(page.body.contains("Your profile") && page.body.contains("Review of your work"), "the sum of both");
     let code = plain_code(&mut ada, "review").await;
     assert_eq!(trade(code).await.json()["scope"], "profile review");
     assert_eq!(ada.get(&link("stardance", BACK).replace("scope=read", "scope=read+admin")).await.status, StatusCode::BAD_REQUEST);
@@ -820,7 +820,7 @@ async fn clients_may_encode_and_spell_their_headers_as_the_standard_lets_them() 
     let read = |auth: String| Request::get("/api/v1/authenticated/hours").header(header::AUTHORIZATION, auth).body(Body::empty()).unwrap();
     let res = app.send(read(format!("bearer {token}"))).await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
-    for path in ["/api/v1/authenticated/hours", "/api/v1/program/submissions"] {
+    for path in ["/api/v1/authenticated/hours", "/api/v1/program/key"] {
         let res = app.api(Method::GET, path, None, Some("app_nope")).await;
         assert_eq!(res.status, StatusCode::UNAUTHORIZED, "{path}: {}", res.body);
         assert_eq!(res.headers.get(header::WWW_AUTHENTICATE).map(|v| v.to_str().unwrap()), Some("Bearer"), "{path}");

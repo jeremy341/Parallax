@@ -13,7 +13,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use chrono::{Days, NaiveDate};
 use chrono_tz::Tz;
-use parallax_core::credit::{reading_review_gaps, Rule};
+use parallax_core::credit::{reading_review_gaps, Credit, Rule, TURN_MAX_SECS};
 use parallax_core::event::{Event, Kind};
 use parallax_core::union;
 use serde::{Deserialize, Serialize};
@@ -48,7 +48,7 @@ struct MeBody {
     user: UserBody,
     csrf: String,
     /// Whether the site links to the programs tool: the person is a member of a program.
-    reviews: bool,
+    programs: bool,
 }
 
 #[derive(Serialize)]
@@ -417,7 +417,7 @@ pub(crate) fn reply<T: Serialize>(r: Res<T>) -> Response {
 
 async fn me_body(st: &St, s: Option<Session>) -> Res<MeBody> {
     let s = signed(s)?;
-    let reviews = crate::programs::menu(&st.pool, s.user.id).await?;
+    let programs = crate::programs::menu(&st.pool, s.user.id).await?;
     let u = &s.user;
     Ok(MeBody {
         user: UserBody {
@@ -429,7 +429,7 @@ async fn me_body(st: &St, s: Option<Session>) -> Res<MeBody> {
             is_public: u.is_public,
         },
         csrf: s.csrf(),
-        reviews,
+        programs,
     })
 }
 
@@ -459,15 +459,18 @@ fn tracking_comparison_totals(
     start: f64,
     end: f64,
 ) -> (Option<f64>, f64) {
-    let mut intervals = Vec::new();
+    // In the order the devices were added, which the map keeps.
+    let logs: Vec<&[Event]> = devices.values().map(Vec::as_slice).collect();
+    let spans = rule.apply_joined(&logs);
     let mut flagged = Vec::new();
-    for events in devices.values() {
-        let spans = rule.apply(events);
-        if rule == Rule::CURRENT {
-            flagged.extend(reading_review_gaps(events, &spans).into_iter().map(|gap| (gap.start, gap.end)));
+    if rule == Rule::CURRENT {
+        // As the review page shows them: time counted on any computer, where the rule joins them, is no gap.
+        for (at, events) in logs.iter().enumerate() {
+            let own: Vec<Credit> = spans.iter().filter(|(d, _)| rule.joins() || *d == at).map(|(_, c)| c.clone()).collect();
+            flagged.extend(reading_review_gaps(events, &own).into_iter().map(|gap| (gap.start, gap.end)));
         }
-        intervals.extend(spans.into_iter().map(|s| (s.start, s.end)));
     }
+    let intervals: Vec<(f64, f64)> = spans.iter().map(|(_, s)| (s.start, s.end)).collect();
     let clipped_seconds = |spans: Vec<(f64, f64)>| {
         union(spans.into_iter().map(|(lo, hi)| (lo.max(start), hi.min(end)))
             .filter(|(lo, hi)| hi > lo).collect())
@@ -504,7 +507,8 @@ async fn tracking_comparison_body(
         "v9" => Rule::V9,
         "v10" => Rule::V10,
         "v11" => Rule::V11,
-        _ => return Err(err(StatusCode::BAD_REQUEST, "Choose V8, V9, V10, or V11.")),
+        "parallax_1" => Rule::Parallax1,
+        _ => return Err(err(StatusCode::BAD_REQUEST, "Choose V8, V9, V10, V11, or parallax_1.")),
     };
     crate::limits::check(st, crate::limits::Bucket::TrackingComparison, &u.id.to_string())?;
 
@@ -513,7 +517,8 @@ async fn tracking_comparison_body(
     // even when that state precedes the window; tracking off can be indefinite.
     // Up to V10 the pause with the latest deadline holds, in V11 the one written last.
     let from = start - 28.0 * 3600.0;
-    let to = end + 3600.0;
+    // parallax_1 counts from what comes up to a turn and a trip after a second.
+    let to = end + TURN_MAX_SECS + 3600.0;
     const MAX_EVENTS: i64 = 25_000;
     let limit = MAX_EVENTS + 1;
     let c = st.pool.get().await?;
@@ -580,7 +585,7 @@ async fn tracking_comparison_body(
     Ok(TrackingComparison {
         date: day.to_string(),
         timezone: tz.name().to_string(),
-        rule: match rule { Rule::V8 => "v8", Rule::V9 => "v9", Rule::V10 => "v10", _ => "v11" },
+        rule: match rule { Rule::V8 => "v8", Rule::V9 => "v9", Rule::V10 => "v10", Rule::V11 => "v11", _ => "parallax_1" },
         counted_s,
         current_s,
         reading_review_s,

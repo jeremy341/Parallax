@@ -38,6 +38,10 @@ struct Live {
     #[serde(default)]
     tracking_error: bool,
     #[serde(default)]
+    window_kinds: bool,
+    #[serde(default)]
+    programs: bool,
+    #[serde(default)]
     save_error: Option<String>,
     #[serde(default)]
     exclusions_error: Option<String>,
@@ -129,6 +133,12 @@ pub fn print_status() -> Result<()> {
             if !s.tracking_off {
                 println!("watching focus {}, presence {}", s.focus, s.idle);
             }
+            if s.programs {
+                println!("programs which programs are in front is kept on this computer only (parallax programs off stops it)");
+            }
+            if s.window_kinds {
+                println!("windows  what a known window is for is noted (parallax window-kinds off stops it)");
+            }
             if s.local_only {
                 println!("mode     local");
                 return Ok(());
@@ -191,6 +201,43 @@ pub fn tracking(args: &[String]) -> Result<()> {
         println!("Parallax tracking is on for this computer");
     } else {
         println!("Parallax tracking is off for this computer until you turn it back on");
+    }
+    Ok(())
+}
+
+pub fn window_kinds(args: &[String]) -> Result<()> {
+    let enabled = match args {
+        [state] if state == "on" => true,
+        [state] if state == "off" => false,
+        _ => bail!("usage: parallax window-kinds on|off"),
+    };
+    let reply = post("/v1/window-kinds", &json!({ "enabled": enabled }))?;
+    // A tracker from before this setting has no such call, and doesn't sign its refusal.
+    anyhow::ensure!(reply.ok, "parallaxd did not take it; if it is older than this command, run parallax update");
+    anyhow::ensure!(reply.body["enabled"].as_bool() == Some(enabled), "the daemon did not confirm the change");
+    if enabled {
+        println!("Parallax now notes what a known window is for (video, chat, code review and so on).");
+        println!("Only that word is logged and uploaded, never the title, address or program name. It changes no time.");
+    } else {
+        println!("Parallax no longer notes what windows are for. What it noted before stays.");
+    }
+    Ok(())
+}
+
+pub fn programs(args: &[String]) -> Result<()> {
+    let (path, body) = match args {
+        [state] if state == "on" => ("/v1/programs/setting", json!({ "enabled": true })),
+        [state] if state == "off" => ("/v1/programs/setting", json!({ "enabled": false })),
+        [what] if what == "delete" => ("/v1/programs/delete", json!({})),
+        _ => bail!("usage: parallax programs on|off|delete"),
+    };
+    let reply = post(path, &body)?;
+    // A tracker from before this setting has no such call, and doesn't sign its refusal.
+    anyhow::ensure!(reply.ok, "parallaxd did not take it; if it is older than this command, run parallax update");
+    match args[0].as_str() {
+        "on" => println!("Parallax now keeps which programs are in front, on this computer only: names and time, never window titles. It is kept 90 days and never uploaded."),
+        "off" => println!("Parallax no longer keeps which programs are in front. What it kept stays until you run parallax programs delete."),
+        _ => println!("Deleted the programs kept on this computer."),
     }
     Ok(())
 }

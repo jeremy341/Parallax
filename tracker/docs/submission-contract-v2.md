@@ -56,7 +56,7 @@ given after the preview, so it sits beside the packet in the approval.
 | `contract_version` | `2` |
 | `packet_id`, `revision`, `previous_digest` | Revision 1 has no previous digest; later ones name the one they replace |
 | `project_ref` | The submitted project |
-| `accounting_rule` | `credit_v8`, `credit_v9`, `credit_v10` or `credit_v11` |
+| `accounting_rule` | `credit_v8`, `credit_v9`, `credit_v10` or `credit_v11`. Not `parallax_1`, the live rule: it reads all of a person's computers together, and a count from one computer's log can claim time another one's pause or agent takes away |
 | `coverage_rule` | `pictures_v1`, the rule that turns pictures into covered time |
 | `selection` | Source time being submitted |
 | `supported_human` | Human time the rule supports, limited to the selection |
@@ -213,7 +213,7 @@ The digest identifies exactly what the participant previewed.
 
 - A v2 reader refuses other contract versions, unknown accounting rules and unknown fields. It does not guess.
 - A later contract version gets its own reader. The v2 reader stays, so v2 packets remain readable.
-- V8, V9 and V10 personal totals stay replayable through the ledger (`parallax report --rule v8`, `--rule v9` and `--rule v10`), and so do V11 totals (`--rule v11`).
+- V8, V9 and V10 personal totals stay replayable through the ledger (`parallax report --rule v8`, `--rule v9` and `--rule v10`), and so do V11 totals (`--rule v11`). Submissions sent through a program's key do not use packets: the server takes their time from its own count, which joins all computers.
   They are not turned into packets, and recorded eligibility is not applied to them after the fact.
 - A packet records the rule that produced its supported time. Replay uses the frozen ranges and never recounts them.
 - There is no earlier packet format on `main`.
@@ -232,8 +232,8 @@ project; bookmarks; reviewer grants, expiry, deletion and access logs.
 
 ## Open questions
 
-1. May new submissions use an older rule, or only the current `credit_v11`? Does recorded eligibility need its own
-   counting rule?
+1. A packet cannot name the live rule, `parallax_1`. May it name an older one, or does a packet need a count the
+   server made over all computers?
 2. May footage captured in personal mode be submitted later? The draft allows it if capture consent covered it.
 3. Must sharing be allowed when the context was observed (the draft), or can a packet approval share it later?
 4. Are two consent purposes enough? Do receipts need an expiry, a retention period or an appeal window?

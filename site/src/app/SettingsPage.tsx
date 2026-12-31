@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type ComponentProps, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Gate, Shell } from "./Shell";
 import { ConnectedApps } from "./ConnectedApps";
+import { HackatimeSettings } from "./HackatimeSettings";
+import { SlackSettings } from "./SlackSettings";
 import { SignedOut } from "./signup/SignedOut";
 import { isDemo, useLocation, useMe } from "./api";
 import { RepositoryLink } from "./project-management";
@@ -21,7 +23,7 @@ const settingsGroups = [
   { label: "Tracking", items: [["tracking", "Time tracking"]] },
   { label: "Privacy", items: [["projects", "Projects"], ["apps", "Connected apps"], ["tokens", "Token stats"]] },
   { label: "Devices", items: [["devices", "Computers"]] },
-  { label: "Integrations", items: [["editor", "Editor key"]] },
+  { label: "Integrations", items: [["editor", "Editor key"], ["hackatime", "Hackatime"], ["slack", "Slack"]] },
   { label: "Data", items: [["data", "Your data"], ["danger", "Danger zone"]] },
 ] as const;
 
@@ -148,6 +150,12 @@ function Settings({ data, csrf, refresh, refreshError }: Actions & { data: Setti
     <TokenSettings data={data} {...actions} />
     <ComputerSettings data={data} {...actions} />
     <EditorSettings data={data} {...actions} />
+    <Section id="hackatime" title="Hackatime" meta="Bring in your Hackatime figures, or send your counted time there.">
+      <HackatimeSettings csrf={csrf} />
+    </Section>
+    <Section id="slack" title="Slack" meta="Ask Slack for today's time and your goals.">
+      <SlackSettings csrf={csrf} />
+    </Section>
     <DataExportSettings />
     <DangerSettings data={data} csrf={csrf} />
     </div>
@@ -231,7 +239,7 @@ function SettingsNavigation() {
 }
 
 
-type ComparisonRule = "v8" | "v9" | "v10" | "v11";
+type ComparisonRule = "v8" | "v9" | "v10" | "v11" | "parallax_1";
 type TrackingComparison = {
   date: string;
   timezone: string;
@@ -242,7 +250,8 @@ type TrackingComparison = {
 };
 
 const trackingRules: Record<ComparisonRule, string> = {
-  v11: "V11 · Current rule",
+  parallax_1: "parallax_1 · Current rule",
+  v11: "V11 · Older rule",
   v10: "V10 · Observed input",
   v9: "V9 · Legacy estimate",
   v8: "V8 · Legacy estimate",
@@ -265,7 +274,7 @@ function comparisonDuration(seconds: number | null) {
 function TrackingSettings({ timezone, data, csrf, refresh }: Actions & { timezone: string; data: SettingsData }) {
   const today = dateInTimezone(timezone);
   const [date, setDate] = useState(today);
-  const [rule, setRule] = useState<ComparisonRule>("v11");
+  const [rule, setRule] = useState<ComparisonRule>("parallax_1");
   const [result, setResult] = useState<TrackingComparison | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -326,6 +335,7 @@ function TrackingSettings({ timezone, data, csrf, refresh }: Actions & { timezon
       <Field label="Counting rule" description="Compare current or historical estimates for this day." id="tracking-comparison-rule">
         <select id="tracking-comparison-rule" className={control} value={rule} disabled={pending}
           onChange={e => { setRule(e.target.value as ComparisonRule); setResult(null); setError(""); }}>
+          <option value="parallax_1">{trackingRules.parallax_1}</option>
           <option value="v11">{trackingRules.v11}</option>
           <option value="v10">{trackingRules.v10}</option>
           <option value="v9">{trackingRules.v9}</option>
@@ -340,7 +350,7 @@ function TrackingSettings({ timezone, data, csrf, refresh }: Actions & { timezon
       <div role="status" aria-atomic="true">
         {result && <><dl className="grid gap-2 sm:grid-cols-2">
           <div><dt className={caption}>{trackingRules[result.rule]}</dt><dd className="ui-label">{comparisonDuration(result.counted_s)}</dd></div>
-          {result.rule !== "v11" && <div><dt className={caption}>{trackingRules.v11}</dt><dd className="ui-label">{comparisonDuration(result.current_s)}</dd></div>}
+          {result.rule !== "parallax_1" && <div><dt className={caption}>{trackingRules.parallax_1}</dt><dd className="ui-label">{comparisonDuration(result.current_s)}</dd></div>}
         </dl>
           {result.reading_review_s > 0 && <p className={caption + " mt-2"}><strong>Reading or thinking to review (temporary pilot):</strong> {comparisonDuration(result.reading_review_s)} fell outside the automatic estimate on at least one device. This is an evidence flag, not a fraud finding or a penalty.</p>}
         </>}
@@ -349,7 +359,7 @@ function TrackingSettings({ timezone, data, csrf, refresh }: Actions & { timezon
     </form>
     <div className="settings-note">
       <h3 className="ui-label">Optional browser context</h3>
-      <p className={caption}>Open the Parallax extension in each browser and turn on <strong>Include documentation-tab context</strong> if you want it. It is off by default and only shares a coarse documentation label from supported sites, not URLs, titles, or page content.</p>
+      <p className={caption}>Open the Parallax extension in each browser and turn on <strong>Include documentation-tab context</strong> if you want it. It is off by default. It shares a documentation label and, if you allow access to the listed sites, how many words are on screen with a scrambled code for which part; never URLs, titles, or page content.</p>
       <a className="underline underline-offset-4" href="/docs/privacy/#optional-documentation-context">Browser context and privacy</a>
     </div>
   </Section>;

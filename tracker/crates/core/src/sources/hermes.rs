@@ -80,6 +80,8 @@ enum Call {
 #[derive(Default)]
 struct Turn {
     open: bool,
+    // The turn open is one no person's prompt began.
+    background: bool,
     armed: bool,
     last_ts: f64,
     reply_words: usize,
@@ -97,17 +99,13 @@ impl Turn {
         }
         self.open = false;
         self.armed = false;
-        out.push(Found {
-            ts,
-            cwd: r.cwd(),
-            kind: Kind::ReplyDone {
-                session: r.session.clone(),
-                reply_words: self.reply_words,
-                tools: self.tools,
-                files_changed: self.files.len(),
-                model: r.model.clone(),
-            },
-        });
+        let session = r.session.clone();
+        let kind = if self.background {
+            Kind::BackgroundDone { session }
+        } else {
+            Kind::ReplyDone { session, reply_words: self.reply_words, tools: self.tools, files_changed: self.files.len(), model: r.model.clone() }
+        };
+        out.push(Found { ts, cwd: r.cwd(), kind });
     }
 }
 
@@ -191,14 +189,28 @@ fn calls(r: &Row) -> Vec<Value> {
     r.calls.as_deref().and_then(|c| serde_json::from_str::<Value>(c).ok()).and_then(|v| v.as_array().cloned()).unwrap_or_default()
 }
 
-fn prompt(t: &mut Turn, r: &Row, out: &mut Vec<Found>) {
+// What was sent, unless Hermes wrote the row itself.
+fn sent(r: &Row) -> Option<(String, bool)> {
     if r.summary || !matches!(r.display.as_deref(), None | Some("steer")) {
-        return;
+        return None;
     }
     let (text, image) = text(r.content.as_deref());
-    if synthetic(&text) {
+    (!synthetic(&text)).then_some((text, image))
+}
+
+// A cron job or a `hermes chat -q` run: nobody's prompt.
+fn unprompted(t: &mut Turn, r: &Row, out: &mut Vec<Found>) {
+    if sent(r).is_none() || (t.open && t.background) {
         return;
     }
+    t.close(t.last_ts.min(r.ts), r, out);
+    (t.open, t.background, t.armed) = (true, true, false);
+    t.last_ts = r.ts;
+    out.push(Found { ts: r.ts, cwd: r.cwd(), kind: Kind::BackgroundStart { session: r.session.clone() } });
+}
+
+fn prompt(t: &mut Turn, r: &Row, out: &mut Vec<Found>) {
+    let Some((text, image)) = sent(r) else { return };
     let text = typed(&text);
     if text.trim().is_empty() && !image {
         return;
@@ -208,6 +220,7 @@ fn prompt(t: &mut Turn, r: &Row, out: &mut Vec<Found>) {
     let (words, pasted) = prompt_stats(&text);
     t.armed = true;
     t.open = true;
+    t.background = false;
     t.last_ts = r.ts;
     t.reply_words = 0;
     t.tools = 0;
@@ -336,6 +349,8 @@ fn feed(turns: &mut HashMap<String, Turn>, r: &Row, out: &mut Vec<Found>) {
     let t = turns.entry(r.session.clone()).or_default();
     match r.role.as_str() {
         "user" if r.attended() => prompt(t, r, out),
+        // Messaging platforms are a person writing from elsewhere, and a subagent is part of its parent's turn.
+        "user" if !r.child && matches!(r.source.as_str(), "cron" | "oneshot") => unprompted(t, r, out),
         "assistant" => reply(t, r, out),
         "tool" => result(t, r, out),
         _ => {}
@@ -472,12 +487,19 @@ impl Source for Hermes {
 
     fn state(&self) -> Value {
         let stores: Map<String, Value> = self.cursors.iter().map(|(p, c)| (p.to_string_lossy().into_owned(), json!(c))).collect();
-        json!({ "since": self.since, "stores": stores })
+        // Only the turns nobody began: their end is what a restart must not lose.
+        let open = self.turns.iter().filter(|(_, t)| t.open && t.background);
+        let bg: Map<String, Value> = open.map(|(s, t)| (s.clone(), json!(t.last_ts))).collect();
+        json!({ "since": self.since, "stores": stores, "bg": bg })
     }
 
     fn restore(&mut self, state: &Value) {
         if let Some(s) = state.get("since").and_then(Value::as_f64) {
             self.since = Some(s);
+        }
+        for (session, ts) in state.get("bg").and_then(Value::as_object).into_iter().flatten() {
+            let turn = Turn { open: true, background: true, last_ts: ts.as_f64().unwrap_or(0.0), ..Turn::default() };
+            self.turns.insert(session.clone(), turn);
         }
         for (p, c) in state.get("stores").and_then(Value::as_object).into_iter().flatten() {
             if let Some(c) = c.as_i64() {
@@ -625,8 +647,28 @@ mod tests {
             let mut src = Hermes::new(vec![db.dir.clone()]);
             src.poll();
             turn(&mut db, "20261124_153012_a1b2c3");
-            assert_eq!(names(&src.poll()), ["agent_edit", "agent_commit"], "{source} {config}");
+            let out = src.poll();
+            let turns: Vec<_> = names(&out).into_iter().filter(|n| n.starts_with("background_")).collect();
+            let nobody = matches!(source, "cron" | "oneshot");
+            assert_eq!(turns, if nobody { vec!["background_start", "background_done"] } else { vec![] }, "{source} {config}");
+            assert_eq!(names(&out).into_iter().filter(|n| !n.starts_with("background_")).collect::<Vec<_>>(), ["agent_edit", "agent_commit"], "{source} {config}");
         }
+    }
+
+    #[test]
+    fn a_turn_nobody_began_is_ended_after_a_restart() {
+        let mut db = Db::new("bg-restart");
+        db.session("c1", "cron", Some("/home/u/proj"), "{}", None);
+        let mut src = Hermes::new(vec![db.dir.clone()]);
+        assert!(src.poll().is_empty());
+        db.row("c1", "user", Some("write the nightly summary"), &[]);
+        let mut out = src.poll();
+        let mut again = Hermes::new(vec![db.dir.clone()]);
+        again.restore(&serde_json::from_str(&src.state().to_string()).unwrap());
+        db.row("c1", "assistant", Some("Done."), &[("ts", "1795534300.0"), ("finish", "stop")]);
+        out.extend(again.poll());
+        assert_eq!(names(&out), ["background_start", "background_done"]);
+        assert!(out.iter().all(|f| f.kind.session() == Some("c1") && f.cwd.as_deref() == Some(Path::new("/home/u/proj"))), "{out:?}");
     }
 
     #[test]
@@ -804,7 +846,8 @@ mod tests {
         let names_in = |dir: &str| names(&out.iter().filter(|f| f.cwd.as_deref() == Some(Path::new(dir))).cloned().collect::<Vec<_>>());
         assert_eq!(names_in("/home/user/cliproj"), ["prompt", "agent_start", "agent_edit", "agent_commit", "reply_done"]);
         assert_eq!(names_in("/home/user/tuiproj"), ["prompt", "agent_start", "agent_edit", "agent_commit", "reply_done", "prompt", "reply_done"]);
-        assert_eq!(names_in("/home/user/hproj2"), ["agent_edit", "agent_commit"]);
+        // `hermes chat -q`: a turn of no person's.
+        assert_eq!(names_in("/home/user/hproj2"), ["background_start", "agent_edit", "agent_commit", "background_done"]);
         assert_eq!(
             summary(&out),
             [

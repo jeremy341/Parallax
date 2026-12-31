@@ -11,9 +11,11 @@ pub mod config;
 pub mod connections;
 pub mod credit;
 pub mod db;
+pub mod environment;
 pub mod desk;
 pub mod downloads;
 pub mod github;
+pub mod hackatime;
 pub mod intake;
 pub mod jobs;
 pub mod leaderboard;
@@ -23,16 +25,21 @@ pub mod outbound;
 pub mod prices;
 pub mod programs;
 pub mod proof;
+pub mod receipts;
 pub mod security;
+pub mod slack;
 pub mod serve;
 pub mod signals;
 pub mod streak;
 pub mod submissions;
 pub mod tokens;
+pub mod totals;
 pub mod util;
 pub mod wakatime;
 pub mod web;
 pub mod webhooks;
+pub mod window_kinds;
+pub mod windows;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -52,7 +59,6 @@ pub struct App {
     pub config: Config,
     pub pool: Pool,
     pub http: reqwest::Client,
-    pub desk: reqwest::Client,
     pub oidc: auth::oidc::Cache,
     pub mock: Option<auth::mock::Provider>,
     pub limits: limits::Limiter,
@@ -75,12 +81,11 @@ impl App {
             .redirect(reqwest::redirect::Policy::none())
             .user_agent(concat!("parallax-server/", env!("CARGO_PKG_VERSION")))
             .build()?;
-        let desk = desk::client()?;
         let mock = match config.auth {
             AuthMode::Mock => Some(auth::mock::Provider::new()?),
             AuthMode::Hca => None,
         };
-        Ok(Arc::new(App { config, pool, http, desk, oidc: auth::oidc::Cache::default(), mock, limits: limits::Limiter::default(),
+        Ok(Arc::new(App { config, pool, http, oidc: auth::oidc::Cache::default(), mock, limits: limits::Limiter::default(),
             receiving: limits::Gate::new(intake::RECEIVING, intake::RECEIVING_PER_USER),
             storing: tokio::sync::Semaphore::new(intake::STORING),
             exports: limits::Gate::new(web::export::EXPORTS, 1),
@@ -133,10 +138,17 @@ pub fn router(st: St) -> Router {
         .route("/api/app/settings", get(web::settings::data))
         .route("/api/app/settings/tracking-comparison", get(api::app::tracking_comparison))
         .route("/api/app/dashboard", get(api::app::dashboard))
+        .route("/api/app/windows", get(window_kinds::days))
         .route("/api/app/project", get(api::app::project))
         .route("/api/app/projects", get(api::project_management::list))
         .route("/api/app/projects/archive", post(api::project_management::archive))
         .route("/api/app/projects/repository", post(api::project_management::repository))
+        .route("/api/app/goals", get(api::goals::list).post(api::goals::set))
+        .route("/api/app/goals/delete", post(api::goals::delete))
+        .route("/api/app/badges", get(api::badges::list).post(api::badges::make))
+        .route("/api/app/badges/delete", post(api::badges::remove))
+        .route("/api/app/replay", get(api::replay::replay))
+        .route("/api/app/week", get(api::week::get))
         .route("/api/app/tokens", get(api::api_tokens::list).post(api::api_tokens::create))
         .route("/api/app/tokens/revoke", post(api::api_tokens::revoke))
         .route("/api/app/webhooks", get(api::webhooks::list).post(api::webhooks::create))
@@ -190,9 +202,10 @@ pub fn router(st: St) -> Router {
         // A 2000 character note can be four times that in UTF-8, and three times that again
         // percent-encoded.
         .route("/staff/review/@{username}/notes", post(web::review::add_note).layer(DefaultBodyLimit::max(32 * KB)))
+        .merge(api::hackatime::routes())
+        .merge(api::slack::routes())
         .merge(submissions::routes())
         .merge(web::programs::routes())
-        .merge(web::forms::routes())
         // The public profile JSON read by the site's profile page. Visitors see only public profiles.
         .route("/api/app/profile", get(api::public_profile::profile))
         .route("/api/app/profile/project", get(api::public_profile::project))
@@ -217,10 +230,12 @@ pub fn router(st: St) -> Router {
         .route("/api/v1/device/poll", post(api::device::poll).layer(DefaultBodyLimit::max(4 * KB)))
         .route("/api/v1/device/exchange", post(api::device::exchange).layer(DefaultBodyLimit::max(4 * KB)))
         .route("/api/v1/device/me", get(api::device::me))
+        .route("/api/slack/command", post(api::slack::command).layer(DefaultBodyLimit::max(8 * KB)))
         .route("/api/v1/device/logout", post(api::device::logout))
         .route("/oauth/token", post(api::connect::token).layer(DefaultBodyLimit::max(4 * KB)))
         .route("/oauth/revoke", post(api::connect::revoke).layer(DefaultBodyLimit::max(4 * KB)))
         .route("/api/v1/events", post(api::events::upload).layer(DefaultBodyLimit::max(8 * KB * KB)))
+        .route("/api/v1/keys", get(api::events::keys))
         .route("/api/v1/proof", get(api::proof::list).put(api::proof::set).layer(DefaultBodyLimit::max(KB)))
         .route("/api/v1/proof/{id}/pictures/{at_ms}", put(api::proof::picture))
         .route("/api/v1/proof/{id}/pictures", delete(api::proof::withdraw))
@@ -249,6 +264,7 @@ pub fn router(st: St) -> Router {
 
     let public = Router::new()
         .route("/healthz", get(health))
+        .route("/badge/{file}", get(api::badges::serve))
         .route("/static/{*path}", get(assets::serve))
         .route("/og.png", get(web::pages::og))
         .route("/parallax-og.png", get(web::pages::og))
@@ -264,9 +280,7 @@ pub fn router(st: St) -> Router {
         .merge(web)
         .merge(api)
         .merge(public)
-        .merge(desk::routes()
-            .layer(from_fn_with_state(st.clone(), security::same_origin))
-            .layer(by_ip(Bucket::Desk)));
+        .merge(desk::routes().layer(by_ip(Bucket::Public)));
     if let Some(site) = site {
         use tower_http::services::{ServeDir, ServeFile};
         // Registered Axum routes take precedence over Astro files.

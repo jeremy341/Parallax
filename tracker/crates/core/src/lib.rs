@@ -1,6 +1,8 @@
 pub mod account;
+pub mod attest;
 pub mod brand;
 pub mod capture;
+pub mod claim;
 pub mod credit;
 pub mod day;
 pub mod evidence;
@@ -19,6 +21,7 @@ pub mod open_link;
 mod parse;
 #[cfg(feature = "client")]
 pub mod pairing;
+pub mod parallax1;
 pub mod paths;
 pub mod pkce;
 pub mod project;
@@ -32,6 +35,7 @@ pub mod tokens;
 pub mod update;
 pub mod upload;
 pub mod wakatime;
+pub mod window_time;
 #[cfg(feature = "client")]
 pub mod wakatime_cli;
 

@@ -8,15 +8,20 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use chrono::{Local, NaiveDate};
 use parallax_core::credit::{total_credit_secs, Rule};
-use parallax_core::event::{input_bits, load_events, log_files, Event, Kind, INPUT_WINDOW_SECS};
+use parallax_core::event::{input_bits, load_events, log_files, Category, Event, Kind, Place, INPUT_WINDOW_SECS};
+use parallax_core::event::{Remote, Vm};
 use parallax_core::day;
 
+use crate::environment;
 use crate::exclusions::Excluded;
 use crate::diag::diag;
 use crate::log::Log;
 use crate::platform::Backends;
+use crate::programs;
+use crate::screen::Front;
 use crate::status::{self, Shared};
 use crate::tracking::Tracking;
+use crate::window_kind;
 use crate::{now, Msg};
 
 const PRESENT_EVERY: Duration = Duration::from_secs(60);
@@ -29,6 +34,10 @@ const PAUSE_LOG_DAYS: usize = 14;
 // ordinary work.
 const MAX_HELD_BYTES: usize = 4 * 1024 * 1024;
 const RETRY_EVERY: Duration = Duration::from_secs(5);
+// A session can be taken over remotely while the tracker runs.
+const LOOK_EVERY: Duration = Duration::from_secs(60);
+// The recorder looks every ten seconds. A longer gap is the computer asleep, so it is left out.
+const MAX_GAP_SECS: f64 = 30.0;
 
 pub struct Recorder {
     excluded: Option<Arc<Excluded>>,
@@ -49,6 +58,24 @@ pub struct Recorder {
     // Set while the presence backend reports `Input`; without it a present carries no input bits.
     tracks_input: bool,
     inputs: Vec<f64>,
+    // The newest input, which outlives `inputs`, and the idle stretch a `back` may still be written for.
+    last_input: Option<f64>,
+    away: Option<Away>,
+    // The input that ended the last idle stretch, until a present carries it.
+    returned: Option<f64>,
+    // What is in front in an editor and on a docs page.
+    screen: [Front; 2],
+    // The `window_kind` setting, what the window in front was last said to be for, what the log now says it is, and
+    // whether the computer is idle.
+    window_kinds: Option<Arc<window_kind::Setting>>,
+    window: Option<Category>,
+    window_noted: Option<Category>,
+    idled: bool,
+    // The kept list of programs in front, the one in front now, when it was last counted up to and whether the setting
+    // was on then.
+    programs: Option<Arc<programs::Kept>>,
+    front: Option<programs::Front>,
+    counted: Option<(f64, bool)>,
     paused_until: Option<f64>,
     pauses: Pauses,
     // The newest focus seen while paused, written when tracking resumes so credit starts from the
@@ -56,6 +83,15 @@ pub struct Recorder {
     held_focus: Option<Event>,
     today: Today,
     next_status: Instant,
+    // The last virtual machine and remote session state written, and when to look again. Unset until `run` starts.
+    environment: Option<(Vm, Remote)>,
+    next_environment: Option<Instant>,
+}
+
+/// From the input before an idle stretch to the one that ended it.
+struct Away {
+    since: f64,
+    until: Option<f64>,
 }
 
 /// Events the log would not take (a full disk, say), oldest first, until it does.
@@ -218,6 +254,11 @@ impl Pauses {
     fn contain(&self, at: f64) -> bool {
         self.0.iter().any(|&(start, end)| at >= start && at < end)
     }
+
+    /// Whether a pause fell anywhere in [from, to], so something that took that long was partly inside one.
+    fn overlap(&self, from: f64, to: f64) -> bool {
+        self.0.iter().any(|&(start, end)| from < end && to >= start)
+    }
 }
 
 /// When the activity an event reports happened. Heartbeats and commits are stamped when parallaxd got them.
@@ -225,6 +266,7 @@ fn happened_at(e: &Event) -> f64 {
     match &e.kind {
         Kind::Heartbeat { at, .. } | Kind::AiHeartbeat { at, .. } => *at,
         Kind::Commit { committed: Some(at), .. } => *at as f64,
+        Kind::DiffReview { seconds, .. } | Kind::ToolRun { seconds, .. } => e.ts - f64::from(*seconds),
         _ => e.ts,
     }
 }
@@ -240,6 +282,13 @@ fn describe(e: &Event) -> String {
         }
         Kind::AgentEdit { added, removed, .. } => s.push_str(&format!(" added={added} removed={removed}")),
         Kind::ProjectAlias { from } => s.push_str(&format!(" from={from}")),
+        Kind::DiffReview { seconds, lines } => s.push_str(&format!(" seconds={seconds} lines={lines}")),
+        Kind::ScreenText { place, blocks } => {
+            let words: u32 = blocks.iter().map(|b| b.words).sum();
+            s.push_str(&format!(" place={place:?} blocks={} words={words}", blocks.len()))
+        }
+        Kind::Back { since } => s.push_str(&format!(" idle={:.0}s", e.ts - since)),
+        Kind::ToolRun { tool, exit, seconds, .. } => s.push_str(&format!(" tool={tool:?} exit={exit:?} seconds={seconds}")),
         _ => {}
     }
     if let Some(p) = &e.project {
@@ -271,11 +320,24 @@ impl Recorder {
             next_present: None,
             tracks_input: false,
             inputs: Vec::new(),
+            last_input: None,
+            away: None,
+            returned: None,
+            screen: Default::default(),
+            window_kinds: None,
+            window: None,
+            window_noted: None,
+            idled: false,
+            programs: None,
+            front: None,
+            counted: None,
             paused_until,
             pauses: Pauses::load(dir),
             held_focus: None,
             today: Today::load(dir, Local::now().date_naive()),
             next_status: Instant::now(),
+            environment: None,
+            next_environment: None,
         })
     }
 
@@ -285,14 +347,72 @@ impl Recorder {
         self
     }
 
+    /// Writes `window_kind` while the setting is on.
+    pub fn note_windows(mut self, setting: Arc<window_kind::Setting>) -> Recorder {
+        status::set(&self.status, |s| s.window_kinds = setting.on());
+        self.window_kinds = Some(setting);
+        self
+    }
+
+    /// Keeps which program is in front while that setting is on.
+    pub fn keep_programs(mut self, kept: Arc<programs::Kept>) -> Recorder {
+        status::set(&self.status, |s| s.programs = kept.setting.on());
+        self.programs = Some(kept);
+        self
+    }
+
+    /// Adds the time since the last look to the program in front. Called before anything changes, so the time is what
+    /// was so up to now.
+    fn count_program(&mut self) {
+        let Some(kept) = self.programs.clone() else { return };
+        let (at, on) = (now(), kept.setting.on());
+        let last = self.counted.replace((at, on));
+        if let (Some((from, true)), Some(front)) = (last, &self.front) {
+            let seconds = at - from;
+            if on && self.active && !self.paused() && !self.blind() && seconds > 0.0 && seconds <= MAX_GAP_SECS {
+                kept.add(front, from, seconds);
+            }
+        }
+        kept.save(false);
+    }
+
+    /// Writes what the window in front is for, when the log doesn't already say so. Nothing while paused, off or idle: a
+    /// pause and idle have ended it already.
+    fn note_window(&mut self) {
+        if self.paused() || self.idled {
+            return;
+        }
+        let category = self.window.filter(|_| self.window_kinds.as_ref().is_some_and(|s| s.on()));
+        if category != self.window_noted {
+            self.write(Event::new(now(), None, Kind::WindowKind { category }));
+        }
+    }
+
+    fn set_window_kinds(&mut self, enabled: bool) -> bool {
+        let Some(setting) = self.window_kinds.clone() else { return false };
+        if let Err(e) = setting.set(enabled) {
+            diag!("parallaxd: could not change the window kinds setting: {e}");
+            return false;
+        }
+        status::set(&self.status, |s| s.window_kinds = enabled);
+        // Ends a known category when turned off.
+        self.note_window();
+        true
+    }
+
     fn write(&mut self, e: Event) {
         // All recorder output passes here. While Off, only a control boundary may be written.
         if !self.tracking.active() && !matches!(&e.kind, Kind::Pause { until } if *until == INDEFINITE) {
             return;
         }
         // While the excluded folders are unknown, only what says nothing about what was being done.
-        if self.blind() && !matches!(&e.kind, Kind::Start { .. } | Kind::Backends { .. } | Kind::Pause { .. } | Kind::Resume {}) {
+        if self.blind() && !matches!(&e.kind, Kind::Start { .. } | Kind::Backends { .. } | Kind::Environment { .. } | Kind::Pause { .. } | Kind::Resume {}) {
             return;
+        }
+        match e.kind {
+            Kind::WindowKind { category } => self.window_noted = category,
+            Kind::Focus { .. } | Kind::Idle {} | Kind::Pause { .. } => self.window_noted = None,
+            _ => {}
         }
         // Oldest first, so the log and its hash chain stay in the order things happened.
         if self.flush() {
@@ -394,8 +514,63 @@ impl Recorder {
         }
     }
 
+    /// Writes what `look` found, if it is new.
+    fn note_environment(&mut self, (vm, remote): (Vm, Remote)) {
+        // Held back while paused, and written at the first look after.
+        if self.tracking.active() && !self.paused() && self.environment != Some((vm, remote)) {
+            self.environment = Some((vm, remote));
+            self.write(Event::new(now(), None, Kind::Environment { vm, remote }));
+        }
+    }
+
     fn start_presence(&mut self) {
-        self.next_present = (self.active && !self.paused()).then(|| Instant::now() + PRESENT_EVERY);
+        // The first present after idle is timed to reach back to the input that ended it, which a full period from now
+        // would leave out. Never earlier than that input, so it claims nothing of the idle stretch.
+        let wait = self.returned.map(|t| t.floor() + INPUT_WINDOW_SECS - now()).filter(|s| *s > 0.0 && *s < INPUT_WINDOW_SECS);
+        let wait = wait.map_or(PRESENT_EVERY, Duration::from_secs_f64);
+        self.next_present = (self.active && !self.paused()).then(|| Instant::now() + wait);
+    }
+
+    fn forget_idle(&mut self) {
+        (self.last_input, self.away, self.returned) = (None, None, None);
+    }
+
+    /// Text in front is written as gone before a pause, so the same text is written again when it is next reported.
+    fn leave_screen(&mut self, at: f64) {
+        for (i, place) in [Place::Editor, Place::Docs].into_iter().enumerate() {
+            if self.screen[i].leave() {
+                self.write(Event::new(at, None, Kind::ScreenText { place, blocks: Vec::new() }));
+            }
+        }
+    }
+
+    fn screen_text(&mut self, mut e: Event) {
+        let Kind::ScreenText { place, blocks } = &mut e.kind else { return };
+        let i = match place {
+            Place::Editor => 0,
+            Place::Docs => 1,
+            Place::Unknown => return,
+        };
+        let Some(write) = self.screen[i].report(std::mem::take(blocks), Instant::now()) else { return };
+        if write.is_empty() {
+            e.project = None;
+        }
+        *blocks = write;
+        self.write(e);
+    }
+
+    /// Writes `back` once a look made after the return has seen nothing but an unlocked, awake computer since before the
+    /// idle stretch began. A look that hasn't, or a pause in it, drops it.
+    fn awake(&mut self, from: f64, to: f64) {
+        let Some(&Away { since, until: Some(until) }) = self.away.as_ref() else { return };
+        if to < until {
+            return;
+        }
+        self.away = None;
+        if from <= since && !self.paused() && !self.left_out(since) && !self.pauses.overlap(since, until) {
+            let round = |t: f64| (t * 1000.0).round() / 1000.0;
+            self.write(Event::new(round(until), None, Kind::Back { since: round(since) }));
+        }
     }
 
     fn pause(&mut self, until: f64) {
@@ -404,6 +579,8 @@ impl Recorder {
             return;
         }
         self.flush_pending_input(at);
+        self.leave_screen(at);
+        self.forget_idle();
         self.paused_until = Some(until);
         self.pauses.begin(at, until);
         self.next_present = None;
@@ -416,6 +593,7 @@ impl Recorder {
             return;
         }
         self.paused_until = None;
+        self.forget_idle();
         if explicit {
             let at = now();
             self.pauses.end(at);
@@ -425,6 +603,7 @@ impl Recorder {
             f.ts = now();
             self.write(f);
         }
+        self.note_window();
         self.start_presence();
         self.publish();
     }
@@ -434,6 +613,7 @@ impl Recorder {
         let was_active = self.tracking.active();
         if was_active && !enabled {
             self.flush_pending_input(at);
+            self.leave_screen(at);
         }
         match self.tracking.set(enabled, at) {
             Ok(false) => {
@@ -449,7 +629,10 @@ impl Recorder {
         }
         debug_assert_ne!(enabled, was_active);
         self.inputs.clear();
+        self.forget_idle();
         self.held_focus = None;
+        self.window = None;
+        self.front = None;
         self.paused_until = None;
         self.pauses.end(at);
         self.log.forget_focus();
@@ -464,8 +647,9 @@ impl Recorder {
     }
 
     fn handle(&mut self, msg: Msg) -> bool {
+        self.count_program();
         match msg {
-            Msg::Event(_) | Msg::Hook(_) | Msg::Input(_) if self.blind() => {}
+            Msg::Event(_) | Msg::Hook(_) | Msg::Input(_) | Msg::Window(_) if self.blind() => {}
             // Left with the reader, which hands them over again.
             Msg::Logs(_, done) if self.blind() => {
                 let _ = done.send((0, true));
@@ -473,14 +657,21 @@ impl Recorder {
             Msg::Event(e) | Msg::Hook(e) if !self.tracking.allows(e.ts) || !self.tracking.allows(happened_at(&e)) => {}
             Msg::Event(e) | Msg::Hook(e) if self.paused() => {
                 if matches!(e.kind, Kind::Focus { .. }) {
+                    self.window = None;
                     self.held_focus = Some(e);
                 }
             }
             Msg::Event(e) | Msg::Hook(e) if self.pauses.contain(e.ts) || self.pauses.contain(happened_at(&e)) => {}
+            Msg::Event(e) if matches!(e.kind, Kind::DiffReview { .. } | Kind::ToolRun { .. }) && self.pauses.overlap(happened_at(&e), e.ts) => {}
+            Msg::Event(e) if matches!(e.kind, Kind::ScreenText { .. }) => self.screen_text(e),
             Msg::Event(mut e) => {
                 if matches!(&e.kind, Kind::EditorDocument { key: Some(_) }) && !corroborated_document(&self.today.events, &e) {
                     e.project = None;
                     e.kind = Kind::EditorDocument { key: None };
+                }
+                // Another window: what it is for comes next.
+                if matches!(e.kind, Kind::Focus { .. }) {
+                    self.window = None;
                 }
                 self.write(e);
             }
@@ -507,13 +698,22 @@ impl Recorder {
                 diag!("parallaxd: presence detection active");
                 self.active = true;
                 self.tracks_input = false;
+                self.forget_idle();
                 self.start_presence();
+                self.idled = false;
+                self.note_window();
             }
             Msg::InputReady => self.tracks_input = true,
             Msg::Input(t) => {
                 if self.tracks_input && !self.paused() && !self.left_out(t) {
                     self.inputs.retain(|&s| s >= t - INPUT_WINDOW_SECS);
                     self.inputs.push(t);
+                    self.last_input = Some(self.last_input.map_or(t, |last| last.max(t)));
+                    if let Some(away) = self.away.as_mut().filter(|a| a.until.is_none() && t > a.since) {
+                        away.until = Some(t);
+                        self.returned = Some(t);
+                        self.start_presence();
+                    }
                 }
             }
             Msg::PresenceLost => {
@@ -521,10 +721,15 @@ impl Recorder {
                 self.active = false;
                 self.tracks_input = false;
                 self.next_present = None;
+                self.forget_idle();
+                self.idled = false;
             }
             Msg::Resumed => {
                 self.active = true;
                 self.start_presence();
+                // Idle ended it, and the same window in front sends no new focus.
+                self.idled = false;
+                self.note_window();
             }
             Msg::Idled => {
                 self.next_present = None;
@@ -532,10 +737,22 @@ impl Recorder {
                     self.active = false;
                     let at = now();
                     self.flush_pending_input(at);
+                    (self.away, self.returned) = (None, None);
+                    self.idled = true;
                     if !self.paused() {
                         self.write(Event::new(at, None, Kind::Idle {}));
+                        self.away = self.last_input.filter(|_| self.tracks_input).map(|since| Away { since, until: None });
                     }
                 }
+            }
+            Msg::Awake { from, to } => self.awake(from, to),
+            Msg::Window(category) => {
+                self.window = category;
+                self.note_window();
+            }
+            Msg::Program(front) => self.front = front,
+            Msg::SetWindowKinds(enabled, reply) => {
+                let _ = reply.send(self.set_window_kinds(enabled));
             }
             Msg::Pause(until) => self.pause(until),
             Msg::Resume => self.resume(true),
@@ -547,6 +764,9 @@ impl Recorder {
             }
             Msg::Quit => {
                 self.flush_pending_input(now());
+                if let Some(kept) = &self.programs {
+                    kept.save(true);
+                }
                 if !self.flush() {
                     diag!("parallaxd: quitting with {} events that could not be saved", self.held.events.len());
                 }
@@ -577,17 +797,24 @@ impl Recorder {
     }
 
     fn tick(&mut self) {
+        self.count_program();
         if self.paused_until.is_some_and(|u| now() >= u) {
             self.resume(false);
         }
         if let Some(t) = self.next_present {
             if Instant::now() >= t {
-                self.write_present(now());
+                let due = self.returned.take().map(|input| input.floor() + INPUT_WINDOW_SECS).filter(|due| now() - due < 5.0);
+                let ts = due.map_or_else(now, |due| due.min(now().ceil()));
+                self.write_present(ts);
                 self.next_present = Some((t + PRESENT_EVERY).max(Instant::now()));
             }
         }
         if !self.held.is_empty() && Instant::now() >= self.next_retry && self.flush() {
             self.publish();
+        }
+        if self.next_environment.is_some_and(|t| Instant::now() >= t) {
+            self.note_environment(environment::look());
+            self.next_environment = Some(Instant::now() + LOOK_EVERY);
         }
         if Instant::now() >= self.next_status {
             self.publish();
@@ -628,6 +855,8 @@ impl Recorder {
             }
         }
         self.set_backends(&backends);
+        self.note_environment(environment::look());
+        self.next_environment = Some(Instant::now() + LOOK_EVERY);
         loop {
             match rx.recv_timeout(self.next_wake()) {
                 Ok(msg) => {
@@ -747,6 +976,224 @@ mod tests {
             Kind::Present { input } => input.clone(),
             other => panic!("not a present: {other:?}"),
         }
+    }
+
+    /// A recorder with the `window_kind` setting on, and the window kinds its log holds: the category, or "-" where one
+    /// ends without another.
+    fn noting(name: &str) -> (Recorder, TestDir) {
+        let (rec, dir) = recorder(name);
+        let setting = Arc::new(window_kind::Setting::open(&dir.0));
+        setting.set(true).unwrap();
+        (rec.note_windows(setting), dir)
+    }
+
+    fn logged(rec: &Recorder) -> Vec<String> {
+        rec.today
+            .events
+            .iter()
+            .filter_map(|e| match e.kind {
+                Kind::WindowKind { category } => {
+                    assert_eq!(e.project, None);
+                    Some(category.map_or("-".to_string(), |c| serde_json::to_value(c).unwrap().as_str().unwrap().to_string()))
+                }
+                Kind::Focus { .. } => Some("focus".to_string()),
+                Kind::Idle {} => Some("idle".to_string()),
+                Kind::Pause { .. } => Some("pause".to_string()),
+                Kind::Resume {} => Some("resume".to_string()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn front(rec: &mut Recorder, category: Option<Category>) {
+        let class = parallax_core::event::Class::Other;
+        rec.handle(Msg::Event(Event::new(now(), None, Kind::Focus { class, app: None })));
+        if category.is_some() {
+            rec.handle(Msg::Window(category));
+        }
+    }
+
+    /// A recorder keeping programs, with the setting as given.
+    fn keeping(name: &str, on: bool) -> (Recorder, TestDir, Arc<programs::Kept>) {
+        let (rec, dir) = recorder(name);
+        let kept = programs::Kept::open(&dir.0);
+        kept.setting.set(on).unwrap();
+        (rec.keep_programs(kept.clone()), dir, kept)
+    }
+
+    // As if the recorder last looked this long ago, then what arrives next.
+    fn after(rec: &mut Recorder, seconds: f64, msg: Msg) {
+        if let Some(counted) = &mut rec.counted {
+            counted.0 -= seconds;
+        }
+        rec.handle(msg);
+    }
+
+    // Whole seconds kept, by program: the hour can turn during a test.
+    fn seconds(kept: &programs::Kept) -> std::collections::BTreeMap<String, f64> {
+        let today = Local::now().date_naive();
+        let mut sum = std::collections::BTreeMap::new();
+        for row in [today.pred_opt().unwrap(), today].into_iter().flat_map(|day| kept.day(day)) {
+            *sum.entry(row.program).or_insert(0.0) += row.seconds;
+        }
+        sum.values_mut().for_each(|s: &mut f64| *s = s.round());
+        sum
+    }
+
+    fn program(name: &str) -> Msg {
+        Msg::Program(Some((name.into(), None)))
+    }
+
+    #[test]
+    fn a_program_is_counted_only_while_the_person_is_there_and_tracking_is_on() {
+        let (mut rec, _dir, kept) = keeping("programs-count", true);
+        rec.handle(program("code"));
+        after(&mut rec, 10.0, program("code"));
+        assert!(seconds(&kept).is_empty(), "nothing until a presence backend says the person is there");
+        rec.handle(Msg::PresenceReady);
+        after(&mut rec, 10.0, program("chrome"));
+        after(&mut rec, 5.0, Msg::Idled);
+        after(&mut rec, 20.0, Msg::Resumed);
+        after(&mut rec, 3.0, Msg::Pause(now() + 1000.0));
+        after(&mut rec, 20.0, Msg::Resume);
+        // Asleep: a gap far longer than the recorder's own looks.
+        after(&mut rec, 3600.0, program("chrome"));
+        assert!(rec.set_tracking(false));
+        after(&mut rec, 20.0, program("code"));
+        assert!(rec.set_tracking(true));
+        after(&mut rec, 20.0, program("code"));
+        after(&mut rec, 2.0, Msg::Program(None));
+        after(&mut rec, 20.0, program("code"));
+        let got = seconds(&kept);
+        assert_eq!(got.get("VS Code"), Some(&12.0), "{got:?}");
+        assert_eq!(got.get("Chrome"), Some(&8.0), "{got:?}");
+    }
+
+    #[test]
+    fn nothing_is_kept_while_the_setting_is_off() {
+        let (mut rec, dir, kept) = keeping("programs-off", false);
+        rec.handle(Msg::PresenceReady);
+        rec.handle(program("code"));
+        after(&mut rec, 10.0, program("code"));
+        kept.save(true);
+        assert!(!dir.0.join(programs::FILE).exists());
+        kept.setting.set(true).unwrap();
+        after(&mut rec, 10.0, program("code"));
+        assert!(seconds(&kept).is_empty(), "nothing from before it was turned on");
+    }
+
+    #[test]
+    fn a_programs_name_is_in_its_own_file_and_in_nothing_else_the_tracker_keeps() {
+        let (mut rec, dir, kept) = keeping("programs-private", true);
+        rec.handle(Msg::PresenceReady);
+        front(&mut rec, None);
+        rec.handle(program("zzsentinel"));
+        after(&mut rec, 10.0, program("zzsentinel"));
+        rec.handle(Msg::Idled);
+        rec.handle(Msg::Quit);
+        assert_eq!(seconds(&kept).get("Zzsentinel"), Some(&10.0));
+        let mut own = 0;
+        for entry in std::fs::read_dir(&dir.0).unwrap() {
+            let entry = entry.unwrap();
+            let text = String::from_utf8_lossy(&std::fs::read(entry.path()).unwrap_or_default()).to_lowercase();
+            if entry.file_name() == programs::FILE {
+                own += 1;
+                assert!(text.contains("zzsentinel"));
+            } else {
+                // The event logs are all that is uploaded.
+                assert!(!text.contains("zzsentinel"), "{:?}", entry.file_name());
+            }
+        }
+        assert_eq!(own, 1);
+        assert!(!format!("{:?}", rec.status.read().unwrap()).to_lowercase().contains("zzsentinel"));
+        assert!(!rec.today.events.iter().any(|e| serde_json::to_string(e).unwrap().to_lowercase().contains("zzsentinel")));
+    }
+
+    #[test]
+    fn a_window_kind_is_written_at_each_change_and_again_after_each_focus() {
+        let (mut rec, _dir) = noting("kinds-change");
+        rec.handle(Msg::Window(None));
+        front(&mut rec, None);
+        assert_eq!(logged(&rec), ["focus"], "nothing for a window that is not known");
+        for category in [Some(Category::Video), Some(Category::Video), Some(Category::Chat), None, None, Some(Category::Mail)] {
+            rec.handle(Msg::Window(category));
+        }
+        front(&mut rec, Some(Category::Mail));
+        front(&mut rec, None);
+        rec.handle(Msg::Window(None));
+        assert_eq!(logged(&rec), ["focus", "video", "chat", "-", "mail", "focus", "mail", "focus"]);
+        assert!(!rec.today.events.iter().any(|e| matches!(e.kind, Kind::Present { .. })), "no other event comes of it");
+    }
+
+    #[test]
+    fn idle_ends_a_window_kind_and_the_same_window_has_it_again_after() {
+        let (mut rec, _dir) = noting("kinds-idle");
+        rec.handle(Msg::PresenceReady);
+        front(&mut rec, Some(Category::Video));
+        rec.handle(Msg::Idled);
+        rec.handle(Msg::Window(Some(Category::Social)));
+        assert_eq!(logged(&rec), ["focus", "video", "idle"], "nothing while idle");
+        rec.handle(Msg::Resumed);
+        rec.handle(Msg::Resumed);
+        assert_eq!(logged(&rec), ["focus", "video", "idle", "social"]);
+    }
+
+    #[test]
+    fn nothing_is_written_while_paused_and_the_window_in_front_has_it_after() {
+        let (mut rec, _dir) = noting("kinds-pause");
+        front(&mut rec, Some(Category::Video));
+        rec.handle(Msg::Pause(now() + 1000.0));
+        rec.handle(Msg::Window(Some(Category::Chat)));
+        assert_eq!(logged(&rec), ["focus", "video", "pause"]);
+        rec.handle(Msg::Resume);
+        assert_eq!(logged(&rec), ["focus", "video", "pause", "resume", "chat"], "the same window as before the pause");
+
+        rec.handle(Msg::Pause(now() + 1000.0));
+        front(&mut rec, Some(Category::Game));
+        rec.handle(Msg::Resume);
+        assert_eq!(logged(&rec)[5..], ["pause", "resume", "focus", "game"], "another window, held until the resume");
+
+        rec.handle(Msg::Pause(now() + 1000.0));
+        front(&mut rec, None);
+        rec.handle(Msg::Resume);
+        assert_eq!(logged(&rec)[9..], ["pause", "resume", "focus"], "the category of the window left is not carried over");
+    }
+
+    #[test]
+    fn off_writes_no_window_kind_and_keeps_none_for_later() {
+        let (mut rec, _dir) = noting("kinds-off");
+        front(&mut rec, Some(Category::Video));
+        assert!(rec.set_tracking(false));
+        rec.handle(Msg::Window(Some(Category::Chat)));
+        assert!(rec.set_tracking(true));
+        assert_eq!(logged(&rec), ["focus", "video", "pause", "resume"], "the focus reader says it again after On");
+    }
+
+    #[test]
+    fn turning_the_setting_off_ends_a_known_category_first() {
+        let (mut rec, dir) = noting("kinds-setting");
+        front(&mut rec, Some(Category::Video));
+        assert!(rec.set_window_kinds(false));
+        assert!(!rec.status.read().unwrap().window_kinds);
+        rec.handle(Msg::Window(Some(Category::Chat)));
+        front(&mut rec, Some(Category::Chat));
+        assert_eq!(logged(&rec), ["focus", "video", "-", "focus"]);
+        assert!(!window_kind::Setting::open(&dir.0).on());
+        assert!(rec.set_window_kinds(true));
+        assert_eq!(logged(&rec)[4..], ["chat"]);
+
+        let (mut plain, _dir) = recorder("kinds-never-on");
+        front(&mut plain, Some(Category::Video));
+        assert_eq!(logged(&plain), ["focus"], "off until turned on");
+    }
+
+    #[test]
+    fn a_window_kind_is_an_aside_and_its_journal_line_is_its_name_alone() {
+        let (mut rec, _dir) = noting("kinds-aside");
+        front(&mut rec, Some(Category::Video));
+        let written = rec.today.events.last().unwrap().clone();
+        assert_eq!(describe(&written), "window_kind");
+        assert!(written.kind.is_aside());
     }
 
     #[test]
@@ -1034,6 +1481,24 @@ mod tests {
     }
 
     #[test]
+    fn the_machine_is_noted_at_first_and_on_change() {
+        let (mut rec, _dir) = recorder("environment");
+        let noted = |rec: &Recorder| rec.today.events.iter().filter(|e| matches!(e.kind, Kind::Environment { .. })).count();
+        rec.note_environment((Vm::None, Remote::NotSeen));
+        rec.note_environment((Vm::None, Remote::NotSeen));
+        assert_eq!(noted(&rec), 1);
+        rec.note_environment((Vm::None, Remote::Rdp));
+        rec.note_environment((Vm::None, Remote::NotSeen));
+        assert_eq!(noted(&rec), 3);
+        rec.pause(now() + 600.0);
+        rec.note_environment((Vm::None, Remote::Ssh));
+        assert_eq!(noted(&rec), 3);
+        rec.resume(true);
+        rec.note_environment((Vm::None, Remote::Ssh));
+        assert_eq!(noted(&rec), 4);
+    }
+
+    #[test]
     fn a_full_disk_is_named_and_other_errors_are_shown_as_they_are() {
         let full = anyhow::Error::from(std::io::Error::from(ErrorKind::StorageFull));
         assert_eq!(save_reason(&full), "disk full");
@@ -1046,6 +1511,127 @@ mod tests {
         }
         let denied = anyhow::Error::from(std::io::Error::from(ErrorKind::PermissionDenied));
         assert_eq!(save_reason(&denied), denied.to_string());
+    }
+
+    /// A recorder that has seen one input, gone idle and had input come back. Gives the two inputs' times.
+    fn away(name: &str) -> (Recorder, TestDir, f64, f64) {
+        let (mut rec, dir) = recorder(name);
+        rec.handle(Msg::PresenceReady);
+        rec.handle(Msg::InputReady);
+        let since = now() - 90.0;
+        rec.handle(Msg::Input(since));
+        rec.handle(Msg::Idled);
+        let until = now();
+        rec.handle(Msg::Input(until));
+        rec.handle(Msg::Resumed);
+        (rec, dir, since, until)
+    }
+
+    fn backs(rec: &Recorder) -> Vec<(f64, f64)> {
+        rec.today.events.iter().filter_map(|e| match e.kind { Kind::Back { since } => Some((since, e.ts)), _ => None }).collect()
+    }
+
+    #[test]
+    fn back_is_written_once_a_look_after_the_return_saw_the_whole_stretch_unlocked_and_awake() {
+        let (mut rec, _dir, since, until) = away("back");
+        assert!(backs(&rec).is_empty(), "nothing before a look made after the return");
+        rec.handle(Msg::Awake { from: since - 100.0, to: until - 0.3 });
+        assert!(backs(&rec).is_empty());
+        rec.handle(Msg::Awake { from: since - 100.0, to: until + 0.3 });
+        rec.handle(Msg::Awake { from: since - 100.0, to: until + 0.8 });
+        let [(got_since, ts)] = backs(&rec)[..] else { panic!("one back: {:?}", backs(&rec)) };
+        assert!((got_since - since).abs() < 0.001 && (ts - until).abs() < 0.001);
+    }
+
+    #[test]
+    fn the_present_after_a_return_carries_the_input_that_ended_the_idle_stretch() {
+        let (mut rec, _dir, since, until) = away("back-present");
+        let due = until.floor() + INPUT_WINDOW_SECS;
+        let wait = rec.next_present.expect("a present is due").saturating_duration_since(Instant::now()).as_secs_f64();
+        assert!((wait - (due - now())).abs() < 1.0, "{wait}");
+        rec.handle(Msg::Awake { from: since - 1.0, to: until + 0.5 });
+        rec.next_present = Some(Instant::now());
+        rec.tick();
+        let present = rec.today.events.last().unwrap();
+        // The test doesn't wait the minute out, so the present is stamped as early as the clock allows.
+        let Kind::Present { input: Some(mask) } = &present.kind else { panic!("{:?}", present.kind) };
+        let second = (until.floor() - (present.ts - INPUT_WINDOW_SECS)) as u32;
+        assert!(parallax_core::event::decode_input_mask(mask).unwrap() >> second & 1 == 1, "{mask} {second}");
+        assert!(present.ts >= until.floor() + 1.0);
+
+        // Resumed before the input, as Wayland may send them.
+        let (mut rec, _dir) = recorder("back-resumed-first");
+        rec.handle(Msg::PresenceReady);
+        rec.handle(Msg::InputReady);
+        rec.handle(Msg::Input(now() - 90.0));
+        rec.handle(Msg::Idled);
+        rec.handle(Msg::Resumed);
+        let until = now();
+        rec.handle(Msg::Input(until));
+        let wait = rec.next_present.unwrap().saturating_duration_since(Instant::now()).as_secs_f64();
+        assert!((wait - (until.floor() + INPUT_WINDOW_SECS - now())).abs() < 1.0, "{wait}");
+    }
+
+    #[test]
+    fn no_back_after_a_lock_sleep_unknown_state_or_while_still_locked() {
+        // The run restarted inside the stretch: it was locked, unknown or asleep in between.
+        let (mut rec, _dir, since, until) = away("back-broken");
+        rec.handle(Msg::Awake { from: since + 20.0, to: until + 0.5 });
+        rec.handle(Msg::Awake { from: since - 100.0, to: until + 1.0 });
+        assert!(backs(&rec).is_empty(), "and a later look does not bring it back");
+
+        // No look at all after the return: locked or unknown from then on.
+        let (rec, _dir, ..) = away("back-never");
+        assert!(backs(&rec).is_empty());
+    }
+
+    #[test]
+    fn no_back_across_a_pause_tracking_off_lost_presence_or_a_restart() {
+        type Break = fn(&mut Recorder);
+        let breaks: [(&str, Break); 4] = [
+            ("back-pause", |r| { r.handle(Msg::Pause(now() + 100.0)); r.handle(Msg::Resume); }),
+            ("back-off", |r| { r.handle(Msg::SetTracking(false, None)); r.handle(Msg::SetTracking(true, None)); }),
+            ("back-lost", |r| { r.handle(Msg::PresenceLost); r.handle(Msg::PresenceReady); r.handle(Msg::InputReady); }),
+            ("back-timed", |r| { r.pause(now() + 0.01); std::thread::sleep(Duration::from_millis(30)); r.tick(); }),
+        ];
+        for (name, interrupt) in breaks {
+            // Between idle and the return.
+            let (mut rec, _dir) = recorder(name);
+            rec.handle(Msg::PresenceReady);
+            rec.handle(Msg::InputReady);
+            let since = now() - 90.0;
+            rec.handle(Msg::Input(since));
+            rec.handle(Msg::Idled);
+            interrupt(&mut rec);
+            rec.handle(Msg::Input(now()));
+            rec.handle(Msg::Awake { from: since - 1.0, to: now() + 1.0 });
+            assert!(backs(&rec).is_empty(), "{name}");
+        }
+        // parallaxd started during the idle stretch: it saw no input before it.
+        let (mut rec, _dir) = recorder("back-restart");
+        rec.handle(Msg::PresenceReady);
+        rec.handle(Msg::InputReady);
+        rec.handle(Msg::Idled);
+        rec.handle(Msg::Input(now()));
+        rec.handle(Msg::Awake { from: now() - 200.0, to: now() + 1.0 });
+        assert!(backs(&rec).is_empty());
+    }
+
+    #[test]
+    fn a_pause_takes_text_back_and_the_log_lines_give_no_keys() {
+        use parallax_core::event::TextBlock;
+        let (mut rec, _dir) = recorder("screen-describe");
+        let block = TextBlock { key: "feedfacefeedface".into(), words: 12 };
+        let text = Event::new(now(), Some("o/r".into()), Kind::ScreenText { place: Place::Editor, blocks: vec![block] });
+        assert_eq!(describe(&text), "screen_text place=Editor blocks=1 words=12 project=o/r");
+        assert_eq!(describe(&Event::new(100.0, None, Kind::Back { since: 10.0 })), "back idle=90s");
+        rec.handle(Msg::Event(text.clone()));
+        rec.pause(now() + 100.0);
+        rec.handle(Msg::Event(text.clone()));
+        rec.resume(true);
+        rec.handle(Msg::Event(Event::new(now(), Some("o/r".into()), text.kind)));
+        let lengths: Vec<usize> = rec.today.events.iter().filter_map(|e| match &e.kind { Kind::ScreenText { blocks, .. } => Some(blocks.len()), _ => None }).collect();
+        assert_eq!(lengths, [1, 0, 1]);
     }
 
     #[test]

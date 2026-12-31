@@ -17,21 +17,12 @@ Before configuring production, confirm the exact proxy peer address or CIDR on N
 
 The CLI links a device after browser approval. The daemon then sends activity events to `POST /api/v1/events` on this Parallax server using the device token. Hack Club Auth supplies identity. It does not receive tracker events.
 
-## Review desk
+## The review desk is gone
 
-The desk under `/review` is a Node app beside the server ([`review/`](../../../review/README.md)). The automatic deploy
-below does not build or update it: do these steps by hand, and again after a desk change.
-
-1. On Linux x86-64 (the same as the container), in `review/`: `bun install --frozen-lockfile && bun run build`.
-2. Copy `review/.next/standalone/` to `/srv/parallax/review` on the container, owned by root and readable by all.
-3. Install Node 20.9 or newer as `/usr/bin/node`. Debian bookworm's own package is too old.
-4. Install [`parallax-review.service`](parallax-review.service) in `/etc/systemd/system/`, then
-   `systemctl daemon-reload && systemctl enable --now parallax-review.service`.
-5. Add `PARALLAX_REVIEW_APP=http://127.0.0.1:18788` to `/etc/parallax/server.env` and restart `parallax.service`.
-6. Open `https://parallax.dino.icu/review`. Without the desk running that page says it is not answering; the rest of
-   Parallax is not affected.
-
-The desk listens on loopback only. Do not point a domain at port `18788`.
+Older versions ran a second service for the review desk. **The live desk stays until the owner deploys this version**,
+and programs must be told first: see [Upgrading](../../docs/review.md#upgrading). After that deploy, run
+`systemctl disable --now parallax-review.service`, remove it and `/srv/parallax/review`, and delete
+`PARALLAX_REVIEW_APP` from `/etc/parallax/server.env`.
 
 ## Installer release
 
@@ -127,6 +118,11 @@ a regular `LATEST` file, not a symlink. After `systemctl daemon-reload`, run
 `/api/install-status`. Then run `systemctl enable --now parallax-release.timer`.
 Disable the timer before an operator rollback so it does not re-promote the release.
 No signing key, SSH key, or GitHub token is installed for this public pull service.
+
+## Upload receipts (off by default)
+
+Set `PARALLAX_SERVER_KEY` to sign [upload receipts](../../docs/receipts.md). Keep the value out of the repository and
+back it up: a lost key only means a new key id.
 
 ## Proof pictures (off by default)
 

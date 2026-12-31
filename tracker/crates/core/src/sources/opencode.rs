@@ -6,6 +6,7 @@ use rusqlite::{params, Connection, OpenFlags};
 use serde_json::{json, Map, Value};
 
 use super::quiet::Quiet;
+use super::t3code::T3Code;
 use super::{work, words, Found, Source};
 use crate::event::{App, Kind};
 use crate::{prompt_shape, prompt_stats};
@@ -490,6 +491,8 @@ struct Progress {
     u: i64,
     started: bool,
     done: bool,
+    // The turn is one no person's prompt began.
+    bg: bool,
     w: i64,
     wid: String,
 }
@@ -502,6 +505,7 @@ pub struct OpenCode {
     cursor: i64,
     progress: HashMap<String, Progress>,
     quiet: Quiet,
+    t3: T3Code,
 }
 
 impl OpenCode {
@@ -510,7 +514,7 @@ impl OpenCode {
     }
 
     pub fn named(name: &'static str, harness: &'static str, db: PathBuf) -> OpenCode {
-        OpenCode { name, harness, db, since: None, cursor: 0, progress: HashMap::new(), quiet: Quiet::default() }
+        OpenCode { name, harness, db, since: None, cursor: 0, progress: HashMap::new(), quiet: Quiet::default(), t3: T3Code::new(super::t3code::default_dbs()) }
     }
 
     fn replay(&mut self, sid: &str, cwd: Option<PathBuf>, version: Option<String>, msgs: &[Msg], since: i64, out: &mut Vec<Found>) {
@@ -524,20 +528,29 @@ impl OpenCode {
             }
             if u.created > st.u {
                 *st = Progress { u: u.created, w: st.w, wid: std::mem::take(&mut st.wid), ..Progress::default() };
-                let (words, pasted) = prompt_stats(&u.text);
-                out.push(Found {
-                    ts: secs(u.created),
-                    cwd: cwd.clone(),
-                    kind: Kind::Prompt {
-                        words,
-                        pasted,
-                        model: None,
-                        session: sid.to_string(),
-                        shape: Some(prompt_shape(&u.text)),
-                        version: version.clone(),
-                        via: (u.app && self.harness == "opencode").then_some(App::OpencodeDesktop),
-                    },
-                });
+                // Agents in T3 Code write the same rows whoever sent the prompt. Its store says who.
+                // One from OpenCode's own app was not sent by T3 Code, even in a session it once ran.
+                let typed = (self.harness == "opencode" && !u.app).then(|| self.t3.sent(sid, secs(u.created), &u.text, true, false)).flatten();
+                if typed == Some(false) {
+                    // What the agent then does is a turn of no person's.
+                    (st.started, st.bg) = (true, true);
+                    out.push(Found { ts: secs(u.created), cwd: cwd.clone(), kind: Kind::BackgroundStart { session: sid.to_string() } });
+                } else {
+                    let (words, pasted) = prompt_stats(&u.text);
+                    out.push(Found {
+                        ts: secs(u.created),
+                        cwd: cwd.clone(),
+                        kind: Kind::Prompt {
+                            words,
+                            pasted,
+                            model: None,
+                            session: sid.to_string(),
+                            shape: Some(prompt_shape(&u.text)),
+                            version: version.clone(),
+                            via: if typed == Some(true) { Some(App::T3Code) } else { (u.app && self.harness == "opencode").then_some(App::OpencodeDesktop) },
+                        },
+                    });
+                }
             }
             if !st.started {
                 if let Some(&ts) = unit.iter().find_map(|m| m.tools.first()) {
@@ -557,6 +570,10 @@ impl OpenCode {
                 let end = next.map_or(activity, |j| activity.min(msgs[j].created));
                 // On Windows opencode 1 names a file with backslashes in the tool call and with slashes in its patch part.
                 let files: BTreeSet<String> = unit.iter().flat_map(|m| &m.files).map(|f| f.replace('\\', "/")).collect();
+                if st.bg {
+                    out.push(Found { ts: secs(end), cwd: cwd.clone(), kind: Kind::BackgroundDone { session: sid.to_string() } });
+                    continue;
+                }
                 out.push(Found {
                     ts: secs(end),
                     cwd: cwd.clone(),
@@ -644,12 +661,13 @@ impl Source for OpenCode {
         let sessions: Map<String, Value> = self
             .progress
             .iter()
-            .map(|(k, p)| (k.clone(), json!({ "u": p.u, "s": p.started, "d": p.done, "w": p.w, "wid": p.wid })))
+            .map(|(k, p)| (k.clone(), json!({ "u": p.u, "s": p.started, "d": p.done, "b": p.bg, "w": p.w, "wid": p.wid })))
             .collect();
-        json!({ "since": self.since, "cursor": self.cursor, "sessions": sessions })
+        json!({ "since": self.since, "cursor": self.cursor, "sessions": sessions, "t3": self.t3.state() })
     }
 
     fn restore(&mut self, state: &Value) {
+        self.t3.restore(state);
         if let Some(s) = state.get("since").and_then(Value::as_i64) {
             self.since = Some(s);
         }
@@ -663,6 +681,7 @@ impl Source for OpenCode {
                     u: p.get("u").and_then(Value::as_i64).unwrap_or(0),
                     started: p.get("s").and_then(Value::as_bool).unwrap_or(false),
                     done: p.get("d").and_then(Value::as_bool).unwrap_or(false),
+                    bg: p.get("b").and_then(Value::as_bool).unwrap_or(false),
                     w: p.get("w").and_then(Value::as_i64).unwrap_or(0),
                     wid: p.get("wid").and_then(Value::as_str).unwrap_or_default().to_string(),
                 },
@@ -927,6 +946,74 @@ mod tests {
             _ => None,
         }).collect();
         assert_eq!(via, [Some(App::OpencodeDesktop), None]);
+    }
+
+    #[test]
+    fn a_prompt_t3_code_sent_for_no_person_is_not_one() {
+        // 2026-11-07T05:00:00Z, where the test store counts from.
+        const T: i64 = 1_794_027_600_000;
+        for v2 in [false, true] {
+            let db = Db::new(&format!("t3-sent-{v2}"), v2);
+            history(&db);
+            let mut s = super::super::t3code::tests::store(&format!("opencode-{v2}"));
+            s.thread("p1", "s1");
+            let mut src = OpenCode::new(db.path.clone());
+            src.t3 = T3Code::new(vec![s.path.clone()]);
+            src.poll();
+            let mut turn = |n: i64, by: &str, source: &str| {
+                let at = T + n * 100_000;
+                s.message("p1", n as u32 * 100, by, source, "");
+                db.user("s1", &format!("u{n}"), at + 1_000, "please fix the failing parser test now");
+                db.assistant("s1", &format!("a{n}"), at + 2_000, None);
+                db.tool("s1", &format!("a{n}"), 1, at + 3_000, "bash", None);
+                let mut out = src.poll();
+                db.finish(&format!("a{n}"), at + 2_000, at + 4_000, "stop");
+                out.extend(src.poll());
+                out
+            };
+            assert_eq!(names(&turn(1, "agent", "mcp")), ["background_start", "background_done"], "v2 {v2}");
+            let out = turn(2, "user", "mobile");
+            assert_eq!(names(&out), ["prompt", "agent_start", "reply_done"], "v2 {v2}");
+            assert!(matches!(out[0].kind, Kind::Prompt { via: Some(App::T3Code), .. }));
+            // OpenCode's own app, in a session T3 Code ran.
+            let meta = json!({ "displayText": "hello", "agent": "build" });
+            if v2 {
+                db.msg("s1", "own", T + 800_000, &json!({ "text": "hello there", "metadata": meta, "time": { "created": T + 800_000 } }).to_string());
+                assert!(matches!(src.poll().first().map(|f| &f.kind), Some(Kind::Prompt { via: Some(App::OpencodeDesktop), .. })));
+            }
+            // A session the store has never heard of stays as it was.
+            db.session("other", None);
+            db.user("other", "o1", T + 900_000, "please fix the failing parser test now");
+            let out = src.poll();
+            assert!(matches!(&out[..], [Found { kind: Kind::Prompt { via: None, .. }, .. }]), "v2 {v2}");
+        }
+    }
+
+    #[test]
+    fn a_turn_nobody_began_is_ended_after_a_restart() {
+        const T: i64 = 1_794_027_600_000;
+        for v2 in [false, true] {
+            let db = Db::new(&format!("bg-restart-{v2}"), v2);
+            history(&db);
+            let mut s = super::super::t3code::tests::store(&format!("opencode-bg-{v2}"));
+            s.thread("p1", "s1");
+            s.message("p1", 0, "agent", "mcp", "");
+            let new = || {
+                let mut src = OpenCode::new(db.path.clone());
+                src.t3 = T3Code::new(vec![s.path.clone()]);
+                src
+            };
+            let mut src = new();
+            src.poll();
+            db.user("s1", "u1", T + 1_000, "please fix the failing parser test now");
+            db.assistant("s1", "a1", T + 2_000, None);
+            let mut out = src.poll();
+            let mut again = new();
+            again.restore(&serde_json::from_str(&src.state().to_string()).unwrap());
+            db.finish("a1", T + 2_000, T + 4_000, "stop");
+            out.extend(again.poll());
+            assert_eq!(names(&out), ["background_start", "background_done"], "v2 {v2}");
+        }
     }
 
     #[test]

@@ -37,13 +37,13 @@ const kind = (label: string, note: string) => ({ label, note, color: COLOURS.cou
 export const CLASSES: Record<ClassId, { label: string; color: string; note: string }> = {
   interaction: kind("Observed interaction", "Observed keyboard or pointer input in an agent window or another foreground surface linked to the project."),
   docs: kind("Documentation", "Observed interaction in a recognized documentation window."),
-  typing: kind("Writing prompts", "Estimated from the prompt's word count at an assumed 35 words a minute, limited by your input."),
-  reading: kind("Reading replies", "Estimated for what the agent showed you, at an assumed 230 words a minute, while input continued."),
+  typing: kind("Writing prompts", "Estimated from the prompt's word count at an assumed 35 words a minute."),
+  reading: kind("Reading replies", "Estimated for what the agent showed you, at an assumed 230 words a minute, while you were there or before you answered."),
   editing: kind("Editing", "There was evidence that you edited files yourself."),
   testing: kind("Testing", "Time in a testing window."),
   terminal: kind("Terminal", "Time in a terminal window."),
-  bridge: kind("Short gaps", "A gap of at most 3 minutes, joined between two moments in one project."),
-  trip: kind("Short trips", "A short visit to another window inside a joined gap."),
+  bridge: kind("Short gaps", "Counted under older rules: a gap joined between two moments in one project."),
+  trip: kind("Short trips", "A short visit to another window between two counted moments in one project."),
   other: kind("Other", "Counted by the rule."),
 };
 

@@ -13,8 +13,8 @@ Use the command line to read your tracking log locally, or link your computer to
 
 1. A background program, `parallaxd`, notes what kind of window is in front, which seconds had keyboard or mouse input, and what your agents' own logs say about prompts and replies.
 2. It writes each of these as one line in a daily log file. Every line carries the hash of the one before it.
-3. The `parallax` command reads the log and applies the current counting rule, called `credit_v11`.
-4. If you link your computer, the tracker syncs activity to your account. The dashboard shows counted time and agent runtime separately.
+3. The `parallax` command reads the log and applies the current counting rule, called `parallax_1`, to this computer's log.
+4. If you link your computer, the tracker syncs activity to your account. The server counts all your computers together, and the dashboard shows counted time and agent runtime separately.
 
 ## What it does not do
 

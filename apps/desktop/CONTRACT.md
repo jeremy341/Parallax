@@ -10,8 +10,9 @@ The seams between the Rust side (`src-tauri/`) and the frontend (`src/`). Looks 
 - Every state that can fail (daemon missing, not signed in, token rejected, server unreachable, update required, tracking
   error) has a visible, worded state. No numbers that are not real outside clearly labelled sample data.
 - The screen recorder is a replay buffer. It is off until the user picks a screen or window and presses Start. What it
-  captures stays on this computer unless the user sends pictures for a check, never changes counted time, and it works on
-  Windows only. See [Screen recorder](#screen-recorder) and [Checks](#checks).
+  captures stays on this computer unless the user sends pictures for a check and never changes counted time. It works on
+  Windows; [other systems](#recording-outside-windows) differ. See [Screen recorder](#screen-recorder) and
+  [Checks](#checks).
 - Navigation, in order: Today, Projects, Trends, Languages & Tools, Habits, Prompts, Computers, Settings, Recording.
 
 Dev: `npm run dev` (Vite on fixed port 1420) or `npm run tauri dev`. Build: `npm run build`, output in `build/`.
@@ -61,6 +62,8 @@ type DaemonStatus = {
   paused_until: number | null;   // unix seconds
   tracking_off: boolean;
   tracking_error: boolean;
+  window_kinds: boolean | null;   // null: a tracker without the setting
+  programs: boolean | null;       // the programs in front are kept on this computer; null: a tracker that can't
   save_error: string | null;     // why the daemon cannot write its log, while it cannot
   username: string | null;
   server: string | null;
@@ -80,6 +83,11 @@ daemon_status(): DaemonStatus                       // never rejects when the da
 daemon_pause(duration: 'half_hour'|'hour'|'tomorrow'): DaemonStatus
 daemon_resume(): DaemonStatus
 daemon_set_tracking(on: boolean): DaemonStatus
+daemon_set_window_kinds(on: boolean): DaemonStatus
+daemon_set_programs(on: boolean): DaemonStatus
+daemon_delete_programs(): DaemonStatus
+daemon_programs(date?: string): ProgramDay    // main only; today without a date. tracker/docs/programs-in-front.md
+                                              // ProgramDay = { on, date, any, rows: { hour, program, project, seconds }[] }
 daemon_start(): DaemonStatus                  // start through the installed service (systemd, launchd), otherwise detached
                                               // from the app; rejects if the tracker does not answer in time
 app_info(): AppInfo
@@ -98,7 +106,7 @@ local_report(): LocalReport                         // main only: this computer'
 
 // Screen recorder. The types are in src/lib/recording/types.ts.
 recording_status(): RecordingStatus
-recording_sources(): RecordingSource[]              // screens and windows to pick from; rejects outside Windows
+recording_sources(): RecordingSource[]              // screens and windows to pick from; rejects where nothing can be recorded
 recording_start(source: string): RecordingStatus    // the only way capture is turned on
 recording_pause(): RecordingStatus
 recording_resume(): RecordingStatus
@@ -155,8 +163,11 @@ start authentication. Do **not** imply that `open_external` can begin sign-in or
 Rust: `src-tauri/src/recorder/`. `replay.rs` has the rules of the buffer, `kept.rs` what stays, `footage.rs` the files and
 what they cover, `writer.rs` the one thread that writes and deletes them, `edit*.rs` cuts and covered areas, `old.rs` recordings from before the buffer, `seal.rs` the encryption,
 `identity.rs` the names for where footage is from, `signals.rs` the tracker's log, `private.rs` what is never captured,
-`settings.rs` the choices, `windows.rs` the pictures, and `mod.rs` the commands and threads. Everything but the last two
-runs in tests with a made-up clock.
+`settings.rs` the choices, `windows.rs`, `linux.rs` and `macos.rs` the pictures, `encode.rs` their files, and `mod.rs`
+the commands and threads. Everything but the system files and `mod.rs` runs in tests with a made-up clock.
+`RecordingStatus` says which system it is (`system`), why nothing (`unavailable`) or no whole screen (`screens_off`)
+can be recorded, and why what is on the disk cannot be opened (`sealed_away`). The rest of this section describes
+Windows where it names it.
 
 Capture:
 
@@ -202,7 +213,46 @@ Capture:
 - While the computer is locked or asleep there is nothing to capture. It goes on afterwards, however long that took; the
   first recorder paused after ten minutes without a picture, which would have ended project sessions. Closing the captured window
   ends capture. After a start of the app, capture is always off.
-- macOS and Linux: `supported` is false and the page says so.
+
+### Recording outside Windows
+
+The rules of the buffer, the files, cuts, covers and sending are the same code. What differs:
+
+**Linux on X11** (`linux.rs`). Type-checked, **never run against an X server**, and not startable unless the app is built
+with the cargo feature `untried-recorder`. The checks to pass first are in `tests/linux-recorder`.
+
+- Offered only in an X11 session (not with `WAYLAND_DISPLAY` set, `XDG_SESSION_TYPE=wayland` or the `XWAYLAND`
+  extension), with Composite, RandR 1.5 and X-Resource, a compositing manager, and logind (or elogind).
+- Whole screens only when the compositor is picom, compton or xcompmgr. Others draw notifications and previews that are
+  no windows, so with them only single windows are offered.
+- A screen: all shown windows of the root and everything inside them are looked at, with the X server held, before and
+  after a wait of 500 ms in which nothing may open, close or move, and the picture is read while it is still held.
+  Then the server is let go and they are looked at once more. The same after reading a window.
+- A window: read from the pixmap the compositor keeps for it, so what covers it is not in it. A private window lying
+  over it stops the picture too, because a window that grows gets what is on the screen there until it draws. A window
+  that knows `_NET_WM_PING` and does not answer is not read. A window whose process the server cannot tell is not
+  offered.
+- A program is known by the file name of its process (X-Resource says which) and by `WM_CLASS`, with the names Linux
+  packages give browsers. A window with neither is never in a picture. So is a notification window.
+- Locked: logind says the session is inactive or locked, a screen saver on the session bus says it is on, or another
+  program holds the keyboard. Also when logind or the session bus cannot be asked, or a screen saver that runs fails to
+  answer (one that says it does not support the question is passed over).
+- Sealed with XChaCha20-Poly1305 (`aead.rs`), a new random nonce each time and the same context as with DPAPI as
+  associated data. The key is in the Secret Service (`secret_service.rs`); it is made only when the user presses Start.
+  No key store, a locked keyring or a GNOME keyring without a password: no recording. What is on the disk is read back
+  only once the key is there, so a locked keyring deletes nothing. It is read back also where nothing can be recorded
+  right now, as in a Wayland session.
+- Limits: the indicator is in pictures of a screen (`contentProtected` does nothing here); a program that draws nothing
+  where its window grew keeps what was on the screen there, a private window too, and pictures of it then show that; whether another key store than GNOME's protects its key
+  with a password cannot be told.
+
+**Linux on Wayland** is not offered: an app cannot see which windows are on a shared screen.
+
+**macOS** (`macos.rs`, `keychain.rs`). Written and type-checked, **never run on a Mac**, and not startable unless the
+app is built with the cargo feature `untried-recorder`. It is for macOS 14 and newer and uses
+`SCScreenshotManager`. A picture of a screen is composited from exactly the windows that were looked at; the Dock,
+notifications and menu bar icons are left out. The key is in the login keychain. Whether the screen is locked is read
+from a key of the session dictionary that Apple does not document.
 
 The buffer:
 
@@ -264,7 +314,8 @@ Rust: `src-tauri/src/recorder/proof.rs`. The server's side is in `tracker/docs/p
 
 - The app does not talk to the server. The daemon passes the calls on with the device token, at these signed local
   endpoints (`tracker/crates/agent/src/api_proof.rs`): `GET /v1/proof`, `POST /v1/proof` `{ "on" }`,
-  `POST /v1/proof/{id}/pictures/{at_ms}` (one JPEG, at most 4 MiB), `POST /v1/proof/{id}/send` and
+  `POST /v1/proof/{id}/pictures/{at_ms}` (one JPEG, at most 4 MiB), `POST /v1/proof/{id}/send` (the app sends
+  `{ "terms": 1 }`, passed on as sent) and
   `POST /v1/proof/{id}/withdraw`. It answers `signed_out` without an account and `unsupported` for a server without
   checks, which hides the section.
 - The page names a request and nothing else: no pictures, paths or times. Rust reads the request again, takes the
@@ -281,7 +332,7 @@ Rust: `src-tauri/src/recorder/proof.rs`. The server's side is in `tracker/docs/p
   carries the app's id, so a build that was not installed shows nothing. A click is heard while the app runs. Nothing
   is shown on other systems.
 
-Files, in `%LOCALAPPDATA%\app.parallax.desktop\recordings\`:
+Files, in `%LOCALAPPDATA%\app.parallax.desktop\recordings\` (elsewhere in `recordings` in the app's local data folder):
 
 - The buffer and what is kept may use 4 GB together. When that is full the oldest of the buffer goes first, then capture
   ends and says why. Nothing kept is deleted to make room.

@@ -11,6 +11,7 @@ export type InsightView = (typeof INSIGHT_VIEWS)[number][0];
 
 export const SIDEBAR = [
   ["today", "Today", "today"],
+  ["week", "Week", "habits"],
   ["insights", "Insights", "trends"],
   ["projects", "Projects", "projects"],
   ["computers", "Computers", "computers"],

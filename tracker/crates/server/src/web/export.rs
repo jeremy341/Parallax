@@ -98,7 +98,7 @@ const SECTIONS: &[(&str, &str)] = &[
     (
         "token_hours",
         "SELECT json_build_object('device_id', device_id, 'hour', hour, 'harness', harness, 'model', model, 'project', project,
-            'input', input, 'output', output, 'cache_read', cache_read, 'cache_write', cache_write)
+            'input', input, 'output', output, 'cache_read', cache_read, 'cache_write', cache_write, 'self_reported', self_reported)
          FROM token_hours WHERE user_id = $1 ORDER BY hour, device_id, harness, model, project",
     ),
     (
@@ -131,10 +131,40 @@ const SECTIONS: &[(&str, &str)] = &[
          FROM program_bans b JOIN programs p ON p.id = b.program_id WHERE b.user_id = $1 ORDER BY b.id",
     ),
     (
+        "program_claims",
+        // Each `file` is what `parallax verify-claim` reads. Claims for submissions to the old review desk are here too.
+        "SELECT json_build_object('program', p.name, 'file', json_build_object('claim', c.body, 'hash', c.hash,
+            'key_id', c.key_id, 'signature', c.sig, 'chains', c.chains))
+         FROM claims c LEFT JOIN submissions s ON s.id = c.submission_id
+         JOIN programs p ON p.id = COALESCE(c.program_id, s.program_id)
+         WHERE COALESCE(c.user_id, s.user_id) = $1 ORDER BY c.id",
+    ),
+    (
         "connected_apps",
         "SELECT json_build_object('app', p.name, 'allowed', g.scopes,
-            'connected_at', g.created_at, 'expires_at', g.expires_at, 'last_read_at', g.last_read_at, 'ended_at', g.revoked_at)
+            'connected_at', g.created_at, 'expires_at', g.expires_at, 'last_read_at', g.last_read_at, 'ended_at', g.revoked_at,
+            'evidence', (SELECT COALESCE(json_agg(json_build_object('projects', w.projects, 'from', w.from_day, 'to', w.to_day, 'window_kinds', w.window_terms > 0) ORDER BY w.id), '[]')
+                         FROM grant_windows w WHERE w.grant_id = g.id))
          FROM app_grants g JOIN programs p ON p.id = g.program_id WHERE g.user_id = $1 ORDER BY g.id",
+    ),
+    (
+        "goals",
+        "SELECT json_build_object('period', period, 'project', project, 'target_seconds', target_secs, 'created_at', created_at)
+         FROM goals WHERE user_id = $1 ORDER BY id",
+    ),
+    (
+        "badges",
+        "SELECT json_build_object('project', project, 'label', label, 'created_at', created_at) FROM badges WHERE user_id = $1 ORDER BY project",
+    ),
+    (
+        "hackatime_imports",
+        "SELECT json_build_object('day', day, 'project', project, 'seconds', seconds, 'source', source)
+         FROM hackatime_days WHERE user_id = $1 ORDER BY day, project",
+    ),
+    (
+        "slack_link",
+        "SELECT json_build_object('team_id', team_id, 'slack_user_id', slack_user_id, 'daily_summary', daily, 'linked_at', linked_at)
+         FROM slack_links WHERE user_id = $1",
     ),
     (
         "events",

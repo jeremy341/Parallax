@@ -41,14 +41,20 @@ This is a real line, spread out, with the hashes shortened:
 | `present`, `idle` | Input, and going idle |
 | `prompt` | Word count, whether it looked pasted, counts describing its layout, the session, and the model where known |
 | `agent_start`, `reply_done` | A turn starting and finishing, with reply word, tool and changed-file counts |
+| `background_start`, `background_done` | A turn no person's prompt began starting and finishing: the session and the project, nothing else. Never credited |
 | `reading_offer` | A completed reply became available in a supported local agent app; no reply text or identifier |
 | `editor_document` | An optional project-scoped fingerprint of the active Markdown document |
+| `screen_text` | Which parts of a file or docs page are in front, at each change: whether it is an editor or a docs page, and per part a salted hash and a word count. No text, path, title or address |
+| `back` | Input returned after going idle, and when the last input before it was. Written only when the screen was seen to be unlocked and the computer awake all through |
+| `window_kind` | Only if you [turned it on](/docs/privacy/#what-windows-are-for): what the window in front is for, one word from a fixed list, or nothing when that stops being known. Never counted |
 | `answered` | When and how a person answered an agent question, plan, or permission request, with word counts |
 | `file_save`, `diff`, `commit` | Saved and changed files, line counts, commit ids and git's dates |
 | `agent_edit`, `agent_commit` | What the agent edited and committed |
 | `heartbeat`, `ai_heartbeat` | Editor and agent heartbeats in WakaTime's format |
 | `project_alias` | A project was renamed or gained a remote |
 | `pause`, `resume` | Pausing and resuming |
+| `environment` | Whether the computer is a virtual machine and whether the session is remote, at start and on change. Never counted |
+| `receipt` | The server's signed receipt for an earlier upload, so that later lines show they were written after it. Never counted |
 
 ## The hash chain
 

@@ -13,6 +13,10 @@ pub struct DaemonStatus {
     pub paused_until: Option<f64>,
     pub tracking_off: bool,
     pub tracking_error: bool,
+    /// The `window_kind` setting; none from a tracker that has no such setting.
+    pub window_kinds: Option<bool>,
+    /// Whether the programs in front are kept on this computer; none from a tracker that can't.
+    pub programs: Option<bool>,
     /// Why the tracker can't write its log, while it can't.
     pub save_error: Option<String>,
     pub username: Option<String>,
@@ -56,6 +60,10 @@ pub(super) struct DaemonWireStatus {
     paused_until: Option<f64>,
     tracking_off: bool,
     tracking_error: bool,
+    #[serde(default)]
+    window_kinds: Option<bool>,
+    #[serde(default)]
+    programs: Option<bool>,
     save_error: Option<String>,
     /// Why nothing is recorded, shown where a failure to save is: either way nothing new reaches the disk.
     #[serde(default)]
@@ -86,6 +94,8 @@ impl DaemonWireStatus {
             paused_until: self.paused_until,
             tracking_off: self.tracking_off,
             tracking_error: self.tracking_error,
+            window_kinds: self.window_kinds,
+            programs: self.programs,
             save_error: self.save_error.or(self.exclusions_error),
             username: self.username,
             server: self.server,
@@ -104,4 +114,21 @@ impl DaemonWireStatus {
 
 fn nonempty(value: String) -> Option<String> {
     (!value.is_empty()).then_some(value)
+}
+
+/// One day of `GET /v1/programs` (tracker/docs/programs-in-front.md).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ProgramDay {
+    pub on: bool,
+    pub date: String,
+    pub any: bool,
+    pub rows: Vec<ProgramRow>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ProgramRow {
+    pub hour: u32,
+    pub program: String,
+    pub project: Option<String>,
+    pub seconds: f64,
 }

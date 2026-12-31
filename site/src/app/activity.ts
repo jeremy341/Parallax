@@ -3,13 +3,13 @@ import type { ClassId, Period, TodayDetail, TodaySpan } from "./types";
 import { countedClassId } from "./format.ts";
 
 export const COUNTED_LANES = [
-  { id: "interaction", label: "Observed interaction", description: "Counted by V10 only: keyboard or pointer input in an agent window or another foreground surface linked to the project. Not a typing-speed or attention measurement.", colour: "color-mix(in oklab, var(--accent) 100%, var(--card))" },
-  { id: "docs", label: "Documentation", description: "Counted by V10 only: observed interaction in a recognized documentation window. Does not prove reading continuously.", colour: "color-mix(in oklab, var(--accent) 48%, var(--card))", optional: true },
-  { id: "typing", label: "Writing prompts", description: "Estimated from the prompt's word count at 35 words a minute, in seconds with input before it was sent. V10 has no such estimate.", colour: "color-mix(in oklab, var(--accent) 56%, var(--card))", optional: true },
-  { id: "reading", label: "Estimated reading or thinking", description: "An inferred interval, not measured attention: an agent reply at 230 words a minute plus time to think, or the time before you answered its question. V10 capped it at 20 to 60 seconds.", colour: "color-mix(in oklab, var(--accent) 66%, var(--card))" },
-  { id: "bridge", label: "Short work pauses", description: "A gap of up to three minutes between two counted stretches of one project, with input on both sides. V10 joined up to 30 seconds.", colour: "color-mix(in oklab, var(--accent) 28%, var(--card))" },
-  { id: "trip", label: "Trips", description: "A short visit to another window inside a joined gap.", colour: "color-mix(in oklab, var(--accent) 23%, var(--card))" },
-  { id: "editing", label: "Editing", description: "Time in an editor window while you were present. While an agent works in the project, only the time around your own edits. V10 counted observed input and editor heartbeats.", colour: "color-mix(in oklab, var(--accent) 80%, var(--card))" },
+  { id: "interaction", label: "Observed interaction", description: "Keyboard or pointer input in an agent window while no agent is working there. Not a typing-speed or attention measurement.", colour: "color-mix(in oklab, var(--accent) 100%, var(--card))" },
+  { id: "docs", label: "Documentation", description: "Input in a documentation window. Does not prove reading continuously.", colour: "color-mix(in oklab, var(--accent) 48%, var(--card))", optional: true },
+  { id: "typing", label: "Writing prompts", description: "Estimated from the prompt's word count at 35 words a minute.", colour: "color-mix(in oklab, var(--accent) 56%, var(--card))", optional: true },
+  { id: "reading", label: "Estimated reading or thinking", description: "An inferred interval, not measured attention: an agent reply at 230 words a minute plus time to decide, or the time before you answered its question.", colour: "color-mix(in oklab, var(--accent) 66%, var(--card))" },
+  { id: "bridge", label: "Short work pauses", description: "Counted under older rules only: a gap between two counted stretches of one project.", colour: "color-mix(in oklab, var(--accent) 28%, var(--card))" },
+  { id: "trip", label: "Trips", description: "A short visit to another window between two counted stretches of one project.", colour: "color-mix(in oklab, var(--accent) 23%, var(--card))" },
+  { id: "editing", label: "Editing", description: "Input in an editor window, or a change of your own to the code.", colour: "color-mix(in oklab, var(--accent) 80%, var(--card))" },
   { id: "testing", label: "Testing", description: "Activity in a recognized testing window.", colour: "color-mix(in oklab, var(--accent) 34%, var(--card))" },
   { id: "terminal", label: "Terminal", description: "Activity in a terminal window.", colour: "color-mix(in oklab, var(--accent) 40%, var(--card))", optional: true },
   { id: "other", label: "Unclassified", description: "Counted time for which the server supplied no specific category.", colour: "var(--faint)", optional: true },
@@ -140,7 +140,7 @@ export function countedBreakdown(spans: TodaySpan[], dayHours: number): CreditBr
   return { rows, seconds, overlaps: seconds - union > 0.01 };
 }
 
-export function activityClock(detail?: TodayDetail) {
+export function activityClock(detail?: Partial<Pick<TodayDetail, "day_start_ts" | "day_end_ts" | "timezone">>) {
   const start = detail?.day_start_ts;
   const end = detail?.day_end_ts;
   const elapsed = start !== undefined && end !== undefined ? (end - start) / 3600 : 24;

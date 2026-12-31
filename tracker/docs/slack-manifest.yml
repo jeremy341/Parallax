@@ -1,0 +1,27 @@
+# A Slack app for one Parallax server. Replace parallax.example.com with your server's address.
+display_information:
+  name: Parallax
+  description: Your counted coding time and goals, shown only to you
+features:
+  bot_user:
+    display_name: Parallax
+    always_online: false
+  app_home:
+    home_tab_enabled: false
+    messages_tab_enabled: true
+    messages_tab_read_only_enabled: true
+  slash_commands:
+    - command: /parallax
+      url: https://parallax.example.com/api/slack/command
+      description: Today's counted time and goals
+      usage_hint: "[link CODE | daily on | daily off | unlink]"
+      should_escape: false
+oauth_config:
+  scopes:
+    bot:
+      - commands
+      - chat:write
+settings:
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false

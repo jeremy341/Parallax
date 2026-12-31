@@ -524,7 +524,7 @@ async fn retire(st: &St, user_id: i64, device_id: i64, forget: bool) -> Res<bool
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
     let found = tx
-        .query_opt("SELECT name, os, revoked_at IS NULL FROM devices WHERE id = $1 AND user_id = $2 FOR UPDATE", &[&device_id, &user_id])
+        .query_opt("SELECT name, os, revoked_at IS NULL FROM devices WHERE id = $1 AND user_id = $2 FOR NO KEY UPDATE", &[&device_id, &user_id])
         .await?;
     let Some(row) = found else { return Ok(false) };
     tx.execute(

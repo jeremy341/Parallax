@@ -32,15 +32,15 @@ The [installation guide](https://parallax.dino.icu/docs/install/) explains what 
 
 ## What counts
 
-The current rule, V11, counts the way [Kairos](https://github.com/hackclub/kairos) does. It counts the prompts you type, the replies you read while at the computer, your own editing, terminal and testing time, and short gaps between them. Typing and reading are estimates from word counts. Input in an agent window beyond that adds nothing, and agent runtime by itself adds no human time. Pauses are never counted. A review flag does not add credit or imply fraud.
+The rule is `parallax_1`: your hands count first, and words only add what your hands cannot show. It counts keyboard and mouse input in work windows, your own changes to code, the prompts you write, the replies you read and the questions you answer, across all your computers with no second counted twice. Typing and reading are estimates from word counts. Watching an agent work counts nothing, and agent runtime by itself adds no human time. Days counted under an older rule keep their count. Pauses are never counted. A review flag does not add credit or imply fraud.
 
-Open **Activity timeline** on the [Today page](https://parallax.dino.icu/app/) to inspect human work, AI-assisted work, and agent runtime on one clock. Expand **Show tracking evidence** to see raw input. In [**Settings → Time tracking**](https://parallax.dino.icu/app/settings/#tracking), replay a synced day using V8, V9, V10 or V11 without changing your saved totals. See [the counting rule](https://parallax.dino.icu/docs/counting-rule/) for evidence, caps and known gaps.
+Open **Activity timeline** on the [Today page](https://parallax.dino.icu/app/) to inspect human work, AI-assisted work, and agent runtime on one clock. Expand **Show tracking evidence** to see raw input. In [**Settings → Time tracking**](https://parallax.dino.icu/app/settings/#tracking), replay a synced day using `parallax_1` or V8 to V11 without changing your saved totals. See [the counting rule](https://parallax.dino.icu/docs/counting-rule/) for evidence, caps and known gaps.
 
 ## Keep the log on your computer
 
 Run the daemon with `--local` if you do not want to link an account. Local mode skips sync, editor setup and agent history imports. Use `parallax pause 30m` and `parallax resume` to control tracking, or `parallax exclude <folder>` to keep future activity in a folder out of the log.
 
-The log can include project names, file paths and activity times. It does not include actual keys, code, full prompts or replies, screenshots or recordings. The optional browser extension's documentation-tab setting is off by default; when enabled, it reports only a coarse category, not the URL, title or page text. The extension is not part of the standard tracker install. See [what is recorded and where it goes](https://parallax.dino.icu/docs/privacy/). Screen recording is not part of the current pilot.
+The log can include project names, file paths and activity times. It does not include actual keys, code, full prompts or replies, screenshots or recordings. The optional browser extension's documentation-tab setting is off by default; when enabled, it reports a coarse category and, if you allow access to the listed documentation sites, how many words are on screen with a scrambled code for which part; not the URL, title or page text. The editor plugin reports the same kind of numbers for files. Both are uploaded with the rest of the log if the computer is linked. The extension is not part of the standard tracker install. See [what is recorded and where it goes](https://parallax.dino.icu/docs/privacy/). Screen recording is not part of the current pilot.
 
 ## Build the tracker on Windows
 
