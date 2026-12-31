@@ -142,6 +142,9 @@ pub fn router(st: St) -> Router {
         .route("/api/app/projects/repository", post(api::project_management::repository))
         .route("/api/app/goals", get(api::goals::list).post(api::goals::set))
         .route("/api/app/goals/delete", post(api::goals::delete))
+        .route("/api/app/badges", get(api::badges::list).post(api::badges::make))
+        .route("/api/app/badges/delete", post(api::badges::remove))
+        .route("/api/app/replay", get(api::replay::replay))
         .route("/api/app/tokens", get(api::api_tokens::list).post(api::api_tokens::create))
         .route("/api/app/tokens/revoke", post(api::api_tokens::revoke))
         .route("/api/app/webhooks", get(api::webhooks::list).post(api::webhooks::create))
@@ -255,6 +258,7 @@ pub fn router(st: St) -> Router {
 
     let public = Router::new()
         .route("/healthz", get(health))
+        .route("/badge/{file}", get(api::badges::serve))
         .route("/static/{*path}", get(assets::serve))
         .route("/og.png", get(web::pages::og))
         .route("/parallax-og.png", get(web::pages::og))
