@@ -47,7 +47,7 @@ const CLAIM: &str = "WITH due AS (
         LEFT JOIN users u ON u.id = e.user_id
         WHERE d.state = 'pending' AND d.next_attempt_at <= now()
           AND (d.leased_until IS NULL OR d.leased_until < now())
-          AND e.disabled_at IS NULL AND u.trust IS DISTINCT FROM 'banned'
+          AND e.disabled_at IS NULL AND e.program_id IS NULL AND u.trust IS DISTINCT FROM 'banned'
         ORDER BY d.next_attempt_at
         LIMIT $1
         FOR UPDATE OF d SKIP LOCKED
