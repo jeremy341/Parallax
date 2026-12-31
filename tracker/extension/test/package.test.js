@@ -36,6 +36,10 @@ test('Chrome and Firefox packages use the workspace version and contain runtime 
       assert.ok(entries.includes('manifest.json'));
       assert.ok(entries.includes('icons/icon-16.png'));
       assert.ok(entries.includes('popup.html'));
+      for (const file of ['content.js', 'textparts.js', 'docstext.js']) assert.ok(entries.includes(file), file);
+      assert.deepEqual(contents.manifest.host_permissions, ['http://127.0.0.1:24826/*'], 'an update asks for no new access');
+      assert.deepEqual(contents.manifest.permissions, ['tabs', 'alarms', 'storage']);
+      assert.equal(contents.manifest.content_scripts, undefined);
       assert.equal(contents.manifest.version, releaseVersion, `${target} zip manifest matches the workspace version`);
       assert.match(contents.version, new RegExp(`EXTENSION_VERSION = '${releaseVersion}'`));
       assert.ok(!entries.includes('manifest.chrome.json'));

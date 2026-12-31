@@ -1,6 +1,7 @@
-import { fetchStatus, sendTab } from './api.js';
+import { fetchStatus, sendTab, sendText } from './api.js';
 import { detectBrowser } from './browser.js';
 import { classify, isReportableTab } from './classify.js';
+import { createDocsText } from './docstext.js';
 import { updateToolbarBadge } from './update.js';
 
 const ext = globalThis.browser ?? globalThis.chrome;
@@ -30,6 +31,9 @@ const family = detectBrowser({
   userAgent: globalThis.navigator?.userAgent,
   hasBrowserInfo: typeof ext.runtime.getBrowserInfo === 'function',
 });
+
+const docsText = createDocsText(ext, { family, send: sendText, sendTab });
+const settle = (work) => void work.catch(() => {});
 
 async function reportActiveTab() {
   const win = await ext.windows.getLastFocused();
@@ -69,18 +73,37 @@ async function ensureAlarm(name, periodInMinutes) {
 }
 
 ext.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && Object.hasOwn(changes, CONTEXT_KEY)) report();
+  if (area !== 'local' || !Object.hasOwn(changes, CONTEXT_KEY)) return;
+  report();
+  settle(docsText.sync());
 });
-ext.tabs.onActivated.addListener(report);
-ext.tabs.onUpdated.addListener((_id, change, tab) => {
+ext.tabs.onActivated.addListener((active) => {
+  report();
+  settle(docsText.tabActivated(active.tabId));
+});
+ext.tabs.onUpdated.addListener((id, change, tab) => {
   if (tab.active && (change.url || change.status === 'complete')) report();
+  if (change.url) settle(docsText.tabMoved(id, change.url));
 });
+ext.tabs.onRemoved.addListener((id) => settle(docsText.tabGone(id)));
 ext.windows.onFocusChanged.addListener((windowId) => {
   if (windowId !== ext.windows.WINDOW_ID_NONE) report();
+  settle(docsText.windowFocused(windowId));
+});
+ext.permissions.onAdded.addListener(() => settle(docsText.sync()));
+ext.permissions.onRemoved.addListener(() => settle(docsText.sync()));
+ext.runtime.onInstalled.addListener(() => settle(docsText.sync({ fresh: true })));
+ext.runtime.onMessage.addListener((message, sender, reply) => {
+  if (message?.type !== 'parallax-text') return false;
+  docsText.message(message, sender).then(reply, () => reply({ ok: false }));
+  return true;
 });
 ext.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === REPORT_ALARM) report();
+  if (alarm.name !== REPORT_ALARM) return;
+  report();
+  settle(docsText.tick());
 });
 
 ensureAlarm(REPORT_ALARM, 1);
 report();
+settle(docsText.sync());

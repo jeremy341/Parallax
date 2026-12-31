@@ -1,7 +1,7 @@
 {
   "name": "parallax",
   "displayName": "Parallax",
-  "description": "Tells the Parallax tracker on this computer which project is in front and which saves were typed. No file contents, nothing online.",
+  "description": "Tells the Parallax tracker on this computer which project is in front, which saves were typed and which parts of a file are on screen. No file text, nothing online.",
   "version": "0.1.0",
   "publisher": "parallax",
   "license": "AGPL-3.0-only",
