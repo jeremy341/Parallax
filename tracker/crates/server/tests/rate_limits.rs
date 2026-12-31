@@ -141,6 +141,8 @@ async fn one_programs_server_can_use_what_its_key_allows_and_is_told_when_to_com
         assert_eq!(res.status, StatusCode::OK, "{i}: {}", res.body);
     }
 
+    // A request comes back every 50 ms, which a busy machine can take to send the next one.
+    app.st.limits.stop_clock();
     // The only key of this database.
     exhaust(&app, Bucket::Program, "1");
     let res = app.api(Method::GET, "/api/v1/program/submissions", None, Some(&games.key)).await;
