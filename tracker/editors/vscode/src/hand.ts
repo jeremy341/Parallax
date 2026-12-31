@@ -57,6 +57,47 @@ export function looksTyped(changes: readonly Change[], ctx: ChangeContext): bool
   return changes.every((c) => c.text === text && (text === '' ? c.rangeLength > 0 : typedText(text)) && atCursor(c, ctx));
 }
 
+/** Where marked lines are after a change. */
+function shifted(lines: ReadonlySet<number>, c: Change): Set<number> {
+  const from = c.range.start.line;
+  const to = c.range.end.line;
+  const moved = c.text.split('\n').length - 1 - (to - from);
+  return new Set([...lines].map((line) => (line > to ? line + moved : line > from ? Math.min(line, to + moved) : line)));
+}
+
+/** Marks the lines a change left something of itself on. Whole lines removed leave nothing. */
+function mark(lines: Set<number>, c: Change): void {
+  const from = c.range.start.line;
+  const added = c.text.split('\n').length - 1;
+  if (c.text === '' && c.range.end.line > from && c.range.start.character === 0 && c.range.end.character === 0) return;
+  for (let line = from; line <= from + added; line++) lines.add(line);
+}
+
+/**
+ * Lines changed while the editor was open, for leaving them out of what counts as read. Typed lines are in too: writing
+ * is counted by input already. Saves, reloads and closing a file forget none of it; only the window reloading does.
+ */
+export class Touched {
+  private lines = new Map<string, Set<number>>();
+  private whole = new Set<string>();
+
+  change(file: string, changes: readonly Change[]): void {
+    let lines = this.lines.get(file) ?? new Set<number>();
+    // As in `Tally.apply`: last in the document first.
+    for (const c of changes) mark((lines = shifted(lines, c)), c);
+    this.lines.set(file, lines);
+  }
+
+  /** Written on disk while not open, so which lines changed is not known. */
+  all(file: string): void {
+    this.whole.add(file);
+  }
+
+  has(file: string, line: number): boolean {
+    return this.whole.has(file) || (this.lines.get(file)?.has(line) ?? false);
+  }
+}
+
 /** The lines changed since the last save, by hand and otherwise. */
 export class Tally {
   private hand = new Set<number>();
@@ -71,16 +112,11 @@ export class Tally {
       const to = c.range.end.line;
       const added = c.text.split('\n').length - 1;
       const removed = to - from;
-      const shift = (set: Set<number>) =>
-        new Set([...set].map((line) => (line > to ? line + added - removed : line > from ? Math.min(line, from + added) : line)));
-      this.hand = shift(this.hand);
-      this.other = shift(this.other);
+      this.hand = shifted(this.hand, c);
+      this.other = shifted(this.other, c);
       if (byHand) this.handRemoved += Math.max(0, removed - added);
       else this.otherRemoved += Math.max(0, removed - added);
-      const wholeLines = c.text === '' && removed > 0 && c.range.start.character === 0 && c.range.end.character === 0;
-      if (wholeLines) continue;
-      const mark = byHand ? this.hand : this.other;
-      for (let line = from; line <= from + added; line++) mark.add(line);
+      mark(byHand ? this.hand : this.other, c);
     }
   }
 
