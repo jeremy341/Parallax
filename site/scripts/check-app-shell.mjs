@@ -8,7 +8,7 @@ function verifySkipTarget(path, html) {
   assert(html.includes(`id="${link[1]}"`), `${path} skip link target #${link[1]} is missing`);
 }
 
-for (const route of ["", "computers/", "project/", "profile/", "settings/", "review/", "programs/", "admin/", "leaderboard/", "replay/"]) {
+for (const route of ["", "computers/", "project/", "profile/", "settings/", "review/", "programs/", "admin/", "leaderboard/", "replay/", "week/"]) {
   const path = `app/${route}index.html`;
   const html = readFileSync(new URL(path, dist), "utf8");
   verifySkipTarget(path, html);
@@ -17,7 +17,7 @@ for (const route of ["", "computers/", "project/", "profile/", "settings/", "rev
   const sidebar = html.match(/<nav\b[^>]*aria-label="Dashboard"[^>]*>([\s\S]*?)<\/nav>/)?.[1] ?? "";
   const labels = [...sidebar.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/g)]
     .map(([, link]) => link.replace(/<[^>]+>/g, "").trim());
-  assert.deepEqual(labels, ["Today", "Insights", "Projects", "Computers", "Leaderboard", "Settings", "Docs"], `${path} must show exactly the public sidebar entries`);
+  assert.deepEqual(labels, ["Today", "Week", "Insights", "Projects", "Computers", "Leaderboard", "Settings", "Docs"], `${path} must show exactly the public sidebar entries`);
   assert.match(html, /data-dashboard-startup/, `${path} needs a startup failure notice`);
   assert.doesNotMatch(html, /<astro-island\b[^>]*client="only"/, `${path} can't depend on client-only rendering`);
 
@@ -28,4 +28,4 @@ for (const route of ["", "computers/", "project/", "profile/", "settings/", "rev
     assert(statSync(new URL(asset.slice(1), dist)).size > 0, `${path} refers to an empty asset: ${asset}`);
   }
 }
-console.log("Verified ten dashboard shells, skip links, and generated entry assets.");
+console.log("Verified eleven dashboard shells, skip links, and generated entry assets.");
