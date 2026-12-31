@@ -6,7 +6,7 @@ description: "What goes into the log, what never does, and where it goes."
 ## In the log
 
 - Times of events.
-- The class of the front window and a recognized agent app when available.
+- The class of the front window, and the fixed name of a recognized agent app: the window's, or the one a prompt was typed in.
 - Project names.
 - Paths of saved, edited and committed files, relative to the project.
 - Line counts, commit ids and git's commit dates.
