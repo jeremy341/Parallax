@@ -80,6 +80,8 @@ pub enum App {
     ClaudeDesktop,
     CodexApp,
     OpencodeDesktop,
+    /// T3 Code on the web, desktop or phone.
+    T3Code,
     #[serde(other)]
     Unknown,
 }
