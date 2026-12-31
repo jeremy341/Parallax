@@ -6,12 +6,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use parallax_core::event::{Event, Exit, Kind, Tool, MAX_PATH_LEN};
+use parallax_core::event::{Event, Exit, Kind, Place, TextBlock, Tool, MAX_PATH_LEN, TEXT_BLOCKS_MAX};
 use parallax_core::exclude::Exclusions;
 use parallax_core::project::{own_folder, project_of, Project};
 use serde::Deserialize;
 
 use crate::now;
+use crate::screen::{self, Salt};
 
 /// Marks the plugin's heartbeats, so a rule can tell them from a WakaTime plugin's.
 pub const SOURCE: &str = "parallax";
@@ -53,6 +54,24 @@ pub enum Report {
     Run { folder: PathBuf, tool: Tool, exit: Exit, seconds: u32, editor: Option<Editor> },
     /// `parallax note` in this folder. The folder is only to honour exclusions; the text never comes here.
     Note { folder: PathBuf },
+    /// The parts of a file on screen, when they change. No file or no blocks: nothing readable in front any more.
+    Text {
+        /// Says who sent it, as the other reports do. The event keeps no editor.
+        #[allow(dead_code)]
+        editor: Editor,
+        folder: Option<PathBuf>,
+        file: Option<PathBuf>,
+        #[serde(default)]
+        blocks: Vec<Block>,
+    },
+}
+
+/// Block number `at` of a file, with its words.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Block {
+    at: u32,
+    words: u32,
 }
 
 const MAX_REVIEW_SECS: u32 = 24 * 60 * 60;
@@ -101,8 +120,20 @@ fn short_name(text: Option<String>) -> Option<String> {
     text.filter(|t| !t.is_empty() && t.len() <= 40 && t.bytes().all(|b| b.is_ascii_alphanumeric() || b"_+#.-".contains(&b)))
 }
 
-/// The event to record for a report, if any.
-pub fn event(report: Report, heard: &Heard, ex: &Exclusions) -> Option<Event> {
+/// The project and keys of the blocks of a file on screen. None for an excluded or unknown file, or without a salt.
+fn file_text(salt: &Salt, folder: Option<&Path>, file: &Path, blocks: &[Block], ex: &Exclusions) -> Option<(String, Vec<TextBlock>)> {
+    if folder.is_some_and(|f| ex.covers(f)) {
+        return None;
+    }
+    let project = project_for(file, ex)?;
+    let canonical = file.canonicalize().ok()?;
+    let keyed: Option<Vec<TextBlock>> =
+        blocks.iter().map(|b| Some(TextBlock { key: salt.file_block(&canonical, b.at)?, words: b.words })).collect();
+    Some((project.id, screen::bounded(keyed?)))
+}
+
+/// The event to record for a report, if any. The recorder writes text on screen only when it changes.
+pub fn event(report: Report, heard: &Heard, ex: &Exclusions, salt: &Salt) -> Option<Event> {
     let at = now();
     let heartbeat = |editor: Editor, language, path, write, human_lines, ai_lines| Kind::Heartbeat {
         at,
@@ -143,6 +174,16 @@ pub fn event(report: Report, heard: &Heard, ex: &Exclusions) -> Option<Event> {
             let project = file.or(folder).and_then(|p| project_for(&p, ex))?;
             let kind = Kind::DiffReview { seconds: seconds.min(MAX_REVIEW_SECS), lines: lines.min(MAX_REVIEW_LINES) };
             (seconds > 0).then(|| Event::new(at, Some(project.id), kind))
+        }
+        Report::Text { folder, file, mut blocks, .. } => {
+            // No more are hashed than one event can say.
+            blocks.retain(|b| b.words > 0);
+            blocks.truncate(TEXT_BLOCKS_MAX);
+            // A salt that can't be had records no text at all, not even that there is none.
+            salt.ready().then_some(())?;
+            let shown = file.filter(|_| !blocks.is_empty()).and_then(|file| file_text(salt, folder.as_deref(), &file, &blocks, ex));
+            let (project, blocks) = shown.map_or((None, Vec::new()), |(project, blocks)| (Some(project), blocks));
+            Some(Event::new(at, project, Kind::ScreenText { place: Place::Editor, blocks }))
         }
         Report::Note { folder } => (!ex.covers(&folder)).then(|| Event::new(at, None, Kind::Note {})),
         Report::Run { folder, tool, exit, seconds, editor } => {

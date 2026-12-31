@@ -27,6 +27,11 @@ between `coding` heartbeats; a reviewer's heartbeat count and its gap figure do 
 Errs towards missing work: see "What counts as typed" in [the plugin's README](../editors/vscode/README.md). It can be
 fooled by a program typing single characters at the cursor through VS Code's `type` command.
 
+## Text on screen (`screen_text`, `back`)
+
+Which parts of a file or docs page are in front, and whether the computer stayed unlocked and awake across an idle
+stretch. See [screen-reading.md](screen-reading.md).
+
 ## Diff reviews (`diff_review`)
 
 `project`, `seconds`, `lines`. A diff was in front in a focused window and was scrolled or selected in. The stretch ends

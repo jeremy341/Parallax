@@ -25,13 +25,14 @@ use crate::diag::diag;
 use crate::evidence;
 use crate::exclusions::Excluded;
 use crate::relay::{Entry, Relay};
+use crate::screen::{self, Salt};
 use crate::sessions::Sessions;
 use crate::shadow::Shadow;
 use crate::status::{self, Shared, Signin, Status};
 use crate::tray::pause::Pause;
 use crate::wakatime::Via;
 use crate::{now, platform, ports, wakatime, Msg};
-use parallax_core::event::Class;
+use parallax_core::event::{Class, Event, Kind, Place, TextBlock, TEXT_KEY_LEN};
 
 const MAX_BODY: usize = 16 * 1024;
 const MAX_HEARTBEAT_BODY: usize = 1024 * 1024;
@@ -81,6 +82,7 @@ pub struct Ctx {
     in_flight: AtomicUsize,
     extension_seen: Mutex<Option<Instant>>,
     plugin_heard: evidence::Heard,
+    salt: Salt,
 }
 
 /// What the WakaTime calls need besides the editor key.
@@ -106,6 +108,7 @@ impl Ctx {
         let for_ports = excluded.clone();
         let secret = new_secret(&data);
         let proof = Proof::new(Some(data.clone()));
+        let salt = Salt::new(Some(data.clone()));
         let mut ctx = Ctx::with_lookups(
             port,
             secret,
@@ -124,6 +127,7 @@ impl Ctx {
         );
         ctx.local_only = local_only;
         ctx.proof = proof;
+        ctx.salt = salt;
         ctx
     }
 
@@ -159,6 +163,7 @@ impl Ctx {
             in_flight: AtomicUsize::new(0),
             extension_seen: Mutex::new(None),
             plugin_heard: Default::default(),
+            salt: Salt::new(None),
         }
     }
 
@@ -391,6 +396,7 @@ fn handle_request_inner(ctx: &Ctx, request: &mut Request) -> Resp {
             let limit = route.max_body();
             let read = match route {
                 Route::Tab
+                | Route::Text
                 | Route::Pause
                 | Route::Resume
                 | Route::Tracking
@@ -445,6 +451,7 @@ enum Route {
     Challenge,
     Status,
     Tab,
+    Text,
     Pause,
     Resume,
     Tracking,
@@ -566,6 +573,7 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
         local_auth::CHALLENGE_PATH => (Route::Challenge, "GET"),
         "/v1/status" => (Route::Status, "GET"),
         "/v1/browser/tab" => (Route::Tab, "POST"),
+        "/v1/browser/text" => (Route::Text, "POST"),
         "/v1/pause" => (Route::Pause, "POST"),
         "/v1/resume" => (Route::Resume, "POST"),
         "/v1/evidence" => (Route::Evidence, "POST"),
@@ -584,7 +592,7 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
     };
     let v1 = matches!(
         route,
-        Route::Status | Route::Tab | Route::Pause | Route::Resume | Route::Tracking | Route::Evidence | Route::Proof(_)
+        Route::Status | Route::Tab | Route::Text | Route::Pause | Route::Resume | Route::Tracking | Route::Evidence | Route::Proof(_)
     );
     if route == Route::Challenge && req.origin.is_some() {
         return Err(fail(403, "this call is for the parallax CLI"));
@@ -600,7 +608,7 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
     }
     if req.method == "OPTIONS" {
         return match ext {
-            Some(_) if matches!(route, Route::Tab | Route::Status) => Ok(Route::Preflight),
+            Some(_) if matches!(route, Route::Tab | Route::Text | Route::Status) => Ok(Route::Preflight),
             _ => Err(fail(403, "preflight refused")),
         };
     }
@@ -611,15 +619,15 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
     }
     if v1 && !req.authed {
         // Extension auth with a per-install token is deferred; allow only extension-origin
-        // status/tab requests without the secret, and never expose pairing codes to them.
-        let ext_deferred = ext.is_some() && matches!(route, Route::Status | Route::Tab);
+        // status/tab/text requests without the secret, and never expose pairing codes to them.
+        let ext_deferred = ext.is_some() && matches!(route, Route::Status | Route::Tab | Route::Text);
         if !ext_deferred {
             return Err(fail(401, "local API secret required: the request has to be signed, so update this program"));
         }
     }
     match route {
         Route::Evidence if req.origin.is_some() => return Err(fail(403, "this call is for Parallax's editor plugin and command")),
-        Route::Tab if ext.is_none() => return Err(fail(403, "extension origin required")),
+        Route::Tab | Route::Text if ext.is_none() => return Err(fail(403, "extension origin required")),
         // For the desktop app alone: an extension never reads or sends proof.
         Route::Proof(call) if req.origin.is_some() || (call != api_proof::Call::List && req.client != Some("cli")) => {
             return Err(fail(403, "this call is for the parallax app"))
@@ -693,6 +701,7 @@ fn dispatch(ctx: &Ctx, req: &Req, route: Route, body: &[u8]) -> Resp {
         }
         Route::Status => status(ctx, req.authed),
         Route::Tab => tab(ctx, body),
+        Route::Text => page_text(ctx, body),
         Route::Pause => pause(ctx, body),
         Route::Resume => resume(ctx, body),
         Route::Tracking => set_tracking(ctx, body),
@@ -823,6 +832,46 @@ fn resolve(ctx: &Ctx, r: &TabReport) -> Result<Tab, &'static str> {
         (TabKind::Other, Some(_)) => Err("a port is only for kind local"),
         (TabKind::Other, None) => Ok(tab(Class::Other, None)),
     }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TextReport {
+    browser: Browser,
+    blocks: Vec<PageBlock>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PageBlock {
+    key: String,
+    words: u32,
+}
+
+/// The parts of a docs page on screen. Taken only while that browser's tab is a docs page; anything else reads as none.
+fn page_text(ctx: &Ctx, body: &[u8]) -> Resp {
+    let report: TextReport = match parse(body) {
+        Ok(r) => r,
+        Err(resp) => return resp,
+    };
+    let hex = |k: &str| k.len() == TEXT_KEY_LEN && k.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    if !report.blocks.iter().all(|b| hex(&b.key)) {
+        return Resp::error(400, "a key is 16 lowercase hex digits");
+    }
+    if tracking_off(ctx) || !ctx.excluded.known() {
+        return Resp::json(200, &serde_json::json!({}));
+    }
+    ctx.mark_extension_seen();
+    if !ctx.salt.ready() {
+        return Resp::json(200, &serde_json::json!({}));
+    }
+    let shown = if ctx.browser.docs(report.browser.family()) { report.blocks } else { Vec::new() };
+    let keyed = shown.into_iter().filter_map(|b| Some(TextBlock { key: ctx.salt.page_block(&b.key)?, words: b.words }));
+    let kind = Kind::ScreenText { place: Place::Docs, blocks: screen::bounded(keyed) };
+    if ctx.msgs.send(Msg::Event(Event::new(now(), None, kind))).is_err() {
+        return Resp::error(503, "recorder is not running");
+    }
+    Resp::json(200, &serde_json::json!({}))
 }
 
 #[derive(Debug, Deserialize)]
@@ -976,7 +1025,7 @@ fn report_evidence(ctx: &Ctx, body: &[u8]) -> Resp {
     if tracking_off(ctx) {
         return Resp::json(200, &serde_json::json!({}));
     }
-    if let Some(e) = evidence::event(report, &ctx.plugin_heard, &ctx.excluded.current()) {
+    if let Some(e) = evidence::event(report, &ctx.plugin_heard, &ctx.excluded.current(), &ctx.salt) {
         if ctx.msgs.send(Msg::Event(e)).is_err() {
             return Resp::error(503, "recorder is not running");
         }
@@ -2136,6 +2185,270 @@ mod tests {
         status::set(&ctx.status, |s| s.tracking_off = true);
         assert_eq!(report(&ctx, &save(&root, 2, 0)).status, 200);
         assert!(events(&rx).is_empty());
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("parallax-text-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn salted(ctx: &mut Arc<Ctx>, data: &Path) {
+        Arc::get_mut(ctx).unwrap().salt = Salt::new(Some(data.to_path_buf()));
+    }
+
+    /// A project with one file in it, and a context that has a salt.
+    fn text_setup(name: &str, excluded: Arc<Excluded>) -> (Arc<Ctx>, Receiver<Msg>, PathBuf, PathBuf) {
+        let root = plugin_project(name);
+        let file = root.join("src").join("secret-name.rs");
+        std::fs::write(&file, "fn main() {}\n").unwrap();
+        let data = scratch(name);
+        let (mut ctx, rx) = ctx_with(PORT, excluded);
+        salted(&mut ctx, &data);
+        (ctx, rx, root, file)
+    }
+
+    fn editor_text(editor: &str, folder: &Path, file: &Path, blocks: Value) -> Value {
+        json!({ "event": "text", "editor": editor, "folder": folder, "file": file, "blocks": blocks })
+    }
+
+    fn shown(rx: &Receiver<Msg>) -> Vec<(Option<String>, Place, Vec<TextBlock>)> {
+        events(rx)
+            .into_iter()
+            .map(|e| match e.kind {
+                Kind::ScreenText { place, blocks } => (e.project, place, blocks),
+                k => panic!("{k:?}"),
+            })
+            .collect()
+    }
+
+    const RAW_KEY: &str = "0123456789abcdef";
+
+    fn page(ctx: &Ctx, body: &Value) -> Resp {
+        handle(ctx, &post("/v1/browser/text", Some(EXT), None), body.to_string().as_bytes())
+    }
+
+    fn page_blocks(browser: &str) -> Value {
+        json!({ "browser": browser, "blocks": [{ "key": RAW_KEY, "words": 50 }] })
+    }
+
+    fn docs_tab(ctx: &Ctx, browser: &str, kind: &str) {
+        let body = json!({ "browser": browser, "kind": kind }).to_string();
+        assert_eq!(handle(ctx, &post("/v1/browser/tab", Some(EXT), None), body.as_bytes()).status, 200);
+    }
+
+    #[test]
+    fn two_editors_give_one_key_for_one_file() {
+        let (ctx, rx, root, file) = text_setup("text-keys", no_exclusions());
+        // Where case doesn't count, one editor may spell the file differently from another.
+        let name = if cfg!(any(windows, target_os = "macos")) { "Secret-Name.rs" } else { "secret-name.rs" };
+        let other_way = root.join("src").join(name);
+        for (editor, path) in [("vscode", &file), ("cursor", &other_way)] {
+            let body = editor_text(editor, &root, path, json!([{ "at": 0, "words": 30 }, { "at": 1, "words": 900 }, { "at": 2, "words": 0 }]));
+            assert_eq!(report(&ctx, &body).status, 200);
+        }
+        let got = shown(&rx);
+        assert_eq!(got[0], got[1]);
+        let (project, place, blocks) = &got[0];
+        assert_eq!((project.as_deref(), *place), (Some("text-keys"), Place::Editor));
+        assert_eq!(blocks.iter().map(|b| b.words).collect::<Vec<_>>(), [30, 400]);
+        assert_ne!(blocks[0].key, blocks[1].key);
+        let many: Vec<Value> = (0..200).map(|i| json!({ "at": i, "words": 1 })).collect();
+        report(&ctx, &editor_text("vscode", &root, &file, json!(many)));
+        assert_eq!(shown(&rx)[0].2.len(), 64);
+    }
+
+    #[test]
+    fn an_excluded_or_unknown_file_and_no_blocks_all_read_as_nothing_in_front() {
+        let data = scratch("text-excluded-list");
+        let (_, _, root, file) = text_setup("text-excluded", no_exclusions());
+        let folder_only = plugin_project("text-excluded-folder");
+        std::fs::write(data.join("exclusions.json"), serde_json::to_vec(&parallax_core::exclude::Exclusions { roots: vec![root.clone(), folder_only.clone()] }).unwrap()).unwrap();
+        let (mut ctx, rx) = ctx_with(PORT, Arc::new(Excluded::new(data.clone())));
+        salted(&mut ctx, &data);
+        let blocks = json!([{ "at": 0, "words": 30 }]);
+        let open = plugin_project("text-open");
+        std::fs::write(open.join("a.rs"), "x").unwrap();
+        let bodies = [
+            editor_text("vscode", &root, &file, blocks.clone()),
+            editor_text("vscode", &folder_only, &open.join("a.rs"), blocks.clone()),
+            editor_text("vscode", &open, &open.join("never-saved.rs"), blocks.clone()),
+            editor_text("vscode", &open, Path::new("relative.rs"), blocks.clone()),
+            editor_text("vscode", &open, &open.join("a.rs"), json!([])),
+            json!({ "event": "text", "editor": "vscode", "folder": null, "file": null, "blocks": blocks }),
+            json!({ "event": "text", "editor": "windsurf", "folder": null, "file": null }),
+        ];
+        for body in &bodies {
+            let reply = report(&ctx, body);
+            assert_eq!((reply.status, reply.body.as_str()), (200, "{}"), "{body}");
+            assert_eq!(shown(&rx), [(None, Place::Editor, vec![])], "{body}");
+        }
+    }
+
+    #[test]
+    fn text_reports_need_the_right_caller_and_shape() {
+        let (ctx, rx, root, file) = text_setup("text-auth", no_exclusions());
+        let body = editor_text("vscode", &root, &file, json!([{ "at": 0, "words": 3 }])).to_string();
+        let unsigned = Req { content_type: Some("application/json"), ..req("POST", "/v1/evidence") };
+        assert_eq!(handle(&ctx, &unsigned, body.as_bytes()).status, 401);
+        assert_eq!(handle(&ctx, &Req { origin: Some(EXT), authed: true, ..unsigned }, body.as_bytes()).status, 403);
+        for bad in [
+            json!({ "event": "text", "editor": "vscode", "blocks": [{ "at": -1, "words": 3 }] }),
+            json!({ "event": "text", "editor": "vscode", "blocks": [{ "at": 4294967296u64, "words": 3 }] }),
+            json!({ "event": "text", "editor": "vscode", "blocks": [{ "at": 0, "words": 3, "text": "secret" }] }),
+            json!({ "event": "text", "editor": "vscode", "title": "secret" }),
+            json!({ "event": "text", "editor": "vim" }),
+        ] {
+            assert_eq!(report(&ctx, &bad).status, 400, "{bad}");
+        }
+
+        let path = "/v1/browser/text";
+        let good = page_blocks("chrome").to_string();
+        assert_eq!(handle(&ctx, &post(path, None, None), good.as_bytes()).status, 401);
+        assert_eq!(handle(&ctx, &post(path, None, Some("cli")), good.as_bytes()).status, 403);
+        assert_eq!(handle(&ctx, &post(path, Some("https://evil.example"), None), good.as_bytes()).status, 403);
+        let from_extension = post(path, Some(EXT), None);
+        assert_eq!(handle(&ctx, &Req { content_type: Some("text/plain"), ..from_extension }, good.as_bytes()).status, 415);
+        assert_eq!(handle(&ctx, &from_extension, &vec![b' '; MAX_BODY + 1]).status, 413);
+        assert_eq!(handle(&ctx, &Req { method: "GET", ..from_extension }, b"").status, 405);
+        let preflight = handle(&ctx, &Req { method: "OPTIONS", ..from_extension }, b"");
+        assert_eq!((preflight.status, preflight.cors.as_deref()), (204, Some(EXT)));
+        for bad in [
+            "".to_string(),
+            "[]".to_string(),
+            r#"{"browser":"chrome"}"#.to_string(),
+            r#"{"browser":"safari","blocks":[]}"#.to_string(),
+            r#"{"browser":"chrome","blocks":[],"url":"https://x"}"#.to_string(),
+            format!(r#"{{"browser":"chrome","blocks":[{{"key":"{RAW_KEY}","words":1,"text":"x"}}]}}"#),
+            format!(r#"{{"browser":"chrome","blocks":[{{"key":"{RAW_KEY}","words":-1}}]}}"#),
+            r#"{"browser":"chrome","blocks":[{"key":"0123456789ABCDEF","words":1}]}"#.to_string(),
+            r#"{"browser":"chrome","blocks":[{"key":"0123","words":1}]}"#.to_string(),
+            r#"{"browser":"chrome","blocks":[{"key":"https://x.com/ab","words":1}]}"#.to_string(),
+        ] {
+            assert_eq!(handle(&ctx, &from_extension, bad.as_bytes()).status, 400, "{bad}");
+        }
+        assert!(events(&rx).is_empty());
+    }
+
+    #[test]
+    fn page_text_is_taken_only_while_that_browsers_tab_is_a_docs_page() {
+        let (ctx, rx, _, _) = text_setup("text-page", no_exclusions());
+        let keys = |rx: &Receiver<Msg>| match &shown(rx)[..] {
+            [(None, Place::Docs, blocks)] => blocks.iter().map(|b| b.key.clone()).collect::<Vec<_>>(),
+            other => panic!("{other:?}"),
+        };
+        page(&ctx, &page_blocks("chrome"));
+        assert!(keys(&rx).is_empty(), "no tab report yet");
+        docs_tab(&ctx, "firefox", "docs");
+        page(&ctx, &page_blocks("chrome"));
+        assert!(keys(&rx).is_empty(), "another browser's docs page");
+        page(&ctx, &page_blocks("firefox"));
+        let got = keys(&rx);
+        assert_eq!(got.len(), 1);
+        assert!(got[0].len() == 16 && got[0] != RAW_KEY);
+        docs_tab(&ctx, "firefox", "other");
+        page(&ctx, &page_blocks("firefox"));
+        assert!(keys(&rx).is_empty());
+        status::set(&ctx.status, |s| s.tracking_off = true);
+        assert_eq!(page(&ctx, &page_blocks("firefox")).status, 200);
+        assert!(events(&rx).is_empty());
+    }
+
+    #[test]
+    fn without_a_salt_no_text_is_recorded() {
+        let (mut ctx, rx, root, file) = text_setup("text-no-salt", no_exclusions());
+        Arc::get_mut(&mut ctx).unwrap().salt = Salt::new(None);
+        docs_tab(&ctx, "chrome", "docs");
+        assert_eq!(page(&ctx, &page_blocks("chrome")).status, 200);
+        assert_eq!(report(&ctx, &editor_text("vscode", &root, &file, json!([{ "at": 0, "words": 3 }]))).status, 200);
+        assert_eq!(report(&ctx, &editor_text("vscode", &root, &file, json!([]))).status, 200);
+        assert!(events(&rx).is_empty());
+    }
+
+    #[test]
+    fn page_text_arrives_over_a_real_socket_and_the_local_mode_has_no_route() {
+        let server = Arc::new(Server::http("127.0.0.1:0").unwrap());
+        let port = server.server_addr().to_ip().unwrap().port();
+        let (mut ctx, rx) = ctx_on(port);
+        salted(&mut ctx, &scratch("text-socket"));
+        ctx.browser.report("chrome", Tab { class: Class::Docs, project: None });
+        thread::spawn(move || serve(server, &ctx));
+        let head = format!("POST /v1/browser/text HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: {EXT}\r\nContent-Type: application/json");
+        let (code, headers, _) = raw(port, &head, &page_blocks("chrome").to_string());
+        assert_eq!(code, 200);
+        assert!(headers.contains("Access-Control-Allow-Origin"), "{headers}");
+        let Ok(Msg::Event(e)) = rx.recv_timeout(Duration::from_secs(5)) else { panic!("an event") };
+        assert!(matches!(e.kind, Kind::ScreenText { ref blocks, .. } if blocks.len() == 1), "{e:?}");
+
+        let (mut local, _rx) = self::ctx();
+        Arc::get_mut(&mut local).unwrap().local_only = true;
+        assert_eq!(page(&local, &page_blocks("chrome")).status, 404);
+    }
+
+    #[test]
+    fn the_log_holds_changes_only_and_no_path_raw_key_or_salt_through_a_pause_and_tracking_off() {
+        use crate::recorder::Recorder;
+        use crate::tracking::Tracking;
+
+        let (ctx, rx, root, file) = text_setup("text-log", no_exclusions());
+        let log = scratch("text-log-events");
+        let recorder = Recorder::open(&log, status::shared(), false, Arc::new(Tracking::open(log.clone()))).unwrap();
+        let send = ctx.msgs.clone();
+        let running = thread::spawn(move || recorder.run(crate::platform::Backends::NONE, rx));
+        let editor = editor_text("vscode", &root, &file, json!([{ "at": 0, "words": 30 }]));
+        let both = || {
+            docs_tab(&ctx, "chrome", "docs");
+            for _ in 0..3 {
+                report(&ctx, &editor);
+                page(&ctx, &page_blocks("chrome"));
+            }
+        };
+        // A report stamped before a pause or Off has ended is rightly left out, so each end is waited for. Times are to
+        // the millisecond, hence the moment after it.
+        let resumed = |n: usize| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while parallax_core::event::log_files(&log).iter().map(|p| std::fs::read_to_string(p).unwrap().matches("\"kind\":\"resume\"").count()).sum::<usize>() < n {
+                assert!(Instant::now() < deadline, "no resume in the log");
+                thread::sleep(Duration::from_millis(5));
+            }
+            thread::sleep(Duration::from_millis(5));
+        };
+        both();
+        send.send(Msg::Pause(now() + 1000.0)).unwrap();
+        both();
+        send.send(Msg::Resume).unwrap();
+        resumed(1);
+        both();
+        send.send(Msg::SetTracking(false, None)).unwrap();
+        send.send(Msg::SetTracking(true, None)).unwrap();
+        resumed(2);
+        both();
+        send.send(Msg::Quit).unwrap();
+        running.join().unwrap().unwrap();
+
+        let text: String = parallax_core::event::log_files(&log).iter().map(|p| std::fs::read_to_string(p).unwrap()).collect();
+        let lines: Vec<Value> = text.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        let order: Vec<String> = lines
+            .iter()
+            .filter_map(|l| match l["kind"].as_str()? {
+                "screen_text" => Some(format!("{}:{}", l["place"].as_str()?, l["blocks"].as_array().map_or(0, Vec::len))),
+                kind @ ("pause" | "resume") => Some(kind.to_string()),
+                _ => None,
+            })
+            .collect();
+        let seen = ["editor:1", "docs:1"];
+        let gone = ["editor:0", "docs:0"];
+        let want: Vec<&str> = [&seen[..], &gone, &["pause", "resume"], &seen, &gone, &["pause", "resume"], &seen].concat();
+        assert_eq!(order, want);
+        let salt = std::fs::read_to_string(scratch_path("text-log").join("screen-text.salt")).unwrap();
+        for secret in ["secret-name", RAW_KEY, salt.as_str(), "src/", "src\\"] {
+            assert!(!text.contains(secret), "{secret} is in the log");
+        }
+    }
+
+    fn scratch_path(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("parallax-text-{}-{name}", std::process::id()))
     }
 
     /// Serves the real API for a manual try of the editor plugin (tracker/editors/vscode/README.md):
