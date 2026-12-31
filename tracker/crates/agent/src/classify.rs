@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 use parallax_core::event::{App, Class};
 use parallax_core::exclude::Exclusions;
 use parallax_core::project::{own_folder, project_of, Project};
-use parallax_core::sources::{opencode, t3code};
+use parallax_core::sources::{opencode, t3code, wsl};
+
+use crate::herdr;
 
 const TERMINALS: &[&str] = &[
     "kitty", "alacritty", "foot", "footclient", "wezterm", "wezterm-gui", "gnome-terminal",
@@ -24,6 +26,10 @@ const SHELLS: &[&str] = &[
     "bash", "zsh", "fish", "sh", "dash", "nu", "xonsh", "tcsh", "ksh", "elvish", "pwsh", "powershell", "cmd",
     "wsl",
 ];
+// Their shell is on another computer. Matched by the whole name: ssh-agent and ssh-add are not these.
+const REMOTE_CLIENTS: &[&str] = &["ssh", "slogin", "autossh", "mosh", "mosh-client", "et"];
+// Programs that only start the next one.
+const WRAPPERS: &[&str] = &["login", "sudo", "doas", "su", "env", "sshpass", "nohup", "time"];
 const BROWSERS: &[&str] = &[
     "firefox", "chromium", "chrome", "google-chrome", "brave", "zen", "librewolf", "vivaldi",
     "msedge", "microsoft-edge", "opera", "arc", "safari",
@@ -227,6 +233,9 @@ pub trait Procs {
     fn exe(&self, pid: u32) -> Option<PathBuf>;
     fn cwd(&self, pid: u32) -> Option<PathBuf>;
     fn cmdline(&self, pid: u32) -> Vec<String>;
+    fn herdr_socket(&self, session: Option<&str>) -> Option<PathBuf> {
+        herdr::socket_path(session)
+    }
     /// The terminal device the process runs on, where the system can tell.
     #[cfg(unix)]
     fn tty(&self, _pid: u32) -> Option<u64> {
@@ -417,14 +426,143 @@ fn terminal_tree<P: Procs>(p: &P, pid: u32, console: bool) -> Vec<(u32, usize)> 
     all
 }
 
+// Whether an ssh only forwards ports (-N, -W) or leaves for the background (-f): nobody types into it.
+fn is_tunnel<P: Procs>(p: &P, pid: u32) -> bool {
+    let name = p.name(pid);
+    if !["ssh", "slogin", "autossh"].contains(&name.as_str()) {
+        return false;
+    }
+    // The options that take a value. autossh's own -M takes one too, ssh's does not.
+    let valued = if name == "autossh" { "BbcDEeFIiJLlmOoPpQRSWwM" } else { "BbcDEeFIiJLlmOoPpQRSWw" };
+    let args = p.cmdline(pid);
+    let mut rest = args.iter().skip(1);
+    let mut host = false;
+    while let Some(arg) = rest.next() {
+        let Some(flags) = arg.strip_prefix('-') else {
+            // The second word that is no option starts the command run on the server.
+            if host {
+                break;
+            }
+            host = true;
+            continue;
+        };
+        if flags == "-" {
+            break;
+        }
+        for (i, c) in flags.char_indices() {
+            if matches!(c, 'N' | 'f' | 'W') {
+                return true;
+            }
+            if valued.contains(c) {
+                if i + 1 == flags.len() {
+                    rest.next();
+                }
+                break;
+            }
+        }
+    }
+    false
+}
+
+fn is_remote_client<P: Procs>(p: &P, pid: u32) -> bool {
+    let (name, comm) = (p.name(pid), p.comm(pid));
+    if REMOTE_CLIENTS.contains(&name.as_str()) || REMOTE_CLIENTS.contains(&comm.as_str()) {
+        return true;
+    }
+    // mosh is a Perl script until the connection is up.
+    name.starts_with("perl") && p.cmdline(pid).iter().take(3).any(|a| Path::new(a).file_name().is_some_and(|n| n == "mosh"))
+}
+
+/// The program the terminal itself runs on the way to `deep`, past shells and wrappers: the ssh that git, scp, rsync or
+/// an editor starts is theirs, not the terminal's. `wsl` is a shell that is also an answer.
+fn foreground_program<P: Procs>(p: &P, desc: &[(u32, usize)], deep: u32) -> Option<u32> {
+    let mut path = vec![deep];
+    while let Some(up) = p.tree().parent(path[path.len() - 1]) {
+        if path.len() > desc.len() || !desc.iter().any(|(c, _)| *c == up) {
+            break;
+        }
+        path.push(up);
+    }
+    let passes = |pid: u32| {
+        let (name, comm) = (p.name(pid), p.comm(pid));
+        name != "wsl" && (is_one_of(SHELLS, &name) || is_one_of(SHELLS, &comm) || WRAPPERS.contains(&name.as_str()))
+    };
+    path.into_iter().rev().find(|&pid| !passes(pid))
+}
+
+/// The folder a `wsl` window's shell started in: where `wsl.exe` was run, unless it was told to start elsewhere. A
+/// folder that only exists inside the distribution is not looked at.
+fn wsl_folder<P: Procs>(p: &P, pid: u32) -> Option<PathBuf> {
+    let args = p.cmdline(pid);
+    let mut rest = args.iter().skip(1);
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            // What follows is the command run inside.
+            "--" | "-e" | "--exec" => break,
+            "~" => return None,
+            "--cd" => {
+                let to = rest.next()?;
+                return match to.starts_with('/') {
+                    true => to.starts_with("/mnt/").then(|| wsl::windows_path(Path::new(""), to)).flatten(),
+                    false => Some(PathBuf::from(to)).filter(|f| f.is_absolute() && !wsl::is_wsl_path(f)),
+                };
+            }
+            "-d" | "--distribution" | "-u" | "--user" => {
+                rest.next();
+            }
+            _ => {}
+        }
+    }
+    p.cwd(pid).filter(|f| !wsl::is_wsl_path(f))
+}
+
+/// What the `herdr` the terminal itself runs shows, when it runs one.
+fn herdr_window<P: Procs>(p: &P, desc: &[(u32, usize)]) -> Option<herdr::Launch> {
+    desc.iter()
+        .filter(|(c, _)| (p.name(*c) == "herdr" || p.comm(*c) == "herdr") && foreground_program(p, desc, *c) == Some(*c))
+        .max_by_key(|(c, d)| (*d, *c))
+        .and_then(|&(c, _)| herdr::launch(&p.cmdline(c)))
+}
+
+// The pane's processes are under herdr's server, so the pane's folder and agent are all there is to go by. Without an
+// answer the window names no project: the folder herdr was started in says nothing about the pane in front.
+fn classify_herdr<P: Procs>(p: &P, launch: herdr::Launch, titled_agent: bool, g: &Guard) -> (Class, Option<Project>) {
+    let pane = match launch {
+        herdr::Launch::Here(session) => p.herdr_socket(session.as_deref()).and_then(|s| herdr::current_pane(&s)),
+        herdr::Launch::Elsewhere => None,
+    };
+    let agent = pane.as_ref().map_or(titled_agent, |pane| pane.agent);
+    let project = pane.and_then(|pane| pane.cwd).and_then(|c| g.project(&c));
+    (if agent { Class::AgentTerminal } else { Class::Terminal }, project)
+}
+
 fn classify_terminal<P: Procs>(p: &P, pid: u32, console: bool, titled_agent: bool, g: &Guard) -> (Class, Option<Project>) {
     let mut desc = terminal_tree(p, pid, console);
     desc.retain(|(c, _)| !is_console_host(&p.name(*c)));
+    // Before looking for an agent: herdr's server, and every pane's agent with it, can be under the window's `herdr`.
+    if let Some(launch) = herdr_window(p, &desc) {
+        return classify_herdr(p, launch, titled_agent, g);
+    }
     let agent = desc.iter().filter(|(c, _)| is_agent_cli(p, *c)).max_by_key(|(c, d)| (*d, *c));
     if let Some(&(a, _)) = agent {
         return (Class::AgentTerminal, p.cwd(a).and_then(|c| g.project(&c)));
     }
+    desc.retain(|(c, _)| !is_tunnel(p, *c));
     let deepest = desc.iter().max_by_key(|(c, d)| (*d, *c)).map(|&(c, _)| c);
+    let front = deepest.and_then(|d| foreground_program(p, &desc, d));
+    if let Some(deep) = deepest.filter(|_| front.is_some_and(|f| is_remote_client(p, f))) {
+        // The folder is this computer's and the shell is on another, so it names no project. An excluded one still hides
+        // the window.
+        if let Some(folder) = p.cwd(deep) {
+            g.project(&folder);
+        }
+        return (if titled_agent { Class::AgentTerminal } else { Class::Terminal }, None);
+    }
+    // A terminal even with no project: the agent inside can't be seen, and its prompt may name one.
+    if let Some(wsl) = front.filter(|&f| p.name(f) == "wsl") {
+        let project = wsl_folder(p, wsl).and_then(|f| g.project(&f));
+        return (if titled_agent { Class::AgentTerminal } else { Class::Terminal }, project);
+    }
     if titled_agent {
         return (Class::AgentTerminal, deepest.and_then(|d| p.cwd(d)).and_then(|c| g.project(&c)));
     }
@@ -502,11 +640,12 @@ mod tests {
         tree: Tree,
         procs: HashMap<u32, (&'static str, Option<PathBuf>, Vec<String>)>,
         exes: HashMap<u32, PathBuf>,
+        herdr: Option<PathBuf>,
     }
 
     impl Fake {
         fn new(list: &[(u32, u32, &'static str)]) -> Fake {
-            let mut f = Fake { tree: Tree::default(), procs: HashMap::new(), exes: HashMap::new() };
+            let mut f = Fake { tree: Tree::default(), procs: HashMap::new(), exes: HashMap::new(), herdr: None };
             for &(pid, ppid, name) in list {
                 f.tree.insert(pid, ppid);
                 f.procs.insert(pid, (name, None, Vec::new()));
@@ -532,6 +671,10 @@ mod tests {
 
     impl Procs for Fake {
         const TITLE_HINTS: bool = true;
+
+        fn herdr_socket(&self, _session: Option<&str>) -> Option<PathBuf> {
+            self.herdr.clone()
+        }
 
         fn tree(&self) -> &Tree {
             &self.tree
@@ -709,6 +852,122 @@ mod tests {
         let f = Fake::new(&[(10, 1, "WindowsTerminal.exe"), (12, 10, "cmd.exe"), (13, 12, "node.exe")])
             .args(13, &["node.exe", "server.js"]);
         assert_eq!(class_of(&f, 10, ""), Class::Other);
+    }
+
+    #[test]
+    fn an_ssh_window_takes_nothing_from_the_local_folder() {
+        let dir = repo("ssh");
+        let shell = |client: &'static str| Fake::new(&[(10, 1, "kitty"), (11, 10, "bash"), (12, 11, client)]).cwd(11, &dir).cwd(12, &dir);
+        for client in ["ssh", "ssh.exe", "slogin", "autossh", "mosh-client", "et"] {
+            let c = classify_with(&shell(client), 10, "", "me@box: ~");
+            assert_eq!((c.class, c.project), (Class::Terminal, None), "{client}");
+            let c = classify_with(&shell(client), 10, "", "\u{2733} Fix the build");
+            assert_eq!((c.class, c.project), (Class::AgentTerminal, None), "{client}");
+        }
+        // mosh is a script until the connection is up, and starts ssh itself.
+        let f = Fake::new(&[(10, 1, "kitty"), (11, 10, "bash"), (12, 11, "perl"), (13, 12, "ssh")])
+            .cwd(13, &dir)
+            .args(12, &["perl", "/usr/bin/mosh", "box"]);
+        assert_eq!(classify_with(&f, 10, "", "").project, None);
+        assert_eq!(classify_with(&f, 10, "", "").class, Class::Terminal);
+        // Under sudo, and with a ProxyCommand below it.
+        let f = Fake::new(&[(10, 1, "kitty"), (11, 10, "bash"), (12, 11, "sudo"), (13, 12, "ssh"), (14, 13, "nc")]).cwd(14, &dir);
+        let c = classify_with(&f, 10, "", "");
+        assert_eq!((c.class, c.project), (Class::Terminal, None));
+
+        let ex = excluding(dir.parent().unwrap(), std::slice::from_ref(&dir));
+        assert_eq!(super::classify_with(&shell("ssh"), 10, "", "", &ex).class, Class::Other);
+    }
+
+    #[test]
+    fn ssh_that_another_program_runs_is_not_a_remote_shell() {
+        let dir = repo("ssh-child");
+        for parent in ["git", "scp", "rsync", "code", "make"] {
+            let f = Fake::new(&[(10, 1, "kitty"), (11, 10, "bash"), (12, 11, parent), (13, 12, "ssh")]).cwd(11, &dir).cwd(13, &dir);
+            let c = classify_with(&f, 10, "", "");
+            assert_eq!((c.class, c.project.map(|p| p.root)), (Class::Testing, Some(dir.clone())), "{parent}");
+        }
+        for helper in ["ssh-agent", "ssh-add", "sshd"] {
+            let f = Fake::new(&[(10, 1, "kitty"), (11, 10, "bash"), (12, 11, helper)]).cwd(12, &dir);
+            assert_eq!(class_of(&f, 10, ""), Class::Testing, "{helper}");
+        }
+    }
+
+    #[test]
+    fn a_tunnel_leaves_the_terminal_as_it_was() {
+        let dir = repo("tunnel");
+        for args in [&["ssh", "-N", "-L", "80:x:80", "box"][..], &["ssh", "-fNL", "80:x:80", "box"], &["ssh", "-p", "22", "box", "-N"], &["ssh", "-W", "h:22", "jump"]] {
+            let f = Fake::new(&[(10, 1, "kitty"), (11, 10, "bash"), (12, 11, "ssh")]).cwd(11, &dir).cwd(12, &dir).args(12, args);
+            let c = classify_with(&f, 10, "", "");
+            assert_eq!((c.class, c.project.map(|p| p.root)), (Class::Terminal, Some(dir.clone())), "{args:?}");
+        }
+        // A value that looks like a flag, and flags of the command run on the server.
+        for args in [&["ssh", "-l", "Nina", "box"][..], &["ssh", "-i", "-f", "box"], &["ssh", "box", "tail", "-f", "log"], &["ssh", "-M", "box"]] {
+            let f = Fake::new(&[(10, 1, "kitty"), (11, 10, "bash"), (12, 11, "ssh")]).cwd(11, &dir).args(12, args);
+            assert_eq!(classify_with(&f, 10, "", "").project, None, "{args:?}");
+        }
+    }
+
+    #[test]
+    fn a_wsl_window_is_a_terminal_with_the_folder_it_started_in() {
+        let dir = repo("wsl");
+        // wsl.exe starts helpers of its own below it.
+        let f = |args: &[&str]| {
+            Fake::new(&[(10, 1, "WindowsTerminal.exe"), (11, 10, "pwsh.exe"), (12, 11, "wsl.exe"), (13, 12, "wslhost.exe")])
+                .cwd(12, &dir)
+                .cwd(13, &dir)
+                .args(12, args)
+        };
+        let got = |args: &[&str]| {
+            let c = classify_with(&f(args), 10, "", "");
+            (c.class, c.project.map(|p| p.root))
+        };
+        let here = (Class::Terminal, Some(dir.clone()));
+        assert_eq!(got(&["wsl.exe"]), here);
+        assert_eq!(got(&["wsl.exe", "-d", "Ubuntu", "--", "ls", "~"]), here);
+        let elsewhere = (Class::Terminal, None);
+        assert_eq!(got(&["wsl.exe", "-d", "Ubuntu", "--cd", "~"]), elsewhere);
+        assert_eq!(got(&["wsl.exe", "~"]), elsewhere);
+        assert_eq!(got(&["wsl.exe", "--cd", "/home/a/game"]), elsewhere);
+        assert_eq!(classify_with(&f(&["wsl.exe", "~"]), 10, "", "\u{2733} Fix the build").class, Class::AgentTerminal);
+        #[cfg(windows)]
+        {
+            let other = repo("wsl-cd");
+            let path = other.to_string_lossy().replace('\\', "/");
+            let mounted = format!("/mnt/{}{}", path[..1].to_lowercase(), &path[2..]);
+            assert_eq!(got(&["wsl.exe", "--cd", &mounted]).1, Some(other));
+        }
+    }
+
+    #[test]
+    fn a_herdr_window_shows_the_focused_pane() {
+        let (started, pane) = (repo("herdr-started"), repo("herdr-pane"));
+        // As on Windows: the server, and another pane's agent, under the window's own herdr.
+        let f = |reply: Option<String>| {
+            let mut f = Fake::new(&[
+                (10, 1, "WindowsTerminal.exe"),
+                (11, 10, "pwsh.exe"),
+                (12, 11, "herdr.exe"),
+                (13, 12, "herdr.exe"),
+                (14, 13, "claude.exe"),
+            ])
+            .cwd(12, &started)
+            .cwd(14, &started)
+            .args(12, &["herdr"])
+            .args(13, &["herdr", "server"]);
+            f.herdr = reply.map(|r| herdr::fake::serve(r, Duration::ZERO));
+            f
+        };
+        let got = |f: &Fake, ex: &Exclusions| {
+            let c = super::classify_with(f, 10, "", "", ex);
+            (c.class, c.project.map(|p| p.root))
+        };
+        let none = Exclusions::default();
+        assert_eq!(got(&f(Some(herdr::fake::pane(&pane, Some("claude")))), &none), (Class::AgentTerminal, Some(pane.clone())));
+        assert_eq!(got(&f(Some(herdr::fake::pane(&pane, None))), &none), (Class::Terminal, Some(pane.clone())));
+        assert_eq!(got(&f(None), &none), (Class::Terminal, None), "no answer, no guess");
+        let ex = excluding(pane.parent().unwrap(), std::slice::from_ref(&pane));
+        assert_eq!(got(&f(Some(herdr::fake::pane(&pane, None))), &ex), (Class::Other, None));
     }
 
     #[test]
