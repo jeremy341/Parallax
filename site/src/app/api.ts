@@ -81,11 +81,17 @@ export const computersHref = (location?: string) => `/app/computers/${isDemo(loc
 export const profileHref = (location?: string) => `/app/profile/${isDemo(location) ? `?${demo(location)}` : ""}`;
 export const leaderboardHref = (location?: string) => "/app/leaderboard/" + (isDemo(location) ? "?" + demo(location) : "");
 export const replayHref = (date: string, location?: string) => `/app/replay/?date=${encodeURIComponent(date)}${isDemo(location) ? `&${demo(location)}` : ""}`;
+/** The week a day is in; the running one without a day. */
+export const weekHref = (day?: string, location?: string) => {
+  const query = [day && `week=${encodeURIComponent(day)}`, isDemo(location) && demo(location)].filter(Boolean).join("&");
+  return `/app/week/${query ? `?${query}` : ""}`;
+};
 export const settingsHref = (location?: string) => `/app/settings/${isDemo(location) ? `?${demo(location)}` : ""}`;
 
 /** The sidebar. Today and the analytics pages are one page with ?view=; computers has its own address. */
 export const NAV = [
   ["today", "Today"],
+  ["week", "Week"],
   ["trends", "Trends"],
   ["projects", "Projects"],
   ["leaderboard", "Leaderboard"],
@@ -103,9 +109,10 @@ export function here(location?: string): NavId {
   const url = new URL(current, "http://parallax.local");
   if (url.pathname === "/app/leaderboard/" || url.pathname === "/app/leaderboard") return "leaderboard";
   if (url.pathname.startsWith("/app/computers")) return "computers";
+  if (url.pathname.startsWith("/app/week")) return "week";
   if (url.pathname.startsWith("/app/project")) return "projects";
   const view = url.searchParams.get("view");
-  return NAV.find(([id]) => id !== "leaderboard" && id === view)?.[0] ?? "today";
+  return NAV.find(([id]) => id !== "leaderboard" && id !== "week" && id === view)?.[0] ?? "today";
 }
 
 const subscribeToLocation = (callback: () => void) => {
@@ -135,6 +142,7 @@ export function useLocation(serverLocation = "/app/") {
 
 export function navHref(id: NavId, location?: string): string {
   if (id === "computers") return computersHref(location);
+  if (id === "week") return weekHref(undefined, location);
   if (id === "leaderboard") return leaderboardHref(location);
   if (id === "today") return dashboardHref(location);
   const base = dashboardHref(location);

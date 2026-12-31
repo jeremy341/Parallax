@@ -2,8 +2,8 @@
 // Counted time and agent runtime are shown apart and are never added together.
 import { useState } from "react";
 import { Gate, Shell, navigateWithinApp } from "./Shell";
-import { isDemo, navHref, useLocation, useMe, useProject } from "./api";
-import { countedClassDisplay, duration, unixDate } from "./format";
+import { isDemo, navHref, replayHref, useLocation, useMe, useProject } from "./api";
+import { countedClassDisplay, duration, shortDate, unixDate } from "./format";
 import { accountsFor, splitOf, splitParts } from "./split";
 import { Facts, PageHead, SeriesList, SplitWithKey } from "./ui/calm";
 import { DataTable } from "./ui/DataTable";
@@ -38,7 +38,7 @@ export default function ProjectPage() {
               <ProjectHeader key={name + ":" + p.name} project={p} csrf={csrf} demo={demo} location={location} />
 
               <Widget title="Last 30 days">
-                <DayColumns columns={columnsOf(p.days)} label="The last 30 days of this project" />
+                <ProjectDays key={p.name} project={p} location={location} />
               </Widget>
 
               <div className="two-up">
@@ -100,6 +100,21 @@ export default function ProjectPage() {
         }}
       </Gate>
     </Shell>
+  );
+}
+
+/** The days as columns. Choosing one gives the way into it. */
+function ProjectDays({ project: p, location }: { project: Project; location: string }) {
+  const [chosen, setChosen] = useState<string>();
+  return (
+    <>
+      <DayColumns columns={columnsOf(p.days)} label="The last 30 days of this project" selected={chosen ?? ""} onSelect={setChosen} />
+      <p className="ui-caption" role="status">
+        {chosen
+          ? <a className="ui-link" href={`${replayHref(chosen, location)}&project=${encodeURIComponent(p.name)}`} onClick={navigateWithinApp}>Open {shortDate(chosen)} in this project</a>
+          : "Choose a day to open it."}
+      </p>
+    </>
   );
 }
 

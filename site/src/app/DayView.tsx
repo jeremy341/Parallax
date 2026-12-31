@@ -102,7 +102,7 @@ export default function DayView({ data }: { data: Dashboard }) {
         <Facts items={facts} />
       </section>
 
-      <Widget title="Your day" actions={<a className="ui-link" href={replayHref(data.today.date)} onClick={navigateWithinApp}>Replay</a>}>
+      <Widget title="Your day" actions={<a className="ui-link" href={replayHref(data.today.date)} onClick={navigateWithinApp}>Open the day</a>}>
         <DayStrip spans={data.today_spans} detail={detail} />
         <ExactTimeline data={data} />
       </Widget>
