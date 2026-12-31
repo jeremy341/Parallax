@@ -1,6 +1,6 @@
 //! Reading one screen or window on macOS 14 or newer, with the screenshot call of ScreenCaptureKit.
 //!
-//! **Never run on a Mac.** It is type-checked only, and cannot be started without the `untried-mac-recorder` feature.
+//! **Never run on a Mac.** It is type-checked only, and cannot be started without the `untried-recorder` feature.
 //!
 //! A picture of a screen is made of exactly the windows that were looked at, so one that opens in between is not in
 //! it. A picture of a window holds that window alone.
@@ -73,7 +73,7 @@ pub fn show_on_every_desktop(window: &tauri::WebviewWindow) {
 }
 
 pub fn limits() -> (Option<String>, Option<String>) {
-    let why = if !cfg!(feature = "untried-mac-recorder") {
+    let why = if !cfg!(feature = "untried-recorder") {
         Some(UNTRIED)
     } else if NSProcessInfo::processInfo()
         .operatingSystemVersion()

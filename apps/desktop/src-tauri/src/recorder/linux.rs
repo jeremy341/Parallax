@@ -4,6 +4,8 @@
 //! also while covered, and what was closed does not stay on the screen. On Wayland an app cannot see which windows
 //! are on a shared screen, so there is no recording there at all.
 //!
+//! **Never run.** It cannot be started without the `untried-recorder` feature until `tests/linux-recorder` has passed.
+//!
 //! While the windows are looked at and the picture is read, the X server is held, so that nothing can open, move or
 //! close in between. Then it is let go and they are looked at once more.
 
@@ -70,6 +72,7 @@ const SAVERS: [(&str, &str); 4] = [
 const BUS_WAIT: Duration = Duration::from_secs(2);
 
 const WAYLAND: &str = "Recording is not available on Wayland. An app there cannot see which windows are on a shared screen, so it could not keep private programs out of the pictures. It works in an X11 session.";
+const UNTRIED: &str = "Recording is written for Linux but not yet tried there, so it cannot be turned on.";
 const NO_SERVER: &str = "No X server answers, so there is nothing to record.";
 const OLD_SERVER: &str = "This X server lacks an extension that recording needs (Composite, RandR 1.5 or X-Resource).";
 const NO_COMPOSITOR: &str = "Recording needs a compositing window manager, or a compositor such as picom. Without one, a window that was closed can stay visible on the screen.";
@@ -119,6 +122,9 @@ pub fn limits() -> (Option<String>, Option<String>) {
         || std::env::var("XDG_SESSION_TYPE").is_ok_and(|kind| kind == "wayland")
     {
         return why(WAYLAND);
+    }
+    if !cfg!(feature = "untried-recorder") {
+        return why(UNTRIED);
     }
     let Some(x) = X::open() else {
         return why(NO_SERVER);

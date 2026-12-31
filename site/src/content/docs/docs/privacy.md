@@ -109,8 +109,8 @@ The pictures come from the desktop app's screen recorder, which is off until you
 Start. What it takes stays on your computer, encrypted for your account. Where it works:
 
 - **Windows:** yes.
-- **Linux on X11:** written, not yet tried. It needs a compositing window manager, logind and a keyring with a password.
-  On desktops that draw their own notifications and window previews, as GNOME and KDE do, only single windows can be
+- **Linux on X11:** written, never run, and it cannot be turned on. It will need a compositing window manager, logind and a keyring with a password.
+  On desktops that draw their own notifications and window previews, as GNOME and KDE do, only single windows will be
   recorded.
 - **Linux on Wayland:** no. An app there cannot see which windows are on a shared screen, so it could not keep private
   programs out of the pictures.

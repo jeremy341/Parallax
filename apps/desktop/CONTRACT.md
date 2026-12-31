@@ -218,8 +218,8 @@ Capture:
 
 The rules of the buffer, the files, cuts, covers and sending are the same code. What differs:
 
-**Linux on X11** (`linux.rs`). Type-checked; not yet tried against an X server. The checks are in
-`tests/linux-recorder`.
+**Linux on X11** (`linux.rs`). Type-checked, **never run against an X server**, and not startable unless the app is built
+with the cargo feature `untried-recorder`. The checks to pass first are in `tests/linux-recorder`.
 
 - Offered only in an X11 session (not with `WAYLAND_DISPLAY` set, `XDG_SESSION_TYPE=wayland` or the `XWAYLAND`
   extension), with Composite, RandR 1.5 and X-Resource, a compositing manager, and logind (or elogind).
@@ -249,7 +249,7 @@ The rules of the buffer, the files, cuts, covers and sending are the same code. 
 **Linux on Wayland** is not offered: an app cannot see which windows are on a shared screen.
 
 **macOS** (`macos.rs`, `keychain.rs`). Written and type-checked, **never run on a Mac**, and not startable unless the
-app is built with the cargo feature `untried-mac-recorder`. It is for macOS 14 and newer and uses
+app is built with the cargo feature `untried-recorder`. It is for macOS 14 and newer and uses
 `SCScreenshotManager`. A picture of a screen is composited from exactly the windows that were looked at; the Dock,
 notifications and menu bar icons are left out. The key is in the login keychain. Whether the screen is locked is read
 from a key of the session dictionary that Apple does not document.

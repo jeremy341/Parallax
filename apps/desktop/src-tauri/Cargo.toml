@@ -85,8 +85,8 @@ windows = { version = "0.62", features = [
 ] }
 
 [features]
-# Lets the macOS recorder, which has never run on a Mac, be started. For trying it, not for releases.
-untried-mac-recorder = []
+# Lets the recorder be started on Linux and macOS, where it has never run. For trying it, not for releases.
+untried-recorder = []
 
 # Smaller and faster to load. `panic` stays "unwind": the recorder catches a panic while taking a picture.
 [profile.release]

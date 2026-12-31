@@ -30,4 +30,4 @@ rustup target add aarch64-apple-darwin
 cargo check --manifest-path apps/desktop/tests/linux-recorder/Cargo.toml --locked --target aarch64-apple-darwin
 ```
 
-The same with `--features untried-mac-recorder`, the switch without which recording cannot be started on macOS.
+The same with `--features untried-recorder`, the switch without which recording cannot be started on Linux or macOS.

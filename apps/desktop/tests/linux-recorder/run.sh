@@ -11,7 +11,7 @@ apt-get install -y -qq --no-install-recommends xvfb openbox picom x11-xserver-ut
     libnotify-bin dbus dbus-x11 gnome-keyring python3-dbus python3-gi procps >/dev/null
 
 export CARGO_TARGET_DIR=/tmp/target CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
-cargo build --manifest-path "$here/Cargo.toml" --locked -j 3 --bins
+cargo build --manifest-path "$here/Cargo.toml" --locked -j 3 --bins --features untried-recorder
 export WINDOW_BIN=$CARGO_TARGET_DIR/debug/window
 checks=$CARGO_TARGET_DIR/debug/checks
 

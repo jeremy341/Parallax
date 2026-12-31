@@ -37,4 +37,4 @@ objc2-screen-capture-kit = "=0.3.2"
 security-framework = "=3.7.0"
 
 [features]
-untried-mac-recorder = []
+untried-recorder = []
