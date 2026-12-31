@@ -27,7 +27,7 @@ This applies to the project the agent is working in.
 - **In your editor, terminal, tests or docs, input counts, with 5 s after it instead of 30.** You are working alongside it.
 - Changes you make yourself count in full.
 
-A turn runs from its prompt, or the agent starting, to its reply. It is not running during the last 10 minutes it waited on a question you then answered. One with no reply yet, or none within 4 hours of its last start, runs as far as that computer's log goes within those 4 hours, so nothing later reaches further back. A turn whose project nothing shows is taken to run in all of them, so it can only lower the count.
+A turn runs from its prompt, or the agent starting, to its reply. So does one no prompt of yours began (a scheduled task, a delegated task, a headless run): it earns nothing, and watching it earns nothing either. It is not running during the last 10 minutes it waited on a question you then answered. One with no reply yet, or none within 4 hours of its last start, runs as far as that computer's log goes within those 4 hours, so nothing later reaches further back. A turn whose project nothing shows is taken to run in all of them, so it can only lower the count.
 
 ## Prompts, and where you typed them
 
@@ -53,7 +53,7 @@ An answered question works the same way: placed on the time you were there befor
 - A window shows its own project.
 - A terminal or agent window that shows none takes the project of the prompt you sent from it.
 - An editor window takes the project its plugin names, where it has one.
-- A terminal or agent window without a project takes it from your next prompt there, at most 10 minutes ahead, or else from the last one, at most 2 hours back and sent no more than a minute before the window came to the front.
+- A terminal or agent window without a project takes it from your next prompt there, at most 10 minutes ahead, or else from the last one, at most 2 hours back. A plain terminal takes the last one only if you sent it no more than a minute before the window came to the front. So does any window whose prompt another computer logged.
 - A docs window takes the project you were working in during the 5 minutes before.
 - A prompt or reply from an agent started outside a project takes the one project its session edited.
 - Anything still without a project is not counted.

@@ -38,7 +38,8 @@ pub const ASKED_WAIT_SECS: f64 = 600.0;
 pub const NEXT_PROMPT_SECS: f64 = 600.0;
 /// Or from the last one at most this far back,
 pub const LAST_PROMPT_SECS: f64 = 7200.0;
-/// sent no earlier than this before the window came to the front.
+/// sent no earlier than this before the window came to the front, unless the same computer logged it and the window is an
+/// agent's: going back to your agent finds the prompt you sent it.
 pub const BEFORE_FRONT_SECS: f64 = 60.0;
 pub const DOCS_SECS: f64 = 300.0;
 /// What your own change earns each side of it.
@@ -245,7 +246,8 @@ fn turns(c: &Computer, names: &Names) -> (Vec<(Option<u32>, Interval)>, Vec<(Opt
     let mut answered: HashMap<&str, Vec<Interval>> = HashMap::new();
     for (e, label) in c.ev.iter().zip(&c.labels) {
         match &e.kind {
-            Kind::Prompt { session, .. } | Kind::AgentStart { session } => {
+            // A background turn earns nothing but is an agent running all the same.
+            Kind::Prompt { session, .. } | Kind::AgentStart { session } | Kind::BackgroundStart { session } => {
                 let last = open.remove(session.as_str());
                 if let Some(o) = last {
                     done.entry(session).or_default().push((o, Some(e.ts)));
@@ -259,7 +261,7 @@ fn turns(c: &Computer, names: &Names) -> (Vec<(Option<u32>, Interval)>, Vec<(Opt
                     harness: harness.or(last.and_then(|o| o.harness).filter(|h| fresh(h.1))),
                 });
             }
-            Kind::ReplyDone { session, .. } => {
+            Kind::ReplyDone { session, .. } | Kind::BackgroundDone { session } => {
                 if let Some(o) = open.remove(session.as_str()) {
                     done.entry(session).or_default().push((o, Some(e.ts)));
                 }
@@ -385,14 +387,23 @@ fn pieces_in(pieces: &[Piece], lo: f64, hi: f64) -> impl Iterator<Item = &Piece>
     pieces[first..].iter().take_while(move |p| p.lo < hi)
 }
 
+/// A prompt: when, its project and the computer that logged it.
+type Sent = (f64, u32, usize);
+
 /// An agent or terminal window with no project, cut by the project each moment takes from `prompts` (those that fit it,
 /// sorted): the next one at most NEXT_PROMPT_SECS ahead and after the window left, else the last one at most
-/// LAST_PROMPT_SECS back and no earlier than BEFORE_FRONT_SECS before it came to the front.
-fn by_prompt(piece: Piece, prompts: &[(f64, u32)], out: &mut Vec<Piece>) {
-    let first = prompts.partition_point(|p| p.0 < piece.front - BEFORE_FRONT_SECS);
-    let near = &prompts[first..prompts.partition_point(|p| p.0 <= piece.left + NEXT_PROMPT_SECS).max(first)];
+/// LAST_PROMPT_SECS back, and one this computer (`d`) didn't log or in a plain terminal no earlier than BEFORE_FRONT_SECS
+/// before the window came to the front.
+fn by_prompt(d: usize, piece: Piece, prompts: &[Sent], out: &mut Vec<Piece>) {
+    let first = prompts.partition_point(|p| p.0 < piece.lo - LAST_PROMPT_SECS);
+    let near: Vec<Sent> = prompts[first..]
+        .iter()
+        .take_while(|p| p.0 <= piece.left + NEXT_PROMPT_SECS)
+        .filter(|p| p.0 >= piece.front - BEFORE_FRONT_SECS || (p.2 == d && is_agent_window(piece.class)))
+        .copied()
+        .collect();
     let mut cuts = vec![piece.lo, piece.hi];
-    for &(t, _) in near {
+    for &(t, ..) in &near {
         cuts.extend([t, t - NEXT_PROMPT_SECS, t + LAST_PROMPT_SECS].into_iter().filter(|&c| c > piece.lo && c < piece.hi));
     }
     cuts.sort_by(f64::total_cmp);
@@ -415,21 +426,21 @@ fn by_prompt(piece: Piece, prompts: &[(f64, u32)], out: &mut Vec<Piece>) {
 
 /// Names the agent and terminal windows that show no project.
 fn name_windows(computers: &mut [Computer]) {
-    let mut by_app: HashMap<App, Vec<(f64, u32)>> = HashMap::new();
-    let mut local: Vec<Vec<(f64, u32)>> = vec![Vec::new(); computers.len()];
+    let mut by_app: HashMap<App, Vec<Sent>> = HashMap::new();
+    let mut local: Vec<Vec<Sent>> = vec![Vec::new(); computers.len()];
     for (d, c) in computers.iter().enumerate() {
         for (e, label) in c.ev.iter().zip(&c.labels) {
             let (Kind::Prompt { via, .. }, Some(project)) = (&e.kind, label) else { continue };
             match known_app(*via) {
-                Some(app) => by_app.entry(app).or_default().push((e.ts, *project)),
-                None => local[d].push((e.ts, *project)),
+                Some(app) => by_app.entry(app).or_default().push((e.ts, *project, d)),
+                None => local[d].push((e.ts, *project, d)),
             }
         }
     }
-    let order = |a: &(f64, u32), b: &(f64, u32)| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
+    let order = |a: &Sent, b: &Sent| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
     by_app.values_mut().for_each(|l| l.sort_by(order));
     local.iter_mut().for_each(|l| l.sort_by(order));
-    for (c, local) in computers.iter_mut().zip(&local) {
+    for (d, (c, local)) in computers.iter_mut().zip(&local).enumerate() {
         let mut out = Vec::with_capacity(c.pieces.len());
         for piece in std::mem::take(&mut c.pieces) {
             let prompts = match piece.class {
@@ -439,7 +450,7 @@ fn name_windows(computers: &mut [Computer]) {
                 _ => None,
             };
             match prompts {
-                Some(prompts) => by_prompt(piece, prompts, &mut out),
+                Some(prompts) => by_prompt(d, piece, prompts, &mut out),
                 None => out.push(piece),
             }
         }

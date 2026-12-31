@@ -411,15 +411,41 @@ fn a_command_line_prompt_names_only_its_own_computers_terminal() {
     close(secs(&p1(&[here, vec![t3_prompt(300.0, "app", "a")]])) - TYPED, 0.0);
 }
 
-/// The window came to the front more than 60 s after the prompt: it takes no project from it.
+/// A terminal that came to the front more than 60 s after the prompt takes no project from it, unless an agent runs there.
 #[test]
-fn a_window_returned_to_later_does_not_take_the_earlier_prompt() {
-    let mut log = vec![window(0.0, Class::AgentTerminal, None), window(300.0, Class::Editor, Some("app")), window(600.0, Class::AgentTerminal, None)];
-    log.push(prompt_of(290.0, Some("app"), "a", 2, false, None));
-    // Answered at once, so no turn is left running.
-    log.push(ev(290.0, Some("app"), Kind::ReplyDone { session: "a".into(), reply_words: 0, tools: 0, files_changed: 0, model: None }));
-    log.extend(present(0, 900));
+fn going_back_to_your_agent_finds_the_earlier_prompt_and_a_plain_terminal_does_not() {
+    let back_to = |class: Class| {
+        let mut log = vec![window(0.0, Class::AgentTerminal, None), window(300.0, Class::Editor, Some("app")), window(600.0, class, None)];
+        log.push(prompt_of(290.0, Some("app"), "a", 2, false, None));
+        // Answered at once, so no turn is left running.
+        log.push(ev(290.0, Some("app"), Kind::ReplyDone { session: "a".into(), reply_words: 0, tools: 0, files_changed: 0, model: None }));
+        log.extend(present(0, 900));
+        secs(&p1(&[log]))
+    };
+    close(back_to(Class::AgentTerminal), 900.0);
+    close(back_to(Class::Terminal), 600.0);
+}
+
+/// H, D-style: a turn a program began still means its window is only watched, and earns nothing.
+#[test]
+fn a_background_turn_is_an_agent_running() {
+    let begun = |s: &str| ev(0.0, Some("app"), Kind::BackgroundStart { session: s.into() });
+    let mut log = vec![window(0.0, Class::AgentApp, Some("app")), begun("b")];
+    log.extend(present(0, 1200));
+    close(secs(&p1(&[log.clone()])), 0.0);
+    // From its end the window counts again.
+    log.push(ev(600.0, Some("app"), Kind::BackgroundDone { session: "b".into() }));
     close(secs(&p1(&[log])), 600.0);
+    // On a server, watched from a laptop; and beside it the editor counts.
+    let there = vec![begun("b"), ev(1200.0, Some("app"), Kind::BackgroundDone { session: "b".into() })];
+    let here = |class: Class| {
+        let mut e = vec![window(0.0, class, Some("app"))];
+        e.extend(present(0, 1200));
+        e
+    };
+    close(secs(&p1(&[here(Class::AgentApp), there.clone()])), 0.0);
+    close(secs(&p1(&[here(Class::Editor), there.clone()])), 1200.0);
+    close(secs(&p1(&[there])), 0.0);
 }
 
 #[test]

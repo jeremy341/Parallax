@@ -52,6 +52,13 @@ fn computers(rng: &mut Rng, p: Profile) -> Logs {
                 }
             }
         };
+        // One session in four is a program's.
+        let background = |s: &str| s.bytes().last().is_some_and(|b| b % 4 == 3);
+        e.kind = match e.kind {
+            Kind::AgentStart { session } if background(&session) => Kind::BackgroundStart { session },
+            Kind::ReplyDone { session, .. } if background(&session) => Kind::BackgroundDone { session },
+            kind => kind,
+        };
         match &mut e.kind {
             Kind::Prompt { via, .. } => *via = app_of(rng),
             Kind::Focus { class: Class::AgentApp, app } => *app = app_of(rng),
