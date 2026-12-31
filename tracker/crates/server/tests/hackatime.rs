@@ -173,6 +173,9 @@ async fn an_exported_file_is_read_without_a_key() {
     assert_eq!(got["imported"]["seconds"], 599.0 * 60.0);
     let bad = ada.send("/api/app/hackatime/file", json!({ "export": { "heartbeats": [{ "time": "yesterday" }] } })).await;
     assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    // Someone not signed in is turned away before the file is read.
+    let stranger = app.browser().post("/api/app/hackatime/file", &[("not", "a file")]).await;
+    assert_eq!(stranger.status, StatusCode::UNAUTHORIZED, "{}", stranger.body);
     app.finish().await;
 }
 
