@@ -2,13 +2,15 @@
 // Agent runtime is always shown apart and never added.
 import { useMemo, useState } from "react";
 import { fromIso, USUAL_WEEKS, usualDay } from "./analytics";
-import { projectHref } from "./api";
+import { projectHref, replayHref } from "./api";
+import { navigateWithinApp } from "./Shell";
 import { ActivityTimeline } from "./ActivityTimeline";
 import { activityClock, countedBreakdown } from "./activity";
 import { usualDayFromDays } from "./today/usual-day";
 import { duration, shortDate } from "./format";
 import { accountsFor, projectSplits, splitOf, splitParts, type GroupId } from "./split";
 import { DayStrip } from "./today/DayStrip";
+import { GoalsWidget } from "./Goals";
 import type { Dashboard } from "./types";
 import { Facts, GroupKey, PageHead, SeriesList, SplitRows, SplitWithKey, type Fact } from "./ui/calm";
 import { EmptyState } from "./ui/EmptyState";
@@ -98,10 +100,12 @@ export default function DayView({ data }: { data: Dashboard }) {
         <Facts items={facts} />
       </section>
 
-      <Widget title="Your day">
+      <Widget title="Your day" actions={<a className="ui-link" href={replayHref(data.today.date)} onClick={navigateWithinApp}>Replay</a>}>
         <DayStrip spans={data.today_spans} detail={detail} />
         <ExactTimeline data={data} />
       </Widget>
+
+      <GoalsWidget />
 
       <div className="two-up">
         <Projects data={data} />
