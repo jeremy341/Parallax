@@ -8,12 +8,13 @@ For VS Code and editors built on it (VSCodium, Cursor, Windsurf). It tells the P
   many of its changed lines came on screen. It compares the two sides in memory and sends only those two numbers. This is
   kept as evidence and no rule counts it;
 - that a task ran (test, build, lint or other), whether it passed, and how long it took. Not its name or command.
-  Test results from the Test Explorer are not seen: VS Code does not yet give those to published extensions.
+  Test results from the Test Explorer are not seen: VS Code does not yet give those to published extensions;
+- which parts of the file in front are on screen: its path, each part's number and how many words it holds.
 
-It looks at text only inside the editor: what a change inserted, to tell a keystroke from anything else, and the two
-sides of a diff, to count changed lines. None of it is kept or sent. It sends nothing online and opens no port. It talks
-to `parallaxd` on `127.0.0.1` with the same signed calls the `parallax` command uses. `parallaxd` keeps nothing from
-excluded folders, or while paused or with tracking off.
+It looks at text only inside the editor: what a change inserted, to tell a keystroke from anything else, the two sides of
+a diff, to count changed lines, and the lines on screen, to count their words. None of the text is kept or sent. It sends
+nothing online and opens no port. It talks to `parallaxd` on `127.0.0.1` with the same signed calls the `parallax`
+command uses. `parallaxd` keeps nothing from excluded folders, or while paused or with tracking off.
 
 ## What counts as typed
 
@@ -26,6 +27,21 @@ redo, agents, git, and anything changed outside the editor.
 So some real work is missed: pasting, accepting completions, deleting a whole line or a word longer than 8 characters
 with a shortcut, forward Delete, and input methods that insert several characters at once. A program that types single
 characters at your cursor through VS Code's own typing command cannot be told from you.
+
+## Text on screen
+
+This is so that reading a file can count. The file is cut into blocks of 10 lines. A block is on screen when at least
+half of its lines are; folded lines are not. Its words are the runs of letters, digits and underscores in all of its
+lines, at most 400. At most 64 blocks are reported, about a second after the screen stops moving, and nothing is while
+the window is in the background or what is in front is not a file on disk (a new file, output, settings, a diff).
+
+`parallaxd` keeps no path: it writes a scrambled code for each block, with the number of words, to the log, which is
+uploaded with the rest of the log. [Reading files and docs pages](../../docs/screen-reading.md) says what counts.
+
+A block holding a line that changed while the editor was open is not reported until the window is reloaded, whoever
+changed it: an agent, a formatter, a paste, and also your own typing, which already counts as input. A file written
+while it was not open is left out whole. Limits: changes from before the plugin started, and files outside the
+workspace written while not open, are not known. The editor cannot tell a scroll you made from one a program made.
 
 ## With the WakaTime plugin too
 
