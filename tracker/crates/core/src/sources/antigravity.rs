@@ -162,6 +162,8 @@ struct Conv {
     model: Option<String>,
     armed: bool,
     open: bool,
+    // The turn open is one no person's prompt began.
+    background: bool,
     last_ts: f64,
     reply_words: usize,
     tools: usize,
@@ -208,17 +210,22 @@ impl Conv {
         }
         self.open = false;
         self.armed = false;
-        out.push(Found {
-            ts,
-            cwd: self.cwd.clone(),
-            kind: Kind::ReplyDone {
-                session: self.id.clone(),
-                reply_words: self.reply_words,
-                tools: self.tools,
-                files_changed: self.files.len(),
-                model: self.turn_model.clone().or_else(|| self.model.clone()),
-            },
-        });
+        let session = self.id.clone();
+        let kind = if self.background {
+            Kind::BackgroundDone { session }
+        } else {
+            Kind::ReplyDone { session, reply_words: self.reply_words, tools: self.tools, files_changed: self.files.len(), model: self.turn_model.clone().or_else(|| self.model.clone()) }
+        };
+        out.push(Found { ts, cwd: self.cwd.clone(), kind });
+    }
+
+    // A turn a program or an agent began.
+    fn unprompted(&mut self, ts: f64, out: &mut Vec<Found>) {
+        self.open = true;
+        self.background = true;
+        self.armed = false;
+        self.last_ts = ts;
+        out.push(Found { ts, cwd: self.cwd.clone(), kind: Kind::BackgroundStart { session: self.id.clone() } });
     }
 
     // Projects for conversations no index knows: the first working directory or absolute path a tool names.
@@ -369,7 +376,12 @@ fn feed(c: &mut Conv, e: &Value, out: &mut Vec<Found>) {
         let last = c.last_ts;
         c.close(last.min(ts), out);
         c.waiting.clear();
-        if c.sub || !typed(&c.root, ts) {
+        // A subagent's task is part of its parent's turn.
+        if c.sub {
+            return;
+        }
+        if !typed(&c.root, ts) {
+            c.unprompted(ts, out);
             return;
         }
         let content = e.get("content").and_then(Value::as_str).unwrap_or("");
@@ -383,6 +395,7 @@ fn feed(c: &mut Conv, e: &Value, out: &mut Vec<Found>) {
         }
         c.armed = true;
         c.open = true;
+        c.background = false;
         c.last_ts = ts;
         c.reply_words = 0;
         c.tools = 0;
@@ -509,6 +522,9 @@ impl Source for Antigravity {
             self.models.iter().map(|(p, m)| (p.to_string_lossy().into_owned(), json!(m))).collect();
         let mut state = self.tail.state();
         state["models"] = Value::Object(models);
+        // Only the turns nobody began: their end is what a restart must not lose.
+        let open = self.convs.iter().filter(|(_, c)| c.open && c.background);
+        state["bg"] = Value::Object(open.map(|(p, c)| (p.to_string_lossy().into_owned(), json!({ "ts": c.last_ts, "waiting": c.waiting }))).collect());
         state
     }
 
@@ -518,6 +534,16 @@ impl Source for Antigravity {
             if let Some(m) = m.as_str() {
                 self.models.insert(PathBuf::from(p), m.to_string());
             }
+        }
+        for (path, v) in state.get("bg").and_then(Value::as_object).into_iter().flatten() {
+            let path = PathBuf::from(path);
+            // `poll` sets these up only for a conversation it has not met.
+            let mut c = Conv { model: self.models.get(&path).cloned(), ..Conv::default() };
+            c.init(&path);
+            (c.open, c.background) = (true, true);
+            c.last_ts = v.get("ts").and_then(Value::as_f64).unwrap_or(0.0);
+            c.waiting = v.get("waiting").cloned().and_then(|w| serde_json::from_value(w).ok()).unwrap_or_default();
+            self.convs.insert(path, c);
         }
     }
 }
@@ -641,7 +667,11 @@ mod tests {
              {\"display\":\"y\",\"timestamp\":1795082940000,\"workspace\":\"/w/p\"}\n",
         );
         let out = src.poll();
-        assert_eq!(names(&out), ["prompt", "agent_start"]);
+        // The headless run is a turn of no person's; the subagent's is part of its parent's.
+        // Both conversations' replies are stamped as read now, so each is looked at by itself.
+        let of = |id: &str| out.iter().filter(|f| f.kind.session() == Some(id)).map(|f| f.kind.name()).collect::<Vec<_>>();
+        assert_eq!((of("c1"), of("h1")), (vec!["prompt", "agent_start"], vec!["background_start", "background_done"]));
+        assert_eq!(out.len(), 4);
         assert_eq!(out[0].cwd.as_deref(), Some(Path::new("/w/p")));
         assert!(matches!(&out[0].kind, Kind::Prompt { session, version: Some(v), .. } if session == "c1" && v == "1.5.14"));
 
@@ -657,6 +687,34 @@ mod tests {
         let out = again.poll();
         assert_eq!(names(&out), ["prompt"]);
         assert!(matches!(&out[0].kind, Kind::Prompt { words: 4, model: Some(m), .. } if m == "Gemini 3.8 Flash (High)"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_turn_nobody_began_is_ended_after_a_restart() {
+        let dir = std::env::temp_dir().join(format!("parallax-agy-bg-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let root = dir.join("antigravity-cli");
+        let log = root.join("brain/h1").join(TRANSCRIPT);
+        // A prompt history without this run: `agy -p`.
+        write(&root.join("history.jsonl"), "");
+        write(&log, "");
+        let mut src = Antigravity::new(vec![root.clone()]);
+        assert!(src.poll().is_empty());
+        write(&log, &format!("{USER}\n"));
+        let mut out = src.poll();
+        let mut again = Antigravity::new(vec![root.clone()]);
+        again.restore(&serde_json::from_str(&src.state().to_string()).unwrap());
+        write(&log, &format!("{USER}\n{DONE}\n"));
+        out.extend(again.poll());
+        assert_eq!(names(&out), ["background_start", "background_done"]);
+        assert!(out.iter().all(|f| f.kind.session() == Some("h1")), "{out:?}");
+        // The restored conversation keeps the model the state had for it.
+        let mut with = src.state();
+        with["models"] = json!({ log.to_string_lossy(): "some-model" });
+        let mut restored = Antigravity::new(vec![root.clone()]);
+        restored.restore(&with);
+        assert_eq!(restored.convs[&log].model.as_deref(), Some("some-model"));
         let _ = fs::remove_dir_all(&dir);
     }
 
