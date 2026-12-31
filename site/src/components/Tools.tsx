@@ -3,7 +3,7 @@ import { band, h2, head, lead, wrap } from "./ui";
 // One entry per log reader in tracker/crates/core/src/sources.
 const rows = [
   ["Claude Code", "Codex", "Cursor", "GitHub Copilot", "Copilot CLI", "Gemini CLI", "opencode"],
-  ["Cline", "Qwen Code", "Hermes", "Pi", "Amp", "Antigravity", "T3 Code", "Qoder CLI", "Freebuff"],
+  ["Cline", "Qwen Code", "Hermes", "Pi", "Amp", "Antigravity", "T3 Code", "Zed agent", "Qoder CLI", "Freebuff"],
 ];
 
 // Two rows drifting in opposite directions. Under reduced motion they stand still and wrap.

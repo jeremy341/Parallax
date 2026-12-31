@@ -29,6 +29,7 @@ The tracker reads each agent's own log files. These have a reader in `tracker/cr
 | Command Code | No |
 | Freebuff | Yes |
 | Qoder CLI | Yes |
+| Zed agent | Yes |
 
 The "Yes" and "No" answers come from the code: a reader that turns the agent's file changes into edit events is "Yes". They have not been checked against a live log from every agent. Junie's reader was checked against a sample log, which records the path of each changed file. Warp's table keeps only the prompts, and its conversation record counts changed files without naming them. The Command Code reader reads prompts only, because the sample it was built from has no assistant or tool records to check.
 
@@ -39,6 +40,8 @@ The tracker recognizes T3 Code’s desktop window and uses its local V2 database
 The Freebuff reader was run on two real chats, which gave two prompts and two replies. Those chats had no tool calls, so its edit and commit reading is untested with a real session.
 
 The Qoder CLI reader was run on 56 real transcripts and gave plausible counts. A `-p` run is marked like a typed prompt, so it is only left out when Qoder's own debug log says the run was not interactive; that check is untested with a real `-p` run.
+
+The Zed reader is untested with a real session: the one `threads.db` it was checked against held no threads. Zed stores no time on a message, so a prompt is timed when the tracker first sees it, and what was written while the tracker was not running is left out. Zed stays an editor window.
 
 "Agent edits traced" means the agent's log says which files it changed, so the tracker can separate the agent's edits from yours.
 

@@ -22,7 +22,8 @@ export const AGENTS = [
 	['command-code', 'Command Code'],
 	['amp', 'Amp'],
 	['freebuff', 'Freebuff'],
-	['qoder', 'Qoder CLI']
+	['qoder', 'Qoder CLI'],
+	['zed', 'Zed agent']
 ] as const;
 
 export const AGENT_APPS = AGENTS.map(([, name]) => name);
