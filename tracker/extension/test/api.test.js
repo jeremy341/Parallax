@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 
-import { fetchStatus, sendTab } from '../src/api.js';
+import { fetchStatus, sendTab, sendText } from '../src/api.js';
 import { EXTENSION_VERSION } from '../src/version.js';
 
 const realFetch = globalThis.fetch;
@@ -46,6 +46,15 @@ test('status checks send the extension version without page data', async () => {
   assert.equal(calls[0].url, 'http://127.0.0.1:24826/v1/status');
   assert.equal(calls[0].init.headers['X-Parallax-Extension-Version'], EXTENSION_VERSION);
   assert.equal(calls[0].init.body, undefined);
+});
+
+test('page text reports carry the browser, keys and word counts, and nothing else', async () => {
+  const calls = stub({});
+  await sendText({ browser: 'edge', blocks: [{ key: '0123456789abcdef', words: 50, text: 'secret', url: 'https://docs.rs/x' }], url: 'x' });
+  assert.equal(calls[0].url, 'http://127.0.0.1:24826/v1/browser/text');
+  assert.equal(calls[0].init.method, 'POST');
+  assert.equal(calls[0].init.redirect, 'error');
+  assert.equal(calls[0].init.body, '{"browser":"edge","blocks":[{"key":"0123456789abcdef","words":50}]}');
 });
 
 test('error replies reject', async () => {
