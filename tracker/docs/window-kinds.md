@@ -31,8 +31,16 @@ input in that same minute** is time "in a video, social, game or chat window". U
 - It decides nothing: no total, goal, streak or approval reads it. It is worded as a hint. A video can be a tutorial and a
   chat can be about the work.
 - The person sees it first, per day and per kind. A program sees only a summary for the dates and projects it was allowed:
-  seconds per kind, and whether the person had the setting on for that time. Never when, or which site.
-- Consent text says that programs get it.
+  seconds per kind, and how much of the counted time had a window of any kind known. Never when, or which site. Nothing
+  records whether the setting was on, so "off" and "on, but on no list" both read as not known.
+- Consent text says that programs get it. Projects and dates ticked on a page without that text never open it
+  (`grant_windows.window_terms`).
+
+## How it is worked out
+
+`parallax_core::window_time` reads the computer's own log beside the counted time the server already stored. "A minute
+that had input" is the 60 seconds before a presence report with any input. The server reads the events when asked
+(`crates/server/src/window_kinds.rs`), looks back at most 6 hours for a category still in front, and stores nothing.
 
 ## The finer labels
 

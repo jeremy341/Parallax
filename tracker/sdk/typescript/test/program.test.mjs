@@ -88,12 +88,14 @@ test("key, lookup and the reads about a person", async (t) => {
   await program.people.timeline(3, days);
   await program.people.checks(3, days);
   await program.people.pictures(3, days);
+  await program.people.windows(3, days);
   const picture = await program.people.picture(3, 4, 99);
   assert.deepEqual([picture.content_type, Buffer.from(picture.bytes).toString()], ["image/jpeg", "jpeg"]);
   const root = "/api/v1/program";
   assert.deepEqual(server.seen.map((r) => [r.method, r.path]), [
     ["GET", `${root}/key`], ["POST", `${root}/people/lookup`], ["GET", `${root}/people/3/time`],
     ["GET", `${root}/people/3/timeline`], ["GET", `${root}/people/3/checks`], ["GET", `${root}/people/3/pictures`],
+    ["GET", `${root}/people/3/windows`],
     ["GET", `${root}/people/3/pictures/4/99`],
   ]);
   assert.equal(server.seen[1].body, '{"email":"ada@example.org"}');
