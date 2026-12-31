@@ -303,3 +303,17 @@ fn thirty_days_on_three_computers_take_about_a_second() {
     check_shape(&out, 3).unwrap();
     assert!(cfg!(debug_assertions) || took.as_secs_f64() < 5.0, "{took:?}");
 }
+
+/// Logs with neither `screen_text` nor `back` count exactly as they did before the rule read those kinds: the digest was
+/// taken from the rule as it was then. Fixed seeds, whatever the environment says.
+#[test]
+fn logs_without_screen_reading_count_as_before() {
+    let mut all = blake3::Hasher::new();
+    for (p, n) in [(FULL, 300u64), (Profile { hostile: true, ..FULL }, 100), (Profile { hostile: true, wild: true, ..FULL }, 100), (Profile::CLEAN, 100)] {
+        for s in 0..n {
+            let mut rng = Rng::new(0xA5_0000 + s);
+            all.update(format!("{:?}", run(&computers(&mut rng, p))).as_bytes());
+        }
+    }
+    assert_eq!(all.finalize().to_hex().to_string(), "478df8c148f626aa6e40f9b08a11ea7b90c671b0acd6827469b61c3adcb8a428");
+}
