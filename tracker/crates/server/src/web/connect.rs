@@ -348,9 +348,9 @@ pub async fn decide(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form(
         )
         .await?
         .get(0);
-    windows::carry(&*tx, s.user.id, r.program.id, grant).await?;
+    windows::carry(&tx, s.user.id, r.program.id, grant).await?;
     if let Some(w) = &window {
-        windows::add(&*tx, grant, w).await?;
+        windows::add(&tx, grant, w).await?;
     }
     let detail = json!({ "program": r.program.slug, "scopes": scopes, "window": window });
     audit::log(&tx, Some(s.user.id), "app.connect", Some(s.user.id), detail).await?;
