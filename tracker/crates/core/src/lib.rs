@@ -19,6 +19,7 @@ pub mod open_link;
 mod parse;
 #[cfg(feature = "client")]
 pub mod pairing;
+pub mod parallax1;
 pub mod paths;
 pub mod pkce;
 pub mod project;
