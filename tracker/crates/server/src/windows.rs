@@ -66,8 +66,8 @@ pub fn projects(windows: &[Window], start: NaiveDate, end: NaiveDate) -> Vec<Str
 /// Gives a new connection what the working one before it was allowed, so allowing more never takes away.
 pub async fn carry(c: &impl GenericClient, user_id: i64, program_id: i64, grant: i64) -> Res<()> {
     c.execute(
-        "INSERT INTO grant_windows (grant_id, projects, from_day, to_day)
-         SELECT $3, w.projects, w.from_day, w.to_day FROM grant_windows w JOIN app_grants g ON g.id = w.grant_id
+        "INSERT INTO grant_windows (grant_id, projects, from_day, to_day, window_terms)
+         SELECT $3, w.projects, w.from_day, w.to_day, w.window_terms FROM grant_windows w JOIN app_grants g ON g.id = w.grant_id
          WHERE g.user_id = $1 AND g.program_id = $2 AND g.id <> $3 AND g.revoked_at IS NULL AND g.expires_at > now()
            AND g.token_hash IS NOT NULL ORDER BY w.id",
         &[&user_id, &program_id, &grant],

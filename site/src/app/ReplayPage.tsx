@@ -8,6 +8,7 @@ import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
 import { Widget } from "./ui/Widget";
 import { atMoment, clock, type ReplayDay } from "./replay";
+import { FocusHint, useWindowDays, WindowLabels } from "./WindowKinds";
 
 const sample = (): ReplayDay => ({
   date: "2026-12-28", today: "2026-12-28", timezone: "UTC", day_s: 86_400,
@@ -68,6 +69,7 @@ function Player({ day }: { day: ReplayDay }) {
   useEffect(() => {
     if (playing && at >= last) setPlaying(false);
   }, [playing, at, last]);
+  const windows = useWindowDays(day.date, day.date);
 
   if (!day.spans.length) return <Widget title="Nothing to play"><EmptyState title="No counted time on this day" /></Widget>;
   const seen = atMoment(day.spans, at);
@@ -83,7 +85,12 @@ function Player({ day }: { day: ReplayDay }) {
     </Widget>
     <div className="two-up">
       <Widget title="Projects"><SeriesList share empty="Nothing yet." rows={rows(seen.projects, key => key || "Unassigned")} /></Widget>
-      <Widget title="Kinds of work"><SeriesList share empty="Nothing yet." rows={rows(seen.kinds, key => countedClassDisplay(key).label)} /></Widget>
+      <Widget title="Kinds of work">
+        <SeriesList share empty="Nothing yet." rows={rows(seen.kinds, key => countedClassDisplay(key).label)} />
+        {/* These are for the whole day, not only as far as the chosen moment. */}
+        <WindowLabels days={windows} title="Over the whole day, by the window in front" />
+        <FocusHint days={windows} whose="this day’s" />
+      </Widget>
     </div>
   </>;
 }

@@ -286,6 +286,19 @@ export interface PersonTimeline {
   environment: { virtual_machines: string[]; remote_sessions: string[] };
 }
 
+export interface PersonWindows {
+  user_id: number;
+  start: string;
+  end: string;
+  /** Those answered for: only ticked on a consent page that named these totals, so maybe fewer than `time` covers. */
+  projects: string[];
+  total_seconds: number;
+  /** Counted time with a window of any known kind in front. The rest is not known, never "focused". */
+  known_seconds: number;
+  /** Totals for all that was asked. A hint, not a judgement: a video can be a tutorial, a chat can be about the work. */
+  seconds: { video: number; social: number; game: number; chat: number };
+}
+
 export interface PersonChecks {
   user_id: number;
   start: string;

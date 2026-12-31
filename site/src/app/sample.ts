@@ -1,7 +1,7 @@
 // Keep invented dashboard values here so pages share one sample source; demo pages label the data as sample data.
 import { datesIn, fromIso, iso, perDay, total, totalsBy } from "./analytics.ts";
 import { lengthSeconds, segments } from "./day.ts";
-import type { ClassId, ClassTotal, Dashboard, DayTotal, Entry, Me, Period, Project, ProjectTotal, Prompts, TodaySpan } from "./types";
+import type { ClassId, ClassTotal, Dashboard, DayTotal, Entry, Me, Period, Project, ProjectTotal, Prompts, TodaySpan, WindowDays } from "./types";
 
 const H = 3600;
 
@@ -273,5 +273,16 @@ export function samplePrompts(from: string, to: string, project: string | null):
     avg_words: 14.6,
     per_tool: tools.map((t) => ({ id: t.id, name: t.name, prompts: Math.round(all * t.share) })),
     per_day,
+  };
+}
+
+/** `?demo=1` shows a day with window kinds; `?demo=unknown` a day nothing is known about, `?demo=never` no setting. */
+export function sampleWindows(variant: string | null): WindowDays {
+  const day = { from: "2026-12-28", to: "2026-12-28", ever: variant !== "never" && variant !== "empty", counted_s: 14_400, known_s: 9_300 };
+  if (variant === "never" || variant === "empty" || variant === "unknown") return { ...day, known_s: 0, hint: [], labels: [] };
+  return {
+    ...day,
+    hint: [{ id: "video", seconds: 540 }, { id: "chat", seconds: 180 }],
+    labels: [{ id: "debugging", seconds: 3_900 }, { id: "code_review", seconds: 2_400 }, { id: "planning", seconds: 1_500 }],
   };
 }
