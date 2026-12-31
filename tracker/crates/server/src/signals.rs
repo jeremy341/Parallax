@@ -29,7 +29,7 @@ const MISSING_WINDOWS: usize = 5;
 // Less than a minute from a blind device or a late upload is a daemon start, not a pattern.
 const MIN_SECS: f64 = 60.0;
 const MAX_EVIDENCE: usize = 12;
-const BACKENDS_LOOKBACK: f64 = 92.0 * 86_400.0;
+pub(crate) const BACKENDS_LOOKBACK: f64 = 92.0 * 86_400.0;
 const MAX_ROWS: i64 = 50_000;
 // Input samples are one a minute, so a heavy quarter year passes MAX_ROWS: they are read in pages. The second figure is
 // past two devices sampling around the clock for a year, and reaching it is told, not silently treated as no evidence.
@@ -715,7 +715,7 @@ pub async fn load(st: &St, user_id: i64, devices: &[i64], (start, end): (f64, f6
             c.query(DATED, &[&user_id, &start, &end, &DATED_BEHIND, &DATED_AHEAD, &MAX_ROWS]).await
         },
     )?;
-    let unsealed = receipts::late_runs(&**c, devices, (start, end)).await?.into_iter().filter(|r| !r.sealed).collect();
+    let unsealed = receipts::late_runs(&**c, devices, (start, end)).await?.into_iter().filter(|r| r.seals && !r.sealed).collect();
     let input_truncated = samples.is_none();
     let samples = samples.unwrap_or_default();
     let input_reported = samples.iter().any(|s| s.present && s.mask.is_some());

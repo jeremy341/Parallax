@@ -78,6 +78,9 @@ pub struct LateRun {
     pub start: f64,
     pub end: f64,
     pub sealed: bool,
+    /// Whether this computer has ever sealed a receipt. One that hasn't (an older tracker, a server without a key)
+    /// could not have had one, so nothing is said about its missing.
+    pub seals: bool,
 }
 
 /// The kinds the recorder writes as it sees them. Agent logs and git are read later by design.
@@ -93,12 +96,13 @@ const LATE_RUNS: &str = "
         SELECT *, CASE WHEN ts - lag(ts) OVER w <= 600 AND sealed = lag(sealed) OVER w THEN 0 ELSE 1 END AS fresh
         FROM late WINDOW w AS (PARTITION BY device_id ORDER BY ts)),
     runs AS (SELECT *, sum(fresh) OVER (PARTITION BY device_id ORDER BY ts) AS run FROM marked)
-    SELECT device_id, min(ts), max(ts), sealed FROM runs GROUP BY device_id, run, sealed ORDER BY 2 LIMIT $5";
+    SELECT device_id, min(ts), max(ts), sealed, (SELECT sealed_at IS NOT NULL FROM devices d WHERE d.id = device_id)
+    FROM runs GROUP BY device_id, run, sealed ORDER BY 2 LIMIT $5";
 
 pub async fn late_runs(c: &impl tokio_postgres::GenericClient, devices: &[i64], (start, end): Interval) -> Result<Vec<LateRun>, tokio_postgres::Error> {
     let rows = c.query(LATE_RUNS, &[&devices, &start, &end, &LATE_UPLOAD, &50_000i64]).await?;
     // A presence stands for the minute before it.
-    Ok(rows.iter().map(|r| LateRun { device_id: r.get(0), start: r.get::<_, f64>(1) - 60.0, end: r.get(2), sealed: r.get(3) }).collect())
+    Ok(rows.iter().map(|r| LateRun { device_id: r.get(0), start: r.get::<_, f64>(1) - 60.0, end: r.get(2), sealed: r.get(3), seals: r.get(4) }).collect())
 }
 
 /// What the receipts say about some counted time. Seconds only, nothing of what was done.
@@ -107,7 +111,7 @@ pub struct Written {
     pub counted_secs: i64,
     /// First uploaded more than 48 hours after it happened.
     pub uploaded_late_secs: i64,
-    /// Of that, with no receipt from near that time chained before it.
+    /// Of that, on a computer that seals receipts, with none from near that time chained before it.
     pub late_without_receipt_secs: i64,
     /// Whether any computer behind this time has ever sealed a receipt. An older tracker never does.
     pub receipts_in_use: bool,
@@ -130,7 +134,7 @@ pub async fn written(c: &impl tokio_postgres::GenericClient, spans: &[Span], wit
     for &device in &devices {
         let counted = clip(union(spans.iter().filter(|s| s.device_id == device).map(|s| (s.start, s.end)).collect()), within);
         let of = |only_unsealed: bool| {
-            union(runs.iter().filter(|r| r.device_id == device && !(only_unsealed && r.sealed)).map(|r| (r.start, r.end)).collect())
+            union(runs.iter().filter(|r| r.device_id == device && (!only_unsealed || (r.seals && !r.sealed))).map(|r| (r.start, r.end)).collect())
         };
         late.extend(clip(of(false), &counted));
         unsealed.extend(clip(of(true), &counted));

@@ -8,6 +8,7 @@ use parallax_core::claim::{self, Signed};
 use parallax_core::event::{Kind, Remote, Vm};
 use parallax_server::api::stats::load_carved;
 use parallax_server::receipts::{written, Written};
+use parallax_server::signals;
 use parallax_server::util::now;
 
 // Seed 32 bytes of 0x01.
@@ -149,7 +150,16 @@ async fn late_time_is_told_apart_by_whether_a_receipt_from_around_then_precedes_
     let now_receipt = accepted(&app, &token, &mut chain).await.unwrap();
     let w = measure(start - 60.0, start + 3600.0).await;
     assert!(w.counted_secs >= 1700, "{w:?}");
-    assert_eq!((w.uploaded_late_secs, w.late_without_receipt_secs, w.receipts_in_use), (w.counted_secs, w.counted_secs, false));
+    assert_eq!((w.uploaded_late_secs, w.late_without_receipt_secs, w.receipts_in_use), (w.counted_secs, 0, false), "a computer that never sealed one is not said to lack it");
+    let said = |app: &TestApp| {
+        let st = app.st.clone();
+        async move {
+            let found = signals::for_user(&st, ada, chrono_tz::UTC, (start - 3600.0, start + 86_400.0)).await.unwrap();
+            let late = found.into_iter().find(|s| s.id == "late_upload").unwrap();
+            late.evidence.iter().any(|e| e.text.contains("no receipt"))
+        }
+    };
+    assert!(!said(&app).await);
 
     // A receipt given today, sealed before events claiming six days ago, places nothing near then.
     chain.push(now(), None, Kind::Receipt(now_receipt));
@@ -157,6 +167,7 @@ async fn late_time_is_told_apart_by_whether_a_receipt_from_around_then_precedes_
     accepted(&app, &token, &mut chain).await.unwrap();
     let w = measure(start + 7100.0, start + 9100.0).await;
     assert_eq!((w.late_without_receipt_secs, w.receipts_in_use), (w.counted_secs, true), "{w:?}");
+    assert!(said(&app).await);
 
     // One given around then, as a computer that uploaded and then went offline holds.
     let c = app.st.pool.get().await.unwrap();

@@ -29,7 +29,7 @@ export function TimeTab() {
         ["Counted when sent", hours(w.counted_secs)],
         ["Counted now", w.counted_now_secs === w.counted_secs ? null : hours(w.counted_now_secs)],
         ["Uploaded late", w.written?.uploaded_late_secs ? hours(w.written.uploaded_late_secs) : null],
-        ["Late, no receipt from then", w.written?.late_without_receipt_secs ? hours(w.written.late_without_receipt_secs) : null],
+        ["Late, no receipt from then", w.written?.receipts_in_use && w.written.late_without_receipt_secs ? hours(w.written.late_without_receipt_secs) : null],
         ["Frozen claim still counted", w.frozen?.differs ? `${hours(w.frozen.still_counted_secs)} of ${hours(w.frozen.counted_secs)}` : null],
         ["Virtual machine", w.environment?.virtual_machines.join(", ") || null],
         ["Remote session", w.environment?.remote_sessions.join(", ") || null],

@@ -12,7 +12,7 @@ description: "What goes into the log, what never does, and where it goes."
 - Line counts, commit ids and git's commit dates.
 - Word counts for prompts, answers and replies, plus counts describing how a prompt was laid out.
 - Model and agent names where the agent's log has them, and session ids.
-- Receipts the server gives for uploads: its time, your computer's number on the account, how far the log had got, a random value and a signature. They go back up with the log.
+- Receipts the server gives for uploads: its time, the server's number for your computer, how far the log had got, a random value and a signature. They go back up with the log.
 - Whether the computer is a virtual machine (which kind of hypervisor: VMware, KVM and so on) and whether it is being used remotely (RDP, VNC or SSH), at start and when that changes. Nothing else about the machine.
 - Which seconds had input (keyboard and mouse together, not actual keys).
 - For supported T3 Code installs, a completed reply marker with a project and time, not message text, titles, IDs, or file content. The reader opens the local database read-only. Reading estimates can use already-recorded relative file paths; no new tab history is collected.

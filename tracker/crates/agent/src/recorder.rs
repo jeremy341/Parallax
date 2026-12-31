@@ -405,7 +405,8 @@ impl Recorder {
 
     /// Writes what `look` found, if it is new.
     fn note_environment(&mut self, (vm, remote): (Vm, Remote)) {
-        if self.tracking.active() && self.environment != Some((vm, remote)) {
+        // Held back while paused, and written at the first look after.
+        if self.tracking.active() && !self.paused() && self.environment != Some((vm, remote)) {
             self.environment = Some((vm, remote));
             self.write(Event::new(now(), None, Kind::Environment { vm, remote }));
         }
@@ -1066,6 +1067,12 @@ mod tests {
         rec.note_environment((Vm::None, Remote::Rdp));
         rec.note_environment((Vm::None, Remote::NotSeen));
         assert_eq!(noted(&rec), 3);
+        rec.pause(now() + 600.0);
+        rec.note_environment((Vm::None, Remote::Ssh));
+        assert_eq!(noted(&rec), 3);
+        rec.resume(true);
+        rec.note_environment((Vm::None, Remote::Ssh));
+        assert_eq!(noted(&rec), 4);
     }
 
     #[test]
