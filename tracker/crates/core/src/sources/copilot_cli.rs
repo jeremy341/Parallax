@@ -3,7 +3,7 @@ use std::fs::{self, File};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::t3code::T3Code;
 use super::{work, words, Found, Source, Tail};
@@ -66,6 +66,8 @@ struct Sess {
     version: Option<String>,
     armed: bool,
     open: bool,
+    // The turn open is one no person's prompt began.
+    background: bool,
     /// A chunk of the response being read asked for tools.
     asked: bool,
     /// It marks where each model call starts and ends.
@@ -114,17 +116,22 @@ impl Sess {
         self.open = false;
         self.armed = false;
         self.asked = false;
-        out.push(Found {
-            ts,
-            cwd: self.cwd.clone(),
-            kind: Kind::ReplyDone {
-                session: self.session.clone(),
-                reply_words: self.reply_words,
-                tools: self.tools,
-                files_changed: self.files.len(),
-                model: self.model.clone(),
-            },
-        });
+        let session = self.session.clone();
+        let kind = if self.background {
+            Kind::BackgroundDone { session }
+        } else {
+            Kind::ReplyDone { session, reply_words: self.reply_words, tools: self.tools, files_changed: self.files.len(), model: self.model.clone() }
+        };
+        out.push(Found { ts, cwd: self.cwd.clone(), kind });
+    }
+
+    // A turn a program or an agent began.
+    fn unprompted(&mut self, ts: f64, out: &mut Vec<Found>) {
+        self.open = true;
+        self.background = true;
+        self.armed = false;
+        self.last_ts = ts;
+        out.push(Found { ts, cwd: self.cwd.clone(), kind: Kind::BackgroundStart { session: self.session.clone() } });
     }
 }
 
@@ -193,15 +200,23 @@ fn feed(s: &mut Sess, e: &Value, t3: &mut T3Code, out: &mut Vec<Found>) {
             }
             // A session can be picked up again in the other one.
             s.vscode = in_vscode(&s.path);
-            let last = s.last_ts;
-            s.close(last.min(ts), out);
             // T3 Code drives Copilot through its SDK, so only its store says who sent the prompt.
             let typed = if s.vscode { None } else { t3.sent(&s.session, ts, text, true, false) };
+            // A message into a turn already running begins none.
+            let running = s.open;
+            if typed == Some(false) && running && s.background {
+                return;
+            }
+            s.close(s.last_ts.min(ts), out);
             if typed == Some(false) {
+                if !running {
+                    s.unprompted(ts, out);
+                }
                 return;
             }
             s.armed = true;
             s.open = true;
+            s.background = false;
             s.last_ts = ts;
             s.reply_words = 0;
             s.tools = 0;
@@ -332,12 +347,26 @@ impl Source for CopilotCli {
     fn state(&self) -> Value {
         let mut state = self.tail.state();
         state["t3"] = self.t3.state();
+        // Only the turns nobody began: their end is what a restart must not lose.
+        let open = self.sessions.iter().filter(|(_, s)| s.open && s.background);
+        let open = open.map(|(p, s)| (p.to_string_lossy().into_owned(), json!({ "ts": s.last_ts, "cwd": s.cwd, "asked": s.asked, "marked": s.marked })));
+        state["bg"] = Value::Object(open.collect());
         state
     }
 
     fn restore(&mut self, state: &Value) {
         self.tail.restore(state);
         self.t3.restore(state);
+        for (path, v) in state.get("bg").and_then(Value::as_object).into_iter().flatten() {
+            let mut s = Sess::default();
+            s.head(Path::new(path));
+            (s.open, s.background) = (true, true);
+            s.last_ts = v.get("ts").and_then(Value::as_f64).unwrap_or(0.0);
+            s.cwd = v.get("cwd").and_then(Value::as_str).map(PathBuf::from).or(s.cwd);
+            let flag = |k: &str| v.get(k).and_then(Value::as_bool) == Some(true);
+            (s.asked, s.marked) = (flag("asked"), flag("marked"));
+            self.sessions.insert(PathBuf::from(path), s);
+        }
     }
 }
 
@@ -353,7 +382,7 @@ mod tests {
             lines.iter().for_each(|l| feed(&mut s, &serde_json::from_str(l).unwrap(), t3, &mut out));
             out
         };
-        for (by, source, kinds) in [("agent", "mcp", vec![]), ("user", "web", vec!["prompt", "agent_start", "reply_done"])] {
+        for (by, source, kinds) in [("agent", "mcp", vec!["background_start", "background_done"]), ("user", "web", vec!["prompt", "agent_start", "reply_done"])] {
             let mut s = super::super::t3code::tests::store("copilot");
             s.thread("p1", "cli-1");
             s.message("p1", 0, by, source, "");
@@ -389,6 +418,35 @@ mod tests {
     const SUB: &str = r#"{"type":"tool.execution_start","timestamp":"2026-11-19T10:00:06Z","agentId":"sub-1","data":{"toolCallId":"t2","toolName":"create","arguments":{"path":"/w/p/sub.rs"}}}"#;
     const SUB_SAY: &str = r#"{"type":"assistant.message","timestamp":"2026-11-19T10:00:07Z","data":{"messageId":"m2","content":"subagent says done","parentToolCallId":"t9"}}"#;
     const FINAL: &str = r#"{"type":"assistant.message","timestamp":"2026-11-19T10:01:00Z","data":{"messageId":"m3","content":"Fixed it in a.rs.","toolRequests":[]}}"#;
+
+    #[test]
+    fn a_turn_nobody_began_is_ended_after_a_restart() {
+        let dir = std::env::temp_dir().join(format!("parallax-copilot-bg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let log = dir.join("cli-1").join("events.jsonl");
+        std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+        let mut s = super::super::t3code::tests::store("copilot-bg");
+        s.thread("p1", "cli-1");
+        s.message("p1", 0, "agent", "mcp", "");
+        let new = |dir: &Path| {
+            let mut src = CopilotCli::new(vec![dir.to_path_buf()]);
+            src.t3 = T3Code::new(vec![s.path.clone()]);
+            src
+        };
+        let at = |l: &str| l.replace("2026-11-19T10:0", "2026-11-07T05:0").replace("05:00:00Z", "05:00:01Z");
+        std::fs::write(&log, format!("{START}\n")).unwrap();
+        let mut src = new(&dir);
+        src.poll();
+        std::fs::write(&log, format!("{START}\n{}\n{}\n", at(USER), at(ASK))).unwrap();
+        let mut out = src.poll();
+        let mut again = new(&dir);
+        again.restore(&serde_json::from_str(&src.state().to_string()).unwrap());
+        std::fs::write(&log, format!("{START}\n{}\n{}\n{}\n", at(USER), at(ASK), at(FINAL))).unwrap();
+        out.extend(again.poll());
+        assert_eq!(names(&out), ["background_start", "background_done"]);
+        assert!(out.iter().all(|f| f.kind.session() == Some("cli-1") && f.cwd.as_deref() == Some(Path::new("/w/p"))), "{out:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_turn_becomes_prompt_start_done_and_subagents_are_ignored() {
