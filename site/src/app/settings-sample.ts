@@ -29,6 +29,7 @@ export const sampleApps = () => empty() ? [] : [{
 }];
 
 export const sampleHackatime = () => ({ connected: false, send: false, imported: null });
+export const sampleSharing = () => ({ projects: true, languages: true, activity: true, streak: false, ai_tools: false, links: empty() ? [] : [{ label: "", url: "https://example.com/me", host: "example.com" }] });
 export const sampleSlack = () => ({ available: true, linked: null, daily: false, daily_hour: 21 });
 
 export const sampleWebhooks = (): { endpoints: Endpoint[]; limit: number; events: string[] } => ({

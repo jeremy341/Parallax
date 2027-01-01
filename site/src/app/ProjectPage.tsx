@@ -11,6 +11,7 @@ import { columnsOf, DayColumns } from "./ui/DayColumns";
 import { Icon } from "./ui/icons";
 import { Widget } from "./ui/Widget";
 import { BadgeSettings } from "./BadgeSettings";
+import { ShareProject } from "./ShareProject";
 import { Tags, TagEditor } from "./ProjectLabels";
 import { ArchiveAction, RepositoryEditor, RepositoryLink } from "./project-management";
 import type { Project } from "./types";
@@ -50,6 +51,8 @@ export default function ProjectPage() {
                   <SeriesList share rows={languageRows} empty="No editor plugin has reported a language yet." />
                 </Widget>
               </div>
+
+              {csrf && <ShareProject key={"share:" + p.name} project={p.name} hidden={p.hidden} csrf={csrf} />}
 
               {!demo && csrf && !p.hidden && <BadgeSettings key={"badge:" + p.name} project={p.name} csrf={csrf} />}
 
