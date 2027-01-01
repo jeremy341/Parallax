@@ -400,14 +400,14 @@ export async function noticeSet(on: boolean): Promise<boolean> {
   return isMock ? on : call('notice_set', { on });
 }
 
-let mockAlerts: AlertPrefs = { target: false, target_min: 240, breaks: false, break_after_min: 50, summary: false, summary_hour: 18, stopped: false };
+let mockAlerts: AlertPrefs = { stopped: false };
 
-/** The app's own alerts (Settings, App). */
+/** The app's own alert (Settings, App). */
 export async function alertsGet(): Promise<AlertPrefs> {
   if (!isMock) return call('alerts_get');
   // `?alerts=on` shows them turned on.
   if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('alerts') === 'on') {
-    mockAlerts = { ...mockAlerts, target: true, breaks: true, summary: true, stopped: true };
+    mockAlerts = { stopped: true };
   }
   return mockAlerts;
 }

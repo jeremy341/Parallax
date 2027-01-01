@@ -1,6 +1,6 @@
 <script lang="ts">
-	// A week beside the one before: counted time, days, the best day, the top project, the daily target and the
-	// streak. From what this computer counted, like the website's Week page does for the account.
+	// A week beside the one before: counted time, days, the best day, the top project and the streak.
+	// From what this computer counted, like the website's Week page does for the account.
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import Facts from '$lib/calm/Facts.svelte';
@@ -12,12 +12,11 @@
 	import type { LocalReport } from '$lib/data/local';
 	import { splitOf, splitParts } from '$lib/data/split';
 	import { weekOf, type Week, type WeekSum } from '$lib/data/week';
-	import { alertsGet, localReport } from '$lib/ipc';
+	import { localReport } from '$lib/ipc';
 	import { Button, ErrorState, PageHeader, Skeleton } from '$lib/ui';
 
 	let report = $state.raw<LocalReport | null>(null);
 	let error = $state<string | null>(null);
-	let targetMin = $state<number | null>(null);
 
 	let busy = $state(false);
 
@@ -35,9 +34,6 @@
 
 	onMount(() => {
 		void load();
-		alertsGet()
-			.then((a) => (targetMin = a.target ? a.target_min : null))
-			.catch(() => {});
 	});
 
 	const week = $derived(report ? weekOf(report, iso(new Date()), page.url.searchParams.get('week') ?? undefined) : null);
@@ -65,7 +61,6 @@
 			.map((d) => ({ key: d.date, href: `/day?date=${d.date}`, label: `${weekday(d.date)}, ${shortDate(d.date)}`, seconds: d.counted_s, split: splitOf(d.kinds) }));
 
 	const split = (w: Week) => splitOf(w.days.flatMap((d) => d.kinds));
-	const reached = (w: Week, minutes: number) => w.days.filter((d) => d.counted_s >= minutes * 60).length;
 </script>
 
 <svelte:head><title>Week · Parallax</title></svelte:head>
@@ -123,18 +118,6 @@
 			<div class="card-head"><h2>Days</h2><span class="quiet">Open a day to see it in order.</span></div>
 			{#if week.total.counted_s > 0}<GroupKey />{/if}
 			<SplitRows rows={rows(week)} label="Days of the week by counted time" />
-		</section>
-
-		<section class="box">
-			<div class="card-head"><h2>Daily target</h2></div>
-			{#if targetMin}
-				<p>
-					Reached on <strong class="num">{reached(week, targetMin)}</strong> of {week.compared}
-					{week.compared === 1 ? 'day' : 'days'}. The target is {duration(targetMin * 60)}, as it is set now.
-				</p>
-			{:else}
-				<p class="quiet">No daily target is set. <a href="/settings">Set one in Settings.</a></p>
-			{/if}
 		</section>
 	{/if}
 </div>
