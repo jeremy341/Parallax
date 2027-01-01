@@ -17,13 +17,11 @@ use crate::auth::{MaybeSignedIn, Session};
 use crate::credit::local_day;
 use crate::streak;
 use crate::util::{err, now, Res};
-use crate::{totals, St};
+use crate::totals::{self, ByDay};
+use crate::St;
 
 /// A day with less than this counted is not a day worked: it would show as 0m.
 const WORKED_SECONDS: f64 = 60.0;
-
-/// Counted seconds by day, then by project and class.
-type ByDay = BTreeMap<NaiveDate, BTreeMap<(String, String), f64>>;
 
 fn text<S: Serializer>(date: &NaiveDate, s: S) -> Result<S::Ok, S::Error> {
     s.collect_str(date)
@@ -159,27 +157,15 @@ pub async fn week(st: &St, user_id: i64, tz: Tz, day: NaiveDate, at: f64) -> Res
     let compared_days = if running { (today - from).num_days() as u32 + 1 } else { 7 };
     let before = from.checked_sub_days(Days::new(7)).unwrap_or(from);
 
-    // Read before a connection is held: it takes its own.
-    let live = if running { totals::today_by(st, user_id, tz, at).await? } else { BTreeMap::new() };
+    let days = totals::days_by(st, user_id, tz, before, to, at).await?;
     let c = st.pool.get().await?;
-    let rows = c
-        .query(
-            "SELECT day, project, class, sum(seconds)::float8 FROM user_days
-             WHERE user_id = $1 AND day >= $2 AND day <= $3 AND class <> 'agent' GROUP BY day, project, class",
-            &[&user_id, &before, &to.min(today)],
-        )
-        .await?;
-    let mut days = ByDay::new();
-    for r in &rows {
-        days.entry(r.get(0)).or_default().insert((r.get(1), r.get(2)), r.get(3));
-    }
     let mut first_day: Option<NaiveDate> = c
         .query_one("SELECT min(day) FROM user_days WHERE user_id = $1 AND class <> 'agent' AND seconds > 0", &[&user_id])
         .await?
         .get(0);
-    if !live.is_empty() {
+    // Today's time may not be stored yet.
+    if running && days.contains_key(&today) {
         first_day = Some(first_day.map_or(today, |first| first.min(today)));
-        days.insert(today, live);
     }
 
     let streak = if running {

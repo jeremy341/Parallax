@@ -47,6 +47,7 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (40, "window_kinds", include_str!("../migrations/0040_window_kinds.sql")),
     (41, "self_reported_tokens", include_str!("../migrations/0041_self_reported_tokens.sql")),
     (42, "older_tokens", include_str!("../migrations/0042_older_tokens.sql")),
+    (43, "ai_plan", include_str!("../migrations/0043_ai_plan.sql")),
 ];
 const MIGRATION_LOCK: i64 = 0x6b61_6972_6f73;
 

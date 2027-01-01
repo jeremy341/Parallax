@@ -188,38 +188,40 @@ fn tokens_text(n: i64) -> String {
     format!("{} {}", count(n), if n == 1 { "token" } else { "tokens" })
 }
 
-struct DayRow {
-    day: NaiveDate,
-    harness: String,
-    model: String,
-    self_reported: bool,
-    n: Counts,
+pub(crate) struct DayRow {
+    pub day: NaiveDate,
+    pub harness: String,
+    pub model: String,
+    /// As the device sent it, before any merge. "" is none.
+    pub project: String,
+    pub self_reported: bool,
+    pub n: Counts,
 }
 
 /// Token counts per local day, AI tool and model, for days `from` through `to`.
-async fn load(c: &impl GenericClient, user_id: i64, tz: chrono_tz::Tz, from: NaiveDate, to: NaiveDate, projects: Option<&[String]>) -> Result<Vec<DayRow>> {
+pub(crate) async fn load(c: &impl GenericClient, user_id: i64, tz: chrono_tz::Tz, from: NaiveDate, to: NaiveDate, projects: Option<&[String]>) -> Result<Vec<DayRow>> {
     let lo = day_start(tz, from) - 86400.0;
     let hi = day_start(tz, to.succ_opt().unwrap_or(to)) + 86400.0;
     let rows = c
         .query(
-            "SELECT hour, harness, model, sum(input)::int8, sum(output)::int8, sum(cache_read)::int8, sum(cache_write)::int8, self_reported
+            "SELECT hour, harness, model, sum(input)::int8, sum(output)::int8, sum(cache_read)::int8, sum(cache_write)::int8, self_reported, project
              FROM token_hours
              WHERE user_id = $1 AND hour >= to_timestamp($2) AND hour < to_timestamp($3) AND ($4::text[] IS NULL OR project = ANY($4))
-             GROUP BY 1, 2, 3, 8",
+             GROUP BY 1, 2, 3, 8, 9",
             &[&user_id, &lo, &hi, &projects],
         )
         .await?;
     // The local day is worked out here: Postgres doesn't know every zone name chrono-tz does (Asia/Calcutta).
-    let mut days: BTreeMap<(NaiveDate, String, String, bool), Counts> = BTreeMap::new();
+    let mut days: BTreeMap<(NaiveDate, String, String, bool, String), Counts> = BTreeMap::new();
     for r in &rows {
         let day = r.get::<_, DateTime<Utc>>(0).with_timezone(&tz).date_naive();
         if day < from || day > to {
             continue;
         }
         let n = Counts { input: r.get(3), output: r.get(4), cache_read: r.get(5), cache_write: r.get(6) };
-        days.entry((day, r.get(1), r.get(2), r.get(7))).or_default().add(&n);
+        days.entry((day, r.get(1), r.get(2), r.get(7), r.get(8))).or_default().add(&n);
     }
-    Ok(days.into_iter().map(|((day, harness, model, self_reported), n)| DayRow { day, harness, model, self_reported, n }).collect())
+    Ok(days.into_iter().map(|((day, harness, model, self_reported, project), n)| DayRow { day, harness, model, project, self_reported, n }).collect())
 }
 
 pub struct Stat {
@@ -258,19 +260,19 @@ pub struct ProjectView {
     pub empty: bool,
 }
 
-struct Priced {
+pub(crate) struct Priced {
     prices: HashMap<String, Price>,
 }
 
 impl Priced {
-    async fn of(c: &impl GenericClient, rows: &[DayRow]) -> Result<Priced> {
+    pub(crate) async fn of(c: &impl GenericClient, rows: &[DayRow]) -> Result<Priced> {
         let mut models: Vec<String> = rows.iter().map(|r| r.model.clone()).collect();
         models.sort();
         models.dedup();
         Ok(Priced { prices: prices::lookup(c, &models).await? })
     }
 
-    fn cost(&self, model: &str, n: &Counts) -> Option<f64> {
+    pub(crate) fn cost(&self, model: &str, n: &Counts) -> Option<f64> {
         self.prices.get(model).map(|p| p.cost(n))
     }
 }
