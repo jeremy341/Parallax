@@ -1,7 +1,6 @@
 mod alerts;
 mod bridge;
 mod local_report;
-mod notes;
 mod notice;
 mod prefs;
 mod recorder;
@@ -244,10 +243,7 @@ pub fn run() {
             alerts::alerts_get,
             alerts::alerts_set,
             shortcuts::pause_shortcut_get,
-            shortcuts::pause_shortcut_set,
-            notes::notes_list,
-            notes::note_add,
-            notes::note_delete
+            shortcuts::pause_shortcut_set
         ])
         .on_window_event(|window, event| match event {
             // Neither window is ever destroyed by closing it: the app stays in the tray.

@@ -440,18 +440,10 @@ This week, or an earlier one within the report's 90 days, beside the one before:
 top project, days in a row, the split by activity, the days and, while that alert is on, how often the daily target was
 reached. It only adds up `local_report`. The running week is compared over the same number of days.
 
-### Day and notes (`src/routes/(app)/day`, `src/lib/data/day.ts`, `notes.rs`)
+### Day (`src/routes/(app)/day`, `src/lib/data/day.ts`)
 
 One day of the report's 90 in order: stretches with project and kind (the same work less than a minute apart is one),
-with notes and snapshots at their times. Notes are those of `parallax note`, read from the tracker's `notes.jsonl`. The
-app adds one (to today, with or without a project whose folder is known) and deletes one by running that command, so the
-tracker stays the only writer. A note counts no time.
-
-```ts
-notes_list(): Notes                                   // { notes, projects }
-note_add(text: string, project: string | null): Notes
-note_delete(id: number): Notes
-```
+with snapshots at their times.
 
 ### Time-lapse (`recorder/timelapse.rs`, Windows)
 
