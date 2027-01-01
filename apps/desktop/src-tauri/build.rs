@@ -52,6 +52,14 @@ const COMMANDS: &[&str] = &[
     "update_status",
     "update_check",
     "update_install",
+    "alerts_get",
+    "alerts_set",
+    "pause_shortcut_get",
+    "pause_shortcut_set",
+    "recording_timelapse_get",
+    "recording_timelapse_make",
+    "recording_timelapse_delete",
+    "recording_timelapse_open_folder",
 ];
 
 fn main() {

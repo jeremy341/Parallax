@@ -108,7 +108,7 @@ fn ask(account: &Account, call: Call, body: Vec<u8>) -> (u16, Value) {
         Call::Withdraw { id } => (Method::DELETE, format!("/{id}/pictures"), None),
     };
     // Never follows a redirect: pictures and the token go to the server signed in to and nowhere else.
-    let Ok(client) = crate::http::direct() else {
+    let Ok(client) = crate::http::direct(&account.server) else {
         return offline();
     };
     let url = format!("{}/api/v1/proof{path}", account.server.trim_end_matches('/'));

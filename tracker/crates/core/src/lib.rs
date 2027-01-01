@@ -11,12 +11,15 @@ pub mod reconciliation;
 pub mod privacy;
 pub mod event;
 pub mod exclude;
+pub mod health;
 #[cfg(target_os = "linux")]
 pub mod gnome_extension;
 pub mod label;
 pub mod local_auth;
 #[cfg(feature = "client")]
 pub mod loopback;
+#[cfg(feature = "client")]
+pub mod net;
 #[cfg(feature = "client")]
 pub mod open_link;
 mod parse;
@@ -29,6 +32,7 @@ pub mod project;
 pub mod shape;
 pub mod struggle;
 pub mod submission;
+pub mod summary;
 pub mod sources;
 mod stat;
 pub mod tracking;

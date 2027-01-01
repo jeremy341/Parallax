@@ -66,7 +66,7 @@ function ProjectView({ project, username }: { project: PublicProfileProject; use
     .map((c) => ({ key: c.id, value: c.seconds, label: countedClassDisplay(c.id).label }));
   const languages = project.languages
     .filter((l) => l.name !== "" && l.seconds > 0)
-    .map((l) => ({ key: l.name, label: l.name, value: l.seconds }));
+    .map((l) => ({ key: l.name, label: l.name, value: l.seconds, language: l.name }));
 
   return (
     <div className="grid min-w-0 gap-3">
@@ -87,25 +87,26 @@ function ProjectView({ project, username }: { project: PublicProfileProject; use
         </div>
       </dl>
 
-      <Widget title="Last 30 days" meta="Counted time and agent runtime, side by side. They are never added together.">
-        {hasDays ? (
-          <DayColumns columns={columnsOf(project.days)} label="The last 30 days of this project" />
-        ) : (
-          <EmptyState title="No time in the last 30 days" text="Days with counted time or agent runtime will show here." />
-        )}
-      </Widget>
+      {/* No days at all means the owner doesn't show them. */}
+      {project.days.length > 0 && (
+        <Widget title="Last 30 days" meta="Counted time and agent runtime, side by side. They are never added together.">
+          {hasDays ? (
+            <DayColumns columns={columnsOf(project.days)} label="The last 30 days of this project" />
+          ) : (
+            <EmptyState title="No time in the last 30 days" text="Days with counted time or agent runtime will show here." />
+          )}
+        </Widget>
+      )}
 
       <div className="grid gap-3 lg:grid-cols-2">
         <Widget title="Kinds of counted time" meta="How counted time was recorded, for the last 30 days.">
           {kinds.length > 0 ? <SeriesList share rows={kinds} empty="" /> : <EmptyState title="No counted time in the last 30 days" />}
         </Widget>
-        <Widget title="Languages" meta="Counted time for the last 30 days.">
-          {languages.length > 0 ? (
+        {languages.length > 0 && (
+          <Widget title="Languages" meta="Counted time for the last 30 days.">
             <SeriesList rows={languages} empty="" />
-          ) : (
-            <EmptyState title="No languages yet" text="Languages appear once an editor plugin reports them." />
-          )}
-        </Widget>
+          </Widget>
+        )}
       </div>
     </div>
   );

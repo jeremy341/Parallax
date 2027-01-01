@@ -1,13 +1,12 @@
-//! What the window in front was for during counted time (docs/window-kinds.md): a focus hint and finer labels for the
-//! person, a summary for a program they allowed. Read from the events when asked, nothing stored. No total, goal,
+//! What the window in front was for during counted time (docs/window-kinds.md): plain totals by kind for the person, a
+//! summary for a program they allowed. Read from the events when asked, nothing stored. No total, goal,
 //! streak, badge, leaderboard, check or approval reads it.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 use axum::extract::{Query, State};
 use axum::response::Response;
 use chrono::NaiveDate;
-use deadpool_postgres::GenericClient;
 use parallax_core::event::{Category, Event};
 use parallax_core::window_time::{window_time, Computer, Counted, WindowTime};
 use parallax_core::Interval;
@@ -18,8 +17,7 @@ use crate::api::app::{reply, signed};
 use crate::api::stats::carved;
 use crate::auth::{MaybeSignedIn, Session};
 use crate::credit::{day_start, local_day};
-use crate::util::{err, now, Res};
-use crate::windows::{Window, DAYS_MAX};
+use crate::util::{err, now, Res, DAYS_MAX};
 use crate::St;
 
 /// A category still in front this long after its event, with nothing to end it, is no longer looked for.
@@ -82,35 +80,6 @@ pub(crate) fn by_category(time: &WindowTime) -> BTreeMap<Category, f64> {
     out
 }
 
-/// Notes that the consent page the person just answered said programs get window kind totals: the newest projects and
-/// dates of this connection are the ones ticked there.
-pub(crate) async fn told(c: &impl GenericClient, grant: i64) -> Res<()> {
-    c.execute(
-        "UPDATE grant_windows SET window_terms = 1 WHERE id = (SELECT max(id) FROM grant_windows WHERE grant_id = $1)",
-        &[&grant],
-    )
-    .await?;
-    Ok(())
-}
-
-/// Those of `windows` (a connection's, as `windows::load` gives them) ticked on a page that said so.
-pub(crate) async fn told_windows(c: &deadpool_postgres::Client, grant: i64, user_id: i64, windows: &[Window]) -> Res<Vec<Window>> {
-    let map = aliases::map(c, user_id).await?;
-    // What `load` left out, a hidden project, stays out.
-    let shown: BTreeSet<&str> = windows.iter().flat_map(|w| &w.projects).map(String::as_str).collect();
-    let rows = c
-        .query("SELECT projects, from_day, to_day FROM grant_windows WHERE grant_id = $1 AND window_terms >= 1 ORDER BY id", &[&grant])
-        .await?;
-    Ok(rows
-        .iter()
-        .filter_map(|r| {
-            let stored: Vec<String> = r.get(0);
-            let projects: BTreeSet<String> = stored.iter().map(|p| aliases::canonical(&map, p)).filter(|p| shown.contains(p)).map(String::from).collect();
-            (!projects.is_empty()).then(|| Window { projects: projects.into_iter().collect(), start: r.get(1), end: r.get(2) })
-        })
-        .collect())
-}
-
 #[derive(Deserialize)]
 pub struct Days {
     from: Option<String>,
@@ -132,9 +101,7 @@ struct Body {
     ever: bool,
     counted_s: u64,
     known_s: u64,
-    /// Video, social, game and chat: the focus hint.
-    hint: Vec<Seconds>,
-    /// The finer kinds of work.
+    /// The time of each kind of window.
     labels: Vec<Seconds>,
 }
 
@@ -168,18 +135,17 @@ async fn days_body(st: &St, s: Option<Session>, q: Days) -> Res<Body> {
         true => load(&**c, u.id, project.as_ref().map(|p| p.as_slice()), range).await?,
         false => WindowTime::default(),
     };
-    let (hint, labels) = by_category(&time)
+    let labels = by_category(&time)
         .into_iter()
         .map(|(id, seconds)| Seconds { id, seconds: seconds as u64 })
         .filter(|s| s.seconds > 0)
-        .partition(|s| s.id.may_be_away());
+        .collect();
     Ok(Body {
         from: from.to_string(),
         to: to.to_string(),
         ever,
         counted_s: time.counted as u64,
         known_s: time.known as u64,
-        hint,
         labels,
     })
 }

@@ -1,5 +1,6 @@
 // "Today": the counted total and its split, the facts beside it, the day on one strip, and what it went on.
 // Agent runtime is always shown apart and never added.
+import { useStatus } from "./ComputerStatus";
 import { useMemo, useState } from "react";
 import { fromIso, USUAL_WEEKS, usualDay } from "./analytics";
 import { projectHref, replayHref } from "./api";
@@ -16,7 +17,7 @@ import { Facts, GroupKey, PageHead, SeriesList, SplitRows, SplitWithKey, type Fa
 import { EmptyState } from "./ui/EmptyState";
 import { Icon } from "./ui/icons";
 import { Widget } from "./ui/Widget";
-import { FocusHint, useWindowDays, WindowLabels } from "./WindowKinds";
+import { useWindowDays, WindowLabels } from "./WindowKinds";
 import "./today/today.css";
 
 /** A date like "Saturday, December 26". */
@@ -32,6 +33,7 @@ const PART_NOTES: Record<GroupId, string> = {
 };
 
 export default function DayView({ data }: { data: Dashboard }) {
+  const status = useStatus();
   const detail = data.today_detail;
   const breakdown = useMemo(() => countedBreakdown(data.today_spans, activityClock(detail).hours), [data.today_spans, detail]);
   const split = useMemo(() => splitOf(breakdown.rows.map((r) => ({ kind: r.id, seconds: r.seconds }))), [breakdown]);
@@ -78,6 +80,10 @@ export default function DayView({ data }: { data: Dashboard }) {
         )}
       />
 
+      {status.state === "ready" && status.data.findings.length > 0 && (
+        <p role="status">Some time may not be counted. <a className="ui-link" href="/app/computers/" onClick={navigateWithinApp}>See what to do</a></p>
+      )}
+
       <section className="hero-card" aria-label="Counted today">
         <div className="hero-main">
           <p className="hero-label">Counted today</p>
@@ -107,7 +113,7 @@ export default function DayView({ data }: { data: Dashboard }) {
         <ExactTimeline data={data} />
       </Widget>
 
-      <GoalsWidget />
+      <GoalsWidget at={data.generated_at} />
 
       <div className="two-up">
         <Projects data={data} />
@@ -127,7 +133,6 @@ export default function DayView({ data }: { data: Dashboard }) {
             <EmptyState title="No categories yet" />
           )}
           <WindowLabels days={windows} />
-          <FocusHint days={windows} whose="today’s" />
         </Widget>
       </div>
 

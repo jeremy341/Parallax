@@ -57,13 +57,23 @@ const SECTIONS: &[(&str, &str)] = &[
     (
         "devices",
         "SELECT json_build_object('id', id, 'name', name, 'os', os, 'client_version', client_version, 'backends', backends,
-            'anchor', anchor, 'head', head, 'event_count', event_count, 'created_at', created_at, 'last_seen_at', last_seen_at,
+            'anchor', anchor, 'head', head, 'clock_ahead_s', clock_ahead_s, 'event_count', event_count, 'created_at', created_at, 'last_seen_at', last_seen_at,
             'revoked_at', revoked_at) FROM devices WHERE user_id = $1 ORDER BY id",
     ),
     (
         "projects",
         "SELECT json_build_object('id', id, 'repo_url', repo_url, 'hidden', hidden, 'archived', archived, 'private_repo_url', private_repo_url, 'first_seen', first_seen, 'last_seen', last_seen)
          FROM projects WHERE user_id = $1 ORDER BY id",
+    ),
+    (
+        "project_labels",
+        "SELECT json_build_object('project', project, 'tags', tags, 'updated_at', updated_at)
+         FROM project_labels WHERE user_id = $1 ORDER BY project",
+    ),
+    (
+        "project_shares",
+        // The address is left out, as a badge's is.
+        "SELECT json_build_object('project', project, 'created_at', created_at) FROM project_shares WHERE user_id = $1 ORDER BY project",
     ),
     (
         "project_links",
@@ -143,13 +153,12 @@ const SECTIONS: &[(&str, &str)] = &[
         "connected_apps",
         "SELECT json_build_object('app', p.name, 'allowed', g.scopes,
             'connected_at', g.created_at, 'expires_at', g.expires_at, 'last_read_at', g.last_read_at, 'ended_at', g.revoked_at,
-            'evidence', (SELECT COALESCE(json_agg(json_build_object('projects', w.projects, 'from', w.from_day, 'to', w.to_day, 'window_kinds', w.window_terms > 0) ORDER BY w.id), '[]')
-                         FROM grant_windows w WHERE w.grant_id = g.id))
+            'record_open', p.verified AND 'review' = ANY(g.scopes) AND g.review_terms >= 1)
          FROM app_grants g JOIN programs p ON p.id = g.program_id WHERE g.user_id = $1 ORDER BY g.id",
     ),
     (
         "goals",
-        "SELECT json_build_object('period', period, 'project', project, 'target_seconds', target_secs, 'created_at', created_at)
+        "SELECT json_build_object('period', period, 'project', project, 'languages', languages, 'days_off', days_off, 'target_seconds', target_secs, 'created_at', created_at)
          FROM goals WHERE user_id = $1 ORDER BY id",
     ),
     (
@@ -167,6 +176,11 @@ const SECTIONS: &[(&str, &str)] = &[
          FROM slack_links WHERE user_id = $1",
     ),
     (
+        "deleted_history",
+        "SELECT json_build_object('kind', kind, 'project', project, 'start', start_ts, 'end', end_ts, 'deleted_at', at)
+         FROM deleted_history WHERE user_id = $1 ORDER BY id",
+    ),
+    (
         "events",
         "SELECT json_build_object('device_id', e.device_id, 'seq', e.seq, 'received_at', e.received_at, 'event', e.body)
          FROM events e JOIN devices d ON d.id = e.device_id WHERE d.user_id = $1 ORDER BY e.device_id, e.seq",
@@ -180,7 +194,7 @@ async fn write(st: &St, user_id: i64, out: &mut Out) -> Result<()> {
         .query_one(
             "SELECT json_build_object('id', id, 'username', username, 'display_name', display_name, 'email', email,
                 'slack_id', slack_id, 'hca_id', hca_sub, 'verification_status', verification_status, 'ysws_eligible', ysws_eligible,
-                'role', role, 'is_public', is_public, 'show_ai_tools', show_ai_tools, 'hide_projects', hide_projects, 'tokens_on', tokens_on, 'tokens_public', tokens_public, 'timezone', timezone, 'proof_since', proof_since, 'created_at', created_at)
+                'role', role, 'is_public', is_public, 'show_ai_tools', show_ai_tools, 'hide_projects', hide_projects, 'profile_project_details', profile_project_details, 'profile_projects', profile_projects, 'profile_languages', profile_languages, 'profile_activity', profile_activity, 'profile_streak', profile_streak, 'profile_links', profile_links, 'tokens_on', tokens_on, 'tokens_public', tokens_public, 'timezone', timezone, 'proof_since', proof_since, 'created_at', created_at)
              FROM users WHERE id = $1",
             &[&user_id],
         )

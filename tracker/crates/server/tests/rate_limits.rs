@@ -79,7 +79,7 @@ async fn public_read_filters_and_date_windows_are_bounded() {
         "INSERT INTO devices (user_id, token_hash, name, os) VALUES ($1, 'bounded-read-device', 'test', 'linux') RETURNING id",
         &[&user_id],
     ).await.unwrap().get(0);
-    for (offset, seconds) in [(60.0, 30.0), (400.0 * DAY, 60.0)] {
+    for (offset, seconds) in [(60.0 - 800.0 * DAY, 30.0), (0.0, 60.0)] {
         c.execute(
             "INSERT INTO spans (device_id, user_id, start_ts, end_ts, project, class, rule) VALUES ($1, $2, $3, $4, 'org/app', 'editing', 'credit_v5')",
             &[&device_id, &user_id, &(JUNE_2026 + offset), &(JUNE_2026 + offset + seconds)],
@@ -101,17 +101,17 @@ async fn public_read_filters_and_date_windows_are_bounded() {
 
     let stats = app.api(
         Method::GET,
-        "/api/v1/users/bounded-read-user/stats?start_date=2020-01-01&end_date=2027-07-07&total_seconds=true",
+        "/api/v1/users/bounded-read-user/stats?start_date=2020-01-01&end_date=2026-06-02&total_seconds=true",
         None,
         None,
     ).await;
     assert_eq!(stats.status, StatusCode::OK, "{}", stats.body);
-    assert_eq!(stats.json()["total_seconds"], 60, "the long request only includes the most recent 366 days");
+    assert_eq!(stats.json()["total_seconds"], 60, "the long request only includes the most recent two years");
 
     let key = accounts::new_editor_key(&app.st, user_id).await.unwrap();
     let spans = app.api(
         Method::GET,
-        "/api/v1/users/bounded-read-user/spans?start_date=2020-01-01&end_date=2027-07-07",
+        "/api/v1/users/bounded-read-user/spans?start_date=2020-01-01&end_date=2026-06-02",
         None,
         Some(&key),
     ).await;
@@ -120,7 +120,7 @@ async fn public_read_filters_and_date_windows_are_bounded() {
 
     let heartbeat_spans = app.api(
         Method::GET,
-        "/api/v1/users/bounded-read-user/heartbeats/spans?start_date=2020-01-01&end_date=2027-07-07",
+        "/api/v1/users/bounded-read-user/heartbeats/spans?start_date=2020-01-01&end_date=2026-06-02",
         None,
         Some(&key),
     ).await;

@@ -5,9 +5,10 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const docsDir = fileURLToPath(new URL("../src/content/docs/docs/", import.meta.url));
-const pages = new Map(readdirSync(docsDir)
+// Keyed by route: `tools/godot.md` is `tools/godot`, and a folder's `index.md` is the folder.
+const pages = new Map(readdirSync(docsDir, { recursive: true })
   .filter((name) => name.endsWith(".md"))
-  .map((name) => [name.slice(0, -3), readFileSync(join(docsDir, name), "utf8")]));
+  .map((name) => [name.replaceAll("\\", "/").slice(0, -3).replace(/\/index$/, ""), readFileSync(join(docsDir, name), "utf8")]));
 
 function headingId(heading) {
   return heading

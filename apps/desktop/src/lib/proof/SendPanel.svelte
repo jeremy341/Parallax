@@ -147,7 +147,7 @@
         {/if}
         {#if confirming}
           <div class="question" role="group" aria-label="Confirm sending" tabindex="-1" bind:this={question}>
-            <p>Parallax staff get these {count} pictures, as you see them here. A program you allowed can also fetch them for the projects and dates you allowed, and can keep copies, also after you disconnect it. You can take them back until staff answer.</p>
+            <p>Parallax staff get these {count} pictures, as you see them here. A program you let review your work can also fetch the ones taken while you worked on a project you haven't hidden, now or later (also one you connect afterwards), and can keep copies, also after you disconnect it. You can take them back until staff answer.</p>
             <div class="row">
               <Button variant="primary" onclick={send}>Send them</Button>
               <Button onclick={notNow}>Not now</Button>

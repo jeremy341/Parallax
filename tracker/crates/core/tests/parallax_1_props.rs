@@ -189,17 +189,35 @@ fn nothing_hostile_panics_or_counts_twice() {
     check_shape(&run(&vec![log]), 1).unwrap();
 }
 
-/// Every timed pause's window, paired in the journal's order, holds nothing on any computer.
+/// Every timed pause's window, paired in the journal's order and ended early by a resume asked for on another computer,
+/// holds nothing on any computer. The resume after a tracking-off pause is tracking switched on, not one asked for.
 #[test]
 fn nothing_counts_in_a_pause() {
     property("pause", FULL, 200, |_, logs| {
+        let marks: Vec<Vec<&Event>> = logs
+            .iter()
+            .map(|log| log.iter().filter(|e| matches!(e.kind, Kind::Pause { .. } | Kind::Resume {})).collect())
+            .collect();
+        let off = |e: &Event| matches!(e.kind, Kind::Pause { until } if until >= TRACKING_OFF_UNTIL);
+        let mut asked: Vec<(usize, f64)> = Vec::new();
+        for (d, marks) in marks.iter().enumerate() {
+            for (i, e) in marks.iter().enumerate() {
+                if matches!(e.kind, Kind::Resume {}) && !(i > 0 && off(marks[i - 1])) {
+                    asked.push((d, e.ts));
+                }
+            }
+        }
         let mut paused: Vec<Iv> = Vec::new();
-        for log in &logs {
-            let marks: Vec<&Event> = log.iter().filter(|e| matches!(e.kind, Kind::Pause { .. } | Kind::Resume {})).collect();
+        for (d, marks) in marks.iter().enumerate() {
             for (i, e) in marks.iter().enumerate() {
                 let Kind::Pause { until } = e.kind else { continue };
                 if until < TRACKING_OFF_UNTIL && until > e.ts {
-                    let end = until.min(e.ts + PAUSE_MAX_SECS).min(marks.get(i + 1).map_or(f64::INFINITY, |n| n.ts));
+                    let mut end = until.min(e.ts + PAUSE_MAX_SECS).min(marks.get(i + 1).map_or(f64::INFINITY, |n| n.ts));
+                    for &(other, t) in &asked {
+                        if other != d && t > e.ts {
+                            end = end.min(t);
+                        }
+                    }
                     paused.push((e.ts, end));
                 }
             }
@@ -252,8 +270,8 @@ fn between(out: &[(usize, Credit)], from: f64, to: f64) -> Vec<(usize, i64, i64,
     list
 }
 
-/// What a server would have to load to count from `t`: everything from TURN_MAX back, a day of the agents' events, and
-/// the last focus, idle, daemon and pause state before that.
+/// What a server would have to load to count from `t`: everything from TURN_MAX back, a day of the agents' events and of
+/// the pauses and resumes, and the last focus, idle, daemon and pause state before that.
 fn context(log: &[Event], t: f64) -> Vec<Event> {
     let near = t - TURN_MAX_SECS;
     let last = |wanted: fn(&Kind) -> bool| log.iter().rposition(|e| e.ts < near && wanted(&e.kind));
@@ -261,13 +279,15 @@ fn context(log: &[Event], t: f64) -> Vec<Event> {
         last(|k| matches!(k, Kind::Focus { .. })),
         last(|k| matches!(k, Kind::Idle {})),
         last(|k| matches!(k, Kind::Start { .. } | Kind::Backends { .. })),
-        last(|k| matches!(k, Kind::Pause { .. } | Kind::Resume {})),
+        log.iter().rposition(|e| e.ts < near - 24.0 * 3600.0 && matches!(e.kind, Kind::Pause { .. } | Kind::Resume {})),
     ];
     log.iter()
         .enumerate()
         .filter(|(i, e)| {
             let text = matches!(e.kind, Kind::ScreenText { .. }) && e.ts >= near - 24.0 * 3600.0;
-            e.ts >= near || text || seeds.contains(&Some(*i)) || (e.kind.session().is_some() && e.ts >= t - 24.0 * 3600.0)
+            // A resume that ended another computer's pause is still needed when this one paused again since.
+            let mark = matches!(e.kind, Kind::Pause { .. } | Kind::Resume {}) && e.ts >= near - 24.0 * 3600.0;
+            e.ts >= near || mark || text || seeds.contains(&Some(*i)) || (e.kind.session().is_some() && e.ts >= t - 24.0 * 3600.0)
         })
         .map(|(_, e)| e.clone())
         .collect()
@@ -426,7 +446,7 @@ fn logs_without_screen_reading_count_as_before() {
             all.update(format!("{:?}", run(&computers(&mut rng, p))).as_bytes());
         }
     }
-    assert_eq!(all.finalize().to_hex().to_string(), "478df8c148f626aa6e40f9b08a11ea7b90c671b0acd6827469b61c3adcb8a428");
+    assert_eq!(all.finalize().to_hex().to_string(), "ed1e82dee6425159a91e68d4eb3acf6c797217e1ed001317a3520416302cbf6c");
 }
 
 /// What the properties above would miss: that the added events count for something at all, that taking them out again

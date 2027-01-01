@@ -13,7 +13,9 @@ The seams between the Rust side (`src-tauri/`) and the frontend (`src/`). Looks 
   captures stays on this computer unless the user sends pictures for a check and never changes counted time. It works on
   Windows; [other systems](#recording-outside-windows) differ. See [Screen recorder](#screen-recorder) and
   [Checks](#checks).
-- Navigation, in order: Today, Projects, Trends, Languages & Tools, Habits, Prompts, Computers, Settings, Recording.
+- Navigation, in order: Today, Projects, Trends, Languages & Tools, Habits, Prompts, Computers,
+  Settings, Recording.
+  Week and Day are tabs over Today and have no sidebar entry of their own.
 
 Dev: `npm run dev` (Vite on fixed port 1420) or `npm run tauri dev`. Build: `npm run build`, output in `build/`.
 
@@ -375,6 +377,56 @@ Files, in `%LOCALAPPDATA%\app.parallax.desktop\recordings\` (elsewhere in `recor
 Where the idea comes from: Hack Club's [Lapse](https://github.com/hackclub/lapse) (MIT, read at `2b4b57f`) and the
 [Lookout](https://github.com/hackclub/lookout) recorder it uses (AGPL-3.0, read at `b4e3b7d`). The 10 s between pictures
 and a minute played in a second follow Lookout. No code was copied from either.
+
+## Extras on this computer
+
+What the app keeps beside the tracker's report. None of it is sent anywhere, none of it changes counted time, and each
+thing that does something on its own is off until it is set. The choices are in `prefs.json` in the app's local data
+folder (`prefs.rs`). All these commands are the main window's; the types are in `src/lib/extras/types.ts`.
+
+### Tracker alert (`alerts.rs`)
+
+One Windows notification, off until turned on in Settings, App: a word when the tracker has stopped or is turned off
+while the computer is in use for 5 minutes (not for a timed pause). It looks every half minute while it is on, and
+`alerts.json` remembers over a restart that it was told.
+
+```ts
+alerts_get(): AlertPrefs                      // { stopped }
+alerts_set(alerts: AlertPrefs): AlertPrefs
+```
+
+### Pause shortcut (`shortcuts.rs`)
+
+A global shortcut, off until picked in Settings, App, that pauses tracking for 30 minutes, an hour or until tomorrow, and
+resumes it when it is paused. A Windows notification says what happened, or why nothing changed.
+
+```ts
+pause_shortcut_get(): PauseShortcut
+pause_shortcut_set(shortcut: string | null, duration: 'half_hour' | 'hour' | 'tomorrow'): PauseShortcut
+```
+
+### Week (`src/routes/(app)/week`, `src/lib/data/week.ts`)
+
+This week, or an earlier one within the report's 90 days, beside the one before: counted time, days worked, best day,
+top project, days in a row, the split by activity and the days. It only adds up `local_report`. The running week is compared over the same number of days.
+
+### Day (`src/routes/(app)/day`, `src/lib/data/day.ts`)
+
+One day of the report's 90 in order: stretches with project and kind (the same work less than a minute apart is one).
+
+### Time-lapse (`recorder/timelapse.rs`, Windows)
+
+In a kept recording's player: an MP4 (H.264, 15 pictures a second) of what a reviewer would get, 15 to 120 times
+faster, encoded by Windows' Media Foundation. Cut time takes none of it and covered areas are painted over. It is kept in
+`timelapses` in the app's local data folder as an ordinary file, not encrypted, and deleted with its recording or when an
+edit changes what the recording shows.
+
+```ts
+recording_timelapse_get(id): Timelapse | null
+recording_timelapse_make(id, speed: 15 | 30 | 60 | 120): Timelapse
+recording_timelapse_delete(id): void
+recording_timelapse_open_folder(): void
+```
 
 ## Data for the pages
 

@@ -1,6 +1,15 @@
 // Keep invented dashboard values here so pages share one sample source; demo pages label the data as sample data.
+import type { ComputerTimeData } from "./computer-time";
+import type { Choice, DeletePreview } from "./delete-history.ts";
+import type { Status } from "./ComputerStatus";
 import { datesIn, fromIso, iso, perDay, total, totalsBy } from "./analytics.ts";
 import { lengthSeconds, segments } from "./day.ts";
+import type { AiUsage, Timed, Tokens } from "./ai-usage.ts";
+import type { Hiding, Recap } from "./recap.ts";
+import type { Share, SharedProject } from "./sharing.ts";
+import type { TagTotals } from "./project-labels.ts";
+import type { ProjectBranches, ProjectCommits } from "./project-time.ts";
+import type { GoalHistory, GoalList, GoalScope, PastPeriod } from "./goal-rules.ts";
 import type { ReplayDay } from "./replay.ts";
 import type { ClassId, ClassTotal, Dashboard, DayTotal, Entry, Me, Period, Project, ProjectTotal, Prompts, TodaySpan, Week, WindowDays } from "./types";
 
@@ -38,13 +47,15 @@ export interface SampleLeaderboardRow {
   streak_days: number;
 }
 
-export function sampleLeaderboard(period: "today" | "week"): SampleLeaderboardRow[] {
+export function sampleLeaderboard(period: "today" | "week" | "month", find = ""): SampleLeaderboardRow[] {
   const rows: SampleLeaderboardRow[] = [
     { rank: 1, username: "sample-person", name: "Sample Person", counted_s: 15840, streak_days: 8 },
     { rank: 2, username: "sample-river", name: "Sample River", counted_s: 12360, streak_days: 3 },
     { rank: 3, username: "sample-jules", name: "Sample Jules", counted_s: 9420, streak_days: 1 },
   ];
-  return period === "week" ? rows.map((row) => ({ ...row, counted_s: row.counted_s * 4 })) : rows;
+  const scale = period === "today" ? 1 : period === "week" ? 4 : 15;
+  const wanted = find.toLowerCase();
+  return rows.filter((row) => `${row.name} ${row.username}`.toLowerCase().includes(wanted)).map((row) => ({ ...row, counted_s: row.counted_s * scale }));
 }
 
 const GAME = "sample/game-port";
@@ -87,6 +98,20 @@ const LOOK: Record<string, { language: string; editor: string }[]> = {
   "": [{ language: "", editor: "" }],
 };
 const KINDS: ClassId[] = ["editing", "typing", "reading", "terminal", "editing", "testing", "reading", "terminal"];
+
+const TAGS: Record<string, string[]> = { [GAME]: ["game", "rust"], [SITE]: ["web"], "sample/robot-firmware": ["game", "hardware"] };
+export const sampleTags = (name: string) => TAGS[name] ?? [];
+
+export function sampleTagTotals(from: string, to: string): TagTotals {
+  const variant = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("demo");
+  const entries = variant === "empty" ? [] : history(iso(new Date())).filter((e) => e.date >= from && e.date <= to);
+  const sum = (list: Entry[]) => list.reduce((a, e) => a + e.counted_s, 0);
+  const tags = [...new Set(Object.values(TAGS).flat())].map((tag) => {
+    const mine = entries.filter((e) => TAGS[e.project]?.includes(tag));
+    return { tag, counted_s: sum(mine), projects: [...new Set(mine.map((e) => e.project))] };
+  }).filter((t) => t.counted_s > 0).sort((a, b) => b.counted_s - a.counted_s);
+  return { total_s: sum(entries), untagged_s: sum(entries.filter((e) => !TAGS[e.project])), tags };
+}
 
 /** Splits a span at the hour marks. Rounding the two ends, not the length, keeps the pieces adding up exactly. */
 function byHour(span: Period): { hour: number; seconds: number }[] {
@@ -219,9 +244,39 @@ function fullDashboard(): Dashboard {
     today_detail: { you: YOU, agent: AGENT, projects: todayProjects() },
     devices: [
       { id: 1, name: "Sample laptop", os: "windows", version: "0.1.19", online: true, last_seen_s_ago: 40, events: 18432, focus_backend: "GetForegroundWindow", idle_backend: "GetLastInputInfo" },
-      { id: 2, name: "Old desktop", os: "linux", version: "", online: false, last_seen_s_ago: 3 * 86400, events: 912, focus_backend: "none", idle_backend: null },
+      { id: 2, name: "Sample desktop", os: "linux", version: "", online: false, last_seen_s_ago: 3 * 3600, events: 912, focus_backend: "none", idle_backend: null },
     ],
   };
+}
+
+export function sampleComputerTime(): ComputerTimeData {
+  const today = iso(new Date());
+  const days = Array.from({ length: 30 }, (_, i) => {
+    const date = shiftDays(today, i - 29);
+    const laptop = i === 29 ? lengthSeconds(COUNTED) : ((i * 7) % 11) * 0.3 * H;
+    const desktop = i % 3 === 0 ? 1.2 * H : 0;
+    // A quarter of an hour of the desktop's time was worked on both at once.
+    const both = laptop && desktop ? 0.25 * H : 0;
+    return { date, total_s: laptop + desktop - both, computers_s: [laptop, desktop] };
+  });
+  return { computers: [{ id: 1, name: "Sample laptop", os: "windows" }, { id: 2, name: "Sample desktop", os: "linux" }], days };
+}
+
+export function sampleStatus(): Status {
+  const now = Math.floor(Date.now() / 1000);
+  return {
+    now,
+    computers: [
+      { id: 1, name: "Sample laptop", agents: [{ name: "Claude Code", last_heard: now - 300 }], editors: [{ name: "VS Code", last_heard: now - 40 }] },
+      { id: 2, name: "Sample desktop", agents: [], editors: [] },
+    ],
+    editor_plugins: [],
+    findings: [{ kind: "clock", computer_id: 2, what: "Sample desktop's clock is about 5 minutes ahead.", fix: "Turn on automatic date and time in that computer's system settings." }],
+  };
+}
+
+export function sampleDeletePreview(choice: Choice): DeletePreview {
+  return { ...choice, counted_s: 3.5 * H, agent_s: 0.5 * H, days: 2, events: 640, commits: 3, heartbeats: 120, records_kept: 0, confirm: "project" in choice ? choice.project : "delete" };
 }
 
 export function sampleProject(name: string): Project {
@@ -231,6 +286,7 @@ export function sampleProject(name: string): Project {
   const now = Math.floor(Date.now() / 1000);
   return {
     name: name || "sample/game-port",
+    tags: sampleTags(name || "sample/game-port"),
     repo_url: null,
     hidden: false,
     first_seen: now - 60 * 86400,
@@ -249,6 +305,40 @@ export function sampleProject(name: string): Project {
       { short: "a1b2c3d", url: null, at: now - 3600, files: 4, added: 212, removed: 38 },
       { short: "9f8e7d6", url: null, at: now - 2 * 86400, files: 1, added: 14, removed: 2 },
     ],
+  };
+}
+
+export function sampleCommits(): ProjectCommits {
+  const now = Math.floor(Date.now() / 1000);
+  const rows: [string, number, number, number, number, number][] = [
+    ["a1b2c3d4e5", 1, 4, 212, 38, 96], ["9f8e7d6c5b", 47, 1, 14, 2, 22], ["4c5d6e7f80", 52, 7, 340, 120, 185],
+    ["11aa22bb33", 75, 2, 40, 9, 41], ["77cc88dd99", 98, 3, 91, 60, 73],
+  ];
+  return {
+    name: GAME,
+    commits: rows.map(([sha, hours, files, added, removed, minutes]) => ({ sha, at: now - hours * H, files, added, removed, counted_s: minutes * 60 })),
+    since_last_commit_s: 25 * 60,
+    more: false,
+  };
+}
+
+export function sampleBranches(): ProjectBranches {
+  const today = iso(new Date());
+  const [main, feature, none] = [9.5 * H, 4.2 * H, 15.1 * H];
+  return { from: shiftDays(today, -29), to: today, counted_s: main + feature + none, branches: [{ branch: "main", counted_s: main }, { branch: "save-states", counted_s: feature }], other_branches_s: 0, no_branch_s: none };
+}
+
+export function sampleShares(): { shares: Share[] } {
+  return { shares: [{ project: GAME, url: "https://parallax.dino.icu/share/?p=sSampleAddress", token: "sSampleAddress" }] };
+}
+
+export function sampleSharedProject(): SharedProject {
+  const to = iso(new Date());
+  const days = datesIn("365", to).filter((_, i) => (i * 7) % 11 > 4).map((date, i) => ({ date, counted_s: (1 + (i % 4)) * 1800 }));
+  const counted_s = days.reduce((sum, d) => sum + d.counted_s, 0);
+  return {
+    name: GAME, counted_s, last_active: days[days.length - 1].date, from: shiftDays(to, -364), to, days,
+    languages: [{ name: "Rust", seconds: Math.round(counted_s * 0.7) }, { name: "TOML", seconds: Math.round(counted_s * 0.05) }],
   };
 }
 
@@ -279,11 +369,10 @@ export function samplePrompts(from: string, to: string, project: string | null):
 /** `?demo=1` shows a day with window kinds; `?demo=unknown` a day nothing is known about, `?demo=never` no setting. */
 export function sampleWindows(variant: string | null): WindowDays {
   const day = { from: "2026-12-28", to: "2026-12-28", ever: variant !== "never" && variant !== "empty", counted_s: 14_400, known_s: 9_300 };
-  if (variant === "never" || variant === "empty" || variant === "unknown") return { ...day, known_s: 0, hint: [], labels: [] };
+  if (variant === "never" || variant === "empty" || variant === "unknown") return { ...day, known_s: 0, labels: [] };
   return {
     ...day,
-    hint: [{ id: "video", seconds: 540 }, { id: "chat", seconds: 180 }],
-    labels: [{ id: "debugging", seconds: 3_900 }, { id: "code_review", seconds: 2_400 }, { id: "planning", seconds: 1_500 }],
+    labels: [{ id: "debugging", seconds: 3_900 }, { id: "code_review", seconds: 2_400 }, { id: "planning", seconds: 1_500 }, { id: "video", seconds: 540 }, { id: "chat", seconds: 180 }],
   };
 }
 
@@ -346,9 +435,123 @@ export function sampleWeek(params: URLSearchParams): Week {
     from, to: shiftDays(from, 6), today, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, running, first_day, compared_days, days, total, previous,
     streak: total.counted_s ? 2 : 0,
     goals: variant === "empty" || variant === "first" ? [] : [
-      { id: 1, period: "day", project: null, target_s: 4 * H, made: null, done_s: total.counted_s, reached_days: days.slice(0, compared_days).filter((d) => d.counted_s >= 4 * H).length },
-      { id: 2, period: "week", project: null, target_s: 20 * H, made: shiftDays(from, 1), done_s: total.counted_s, reached_days: 0 },
+      { id: 1, period: "day", project: null, languages: [], days_off: [7], off_days: compared_days === 7 ? 1 : 0, target_s: 4 * H, made: null, done_s: total.counted_s, reached_days: days.slice(0, compared_days).filter((d) => d.counted_s >= 4 * H).length },
+      { id: 2, period: "week", project: null, languages: [], days_off: [], off_days: 0, target_s: 20 * H, made: shiftDays(from, 1), done_s: total.counted_s, reached_days: 0 },
     ],
     later_goals: 0,
   };
 }
+
+/** `?demo=empty`: nothing reported yet. `?demo=off`: counting never turned on. */
+export function sampleAiUsage(from: string, to: string): AiUsage {
+  const variant = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("demo");
+  const today = iso(new Date());
+  const empty = variant === "empty" || variant === "off";
+  const tokens = (n: number): Tokens => ({ input: 9_000 * n, output: 24_000 * n, cache_write: 160_000 * n, cache_read: 2_900_000 * n, total: 3_093_000 * n });
+  // `n` is a number of sample units; `unpriced` units are from a model with no price.
+  const spend = (n: number, counted_s: number, unpriced = 0): Timed => {
+    const cost_usd = n === 0 ? 0 : n === unpriced ? null : (n - unpriced) * 2.27;
+    return { tokens: tokens(n), cost_usd, unpriced_tokens: tokens(unpriced).total, self_reported: false, counted_s, cost_per_counted_hour_usd: cost_usd && counted_s >= 60 ? cost_usd / (counted_s / H) : null };
+  };
+  const days = datesIn("custom", today, from, to).map((date, i) => {
+    const n = empty ? 0 : (i * 5) % 7;
+    return { date, ...spend(n, n * 0.6 * H, n === 6 ? 1 : 0) };
+  });
+  const n = days.reduce((sum, d) => sum + d.tokens.total / 3_093_000, 0);
+  const hidden = days.reduce((sum, d) => sum + d.unpriced_tokens / 3_093_000, 0);
+  const counted = days.reduce((sum, d) => sum + d.counted_s, 0);
+  const row = (share: number, unpriced = 0) => spend(Math.round(n * share), 0, unpriced);
+  return {
+    from, to, today, timezone: "UTC",
+    collecting: variant !== "off",
+    has_data: !empty,
+    estimate: "Costs are estimates at public API list prices, not what you paid.",
+    totals: spend(n, counted, hidden),
+    days,
+    models: empty ? [] : [{ model: "claude-sonnet", ...row(0.7) }, { model: "gpt-codex", ...row(0.2) }, { model: "local-model", ...spend(Math.round(hidden), 0, Math.round(hidden)) }],
+    tools: empty ? [] : [{ id: "claude-code", name: "Claude Code", ...row(0.75, hidden) }, { id: "codex", name: "Codex", ...row(0.25) }],
+    projects: empty ? [] : [{ project: GAME, ...spend(Math.round(n * 0.65), counted * 0.6, hidden) }, { project: SITE, ...spend(Math.round(n * 0.35), counted * 0.4) }],
+  };
+}
+
+const GOALS: (GoalScope & { id: number })[] = [
+  { id: 1, period: "day", project: null, languages: [], days_off: [6, 7], target_s: 4 * H },
+  { id: 2, period: "week", project: null, languages: [], days_off: [], target_s: 20 * H },
+  { id: 3, period: "month", project: GAME, languages: ["Rust"], days_off: [], target_s: 40 * H },
+];
+
+export function sampleGoals(): GoalList {
+  const done = [2.6, 14, 31];
+  return {
+    limit: 10,
+    projects: [GAME, SITE],
+    languages: ["Rust", "TypeScript"],
+    goals: GOALS.map((goal, i) => ({ ...goal, done_s: done[i] * H, off_today: goal.days_off.includes(((new Date().getDay() + 6) % 7) + 1) })),
+  };
+}
+
+export function sampleGoalHistory(): GoalHistory {
+  const today = iso(new Date());
+  const day = (back: number, off: number[], target_s: number): PastPeriod => {
+    const from = shiftDays(today, -back);
+    const done_s = ((back * 7) % 9) * 0.8 * H;
+    const result = off.includes(((fromIso(from).getDay() + 6) % 7) + 1) ? "off" : done_s >= target_s ? "hit" : "miss";
+    return { from, to: from, done_s, result };
+  };
+  return {
+    goals: GOALS.map((goal) => {
+      const count = goal.period === "day" ? 30 : goal.period === "week" ? 12 : 3;
+      const step = goal.period === "day" ? 1 : goal.period === "week" ? 7 : 30;
+      const periods = Array.from({ length: count }, (_, i): PastPeriod => {
+        const back = (count - i) * step;
+        if (goal.period === "day") return day(back, goal.days_off, goal.target_s);
+        const done_s = goal.target_s * (0.5 + ((i * 5) % 8) / 10);
+        const start = goal.period === "week" ? shiftDays(today, -back - ((fromIso(today).getDay() + 6) % 7)) : iso(new Date(fromIso(today).getFullYear(), fromIso(today).getMonth() - (count - i), 1));
+        return { from: start, to: start, done_s, result: done_s >= goal.target_s ? "hit" : "miss" };
+      });
+      return { ...goal, periods };
+    }),
+  };
+}
+
+/** `?demo=empty`: nothing counted. */
+export function sampleRecap(kind: "month" | "year", asked: string | null): Recap {
+  const empty = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("demo") === "empty";
+  const today = iso(new Date());
+  const from = kind === "year" ? `${asked ?? today.slice(0, 4)}-01-01` : `${asked ?? today.slice(0, 7)}-01`;
+  const start = fromIso(from);
+  const end = kind === "year" ? new Date(start.getFullYear(), 11, 31) : new Date(start.getFullYear(), start.getMonth() + 1, 0);
+  const to = iso(end);
+  const running = today <= to;
+  const days: Recap["days"] = [];
+  // Today is the day Today's sample shows, so the two agree.
+  for (let d = from, i = 0; d <= (running ? today : to); d = shiftDays(d, 1), i++) {
+    days.push({ date: d, counted_s: empty ? 0 : d === today ? lengthSeconds(COUNTED) : ((i * 7) % 11) * 0.4 * H });
+  }
+  const counted_s = days.reduce((a, d) => a + d.counted_s, 0);
+  const worked = days.filter((d) => d.counted_s >= 60);
+  const part = (share: number) => Math.round(counted_s * share);
+  const month_seconds = kind === "year" ? Array.from({ length: 12 }, (_, m) => days.filter((d) => Number(d.date.slice(5, 7)) === m + 1).reduce((a, d) => a + d.counted_s, 0)) : null;
+  return {
+    kind, from, to, today, timezone: "UTC", running, days, counted_s, active_days: worked.length,
+    best_day: worked.reduce<Recap["best_day"]>((best, d) => (!best || d.counted_s > best.counted_s ? d : best), null),
+    longest_streak_days: counted_s ? Math.min(worked.length, 9) : 0,
+    projects: counted_s ? [{ project: GAME, counted_s: part(0.55) }, { project: SITE, counted_s: part(0.3) }] : [],
+    project_count: counted_s ? 2 : 0, new_projects: counted_s ? 1 : 0,
+    languages: counted_s ? [{ name: "Rust", seconds: part(0.5) }, { name: "TypeScript", seconds: part(0.3) }] : [],
+    kinds: classes(counted_s).map((c) => ({ kind: c.id, seconds: c.seconds })),
+    ai_tools: counted_s ? [{ id: "claude-code", name: "Claude Code", prompts: 214 }, { id: "codex", name: "Codex", prompts: 63 }] : [],
+    prompts: counted_s ? 277 : 0, commits: counted_s ? 41 : 0,
+    weekday_seconds: [], hour_seconds: [], month_seconds,
+    busiest_weekday: counted_s ? { weekday: 2, counted_s: part(0.2) } : null,
+    busiest_hour: counted_s ? { hour: 16, counted_s: part(0.12) } : null,
+    previous: counted_s ? { from: shiftDays(from, -days.length), to: shiftDays(from, -1), counted_s: part(0.85), active_days: Math.min(12, worked.length), change_s: part(0.15) } : null,
+  };
+}
+
+export const sampleHiding = (): Hiding => ({
+  profile: { hide_projects: false },
+  projects: [{ id: GAME, hidden: false, merged: [] }, { id: SITE, hidden: true, merged: [] }],
+});
+
+export const sampleLeaderboardLanguages = (): string[] => ["Rust", "TypeScript", "Go"];

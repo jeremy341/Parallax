@@ -16,6 +16,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { mockRecorder } from './recording/mock';
 import { mockProof } from './proof/mock';
+import type { AlertPrefs, Timelapse, PauseShortcut } from './extras/types';
 import type { Checks, Prepared, Sending } from './proof/types';
 import type { Change, Edited, Playback, RecorderSettings, Recording, RecordingSource, RecordingStatus } from './recording/types';
 
@@ -397,6 +398,57 @@ export async function noticeGet(): Promise<boolean> {
 
 export async function noticeSet(on: boolean): Promise<boolean> {
   return isMock ? on : call('notice_set', { on });
+}
+
+let mockAlerts: AlertPrefs = { stopped: false };
+
+/** The app's own alert (Settings, App). */
+export async function alertsGet(): Promise<AlertPrefs> {
+  if (!isMock) return call('alerts_get');
+  // `?alerts=on` shows them turned on.
+  if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('alerts') === 'on') {
+    mockAlerts = { stopped: true };
+  }
+  return mockAlerts;
+}
+
+export async function alertsSet(alerts: AlertPrefs): Promise<AlertPrefs> {
+  return isMock ? (mockAlerts = alerts) : call('alerts_set', { alerts });
+}
+
+let mockPauseKeys: PauseShortcut = { shortcut: null, duration: 'half_hour', choices: ['Ctrl+Alt+F9', 'Ctrl+Alt+F11', 'Ctrl+Shift+F11'], problem: null };
+
+/** The global shortcut that pauses and resumes tracking (Settings, App). */
+export async function pauseShortcutGet(): Promise<PauseShortcut> {
+  return isMock ? mockPauseKeys : call('pause_shortcut_get');
+}
+
+export async function pauseShortcutSet(shortcut: string | null, duration: PauseShortcut['duration']): Promise<PauseShortcut> {
+  return isMock ? (mockPauseKeys = { ...mockPauseKeys, shortcut, duration }) : call('pause_shortcut_set', { shortcut, duration });
+}
+
+const mockLapses = new Map<string, Timelapse>();
+
+/** The sped-up video of a kept recording. The browser only pretends to make one. */
+export async function timelapseGet(id: string): Promise<Timelapse | null> {
+  return isMock ? (mockLapses.get(id) ?? null) : call('recording_timelapse_get', { id });
+}
+
+export async function timelapseMake(id: string, speed: number): Promise<Timelapse> {
+  if (!isMock) return call('recording_timelapse_make', { id, speed });
+  const seconds = (await recordingEdits(id)).review.covered_ms / 1000 / speed;
+  const made: Timelapse = { id, speed, seconds, bytes: Math.round(seconds * 180_000), path: `${id}.mp4` };
+  mockLapses.set(id, made);
+  return made;
+}
+
+export async function timelapseDelete(id: string): Promise<void> {
+  if (isMock) return void mockLapses.delete(id);
+  return call('recording_timelapse_delete', { id });
+}
+
+export async function timelapseOpenFolder(): Promise<void> {
+  if (!isMock) return call('recording_timelapse_open_folder');
 }
 
 export async function openMainWindow(page?: string): Promise<void> {

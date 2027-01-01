@@ -268,7 +268,7 @@ function ProgramsView({ programs, csrf, pending, onCreateKey, onRevokeKey, onCre
   const [newName, setNewName] = useState("");
   return (
     <div className="staff-programs">
-      <PanelHeading title="Programs" description="A verified program's keys read public profiles. Any program reads the people who connected to it. New keys are shown once." />
+      <PanelHeading title="Programs" description="Any program reads the people who connected to it. Marking one verified lets it ask for review, read the whole record of people who allow that, and freeze claims; its keys also get exact times on public profiles. New keys are shown once." />
       {programs.length ? <div className="staff-program-grid">
         {programs.map((program) => <article className="staff-program-card" key={program.slug}>
           <header className="staff-program-heading">

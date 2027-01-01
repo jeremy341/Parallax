@@ -12,6 +12,8 @@ pub struct AppError {
 }
 
 pub type Res<T> = Result<T, AppError>;
+/// The most days one read can span.
+pub const DAYS_MAX: i64 = 366;
 
 #[derive(Clone)]
 pub struct ErrorMessage(pub String);

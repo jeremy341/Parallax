@@ -28,6 +28,12 @@ pub struct Status {
     pub focus: &'static str,
     pub idle: &'static str,
     pub today_secs: f64,
+    /// Today by project, for the routes that give figures. Never part of `/v1/status`.
+    #[serde(skip)]
+    pub today: parallax_core::summary::Day,
+    /// Today's projects that may be named where someone else could see, most time first. No excluded or hidden one.
+    #[serde(skip)]
+    pub today_public: Vec<(String, f64)>,
     pub paused_until: Option<f64>,
     pub tracking_off: bool,
     pub tracking_error: bool,
@@ -43,6 +49,8 @@ pub struct Status {
     pub server: Option<String>,
     pub last_upload: Option<f64>,
     pub upload_error: Option<String>,
+    /// This computer's clock minus the server's, while signed in.
+    pub clock_skew_secs: Option<f64>,
     pub token_rejected: bool,
     pub update: Option<String>,
     pub update_required: bool,

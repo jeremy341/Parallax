@@ -1,5 +1,5 @@
 //! What a program's server reads with its key about a person who allowed it: time, timeline, checks, pictures, and
-//! claims it can freeze (`docs/program-api.md`). Only the projects and dates the person ticked (`windows`), and none of it
+//! claims it can freeze (`docs/program-api.md`). Only with the `review` approval, never a hidden project, and none of it
 //! is kept per submission. Nothing here changes counted time or trust.
 
 use std::collections::{BTreeMap, HashMap};
@@ -15,19 +15,20 @@ use parallax_core::{total_secs, union, Interval};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::api::{answer, parsed, program};
+use super::api::{answer, any_program, parsed, program};
 use super::claims;
 use super::run::{self, Record};
 use super::{checks, coded, ms, time, Names, Stretch};
-use crate::aliases;
+use crate::aliases::{self, canon_projects};
 use crate::api::stats::{carved, load_agent_runs, load_pieces};
 use crate::credit::{day_start, local_day, SETTLED_AFTER};
 use crate::limits::Bucket;
 use crate::programs::{self, Key};
-use crate::util::{clean, err, hash, now, AppError, Res};
-use crate::windows::{self, Window, DAYS_MAX, PROJECTS_MAX};
+use crate::util::{clean, err, hash, now, AppError, Res, DAYS_MAX};
 use crate::{connections, environment, proof, receipts, signals, window_kinds, St};
 
+/// The most projects a request or a claim can name.
+const PROJECTS_MAX: usize = 50;
 /// The version of the Send text that says a program's server can fetch and keep the pictures.
 const SEND_TERMS: i32 = 1;
 const PICTURES_LISTED: i64 = 2000;
@@ -47,8 +48,15 @@ fn nobody() -> AppError {
     coded(StatusCode::NOT_FOUND, "not_found", "There is no such person connected to your program.")
 }
 
-fn not_allowed() -> AppError {
-    coded(StatusCode::FORBIDDEN, "not_allowed", "This person has not allowed these projects for these dates.")
+/// A connection without the `review` approval, or with one from before it covered the whole record.
+fn closed() -> AppError {
+    let message = "This person has not opened their record to your program. Send them through the approval page again with the review scope.";
+    coded(StatusCode::FORBIDDEN, "not_allowed", message)
+}
+
+/// The same for a project that is hidden and one that does not exist.
+fn not_listed() -> AppError {
+    coded(StatusCode::FORBIDDEN, "not_allowed", "One of these projects is not on this person's list.")
 }
 
 /// A person with a live connection to the key's program.
@@ -60,7 +68,9 @@ struct Person {
     joined: f64,
     grant: i64,
     scopes: Vec<String>,
-    windows: Vec<Window>,
+    record_open: bool,
+    /// Every project that isn't hidden, as it is called now. Empty while the record is closed.
+    projects: Vec<String>,
 }
 
 async fn person(st: &St, key: &Key, user_id: i64) -> Res<Person> {
@@ -72,9 +82,14 @@ async fn person(st: &St, key: &Key, user_id: i64) -> Res<Person> {
             &[&user_id],
         )
         .await?;
-    // Only `review` opens the evidence, whatever is left from before.
-    let windows = match allowed.has("review") {
-        true => windows::load(&c, allowed.grant, user_id).await?,
+    let record_open = allowed.record_open();
+    let projects: Vec<String> = match record_open {
+        true => c
+            .query(concat!("SELECT id FROM ", canon_projects!(), " p WHERE NOT hidden ORDER BY id"), &[&user_id])
+            .await?
+            .iter()
+            .map(|r| r.get(0))
+            .collect(),
         false => Vec::new(),
     };
     Ok(Person {
@@ -85,7 +100,8 @@ async fn person(st: &St, key: &Key, user_id: i64) -> Res<Person> {
         joined: r.get(3),
         grant: allowed.grant,
         scopes: allowed.scopes,
-        windows,
+        record_open,
+        projects,
     })
 }
 
@@ -117,7 +133,7 @@ async fn read_by(st: &St, key: &Key, p: &Person, endpoint: &str) -> Res<()> {
     programs::audit_read(st, key, p.id, endpoint).await
 }
 
-/// The projects and dates one request is about, every one of them allowed.
+/// The projects and dates one request is about.
 struct Asked {
     start: NaiveDate,
     end: NaiveDate,
@@ -131,13 +147,15 @@ fn day(value: Option<&str>) -> Res<NaiveDate> {
         .ok_or_else(|| invalid("Give start and end as days like 2026-12-01."))
 }
 
-/// `wanted` left out means every project allowed for all of the dates.
+/// `wanted` left out means every project that isn't hidden.
 fn asked(p: &Person, start: Option<&str>, end: Option<&str>, wanted: Option<Vec<String>>) -> Res<Asked> {
+    if !p.record_open {
+        return Err(closed());
+    }
     let (start, end) = (day(start)?, day(end)?);
     if start > end || (end - start).num_days() >= DAYS_MAX {
         return Err(invalid("The dates must be in order and span at most 366 days."));
     }
-    let allowed = windows::projects(&p.windows, start, end);
     let projects = match wanted {
         Some(wanted) => {
             let mut wanted: Vec<String> = wanted.iter().map(|w| clean(w, 200)).filter(|w| !w.is_empty()).collect();
@@ -146,13 +164,12 @@ fn asked(p: &Person, start: Option<&str>, end: Option<&str>, wanted: Option<Vec<
             if wanted.is_empty() || wanted.len() > PROJECTS_MAX {
                 return Err(invalid("Name 1 to 50 projects."));
             }
-            if wanted.iter().any(|w| !allowed.contains(w)) {
-                return Err(not_allowed());
+            if wanted.iter().any(|w| !p.projects.contains(w)) {
+                return Err(not_listed());
             }
             wanted
         }
-        None if allowed.is_empty() => return Err(not_allowed()),
-        None => allowed,
+        None => p.projects.clone(),
     };
     Ok(Asked { start, end, range: time::range(p.tz, start, end), projects })
 }
@@ -213,16 +230,17 @@ async fn computers(c: &deadpool_postgres::Client, user_id: i64) -> Res<HashMap<i
 pub async fn key(State(st): State<St>, h: HeaderMap, ext: Extensions) -> Response {
     answer(
         async {
-            let key = program(&st, &h, &ext).await?;
+            let key = any_program(&st, &h, &ext).await?;
             let r = st.pool.get().await?.query_one("SELECT name FROM programs WHERE id = $1", &[&key.program_id]).await?;
             let (per_second, burst) = Bucket::Program.rate();
+            let reads: &[&str] = if key.verified { &["time", "timeline", "checks", "pictures", "windows", "claims"] } else { &[] };
             Ok((
                 StatusCode::OK,
                 json!({
                     "kind": "program_key", "prefix": key.prefix,
                     "program": { "slug": key.program, "name": r.get::<_, &str>(0), "verified": key.verified },
-                    "reads": ["time", "timeline", "checks", "pictures", "windows", "claims"],
-                    "only": "people who allowed this program, in the projects and dates they ticked",
+                    "reads": reads,
+                    "only": "people who allowed this program; never their hidden projects",
                     "rate_limit": { "per_second": per_second, "burst": burst },
                 }),
             ))
@@ -271,7 +289,7 @@ async fn lookup_body(st: &St, h: &HeaderMap, ext: &Extensions, form: Result<Json
     Ok((
         StatusCode::OK,
         json!({
-            "id": p.id, "username": p.username, "timezone": p.tz.name(), "scopes": p.scopes, "allowed": p.windows,
+            "id": p.id, "username": p.username, "timezone": p.tz.name(), "scopes": p.scopes, "record_open": p.record_open,
         }),
     ))
 }
@@ -305,11 +323,9 @@ pub async fn time_of(State(st): State<St>, h: HeaderMap, ext: Extensions, Path(i
     answer(time_body(&st, &h, &ext, &id, q).await)
 }
 
-/// Totals only, over the whole of what was asked: no times of day, days or sites. Only for projects and dates ticked on a
-/// consent page that said a program gets this.
+/// Totals only, over the whole of what was asked: no times of day, days or sites.
 async fn windows_body(st: &St, h: &HeaderMap, ext: &Extensions, id: &str, q: WindowQ) -> Res<(StatusCode, Value)> {
-    let (key, mut p) = about(st, h, ext, id).await?;
-    p.windows = window_kinds::told_windows(&st.pool.get().await?, p.grant, p.id, &p.windows).await?;
+    let (key, p) = about(st, h, ext, id).await?;
     let a = of_query(&p, &q)?;
     let found = window_kinds::load(&**st.pool.get().await?, p.id, Some(&a.projects), a.range).await?;
     let by = window_kinds::by_category(&found);
@@ -537,6 +553,9 @@ pub async fn pictures(State(st): State<St>, h: HeaderMap, ext: Extensions, Path(
 async fn picture_body(st: &St, h: &HeaderMap, ext: &Extensions, id: &str, request: i64, at_ms: i64) -> Res<Response> {
     let gone = || coded(StatusCode::NOT_FOUND, "not_found", "There is no such picture.");
     let (key, p) = about(st, h, ext, id).await?;
+    if !p.record_open {
+        return Err(closed());
+    }
     let dir = st.config.proof_dir.as_deref().ok_or_else(gone)?;
     let found = sent_pictures(st, p.id, (0.0, FAR), Some((request, at_ms))).await?;
     // Only a stored picture gets this far, so its time is a real one.
@@ -545,10 +564,9 @@ async fn picture_body(st: &St, h: &HeaderMap, ext: &Extensions, id: &str, reques
     }
     let at = at_ms as f64 / 1000.0;
     let on = local_day(p.tz, at);
-    let allowed = windows::projects(&p.windows, on, on);
     // A moment of spans around the picture is enough to say whose time it was.
     let range = (day_start(p.tz, on), at + 1.0);
-    let picture = of_projects(st, p.id, range, &allowed, found).await?.pop().ok_or_else(gone)?;
+    let picture = of_projects(st, p.id, range, &p.projects, found).await?.pop().ok_or_else(gone)?;
     let bytes = tokio::fs::read(proof::file(dir, request, at_ms)).await.map_err(|_| gone())?;
     read_by(st, &key, &p, "pictures").await?;
     let headers = [
@@ -576,7 +594,8 @@ struct ClaimForm {
     hours_claimed: Option<f64>,
 }
 
-/// A program's claim with how it stands now. Its own only, and only while the person still allows what it covers.
+/// A program's claim with how it stands now. Its own only, and only while the person's record is open to it and none of its
+/// projects is hidden.
 async fn claim_answer(st: &St, key: &Key, id: i64) -> Res<(Person, Value)> {
     let missing = || coded(StatusCode::NOT_FOUND, "not_found", "There is no such claim.");
     let row = st
@@ -648,9 +667,6 @@ async fn claim_new_body(st: &St, h: &HeaderMap, ext: &Extensions, form: Result<J
     let external_ref = f.external_ref.trim();
     if external_ref.is_empty() || external_ref.chars().count() > REF_MAX || external_ref.chars().any(char::is_control) {
         return Err(invalid("The external_ref must be 1 to 200 characters."));
-    }
-    if external_ref.starts_with(super::link::REF) {
-        return Err(invalid("An external_ref starting with link- is kept for the submit link."));
     }
     if f.hours_claimed.is_some_and(|h| !(0.0..=HOURS_MAX).contains(&h)) {
         return Err(invalid("hours_claimed must be 0 to 10000."));

@@ -127,6 +127,9 @@ struct Computer<'a> {
     /// Timed pauses, which pause every computer, and tracking switched off, which stops this one.
     paused: Vec<Interval>,
     off: Vec<Interval>,
+    /// When a resume was asked for here: it ends another computer's timed pause too. The one tracking writes when it is
+    /// switched on again is not one of them.
+    resumes: Vec<f64>,
     pieces: Vec<Piece>,
 }
 
@@ -334,9 +337,15 @@ fn computer<'a>(events: &'a [Event], names: &Names) -> Computer<'a> {
             let end = until?.min(marks.get(i + 1).map_or(f64::INFINITY, |next| next.0));
             (end > from).then_some((from, end))
         });
-        union(list.collect())
+        list.collect::<Vec<Interval>>()
     };
-    let (paused, off) = (windows_of(false), windows_of(true));
+    let (paused, off) = (windows_of(false), union(windows_of(true)));
+    let resumes = marks
+        .iter()
+        .enumerate()
+        .filter(|&(i, m)| m.1.is_none() && !i.checked_sub(1).is_some_and(|before| marks[before].2))
+        .map(|(_, m)| m.0)
+        .collect();
     ev.sort_by(|a, b| a.ts.total_cmp(&b.ts));
     let labels = fills(&ev).into_iter().map(|p| names.id(p)).collect();
     let cuts: Vec<f64> = ev.iter().filter(|e| matches!(e.kind, Kind::Idle {} | Kind::Start { .. })).map(|e| e.ts).collect();
@@ -366,7 +375,7 @@ fn computer<'a>(events: &'a [Event], names: &Names) -> Computer<'a> {
     let (presence, masked, blanket) = (on(presence), on(masked), on(blanket));
     let pieces = windows(&ev, names);
     let log = ev.iter().filter(|e| !e.kind.is_aside()).map(|e| e.ts).collect();
-    Computer { ev, log, labels, presence, masked, blanket, input: Vec::new(), cuts, paused, off, pieces }
+    Computer { ev, log, labels, presence, masked, blanket, input: Vec::new(), cuts, paused, off, resumes, pieces }
 }
 
 /// The front windows, editor ones split by the projects their plugin names.
@@ -1154,6 +1163,22 @@ fn trips(computers: &[Computer], running: &Running, holes: &[Vec<Interval>], by_
     out
 }
 
+/// Every computer's timed pauses as one. Each ends at the first resume asked for on another computer after it began; its
+/// own computer's marks have already ended it in the order written.
+fn shared_pauses(computers: &[Computer]) -> Vec<Interval> {
+    let mut resumes: Vec<(f64, usize)> = computers.iter().enumerate().flat_map(|(d, c)| c.resumes.iter().map(move |&t| (t, d))).collect();
+    resumes.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out = Vec::new();
+    for (d, c) in computers.iter().enumerate() {
+        for &(from, end) in &c.paused {
+            let after = resumes.partition_point(|r| r.0 <= from);
+            let lifted = resumes[after..].iter().take_while(|r| r.0 < end).find(|r| r.1 != d);
+            out.push((from, lifted.map_or(end, |r| r.0)));
+        }
+    }
+    union(out)
+}
+
 /// What a person did across their computers, one journal each, as sorted credits none of which overlaps another. The
 /// number is the computer a credit belongs to: the one with the input, or for words the one that logged them.
 pub fn parallax_1(devices: &[&[Event]]) -> Vec<(usize, Credit)> {
@@ -1178,8 +1203,9 @@ pub fn parallax_1(devices: &[&[Event]]) -> Vec<(usize, Credit)> {
         c.input = input_of(c, &running, true);
     }
 
-    // A timed pause on any computer pauses all of them; tracking switched off stops only that one.
-    let timed = union(computers.iter().flat_map(|c| c.paused.iter().copied()).collect());
+    // A timed pause on any computer pauses all of them until a resume on any of them; tracking switched off stops only
+    // that one.
+    let timed = shared_pauses(&computers);
     let holes: Vec<Vec<Interval>> = computers.iter().map(|c| union([timed.clone(), c.off.clone()].concat())).collect();
     // Nothing is seen in a pause, so words aren't placed there.
     for c in &mut computers {

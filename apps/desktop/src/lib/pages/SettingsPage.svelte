@@ -3,8 +3,10 @@
   import { onMount } from 'svelte';
   import { PageHeader } from '$lib/ui';
   import { extraSource, type SettingsSummary } from '$lib/data/extra';
+  import { daemon } from '$lib/stores/daemon.svelte';
   import { Loader } from './loader.svelte';
   import { MOVED, SECTIONS, type SectionId } from './settings/sections';
+  import AlertsSection from './settings/AlertsSection.svelte';
   import AppSection from './settings/AppSection.svelte';
   import AccountSection from './settings/AccountSection.svelte';
   import PrivacySection from './settings/PrivacySection.svelte';
@@ -51,7 +53,7 @@
       <!-- Keyed, so the section that takes over fades up. -->
       {#key tab}
         <div class="set-panel">
-          {#if tab === 'app'}<AppSection /><AboutSection />
+          {#if tab === 'app'}<AppSection />{#if daemon.info?.os === 'windows'}<AlertsSection />{/if}<AboutSection />
           {:else if tab === 'account'}<AccountSection {profile} />
           {:else if tab === 'privacy'}<PrivacySection {profile} />
           {:else if tab === 'tools'}<ToolsSection />

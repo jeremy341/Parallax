@@ -27,6 +27,7 @@ mod old;
 mod platform;
 mod private;
 mod proof;
+mod timelapse;
 mod replay;
 mod seal;
 mod settings;
@@ -39,16 +40,14 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
-use tauri::plugin::TauriPlugin;
 use tauri::webview::PageLoadEvent;
-use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewWindow, WebviewWindowBuilder, Wry,
-};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt as _, ShortcutState};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_global_shortcut::GlobalShortcutExt as _;
 
 use crate::bridge;
 pub use edit_commands::*;
 pub use proof::*;
+pub use timelapse::*;
 pub(crate) use proof::asked;
 use footage::{End, Miss, Surface, SurfaceKind, Why, FRAME_INTERVAL_MS};
 use grabber::Grabber;
@@ -340,6 +339,9 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
                 let _ = locked.send(());
                 inner.recorder.load(platform::clock(), wall_ms());
                 inner.loaded = true;
+                drop(inner);
+                // A recording may have expired, with a time-lapse of it left behind.
+                timelapse::sweep(&house);
             }
             #[cfg(not(windows))]
             {
@@ -473,18 +475,6 @@ fn publish(app: &AppHandle) -> Status {
         }
     }
     status
-}
-
-/// Which shortcut it is, and whether there is one at all, is up to `set_shortcut`.
-pub(crate) fn shortcut_plugin() -> TauriPlugin<Wry> {
-    tauri_plugin_global_shortcut::Builder::new()
-        .with_handler(|app, _, event| {
-            if event.state == ShortcutState::Pressed {
-                let app = app.clone();
-                tauri::async_runtime::spawn_blocking(move || save(&app));
-            }
-        })
-        .build()
 }
 
 /// The shortcut belongs to Parallax only while capture is on. Other programs can use it the rest of the time.
@@ -862,6 +852,7 @@ pub fn recording_set_forever(app: AppHandle, id: String, on: bool) -> Result<Sta
 #[tauri::command(async)]
 pub fn recording_delete(app: AppHandle, id: String) -> Result<Status, String> {
     let (result, status, written) = change_written(&app, |inner| inner.recorder.delete(&id));
+    timelapse::sweep(&app);
     if !written {
         return Err("Not all of it could be deleted from the disk yet. It is tried again.".into());
     }

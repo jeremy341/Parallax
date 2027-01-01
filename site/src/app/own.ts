@@ -31,6 +31,7 @@ export function useOwn<T>(path: string, sample?: () => T) {
 
 /** Sends a change. The error is the server's own sentence where it gave one. */
 export async function change<T = unknown>(path: string, body: object, wait = 20_000): Promise<T> {
+  if (isDemo()) throw new Error("Sample data. Nothing is saved.");
   return await withRequestTimeout(async signal => {
     const response = await fetch(path, {
       method: "POST", credentials: "same-origin", cache: "no-store", signal,

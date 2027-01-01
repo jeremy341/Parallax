@@ -1,4 +1,4 @@
-import { HOST_PERMISSION, fetchStatus } from './api.js';
+import { HOST_PERMISSION, fetchStatus, fetchToday } from './api.js';
 import { wordAccess } from './docstext.js';
 import { dashboardUrl, focusTime, pausedNote } from './format.js';
 import { getUpdateNotice, updateToolbarBadge } from './update.js';
@@ -23,7 +23,13 @@ async function hasAccess() {
   }
 }
 
-function render(state, status) {
+// The app names no excluded or hidden project, so what it says can be shown as it is.
+function showTop(top) {
+  const name = typeof top?.project === 'string' ? top.project.split('/').pop() : null;
+  show('top', name ? `Most today: ${name}, ${focusTime(top.secs)}` : null);
+}
+
+function render(state, status, top) {
   const ok = state === 'connected';
   $('state').dataset.ok = String(ok);
   $('state').textContent = {
@@ -37,9 +43,10 @@ function render(state, status) {
     today.hidden = false;
     today.textContent = focusTime(status.today_secs);
     const caption = document.createElement('small');
-    caption.textContent = 'focus time today on this device';
+    caption.textContent = 'counted time today on this device';
     today.append(caption);
   }
+  showTop(ok ? top : null);
   show('note', ok ? pausedNote(status.paused_until) : null);
   if (state === 'offline') show('note', 'Start the Parallax app and this tab tracker reconnects by itself.');
   if (state === 'blocked') {
@@ -69,7 +76,8 @@ async function refresh() {
     if (!(await hasAccess())) return render('blocked');
     const status = await fetchStatus();
     await updateToolbarBadge(action, status);
-    render('connected', status);
+    const today = await fetchToday().catch(() => null);
+    render('connected', status, today?.projects?.[0]);
   } catch {
     render('offline');
   } finally {

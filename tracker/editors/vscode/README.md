@@ -16,6 +16,15 @@ a diff, to count changed lines, and the lines on screen, to count their words. N
 nothing online and opens no port. It talks to `parallaxd` on `127.0.0.1` with the same signed calls the `parallax`
 command uses. `parallaxd` keeps nothing from excluded folders, or while paused or with tracking off.
 
+## In the status bar
+
+Today's counted time on this computer, asked from `parallaxd`. The tooltip adds the time of the project in front;
+an excluded folder or a hidden project has none. A click opens your dashboard. It is hidden while `parallaxd` is not running, and the
+setting `parallax.statusBar` turns it off.
+
+Commands, from the command palette: **Parallax: Open dashboard**, **Parallax: Pause for 30 minutes** and **Parallax:
+Resume tracking**.
+
 ## What counts as typed
 
 A change is typed only when all of these hold: the window is focused and the file is the one in front; it is one key's

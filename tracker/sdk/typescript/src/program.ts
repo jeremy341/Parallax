@@ -5,7 +5,10 @@ import { checkCredential, Transport, type ClientOptions, type RequestOptions } f
 import { ProgramReads } from "./read.js";
 import type { ProgramKey } from "./types.js";
 
-/** A program key (`kp_`): participants' time and evidence, claims, the leaderboard. */
+/**
+ * A program key (`kp_`): participants' time and evidence, claims, the leaderboard. `people` and `claims` need a verified
+ * program, else they throw `403` with the code `not_verified`.
+ */
 export class ProgramClient extends ProgramReads {
   readonly people: People;
   readonly claims: Claims;

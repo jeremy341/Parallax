@@ -9,6 +9,7 @@ export interface ProjectCatalogRow {
   archived: boolean;
   counted_s: number;
   agent_s: number;
+  tags?: string[];
 }
 
 export function useProjectCatalog(enabled = true) {

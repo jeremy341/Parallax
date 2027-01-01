@@ -5,6 +5,8 @@
   import { proof } from '$lib/stores/proof.svelte';
   import { recorder } from '$lib/stores/recorder.svelte';
   import AreaLayer from './AreaLayer.svelte';
+  import TimeLapse from '$lib/extras/TimeLapse.svelte';
+  import { daemon } from '$lib/stores/daemon.svelte';
   import EditPanel from './EditPanel.svelte';
   import ReviewFacts from './ReviewFacts.svelte';
   import Strip from './Strip.svelte';
@@ -274,6 +276,9 @@
         <ReviewFacts {edited} />
       {:else if listed && times.length}
         <EditPanel bind:this={panel} edited={listed} part={limit !== undefined} {times} {at} bind:picked bind:area size={picture} {busy} onchange={change} onerase={erase} onshow={go} />
+      {/if}
+      {#if edited && !limit && daemon.info?.os === 'windows'}
+        <TimeLapse {id} coveredMs={edited.review.covered_ms} edits={edited} />
       {/if}
     </div>
   {/if}

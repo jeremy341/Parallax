@@ -1,5 +1,5 @@
-// What the window in front was for (GET /api/app/windows): finer labels for counted time, and a hint about time that had
-// a video, social, game or chat window in front. It changes no total, and nothing is shown where nothing is known.
+// What the window in front was for (GET /api/app/windows): finer labels for counted time. It changes no total, and
+// nothing is shown where nothing is known.
 import { isDemo, useLoad } from "./api";
 import { duration } from "./format";
 import { sampleWindows } from "./sample";
@@ -37,22 +37,6 @@ export function WindowLabels({ days, title = "Within that, by the window in fron
     <div className="window-part">
       <p className="ui-caption">{title}</p>
       <SeriesList rows={rows} empty="" />
-    </div>
-  );
-}
-
-/** A hint for the person, never a judgement. `whose` names the time: "today's" or "this day's". */
-export function FocusHint({ days, whose }: { days: WindowDays | undefined; whose: string }) {
-  if (!days?.ever || days.counted_s <= 0) return null;
-  if (days.known_s <= 0) {
-    return <p className="window-part ui-caption">Window kinds aren’t known for {whose} counted time: the setting was off, or nothing on its lists was in front.</p>;
-  }
-  const total = days.hint.reduce((sum, h) => sum + h.seconds, 0);
-  if (total < 60) return null;
-  return (
-    <div className="window-part">
-      <p>{duration(total)} of {whose} counted time had a video, social, game or chat window in front. A video can be a tutorial, and a chat can be about the work.</p>
-      <p className="ui-caption">{days.hint.map((h) => `${nameOf(h.id)} ${duration(h.seconds)}`).join(" · ")}. Only windows of a known kind are included.</p>
     </div>
   );
 }

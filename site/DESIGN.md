@@ -3,7 +3,9 @@
 A landing page, the docs, public profiles, and the signed-in pages under `/app/` (`src/app/`, in progress).
 
 The look: a warm light canvas, white rounded cards, the logo's orange as the one accent, grey hatching for agent
-runtime, and Geist. It follows the system's light or dark setting. There is no theme switch. The signed-in pages use the calm system below.
+runtime, and Geist. It follows the system's light or dark setting unless the person picks one with the
+System, Light, Dark control at the foot of the sidebar, kept in that browser. A browser without `light-dark()` (before
+Chrome 123, Safari 17.5, Firefox 120) gets the light palette, written out by `src/build/light-fallback.mjs`, and no control. The signed-in pages use the calm system below.
 
 ## Stack
 
@@ -101,7 +103,8 @@ the docs header art and the signing-in and first-run screens.
 
 - Neutral surfaces, flat rounded cards: no border, no shadow. Only popovers and dialogs cast one.
 - One big number with one split bar. Up to four plain facts beside it (under it on narrow windows).
-- Projects and lists reuse that split-bar language. A list of one measure (languages, editors, tools) is neutral grey.
+- Projects and lists reuse that split-bar language. A list of one measure (editors, tools) is neutral grey. Languages take the
+  colour they are known by (`app/language-colours.ts`, as on the desktop), shaded where needed to show on the track.
 - Colour is only for data, plus the accent for the primary action and focus.
 - Cards sit two to a row where both halves have something to say; one column under 900 px or so.
 - Little text. Explanations are behind an info button; sample data, errors, "not reported" and anything that changes what
@@ -137,7 +140,8 @@ the larger of a minute and 2%). Otherwise the bar is one neutral piece. Agent ru
   -0.04em; a fact 20 at 600. Geist Mono for dates and small numbers. Figures are tabular.
 - Motion: 90 to 150 ms transitions on `cubic-bezier(.23, 1, .32, 1)`; bars grow once (700 ms, 12 ms stagger); pointing at
   a row, block or column dims the others. Under reduced motion nothing grows or slides. Forced colours outline every mark.
-- Theme: the web follows the system; the desktop keeps its System, Light and Dark setting. Same layout in both.
+- Theme: web and desktop both offer System, Light and Dark. Same layout in both. Write a themed colour as
+  `light-dark(light, dark)`, not as a `prefers-color-scheme` query, or the choice is missed.
 
 **Parts** (web `app/ui/calm.tsx`, `ui/DayColumns.tsx`, `ui/HourColumns.tsx`, `today/DayStrip.tsx`, rules in `split.ts`; desktop `lib/calm/`,
 `lib/data/split.ts`)
@@ -155,8 +159,11 @@ the larger of a minute and 2%). Otherwise the bar is one neutral piece. Agent ru
 ## The dashboard (`/app/`)
 
 A sidebar docked to the left edge (a drawer on narrow windows) holds Today, Insights, Projects, Computers and
-Leaderboard, then Settings and Docs. Insights holds Trends, Habits, Languages & tools and Prompts. On a wide window
+Leaderboard, then Settings and Docs. Insights holds Trends, Habits, Languages & tools, Prompts and AI usage. On a wide window
 there is no top bar: each page has its own heading.
+
+**Settings** opens with sample data at `?demo=1` (`settings-sample.ts`, `?demo=empty` for an empty account) and sends
+nothing there. Webhooks, API tokens and the account log are sections of it; a new secret or token is shown once.
 
 ### Today and the exact timeline
 
@@ -175,11 +182,24 @@ indicated rather than rendered as zero work.
 
 ### Pages
 
+- **Recap** (`/app/recap/`, beside Week) is a month or a year. "Save picture" draws a PNG on a canvas in the browser,
+  always in the light colours, with the mark from `brand/parallax-mark.svg`. Project names are off unless ticked, and
+  hidden projects are never offered.
+- **Goals** (on Today) are daily, weekly or monthly. History is behind a button: one square a past period, with a sign
+  for reached, missed and day off, so colour is not the only mark.
+- **Leaderboard** has today, 7 days and the month, a language for the last two, and a search by name that shows true
+  ranks.
+- **AI usage** (`AiUsageView.tsx`) has the date range but no filters. Costs are labelled estimates at public list
+  prices. A model without a price says "No price", never $0. Cache reads are numbers and a view of their own on the
+  per-day chart, because on one scale they flatten everything else.
 - **The analytics pages** share a date range and filters for project, language, editor and system, kept in the address.
   The range's arrows move by its own length and are kept as a custom range.
 - **Filters take several choices** (`ui/MultiSelect.tsx`: a Radix Popover with a search box, real checkbox rows and
   Clear). Choices inside one filter are OR, between filters AND, and none ticked means All. The address repeats the
   parameter (`project=a&project=b`); `project=` is the value "no project", and an old single-value link still works.
+- **Against the period before** (Trends) sets counted time beside the same number of days just before, per project, as
+  the desktop app does. If history doesn't reach back that far it compares the last 7 days with the 7 before, says so,
+  or shows nothing to compare. The line under the total only ever compares the whole range.
 - **Weeks by project** (Trends) stacks counted time per Monday-start week for the five projects with the most counted
   time, and the rest as grey "Other". Colours come from `colourMap` over the whole history (`CATEGORY` in
   `analytics.ts`); they only tell names apart, and grey here does not mean the agent. It says when the first or last week

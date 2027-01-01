@@ -75,11 +75,10 @@ pub fn is_paused(s: &Status, now: f64) -> bool {
 
 fn model_in<Tz: TimeZone>(s: &Status, now: f64, tz: &Tz) -> Vec<Item> {
     let paused = is_paused(s, now);
-    let mut items = vec![
-        Item::Label(format!("Today on this device: {}", duration(s.today_secs))),
-        Item::Label(status_line(s, now, tz)),
-        Item::Separator,
-    ];
+    let mut items = vec![Item::Label(format!("Today on this device: {}", duration(s.today_secs)))];
+    // `today_public` names no excluded or hidden project.
+    items.extend(s.today_public.iter().take(TOP_PROJECTS).map(|(project, secs)| Item::Label(project_line(project, *secs))));
+    items.extend([Item::Label(status_line(s, now, tz)), Item::Separator]);
     if !s.local_only {
         items.push(Item::Entry(Action::OpenDashboard, "Open dashboard".into()));
         if s.username.is_none() || s.token_rejected {
@@ -104,6 +103,19 @@ fn model_in<Tz: TimeZone>(s: &Status, now: f64, tz: &Tz) -> Vec<Item> {
     items.push(Item::Separator);
     items.push(Item::Entry(Action::Quit, "Quit Parallax".into()));
     items
+}
+
+const TOP_PROJECTS: usize = 3;
+const NAME_CHARS: usize = 32;
+
+/// The repository's name without its owner, short enough not to widen the menu.
+fn project_line(project: &str, secs: f64) -> String {
+    let name: String = project.rsplit('/').next().unwrap_or(project).chars().filter(|c| !c.is_control()).collect();
+    let name = match name.char_indices().nth(NAME_CHARS) {
+        Some((cut, _)) => format!("{}…", &name[..cut]),
+        None => name,
+    };
+    format!("    {name}: {}", duration(secs))
 }
 
 fn status_line<Tz: TimeZone>(s: &Status, now: f64, tz: &Tz) -> String {
@@ -223,6 +235,22 @@ mod tests {
         );
         assert!(matches!(items[0], Item::Label(_)));
         assert!(matches!(items[1], Item::Label(_)));
+    }
+
+    #[test]
+    fn the_three_projects_with_most_time_are_named() {
+        let public = [("ada/game", 3700.0), ("site", 600.0), ("ada/a-very-long-repository-name-that-goes-on", 120.0), ("fourth", 60.0)];
+        let s = Status { today_public: public.map(|(p, secs)| (p.to_string(), secs)).to_vec(), ..signed_in() };
+        assert_eq!(
+            labels(&model(&s))[..5],
+            [
+                "Today on this device: 2 h 14 m",
+                "    game: 1 h 2 m",
+                "    site: 10 m",
+                "    a-very-long-repository-name-that…: 2 m",
+                "Tracking",
+            ]
+        );
     }
 
     #[test]

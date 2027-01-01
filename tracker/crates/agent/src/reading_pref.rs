@@ -1,5 +1,8 @@
 use std::{path::PathBuf, sync::{Arc, Mutex}, thread, time::{Duration, Instant}};
 use parallax_core::account::{self, Account};
+use parallax_core::summary::HIDDEN_FILE;
+
+use crate::status::{self, Shared};
 
 /// Between looks at the account file, and between questions while the setting is on or the server didn't say.
 const CHECK: Duration = Duration::from_secs(12);
@@ -15,22 +18,30 @@ impl ReadingPref {
         self.0.lock().is_ok_and(|deadline| deadline.is_some_and(|d| Instant::now() < d))
     }
 
-    pub fn spawn(dir: PathBuf, pref: Arc<Self>) {
+    pub fn spawn(dir: PathBuf, pref: Arc<Self>, status: Shared) {
         thread::spawn(move || {
-            // As for uploads: no client until an account is linked.
-            let mut client = None;
             let mut refused = Refused::default();
             loop {
+                // As for uploads: no client until an account is linked.
                 let account = account::load(&dir);
-                if account.is_some() && client.is_none() {
-                    let Ok(built) = crate::http::direct() else { return };
-                    client = Some(built);
-                }
+                let client = match &account {
+                    Some(a) => match crate::http::direct(&a.server) {
+                        Ok(c) => Some(c),
+                        Err(_) => return,
+                    },
+                    None => None,
+                };
                 let asking = account.as_ref().zip(client.as_ref());
                 let said = asking.filter(|(a, _)| !refused.holds(a, Instant::now())).and_then(|(a, client)| {
                     let url = format!("{}/api/v1/device/tracking-preferences", a.server.trim_end_matches('/'));
                     let reply = client.get(url).timeout(Duration::from_secs(4)).bearer_auth(&a.token).send().ok()?;
-                    let said = answer(reply.status().as_u16(), || reply.json().ok());
+                    let skew = reply.headers().get("date").and_then(|d| clock_skew(d.to_str().ok()?, chrono::Utc::now()));
+                    status::set(&status, |s| s.clock_skew_secs = skew);
+                    let said = answer(reply.status().as_u16(), || {
+                        let body: serde_json::Value = reply.json().ok()?;
+                        keep_hidden(&dir, &body);
+                        Some(body)
+                    });
                     refused.note(a, said, Instant::now());
                     said
                 });
@@ -41,6 +52,24 @@ impl ReadingPref {
                 thread::sleep(CHECK);
             }
         });
+    }
+}
+
+/// The clock of this computer minus the server's, by the reply's Date header.
+fn clock_skew(date: &str, here: chrono::DateTime<chrono::Utc>) -> Option<f64> {
+    let there = chrono::DateTime::parse_from_rfc2822(date).ok()?;
+    Some((here.timestamp() - there.timestamp()) as f64)
+}
+
+/// The projects hidden on the account, where the server names them: they are left out of the tray, the popup and the
+/// status line.
+fn keep_hidden(dir: &std::path::Path, body: &serde_json::Value) {
+    let Some(hidden) = body.get("hidden_projects").and_then(|h| h.as_array()) else { return };
+    let names: Vec<&str> = hidden.iter().filter_map(|n| n.as_str()).collect();
+    let bytes = serde_json::to_vec(&names).unwrap_or_default();
+    let path = dir.join(HIDDEN_FILE);
+    if std::fs::read(&path).ok().as_deref() != Some(bytes.as_slice()) {
+        let _ = account::atomic_write_private(&path, &bytes);
     }
 }
 

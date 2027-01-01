@@ -100,7 +100,8 @@ const REFERENCE: &str = "(SELECT seq, body FROM events WHERE device_id = $1 AND 
                 AND NOT EXISTS (SELECT 1 FROM events r WHERE r.device_id = e.device_id AND r.kind = 'resume'
                                 AND r.ts < $2 AND (r.ts, r.seq) > (e.ts, e.seq))
                 ORDER BY (e.body->>'until')::numeric DESC LIMIT 1)
-    UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts < $2 AND kind IN ('pause', 'resume') ORDER BY ts DESC, seq DESC LIMIT 1)
+    UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts < $3 AND kind IN ('pause', 'resume') ORDER BY ts DESC, seq DESC LIMIT 1)
+    UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $3 AND ts < $2 AND kind IN ('pause', 'resume'))
     UNION ALL (SELECT h.seq, h.body FROM events h WHERE h.device_id = $1 AND h.ts < $2 AND h.kind = 'heartbeat'
                 AND h.project IS NOT NULL AND COALESCE(h.body->>'path', '') <> ''
                 AND CASE WHEN jsonb_typeof(h.body->'at') = 'number'

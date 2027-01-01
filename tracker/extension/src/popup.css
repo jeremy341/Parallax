@@ -73,6 +73,8 @@ p { margin: 0 0 8px; }
   color: var(--soft);
 }
 
+.top { overflow-wrap: anywhere; }
+
 .note { color: var(--soft); }
 .update-banner {
   margin: 8px 0 12px;

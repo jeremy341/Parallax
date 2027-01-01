@@ -156,6 +156,35 @@ fn look(app: &AppHandle) -> Result<(), String> {
     kept.save(&file).map_err(|error| error.to_string())
 }
 
+/// A notification of the app's own, opening `page` when clicked. Failing is not worth stopping anything for: Windows
+/// may have notifications off, and a build that was not installed has none.
+pub(crate) fn post(app: &AppHandle, title: &str, line: &str, page: &'static str) {
+    let clicked = app.clone();
+    let shown = show(
+        &app.config().identifier,
+        &escaped(title),
+        &escaped(line),
+        move || {
+            let app = clicked.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                if let Err(error) = webviews::open_main(&app, Some(page)) {
+                    eprintln!("parallax-desktop: {error}");
+                }
+            });
+        },
+    );
+    if let Err(error) = shown {
+        eprintln!("parallax-desktop: {error}");
+    }
+}
+
+/// The text of a notification is XML.
+fn escaped(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
 /// `app_id` is the one the installer's Start menu entry carries. Without such an entry Windows shows nothing.
 #[cfg(windows)]
 fn show(
@@ -173,7 +202,7 @@ fn show(
     static SHOWN: Mutex<Vec<ToastNotification>> = Mutex::new(Vec::new());
 
     let failed = |error: windows::core::Error| format!("Could not show a notification: {error}");
-    // Both texts are made of fixed words, numbers and names of days and months.
+    // The callers give fixed words, numbers and names of days and months, or text that was escaped.
     let xml = format!(
         "<toast><visual><binding template=\"ToastGeneric\"><text>{title}</text><text>{line}</text></binding></visual></toast>"
     );
@@ -253,6 +282,11 @@ mod tests {
         let (_, line) = words(&[one, later], &zone).unwrap();
         assert_eq!(line, "2 requests. Answer the first by 30 December.");
         assert!(words(&[], &zone).is_none());
+    }
+
+    #[test]
+    fn text_of_a_notification_is_escaped() {
+        assert_eq!(escaped("a <b> & c"), "a &lt;b&gt; &amp; c");
     }
 
     #[test]

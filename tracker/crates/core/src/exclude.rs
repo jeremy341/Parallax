@@ -112,6 +112,54 @@ fn absolute(path: &Path) -> Result<PathBuf> {
     Ok(fs::canonicalize(&full).map(plain).unwrap_or_else(|_| lexical(&full)))
 }
 
+/// Folders looked through for project names under the excluded folders, at most.
+const MAX_WALKED: usize = 2000;
+
+impl Exclusions {
+    /// The names the projects in the excluded folders go by, so a list of projects can leave out what was recorded
+    /// before a folder was excluded. Read on this computer only. A folder that is gone is found by the tracker's list
+    /// of project roots alone.
+    pub fn project_ids(&self, data: &Path) -> std::collections::HashSet<String> {
+        let mut ids = std::collections::HashSet::new();
+        if self.roots.is_empty() {
+            return ids;
+        }
+        let known: std::collections::HashMap<PathBuf, serde_json::Value> = fs::read(data.join("project-ids.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        for (root, seen) in known {
+            if self.covers_as_written(&root) {
+                ids.extend(seen["id"].as_str().map(str::to_string));
+            }
+        }
+        let mut queue: std::collections::VecDeque<(PathBuf, usize)> =
+            self.roots.iter().filter(|r| r.is_absolute() && !crate::sources::wsl::is_wsl_path(r)).map(|r| (r.clone(), 0)).collect();
+        let mut walked = 0;
+        while let Some((dir, depth)) = queue.pop_front() {
+            walked += 1;
+            if walked > MAX_WALKED {
+                break;
+            }
+            // Only a project whose own folder is excluded: an excluded folder inside a repository leaves its name be.
+            if let Some(project) = crate::project::project_of(&dir).filter(|p| self.covers_as_written(&p.root)) {
+                ids.insert(project.id);
+            }
+            if depth >= 3 {
+                continue;
+            }
+            for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                if entry.file_type().is_ok_and(|t| t.is_dir()) && !name.starts_with('.') && !["node_modules", "target"].contains(&name.as_ref()) {
+                    queue.push_back((entry.path(), depth + 1));
+                }
+            }
+        }
+        ids
+    }
+}
+
 pub fn load(data: &Path) -> Result<Exclusions> {
     let path = data.join(FILE);
     match fs::read_to_string(&path) {

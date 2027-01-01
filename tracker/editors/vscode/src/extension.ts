@@ -1,5 +1,5 @@
 // Tells the local parallaxd which workspace folder is in front, that a file was saved and how many of its lines were
-// typed, and which parts of the file in front are on screen. Text is looked at here and never sent or kept, and nothing
+// typed, and which parts of the file in front are on screen, and shows today's time from it. Text is looked at here and never sent or kept, and nothing
 // goes anywhere but 127.0.0.1.
 
 import * as vscode from 'vscode';
@@ -7,6 +7,7 @@ import { send } from './daemon';
 import { Hands, Touched } from './hand';
 import { hunks, Hunk, Stretch } from './review';
 import { blocksOnScreen, Reporter, TextReport } from './screen';
+import { addStatusBar } from './statusbar';
 import { exitOf, toolOf } from './tasks';
 
 const PING_MS = 30_000;
@@ -287,6 +288,10 @@ export function activate(context: vscode.ExtensionContext): void {
   lookForDiff();
   screen.soon();
   leaving = () => screen.stop();
+  addStatusBar(context, () => {
+    const uri = frontFolder()?.uri;
+    return uri?.scheme === 'file' ? uri.fsPath : undefined;
+  });
 }
 
 export function deactivate(): Promise<unknown> | undefined {

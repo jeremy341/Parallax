@@ -26,13 +26,13 @@
       {% if read %}
       <li>
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-        <div><b>Your hours</b><span>Every stretch of counted time with its start and end, your projects with their repository and languages, kinds of work, agent runtime, your streak and your trust level, also if your profile is private. Hidden projects are not named.</span></div>
+        <div><b>Your hours</b><span>Every stretch of counted time with its start and end, when your editor plugins reported work and in which editor, your projects with their repository and languages, kinds of work, agent runtime, your streak and your trust level, also if your profile is private. Hidden projects are not named.</span></div>
       </li>
       {% endif %}
       {% if review %}
       <li>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
-        <div><b>Review of your work</b><span>For the projects and dates you tick below, this program can fetch your time, your timeline, what the checks found and the pictures you send, and can keep copies, also after you disconnect it. Also your username, name, time zone, join date and number of computers.</span></div>
+        <div><b>Your whole record, for review</b><span>All your projects except hidden ones, on any date: everything so far, and everything later while it stays connected. It can fetch your counted time, your timeline, what the checks found, totals of counted time with a video, social, game or chat window in front (and how much had a window of a known kind, never when or which site), and the pictures you have sent or send to Parallax. It can keep copies of all of it, also after you disconnect it. Also your username, name, time zone, join date, number of computers, and whether one was a virtual machine or used remotely, and of what kind.</span></div>
       </li>
       {% endif %}
       <li>
@@ -53,24 +53,8 @@
           <input type="hidden" name="code_challenge_method" value="S256">
         {% endif %}
         <input type="hidden" name="scope" value="{{ scope }}">
-        {% if review %}
-          <fieldset class="cn-allow">
-            <legend>Projects and dates it can fetch</legend>
-            {# Records that the sentence under it was shown: without it a program is given no window kinds. #}
-            <input type="hidden" name="window_terms" value="1">
-            <p class="cn-dim">For projects and dates you tick now, it also gets totals of counted time with a video, social, game or chat window in front, and how much of the time had a window of a known kind at all. Never when, or which site.</p>
-            {% for line in before %}<p class="cn-dim">Already allowed: {{ line }}</p>{% endfor %}
-            {% for p in projects %}
-              <label><input type="checkbox" name="pick{{ loop.index0 }}" value="{{ p }}"> <span>{{ p }}</span></label>
-            {% else %}
-              <p class="cn-dim">You have no projects yet.</p>
-            {% endfor %}
-            <div class="cn-dates">
-              <label>From <input type="date" name="allow_from" value="{{ from }}"></label>
-              <label>To <input type="date" name="allow_to" value="{{ to }}"></label>
-            </div>
-          </fieldset>
-        {% endif %}
+        {# Says the sentence about the whole record was shown: without it the approval opens none of it. #}
+        {% if review %}<input type="hidden" name="review_terms" value="1">{% endif %}
         <button class="cn-btn" type="submit" name="decision" value="deny">Cancel</button>
         <button class="cn-btn cn-primary" type="submit" name="decision" value="authorize">Authorize</button>
       </form>

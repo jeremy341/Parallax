@@ -1,8 +1,12 @@
 import { useEffect, useId, useRef, useState, type ComponentProps, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Gate, Shell } from "./Shell";
+import { ActivityLog, ApiTokenSettings, WebhookSettings } from "./AccountAccess";
 import { ConnectedApps } from "./ConnectedApps";
 import { HackatimeSettings } from "./HackatimeSettings";
 import { SlackSettings } from "./SlackSettings";
+import { SharingSettings } from "./SharingSettings";
+import { ReadmeCards } from "./ReadmeCards";
+import { DeleteHistory } from "./DeleteHistory";
 import { SignedOut } from "./signup/SignedOut";
 import { isDemo, useLocation, useMe } from "./api";
 import { RepositoryLink } from "./project-management";
@@ -19,12 +23,12 @@ import "./settings-ui.css";
 interface Actions { csrf: string; refresh: () => void }
 
 const settingsGroups = [
-  { label: "Account", items: [["profile", "Profile"], ["sessions", "Sessions"]] },
+  { label: "Account", items: [["profile", "Profile"], ["sharing", "What others see"], ["cards", "README card"], ["sessions", "Sessions"], ["activity", "Account log"]] },
   { label: "Tracking", items: [["tracking", "Time tracking"]] },
   { label: "Privacy", items: [["projects", "Projects"], ["apps", "Connected apps"], ["tokens", "Token stats"]] },
   { label: "Devices", items: [["devices", "Computers"]] },
-  { label: "Integrations", items: [["editor", "Editor key"], ["hackatime", "Hackatime"], ["slack", "Slack"]] },
-  { label: "Data", items: [["data", "Your data"], ["danger", "Danger zone"]] },
+  { label: "Integrations", items: [["editor", "Editor key"], ["hackatime", "Hackatime"], ["slack", "Slack"], ["webhooks", "Webhooks"], ["api-tokens", "API tokens"]] },
+  { label: "Data", items: [["data", "Your data"], ["history", "Delete history"], ["danger", "Danger zone"]] },
 ] as const;
 
 type SettingsSectionId = typeof settingsGroups[number]["items"][number][0];
@@ -82,17 +86,10 @@ function Submit({ pending, children, quiet = false }: { pending: boolean; childr
   </Button>;
 }
 
-function SignIn({ location, demo }: { location: string; demo: boolean }) {
+function SignIn({ location }: { location: string }) {
   const next = new URL(location, "http://parallax.local");
   next.searchParams.delete("demo");
-  // Sample data keeps the dashboard around the card: there is nothing to sign out of, and the way back is in the sidebar.
-  if (!demo) return <SignedOut next={next.pathname + next.search + next.hash} heading="Sign in to manage settings" note="Your settings are only available to you." />;
-  return <div className="max-w-[620px]">
-    <Widget title="Sign in to manage settings">
-      <p className="text-dim">Your settings are only available to you.</p>
-      <a className={buttonClass("primary") + " mt-3"} href={`/auth/login?next=${encodeURIComponent(next.pathname + next.search + next.hash)}`}>Sign in</a>
-    </Widget>
-  </div>;
+  return <SignedOut next={next.pathname + next.search + next.hash} heading="Sign in to manage settings" note="Your settings are only available to you." />;
 }
 
 export default function SettingsPage() {
@@ -100,7 +97,7 @@ export default function SettingsPage() {
   const location = useLocation();
   const demo = isDemo(location);
   const { load, refresh, refreshError } = useSettingsData(!demo && account.state === "ready");
-  const ready = !demo && account.state === "ready" && load.state === "ready";
+  const ready = account.state === "ready" && load.state === "ready";
   const hash = new URL(location, "http://parallax.local").hash;
   useEffect(() => {
     if (!ready || !hash) return;
@@ -120,7 +117,7 @@ export default function SettingsPage() {
   return <Shell settingsPage account={freshAccount}>
     <div className="settings-page">
       <PageHead title="Settings">Your profile, privacy, connected computers and data.</PageHead>
-      {demo || account.state === "signed-out" || load.state === "signed-out" ? <SignIn location={location} demo={demo} /> :
+      {account.state === "signed-out" || load.state === "signed-out" ? <SignIn location={location} /> :
         <Gate load={account}>
           {({ csrf }) => load.state === "ready" ? <Settings data={load.data} csrf={csrf} refresh={refresh} refreshError={refreshError} /> :
             load.state === "loading" ? <div className="grid gap-3" aria-busy="true"><p className="sr-only" role="status">Loading settings</p><Skeleton className="h-48" /><Skeleton className="h-36" /></div> :
@@ -134,13 +131,20 @@ export default function SettingsPage() {
 
 function Settings({ data, csrf, refresh, refreshError }: Actions & { data: SettingsData; refreshError: string }) {
   const actions = { csrf, refresh };
-  return <div className="settings-layout">
+  // On sample data nothing is sent: the plain forms (sign out, delete) are stopped here, the others say so.
+  return <div className="settings-layout" onSubmit={isDemo() ? event => event.preventDefault() : undefined}>
     <SettingsNavigation />
     <div className="settings-content">
     {refreshError && <div className="flex flex-wrap items-center gap-2 text-sm" role="status">
       <p>The change may have saved, but the page couldn't reload your settings.</p><Button onClick={refresh}>Refresh settings</Button>
     </div>}
     <ProfileSettings data={data} {...actions} />
+    <Section id="sharing" title="What others see" meta="Choose what your public profile shows. Changes are saved at once.">
+      <SharingSettings csrf={csrf} username={data.profile.username} isPublic={data.profile.is_public} />
+    </Section>
+    <Section id="cards" title="README card" meta="A small picture of your coding time for a GitHub profile or project page.">
+      <ReadmeCards username={data.profile.username} isPublic={data.profile.is_public} />
+    </Section>
     <SessionSettings csrf={csrf} />
     <TrackingSettings key={data.profile.timezone} timezone={data.profile.timezone} data={data} {...actions} />
     <ProjectSettings data={data} {...actions} />
@@ -156,7 +160,19 @@ function Settings({ data, csrf, refresh, refreshError }: Actions & { data: Setti
     <Section id="slack" title="Slack" meta="Ask Slack for today's time and your goals.">
       <SlackSettings csrf={csrf} />
     </Section>
+    <Section id="webhooks" title="Webhooks" meta="Have Parallax tell an address of yours, such as your own bot, when something happens on your account.">
+      <WebhookSettings csrf={csrf} timezone={data.profile.timezone} />
+    </Section>
+    <Section id="api-tokens" title="API tokens" meta="Read your own data from your own scripts.">
+      <ApiTokenSettings csrf={csrf} timezone={data.profile.timezone} />
+    </Section>
+    <Section id="activity" title="Account log" meta="Keys, computers, project merges, apps and reviews: what happened to your account. Only you see it.">
+      <ActivityLog timezone={data.profile.timezone} />
+    </Section>
     <DataExportSettings />
+    <Section id="history" title="Delete history" meta="Remove some days, or one project, for good." danger>
+      <DeleteHistory csrf={csrf} projects={data.projects.map(project => project.id)} refresh={refresh} />
+    </Section>
     <DangerSettings data={data} csrf={csrf} />
     </div>
   </div>;
@@ -288,6 +304,7 @@ function TrackingSettings({ timezone, data, csrf, refresh }: Actions & { timezon
   async function compare(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (request.current) return;
+    if (isDemo()) return setError("Sample data. There is no day to compare.");
     const controller = new AbortController();
     request.current = controller;
     setPending(true);
@@ -400,8 +417,8 @@ function ProfileSettings({ data: { profile: p, timezones }, csrf, refresh }: Act
             description="Let people visit your profile page." />
           <SwitchField name="show_ai_tools" defaultChecked={p.show_ai_tools} label="Show AI tools on my profile"
             description="Display the tools connected to your tracked work." />
-          <SwitchField name="hide_projects" defaultChecked={p.hide_projects} label="Hide projects on my profile"
-            description="Keep project names off your public profile while preserving private totals." />
+          <SwitchField name="hide_projects" defaultChecked={p.hide_projects} label="Keep every project hidden"
+            description="Hides each project you have, and new ones. Your own totals stay. Show single ones again under Projects." />
         </div>
         <div className={buttonRow}><Submit pending={pending}>Save profile</Submit></div>
       </div>}

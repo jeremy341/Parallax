@@ -4,6 +4,9 @@
 //! registered address and trades it once, with its client secret or its PKCE verifier, for a token. What the token and
 //! the program's keys may then read is what the person allowed (the scopes). Codes, tokens and secrets are stored as
 //! hashes.
+//!
+//! Signing in again gives a new token and the earlier ones keep working: the new grant carries their hashes, so whatever
+//! ends the grant ends them all.
 
 use std::collections::BTreeSet;
 
@@ -23,16 +26,23 @@ pub const SECRET_PREFIX: &str = "pls_";
 /// What a person can allow, in the order they are listed. `profile` is who they are, `read` their counted time,
 /// `review` what the review of a submission shows.
 pub const SCOPES: [&str; 3] = ["profile", "read", "review"];
-/// Stands where the return address would, on a connection made by a program's submit link: there is no app to send a
-/// code to. A program's addresses are whole URLs, so none can read like it.
-pub const SUBMIT_LINK: &str = "submit-link";
 /// A connection that works now, for queries joining `app_grants g`, `programs p` and `users u`.
 pub const LIVE: &str = "g.revoked_at IS NULL AND g.expires_at > now() AND g.token_hash IS NOT NULL
-    AND (g.redirect_uri = ANY(p.redirect_uris) OR g.redirect_uri = 'submit-link') AND u.trust <> 'banned'";
+    AND g.redirect_uri = ANY(p.redirect_uris) AND u.trust <> 'banned'";
+/// The same, a banned person's included.
+const LIVE_ANY_TRUST: &str = "g.revoked_at IS NULL AND g.expires_at > now() AND g.token_hash IS NOT NULL
+    AND g.redirect_uri = ANY(p.redirect_uris)";
+/// Which text about `review` the consent page shows now (`app_grants.review_terms`). 1: all projects that aren't hidden,
+/// any dates, and the window kind totals. A connection approved on an older text opens none of the person's record.
+pub const REVIEW_TERMS: i32 = 1;
 /// Long enough for the app's server to trade the code, and no longer.
 pub const CODE_SECS: f64 = 60.0;
 /// A connection ends this long after the app last read with it (or after Authorize, if it never did).
 pub const ACCESS_DAYS: i32 = 90;
+/// What a token says it lasts, Hackatime's 16 years in seconds. `ACCESS_DAYS` without use ends it far sooner.
+pub const TOKEN_SECS: i64 = 504_911_232;
+/// How many earlier tokens a sign-in keeps working.
+pub const MAX_OLDER_TOKENS: usize = 20;
 const MAX_REDIRECTS: usize = 5;
 const MAX_REDIRECT_LEN: usize = 200;
 
@@ -61,17 +71,26 @@ pub fn union_scopes(a: &[&str], b: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// Whether a connection with these scopes, approved on this text, opens the person's record to the program.
+pub fn record_open(scopes: &[String], review_terms: i32) -> bool {
+    scopes.iter().any(|s| s == "review") && review_terms >= REVIEW_TERMS
+}
+
 /// A working connection: the id of the grant and what it allows.
 pub struct Allowed {
     pub grant: i64,
     pub scopes: Vec<String>,
-    /// Made by the submit link alone: it lets the program review what the person sent there, and nothing else.
-    pub link_only: bool,
+    /// Which text about `review` the person approved.
+    pub review_terms: i32,
 }
 
 impl Allowed {
     pub fn has(&self, scope: &str) -> bool {
         self.scopes.iter().any(|s| s == scope)
+    }
+
+    pub fn record_open(&self) -> bool {
+        record_open(&self.scopes, self.review_terms)
     }
 }
 
@@ -79,14 +98,14 @@ pub async fn allowed(c: &impl GenericClient, program_id: i64, user_id: i64) -> R
     Ok(c
         .query_opt(
             &format!(
-                "SELECT g.id, g.scopes, g.redirect_uri = '{SUBMIT_LINK}'
+                "SELECT g.id, g.scopes, g.review_terms
                  FROM app_grants g JOIN programs p ON p.id = g.program_id JOIN users u ON u.id = g.user_id
                  WHERE g.program_id = $1 AND g.user_id = $2 AND {LIVE}"
             ),
             &[&program_id, &user_id],
         )
         .await?
-        .map(|r| Allowed { grant: r.get(0), scopes: r.get(1), link_only: r.get(2) }))
+        .map(|r| Allowed { grant: r.get(0), scopes: r.get(1), review_terms: r.get(2) }))
 }
 
 /// The connection an app's token belongs to. Removed, run out, a banned account and an address taken away all end it on
@@ -95,68 +114,41 @@ pub struct Token {
     pub user_id: i64,
     pub slug: String,
     pub allowed: Allowed,
+    pub banned: bool,
 }
 
+/// Whether the grant `g` was given this token (`$1`): its own, or one from an earlier sign-in that it carried over.
+pub const HAS_TOKEN: &str = "(g.token_hash = $1 OR g.older_token_hashes @> ARRAY[$1::text])";
+
 pub async fn by_token(c: &impl GenericClient, token: &str) -> Result<Option<Token>> {
+    find_token(c, token, LIVE).await
+}
+
+/// `by_token`, also finding a banned person's otherwise live token.
+pub async fn by_token_any_trust(c: &impl GenericClient, token: &str) -> Result<Option<Token>> {
+    find_token(c, token, LIVE_ANY_TRUST).await
+}
+
+async fn find_token(c: &impl GenericClient, token: &str, live: &str) -> Result<Option<Token>> {
     if !token.starts_with(TOKEN_PREFIX) || token.len() > 128 {
         return Ok(None);
     }
     Ok(c
         .query_opt(
             &format!(
-                "SELECT g.id, g.user_id, p.slug, g.scopes FROM app_grants g JOIN programs p ON p.id = g.program_id
-                 JOIN users u ON u.id = g.user_id WHERE g.token_hash = $1 AND {LIVE}"
+                "SELECT g.id, g.user_id, p.slug, g.scopes, g.review_terms, u.trust = 'banned'
+                 FROM app_grants g JOIN programs p ON p.id = g.program_id JOIN users u ON u.id = g.user_id
+                 WHERE {HAS_TOKEN} AND {live}"
             ),
             &[&hash(token)],
         )
         .await?
-        .map(|r| Token { user_id: r.get(1), slug: r.get(2), allowed: Allowed { grant: r.get(0), scopes: r.get(3), link_only: false } }))
-}
-
-/// Lets a program review what this person sends on its submit link. A connection they already have keeps its token and
-/// gains `review`; otherwise one is made whose token and code are never shown to anyone. The caller holds the person's row.
-pub async fn link_review(tx: &tokio_postgres::Transaction<'_>, program_id: i64, slug: &str, user_id: i64) -> Result<()> {
-    // Only one connection with a token may stand, so one that no longer works makes way first.
-    tx.execute(
-        "UPDATE app_grants g SET revoked_at = now() FROM programs p
-         WHERE p.id = g.program_id AND g.user_id = $1 AND g.program_id = $2 AND g.revoked_at IS NULL AND g.token_hash IS NOT NULL
-           AND NOT (g.expires_at > now() AND (g.redirect_uri = ANY(p.redirect_uris) OR g.redirect_uri = $3))",
-        &[&user_id, &program_id, &SUBMIT_LINK],
-    )
-    .await?;
-    let held = tx
-        .query_opt(
-            "SELECT id, scopes FROM app_grants
-             WHERE user_id = $1 AND program_id = $2 AND revoked_at IS NULL AND token_hash IS NOT NULL FOR UPDATE",
-            &[&user_id, &program_id],
-        )
-        .await?;
-    match held {
-        Some(r) => {
-            let (grant, before): (i64, Vec<String>) = (r.get(0), r.get(1));
-            let scopes = union_scopes(&["review"], &before);
-            tx.execute(
-                "UPDATE app_grants SET scopes = $2, expires_at = now() + make_interval(days => $3) WHERE id = $1",
-                &[&grant, &scopes, &ACCESS_DAYS],
-            )
-            .await?;
-            if before == scopes {
-                return Ok(());
-            }
-        }
-        None => {
-            let (code, token) = (random_token(CODE_PREFIX)?, random_token(TOKEN_PREFIX)?);
-            tx.execute(
-                "INSERT INTO app_grants (user_id, program_id, redirect_uri, expires_at, code_hash, code_expires_at, token_hash, scopes)
-                 VALUES ($1, $2, $3, now() + make_interval(days => $4), $5, now(), $6, '{review}')",
-                &[&user_id, &program_id, &SUBMIT_LINK, &ACCESS_DAYS, &hash(&code), &hash(&token)],
-            )
-            .await?;
-        }
-    }
-    let detail = json!({ "program": slug, "scopes": ["review"], "via": SUBMIT_LINK });
-    audit::log(tx, Some(user_id), "app.connect", Some(user_id), detail).await?;
-    Ok(())
+        .map(|r| Token {
+            user_id: r.get(1),
+            slug: r.get(2),
+            allowed: Allowed { grant: r.get(0), scopes: r.get(3), review_terms: r.get(4) },
+            banned: r.get(5),
+        }))
 }
 
 /// Gives a connection another `ACCESS_DAYS`, as any use of it does.
@@ -268,9 +260,9 @@ pub async fn set_addresses(pool: &Pool, actor: Option<i64>, slug: &str, addresse
     let cut = tx
         .query(
             "UPDATE app_grants SET revoked_at = now()
-             WHERE program_id = $1 AND revoked_at IS NULL AND NOT (redirect_uri = ANY($2)) AND redirect_uri <> $3
+             WHERE program_id = $1 AND revoked_at IS NULL AND NOT (redirect_uri = ANY($2))
              RETURNING user_id, expires_at > now()",
-            &[&program_id, &addresses, &SUBMIT_LINK],
+            &[&program_id, &addresses],
         )
         .await?;
     let action = if via == "lead" { "app.disconnect_program" } else { "app.disconnect_staff" };

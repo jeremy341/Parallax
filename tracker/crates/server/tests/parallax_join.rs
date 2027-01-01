@@ -212,6 +212,59 @@ async fn a_timed_pause_on_one_computer_stops_both_and_tracking_off_only_its_own(
     any_order("tracking off", &[[editing(), vec![off]].concat(), editing()], 600.0).await;
 }
 
+/// Sends each batch in turn, then holds what the uploads stored to `want`, to the rule and to a full rebuild.
+async fn in_batches(app: &TestApp, name: &str, batches: &[(usize, Vec<Event>)], want: &[f64]) {
+    let n = batches.iter().map(|b| b.0 + 1).max().unwrap_or(1);
+    let (_browser, user, tokens) = person(app, name, n).await;
+    let mut prev = vec![GENESIS.to_string(); n];
+    let mut logs: Vec<Vec<Event>> = vec![Vec::new(); n];
+    for ((d, batch), want) in batches.iter().zip(want) {
+        send(app, &tokens[*d], sealed(batch, &mut prev[*d])).await;
+        logs[*d].extend(batch.iter().cloned());
+        let got = (spans(app, user).await, days(app, user).await);
+        assert!((counted(&got.1) - want).abs() < 0.75, "{name}: {} s, want {want} s: {:?}", counted(&got.1), got.0);
+        assert!((counted(&got.1) - rule_total(&logs)).abs() < 0.01, "{name}: {} s, the rule says {}", counted(&got.1), rule_total(&logs));
+        rebuild_user(&app.st.pool, user).await.unwrap();
+        assert_eq!((spans(app, user).await, days(app, user).await), got, "{name}: a full rebuild");
+    }
+}
+
+#[tokio::test]
+async fn a_resume_uploaded_by_another_computer_brings_the_paused_time_back() {
+    let app = TestApp::new().await;
+    let pause = ev(300.0, None, Kind::Pause { until: T0 + 900.0 });
+    let laptop = sorted([editing(), vec![pause]].concat());
+    let desktop = sorted([vec![window(600.0, Class::Editor, Some("ada/api"))], present(600, 900)].concat());
+    let resume = vec![ev(400.0, None, Kind::Resume {})];
+    // 300 s before the pause; then 200 more of the laptop's and all 300 of the desktop's.
+    in_batches(&app, "Ada", &[(0, laptop), (1, desktop), (2, resume)], &[300.0, 300.0, 800.0]).await;
+    app.finish().await;
+}
+
+/// An upload long after reads only the marks its context holds: the resume that lifted the pause is not the desktop's last.
+#[tokio::test]
+async fn an_old_resume_still_counts_after_its_computer_paused_again() {
+    let app = TestApp::new().await;
+    let pause = vec![ev(0.0, None, Kind::Pause { until: T0 + 86_400.0 })];
+    let desktop = vec![ev(600.0, None, Kind::Resume {}), ev(1200.0, None, Kind::Pause { until: T0 + 1260.0 })];
+    let later = 12.0 * H;
+    let work = sorted([vec![window(later, Class::Editor, Some("ada/site"))], present(43_200, 43_800)].concat());
+    in_batches(&app, "Ada", &[(0, pause), (1, desktop), (0, work)], &[0.0, 0.0, 600.0]).await;
+    app.finish().await;
+}
+
+/// The resume tracking writes when switched on is told apart by the off pause before it, however far back that is read.
+#[tokio::test]
+async fn tracking_switched_on_elsewhere_never_lifts_a_pause() {
+    let app = TestApp::new().await;
+    let pause = vec![ev(0.0, None, Kind::Pause { until: T0 + 86_400.0 })];
+    let desktop = vec![ev(60.0, None, Kind::Pause { until: TRACKING_OFF_UNTIL }), ev(600.0, None, Kind::Resume {})];
+    let later = 12.0 * H;
+    let work = sorted([vec![window(later, Class::Editor, Some("ada/site"))], present(43_200, 43_800)].concat());
+    in_batches(&app, "Ada", &[(0, pause), (1, desktop), (0, work)], &[0.0, 0.0, 0.0]).await;
+    app.finish().await;
+}
+
 /// Which computers an upload reads goes by the newest time each ever sent, not by what it sent last.
 #[tokio::test]
 async fn a_computer_whose_clock_was_set_back_still_bears_on_the_others() {
@@ -426,7 +479,7 @@ async fn a_claim_holds_what_the_computers_counted_together() {
     send(&app, &ada.token.clone(), sealed(&sorted(laptop), &mut GENESIS.to_string())).await;
     send(&app, &second, sealed(&server, &mut GENESIS.to_string())).await;
     let (from, to) = (review::date(ago(3.0)), review::date(ago(1.0)));
-    review::allow(&app, &mut ada, &games, "review", &["ada/site"], &from, &to).await;
+    review::allow(&app, &mut ada, &games, "review").await;
     let body = serde_json::json!({ "user": "ada", "projects": ["ada/site"], "start": from, "end": to, "external_ref": "g-1" });
     let res = review::api(&app, &games, "/api/v1/program/claims", Some(body)).await;
     assert!(res.status.is_success(), "{}", res.body);

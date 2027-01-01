@@ -1,8 +1,8 @@
 /** Field names are the server's own. */
 
-// crates/server/src/api/read.rs (trust_json)
+// crates/server/src/api/read.rs (trust_json). `yellow` only in `me`, to a verified program with a client secret.
 export interface TrustFactor {
-  trust_level: "blue" | "green" | "red";
+  trust_level: "blue" | "green" | "red" | "yellow";
   trust_value: number;
 }
 
@@ -101,6 +101,29 @@ export interface Hours {
 // crates/server/src/api/read.rs (my_projects)
 export type MyProject = Pick<ProjectDetail, "name" | "total_seconds" | "most_recent_heartbeat" | "languages" | "archived">;
 
+// crates/server/src/api/project_time.rs
+export interface ProjectTime {
+  user_id: number;
+  banned: boolean;
+  start_time: string;
+  end_time: string;
+  total_seconds: number;
+  ai_seconds: number;
+  /** Always 0: Parallax has no lapses. */
+  lapse_seconds: number;
+  /** One for each name asked. A hidden or unknown one has 0. */
+  projects: Array<{ name: string; total_seconds: number; ai_seconds: number; lapse_seconds: number; lapse_clips: never[] }>;
+}
+
+// crates/server/src/api/connect.rs (token_info)
+export interface TokenInfo {
+  resource_owner_id: number;
+  scope: Scope[];
+  expires_in: number;
+  application: { uid: string };
+  created_at: number;
+}
+
 // crates/server/src/api/read.rs (board), leaderboard.rs (Entry)
 export interface Leaderboard {
   period: "daily" | "last_7_days";
@@ -114,13 +137,16 @@ export interface Leaderboard {
   }>;
 }
 
-// crates/server/src/connections.rs (SCOPES)
+// crates/server/src/connections.rs (SCOPES). `review` is for verified programs only: a Parallax admin marks a program
+// verified. An unverified program's link asking for it shows an error page (403), not an approval.
 export type Scope = "profile" | "read" | "review";
 
-// crates/server/src/api/connect.rs (token). There is no expiry and no refresh token.
+// crates/server/src/api/connect.rs (token). There is no refresh token.
 export interface TokenResponse {
   access_token: string;
   token_type: "Bearer";
+  /** Seconds, 16 years as Hackatime says. A connection unused for 90 days ends long before. */
+  expires_in: number;
   /** Space separated. */
   scope: string;
   created_at: number;
@@ -131,18 +157,17 @@ export interface TokenResponse {
 export interface ProgramKey {
   kind: "program_key";
   prefix: string;
+  /** `verified` is what a Parallax admin set. Without it every other program route answers `not_verified`. */
   program: { slug: string; name: string; verified: boolean };
+  /** Empty while the program is not verified. */
   reads: string[];
   only: string;
   rate_limit: { per_second: number; burst: number };
 }
 
-/** Projects the person ticked and the days, `YYYY-MM-DD`, in their time zone. */
-export interface AllowedWindow {
-  projects: string[];
-  start: string;
-  end: string;
-}
+// crates/server/src/submissions/api.rs: `code` on a `ParallaxApiError` from the program API.
+export type ProgramErrorCode =
+  | "unauthorized" | "not_allowed" | "not_verified" | "not_found" | "invalid" | "conflict" | "rate_limited" | "internal";
 
 /** Exactly one of them. */
 export type PeopleLookup = { id: number } | { email: string } | { slack_id: string } | { username: string };
@@ -152,7 +177,11 @@ export interface Person {
   username: string;
   timezone: string;
   scopes: Scope[];
-  allowed: AllowedWindow[];
+  /**
+   * Whether their record can be read: time, timeline, checks, pictures, window totals and claims. False without `review`,
+   * and for a connection approved before `review` covered the whole record, until they approve your program again.
+   */
+  record_open: boolean;
 }
 
 export interface PersonTime {
@@ -209,7 +238,7 @@ export interface PersonWindows {
   user_id: number;
   start: string;
   end: string;
-  /** Those answered for: only ticked on a consent page that named these totals, so maybe fewer than `time` covers. */
+  /** The projects answered for. */
   projects: string[];
   total_seconds: number;
   /** Counted time with a window of any known kind in front. The rest is not known, never "focused". */

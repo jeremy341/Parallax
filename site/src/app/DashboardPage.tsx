@@ -1,9 +1,10 @@
 // Today and Projects have their own sidebar entries. Four analytics views belong to Insights.
+import AiUsageView from "./AiUsageView";
 import AnalyticsFrame from "./AnalyticsFrame";
 import InsightsNavigation from "./InsightsNavigation";
 import { isInsight } from "./dashboard-navigation";
 import { Gate, Shell } from "./Shell";
-import { here, useDashboard, useLocation } from "./api";
+import { here, useDashboard, useLive, useLocation } from "./api";
 import DayView from "./DayView";
 import HabitsView from "./HabitsView";
 import ProjectsView from "./ProjectsView";
@@ -23,6 +24,14 @@ const PAGES = {
 function DashboardView({ data }: { data: Dashboard }) {
   const location = useLocation();
   const view = here(location);
+  if (view === "ai") {
+    return (
+      <div className="grid min-w-0 gap-5">
+        <InsightsNavigation current={view} location={location} />
+        <AiUsageView today={data.today.date} />
+      </div>
+    );
+  }
   if (view !== "today" && view !== "week" && view !== "computers" && view !== "leaderboard") {
     const [title, Page] = PAGES[view];
     return (
@@ -48,7 +57,9 @@ function DashboardView({ data }: { data: Dashboard }) {
 }
 
 export default function DashboardPage() {
-  const load = useDashboard();
+  const read = useDashboard();
+  // Only Today changes as you watch it. What it last read is also what the other views start from.
+  const load = useLive(read, "/api/app/dashboard", here(useLocation()) === "today");
   return (
     <Shell>
       <Gate load={load}>{(data) => <DashboardView data={data} />}</Gate>

@@ -2,7 +2,7 @@
 import { ParallaxError } from "./errors.js";
 import type { Call, RequestOptions } from "./http.js";
 import type {
-  AllowedWindow, Claim, NewClaim, PeopleLookup, Person, PersonChecks, PersonPictures, PersonTime, PersonTimeline,
+  Claim, NewClaim, PeopleLookup, Person, PersonChecks, PersonPictures, PersonTime, PersonTimeline,
   PersonWindows, PictureBytes, ProgramKey,
 } from "./types.js";
 
@@ -10,8 +10,11 @@ const ROOT = "/api/v1/program";
 
 export type Send = (call: Omit<Call, "authorization" | "secrets">, options?: RequestOptions) => Promise<{ status: number; data: unknown }>;
 
-export interface DaysQuery extends Omit<AllowedWindow, "projects"> {
-  /** Left out: every project allowed for all of the days. */
+export interface DaysQuery {
+  /** `YYYY-MM-DD` in the person's time zone. At most 366 days from `start` to `end`. */
+  start: string;
+  end: string;
+  /** At most 50. Left out: every project of theirs that isn't hidden. */
   projects?: string[];
 }
 
@@ -43,6 +46,7 @@ export class People {
     return (await this.#send({ method: "POST", route, path: route, body }, options)).data as Person;
   }
 
+  /** Seconds by project. Without `projects`, every project that isn't hidden is listed, also with zero seconds. */
   async time(id: number, q: DaysQuery, options?: RequestOptions): Promise<PersonTime> {
     return (await this.#get(id, "time", q, options)) as PersonTime;
   }
@@ -55,7 +59,7 @@ export class People {
     return (await this.#get(id, "checks", q, options)) as PersonChecks;
   }
 
-  /** Totals by kind of window, only for what was ticked on a consent page that named them (else `not_allowed`). */
+  /** Totals by kind of window. Like the other reads of the record, `not_allowed` while `record_open` is false. */
   async windows(id: number, q: DaysQuery, options?: RequestOptions): Promise<PersonWindows> {
     return (await this.#get(id, "windows", q, options)) as PersonWindows;
   }

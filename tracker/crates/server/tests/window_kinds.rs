@@ -3,17 +3,12 @@
 
 mod common;
 
-use axum::body::Body;
-use axum::http::{header, Request, StatusCode};
+use axum::http::StatusCode;
 use common::review::{self, ago, date, Person, Program, H};
-use common::{day_seconds, form, query_of, upload, user_id, Chain, Resp, TestApp};
+use common::{day_seconds, upload, user_id, Chain, Resp, TestApp};
 use parallax_core::event::{Category, Event, Kind};
-use parallax_core::pkce;
-use parallax_server::util::{now, urlenc};
+use parallax_server::util::now;
 use serde_json::{json, Value};
-
-const BACK: &str = "https://hours.example.com/callback";
-const VERIFIER: &str = "a-verifier-of-at-least-forty-three-characters-000";
 
 /// Ten minutes of editing from `start`, with `seen` written into the same log.
 fn session(start: f64, seen: &[(f64, Category)]) -> Vec<Value> {
@@ -61,8 +56,8 @@ async fn a_person_sees_their_own_and_their_totals_stay_as_they_were() {
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
     let got = read(res.body);
     assert_eq!((got["ever"].as_bool(), got["counted_s"].as_u64(), got["known_s"].as_u64()), (Some(true), Some(600), Some(300)), "{got}");
-    assert_eq!(got["hint"], json!([{ "id": "video", "seconds": 120 }]));
-    assert_eq!(got["labels"], json!([{ "id": "design", "seconds": 180 }]));
+    assert_eq!(got["labels"], json!([{ "id": "video", "seconds": 120 }, { "id": "design", "seconds": 180 }]));
+    assert_eq!(got.get("hint"), None);
     let got = read(ada.get(&format!("{today}&project=other")).await.body);
     assert_eq!((got["counted_s"].as_u64(), got["known_s"].as_u64()), (Some(0), Some(0)));
 
@@ -71,65 +66,13 @@ async fn a_person_sees_their_own_and_their_totals_stay_as_they_were() {
     assert_eq!((got["ever"].as_bool(), got["known_s"].as_u64()), (Some(true), Some(0)));
     // Bob reads only his own: ten counted minutes and nothing about windows.
     let got = read(bob.get(&today).await.body);
-    assert_eq!((got["ever"].as_bool(), got["hint"].clone(), got["labels"].clone()), (Some(false), json!([]), json!([])), "{got}");
+    assert_eq!((got["ever"].as_bool(), got["labels"].clone()), (Some(false), json!([])), "{got}");
     assert_eq!(app.browser().get(&today).await.status, StatusCode::UNAUTHORIZED);
     assert_eq!(ada.get("/api/app/windows?from=2020-01-01&to=2026-01-01").await.status, StatusCode::BAD_REQUEST);
 
     let export = read(ada.get("/settings/export").await.body);
     let kept = export["events"].as_array().unwrap().iter().filter(|e| e["event"]["kind"] == "window_kind").count();
     assert_eq!(kept, 3);
-}
-
-/// The person's own answer on the consent page, then the program trading its code. `told`: the form carries the field
-/// that stands for the sentence about window kinds. Without it, it is what a page opened before that sentence sends.
-#[allow(clippy::too_many_arguments)]
-async fn answer_consent(app: &TestApp, p: &mut Person<'_>, program: &Program, projects: &[&str], from: &str, to: &str, told: bool) {
-    let challenge = pkce::challenge(VERIFIER);
-    let page = p
-        .get(&format!(
-            "/oauth/authorize?response_type=code&client_id={}&redirect_uri={}&scope=review&code_challenge={challenge}&code_challenge_method=S256",
-            program.slug,
-            urlenc(BACK)
-        ))
-        .await;
-    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
-    assert!(page.body.contains("name=\"window_terms\" value=\"1\"") && page.body.contains("video, social, game or chat"));
-    let csrf = page.csrf();
-    let names: Vec<String> = (0..projects.len()).map(|i| format!("pick{i}")).collect();
-    let mut pairs = vec![
-        ("csrf", csrf.as_str()),
-        ("client_id", program.slug.as_str()),
-        ("redirect_uri", BACK),
-        ("response_type", "code"),
-        ("code_challenge", challenge.as_str()),
-        ("code_challenge_method", "S256"),
-        ("scope", "review"),
-        ("allow_from", from),
-        ("allow_to", to),
-        ("decision", "authorize"),
-    ];
-    pairs.extend(names.iter().map(String::as_str).zip(projects.iter().copied()));
-    if told {
-        pairs.push(("window_terms", "1"));
-    }
-    let res = p.browser.post("/oauth/authorize", &pairs).await;
-    assert_eq!(res.status, StatusCode::OK, "{}", res.body);
-    let at = res.body.find("content=\"0;url=").expect("a page that moves on") + "content=\"0;url=".len();
-    let to = res.body[at..].split('"').next().unwrap().replace("&#38;", "&").replace("&amp;", "&");
-    let code = query_of(&to)["code"].clone();
-    let body = form(&[
-        ("grant_type", "authorization_code"),
-        ("code", &code),
-        ("client_id", &program.slug),
-        ("redirect_uri", BACK),
-        ("code_verifier", VERIFIER),
-    ]);
-    let req = Request::post("/oauth/token")
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .body(Body::from(body))
-        .unwrap();
-    let res = app.send(req).await;
-    assert_eq!(res.status, StatusCode::OK, "{}", res.body);
 }
 
 async fn get(app: &TestApp, program: &Program, path: &str) -> Resp {
@@ -146,7 +89,7 @@ fn refused(res: &Resp, status: StatusCode, code: &str) {
     assert_eq!((res.status, res.json()["code"].as_str()), (status, Some(code)), "{}", res.body);
 }
 
-/// The days the person allows: ten days ago to two days ago.
+/// Days that hold what `worked` counted.
 fn days() -> String {
     format!("start={}&end={}", date(ago(10.0)), date(ago(2.0)))
 }
@@ -180,7 +123,7 @@ fn in_front(category: Category) -> Kind {
 }
 
 #[tokio::test]
-async fn window_kind_totals_go_only_to_programs_whose_consent_page_said_so() {
+async fn window_kind_totals_go_only_to_programs_whose_approval_page_said_so() {
     let app = TestApp::new().await;
     let mut ada = review::person(&app, "Ada").await;
     let one = review::program(&app, "one").await;
@@ -195,39 +138,33 @@ async fn window_kind_totals_go_only_to_programs_whose_consent_page_said_so() {
     seen.push((at + 5.0 * H, in_front(Category::Chat)));
     windows_seen(&app, ada.id, &seen).await;
     let path = format!("/people/{}/windows?{}", ada.id, days());
-    let (from, to) = (date(ago(10.0)), date(ago(2.0)));
 
-    // A consent page without the sentence: the rest of the record opens, this does not.
-    answer_consent(&app, &mut ada, &one, &["game"], &from, &to, false).await;
-    read(&app, &one, &format!("/people/{}/time?{}", ada.id, days())).await;
+    // A connection from before the approval page said a program gets these, and one whose form did not show it.
+    review::connect(&app, &one, &ada, "{review}").await;
     refused(&get(&app, &one, &path).await, StatusCode::FORBIDDEN, "not_allowed");
-    // Allowing again without ticking carries the old window over as it was.
-    answer_consent(&app, &mut ada, &one, &[], &from, &to, false).await;
+    app.exec("DELETE FROM app_grants").await;
+    review::consent(&app, &mut ada, &one, "review", false).await;
     refused(&get(&app, &one, &path).await, StatusCode::FORBIDDEN, "not_allowed");
 
-    answer_consent(&app, &mut ada, &one, &["game"], &from, &to, true).await;
-    let found = read(&app, &one, &path).await;
+    review::allow(&app, &mut ada, &one, "review").await;
+    let found = read(&app, &one, &format!("{path}&projects=game")).await;
     assert_eq!(found["projects"], json!(["game"]));
     assert_eq!((found["total_seconds"].as_u64(), found["known_seconds"].as_u64()), (Some(3600), Some(3600)), "{found}");
     assert_eq!(found["seconds"], json!({ "video": 600, "social": 0, "game": 0, "chat": 0 }), "no finer labels, no other project");
     // Nothing says when, which day, or anything else.
     let keys: Vec<&str> = found.as_object().unwrap().keys().map(String::as_str).collect();
     assert_eq!(keys, ["end", "known_seconds", "projects", "seconds", "start", "total_seconds", "user_id"]);
-    refused(&get(&app, &one, &format!("{path}&projects=diary")).await, StatusCode::FORBIDDEN, "not_allowed");
-    refused(&get(&app, &one, &format!("/people/{}/windows?start={}&end={to}", ada.id, date(ago(30.0)))).await, StatusCode::FORBIDDEN, "not_allowed");
-    let other = review::program(&app, "two").await;
-    refused(&get(&app, &other, &path).await, StatusCode::NOT_FOUND, "not_found");
-
-    // Told windows stay told through a later consent. `diary` is added by a page without the sentence, so it stays out,
-    // though the rest of the API opens it.
-    answer_consent(&app, &mut ada, &one, &["diary"], &from, &to, false).await;
-    assert_eq!(read(&app, &one, &path).await["projects"], json!(["game"]));
-    refused(&get(&app, &one, &format!("{path}&projects=diary")).await, StatusCode::FORBIDDEN, "not_allowed");
-    answer_consent(&app, &mut ada, &one, &["diary", "game"], &from, &to, true).await;
+    // Every project that isn't hidden, on any dates. The diary's two hours had a video in front and no input: known, but
+    // not video time.
     let found = read(&app, &one, &path).await;
-    // The diary's two hours had a video in front and no input: known, but not video time.
+    assert_eq!(found["projects"], json!(["diary", "game"]));
     assert_eq!((found["total_seconds"].as_u64(), found["known_seconds"].as_u64()), (Some(10800), Some(10800)));
     assert_eq!(found["seconds"]["video"].as_u64(), Some(600));
+    refused(&get(&app, &one, &format!("{path}&projects=veiled")).await, StatusCode::FORBIDDEN, "not_allowed");
+    let other = review::program(&app, "two").await;
+    refused(&get(&app, &other, &path).await, StatusCode::NOT_FOUND, "not_found");
+    let (from, to) = (date(ago(30.0)), date(ago(0.0)));
+    assert_eq!(read(&app, &one, &format!("/people/{}/windows?start={from}&end={to}", ada.id)).await["total_seconds"], json!(10800));
 
     // Nothing known reads as nothing known, never as no video.
     app.exec("DELETE FROM events WHERE kind = 'window_kind'").await;

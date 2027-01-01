@@ -2,12 +2,15 @@
 //! Only public, non-banned profiles are listed.
 
 use anyhow::Result;
+use chrono::{Datelike, Days, NaiveDate};
 use deadpool_postgres::GenericClient;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Period {
     Today,
     Week,
+    /// This calendar month.
+    Month,
 }
 
 impl Period {
@@ -15,14 +18,17 @@ impl Period {
         match s {
             "today" | "daily" => Some(Period::Today),
             "week" | "weekly" | "last_7_days" => Some(Period::Week),
+            "month" | "monthly" => Some(Period::Month),
             _ => None,
         }
     }
 
-    fn days(self) -> i32 {
+    /// The first day of the period that ends `today`.
+    pub fn first(self, today: NaiveDate) -> NaiveDate {
         match self {
-            Period::Today => 1,
-            Period::Week => 7,
+            Period::Today => today,
+            Period::Week => today.checked_sub_days(Days::new(6)).unwrap_or(today),
+            Period::Month => today.with_day(1).unwrap_or(today),
         }
     }
 }
@@ -44,10 +50,10 @@ pub async fn top(c: &impl GenericClient, period: Period, limit: i64) -> Result<V
             "SELECT u.id, u.username, u.display_name, u.avatar_url, sum(d.seconds) AS secs
              FROM user_days d JOIN users u ON u.id = d.user_id
              WHERE u.is_public AND u.trust <> 'banned' AND d.class <> 'agent'
-               AND d.day > $3::date - $1::int AND d.day <= $3::date
+               AND d.day >= $1::date AND d.day <= $3::date
              GROUP BY u.id HAVING sum(d.seconds) >= 60
              ORDER BY secs DESC, u.id LIMIT $2",
-            &[&period.days(), &limit, &today],
+            &[&period.first(today), &limit, &today],
         )
         .await?;
     Ok(rows

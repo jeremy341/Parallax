@@ -16,6 +16,7 @@ pub mod desk;
 pub mod downloads;
 pub mod github;
 pub mod hackatime;
+pub mod history;
 pub mod intake;
 pub mod jobs;
 pub mod leaderboard;
@@ -39,7 +40,6 @@ pub mod wakatime;
 pub mod web;
 pub mod webhooks;
 pub mod window_kinds;
-pub mod windows;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -140,15 +140,28 @@ pub fn router(st: St) -> Router {
         .route("/api/app/dashboard", get(api::app::dashboard))
         .route("/api/app/windows", get(window_kinds::days))
         .route("/api/app/project", get(api::app::project))
+        .route("/api/app/project/commits", get(api::project_work::commits))
+        .route("/api/app/project/branches", get(api::project_work::branches))
         .route("/api/app/projects", get(api::project_management::list))
         .route("/api/app/projects/archive", post(api::project_management::archive))
         .route("/api/app/projects/repository", post(api::project_management::repository))
+        .route("/api/app/projects/labels", post(api::labels::set))
+        .route("/api/app/projects/tags", get(api::labels::totals))
+        .route("/api/app/sharing", get(api::sharing::get).post(api::sharing::set))
+        .route("/api/app/shares", get(api::shares::list).post(api::shares::make))
+        .route("/api/app/shares/delete", post(api::shares::remove))
         .route("/api/app/goals", get(api::goals::list).post(api::goals::set))
         .route("/api/app/goals/delete", post(api::goals::delete))
+        .route("/api/app/goals/history", get(api::goals::history))
         .route("/api/app/badges", get(api::badges::list).post(api::badges::make))
         .route("/api/app/badges/delete", post(api::badges::remove))
         .route("/api/app/replay", get(api::replay::replay))
+        .route("/api/app/computers/time", get(api::computers::time))
+        .route("/api/app/computers/status", get(api::computers::status))
+        .merge(api::history::routes())
+        .route("/api/app/ai-usage", get(api::ai_usage::get))
         .route("/api/app/week", get(api::week::get))
+        .route("/api/app/recap", get(api::recap::get))
         .route("/api/app/tokens", get(api::api_tokens::list).post(api::api_tokens::create))
         .route("/api/app/tokens/revoke", post(api::api_tokens::revoke))
         .route("/api/app/webhooks", get(api::webhooks::list).post(api::webhooks::create))
@@ -170,6 +183,7 @@ pub fn router(st: St) -> Router {
         .route("/leaderboards", get(web::leaderboards::redirect))
         .route("/leaderboards/", get(web::leaderboards::redirect))
         .route("/api/app/leaderboard", get(web::leaderboards::data))
+        .route("/api/app/leaderboard/languages", get(web::leaderboards::languages))
         .route("/extension", get(|| async { StatusCode::GONE }))
         .route("/extension/", get(|| async { StatusCode::GONE }))
         .route("/device", get(web::device::page).post(web::device::lookup))
@@ -234,6 +248,8 @@ pub fn router(st: St) -> Router {
         .route("/api/v1/device/logout", post(api::device::logout))
         .route("/oauth/token", post(api::connect::token).layer(DefaultBodyLimit::max(4 * KB)))
         .route("/oauth/revoke", post(api::connect::revoke).layer(DefaultBodyLimit::max(4 * KB)))
+        .route("/oauth/token/info", get(api::connect::token_info))
+        .route("/oauth/introspect", post(api::connect::introspect).layer(DefaultBodyLimit::max(4 * KB)))
         .route("/api/v1/events", post(api::events::upload).layer(DefaultBodyLimit::max(8 * KB * KB)))
         .route("/api/v1/keys", get(api::events::keys))
         .route("/api/v1/proof", get(api::proof::list).put(api::proof::set).layer(DefaultBodyLimit::max(KB)))
@@ -243,13 +259,15 @@ pub fn router(st: St) -> Router {
         .route("/api/v1/device/tracking-preferences", get(api::device::tracking_preferences))
         .route("/api/v1/tokens", get(tokens::state).post(tokens::upload).layer(DefaultBodyLimit::max(KB * KB)))
         .route("/api/v1/users/{username}/spans", get(api::stats::spans))
-        .route("/api/hackatime/v1/users/current/heartbeats", post(wakatime::one))
-        .route("/api/hackatime/v1/users/current/heartbeats.bulk", post(wakatime::bulk))
+        .route("/api/hackatime/v1/users/{id}/heartbeats", post(wakatime::one))
+        .route("/api/hackatime/v1/users/{id}/heartbeats.bulk", post(wakatime::bulk))
         .route("/api/v1/users/current/heartbeats", post(wakatime::one))
         .route("/api/v1/users/current/heartbeats.bulk", post(wakatime::bulk))
         .merge(submissions::api_routes())
         .layer(DefaultBodyLimit::max(2 * KB * KB))
-        .merge(api::read::router());
+        .merge(api::read::router())
+        .merge(api::wakatime_reads::routes())
+        .merge(api::summary::routes());
     if st.mock.is_some() {
         api = api.merge(
             Router::new()
@@ -265,6 +283,9 @@ pub fn router(st: St) -> Router {
     let public = Router::new()
         .route("/healthz", get(health))
         .route("/badge/{file}", get(api::badges::serve))
+        .route("/card/{username}/{card}", get(api::cards::serve))
+        .route("/api/app/share", get(api::shares::shown))
+        .route("/api/v1/badge/{user_id}/{*project}", get(api::badges::public))
         .route("/static/{*path}", get(assets::serve))
         .route("/og.png", get(web::pages::og))
         .route("/parallax-og.png", get(web::pages::og))

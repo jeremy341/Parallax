@@ -12,18 +12,16 @@ use chrono_tz::Tz;
 use serde::{Deserialize, Serialize, Serializer};
 
 use super::app::{reply, signed};
-use super::goals::targets;
+use super::goals::{done, is_off, language_days, targets};
 use crate::auth::{MaybeSignedIn, Session};
 use crate::credit::local_day;
 use crate::streak;
 use crate::util::{err, now, Res};
-use crate::{totals, St};
+use crate::totals::{self, ByDay};
+use crate::St;
 
 /// A day with less than this counted is not a day worked: it would show as 0m.
-const WORKED_SECONDS: f64 = 60.0;
-
-/// Counted seconds by day, then by project and class.
-type ByDay = BTreeMap<NaiveDate, BTreeMap<(String, String), f64>>;
+pub(crate) const WORKED_SECONDS: f64 = 60.0;
 
 fn text<S: Serializer>(date: &NaiveDate, s: S) -> Result<S::Ok, S::Error> {
     s.collect_str(date)
@@ -78,6 +76,10 @@ pub struct Goal {
     pub id: i64,
     pub period: String,
     pub project: Option<String>,
+    pub languages: Vec<String>,
+    pub days_off: Vec<i16>,
+    /// How many of the days compared are a daily goal's days off.
+    pub off_days: u32,
     pub target_s: i64,
     /// Set this week, on this day.
     #[serde(serialize_with = "some_text")]
@@ -119,15 +121,15 @@ fn add(date: NaiveDate, days: u32) -> NaiveDate {
     date.checked_add_days(Days::new(days.into())).unwrap_or(date)
 }
 
-fn total_of(by: Option<&BTreeMap<(String, String), f64>>, project: Option<&str>) -> f64 {
-    by.map_or(0.0, |by| by.iter().filter(|((p, _), _)| project.is_none_or(|wanted| p == wanted)).map(|(_, s)| s).sum())
+fn total_of(by: Option<&BTreeMap<(String, String), f64>>) -> f64 {
+    by.map_or(0.0, |by| by.values().sum())
 }
 
-fn sum_of(days: &ByDay, from: NaiveDate, count: u32) -> Sum {
+pub(crate) fn sum_of(days: &ByDay, from: NaiveDate, count: u32) -> Sum {
     let mut sum = Sum { counted_s: 0.0, days_worked: 0, best: None, top: None };
     let mut projects: BTreeMap<&str, f64> = BTreeMap::new();
     for date in (0..count).map(|i| add(from, i)) {
-        let secs = total_of(days.get(&date), None);
+        let secs = total_of(days.get(&date));
         sum.counted_s += secs;
         if secs >= WORKED_SECONDS {
             sum.days_worked += 1;
@@ -159,27 +161,15 @@ pub async fn week(st: &St, user_id: i64, tz: Tz, day: NaiveDate, at: f64) -> Res
     let compared_days = if running { (today - from).num_days() as u32 + 1 } else { 7 };
     let before = from.checked_sub_days(Days::new(7)).unwrap_or(from);
 
-    // Read before a connection is held: it takes its own.
-    let live = if running { totals::today_by(st, user_id, tz, at).await? } else { BTreeMap::new() };
+    let days = totals::days_by(st, user_id, tz, before, to, at).await?;
     let c = st.pool.get().await?;
-    let rows = c
-        .query(
-            "SELECT day, project, class, sum(seconds)::float8 FROM user_days
-             WHERE user_id = $1 AND day >= $2 AND day <= $3 AND class <> 'agent' GROUP BY day, project, class",
-            &[&user_id, &before, &to.min(today)],
-        )
-        .await?;
-    let mut days = ByDay::new();
-    for r in &rows {
-        days.entry(r.get(0)).or_default().insert((r.get(1), r.get(2)), r.get(3));
-    }
     let mut first_day: Option<NaiveDate> = c
         .query_one("SELECT min(day) FROM user_days WHERE user_id = $1 AND class <> 'agent' AND seconds > 0", &[&user_id])
         .await?
         .get(0);
-    if !live.is_empty() {
+    // Today's time may not be stored yet.
+    if running && days.contains_key(&today) {
         first_day = Some(first_day.map_or(today, |first| first.min(today)));
-        days.insert(today, live);
     }
 
     let streak = if running {
@@ -191,22 +181,29 @@ pub async fn week(st: &St, user_id: i64, tz: Tz, day: NaiveDate, at: f64) -> Res
 
     let mut goals = Vec::new();
     let mut later_goals = 0;
-    for t in targets(st, user_id).await? {
+    // A month does not fit in a week.
+    let mut set = targets(st, user_id).await?;
+    set.retain(|t| t.period != "month");
+    let languages = language_days(st, user_id, tz, &set, from, to.min(today), at).await?;
+    for t in set {
         let made = local_day(tz, t.made);
         if made > to {
             later_goals += 1;
             continue;
         }
-        let of = |date: NaiveDate| total_of(days.get(&date), t.project.as_deref());
+        let of = |date: NaiveDate| done(&t, &days, &languages, date, date);
         let dates = (0..compared_days).map(|i| add(from, i));
         let target = t.target_s as f64;
         goals.push(Goal {
             id: t.id,
             made: (made >= from).then_some(made),
             done_s: dates.clone().map(of).sum(),
-            reached_days: dates.filter(|d| of(*d) >= target).count() as u32,
+            off_days: dates.clone().filter(|d| is_off(&t.days_off, *d)).count() as u32,
+            reached_days: dates.filter(|d| !is_off(&t.days_off, *d) && of(*d) >= target).count() as u32,
             period: t.period,
             project: t.project,
+            languages: t.languages,
+            days_off: t.days_off,
             target_s: t.target_s,
         });
     }
@@ -219,7 +216,7 @@ pub async fn week(st: &St, user_id: i64, tz: Tz, day: NaiveDate, at: f64) -> Res
             for ((_, class), secs) in days.get(&date).into_iter().flatten() {
                 *kinds.entry(class).or_default() += secs;
             }
-            Day { date, counted_s: total_of(days.get(&date), None), kinds: kinds.into_iter().map(|(kind, seconds)| Kind { kind: kind.to_string(), seconds }).collect() }
+            Day { date, counted_s: total_of(days.get(&date)), kinds: kinds.into_iter().map(|(kind, seconds)| Kind { kind: kind.to_string(), seconds }).collect() }
         })
         .collect();
     Ok(Week {

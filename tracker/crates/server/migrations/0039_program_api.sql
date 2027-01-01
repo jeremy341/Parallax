@@ -1,13 +1,7 @@
--- The projects and dates a person ticked for a program on the consent page. A program's server reads nothing of theirs
--- outside these. A row dies with its connection: reads join the live grant.
-CREATE TABLE grant_windows (
-    id BIGSERIAL PRIMARY KEY,
-    grant_id BIGINT NOT NULL REFERENCES app_grants ON DELETE CASCADE,
-    projects TEXT[] NOT NULL CHECK (cardinality(projects) BETWEEN 1 AND 50),
-    from_day DATE NOT NULL,
-    to_day DATE NOT NULL CHECK (to_day >= from_day)
-);
-CREATE INDEX grant_windows_grant ON grant_windows (grant_id);
+-- Which text about `review` the person approved on the consent page. 0: one from before, which opens none of their record
+-- to a program. 1: the one that says all projects that aren't hidden, any dates, and the window kind totals
+-- (docs/window-kinds.md).
+ALTER TABLE app_grants ADD COLUMN review_terms INT NOT NULL DEFAULT 0;
 
 -- Which Send text the person saw. 0: one that did not say a program's server can fetch and keep the pictures.
 ALTER TABLE proof_requests ADD COLUMN send_terms INT NOT NULL DEFAULT 0;

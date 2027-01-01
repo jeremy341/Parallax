@@ -7,10 +7,12 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use chrono::{Local, NaiveDate};
+#[cfg(test)]
 use parallax_core::credit::{total_credit_secs, Rule};
 use parallax_core::event::{input_bits, load_events, log_files, Category, Event, Kind, Place, INPUT_WINDOW_SECS};
 use parallax_core::event::{Remote, Vm};
 use parallax_core::day;
+use parallax_core::summary;
 
 use crate::environment;
 use crate::exclusions::Excluded;
@@ -26,6 +28,7 @@ use crate::{now, Msg};
 
 const PRESENT_EVERY: Duration = Duration::from_secs(60);
 const STATUS_EVERY: Duration = Duration::from_secs(10);
+const EXCLUDED_IDS_EVERY: Duration = Duration::from_secs(300);
 // Reuse the existing signed Pause/Resume event protocol so the server also breaks the active span.
 const INDEFINITE: f64 = 253_402_300_799.0; // UTC 9999-12-31; never used as a timer.
 // How far back timed pauses are remembered after a restart: agent logs, queued heartbeats and commits can turn up days late.
@@ -86,6 +89,12 @@ pub struct Recorder {
     // The last virtual machine and remote session state written, and when to look again. Unset until `run` starts.
     environment: Option<(Vm, Remote)>,
     next_environment: Option<Instant>,
+    /// When the tracker has been running (`parallax_core::health`).
+    alive: parallax_core::health::Alive,
+    /// The excluded list, when it was looked through, and the project names found in it.
+    excluded_ids: Option<(Arc<parallax_core::exclude::Exclusions>, Instant, std::collections::HashSet<String>)>,
+    /// What the status line file says.
+    status_line: Option<summary::StatusLine>,
 }
 
 /// From the input before an idle stretch to the one that ended it.
@@ -174,8 +183,8 @@ impl Today {
         self.events.push(e);
     }
 
-    fn credited_secs(&self) -> f64 {
-        total_credit_secs(&day::clip(Rule::CURRENT.apply(&self.events), self.date))
+    fn figures(&self) -> summary::Day {
+        summary::Day::count(&self.events, self.date)
     }
 }
 
@@ -306,6 +315,9 @@ impl Recorder {
         let paused_until = pending_pause(dir).filter(|u| *u != INDEFINITE);
         Ok(Recorder {
             excluded: None,
+            alive: parallax_core::health::Alive::load(dir),
+            excluded_ids: None,
+            status_line: None,
             tracking,
             log,
             write_failed: false,
@@ -479,16 +491,66 @@ impl Recorder {
     fn publish(&mut self) {
         // With nothing recorded since midnight, the last day's total would still show.
         self.today.roll(Local::now().date_naive());
-        let secs = self.today.credited_secs();
+        self.alive.beat(self.log.dir(), now());
+        let today = self.today.figures();
+        let secs = today.secs;
+        let public = self.public_projects(&today);
+        self.write_status_line(&today, &public);
         let paused_until = self.paused_until;
         let blind = self.blind().then(|| "exclusions.json can't be read".to_string());
         status::set(&self.status, |s| {
             s.exclusions_error = blind;
             s.today_secs = secs;
+            s.today = today;
+            s.today_public = public;
             s.paused_until = paused_until;
             s.tracking_off = !self.tracking.active();
         });
         self.next_status = Instant::now() + STATUS_EVERY;
+    }
+
+    /// Keeps the file `parallax statusline` prints from. It names no excluded or hidden project.
+    fn write_status_line(&mut self, today: &summary::Day, public: &[(String, f64)]) {
+        let project = today.last.clone().filter(|last| public.iter().any(|(p, _)| p == last));
+        let line = summary::StatusLine {
+            written_at: now(),
+            date: today.date.to_string(),
+            today_secs: today.secs,
+            project_secs: project.as_ref().and_then(|p| today.projects.get(&Some(p.clone()))).copied().unwrap_or(0.0),
+            project,
+            paused_until: self.paused_until,
+            tracking_off: !self.tracking.active(),
+        };
+        let same = |old: &summary::StatusLine| summary::StatusLine { written_at: line.written_at, ..old.clone() } == line;
+        // Written again while nothing changes, so the command can tell a stopped tracker by an old file.
+        if self.status_line.as_ref().is_some_and(|old| same(old) && line.written_at - old.written_at < summary::STATUSLINE_FRESH_SECS / 3.0) {
+            return;
+        }
+        let path = self.log.dir().join(summary::STATUSLINE_FILE);
+        let bytes = serde_json::to_vec(&line).unwrap_or_default();
+        match parallax_core::account::atomic_write_private(&path, &bytes) {
+            Ok(()) => self.status_line = Some(line),
+            Err(e) => diag!("parallaxd: could not write {}: {e}", path.display()),
+        }
+    }
+
+    /// The day's projects that may be named where someone else could see. None while the excluded folders are unknown.
+    fn public_projects(&mut self, today: &summary::Day) -> Vec<(String, f64)> {
+        if self.blind() {
+            return Vec::new();
+        }
+        let list = self.excluded.as_ref().map(|excluded| excluded.current()).unwrap_or_default();
+        // Looking through the excluded folders is not done at every publish.
+        let stale = !self.excluded_ids.as_ref().is_some_and(|(of, at, _)| Arc::ptr_eq(of, &list) && at.elapsed() < EXCLUDED_IDS_EVERY);
+        if stale {
+            let ids = list.project_ids(self.log.dir());
+            self.excluded_ids = Some((list, Instant::now(), ids));
+        }
+        let excluded = self.excluded_ids.as_ref().map(|(_, _, ids)| ids);
+        let private = summary::private_projects(self.log.dir(), excluded.unwrap_or(&Default::default()));
+        let mut ranked = summary::ranked([today]);
+        ranked.retain(|(project, _)| !private.contains(project));
+        ranked
     }
 
     fn blind(&self) -> bool {
@@ -589,7 +651,15 @@ impl Recorder {
     }
 
     fn resume(&mut self, explicit: bool) {
-        if self.paused_until.is_none() || !self.tracking.active() {
+        if !self.tracking.active() {
+            return;
+        }
+        if self.paused_until.is_none() {
+            // A timed pause set on another computer also stops counting here, and this is what lifts it. Nothing was
+            // paused here, so nothing else changes.
+            if explicit {
+                self.write(Event::new(now(), None, Kind::Resume {}));
+            }
             return;
         }
         self.paused_until = None;
@@ -879,6 +949,61 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_status_line_file_follows_the_day_and_names_no_private_project() {
+        let (mut rec, dir) = recorder("statusline");
+        let at = parallax_core::day::bounds(Local::now().date_naive()).0;
+        let focus = Kind::Focus { class: parallax_core::event::Class::Editor, app: None };
+        for (t, kind) in [(1.0, focus), (31.0, Kind::Present { input: Some("fffffffffffffff".into()) }), (91.0, Kind::Present { input: Some("fffffffffffffff".into()) })] {
+            rec.today.events.push(Event::new(at + t, Some("ada/game".into()), kind));
+        }
+        let read = || -> summary::StatusLine {
+            serde_json::from_slice(&std::fs::read(dir.0.join(summary::STATUSLINE_FILE)).unwrap()).unwrap()
+        };
+        rec.publish();
+        let line = read();
+        assert!(line.today_secs > 0.0, "{line:?}");
+        assert_eq!(line.project.as_deref(), Some("ada/game"));
+        std::fs::write(dir.0.join(summary::HIDDEN_FILE), r#"["ada/game"]"#).unwrap();
+        rec.publish();
+        assert_eq!((read().project, read().project_secs), (None, 0.0));
+        assert_eq!(read().today_secs, line.today_secs, "hiding changes no time");
+    }
+
+    #[test]
+    fn a_project_the_server_says_is_hidden_is_named_nowhere() {
+        let (mut rec, dir) = recorder("hidden-answer");
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let url = format!("http://127.0.0.1:{}", server.server_addr().to_ip().unwrap().port());
+        std::thread::spawn(move || {
+            for request in server.incoming_requests() {
+                let answer = r#"{"markdown_reading":false,"hidden_projects":["ada/game"]}"#;
+                let _ = request.respond(tiny_http::Response::from_string(answer));
+            }
+        });
+        let account = parallax_core::account::Account { server: url, token: "t".into(), username: "ada".into() };
+        parallax_core::account::save(&dir.0, &account).unwrap();
+        crate::reading_pref::ReadingPref::spawn(dir.0.clone(), Default::default(), rec.status.clone());
+        let started = std::time::Instant::now();
+        while !dir.0.join(summary::HIDDEN_FILE).exists() {
+            assert!(started.elapsed().as_secs() < 10, "the answer was not kept");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+
+        let at = parallax_core::day::bounds(Local::now().date_naive()).0;
+        let focus = || Kind::Focus { class: parallax_core::event::Class::Editor, app: None };
+        let present = || Kind::Present { input: Some("fffffffffffffff".into()) };
+        for (t, project, kind) in [(1.0, "ada/game", focus()), (31.0, "ada/game", present()), (91.0, "ada/open", focus()), (121.0, "ada/open", present())] {
+            rec.today.events.push(Event::new(at + t, Some(project.into()), kind));
+        }
+        rec.publish();
+        // The tray and the popup list `today_public`; the status line has its own file.
+        let public: Vec<String> = rec.status.read().unwrap().today_public.iter().map(|(p, _)| p.clone()).collect();
+        assert_eq!(public, ["ada/open"]);
+        assert!(!std::fs::read_to_string(dir.0.join(summary::STATUSLINE_FILE)).unwrap().contains("ada/game"));
+        std::fs::remove_file(dir.0.join("account.json")).ok();
+    }
+
+    #[test]
     fn nothing_is_recorded_until_the_excluded_folders_can_be_read() {
         let (rec, dir) = recorder("unread-exclusions");
         std::fs::write(dir.0.join("exclusions.json"), "{ nope").unwrap();
@@ -1160,6 +1285,26 @@ mod tests {
     }
 
     #[test]
+    fn a_resume_with_no_pause_here_is_written_and_changes_nothing_else() {
+        let (mut rec, _dir) = recorder("resume-elsewhere");
+        rec.handle(Msg::PresenceReady);
+        rec.handle(Msg::InputReady);
+        let input = now() - 5.0;
+        rec.handle(Msg::Input(input));
+        rec.held_focus = Some(Event::new(1.0, None, Kind::Idle {}));
+        rec.handle(Msg::Resume);
+        assert_eq!(logged(&rec), ["resume"]);
+        assert_eq!((rec.inputs.as_slice(), rec.last_input), (&[input][..], Some(input)), "input is kept");
+        assert!(rec.held_focus.is_some());
+        // An expiring pause writes nothing, and neither does a resume while tracking is off.
+        rec.resume(false);
+        assert_eq!(logged(&rec), ["resume"]);
+        assert!(rec.set_tracking(false));
+        rec.handle(Msg::Resume);
+        assert_eq!(logged(&rec), ["resume", "pause"]);
+    }
+
+    #[test]
     fn off_writes_no_window_kind_and_keeps_none_for_later() {
         let (mut rec, _dir) = noting("kinds-off");
         front(&mut rec, Some(Category::Video));
@@ -1350,7 +1495,7 @@ mod tests {
 
         let rec = Recorder::open(&dir, status::shared(), false, Arc::new(Tracking::open(dir.clone()))).unwrap();
         let _guard = TestDir(dir);
-        let secs = rec.today.credited_secs();
+        let secs = rec.today.figures().secs;
         assert!((secs - 300.0).abs() < 1.0, "{secs}");
     }
 
@@ -1365,7 +1510,7 @@ mod tests {
         for i in 1..=5 {
             rec.today.push(Event::new(start + 60.0 * f64::from(i), None, Kind::Present { input: Some("fffffffffffffff".into()) }));
         }
-        let secs = rec.today.credited_secs();
+        let secs = rec.today.figures().secs;
         assert!((secs - 300.0).abs() < 1.0, "{secs}");
     }
 

@@ -5,7 +5,7 @@
   import type { IconName } from '$lib/ui';
   import { daemon } from '$lib/stores/daemon.svelte';
   import type { PauseDuration } from '$lib/ipc';
-  import { NAV } from './nav';
+  import { NAV, TIME_TABS } from './nav';
   import { isPaletteShortcut } from './shortcuts';
 
   /**
@@ -48,7 +48,7 @@
   }
 
   const items = $derived.by<Item[]>(() => {
-    const pages: Item[] = NAV.map((n) => ({
+    const pages: Item[] = [...TIME_TABS, ...NAV.slice(1)].map((n) => ({
       id: `page-${n.id}`,
       kind: 'Page',
       label: n.label,

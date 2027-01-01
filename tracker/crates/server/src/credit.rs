@@ -119,6 +119,9 @@ fn split(start: f64, end: f64) -> impl Iterator<Item = (f64, f64)> {
 /// screen text named it in the day before.
 ///
 /// parallax_1 reads these for every computer of the user (props test `a_bounded_stretch_of_the_log_counts_the_same`).
+/// It needs every pause and resume from `$3`, not only the last: a resume ends another computer's timed pause even when
+/// this one paused again since, and one after tracking off is told apart by the mark before it. Anything older is over:
+/// a resume before `$3` ends only pauses begun before it, which end within PAUSE_MAX of it, before the cut.
 ///
 /// State can be arbitrarily old (tracking switched off is a pause with no end), so those lookups have no time bound and
 /// migration 0023's partial indexes keep them from reading the whole history. The heartbeat with the newest `at` is the
@@ -133,7 +136,8 @@ pub const CONTEXT_EVENTS: &str = "(SELECT seq, body FROM events WHERE device_id 
                          AND NOT EXISTS (SELECT 1 FROM events r WHERE r.device_id = e.device_id AND r.kind = 'resume'
                                          AND r.ts < $2 AND (r.ts, r.seq) > (e.ts, e.seq))
                          ORDER BY (e.body->>'until')::numeric DESC, e.ts, e.seq LIMIT 1)
-             UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts < $2 AND kind IN ('pause', 'resume') ORDER BY ts DESC, seq DESC LIMIT 1)
+             UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts < $3 AND kind IN ('pause', 'resume') ORDER BY ts DESC, seq DESC LIMIT 1)
+             UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $3 AND ts < $2 AND kind IN ('pause', 'resume'))
              UNION ALL (SELECT h.seq, h.body FROM events h WHERE h.device_id = $1 AND h.ts < $2 AND h.kind = 'heartbeat'
                          AND h.project IS NOT NULL AND COALESCE(h.body->>'path', '') <> ''
                          AND CASE WHEN jsonb_typeof(h.body->'at') = 'number'
@@ -191,7 +195,8 @@ async fn recompute(tx: &Transaction<'_>, user_id: i64, changed: &[i64], from: f6
         changed.to_vec()
     };
     // One whose log ends this long before the context can't touch credit after the cut: nothing it holds lasts a day but a
-    // pause (25 h), which is over before the cut, and tracking switched off, which stops only itself.
+    // pause (25 h), which is over before the cut, and tracking switched off, which stops only itself. A resume it holds
+    // only ends pauses begun before it, which are over before the cut too.
     let read: Vec<i64> = if joins {
         let rows = tx
             .query(
@@ -213,12 +218,16 @@ async fn recompute(tx: &Transaction<'_>, user_id: i64, changed: &[i64], from: f6
         logs.push(rows.into_iter().filter_map(|(_, b)| serde_json::from_value(b).ok()).collect());
     }
 
+    // Time the person deleted stays deleted, whatever the events around it would now be worth.
+    let erased = crate::history::load(tx, user_id).await?;
     let computed = RULE.apply_joined(&logs.iter().map(Vec::as_slice).collect::<Vec<_>>());
     let credits: Vec<(i64, Piece)> = computed.iter()
         .filter(|(_, c)| c.end > cut)
         .flat_map(|(d, c)| {
             let device = read[*d];
-            split(c.start.max(cut), c.end).map(move |(s, e)| (device, Piece { start: s, end: e, project: c.project.clone(), class: c.class.as_str().into(), typing_first: false }))
+            let kept = erased.credit((c.start.max(cut), c.end), c.project.as_deref());
+            kept.into_iter().flat_map(|(s, e)| split(s, e))
+                .map(move |(s, e)| (device, Piece { start: s, end: e, project: c.project.clone(), class: c.class.as_str().into(), typing_first: false }))
         })
         .filter(|(_, p)| p.end > p.start)
         .collect();
@@ -245,7 +254,7 @@ async fn recompute(tx: &Transaction<'_>, user_id: i64, changed: &[i64], from: f6
         // joined, time another one counted can arrive later, so it is taken out when the signal is read, not here.
         let counted: Vec<Credit> = if joins { Vec::new() } else { computed.iter().filter(|(d, _)| *d == at).map(|(_, c)| c.clone()).collect() };
         store_review(tx, device, user_id, cut, events, &counted).await?;
-        let (agent_cut, end) = store_agents(tx, device, user_id, cut, floor, events).await?;
+        let (agent_cut, end) = store_agents(tx, device, user_id, cut, floor, events, &erased).await?;
         (first, hi) = (first.min(agent_cut), hi.max(end));
     }
     rebuild_days(tx, user_id, tz, local_day(tz, first), local_day(tz, hi)).await
@@ -285,7 +294,7 @@ async fn store_review(tx: &Transaction<'_>, device_id: i64, user_id: i64, cut: f
 }
 
 /// Stores one device's agent time again, returning where it was stored from and the latest end touched.
-async fn store_agents(tx: &Transaction<'_>, device_id: i64, user_id: i64, cut: f64, floor: f64, events: &[Event]) -> Result<(f64, f64)> {
+async fn store_agents(tx: &Transaction<'_>, device_id: i64, user_id: i64, cut: f64, floor: f64, events: &[Event], erased: &crate::history::Erased) -> Result<(f64, f64)> {
     let turns: Vec<(Option<String>, (f64, f64))> = agent_turns(events).into_iter().map(|(iv, project)| (project.map(str::to_string), iv)).collect();
     // A turn's agent time grows until it ends, which can be up to TURN_MAX after it started, so one that runs at the
     // cut is stored again from its start.
@@ -299,7 +308,9 @@ async fn store_agents(tx: &Transaction<'_>, device_id: i64, user_id: i64, cut: f
         .flat_map(|(project, ivs)| union(ivs).into_iter().map(move |iv| (project.clone(), iv)))
         .filter(|(_, (_, e))| *e > agent_cut)
         .flat_map(|(project, (s, e))| {
-            split(s.max(agent_cut), e).map(move |(s, e)| Piece { start: s, end: e, project: project.clone(), class: "agent".into(), typing_first: false })
+            let kept = erased.agent((s.max(agent_cut), e), project.as_deref());
+            kept.into_iter().flat_map(|(s, e)| split(s, e))
+                .map(move |(s, e)| Piece { start: s, end: e, project: project.clone(), class: "agent".into(), typing_first: false })
         })
         .filter(|p| p.end > p.start)
         .collect();
@@ -606,20 +617,22 @@ async fn rebuild_tools(tx: &Transaction<'_>, user_id: i64, tz: Tz, first: NaiveD
     let rows = tx
         .query(
             "SELECT DISTINCT ON (e.ts, e.body->>'words', e.body->'shape', e.body->>'harness')
-                    e.ts, e.body->>'harness', COALESCE(a.canonical, e.project, ''), e.body->>'words' FROM events e JOIN devices d ON d.id = e.device_id
+                    e.ts, e.body->>'harness', COALESCE(a.canonical, e.project, ''), e.body->>'words', e.project FROM events e JOIN devices d ON d.id = e.device_id
              LEFT JOIN project_aliases a ON a.user_id = d.user_id AND a.alias = e.project
              WHERE d.user_id = $1 AND e.kind = 'prompt' AND e.ts >= $2 AND e.ts < $3 AND e.body->>'harness' IS NOT NULL
              ORDER BY e.ts, e.body->>'words', e.body->'shape', e.body->>'harness', e.device_id, e.seq",
             &[&user_id, &lo, &hi],
         )
         .await?;
+    // An upload's events are all stored before what was deleted is taken out again.
+    let erased = crate::history::load(tx, user_id).await?;
     // Per key: the prompt count, and the word total only while every prompt in the key reported its words.
     let mut counts: BTreeMap<(NaiveDate, String, String), (i32, Option<i64>)> = BTreeMap::new();
     for r in &rows {
         let (ts, harness, project): (f64, String, String) = (r.get(0), r.get(1), r.get(2));
         let words: Option<i64> = r.get::<_, Option<String>>(3).and_then(|w| w.parse().ok());
         let day = local_day(tz, ts);
-        if tool_id(&harness) && day >= first && day <= last {
+        if !erased.gone(ts, r.get::<_, Option<&str>>(4)) && tool_id(&harness) && day >= first && day <= last {
             let e = counts.entry((day, project, harness)).or_insert((0, Some(0)));
             e.0 += 1;
             e.1 = add_prompt_words(e.1, words);
@@ -817,7 +830,8 @@ mod tests {
         assert!(p1::TEXT_PAYS_SECS + p1::QUIET_SLACK_SECS + p1::TRIP_SECS <= JOINED_SETTLE);
         // Edits label a reply's prompt up to TURN_MAX and FILL before it.
         assert!(EDIT_CONTEXT >= TURN_MAX_SECS + FILL_SECS);
-        // A device left out ended this long before the context, so even a pause it began is over before the cut.
+        // A device left out ended this long before the context, so even a pause it began is over before the cut. So is any
+        // pause its resumes could have ended, which began before them; the same holds for the marks before AGENT_CONTEXT.
         assert!(PAUSE_MAX_SECS - AGENT_CONTEXT < context);
     }
 

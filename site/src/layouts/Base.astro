@@ -1,20 +1,22 @@
 ---
 import "../styles/app.css";
 import DashboardStartup from "../components/DashboardStartup.astro";
-interface Props { title?: string; description?: string }
-const { title = "Parallax", description = "Two views. One honest hour. A passive time tracker for building with AI agents." } = Astro.props;
+interface Props { title?: string; description?: string; noindex?: boolean }
+const { title = "Parallax", description = "Two views. One honest hour. A passive time tracker for building with AI agents.", noindex = false } = Astro.props;
 ---
 <!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    {noindex && <meta name="robots" content="noindex" />}
     <title>{title}</title>
     <meta name="description" content={description} />
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#f5f3f1" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0f0e0e" media="(prefers-color-scheme: dark)" />
     <link rel="icon" type="image/svg+xml" href="/parallax-icon.svg" />
+    <script is:inline src="/theme.js"></script>
   </head>
   <body id="top">
     <a class="absolute -top-[60px] left-3 z-[100] rounded-[10px] bg-ink px-3.5 py-2.5 text-canvas focus:top-3" href="#what">Skip to content</a>

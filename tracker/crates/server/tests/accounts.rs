@@ -51,7 +51,7 @@ async fn fill(app: &TestApp, b: &mut Browser<'_>) -> (String, String) {
     let res = upload(app, &token, chain.take()).await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
     let key = editor_key(b).await;
-    assert_eq!(heartbeat(app, &key, t0 + 30.0).await, StatusCode::CREATED);
+    assert_eq!(heartbeat(app, &key, t0 + 30.0).await, StatusCode::ACCEPTED);
     (token, key)
 }
 
@@ -63,11 +63,11 @@ async fn editor_keys_are_uuids_and_rotate() {
     let first = editor_key(&mut b).await;
     assert_eq!(first.len(), 36);
     assert_eq!(first.matches('-').count(), 4);
-    assert_eq!(heartbeat(&app, &first, 1_773_000_000.0).await, StatusCode::CREATED);
+    assert_eq!(heartbeat(&app, &first, 1_773_000_000.0).await, StatusCode::ACCEPTED);
     let second = editor_key(&mut b).await;
     assert_ne!(first, second);
     assert_eq!(heartbeat(&app, &first, 1_773_000_060.0).await, StatusCode::UNAUTHORIZED);
-    assert_eq!(heartbeat(&app, &second, 1_773_000_060.0).await, StatusCode::CREATED);
+    assert_eq!(heartbeat(&app, &second, 1_773_000_060.0).await, StatusCode::ACCEPTED);
     let c = app.st.pool.get().await.unwrap();
     let audit = c.query("SELECT action, detail FROM audit_log WHERE action LIKE 'editor_key.%' ORDER BY id", &[]).await.unwrap();
     assert_eq!(audit.iter().map(|r| r.get::<_, String>(0)).collect::<Vec<_>>(), ["editor_key.create", "editor_key.rotate"]);
@@ -86,10 +86,10 @@ async fn heartbeats_made_from_agent_logs_are_answered_and_not_kept() {
     b.sign_in("Ada Lovelace", "ada@example.com").await;
     let key = editor_key(&mut b).await;
     let agent = json!({ "time": 1_773_000_000.0, "entity": "Claude 0505d47f", "type": "app", "category": "ai coding", "project": "acme", "ai_session": "0505d47f" });
-    assert_eq!(post_heartbeat(&app, &key, agent).await, StatusCode::CREATED);
+    assert_eq!(post_heartbeat(&app, &key, agent).await, StatusCode::ACCEPTED);
     let beside = json!({ "time": 1_773_000_030.0, "entity": "/home/ada/acme/lib.rs", "type": "file", "category": "ai coding", "project": "acme" });
-    assert_eq!(post_heartbeat(&app, &key, beside).await, StatusCode::CREATED);
-    assert_eq!(heartbeat(&app, &key, 1_773_000_060.0).await, StatusCode::CREATED);
+    assert_eq!(post_heartbeat(&app, &key, beside).await, StatusCode::ACCEPTED);
+    assert_eq!(heartbeat(&app, &key, 1_773_000_060.0).await, StatusCode::ACCEPTED);
     let uid = user_id(&app, "ada").await;
     assert_eq!(app.count("SELECT count(*) FROM heartbeats WHERE user_id = $1", uid).await, 2, "the editor's own heartbeats stay, whatever their category");
     app.finish().await;
@@ -353,7 +353,7 @@ async fn set_hide_projects(b: &mut Browser<'_>, on: bool) {
 async fn editor_beat(app: &TestApp, key: &str, project: &str, ago: f64) {
     let time = parallax_server::util::now().floor() - ago;
     let body = json!({ "time": time, "entity": format!("/home/ada/{project}/main.rs"), "project": project });
-    assert_eq!(post_heartbeat(app, key, body).await, StatusCode::CREATED);
+    assert_eq!(post_heartbeat(app, key, body).await, StatusCode::ACCEPTED);
 }
 
 /// The project names a signed-out reader gets from the public read API, checked against its per-project routes.

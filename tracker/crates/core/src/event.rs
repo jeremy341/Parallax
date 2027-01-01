@@ -338,7 +338,7 @@ pub enum Kind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         editor: Option<String>,
     },
-    /// Evidence only: a note was written with `parallax note`. The note stays on the computer; nothing about it is here.
+    /// Nothing writes this any more. Older logs hold it, so it is still read, checked and uploaded as it was.
     Note {},
     Pause {
         until: f64,
@@ -411,8 +411,8 @@ pub enum Category {
 }
 
 impl Category {
-    /// Those a focus hint is about. A video can be a tutorial, and a chat can be about the work.
-    pub fn may_be_away(self) -> bool {
+    /// Those whose time is only totalled in a minute that also had input.
+    pub fn needs_input(self) -> bool {
         matches!(self, Category::Video | Category::Social | Category::Game | Category::Chat)
     }
 }

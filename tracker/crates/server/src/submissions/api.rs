@@ -39,8 +39,19 @@ pub(super) fn answer(r: Res<(StatusCode, Value)>) -> Response {
     res.into_response()
 }
 
-/// The program of the key in the `Authorization` header.
+/// The verified program of the key in the `Authorization` header. Asked on every request, so taking a program's
+/// verification away ends its access to people's records at once.
 pub(super) async fn program(st: &St, h: &HeaderMap, ext: &Extensions) -> Res<Key> {
+    let key = any_program(st, h, ext).await?;
+    if !key.verified {
+        let message = "Only verified programs can read people's records and freeze claims. A Parallax admin verifies programs.";
+        return Err(coded(StatusCode::FORBIDDEN, "not_verified", message));
+    }
+    Ok(key)
+}
+
+/// The program of the key in the `Authorization` header, verified or not.
+pub(super) async fn any_program(st: &St, h: &HeaderMap, ext: &Extensions) -> Res<Key> {
     let ip_key = limits::check_ip(st, Bucket::ApiLookup, ext, h)?;
     let key = match bearer(h) {
         Some(k) => programs::key_by_token(st, &k).await?,

@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 
 use crate::account::{self, Account, DEFAULT_SERVER};
 use crate::upload::State;
-use crate::{loopback, pkce, upload};
+use crate::{loopback, net, pkce, upload};
 
 #[derive(Debug)]
 pub struct Expired;
@@ -84,7 +84,7 @@ fn hostname() -> String {
 
 impl Pairing {
     pub fn begin(server: &str) -> Result<Pairing> {
-        Pairing::begin_with(Client::builder().timeout(Duration::from_secs(30)).build()?, server)
+        Pairing::begin_with(net::bypass(Client::builder().timeout(Duration::from_secs(30)), server).build()?, server)
     }
 
     pub fn begin_with(client: Client, server: &str) -> Result<Pairing> {
@@ -187,7 +187,8 @@ fn keep(dir: &Path, acct: &Account, resumed: bool) -> Result<()> {
 
 /// `parallax logout`: tells the server this computer gave its token up, so its device stops counting as connected.
 pub fn give_up(acct: &Account) {
-    let Ok(client) = Client::builder().timeout(Duration::from_secs(10)).user_agent(concat!("parallax/", env!("CARGO_PKG_VERSION"))).build() else {
+    let builder = Client::builder().timeout(Duration::from_secs(10)).user_agent(concat!("parallax/", env!("CARGO_PKG_VERSION")));
+    let Ok(client) = net::bypass(builder, &acct.server).build() else {
         return;
     };
     let _ = client.post(format!("{}/api/v1/device/logout", acct.server.trim_end_matches('/'))).bearer_auth(&acct.token).send();
@@ -204,8 +205,8 @@ pub struct Connect {
 
 impl Connect {
     pub fn new(server: &str) -> Result<Connect> {
-        let client = Client::builder().timeout(Duration::from_secs(30)).user_agent(concat!("parallax/", env!("CARGO_PKG_VERSION"))).build()?;
-        Connect::with(client, server)
+        let builder = Client::builder().timeout(Duration::from_secs(30)).user_agent(concat!("parallax/", env!("CARGO_PKG_VERSION")));
+        Connect::with(net::bypass(builder, server).build()?, server)
     }
 
     pub fn with(client: Client, server: &str) -> Result<Connect> {
