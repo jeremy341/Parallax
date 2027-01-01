@@ -325,11 +325,10 @@ export function samplePrompts(from: string, to: string, project: string | null):
 /** `?demo=1` shows a day with window kinds; `?demo=unknown` a day nothing is known about, `?demo=never` no setting. */
 export function sampleWindows(variant: string | null): WindowDays {
   const day = { from: "2026-12-28", to: "2026-12-28", ever: variant !== "never" && variant !== "empty", counted_s: 14_400, known_s: 9_300 };
-  if (variant === "never" || variant === "empty" || variant === "unknown") return { ...day, known_s: 0, hint: [], labels: [] };
+  if (variant === "never" || variant === "empty" || variant === "unknown") return { ...day, known_s: 0, labels: [] };
   return {
     ...day,
-    hint: [{ id: "video", seconds: 540 }, { id: "chat", seconds: 180 }],
-    labels: [{ id: "debugging", seconds: 3_900 }, { id: "code_review", seconds: 2_400 }, { id: "planning", seconds: 1_500 }],
+    labels: [{ id: "debugging", seconds: 3_900 }, { id: "code_review", seconds: 2_400 }, { id: "planning", seconds: 1_500 }, { id: "video", seconds: 540 }, { id: "chat", seconds: 180 }],
   };
 }
 

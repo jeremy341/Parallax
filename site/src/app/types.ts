@@ -182,7 +182,6 @@ export interface WindowDays {
   ever: boolean; // whether any computer has ever reported a window kind
   counted_s: number;
   known_s: number; // counted time with a window of any kind in front; the rest is not known
-  hint: { id: WindowKindId; seconds: number }[]; // video, social, game, chat
   labels: { id: WindowKindId; seconds: number }[]; // the finer kinds of work
 }
 
