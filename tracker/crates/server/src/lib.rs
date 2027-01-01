@@ -144,6 +144,7 @@ pub fn router(st: St) -> Router {
         .route("/api/app/projects/repository", post(api::project_management::repository))
         .route("/api/app/goals", get(api::goals::list).post(api::goals::set))
         .route("/api/app/goals/delete", post(api::goals::delete))
+        .route("/api/app/goals/history", get(api::goals::history))
         .route("/api/app/badges", get(api::badges::list).post(api::badges::make))
         .route("/api/app/badges/delete", post(api::badges::remove))
         .route("/api/app/replay", get(api::replay::replay))

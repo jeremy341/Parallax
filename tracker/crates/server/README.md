@@ -57,6 +57,8 @@ JSON for the site, by session cookie; writes carry the session's `csrf`. Only th
 | `GET /api/app/boards/board?id=` | Members' names, today, 7 days, month and streak, by the leaderboard's days; the invite code for its maker |
 | `GET /api/app/boards/invite?code=` | What joining would show: name, maker, member count. Rate limited |
 | `POST /api/app/boards/{join,leave,remove,rename,renew,delete}` | `join` takes `code`, the others `id` (`tests/boards.rs`) |
+| `GET`, `POST /api/app/goals`, `POST /api/app/goals/delete` | Daily, weekly and monthly goals, optionally one project, some languages, days off (`tests/goals.rs`) |
+| `GET /api/app/goals/history` | Hits, misses and days off for the last 30 days, 12 weeks or 12 months |
 
 ## Signed webhooks
 

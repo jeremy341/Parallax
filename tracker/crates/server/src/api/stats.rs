@@ -196,7 +196,7 @@ pub async fn load_agent_runs(st: &St, user_id: i64, start: f64, end: f64) -> Res
         .collect())
 }
 
-fn overlap(a: &[Interval], s: f64, e: f64) -> f64 {
+pub(crate) fn overlap(a: &[Interval], s: f64, e: f64) -> f64 {
     let i = a.partition_point(|x| x.1 <= s);
     a[i..].iter().take_while(|x| x.0 < e).map(|x| x.1.min(e) - x.0.max(s)).filter(|d| *d > 0.0).sum()
 }

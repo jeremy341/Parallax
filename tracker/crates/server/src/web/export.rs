@@ -148,7 +148,7 @@ const SECTIONS: &[(&str, &str)] = &[
     ),
     (
         "goals",
-        "SELECT json_build_object('period', period, 'project', project, 'target_seconds', target_secs, 'created_at', created_at)
+        "SELECT json_build_object('period', period, 'project', project, 'languages', languages, 'days_off', days_off, 'target_seconds', target_secs, 'created_at', created_at)
          FROM goals WHERE user_id = $1 ORDER BY id",
     ),
     (
