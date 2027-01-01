@@ -28,6 +28,12 @@ pub struct Status {
     pub focus: &'static str,
     pub idle: &'static str,
     pub today_secs: f64,
+    /// Today by project, for the routes that give figures. Never part of `/v1/status`.
+    #[serde(skip)]
+    pub today: parallax_core::summary::Day,
+    /// Today's projects that may be named where someone else could see, most time first. No excluded or hidden one.
+    #[serde(skip)]
+    pub today_public: Vec<(String, f64)>,
     pub paused_until: Option<f64>,
     pub tracking_off: bool,
     pub tracking_error: bool,

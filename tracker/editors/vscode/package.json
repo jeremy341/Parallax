@@ -12,6 +12,19 @@
   "main": "./out/extension.js",
   "activationEvents": ["onStartupFinished"],
   "capabilities": { "untrustedWorkspaces": { "supported": true }, "virtualWorkspaces": false },
+  "contributes": {
+    "commands": [
+      { "command": "parallax.openDashboard", "title": "Open dashboard", "category": "Parallax" },
+      { "command": "parallax.pause", "title": "Pause for 30 minutes", "category": "Parallax" },
+      { "command": "parallax.resume", "title": "Resume tracking", "category": "Parallax" }
+    ],
+    "configuration": {
+      "title": "Parallax",
+      "properties": {
+        "parallax.statusBar": { "type": "boolean", "default": true, "description": "Show today's counted time in the status bar." }
+      }
+    }
+  },
   "scripts": {
     "build": "tsc -p .",
     "test": "tsc -p . && node --test test/*.test.mjs",

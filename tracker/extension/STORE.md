@@ -45,6 +45,11 @@ The agent separately synchronizes Parallax tracking data according to the deskto
 
 `browsingActivity` stays required, as before. `websiteContent` and `websiteActivity` are optional and asked for only when the user turns the setting on. Mozilla counts as transmission anything handled outside the add-on or the browser, which the local agent is. `websiteContent` covers anything visible on a website; word counts are taken from it, even though no text is sent. `websiteActivity` includes scrolling, and the reports follow what the user scrolls to.
 
+## What the popup reads
+
+The popup asks the app on this computer for today's counted time and the project with most of it, and shows them. It
+sends nothing for this. The app names no excluded or hidden project, and answers no website.
+
 ## Store assets and screenshots
 
 - Use `src/icons/icon-128.png` as the 128 × 128 listing icon. The package includes 16, 32, 48 and 128 pixel copies for browser surfaces.
