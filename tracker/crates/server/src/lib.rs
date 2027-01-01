@@ -156,6 +156,7 @@ pub fn router(st: St) -> Router {
         .route("/api/app/badges/delete", post(api::badges::remove))
         .route("/api/app/replay", get(api::replay::replay))
         .route("/api/app/computers/time", get(api::computers::time))
+        .route("/api/app/computers/status", get(api::computers::status))
         .merge(api::boards::routes())
         .route("/api/app/ai-usage", get(api::ai_usage::get))
         .route("/api/app/ai-usage/plan", post(api::ai_usage::plan))

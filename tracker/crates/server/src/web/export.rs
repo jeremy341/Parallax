@@ -57,7 +57,7 @@ const SECTIONS: &[(&str, &str)] = &[
     (
         "devices",
         "SELECT json_build_object('id', id, 'name', name, 'os', os, 'client_version', client_version, 'backends', backends,
-            'anchor', anchor, 'head', head, 'event_count', event_count, 'created_at', created_at, 'last_seen_at', last_seen_at,
+            'anchor', anchor, 'head', head, 'clock_ahead_s', clock_ahead_s, 'event_count', event_count, 'created_at', created_at, 'last_seen_at', last_seen_at,
             'revoked_at', revoked_at) FROM devices WHERE user_id = $1 ORDER BY id",
     ),
     (
