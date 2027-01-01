@@ -56,8 +56,8 @@ async fn a_person_sees_their_own_and_their_totals_stay_as_they_were() {
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
     let got = read(res.body);
     assert_eq!((got["ever"].as_bool(), got["counted_s"].as_u64(), got["known_s"].as_u64()), (Some(true), Some(600), Some(300)), "{got}");
-    assert_eq!(got["hint"], json!([{ "id": "video", "seconds": 120 }]));
-    assert_eq!(got["labels"], json!([{ "id": "design", "seconds": 180 }]));
+    assert_eq!(got["labels"], json!([{ "id": "video", "seconds": 120 }, { "id": "design", "seconds": 180 }]));
+    assert_eq!(got.get("hint"), None);
     let got = read(ada.get(&format!("{today}&project=other")).await.body);
     assert_eq!((got["counted_s"].as_u64(), got["known_s"].as_u64()), (Some(0), Some(0)));
 
@@ -66,7 +66,7 @@ async fn a_person_sees_their_own_and_their_totals_stay_as_they_were() {
     assert_eq!((got["ever"].as_bool(), got["known_s"].as_u64()), (Some(true), Some(0)));
     // Bob reads only his own: ten counted minutes and nothing about windows.
     let got = read(bob.get(&today).await.body);
-    assert_eq!((got["ever"].as_bool(), got["hint"].clone(), got["labels"].clone()), (Some(false), json!([]), json!([])), "{got}");
+    assert_eq!((got["ever"].as_bool(), got["labels"].clone()), (Some(false), json!([])), "{got}");
     assert_eq!(app.browser().get(&today).await.status, StatusCode::UNAUTHORIZED);
     assert_eq!(ada.get("/api/app/windows?from=2020-01-01&to=2026-01-01").await.status, StatusCode::BAD_REQUEST);
 
