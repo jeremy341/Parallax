@@ -5,7 +5,6 @@ use parallax_core::credit::{total_credit_secs, Rule};
 use parallax_core::day;
 use parallax_core::health;
 use parallax_core::paths;
-use parallax_core::window_rules::{self, Match, Rule as WindowRule};
 use reqwest::Method;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -230,66 +229,11 @@ pub fn tracking(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-const RULE_USAGE: &str = "usage: parallax window-kinds rule add program|site NAME LABEL\n       parallax window-kinds rule list\n       parallax window-kinds rule remove NUMBER";
-
-/// The person's own labels for a program or a site, kept in a file on this computer. The tracker reads it as it changes.
-fn window_rule(dir: &std::path::Path, args: &[String]) -> Result<Vec<String>> {
-    let line = |r: &WindowRule| {
-        let kind = match r.kind {
-            Match::Program => "program",
-            Match::Site => "site",
-        };
-        let label = serde_json::to_value(r.label).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
-        format!("{kind:<8}{}  {label}", r.name)
-    };
-    Ok(match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
-        ["add", kind, name, label] => {
-            let kind = match *kind {
-                "program" => Match::Program,
-                "site" => Match::Site,
-                _ => bail!(RULE_USAGE),
-            };
-            let rule = window_rules::add(dir, kind, name, label)?;
-            let mut said = vec![format!("Added: {}", line(&rule))];
-            if kind == Match::Site {
-                said.push("Site rules are applied by the Parallax browser extension; the site's name stays in the browser.".into());
-            }
-            said
-        }
-        ["list"] => {
-            let rules = window_rules::load(dir)?;
-            match rules.is_empty() {
-                true => vec!["No rules of your own.".into()],
-                false => rules.iter().enumerate().map(|(i, r)| format!("{:>3}  {}", i + 1, line(r))).collect(),
-            }
-        }
-        ["remove", number] => {
-            let rule = window_rules::remove(dir, number.parse().map_err(|_| anyhow::anyhow!(RULE_USAGE))?)?;
-            vec![format!("Removed: {}", line(&rule))]
-        }
-        _ => bail!(RULE_USAGE),
-    })
-}
-
 pub fn window_kinds(args: &[String]) -> Result<()> {
-    if args.first().is_some_and(|a| a == "rule") {
-        let dir = paths::data_dir();
-        for said in window_rule(&dir, &args[1..])? {
-            println!("{said}");
-        }
-        let on = std::fs::read(dir.join("window-kinds.json"))
-            .ok()
-            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-            .is_some_and(|v| v["on"] == true);
-        if !on {
-            println!("Window kinds is off, so no rule does anything until you run parallax window-kinds on.");
-        }
-        return Ok(());
-    }
     let enabled = match args {
         [state] if state == "on" => true,
         [state] if state == "off" => false,
-        _ => bail!("usage: parallax window-kinds on|off\n{RULE_USAGE}"),
+        _ => bail!("usage: parallax window-kinds on|off"),
     };
     let reply = post("/v1/window-kinds", &json!({ "enabled": enabled }))?;
     // A tracker from before this setting has no such call, and doesn't sign its refusal.
@@ -354,22 +298,6 @@ fn resumed(reply: &serde_json::Value) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn window_rules_are_added_listed_and_removed() {
-        let dir = std::env::temp_dir().join(format!("parallax-cli-rules-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let run = |a: &[&str]| window_rule(&dir, &a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-        assert_eq!(run(&["list"]).unwrap(), ["No rules of your own."]);
-        assert_eq!(run(&["add", "program", "OBS64.exe", "video"]).unwrap(), ["Added: program obs64  video"]);
-        assert!(run(&["add", "site", "example.com", "planning"]).unwrap()[1].contains("browser extension"));
-        assert_eq!(run(&["list"]).unwrap(), ["  1  program obs64  video", "  2  site    example.com  planning"]);
-        assert_eq!(run(&["remove", "1"]).unwrap(), ["Removed: program obs64  video"]);
-        for bad in [&["add", "window", "x", "video"][..], &["add", "program", "x", "work"], &["remove", "x"], &["remove", "9"], &[]] {
-            assert!(run(bad).is_err(), "{bad:?}");
-        }
-        std::fs::remove_dir_all(dir).ok();
-    }
 
     #[test]
     fn a_resume_with_no_pause_here_says_what_it_still_does() {

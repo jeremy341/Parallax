@@ -21,12 +21,6 @@ impl std::fmt::Debug for Signin {
     }
 }
 
-#[derive(Clone, PartialEq, Serialize)]
-pub struct SiteRule {
-    pub site: String,
-    pub label: parallax_core::event::Category,
-}
-
 #[derive(Clone, Default, Serialize)]
 pub struct Status {
     pub version: &'static str,
@@ -45,10 +39,6 @@ pub struct Status {
     pub tracking_error: bool,
     /// Whether `window_kind` is written (docs/window-kinds.md). The browser extension asks before it sends a category.
     pub window_kinds: bool,
-    /// The person's own site rules, while window kinds is on: the browser extension applies them, so a site's name never
-    /// leaves the browser.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub window_site_rules: Vec<SiteRule>,
     /// Whether the programs in front are kept on this computer (docs/programs-in-front.md).
     pub programs: bool,
     /// Why the event log can't be written, while it can't.

@@ -5,12 +5,9 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
 
 use parallax_core::account::atomic_write_private;
 use parallax_core::event::{Category, Class};
-use parallax_core::window_rules::{self, Rule};
 
 use crate::browser::BrowserState;
 use crate::classify::Classified;
@@ -21,8 +18,6 @@ const FILE: &str = "window-kinds.json";
 pub struct Setting {
     path: PathBuf,
     on: AtomicBool,
-    /// The person's own rules, with the file's stamp when they were read.
-    rules: Mutex<(Option<SystemTime>, Arc<Vec<Rule>>)>,
 }
 
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -38,19 +33,7 @@ impl Setting {
     pub fn named(dir: &Path, file: &str) -> Setting {
         let path = dir.join(file);
         let on = fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Stored>(&b).ok()).is_some_and(|s| s.on);
-        Setting { path, on: AtomicBool::new(on), rules: Mutex::default() }
-    }
-
-    /// The person's own rules (`parallax_core::window_rules`), read again when the file changes. A file that can't be
-    /// read is no rules.
-    pub fn rules(&self) -> Arc<Vec<Rule>> {
-        let Some(dir) = self.path.parent() else { return Arc::default() };
-        let stamp = fs::metadata(dir.join(window_rules::FILE)).and_then(|m| m.modified()).ok();
-        let Ok(mut read) = self.rules.lock() else { return Arc::default() };
-        if read.0 != stamp {
-            *read = (stamp, Arc::new(window_rules::load(dir).unwrap_or_default()));
-        }
-        read.1.clone()
+        Setting { path, on: AtomicBool::new(on) }
     }
 
     pub fn on(&self) -> bool {
@@ -153,15 +136,6 @@ pub fn of(window: &Classified, wclass: &str, title: &str, browser: &BrowserState
     of_browser(&window.app, title, browser)
 }
 
-/// The person's rule for a program in front, ahead of the fixed lists. Never for an excluded folder's window, nor for a
-/// browser: a site's rule is the extension's to apply, which alone sees the site.
-pub fn by_rule(rules: &[Rule], window: &Classified, wclass: &str) -> Option<Category> {
-    if window.excluded || window.class == Class::BrowserUnknown {
-        return None;
-    }
-    window_rules::for_program(rules, &window.app, wclass)
-}
-
 pub fn of_browser(app: &str, title: &str, browser: &BrowserState) -> Option<Category> {
     if private(title) {
         return None;
@@ -257,22 +231,6 @@ mod tests {
         // An extension report says nothing about a program that isn't a browser.
         browser.report_category("chrome", Some(Video));
         assert_eq!(of(&window("code", Class::Editor), "", "a.rs - YouTube", &browser), None);
-    }
-
-    #[test]
-    fn the_persons_rule_comes_first_and_is_read_again_when_it_changes() {
-        let dir = std::env::temp_dir().join(format!("parallax-window-rules-agent-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        let setting = Setting::open(&dir);
-        let mut slack = window("slack", Class::Other);
-        assert_eq!(by_rule(&setting.rules(), &slack, ""), None);
-        window_rules::add(&dir, window_rules::Match::Program, "slack", "planning").unwrap();
-        assert_eq!(by_rule(&setting.rules(), &slack, ""), Some(Planning));
-        assert_eq!(by_rule(&setting.rules(), &window("slack", Class::BrowserUnknown), ""), None);
-        slack.excluded = true;
-        assert_eq!(by_rule(&setting.rules(), &slack, ""), None);
-        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

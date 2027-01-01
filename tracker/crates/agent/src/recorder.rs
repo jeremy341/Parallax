@@ -498,17 +498,11 @@ impl Recorder {
         self.write_status_line(&today, &public);
         let paused_until = self.paused_until;
         let blind = self.blind().then(|| "exclusions.json can't be read".to_string());
-        let site_rules: Vec<status::SiteRule> = self.window_kinds.as_ref().filter(|s| s.on()).map_or_else(Vec::new, |s| {
-            let rules = s.rules();
-            let sites = rules.iter().filter(|r| r.kind == parallax_core::window_rules::Match::Site);
-            sites.map(|r| status::SiteRule { site: r.name.clone(), label: r.label }).collect()
-        });
         status::set(&self.status, |s| {
             s.exclusions_error = blind;
             s.today_secs = secs;
             s.today = today;
             s.today_public = public;
-            s.window_site_rules = site_rules;
             s.paused_until = paused_until;
             s.tracking_off = !self.tracking.active();
         });
