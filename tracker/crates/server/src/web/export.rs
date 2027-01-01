@@ -143,7 +143,7 @@ const SECTIONS: &[(&str, &str)] = &[
         "connected_apps",
         "SELECT json_build_object('app', p.name, 'allowed', g.scopes,
             'connected_at', g.created_at, 'expires_at', g.expires_at, 'last_read_at', g.last_read_at, 'ended_at', g.revoked_at,
-            'record_open', 'review' = ANY(g.scopes) AND g.review_terms >= 1)
+            'record_open', p.verified AND 'review' = ANY(g.scopes) AND g.review_terms >= 1)
          FROM app_grants g JOIN programs p ON p.id = g.program_id WHERE g.user_id = $1 ORDER BY g.id",
     ),
     (

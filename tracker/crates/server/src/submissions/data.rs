@@ -15,7 +15,7 @@ use parallax_core::{total_secs, union, Interval};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::api::{answer, parsed, program};
+use super::api::{answer, any_program, parsed, program};
 use super::claims;
 use super::run::{self, Record};
 use super::{checks, coded, ms, time, Names, Stretch};
@@ -230,15 +230,16 @@ async fn computers(c: &deadpool_postgres::Client, user_id: i64) -> Res<HashMap<i
 pub async fn key(State(st): State<St>, h: HeaderMap, ext: Extensions) -> Response {
     answer(
         async {
-            let key = program(&st, &h, &ext).await?;
+            let key = any_program(&st, &h, &ext).await?;
             let r = st.pool.get().await?.query_one("SELECT name FROM programs WHERE id = $1", &[&key.program_id]).await?;
             let (per_second, burst) = Bucket::Program.rate();
+            let reads: &[&str] = if key.verified { &["time", "timeline", "checks", "pictures", "windows", "claims"] } else { &[] };
             Ok((
                 StatusCode::OK,
                 json!({
                     "kind": "program_key", "prefix": key.prefix,
                     "program": { "slug": key.program, "name": r.get::<_, &str>(0), "verified": key.verified },
-                    "reads": ["time", "timeline", "checks", "pictures", "windows", "claims"],
+                    "reads": reads,
                     "only": "people who allowed this program; never their hidden projects",
                     "rate_limit": { "per_second": per_second, "burst": burst },
                 }),

@@ -70,6 +70,8 @@ fn is_state(s: &str) -> bool {
     s.chars().count() <= 1024 && s.chars().all(|c| !c.is_control() && !c.is_whitespace())
 }
 
+const UNVERIFIED: &str = "Only verified programs can request the review scope.";
+
 /// `Err` is the reason shown to the person, for whoever made the app. Nothing from the link is repeated in it, and a
 /// link that fails any check never sends the browser anywhere.
 async fn check(st: &St, a: Ask) -> Res<Result<Request, &'static str>> {
@@ -100,20 +102,25 @@ async fn check(st: &St, a: Ask) -> Res<Result<Request, &'static str>> {
     let Some(scopes) = connections::parse_scopes(a.scope.as_deref()) else {
         return Ok(Err("The scopes are profile, read and review."));
     };
+    if !program.verified && scopes.iter().any(|s| s == "review") {
+        return Ok(Err(UNVERIFIED));
+    }
     Ok(Ok(Request { program, redirect_uri, state, challenge, scopes }))
 }
 
-/// What the person allowed this program before, which connecting again keeps.
-async fn allowed_before(c: &impl GenericClient, user_id: i64, program_id: i64) -> Res<Vec<String>> {
-    Ok(c
+/// What the person allowed this program before, which connecting again keeps. Without `review` for a program that isn't
+/// verified: its page never asks for that. Trading the code still keeps it, for when the program is verified again.
+async fn allowed_before(c: &impl GenericClient, user_id: i64, program: &Program) -> Res<Vec<String>> {
+    let before: Vec<String> = c
         .query_opt(
             "SELECT scopes FROM app_grants
              WHERE user_id = $1 AND program_id = $2 AND revoked_at IS NULL AND expires_at > now() AND token_hash IS NOT NULL",
-            &[&user_id, &program_id],
+            &[&user_id, &program.id],
         )
         .await?
         .map(|r| r.get(0))
-        .unwrap_or_default())
+        .unwrap_or_default();
+    Ok(before.into_iter().filter(|s| program.verified || s != "review").collect())
 }
 
 #[derive(Template)]
@@ -125,7 +132,7 @@ struct InvalidPage {
 
 fn invalid(st: &St, ctx: &Ctx, why: &'static str) -> Res<Response> {
     let mut res = render(&InvalidPage { base: Base::new(st, ctx, "Connect an app · Parallax"), why })?;
-    *res.status_mut() = StatusCode::BAD_REQUEST;
+    *res.status_mut() = if why == UNVERIFIED { StatusCode::FORBIDDEN } else { StatusCode::BAD_REQUEST };
     Ok(res)
 }
 
@@ -162,7 +169,7 @@ pub async fn page(State(st): State<St>, ctx: Ctx, MaybeSignedIn(s): MaybeSignedI
         return Ok((StatusCode::FOUND, [(header::LOCATION, to)]).into_response());
     }
     let c = st.pool.get().await?;
-    let before = allowed_before(&c, s.user.id, r.program.id).await?;
+    let before = allowed_before(&c, s.user.id, &r.program).await?;
     let all = connections::union_scopes(&r.scopes.iter().map(String::as_str).collect::<Vec<_>>(), &before);
     let has = |scope: &str| all.iter().any(|s| s == scope);
     render(&ConsentPage {
@@ -286,7 +293,7 @@ pub async fn decide(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form(
     if still.is_none() {
         return invalid(&st, &ctx, "The app's settings changed. Start again from the app.");
     }
-    let before = allowed_before(&tx, s.user.id, r.program.id).await?;
+    let before = allowed_before(&tx, s.user.id, &r.program).await?;
     let scopes = connections::union_scopes(&r.scopes.iter().map(String::as_str).collect::<Vec<_>>(), &before);
     // Only a page that showed the sentence opens the record: one opened before it did not.
     let shown = f.review_terms == REVIEW_TERMS.to_string() && scopes.iter().any(|s| s == "review");

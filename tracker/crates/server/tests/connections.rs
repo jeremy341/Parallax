@@ -765,6 +765,7 @@ async fn connecting_again_keeps_what_was_allowed_and_unknown_scopes_are_refused(
     // No scope at all means profile.
     let code = plain_code(&mut ada, "").await;
     assert_eq!(trade(code).await.json()["scope"], "profile");
+    programs::set_verified(&app.st.pool, None, "stardance", true, "test").await.unwrap();
     let page = ada.get(&link("stardance", BACK).replace("scope=read", "scope=review")).await;
     assert!(page.body.contains("Your profile") && page.body.contains("Your whole record, for review"), "the sum of both");
     let code = plain_code(&mut ada, "review").await;
@@ -971,6 +972,7 @@ async fn a_connected_app_is_sent_straight_back_for_no_more_than_was_allowed() {
     // Wider asks, as does no scope, which means profile.
     asks(&mut ada, &scoped("profile+read")).await;
     asks(&mut ada, &scoped("")).await;
+    programs::set_verified(&app.st.pool, None, "stardance", true, "test").await.unwrap();
     asks(&mut ada, &scoped("review")).await;
 
     // Another address shows the page, and its tokens are its own.
@@ -1004,6 +1006,7 @@ async fn straight_back_to(b: &mut Browser<'_>, path: &str, address: &str) {
 async fn the_whole_record_is_not_reopened_on_an_old_approval() {
     let app = TestApp::new().await;
     let mut ada = setup(&app).await;
+    programs::set_verified(&app.st.pool, None, "stardance", true, "test").await.unwrap();
     let review = link("stardance", BACK).replace("scope=read", "scope=review");
     let csrf = ada.csrf().await;
     let challenge = pkce::challenge(VERIFIER);

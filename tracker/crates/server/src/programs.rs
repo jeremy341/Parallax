@@ -23,7 +23,7 @@ pub struct Key {
     pub program_id: i64,
     pub program: String,
     pub prefix: String,
-    /// Staff know the program. An unverified one reads only the people who connected to it.
+    /// Staff know the program. An unverified one reads only the people who connected to it, and nobody's record.
     pub verified: bool,
 }
 
