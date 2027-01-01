@@ -1,4 +1,5 @@
 // Keep invented dashboard values here so pages share one sample source; demo pages label the data as sample data.
+import type { ComputerTimeData } from "./computer-time";
 import { datesIn, fromIso, iso, perDay, total, totalsBy } from "./analytics.ts";
 import { lengthSeconds, segments } from "./day.ts";
 import type { AiUsage, Timed, Tokens } from "./ai-usage.ts";
@@ -244,6 +245,19 @@ function fullDashboard(): Dashboard {
       { id: 2, name: "Sample desktop", os: "linux", version: "", online: false, last_seen_s_ago: 3 * 3600, events: 912, focus_backend: "none", idle_backend: null },
     ],
   };
+}
+
+export function sampleComputerTime(): ComputerTimeData {
+  const today = iso(new Date());
+  const days = Array.from({ length: 30 }, (_, i) => {
+    const date = shiftDays(today, i - 29);
+    const laptop = i === 29 ? lengthSeconds(COUNTED) : ((i * 7) % 11) * 0.3 * H;
+    const desktop = i % 3 === 0 ? 1.2 * H : 0;
+    // A quarter of an hour of the desktop's time was worked on both at once.
+    const both = laptop && desktop ? 0.25 * H : 0;
+    return { date, total_s: laptop + desktop - both, computers_s: [laptop, desktop] };
+  });
+  return { computers: [{ id: 1, name: "Sample laptop", os: "windows" }, { id: 2, name: "Sample desktop", os: "linux" }], days };
 }
 
 export function sampleProject(name: string): Project {

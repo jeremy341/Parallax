@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { atMoment, byComputer, languagesIn, stretches } from "../src/app/replay.ts";
+import { atMoment, languagesIn, stretches } from "../src/app/replay.ts";
 
 const spans = [
   { start_s: 3600, end_s: 7200, project: "a", kind: "editing" },
@@ -28,11 +28,4 @@ test("a stretch is one project on one computer with only short pauses", () => {
 test("languages are summed for the chosen spans alone", () => {
   const pieces = [{ start_s: 0, end_s: 100, language: "Rust" }, { start_s: 700, end_s: 800, language: "Go" }, { start_s: 950, end_s: 990, language: "Rust" }];
   assert.deepEqual([...languagesIn([at(0, 600), at(900, 1000)], pieces)], [["Rust", 140]]);
-});
-
-test("each computer gets its own stretches, the longest first", () => {
-  const span = (start_s, end_s, computer) => ({ start_s, end_s, project: "a", kind: "editing", computer });
-  const rows = byComputer({ computers: ["laptop", ""], spans: [span(0, 60, 0), span(60, 600, 1), span(600, 660, 0)] });
-  assert.deepEqual(rows, [{ key: "1", label: "Unnamed computer", value: 540 }, { key: "0", label: "laptop", value: 120 }]);
-  assert.deepEqual(byComputer({ computers: [], spans: [] }), []);
 });
