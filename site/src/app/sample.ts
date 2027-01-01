@@ -475,6 +475,12 @@ export function sampleAiUsage(from: string, to: string): AiUsage {
   };
 }
 
+const GOALS: (GoalScope & { id: number })[] = [
+  { id: 1, period: "day", project: null, languages: [], days_off: [6, 7], target_s: 4 * H },
+  { id: 2, period: "week", project: null, languages: [], days_off: [], target_s: 20 * H },
+  { id: 3, period: "month", project: GAME, languages: ["Rust"], days_off: [], target_s: 40 * H },
+];
+
 export function sampleGoals(): GoalList {
   const done = [2.6, 14, 31];
   return {
