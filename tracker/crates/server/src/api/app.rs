@@ -199,8 +199,6 @@ struct ProjectBody {
     classes: Vec<ClassTotal>,
     languages: Vec<NamedTotal>,
     commits: Vec<Commit>,
-    color: String,
-    description: String,
     tags: Vec<String>,
 }
 
@@ -854,8 +852,6 @@ async fn project_body(st: &St, s: Option<Session>, q: ProjectQ) -> Res<ProjectBo
         classes: class_totals(&class_map),
         languages: named(langs),
         commits,
-        color: label.color,
-        description: label.description,
         tags: label.tags,
     })
 }

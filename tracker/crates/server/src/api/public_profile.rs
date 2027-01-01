@@ -84,25 +84,16 @@ pub struct ProjectTotal {
 
 #[derive(Serialize, Default)]
 pub struct Said {
-    #[serde(skip_serializing_if = "String::is_empty")]
-    color: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    description: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tags: Vec<String>,
 }
 
-/// The colour goes wherever the project is named; the description and tags only if `details`.
+/// The tags only if `details`.
 fn said(label: Option<Label>, details: bool) -> Said {
-    let Some(label) = label else { return Said::default() };
-    if details {
-        Said { color: label.color, description: label.description, tags: label.tags }
-    } else {
-        Said { color: label.color, ..Said::default() }
-    }
+    Said { tags: label.filter(|_| details).map(|l| l.tags).unwrap_or_default() }
 }
 
-/// Whether others see the descriptions and tags.
+/// Whether others see the tags.
 async fn details_on(st: &St, user_id: i64) -> Res<bool> {
     let c = st.pool.get().await?;
     Ok(c.query_one("SELECT profile_project_details FROM users WHERE id = $1", &[&user_id]).await?.get(0))
