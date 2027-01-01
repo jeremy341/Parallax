@@ -81,18 +81,13 @@ pub async fn language_days(st: &St, user_id: i64, tz: Tz, targets: &[Target], fr
             if !t.languages.contains(language) {
                 continue;
             }
-            let (mut a, end) = (start.max(lo), end.min(hi));
             // A report that crosses midnight is split there.
-            while a < end {
-                let day = local_day(tz, a);
-                let next = day.succ_opt().map_or(end, |next| day_start(tz, next));
-                let b = if next > a { end.min(next) } else { end };
+            totals::each_day(tz, start.max(lo), end.min(hi), |day, a, b| {
                 let secs = overlap(&credited, a, b);
                 if secs > 0.0 {
                     *days.entry(day).or_default() += secs;
                 }
-                a = b;
-            }
+            });
         }
         out.insert(t.id, days);
     }
