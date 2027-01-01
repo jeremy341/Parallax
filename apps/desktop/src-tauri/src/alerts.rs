@@ -339,8 +339,15 @@ pub fn alerts_get(app: AppHandle) -> AlertPrefs {
     prefs::get(&app).alerts
 }
 
-#[tauri::command(async)]
-pub fn alerts_set(app: AppHandle, alerts: AlertPrefs) -> Result<AlertPrefs, String> {
+#[tauri::command]
+pub async fn alerts_set(app: AppHandle, alerts: AlertPrefs) -> Result<AlertPrefs, String> {
+    // Asking the tracker blocks, which is not for a thread of the async runtime.
+    tauri::async_runtime::spawn_blocking(move || set(&app, alerts))
+        .await
+        .map_err(|_| "Could not save that.".to_string())?
+}
+
+fn set(app: &AppHandle, alerts: AlertPrefs) -> Result<AlertPrefs, String> {
     let alerts = alerts.checked();
     // Turning an alert on, or changing what it waits for, does not tell what is already past.
     let status = (alerts.target || alerts.summary).then(bridge::observe);
@@ -348,8 +355,8 @@ pub fn alerts_set(app: AppHandle, alerts: AlertPrefs) -> Result<AlertPrefs, Stri
     let today = now.format("%Y-%m-%d").to_string();
     {
         let _store = locked();
-        let old = prefs::get(&app).alerts;
-        let file = file(&app)?;
+        let old = prefs::get(app).alerts;
+        let file = file(app)?;
         let mut told: Told = prefs::read_json(&file);
         let secs = status.map_or(0.0, |s| s.today_secs);
         if (alerts.target, alerts.target_min) != (old.target, old.target_min) {
@@ -361,7 +368,7 @@ pub fn alerts_set(app: AppHandle, alerts: AlertPrefs) -> Result<AlertPrefs, Stri
             told.summary = if past { today } else { String::new() };
         }
         prefs::write_json(&file, &told)?;
-        prefs::change(&app, |p| p.alerts = alerts.clone())?;
+        prefs::change(app, |p| p.alerts = alerts.clone())?;
     }
     CHANGED.notify_all();
     Ok(alerts)
