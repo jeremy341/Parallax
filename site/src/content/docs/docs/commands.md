@@ -26,7 +26,7 @@ description: "Read logs, control the tracker, and connect an account."
 | `parallax exclude --list` | Lists excluded folders |
 | `parallax exclude --remove PATH` | Records a folder again |
 | `parallax pause [30m\|1h\|2h\|tomorrow]` | Pauses. Defaults to 30 minutes. Needs `parallaxd` running |
-| `parallax resume` | Ends a timed pause |
+| `parallax resume` | Ends a timed pause. From another of your computers it ends the pause for [counting](/docs/exclude-and-pause/#pauses-and-several-computers) |
 | `parallax programs on\|off\|delete` | Keeps [which programs were in front](/docs/privacy/#programs-in-front), on this computer only. Off by default |
 | `parallax window-kinds on\|off` | Notes [what known windows are for](/docs/privacy/#what-windows-are-for). Off by default |
 | `parallax tracking on\|off` | Turns [tracking on or off on this computer](/docs/exclude-and-pause/#turn-tracking-off-or-on). Off persists across restarts |

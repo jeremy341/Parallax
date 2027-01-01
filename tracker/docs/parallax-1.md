@@ -81,7 +81,8 @@ One person, one timeline. The rule reads all your computers' logs together.
 
 - Time is credited once, however many computers saw it.
 - A window on one computer takes a project from another computer's prompt only when the log says the prompt was typed in the same app (for example T3 Code connected to a server), the window has no project of its own, and the prompt was sent from 60 s before the window came to the front to 10 minutes after it left.
-- A timed pause on any computer pauses all of them. Switching tracking off stops only that computer, so an old one left switched off doesn't stop the rest.
+- A timed pause on any computer pauses all of them. `parallax resume` on any of them ends it for counting: the first one asked for after the pause began. The computer where the pause was set still records nothing until its own pause ends or you resume there.
+- Switching tracking off stops only that computer, so an old one left switched off doesn't stop the rest. Switching it on again doesn't end another computer's pause.
 - Agents are followed on whatever computer they run on: your editor on a laptop counts as working alongside an agent on a server.
 
 ## Never counted

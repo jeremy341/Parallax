@@ -119,6 +119,9 @@ fn split(start: f64, end: f64) -> impl Iterator<Item = (f64, f64)> {
 /// screen text named it in the day before.
 ///
 /// parallax_1 reads these for every computer of the user (props test `a_bounded_stretch_of_the_log_counts_the_same`).
+/// It needs every pause and resume from `$3`, not only the last: a resume ends another computer's timed pause even when
+/// this one paused again since, and one after tracking off is told apart by the mark before it. Anything older is over:
+/// a resume before `$3` ends only pauses begun before it, which end within PAUSE_MAX of it, before the cut.
 ///
 /// State can be arbitrarily old (tracking switched off is a pause with no end), so those lookups have no time bound and
 /// migration 0023's partial indexes keep them from reading the whole history. The heartbeat with the newest `at` is the
@@ -133,7 +136,8 @@ pub const CONTEXT_EVENTS: &str = "(SELECT seq, body FROM events WHERE device_id 
                          AND NOT EXISTS (SELECT 1 FROM events r WHERE r.device_id = e.device_id AND r.kind = 'resume'
                                          AND r.ts < $2 AND (r.ts, r.seq) > (e.ts, e.seq))
                          ORDER BY (e.body->>'until')::numeric DESC, e.ts, e.seq LIMIT 1)
-             UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts < $2 AND kind IN ('pause', 'resume') ORDER BY ts DESC, seq DESC LIMIT 1)
+             UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts < $3 AND kind IN ('pause', 'resume') ORDER BY ts DESC, seq DESC LIMIT 1)
+             UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $3 AND ts < $2 AND kind IN ('pause', 'resume'))
              UNION ALL (SELECT h.seq, h.body FROM events h WHERE h.device_id = $1 AND h.ts < $2 AND h.kind = 'heartbeat'
                          AND h.project IS NOT NULL AND COALESCE(h.body->>'path', '') <> ''
                          AND CASE WHEN jsonb_typeof(h.body->'at') = 'number'
@@ -191,7 +195,8 @@ async fn recompute(tx: &Transaction<'_>, user_id: i64, changed: &[i64], from: f6
         changed.to_vec()
     };
     // One whose log ends this long before the context can't touch credit after the cut: nothing it holds lasts a day but a
-    // pause (25 h), which is over before the cut, and tracking switched off, which stops only itself.
+    // pause (25 h), which is over before the cut, and tracking switched off, which stops only itself. A resume it holds
+    // only ends pauses begun before it, which are over before the cut too.
     let read: Vec<i64> = if joins {
         let rows = tx
             .query(
@@ -817,7 +822,8 @@ mod tests {
         assert!(p1::TEXT_PAYS_SECS + p1::QUIET_SLACK_SECS + p1::TRIP_SECS <= JOINED_SETTLE);
         // Edits label a reply's prompt up to TURN_MAX and FILL before it.
         assert!(EDIT_CONTEXT >= TURN_MAX_SECS + FILL_SECS);
-        // A device left out ended this long before the context, so even a pause it began is over before the cut.
+        // A device left out ended this long before the context, so even a pause it began is over before the cut. So is any
+        // pause its resumes could have ended, which began before them; the same holds for the marks before AGENT_CONTEXT.
         assert!(PAUSE_MAX_SECS - AGENT_CONTEXT < context);
     }
 
