@@ -139,6 +139,8 @@ pub fn router(st: St) -> Router {
         .route("/api/app/dashboard", get(api::app::dashboard))
         .route("/api/app/windows", get(window_kinds::days))
         .route("/api/app/project", get(api::app::project))
+        .route("/api/app/project/commits", get(api::project_work::commits))
+        .route("/api/app/project/branches", get(api::project_work::branches))
         .route("/api/app/projects", get(api::project_management::list))
         .route("/api/app/projects/archive", post(api::project_management::archive))
         .route("/api/app/projects/repository", post(api::project_management::repository))

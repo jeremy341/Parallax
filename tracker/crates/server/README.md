@@ -66,6 +66,8 @@ JSON for the site, by session cookie; writes carry the session's `csrf`. Only th
 | `GET /api/app/focus?from=&to=` | The longest counted stretches (gaps under 2 minutes don't break one) and how many pass 25 minutes (`tests/focus.rs`) |
 | `POST /api/app/projects/labels` | `{"name", "color", "description", "tags", "csrf"}`: the owner's colour, description and tags for a project (`tests/project_labels.rs`) |
 | `GET /api/app/projects/tags?from=&to=` | Counted time by tag, and time with no tag |
+| `GET /api/app/project/commits?name=` | Counted time before each of the last 50 commits, at most a week back (`tests/project_work.rs`) |
+| `GET /api/app/project/branches?name=&from=&to=` | Counted time by the branch an editor plugin reported, and time with no branch |
 | `GET`, `POST /api/app/sharing` | What the public profile shows: `project_details` (descriptions and tags, off by default) |
 
 ## Signed webhooks

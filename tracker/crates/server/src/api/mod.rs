@@ -15,6 +15,7 @@ pub mod labels;
 pub mod levels;
 pub mod project_management;
 pub mod project_time;
+pub mod project_work;
 pub mod proof;
 pub mod public_profile;
 pub mod read;
