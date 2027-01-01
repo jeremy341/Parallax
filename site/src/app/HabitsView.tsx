@@ -11,6 +11,7 @@ import { COLOURS, duration, shortDate } from "./format";
 import { minuteTicks, minutesText, ValueTicks } from "./stack";
 import { EmptyState } from "./ui/EmptyState";
 import { Facts } from "./ui/calm";
+import { LevelsAndMilestones } from "./FocusAndLevels";
 import { WeekHourGrid } from "./WeekHourGrid";
 import { Widget } from "./ui/Widget";
 import type { DayTotal } from "./types";
@@ -23,7 +24,16 @@ const MON_FIRST = [1, 2, 3, 4, 5, 6, 0];
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const pad = (h: number) => String(h).padStart(2, "0");
 
-export default function HabitsView({ data, entries, dates, lastYear }: ViewProps) {
+export default function HabitsView(props: ViewProps) {
+  return (
+    <div className="grid min-w-0 gap-3">
+      <Habits {...props} />
+      <LevelsAndMilestones />
+    </div>
+  );
+}
+
+function Habits({ data, entries, dates, lastYear }: ViewProps) {
   if (!entries) {
     return <RecentHabits data={data} dates={dates} />;
   }
