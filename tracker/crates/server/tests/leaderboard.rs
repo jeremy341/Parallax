@@ -1,6 +1,6 @@
 mod common;
 
-use chrono::{Days, Utc};
+use chrono::{Datelike, Days, Utc};
 use common::{user_id, TestApp};
 use parallax_server::{accounts, leaderboard::{self, Period}};
 use parallax_server::streak;
@@ -135,5 +135,49 @@ async fn changing_trust_invalidates_the_cached_dashboard_board() {
     assert!(saved.status.is_redirection(), "{} {}", saved.status, saved.body);
     let after = admin.get("/api/app/leaderboard").await;
     assert!(!after.body.contains(r#""username":"ada""#), "the trust change must invalidate the cached board");
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn month_and_language_boards_and_finding_a_person() {
+    let app = TestApp::new().await;
+    let mut viewer = common::review::person(&app, "Viewer").await;
+    let ada = user(&app, "ada", true, "unscored", "UTC").await;
+    let bob = user(&app, "bobby", true, "unscored", "UTC").await;
+    let eve = user(&app, "eve", false, "unscored", "UTC").await;
+    let now = parallax_server::util::now() as i64;
+    let midnight = now - now % 86_400;
+    // A stretch early today, or ending now just after midnight.
+    let start = midnight.max(now - 3600);
+    for (id, name, seconds, language) in [(ada, "ada", 1800, "Rust"), (bob, "bobby", 600, "Rust"), (eve, "eve", 900, "Rust")] {
+        let start = start - 7200;
+        day(&app, id, 0, "editing", f64::from(seconds)).await;
+        app.exec(&format!("INSERT INTO devices (user_id, token_hash, name, os) VALUES ({id}, '{name}', 'x', 'linux')")).await;
+        app.exec(&format!("INSERT INTO spans (device_id, user_id, start_ts, end_ts, project, class, rule)
+                           SELECT id, {id}, {start}, {start} + {seconds}, 'o/p', 'editing', 'parallax_1' FROM devices WHERE user_id = {id}")).await;
+        app.exec(&format!("INSERT INTO heartbeats (user_id, time, entity_hash, language) SELECT {id}, s, '{name}' || s, '{language}' FROM generate_series({start}, {start} + {seconds} - 60, 60) s")).await;
+    }
+    // Before this month: on no board.
+    day(&app, bob, 40, "editing", 90_000.0).await;
+
+    let month = viewer.read("/api/app/leaderboard?period=month").await;
+    assert_eq!(month[0]["username"], "ada");
+    assert_eq!((month.as_array().unwrap().len(), month[1]["counted_s"].as_f64()), (2, Some(600.0)));
+    let found = viewer.read("/api/app/leaderboard?period=month&find=BOB").await;
+    assert_eq!((found.as_array().unwrap().len(), found[0]["rank"].as_u64(), found[0]["username"].as_str()), (1, Some(2), Some("bobby")));
+    assert_eq!(viewer.read("/api/app/leaderboard?find=eve").await.as_array().unwrap().len(), 0, "private");
+
+    // Stretches two hours back may fall on yesterday, which the month holds except on its first day.
+    let today = Utc::now().date_naive();
+    if today.day() > 1 || now % 86_400 >= 7200 {
+        assert_eq!(viewer.read("/api/app/leaderboard/languages?period=month").await, serde_json::json!(["Rust"]));
+        let rust = viewer.read("/api/app/leaderboard?period=month&language=Rust").await;
+        let rows: Vec<_> = rust.as_array().unwrap().iter().map(|l| (l["username"].as_str().unwrap(), l["counted_s"].as_f64().unwrap())).collect();
+        assert_eq!(rows, [("ada", 1800.0), ("bobby", 600.0)]);
+        assert_eq!(viewer.read("/api/app/leaderboard?period=month&language=Rust&find=bob").await[0]["rank"], 2);
+    }
+    assert_eq!(viewer.read("/api/app/leaderboard?period=month&language=Go").await, serde_json::json!([]));
+    assert_eq!(viewer.get("/api/app/leaderboard?language=Rust").await.status, StatusCode::BAD_REQUEST);
+    assert_eq!(app.api(axum::http::Method::GET, "/api/app/leaderboard/languages", None, None).await.status, StatusCode::UNAUTHORIZED);
     app.finish().await;
 }
