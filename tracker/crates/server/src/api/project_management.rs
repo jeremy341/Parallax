@@ -28,6 +28,9 @@ struct ProjectEntry {
     archived: bool,
     counted_s: f64,
     agent_s: f64,
+    color: String,
+    description: String,
+    tags: Vec<String>,
 }
 
 async fn catalog(st: &St, session: Option<Session>) -> Res<Vec<ProjectEntry>> {
@@ -46,10 +49,13 @@ async fn catalog(st: &St, session: Option<Session>) -> Res<Vec<ProjectEntry>> {
          ) t ON t.project = p.id
          ORDER BY p.last_seen DESC, p.id"
     );
+    let mut labels = super::labels::load(&c, user.id).await?;
     Ok(c.query(query, &[&user.id, &first, &today]).await?.iter().map(|r| {
         let (repo_url, repo_suggested) = shown_repo(r.get(1), r.get(5));
-        ProjectEntry { name: r.get(0), repo_url, repo_suggested, archived: r.get(2),
-            counted_s: r.get(3), agent_s: r.get(4) }
+        let name: String = r.get(0);
+        let label = labels.remove(&name).unwrap_or_default();
+        ProjectEntry { name, repo_url, repo_suggested, archived: r.get(2),
+            counted_s: r.get(3), agent_s: r.get(4), color: label.color, description: label.description, tags: label.tags }
     }).collect())
 }
 

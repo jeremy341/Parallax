@@ -199,6 +199,9 @@ struct ProjectBody {
     classes: Vec<ClassTotal>,
     languages: Vec<NamedTotal>,
     commits: Vec<Commit>,
+    color: String,
+    description: String,
+    tags: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -810,6 +813,7 @@ async fn project_body(st: &St, s: Option<Session>, q: ProjectQ) -> Res<ProjectBo
         .iter()
         .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4)))
         .collect();
+    let label = crate::api::labels::load(&c, u.id).await?.remove(&project).unwrap_or_default();
     drop(c);
 
     let week_from = today.checked_sub_days(Days::new(6)).unwrap_or(today);
@@ -850,6 +854,9 @@ async fn project_body(st: &St, s: Option<Session>, q: ProjectQ) -> Res<ProjectBo
         classes: class_totals(&class_map),
         languages: named(langs),
         commits,
+        color: label.color,
+        description: label.description,
+        tags: label.tags,
     })
 }
 
