@@ -43,13 +43,15 @@ export interface SampleLeaderboardRow {
   streak_days: number;
 }
 
-export function sampleLeaderboard(period: "today" | "week"): SampleLeaderboardRow[] {
+export function sampleLeaderboard(period: "today" | "week" | "month", find = ""): SampleLeaderboardRow[] {
   const rows: SampleLeaderboardRow[] = [
     { rank: 1, username: "sample-person", name: "Sample Person", counted_s: 15840, streak_days: 8 },
     { rank: 2, username: "sample-river", name: "Sample River", counted_s: 12360, streak_days: 3 },
     { rank: 3, username: "sample-jules", name: "Sample Jules", counted_s: 9420, streak_days: 1 },
   ];
-  return period === "week" ? rows.map((row) => ({ ...row, counted_s: row.counted_s * 4 })) : rows;
+  const scale = period === "today" ? 1 : period === "week" ? 4 : 15;
+  const wanted = find.toLowerCase();
+  return rows.filter((row) => `${row.name} ${row.username}`.toLowerCase().includes(wanted)).map((row) => ({ ...row, counted_s: row.counted_s * scale }));
 }
 
 const GAME = "sample/game-port";
@@ -517,3 +519,5 @@ export function sampleLevels(): Levels {
     milestones: marks.map(([kind, target, value], i) => ({ id: `${kind}-${target}`, kind, target, value, reached_on: value >= target ? shiftDays(today, -(90 - i * 4)) : null })),
   };
 }
+
+export const sampleLeaderboardLanguages = (): string[] => ["Rust", "TypeScript", "Go"];
