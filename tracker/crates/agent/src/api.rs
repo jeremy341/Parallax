@@ -843,14 +843,16 @@ struct FolderReq {
     folder: PathBuf,
 }
 
-/// The same figures, with today's time for the project a folder belongs to. An excluded folder has none.
+/// The same figures, with today's time for the project a folder belongs to. An excluded folder and a hidden project have
+/// none.
 fn folder_figures(ctx: &Ctx, body: &[u8]) -> Resp {
     let req: FolderReq = match parse(body) {
         Ok(req) => req,
         Err(resp) => return resp,
     };
     let readable = req.folder.is_absolute() && ctx.excluded.known() && !ctx.excluded.covers(&req.folder);
-    let project = readable.then(|| project_of(&req.folder)).flatten().map(|p| p.id);
+    let hidden = parallax_core::summary::private_projects(&ctx.data, &Default::default());
+    let project = readable.then(|| project_of(&req.folder)).flatten().map(|p| p.id).filter(|id| !hidden.contains(id));
     let secs = project.as_ref().and_then(|p| ctx.status.read().ok()?.today.projects.get(&Some(p.clone())).copied());
     let folder = match project {
         Some(project) => serde_json::json!({ "project": project, "secs": secs.unwrap_or(0.0) }),
@@ -1432,7 +1434,8 @@ mod tests {
             std::fs::create_dir_all(dir).unwrap();
         }
         parallax_core::exclude::add(&data, &secret).unwrap();
-        let (ctx, _rx) = ctx_with(PORT, Arc::new(Excluded::new(data)));
+        let (mut ctx, _rx) = ctx_with(PORT, Arc::new(Excluded::new(data.clone())));
+        Arc::get_mut(&mut ctx).unwrap().data = data;
         status::set(&ctx.status, |s| {
             s.today_secs = 600.0;
             s.today.projects.insert(Some("open".into()), 240.0);
@@ -1464,6 +1467,8 @@ mod tests {
         let cli = post("/v1/today/folder", None, Some("cli"));
         assert_eq!(json_of(&handle(&ctx, &cli, &ask(&open)))["folder"], json!({ "project": "open", "secs": 240.0 }));
         assert_eq!(json_of(&handle(&ctx, &cli, &ask(&secret)))["folder"], Value::Null);
+        std::fs::write(ctx.data.join(parallax_core::summary::HIDDEN_FILE), r#"["open"]"#).unwrap();
+        assert_eq!(json_of(&handle(&ctx, &cli, &ask(&open)))["folder"], Value::Null, "hidden on the account");
         assert_eq!(handle(&ctx, &post("/v1/today/folder", Some(EXT), Some("cli")), &ask(&open)).status, 403);
         assert_eq!(handle(&ctx, &post("/v1/today/folder", web, Some("cli")), &ask(&open)).status, 403);
         assert_eq!(handle(&ctx, &post("/v1/today/folder", None, None), &ask(&open)).status, 401);

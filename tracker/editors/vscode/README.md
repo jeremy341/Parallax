@@ -19,7 +19,7 @@ command uses. `parallaxd` keeps nothing from excluded folders, or while paused o
 ## In the status bar
 
 Today's counted time on this computer, asked from `parallaxd`. The tooltip adds the time of the project in front;
-an excluded folder has none. A click opens your dashboard. It is hidden while `parallaxd` is not running, and the
+an excluded folder or a hidden project has none. A click opens your dashboard. It is hidden while `parallaxd` is not running, and the
 setting `parallax.statusBar` turns it off.
 
 Commands, from the command palette: **Parallax: Open dashboard**, **Parallax: Pause for 30 minutes** and **Parallax:
