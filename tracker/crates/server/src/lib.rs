@@ -175,6 +175,7 @@ pub fn router(st: St) -> Router {
         .route("/leaderboards", get(web::leaderboards::redirect))
         .route("/leaderboards/", get(web::leaderboards::redirect))
         .route("/api/app/leaderboard", get(web::leaderboards::data))
+        .route("/api/app/leaderboard/languages", get(web::leaderboards::languages))
         .route("/extension", get(|| async { StatusCode::GONE }))
         .route("/extension/", get(|| async { StatusCode::GONE }))
         .route("/device", get(web::device::page).post(web::device::lookup))
