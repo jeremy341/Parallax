@@ -14,7 +14,7 @@ import { EmptyState } from "./ui/EmptyState";
 import { Icon } from "./ui/icons";
 import { Widget } from "./ui/Widget";
 import { atMoment, languagesIn, secondsOf, stretches, type ReplayDay, type ReplaySpan, type Stretch } from "./replay";
-import { FocusHint, useWindowDays, WindowLabels } from "./WindowKinds";
+import { useWindowDays, WindowLabels } from "./WindowKinds";
 
 /** The whole day plays in this long, whatever its length. */
 const PLAY_MS = 20_000;
@@ -160,7 +160,6 @@ function Day({ day, choice, open }: { day: ReplayDay; choice: Choice; open: numb
         <SeriesList share empty="Nothing yet." rows={[...seen.kinds].sort((a, b) => b[1] - a[1]).map(([key, value]) => ({ key, value, label: pick({ kind: key }, kindName(key), pickedKind === key) }))} />
         {/* These are for the whole day, not only as far as the chosen moment. */}
         <WindowLabels days={windows} title="Over the whole day, by the window in front" />
-        <FocusHint days={windows} whose="this day’s" />
       </Widget>
     </div>
     <div ref={inside} tabIndex={-1} role="region" aria-label="Inside the day" className="grid min-w-0 gap-3">
@@ -250,7 +249,7 @@ function Details({ day, spans, time, project, tools }: { day: ReplayDay; spans: 
         </div>
         <div><Reported languages={languagesIn(spans, day.languages)} tools={tools} /></div>
       </div>
-      {project && <><WindowLabels days={windows} /><FocusHint days={windows} whose="this project’s" /></>}
+      {project && <WindowLabels days={windows} />}
     </>
   );
 }
