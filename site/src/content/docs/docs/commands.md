@@ -17,6 +17,51 @@ description: "Read logs, control the tracker, and connect an account."
 | `parallax verify-claim FILE --keys KEYS.json` | Checks a server's signed [claim](/docs/submissions/#claims) offline. `KEYS.json` is the server's `/api/v1/keys`, saved; `--key ID:KEY` also works |
 | `parallax analyze [--days N] [--json] [--think-secs S] [DIR…]` | An older estimate made straight from agent session files. With no folder given, it reads Claude Code's session folders (`~/.claude/projects` and `~/.claude-work/projects`) when they exist. |
 
+## Today and this week
+
+These read the log on this computer. Your account counts all computers together, so its total can differ.
+
+| Command | Does |
+| --- | --- |
+| `parallax today [--json]` | Today's counted time, by project |
+| `parallax week [--json]` | This week from Monday: each day and each project |
+| `parallax projects [--days N] [--json]` | Time by project over the last N days. Defaults to 7, up to 366 |
+| `parallax statusline [--format "{today} {project}"]` | One line for a status bar or prompt. See below |
+
+## Status bars, prompts and agents
+
+`parallax statusline` reads one small file that `parallaxd` keeps, so it answers at once. It starts nothing and uses no network. It prints nothing when `parallaxd` is not running or tracking is off.
+
+`--format` takes `{today}` (counted today), `{project}` (the project counted last), `{project_time}` (its time today) and `{state}` (`paused` during a pause). Excluded and hidden projects are not named.
+
+For tmux, in `~/.tmux.conf`:
+
+```tmux
+set -g status-right "#(parallax statusline) "
+```
+
+For [Starship](https://starship.rs/config/#custom-commands), in `starship.toml`:
+
+```toml
+[custom.parallax]
+command = "parallax statusline"
+when = true
+```
+
+For [Claude Code's status line](https://code.claude.com/docs/en/statusline), in `~/.claude/settings.json`. `refreshInterval` is in seconds; without it the line changes only when Claude Code does something:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "parallax statusline --format \"{today} counted {project}\"",
+    "refreshInterval": 60
+  }
+}
+```
+
+Claude Code shows the line only in folders you have trusted.
+
 ## Control tracking
 
 | Command | Does |

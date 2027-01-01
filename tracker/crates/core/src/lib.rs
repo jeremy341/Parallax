@@ -29,6 +29,7 @@ pub mod project;
 pub mod shape;
 pub mod struggle;
 pub mod submission;
+pub mod summary;
 pub mod sources;
 mod stat;
 pub mod tracking;
