@@ -18,7 +18,7 @@ import { mockRecorder } from './recording/mock';
 import { mockProof } from './proof/mock';
 import { mockSnapshots } from './extras/snapshot-mock';
 import { mockTimer } from './extras/timer-mock';
-import type { AlertPrefs, Snapshot, SnapshotSettings, TimerLengths, TimerMode, TimerState } from './extras/types';
+import type { AlertPrefs, PauseShortcut, Snapshot, SnapshotSettings, TimerLengths, TimerMode, TimerState } from './extras/types';
 import type { Checks, Prepared, Sending } from './proof/types';
 import type { Change, Edited, Playback, RecorderSettings, Recording, RecordingSource, RecordingStatus } from './recording/types';
 
@@ -427,6 +427,17 @@ export async function floatGet(): Promise<boolean> {
 
 export async function floatSet(on: boolean): Promise<boolean> {
   return isMock ? (mockFloat = on) : call('float_set', { on });
+}
+
+let mockPauseKeys: PauseShortcut = { shortcut: null, duration: 'half_hour', choices: ['Ctrl+Alt+F9', 'Ctrl+Alt+F11', 'Ctrl+Shift+F11'], problem: null };
+
+/** The global shortcut that pauses and resumes tracking (Settings, App). */
+export async function pauseShortcutGet(): Promise<PauseShortcut> {
+  return isMock ? mockPauseKeys : call('pause_shortcut_get');
+}
+
+export async function pauseShortcutSet(shortcut: string | null, duration: PauseShortcut['duration']): Promise<PauseShortcut> {
+  return isMock ? (mockPauseKeys = { ...mockPauseKeys, shortcut, duration }) : call('pause_shortcut_set', { shortcut, duration });
 }
 
 export async function openMainWindow(page?: string): Promise<void> {

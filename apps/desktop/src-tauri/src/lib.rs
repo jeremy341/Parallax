@@ -249,7 +249,9 @@ pub fn run() {
             alerts::alerts_get,
             alerts::alerts_set,
             floating::float_get,
-            floating::float_set
+            floating::float_set,
+            shortcuts::pause_shortcut_get,
+            shortcuts::pause_shortcut_set
         ])
         .on_window_event(|window, event| match event {
             // Neither window is ever destroyed by closing it: the app stays in the tray.
