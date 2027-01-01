@@ -19,8 +19,7 @@ import { mockProof } from './proof/mock';
 import { mockSnapshots } from './extras/snapshot-mock';
 import { mockTimer } from './extras/timer-mock';
 import { mockNotes } from './extras/notes-mock';
-import { mockSearch } from './extras/search-mock';
-import type { AlertPrefs, Timelapse, SearchFound, SearchQuery, Notes, PauseShortcut, Snapshot, SnapshotSettings, TimerLengths, TimerMode, TimerState } from './extras/types';
+import type { AlertPrefs, Timelapse, Notes, PauseShortcut, Snapshot, SnapshotSettings, TimerLengths, TimerMode, TimerState } from './extras/types';
 import type { Checks, Prepared, Sending } from './proof/types';
 import type { Change, Edited, Playback, RecorderSettings, Recording, RecordingSource, RecordingStatus } from './recording/types';
 
@@ -442,11 +441,6 @@ export async function noteAdd(text: string, project: string | null): Promise<Not
 
 export async function noteDelete(id: number): Promise<Notes> {
   return isMock ? mockNotes.delete(id) : call('note_delete', { id });
-}
-
-/** Search over every day this computer has. */
-export async function search(query: SearchQuery): Promise<SearchFound> {
-  return isMock ? mockSearch(query) : call('search', { query });
 }
 
 const mockLapses = new Map<string, Timelapse>();

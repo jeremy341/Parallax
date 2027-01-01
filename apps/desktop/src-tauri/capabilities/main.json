@@ -73,7 +73,6 @@
     "allow-notes-list",
     "allow-note-add",
     "allow-note-delete",
-    "allow-search",
     "allow-recording-timelapse-get",
     "allow-recording-timelapse-make",
     "allow-recording-timelapse-delete",
