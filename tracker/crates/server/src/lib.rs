@@ -160,7 +160,6 @@ pub fn router(st: St) -> Router {
         .route("/api/app/computers/status", get(api::computers::status))
         .merge(api::history::routes())
         .route("/api/app/ai-usage", get(api::ai_usage::get))
-        .route("/api/app/ai-usage/plan", post(api::ai_usage::plan))
         .route("/api/app/week", get(api::week::get))
         .route("/api/app/recap", get(api::recap::get))
         .route("/api/app/tokens", get(api::api_tokens::list).post(api::api_tokens::create))

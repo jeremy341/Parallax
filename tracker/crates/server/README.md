@@ -52,7 +52,6 @@ JSON for the site, by session cookie; writes carry the session's `csrf`. Only th
 | Method and path | What it answers |
 | --- | --- |
 | `GET /api/app/ai-usage?from=&to=` | Tokens and list-price cost by day, model, tool and project, with counted time (`tests/ai_usage.rs`) |
-| `POST /api/app/ai-usage/plan` | `{"month_cents", "csrf"}`: what the person pays a month for AI plans; `null` forgets it |
 | `GET`, `POST /api/app/goals`, `POST /api/app/goals/delete` | Daily, weekly and monthly goals, optionally one project, some languages, days off (`tests/goals.rs`) |
 | `GET /api/app/goals/history` | Hits, misses and days off for the last 30 days, 12 weeks or 12 months |
 | `GET /api/app/recap?month=YYYY-MM` or `?year=YYYY` | A month or year looked back on, beside the one before (`tests/recap.rs`) |
