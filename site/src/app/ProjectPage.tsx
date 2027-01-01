@@ -2,7 +2,7 @@
 // Counted time and agent runtime are shown apart and are never added together.
 import { useState } from "react";
 import { Gate, Shell, navigateWithinApp } from "./Shell";
-import { isDemo, navHref, replayHref, useLocation, useMe, useProject } from "./api";
+import { isDemo, navHref, replayHref, settingsHref, useLocation, useMe, useProject } from "./api";
 import { countedClassDisplay, duration, shortDate, unixDate } from "./format";
 import { BranchTime, CommitTime } from "./ProjectWork";
 import { accountsFor, splitOf, splitParts } from "./split";
@@ -55,6 +55,7 @@ export default function ProjectPage() {
               {csrf && <ShareProject key={"share:" + p.name} project={p.name} hidden={p.hidden} csrf={csrf} />}
 
               {!demo && csrf && !p.hidden && <BadgeSettings key={"badge:" + p.name} project={p.name} csrf={csrf} />}
+              {csrf && <p className="ui-caption"><a className="ui-link" href={`${settingsHref(location)}${demo ? "&" : "?"}delete=${encodeURIComponent(p.name)}#history`}>Delete this project's history</a></p>}
 
               <BranchTime key={"branches:" + p.name} name={p.name} />
 

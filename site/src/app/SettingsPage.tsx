@@ -6,6 +6,7 @@ import { HackatimeSettings } from "./HackatimeSettings";
 import { SlackSettings } from "./SlackSettings";
 import { SharingSettings } from "./SharingSettings";
 import { ReadmeCards } from "./ReadmeCards";
+import { DeleteHistory } from "./DeleteHistory";
 import { SignedOut } from "./signup/SignedOut";
 import { isDemo, useLocation, useMe } from "./api";
 import { RepositoryLink } from "./project-management";
@@ -27,7 +28,7 @@ const settingsGroups = [
   { label: "Privacy", items: [["projects", "Projects"], ["apps", "Connected apps"], ["tokens", "Token stats"]] },
   { label: "Devices", items: [["devices", "Computers"]] },
   { label: "Integrations", items: [["editor", "Editor key"], ["hackatime", "Hackatime"], ["slack", "Slack"], ["webhooks", "Webhooks"], ["api-tokens", "API tokens"]] },
-  { label: "Data", items: [["data", "Your data"], ["danger", "Danger zone"]] },
+  { label: "Data", items: [["data", "Your data"], ["history", "Delete history"], ["danger", "Danger zone"]] },
 ] as const;
 
 type SettingsSectionId = typeof settingsGroups[number]["items"][number][0];
@@ -169,6 +170,9 @@ function Settings({ data, csrf, refresh, refreshError }: Actions & { data: Setti
       <ActivityLog timezone={data.profile.timezone} />
     </Section>
     <DataExportSettings />
+    <Section id="history" title="Delete history" meta="Remove some days, or one project, for good." danger>
+      <DeleteHistory csrf={csrf} projects={data.projects.map(project => project.id)} refresh={refresh} />
+    </Section>
     <DangerSettings data={data} csrf={csrf} />
     </div>
   </div>;

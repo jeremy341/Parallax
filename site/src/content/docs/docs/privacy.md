@@ -173,11 +173,18 @@ The native foreground observer looks only for a Markdown filename in the identif
 
 [`parallax exclude`](/docs/exclude-and-pause/) leaves a folder out from then on. What was recorded before stays.
 
+## Deleting history
+
+**Settings → Delete history** removes some days, or one project, for good. It shows what would go first. Counted time,
+totals, streaks and the leaderboard go down, and it stays deleted when your computers upload again or you import from
+Hackatime. Programs that already read your record keep their copy, and Hackatime keeps what was already sent to it.
+
 ## Where it goes
 
 - **Local mode:** [tracking in local mode](/docs/first-look/#start-local-tracking) keeps your log on your computer and skips account sync.
 - **Linked computers:** if you connect your tracker to an account, it sends batches of recorded events to the Parallax server you linked, normally `https://parallax.dino.icu`. The [dashboard](/app/) uses this data to show your activity. Keep in mind that project names, relative file paths, and activity times can be sensitive even without code or prompt text.
-- **Visibility:** sharing a profile is separate from signing in or linking a computer. The signed-in [leaderboard](/app/leaderboard/) includes only public profiles. Use [Settings](/app/settings/) to control profile visibility and manage linked computers.
+- **Visibility:** sharing a profile is separate from signing in or linking a computer. The signed-in [leaderboard](/app/leaderboard/) includes only public profiles. Use [Settings](/app/settings/) to control profile visibility, choose what your profile shows and manage linked computers. A public profile also offers [README cards](/docs/goals-badges-replay/#readme-cards).
+- **One project by link:** off until you make the link on the project's page. Anyone with the address sees that project's name, counted time by day, languages and last active day. Turn it off there, or hide the project.
 - **Connected apps:** a program can ask to connect to your account. Nothing is shared until you press **Authorize**, and the page says what it asks for: your profile (username, account number, name, email, Slack ID and trust level), your hours (every stretch of counted time with its start and end, when your editor plugins reported work and in which editor, your projects with their repository and languages, kinds of work, agent runtime, your streak and your trust level, also if your profile is private), or review of your work, which only a verified program can ask for (your whole record: all projects except hidden ones, for any dates, with your time, timeline, check results, window totals and sent pictures, which it can keep copies of). Hidden projects are not named, and it cannot change your record. Access lasts while the program keeps using it, and ends by itself after 90 days without a read. An app you already allowed can sign you in again without asking, if it asks for nothing more at the same address. Remove one in [Settings → Connected apps](/app/settings/#apps) and it ends at once. Parallax can't control what a program does with what it has already read.
 - **Trust level:** as on Hackatime, anyone can see the trust level of any account, private ones too.
 - **Desktop app updates:** on Windows the desktop app asks GitHub for a newer version shortly after it starts and every six hours, and downloads it from there. It sends nothing from your log; GitHub sees the request and your address, as with any download.

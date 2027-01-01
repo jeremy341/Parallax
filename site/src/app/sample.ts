@@ -1,5 +1,6 @@
 // Keep invented dashboard values here so pages share one sample source; demo pages label the data as sample data.
 import type { ComputerTimeData } from "./computer-time";
+import type { Choice, DeletePreview } from "./delete-history.ts";
 import type { Status } from "./ComputerStatus";
 import { datesIn, fromIso, iso, perDay, total, totalsBy } from "./analytics.ts";
 import { lengthSeconds, segments } from "./day.ts";
@@ -272,6 +273,10 @@ export function sampleStatus(): Status {
     editor_plugins: [],
     findings: [{ kind: "clock", computer_id: 2, what: "Sample desktop's clock is about 5 minutes ahead.", fix: "Turn on automatic date and time in that computer's system settings." }],
   };
+}
+
+export function sampleDeletePreview(choice: Choice): DeletePreview {
+  return { ...choice, counted_s: 3.5 * H, agent_s: 0.5 * H, days: 2, events: 640, commits: 3, heartbeats: 120, records_kept: 0, confirm: "project" in choice ? choice.project : "delete" };
 }
 
 export function sampleProject(name: string): Project {
