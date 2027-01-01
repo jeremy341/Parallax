@@ -183,6 +183,9 @@ indicated rather than rendered as zero work.
 - **Filters take several choices** (`ui/MultiSelect.tsx`: a Radix Popover with a search box, real checkbox rows and
   Clear). Choices inside one filter are OR, between filters AND, and none ticked means All. The address repeats the
   parameter (`project=a&project=b`); `project=` is the value "no project", and an old single-value link still works.
+- **Against the period before** (Trends) sets counted time beside the same number of days just before, per project, as
+  the desktop app does. If history doesn't reach back that far it compares the last 7 days with the 7 before, says so,
+  or shows nothing to compare. The line under the total only ever compares the whole range.
 - **Weeks by project** (Trends) stacks counted time per Monday-start week for the five projects with the most counted
   time, and the rest as grey "Other". Colours come from `colourMap` over the whole history (`CATEGORY` in
   `analytics.ts`); they only tell names apart, and grey here does not mean the agent. It says when the first or last week
