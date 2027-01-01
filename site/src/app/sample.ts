@@ -5,6 +5,7 @@ import type { AiUsage, Timed, Tokens } from "./ai-usage.ts";
 import type { Board, BoardList, Invite } from "./boards.ts";
 import type { Hiding, Recap } from "./recap.ts";
 import type { TagTotals } from "./project-labels.ts";
+import type { ProjectBranches, ProjectCommits } from "./project-time.ts";
 import type { Focus, Level, Levels, Milestone } from "./levels.ts";
 import type { GoalHistory, GoalList, GoalScope, PastPeriod } from "./goal-rules.ts";
 import type { ReplayDay } from "./replay.ts";
@@ -277,6 +278,26 @@ export function sampleProject(name: string): Project {
       { short: "9f8e7d6", url: null, at: now - 2 * 86400, files: 1, added: 14, removed: 2 },
     ],
   };
+}
+
+export function sampleCommits(): ProjectCommits {
+  const now = Math.floor(Date.now() / 1000);
+  const rows: [string, number, number, number, number, number][] = [
+    ["a1b2c3d4e5", 1, 4, 212, 38, 96], ["9f8e7d6c5b", 47, 1, 14, 2, 22], ["4c5d6e7f80", 52, 7, 340, 120, 185],
+    ["11aa22bb33", 75, 2, 40, 9, 41], ["77cc88dd99", 98, 3, 91, 60, 73],
+  ];
+  return {
+    name: GAME,
+    commits: rows.map(([sha, hours, files, added, removed, minutes]) => ({ sha, at: now - hours * H, files, added, removed, counted_s: minutes * 60 })),
+    since_last_commit_s: 25 * 60,
+    more: false,
+  };
+}
+
+export function sampleBranches(): ProjectBranches {
+  const today = iso(new Date());
+  const [main, feature, none] = [9.5 * H, 4.2 * H, 15.1 * H];
+  return { from: shiftDays(today, -29), to: today, counted_s: main + feature + none, branches: [{ branch: "main", counted_s: main }, { branch: "save-states", counted_s: feature }], other_branches_s: 0, no_branch_s: none };
 }
 
 /** Made-up prompt counts in the contract's shape. The range is the one asked for; a project scales the counts down. */

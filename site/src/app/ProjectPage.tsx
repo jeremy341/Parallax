@@ -4,18 +4,17 @@ import { useState } from "react";
 import { Gate, Shell, navigateWithinApp } from "./Shell";
 import { isDemo, navHref, replayHref, useLocation, useMe, useProject } from "./api";
 import { countedClassDisplay, duration, shortDate, unixDate } from "./format";
+import { BranchTime, CommitTime } from "./ProjectWork";
 import { accountsFor, splitOf, splitParts } from "./split";
 import { Facts, PageHead, SeriesList, SplitWithKey } from "./ui/calm";
-import { DataTable } from "./ui/DataTable";
 import { columnsOf, DayColumns } from "./ui/DayColumns";
-import { EmptyState } from "./ui/EmptyState";
 import { Icon } from "./ui/icons";
 import { Widget } from "./ui/Widget";
 import { BadgeSettings } from "./BadgeSettings";
 import { Dot, LabelsEditor, Tags } from "./ProjectLabels";
 import type { Labels } from "./project-labels";
 import { Button } from "./ui/Button";
-import { ArchiveAction, RepositoryEditor, RepositoryLink, safeProjectLink } from "./project-management";
+import { ArchiveAction, RepositoryEditor, RepositoryLink } from "./project-management";
 import type { Project } from "./types";
 import "./projects/projects.css";
 import { useWindowDays, WindowLabels } from "./WindowKinds";
@@ -56,48 +55,9 @@ export default function ProjectPage() {
 
               {!demo && csrf && !p.hidden && <BadgeSettings key={"badge:" + p.name} project={p.name} csrf={csrf} />}
 
-              <Widget title="Recent commits" meta="Commits are shown as context. They do not add time to the counted total.">
-                {p.commits.length === 0 ? (
-                  <EmptyState title="No commits have been recorded for this project yet" />
-                ) : (
-                  <>
-                  <p className="project-table-scroll-hint ui-caption">Swipe or scroll horizontally to view every commit column.</p>
-                  <DataTable caption="Recent commits" dense>
-                    <thead>
-                      <tr>
-                        <th scope="col">Commit</th>
-                        <th scope="col">Date</th>
-                        <th scope="col" className="num">Files</th>
-                        <th scope="col" className="num">Added</th>
-                        <th scope="col" className="num">Removed</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {p.commits.map((c) => {
-                        const hashUrl = safeProjectLink(c.url);
-                        return (
-                          <tr key={`${c.short}-${c.at}`}>
-                            <th scope="row" className="whitespace-nowrap font-mono text-[13px]">
-                              {hashUrl ? (
-                                <a className="underline underline-offset-4" href={hashUrl} rel="noreferrer noopener" target="_blank">
-                                  {c.short}
-                                </a>
-                              ) : (
-                                c.short
-                              )}
-                            </th>
-                            <td className="whitespace-nowrap text-dim">{unixDate(c.at)}</td>
-                            <td className="num">{c.files.toLocaleString("en-US")}</td>
-                            <td className="num">+{c.added}</td>
-                            <td className="num">-{c.removed}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </DataTable>
-                  </>
-                )}
-              </Widget>
+              <BranchTime key={"branches:" + p.name} name={p.name} />
+
+              <CommitTime key={"commits:" + p.name} name={p.name} repo={p.repo_url} />
             </div>
           );
         }}
