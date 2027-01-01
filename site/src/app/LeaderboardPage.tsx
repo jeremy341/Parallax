@@ -1,5 +1,6 @@
 import { isDemo, useLoad, useLocation } from "./api";
 import { duration } from "./format";
+import LeaderboardTabs from "./LeaderboardTabs";
 import { Gate, Shell, navigateWithinApp } from "./Shell";
 import { DataTable } from "./ui/DataTable";
 import { EmptyState } from "./ui/EmptyState";
@@ -25,6 +26,7 @@ export default function LeaderboardPage() {
   return (
     <Shell>
       <div className="grid min-w-0 gap-3">
+        <LeaderboardTabs current="everyone" />
         <PageHead title="Leaderboard" actions={
           <nav className="ui-segmented" aria-label="Leaderboard period">
             {periods.map(([id, label]) => <a className="ui-segment" aria-current={id === period ? "page" : undefined}
