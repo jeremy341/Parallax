@@ -99,3 +99,17 @@ A program that works against Hackatime changes only the base URL, its client id 
 - Reads cover at most 2 years instead of 366 days. Program tokens and keys may make 300 requests a minute.
 - Signing in again with a connected program skips the approval page when it asks for no more than was allowed, at the same return address. Each sign-in gives a new token and the earlier ones keep working (migration 0042). Removing the program ends them all.
 - The `review` scope, `/api/v1/program/*` and claims are only for programs a Parallax admin has verified. **When upgrading, mark the programs that review with Parallax as verified on the admin page, or their keys get 403 `not_verified`.** Taking verification away stops that access at once. Everything else works for programs that aren't verified.
+
+## What other trackers had and Parallax did not (2027-01-01)
+
+From the list in `docs/competitors.md`, kept to tracking time, showing it and letting programs read it. How time is counted did not change.
+
+- **Website:** AI usage at list prices, a recap of a month or year with a picture to save, goals by month and language with days off and a history, leaderboards for the month and per language with a person search, project tags, time per commit and per branch, time by computer, "Is my time being counted?", live figures on Today, the change from the period before in Trends, language colours, a light and dark switch, and settings screens for webhooks, API tokens and the account log.
+- **Sharing:** switches for what a public profile shows, up to five https links on it, one project by an address that can't be guessed, and README cards (`/card/{username}/totals.svg`, `languages.svg`, `year.svg`). Every public answer obeys the switches. The AI tools switch had done nothing since the profile moved to the website; now that it works again it starts off for everyone.
+- **Deleting history:** days or one project, for good. Uploads and imports can't bring it back, and no other project gains the time (`deleted_history`).
+- **Tracker and command line:** `parallax today`, `week`, `projects` and `statusline`; `parallax doctor` and `status` say what can keep time from being counted; the tray shows today's top three projects; VS Code and the browser popup show today's time. Hidden projects are left out where others could see them.
+- **Proxies:** the system's proxy settings and SOCKS proxies are used now, except for calls to this computer.
+- **Desktop app:** Week and Day beside Today, a shortcut to pause (off until set), a warning when no time is being counted (off until turned on), and a time-lapse made from a kept recording, on this computer only.
+- **Removed:** `parallax note` and `parallax notes`. Old `note` lines in a log are still read and uploaded; nothing writes new ones, and an old `notes.jsonl` is left alone. The separate "focus hint" about video, social, game and chat windows is gone; those are plain totals beside the other window kinds, and what a verified program reads is the same.
+- The public profile named nobody on a real server (`@undefined`). It names its owner again.
+- Server migrations 0043 to 0047.
