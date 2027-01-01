@@ -393,7 +393,7 @@ async fn delete_body(st: &St, s: Option<Session>, req: DeleteRequest) -> Res<Val
     // Webhook summaries still stored may carry what was deleted.
     tx.execute(
         "DELETE FROM webhook_deliveries d USING webhook_endpoints e
-         WHERE e.id = d.endpoint_id AND e.user_id = $1 AND d.event IN ('day.summary', 'week.summary')",
+         WHERE e.id = d.endpoint_id AND e.user_id = $1 AND d.event = 'day.summary'",
         &[&user_id],
     )
     .await?;

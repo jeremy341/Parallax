@@ -40,7 +40,6 @@ pub enum Bucket {
     Hackatime,
     SlackCommand,
     SlackLink,
-    BoardInvite,
     Delete,
 }
 
@@ -85,8 +84,6 @@ impl Bucket {
             // Both per Slack account. Link codes are long, and guessing them is slowed as well.
             Bucket::SlackCommand => (2.0, 20.0),
             Bucket::SlackLink => (60.0, 5.0),
-            // Looking at an invite and joining, per person. Codes are too long to guess; this slows trying.
-            Bucket::BoardInvite => (6.0, 30.0),
             // Deleting history, per person. Each goes through a lot of their data.
             Bucket::Delete => (60.0, 10.0),
         }
