@@ -496,6 +496,20 @@ is read once and held until the file changes. It sends the newest 200 results an
 search(query: SearchQuery): SearchFound
 ```
 
+### Time-lapse (`recorder/timelapse.rs`, Windows)
+
+In a kept recording's player: an MP4 (H.264, 15 pictures a second) of what a reviewer would get, 15 to 120 times
+faster, encoded by Windows' Media Foundation. Cut time takes none of it and covered areas are painted over. It is kept in
+`timelapses` in the app's local data folder as an ordinary file, not encrypted, and deleted with its recording or when an
+edit changes what the recording shows.
+
+```ts
+recording_timelapse_get(id): Timelapse | null
+recording_timelapse_make(id, speed: 15 | 30 | 60 | 120): Timelapse
+recording_timelapse_delete(id): void
+recording_timelapse_open_folder(): void
+```
+
 ## Data for the pages
 
 The dashboard and project views are intended to use `/api/app/dashboard` and `/api/app/project`, whose types are mirrored

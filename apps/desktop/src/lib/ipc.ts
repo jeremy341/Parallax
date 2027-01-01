@@ -20,7 +20,7 @@ import { mockSnapshots } from './extras/snapshot-mock';
 import { mockTimer } from './extras/timer-mock';
 import { mockNotes } from './extras/notes-mock';
 import { mockSearch } from './extras/search-mock';
-import type { AlertPrefs, SearchFound, SearchQuery, Notes, PauseShortcut, Snapshot, SnapshotSettings, TimerLengths, TimerMode, TimerState } from './extras/types';
+import type { AlertPrefs, Timelapse, SearchFound, SearchQuery, Notes, PauseShortcut, Snapshot, SnapshotSettings, TimerLengths, TimerMode, TimerState } from './extras/types';
 import type { Checks, Prepared, Sending } from './proof/types';
 import type { Change, Edited, Playback, RecorderSettings, Recording, RecordingSource, RecordingStatus } from './recording/types';
 
@@ -458,6 +458,30 @@ export async function noteDelete(id: number): Promise<Notes> {
 /** Search over every day this computer has. */
 export async function search(query: SearchQuery): Promise<SearchFound> {
   return isMock ? mockSearch(query) : call('search', { query });
+}
+
+const mockLapses = new Map<string, Timelapse>();
+
+/** The sped-up video of a kept recording. The browser only pretends to make one. */
+export async function timelapseGet(id: string): Promise<Timelapse | null> {
+  return isMock ? (mockLapses.get(id) ?? null) : call('recording_timelapse_get', { id });
+}
+
+export async function timelapseMake(id: string, speed: number): Promise<Timelapse> {
+  if (!isMock) return call('recording_timelapse_make', { id, speed });
+  const seconds = (await recordingEdits(id)).review.covered_ms / 1000 / speed;
+  const made: Timelapse = { id, speed, seconds, bytes: Math.round(seconds * 180_000), path: `${id}.mp4` };
+  mockLapses.set(id, made);
+  return made;
+}
+
+export async function timelapseDelete(id: string): Promise<void> {
+  if (isMock) return void mockLapses.delete(id);
+  return call('recording_timelapse_delete', { id });
+}
+
+export async function timelapseOpenFolder(): Promise<void> {
+  if (!isMock) return call('recording_timelapse_open_folder');
 }
 
 export async function openMainWindow(page?: string): Promise<void> {

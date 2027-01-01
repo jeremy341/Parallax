@@ -81,6 +81,10 @@ const COMMANDS: &[&str] = &[
     "note_add",
     "note_delete",
     "search",
+    "recording_timelapse_get",
+    "recording_timelapse_make",
+    "recording_timelapse_delete",
+    "recording_timelapse_open_folder",
 ];
 
 fn main() {
