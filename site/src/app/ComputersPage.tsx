@@ -8,6 +8,7 @@ import type { Device } from "./types";
 import { EmptyState } from "./ui/EmptyState";
 import { buttonClass } from "./ui/Button";
 import { PageHead } from "./ui/calm";
+import { ComputerTime } from "./ComputerTime";
 
 /** True when a computer cannot report which window is in front, or any input. */
 const isBlind = (d: Device) => !d.focus_backend || d.focus_backend === "none" || !d.idle_backend || d.idle_backend === "none";
@@ -265,6 +266,7 @@ export default function ComputersPage() {
               <div className="grid w-full gap-3">
                 <PageHead title="Computers">See what each one can report. Rename it, or unlink it to stop it sending. Past activity is kept.</PageHead>
                 <Computers devices={data.devices} csrf={csrf} demo={demo} />
+                <ComputerTime linked={data.devices.length} />
               </div>
             )}
           </Gate>
