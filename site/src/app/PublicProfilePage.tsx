@@ -56,7 +56,7 @@ function ProfileView({ profile }: { profile: PublicProfile }) {
     .map((c) => ({ key: c.id, value: c.seconds, label: countedClassDisplay(c.id).label }));
   const languages = profile.languages
     .filter((l) => l.name !== "" && l.seconds > 0)
-    .map((l) => ({ key: l.name, label: l.name, value: l.seconds }));
+    .map((l) => ({ key: l.name, label: l.name, value: l.seconds, language: l.name }));
 
   return (
     <div className="grid min-w-0 gap-3">

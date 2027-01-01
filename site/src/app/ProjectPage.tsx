@@ -31,7 +31,7 @@ export default function ProjectPage() {
       <Gate load={load}>
         {(p) => {
           const classRows = p.classes.map((c) => ({ key: c.id, value: c.seconds, label: countedClassDisplay(c.id).label }));
-          const languageRows = p.languages.map((l) => ({ key: l.name, value: l.seconds, label: l.name }));
+          const languageRows = p.languages.map((l) => ({ key: l.name, value: l.seconds, label: l.name, language: l.name }));
 
           return (
             <div className="project-detail grid min-w-0 gap-3">

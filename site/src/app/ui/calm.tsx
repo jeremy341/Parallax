@@ -1,7 +1,8 @@
 // The parts every page is built from: the page heading, the split bar with its key, rows of name and split, and
 // lists of one measure. Styles are in app-ui.css; the desktop app has the same set (site/DESIGN.md).
-import { useState, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { duration } from "../format";
+import { languageColour } from "../language-colours";
 import { GROUPS, splitParts, type Split } from "../split";
 
 export function PageHead({ title, line, children, actions }: { title: string; line?: ReactNode; children?: ReactNode; actions?: ReactNode }) {
@@ -119,9 +120,10 @@ export interface SeriesRow {
   text?: string; // defaults to the value as a duration
   note?: string;
   striped?: boolean; // agent runtime
+  language?: string; // draws the bar in the colour the language is known by
 }
 
-/** A ranked list of one measure, in neutral grey: colour is kept for the split. */
+/** A ranked list of one measure, in neutral grey: colour is kept for the split and for languages. */
 export function SeriesList({ rows, empty, share = false }: { rows: readonly SeriesRow[]; empty: string; share?: boolean }) {
   if (!rows.length) return <p className="text-dim">{empty}</p>;
   const most = Math.max(...rows.map((r) => r.value), 1);
@@ -130,13 +132,14 @@ export function SeriesList({ rows, empty, share = false }: { rows: readonly Seri
     <ul className="series">
       {rows.map((r) => {
         const percent = (r.value / total) * 100;
+        const colour = r.language ? languageColour(r.language) : undefined;
         return (
           <li key={r.key}>
             <span className="series-name">
               {r.label}
               {r.note && <small>{r.note}</small>}
             </span>
-            <span className="series-track" aria-hidden="true"><i data-stripe={r.striped ? "" : undefined} style={{ width: `${(r.value / most) * 100}%` }} /></span>
+            <span className="series-track" aria-hidden="true"><i data-stripe={r.striped ? "" : undefined} data-language={colour ? "" : undefined} style={{ width: `${(r.value / most) * 100}%`, ...(colour && { "--language-light": colour.light, "--language-dark": colour.dark }) } as CSSProperties} /></span>
             <span className="series-value">
               {r.text ?? duration(r.value)}
               {share && <span className="sr-only">, {percent < 1 && percent > 0 ? "under 1" : Math.round(percent)} percent</span>}

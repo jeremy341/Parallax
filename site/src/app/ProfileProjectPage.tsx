@@ -66,7 +66,7 @@ function ProjectView({ project, username }: { project: PublicProfileProject; use
     .map((c) => ({ key: c.id, value: c.seconds, label: countedClassDisplay(c.id).label }));
   const languages = project.languages
     .filter((l) => l.name !== "" && l.seconds > 0)
-    .map((l) => ({ key: l.name, label: l.name, value: l.seconds }));
+    .map((l) => ({ key: l.name, label: l.name, value: l.seconds, language: l.name }));
 
   return (
     <div className="grid min-w-0 gap-3">

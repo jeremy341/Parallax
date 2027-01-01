@@ -101,7 +101,8 @@ the docs header art and the signing-in and first-run screens.
 
 - Neutral surfaces, flat rounded cards: no border, no shadow. Only popovers and dialogs cast one.
 - One big number with one split bar. Up to four plain facts beside it (under it on narrow windows).
-- Projects and lists reuse that split-bar language. A list of one measure (languages, editors, tools) is neutral grey.
+- Projects and lists reuse that split-bar language. A list of one measure (editors, tools) is neutral grey. Languages take the
+  colour they are known by (`app/language-colours.ts`, as on the desktop), shaded where needed to show on the track.
 - Colour is only for data, plus the accent for the primary action and focus.
 - Cards sit two to a row where both halves have something to say; one column under 900 px or so.
 - Little text. Explanations are behind an info button; sample data, errors, "not reported" and anything that changes what

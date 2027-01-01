@@ -20,11 +20,11 @@ function TopTile({ title, totals, label }: { title: string; totals: Total[]; lab
   return <StatTile label={title} value={top ? label(top.name) : "None"} note={top ? `${duration(top.counted_s)} counted` : "None reported with counted time"} />;
 }
 
-const rowsOf = (totals: Total[], label: (name: string) => string) =>
-  totals.filter((t) => t.counted_s > 0).map((t) => ({ key: t.name, label: label(t.name), value: t.counted_s }));
+const rowsOf = (totals: Total[], label: (name: string) => string, languages = false) =>
+  totals.filter((t) => t.counted_s > 0).map((t) => ({ key: t.name, label: label(t.name), value: t.counted_s, language: languages ? t.name : undefined }));
 
-function Panel({ title, totals, label, children }: { title: string; totals: Total[]; label: (name: string) => string; children?: ReactNode }) {
-  const rows = rowsOf(totals, label);
+function Panel({ title, totals, label, languages, children }: { title: string; totals: Total[]; label: (name: string) => string; languages?: boolean; children?: ReactNode }) {
+  const rows = rowsOf(totals, label, languages);
   return (
     <Widget title={title}>
       {rows.length ? <SeriesList share rows={rows} empty="" /> : <EmptyState title="Nothing in this range" text="No counted time matches this range and these filters." />}
@@ -59,7 +59,7 @@ export default function ToolsView({ data, entries, dates, filters }: ViewProps) 
           <Widget title="Languages" meta="Last 30 days, across all projects. Use the language filter to narrow this list.">
             <SeriesList
               share
-              rows={selectedLanguages.map((l) => ({ key: l.name, label: unnamed(l.name), value: l.seconds }))}
+              rows={selectedLanguages.map((l) => ({ key: l.name, label: unnamed(l.name), value: l.seconds, language: l.name }))}
               empty={filters.language?.length ? "No language in this selection has time in the last 30 days." : "No editor plugin reported a language in the last 30 days."}
             />
           </Widget>
@@ -88,7 +88,7 @@ export default function ToolsView({ data, entries, dates, filters }: ViewProps) 
       </div>
       <p className="ui-caption">Shares of your counted time. Agent runtime isn't split by language or editor.</p>
       <div className="two-up">
-        <Panel title="Languages" totals={totalsBy(entries, "language")} label={unnamed} />
+        <Panel title="Languages" languages totals={totalsBy(entries, "language")} label={unnamed} />
         <Panel title="Editors" totals={totalsBy(entries, "editor")} label={unnamed} />
         <Panel title="Operating systems" totals={totalsBy(entries, "os")} label={systemName} />
         <Panel title="Kinds of counted time" totals={totalsBy(entries, "kind")} label={kindName}>
