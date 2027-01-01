@@ -1,15 +1,17 @@
 use axum::body::Bytes;
-use axum::extract::{Query, Request, State};
+use axum::extract::{Query, RawPathParams, Request, State};
 use axum::http::{header, Extensions, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use crate::intake;
+use crate::limits::Bucket;
 use crate::util::{bearer, err, now, Res};
 use crate::St;
 
+/// Hackatime takes 100. Installed relays pass on a plugin's batch as it came, up to this many, and drop a refused one.
 const MAX_HEARTBEATS: usize = 1000;
 const MAX_BODY: usize = 2 * 1024 * 1024;
 const FUTURE_SECS: f64 = 300.0;
@@ -19,14 +21,32 @@ pub struct KeyQ {
     api_key: Option<String>,
 }
 
-async fn user_id(st: &St, h: &HeaderMap, ext: &Extensions, q: &KeyQ) -> Res<i64> {
-    let ip_key = crate::limits::check_ip(st, crate::limits::Bucket::ApiLookup, ext, h)?;
-    let key = bearer(h).or_else(|| q.api_key.clone()).ok_or_else(|| err(StatusCode::UNAUTHORIZED, "missing api key"))?;
+/// The account an editor key belongs to. `named` is the `:id` of a Hackatime path: "current" or that same account.
+/// Anyone else's is answered as an unknown key is.
+pub(crate) async fn key_user(st: &St, h: &HeaderMap, ext: &Extensions, q: &KeyQ, named: Option<&str>, bucket: Bucket) -> Res<i64> {
+    let ip_key = crate::limits::check_ip(st, Bucket::ApiLookup, ext, h)?;
+    let unauthorized = || err(StatusCode::UNAUTHORIZED, "Unauthorized");
+    let key = bearer(h).or_else(|| q.api_key.clone()).ok_or_else(unauthorized)?;
     let Some(user_id) = crate::accounts::editor_key_user(st, &key).await? else {
-        crate::limits::check(st, crate::limits::Bucket::FailedAuth, &ip_key)?;
-        return Err(err(StatusCode::UNAUTHORIZED, "unknown api key"));
+        crate::limits::check(st, Bucket::FailedAuth, &ip_key)?;
+        return Err(unauthorized());
     };
-    crate::limits::check(st, crate::limits::Bucket::Heartbeats, &user_id.to_string())?;
+    crate::limits::check(st, bucket, &user_id.to_string())?;
+    if let Some(named) = named.filter(|n| *n != "current") {
+        let own: bool = st
+            .pool
+            .get()
+            .await?
+            .query_one(
+                "SELECT id::text = $2 OR username = lower($2) OR COALESCE(slack_id = $2, FALSE) FROM users WHERE id = $1",
+                &[&user_id, &named],
+            )
+            .await?
+            .get(0);
+        if !own {
+            return Err(unauthorized());
+        }
+    }
     Ok(user_id)
 }
 
@@ -41,6 +61,49 @@ fn has_control(v: &Value) -> bool {
         Value::Object(m) => m.iter().any(|(k, v)| k.chars().any(char::is_control) || has_control(v)),
         _ => false,
     }
+}
+
+/// A number, or a string holding a number or a date, as Hackatime takes it.
+fn time_of(b: &Value) -> Option<f64> {
+    match b.get("time")? {
+        Value::String(t) => t.trim().parse().ok().or_else(|| crate::api::read::parse_time(t)),
+        t => t.as_f64(),
+    }
+}
+
+/// The columns of Hackatime's heartbeat record that a client can fill.
+const SENT: &[&str] = &[
+    "ai_input_tokens", "ai_line_changes", "ai_model", "ai_output_tokens", "ai_prompt_length", "ai_session", "ai_subscription_plan",
+    "branch", "category", "cursorpos", "editor", "entity", "human_line_changes", "is_write", "language", "line_additions",
+    "line_deletions", "lineno", "lines", "machine", "operating_system", "project", "project_root_count", "type",
+];
+/// Columns Parallax keeps nothing for.
+const EMPTY: &[&str] = &["deleted_at", "fields_hash", "ip_address", "ja4_id", "ysws_program"];
+
+/// What a stored heartbeat is answered with: Hackatime's record, echoing the owner's own fields, and `data`.
+fn answer(b: &Value, uid: i64, time: f64, ua: Option<&str>, editor: Option<&str>) -> Value {
+    let id = format!("{uid}-{time}");
+    let mut out: Map<String, Value> = SENT.iter().map(|k| (k.to_string(), b.get(*k).cloned().unwrap_or(Value::Null))).collect();
+    out.extend(EMPTY.iter().map(|k| (k.to_string(), Value::Null)));
+    if let Some(editor) = editor {
+        out.insert("editor".into(), json!(editor));
+    }
+    let sent_ua = s(b, "user_agent").or_else(|| s(b, "plugin"));
+    let stamp = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    for (k, v) in [
+        ("id", json!(id)),
+        ("user_id", json!(uid)),
+        ("time", json!(time)),
+        ("user_agent", json!(sent_ua.as_deref().or(ua))),
+        ("dependencies", b.get("dependencies").filter(|d| d.is_array()).cloned().unwrap_or_else(|| json!([]))),
+        ("source_type", json!("direct_entry")),
+        ("created_at", json!(stamp)),
+        ("updated_at", json!(stamp)),
+        ("data", json!({ "id": id, "time": time })),
+    ] {
+        out.insert(k.into(), v);
+    }
+    Value::Object(out)
 }
 
 async fn store(st: &St, uid: i64, ua: Option<&str>, beats: &[Value], size: usize) -> Res<Vec<(Value, u16)>> {
@@ -58,8 +121,9 @@ async fn store(st: &St, uid: i64, ua: Option<&str>, beats: &[Value], size: usize
     let mut writes = Vec::new();
     let limit = now() + FUTURE_SECS;
     for b in beats {
-        let Some(time) = b.get("time").and_then(Value::as_f64).filter(|t| t.is_finite() && *t > 0.0 && *t <= limit) else {
-            out.push((json!({ "error": "missing time" }), 400));
+        let Some(time) = time_of(b).filter(|t| t.is_finite() && *t > 0.0 && *t <= limit) else {
+            let error = "time must be a Unix epoch timestamp or parseable date";
+            out.push((json!({ "error": error, "type": "HeartbeatIngest::InvalidHeartbeatTime" }), 422));
             continue;
         };
         if has_control(b) {
@@ -67,7 +131,7 @@ async fn store(st: &St, uid: i64, ua: Option<&str>, beats: &[Value], size: usize
             continue;
         }
         if parallax_core::wakatime::from_agent(b) {
-            out.push((json!({ "data": { "id": format!("{uid}-{time}"), "time": time } }), 201));
+            out.push((answer(b, uid, time, ua, ed.as_deref()), 201));
             continue;
         }
         let project = s(b, "project");
@@ -82,7 +146,7 @@ async fn store(st: &St, uid: i64, ua: Option<&str>, beats: &[Value], size: usize
         branches.push(s(b, "branch"));
         categories.push(s(b, "category"));
         writes.push(is_write);
-        out.push((json!({ "data": { "id": format!("{uid}-{time}"), "time": time } }), 201));
+        out.push((answer(b, uid, time, ua, ed.as_deref()), 201));
     }
     if !times.is_empty() {
         // The same lock as a device upload, so a profile save either sees these heartbeats or has already set the preference.
@@ -106,9 +170,10 @@ async fn store(st: &St, uid: i64, ua: Option<&str>, beats: &[Value], size: usize
 
 /// The key is checked before the body is read, so nothing of a stranger's is kept.
 #[allow(clippy::result_large_err)] // The error is the response to send.
-async fn admit(st: &St, request: Request, q: &KeyQ) -> Result<(i64, HeaderMap, Bytes), Response> {
+async fn admit(st: &St, path: RawPathParams, request: Request, q: &KeyQ) -> Result<(i64, HeaderMap, Bytes), Response> {
     let (parts, body) = request.into_parts();
-    let uid = match user_id(st, &parts.headers, &parts.extensions, q).await {
+    let named = path.iter().find(|(k, _)| *k == "id").map(|(_, v)| v);
+    let uid = match key_user(st, &parts.headers, &parts.extensions, q, named, Bucket::Heartbeats).await {
         Ok(uid) => uid,
         Err(e) => {
             intake::discard(body, MAX_BODY).await;
@@ -123,37 +188,54 @@ fn parse(body: &Bytes) -> Res<Value> {
     serde_json::from_slice(body).map_err(|_| err(StatusCode::BAD_REQUEST, "invalid json"))
 }
 
-pub async fn one(State(st): State<St>, Query(q): Query<KeyQ>, request: Request) -> Res<Response> {
-    let (uid, h, body) = match admit(&st, request, &q).await {
-        Ok(admitted) => admitted,
-        Err(refusal) => return Ok(refusal),
-    };
-    let v = parse(&body)?;
-    let beats = match v {
-        Value::Array(_) => return Ok((StatusCode::BAD_REQUEST, Json(json!({ "error": "expected one heartbeat object" }))).into_response()),
-        v => vec![v],
-    };
-    let ua = h.get(header::USER_AGENT).and_then(|v| v.to_str().ok());
-    let mut res = store(&st, uid, ua, &beats, body.len()).await?;
-    let (body, code) = res.pop().unwrap_or((json!({}), 201));
-    Ok((StatusCode::from_u16(code).unwrap_or(StatusCode::CREATED), Json(body)).into_response())
+fn bad_request(msg: &str) -> Response {
+    (StatusCode::BAD_REQUEST, Json(json!({ "error": msg }))).into_response()
 }
 
-pub async fn bulk(State(st): State<St>, Query(q): Query<KeyQ>, request: Request) -> Res<Response> {
-    let (uid, h, body) = match admit(&st, request, &q).await {
+pub async fn one(State(st): State<St>, path: RawPathParams, Query(q): Query<KeyQ>, request: Request) -> Res<Response> {
+    let (uid, h, body) = match admit(&st, path, request, &q).await {
         Ok(admitted) => admitted,
         Err(refusal) => return Ok(refusal),
     };
-    let v = parse(&body)?;
-    let beats = match v {
-        Value::Array(a) if a.len() > MAX_HEARTBEATS => {
-            return Ok((StatusCode::PAYLOAD_TOO_LARGE, Json(json!({ "error": "too many heartbeats" }))).into_response());
-        }
-        Value::Array(a) => a,
-        v => vec![v],
+    // A list on the single path: Hackatime takes its first.
+    let beat = match parse(&body)? {
+        Value::Array(a) => a.into_iter().next(),
+        v => Some(v),
     };
+    let Some(beat) = beat.filter(|b| b.as_object().is_some_and(|o| !o.is_empty())) else {
+        return Ok(bad_request("No data provided..."));
+    };
+    let ua = h.get(header::USER_AGENT).and_then(|v| v.to_str().ok());
+    let mut res = store(&st, uid, ua, &[beat], body.len()).await?;
+    let (body, code) = res.pop().unwrap_or((json!({}), 201));
+    let code = if code == 201 { 202 } else { code };
+    Ok((StatusCode::from_u16(code).unwrap_or(StatusCode::ACCEPTED), Json(body)).into_response())
+}
+
+pub async fn bulk(State(st): State<St>, path: RawPathParams, Query(q): Query<KeyQ>, request: Request) -> Res<Response> {
+    let (uid, h, body) = match admit(&st, path, request, &q).await {
+        Ok(admitted) => admitted,
+        Err(refusal) => return Ok(refusal),
+    };
+    // A list, or `{"heartbeats": [...]}`. One object alone is still taken as one heartbeat.
+    let beats = match parse(&body)? {
+        Value::Array(a) => a,
+        Value::Object(mut o) => match o.remove("heartbeats") {
+            Some(Value::Array(a)) => a,
+            Some(_) => Vec::new(),
+            None if o.is_empty() => Vec::new(),
+            None => vec![Value::Object(o)],
+        },
+        _ => Vec::new(),
+    };
+    if beats.is_empty() {
+        return Ok(bad_request("No data provided..."));
+    }
+    if beats.len() > MAX_HEARTBEATS {
+        return Ok(bad_request(&format!("Too many heartbeats in a single request (max {MAX_HEARTBEATS})")));
+    }
     let ua = h.get(header::USER_AGENT).and_then(|v| v.to_str().ok());
     let res = store(&st, uid, ua, &beats, body.len()).await?;
     let responses: Vec<Value> = res.into_iter().map(|(b, c)| json!([b, c])).collect();
-    Ok((StatusCode::ACCEPTED, Json(json!({ "responses": responses }))).into_response())
+    Ok((StatusCode::CREATED, Json(json!({ "responses": responses }))).into_response())
 }

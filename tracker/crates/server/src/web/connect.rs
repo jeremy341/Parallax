@@ -1,9 +1,10 @@
-//! The consent page at `/oauth/authorize`: which app is asking, what it will be able to read, Authorize or Cancel. Nothing
-//! is ever allowed without a person pressing Authorize on this page, not even for an app they allowed before.
+//! The consent page at `/oauth/authorize`: which app is asking, what it will be able to read, Authorize or Cancel.
+//! Nothing is allowed without a person pressing Authorize here. An app they are connected to now, asking at the same
+//! address for no more than they allowed, is sent straight back with a code and no page, as Hackatime does.
 
 use askama::Template;
 use axum::extract::{Query, State};
-use axum::http::StatusCode;
+use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::Form;
 use deadpool_postgres::GenericClient;
@@ -14,7 +15,7 @@ use serde_json::json;
 use super::{render, Base, Ctx};
 use crate::audit;
 use crate::auth::{MaybeSignedIn, SignedIn};
-use crate::connections::{self, Program, ACCESS_DAYS, CODE_PREFIX, CODE_SECS, REVIEW_TERMS};
+use crate::connections::{self, Program, ACCESS_DAYS, CODE_PREFIX, CODE_SECS, LIVE, REVIEW_TERMS};
 use crate::limits::{self, Bucket};
 use crate::util::{err, hash, random_token, urlenc, Res};
 use crate::St;
@@ -157,6 +158,9 @@ pub async fn page(State(st): State<St>, ctx: Ctx, MaybeSignedIn(s): MaybeSignedI
         return Ok(Redirect::to(&format!("/auth/login?next={}", urlenc(&r.here()))).into_response());
     };
     limits::check(&st, Bucket::Connect, &s.user.id.to_string())?;
+    if let Some(to) = without_page(&st, s.user.id, &r).await? {
+        return Ok((StatusCode::FOUND, [(header::LOCATION, to)]).into_response());
+    }
     let c = st.pool.get().await?;
     let before = allowed_before(&c, s.user.id, r.program.id).await?;
     let all = connections::union_scopes(&r.scopes.iter().map(String::as_str).collect::<Vec<_>>(), &before);
@@ -177,6 +181,51 @@ pub async fn page(State(st): State<St>, ctx: Ctx, MaybeSignedIn(s): MaybeSignedI
         review: has("review"),
         verified: r.program.verified,
     })
+}
+
+/// Where to send a person who has already allowed all of this, with a new code: they are connected to the program now,
+/// at this very address. The record for review also needs their approval of the current text.
+async fn without_page(st: &St, user_id: i64, r: &Request) -> Res<Option<String>> {
+    let mut c = st.pool.get().await?;
+    let tx = c.transaction().await?;
+    // Takes turns with a disconnect or a ban, and with staff taking the address away.
+    tx.query_opt("SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE", &[&user_id]).await?;
+    let Some(before) = tx
+        .query_opt(
+            &format!(
+                "SELECT g.scopes, g.review_terms
+                 FROM app_grants g JOIN programs p ON p.id = g.program_id JOIN users u ON u.id = g.user_id
+                 WHERE g.program_id = $1 AND g.user_id = $2 AND g.redirect_uri = $3 AND {LIVE} FOR SHARE OF p"
+            ),
+            &[&r.program.id, &user_id, &r.redirect_uri],
+        )
+        .await?
+    else {
+        return Ok(None);
+    };
+    let (scopes, terms): (Vec<String>, i32) = (before.get(0), before.get(1));
+    let review = r.scopes.iter().any(|s| s == "review");
+    if !r.scopes.iter().all(|s| scopes.contains(s)) || (review && !connections::record_open(&scopes, terms)) {
+        return Ok(None);
+    }
+    let code = new_code(&tx, user_id, r, &scopes, terms).await?;
+    let detail = json!({ "program": r.program.slug, "scopes": scopes, "review_terms": terms, "without_page": true });
+    audit::log(&tx, Some(user_id), "app.connect", Some(user_id), detail).await?;
+    tx.commit().await?;
+    Ok(Some(r.answer(format!("code={code}"))))
+}
+
+/// A new grant waiting for its code to be traded.
+async fn new_code(tx: &impl GenericClient, user_id: i64, r: &Request, scopes: &[String], terms: i32) -> Res<String> {
+    let code = random_token(CODE_PREFIX)?;
+    tx.execute(
+        "INSERT INTO app_grants
+             (user_id, program_id, redirect_uri, expires_at, code_hash, code_challenge, code_expires_at, scopes, review_terms)
+         VALUES ($1, $2, $3, now() + make_interval(days => $4), $5, $6, now() + make_interval(secs => $7), $8, $9)",
+        &[&user_id, &r.program.id, &r.redirect_uri, &ACCESS_DAYS, &hash(&code), &r.challenge, &CODE_SECS, &scopes, &terms],
+    )
+    .await?;
+    Ok(code)
 }
 
 #[derive(Deserialize)]
@@ -225,11 +274,11 @@ pub async fn decide(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form(
     if !allowed {
         audit::log(&tx, Some(s.user.id), "app.deny", Some(s.user.id), json!({ "program": r.program.slug })).await?;
         tx.commit().await?;
-        let to = r.answer("error=access_denied".into());
+        let why = urlenc("The resource owner or authorization server denied the request.");
+        let to = r.answer(format!("error=access_denied&error_description={why}"));
         return back(&st, &ctx, r.program.name, false, to);
     }
 
-    let code = random_token(CODE_PREFIX)?;
     // Held until commit, so staff can't take the address away between this check and the new connection.
     let still = tx
         .query_opt("SELECT 1 FROM programs WHERE id = $1 AND $2 = ANY(redirect_uris) FOR SHARE", &[&r.program.id, &r.redirect_uri])
@@ -242,14 +291,8 @@ pub async fn decide(State(st): State<St>, ctx: Ctx, SignedIn(s): SignedIn, Form(
     // Only a page that showed the sentence opens the record: one opened before it did not.
     let shown = f.review_terms == REVIEW_TERMS.to_string() && scopes.iter().any(|s| s == "review");
     let terms = if shown { REVIEW_TERMS } else { 0 };
-    // A token from before keeps working until this code is traded for the next one.
-    tx.execute(
-        "INSERT INTO app_grants
-             (user_id, program_id, redirect_uri, expires_at, code_hash, code_challenge, code_expires_at, scopes, review_terms)
-         VALUES ($1, $2, $3, now() + make_interval(days => $4), $5, $6, now() + make_interval(secs => $7), $8, $9)",
-        &[&s.user.id, &r.program.id, &r.redirect_uri, &ACCESS_DAYS, &hash(&code), &r.challenge, &CODE_SECS, &scopes, &terms],
-    )
-    .await?;
+    // The grant before stays until this code is traded.
+    let code = new_code(&tx, s.user.id, &r, &scopes, terms).await?;
     let detail = json!({ "program": r.program.slug, "scopes": scopes, "review_terms": terms });
     audit::log(&tx, Some(s.user.id), "app.connect", Some(s.user.id), detail).await?;
     tx.commit().await?;

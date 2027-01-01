@@ -15,7 +15,8 @@ use serde_json::{json, Value};
 
 use crate::aliases;
 use crate::api::api_tokens;
-use crate::api::stats::{by, clamp_window, hidden_projects, languages, load_carved, Span};
+use crate::api::stats::{by, hidden_projects, languages, load_carved, Span};
+use crate::api::{heartbeat_reads, project_time, site_counts};
 use crate::auth::{User, USER_COLUMNS};
 use crate::credit::MAX_SPAN;
 use crate::leaderboard::{self, Period};
@@ -28,6 +29,9 @@ const HEARTBEAT_TIMEOUT: f64 = 120.0;
 const MAX_TIME: f64 = 253_402_300_799.0;
 const DAY: f64 = 86_400.0;
 const MAX_PROJECT_FILTER_VALUES: usize = 50;
+/// The longest window one read covers, whatever is asked. Hackatime reaches 10 years or all time, but measured on a
+/// heavy account (release build) stats took 1 s over 3 years of spans and 2.5 s over 5.
+const MAX_READ: f64 = 731.0 * DAY;
 const MAX_PROJECT_FILTER_LEN: usize = 200;
 // The order credit uses when it carves overlapping devices, so per-class seconds add up to the total.
 const CLASS_ORDER: &[&str] = &[
@@ -65,13 +69,20 @@ pub fn router() -> Router<St> {
         .route("/api/v1/leaderboard", get(daily_board))
         .route("/api/v1/leaderboard/daily", get(daily_board))
         .route("/api/v1/leaderboard/weekly", get(weekly_board))
+        .route("/api/v1/authenticated/project_time", get(project_time::show))
+        .route("/api/v1/authenticated/heartbeats/latest", get(heartbeat_reads::latest))
+        .route("/api/v1/my/heartbeats", get(heartbeat_reads::index))
+        .route("/api/v1/my/heartbeats/most_recent", get(heartbeat_reads::most_recent))
+        .route("/api/v1/stats", get(site_counts::stats))
+        .route("/api/v1/banned_users/counts", get(site_counts::banned_users))
+        .route("/api/v1/currently_hacking", get(site_counts::currently_hacking))
         .layer(from_fn(cors))
 }
 
 const SPANS: &str = "heartbeats_spans";
 const READ_CORS_ALLOW_HEADERS: &str = "Authorization, Content-Type";
 
-async fn cors(req: Request, next: Next) -> Response {
+pub(crate) async fn cors(req: Request, next: Next) -> Response {
     let preflight = req.method() == Method::OPTIONS;
     let authenticated = req.uri().path().starts_with("/api/v1/authenticated/");
     let mut res = if preflight {
@@ -116,14 +127,14 @@ async fn cors(req: Request, next: Next) -> Response {
 }
 
 /// Query parameters the way Rails reads them: the last duplicate wins and blank means absent.
-struct P(HashMap<String, String>);
+pub(crate) struct P(pub(crate) HashMap<String, String>);
 
 impl P {
     fn raw(&self, k: &str) -> Option<&str> {
         self.0.get(k).map(String::as_str)
     }
 
-    fn get(&self, k: &str) -> Option<&str> {
+    pub(crate) fn get(&self, k: &str) -> Option<&str> {
         self.raw(k).filter(|v| !v.trim().is_empty())
     }
 
@@ -141,7 +152,7 @@ fn csv(s: &str) -> Vec<String> {
     v
 }
 
-fn unprocessable(msg: String) -> crate::util::AppError {
+pub(crate) fn unprocessable(msg: String) -> crate::util::AppError {
     err(StatusCode::UNPROCESSABLE_ENTITY, &msg)
 }
 
@@ -151,11 +162,12 @@ pub enum Caller {
     Program(Key),
     /// A personal read-only token: its owner's own data and nothing else.
     Token(i64),
-    /// An app's token: its own person's data, as far as they allowed.
+    /// An app's token: its own person's data, as far as they allowed. A banned person's is marked, and reads what
+    /// anyone reads unless a route says otherwise.
     App(connections::Token),
 }
 
-async fn authenticate(st: &St, h: &HeaderMap, ext: &Extensions, p: &P) -> Res<Caller> {
+pub(crate) async fn authenticate(st: &St, h: &HeaderMap, ext: &Extensions, p: &P) -> Res<Caller> {
     let ip_key = limits::check_ip(st, Bucket::ApiLookup, ext, h)?;
     let header_key = bearer(h).filter(|k| !k.is_empty());
     let key = header_key.clone().or_else(|| p.get("api_key").map(String::from)).filter(|k| !k.is_empty());
@@ -167,7 +179,7 @@ async fn authenticate(st: &St, h: &HeaderMap, ext: &Extensions, p: &P) -> Res<Ca
             .map_or(Caller::Anonymous, Caller::Program),
         Some(k) if k.starts_with(connections::TOKEN_PREFIX) => {
             let found = match header_key.as_deref() == Some(k.as_str()) {
-                true => connections::by_token(&st.pool.get().await?, &k).await?,
+                true => connections::by_token_any_trust(&st.pool.get().await?, &k).await?,
                 false => None,
             };
             found.map_or(Caller::Anonymous, Caller::App)
@@ -247,8 +259,16 @@ fn missing_user() -> AppError {
     err(StatusCode::NOT_FOUND, "User not found")
 }
 
+pub(crate) fn unauthorized() -> AppError {
+    err(StatusCode::UNAUTHORIZED, "Unauthorized")
+}
+
+fn private_stats() -> AppError {
+    err(StatusCode::FORBIDDEN, "user has disabled public stats")
+}
+
 /// An app's read of its own person: it needs the scope, and renews the connection.
-async fn app_read(st: &St, a: &connections::Token, scope: &str) -> Res<()> {
+pub(crate) async fn app_read(st: &St, a: &connections::Token, scope: &str) -> Res<()> {
     if !a.allowed.has(scope) {
         return Err(err(StatusCode::FORBIDDEN, "insufficient_scope"));
     }
@@ -288,16 +308,20 @@ async fn participant(st: &St, k: &Key, column: &str, value: &str) -> Res<Option<
 }
 
 async fn open(st: &St, caller: &Caller, ident: &str, endpoint: &str) -> Res<(Target, Access)> {
+    // An app reads its person's own data with `read`. Without it, or for anyone else, it reads what anyone reads.
+    let app = match caller {
+        Caller::App(a) if !a.banned && a.allowed.has("read") => Some(a),
+        _ => None,
+    };
     let found = match (ident, caller) {
         ("my", Caller::User(id) | Caller::Token(id)) => find(st, &id.to_string()).await?,
-        ("my", Caller::App(a)) => find(st, &a.user_id.to_string()).await?,
-        ("my", _) => None,
+        ("my", _) => match app {
+            Some(a) => find(st, &a.user_id.to_string()).await?,
+            None => None,
+        },
         _ => find_for(st, caller, ident).await?,
     };
     let t = found.ok_or_else(missing_user)?;
-    if t.trust == "banned" {
-        return Err(missing_user());
-    }
     let access = match caller {
         Caller::Program(k) => {
             let allowed = connections::allowed(&st.pool.get().await?, k.program_id, t.user.id).await?;
@@ -306,7 +330,7 @@ async fn open(st: &St, caller: &Caller, ident: &str, endpoint: &str) -> Res<(Tar
                     connections::note_read(&st.pool, a.grant, t.user.id, &k.program).await?;
                     CONNECTED
                 }
-                None if !t.user.is_public => return Err(missing_user()),
+                None if !t.user.is_public => return Err(private_stats()),
                 // Verified programs keep exact times on public profiles, which reviews work from. Anybody else
                 // gets what a caller without a key gets.
                 None => Access { owner: false, exact: k.verified, spans: false },
@@ -318,14 +342,16 @@ async fn open(st: &St, caller: &Caller, ident: &str, endpoint: &str) -> Res<(Tar
             access
         }
         Caller::User(id) | Caller::Token(id) if *id == t.user.id => OWNER,
-        Caller::App(a) if a.user_id == t.user.id => {
-            app_read(st, a, "read").await?;
-            CONNECTED
-        }
-        // A token is for its owner's data only. Anyone else's account looks the same as a missing one.
-        Caller::Token(_) | Caller::App(_) => return Err(missing_user()),
-        _ if t.user.is_public => PUBLIC,
-        _ => return Err(missing_user()),
+        // A personal token is for its owner's data only. Anyone else's account looks the same as a missing one.
+        Caller::Token(_) => return Err(missing_user()),
+        _ => match app.filter(|a| a.user_id == t.user.id) {
+            Some(a) => {
+                app_read(st, a, "read").await?;
+                CONNECTED
+            }
+            None if t.user.is_public => PUBLIC,
+            None => return Err(private_stats()),
+        },
     };
     Ok((t, access))
 }
@@ -353,6 +379,7 @@ async fn hidden_for(st: &St, t: &Target, a: &Access) -> Res<HashSet<String>> {
     }
 }
 
+/// Suspicion is not told to others: Hackatime's yellow reads as blue.
 fn trust_level(trust: &str) -> (&'static str, i64) {
     match trust {
         "trusted" => ("green", 2),
@@ -415,6 +442,11 @@ pub(crate) fn parse_time(s: &str) -> Option<f64> {
         .map(|d| at(d.and_utc()))
 }
 
+/// Keeps the most recent `MAX_READ` of a window. What lies after today is empty, so it takes none of that.
+pub(crate) fn bounded((start, end): (f64, f64)) -> (f64, f64) {
+    (start.max(end.min(next_midnight()) - MAX_READ), end)
+}
+
 fn years_ago(n: u32) -> f64 {
     Utc::now()
         .checked_sub_months(Months::new(12 * n))
@@ -442,7 +474,7 @@ fn lenient(p: &P, keys: &[&str], default: f64) -> f64 {
         .unwrap_or(default)
 }
 
-fn simple(s: i64) -> String {
+pub(crate) fn simple(s: i64) -> String {
     let (h, m) = (s / 3600, (s % 3600) / 60);
     match (h, m) {
         (0, 0) => "0m".into(),
@@ -452,7 +484,7 @@ fn simple(s: i64) -> String {
     }
 }
 
-fn detailed(s: i64) -> String {
+pub(crate) fn detailed(s: i64) -> String {
     let (h, m, sec) = (s / 3600, (s % 3600) / 60, s % 60);
     [(h, 'h'), (m, 'm'), (sec, 's')]
         .iter()
@@ -462,11 +494,11 @@ fn detailed(s: i64) -> String {
         .join(" ")
 }
 
-fn digital(s: i64) -> String {
+pub(crate) fn digital(s: i64) -> String {
     format!("{:02}:{:02}:{:02}", s / 3600, (s % 3600) / 60, s % 60)
 }
 
-fn iso(t: f64) -> String {
+pub(crate) fn iso(t: f64) -> String {
     DateTime::from_timestamp(t.floor() as i64, 0)
         .map_or_else(String::new, |d| d.format("%Y-%m-%dT%H:%M:%SZ").to_string())
 }
@@ -681,6 +713,16 @@ async fn unique_seconds(st: &St, user_id: i64, (start, end): (f64, f64), project
     Ok(secs.floor() as i64)
 }
 
+/// Heartbeat categories as Hackatime normalizes what a caller asks for.
+fn categories(s: &str) -> Vec<String> {
+    csv(s)
+        .iter()
+        .map(|c| c.trim().to_lowercase())
+        .filter(|c| !c.is_empty())
+        .map(|c| if c == "ai_coding" { "ai coding".to_string() } else { c })
+        .collect()
+}
+
 async fn stats(
     State(st): State<St>,
     h: HeaderMap,
@@ -712,8 +754,8 @@ async fn stats(
     if p.is_true("total_seconds") {
         // Only this branch reads filter_by_category, and not in strict (test_param) mode. Parallax credit is
         // already clipped to the window, so boundary_aware has nothing left to change.
-        let cats = if test { None } else { p.get("filter_by_category").map(csv) };
-        let win = window_for(coarse, clamp_window(if test {
+        let cats: Option<Vec<String>> = if test { None } else { p.get("filter_by_category").map(categories) };
+        let win = window_for(coarse, bounded(if test {
             (start.unwrap_or_else(|| years_ago(10)).floor(), end.map_or(next_midnight() - 1.0, f64::floor))
         } else {
             (start.unwrap_or_else(|| years_ago(10)), end.unwrap_or_else(next_midnight))
@@ -723,7 +765,7 @@ async fn stats(
         return Ok(Json(json!({ "total_seconds": total_secs(&intervals(&spans)).round() as i64 })));
     }
 
-    let win = window_for(coarse, clamp_window((start.unwrap_or_else(|| years_ago(10)).floor(), end.map_or(next_midnight() - 1.0, f64::floor))));
+    let win = window_for(coarse, bounded((start.unwrap_or_else(|| years_ago(10)).floor(), end.map_or(next_midnight() - 1.0, f64::floor))));
     let spans = credited(&st, u.id, win, projects.as_ref(), &hidden_for_count, not_ai).await?;
     let credit = intervals(&spans);
     let total = total_secs(&credit).round() as i64;
@@ -817,7 +859,7 @@ async fn projects(
     let caller = authenticate(&st, &h, &ext, &p).await?;
     let (t, access) = open(&st, &caller, &ident, "projects").await?;
     let hidden = hidden_for(&st, &t, &access).await?;
-    let (since, until) = window_for(to_the_day(&access), clamp_window((
+    let (since, until) = window_for(to_the_day(&access), bounded((
         lenient(&p, &["since", "start", "start_date"], ((now() - 30.0 * DAY) / DAY).floor() * DAY),
         lenient(&p, &["until", "until_date", "end", "end_date"], now()),
     )));
@@ -942,7 +984,7 @@ async fn project_rows(
 }
 
 fn details_window(p: &P) -> (f64, f64) {
-    clamp_window((lenient(p, &["start", "start_date"], years_ago(1)), lenient(p, &["end", "end_date"], now())))
+    bounded((lenient(p, &["start", "start_date"], years_ago(1)), lenient(p, &["end", "end_date"], now())))
 }
 
 async fn project(
@@ -961,7 +1003,7 @@ async fn project(
     let hidden = hidden_for(&st, &t, &access).await?;
     let rows = project_rows(&st, &t, &hidden, details_window(&p), Some(&[name]), to_the_day(&access)).await?;
     rows.into_iter()
-        .next()
+        .find(|r| r["archived"] == false)
         .map(Json)
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "found nuthin"))
 }
@@ -983,9 +1025,9 @@ async fn projects_details(
         .map(|values| values.into_iter().map(|value| value.trim().to_string()).filter(|value| !value.is_empty()).collect());
     let names = bounded_project_list(names)?.unwrap_or_default();
     let only = (!names.is_empty()).then_some(names.as_slice());
-    Ok(Json(
-        json!({ "projects": project_rows(&st, &t, &hidden, details_window(&p), only, to_the_day(&access)).await? }),
-    ))
+    let mut rows = project_rows(&st, &t, &hidden, details_window(&p), only, to_the_day(&access)).await?;
+    rows.retain(|r| r["archived"] == false);
+    Ok(Json(json!({ "projects": rows })))
 }
 
 async fn heartbeat_spans(
@@ -1005,7 +1047,7 @@ async fn heartbeat_spans(
             "spans are only shown to their owner",
         ));
     }
-    let (start, end) = clamp_window((strict(&p, "start_date")?.unwrap_or_else(|| years_ago(10)), strict(&p, "end_date")?.unwrap_or_else(next_midnight)));
+    let (start, end) = bounded((strict(&p, "start_date")?.unwrap_or_else(|| years_ago(10)), strict(&p, "end_date")?.unwrap_or_else(next_midnight)));
     let projects = p.get("project").map(|s| vec![s.to_string()]).or_else(|| p.get("filter_by_project").map(csv));
     let projects = canonical_filter(&st, t.user.id, projects).await?;
     let hidden = hidden_for(&st, &t, &access).await?;
@@ -1019,8 +1061,7 @@ async fn heartbeat_spans(
     Ok(Json(json!({ "spans": list })))
 }
 
-/// Public for public profiles, and for a program's connected participants. Private and missing accounts share one
-/// response.
+/// Open to anyone for any account, private and banned ones too, as Hackatime has it.
 async fn trust_factor(
     State(st): State<St>,
     h: HeaderMap,
@@ -1030,38 +1071,57 @@ async fn trust_factor(
 ) -> Res<Json<Value>> {
     let caller = authenticate(&st, &h, &ext, &P(q)).await?;
     let t = find_for(&st, &caller, &ident).await?.ok_or_else(missing_user)?;
-    if t.trust == "banned" {
-        return Err(missing_user());
-    }
-    let allowed = match &caller {
-        Caller::Program(k) => connections::allowed(&st.pool.get().await?, k.program_id, t.user.id).await?,
-        _ => None,
-    };
-    if !t.user.is_public && allowed.is_none() {
-        return Err(missing_user());
-    }
     if let Caller::Program(k) = &caller {
         programs::audit_read(&st, k, t.user.id, "trust_factor").await?;
-        if let Some(a) = allowed {
+        if let Some(a) = connections::allowed(&st.pool.get().await?, k.program_id, t.user.id).await? {
             connections::note_read(&st.pool, a.grant, t.user.id, &k.program).await?;
         }
     }
     Ok(Json(trust_json(&t.trust)))
 }
 
-/// The person behind an app's token, for the `authenticated` routes, once it has the scope.
-async fn own(st: &St, h: &HeaderMap, ext: &Extensions, p: &P, scope: &str) -> Res<Target> {
+/// The app's token behind an `authenticated` route, once it has the scope. A banned person's answers only where
+/// `banned_too`, as Hackatime's `me` does.
+pub(crate) async fn app_caller(
+    st: &St,
+    h: &HeaderMap,
+    ext: &Extensions,
+    p: &P,
+    scope: &str,
+    banned_too: bool,
+) -> Res<connections::Token> {
     let Caller::App(a) = authenticate(st, h, ext, p).await? else {
         return Err(err(StatusCode::UNAUTHORIZED, "invalid_token"));
     };
+    if a.banned && !banned_too && a.allowed.has(scope) {
+        return Err(unauthorized());
+    }
     app_read(st, &a, scope).await?;
+    Ok(a)
+}
+
+/// The person behind an app's token, for the `authenticated` routes.
+async fn own(st: &St, h: &HeaderMap, ext: &Extensions, p: &P, scope: &str) -> Res<Target> {
+    let a = app_caller(st, h, ext, p, scope, false).await?;
     find(st, &a.user_id.to_string()).await?.ok_or_else(missing_user)
 }
 
 async fn my_profile(State(st): State<St>, h: HeaderMap, ext: Extensions, Query(q): Query<HashMap<String, String>>) -> Res<Json<Value>> {
-    let t = own(&st, &h, &ext, &P(q), "profile").await?;
-    let r = st.pool.get().await?.query_one("SELECT email, slack_id FROM users WHERE id = $1", &[&t.user.id]).await?;
+    let a = app_caller(&st, &h, &ext, &P(q), "profile", true).await?;
+    let t = find(&st, &a.user_id.to_string()).await?.ok_or_else(missing_user)?;
+    let c = st.pool.get().await?;
+    let r = c.query_one("SELECT email, slack_id FROM users WHERE id = $1", &[&t.user.id]).await?;
     let email: Option<String> = r.get(0);
+    // Only a verified program that holds a client secret is told of suspicion, as Hackatime tells its verified
+    // confidential apps.
+    let trusted_app: bool = c
+        .query_one("SELECT verified AND client_secret_hash IS NOT NULL FROM programs WHERE slug = $1", &[&a.slug])
+        .await?
+        .get(0);
+    let trust = match t.trust.as_str() {
+        "suspicious" if trusted_app => json!({ "trust_level": "yellow", "trust_value": 3 }),
+        other => trust_json(other),
+    };
     Ok(Json(json!({
         "id": t.user.id,
         "username": t.user.username,
@@ -1069,7 +1129,7 @@ async fn my_profile(State(st): State<St>, h: HeaderMap, ext: Extensions, Query(q
         "emails": email.into_iter().collect::<Vec<_>>(),
         "slack_id": r.get::<_, Option<String>>(1),
         "github_username": null,
-        "trust_factor": trust_json(&t.trust),
+        "trust_factor": trust,
     })))
 }
 
@@ -1092,19 +1152,19 @@ async fn my_hours(State(st): State<St>, h: HeaderMap, ext: Extensions, Query(q):
     let week_ago = today.checked_sub_days(chrono::Days::new(7)).unwrap_or(today);
     let (from, to) = (date_param(&p, "start_date", week_ago)?, date_param(&p, "end_date", today)?);
     let midnight = |d: NaiveDate| d.and_hms_opt(0, 0, 0).map_or(0.0, |t| t.and_utc().timestamp() as f64);
-    let (start, end) = clamp_window((midnight(from), midnight(to) + DAY));
+    let (start, end) = bounded((midnight(from), midnight(to) + DAY));
     let spans = load_carved(&st, t.user.id, start, end).await?;
     let total = total_secs(&union(spans.iter().filter(|s| s.end > s.start).map(|s| (s.start, s.end)).collect()));
     let from = DateTime::from_timestamp(start as i64, 0).map_or(from, |d| d.date_naive());
     Ok(Json(json!({ "start_date": from.to_string(), "end_date": to.to_string(), "total_seconds": total.round() as i64 })))
 }
 
-/// The last year unless the app asks for less.
+/// All time, as far as `MAX_READ` goes, unless the app asks for less.
 async fn my_projects(State(st): State<St>, h: HeaderMap, ext: Extensions, Query(q): Query<HashMap<String, String>>) -> Res<Json<Value>> {
     let p = P(q);
     let t = own(&st, &h, &ext, &p, "read").await?;
     let hidden = hidden_projects(&st, t.user.id).await?;
-    let window = clamp_window((lenient(&p, &["start", "start_date"], now() - 366.0 * DAY), lenient(&p, &["end", "end_date"], now())));
+    let window = bounded((lenient(&p, &["start", "start_date"], 0.0), lenient(&p, &["end", "end_date"], now())));
     let names: Option<Vec<String>> = p.get("projects").map(|s| csv(s).iter().map(|n| n.trim().to_string()).collect());
     let all = p.is_true("include_archived");
     let projects: Vec<Value> = project_rows(&st, &t, &hidden, window, names.as_deref(), false)
@@ -1134,8 +1194,8 @@ async fn board(
     period: Period,
 ) -> Res<Json<Value>> {
     let p = P(q);
-    // The leaderboard is everyone's data, which a personal token never reads.
-    if matches!(authenticate(&st, &h, &ext, &p).await?, Caller::Token(_) | Caller::App(_)) {
+    // The leaderboard is everyone's data, which a personal token never reads. An app reads it as anyone does.
+    if matches!(authenticate(&st, &h, &ext, &p).await?, Caller::Token(_)) {
         return Err(err(StatusCode::FORBIDDEN, "API tokens read only their owner's data"));
     }
     let limit = p.get("limit").map_or(1000, to_i).clamp(1, 200);
@@ -1146,7 +1206,8 @@ async fn board(
         Period::Today => ("daily", today, "Today".to_string()),
         Period::Week => {
             let from = today.checked_sub_days(chrono::Days::new(6)).unwrap_or(today);
-            ("last_7_days", from, format!("{} - {}", from.format("%b %-d"), today.format("%b %-d, %Y")))
+            // Hackatime dates this board by its last day.
+            ("last_7_days", today, format!("{} - {}", from.format("%b %d"), today.format("%b %d, %Y")))
         }
     };
     let rows: Vec<Value> = entries
@@ -1253,6 +1314,14 @@ mod tests {
         assert_eq!(parse_time("2026/06/01"), Some(1_780_272_000.0));
         assert_eq!(parse_time("yesterday"), None);
         assert_eq!(parse_time("2026-13-01"), None);
+    }
+
+    #[test]
+    fn a_window_is_two_years_and_days_to_come_take_none_of_them() {
+        let end = next_midnight();
+        assert_eq!(bounded((0.0, end)), (end - MAX_READ, end));
+        assert_eq!(bounded((0.0, end + 1e9)), (end - MAX_READ, end + 1e9));
+        assert_eq!(bounded((end - DAY, end)), (end - DAY, end));
     }
 
     #[test]

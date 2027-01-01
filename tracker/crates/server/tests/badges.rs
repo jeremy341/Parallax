@@ -137,3 +137,53 @@ async fn a_replay_is_the_owners_day_in_order() {
     }
     app.finish().await;
 }
+
+#[tokio::test]
+async fn hackatimes_badge_paths_draw_public_time_and_nothing_hidden() {
+    let app = TestApp::new().await;
+    let ada = person(&app, "Ada").await;
+    work(&app, &ada).await;
+    app.exec(&format!("UPDATE projects SET repo_url = 'https://github.com/Org/Repo' WHERE user_id = {} AND id = 'ada/game'", ada.id)).await;
+    app.exec(&format!("UPDATE projects SET hidden = TRUE WHERE user_id = {} AND id = 'ada/private'", ada.id)).await;
+    let badge = |rest: &str| format!("/api/v1/badge/ada/{rest}");
+
+    let res = fetch(&app, &badge("project/ada/game")).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.body);
+    assert_eq!(res.headers[header::CONTENT_TYPE], "image/svg+xml; charset=utf-8");
+    assert_eq!(res.headers[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+    assert!(res.body.contains(">coding time<") && res.body.contains(">2h 0m<") && res.body.contains("#007ec6"), "{}", res.body);
+    // The legacy path, the repository, an account number, a list (hidden and unknown names skipped) and aliases.
+    for path in [
+        badge("ada/game"),
+        badge("ada%2Fgame"),
+        badge("repo/Org/Repo"),
+        badge("Org/Repo"),
+        format!("/api/v1/badge/{}/project/ada/game", ada.id),
+        badge("project/ada%2Fgame,ada%2Fprivate,nope"),
+        badge("project/ada/game?aliases=ada/private,ada/game"),
+    ] {
+        let same = fetch(&app, &path).await;
+        assert_eq!((same.status, &same.body), (StatusCode::OK, &res.body), "{path}");
+    }
+
+    let hidden = fetch(&app, &badge("project/ada/private")).await;
+    let unknown = fetch(&app, &badge("project/ada/nothing")).await;
+    assert_eq!((hidden.status, &hidden.body), (unknown.status, &unknown.body));
+    assert_eq!((unknown.status, unknown.json()), (StatusCode::NOT_FOUND, json!({ "error": "Project not found" })));
+    assert_eq!(fetch(&app, &badge("ada/private")).await.body, unknown.body);
+
+    let styled = fetch(&app, &badge("ada/game?label=%3C%2Ftext%3E%22&color=fff&labelColor=%22%3E%3Cscript")).await;
+    assert!(styled.body.contains("&lt;/text&gt;&quot;") && !styled.body.contains("<script"), "{}", styled.body);
+    assert!(styled.body.contains("fill=\"#fff\"") && styled.body.contains("fill=\"#555\""), "{}", styled.body);
+    assert!(fetch(&app, &badge("ada/game?color=url(x)")).await.body.contains("#007ec6"));
+
+    let nobody = fetch(&app, "/api/v1/badge/nobody/ada/game").await;
+    assert_eq!((nobody.status, nobody.json()), (StatusCode::NOT_FOUND, json!({ "error": "User not found" })));
+    app.exec(&format!("DELETE FROM user_days WHERE user_id = {}", ada.id)).await;
+    let empty = fetch(&app, &badge("ada/game")).await;
+    assert_eq!((empty.status, empty.body.as_str()), (StatusCode::BAD_REQUEST, ""));
+    app.exec("UPDATE users SET is_public = FALSE").await;
+    let private = fetch(&app, &badge("ada/game")).await;
+    assert_eq!((private.status, private.json()), (StatusCode::FORBIDDEN, json!({ "error": "User has disabled public stats" })));
+    app.finish().await;
+}

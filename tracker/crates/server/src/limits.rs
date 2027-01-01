@@ -64,7 +64,8 @@ impl Bucket {
             // 20 a second: a program's one server must be able to use what its key allows.
             Bucket::ApiRouter => (0.05, 600.0),
             Bucket::ApiLookup => (0.05, 600.0),
-            Bucket::ApiKey => (0.5, 60.0),
+            // 300 a minute at least, as Hackatime allows.
+            Bucket::ApiKey => (0.2, 300.0),
             Bucket::FailedAuth => (1.0, 10.0),
             Bucket::Public => (0.1, 120.0),
             Bucket::Program => (0.05, 400.0),
@@ -75,8 +76,8 @@ impl Bucket {
             Bucket::Connect => (2.0, 30.0),
             // Per address. A program's one server trades codes for everyone who connects at once.
             Bucket::ConnectToken => (0.2, 120.0),
-            // Per connection.
-            Bucket::ConnectRead => (10.0, 30.0),
+            // Per connection. 300 a minute, as Hackatime allows.
+            Bucket::ConnectRead => (0.2, 300.0),
             // Saving a key and importing each call Hackatime, per person.
             Bucket::Hackatime => (30.0, 6.0),
             // Both per Slack account. Link codes are long, and guessing them is slowed as well.
