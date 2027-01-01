@@ -2,9 +2,11 @@ import { useState } from "react";
 import { Area, AreaChart } from "@/components/charts/area-chart";
 import { ChartTooltip } from "@/components/charts/tooltip";
 import { Tip } from "../components/graphs/Tip";
-import { countedKindRows, dailyTotalsInRange, fromIso, perDay, total, totalsBy } from "./analytics";
+import { applyFilters, countedKindRows, dailyTotalsInRange, fromIso, perDay, total, totalsBy } from "./analytics";
 import type { ViewProps } from "./AnalyticsFrame";
 import { COLOURS, duration, shortDate } from "./format";
+import { changes, historyStart, minuteChange, periodsOf } from "./compare";
+import { PeriodChange } from "./PeriodChange";
 import { minuteTicks, minutesText, ValueTicks } from "./stack";
 import { projectSplits, splitOf, splitParts, emptySplit, GROUPS } from "./split";
 import { Facts, GroupKey, SeriesList, SplitRows, SplitWithKey } from "./ui/calm";
@@ -16,7 +18,7 @@ import { SegmentedControl } from "./ui/SegmentedControl";
 import { Widget } from "./ui/Widget";
 import SourcesComparison from "./SourcesComparison";
 
-export default function TrendsView({ data, entries, dates, rangeLabel }: ViewProps) {
+export default function TrendsView({ data, entries, dates, rangeLabel, filters }: ViewProps) {
   const comparison = <SourcesComparison daily={data.days} dates={dates} />;
   if (entries === undefined) {
     const recentDays = dailyTotalsInRange(data.days, dates);
@@ -41,18 +43,41 @@ export default function TrendsView({ data, entries, dates, rangeLabel }: ViewPro
   }
   return (
     <div className="grid min-w-0 gap-3">
-      <History entries={entries} dates={dates} order={totalsBy(data.history ?? [], "project").map((t) => t.name)} />
+      <History entries={entries} dates={dates} order={totalsBy(data.history ?? [], "project").map((t) => t.name)} before={periodBefore(data, dates, filters)} today={data.today.date} />
       {comparison}
     </div>
   );
 }
 
-function History({ entries, dates, order }: { entries: Entry[]; dates: string[]; order: string[] }) {
+/** The line under the total. It only compares the whole range; the card below says so when it falls back to a week. */
+function verdictOf({ periods, now, before }: ReturnType<typeof periodBefore>, length: number, partial: boolean) {
+  if (!periods || periods.lastWeek) return undefined;
+  const change = minuteChange(now, before);
+  const what = length === 1 ? "the day before" : `the ${length} days before`;
+  return change === 0 ? `About the same as ${what}.` : `${duration(Math.abs(change))} ${change > 0 ? "more" : "less"} than ${what}${partial ? ", with today still going" : ""}.`;
+}
+
+/** The range and the one before it, with the same filters. */
+function periodBefore(data: ViewProps["data"], dates: string[], filters: ViewProps["filters"]) {
+  const history = data.history ?? [];
+  const since = historyStart(history);
+  const periods = periodsOf(dates, since);
+  const found = periods ? changes(applyFilters(history, filters, [...periods.previous, ...periods.current]), periods, 6) : undefined;
+  return { since, periods, rows: found?.rows ?? [], more: found?.more ?? 0, now: found?.now ?? 0, before: found?.before ?? 0 };
+}
+
+function History({ entries, dates, order, before, today }: { entries: Entry[]; dates: string[]; order: string[]; before: ReturnType<typeof periodBefore>; today: string }) {
   const [picked, setPicked] = useState<"day" | "week" | null>(null);
   const sum = total(entries);
   if (sum.counted_s === 0 && sum.agent_s === 0) {
-    return <EmptyState title="Nothing in this range" text="No time matches this range and these filters." />;
+    return (
+      <>
+        <EmptyState title="Nothing in this range" text="No time matches this range and these filters." />
+        {before.before > 0 && <PeriodChange {...before} today={today} />}
+      </>
+    );
   }
+  const verdict = before.periods && verdictOf(before, dates.length, dates.at(-1) === today);
 
   const days = perDay(entries, dates);
   // Past about three months, daily bars are too thin to point at. Under two weeks, weeks say too little.
@@ -88,6 +113,7 @@ function History({ entries, dates, order }: { entries: Entry[]; dates: string[];
         <div className="hero-main">
           <p className="hero-label">Counted in this range</p>
           <p className="hero-total">{duration(sum.counted_s)}</p>
+          {verdict && <p className="hero-note !mt-0 !mb-3">{verdict}</p>}
           <SplitWithKey label="Counted time by activity" parts={splitParts(split)} />
         </div>
         <Facts items={[
@@ -124,6 +150,8 @@ function History({ entries, dates, order }: { entries: Entry[]; dates: string[];
           <SeriesList share rows={kinds} empty="No counted time in this range." />
         </Widget>
       </div>
+
+      <PeriodChange {...before} today={today} />
 
       <Widget title="Weeks by project" meta="Counted time only, in hours. Weeks start on a Monday. The five projects with the most counted time keep a colour; the rest are put together as Other.">
         <WeeksByProject entries={entries} dates={dates} order={order} />

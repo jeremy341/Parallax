@@ -180,6 +180,9 @@
   .series-name small { display: block; color: var(--dim); font-size: 11px; line-height: 14px; font-weight: 450; }
   .series-track { display: block; height: 6px; overflow: hidden; border-radius: var(--r-bar); background: var(--track); }
   .series-track i { display: block; height: 100%; min-width: 2px; border-radius: var(--r-bar); background: var(--series); }
+  .change-bars { display: grid; gap: 3px; }
+  .change-before, .series-track i.change-before { background: var(--gap); }
+  .change-now, .series-track i.change-now { background: var(--accent); }
   .series-track i[data-stripe] { background: var(--hatch-fill); }
   .series-track i[data-language] { background: light-dark(var(--language-light), var(--language-dark)); }
   .series-value { text-align: right; font: 12px/16px var(--mono); white-space: nowrap; }
