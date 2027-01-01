@@ -20,6 +20,7 @@ pub struct Prefs {
     pub timer: crate::timer::Lengths,
     pub alerts: crate::alerts::AlertPrefs,
     pub float: crate::floating::FloatPrefs,
+    pub pause: PausePrefs,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -39,6 +40,24 @@ impl Default for SnapshotPrefs {
             shortcut: None,
             takes: "front".to_string(),
             intro_seen: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PausePrefs {
+    /// Pauses and resumes tracking from anywhere. Off until set.
+    pub shortcut: Option<String>,
+    /// "half_hour", "hour" or "tomorrow".
+    pub duration: String,
+}
+
+impl Default for PausePrefs {
+    fn default() -> Self {
+        Self {
+            shortcut: None,
+            duration: "half_hour".to_string(),
         }
     }
 }

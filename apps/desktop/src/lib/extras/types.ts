@@ -64,3 +64,5 @@ export type AlertPrefs = {
 	summary_hour: number;
 	stopped: boolean;
 };
+
+export type PauseShortcut = { shortcut: string | null; duration: 'half_hour' | 'hour' | 'tomorrow'; choices: string[]; problem: string | null };

@@ -457,6 +457,16 @@ float_get(): boolean
 float_set(on: boolean): boolean
 ```
 
+### Pause shortcut (`shortcuts.rs`)
+
+A global shortcut, off until picked in Settings, App, that pauses tracking for 30 minutes, an hour or until tomorrow, and
+resumes it when it is paused. A Windows notification says what happened, or why nothing changed.
+
+```ts
+pause_shortcut_get(): PauseShortcut
+pause_shortcut_set(shortcut: string | null, duration: 'half_hour' | 'hour' | 'tomorrow'): PauseShortcut
+```
+
 ## Data for the pages
 
 The dashboard and project views are intended to use `/api/app/dashboard` and `/api/app/project`, whose types are mirrored

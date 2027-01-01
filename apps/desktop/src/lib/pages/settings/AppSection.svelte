@@ -1,9 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Toggle, toast } from '$lib/ui';
-  import { floatGet, floatSet, noticeGet, noticeSet, setAutostart } from '$lib/ipc';
+  import { Select, Toggle, toast } from '$lib/ui';
+  import { floatGet, floatSet, noticeGet, noticeSet, pauseShortcutGet, pauseShortcutSet, setAutostart } from '$lib/ipc';
   import { theme } from '$lib/theme.svelte';
   import { daemon } from '$lib/stores/daemon.svelte';
+  import type { PauseShortcut } from '$lib/extras/types';
   import SettingsSection from './SettingsSection.svelte';
 
   const info = $derived(daemon.info);
@@ -37,6 +38,30 @@
       floatBusy = false;
     }
   }
+
+  let keys = $state<PauseShortcut | null>(null);
+  onMount(async () => {
+    try {
+      keys = await pauseShortcutGet();
+    } catch {
+      // The row stays away: its value is not known.
+    }
+  });
+
+  async function changeKeys(shortcut: string | null, duration: PauseShortcut['duration']) {
+    try {
+      keys = await pauseShortcutSet(shortcut, duration);
+    } catch (reason) {
+      toast.error('Could not change the shortcut', reason instanceof Error ? reason.message : 'The app could not change this.');
+      keys = await pauseShortcutGet();
+    }
+  }
+
+  const PAUSES = [
+    { value: 'half_hour', label: '30 minutes' },
+    { value: 'hour', label: '1 hour' },
+    { value: 'tomorrow', label: 'Until tomorrow' }
+  ];
 
   let tell = $state(true);
   let tellBusy = $state(true);
@@ -162,6 +187,27 @@
         onchange={(on) => void changeFloat(on)}
       />
     </div>
+
+    {#if keys}
+      <div class="set-row">
+        <div class="set-row-text">
+          <span class="set-label">Pause and resume shortcut</span>
+          <span class="set-row-hint">Works in any program while this app runs, and says what it did.</span>
+        </div>
+        <div class="set-control">
+          <Select
+            label="Shortcut"
+            options={[{ value: '', label: 'Off' }, ...keys.choices.map((k) => ({ value: k, label: k }))]}
+            value={keys.shortcut ?? ''}
+            onchange={(v) => void changeKeys(v || null, keys!.duration)}
+          />
+          {#if keys.shortcut}
+            <Select label="Pauses for" options={PAUSES} value={keys.duration} onchange={(v) => void changeKeys(keys!.shortcut, v as PauseShortcut['duration'])} />
+          {/if}
+        </div>
+        {#if keys.problem}<p class="set-err" role="alert">{keys.problem}</p>{/if}
+      </div>
+    {/if}
 
     <div class="set-row">
       <div class="set-row-text">

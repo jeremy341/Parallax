@@ -75,6 +75,8 @@ const COMMANDS: &[&str] = &[
     "alerts_set",
     "float_get",
     "float_set",
+    "pause_shortcut_get",
+    "pause_shortcut_set",
 ];
 
 fn main() {
