@@ -32,7 +32,6 @@ mod replay;
 mod seal;
 mod settings;
 mod signals;
-pub(crate) mod snapshot;
 mod writer;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -476,12 +475,6 @@ fn publish(app: &AppHandle) -> Status {
         }
     }
     status
-}
-
-/// The project of the newest sign of work in the tracker's log, since `since_ms`.
-pub(crate) fn last_project(since_ms: i64) -> Option<String> {
-    let signals = Reader::new(bridge::data_dir()).poll(since_ms);
-    signals.into_iter().max_by_key(|s| s.at_ms).map(|s| s.project)
 }
 
 /// The shortcut belongs to Parallax only while capture is on. Other programs can use it the rest of the time.

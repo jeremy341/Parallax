@@ -16,30 +16,8 @@ static STORE: Mutex<()> = Mutex::new(());
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
-    pub snapshot: SnapshotPrefs,
     pub alerts: crate::alerts::AlertPrefs,
     pub pause: PausePrefs,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct SnapshotPrefs {
-    /// Takes a snapshot from anywhere. Off until set.
-    pub shortcut: Option<String>,
-    /// What the shortcut takes: "front" (the window in front) or "screen" (the main screen).
-    pub takes: String,
-    /// The person has read what a snapshot keeps and where.
-    pub intro_seen: bool,
-}
-
-impl Default for SnapshotPrefs {
-    fn default() -> Self {
-        Self {
-            shortcut: None,
-            takes: "front".to_string(),
-            intro_seen: false,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -116,9 +94,9 @@ mod tests {
         let file = dir.join(FILE);
         let prefs: Prefs = read_json(&file);
         assert_eq!(prefs, Prefs::default());
-        assert!(prefs.snapshot.shortcut.is_none());
+        assert!(prefs.pause.shortcut.is_none());
         write_json(&file, &prefs).unwrap();
-        fs::write(&file, "{\"snapshot\":").unwrap();
+        fs::write(&file, "{\"pause\":").unwrap();
         assert_eq!(read_json::<Prefs>(&file), Prefs::default());
         let _ = fs::remove_dir_all(dir);
     }
