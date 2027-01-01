@@ -323,7 +323,9 @@ if (hero && place && canvas && context) {
   new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; run(); }).observe(hero);
   document.addEventListener("visibilitychange", run);
   still.addEventListener("change", run);
-  darkness.addEventListener("change", () => { readGround(); draw(last / 1000); });
+  const recolour = () => { readGround(); draw(last / 1000); };
+  darkness.addEventListener("change", recolour);
+  addEventListener("parallax:appearance", recolour);
 
   const locate = (event: PointerEvent) => {
     const own = hero.getBoundingClientRect();

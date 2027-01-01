@@ -35,8 +35,9 @@ export default defineConfig({
       customCss: ["./src/styles/docs.css"],
       credits: false,
       lastUpdated: false,
-      // Code blocks follow the system too, without a theme script.
-      expressiveCode: { themes: ["github-light", "github-dark"], useStarlightDarkModeSwitch: false, useStarlightUiThemeColors: false, useDarkModeMediaQuery: true },
+      // Code blocks follow the system, or the choice public/theme.js puts on the page.
+      head: [{ tag: "script", attrs: { src: "/theme.js" } }],
+      expressiveCode: { themes: ["github-light", "github-dark"], useStarlightDarkModeSwitch: false, useStarlightUiThemeColors: false, useDarkModeMediaQuery: true, themeCssSelector: (theme) => `[data-appearance="${theme.type}"]` },
       components: {
         Header: "./src/components/docs/Header.astro",
         Sidebar: "./src/components/docs/Sidebar.astro",
