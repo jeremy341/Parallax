@@ -12,7 +12,6 @@ mod hook_io;
 mod hook;
 mod install;
 mod local_api;
-mod notes;
 mod pwsh;
 mod report;
 mod run;
@@ -26,7 +25,7 @@ use parallax_core::{analyze, find_session_files, parse_file, Options, Report};
 use anyhow::{bail, Context, Result};
 use chrono::Local;
 
-const USAGE: &str = "usage: parallax analyze [--days N] [--json] [--think-secs S] [DIR...]\n       parallax report [--date YYYY-MM-DD] [--rule v1|v3|v4|v5|v6|v7|v8|v9|v10|v11|parallax_1] [--json [--spans [--tune KEY=VALUE]...]]\n       parallax verify [--date YYYY-MM-DD]\n       parallax verify-claim FILE (--key ID:KEY | --keys KEYS.json)\n       parallax install [--no-login] [--keep-wakatime] [--server URL]\n       parallax uninstall\n       parallax wakatime [on|off]\n       parallax hackatime\n       parallax exclude [PATH | --list | --remove PATH]\n       parallax login [--server URL]\n       parallax logout\n       parallax status\n       parallax today [--json]\n       parallax week [--json]\n       parallax projects [--days N] [--json]\n       parallax statusline [--format \"{today} {project}\"]\n       parallax tracking on|off\n       parallax window-kinds on|off\n       parallax programs on|off|delete\n       parallax pause [30m|1h|2h|tomorrow]\n       parallax resume\n       parallax update [--check]\n       parallax doctor\n       parallax run [--] <command> [args...]\n       parallax note \"text\"\n       parallax notes [delete <number>]\n       parallax hook\n       parallax hooks print";
+const USAGE: &str = "usage: parallax analyze [--days N] [--json] [--think-secs S] [DIR...]\n       parallax report [--date YYYY-MM-DD] [--rule v1|v3|v4|v5|v6|v7|v8|v9|v10|v11|parallax_1] [--json [--spans [--tune KEY=VALUE]...]]\n       parallax verify [--date YYYY-MM-DD]\n       parallax verify-claim FILE (--key ID:KEY | --keys KEYS.json)\n       parallax install [--no-login] [--keep-wakatime] [--server URL]\n       parallax uninstall\n       parallax wakatime [on|off]\n       parallax hackatime\n       parallax exclude [PATH | --list | --remove PATH]\n       parallax login [--server URL]\n       parallax logout\n       parallax status\n       parallax today [--json]\n       parallax week [--json]\n       parallax projects [--days N] [--json]\n       parallax statusline [--format \"{today} {project}\"]\n       parallax tracking on|off\n       parallax window-kinds on|off\n       parallax programs on|off|delete\n       parallax pause [30m|1h|2h|tomorrow]\n       parallax resume\n       parallax update [--check]\n       parallax doctor\n       parallax run [--] <command> [args...]\n       parallax hook\n       parallax hooks print";
 
 struct Args {
     opts: Options,
@@ -218,14 +217,6 @@ fn run() -> Result<ExitCode> {
         }
         Some("update") => {
             update::update(&raw[1..])?;
-            return Ok(ExitCode::SUCCESS);
-        }
-        Some("note") => {
-            notes::note(&raw[1..])?;
-            return Ok(ExitCode::SUCCESS);
-        }
-        Some("notes") => {
-            notes::notes(&raw[1..])?;
             return Ok(ExitCode::SUCCESS);
         }
         Some("doctor") => {
