@@ -58,9 +58,7 @@ should never count the run's own length.
 
 ## Notes (`note`)
 
-Only `ts`: the person wrote a note with `parallax note`. The text stays in `notes.jsonl` and is never uploaded. It shows
-someone at a command line, or a program acting as them: agents can run the command too. At most a rule could treat it
-like input at that second.
+Nothing writes this any more. Older logs hold it, with only `ts`, so it is still read and uploaded.
 
 ## One thing to watch
 

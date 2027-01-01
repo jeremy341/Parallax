@@ -1,4 +1,4 @@
-//! What Parallax's own editor plugin and `parallax run` / `parallax note` tell parallaxd, over the signed local API.
+//! What Parallax's own editor plugin and `parallax run` tell parallaxd, over the signed local API.
 //! Paths arrive over loopback to find the project and to honour excluded folders, and nothing else of the request is kept.
 
 use std::collections::HashMap;
@@ -52,8 +52,6 @@ pub enum Report {
     Review { folder: Option<PathBuf>, file: Option<PathBuf>, seconds: u32, lines: u32 },
     /// A test, build or lint run that ended. No editor: `parallax run`, whose folder is where it ran.
     Run { folder: PathBuf, tool: Tool, exit: Exit, seconds: u32, editor: Option<Editor> },
-    /// `parallax note` in this folder. The folder is only to honour exclusions; the text never comes here.
-    Note { folder: PathBuf },
     /// The parts of a file on screen, when they change. No file or no blocks: nothing readable in front any more.
     Text {
         /// Says who sent it, as the other reports do. The event keeps no editor.
@@ -185,7 +183,6 @@ pub fn event(report: Report, heard: &Heard, ex: &Exclusions, salt: &Salt) -> Opt
             let (project, blocks) = shown.map_or((None, Vec::new()), |(project, blocks)| (Some(project), blocks));
             Some(Event::new(at, project, Kind::ScreenText { place: Place::Editor, blocks }))
         }
-        Report::Note { folder } => (!ex.covers(&folder)).then(|| Event::new(at, None, Kind::Note {})),
         Report::Run { folder, tool, exit, seconds, editor } => {
             let project = project_for(&folder, ex)?;
             let editor = editor.map(|e| e.name().to_string());
