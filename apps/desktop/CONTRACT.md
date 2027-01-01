@@ -13,8 +13,8 @@ The seams between the Rust side (`src-tauri/`) and the frontend (`src/`). Looks 
   captures stays on this computer unless the user sends pictures for a check and never changes counted time. It works on
   Windows; [other systems](#recording-outside-windows) differ. See [Screen recorder](#screen-recorder) and
   [Checks](#checks).
-- Navigation, in order: Today, Projects, Trends, Languages & Tools, Habits, Prompts, Snapshots, Computers, Settings,
-  Recording.
+- Navigation, in order: Today, Projects, Trends, Languages & Tools, Habits, Prompts, Focus, Snapshots, Computers,
+  Settings, Recording.
 
 Dev: `npm run dev` (Vite on fixed port 1420) or `npm run tauri dev`. Build: `npm run build`, output in `build/`.
 
@@ -409,6 +409,27 @@ snapshot_set_settings(shortcut: string | null, takes: 'front' | 'screen', introS
 ```
 
 Event `snapshot://pending`: the shortcut took a picture that waits to be kept.
+
+### Focus timer (`timer.rs`, `focus_hint.rs`)
+
+A countdown, Pomodoro rounds (lengths can be set) or counting up. It runs in the app, so it goes on with every window
+closed and ends when the app quits. A focus block that ends starts a break by itself; the next focus block waits. Phase
+ends are Windows notifications. Focus time and finished blocks per day are in `timer.json`. It changes nothing in counted
+time and blocks nothing. A gap of two minutes between ticks (the computer slept) pauses it. The hint is off at first; it
+reads the `window_kind` events of the tracker's log and says once per focus block when a game, video or social window has
+been in front for two minutes, only while the tracker notes window kinds.
+
+```ts
+timer_state(): TimerState
+timer_start(mode: 'countdown' | 'pomodoro' | 'up'): TimerState
+timer_pause(): TimerState
+timer_resume(): TimerState
+timer_stop(): TimerState
+timer_skip(): TimerState                       // from a break to the next focus block
+timer_set_lengths(lengths: TimerLengths): TimerState
+```
+
+Event `timer://state` with a `TimerState` after changes that were not a page's own call.
 
 ## Data for the pages
 

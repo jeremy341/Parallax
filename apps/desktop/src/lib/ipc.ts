@@ -17,7 +17,8 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { mockRecorder } from './recording/mock';
 import { mockProof } from './proof/mock';
 import { mockSnapshots } from './extras/snapshot-mock';
-import type { Snapshot, SnapshotSettings } from './extras/types';
+import { mockTimer } from './extras/timer-mock';
+import type { Snapshot, SnapshotSettings, TimerLengths, TimerMode, TimerState } from './extras/types';
 import type { Checks, Prepared, Sending } from './proof/types';
 import type { Change, Edited, Playback, RecorderSettings, Recording, RecordingSource, RecordingStatus } from './recording/types';
 
@@ -655,6 +656,45 @@ export async function snapshotOpenFolder(): Promise<void> {
 export async function onSnapshotPending(cb: () => void): Promise<UnlistenFn> {
   if (isMock) return () => {};
   return listen('snapshot://pending', () => cb());
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The focus timer. It runs in the app, not in a page, and changes nothing in counted time.
+// ---------------------------------------------------------------------------------------------------------------
+
+export async function timerState(): Promise<TimerState> {
+  return isMock ? mockTimer.state() : call('timer_state');
+}
+
+export async function timerStart(mode: TimerMode): Promise<TimerState> {
+  return isMock ? mockTimer.start(mode) : call('timer_start', { mode });
+}
+
+export async function timerPause(): Promise<TimerState> {
+  return isMock ? mockTimer.pause() : call('timer_pause');
+}
+
+export async function timerResume(): Promise<TimerState> {
+  return isMock ? mockTimer.resume() : call('timer_resume');
+}
+
+export async function timerStop(): Promise<TimerState> {
+  return isMock ? mockTimer.stop() : call('timer_stop');
+}
+
+/** From a break straight to the next focus block. */
+export async function timerSkip(): Promise<TimerState> {
+  return isMock ? mockTimer.skip() : call('timer_skip');
+}
+
+export async function timerSetLengths(lengths: TimerLengths): Promise<TimerState> {
+  return isMock ? mockTimer.setLengths(lengths) : call('timer_set_lengths', { lengths });
+}
+
+/** `timer://state`: a phase ended or something changed the timer. */
+export async function onTimerState(cb: (s: TimerState) => void): Promise<UnlistenFn> {
+  if (isMock) return () => {};
+  return listen<TimerState>('timer://state', (e) => cb(e.payload));
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -17,6 +17,7 @@ static STORE: Mutex<()> = Mutex::new(());
 #[serde(default)]
 pub struct Prefs {
     pub snapshot: SnapshotPrefs,
+    pub timer: crate::timer::Lengths,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
