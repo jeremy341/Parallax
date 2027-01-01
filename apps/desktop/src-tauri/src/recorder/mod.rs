@@ -31,6 +31,7 @@ mod replay;
 mod seal;
 mod settings;
 mod signals;
+pub(crate) mod snapshot;
 mod writer;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -39,12 +40,9 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
-use tauri::plugin::TauriPlugin;
 use tauri::webview::PageLoadEvent;
-use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewWindow, WebviewWindowBuilder, Wry,
-};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt as _, ShortcutState};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_global_shortcut::GlobalShortcutExt as _;
 
 use crate::bridge;
 pub use edit_commands::*;
@@ -475,16 +473,10 @@ fn publish(app: &AppHandle) -> Status {
     status
 }
 
-/// Which shortcut it is, and whether there is one at all, is up to `set_shortcut`.
-pub(crate) fn shortcut_plugin() -> TauriPlugin<Wry> {
-    tauri_plugin_global_shortcut::Builder::new()
-        .with_handler(|app, _, event| {
-            if event.state == ShortcutState::Pressed {
-                let app = app.clone();
-                tauri::async_runtime::spawn_blocking(move || save(&app));
-            }
-        })
-        .build()
+/// The project of the newest sign of work in the tracker's log, since `since_ms`.
+pub(crate) fn last_project(since_ms: i64) -> Option<String> {
+    let signals = Reader::new(bridge::data_dir()).poll(since_ms);
+    signals.into_iter().max_by_key(|s| s.at_ms).map(|s| s.project)
 }
 
 /// The shortcut belongs to Parallax only while capture is on. Other programs can use it the rest of the time.

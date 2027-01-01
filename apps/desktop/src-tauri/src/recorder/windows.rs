@@ -127,6 +127,13 @@ pub fn show_on_every_desktop(window: &tauri::WebviewWindow) {
     }
 }
 
+/// The window in front, as a number, if there is one.
+pub fn front() -> Option<isize> {
+    // SAFETY: asks for a handle.
+    let window = unsafe { GetForegroundWindow() };
+    (!window.is_invalid()).then_some(window.0 as isize)
+}
+
 /// Every screen and every window a person could pick. Names and sizes only: no picture is taken.
 pub fn sources(excluded: &[String]) -> Vec<(Source, Target)> {
     use_real_pixels();

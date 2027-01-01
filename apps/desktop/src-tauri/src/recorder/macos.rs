@@ -256,6 +256,11 @@ fn made(display: u32) -> (u32, u32, u32) {
 }
 
 /// Every screen and every window a person could pick. Names and sizes only: no picture is taken.
+/// Which window is in front is not asked for here, so a snapshot shortcut has to take the screen.
+pub fn front() -> Option<isize> {
+    None
+}
+
 pub fn sources(excluded: &[String]) -> Vec<(Source, Target)> {
     let ready = limits().0.is_none() && CGPreflightScreenCaptureAccess();
     let Some(content) = ready.then(|| content(false)).flatten() else {
