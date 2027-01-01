@@ -63,6 +63,10 @@ on your screen is recorded, and only you can open it.
 With two or more computers, **Computers** sets them side by side for today, 7 days or 30 days, with the total apart.
 Time on two computers at once counts once in the total.
 
+**Is my time being counted?**, on the same page, says when a computer's clock is wrong, when it is not sending, or when
+it is far behind, and what to do about it. It also shows when each editor and AI tool was last heard from. Nothing found
+does not prove that everything was counted: `parallax doctor` on the computer checks the rest.
+
 ## Slack
 
 If your server has a Slack app, open **Settings → Slack**, make a code and type `/parallax link CODE` in Slack.

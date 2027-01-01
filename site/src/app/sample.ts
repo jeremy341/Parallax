@@ -1,5 +1,6 @@
 // Keep invented dashboard values here so pages share one sample source; demo pages label the data as sample data.
 import type { ComputerTimeData } from "./computer-time";
+import type { Status } from "./ComputerStatus";
 import { datesIn, fromIso, iso, perDay, total, totalsBy } from "./analytics.ts";
 import { lengthSeconds, segments } from "./day.ts";
 import type { AiUsage, Timed, Tokens } from "./ai-usage.ts";
@@ -258,6 +259,19 @@ export function sampleComputerTime(): ComputerTimeData {
     return { date, total_s: laptop + desktop - both, computers_s: [laptop, desktop] };
   });
   return { computers: [{ id: 1, name: "Sample laptop", os: "windows" }, { id: 2, name: "Sample desktop", os: "linux" }], days };
+}
+
+export function sampleStatus(): Status {
+  const now = Math.floor(Date.now() / 1000);
+  return {
+    now,
+    computers: [
+      { id: 1, name: "Sample laptop", agents: [{ name: "Claude Code", last_heard: now - 300 }], editors: [{ name: "VS Code", last_heard: now - 40 }] },
+      { id: 2, name: "Sample desktop", agents: [], editors: [] },
+    ],
+    editor_plugins: [],
+    findings: [{ kind: "clock", computer_id: 2, what: "Sample desktop's clock is about 5 minutes ahead.", fix: "Turn on automatic date and time in that computer's system settings." }],
+  };
 }
 
 export function sampleProject(name: string): Project {
