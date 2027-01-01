@@ -37,12 +37,14 @@ export default function PublicProfilePage() {
 
 function usePublicProfile(username: string): Load<PublicProfile> {
   const ready = username !== "";
-  const load = useLoad<PublicProfile>(
+  // The server puts the names under `user`.
+  const load = useLoad<PublicProfile & { user?: { username: string; display_name: string | null } }>(
     `/api/app/profile?username=${encodeURIComponent(username)}`,
     () => sampleProfile(username),
     ready,
   );
-  return ready ? load : { state: "missing" };
+  if (!ready) return { state: "missing" };
+  return load.state === "ready" ? { state: "ready", data: { ...load.data, ...load.data.user } } : load;
 }
 
 function ProfileView({ profile }: { profile: PublicProfile }) {
