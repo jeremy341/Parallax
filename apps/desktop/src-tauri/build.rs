@@ -77,6 +77,9 @@ const COMMANDS: &[&str] = &[
     "float_set",
     "pause_shortcut_get",
     "pause_shortcut_set",
+    "notes_list",
+    "note_add",
+    "note_delete",
 ];
 
 fn main() {

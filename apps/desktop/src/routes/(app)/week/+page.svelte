@@ -62,7 +62,7 @@
 	const rows = (w: Week) =>
 		w.days
 			.filter((d) => d.date <= w.today)
-			.map((d) => ({ key: d.date, label: `${weekday(d.date)}, ${shortDate(d.date)}`, seconds: d.counted_s, split: splitOf(d.kinds) }));
+			.map((d) => ({ key: d.date, href: `/day?date=${d.date}`, label: `${weekday(d.date)}, ${shortDate(d.date)}`, seconds: d.counted_s, split: splitOf(d.kinds) }));
 
 	const split = (w: Week) => splitOf(w.days.flatMap((d) => d.kinds));
 	const reached = (w: Week, minutes: number) => w.days.filter((d) => d.counted_s >= minutes * 60).length;
@@ -120,7 +120,7 @@
 		</section>
 
 		<section class="box">
-			<div class="card-head"><h2>Days</h2></div>
+			<div class="card-head"><h2>Days</h2><span class="quiet">Open a day to see it in order.</span></div>
 			{#if week.total.counted_s > 0}<GroupKey />{/if}
 			<SplitRows rows={rows(week)} label="Days of the week by counted time" />
 		</section>

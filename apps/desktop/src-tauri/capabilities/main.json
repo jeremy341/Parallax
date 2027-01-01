@@ -71,6 +71,9 @@
     "allow-float-get",
     "allow-float-set",
     "allow-pause-shortcut-get",
-    "allow-pause-shortcut-set"
+    "allow-pause-shortcut-set",
+    "allow-notes-list",
+    "allow-note-add",
+    "allow-note-delete"
   ]
 }

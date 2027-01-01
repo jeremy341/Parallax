@@ -13,7 +13,7 @@ The seams between the Rust side (`src-tauri/`) and the frontend (`src/`). Looks 
   captures stays on this computer unless the user sends pictures for a check and never changes counted time. It works on
   Windows; [other systems](#recording-outside-windows) differ. See [Screen recorder](#screen-recorder) and
   [Checks](#checks).
-- Navigation, in order: Today, Week, Projects, Trends, Languages & Tools, Habits, Prompts, Focus, Snapshots, Computers,
+- Navigation, in order: Today, Week, Day, Projects, Trends, Languages & Tools, Habits, Prompts, Focus, Snapshots, Computers,
   Settings, Recording.
 
 Dev: `npm run dev` (Vite on fixed port 1420) or `npm run tauri dev`. Build: `npm run build`, output in `build/`.
@@ -472,6 +472,19 @@ pause_shortcut_set(shortcut: string | null, duration: 'half_hour' | 'hour' | 'to
 This week, or an earlier one within the report's 90 days, beside the one before: counted time, days worked, best day,
 top project, days in a row, the split by activity, the days and, while that alert is on, how often the daily target was
 reached. It only adds up `local_report`. The running week is compared over the same number of days.
+
+### Day and notes (`src/routes/(app)/day`, `src/lib/data/day.ts`, `notes.rs`)
+
+One day of the report's 90 in order: stretches with project and kind (the same work less than a minute apart is one),
+with notes and snapshots at their times. Notes are those of `parallax note`, read from the tracker's `notes.jsonl`. The
+app adds one (to today, with or without a project whose folder is known) and deletes one by running that command, so the
+tracker stays the only writer. A note counts no time.
+
+```ts
+notes_list(): Notes                                   // { notes, projects }
+note_add(text: string, project: string | null): Notes
+note_delete(id: number): Notes
+```
 
 ## Data for the pages
 
