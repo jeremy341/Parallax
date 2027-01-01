@@ -30,14 +30,18 @@ const SITES = {
 };
 export const SITE_CATEGORIES = new Map(Object.entries(SITES).flatMap(([category, hosts]) => hosts.map((host) => [host, category])));
 
-export function categoryOf(rawUrl) {
+// `rules` are the person's own, from the app: they come before the list, and cover a site's subdomains.
+export function categoryOf(rawUrl, rules = []) {
   let url;
   try {
     url = new URL(rawUrl);
   } catch {
     return undefined;
   }
-  return url.protocol === 'http:' || url.protocol === 'https:' ? SITE_CATEGORIES.get(url.hostname.toLowerCase()) : undefined;
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
+  const host = url.hostname.toLowerCase();
+  const own = rules.find((r) => typeof r?.site === 'string' && (host === r.site || host.endsWith(`.${r.site}`)));
+  return own ? own.label : SITE_CATEGORIES.get(host);
 }
 
 export function isReportableTab(tab) {

@@ -76,4 +76,10 @@ test('the background sends a category only to an app that says it wants one', as
   assert.equal(await report(), 'video');
   url = 'https://example.com/';
   assert.equal(await report(), undefined);
+  // The person's own rules come with the status, and come before the list.
+  status = { window_kinds: true, window_site_rules: [{ site: 'youtube.com', label: 'planning' }] };
+  url = 'https://www.youtube.com/watch?v=secret';
+  assert.equal(await report(), 'planning');
+  url = 'https://docs.youtube.com/secret';
+  assert.equal(await report(), 'planning', 'a rule covers a site’s subdomains');
 });
