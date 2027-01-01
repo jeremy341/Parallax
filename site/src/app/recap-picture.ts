@@ -2,7 +2,7 @@
 // so the file looks the same whatever theme it was made in.
 import mark from "../../../brand/parallax-mark.svg?raw";
 import { duration } from "./format";
-import { bars, periodTitle, pictureFacts, type Recap } from "./recap";
+import { columnLabels, pictureColumns, periodTitle, pictureFacts, type Recap } from "./recap";
 
 const WIDTH = 1080;
 const HEIGHT = 1350;
@@ -57,31 +57,40 @@ export async function drawPicture(recap: Recap, username: string, projects: Reca
     write(value, x, y + 44, 36, 600, COLOUR.ink, 440);
   });
 
-  const columns = bars(recap);
+  const languages = recap.languages.map((l): [string, number] => [l.name, l.seconds]).slice(0, 5);
+  const named = projects.map((p): [string, number] => [p.project, p.counted_s]).slice(0, 5);
+  const most_rows = Math.max(languages.length, named.length);
+  // The lists end above the footer and the chart takes what is left, so no picture has a hole in it.
+  const listTop = HEIGHT - 120 - (most_rows ? 48 + (most_rows - 1) * 46 : 0);
+  const columns = pictureColumns(recap);
+  const labels = columnLabels(columns, recap.month_seconds !== null);
   const most = Math.max(...columns.map((b) => b.counted_s), 1);
-  const chart = { top: 690, height: 220 };
-  box(PAD, chart.top - 24, WIDTH - PAD * 2, chart.height + 48, 20, COLOUR.card);
+  const chart = { top: 690, height: (most_rows ? listTop - 56 : HEIGHT - 112) - 690 - 56 };
+  box(PAD, chart.top - 24, WIDTH - PAD * 2, chart.height + 80, 20, COLOUR.card);
   const step = (WIDTH - PAD * 2 - 48) / columns.length;
   columns.forEach((b, i) => {
     const h = b.counted_s > 0 ? Math.max(4, (b.counted_s / most) * chart.height) : 0;
     const x = PAD + 24 + i * step + step * 0.15;
     box(x, chart.top, step * 0.7, chart.height, 6, COLOUR.track);
     if (h) box(x, chart.top + chart.height - h, step * 0.7, h, 6, COLOUR.accent);
+    if (labels[i]) {
+      c.textAlign = "center";
+      write(labels[i], x + step * 0.35, chart.top + chart.height + 34, 20, 400, COLOUR.dim, 80);
+      c.textAlign = "left";
+    }
   });
 
   const list = (title: string, rows: [string, number][], x: number, width: number) => {
     if (!rows.length) return;
-    write(title, x, 1000, 24, 400, COLOUR.dim, width);
-    rows.slice(0, 5).forEach(([name, seconds], i) => {
-      const y = 1048 + i * 46;
+    write(title, x, listTop, 24, 400, COLOUR.dim, width);
+    rows.forEach(([name, seconds], i) => {
+      const y = listTop + 48 + i * 46;
       write(name, x, y, 28, 500, COLOUR.ink, width - 150);
       c.textAlign = "right";
       write(duration(seconds), x + width, y, 26, 400, COLOUR.dim, 140);
       c.textAlign = "left";
     });
   };
-  const languages = recap.languages.map((l): [string, number] => [l.name, l.seconds]);
-  const named = projects.map((p): [string, number] => [p.project, p.counted_s]);
   const both = languages.length > 0 && named.length > 0;
   list("Languages", languages, PAD, both ? 440 : 600);
   list("Projects", named, both ? PAD + 496 : PAD, both ? 440 : 600);

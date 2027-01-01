@@ -143,7 +143,7 @@ function Figures({ data }: { data: AiUsage }) {
       </div>
 
       <Widget title="By project" meta="Cost per hour is over each project's counted time.">
-        <DataTable caption="Tokens and estimated cost by project" dense>
+        <DataTable caption="Tokens and estimated cost by project" dense stack>
           <thead>
             <tr><th scope="col">Project</th><th scope="col" className="num">Tokens</th><th scope="col" className="num">Estimate</th><th scope="col" className="num">Counted</th><th scope="col" className="num">Per hour</th></tr>
           </thead>
@@ -151,10 +151,10 @@ function Figures({ data }: { data: AiUsage }) {
             {data.projects.map((p) => (
               <tr key={p.project}>
                 <th scope="row">{p.project || "No project"}</th>
-                <td className="num">{compact(p.tokens.total)}</td>
-                <td className="num">{costText(p)}</td>
-                <td className="num">{duration(p.counted_s)}</td>
-                <td className="num">{p.cost_per_counted_hour_usd === null ? "–" : money(p.cost_per_counted_hour_usd)}</td>
+                <td className="num" data-label="Tokens">{compact(p.tokens.total)}</td>
+                <td className="num" data-label="Estimate">{costText(p)}</td>
+                <td className="num" data-label="Counted">{duration(p.counted_s)}</td>
+                <td className="num" data-label="Per hour">{p.cost_per_counted_hour_usd === null ? "–" : money(p.cost_per_counted_hour_usd)}</td>
               </tr>
             ))}
           </tbody>
