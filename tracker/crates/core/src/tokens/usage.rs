@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{all, unix, Use};
+use super::{claude, opencode, others, unix, Use};
+use crate::sources;
 
 pub const WINDOW_SECS: f64 = 5.0 * 3600.0;
 /// How far back replies are read, to find where the running window began: a night's break is within it.
@@ -73,33 +74,34 @@ pub struct Limits {
     pub windows: Vec<Limit>,
 }
 
-/// Every reply since `since`, each once. The tools' logs are read side by side.
+/// Every reply since `since`, each once. The tools' logs are read side by side, and of the two large stores only what
+/// can hold such a reply.
 pub fn replies(since: f64) -> Vec<Use> {
     let read = std::thread::scope(|scope| {
-        let readers: Vec<_> = all()
-            .into_iter()
-            .map(|mut reader| {
-                scope.spawn(move || {
-                    let mut seen: HashMap<String, Use> = HashMap::new();
-                    // A file is read a part at a time, and a database gives its newest rows again: read until nothing
-                    // is new.
-                    loop {
-                        let mut changed = false;
-                        for u in reader.read(since) {
-                            changed |= seen.get(&u.key) != Some(&u);
-                            seen.insert(u.key.clone(), u);
-                        }
-                        if !changed {
-                            break seen;
-                        }
+        let mut readers = vec![
+            scope.spawn(move || claude::recent(&sources::claude::default_roots(), since)),
+            scope.spawn(move || opencode::recent(&sources::opencode::default_db(), since)),
+        ];
+        readers.extend(others().into_iter().map(|mut reader| {
+            scope.spawn(move || {
+                // A file is read a part at a time: read until nothing is new.
+                let mut seen: HashMap<String, Use> = HashMap::new();
+                loop {
+                    let mut changed = false;
+                    for u in reader.read(since) {
+                        changed |= seen.get(&u.key) != Some(&u);
+                        seen.insert(u.key.clone(), u);
                     }
-                })
+                    if !changed {
+                        break seen.into_values().collect();
+                    }
+                }
             })
-            .collect();
-        readers.into_iter().filter_map(|r| r.join().ok()).collect::<Vec<_>>()
+        }));
+        readers.into_iter().filter_map(|r| r.join().ok()).collect::<Vec<Vec<Use>>>()
     });
-    let mut seen: HashMap<String, Use> = HashMap::new();
-    seen.extend(read.into_iter().flatten());
+    // A reply is in its log more than once: the last copy is the one kept.
+    let seen: HashMap<String, Use> = read.into_iter().flatten().map(|u| (u.key.clone(), u)).collect();
     seen.into_values().collect()
 }
 
