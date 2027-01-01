@@ -28,15 +28,6 @@ These read the log on this computer. Your account counts all computers together,
 | `parallax projects [--days N] [--json]` | Time by project over the last N days. Defaults to 7, up to 366 |
 | `parallax statusline [--format "{today} {project}"]` | One line for a status bar or prompt. See below |
 
-## AI plan meter
-
-`parallax usage` shows, for each AI tool with logs on this computer, the tokens of today and of the running five-hour window, and what the window would reach at the same pace. `--json` prints the same.
-
-- The counts come from the tools' own logs. Nothing is sent anywhere.
-- The window is an estimate: it is taken to start with the first reply after the previous window ended, and to last five hours. Your provider may count differently.
-- No plan limit is assumed. Where Codex logged its own limit figures, they are shown as Codex wrote them, with when it wrote them.
-- Use from other computers is not in these logs. All folders count here, excluded ones too, since your plan counts them; no folder is named.
-
 ## Status bars, prompts and agents
 
 `parallax statusline` reads one small file that `parallaxd` keeps, so it answers at once. It starts nothing and uses no network. It prints nothing when `parallaxd` is not running or tracking is off.

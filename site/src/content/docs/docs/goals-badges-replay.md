@@ -35,10 +35,6 @@ Beside **Week**, **Month and year** sums up one of either. **Save picture** make
 username, the figures and your languages. Project names are left off unless you tick them, and hidden projects are never
 included.
 
-## Focus
-
-**Insights**, then **Habits**, also lists your longest unbroken stretches. Only you see them.
-
 ## AI usage
 
 **Insights**, then **AI usage**, shows the tokens your AI tools reported and what they would cost at public list prices.

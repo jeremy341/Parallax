@@ -5,7 +5,6 @@ import type { AiUsage, Timed, Tokens } from "./ai-usage.ts";
 import type { Hiding, Recap } from "./recap.ts";
 import type { TagTotals } from "./project-labels.ts";
 import type { ProjectBranches, ProjectCommits } from "./project-time.ts";
-import type { Focus } from "./levels.ts";
 import type { GoalHistory, GoalList, GoalScope, PastPeriod } from "./goal-rules.ts";
 import type { ReplayDay } from "./replay.ts";
 import type { ClassId, ClassTotal, Dashboard, DayTotal, Entry, Me, Period, Project, ProjectTotal, Prompts, TodaySpan, Week, WindowDays } from "./types";
@@ -506,11 +505,5 @@ export const sampleHiding = (): Hiding => ({
   profile: { hide_projects: false },
   projects: [{ id: GAME, hidden: false, merged: [] }, { id: SITE, hidden: true, merged: [] }],
 });
-
-export function sampleFocus(): Focus {
-  const today = iso(new Date());
-  const longest = [118, 96, 74, 51, 38].map((minutes, i) => ({ date: shiftDays(today, -(i * 5 + 2)), seconds: minutes * 60, project: i % 2 ? SITE : GAME }));
-  return { longest, over_25_min: 23, average_over_25_min_s: 44 * 60 };
-}
 
 export const sampleLeaderboardLanguages = (): string[] => ["Rust", "TypeScript", "Go"];

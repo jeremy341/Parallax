@@ -191,7 +191,6 @@ indicated rather than rendered as zero work.
 - **Recap** (`/app/recap/`, beside Week) is a month or a year. "Save picture" draws a PNG on a canvas in the browser,
   always in the light colours, with the mark from `brand/parallax-mark.svg`. Project names are off unless ticked, and
   hidden projects are never offered.
-- **Habits** also has the longest focus stretches in the range, as a plain list.
 - **Goals** (on Today) are daily, weekly or monthly. History is behind a button: one square a past period, with a sign
   for reached, missed and day off, so colour is not the only mark.
 - **Leaderboard** has today, 7 days and the month, a language for the last two, and a search by name that shows true
