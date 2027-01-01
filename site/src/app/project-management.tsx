@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { isDemo, type Load } from "./api";
+import type { Labels } from "./project-labels";
 import { Button } from "./ui/Button";
 
 export interface ProjectCatalogRow {
@@ -9,6 +10,9 @@ export interface ProjectCatalogRow {
   archived: boolean;
   counted_s: number;
   agent_s: number;
+  color?: string;
+  description?: string;
+  tags?: string[];
 }
 
 export function useProjectCatalog(enabled = true) {
@@ -47,7 +51,11 @@ export function useProjectCatalog(enabled = true) {
     state: "ready",
     data: current.data.map(row => row.name === name ? { ...row, archived: archive } : row),
   } : current);
-  return { load, retry: () => setVersion(n => n + 1), setArchived };
+  const setLabels = (name: string, labels: Labels) => setLoad(current => current.state === "ready" ? {
+    state: "ready",
+    data: current.data.map(row => row.name === name ? { ...row, ...labels } : row),
+  } : current);
+  return { setLabels, load, retry: () => setVersion(n => n + 1), setArchived };
 }
 
 function httpsUrl(value?: string | null) {
