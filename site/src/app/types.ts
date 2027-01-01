@@ -162,7 +162,8 @@ export interface Week {
   total: WeekSum;
   previous: WeekSum | null;
   streak: number;
-  goals: { id: number; period: "day" | "week"; project: string | null; target_s: number; made: string | null; done_s: number; reached_days: number }[];
+  /** Daily and weekly goals. `off_days`: days off among those compared, which `reached_days` leaves out. */
+  goals: { id: number; period: "day" | "week"; project: string | null; languages: string[]; days_off: number[]; off_days: number; target_s: number; made: string | null; done_s: number; reached_days: number }[];
   later_goals: number;
 }
 export interface WeekSum {

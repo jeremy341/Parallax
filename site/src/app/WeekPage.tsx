@@ -5,6 +5,7 @@ import { Gate, navigateWithinApp, Shell } from "./Shell";
 import { dashboardHref, replayHref, useLoad, useLocation, weekHref } from "./api";
 import { fromIso, iso } from "./analytics";
 import { duration, shortDate } from "./format";
+import { daysOffText, scopeText } from "./goal-rules";
 import { sampleWeek } from "./sample";
 import { emptySplit, groupOf, splitOf, splitParts } from "./split";
 import { weekNotes } from "./week";
@@ -137,21 +138,23 @@ function Goals({ week }: { week: Week }) {
           {goals.map((goal) => {
             const daily = goal.period === "day";
             const done = daily ? goal.reached_days : goal.done_s;
-            const of = daily ? compared_days : goal.target_s;
-            const name = `${daily ? "Each day" : "The week"} · ${goal.project ?? "all projects"}`;
-            const value = daily ? `${done} of ${of}` : duration(done);
+            // Days off are not asked of a daily goal.
+            const of = daily ? compared_days - goal.off_days : goal.target_s;
+            const name = `${daily ? "Each day" : "The week"} · ${scopeText(goal)}`;
+            const value = !daily ? duration(done) : of === 0 ? "Days off" : `${done} of ${of}`;
             return (
               <li key={goal.id}>
                 <span className="series-name">
                   {name}
                   <small>
                     {daily ? `Days with ${duration(goal.target_s)} or more` : `Target ${duration(goal.target_s)}`}
+                    {goal.days_off.length > 0 && ` · ${daysOffText(goal.days_off)}`}
                     {!daily && running && (done >= of ? " · reached" : ` · ${duration(of - done)} to go`)}
                     {goal.made && ` · set on ${weekday(goal.made)} ${running ? "this" : "that"} week`}
                   </small>
                 </span>
-                <span className="series-track" role="progressbar" aria-label={name} aria-valuemin={0} aria-valuemax={of} aria-valuenow={Math.round(Math.min(done, of))} aria-valuetext={daily ? `${value} days` : value}>
-                  <i style={{ width: `${Math.min(100, (done / of) * 100)}%` }} />
+                <span className="series-track" role="progressbar" aria-label={name} aria-valuemin={0} aria-valuemax={of || 1} aria-valuenow={Math.round(Math.min(done, of))} aria-valuetext={daily && of ? `${value} days` : value}>
+                  <i style={{ width: `${of ? Math.min(100, (done / of) * 100) : 0}%` }} />
                 </span>
                 <span className="series-value">{value}</span>
               </li>

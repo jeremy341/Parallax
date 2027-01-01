@@ -436,3 +436,15 @@
   .board-list a:hover { background: var(--f-row); }
   .board-list b { overflow-wrap: anywhere; }
 }
+
+/* Goal history: one square a period. The sign says how it went; the colour only repeats it. */
+@layer components {
+  .goal-past { display: flex; flex-wrap: wrap; gap: 3px; margin: 0; padding: 0; list-style: none; }
+  .goal-past li { position: relative; }
+  .goal-mark { display: inline-grid; width: 20px; height: 20px; place-items: center; border-radius: var(--r-bar); font-size: 12px; font-style: normal; line-height: 1; background: var(--track); color: var(--dim); }
+  .goal-mark[data-result="hit"] { background: var(--accent); color: var(--accent-ink); }
+  .goal-mark[data-result="miss"] { background: transparent; box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink); }
+  .goal-key { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+  .goal-key span { display: inline-flex; align-items: center; gap: 6px; }
+  @media (forced-colors: active) { .goal-mark { box-shadow: inset 0 0 0 1px CanvasText; } }
+}

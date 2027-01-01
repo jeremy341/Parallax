@@ -188,6 +188,8 @@ indicated rather than rendered as zero work.
 
 ### Pages
 
+- **Goals** (on Today) are daily, weekly or monthly. History is behind a button: one square a past period, with a sign
+  for reached, missed and day off, so colour is not the only mark.
 - **Friend boards** (`/app/boards/`) are the second tab of Leaderboard. An invite page says what members will see before
   anyone joins. Removing, renewing, leaving and deleting ask once more in place.
 - **AI usage** (`AiUsageView.tsx`) has the date range but no filters. Costs are labelled estimates at public list
