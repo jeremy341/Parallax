@@ -8,8 +8,8 @@ records (each computer's chain head, event count and latest [receipt](receipts.m
 JSON (BLAKE3) and signs it with `PARALLAX_SERVER_KEY`. The text is stored as it was signed and never rewritten: later
 counting and cuts do not touch it. A server without a key still keeps the claim, unsigned.
 
-Only a program asks for one ([program-api.md](program-api.md#claims)), naming the projects. Only that program fetches it,
-and only while the person stays connected, their record is open to it and none of those projects is hidden. The person
+Only a verified program asks for one ([program-api.md](program-api.md#claims)), naming the projects. Only that program
+fetches it, and only while it stays verified, the person stays connected, their record is open to it and none of those projects is hidden. The person
 gets it in the account export. Deleting the account deletes its claims.
 
 Claims made for submissions to the old review desk stay: their owner fetches them at

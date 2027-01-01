@@ -3,7 +3,8 @@
 A program runs its own site, submission form and review tool. Parallax is where the data comes from: the program is an
 OAuth app, the person allows it on a page that lists permissions only, and the program reads their time, timeline, checks,
 pictures and signed claims ([program-api.md](program-api.md), proposed, to be agreed). Which projects a person sends in is
-asked on the program's site. Parallax makes no decision about their work and is not told one. The developer guide is
+asked on the program's site. Parallax makes no decision about their work and is not told one. The `review` scope, the
+program API and claims are only for programs a Parallax admin has verified. The developer guide is
 `site/src/content/docs/docs/programs.md`.
 
 A program's lead manages keys, return addresses and the client secret at `/app/programs/`.
@@ -20,7 +21,7 @@ submissions, decisions, bans and claims, and `/api/app/claims/{submission}` stil
 **The live desk stays until the owner deploys this version.** Before that:
 
 1. Tell every program using the desk. Waiting submissions, appeals and holds stop being reachable, so decide them first.
-2. Tell them what replaces it: the [program API](program-api.md). There is no submission form and no link to one in
+2. Tell them what replaces it: the [program API](program-api.md), and mark verified each program that will use it. There is no submission form and no link to one in
    Parallax, so each program takes submissions on its own site.
 3. Tell them to send people through the approval page (`/oauth/authorize` with the `review` scope) again. An existing
    connection with `review` reads nothing of the record until the person approves again.

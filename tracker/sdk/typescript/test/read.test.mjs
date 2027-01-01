@@ -102,11 +102,35 @@ test("a participant's token reads the authenticated routes", async (t) => {
   assert.ok(server.seen.every((r) => r.headers.authorization === `Bearer ${APP}`));
 });
 
+// tests/hackatime_reads.rs, project_time_has_hackatimes_shape_and_errors; tests/connections.rs, token/info.
+test("project time and token info with a participant's token", async (t) => {
+  const server = await serving(t, (req) => ({ json: req.path === "/oauth/token/info"
+    ? { resource_owner_id: 1, scope: ["read"], expires_in: 504911000, application: { uid: "games" }, created_at: 1798000000 }
+    : { user_id: 1, banned: false, total_seconds: 900, ai_seconds: 600, lapse_seconds: 0, projects: [] } }));
+  const app = new AppClient({ baseUrl: server.baseUrl, token: APP });
+  const days = { start_date: "2026-06-01", end_date: "2026-06-02" };
+  assert.equal((await app.projectTime({ projects: ["open", "other"], ...days })).total_seconds, 900);
+  assert.deepEqual((await app.tokenInfo()).scope, ["read"]);
+  await assert.rejects(app.projectTime({ projects: [], ...days }), ParallaxError);
+  assert.deepEqual(server.seen.map((r) => [r.path, r.query]), [
+    ["/api/v1/authenticated/project_time", { projects: "open,other", ...days }],
+    ["/oauth/token/info", {}],
+  ]);
+  assert.ok(server.seen.every((r) => r.headers.authorization === `Bearer ${APP}`));
+});
+
 test("insufficient scope is typed by status and the server's word", async (t) => {
   // tests/connections.rs: 403 {"error":"insufficient_scope"}
   const server = await serving(t, () => ({ status: 403, json: { error: "insufficient_scope" } }));
   await assert.rejects(new AppClient({ baseUrl: server.baseUrl, token: APP }).me(),
     { name: "ParallaxApiError", status: 403, error: "insufficient_scope" });
+});
+
+// crates/server/src/submissions/api.rs (program).
+test("an unverified program is told so by the code", async (t) => {
+  const server = await serving(t, () => ({ status: 403, json: { error: "Only verified programs", code: "not_verified" } }));
+  await assert.rejects(new ProgramClient({ baseUrl: server.baseUrl, key: KEY }).people.lookup({ id: 1 }),
+    { name: "ParallaxApiError", status: 403, code: "not_verified" });
 });
 
 test("the leaderboard and public reads send no credential", async (t) => {

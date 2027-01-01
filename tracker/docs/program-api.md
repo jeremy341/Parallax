@@ -7,9 +7,22 @@ shows results there. Nothing comes back to Parallax. Commits are not part of it:
 
 Code: `crates/server/src/submissions/data.rs`, the TypeScript SDK's `people` and `claims`.
 
+## Which programs
+
+Only a program a Parallax admin has marked verified (on the admin page; ask the people who run the server).
+
+- A `review` link from an unverified program gets an error page, `403`, "Only verified programs can request the review
+  scope.", and no approval is shown.
+- Every `/api/v1/program/*` route except `GET /api/v1/program/key` checks this on each request. An unverified program's
+  key gets `403` `{ "error", "code": "not_verified" }`. `program/key` answers with `verified: false` and an empty `reads`.
+- Taking verification away stops access at once, also for existing connections. Verifying again opens what people had
+  approved.
+
+`profile`, `read` and the Hackatime routes work for unverified programs.
+
 ## Who can be read
 
-A person connects the program ([programs.md](../../site/src/content/docs/docs/programs.md)) and allows `review` on the
+A person connects a verified program ([programs.md](../../site/src/content/docs/docs/programs.md)) and allows `review` on the
 approval page. That page lists the permissions only: no projects, no dates. Which project a person sends in, the
 submission form, the review and the decision are in the program's own site. Parallax has no submission form.
 
@@ -49,7 +62,7 @@ with zero.
 
 **Errors** are `{ "error", "code" }`. A person who did not allow the program and a person who does not exist give the same
 `404 not_found`. A project that is hidden and one that does not exist give the same `403 not_allowed`, and so does a
-record that is not open. A picture that was not sent, was deleted, or falls outside the request is `404`. The rate limit is
+record that is not open. An unverified program's key gives `403 not_verified`. A picture that was not sent, was deleted, or falls outside the request is `404`. The rate limit is
 20 requests a second with bursts of 400, then `429`.
 
 ### `windows`
@@ -89,8 +102,8 @@ are not listed. There are pictures only where Parallax asked for them: the serve
 
 ### Claims
 
-Only a program makes a claim. `projects` is required here. The claim can be read while the person stays connected, their
-record is open and none of its projects is hidden.
+Only a verified program makes a claim. `projects` is required here. The claim can be read while the program is verified,
+the person stays connected, their record is open and none of its projects is hidden.
 
 ```json
 { "user": "ada", "projects": ["game"], "start": "2026-12-01", "end": "2026-12-14",

@@ -46,7 +46,7 @@ export async function finish(callbackUrl: string, session: { state: string; code
 | --- | --- | --- |
 | `PublicClient` | none | `user(who)` for public profiles (whole days, no `spans`), `leaderboard` |
 | `PersonalClient` | `pat_` token | `my`: your own stats, projects and spans |
-| `AppClient` | `app_` token | `me`, `hours`, `projects`, `streak`, and `my` |
+| `AppClient` | `app_` token | `me`, `projectTime`, `hours`, `projects`, `streak`, `tokenInfo`, and `my` |
 | `ProgramClient` | `kp_` key | `key()`, `people`, `claims` ([program-api.md](../../docs/program-api.md), proposed), `user(who)`, `lookupEmail`, `lookupSlackId`, `leaderboard` |
 | `OAuthClient` | client id, and `pls_` secret on a server | `authorize`, `exchangeCode`, `revoke` |
 
@@ -64,6 +64,10 @@ Drop repeats by `delivery.delivery`. Webhooks are a person's own: programs get n
 Field names in results and query objects are the server's own (`total_seconds`, `start_date`). The full list of routes,
 scopes and limits is in [For programs](../../../site/src/content/docs/docs/programs.md).
 
+The `review` scope, `people` and `claims` are for verified programs only. A Parallax admin marks a program verified; ask
+the people who run the server. Until then they answer `403` with the code `not_verified`, and `key()` shows
+`verified: false` with an empty `reads`.
+
 ## Errors, timeouts and retries
 
 - `ParallaxApiError` has `status`, `route`, the server's `error`, and `code` where the program API sends one. `429` is a `ParallaxRateLimitError` with `retryAfter` in seconds, when the server says.
@@ -74,7 +78,8 @@ scopes and limits is in [For programs](../../../site/src/content/docs/docs/progr
 - Redirects are not followed, and `baseUrl` must be `https` except on `localhost`, `127.0.0.1` or `[::1]`.
 - Keys and tokens travel in the `Authorization` header, and errors and printed clients do not hold them. Two requests
   have to put a secret in the form body because the server reads it there: the code and verifier in `exchangeCode`, and
-  the token in `revoke`.
+  the token in `revoke`. `revoke` ends every token of that connection, and throws on `403` when the token belongs to
+  another program or the client proof is wrong.
 
 ## In a browser
 
@@ -87,7 +92,8 @@ the browser hides `Retry-After`, so `retryAfter` is `undefined`. Never ship a pr
 - There are no decisions: Parallax says what was counted, and your program decides what to do with it.
 - No route creates or lists personal tokens, program keys, client secrets or webhooks with a token: they are managed in
   the browser.
-- No refresh token and no expiry date for an app token, and no route that tells an existing token its scopes.
+- No refresh token. An app token's `expires_in` says 16 years, but a connection unused for 90 days ends.
+- No typed calls for `heartbeats/latest`, `my/heartbeats`, `introspect`, `/api/summary`, the badges or the WakaTime reads.
 - `trust_factor` does not resolve `my`.
 - A list filter cannot name a project that holds a comma (`spans` with one project can).
 

@@ -89,3 +89,13 @@ Parallax's own part is pauses. A new pause replaces the one before it, tracking 
 - The approval page lists permissions only. There are no projects or dates to pick. A program names the projects and dates it wants in each request; left out means every project that isn't hidden. Hidden projects are never named or readable, and one request still covers at most 366 days.
 - The sentence about `review` now says it opens the whole record. A connection approved on the older text opens none of it until the person approves again (`app_grants.review_terms`). `record_open` says which, in the lookup, the connected apps and the export.
 - Resuming on any computer ends a timed pause all of them share (`credit::REVISION` 19). Before, the other computers stayed paused until the time ran out.
+
+## The API works like Hackatime's (2027-01-01)
+
+A program that works against Hackatime changes only the base URL, its client id and secret, and its key. Counted time still comes from `parallax_1`, so totals differ. The remaining differences are in the docs under "For programs".
+
+- New: `authenticated/project_time`, `authenticated/heartbeats/latest`, `my/heartbeats`, `my/heartbeats/most_recent`, `stats`, `banned_users/counts` and `currently_hacking` under `/api/v1`; the WakaTime-style reads under `/api/hackatime/v1/users`; `/api/summary`; badges by person and project under `/api/v1/badge`; `/oauth/token/info` and `/oauth/introspect`.
+- **Changed answers, for programs already using the API:** a private account is 403 `user has disabled public stats`, not 404. A banned account shows as red instead of missing. The trust level of any account is public, private ones included. One heartbeat is answered with 202 and a bulk with 201; it was the other way round.
+- Reads cover at most 2 years instead of 366 days. Program tokens and keys may make 300 requests a minute.
+- Signing in again with a connected program skips the approval page when it asks for no more than was allowed, at the same return address. Each sign-in gives a new token and the earlier ones keep working (migration 0042). Removing the program ends them all.
+- The `review` scope, `/api/v1/program/*` and claims are only for programs a Parallax admin has verified. **When upgrading, mark the programs that review with Parallax as verified on the admin page, or their keys get 403 `not_verified`.** Taking verification away stops that access at once. Everything else works for programs that aren't verified.

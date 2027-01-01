@@ -45,7 +45,7 @@ test("the callback gives a code only for the right state", () => {
   assert.equal(reason("state=s1", "s1"), "missing_code");
 });
 
-const token = { access_token: "app_x", token_type: "Bearer", scope: "read", created_at: 1798000000 };
+const token = { access_token: "app_x", token_type: "Bearer", expires_in: 504911232, scope: "read", created_at: 1798000000 };
 
 test("a secret goes in HTTP Basic, not in the form", async (t) => {
   const server = await serving(t, (req) => ({ json: req.path === "/oauth/token" ? token : {} }));
@@ -66,6 +66,14 @@ test("without a secret the client id goes in the form", async (t) => {
   await oauth.exchangeCode({ code: "apc_x", redirectUri: BACK, codeVerifier: "v" });
   assert.equal(server.seen[0].headers.authorization, undefined);
   assert.equal(new URLSearchParams(server.seen[0].body).get("client_id"), "games");
+});
+
+// tests/connections.rs: another program's token is refused.
+test("revoking another program's token is an error", async (t) => {
+  const server = await serving(t, () => ({ status: 403, json: { error: "unauthorized_client" } }));
+  const oauth = new OAuthClient({ baseUrl: server.baseUrl, clientId: "games" });
+  await assert.rejects(oauth.revoke("app_secrettoken"),
+    (e) => e instanceof ParallaxApiError && e.status === 403 && e.error === "unauthorized_client" && !e.message.includes("secrettoken"));
 });
 
 test("a refused code is not traded again", async (t) => {

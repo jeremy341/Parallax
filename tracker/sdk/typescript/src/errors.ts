@@ -15,7 +15,8 @@ export interface ApiErrorInit {
  * Parallax answered with a status that is not a success.
  *
  * `error` is the server's own `error` string. On the OAuth endpoints it is a word such as `invalid_grant`.
- * `code` is set by the program API (crates/server/src/submissions/data.rs).
+ * `code` is set by the program API (`ProgramErrorCode` in types.ts). `not_verified`: a Parallax admin has not verified
+ * the program.
  */
 export class ParallaxApiError extends ParallaxError {
   override name = "ParallaxApiError";
