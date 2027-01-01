@@ -62,7 +62,6 @@ JSON for the site, by session cookie; writes carry the session's `csrf`. Only th
 | `GET /api/app/history/preview?from=&to=` or `?project=` | What deleting those days, or that project, would remove: counted and agent time, days, events, commits, heartbeats (`tests/history.rs`) |
 | `POST /api/app/history/delete` | `{"from","to"}` or `{"project"}`, with `confirm` (`delete`, or the project's name) and `csrf`. No undo. See below |
 | `GET /api/app/computers/status` | Per computer, agent and editor when last heard from, and findings: clock ahead, nothing sent, uploads stuck, a home folder or drive as a project |
-| `GET /api/app/focus?from=&to=` | The longest counted stretches (gaps under 2 minutes don't break one) and how many pass 25 minutes (`tests/focus.rs`) |
 | `POST /api/app/projects/labels` | `{"name", "color", "description", "tags", "csrf"}`: the owner's colour, description and tags for a project (`tests/project_labels.rs`) |
 | `GET /api/app/projects/tags?from=&to=` | Counted time by tag, and time with no tag |
 | `GET /api/app/project/commits?name=` | Counted time before each of the last 50 commits, at most a week back (`tests/project_work.rs`) |

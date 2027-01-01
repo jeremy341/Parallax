@@ -92,8 +92,5 @@ async fn a_heavy_year_is_read_quickly() {
     assert_eq!(r["active_days"], 365);
     assert!(r["languages"][0]["seconds"].as_f64().unwrap() > 1_000_000.0);
     assert!(took.as_secs_f64() < 10.0, "{took:?}");
-    let began = Instant::now();
-    assert_eq!(ada.read("/api/app/focus?from=2025-01-01&to=2025-12-31").await["longest"].as_array().unwrap().len(), 10);
-    println!("heavy year focus: {:?}", began.elapsed());
     app.finish().await;
 }
