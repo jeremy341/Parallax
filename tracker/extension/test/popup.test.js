@@ -17,6 +17,7 @@ test('popup refreshes its device total and stops when closed', async (t) => {
   let cleared;
   let count = 0;
   let result = { today_secs: 60 };
+  let projects = [{ project: 'ada/game', secs: 45 }];
   const globals = {
     document: {
       getElementById: element,
@@ -29,7 +30,13 @@ test('popup refreshes its device total and stops when closed', async (t) => {
       permissions: { contains: async () => true },
       storage: { local: { get: async () => ({}) } },
     },
-    fetch: async (url) => {
+    fetch: async (url, init) => {
+      assert.equal(init.method, undefined, 'the popup only reads');
+      assert.equal(init.body, undefined);
+      if (url === 'http://127.0.0.1:24826/v1/today') {
+        if (projects === null) return { ok: false, status: 404 };
+        return { ok: true, json: async () => ({ projects }) };
+      }
       count++;
       assert.equal(url, 'http://127.0.0.1:24826/v1/status');
       if (result === null) throw new Error('device agent stopped');
@@ -52,16 +59,22 @@ test('popup refreshes its device total and stops when closed', async (t) => {
   await new Promise(setImmediate);
   assert.equal(count, 1);
   assert.equal(element('today').textContent, '1m');
-  assert.equal(element('today').children[0].textContent, 'focus time today on this device');
+  assert.equal(element('today').children[0].textContent, 'counted time today on this device');
   assert.equal(element('dashboard').href, 'https://parallax.dino.icu/me');
+  assert.equal(element('top').textContent, 'Most today: game, 1m');
   result = { today_secs: 180 };
   await Promise.all([poll(), poll()]);
   assert.equal(count, 2, 'overlapping polls do not duplicate requests');
+  assert.equal(element('today').textContent, '3m');
+  projects = null;
+  await poll();
+  assert.equal(element('top').hidden, true, 'an app without the call still shows the total');
   assert.equal(element('today').textContent, '3m');
   result = null;
   await poll();
   assert.equal(element('today').hidden, true, 'do not keep showing an old total while offline');
   assert.equal(element('state').textContent, 'Parallax app not running');
+  assert.equal(element('top').hidden, true);
   close();
   assert.equal(cleared, 123);
 });

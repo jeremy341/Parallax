@@ -50,11 +50,11 @@
         </div>
         <div>
           <dt>Who sees it</dt>
-          <dd>Reviewers only. Pictures are deleted 30 days after review, or 60 days after sending if nobody reviews them.</dd>
+          <dd>Parallax staff. A program you let review your work can also fetch the ones taken while you worked on a project you haven't hidden, now or later (also one you connect afterwards), and can keep copies, also after you disconnect it. Pictures on the server are deleted 30 days after review, or 60 days after sending if nobody reviews them.</dd>
         </div>
         <div>
           <dt>If you do not send</dt>
-          <dd>Nothing changes by itself. Reviewers see it was not sent.</dd>
+          <dd>Nothing changes by itself. Parallax staff see it was not sent.</dd>
         </div>
       </dl>
 
@@ -69,10 +69,10 @@
                 {#if r.status === 'open'}
                   <p>Send by {dayWords(r.due_ms)}.{proof.aside.includes(r.id) ? ' You chose not to send.' : ''}</p>
                   {#if r.pictures && sendingId !== r.id}
-                    <p>{plural(r.pictures, 'picture')} on the server, not handed to reviewers. Nobody can see them.</p>
+                    <p>{plural(r.pictures, 'picture')} on the server, not handed over. Nobody can see them.</p>
                   {/if}
                 {/if}
-                {#if r.note}<p class="said">Reviewer: {r.note}</p>{/if}
+                {#if r.note}<p class="said">Staff: {r.note}</p>{/if}
               </div>
               <div class="acts">
                 {#if r.status === 'open'}
@@ -109,20 +109,28 @@
     font-size: var(--text-card);
   }
   dl {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s-2);
     margin: 0;
     font-size: 13px;
   }
   dl div {
-    display: grid;
-    grid-template-columns: 120px minmax(0, 1fr);
-    gap: var(--s-3);
-    padding: 4px 0;
+    padding: var(--s-3) var(--s-4);
+    border-radius: var(--r-control);
+    background: var(--well);
   }
   dt {
     color: var(--muted);
+    font-size: var(--text-xs);
   }
   dd {
-    margin: 0;
+    margin: 2px 0 0;
+  }
+  @media (max-width: 860px) {
+    dl {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
   ul {
     list-style: none;

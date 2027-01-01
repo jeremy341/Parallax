@@ -11,9 +11,8 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-use crate::auth::session_cookie;
 use crate::config::Cidr;
-use crate::util::{cookie, hash, AppError};
+use crate::util::AppError;
 use crate::St;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -38,10 +37,19 @@ pub enum Bucket {
     Connect,
     ConnectToken,
     ConnectRead,
-    Desk,
+    Hackatime,
+    SlackCommand,
+    SlackLink,
+    Delete,
 }
 
 impl Bucket {
+    /// Requests a second, and how many may come at once.
+    pub fn rate(self) -> (u64, u64) {
+        let (interval, burst) = self.quota();
+        ((1.0 / interval).round() as u64, burst as u64)
+    }
+
     // Web, Auth and DeviceStart are per IP, and a club meeting or a hackathon puts dozens of people behind one address.
     fn quota(self) -> (f64, f64) {
         match self {
@@ -57,7 +65,8 @@ impl Bucket {
             // 20 a second: a program's one server must be able to use what its key allows.
             Bucket::ApiRouter => (0.05, 600.0),
             Bucket::ApiLookup => (0.05, 600.0),
-            Bucket::ApiKey => (0.5, 60.0),
+            // 300 a minute at least, as Hackatime allows.
+            Bucket::ApiKey => (0.2, 300.0),
             Bucket::FailedAuth => (1.0, 10.0),
             Bucket::Public => (0.1, 120.0),
             Bucket::Program => (0.05, 400.0),
@@ -68,10 +77,15 @@ impl Bucket {
             Bucket::Connect => (2.0, 30.0),
             // Per address. A program's one server trades codes for everyone who connects at once.
             Bucket::ConnectToken => (0.2, 120.0),
-            // Per connection.
-            Bucket::ConnectRead => (10.0, 30.0),
-            // The review desk's pages and files, per IP.
-            Bucket::Desk => (0.05, 1_200.0),
+            // Per connection. 300 a minute, as Hackatime allows.
+            Bucket::ConnectRead => (0.2, 300.0),
+            // Saving a key and importing each call Hackatime, per person.
+            Bucket::Hackatime => (30.0, 6.0),
+            // Both per Slack account. Link codes are long, and guessing them is slowed as well.
+            Bucket::SlackCommand => (2.0, 20.0),
+            Bucket::SlackLink => (60.0, 5.0),
+            // Deleting history, per person. Each goes through a lot of their data.
+            Bucket::Delete => (60.0, 10.0),
         }
     }
 }
@@ -240,25 +254,10 @@ pub fn ip_key(ip: IpAddr) -> String {
 }
 
 pub async fn by_ip(State((st, bucket)): State<(St, Bucket)>, req: Request, next: Next) -> Response {
-    let checked = match desk_session(&st, bucket, &req) {
-        Some(key) => check(&st, bucket, &key),
-        None => check_ip(&st, bucket, req.extensions(), req.headers()).map(drop),
-    };
-    if let Err(error) = checked {
+    if let Err(error) = check_ip(&st, bucket, req.extensions(), req.headers()) {
         return error.into_response();
     }
     next.run(req).await
-}
-
-/// The review desk calls from this machine for all its visitors, so its calls are counted by session. A request a
-/// proxy passed on carries `X-Forwarded-For` and is counted by address as usual.
-fn desk_session(st: &St, bucket: Bucket, req: &Request) -> Option<String> {
-    let desk = bucket == Bucket::Web
-        && req.uri().path().starts_with("/api/programs")
-        && !req.headers().contains_key("x-forwarded-for")
-        && client_ip(req.extensions(), req.headers(), &[]).to_canonical().is_loopback();
-    let token = cookie(req.headers(), session_cookie(&st.config)).filter(|_| desk)?;
-    Some(format!("session:{}", hash(&token)))
 }
 
 #[cfg(test)]

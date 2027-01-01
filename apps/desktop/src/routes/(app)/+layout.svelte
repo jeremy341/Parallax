@@ -7,7 +7,9 @@
   import Sidebar from '$lib/shell/Sidebar.svelte';
   import Banner from '$lib/shell/Banner.svelte';
   import CommandPalette from '$lib/shell/CommandPalette.svelte';
-  import { NAV, WELCOME_DONE_KEY } from '$lib/shell/nav';
+  import TimeTabs from '$lib/shell/TimeTabs.svelte';
+  import { page } from '$app/state';
+  import { NAV, TIME_TABS, WELCOME_DONE_KEY } from '$lib/shell/nav';
   import { pageShortcut } from '$lib/shell/shortcuts';
   import { proof } from '$lib/stores/proof.svelte';
 
@@ -59,6 +61,7 @@
     <Banner />
     <div class="scroll" class:scrolled bind:this={scroller} onscroll={() => (scrolled = (scroller?.scrollTop ?? 0) > 0)}>
       <main id="main" tabindex="-1" bind:this={main}>
+        {#if TIME_TABS.some((t) => t.href === page.url.pathname)}<TimeTabs />{/if}
         {@render children()}
       </main>
     </div>

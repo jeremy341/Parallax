@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use parallax_core::event::{Event, Kind, MAX_PATH_LEN};
 use parallax_core::exclude::Exclusions;
 use parallax_core::project::{project_of, Project};
-use parallax_core::sources::{self, Found};
+use parallax_core::sources::{self, wsl, Found};
 use serde_json::Value;
 
 use crate::exclusions::Excluded;
@@ -32,6 +32,10 @@ fn save(path: &Path, text: &str) -> std::io::Result<()> {
 }
 
 pub(crate) fn cached_project(cache: &mut Lookups, cwd: &PathBuf) -> Option<Project> {
+    // A folder inside WSL is only ever looked at by the thread that reads it: a look would start a stopped distribution.
+    if wsl::is_wsl_path(cwd) {
+        return wsl::known_project(cwd);
+    }
     if let Some((_, p)) = cache.get(cwd).filter(|(at, _)| at.elapsed() < PROJECT_TTL) {
         return p.clone();
     }
@@ -143,10 +147,15 @@ fn locate(
     (rel.len() <= MAX_PATH_LEN).then_some((project, rel))
 }
 
+// Git is not followed inside WSL: watching would keep the distribution awake, or start it again.
+fn watched(root: &Path) -> bool {
+    !wsl::is_wsl_path(root)
+}
+
 // Commits are only recorded from when git starts following a repo, so it has to hear of one as soon as anything works
 // there: a session another program prompts may report only edits, or nothing at all.
 fn follow(p: &Project, watch: &Sender<Watch>) {
-    if p.root.join(".git").exists() {
+    if watched(&p.root) && p.root.join(".git").exists() {
         let _ = watch.send(Watch::Root(p.root.clone(), p.id.clone()));
     }
 }
@@ -191,7 +200,7 @@ fn event_of(
         }
         kind => {
             let proj = f.cwd.as_ref().and_then(|c| cached_project(projects, c));
-            if let Some(p) = &proj {
+            if let Some(p) = proj.as_ref().filter(|p| watched(&p.root)) {
                 let _ = watch.send(Watch::Root(p.root.clone(), p.id.clone()));
             }
             (proj, kind)
@@ -233,6 +242,8 @@ pub fn spawn(
     shadow: Arc<Shadow>,
     tracking: Arc<Tracking>,
 ) {
+    #[cfg(windows)]
+    wsl::set_clients(crate::platform::wsl_command_lines);
     thread::spawn(move || {
         let mut srcs = sources::all();
         let saved: Value = fs::read_to_string(&state_path)
@@ -273,7 +284,7 @@ pub fn spawn(
                         }
                     }
                     for f in found.into_iter().filter(|f| tracking.allows(f.ts)) {
-                        if let (Some(session), Some(cwd)) = (f.kind.session(), f.cwd.as_deref()) {
+                        if let (Some(session), Some(cwd)) = (f.kind.session(), f.cwd.as_deref().filter(|c| !wsl::is_wsl_path(c))) {
                             sessions.note(session, cwd);
                         }
                         let harness = s.harness_of(&f);

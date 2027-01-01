@@ -48,9 +48,23 @@ fn banned() -> crate::util::AppError {
 
 pub async fn tracking_preferences(State(st): State<St>, h: HeaderMap) -> Res<Response> {
     let d = auth(&st, &h).await?;
-    let reading: bool = st.pool.get().await?
-        .query_one("SELECT markdown_reading FROM users WHERE id = $1", &[&d.user_id]).await?.get(0);
-    Ok(([(header::CACHE_CONTROL, "no-store")], Json(json!({ "markdown_reading": reading }))).into_response())
+    let c = st.pool.get().await?;
+    let reading: bool = c.query_one("SELECT markdown_reading FROM users WHERE id = $1", &[&d.user_id]).await?.get(0);
+    // The tracker leaves these out where someone else may see the screen, so every name one of them has gone by is listed.
+    let hidden: Vec<String> = c
+        .query(
+            "SELECT id FROM projects WHERE user_id = $1 AND hidden
+             UNION SELECT a.alias FROM project_aliases a JOIN projects p ON p.user_id = a.user_id AND p.id = a.canonical
+             WHERE a.user_id = $1 AND p.hidden
+             ORDER BY 1",
+            &[&d.user_id],
+        )
+        .await?
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    let body = json!({ "markdown_reading": reading, "hidden_projects": hidden });
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(body)).into_response())
 }
 
 pub fn client_version(h: &HeaderMap) -> Option<String> {
@@ -90,6 +104,9 @@ async fn mint(tx: &tokio_postgres::Transaction<'_>, user_id: i64, new: New<'_>) 
     if banned_account {
         return Err(banned());
     }
+    // The user row before any device row, as an upload takes them, so the two can't wait for each other. It also keeps two
+    // sign-ins from both fitting under the limit.
+    tx.execute("SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE", &[&user_id]).await?;
     let last = new.last_hash.filter(|h| !h.is_empty() && h.len() <= 128 && h.bytes().all(|b| b.is_ascii_alphanumeric()));
     let resumed = match last {
         Some(last) => {
@@ -113,9 +130,7 @@ async fn mint(tx: &tokio_postgres::Transaction<'_>, user_id: i64, new: New<'_>) 
     }
     // Queued for signed webhooks in this transaction, so the event exists only if the sign-in commits.
     webhooks::queue_for_user(tx, user_id, "device.connected", json!({ "device": { "name": new.name, "os": new.os } })).await?;
-    // Locked after this computer's device row, the order an upload takes them in, so two sign-ins can't both fit under the
-    // limit. A device that is uploading right now holds its own row and is skipped rather than waited for.
-    tx.execute("SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE", &[&user_id]).await?;
+    // A device whose row something else holds right now is skipped rather than waited for.
     let retired = tx
         .query(
             "UPDATE devices SET revoked_at = now() WHERE id IN (

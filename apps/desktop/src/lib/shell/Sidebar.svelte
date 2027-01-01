@@ -4,12 +4,18 @@
   import { daemon } from '$lib/stores/daemon.svelte';
   import { proof } from '$lib/stores/proof.svelte';
   import { recorder } from '$lib/stores/recorder.svelte';
-  import { NAV } from './nav';
+  import { updates } from '$lib/stores/update.svelte';
+  import { onMount } from 'svelte';
+  import { NAV, TIME_TABS } from './nav';
   import Logo from './Logo.svelte';
   import MockBadge from './MockBadge.svelte';
   import ThemeSwitch from './ThemeSwitch.svelte';
 
-  const active = (href: string) => page.url.pathname === href || page.url.pathname.startsWith(href + '/');
+  const under = (href: string) => page.url.pathname === href || page.url.pathname.startsWith(href + '/');
+  // The Today entry also stands for its tabs.
+  const active = (href: string) => under(href) || (href === '/today' && TIME_TABS.some((t) => under(t.href)));
+
+  onMount(() => updates.watch());
 
   const recording = $derived(recorder.phase === 'on' ? 'On' : recorder.phase === 'paused' ? 'Paused' : null);
 
@@ -63,7 +69,11 @@
         {/if}
       </span>
     </div>
-    <div class="ver mono">{daemon.info ? `v${daemon.info.app_version}` : ' '}</div>
+    {#if updates.status?.state === 'ready'}
+      <a class="ver update" href="/settings">Update ready</a>
+    {:else}
+      <div class="ver mono">{daemon.info ? `v${daemon.info.app_version}` : ' '}</div>
+    {/if}
   </div>
 </aside>
 
@@ -217,6 +227,11 @@
     padding: 0 var(--s-3);
     font-size: var(--text-xs);
     color: var(--muted);
+  }
+
+  .update {
+    color: var(--ink);
+    font-weight: 600;
   }
 
   /* Narrow window (760 min): icons only. Labels stay as accessible names and tooltips. */

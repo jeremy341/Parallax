@@ -6,25 +6,28 @@
 //! user answers a proof request (`proof.rs`), which goes through the tracker.
 //! `replay.rs` has the rules, `kept.rs` what stays, `edit.rs` cuts and covered areas, `footage.rs` the files,
 //! `old.rs` those of earlier versions, `seal.rs` their encryption, `identity.rs` the names for where they are from,
-//! `proof.rs` what is sent for a proof request, `signals.rs` the tracker's log, `private.rs` what is never captured, `windows.rs` the pictures and `grabber.rs` the
-//! thread they are taken on.
+//! `proof.rs` what is sent for a proof request, `signals.rs` the tracker's log, `private.rs` what is never captured,
+//! `windows.rs`, `linux.rs` and `macos.rs` the pictures, `encode.rs` their files and `grabber.rs` the thread they are
+//! taken on.
 
 mod edit;
 mod edit_commands;
 mod edit_picture;
 mod edit_review;
+mod encode;
 mod footage;
 mod grabber;
 mod identity;
 mod kept;
 mod names;
 mod old;
-#[cfg(windows)]
-#[path = "windows.rs"]
+#[cfg_attr(windows, path = "windows.rs")]
+#[cfg_attr(target_os = "linux", path = "linux.rs")]
+#[cfg_attr(target_os = "macos", path = "macos.rs")]
 mod platform;
-#[cfg_attr(not(windows), allow(dead_code))]
 mod private;
 mod proof;
+mod timelapse;
 mod replay;
 mod seal;
 mod settings;
@@ -37,16 +40,14 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
-use tauri::plugin::TauriPlugin;
 use tauri::webview::PageLoadEvent;
-use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewWindow, WebviewWindowBuilder, Wry,
-};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt as _, ShortcutState};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_global_shortcut::GlobalShortcutExt as _;
 
 use crate::bridge;
 pub use edit_commands::*;
 pub use proof::*;
+pub use timelapse::*;
 pub(crate) use proof::asked;
 use footage::{End, Miss, Surface, SurfaceKind, Why, FRAME_INTERVAL_MS};
 use grabber::Grabber;
@@ -77,42 +78,6 @@ const PUBLISH_WAIT: Duration = Duration::from_millis(250);
 /// How long the end of the app waits for what is still to be written and deleted.
 const QUIT_WAIT: Duration = Duration::from_secs(5);
 
-#[cfg(not(windows))]
-mod platform {
-    use super::footage::Clock;
-    use super::replay::Grab;
-    use super::Source;
-
-    pub const SUPPORTED: bool = false;
-    #[derive(Clone)]
-    pub enum Target {}
-
-    pub fn is_gone(target: &Target) -> bool {
-        match *target {}
-    }
-
-    pub fn clock() -> Clock {
-        Clock {
-            total_ms: 0,
-            awake_ms: 0,
-        }
-    }
-
-    pub fn sources(_: &[String]) -> Vec<(Source, Target)> {
-        Vec::new()
-    }
-
-    pub fn context(target: &Target) -> u8 {
-        match *target {}
-    }
-
-    pub fn grab(target: &Target, _: &[String]) -> Grab {
-        match *target {}
-    }
-
-    pub fn show_on_every_desktop(_: &tauri::WebviewWindow) {}
-}
-
 #[derive(Debug, Clone, Serialize)]
 pub struct Source {
     id: String,
@@ -141,6 +106,18 @@ pub struct Status {
     /// Grows with every status, so an answer that arrives late can be told from a newer one.
     rev: u64,
     supported: bool,
+    /// `windows`, `linux` or `macos`, for the words that differ between them.
+    #[serde(default)]
+    system: String,
+    /// Why nothing can be recorded on this system, when `supported` is false.
+    #[serde(default)]
+    unavailable: Option<String>,
+    /// Why whole screens cannot be recorded here, although windows can.
+    #[serde(default)]
+    screens_off: Option<String>,
+    /// Why what is on the disk cannot be opened right now, so that it is not listed.
+    #[serde(default)]
+    sealed_away: Option<String>,
     active: Option<Active>,
     /// Why capture ended without the user asking for it, until they dismiss it.
     ended: Option<End>,
@@ -199,6 +176,10 @@ impl Status {
 
 struct Inner {
     recorder: Recorder,
+    /// Whether what is on the disk was read back. That takes the key, and reading without it would delete what it
+    /// cannot open.
+    loaded: bool,
+    sealed_away: Option<String>,
     settings: Settings,
     saved: Option<Saved>,
     rev: u64,
@@ -237,15 +218,43 @@ impl Shared {
         waited.unwrap_or_else(PoisonError::into_inner).0
     }
 
+    /// Reads back what is on the disk, once, and as soon as it can be opened. With `make` the user asked for
+    /// recording just now.
+    fn load(&self, make: bool) -> Result<(), String> {
+        {
+            let inner = lock(&self.inner);
+            // With nothing on the disk the key store is left alone until the user asks for recording.
+            if inner.loaded || !(make || inner.recorder.has_footage()) {
+                return Ok(());
+            }
+        }
+        // Not while the recorder is held: the key store may ask the user for a password.
+        let ready = seal::ready(make);
+        let mut inner = lock(&self.inner);
+        inner.sealed_away = ready.clone().err();
+        if ready.is_ok() && !inner.loaded {
+            inner.recorder.load(platform::clock(), wall_ms());
+            inner.loaded = true;
+        }
+        ready
+    }
+
     fn status(&self) -> Status {
+        let (unavailable, screens_off) = platform::limits();
         let shortcut_problem = lock(&self.shortcut).problem.clone();
         let now = platform::clock();
         let mut inner = lock(&self.inner);
         inner.rev += 1;
         let recorder = &inner.recorder;
+        let sealed_away = inner.sealed_away.clone();
         Status {
             rev: inner.rev,
-            supported: platform::SUPPORTED,
+            supported: unavailable.is_none(),
+            system: platform::SYSTEM.to_string(),
+            unavailable,
+            screens_off,
+            // With nothing on the disk there is nothing to say.
+            sealed_away: sealed_away.filter(|_| recorder.has_footage()),
             active: recorder.active(now),
             ended: recorder.ended(),
             buffered_ms: recorder.buffered_ms(now),
@@ -302,6 +311,8 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
     app.manage(Shared {
         inner: Mutex::new(Inner {
             recorder,
+            loaded: false,
+            sealed_away: None,
             settings,
             saved: None,
             rev: 0,
@@ -320,10 +331,24 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
         .name("recorder-house".to_string())
         .spawn(move || {
             let shared = house.state::<Shared>();
-            let mut inner = lock(&shared.inner);
-            let _ = locked.send(());
-            inner.recorder.load(platform::clock(), wall_ms());
-            drop(inner);
+            // Windows opens everything at once, while whoever asks meanwhile waits. Elsewhere the key store is asked
+            // first, without keeping anyone waiting.
+            #[cfg(windows)]
+            {
+                let mut inner = lock(&shared.inner);
+                let _ = locked.send(());
+                inner.recorder.load(platform::clock(), wall_ms());
+                inner.loaded = true;
+                drop(inner);
+                // A recording may have expired, with a time-lapse of it left behind.
+                timelapse::sweep(&house);
+            }
+            #[cfg(not(windows))]
+            {
+                let _ = locked.send(());
+                // Also where nothing can be recorded now: what was recorded can still be watched, and still expires.
+                let _ = shared.load(false);
+            }
             publish(&house);
             keep_house(&house);
         })?;
@@ -363,6 +388,14 @@ fn change_written<T>(app: &AppHandle, apply: impl FnOnce(&mut Inner) -> T) -> (T
     });
     let written = disk.wait(from, to);
     (result, publish(app), written)
+}
+
+/// Whether capture is on, or pictures that nobody saved are still held. Both are lost when the app ends.
+pub(crate) fn holds_pictures(app: &AppHandle) -> bool {
+    app.try_state::<Shared>().is_some_and(|shared| {
+        let status = shared.status();
+        status.active.is_some() || status.buffered_ms > 0
+    })
 }
 
 pub(crate) fn pause(app: &AppHandle) -> Status {
@@ -442,18 +475,6 @@ fn publish(app: &AppHandle) -> Status {
         }
     }
     status
-}
-
-/// Which shortcut it is, and whether there is one at all, is up to `set_shortcut`.
-pub(crate) fn shortcut_plugin() -> TauriPlugin<Wry> {
-    tauri_plugin_global_shortcut::Builder::new()
-        .with_handler(|app, _, event| {
-            if event.state == ShortcutState::Pressed {
-                let app = app.clone();
-                tauri::async_runtime::spawn_blocking(move || save(&app));
-            }
-        })
-        .build()
 }
 
 /// The shortcut belongs to Parallax only while capture is on. Other programs can use it the rest of the time.
@@ -636,9 +657,10 @@ pub fn recording_status(shared: State<'_, Shared>) -> Status {
 
 #[tauri::command(async)]
 pub fn recording_sources(shared: State<'_, Shared>) -> Result<Vec<Source>, String> {
-    if !platform::SUPPORTED {
-        return Err("Recording works on Windows only for now.".to_string());
+    if let Some(why) = platform::limits().0 {
+        return Err(why);
     }
+    platform::permit()?;
     let excluded = lock(&shared.inner).settings.exclude_apps.clone();
     let sources = platform::sources(&excluded).into_iter();
     Ok(sources.map(|s| s.0).collect())
@@ -647,6 +669,11 @@ pub fn recording_sources(shared: State<'_, Shared>) -> Result<Vec<Source>, Strin
 /// Turns capture on for one screen or window. The only way that happens.
 #[tauri::command(async)]
 pub fn recording_start(app: AppHandle, source: String) -> Result<Status, String> {
+    if let Some(why) = platform::limits().0 {
+        return Err(why);
+    }
+    // Before anything is taken: there has to be a key to seal it with.
+    app.state::<Shared>().load(true)?;
     let excluded = lock(&app.state::<Shared>().inner)
         .settings
         .exclude_apps
@@ -791,6 +818,8 @@ pub fn recording_set_settings(app: AppHandle, settings: Settings) -> Result<Stat
 /// Everything kept, newest first.
 #[tauri::command(async)]
 pub fn recording_list(shared: State<'_, Shared>) -> Vec<Recording> {
+    // A key store that was locked at the start of the app may be open by now.
+    let _ = shared.load(false);
     lock(&shared.inner).recorder.list(platform::clock())
 }
 
@@ -823,6 +852,7 @@ pub fn recording_set_forever(app: AppHandle, id: String, on: bool) -> Result<Sta
 #[tauri::command(async)]
 pub fn recording_delete(app: AppHandle, id: String) -> Result<Status, String> {
     let (result, status, written) = change_written(&app, |inner| inner.recorder.delete(&id));
+    timelapse::sweep(&app);
     if !written {
         return Err("Not all of it could be deleted from the disk yet. It is tried again.".into());
     }

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use image::{Rgb, RgbImage};
 
 use super::super::edit::Change;
-use super::super::platform::encode::{self, Pixels};
+use super::super::encode::{self, Pixels};
 use super::super::footage::{Clock, Surface, SurfaceKind};
 use super::super::replay::{Grab, Seen, LIMIT_BYTES};
 use super::super::seal;

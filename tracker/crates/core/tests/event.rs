@@ -1,4 +1,4 @@
-use parallax_core::event::{input_bits, verify_chain, Ask, Event, FileChange, Kind, GENESIS};
+use parallax_core::event::{input_bits, verify_chain, App, Ask, Event, FileChange, Kind, GENESIS};
 use serde_json::{json, Value};
 
 #[test]
@@ -104,4 +104,36 @@ fn answered_events_round_trip_and_older_shapes_still_parse() {
     assert_eq!(bare, Kind::Answered { session: "s".into(), asked: 1.0, why: Ask::Question, shown_words: 0, answer_words: 0 });
     let new_why: Kind = serde_json::from_value(json!({ "kind": "answered", "session": "s", "asked": 1.0, "why": "elicitation" })).unwrap();
     assert!(matches!(new_why, Kind::Answered { why: Ask::Unknown, .. }));
+}
+
+// A build from before an app was added reads its name as `Unknown`. The chain hashes the line as written, so it still verifies.
+#[test]
+fn an_app_name_this_build_does_not_know_reads_as_unknown_and_still_verifies() {
+    let bodies = [
+        format!(r#"{{"app":"some_later_app","class":"agent_app","kind":"focus","prev":"{GENESIS}","ts":10.0,"v":1}}"#),
+        format!(r#"{{"kind":"prompt","pasted":false,"prev":"{GENESIS}","session":"s","ts":10.0,"v":1,"via":"some_later_app","words":3}}"#),
+    ];
+    for body in bodies {
+        let hash = blake3::hash(format!("{GENESIS}{body}").as_bytes()).to_hex();
+        let line = format!(r#"{},"hash":"{hash}"}}"#, body.strip_suffix('}').unwrap());
+        assert!(verify_chain(std::iter::once(line.as_str()), Some(GENESIS)).is_ok(), "{line}");
+        let event: Event = serde_json::from_str(&line).unwrap();
+        assert!(matches!(event.kind, Kind::Focus { app: Some(App::Unknown), .. } | Kind::Prompt { via: Some(App::Unknown), .. }), "{event:?}");
+    }
+}
+
+#[test]
+fn background_events_round_trip_and_an_older_build_still_takes_them() {
+    for (kind, name) in [(Kind::BackgroundStart { session: "s".into() }, "background_start"), (Kind::BackgroundDone { session: "s".into() }, "background_done")] {
+        let v = serde_json::to_value(&kind).unwrap();
+        assert_eq!(v, json!({ "kind": name, "session": "s" }));
+        assert_eq!(serde_json::from_value::<Kind>(v).unwrap(), kind);
+        assert_eq!((kind.name(), kind.session(), kind.is_activity()), (name, Some("s"), false));
+    }
+    // A build from before a kind was added reads it as `Unknown`, session and all. The chain hashes the line as written.
+    let body = format!(r#"{{"kind":"some_later_kind","prev":"{GENESIS}","project":"o/r","session":"s","ts":10.0,"v":1}}"#);
+    let hash = blake3::hash(format!("{GENESIS}{body}").as_bytes()).to_hex();
+    let line = format!(r#"{},"hash":"{hash}"}}"#, body.strip_suffix('}').unwrap());
+    assert!(verify_chain(std::iter::once(line.as_str()), Some(GENESIS)).is_ok(), "{line}");
+    assert_eq!(serde_json::from_str::<Event>(&line).unwrap().kind, Kind::Unknown);
 }

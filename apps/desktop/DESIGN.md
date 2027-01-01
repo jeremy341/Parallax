@@ -13,8 +13,11 @@ Defined in `src/app.css`; components only use them. The names differ from the we
   `--accent-ink`; orange text uses `--accent-text`. Links are ink and underlined.
 - **The split:** `--edit`, `--talk`, `--term`, `--gap`, `--other`. `--series` is a list of one measure. `--stripe` and
   `--hatch-fill` are agent runtime.
-- **Names in weekly bars:** `--cat-1` to `--cat-5` and `--cat-other`, always with a legend (`colourMap` in
-  `lib/data/analytics.ts`).
+- **Languages, apps, editors and systems** are drawn in their own colours (`lib/data/brand.ts`): Python blue, CSS
+  purple, Claude its terracotta. Black or white text, whichever reads better (`inkOn`). The accent stays for the app
+  itself.
+- **Stacked columns** (apps over time, prompts per day) use the same colours, always with a legend. "Other" is
+  `--cat-other`; time with no name is a darker neutral (`lib/data/parts.ts`), so the two can be told apart.
 - `--ok`, `--off`, `--warn`: dots, words and the tinted square behind an error icon.
 - **Wells.** Inputs, tracks and secondary buttons have no border; they are a fill that steps away from what they sit on.
   `app.css` sets `--well`, `--well-on` (the chosen part) and `--control-bg` per scope, so components never pick a colour
@@ -48,9 +51,40 @@ scope anywhere else.
 
 ## Components
 
-- `lib/ui`: the primitives (see its README). `lib/calm`: the split bar, key, rows, series list, facts, day columns and
-  your day by the hour (`DayStrip.svelte`: one solid orange column per hour, counted minutes of 60, no agent; the line
-  above it reads an hour on hover, tap or focus). `lib/charts`: the chart frame, weekly bars, calendar, heatmap and exact timeline.
+- `lib/ui`: the primitives (see its README). `lib/calm`: the split bar, key, rows, series list, facts and day columns.
+  `lib/charts`: the chart frame, calendar, exact timeline and:
+  - `HourColumns.svelte`: your day on Today, a column of counted time per hour, stacked by app where the report names
+    apps and solid orange where it doesn't. The axis is scaled to the busiest hour, not to 60 minutes, because a day of
+    short pieces would otherwise be a row of slivers (the website's "Your day" keeps the whole hour).
+  - `RunningTotal.svelte`: today's counted time added up, up to now, against the usual same weekday. Today's line is
+    exact; the usual one is known by the hour, so it is a dashed stair.
+  - `ProjectBars.svelte`: a project per wide bar, split by app, with the apps and their times written under it.
+  - `StackedBars.svelte`: a column per day or week, split by name.
+  - `Donut.svelte`: at most five names and "Other" around a total, with a key that carries the numbers.
+  - `Treemap.svelte`: long lists such as languages; the biggest seven and "Other".
+  - `Columns.svelte` and `BarList.svelte`: plain columns, and plain or stacked horizontal bars on one scale.
+  - Trends: `TrendColumns` (by activity or app, by day or week, with the average), `PeriodTotal` (the running total
+    against the period before), `ProjectTrends` (a small chart per project), `ChangeBars` (the last seven days beside
+    the seven before). Languages week by week is `StackedBars`.
+  - Habits: `DayStrip`, `HourTotals` (24 columns, also on a project's page), `WeekdayColumns`, `DayBands` (four bars),
+    `DayLengths`.
+  Use ordinary shapes: columns, bars, stacked bars, a ring, a calendar. No radar, dial, arcs, dot matrices or
+  dumbbells: they were tried and read badly. The calendar starts at the month the history starts in.
+- Parts one page owns sit beside it in `lib/pages`:
+  - `projects/Lanes`: a lane per project, a square per day (per week past 62 days), stronger accent for more time.
+  - `projects/Shares`: each project's share of the range as a bar.
+  - `languages/AppLanguages`: a bar per app, split by language, the durations written under it.
+  - `languages/OnlyOne`: a comparison of one thing is written as a sentence, not drawn.
+  - `prompts/`: share by app, average length by app, weekday columns and words per day. A chart of one measure is ink.
+- Today, under its top card: your day by the hour with the exact timeline behind a disclosure, then pairs of cards, the
+  running total beside the apps' ring and the projects beside the languages' treemap. A pair stacks under 1060 px. A part
+  whose numbers can't be told (no app names, one app, a split that doesn't add up to the counted time) is left out.
+- Every chart page opens with a summary card (the total, then up to four facts) and builds its charts under it. Paired
+  cards stack under 1060 px. A day before the history starts is never drawn or averaged.
+- Settings has a section list beside the content, a row of it at 960 px and below. The appearance previews write out
+  both themes' colours: change them with the tokens.
+- Recording: the recorder card carries the buffer meter and the current settings.
+- Computers: a summary card for this computer, then a grid of cards for the linked ones.
 - Buttons: primary = accent fill, secondary = a well, ghost = text only. Focus is a 2 px `--accent` ring, 2 px offset.
 - Status: a dot and a word. No bordered capsules.
 - Tables: hairline row separators, right-aligned tabular numbers, row hover `--hover`.

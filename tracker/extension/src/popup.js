@@ -1,4 +1,5 @@
-import { HOST_PERMISSION, fetchStatus } from './api.js';
+import { HOST_PERMISSION, fetchStatus, fetchToday } from './api.js';
+import { wordAccess } from './docstext.js';
 import { dashboardUrl, focusTime, pausedNote } from './format.js';
 import { getUpdateNotice, updateToolbarBadge } from './update.js';
 
@@ -22,7 +23,13 @@ async function hasAccess() {
   }
 }
 
-function render(state, status) {
+// The app names no excluded or hidden project, so what it says can be shown as it is.
+function showTop(top) {
+  const name = typeof top?.project === 'string' ? top.project.split('/').pop() : null;
+  show('top', name ? `Most today: ${name}, ${focusTime(top.secs)}` : null);
+}
+
+function render(state, status, top) {
   const ok = state === 'connected';
   $('state').dataset.ok = String(ok);
   $('state').textContent = {
@@ -36,9 +43,10 @@ function render(state, status) {
     today.hidden = false;
     today.textContent = focusTime(status.today_secs);
     const caption = document.createElement('small');
-    caption.textContent = 'focus time today on this device';
+    caption.textContent = 'counted time today on this device';
     today.append(caption);
   }
+  showTop(ok ? top : null);
   show('note', ok ? pausedNote(status.paused_until) : null);
   if (state === 'offline') show('note', 'Start the Parallax app and this tab tracker reconnects by itself.');
   if (state === 'blocked') {
@@ -68,7 +76,8 @@ async function refresh() {
     if (!(await hasAccess())) return render('blocked');
     const status = await fetchStatus();
     await updateToolbarBadge(action, status);
-    render('connected', status);
+    const today = await fetchToday().catch(() => null);
+    render('connected', status, today?.projects?.[0]);
   } catch {
     render('offline');
   } finally {
@@ -85,12 +94,44 @@ $('grant').addEventListener('click', async () => {
 });
 
 const context = $('browser-context');
+const access = wordAccess(typeof ext.runtime?.getBrowserInfo === 'function');
+
+// Says whether words are counted, and offers to allow it when the setting is on without access.
+async function showWords() {
+  let granted = false;
+  try {
+    granted = await ext.permissions.contains(access);
+  } catch {
+  }
+  show('words-state', !context.checked ? null : granted
+    ? 'Word counts are on for the documentation sites listed below.'
+    : 'No word counts yet: the extension has no access to the documentation sites.');
+  $('allow-words').hidden = !context.checked || granted;
+}
+
+// The browser only asks from inside a click, so this must run before anything is awaited.
+async function askForWords() {
+  try {
+    return await ext.permissions.request(access);
+  } catch {
+    return false;
+  }
+}
+
 ext.storage.local.get('optionalBrowserContext').then(value => {
   context.checked = value?.optionalBrowserContext === true;
-}).catch(() => { context.checked = false; });
+}).catch(() => { context.checked = false; }).then(showWords);
 context.addEventListener('change', async () => {
+  const asked = context.checked ? askForWords() : null;
+  // Saved without waiting for the answer: the popup may close while the browser asks.
   try { await ext.storage.local.set({ optionalBrowserContext: context.checked }); }
   catch { context.checked = false; }
+  await asked;
+  await showWords();
+});
+$('allow-words').addEventListener('click', async () => {
+  await askForWords();
+  await showWords();
 });
 
 void refresh();

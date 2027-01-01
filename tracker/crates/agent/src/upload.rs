@@ -6,6 +6,8 @@ use std::thread;
 use std::time::Duration;
 
 use parallax_core::account::{self, Account};
+use parallax_core::attest::Receipt;
+use parallax_core::health;
 use parallax_core::upload::{self, State};
 use reqwest::blocking::Client;
 use reqwest::StatusCode;
@@ -35,7 +37,8 @@ enum Fail {
 }
 
 enum Reply {
-    Accepted,
+    /// With the server's receipt, where it gives one.
+    Accepted(Option<Receipt>),
     Mismatch(Option<String>),
 }
 
@@ -49,7 +52,10 @@ fn post(client: &Client, acct: &Account, body: String) -> Result<Reply, Fail> {
         .map_err(|e| Fail::Retry(e.to_string()))?;
     let status = res.status();
     match status {
-        StatusCode::OK => Ok(Reply::Accepted),
+        // An older server sends no receipt; whatever it answers, the batch is in.
+        StatusCode::OK => Ok(Reply::Accepted(
+            res.json::<Value>().ok().and_then(|mut v| serde_json::from_value(v.get_mut("receipt")?.take()).ok()),
+        )),
         StatusCode::CONFLICT => {
             let v: Value = res.json().map_err(|e| Fail::Retry(format!("unreadable 409 body: {e}")))?;
             Ok(Reply::Mismatch(v["last_hash"].as_str().map(str::to_string)))
@@ -93,7 +99,10 @@ fn sync(dir: &Path, acct: &Account, client: &Client, max: usize) -> Result<usize
             return Ok(sent);
         };
         match post(client, acct, batch.body())? {
-            Reply::Accepted => {
+            Reply::Accepted(receipt) => {
+                if let Some(receipt) = &receipt {
+                    upload::offer_receipt(dir, receipt);
+                }
                 sent += batch.lines.len();
                 stuck = false;
                 save(&batch.end)?;
@@ -140,8 +149,6 @@ fn request_update(status: &Shared, updates: &Sender<()>, min_version: Option<Str
 
 pub fn spawn(dir: PathBuf, status: Shared, updates: Sender<()>) {
     thread::spawn(move || {
-        // Built for the first linked account: a client loads the system's certificates and starts a thread of its own.
-        let mut client = None;
         let mut wait = FIRST;
         let mut backoff = EVERY;
         let mut halted: Option<Account> = None;
@@ -162,19 +169,20 @@ pub fn spawn(dir: PathBuf, status: Shared, updates: Sender<()>) {
                 s.username = acct.as_ref().map(|a| a.username.clone());
                 s.server = acct.as_ref().map(|a| a.server.clone());
             });
-            let Some(acct) = acct else { continue };
+            let Some(acct) = acct else {
+                health::note_upload(&dir, false, now());
+                continue;
+            };
             if halted.as_ref() == Some(&acct) {
                 continue;
             }
-            if client.is_none() {
-                client = match crate::http::following() {
-                    Ok(c) => Some(c),
-                    Err(e) => return diag!("parallaxd: upload disabled: {e}"),
-                };
-            }
-            let Some(client) = &client else { continue };
-            match sync(&dir, &acct, client, BATCH) {
+            let client = match crate::http::following(&acct.server) {
+                Ok(c) => c,
+                Err(e) => return diag!("parallaxd: upload disabled: {e}"),
+            };
+            match sync(&dir, &acct, &client, BATCH) {
                 Ok(n) => {
+                    health::note_upload(&dir, false, now());
                     backoff = EVERY;
                     if n > 0 {
                         diag!("parallaxd: uploaded {n} events");
@@ -186,17 +194,20 @@ pub fn spawn(dir: PathBuf, status: Shared, updates: Sender<()>) {
                     });
                 }
                 Err(Fail::Retry(e)) => {
+                    health::note_upload(&dir, true, now());
                     diag!("parallaxd: upload failed: {e}, retrying in {}s", backoff.as_secs());
                     status::set(&status, |s| s.upload_error = Some(e));
                     wait = backoff;
                     backoff = (backoff * 2).min(MAX_BACKOFF);
                 }
                 Err(Fail::Refused(e)) => {
+                    health::note_upload(&dir, true, now());
                     diag!("parallaxd: upload refused: {e}, trying again in {}s", REFUSED_EVERY.as_secs());
                     status::set(&status, |s| s.upload_error = Some(e));
                     wait = REFUSED_EVERY;
                 }
                 Err(Fail::Rejected) => {
+                    health::note_upload(&dir, true, now());
                     diag!("parallaxd: upload stopped: the server rejected the token");
                     status::set(&status, |s| {
                         s.upload_error = Some(REJECTED.into());
@@ -205,6 +216,7 @@ pub fn spawn(dir: PathBuf, status: Shared, updates: Sender<()>) {
                     halted = Some(acct);
                 }
                 Err(Fail::UpdateRequired { min_version, latest_version }) => {
+                    health::note_upload(&dir, true, now());
                     diag!("parallaxd: server requires an agent update (minimum {}, latest {})", min_version.as_deref().unwrap_or("unknown"), latest_version.as_deref().unwrap_or("unknown"));
                     request_update(&status, &updates, min_version, latest_version);
                     // sync did not advance upload.json, so this batch stays queued for the updated daemon.
@@ -233,6 +245,7 @@ mod tests {
         posts: usize,
         force: Option<Option<String>>,
         update_required: bool,
+        receipt: Option<Value>,
     }
 
     fn read_request(s: &mut TcpStream) -> Option<(String, Vec<u8>)> {
@@ -317,7 +330,11 @@ mod tests {
                 srv.got.extend(events.iter().map(|e| e["hash"].as_str().unwrap().to_string()));
                 srv.last = srv.got.last().cloned();
                 let last = srv.last.clone();
-                reply(&mut s, 200, &serde_json::json!({ "accepted": events.len(), "last_hash": last }));
+                let mut body = serde_json::json!({ "accepted": events.len(), "last_hash": last });
+                if let Some(receipt) = &srv.receipt {
+                    body["receipt"] = receipt.clone();
+                }
+                reply(&mut s, 200, &body);
             }
         });
         url
@@ -456,6 +473,33 @@ mod tests {
         assert_eq!(srv.lock().unwrap().got, hashes(&ev));
         assert_eq!(srv.lock().unwrap().posts, 2);
         assert_eq!(State::load(&dir).last_hash.as_deref(), Some(ev[6].hash.as_str()));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_receipt_is_sealed_before_the_next_event_and_sends_nothing_on_its_own() {
+        let dir = tmp("receipt");
+        write_log(&dir, "2026-11-19", &chain(2));
+        let key = parallax_core::attest::ServerKey::parse("k1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=").unwrap();
+        let receipt = key.receipt(1, "ab", 2, 5000, "cd");
+        let srv = Arc::new(Mutex::new(Srv { receipt: Some(serde_json::to_value(&receipt).unwrap()), ..Srv::default() }));
+        let acct = account(&stub(srv.clone()));
+
+        assert_eq!(sync(&dir, &acct, &Client::new(), 100).unwrap(), 2);
+        assert_eq!(sync(&dir, &acct, &Client::new(), 100).unwrap(), 0, "the receipt alone is not uploaded");
+        let next = record(&dir, 2000.0);
+        let log = parallax_core::event::load_events(&parallax_core::event::log_files(&dir).pop().unwrap()).unwrap();
+        let all: Vec<Event> = parallax_core::event::log_files(&dir).iter().flat_map(|f| parallax_core::event::load_events(f).unwrap()).collect();
+        assert!(!log.is_empty());
+        let sealed = &all[all.len() - 2];
+        assert_eq!(sealed.kind, Kind::Receipt(receipt));
+        assert_eq!(next.prev, sealed.hash);
+        assert!(!upload::receipt_path(&dir).exists());
+
+        // An answer without a receipt, or with one that doesn't parse, is still an accepted batch.
+        srv.lock().unwrap().receipt = Some(serde_json::json!({ "what": 1 }));
+        assert_eq!(sync(&dir, &acct, &Client::new(), 100).unwrap(), 2);
+        assert!(!upload::receipt_path(&dir).exists());
         let _ = fs::remove_dir_all(&dir);
     }
 

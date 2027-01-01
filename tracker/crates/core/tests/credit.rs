@@ -668,8 +668,8 @@ fn pinned_v9_events() -> Vec<Event> {
 fn stored_credit_is_pinned_to_the_revision() {
     let events = pinned_v11_events();
     let out = format!("{:?}{:?}", Rule::CURRENT.apply(&events), agent_turns(&events));
-    assert_eq!(blake3::hash(out.as_bytes()).to_hex().to_string(), "b10c6b4204683f6dcf4003abdab1a33848429618ddb9d2bc020dbfcfe9dd7868", "{out}");
-    assert_eq!(REVISION, 16);
+    assert_eq!(blake3::hash(out.as_bytes()).to_hex().to_string(), "badbe0043cab6593f82cf6c4e2fa1363ac33e003a58198a469cac8d9c76ba150", "{out}");
+    assert_eq!(REVISION, 19);
 }
 
 // pinned_v9_events plus what only v11 reads: a prompt typed in an agent terminal that shows no project, and a pause that
@@ -714,7 +714,7 @@ fn reply_of(ts: f64, session: &str, project: Option<&str>, reply_words: usize) -
 }
 
 #[test]
-fn v11_is_live_and_earlier_rules_remain_replayable() {
+fn parallax_1_is_live_and_earlier_rules_remain_replayable() {
     assert_eq!(Rule::parse("v6"), Some(Rule::V6));
     assert_eq!(Rule::parse("credit_v6"), Some(Rule::V6));
     assert_eq!(Rule::V6.name(), "credit_v6");
@@ -726,7 +726,7 @@ fn v11_is_live_and_earlier_rules_remain_replayable() {
     assert_eq!(Rule::V9.name(), "credit_v9");
     assert_eq!(Rule::parse("v10"), Some(Rule::V10));
     assert_eq!(Rule::V10.name(), "credit_v10");
-    assert_eq!(Rule::CURRENT, Rule::V11);
+    assert_eq!(Rule::CURRENT, Rule::Parallax1);
     let events = vec![focus(0.0, Class::Editor, Some("o/r")), present(60.0), present(120.0)];
     assert_eq!(Rule::V6.apply(&events), credit_v6(&events));
     assert_eq!(credit_v6_with(&events, &V6Params::default()), credit_v6(&events));
@@ -736,6 +736,7 @@ fn v11_is_live_and_earlier_rules_remain_replayable() {
     assert_eq!(credit_v8_with(&events, &V6Params::default()), credit_v8(&events));
     assert_eq!(Rule::V9.apply(&events), credit_v9(&events));
     assert_eq!(Rule::V10.apply(&events), parallax_core::credit::credit_v10(&events));
+    assert_eq!((Rule::parse("parallax_1"), Rule::Parallax1.name()), (Some(Rule::Parallax1), "parallax_1"));
     assert_eq!(credit_v9_with(&events, &V6Params::default()), credit_v9(&events));
 }
 
@@ -1621,4 +1622,31 @@ fn v8_editor_time_the_gate_refused_is_not_bridged() {
     assert_eq!(secs_by(&c, CreditClass::Editing, Some("o/r")), 0.0);
     assert_eq!(secs_by(&c, CreditClass::Bridge, Some("o/r")) + secs_by(&c, CreditClass::Trip, Some("o/r")), 0.0, "{c:?}");
     assert_eq!(secs_by(&credit(true), CreditClass::Editing, Some("o/r")), 120.0, "a hand edit vouches for it");
+}
+
+#[test]
+fn turns_nobody_began_earn_nothing_under_any_rule() {
+    use parallax_core::credit::{credit_v10_with_project_reading_review, credit_v10_with_reading_review, unsettled_labels};
+    let plain = pinned_v11_events();
+    let mut events = plain.clone();
+    // All over the log: the sessions of the turns in it and one of their own, in its projects, another and none.
+    let projects = [Some("o/r"), Some("x/y"), Some("only/background"), None];
+    for n in 0..2500u32 {
+        let session = if n % 2 == 0 { "s" } else { "background" }.to_string();
+        let kind = if n % 4 < 2 { Kind::BackgroundStart { session } } else { Kind::BackgroundDone { session } };
+        events.push(ev(f64::from(n) * 7.0 + 3.0, projects[(n / 3) as usize % 4], kind));
+    }
+    events.sort_by(|a, b| a.ts.total_cmp(&b.ts));
+    let all = |events: &[Event]| {
+        let rules = [Rule::V1, Rule::V3, Rule::V4, Rule::V5, Rule::V6, Rule::V7, Rule::V8, Rule::V9, Rule::V10, Rule::V11];
+        let mut out: Vec<String> = rules.iter().map(|r| format!("{:?}", r.apply(events))).collect();
+        out.push(format!("{:?}", (agent_turns(events), agent_runtime(events))));
+        out.push(format!("{:?}", (unattributed_ai_secs(events), unsettled_labels(events, 0.0))));
+        out.push(format!("{:?}", credit_v10_with_reading_review(events)));
+        out.push(format!("{:?}", credit_v10_with_project_reading_review(events)));
+        out
+    };
+    for (n, (with, without)) in all(&events).iter().zip(all(&plain).iter()).enumerate() {
+        assert_eq!(with, without, "output {n}");
+    }
 }

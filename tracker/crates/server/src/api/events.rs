@@ -7,8 +7,11 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use deadpool_postgres::GenericClient;
+use parallax_core::health::CLOCK_SECS;
 use parallax_core::credit::{PAUSE_MAX_SECS, TRACKING_OFF_UNTIL};
-use parallax_core::event::{verify_chain, MAX_CHANGES, MAX_PATH_LEN};
+use parallax_core::event::{
+    verify_chain, MAX_CHANGES, MAX_PATH_LEN, TEXT_BLOCKS_MAX, TEXT_BLOCK_WORDS_MAX, TEXT_KEY_LEN,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -18,6 +21,7 @@ use crate::credit;
 use crate::intake::{self, Capped};
 use crate::limits::{self, Bucket};
 use crate::live;
+use crate::receipts;
 use crate::util::{err, hash, now, Res};
 use crate::St;
 
@@ -25,7 +29,7 @@ const MAX_BATCH: usize = 5000;
 pub const MAX_BODY: usize = 8 * 1024 * 1024;
 const MAX_PROJECTS_PER_BATCH: usize = 1000;
 const MAX_REPLY_WORDS: u64 = 100_000;
-const FUTURE_SECS: f64 = 300.0;
+pub(crate) const FUTURE_SECS: f64 = 300.0;
 const MAX_EVENT_BYTES: usize = 256 * 1024;
 const GIT_DATE_SLACK: f64 = 86_400.0;
 const VIA: [&str; 7] = ["commit", "amend", "cherry_pick", "revert", "rebase", "arrived", "unknown"];
@@ -86,7 +90,25 @@ fn client_fields_error(v: &Value, ts: f64, limit: f64) -> Option<&'static str> {
             .filter(|words| *words <= MAX_REPLY_WORDS)
             .is_none()
             .then_some("bad_count"),
+        "back" => {
+            let since = v.get("since").and_then(Value::as_f64).filter(|t| t.is_finite());
+            since.filter(|t| *t > 0.0 && *t < ts).is_none().then_some("bad_since")
+        }
+        "screen_text" => (!text_blocks_fit(v)).then_some("bad_blocks"),
         _ => None,
+    }
+}
+
+/// No blocks, or at most as many as a tracker writes, each with a key and a count the rule reads.
+fn text_blocks_fit(v: &Value) -> bool {
+    let fits = |b: &Value| {
+        let key = b.get("key").and_then(Value::as_str);
+        key.is_some_and(|k| k.len() == TEXT_KEY_LEN && k.bytes().all(|c| c.is_ascii_hexdigit()))
+            && b.get("words").and_then(Value::as_u64).is_some_and(|w| w <= u64::from(TEXT_BLOCK_WORDS_MAX))
+    };
+    match v.get("blocks") {
+        None => true,
+        Some(blocks) => blocks.as_array().is_some_and(|l| l.len() <= TEXT_BLOCKS_MAX && l.iter().all(fits)),
     }
 }
 
@@ -182,6 +204,10 @@ pub async fn upload(State(st): State<St>, request: Request) -> Res<Response> {
     let mut distinct_projects = HashSet::new();
     for (i, v) in events.iter().enumerate() {
         let Some(ts) = v.get("ts").and_then(Value::as_f64).filter(|t| t.is_finite() && *t > 0.0 && *t <= limit) else {
+            // A clock this far ahead has every upload refused. Keep by how much, so the person can be told.
+            if let Some(ts) = v.get("ts").and_then(Value::as_f64).filter(|t| t.is_finite() && *t > limit) {
+                st.pool.get().await?.execute("UPDATE devices SET clock_ahead_s = $2 WHERE id = $1", &[&dev.id, &(ts - now())]).await?;
+            }
             return Ok(bad("bad_ts", i));
         };
         if let Some(error) = client_fields_error(v, ts, limit) {
@@ -199,6 +225,10 @@ pub async fn upload(State(st): State<St>, request: Request) -> Res<Response> {
     }
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
+    // The user row before the device row, as everywhere: storing credit writes rows of the user's other devices, which
+    // locks each of those rows a little, so one upload must not hold its device while it waits for another's user lock.
+    credit::lock_user(&tx, dev.user_id).await?;
+    let erased = crate::history::load(&*tx, dev.user_id).await?;
     let r = tx
         .query_opt("SELECT head, event_count, last_event_ts FROM devices WHERE id = $1 AND revoked_at IS NULL FOR UPDATE", &[&dev.id])
         .await?
@@ -247,14 +277,14 @@ pub async fn upload(State(st): State<St>, request: Request) -> Res<Response> {
     tx.execute(
         "UPDATE devices SET head = $2, event_count = event_count + $3, anchor = COALESCE(anchor, $4), last_seen_at = now(),
             client_version = COALESCE($5, client_version), backends = COALESCE($6, backends),
-            first_event_ts = LEAST(first_event_ts, $7), last_event_ts = GREATEST(last_event_ts, $8)
+            first_event_ts = LEAST(first_event_ts, $7), last_event_ts = GREATEST(last_event_ts, $8), clock_ahead_s = $9
          WHERE id = $1",
-        &[&dev.id, &new_head, &n, &first_prev, &version, &backends, &lo, &hi],
+        &[&dev.id, &new_head, &n, &first_prev, &version, &backends, &lo, &hi, &Some(hi - now()).filter(|s| *s >= CLOCK_SECS)],
     )
     .await?;
 
     let mut seen: HashMap<&str, (f64, f64)> = HashMap::new();
-    for r in &rows {
+    for r in rows.iter().filter(|r| !erased.gone(r.ts, r.project.as_deref())) {
         if let Some(p) = r.project.as_deref() {
             let e = seen.entry(p).or_insert((r.ts, r.ts));
             e.0 = e.0.min(r.ts);
@@ -286,7 +316,7 @@ pub async fn upload(State(st): State<St>, request: Request) -> Res<Response> {
     let mut commits = Vec::<CommitRow>::new();
     let mut commit_indices = HashMap::<(String, String), usize>::new();
     for (v, r) in events.iter().zip(&rows) {
-        if r.kind != "commit" {
+        if r.kind != "commit" || erased.gone(r.ts, r.project.as_deref()) {
             continue;
         }
         let (Some(project), Some(sha)) = (r.project.as_deref(), v.get("sha").and_then(Value::as_str)) else { continue };
@@ -345,13 +375,13 @@ pub async fn upload(State(st): State<St>, request: Request) -> Res<Response> {
         )
         .await?;
     }
-    store_heartbeats(&tx, dev.user_id, events, &rows, limit).await?;
+    store_heartbeats(&tx, dev.user_id, events, &rows, limit, &erased).await?;
 
     credit::recompute_device(&tx, dev.id, dev.user_id, lo, hi).await?;
     let moves: Vec<(String, String, f64)> = events
         .iter()
         .zip(&rows)
-        .filter(|(_, r)| r.kind == "project_alias")
+        .filter(|(_, r)| r.kind == "project_alias" && !erased.gone(r.ts, r.project.as_deref()))
         .filter_map(|(v, r)| Some((v.get("from")?.as_str().and_then(project_id)?, r.project.clone()?, r.ts)))
         .filter(|(from, to, _)| from != to)
         .collect();
@@ -369,13 +399,28 @@ pub async fn upload(State(st): State<St>, request: Request) -> Res<Response> {
             credit::rebuild_all(&tx, dev.user_id, tz).await?;
         }
     }
+    // Deleted events are read with the rest, so that what surrounds them counts as it did, and then not kept.
+    if !erased.is_empty() {
+        let gone: Vec<i64> = seqs.iter().zip(&rows).filter(|(_, r)| erased.gone(r.ts, r.project.as_deref())).map(|(s, _)| *s).collect();
+        tx.execute("DELETE FROM events WHERE device_id = $1 AND seq = ANY($2)", &[&dev.id, &gone]).await?;
+    }
+    let receipt = receipts::record(&tx, &st.config, dev.id, first_seq, events, new_head.as_deref().unwrap_or_default()).await?;
     intake::charge(&tx, &st, dev.user_id, events.len(), size).await?;
     tx.commit().await?;
     live::publish(&st, dev.user_id);
-    Ok(Json(json!({ "accepted": n, "last_hash": new_head })).into_response())
+    let mut answer = json!({ "accepted": n, "last_hash": new_head });
+    if let Some(receipt) = receipt {
+        answer["receipt"] = json!(receipt);
+    }
+    Ok(Json(answer).into_response())
 }
 
-async fn store_heartbeats(tx: &impl GenericClient, user_id: i64, events: &[Value], rows: &[Row], limit: f64) -> Res<()> {
+/// The public keys receipts and claims are signed with, the current one first.
+pub async fn keys(State(st): State<St>) -> Response {
+    Json(json!({ "keys": st.config.published_keys(), "signing": st.config.server_key.is_some() })).into_response()
+}
+
+async fn store_heartbeats(tx: &impl GenericClient, user_id: i64, events: &[Value], rows: &[Row], limit: f64, erased: &crate::history::Erased) -> Res<()> {
     let text = |v: &Value, k: &str| {
         let s: String = v.get(k)?.as_str()?.chars().filter(|c| !c.is_control()).take(200).collect();
         (!s.is_empty()).then_some(s)
@@ -386,6 +431,9 @@ async fn store_heartbeats(tx: &impl GenericClient, user_id: i64, events: &[Value
         let Some(at) = v.get("at").and_then(Value::as_f64).filter(|t| t.is_finite() && *t > 0.0 && *t <= limit) else {
             continue;
         };
+        if erased.gone(at, r.project.as_deref()) {
+            continue;
+        }
         time.push(at);
         entity.push(heartbeat_entity_hash(r.project.as_deref(), text(v, "path").as_deref()));
         project.push(r.project.clone());
@@ -408,7 +456,33 @@ async fn store_heartbeats(tx: &impl GenericClient, user_id: i64, events: &[Value
 
 #[cfg(test)]
 mod tests {
-    use super::repo_url;
+    use super::{client_fields_error, repo_url};
+
+    /// A server that predates a kind takes it the same way: it checks only the kinds it knows.
+    #[test]
+    fn evidence_kinds_pass_the_upload_checks() {
+        for event in [
+            serde_json::json!({ "kind": "diff_review", "seconds": 8, "lines": 4 }),
+            serde_json::json!({ "kind": "tool_run", "tool": "test", "exit": "ok", "seconds": 1 }),
+            serde_json::json!({ "kind": "note" }),
+        ] {
+            assert_eq!(client_fields_error(&event, 1_700_000_000.0, 1_700_000_300.0), None, "{event}");
+        }
+    }
+
+    /// A newer tracker's category must not hold up its uploads.
+    #[test]
+    fn window_kind_passes_the_upload_checks_whatever_its_category() {
+        use parallax_core::event::{Category, Event, Kind};
+        for (category, read) in [("video", Some(Category::Video)), ("a_later_one", Some(Category::Unknown))] {
+            let event = serde_json::json!({ "v": 1, "ts": 1_700_000_000.0, "kind": "window_kind", "category": category });
+            assert_eq!(client_fields_error(&event, 1_700_000_000.0, 1_700_000_300.0), None, "{event}");
+            let parsed: Event = serde_json::from_value(event).unwrap();
+            assert_eq!(parsed.kind, Kind::WindowKind { category: read });
+        }
+        let ended = serde_json::json!({ "kind": "window_kind" });
+        assert_eq!(client_fields_error(&ended, 1_700_000_000.0, 1_700_000_300.0), None);
+    }
 
     #[test]
     fn repo_urls() {

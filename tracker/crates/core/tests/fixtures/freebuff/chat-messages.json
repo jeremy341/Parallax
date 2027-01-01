@@ -1,0 +1,153 @@
+[
+ {
+  "id": "divider-1000000000000",
+  "variant": "ai",
+  "content": "",
+  "blocks": [
+   {
+    "type": "mode-divider",
+    "mode": "DEFAULT"
+   }
+  ],
+  "timestamp": "10:00 AM"
+ },
+ {
+  "id": "user-1000000000000",
+  "variant": "user",
+  "content": "please fix the failing parser test now",
+  "timestamp": "10:00 AM"
+ },
+ {
+  "id": "ai-1000000001000-0a1b",
+  "variant": "ai",
+  "content": "",
+  "timestamp": "10:00 AM",
+  "isComplete": true,
+  "completionTime": "44s",
+  "unknownField": 1,
+  "blocks": [
+   {
+    "type": "text",
+    "textType": "reasoning",
+    "content": "private thinking words here"
+   },
+   {
+    "type": "text",
+    "content": "Looking at it now."
+   },
+   {
+    "type": "tool",
+    "toolCallId": "t1",
+    "toolName": "str_replace",
+    "input": {
+     "path": "src/a.rs",
+     "replacements": [
+      {
+       "oldString": "a\nb",
+       "newString": "a\nc\nd"
+      }
+     ]
+    },
+    "output": "file: src/a.rs\nmessage: Updated file"
+   },
+   {
+    "type": "tool",
+    "toolCallId": "t2",
+    "toolName": "str_replace",
+    "input": {
+     "path": "src/x.rs",
+     "replacements": [
+      {
+       "oldString": "a",
+       "newString": "b"
+      }
+     ]
+    },
+    "output": "file: src/x.rs\nerrorMessage: no match"
+   },
+   {
+    "type": "agent",
+    "agentId": "t3-0",
+    "agentName": "editor",
+    "agentType": "editor",
+    "content": "",
+    "status": "complete",
+    "blocks": [
+     {
+      "type": "text",
+      "content": "sub agent words do not count"
+     },
+     {
+      "type": "tool",
+      "toolCallId": "t4",
+      "toolName": "write_file",
+      "input": {
+       "path": "src/b.rs",
+       "content": "1\n2\n3\n"
+      },
+      "output": "file: src/b.rs\nmessage: Created"
+     }
+    ]
+   },
+   {
+    "type": "tool",
+    "toolCallId": "t5",
+    "toolName": "read_files",
+    "input": {
+     "paths": [
+      "src/a.rs"
+     ]
+    },
+    "output": "ok"
+   },
+   {
+    "type": "text",
+    "content": "Done."
+   }
+  ]
+ },
+ {
+  "id": "user-1000000050000",
+  "variant": "user",
+  "content": "/history",
+  "timestamp": "10:00 AM"
+ },
+ {
+  "id": "sys-1000000051000",
+  "variant": "ai",
+  "content": "a system notice",
+  "timestamp": "10:00 AM"
+ },
+ {
+  "id": "bash-result-1",
+  "variant": "ai",
+  "content": "",
+  "timestamp": "10:00 AM",
+  "blocks": [
+   {
+    "type": "tool",
+    "toolCallId": "b",
+    "toolName": "run_terminal_command",
+    "input": {
+     "command": "ls"
+    },
+    "output": "x"
+   }
+  ],
+  "isComplete": true
+ },
+ {
+  "id": "user-1000000100000",
+  "variant": "user",
+  "content": "and this",
+  "timestamp": "10:02 AM",
+  "textAttachments": [
+   {
+    "id": "p",
+    "content": "one two three four five",
+    "preview": "one",
+    "charCount": 23
+   }
+  ]
+ }
+]

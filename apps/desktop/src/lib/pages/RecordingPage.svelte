@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { InfoButton, PageHeader } from '$lib/ui';
+  import { Icon, InfoButton, PageHeader } from '$lib/ui';
   import ChecksSection from '$lib/proof/ChecksSection.svelte';
   import BufferSettings from '$lib/recording/BufferSettings.svelte';
   import Exclusions from '$lib/recording/Exclusions.svelte';
@@ -14,26 +14,29 @@
 
 <svelte:head><title>Recording · Parallax</title></svelte:head>
 
-<div class="page narrow">
+<div class="page">
   <PageHeader title="Recording" description="The last minutes of one screen or window as a timelapse, kept on this computer." />
 
   <RecorderPanel />
   <ChecksSection />
   <Recordings />
-  <BufferSettings />
-  <Exclusions />
 
-  <div class="box two">
-    <section aria-labelledby="ctl-h">
+  <div class="pair">
+    <BufferSettings />
+    <Exclusions />
+  </div>
+
+  <div class="pair">
+    <section class="box" aria-labelledby="ctl-h">
       <h2 id="ctl-h">What you control</h2>
       <ul class="list">
-        {#each CONTROLS as c (c)}<li>{c}</li>{/each}
+        {#each CONTROLS as c (c)}<li><Icon name="check" size={15} />{c}</li>{/each}
       </ul>
     </section>
-    <section aria-labelledby="nvr-h">
+    <section class="box" aria-labelledby="nvr-h">
       <h2 id="nvr-h">What it does not do</h2>
       <ul class="list">
-        {#each NEVER as n (n)}<li>{n}</li>{/each}
+        {#each NEVER as n (n)}<li><Icon name="close" size={15} />{n}</li>{/each}
       </ul>
     </section>
   </div>
@@ -72,14 +75,20 @@
 </div>
 
 <style>
-  .narrow {
-    max-width: 760px;
-    gap: var(--s-4);
+  .page {
+    gap: var(--s-3);
   }
-  .two {
+  .pair {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--s-5);
+    gap: var(--s-3);
+  }
+  .pair > :global(:only-child) {
+    grid-column: 1 / -1;
+  }
+  /* Neither card is shown where the recorder cannot run. */
+  .pair:not(:has(*)) {
+    display: none;
   }
   .sec {
     display: flex;
@@ -105,13 +114,25 @@
   }
   .list {
     list-style: none;
-    margin: var(--s-3) 0 0;
+    margin: 0;
     padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--s-2);
     color: var(--muted);
-    font-size: 14px;
+    font-size: var(--text-md);
+  }
+  .list li {
+    display: flex;
+    gap: var(--s-3);
+    padding: var(--s-3) 0;
+    border-top: 1px solid var(--line);
+  }
+  .list li:first-child {
+    border-top: 0;
+    padding-top: 0;
+  }
+  .list li :global(svg) {
+    flex: none;
+    margin-top: 2px;
+    color: var(--ink);
   }
   .chain {
     list-style: none;
@@ -167,8 +188,8 @@
     font-weight: 600;
     color: var(--ink);
   }
-  @media (max-width: 820px) {
-    .two {
+  @media (max-width: 1060px) {
+    .pair {
       grid-template-columns: minmax(0, 1fr);
     }
   }

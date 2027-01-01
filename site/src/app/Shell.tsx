@@ -8,6 +8,8 @@ import { profileHref, settingsHref } from "./api";
 import { buttonClass } from "./ui/Button";
 import { Icon } from "./ui/icons";
 import { PageSkeleton } from "./ui/Skeleton";
+import { SegmentedControl } from "./ui/SegmentedControl";
+import { APPEARANCES, setAppearance, useAppearance } from "./appearance";
 import { ConnectedMoment } from "./signup/ConnectedMoment";
 import { SignedOut } from "./signup/SignedOut";
 import "./app-ui.css";
@@ -27,13 +29,24 @@ export function navigateWithinApp(event: MouseEvent<HTMLAnchorElement>) {
   const destination = new URL(link.href, window.location.href);
   if (destination.origin !== window.location.origin || !destination.pathname.startsWith("/app/")) return;
   event.preventDefault();
+  push(destination);
+}
+
+function push(destination: URL) {
   if (destination.href === window.location.href) return;
   window.history.pushState(null, "", destination);
   window.scrollTo(0, 0);
   window.dispatchEvent(new Event("parallax:navigate"));
 }
 
-export function Shell({ children, staffPage, profilePage, settingsPage, account }: { children: ReactNode; staffPage?: "admin" | "review"; profilePage?: boolean; settingsPage?: boolean; account?: ReturnType<typeof useMe> }) {
+/** The same for an address that no link was clicked for. */
+export function goTo(href: string) {
+  const destination = new URL(href, window.location.href);
+  if (destination.origin === window.location.origin && destination.pathname.startsWith("/app/")) push(destination);
+  else window.location.assign(destination);
+}
+
+export function Shell({ children, staffPage, profilePage, settingsPage, programsPage, account }: { children: ReactNode; staffPage?: "admin" | "review"; profilePage?: boolean; settingsPage?: boolean; programsPage?: boolean; account?: ReturnType<typeof useMe> }) {
   const location = useLocation();
   const me = useMe(account === undefined);
   const currentAccount = account ?? me;
@@ -42,8 +55,9 @@ export function Shell({ children, staffPage, profilePage, settingsPage, account 
   // Sidebar links reflect the signed-in role; the destination still checks authorization.
   const admin = !demo && user?.role === "admin";
   const staff = admin || (!demo && user?.role === "reviewer");
-  const reviews = currentAccount.state === "ready" && currentAccount.data.reviews === true;
+  const leads = currentAccount.state === "ready" && currentAccount.data.programs === true;
   const drawer = useRef<HTMLDialogElement>(null);
+  const appearance = useAppearance();
   const follow = (event: MouseEvent<HTMLAnchorElement>) => {
     navigateWithinApp(event);
     if (!event.defaultPrevented || event.button === 0) drawer.current?.close();
@@ -51,14 +65,14 @@ export function Shell({ children, staffPage, profilePage, settingsPage, account 
   const sidebar = (
     <div className="app-sidebar-inner">
       <a className="app-brand" href={dashboardHref(location)} onClick={follow}>
-        <Logo className="h-5 w-8 shrink-0" />
+        <Logo className="h-6 w-6 shrink-0" />
         <span>Parallax</span>
       </a>
       <nav aria-label="Dashboard" className="app-sidebar-nav ui-scroll">
         <div className="app-nav-group">
           <p className="app-nav-heading">Workspace</p>
           {SIDEBAR.map(([id, label, icon]) => {
-            const current = !staffPage && !settingsPage && !profilePage && id === sidebarSection(location);
+            const current = !staffPage && !settingsPage && !profilePage && !programsPage && id === sidebarSection(location);
             return <a key={id} href={sidebarHref(id, location)} onClick={follow} aria-current={current ? "page" : undefined} className="ui-nav-row">
               <Icon name={icon} />{label}
             </a>;
@@ -69,7 +83,7 @@ export function Shell({ children, staffPage, profilePage, settingsPage, account 
           <a className="ui-nav-row" aria-current={settingsPage ? "page" : undefined} href={settingsHref(location)} onClick={follow}>
             <Icon name="settings" />Settings
           </a>
-          {reviews && <a className="ui-nav-row" href="/review/"><Icon name="review" />Program reviews</a>}
+          {leads && <a className="ui-nav-row" aria-current={programsPage ? "page" : undefined} href="/app/programs/" onClick={follow}><Icon name="review" />Programs</a>}
           <a className="ui-nav-row" href="/docs/"><Icon name="docs" />Docs</a>
         </div>
         {staff && <div className="app-nav-group">
@@ -78,6 +92,7 @@ export function Shell({ children, staffPage, profilePage, settingsPage, account 
           {admin && <a className="ui-nav-row" aria-current={staffPage === "admin" ? "page" : undefined} href="/app/admin/" onClick={follow}><Icon name="admin" />Admin</a>}
         </div>}
       </nav>
+      <div className="app-appearance"><SegmentedControl label="Appearance" value={appearance} options={APPEARANCES} onChange={setAppearance} /></div>
       {user && <a className="app-account" href={profileHref(location)} onClick={follow} aria-current={profilePage ? "page" : undefined}>
         <span className="app-account-avatar" aria-hidden="true">{(user.display_name || user.username).slice(0, 1).toUpperCase()}</span>
         <span className="app-account-name"><strong>{user.display_name ?? user.username}</strong><small>View profile</small></span>
@@ -103,7 +118,7 @@ export function Shell({ children, staffPage, profilePage, settingsPage, account 
                 <span aria-hidden="true">☰</span>
               </button>
               <a className="app-header-brand" href={dashboardHref(location)} onClick={follow}>
-                <Logo className="h-4 w-[26px] shrink-0" />
+                <Logo className="h-5 w-5 shrink-0" />
                 <span>Parallax</span>
               </a>
               <a className="app-header-action" href="/docs/">Documentation <span aria-hidden="true">↗</span></a>

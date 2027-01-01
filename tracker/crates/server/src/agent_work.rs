@@ -9,7 +9,7 @@ use deadpool_postgres::GenericClient;
 use crate::aliases::canon_commits;
 use crate::util::Res;
 
-const FIRST_WINDOW: f64 = 7.0 * 86_400.0;
+pub(crate) const FIRST_WINDOW: f64 = 7.0 * 86_400.0;
 const QUIET_MATCH: f64 = 60.0;
 const COMMIT_SLACK: f64 = 3_600.0;
 

@@ -13,7 +13,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use chrono::{Days, NaiveDate};
 use chrono_tz::Tz;
-use parallax_core::credit::{reading_review_gaps, Rule};
+use parallax_core::credit::{reading_review_gaps, Credit, Rule, TURN_MAX_SECS};
 use parallax_core::event::{Event, Kind};
 use parallax_core::union;
 use serde::{Deserialize, Serialize};
@@ -48,7 +48,7 @@ struct MeBody {
     user: UserBody,
     csrf: String,
     /// Whether the site links to the programs tool: the person is a member of a program.
-    reviews: bool,
+    programs: bool,
 }
 
 #[derive(Serialize)]
@@ -199,6 +199,7 @@ struct ProjectBody {
     classes: Vec<ClassTotal>,
     languages: Vec<NamedTotal>,
     commits: Vec<Commit>,
+    tags: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -417,7 +418,7 @@ pub(crate) fn reply<T: Serialize>(r: Res<T>) -> Response {
 
 async fn me_body(st: &St, s: Option<Session>) -> Res<MeBody> {
     let s = signed(s)?;
-    let reviews = crate::programs::menu(&st.pool, s.user.id).await?;
+    let programs = crate::programs::menu(&st.pool, s.user.id).await?;
     let u = &s.user;
     Ok(MeBody {
         user: UserBody {
@@ -429,7 +430,7 @@ async fn me_body(st: &St, s: Option<Session>) -> Res<MeBody> {
             is_public: u.is_public,
         },
         csrf: s.csrf(),
-        reviews,
+        programs,
     })
 }
 
@@ -459,15 +460,18 @@ fn tracking_comparison_totals(
     start: f64,
     end: f64,
 ) -> (Option<f64>, f64) {
-    let mut intervals = Vec::new();
+    // In the order the devices were added, which the map keeps.
+    let logs: Vec<&[Event]> = devices.values().map(Vec::as_slice).collect();
+    let spans = rule.apply_joined(&logs);
     let mut flagged = Vec::new();
-    for events in devices.values() {
-        let spans = rule.apply(events);
-        if rule == Rule::CURRENT {
-            flagged.extend(reading_review_gaps(events, &spans).into_iter().map(|gap| (gap.start, gap.end)));
+    if rule == Rule::CURRENT {
+        // As the review page shows them: time counted on any computer, where the rule joins them, is no gap.
+        for (at, events) in logs.iter().enumerate() {
+            let own: Vec<Credit> = spans.iter().filter(|(d, _)| rule.joins() || *d == at).map(|(_, c)| c.clone()).collect();
+            flagged.extend(reading_review_gaps(events, &own).into_iter().map(|gap| (gap.start, gap.end)));
         }
-        intervals.extend(spans.into_iter().map(|s| (s.start, s.end)));
     }
+    let intervals: Vec<(f64, f64)> = spans.iter().map(|(_, s)| (s.start, s.end)).collect();
     let clipped_seconds = |spans: Vec<(f64, f64)>| {
         union(spans.into_iter().map(|(lo, hi)| (lo.max(start), hi.min(end)))
             .filter(|(lo, hi)| hi > lo).collect())
@@ -504,16 +508,19 @@ async fn tracking_comparison_body(
         "v9" => Rule::V9,
         "v10" => Rule::V10,
         "v11" => Rule::V11,
-        _ => return Err(err(StatusCode::BAD_REQUEST, "Choose V8, V9, V10, or V11.")),
+        "parallax_1" => Rule::Parallax1,
+        _ => return Err(err(StatusCode::BAD_REQUEST, "Choose V8, V9, V10, V11, or parallax_1.")),
     };
     crate::limits::check(st, crate::limits::Bucket::TrackingComparison, &u.id.to_string())?;
 
     let (start, end) = local_day_bounds(tz, day);
-    // A day plus rule context. Seed focus and the latest pause/resume state
+    // A day plus rule context, which holds every resume that can end another computer's pause in the day: a timed pause
+    // lasts 25 h at most. Seed focus and the latest pause/resume state
     // even when that state precedes the window; tracking off can be indefinite.
     // Up to V10 the pause with the latest deadline holds, in V11 the one written last.
     let from = start - 28.0 * 3600.0;
-    let to = end + 3600.0;
+    // parallax_1 counts from what comes up to a turn and a trip after a second.
+    let to = end + TURN_MAX_SECS + 3600.0;
     const MAX_EVENTS: i64 = 25_000;
     let limit = MAX_EVENTS + 1;
     let c = st.pool.get().await?;
@@ -580,7 +587,7 @@ async fn tracking_comparison_body(
     Ok(TrackingComparison {
         date: day.to_string(),
         timezone: tz.name().to_string(),
-        rule: match rule { Rule::V8 => "v8", Rule::V9 => "v9", Rule::V10 => "v10", _ => "v11" },
+        rule: match rule { Rule::V8 => "v8", Rule::V9 => "v9", Rule::V10 => "v10", Rule::V11 => "v11", _ => "parallax_1" },
         counted_s,
         current_s,
         reading_review_s,
@@ -804,6 +811,7 @@ async fn project_body(st: &St, s: Option<Session>, q: ProjectQ) -> Res<ProjectBo
         .iter()
         .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4)))
         .collect();
+    let label = crate::api::labels::load(&c, u.id).await?.remove(&project).unwrap_or_default();
     drop(c);
 
     let week_from = today.checked_sub_days(Days::new(6)).unwrap_or(today);
@@ -844,6 +852,7 @@ async fn project_body(st: &St, s: Option<Session>, q: ProjectQ) -> Res<ProjectBo
         classes: class_totals(&class_map),
         languages: named(langs),
         commits,
+        tags: label.tags,
     })
 }
 
@@ -889,18 +898,18 @@ const PROMPT_SPAN_DAYS: i64 = 366;
 
 /// `to` defaults to today and `from` to 29 days before it. Anything else that is not a date, a range that runs backwards,
 /// or a span over `PROMPT_SPAN_DAYS` is a 400.
-fn prompt_range(q: &PromptsQ, today: NaiveDate) -> Res<(NaiveDate, NaiveDate)> {
+pub(crate) fn date_range(from: &Option<String>, to: &Option<String>, today: NaiveDate) -> Res<(NaiveDate, NaiveDate)> {
     let date = |s: &str, what: &str| {
         NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|_| err(StatusCode::BAD_REQUEST, &format!("{what} must be a date as YYYY-MM-DD")))
     };
     fn given(s: &Option<String>) -> Option<&str> {
         s.as_deref().filter(|s| !s.is_empty())
     }
-    let to = match given(&q.to) {
+    let to = match given(to) {
         Some(s) => date(s, "to")?,
         None => today,
     };
-    let from = match given(&q.from) {
+    let from = match given(from) {
         Some(s) => date(s, "from")?,
         None => to.checked_sub_days(Days::new(29)).unwrap_or(to),
     };
@@ -917,7 +926,7 @@ async fn prompts_body(st: &St, s: Option<Session>, q: PromptsQ) -> Res<PromptsBo
     let s = signed(s)?;
     let u = &s.user;
     let today = local_day(u.tz(), now());
-    let (from, to) = prompt_range(&q, today)?;
+    let (from, to) = date_range(&q.from, &q.to, today)?;
     let project = q.project.filter(|p| !p.is_empty());
 
     let c = st.pool.get().await?;

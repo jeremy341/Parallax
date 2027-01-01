@@ -31,14 +31,14 @@ async fn signed_in<'a>(app: &'a TestApp) -> (Browser<'a>, i64, String) {
 }
 
 #[tokio::test]
-async fn wakatime_batches_are_bounded_and_single_endpoint_rejects_arrays() {
+async fn wakatime_batches_are_bounded_and_the_single_endpoint_takes_the_first() {
     let app = TestApp::new().await;
     let (_browser, uid, key) = signed_in(&app).await;
     let one = wakatime(
         &app,
         &key,
         "/api/hackatime/v1/users/current/heartbeats",
-        json!([{"time": 1_773_000_000.0}]),
+        json!([]),
     )
     .await;
     assert_eq!(one.status, StatusCode::BAD_REQUEST);
@@ -53,7 +53,7 @@ async fn wakatime_batches_are_bounded_and_single_endpoint_rejects_arrays() {
         too_many,
     )
     .await;
-    assert_eq!(capped.status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(capped.status, StatusCode::BAD_REQUEST);
 
     let t = util::now() - 60.0;
     let accepted = wakatime(
@@ -66,7 +66,7 @@ async fn wakatime_batches_are_bounded_and_single_endpoint_rejects_arrays() {
         ]),
     )
     .await;
-    assert_eq!(accepted.status, StatusCode::ACCEPTED, "{}", accepted.body);
+    assert_eq!(accepted.status, StatusCode::CREATED, "{}", accepted.body);
     assert_eq!(accepted.json()["responses"].as_array().unwrap().len(), 2);
     assert_eq!(
         app.count("SELECT count(*) FROM heartbeats WHERE user_id = $1", uid)
@@ -92,12 +92,12 @@ async fn wakatime_rejects_bad_times_and_control_text_but_keeps_ai_session_behavi
         ]),
     )
     .await;
-    assert_eq!(invalid.status, StatusCode::ACCEPTED);
+    assert_eq!(invalid.status, StatusCode::CREATED);
     assert!(invalid.json()["responses"]
         .as_array()
         .unwrap()
         .iter()
-        .all(|r| r[1] == 400));
+        .all(|r| r[1] == 422));
 
     let control = wakatime(
         &app,
@@ -116,7 +116,7 @@ async fn wakatime_rejects_bad_times_and_control_text_but_keeps_ai_session_behavi
         json!({"time": now - 20.0, "entity": "Claude session", "ai_session": "session-1"}),
     )
     .await;
-    assert_eq!(agent.status, StatusCode::CREATED);
+    assert_eq!(agent.status, StatusCode::ACCEPTED);
     assert_eq!(
         app.count("SELECT count(*) FROM heartbeats WHERE user_id = $1", uid)
             .await,
@@ -156,7 +156,7 @@ async fn wakatime_and_device_heartbeat_paths_share_the_deduplication_key() {
         json!({"time": t, "entity": "src/main.rs", "project": "acme/app", "language": "Rust"}),
     )
     .await;
-    assert_eq!(duplicate.status, StatusCode::CREATED, "{}", duplicate.body);
+    assert_eq!(duplicate.status, StatusCode::ACCEPTED, "{}", duplicate.body);
     assert_eq!(
         app.count("SELECT count(*) FROM heartbeats WHERE user_id = $1", uid)
             .await,

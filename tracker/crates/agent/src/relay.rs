@@ -262,7 +262,7 @@ impl Worker {
                 return Next::Idle;
             };
             // Built only now that there is something to pass on.
-            let client = match crate::http::direct() {
+            let client = match crate::http::direct(&to.url) {
                 Ok(c) => c,
                 Err(e) => {
                     if !self.told.failing {

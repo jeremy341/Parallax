@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { page } from '$app/state';
   import { dashboard } from '$lib/data/dashboard.svelte';
+  import { brandColour } from '$lib/data/brand';
   import { daysAgo, heardFrom, type LocalReport } from '$lib/data/local';
   import { getSource, readLocalReport } from '$lib/data/source';
   import { Button, ErrorState, Icon, Skeleton } from '$lib/ui';
@@ -85,7 +86,7 @@
       {#if agents.length}
         <ul class="heard">
           {#each agents as a (a.name)}
-            <li><span>{a.name}</span><span class="when">Last heard from {daysAgo(a.at, now)}</span></li>
+            <li><span class="who"><i style:background={brandColour('editor', a.name) ?? 'var(--neutral)'} aria-hidden="true"></i>{a.name}</span><span class="when">Last heard from {daysAgo(a.at, now)}</span></li>
           {/each}
         </ul>
         <p class="set-text">Nothing from: {quiet.join(' · ')}</p>
@@ -99,7 +100,7 @@
       {#if editors.length}
         <ul class="heard">
           {#each editors as e (e.name)}
-            <li><span>{e.name}</span><span class="when">Last heard from {daysAgo(e.at, now)}</span></li>
+            <li><span class="who"><i style:background={brandColour('editor', e.name) ?? 'var(--neutral)'} aria-hidden="true"></i>{e.name}</span><span class="when">Last heard from {daysAgo(e.at, now)}</span></li>
           {/each}
         </ul>
       {:else}
@@ -123,21 +124,33 @@
 
 <style>
   .heard {
-    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+    gap: var(--s-2);
+    margin: 0 0 var(--s-3);
     padding: 0;
     list-style: none;
   }
   .heard li {
     display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: var(--s-2);
-    padding: 8px 0;
-    border-bottom: 1px solid var(--line);
+    flex-direction: column;
+    gap: 2px;
+    padding: var(--s-3) var(--s-4);
+    border-radius: var(--r-control);
+    background: var(--well);
     font-size: var(--text-md);
   }
-  .heard li:last-child {
-    border-bottom: 0;
+  .who {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    font-weight: 600;
+  }
+  .who i {
+    width: 8px;
+    height: 8px;
+    flex: none;
+    border-radius: 2px;
   }
   .when {
     color: var(--muted);

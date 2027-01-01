@@ -3,11 +3,13 @@ import GithubIcon from "../GithubIcon.astro";
 import Base from "../../layouts/Base.astro";
 import Hero from "./Hero";
 import Below from "./Below";
+import Topbar from "./Topbar";
 import "./hero.css";
 import "./below.css";
 ---
 <Base>
-  <main id="what">
+  <Topbar />
+  <main id="what" class="home">
     <Hero>
       <GithubIcon slot="githubIcon" size="20px" />
     </Hero>
@@ -22,6 +24,15 @@ import "./below.css";
     p, h1, h2, h3, h4, h5, h6, code { overflow-wrap: break-word; }
   }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  /* One scale for the whole page: 1px up to a 1440 by 860 window, then everything grows with it. */
+  body {
+    --s: clamp(1px, min(.069444vw, .11628svh), 1.8px);
+    --hero: #d9702f;
+    --hero-deep: #8f4312;
+    --hero-ink: #111111;
+    --hero-paper: #fffaf6;
+  }
+  @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
 </style>
 
 <script>
@@ -30,4 +41,5 @@ import "./below.css";
   import "../landing/dither";
   import "../landing/install";
   import "../landing/day";
+  import "../landing/topbar";
 </script>

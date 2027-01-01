@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 use walkdir::WalkDir;
 
+use super::t3code::T3Code;
 use super::{string_words, uri_path, work, words, Found, Source, Tail};
 use crate::stat;
 use crate::event::{App, Ask, Kind};
@@ -45,8 +46,16 @@ struct Turn {
     // for automations, reviews and reconnects, which say so).
     desktop: bool,
     composer: bool,
+    // A session T3 Code started, which its store knows from the first prompt on or a moment after.
+    from_t3: bool,
     armed: bool,
     open: bool,
+    // The turn open is one no person's prompt began.
+    background: bool,
+    // When the running task started, until a prompt claims it.
+    began: Option<f64>,
+    // A subagent spawned inside another session's turn, which speaks for it.
+    nested: bool,
     last_ts: f64,
     reply_words: usize,
     tools: usize,
@@ -77,6 +86,7 @@ impl Turn {
         self.known = true;
         self.skip = p.get("thread_source").and_then(Value::as_str).is_some_and(|s| s != "user")
             || source.is_some_and(|s| s.is_object() || s.as_str() == Some("exec"));
+        self.nested = source.is_some_and(Value::is_object);
         if let Some(id) = p.get("id").or_else(|| p.get("session_id")).and_then(Value::as_str) {
             self.session = id.to_string();
         }
@@ -86,7 +96,9 @@ impl Turn {
         if let Some(v) = p.get("cli_version").and_then(Value::as_str) {
             self.version = Some(v.to_string());
         }
-        self.desktop = p.get("originator").and_then(Value::as_str) == Some("Codex Desktop");
+        let originator = p.get("originator").and_then(Value::as_str);
+        self.desktop = originator == Some("Codex Desktop");
+        self.from_t3 = originator == Some("T3 Code");
     }
 
     // Tail skips history on first run, so a session's metadata line may never reach feed().
@@ -113,29 +125,47 @@ impl Turn {
         }
         self.open = false;
         self.armed = false;
-        out.push(Found {
-            ts,
-            cwd: self.cwd.clone(),
-            kind: Kind::ReplyDone {
-                session: self.session.clone(),
-                reply_words: self.reply_words,
-                tools: self.tools,
-                files_changed: self.files.len(),
-                model: self.model.clone(),
-            },
-        });
+        let session = self.session.clone();
+        let kind = if self.background {
+            Kind::BackgroundDone { session }
+        } else {
+            Kind::ReplyDone { session, reply_words: self.reply_words, tools: self.tools, files_changed: self.files.len(), model: self.model.clone() }
+        };
+        out.push(Found { ts, cwd: self.cwd.clone(), kind });
     }
 
-    fn prompt(&mut self, ts: f64, text: &str, image: bool, out: &mut Vec<Found>) {
+    // A turn a program or an agent began.
+    fn unprompted(&mut self, ts: f64, out: &mut Vec<Found>) {
+        self.open = true;
+        self.background = true;
+        self.armed = false;
+        self.began = None;
+        self.last_ts = ts;
+        out.push(Found { ts, cwd: self.cwd.clone(), kind: Kind::BackgroundStart { session: self.session.clone() } });
+    }
+
+    fn prompt(&mut self, ts: f64, text: &str, image: bool, t3: &mut T3Code, out: &mut Vec<Found>) {
         let text = text.split_once(IDE_REQUEST).map_or(text, |(_, r)| r).trim();
         if INJECTED.iter().any(|p| text.starts_with(p)) || (text.is_empty() && !image) {
             return;
         }
         let last = self.last_ts;
+        // T3 Code's rollouts look the same whoever sent the prompt. Its store says who.
+        let typed = t3.sent(&self.session, ts, text, self.from_t3, self.from_t3);
+        self.began = None;
+        // A program's message into a running turn begins none: the turn stays whose it was.
+        if typed == Some(false) && self.open {
+            return;
+        }
         self.close(last.min(ts), out);
+        if typed == Some(false) {
+            self.unprompted(ts, out);
+            return;
+        }
         let (words, pasted) = prompt_stats(text);
         self.armed = true;
         self.open = true;
+        self.background = false;
         self.last_ts = ts;
         self.reply_words = 0;
         self.tools = 0;
@@ -150,7 +180,7 @@ impl Turn {
                 session: self.session.clone(),
                 shape: Some(prompt_shape(text)),
                 version: self.version.clone(),
-                via: (self.desktop && self.composer).then_some(App::CodexApp),
+                via: if typed == Some(true) { Some(App::T3Code) } else { (self.desktop && self.composer).then_some(App::CodexApp) },
             },
         });
     }
@@ -243,7 +273,7 @@ fn agent_work(t: &mut Turn, ts: f64, ty: &str, p: &Value, out: &mut Vec<Found>) 
     }
 }
 
-fn feed(t: &mut Turn, e: &Value, out: &mut Vec<Found>) {
+fn feed(t: &mut Turn, e: &Value, t3: &mut T3Code, out: &mut Vec<Found>) {
     let Some(ts) = timestamp(e) else { return };
     let Some(p) = e.get("payload") else { return };
     let ty = e.get("type").and_then(Value::as_str).unwrap_or("");
@@ -254,7 +284,38 @@ fn feed(t: &mut Turn, e: &Value, out: &mut Vec<Found>) {
     }
     agent_work(t, ts, ty, p, out);
     if t.skip {
+        // `codex exec` and other sessions nobody types into: each task is a turn of its own.
+        match (ty, pt) {
+            ("event_msg", "task_started") if !t.nested => {
+                let last = t.last_ts;
+                t.close(last, out);
+                t.unprompted(ts, out);
+            }
+            ("event_msg", "task_complete" | "turn_aborted") => t.close(ts, out),
+            ("response_item", _) if t.open => t.last_ts = ts,
+            _ => {}
+        }
         return;
+    }
+    // A task answered with no prompt before it: Codex began it itself.
+    let answering = ty == "response_item"
+        && (matches!(pt, "function_call" | "custom_tool_call" | "local_shell_call" | "reasoning") || (pt == "message" && p.get("role").and_then(Value::as_str) == Some("assistant")));
+    if answering && !t.open {
+        if let Some(began) = t.began.take() {
+            t.unprompted(began, out);
+        }
+    }
+    // Kept whether or not the turn is open: a person may answer a question in a turn nobody typed.
+    if ty == "response_item" && pt == "function_call" && p.get("name").and_then(Value::as_str) == Some("request_user_input") {
+        if let Some(id) = p.get("call_id").and_then(Value::as_str) {
+            let shown = p
+                .get("arguments")
+                .and_then(Value::as_str)
+                .and_then(|a| serde_json::from_str::<Value>(a).ok())
+                .and_then(|a| a.get("questions").map(|q| string_words(q, usize::MAX)))
+                .unwrap_or(0);
+            work::remember(&mut t.asks, id.to_string(), (ts, shown));
+        }
     }
     match (ty, pt) {
         ("turn_context", _) => {
@@ -269,11 +330,15 @@ fn feed(t: &mut Turn, e: &Value, out: &mut Vec<Found>) {
             let last = t.last_ts;
             t.close(last, out);
             let trigger = p.pointer("/turn_attribution/turn_trigger").and_then(Value::as_str);
+            t.began = Some(ts);
             t.composer = trigger.map_or(true, |k| matches!(k, "composer" | "composer_queue" | "edit_user_message"));
         }
-        ("event_msg", "task_complete" | "turn_aborted") => t.close(ts, out),
+        ("event_msg", "task_complete" | "turn_aborted") => {
+            t.began = None;
+            t.close(ts, out);
+        }
         ("event_msg", "user_message") if !t.items => {
-            t.prompt(ts, p.get("message").and_then(Value::as_str).unwrap_or(""), false, out);
+            t.prompt(ts, p.get("message").and_then(Value::as_str).unwrap_or(""), false, t3, out);
         }
         ("event_msg", "item_completed") => {
             let Some(item) = p.get("item") else { return };
@@ -288,7 +353,7 @@ fn feed(t: &mut Turn, e: &Value, out: &mut Vec<Found>) {
                         .filter_map(|c| c.get("text").and_then(Value::as_str))
                         .collect();
                     let image = content.iter().any(|c| c.get("type").and_then(Value::as_str) == Some("image"));
-                    t.prompt(ts, &text.join("\n"), image, out);
+                    t.prompt(ts, &text.join("\n"), image, t3, out);
                 }
                 Some("FileChange") if t.open => {
                     t.last_ts = ts;
@@ -316,15 +381,6 @@ fn feed(t: &mut Turn, e: &Value, out: &mut Vec<Found>) {
                 out.push(Found { ts, cwd: t.cwd.clone(), kind: Kind::AgentStart { session: t.session.clone() } });
             }
             t.tools += 1;
-            if let (Some("request_user_input"), Some(id)) = (p.get("name").and_then(Value::as_str), p.get("call_id").and_then(Value::as_str)) {
-                let shown = p
-                    .get("arguments")
-                    .and_then(Value::as_str)
-                    .and_then(|a| serde_json::from_str::<Value>(a).ok())
-                    .and_then(|a| a.get("questions").map(|q| string_words(q, usize::MAX)))
-                    .unwrap_or(0);
-                work::remember(&mut t.asks, id.to_string(), (ts, shown));
-            }
             // exec wraps patches in escaped JS strings; its FileChange items already name the files
             if p.get("name").and_then(Value::as_str) != Some("exec") {
                 let args: Option<Value> =
@@ -357,6 +413,7 @@ pub struct Codex {
     // with a new time, migrating an old one rewrites it, a compressed one is put back), and those must not be reported twice.
     read: HashMap<String, f64>,
     archived: Vec<PathBuf>,
+    t3: T3Code,
 }
 
 // An archived thread can be opened again months later.
@@ -365,7 +422,7 @@ const READ_KEPT: f64 = 365.0 * 86400.0;
 impl Codex {
     pub fn new(roots: Vec<PathBuf>) -> Codex {
         let archived = roots.iter().filter_map(|r| Some(r.parent()?.join("archived_sessions"))).collect();
-        Codex { tail: Tail::new(roots, "jsonl", |_| false), turns: HashMap::new(), read: HashMap::new(), archived }
+        Codex { tail: Tail::new(roots, "jsonl", |_| false), turns: HashMap::new(), read: HashMap::new(), archived, t3: T3Code::new(super::t3code::default_dbs()) }
     }
 }
 
@@ -382,7 +439,7 @@ impl Source for Codex {
 
     fn poll(&mut self) -> Vec<Found> {
         let mut out = Vec::new();
-        let (turns, read) = (&mut self.turns, &mut self.read);
+        let (turns, read, t3) = (&mut self.turns, &mut self.read, &mut self.t3);
         // A rollout read from its start still sets up its turn from the lines already read, but reports only what's newer.
         let mut cuts: HashMap<PathBuf, Option<f64>> = HashMap::new();
         self.tail.poll_lines(|path, line, from_start| {
@@ -394,7 +451,7 @@ impl Source for Codex {
             }
             let cut = if from_start { *cuts.entry(path.to_path_buf()).or_insert_with(|| read.get(&t.session).copied()) } else { None };
             let before = out.len();
-            feed(t, &e, &mut out);
+            feed(t, &e, t3, &mut out);
             if cut.is_some_and(|c| ts <= c) {
                 out.truncate(before);
             }
@@ -413,11 +470,24 @@ impl Source for Codex {
     fn state(&self) -> Value {
         let mut state = self.tail.state();
         state["read"] = json!(self.read);
+        state["t3"] = self.t3.state();
+        // Only the turns nobody began: their end is what a restart must not lose.
+        let open = self.turns.iter().filter(|(_, t)| t.open && t.background);
+        state["bg"] = Value::Object(open.map(|(p, t)| (p.to_string_lossy().into_owned(), json!({ "ts": t.last_ts, "cwd": t.cwd }))).collect());
         state
     }
 
     fn restore(&mut self, state: &Value) {
         self.tail.restore(state);
+        self.t3.restore(state);
+        for (path, v) in state.get("bg").and_then(Value::as_object).into_iter().flatten() {
+            let mut t = Turn::default();
+            t.head(Path::new(path));
+            (t.open, t.background) = (true, true);
+            t.last_ts = v.get("ts").and_then(Value::as_f64).unwrap_or(0.0);
+            t.cwd = v.get("cwd").and_then(Value::as_str).map(PathBuf::from).or(t.cwd);
+            self.turns.insert(PathBuf::from(path), t);
+        }
         if let Some(read) = state.get("read").and_then(Value::as_object) {
             self.read.extend(read.iter().filter_map(|(k, v)| Some((k.clone(), v.as_f64()?))));
             return;
@@ -439,11 +509,42 @@ impl Source for Codex {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_prompt_t3_code_sent_for_no_person_is_not_one() {
+        let meta = META.replace(r#""source":"cli""#, r#""originator":"T3 Code","source":"vscode""#);
+        let ask = r#"{"timestamp":"2026-11-19T10:00:07Z","type":"response_item","payload":{"type":"function_call","name":"request_user_input","call_id":"q1","arguments":"{}"}}"#;
+        let answer = r#"{"timestamp":"2026-11-19T10:00:09Z","type":"response_item","payload":{"type":"function_call_output","call_id":"q1","output":"yes"}}"#;
+        let lines: Vec<String> = [meta.as_str(), START, CTX, USER, SAY, TOOL, ask, answer, EDIT, FINAL, DONE].iter().map(|l| l.replace("2026-11-19T10:00", "2026-11-07T05:00").replace("2026-11-19T10:01", "2026-11-07T05:01")).collect();
+        let through = |t3: &mut T3Code| {
+            let (mut t, mut out) = (Turn::default(), Vec::new());
+            lines.iter().for_each(|l| feed(&mut t, &serde_json::from_str(l).unwrap(), t3, &mut out));
+            out
+        };
+        for (by, source, via) in [("agent", "mcp", None), ("user", "web", Some(App::T3Code)), ("user", "mobile", Some(App::T3Code))] {
+            let mut s = super::super::t3code::tests::store("codex");
+            s.thread("p1", "s1");
+            s.message("p1", 0, by, source, "");
+            let out = through(&mut T3Code::new(vec![s.path.clone()]));
+            match via {
+                Some(app) => {
+                    assert_eq!(names(&out), ["prompt", "agent_start", "answered", "reply_done"], "{by}");
+                    assert!(matches!(out[0].kind, Kind::Prompt { via: Some(v), .. } if v == app));
+                }
+                None => assert_eq!(names(&out), ["background_start", "answered", "background_done"], "{by}"),
+            }
+        }
+        // A session the store has never heard of stays as it was.
+        let s = super::super::t3code::tests::store("codex-other");
+        let out = through(&mut T3Code::new(vec![s.path.clone()]));
+        assert_eq!(names(&out), ["prompt", "agent_start", "answered", "reply_done"]);
+        assert!(matches!(out[0].kind, Kind::Prompt { via: None, .. }));
+    }
+
     fn run(lines: &[&str]) -> Vec<Found> {
         let mut t = Turn::default();
         let mut out = Vec::new();
         for l in lines {
-            feed(&mut t, &serde_json::from_str(l).unwrap(), &mut out);
+            feed(&mut t, &serde_json::from_str(l).unwrap(), &mut T3Code::new(Vec::new()), &mut out);
         }
         out
     }
@@ -539,18 +640,18 @@ mod tests {
         let env = item("<environment_context>\n<cwd>/w/p</cwd>\n</environment_context>");
         let agents = item("# AGENTS.md instructions for /w/p\n\nbe nice");
         let out = run(&[META, START, CTX, &env, &agents, SAY, TOOL, DONE]);
-        assert!(out.is_empty());
+        assert_eq!(names(&out), ["background_start", "background_done"], "nothing a person sent");
 
         let ide = item("# Context from my IDE setup:\n\n## Open tabs\n- a.rs\n\n## My request for Codex:\nrename the parser struct please");
         let out = run(&[META, START, CTX, &ide, DONE]);
         assert!(matches!(&out[0].kind, Kind::Prompt { words: 5, .. }));
 
         let child = META.replace(r#""thread_source":"user""#, r#""thread_source":"subagent""#);
-        assert!(run(&[&child, START, CTX, USER, TOOL, DONE]).is_empty());
+        assert_eq!(names(&run(&[&child, START, CTX, USER, TOOL, DONE])), ["background_start", "background_done"]);
         let exec = META.replace(r#""source":"cli""#, r#""source":"exec""#);
-        assert!(run(&[&exec, START, CTX, USER, TOOL, DONE]).is_empty());
+        assert_eq!(names(&run(&[&exec, START, CTX, USER, TOOL, DONE])), ["background_start", "background_done"]);
         let guardian = META.replace(r#""thread_source":"user""#, r#""thread_source":"guardian_review""#);
-        assert!(run(&[&guardian, START, CTX, USER, TOOL, DONE]).is_empty());
+        assert_eq!(names(&run(&[&guardian, START, CTX, USER, TOOL, DONE])), ["background_start", "background_done"]);
         let spawned = META
             .replace(r#","thread_source":"user""#, "")
             .replace(r#""source":"cli""#, r#""source":{"subagent":{"other":"guardian"}}"#);
@@ -577,6 +678,49 @@ mod tests {
         assert_eq!(names(&out), ["prompt", "agent_start"]);
         assert!(matches!(&out[0].kind, Kind::Prompt { session, .. } if session == "s1"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // A turn a program began, or that Codex began itself, is ended after a restart too.
+    #[test]
+    fn a_programs_message_into_a_persons_running_turn_leaves_it_theirs() {
+        let mut s = super::super::t3code::tests::store("codex-steer");
+        s.thread("p1", "s1");
+        s.message("p1", 0, "user", "web", "");
+        s.message("p1", 3, "agent", "mcp", "");
+        let mut t3 = T3Code::new(vec![s.path.clone()]);
+        let (mut t, mut out) = (Turn::default(), Vec::new());
+        let at = |l: &str, time: &str| l.replace("2026-11-19T10:00:01", time).replace("2026-11-19T", "2026-11-07T").replace("T10:0", "T05:0").replace("T09:59", "T04:59");
+        for l in [at(META, "x"), at(START, "x"), at(USER, "2026-11-07T05:00:01"), at(SAY, "x"), at(USER, "2026-11-07T05:00:04"), at(TOOL, "x"), at(DONE, "x")] {
+            feed(&mut t, &serde_json::from_str(&l).unwrap(), &mut t3, &mut out);
+        }
+        assert_eq!(names(&out), ["prompt", "agent_start", "reply_done"]);
+    }
+
+    #[test]
+    fn a_restart_keeps_the_end_of_a_turn_nobody_began() {
+        for (name, meta) in [("bg-exec", META.replace(r#""source":"cli""#, r#""source":"exec""#)), ("bg-own", META.to_string())] {
+            let dir = rollouts(name);
+            let f = dir.join(ROLLOUT);
+            std::fs::write(&f, format!("{meta}\n")).unwrap();
+            let mut src = Codex::new(vec![dir.join("sessions")]);
+            assert!(src.poll().is_empty());
+            let add = |line: &str| {
+                let mut text = std::fs::read_to_string(&f).unwrap();
+                text.push_str(&format!("{line}\n"));
+                std::fs::write(&f, text).unwrap();
+            };
+            add(START);
+            add(SAY);
+            let mut out = src.poll();
+            let mut again = Codex::new(vec![dir.join("sessions")]);
+            again.restore(&serde_json::from_str(&src.state().to_string()).unwrap());
+            add(DONE);
+            out.extend(again.poll());
+            assert_eq!(names(&out), ["background_start", "background_done"], "{name}");
+            assert_eq!(out[0].ts + 61.0, out[1].ts, "{name}");
+            assert!(out.iter().all(|f| f.kind.session() == Some("s1") && f.cwd.as_deref() == Some(Path::new("/w/p"))), "{out:?}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     fn rollouts(name: &str) -> PathBuf {
@@ -761,7 +905,13 @@ mod tests {
         let done = item(&format!(r#"{{"id":"fc1","type":"FileChange","status":"completed",{CHANGES}}}"#));
         let child = META.replace(r#""thread_source":"user""#, r#""thread_source":"subagent""#);
         let out = run(&[&child, START, CTX, USER, TOOL, &done, DONE]);
-        assert_eq!(names(&out), ["agent_edit", "agent_edit", "agent_edit"]);
+        assert_eq!(names(&out), ["background_start", "agent_edit", "agent_edit", "agent_edit", "background_done"]);
+        // One spawned inside another session's turn is part of that turn.
+        let nested = child.replace(r#""source":"cli""#, r#""source":{"subagent":{"thread_spawn":{}}}"#);
+        assert_eq!(names(&run(&[&nested, START, CTX, USER, TOOL, &done, DONE])), ["agent_edit", "agent_edit", "agent_edit"]);
+        // The next task ends one that never said it was done, and an abort ends one too.
+        let aborted = DONE.replace("task_complete", "turn_aborted");
+        assert_eq!(names(&run(&[&child, START, START, &aborted])), ["background_start", "background_done", "background_start", "background_done"]);
         let exec = META.replace(r#""source":"cli""#, r#""source":"exec""#);
         assert_eq!(edits(&run(&[&exec, START, CTX, USER, TOOL, &done, DONE])).len(), 3);
     }

@@ -41,4 +41,8 @@ parallax pause tomorrow
 parallax resume
 ```
 
-With no value, the pause lasts 30 minutes. You can give minutes or hours, such as `45m` or `3h`, or `tomorrow`. A new pause replaces the one before it, so you can shorten a pause and the time after its new end counts again. A pause lasts at most 25 hours in the counting rule; tracking off lasts until you turn it on. These commands talk to the background program, so `parallaxd` must be running.
+With no value, the pause lasts 30 minutes. You can give minutes or hours, such as `45m` or `3h`, or `tomorrow`. A new pause replaces the one before it, so you can shorten a pause and the time after its new end counts again. A pause lasts at most 25 hours in the counting rule; tracking off lasts until you turn it on. These commands talk to the background program, so `parallaxd` must be running. Turning tracking off stops only that computer.
+
+### Pauses and several computers
+
+A timed pause stops counting on all your computers. `parallax resume` on any of them ends it for counting, once that computer has sent it to the server. The computer where you set the pause still records nothing until its own pause ends or you resume there, and the other computers' `parallax status` does not show the pause. Turning tracking on does not end a pause set on another computer.

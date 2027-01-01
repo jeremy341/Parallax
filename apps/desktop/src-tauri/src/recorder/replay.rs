@@ -46,7 +46,6 @@ const CLOCK_STEP_MS: i64 = 1_000;
 
 pub(super) const FOOTAGE: &str = "footage";
 
-#[cfg_attr(not(windows), allow(dead_code))]
 pub enum Grab {
     Frame {
         /// A PNG or a JPEG file
@@ -63,7 +62,6 @@ pub enum Grab {
 }
 
 /// What else is known about a picture once it is taken. See `Shot`.
-#[cfg_attr(not(windows), allow(dead_code))]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Seen {
     /// When the pixels had been read, on the running clock
@@ -254,6 +252,11 @@ impl Recorder {
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// Whether anything is on the disk, read back or not.
+    pub fn has_footage(&self) -> bool {
+        !children(&self.root.join(FOOTAGE)).is_empty()
     }
 
     pub fn used(&self) -> u64 {

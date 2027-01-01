@@ -1,6 +1,8 @@
 pub mod account;
+pub mod attest;
 pub mod brand;
 pub mod capture;
+pub mod claim;
 pub mod credit;
 pub mod day;
 pub mod evidence;
@@ -9,22 +11,28 @@ pub mod reconciliation;
 pub mod privacy;
 pub mod event;
 pub mod exclude;
+pub mod health;
 #[cfg(target_os = "linux")]
 pub mod gnome_extension;
+pub mod label;
 pub mod local_auth;
 #[cfg(feature = "client")]
 pub mod loopback;
+#[cfg(feature = "client")]
+pub mod net;
 #[cfg(feature = "client")]
 pub mod open_link;
 mod parse;
 #[cfg(feature = "client")]
 pub mod pairing;
+pub mod parallax1;
 pub mod paths;
 pub mod pkce;
 pub mod project;
 pub mod shape;
 pub mod struggle;
 pub mod submission;
+pub mod summary;
 pub mod sources;
 mod stat;
 pub mod tracking;
@@ -32,6 +40,7 @@ pub mod tokens;
 pub mod update;
 pub mod upload;
 pub mod wakatime;
+pub mod window_time;
 #[cfg(feature = "client")]
 pub mod wakatime_cli;
 

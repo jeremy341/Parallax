@@ -1,9 +1,11 @@
 use std::collections::BTreeMap;
 use std::fs;
 
+use parallax_core::attest::PublicKey;
+use parallax_core::claim::{self, Signed};
 use parallax_core::credit::{agent_runtime, credit_v6_with, credit_v7_with, credit_v8_with, credit_v9_with, credit_v11_with, total_credit_secs, unattributed_ai_secs, CreditClass, Rule, V6Params};
 use parallax_core::event::{load_events, log_files, verify_chain, Event, GENESIS};
-use parallax_core::{day, paths};
+use parallax_core::{day, label, paths};
 use anyhow::{bail, Context, Result};
 use chrono::{Local, NaiveDate};
 use serde::Serialize;
@@ -49,7 +51,7 @@ fn parse(args: &[String], allow_json: bool) -> Result<Opts> {
             "--spans" if allow_json => o.spans = true,
             "--rule" if allow_json => {
                 let v = inline.or_else(|| it.next().cloned()).context("--rule needs a value")?;
-                o.rule = Rule::parse(&v).context("--rule must be v1, v3, v4, v5, v6, v7, v8, v9, v10 or v11")?;
+                o.rule = Rule::parse(&v).context("--rule must be v1, v3, v4, v5, v6, v7, v8, v9, v10, v11 or parallax_1")?;
             }
             "--tune" if allow_json => {
                 let v = inline.or_else(|| it.next().cloned()).context("--tune needs key=value")?;
@@ -60,7 +62,7 @@ fn parse(args: &[String], allow_json: bool) -> Result<Opts> {
                 let v = inline.or_else(|| it.next().cloned()).context("--date needs a value")?;
                 o.date = Some(NaiveDate::parse_from_str(&v, "%Y-%m-%d").context("--date must be YYYY-MM-DD")?);
             }
-            other => bail!("unknown argument {other:?}\nusage: parallax report [--date YYYY-MM-DD] [--rule v1|v3|v4|v5|v6|v7|v8|v9|v10|v11] [--json [--spans [--tune KEY=VALUE]...]] | parallax verify [--date YYYY-MM-DD]"),
+            other => bail!("unknown argument {other:?}\nusage: parallax report [--date YYYY-MM-DD] [--rule v1|v3|v4|v5|v6|v7|v8|v9|v10|v11|parallax_1] [--json [--spans [--tune KEY=VALUE]...]] | parallax verify [--date YYYY-MM-DD]"),
         }
     }
     if tuned && !(o.spans && matches!(o.rule, Rule::V6 | Rule::V7 | Rule::V8 | Rule::V9 | Rule::V11)) {
@@ -117,6 +119,8 @@ struct Summary {
     unattributed_ai_secs: Option<f64>,
     agent_runtime_secs: f64,
     event_counts: BTreeMap<String, usize>,
+    /// `--spans` names the app or editor and the language of each span.
+    labels: bool,
 }
 
 fn summarize(date: NaiveDate, events: &[Event], rule: Rule) -> Summary {
@@ -161,6 +165,7 @@ fn summarize(date: NaiveDate, events: &[Event], rule: Rule) -> Summary {
         unattributed_ai_secs: (rule == Rule::V3).then(|| unattributed_ai_secs(&on_the_day)),
         agent_runtime_secs: agent_runtime(events).iter().map(|&(s, e)| (e.min(end) - s.max(start)).max(0.0)).sum(),
         event_counts,
+        labels: true,
     }
 }
 
@@ -196,7 +201,7 @@ fn print_spans(o: &Opts) -> Result<()> {
         Some(d) => day::clip(credits, d),
         None => credits,
     };
-    println!("{}", serde_json::to_string(&credits)?);
+    println!("{}", serde_json::to_string(&label::label(&credits, &events))?);
     Ok(())
 }
 
@@ -214,6 +219,9 @@ pub fn report(args: &[String]) -> Result<()> {
     }
     println!("Parallax report for {} (rule {})", s.date, s.rule);
     println!("Observed/rule time {}", dur(s.active_secs));
+    if o.rule.joins() {
+        println!("  (this computer's log only: the server counts all your computers together, so its total can differ)");
+    }
     println!("  interaction      {}", dur(s.by_class.interaction));
     println!("  typing           {}", dur(s.by_class.typing));
     println!("  reading/thinking {}", dur(s.by_class.reading_thinking));
@@ -289,6 +297,63 @@ pub fn verify(args: &[String]) -> Result<bool> {
     Ok(true)
 }
 
+const CLAIM_USAGE: &str = "usage: parallax verify-claim FILE (--key ID:KEY | --keys KEYS.json)\n\
+KEYS.json is the server's /api/v1/keys, saved. The keys must come from the server, never from whoever gave you the claim.";
+
+/// Offline: the claim file and the server's public keys, nothing else.
+pub fn verify_claim(args: &[String]) -> Result<bool> {
+    let (mut file, mut keys) = (None, Vec::new());
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--key" => {
+                let text = it.next().context(CLAIM_USAGE)?;
+                keys.push(PublicKey::parse(text).context("--key must be ID:KEY, the key in base64")?);
+            }
+            "--keys" => {
+                let path = it.next().context(CLAIM_USAGE)?;
+                let text = fs::read_to_string(path).with_context(|| format!("reading {path}"))?;
+                let mut saved: serde_json::Value = serde_json::from_str(&text).with_context(|| format!("{path} is not JSON"))?;
+                let list: Vec<PublicKey> = serde_json::from_value(saved["keys"].take()).with_context(|| format!("{path} lists no keys"))?;
+                keys.extend(list);
+            }
+            other if !other.starts_with('-') && file.is_none() => file = Some(other),
+            _ => bail!("{CLAIM_USAGE}"),
+        }
+    }
+    let (Some(file), false) = (file, keys.is_empty()) else { bail!("{CLAIM_USAGE}") };
+    let text = fs::read_to_string(file).with_context(|| format!("reading {file}"))?;
+    let signed: Signed = serde_json::from_str(&text).with_context(|| format!("{file} is not a claim file"))?;
+    let claim = match claim::verify(&signed, &keys) {
+        Ok(claim) => claim,
+        Err(e) => {
+            println!("NOT VERIFIED: {e}");
+            return Ok(false);
+        }
+    };
+    let s = |v: &serde_json::Value| v.as_str().unwrap_or("?").to_string();
+    let hours = |v: &serde_json::Value| format!("{:.2} h", v.as_f64().unwrap_or(0.0) / 3600.0);
+    println!("ok: signed by {} with key {}", s(&claim["server"]), signed.key_id.as_deref().unwrap_or("?"));
+    let who = s(&claim["participant"]["username"]);
+    match claim["submission"].is_null() {
+        true => println!("claim {} for {}, by {who}", s(&claim["external_ref"]), s(&claim["program"])),
+        false => println!("submission {} to {}, round {}, by {who}", claim["submission"], s(&claim["program"]), claim["round"]),
+    }
+    let claimed = match claim["claimed_secs"].is_null() {
+        true => "nothing stated".to_string(),
+        false => hours(&claim["claimed_secs"]),
+    };
+    println!("{} to {} ({}): counted {}, claimed {claimed}", s(&claim["from"]), s(&claim["to"]), s(&claim["timezone"]),
+        hours(&claim["counted_secs"]));
+    println!("uploaded more than 48 hours late {}, of that with no receipt from around then {}",
+        hours(&claim["written"]["uploaded_late_secs"]), hours(&claim["written"]["late_without_receipt_secs"]));
+    println!("chain records: {}", match signed.chains {
+        Some(_) => "in the file, and the ones the claim commits to",
+        None => "not in the file; the claim holds only their hash",
+    });
+    Ok(true)
+}
+
 fn no_logs_message() -> &'static str {
     "No Parallax event logs found. Run parallax doctor to check tracker setup."
 }
@@ -298,6 +363,23 @@ mod tests {
     use parallax_core::event::Kind;
 
     use super::*;
+
+    #[test]
+    fn a_claim_file_is_checked_against_the_saved_keys() {
+        let key = parallax_core::attest::ServerKey::parse("k1:AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=").unwrap();
+        let signed = claim::freeze(&serde_json::json!({ "type": claim::TYPE, "counted_secs": 3600 }), Some(&key));
+        let dir = std::env::temp_dir().join(format!("parallax-claim-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (file, keys) = (dir.join("claim.json"), dir.join("keys.json"));
+        fs::write(&keys, serde_json::json!({ "keys": [key.public()], "signing": true }).to_string()).unwrap();
+        let check = || verify_claim(&[file.display().to_string(), "--keys".into(), keys.display().to_string()]).unwrap();
+        fs::write(&file, serde_json::to_string(&signed).unwrap()).unwrap();
+        assert!(check());
+        fs::write(&file, serde_json::to_string(&signed).unwrap().replace("3600", "9600")).unwrap();
+        assert!(!check());
+        assert!(verify_claim(&[file.display().to_string()]).is_err(), "no key, no check");
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     fn args(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()

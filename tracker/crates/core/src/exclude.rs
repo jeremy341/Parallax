@@ -34,6 +34,12 @@ fn parts(path: &Path) -> Vec<String> {
                 base += 1;
                 match p.kind() {
                     Prefix::Disk(d) | Prefix::VerbatimDisk(d) => format!("{}:", d as char),
+                    // A share reads the same with its links resolved (`\\?\UNC\`) as without.
+                    Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => {
+                        let server = server.to_string_lossy();
+                        let server = if server.eq_ignore_ascii_case("wsl$") { "wsl.localhost".into() } else { server };
+                        format!(r"\\{server}\{}", share.to_string_lossy())
+                    }
                     _ => p.as_os_str().to_string_lossy().into_owned(),
                 }
             }
@@ -55,7 +61,9 @@ impl Exclusions {
         if self.roots.is_empty() {
             return false;
         }
-        self.covers_as_written(path) || resolved(path).is_some_and(|p| self.covers_as_written(&p))
+        // Resolving the links of a path inside WSL would start a stopped distribution.
+        self.covers_as_written(path)
+            || (!crate::sources::wsl::is_wsl_path(path) && resolved(path).is_some_and(|p| self.covers_as_written(&p)))
     }
 
     fn covers_as_written(&self, path: &Path) -> bool {
@@ -102,6 +110,54 @@ fn absolute(path: &Path) -> Result<PathBuf> {
         std::env::current_dir().context("cannot find the current folder")?.join(path)
     };
     Ok(fs::canonicalize(&full).map(plain).unwrap_or_else(|_| lexical(&full)))
+}
+
+/// Folders looked through for project names under the excluded folders, at most.
+const MAX_WALKED: usize = 2000;
+
+impl Exclusions {
+    /// The names the projects in the excluded folders go by, so a list of projects can leave out what was recorded
+    /// before a folder was excluded. Read on this computer only. A folder that is gone is found by the tracker's list
+    /// of project roots alone.
+    pub fn project_ids(&self, data: &Path) -> std::collections::HashSet<String> {
+        let mut ids = std::collections::HashSet::new();
+        if self.roots.is_empty() {
+            return ids;
+        }
+        let known: std::collections::HashMap<PathBuf, serde_json::Value> = fs::read(data.join("project-ids.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        for (root, seen) in known {
+            if self.covers_as_written(&root) {
+                ids.extend(seen["id"].as_str().map(str::to_string));
+            }
+        }
+        let mut queue: std::collections::VecDeque<(PathBuf, usize)> =
+            self.roots.iter().filter(|r| r.is_absolute() && !crate::sources::wsl::is_wsl_path(r)).map(|r| (r.clone(), 0)).collect();
+        let mut walked = 0;
+        while let Some((dir, depth)) = queue.pop_front() {
+            walked += 1;
+            if walked > MAX_WALKED {
+                break;
+            }
+            // Only a project whose own folder is excluded: an excluded folder inside a repository leaves its name be.
+            if let Some(project) = crate::project::project_of(&dir).filter(|p| self.covers_as_written(&p.root)) {
+                ids.insert(project.id);
+            }
+            if depth >= 3 {
+                continue;
+            }
+            for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                if entry.file_type().is_ok_and(|t| t.is_dir()) && !name.starts_with('.') && !["node_modules", "target"].contains(&name.as_ref()) {
+                    queue.push_back((entry.path(), depth + 1));
+                }
+            }
+        }
+        ids
+    }
 }
 
 pub fn load(data: &Path) -> Result<Exclusions> {
@@ -161,6 +217,16 @@ pub fn remove(data: &Path, path: &Path) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_wsl_folder_is_covered_however_its_share_is_written() {
+        let ex = Exclusions { roots: vec![PathBuf::from(r"\\?\UNC\wsl.localhost\Ubuntu\home\a\secret")] };
+        for path in [r"\\wsl.localhost\Ubuntu\home\a\secret\x", r"\\wsl$\Ubuntu\home\a\secret"] {
+            assert!(ex.covers(Path::new(path)), "{path}");
+        }
+        assert!(!ex.covers(Path::new(r"\\wsl.localhost\Debian\home\a\secret")));
+    }
 
     fn abs(path: &str) -> PathBuf {
         PathBuf::from(format!("{}{path}", if cfg!(windows) { "C:" } else { "" }))

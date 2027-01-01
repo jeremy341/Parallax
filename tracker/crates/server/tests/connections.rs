@@ -90,7 +90,8 @@ fn answer<'a>(csrf: &'a str, challenge: &'a str, decision: &'a str, changes: &[(
 }
 
 async fn submit(b: &mut Browser<'_>, decision: &str) -> Resp {
-    let csrf = b.get(&link("stardance", BACK)).await.csrf();
+    // Not from the consent page, which a connected app no longer gets.
+    let csrf = b.csrf().await;
     let challenge = pkce::challenge(VERIFIER);
     b.post("/oauth/authorize", &answer(&csrf, &challenge, decision, &[])).await
 }
@@ -205,7 +206,7 @@ async fn an_app_reads_what_the_page_said_and_every_step_is_logged() {
     assert!(page.body.contains("Stardance wants to connect"), "{}", page.body);
     assert!(page.body.contains("hours.example.com"), "it says where the hours go");
     assert!(page.body.contains("Every stretch of counted time with its start and end"));
-    assert!(!page.body.contains("Your profile") && !page.body.contains("Review of what you submit"), "only what is asked");
+    assert!(!page.body.contains("Your profile") && !page.body.contains("Review of your work"), "only what is asked");
     assert!(page.body.contains("Not verified by Parallax. Only continue if you know this program."));
     assert!(page.body.contains(">Authorize</button>") && page.body.contains(">Cancel</button>"));
     assert_eq!(all_grants(&app).await, 0, "looking at the page allows nothing");
@@ -224,7 +225,7 @@ async fn an_app_reads_what_the_page_said_and_every_step_is_logged() {
     assert!(token.starts_with("app_"));
     assert_eq!(body["token_type"], "Bearer");
     assert_eq!(body["scope"], "read");
-    assert!(body.get("expires_in").is_none(), "reading renews the token, so no date is promised");
+    assert_eq!(body["expires_in"], 504_911_232, "what Hackatime says");
 
     let read = hours(&app, &token).await;
     assert_eq!(read.status, StatusCode::OK, "{}", read.body);
@@ -391,17 +392,11 @@ async fn nothing_is_allowed_without_the_persons_own_answer() {
     assert_eq!(denied.status, StatusCode::OK, "{}", denied.body);
     let q = query_of(&sent_to(&denied));
     assert_eq!((q["error"].as_str(), q["state"].as_str()), ("access_denied", STATE));
+    assert_eq!(q["error_description"], "The resource owner or authorization server denied the request.");
     assert!(!q.contains_key("code"));
     assert_eq!(all_grants(&app).await, 0);
     assert_eq!(actions(&app).await, ["app.deny"]);
 
-    // Authorized before is not authorized again: the question comes back.
-    let token = connected(&app, &mut ada).await;
-    let again = ada.get(&link("stardance", BACK)).await;
-    assert_eq!(again.status, StatusCode::OK);
-    assert!(again.body.contains("Stardance wants to connect") && !again.body.contains("http-equiv=\"refresh\""));
-    assert_eq!(all_grants(&app).await, 1);
-    assert_eq!(hours(&app, &token).await.status, StatusCode::OK);
     app.finish().await;
 }
 
@@ -467,7 +462,6 @@ async fn an_app_token_opens_one_door() {
     for path in [
         "/api/v1/users/eve/stats",
         "/api/v1/users/ada/spans",
-        "/api/v1/leaderboard",
         "/api/v1/device/me",
         "/api/app/me",
         "/api/app/dashboard",
@@ -489,12 +483,12 @@ async fn an_app_token_opens_one_door() {
         assert_eq!(hours(&app, other).await.status, StatusCode::UNAUTHORIZED);
     }
 
-    // The app can revoke its own token. Another app's name, or a token that means nothing, gets the same answer and
-    // changes nothing.
-    for (sent, client) in [(token.as_str(), "other"), ("app_nope", "stardance")] {
-        let res = revoke(&app, sent, client).await;
-        assert_eq!((res.status, res.json()), (StatusCode::OK, json!({})));
-    }
+    // The app can revoke its own token. A token that means nothing gets the same answer and changes nothing; another
+    // app's name is refused.
+    let res = revoke(&app, "app_nope", "stardance").await;
+    assert_eq!((res.status, res.json()), (StatusCode::OK, json!({})));
+    let res = revoke(&app, &token, "other").await;
+    assert_eq!((res.status, res.json()["error"].as_str()), (StatusCode::FORBIDDEN, Some("unauthorized_client")));
     assert_eq!(hours(&app, &token).await.status, StatusCode::OK);
     assert_eq!(revoke(&app, &token, "stardance").await.status, StatusCode::OK);
     assert_eq!(hours(&app, &token).await.status, StatusCode::UNAUTHORIZED);
@@ -534,7 +528,7 @@ async fn removing_an_app_stops_the_very_next_read() {
     let second = connected(&app, &mut ada).await;
     let third = connected(&app, &mut ada).await;
     assert_eq!(hours(&app, &first).await.status, StatusCode::UNAUTHORIZED);
-    assert_eq!(hours(&app, &second).await.status, StatusCode::UNAUTHORIZED, "the newest answer replaces the one before");
+    assert_eq!(hours(&app, &second).await.status, StatusCode::OK, "signing in again ends nothing");
     assert_eq!(hours(&app, &third).await.status, StatusCode::OK);
     assert_eq!(live_grants(&app).await, 1);
     app.finish().await;
@@ -637,7 +631,7 @@ async fn reads_and_guesses_are_rate_limited() {
     let token = connected(&app, &mut ada).await;
     app.st.limits.stop_clock();
     let mut limited = None;
-    for n in 0..40 {
+    for n in 0..310 {
         let res = hours(&app, &token).await;
         if res.status == StatusCode::TOO_MANY_REQUESTS {
             assert!(res.headers.contains_key(header::RETRY_AFTER));
@@ -646,7 +640,7 @@ async fn reads_and_guesses_are_rate_limited() {
         }
         assert_eq!(res.status, StatusCode::OK);
     }
-    assert_eq!(limited, Some(30), "a burst of 30 per connection");
+    assert_eq!(limited, Some(300), "a burst of 300 per connection");
 
     let mut guessed = false;
     for _ in 0..20 {
@@ -679,8 +673,7 @@ async fn token_post(app: &TestApp, content: &str, basic: Option<(&str, &str)>, b
 
 /// An authorization without PKCE, as a server with a secret asks for one, and its code.
 async fn plain_code(b: &mut Browser<'_>, scope: &str) -> String {
-    let path = format!("/oauth/authorize?response_type=code&client_id=stardance&redirect_uri={}&scope={scope}", urlenc(BACK));
-    let csrf = b.get(&path).await.csrf();
+    let csrf = b.csrf().await;
     let spaced = scope.replace('+', " ");
     let pairs = [
         ("csrf", csrf.as_str()),
@@ -750,7 +743,7 @@ async fn a_client_proves_itself_with_its_secret_or_with_pkce() {
     let res = token_post(&app, form_type, None, fields(&code, &[("client_id", "stardance"), ("client_secret", "pls_wrong"), ("code_verifier", VERIFIER)])).await;
     assert_eq!(res.json()["error"], "invalid_client");
     let res = token_post(&app, form_type, None, fields(&code, &[("client_id", "stardance"), ("client_secret", &secret)])).await;
-    assert_eq!(res.json()["error"], "invalid_grant", "the verifier is missing");
+    assert_eq!(res.json()["error_description"], "Missing required parameter: code_verifier.");
 
     // A new secret ends the old one.
     let code = plain_code(&mut ada, "read").await;
@@ -772,8 +765,9 @@ async fn connecting_again_keeps_what_was_allowed_and_unknown_scopes_are_refused(
     // No scope at all means profile.
     let code = plain_code(&mut ada, "").await;
     assert_eq!(trade(code).await.json()["scope"], "profile");
+    programs::set_verified(&app.st.pool, None, "stardance", true, "test").await.unwrap();
     let page = ada.get(&link("stardance", BACK).replace("scope=read", "scope=review")).await;
-    assert!(page.body.contains("Your profile") && page.body.contains("Review of what you submit"), "the sum of both");
+    assert!(page.body.contains("Your profile") && page.body.contains("Your whole record, for review"), "the sum of both");
     let code = plain_code(&mut ada, "review").await;
     assert_eq!(trade(code).await.json()["scope"], "profile review");
     assert_eq!(ada.get(&link("stardance", BACK).replace("scope=read", "scope=read+admin")).await.status, StatusCode::BAD_REQUEST);
@@ -784,14 +778,15 @@ async fn connecting_again_keeps_what_was_allowed_and_unknown_scopes_are_refused(
 }
 
 #[tokio::test]
-async fn connecting_again_ends_the_old_token_only_when_the_new_code_is_traded() {
+async fn connecting_again_keeps_the_old_token_and_disconnecting_ends_both() {
     let app = TestApp::new().await;
     let mut ada = setup(&app).await;
     let first = connected(&app, &mut ada).await;
     let code = allow(&mut ada).await;
     assert_eq!(hours(&app, &first).await.status, StatusCode::OK, "answering the question ends nothing yet");
     let second = exchange(&app, &code).await.json()["access_token"].as_str().unwrap().to_owned();
-    assert_eq!(hours(&app, &first).await.status, StatusCode::UNAUTHORIZED);
+    assert_ne!(first, second);
+    assert_eq!(hours(&app, &first).await.status, StatusCode::OK);
     assert_eq!(hours(&app, &second).await.status, StatusCode::OK);
 
     // Disconnecting ends a code that was never traded as well.
@@ -802,6 +797,9 @@ async fn connecting_again_ends_the_old_token_only_when_the_new_code_is_traded() 
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
     assert_eq!(exchange(&app, &code).await.status, StatusCode::BAD_REQUEST);
     assert_eq!(live_grants(&app).await, 0);
+    for token in [&first, &second] {
+        assert_eq!(hours(&app, token).await.status, StatusCode::UNAUTHORIZED);
+    }
     app.finish().await;
 }
 
@@ -820,7 +818,7 @@ async fn clients_may_encode_and_spell_their_headers_as_the_standard_lets_them() 
     let read = |auth: String| Request::get("/api/v1/authenticated/hours").header(header::AUTHORIZATION, auth).body(Body::empty()).unwrap();
     let res = app.send(read(format!("bearer {token}"))).await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
-    for path in ["/api/v1/authenticated/hours", "/api/v1/program/submissions"] {
+    for path in ["/api/v1/authenticated/hours", "/api/v1/program/key"] {
         let res = app.api(Method::GET, path, None, Some("app_nope")).await;
         assert_eq!(res.status, StatusCode::UNAUTHORIZED, "{path}: {}", res.body);
         assert_eq!(res.headers.get(header::WWW_AUTHENTICATE).map(|v| v.to_str().unwrap()), Some("Bearer"), "{path}");
@@ -845,5 +843,276 @@ async fn hours_and_projects_take_the_dates_a_client_has() {
     let named = get("projects?start=2026-05-01&end=2026-05-02").await.json();
     assert_eq!(get("projects?start_date=2026-05-01&end_date=2026-05-02").await.json(), named);
     assert_ne!(named, get("projects").await.json(), "the window was read");
+    app.finish().await;
+}
+
+/// Two working tokens of one connection.
+async fn two_tokens(app: &TestApp, b: &mut Browser<'_>) -> [String; 2] {
+    let both = [connected(app, b).await, connected(app, b).await];
+    for token in &both {
+        assert_eq!(hours(app, token).await.status, StatusCode::OK);
+    }
+    both
+}
+
+async fn dead(app: &TestApp, tokens: &[String], why: &str) {
+    for token in tokens {
+        assert_eq!(hours(app, token).await.status, StatusCode::UNAUTHORIZED, "{why}");
+    }
+}
+
+#[tokio::test]
+async fn whatever_ends_a_connection_ends_every_token_of_it() {
+    let app = TestApp::new().await;
+    let mut ada = setup(&app).await;
+
+    // The program, with the older token and then with the newer.
+    for which in [0, 1] {
+        let both = two_tokens(&app, &mut ada).await;
+        assert_eq!(revoke(&app, &both[which], "stardance").await.status, StatusCode::OK);
+        dead(&app, &both, "revoked by the program").await;
+    }
+
+    // An old dead token ends nothing of a later connection.
+    let gone = two_tokens(&app, &mut ada).await;
+    assert_eq!(revoke(&app, &gone[0], "stardance").await.status, StatusCode::OK);
+    let both = two_tokens(&app, &mut ada).await;
+    assert_eq!(revoke(&app, &gone[0], "stardance").await.status, StatusCode::OK);
+    assert_eq!(hours(&app, &both[1]).await.status, StatusCode::OK);
+    dead(&app, &gone, "a new sign-in revives nothing").await;
+
+    // Staff or a lead taking the address away.
+    connections::set_addresses(&app.st.pool, None, "stardance", &["https://new.example.com/cb".into()], "lead").await.unwrap();
+    connections::set_addresses(&app.st.pool, None, "stardance", &[BACK.into()], "test").await.unwrap();
+    dead(&app, &both, "the address was removed").await;
+
+    // Idle.
+    let both = two_tokens(&app, &mut ada).await;
+    app.exec("UPDATE app_grants SET expires_at = now() - interval '1 second'").await;
+    dead(&app, &both, "unused too long").await;
+    jobs::cleanup(&app.st).await.unwrap();
+
+    // A ban.
+    let both = two_tokens(&app, &mut ada).await;
+    app.exec("UPDATE users SET trust = 'banned'").await;
+    dead(&app, &both, "banned").await;
+    let c = app.st.pool.get().await.unwrap();
+    for token in &both {
+        assert!(connections::by_token(&c, token).await.unwrap().is_none());
+        assert!(connections::by_token_any_trust(&c, token).await.unwrap().unwrap().banned);
+    }
+    drop(c);
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn a_replayed_code_ends_the_tokens_carried_past_it() {
+    let app = TestApp::new().await;
+    let mut ada = setup(&app).await;
+    let code = allow(&mut ada).await;
+    let first = exchange(&app, &code).await.json()["access_token"].as_str().unwrap().to_owned();
+    let second = connected(&app, &mut ada).await;
+    let c = app.st.pool.get().await.unwrap();
+    assert!(!connections::by_token_any_trust(&c, &first).await.unwrap().unwrap().banned);
+    drop(c);
+    // The first code again, after a later sign-in has replaced its grant.
+    assert_eq!(exchange(&app, &code).await.status, StatusCode::BAD_REQUEST);
+    dead(&app, &[first, second], "replayed").await;
+    assert_eq!(actions(&app).await.last().unwrap(), "app.replay");
+    app.finish().await;
+}
+
+/// `GET /oauth/authorize` for a program that is sent straight back: the code.
+async fn straight_back(b: &mut Browser<'_>, path: &str) -> String {
+    let res = b.get(path).await;
+    assert_eq!(res.status, StatusCode::FOUND, "{path}: {}", res.body);
+    let to = res.location();
+    assert!(to.starts_with(&format!("{BACK}?code=apc_")), "{to}");
+    let q = query_of(&to);
+    assert_eq!(q["state"], STATE);
+    q["code"].clone()
+}
+
+async fn asks(b: &mut Browser<'_>, path: &str) {
+    let res = b.get(path).await;
+    assert_eq!(res.status, StatusCode::OK, "{path}: {}", res.body);
+    assert!(res.body.contains(">Authorize</button>"), "{path}");
+}
+
+#[tokio::test]
+async fn a_connected_app_is_sent_straight_back_for_no_more_than_was_allowed() {
+    let app = TestApp::new().await;
+    let mut ada = setup(&app).await;
+    let other = "https://other.example.com/cb";
+    connections::set_addresses(&app.st.pool, None, "stardance", &[BACK.into(), other.into()], "test").await.unwrap();
+    let path = link("stardance", BACK);
+    let scoped = |scope: &str| path.replace("scope=read", &format!("scope={scope}"));
+
+    // A code not traded yet is not a connection.
+    let code = allow(&mut ada).await;
+    asks(&mut ada, &path).await;
+    let first = exchange(&app, &code).await.json()["access_token"].as_str().unwrap().to_owned();
+
+    let code = straight_back(&mut ada, &path).await;
+    assert_eq!(actions(&app).await.last().unwrap(), "app.connect");
+    let c = app.st.pool.get().await.unwrap();
+    let silent: i64 = c
+        .query_one("SELECT count(*) FROM audit_log WHERE action = 'app.connect' AND detail->>'without_page' = 'true'", &[])
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(silent, 1);
+    drop(c);
+    // The usual checks hold: PKCE for the code, and a link that doesn't check out goes nowhere.
+    let res = exchange(&app, &code).await;
+    assert_eq!((res.status, res.json()["scope"].as_str()), (StatusCode::OK, Some("read")), "{}", res.body);
+    assert_eq!(hours(&app, &first).await.status, StatusCode::OK);
+    assert_eq!(ada.get(&path.replace("S256", "plain")).await.status, StatusCode::BAD_REQUEST);
+
+    // Wider asks, as does no scope, which means profile.
+    asks(&mut ada, &scoped("profile+read")).await;
+    asks(&mut ada, &scoped("")).await;
+    programs::set_verified(&app.st.pool, None, "stardance", true, "test").await.unwrap();
+    asks(&mut ada, &scoped("review")).await;
+
+    // Another address shows the page, and its tokens are its own.
+    let elsewhere = link("stardance", other);
+    let csrf = ada.get(&elsewhere).await.csrf();
+    let challenge = pkce::challenge(VERIFIER);
+    let res = ada.post("/oauth/authorize", &answer(&csrf, &challenge, "authorize", &[("redirect_uri", other)])).await;
+    let code = query_of(&sent_to(&res))["code"].clone();
+    assert_eq!(exchange_with(&app, &code, VERIFIER, "stardance", other).await.status, StatusCode::OK);
+    dead(&app, &[first], "tokens are not carried to another address").await;
+    asks(&mut ada, &path).await;
+
+    // Signed out, the person signs in first. Banned, they can't, and get no code.
+    let signed_out = app.browser().get(&elsewhere).await;
+    assert!(signed_out.location().starts_with("/auth/login?next="), "{}", signed_out.location());
+    straight_back_to(&mut ada, &elsewhere, other).await;
+    app.exec("UPDATE users SET trust = 'banned'").await;
+    let before = all_grants(&app).await;
+    assert!(ada.get(&elsewhere).await.location().starts_with("/auth/login?next="));
+    assert_eq!(all_grants(&app).await, before);
+    app.finish().await;
+}
+
+async fn straight_back_to(b: &mut Browser<'_>, path: &str, address: &str) {
+    let res = b.get(path).await;
+    assert_eq!(res.status, StatusCode::FOUND, "{}", res.body);
+    assert!(res.location().starts_with(&format!("{address}?code=apc_")), "{}", res.location());
+}
+
+#[tokio::test]
+async fn the_whole_record_is_not_reopened_on_an_old_approval() {
+    let app = TestApp::new().await;
+    let mut ada = setup(&app).await;
+    programs::set_verified(&app.st.pool, None, "stardance", true, "test").await.unwrap();
+    let review = link("stardance", BACK).replace("scope=read", "scope=review");
+    let csrf = ada.csrf().await;
+    let challenge = pkce::challenge(VERIFIER);
+    let pairs = answer(&csrf, &challenge, "authorize", &[("scope", "review")]);
+    let mut with_terms = pairs.clone();
+    with_terms.push(("review_terms", "1"));
+    let res = ada.post("/oauth/authorize", &with_terms).await;
+    assert_eq!(exchange(&app, &query_of(&sent_to(&res))["code"]).await.status, StatusCode::OK);
+    straight_back(&mut ada, &review).await;
+
+    app.exec("UPDATE app_grants SET review_terms = 0").await;
+    asks(&mut ada, &review).await;
+    let c = app.st.pool.get().await.unwrap();
+    let opened: i64 =
+        c.query_one("SELECT count(*) FROM app_grants WHERE revoked_at IS NULL AND review_terms > 0", &[]).await.unwrap().get(0);
+    assert_eq!(opened, 0);
+    drop(c);
+    app.finish().await;
+}
+
+async fn info(app: &TestApp, token: &str) -> Resp {
+    app.api(Method::GET, "/oauth/token/info", None, Some(token)).await
+}
+
+async fn introspect(app: &TestApp, token: &str, basic: Option<(&str, &str)>, bearer: Option<&str>) -> Resp {
+    let mut req = Request::post("/oauth/introspect").header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+    if let Some((id, secret)) = basic {
+        let pair = base64::engine::general_purpose::STANDARD.encode(format!("{id}:{secret}"));
+        req = req.header(header::AUTHORIZATION, format!("Basic {pair}"));
+    }
+    if let Some(own) = bearer {
+        req = req.header(header::AUTHORIZATION, format!("Bearer {own}"));
+    }
+    app.send(req.body(Body::from(form(&[("token", token)]))).unwrap()).await
+}
+
+#[tokio::test]
+async fn a_program_asks_only_about_its_own_tokens() {
+    let app = TestApp::new().await;
+    let mut ada = setup(&app).await;
+    let address = "https://other.example.com/cb";
+    register(&app, "other", "Other", address).await;
+    let mine = connections::new_secret(&app.st.pool, None, "stardance", "test").await.unwrap();
+    let theirs = connections::new_secret(&app.st.pool, None, "other", "test").await.unwrap();
+    let [first, second] = two_tokens(&app, &mut ada).await;
+
+    let res = info(&app, &first).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.body);
+    let body = res.json();
+    assert_eq!(body["resource_owner_id"], user_id(&app, "ada").await);
+    assert_eq!((body["scope"].clone(), body["application"]["uid"].as_str()), (json!(["read"]), Some("stardance")));
+    assert!(body["expires_in"].as_i64().unwrap() > 504_000_000 && body["created_at"].is_i64());
+    let res = info(&app, "app_nope").await;
+    assert_eq!(res.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        res.json(),
+        json!({ "error": "invalid_token", "error_description": "The access token is invalid", "state": "unauthorized" })
+    );
+
+    let res = introspect(&app, &first, Some(("stardance", &mine)), None).await;
+    let body = res.json();
+    assert_eq!((body["active"].clone(), body["scope"].as_str(), body["client_id"].as_str()), (json!(true), Some("read"), Some("stardance")));
+    assert_eq!(body["exp"].as_i64().unwrap() - body["iat"].as_i64().unwrap(), 504_911_232);
+    assert_eq!(introspect(&app, &first, None, Some(&second)).await.json()["active"], true);
+    for token in [first.as_str(), "app_nope"] {
+        let res = introspect(&app, token, Some(("other", &theirs)), None).await;
+        assert_eq!((res.status, res.json()), (StatusCode::OK, json!({ "active": false })));
+    }
+    assert_eq!(introspect(&app, &first, None, Some(&first)).await.status, StatusCode::UNAUTHORIZED, "not about itself");
+    assert_eq!(introspect(&app, &first, Some(("stardance", "pls_wrong")), None).await.json()["error"], "invalid_client");
+    assert_eq!(introspect(&app, &first, None, None).await.json()["error"], "invalid_request");
+
+    // Another program's bearer token.
+    let csrf = ada.csrf().await;
+    let challenge = pkce::challenge(VERIFIER);
+    let pairs = answer(&csrf, &challenge, "authorize", &[("client_id", "other"), ("redirect_uri", address)]);
+    let code = query_of(&sent_to(&ada.post("/oauth/authorize", &pairs).await))["code"].clone();
+    let res = exchange_with(&app, &code, VERIFIER, "other", address).await;
+    let foreign = res.json()["access_token"].as_str().unwrap().to_owned();
+    assert_eq!(introspect(&app, &first, None, Some(&foreign)).await.json()["error"], "invalid_token");
+    app.finish().await;
+}
+
+#[tokio::test]
+async fn token_errors_and_parameters_are_doorkeepers() {
+    let app = TestApp::new().await;
+    let mut ada = setup(&app).await;
+    let form_type = "application/x-www-form-urlencoded";
+    for (body, error, description) in [
+        ("", "invalid_request", "Missing required parameter: grant_type."),
+        ("grant_type=password", "unsupported_grant_type", "The authorization grant type is not supported by the authorization server."),
+        ("grant_type=authorization_code", "invalid_request", "Missing required parameter: code."),
+        ("grant_type=authorization_code&code=apc_x", "invalid_request", "Missing required parameter: redirect_uri."),
+    ] {
+        let res = token_post(&app, form_type, None, body.into()).await;
+        assert_eq!(res.status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(res.json(), json!({ "error": error, "error_description": description }), "{body}");
+        assert!(res.headers[header::WWW_AUTHENTICATE].to_str().unwrap().starts_with("Bearer realm=\"Doorkeeper\""));
+    }
+    // Rails reads the query as well as the body.
+    let code = allow(&mut ada).await;
+    let query = form(&[("grant_type", "authorization_code"), ("code", &code), ("client_id", "stardance"), ("redirect_uri", BACK)]);
+    let body = form(&[("code_verifier", VERIFIER)]);
+    let res = app
+        .send(Request::post(format!("/oauth/token?{query}")).header(header::CONTENT_TYPE, form_type).body(Body::from(body)).unwrap())
+        .await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.body);
     app.finish().await;
 }

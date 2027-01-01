@@ -1,8 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="t d">
   <title id="t">Parallax</title>
   <desc id="d">Single colour version of the Parallax mark.</desc>
-  <rect x="6" y="16" width="12" height="13" fill="currentColor"/>
-  <rect x="20" y="16" width="24" height="13" fill="currentColor"/>
-  <rect x="20" y="35" width="24" height="13" fill="currentColor"/>
-  <rect x="46" y="35" width="12" height="13" fill="currentColor" fill-opacity="0.35"/>
+  <path fill="currentColor" fill-rule="evenodd" d="M16 6h18a10 10 0 0 1 10 10v18a10 10 0 0 1-10 10H16A10 10 0 0 1 6 34V16A10 10 0 0 1 16 6zM30 20h18a10 10 0 0 1 10 10v18a10 10 0 0 1-10 10H30a10 10 0 0 1-10-10V30a10 10 0 0 1 10-10z"/>
 </svg>

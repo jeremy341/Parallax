@@ -5,7 +5,7 @@ import Logo from "../components/Logo";
 import "./app-ui.css";
 import "./publicShell.css";
 
-export function PublicShell({ title, children }: { title: string; children: ReactNode }) {
+export function PublicShell({ title, banner = "Public profile", children }: { title: string; banner?: string; children: ReactNode }) {
   return (
     <div className="app-ui public-shell">
       <HatchDefs />
@@ -22,7 +22,7 @@ export function PublicShell({ title, children }: { title: string; children: Reac
           </nav>
         </div>
       </header>
-      <aside className="public-banner" aria-label="Page type">Public profile</aside>
+      <aside className="public-banner" aria-label="Page type">{banner}</aside>
       <main id="what" className="public-main">
         <div className="public-column">
           <h1 className="public-title">{title}</h1>

@@ -563,14 +563,14 @@ async fn overlapping_devices_count_once() {
         let c = app.st.pool.get().await.unwrap();
         c.query_one("SELECT sum(end_ts - start_ts) FROM spans WHERE user_id = $1", &[&uid]).await.unwrap().get(0)
     };
-    assert!((spans - 1200.0).abs() < 1e-6, "per-device spans keep their own time: {spans}");
+    assert!((spans - 900.0).abs() < 1e-6, "one computer's span holds each second: {spans}");
 
     assert_eq!(app.api(Method::GET, "/api/v1/users/ada/stats", None, None).await.status, StatusCode::OK);
     let csrf = b.csrf().await;
     b.post("/settings/profile", &[("csrf", &csrf), ("username", "ada"), ("timezone", "UTC")]).await;
     let stats = app.api(Method::GET, "/api/v1/users/ada/stats", None, None).await;
-    assert_eq!(stats.status, StatusCode::NOT_FOUND, "private profiles stay private");
-    assert_eq!(stats.json()["error"], "User not found");
+    assert_eq!(stats.status, StatusCode::FORBIDDEN, "private profiles stay private");
+    assert_eq!(stats.json()["error"], "user has disabled public stats");
     assert_eq!(app.browser().get("/api/app/profile?username=ada").await.status, StatusCode::NOT_FOUND);
     app.finish().await;
 }

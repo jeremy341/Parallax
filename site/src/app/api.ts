@@ -1,4 +1,6 @@
-import { createContext, createElement, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, createElement, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { liveFeed } from "./live-feed";
+import { withRequestTimeout } from "./request-timeout";
 import type { Dashboard, Me, Project, Prompts } from "./types";
 import { sampleDashboard, sampleMe, sampleProject, samplePrompts } from "./sample";
 
@@ -22,6 +24,7 @@ async function get<T>(path: string, signal: AbortSignal): Promise<Load<T>> {
     const res = await fetch(path, { headers: { accept: "application/json" }, credentials: "same-origin", signal });
     if (res.status === 401) return { state: "signed-out" };
     if (res.status === 404) return { state: "missing" };
+    if (res.status === 429) return { state: "error", message: "Too many tries. Wait a minute and reload." };
     if (res.status >= 502 && res.status <= 504) return { state: "error", message: "The server is temporarily unavailable. Try reloading the page." };
     if (!res.ok) return { state: "error", message: `The server answered ${res.status}.` };
     if (!res.headers.get("content-type")?.includes("json")) return { state: "error", message: "The server is temporarily unavailable. Try reloading the page." };
@@ -59,6 +62,45 @@ export function useLoad<T>(path: string, sample: () => T, enabled = true): Load<
   return load;
 }
 
+/**
+ * `load`, kept current while `enabled`: /me/live says when to read again, and the new figures replace the old ones in
+ * place. It stops while the tab is hidden. Where it fails, the page stays as it was read.
+ */
+export function useLive<T>(load: Load<T>, path: string, enabled: boolean): Load<T> {
+  const [next, setNext] = useState<{ from: Load<T>; load: Load<T> }>();
+  const ready = load.state === "ready";
+  // When this was read, to know whether coming back to it needs another read.
+  const seen = useRef({ load, at: Date.now() });
+  if (seen.current.load !== load) seen.current = { load, at: Date.now() };
+  useEffect(() => {
+    if (!enabled || !ready || isDemo() || typeof EventSource === "undefined") return;
+    const controller = new AbortController();
+    const feed = liveFeed(
+      () => new EventSource("/me/live"),
+      () => {
+        void withRequestTimeout((signal) => get<T>(path, signal), REQUEST_TIMEOUT_MS, "timeout", controller.signal).then(
+          // A failed read keeps what is shown; a signed-out one does not.
+          (answer) => {
+            if (!controller.signal.aborted && (answer.state === "ready" || answer.state === "signed-out")) setNext({ from: load, load: answer });
+          },
+          () => {},
+        );
+      },
+      { now: () => Date.now(), set: (run, ms) => window.setTimeout(run, ms), clear: (timer) => window.clearTimeout(timer as number) },
+      Date.now() - seen.current.at < 10_000,
+    );
+    const show = () => feed.show(document.visibilityState === "visible");
+    show();
+    document.addEventListener("visibilitychange", show);
+    return () => {
+      document.removeEventListener("visibilitychange", show);
+      feed.stop();
+      controller.abort();
+    };
+  }, [load, ready, enabled, path]);
+  return next?.from === load ? next.load : load;
+}
+
 export const useMe = (enabled = true) => useLoad<Me>("/api/app/me", sampleMe, enabled);
 export const useDashboard = () => useLoad<Dashboard>("/api/app/dashboard", sampleDashboard);
 export const useProject = (name: string) => useLoad<Project>(`/api/app/project?name=${encodeURIComponent(name)}`, () => sampleProject(name));
@@ -80,16 +122,29 @@ export const dashboardHref = (location?: string) => `/app/${isDemo(location) ? `
 export const computersHref = (location?: string) => `/app/computers/${isDemo(location) ? `?${demo(location)}` : ""}`;
 export const profileHref = (location?: string) => `/app/profile/${isDemo(location) ? `?${demo(location)}` : ""}`;
 export const leaderboardHref = (location?: string) => "/app/leaderboard/" + (isDemo(location) ? "?" + demo(location) : "");
+/** A month or year. `query` names which; this month without one. */
+export const recapHref = (query = "", location?: string) => {
+  const all = [query, isDemo(location) && demo(location)].filter(Boolean).join("&");
+  return `/app/recap/${all ? `?${all}` : ""}`;
+};
+export const replayHref = (date: string, location?: string) => `/app/replay/?date=${encodeURIComponent(date)}${isDemo(location) ? `&${demo(location)}` : ""}`;
+/** The week a day is in; the running one without a day. */
+export const weekHref = (day?: string, location?: string) => {
+  const query = [day && `week=${encodeURIComponent(day)}`, isDemo(location) && demo(location)].filter(Boolean).join("&");
+  return `/app/week/${query ? `?${query}` : ""}`;
+};
 export const settingsHref = (location?: string) => `/app/settings/${isDemo(location) ? `?${demo(location)}` : ""}`;
 
 /** The sidebar. Today and the analytics pages are one page with ?view=; computers has its own address. */
 export const NAV = [
   ["today", "Today"],
+  ["week", "Week"],
   ["trends", "Trends"],
   ["projects", "Projects"],
   ["leaderboard", "Leaderboard"],
   ["tools", "Languages & tools"],
   ["prompts", "Prompts"],
+  ["ai", "AI usage"],
   ["habits", "Habits"],
   ["computers", "Computers"],
 ] as const;
@@ -102,9 +157,10 @@ export function here(location?: string): NavId {
   const url = new URL(current, "http://parallax.local");
   if (url.pathname === "/app/leaderboard/" || url.pathname === "/app/leaderboard") return "leaderboard";
   if (url.pathname.startsWith("/app/computers")) return "computers";
+  if (url.pathname.startsWith("/app/week") || url.pathname.startsWith("/app/recap")) return "week";
   if (url.pathname.startsWith("/app/project")) return "projects";
   const view = url.searchParams.get("view");
-  return NAV.find(([id]) => id !== "leaderboard" && id === view)?.[0] ?? "today";
+  return NAV.find(([id]) => id !== "leaderboard" && id !== "week" && id === view)?.[0] ?? "today";
 }
 
 const subscribeToLocation = (callback: () => void) => {
@@ -134,6 +190,7 @@ export function useLocation(serverLocation = "/app/") {
 
 export function navHref(id: NavId, location?: string): string {
   if (id === "computers") return computersHref(location);
+  if (id === "week") return weekHref(undefined, location);
   if (id === "leaderboard") return leaderboardHref(location);
   if (id === "today") return dashboardHref(location);
   const base = dashboardHref(location);

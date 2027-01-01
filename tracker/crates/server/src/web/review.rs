@@ -914,13 +914,19 @@ async fn reading_gap_signal(st: &St, uid: i64, tz: Tz, f: &Filter) -> Res<Option
     let lower = f.start - crate::credit::MAX_SPAN;
     let only = f.only().map(|names| names.to_vec());
     let rows = c.query(
-        "SELECT greatest(g.start_ts, $2), least(g.end_ts, $3), COALESCE(a.canonical, g.project)
+        // Time counted through any of the person's computers is no gap, whichever of them showed the quiet stretch.
+        "SELECT greatest(lower(left_over)::float8, $2), least(upper(left_over)::float8, $3), COALESCE(a.canonical, g.project)
          FROM reading_review_gaps g
+         CROSS JOIN LATERAL unnest(nummultirange(numrange(g.start_ts::numeric, g.end_ts::numeric)) - COALESCE(
+             (SELECT range_agg(numrange(s.start_ts::numeric, s.end_ts::numeric)) FROM spans s
+              WHERE s.user_id = g.user_id AND s.start_ts >= g.start_ts - $6 AND s.start_ts < g.end_ts AND s.end_ts > g.start_ts),
+             '{}'::nummultirange)) AS left_over
          LEFT JOIN project_aliases a ON a.user_id = g.user_id AND a.alias = g.project
          WHERE g.user_id = $1 AND g.start_ts >= $4 AND g.start_ts < $3 AND g.end_ts > $2
            AND ($5::text[] IS NULL OR COALESCE(a.canonical, g.project) = ANY($5))
-         ORDER BY g.start_ts, g.end_ts LIMIT 21",
-        &[&uid, &f.start, &f.end, &lower, &only],
+           AND upper(left_over) > $2::float8::numeric AND lower(left_over) < $3::float8::numeric
+         ORDER BY 1, 2 LIMIT 21",
+        &[&uid, &f.start, &f.end, &lower, &only, &crate::credit::MAX_SPAN],
     ).await?;
     if rows.is_empty() { return Ok(None); }
     let evidence = rows.iter().take(20).map(|r| {

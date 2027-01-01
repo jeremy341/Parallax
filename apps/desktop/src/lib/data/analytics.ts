@@ -20,7 +20,7 @@ export const isRangeId = (v: string | null): v is RangeId => RANGES.some(([id]) 
 export const FILTERS = [
 	['project', 'Project', 'No project'],
 	['language', 'Language', 'No language reported'],
-	['editor', 'Editor', 'No editor reported'],
+	['editor', 'App or editor', 'Not known'],
 	['os', 'System', 'Unknown system']
 ] as const;
 export type FilterKey = (typeof FILTERS)[number][0];
@@ -180,115 +180,84 @@ export function rhythm(dates: string[], seconds: Map<string, number>) {
 	};
 }
 
-/**
- * Colours that tell names apart in share bars and weekly bars: the orange, then black and three greys, set per theme
- * in app.css. Every chart using them also names its slices in a legend.
- */
-export const CATEGORY = ['var(--cat-1)', 'var(--cat-2)', 'var(--cat-3)', 'var(--cat-4)', 'var(--cat-5)'];
-const ORANGES = 1; // the first places of CATEGORY; the rest are neutrals
 export const OTHER_COLOUR = 'var(--cat-other)'; // "Other" is pale: it is not one thing
-export const MAX_SLICES = 6; // past this many names, the largest five are shown and the rest become "Other"
 export const TOP_SLICES = 5;
 
 /**
- * One colour per shown name, `shown` being largest first. A name takes its place in `order` (from the whole
- * history), so changing a filter or range does not repaint it. A name past the last place takes the first colour
- * nothing shown is using. The largest shown name is never a neutral: it trades places with the orange.
+ * The names a part-of-whole chart draws, largest first, and the seconds in the rest. Past `top` names the others are
+ * added together, unless that would be only one of them. Time with no name keeps its own row.
  */
-export function colourMap(shown: string[], order: string[]): Map<string, string> {
-	const slots = new Map<string, number>();
-	const used = new Set<number>();
-	const take = (name: string, slot: number) => {
-		slots.set(name, slot);
-		used.add(slot);
+export function topAndRest(totals: readonly { name: string; counted_s: number }[], top: number) {
+	const some = totals.filter((t) => t.counted_s > 0).sort((a, b) => b.counted_s - a.counted_s);
+	const named = some.filter((t) => t.name !== '');
+	const kept = new Set(named.length > top + 1 ? named.slice(0, top) : named);
+	return {
+		shown: some.filter((t) => t.name === '' || kept.has(t)),
+		rest: named.filter((t) => !kept.has(t)).reduce((n, t) => n + t.counted_s, 0)
 	};
-	const waiting: string[] = [];
-	for (const name of shown) {
-		const place = order.indexOf(name);
-		if (place >= 0 && place < CATEGORY.length) take(name, place);
-		else waiting.push(name);
-	}
-	for (const name of waiting) {
-		const slot = CATEGORY.findIndex((_, i) => !used.has(i));
-		take(name, Math.max(slot, 0));
-	}
-
-	const largest = shown[0];
-	const own = largest === undefined ? 0 : slots.get(largest)!;
-	if (own >= ORANGES) {
-		const orange = [...Array(ORANGES).keys()].find((slot) => !used.has(slot)) ?? 0;
-		const holder = shown.find((name) => slots.get(name) === orange);
-		if (holder !== undefined) slots.set(holder, own);
-		slots.set(largest, orange);
-	}
-	return new Map([...slots].map(([name, slot]) => [name, CATEGORY[slot]]));
 }
 
 /** The Monday that starts the week of a date. */
 export const weekStart = (date: string) => shiftIso(date, -weekdayIndex(date));
 
-export interface ProjectWeek {
-	monday: string;
-	days: number; // how many of its 7 days are inside the range
-	seconds: number[]; // follows the series, in the same order
+/** One series of a stacked column chart. */
+export interface Series {
+	key: string;
+	label: string;
+	colour: string;
+	/** The series' total over the whole chart, in the chart's own measure. */
+	value: number;
+}
+
+/** One column: a day, or the week that starts on `date`. */
+export interface Stack {
+	date: string;
+	/** How many of the column's days are inside the range. */
+	days: number;
+	values: number[]; // follows the series, in the same order
 	total: number;
 }
 
-export interface ProjectSeries {
-	key: string;
-	id: string; // the project name, or OTHER_ID
-	name: string; // "" means no project
-	seconds: number;
-	colour: string;
-}
-
-export const OTHER_ID = '\u0000other';
-export const WEEKLY_PROJECTS = 5;
-
 /**
- * Counted time per Monday-start week of the range, split by project. Only counted time is used. `order` is every
- * project in the whole history, so a project keeps one colour. undefined when nothing was counted.
+ * Rows of one measure, stacked by name per day or per Monday-start week of the range. The largest names get their own
+ * series and the rest share one. undefined when there is nothing to draw, or no row has a name to tell apart.
  */
-export function weeksByProject(
-	entries: Entry[],
+export function stacksOf(
+	rows: readonly { date: string; name: string; value: number }[],
 	dates: string[],
-	order: string[],
-	colourFor?: (name: string) => string | undefined
-): { series: ProjectSeries[]; weeks: ProjectWeek[] } | undefined {
-	const counted = totalsBy(entries, 'project').filter((t) => t.counted_s > 0);
-	if (counted.length === 0) return undefined;
-	const own = counted.slice(0, WEEKLY_PROJECTS);
-	const colours = colourMap(own.map((t) => t.name), order);
-	const series: ProjectSeries[] = own.map((t, i) => ({
-		key: `p${i}`,
-		id: t.name,
-		name: t.name,
-		seconds: t.counted_s,
-		colour: colourFor?.(t.name) ?? colours.get(t.name)!
-	}));
-	const rest = counted.slice(WEEKLY_PROJECTS).reduce((sum, t) => sum + t.counted_s, 0);
-	if (rest > 0) series.push({ key: 'other', id: OTHER_ID, name: 'Other', seconds: rest, colour: OTHER_COLOUR });
-
-	const slot = new Map(own.map((t, i) => [t.name, i]));
-	const weeks: ProjectWeek[] = [];
-	const byMonday = new Map<string, ProjectWeek>();
+	weekly: boolean,
+	label: (name: string) => string,
+	colour: (name: string) => string
+): { series: Series[]; stacks: Stack[] } | undefined {
+	const columnOf = (date: string) => (weekly ? weekStart(date) : date);
+	const stacks: Stack[] = [];
+	const byDate = new Map<string, Stack>();
 	for (const date of dates) {
-		const monday = weekStart(date);
-		let week = byMonday.get(monday);
-		if (!week) {
-			week = { monday, days: 0, seconds: series.map(() => 0), total: 0 };
-			byMonday.set(monday, week);
-			weeks.push(week);
+		const key = columnOf(date);
+		let stack = byDate.get(key);
+		if (!stack) {
+			stack = { date: key, days: 0, values: [], total: 0 };
+			byDate.set(key, stack);
+			stacks.push(stack);
 		}
-		week.days++;
+		stack.days++;
 	}
-	for (const e of entries) {
-		const week = byMonday.get(weekStart(e.date));
-		if (!week || e.counted_s <= 0) continue;
-		week.seconds[slot.get(e.project) ?? series.length - 1] += e.counted_s;
-		week.total += e.counted_s;
+	const inRange = rows.filter((r) => r.value > 0 && byDate.has(columnOf(r.date)));
+	const totals = new Map<string, number>();
+	for (const r of inRange) totals.set(r.name, (totals.get(r.name) ?? 0) + r.value);
+	if (![...totals.keys()].some((name) => name !== '')) return undefined;
+
+	const { shown, rest } = topAndRest([...totals].map(([name, value]) => ({ name, counted_s: value })), TOP_SLICES);
+	const series: Series[] = shown.map((t) => ({ key: t.name, label: label(t.name), colour: colour(t.name), value: t.counted_s }));
+	if (rest > 0) series.push({ key: ' rest', label: 'Other', colour: OTHER_COLOUR, value: rest });
+	const slot = new Map(shown.map((t, i) => [t.name, i]));
+	for (const stack of stacks) stack.values = series.map(() => 0);
+	for (const r of inRange) {
+		const stack = byDate.get(columnOf(r.date))!;
+		stack.values[slot.get(r.name) ?? series.length - 1] += r.value;
+		stack.total += r.value;
 	}
-	return { series, weeks };
+	return { series, stacks };
 }
 
 /** Counted seconds for each weekday (Monday is row 0) and hour of day (0 to 23), summed over the entries. */
@@ -359,37 +328,4 @@ export function usualDayFromDays(days: DayTotal[], today: string): { weeks: numb
 		sum += day.counted_s;
 	}
 	return { weeks, average_s: weeks ? sum / weeks : 0, since };
-}
-
-export interface Slice {
-	id: string;
-	label: string;
-	seconds: number;
-	percent: number;
-	colour: string;
-}
-
-/**
- * Donut slices of counted time only: the largest five get a slice of their own when there are more than six
- * names, the rest become grey "Other". Names with no counted time are left out. Agent runtime is never a slice.
- */
-export function slicesOf(
-	totals: Total[],
-	label: (name: string) => string,
-	order: string[],
-	colourFor?: (name: string) => string | undefined
-): { slices: Slice[]; total: number } {
-	const counted = totals.filter((t) => t.counted_s > 0);
-	const total = counted.reduce((sum, t) => sum + t.counted_s, 0);
-	const own = counted.length > MAX_SLICES ? TOP_SLICES : counted.length;
-	const colours = colourMap(counted.slice(0, own).map((t) => t.name), order);
-	const shown = counted.slice(0, own).map((t) => ({
-		id: t.name,
-		label: label(t.name),
-		seconds: t.counted_s,
-		colour: colourFor?.(t.name) ?? colours.get(t.name)!
-	}));
-	const rest = counted.slice(own).reduce((sum, t) => sum + t.counted_s, 0);
-	if (rest > 0) shown.push({ id: OTHER_ID, label: 'Other', seconds: rest, colour: OTHER_COLOUR });
-	return { slices: shown.map((s) => ({ ...s, percent: total ? (s.seconds / total) * 100 : 0 })), total };
 }

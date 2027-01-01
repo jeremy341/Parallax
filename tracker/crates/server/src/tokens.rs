@@ -7,6 +7,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use chrono::{DateTime, Days, NaiveDate, Utc};
 use deadpool_postgres::GenericClient;
+use parallax_core::tokens::self_reported;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -49,7 +50,12 @@ async fn tokens_on(c: &impl GenericClient, user_id: i64) -> Result<bool> {
 pub async fn state(State(st): State<St>, h: HeaderMap) -> Res<Json<Value>> {
     let dev = device::auth(&st, &h).await?;
     let c = st.pool.get().await?;
-    Ok(Json(json!({ "on": tokens_on(&c, dev.user_id).await? })))
+    Ok(Json(answer(tokens_on(&c, dev.user_id).await?)))
+}
+
+// A tracker holds plug-in counts back from a server that doesn't say it marks them.
+fn answer(on: bool) -> Value {
+    json!({ "on": on, "marks_self_reported": true })
 }
 
 fn clean_harness(s: &str) -> Option<String> {
@@ -102,15 +108,20 @@ pub async fn upload(State(st): State<St>, request: Request) -> Res<Response> {
     // makes disabling plus deletion atomic with respect to in-flight device uploads.
     let on: bool = tx.query_one("SELECT tokens_on FROM users WHERE id = $1 FOR UPDATE", &[&dev.user_id]).await?.get(0);
     if !on {
-        return Ok(Json(json!({ "on": false })).into_response());
+        return Ok(Json(answer(false)).into_response());
     }
-    let rows = in_window(hours.items, now() as i64);
+    let erased = crate::history::load(&*tx, dev.user_id).await?;
+    let mut rows = in_window(hours.items, now() as i64);
+    rows.retain(|(hour, _, _, project), _| !erased.hour_gone(*hour as f64, project));
     let stored = rows.len();
     let mut hour = Vec::with_capacity(rows.len());
     let (mut harness, mut model, mut project) = (Vec::new(), Vec::new(), Vec::new());
     let (mut input, mut output, mut read, mut write) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut marked = Vec::new();
     for ((hr, ha, m, p), n) in rows {
         hour.push(hr as f64);
+        // Decided here from the name, never taken from the client.
+        marked.push(self_reported(&ha));
         harness.push(ha);
         model.push(m);
         project.push(p);
@@ -120,20 +131,21 @@ pub async fn upload(State(st): State<St>, request: Request) -> Res<Response> {
         write.push(n.cache_write);
     }
     tx.execute(
-        "INSERT INTO token_hours (user_id, device_id, hour, harness, model, project, input, output, cache_read, cache_write)
-         SELECT $1, $2, to_timestamp(h), ha, m, p, i, o, r, w
-         FROM unnest($3::float8[], $4::text[], $5::text[], $6::text[], $7::int8[], $8::int8[], $9::int8[], $10::int8[])
-              AS t(h, ha, m, p, i, o, r, w)
+        "INSERT INTO token_hours (user_id, device_id, hour, harness, model, project, input, output, cache_read, cache_write, self_reported)
+         SELECT $1, $2, to_timestamp(h), ha, m, p, i, o, r, w, s
+         FROM unnest($3::float8[], $4::text[], $5::text[], $6::text[], $7::int8[], $8::int8[], $9::int8[], $10::int8[], $11::bool[])
+              AS t(h, ha, m, p, i, o, r, w, s)
          ON CONFLICT (user_id, hour, device_id, harness, model, project) DO UPDATE SET
             input = GREATEST(token_hours.input, EXCLUDED.input), output = GREATEST(token_hours.output, EXCLUDED.output),
             cache_read = GREATEST(token_hours.cache_read, EXCLUDED.cache_read),
-            cache_write = GREATEST(token_hours.cache_write, EXCLUDED.cache_write)",
-        &[&dev.user_id, &dev.id, &hour, &harness, &model, &project, &input, &output, &read, &write],
+            cache_write = GREATEST(token_hours.cache_write, EXCLUDED.cache_write),
+            self_reported = token_hours.self_reported OR EXCLUDED.self_reported",
+        &[&dev.user_id, &dev.id, &hour, &harness, &model, &project, &input, &output, &read, &write, &marked],
     )
     .await?;
     intake::charge(&tx, &st, dev.user_id, stored, bytes).await?;
     tx.commit().await?;
-    Ok(Json(json!({ "on": true })).into_response())
+    Ok(Json(answer(true)).into_response())
 }
 
 pub fn money(dollars: f64) -> String {
@@ -178,37 +190,40 @@ fn tokens_text(n: i64) -> String {
     format!("{} {}", count(n), if n == 1 { "token" } else { "tokens" })
 }
 
-struct DayRow {
-    day: NaiveDate,
-    harness: String,
-    model: String,
-    n: Counts,
+pub(crate) struct DayRow {
+    pub day: NaiveDate,
+    pub harness: String,
+    pub model: String,
+    /// As the device sent it, before any merge. "" is none.
+    pub project: String,
+    pub self_reported: bool,
+    pub n: Counts,
 }
 
 /// Token counts per local day, AI tool and model, for days `from` through `to`.
-async fn load(c: &impl GenericClient, user_id: i64, tz: chrono_tz::Tz, from: NaiveDate, to: NaiveDate, projects: Option<&[String]>) -> Result<Vec<DayRow>> {
+pub(crate) async fn load(c: &impl GenericClient, user_id: i64, tz: chrono_tz::Tz, from: NaiveDate, to: NaiveDate, projects: Option<&[String]>) -> Result<Vec<DayRow>> {
     let lo = day_start(tz, from) - 86400.0;
     let hi = day_start(tz, to.succ_opt().unwrap_or(to)) + 86400.0;
     let rows = c
         .query(
-            "SELECT hour, harness, model, sum(input)::int8, sum(output)::int8, sum(cache_read)::int8, sum(cache_write)::int8
+            "SELECT hour, harness, model, sum(input)::int8, sum(output)::int8, sum(cache_read)::int8, sum(cache_write)::int8, self_reported, project
              FROM token_hours
              WHERE user_id = $1 AND hour >= to_timestamp($2) AND hour < to_timestamp($3) AND ($4::text[] IS NULL OR project = ANY($4))
-             GROUP BY 1, 2, 3",
+             GROUP BY 1, 2, 3, 8, 9",
             &[&user_id, &lo, &hi, &projects],
         )
         .await?;
     // The local day is worked out here: Postgres doesn't know every zone name chrono-tz does (Asia/Calcutta).
-    let mut days: BTreeMap<(NaiveDate, String, String), Counts> = BTreeMap::new();
+    let mut days: BTreeMap<(NaiveDate, String, String, bool, String), Counts> = BTreeMap::new();
     for r in &rows {
         let day = r.get::<_, DateTime<Utc>>(0).with_timezone(&tz).date_naive();
         if day < from || day > to {
             continue;
         }
         let n = Counts { input: r.get(3), output: r.get(4), cache_read: r.get(5), cache_write: r.get(6) };
-        days.entry((day, r.get(1), r.get(2))).or_default().add(&n);
+        days.entry((day, r.get(1), r.get(2), r.get(7), r.get(8))).or_default().add(&n);
     }
-    Ok(days.into_iter().map(|((day, harness, model), n)| DayRow { day, harness, model, n }).collect())
+    Ok(days.into_iter().map(|((day, harness, model, self_reported, project), n)| DayRow { day, harness, model, project, self_reported, n }).collect())
 }
 
 pub struct Stat {
@@ -234,6 +249,7 @@ pub struct View {
     pub pickable: bool,
     pub dim: bool,
     pub unpriced: bool,
+    pub self_reported: bool,
     pub empty: bool,
 }
 
@@ -246,19 +262,19 @@ pub struct ProjectView {
     pub empty: bool,
 }
 
-struct Priced {
+pub(crate) struct Priced {
     prices: HashMap<String, Price>,
 }
 
 impl Priced {
-    async fn of(c: &impl GenericClient, rows: &[DayRow]) -> Result<Priced> {
+    pub(crate) async fn of(c: &impl GenericClient, rows: &[DayRow]) -> Result<Priced> {
         let mut models: Vec<String> = rows.iter().map(|r| r.model.clone()).collect();
         models.sort();
         models.dedup();
         Ok(Priced { prices: prices::lookup(c, &models).await? })
     }
 
-    fn cost(&self, model: &str, n: &Counts) -> Option<f64> {
+    pub(crate) fn cost(&self, model: &str, n: &Counts) -> Option<f64> {
         self.prices.get(model).map(|p| p.cost(n))
     }
 }
@@ -282,17 +298,17 @@ fn sum<'a>(rows: impl Iterator<Item = &'a DayRow>, priced: &Priced) -> Sum {
 }
 
 fn tool_rows(rows: &[&DayRow], priced: &Priced) -> Vec<TRow> {
-    let mut by: BTreeMap<String, Vec<&DayRow>> = BTreeMap::new();
+    let mut by: BTreeMap<(String, bool), Vec<&DayRow>> = BTreeMap::new();
     for &r in rows {
-        by.entry(r.harness.clone()).or_default().push(r);
+        by.entry((r.harness.clone(), r.self_reported)).or_default().push(r);
     }
-    let mut list: Vec<(String, Sum)> = by.into_iter().map(|(h, rs)| (h, sum(rs.into_iter(), priced))).filter(|s| s.1.n.total() > 0).collect();
+    let mut list: Vec<((String, bool), Sum)> = by.into_iter().map(|(h, rs)| (h, sum(rs.into_iter(), priced))).filter(|s| s.1.n.total() > 0).collect();
     list.sort_by(|a, b| b.1.n.total().cmp(&a.1.n.total()).then(a.0.cmp(&b.0)));
     let max = list.first().map_or(0, |s| s.1.n.total()) as f64;
     list.into_iter()
         .take(12)
-        .map(|(h, s)| TRow {
-            label: tool_name(&h),
+        .map(|((h, marked), s)| TRow {
+            label: if marked { format!("{} · self-reported", tool_name(&h)) } else { tool_name(&h) },
             pct: format!("{:.1}", if max > 0.0 { s.n.total() as f64 / max * 100.0 } else { 0.0 }),
             value: tokens_text(s.n.total()),
             hint: format!("{} at API prices", money(s.cost)),
@@ -305,11 +321,12 @@ fn model_rows(rows: &[&DayRow], priced: &Priced) -> Vec<TRow> {
     for &r in rows {
         by.entry(r.model.clone()).or_default().push(r);
     }
-    let mut list: Vec<(String, Sum, bool)> = by
+    let mut list: Vec<(String, Sum, bool, bool)> = by
         .into_iter()
         .map(|(m, rs)| {
             let has = priced.prices.contains_key(&m);
-            (m, sum(rs.into_iter(), priced), has)
+            let marked = rs.iter().any(|r| r.self_reported);
+            (m, sum(rs.into_iter(), priced), has, marked)
         })
         .filter(|s| s.1.n.total() > 0)
         .collect();
@@ -317,11 +334,11 @@ fn model_rows(rows: &[&DayRow], priced: &Priced) -> Vec<TRow> {
     let max = list.iter().map(|s| s.1.n.total()).max().unwrap_or(0) as f64;
     list.into_iter()
         .take(12)
-        .map(|(m, s, has)| TRow {
+        .map(|(m, s, has, marked)| TRow {
             label: m,
             pct: format!("{:.1}", if max > 0.0 { s.n.total() as f64 / max * 100.0 } else { 0.0 }),
             value: if has { money(s.cost) } else { "no price".into() },
-            hint: tokens_text(s.n.total()),
+            hint: if marked { format!("{}, some self-reported", tokens_text(s.n.total())) } else { tokens_text(s.n.total()) },
         })
         .collect()
 }
@@ -377,7 +394,9 @@ pub async fn view(c: &impl GenericClient, user_id: i64, tz: chrono_tz::Tz, today
         .collect();
     let picked: Vec<&DayRow> = rows.iter().filter(|r| r.day >= lo && r.day <= hi).collect();
     let p = sum(picked.iter().copied(), &priced);
+    let marked = rows.iter().any(|r| r.self_reported && r.n.total() > 0);
     Ok(View {
+        self_reported: marked,
         stats,
         days,
         first_label: month.format("%b %-d").to_string(),

@@ -11,7 +11,7 @@ mod types;
 mod tests;
 
 pub use poller::{set_tray_visible, spawn_status_poller};
-pub use types::DaemonStatus;
+pub use types::{DaemonStatus, ProgramDay};
 
 use client::{BridgeClient, BridgeError, PauseDuration};
 
@@ -21,6 +21,11 @@ pub fn data_dir() -> std::path::PathBuf {
         paths::OperatingSystem::current(),
         &paths::ProcessEnvironment,
     )
+}
+
+/// The tracker's status as it is now. Blocks.
+pub(crate) fn observe() -> DaemonStatus {
+    BridgeClient::new().observe()
 }
 
 /// A call about proof requests (`tracker/docs/proof.md`), which the tracker passes on to the server. Blocks.
@@ -99,6 +104,29 @@ pub async fn daemon_resume() -> Result<DaemonStatus, String> {
 #[tauri::command]
 pub async fn daemon_set_tracking(on: bool) -> Result<DaemonStatus, String> {
     run_state_change(move || BridgeClient::new().set_tracking(on)).await
+}
+
+#[tauri::command]
+pub async fn daemon_set_window_kinds(on: bool) -> Result<DaemonStatus, String> {
+    run_state_change(move || BridgeClient::new().set_window_kinds(on)).await
+}
+
+#[tauri::command]
+pub async fn daemon_set_programs(on: bool) -> Result<DaemonStatus, String> {
+    run_state_change(move || BridgeClient::new().set_programs(on)).await
+}
+
+#[tauri::command]
+pub async fn daemon_delete_programs() -> Result<DaemonStatus, String> {
+    run_state_change(|| BridgeClient::new().delete_programs()).await
+}
+
+#[tauri::command]
+pub async fn daemon_programs(date: Option<String>) -> Result<ProgramDay, String> {
+    tauri::async_runtime::spawn_blocking(move || BridgeClient::new().programs(date.as_deref()))
+        .await
+        .map_err(|_| "The daemon operation could not be completed.".to_string())?
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

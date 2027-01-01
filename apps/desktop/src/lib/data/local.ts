@@ -1,8 +1,8 @@
 // The pages' numbers, built from what the tracker on this computer counted (`local_report`, src-tauri).
-// Nothing is counted here: the spans are the tracker's own, and this only adds them up by day, hour, project and kind.
-// The report does not say which language or editor a span was in, so those stay unreported, and agent runtime is known
-// per day but not per project.
-import { agentName } from '../pages/agent-apps';
+// Nothing is counted here: the spans are the tracker's own, and this only adds them up by day, hour, project, kind,
+// app or editor and language. An older tracker labels no span with those last two, and agent runtime is known per day
+// but not per project.
+import { agentName, toolName } from '../pages/agent-apps';
 import { addDays, datesIn, fromIso, iso, shiftIso, totalsBy } from './analytics';
 import type { Prompts, PromptsQuery } from './extra';
 import type { ClassId, ClassTotal, Commit, Dashboard, DayTotal, Entry, Project, TodaySpan } from './types';
@@ -12,11 +12,16 @@ export interface LocalSpan {
 	end: number;
 	project: string | null;
 	class: string; // as `parallax report --spans` names it
+	/** The agent app or editor, and the language. Missing when the tracker can't say. */
+	tool?: string;
+	language?: string;
 }
 
 export interface LocalReport {
 	/** The counting rule the installed tracker used. */
 	rule: string;
+	/** Whether the installed tracker labels its spans. */
+	labels: boolean;
 	/** The first date asked about. */
 	since: string;
 	/** Oldest first; dates with nothing to read are left out. */
@@ -60,18 +65,20 @@ function byHour(start: number, end: number): { hour: number; seconds: number }[]
 	return out;
 }
 
-/** One entry per date, hour, project and kind, oldest first. */
+/** One entry per date, hour, project, kind, app or editor and language, oldest first. */
 export function entriesOf(report: LocalReport, os: string): Entry[] {
 	const entries = new Map<string, Entry>();
 	for (const day of report.days) {
 		for (const span of day.spans) {
 			const project = span.project ?? '';
 			const kind = kindOf(span.class);
+			const editor = span.tool ? toolName(span.tool) : '';
+			const language = span.language ?? '';
 			for (const { hour, seconds } of byHour(span.start, span.end)) {
-				const key = JSON.stringify([day.date, hour, project, kind]);
+				const key = JSON.stringify([day.date, hour, project, kind, editor, language]);
 				let entry = entries.get(key);
 				if (!entry) {
-					entry = { date: day.date, hour, project, language: '', editor: '', os, kind, counted_s: 0, agent_s: 0 };
+					entry = { date: day.date, hour, project, language, editor, os, kind, counted_s: 0, agent_s: 0 };
 					entries.set(key, entry);
 				}
 				entry.counted_s += seconds;
@@ -86,6 +93,12 @@ function classTotals(entries: Entry[]): ClassTotal[] {
 		.filter((t) => t.counted_s > 0)
 		.map((t) => ({ id: t.name as ClassId, seconds: t.counted_s }));
 }
+
+/** Seconds per language, leaving out the time with none. */
+const languageTotals = (entries: Entry[]) =>
+	totalsBy(entries, 'language')
+		.filter((t) => t.name !== '' && t.counted_s > 0)
+		.map((t) => ({ name: t.name, seconds: t.counted_s }));
 
 function dayTotals(dates: string[], entries: Entry[], agent: Record<string, number>): DayTotal[] {
 	const counted = new Map<string, number>();
@@ -117,7 +130,13 @@ export function localDashboard(report: LocalReport, now: Date, os: string): Dash
 
 	const midnight = fromIso(today).getTime() / 1000;
 	const spans: TodaySpan[] = (report.days.find((d) => d.date === today)?.spans ?? [])
-		.map((s) => ({ start_h: (s.start - midnight) / 3600, end_h: (s.end - midnight) / 3600, class: kindOf(s.class), project: s.project ?? '' }))
+		.map((s) => ({
+			start_h: (s.start - midnight) / 3600,
+			end_h: (s.end - midnight) / 3600,
+			class: kindOf(s.class),
+			project: s.project ?? '',
+			...(s.tool ? { tool: toolName(s.tool) } : {})
+		}))
 		.sort((a, b) => a.start_h - b.start_h);
 
 	const projects = (entries: Entry[]) =>
@@ -144,10 +163,10 @@ export function localDashboard(report: LocalReport, now: Date, os: string): Dash
 			projects: projects(history.filter((e) => e.date === today))
 		},
 		classes: classTotals(last30),
-		languages: [],
+		languages: languageTotals(last30),
 		today_spans: spans,
 		devices: [],
-		local: { rule: report.rule, since: report.since, agent_by_date: agent }
+		local: { rule: report.rule, labels: report.labels, since: report.since, agent_by_date: agent }
 	};
 }
 
@@ -173,7 +192,9 @@ export function localProject(report: LocalReport, name: string, now: Date, os: s
 		commit_count: commits.length,
 		days,
 		classes: classTotals(last30),
-		languages: [],
+		// With the time that has no name, so both add up to the counted time.
+		apps: totalsBy(last30, 'editor').filter((t) => t.counted_s > 0).map((t) => ({ name: t.name, seconds: t.counted_s })),
+		languages: totalsBy(last30, 'language').filter((t) => t.counted_s > 0).map((t) => ({ name: t.name, seconds: t.counted_s })),
 		commits: commits.slice(0, SHOWN_COMMITS).map(
 			(c): Commit => ({ short: c.sha.slice(0, 7), url: null, at: c.at, files: c.files, added: c.added, removed: c.removed })
 		)
@@ -188,11 +209,15 @@ export function localPrompts(report: LocalReport, { days }: PromptsQuery, now: D
 	const rows = report.prompts.filter((p) => wanted.has(p.date));
 	const total = rows.reduce((n, p) => n + p.prompts, 0);
 	const words = rows.reduce((n, p) => n + p.words, 0);
+	// Under the printed name: two ids can be one app.
 	const perTool = new Map<string, number>();
-	const perDay = new Map<string, number>();
+	const perDay = new Map<string, Record<string, number>>();
 	for (const row of rows) {
-		perTool.set(row.agent, (perTool.get(row.agent) ?? 0) + row.prompts);
-		perDay.set(row.date, (perDay.get(row.date) ?? 0) + row.prompts);
+		const name = agentName(row.agent);
+		perTool.set(name, (perTool.get(name) ?? 0) + row.prompts);
+		const day = perDay.get(row.date) ?? {};
+		day[name] = (day[name] ?? 0) + row.prompts;
+		perDay.set(row.date, day);
 	}
 	return {
 		generated_at: Math.floor(now.getTime() / 1000),
@@ -202,8 +227,11 @@ export function localPrompts(report: LocalReport, { days }: PromptsQuery, now: D
 		reported: true,
 		total_prompts: total,
 		avg_words: total === 0 ? null : words / total,
-		per_tool: [...perTool].map(([id, prompts]) => ({ id, name: agentName(id), prompts })),
-		per_day: dates.map((date) => ({ date, prompts: perDay.get(date) ?? 0 }))
+		per_tool: [...perTool].map(([name, prompts]) => ({ id: name, name, prompts })),
+		per_day: dates.map((date) => {
+			const tools = perDay.get(date) ?? {};
+			return { date, prompts: Object.values(tools).reduce((n, v) => n + v, 0), tools };
+		})
 	};
 }
 

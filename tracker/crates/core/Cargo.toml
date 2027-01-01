@@ -19,12 +19,14 @@ anyhow = "=1.0.104"
 blake3 = "=1.8.7"
 dirs = "=6.0.0"
 rusqlite = { version = "=0.37.0", features = ["bundled"] }
+# Zed keeps its agent threads as zstd. A decoder in plain Rust, so the cross builds need no C for it.
+ruzstd = { version = "=0.9.1", default-features = false, features = ["std"] }
 ed25519-dalek = "=3.0.0"
 sha2 = "=0.11.1"
 semver = "=1.0.28"
 base64 = "=0.22.1"
 getrandom = "=0.3.4"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "json", "blocking"], optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "json", "blocking", "system-proxy", "socks"], optional = true }
 flate2 = { version = "=1.1.11", optional = true }
 
 [target.'cfg(windows)'.dependencies]
@@ -34,5 +36,6 @@ windows-sys = { version = "=0.61.2", features = [
     "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
     "Win32_System_Memory",
+    "Win32_System_Registry",
     "Win32_System_Threading",
 ] }

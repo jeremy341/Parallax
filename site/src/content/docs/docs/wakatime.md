@@ -18,6 +18,8 @@ A WakaTime client that supports additional API URLs sends a copy to each tracker
 
 **Without an existing primary local tracker on port `24816`**, Parallax can set itself as the primary route, record the heartbeats, and forward them to the previous destination. Parallax’s local route cannot receive heartbeats while its listener on port `24826` is unavailable.
 
+For Godot, Blender, Unity, KiCad and other programs, see [Tools beyond code editors](/docs/tools/).
+
 ## Control it
 
 ```sh
@@ -39,3 +41,18 @@ parallax hackatime
 ```
 
 This sets up your WakaTime plugins to send to Hackatime. If the existing local tracker owns the primary route, configure Hackatime there or in your editor instead; Parallax will not replace that route. Parallax is not an official Hack Club product.
+
+## Your Hackatime account
+
+Settings → Hackatime in the dashboard connects the server to your own Hackatime account. It is separate from the local setup above and does nothing until you save your Hackatime API key or pick an export file.
+
+**Import.** With a key, Parallax asks Hackatime for your time per day and project for the last 365 days. Without one, pick the `.json` file from a Hackatime export (unzip the download first); your browser passes on only its times and project names. Importing again replaces those days. Imported time is shown to you as “from Hackatime” and is never counted, submitted or public.
+
+**Send.** Off until you turn it on, and only time from then on. Parallax sends your counted time as heartbeats with the editor `parallax`, carrying the project's name, the times, and a language where an editor plugin reported one. No prompts, file names or file contents. Agent runtime and hidden projects are left out.
+
+- If another Hackatime plugin also reports from your editor, the same work is counted twice there. So it is if the Parallax tracker on your computer already passes editor heartbeats on to Hackatime, as it does when it took over as the primary route (see above).
+- Time is sent about 15 minutes after it happens. A stretch already accepted is not sent again. Time that arrives more than seven days late is not sent.
+- Hackatime adds up the gaps between heartbeats, two minutes at most each. After a break, a stretch under two minutes is left out, and the first stretch Hackatime ever gets, or the first of a day, can show up to two minutes short there.
+- If Hackatime can't be reached, Parallax tries again later. If it refuses the key, sending stops and the dashboard says so.
+
+The server keeps the key so it can use it; it is not encrypted in the database, and the dashboard never shows it again. “Forget key and imports” deletes it.

@@ -29,6 +29,8 @@ export interface TodaySpan {
 	end_h: number;
 	class: ClassId;
 	project?: string; // not sent by the server yet
+	/** The app or editor, as printed. Only this computer's report says. */
+	tool?: string;
 }
 
 /** A stretch of today, in elapsed hours since the account's day started. */
@@ -106,6 +108,8 @@ export interface Dashboard {
 export interface LocalInfo {
 	/** The counting rule the installed tracker used. */
 	rule: string;
+	/** Whether it says which app or editor, and which language, the time was in. */
+	labels: boolean;
 	/** The first date that was read. */
 	since: string;
 	/** Agent runtime per date. The history entries don't carry it: the tracker doesn't report it per project. */
@@ -138,5 +142,7 @@ export interface Project {
 	days: DayTotal[]; // exactly 30 entries, oldest first, today last
 	classes: ClassTotal[];
 	languages: NamedTotal[];
+	/** Counted time by app or editor, last 30 days. Only this computer's report says. */
+	apps?: NamedTotal[];
 	commits: Commit[]; // newest first, at most 15
 }

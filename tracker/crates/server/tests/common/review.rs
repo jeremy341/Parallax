@@ -1,11 +1,13 @@
-//! People, programs and submissions for the review tests. All data here is made up.
+//! People and programs for the tests. All data here is made up.
 
 use axum::body::Body;
 use axum::http::{header, Method, Request, StatusCode};
+use parallax_core::pkce;
+use parallax_server::util::urlenc;
 use parallax_server::{accounts, programs, util::now};
 use serde_json::{json, Value};
 
-use super::{user_id, Browser, Resp, TestApp};
+use super::{form, query_of, user_id, Browser, Resp, TestApp};
 
 pub const DAY: f64 = 86_400.0;
 pub const H: f64 = 3600.0;
@@ -149,61 +151,72 @@ pub async fn commit(app: &TestApp, p: &Person<'_>, project: &str, sha: &str, ts:
     .await;
 }
 
-/// What a program sends for one project over the last ten days.
-pub fn sent(who: &str, external: &str, project: &str, claimed: f64) -> Value {
-    json!({
-        "external_id": external, "participant": who, "title": "A site", "description": "What it does.\nAnd how.",
-        "repo_url": format!("https://github.com/{project}"), "demo_url": "https://example.test/demo",
-        "projects": [project], "from": date(ago(10.0)), "to": date(ago(1.0)), "claimed_secs": claimed as i64
-    })
-}
-
-pub const INTAKE: &str = "/api/v1/program/submissions";
-
 pub async fn api(app: &TestApp, program: &Program, path: &str, body: Option<Value>) -> Resp {
     let method = if body.is_some() { Method::POST } else { Method::GET };
     app.api(method, path, body, Some(&program.key)).await
 }
 
-/// Sends one in and answers its id.
-pub async fn submit(app: &TestApp, program: &Program, p: &Person<'_>, external: &str, project: &str, claimed: f64) -> i64 {
-    let res = api(app, program, INTAKE, Some(sent(&p.username, external, project, claimed))).await;
-    assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
-    res.json()["id"].as_i64().unwrap()
+const VERIFIER: &str = "a-verifier-of-at-least-forty-three-characters-000";
+
+/// The person's own answer on the consent page, then the program trading its code.
+pub async fn allow(app: &TestApp, p: &mut Person<'_>, program: &Program, scope: &str) {
+    consent(app, p, program, scope, true).await;
 }
 
-pub fn base(program: &Program, id: i64) -> String {
-    format!("/api/programs/{}/submissions/{id}", program.slug)
-}
-
-/// A decision on the version the reviewer sees now.
-pub async fn decide(r: &mut Person<'_>, program: &Program, id: i64, mut body: Value) -> Resp {
-    let at = base(program, id);
-    if body.get("version").is_none() {
-        body["version"] = r.read(&at).await["version"].clone();
+/// As `allow`. With `shown` false the form leaves out `review_terms`, as one from a page without the sentence about the
+/// whole record would.
+pub async fn consent(app: &TestApp, p: &mut Person<'_>, program: &Program, scope: &str, shown: bool) {
+    let challenge = pkce::challenge(VERIFIER);
+    let page = p
+        .get(&format!(
+            "/oauth/authorize?response_type=code&client_id={}&redirect_uri={}&scope={scope}&code_challenge={challenge}&code_challenge_method=S256",
+            program.slug,
+            urlenc(BACK)
+        ))
+        .await;
+    // An app that is connected for all of this is sent straight back. The form is posted all the same, as one from a page
+    // opened before would be.
+    let csrf = if page.status == StatusCode::FOUND {
+        p.browser.csrf().await
+    } else {
+        assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+        page.csrf()
+    };
+    let spaced = scope.replace('+', " ");
+    let mut pairs = vec![
+        ("csrf", csrf.as_str()),
+        ("client_id", program.slug.as_str()),
+        ("redirect_uri", BACK),
+        ("response_type", "code"),
+        ("code_challenge", challenge.as_str()),
+        ("code_challenge_method", "S256"),
+        ("scope", spaced.as_str()),
+        ("decision", "authorize"),
+    ];
+    if shown && page.body.contains("name=\"review_terms\" value=\"1\"") {
+        pairs.push(("review_terms", "1"));
     }
-    r.send(&format!("{at}/decision"), body).await
-}
-
-pub async fn second(r: &mut Person<'_>, program: &Program, id: i64, agree: bool, note: &str) -> Resp {
-    let at = base(program, id);
-    let version = r.read(&at).await["version"].clone();
-    r.send(&format!("{at}/second"), json!({ "agree": agree, "note": note, "version": version })).await
-}
-
-pub fn approve() -> Value {
-    json!({ "outcome": "approved" })
-}
-
-pub fn reject() -> Value {
-    json!({ "outcome": "rejected", "reasons": ["outside_rules"], "message": "This program is for games." })
+    let res = p.browser.post("/oauth/authorize", &pairs).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.body);
+    let at = res.body.find("content=\"0;url=").expect("a page that moves on") + "content=\"0;url=".len();
+    let to = res.body[at..].split('"').next().unwrap().replace("&#38;", "&").replace("&amp;", "&");
+    let code = query_of(&to)["code"].clone();
+    let body = form(&[
+        ("grant_type", "authorization_code"),
+        ("code", &code),
+        ("client_id", &program.slug),
+        ("redirect_uri", BACK),
+        ("code_verifier", VERIFIER),
+    ]);
+    let req = Request::post("/oauth/token")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(body))
+        .unwrap();
+    let res = app.send(req).await;
+    assert_eq!(res.status, StatusCode::OK, "{}", res.body);
 }
 
 pub fn ok(res: &Resp) -> Value {
     assert!(res.status.is_success(), "{} {}", res.status, res.body);
     res.json()
-}
-
-pub fn ids(list: &Value) -> Vec<&str> {
-    list.as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect()
 }

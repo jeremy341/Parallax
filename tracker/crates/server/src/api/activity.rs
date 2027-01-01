@@ -107,7 +107,15 @@ fn data_label(endpoint: Option<&str>) -> &'static str {
         Some("project") => "project",
         Some("projects_details") => "project details",
         Some("heartbeats_spans") => "activity spans",
+        Some("trust_factor") => "trust level",
         Some("submissions") => "submissions",
+        Some("lookup") => "account",
+        Some("time") => "time totals",
+        Some("timeline") => "timeline",
+        Some("checks") => "check results",
+        Some("pictures") => "pictures",
+        Some("claim") => "claim",
+        Some("windows") => "window kind totals",
         _ => "data",
     }
 }
@@ -187,7 +195,11 @@ pub fn describe(row: &Row) -> Option<Item> {
         }
         "app.connect" => {
             let program = app_name(row)?;
-            (format!("You authorized {program} to read your hours"), json!({ "program": program }))
+            let summary = match d.get("without_page").and_then(Value::as_bool) {
+                Some(true) => format!("You signed in to {program} again, with what you allowed before"),
+                _ => format!("You authorized {program} to read your hours"),
+            };
+            (summary, json!({ "program": program }))
         }
         action if action.starts_with("app.") => {
             let program = app_name(row)?;

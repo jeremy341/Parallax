@@ -3,8 +3,9 @@
 	import { duration, percentText } from '$lib/data/format';
 	import type { SeriesRow } from './types';
 
-	let { rows, empty = '', share = false }: { rows: readonly SeriesRow[]; empty?: string; share?: boolean } = $props();
-	const most = $derived(Math.max(...rows.map((r) => r.value), 1));
+	// `max` is what a full bar stands for, so that lists beside each other share a scale.
+	let { rows, empty = '', share = false, max }: { rows: readonly SeriesRow[]; empty?: string; share?: boolean; max?: number } = $props();
+	const most = $derived(max ?? Math.max(...rows.map((r) => r.value), 1));
 	const total = $derived(rows.reduce((sum, r) => sum + r.value, 0) || 1);
 </script>
 
@@ -18,7 +19,7 @@
 					{#if r.href}<a href={r.href}>{r.label}</a>{:else}{r.label}{/if}
 					{#if r.note}<small>{r.note}</small>{/if}
 				</span>
-				<span class="series-track" aria-hidden="true"><i data-stripe={r.striped ? '' : undefined} style:width="{(r.value / most) * 100}%"></i></span>
+				<span class="series-track" aria-hidden="true"><i data-stripe={r.striped ? '' : undefined} style:width="{Math.min(100, (r.value / most) * 100)}%" style:background={r.colour}></i></span>
 				<span class="value mono">{r.text ?? duration(r.value)}{#if share}<span class="sr-only">, {percentText((r.value / total) * 100)}</span>{/if}</span>
 			</li>
 		{/each}

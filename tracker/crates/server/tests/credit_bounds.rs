@@ -2,6 +2,7 @@
 
 mod common;
 
+use parallax_core::credit::TURN_MAX_SECS;
 use common::TestApp;
 use parallax_server::credit::{rebuild_all, recompute_device, CONTEXT_EVENTS, MAX_SPAN};
 use serde_json::{json, Value};
@@ -37,9 +38,9 @@ async fn days(app: &TestApp, user: i64) -> Vec<(String, String, String, f64)> {
 async fn an_upload_still_truncates_the_longest_spans_that_cross_its_cut() {
     let app = TestApp::new().await;
     let (user, device, other) = account(&app).await;
-    // No events: an upload from `from` cuts an hour before it.
+    // No events: an upload from `from` cuts a turn and a short trip before it.
     let cut = MIDNIGHT - 1.0;
-    let (from, to) = (cut + 3600.0, cut);
+    let (from, to) = (cut + TURN_MAX_SECS + 30.0, cut);
     let tables = ["spans", "agent_spans", "reading_review_gaps"];
     let c = app.st.pool.get().await.unwrap();
     for table in tables {
@@ -54,7 +55,7 @@ async fn an_upload_still_truncates_the_longest_spans_that_cross_its_cut() {
             (device, cut - MAX_SPAN + 2.0, cut + 2.0, "edge"),
             (device, cut - 100.0, cut + 0.5, "short-cross"),
             (device, cut, cut + 0.5, "starts-at-cut"),
-            // Another device's rows are not this upload's.
+            // Another computer's spans are this upload's too, as all are counted together; its other rows are not.
             (other, cut - 100.0, cut + 0.5, "other-device"),
         ] {
             c.execute(&insert, &[&dev, &user, &start, &end, &project]).await.unwrap();
@@ -78,7 +79,8 @@ async fn an_upload_still_truncates_the_longest_spans_that_cross_its_cut() {
             [(cut - 50_000.0, cut - 40_000.0), (cut - MAX_SPAN, cut), (cut - MAX_SPAN + 2.0, cut), (cut - 100.0, cut)],
             "{table}"
         );
-        assert_eq!(rows(&app, table, other).await, [(cut - 100.0, cut + 0.5)], "{table}");
+        let end = if table == "spans" { cut } else { cut + 0.5 };
+        assert_eq!(rows(&app, table, other).await, [(cut - 100.0, end)], "{table}");
     }
     let after = days(&app, user).await;
     let tx = c.transaction().await.unwrap();
@@ -98,7 +100,8 @@ const REFERENCE: &str = "(SELECT seq, body FROM events WHERE device_id = $1 AND 
                 AND NOT EXISTS (SELECT 1 FROM events r WHERE r.device_id = e.device_id AND r.kind = 'resume'
                                 AND r.ts < $2 AND (r.ts, r.seq) > (e.ts, e.seq))
                 ORDER BY (e.body->>'until')::numeric DESC LIMIT 1)
-    UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts < $2 AND kind IN ('pause', 'resume') ORDER BY ts DESC, seq DESC LIMIT 1)
+    UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts < $3 AND kind IN ('pause', 'resume') ORDER BY ts DESC, seq DESC LIMIT 1)
+    UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $3 AND ts < $2 AND kind IN ('pause', 'resume'))
     UNION ALL (SELECT h.seq, h.body FROM events h WHERE h.device_id = $1 AND h.ts < $2 AND h.kind = 'heartbeat'
                 AND h.project IS NOT NULL AND COALESCE(h.body->>'path', '') <> ''
                 AND CASE WHEN jsonb_typeof(h.body->'at') = 'number'
@@ -106,7 +109,8 @@ const REFERENCE: &str = "(SELECT seq, body FROM events WHERE device_id = $1 AND 
                 AND (COALESCE((h.body->'ai_lines') > '0'::jsonb AND jsonb_typeof(h.body->'ai_lines') = 'number', false) = false
                      OR COALESCE((h.body->'human_lines') > '0'::jsonb AND jsonb_typeof(h.body->'human_lines') = 'number', false))
                 ORDER BY (h.body->>'at')::numeric DESC, h.seq DESC LIMIT 1)
-    UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $3 AND ts < $2 AND kind IN ('agent_start', 'prompt', 'reply_done'))
+    UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $3 AND ts < $2 AND kind IN
+                ('agent_start', 'prompt', 'reply_done', 'answered', 'background_start', 'background_done'))
     UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $4 AND ts < $2 AND kind = 'agent_edit')
     UNION ALL (SELECT seq, body FROM events WHERE device_id = $1 AND ts >= $2)";
 

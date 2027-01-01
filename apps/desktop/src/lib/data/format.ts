@@ -45,8 +45,11 @@ export function longDate(iso: string): string {
 
 export const unixDate = (ts: number) => new Date(ts * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 
-/** The name shown for a project: "" is "No project". */
-export const projectName = (name: string) => (name === '' ? 'No project' : name);
+/** A folder whose name is only a code, as scratch checkouts often are: a long run of hex digits, or a UUID. */
+const CODE_NAME = /^(?=.*\d)(?=.*[a-f])(?:[0-9a-f]{12,}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/;
+
+/** The name shown for a project: "" is "No project", and a folder named by a code is called what it is. */
+export const projectName = (name: string) => (name === '' ? 'No project' : CODE_NAME.test(name) ? `Unnamed folder ${name.slice(0, 4)}` : name);
 /** The name shown for a language, editor or system the tracker did not report. */
 export const unreported = (name: string) => (name === '' ? 'Not reported' : name);
 export const systemName = (os: string) => (os === '' ? 'Not reported' : osName(os));
@@ -64,10 +67,10 @@ export const CLASSES: Record<ClassId, KindInfo> = {
 	editing: { label: 'Editing', group: 'observed', note: 'There was evidence that you edited files yourself.' },
 	testing: { label: 'Testing', group: 'observed', note: 'Time in a testing window.' },
 	terminal: { label: 'Terminal', group: 'observed', note: 'Time in a terminal window.' },
-	typing: { label: 'Writing prompts', group: 'estimated', note: "Estimated from the prompt's word count at an assumed 35 words a minute, limited by your input." },
-	reading: { label: 'Reading replies', group: 'estimated', note: 'Estimated for what the agent showed you, at an assumed 230 words a minute, while input continued.' },
-	bridge: { label: 'Short gaps', group: 'joined', note: 'A gap of at most 3 minutes, joined between two moments in one project.' },
-	trip: { label: 'Short trips', group: 'joined', note: 'A short visit to another window inside a joined gap.' },
+	typing: { label: 'Writing prompts', group: 'estimated', note: "Estimated from the prompt's word count at an assumed 35 words a minute." },
+	reading: { label: 'Reading replies', group: 'estimated', note: 'Estimated for what the agent showed you, at an assumed 230 words a minute, while you were there or before you answered.' },
+	bridge: { label: 'Short gaps', group: 'joined', note: 'Counted under older rules: a gap joined between two moments in one project.' },
+	trip: { label: 'Short trips', group: 'joined', note: 'A short visit to another window between two counted moments in one project.' },
 	other: { label: 'Other', group: 'other', note: 'Counted by the rule.' }
 };
 

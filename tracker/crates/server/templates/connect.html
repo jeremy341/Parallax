@@ -9,7 +9,7 @@
       <div class="cn-pair" aria-hidden="true">
         <span class="cn-tile">{{ initial }}</span>
         <span class="cn-dots"><i></i><i></i><i></i></span>
-        <span class="cn-tile"><svg viewBox="6 16 52 32"><path class="cn-ink" d="M6 16h12v13H6z"/><path class="cn-bar" d="M20 16h24v13H20zM20 35h24v13H20z"/><path class="cn-faded" d="M46 35h12v13H46z"/></svg></span>
+        <span class="cn-tile"><svg viewBox="6 6 52 52"><rect class="cn-ink" x="6" y="6" width="38" height="38" rx="10"/><rect class="cn-bar" x="20" y="20" width="38" height="38" rx="10"/><path class="cn-over" d="M30 20h14v14a10 10 0 0 1-10 10H20V30a10 10 0 0 1 10-10z"/></svg></span>
       </div>
       <h1 id="ask">{{ app }} wants to connect</h1>
       <p class="cn-dim">to your Parallax account</p>
@@ -26,13 +26,13 @@
       {% if read %}
       <li>
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-        <div><b>Your hours</b><span>Every stretch of counted time with its start and end, your projects with their repository and languages, kinds of work, agent runtime, your streak and your trust level, also if your profile is private. Hidden projects are not named.</span></div>
+        <div><b>Your hours</b><span>Every stretch of counted time with its start and end, when your editor plugins reported work and in which editor, your projects with their repository and languages, kinds of work, agent runtime, your streak and your trust level, also if your profile is private. Hidden projects are not named.</span></div>
       </li>
       {% endif %}
       {% if review %}
       <li>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
-        <div><b>Review of what you submit</b><span>For projects and dates the program sends in: times, commits (sizes, not code), what the checks found, and pictures you chose to send. Also your username, name, time zone, join date and number of computers.</span></div>
+        <div><b>Your whole record, for review</b><span>All your projects except hidden ones, on any date: everything so far, and everything later while it stays connected. It can fetch your counted time, your timeline, what the checks found, totals of counted time with a video, social, game or chat window in front (and how much had a window of a known kind, never when or which site), and the pictures you have sent or send to Parallax. It can keep copies of all of it, also after you disconnect it. Also your username, name, time zone, join date, number of computers, and whether one was a virtual machine or used remotely, and of what kind.</span></div>
       </li>
       {% endif %}
       <li>
@@ -53,6 +53,8 @@
           <input type="hidden" name="code_challenge_method" value="S256">
         {% endif %}
         <input type="hidden" name="scope" value="{{ scope }}">
+        {# Says the sentence about the whole record was shown: without it the approval opens none of it. #}
+        {% if review %}<input type="hidden" name="review_terms" value="1">{% endif %}
         <button class="cn-btn" type="submit" name="decision" value="deny">Cancel</button>
         <button class="cn-btn cn-primary" type="submit" name="decision" value="authorize">Authorize</button>
       </form>

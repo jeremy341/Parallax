@@ -17,7 +17,7 @@ const EDIT_EVIDENCE_SECS: f64 = 120.0;
 pub const EDIT_TRACED: [&str; 7] = ["claude-code", "codex", "opencode", "gemini-cli", "qwen-code", "copilot-cli", "antigravity"];
 // Agents that live in the editor and save their changes through it, like the person does. kilo also names the Kilo
 // CLI, whose turns this only makes stricter.
-const IN_EDITOR: [&str; 5] = ["cursor", "copilot", "cline", "roo-code", "kilo"];
+pub(crate) const IN_EDITOR: [&str; 5] = ["cursor", "copilot", "cline", "roo-code", "kilo"];
 const PRESENT_SECS: f64 = 60.0;
 // Docs and web agent tabs carry no project; they borrow one from project activity this recent.
 const INFER_SECS: f64 = 15.0 * 60.0;
@@ -95,7 +95,7 @@ impl CreditClass {
 
 /// Bump it whenever the live rule (`Rule::CURRENT`), `agent_turns` or the server's span and day building would store something different (a test
 /// pins the output): a server rebuilds every user stored under an older revision when it starts.
-pub const REVISION: i32 = 16;
+pub const REVISION: i32 = 19;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rule {
@@ -109,10 +109,12 @@ pub enum Rule {
     V9,
     V10,
     V11,
+    /// Parallax's own rule (`parallax1`, docs/parallax-1.md), here for one computer.
+    Parallax1,
 }
 
 impl Rule {
-    pub const CURRENT: Rule = Rule::V11;
+    pub const CURRENT: Rule = Rule::Parallax1;
 
     pub fn name(self) -> &'static str {
         match self {
@@ -126,10 +128,15 @@ impl Rule {
             Rule::V9 => "credit_v9",
             Rule::V10 => "credit_v10",
             Rule::V11 => "credit_v11",
+            Rule::Parallax1 => "parallax_1",
         }
     }
 
     pub fn parse(s: &str) -> Option<Rule> {
+        // Not a credit_ rule, so it takes no such prefix.
+        if matches!(s, "parallax_1" | "parallax1") {
+            return Some(Rule::Parallax1);
+        }
         match s.strip_prefix("credit_").unwrap_or(s) {
             "v1" => Some(Rule::V1),
             "v3" => Some(Rule::V3),
@@ -157,7 +164,22 @@ impl Rule {
             Rule::V9 => credit_v9(events),
             Rule::V10 => credit_v10(events),
             Rule::V11 => credit_v11(events),
+            Rule::Parallax1 => crate::parallax1::parallax_1(&[events]).into_iter().map(|(_, c)| c).collect(),
         }
+    }
+
+    /// Whether the rule counts all of a person's computers together.
+    pub const fn joins(self) -> bool {
+        matches!(self, Rule::Parallax1)
+    }
+
+    /// What one person's computers counted, one journal each in the order the computers were added: each credit with its
+    /// computer's position. A rule that doesn't join them counts each alone.
+    pub fn apply_joined(self, devices: &[&[Event]]) -> Vec<(usize, Credit)> {
+        if self.joins() {
+            return crate::parallax1::parallax_1(devices);
+        }
+        devices.iter().enumerate().flat_map(|(d, events)| self.apply(events).into_iter().map(move |c| (d, c))).collect()
     }
 }
 
@@ -1101,12 +1123,12 @@ fn bridged(
 }
 
 /// A sorted, disjoint list less another.
-fn minus(list: &[Interval], holes: &[Interval]) -> Vec<Interval> {
+pub(crate) fn minus(list: &[Interval], holes: &[Interval]) -> Vec<Interval> {
     list.iter().flat_map(|&(lo, hi)| outside(&within(holes, lo, hi), lo, hi)).collect()
 }
 
 /// [lo, hi) less a sorted, disjoint list inside it.
-fn outside(list: &[Interval], lo: f64, hi: f64) -> Vec<Interval> {
+pub(crate) fn outside(list: &[Interval], lo: f64, hi: f64) -> Vec<Interval> {
     let mut out = Vec::new();
     let mut cur = lo;
     for &(s, e) in list {
@@ -1167,12 +1189,12 @@ fn fits(s: &Span, project: Option<&str>, here: Option<Here>, v7: bool) -> bool {
 }
 
 /// The part of a sorted, disjoint list inside [lo, hi).
-fn within(list: &[Interval], lo: f64, hi: f64) -> Vec<Interval> {
+pub(crate) fn within(list: &[Interval], lo: f64, hi: f64) -> Vec<Interval> {
     let first = list.partition_point(|w| w.1 <= lo);
     list[first..].iter().take_while(|w| w.0 < hi).map(|w| (w.0.max(lo), w.1.min(hi))).collect()
 }
 
-fn meet(a: &[Interval], b: &[Interval]) -> Vec<Interval> {
+pub(crate) fn meet(a: &[Interval], b: &[Interval]) -> Vec<Interval> {
     let (mut i, mut j) = (0, 0);
     let mut out = Vec::new();
     while i < a.len() && j < b.len() {
@@ -1202,7 +1224,7 @@ fn in_front(spans: &[Span], base: &[Interval], project: Option<&str>, here: Opti
 }
 
 /// The latest `budget` seconds of a sorted, disjoint list.
-fn latest(list: &[Interval], budget: f64) -> Vec<Interval> {
+pub(crate) fn latest(list: &[Interval], budget: f64) -> Vec<Interval> {
     let mut left = budget;
     let mut out = Vec::new();
     for &(s, e) in list.iter().rev() {
@@ -1717,7 +1739,7 @@ fn edited<'a>(ev: &[&'a Event], log: &SessionLog, lo: f64, inside: impl Fn(f64) 
 /// a prompt, or when that prompt is TURN_MAX_SECS or more back) to the session's next prompt, at most TURN_MAX_SECS. If
 /// all the turn's edits that name a project name the same one, that is the project. Else, when none of the turn's edits
 /// names one, the single project all the session's edits within FILL_SECS of the turn's prompt name.
-fn fills<'a>(ev: &[&'a Event]) -> Vec<Option<&'a str>> {
+pub(crate) fn fills<'a>(ev: &[&'a Event]) -> Vec<Option<&'a str>> {
     let mut out = own_projects(ev);
     let logs = session_logs(ev);
     let mut turns: HashMap<(&str, usize), Option<&str>> = HashMap::new();
@@ -1749,7 +1771,8 @@ pub fn agent_runtime(events: &[Event]) -> Vec<Interval> {
 /// next agent_start nor its reply_done ends runs until the last event at most TURN_MAX after it, so a turn still
 /// running counts as far as the log goes and a later recompute extends it.
 pub fn agent_turns(events: &[Event]) -> Vec<(Interval, Option<&str>)> {
-    let mut ev: Vec<&Event> = events.iter().collect();
+    // Screen text, returns from idle and window kinds say nothing of how long a turn ran.
+    let mut ev: Vec<&Event> = events.iter().filter(|e| !matches!(e.kind, Kind::ScreenText { .. } | Kind::Back { .. } | Kind::WindowKind { .. })).collect();
     ev.sort_by(|a, b| a.ts.total_cmp(&b.ts));
     let times: Vec<f64> = ev.iter().map(|e| e.ts).collect();
     turns_v7(&ev, agent_start, TURN_MAX_SECS)

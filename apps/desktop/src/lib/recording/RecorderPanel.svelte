@@ -15,6 +15,8 @@
   const settings = $derived(status?.settings);
   const waiting = $derived(!active && recorder.buffered > 0);
   const shortcut = $derived(status?.shortcut_problem ? null : settings?.shortcut);
+  /** How much of the buffer's length is filled, in percent. */
+  const filled = $derived(settings ? Math.min(100, (recorder.buffered / (settings.buffer_min * 60_000)) * 100) : 0);
 
   const date = (ms: number) => new Date(ms).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const expiring = $derived(status ? expiringWords(status, date) : null);
@@ -24,7 +26,7 @@
   }
 </script>
 
-<section class="panel" aria-labelledby="rec-h">
+<section class="panel box" aria-labelledby="rec-h">
   <div class="words">
     <h2 id="rec-h" role="status">
       <RecordingDot />
@@ -35,7 +37,7 @@
       {:else if recorder.phase === 'unknown'}
         Whether the screen is being captured is not known
       {:else if recorder.phase === 'off'}
-        {supported ? 'Replay buffer off' : 'Not available on this system yet'}
+        {supported ? 'Replay buffer off' : 'Recording is not available here'}
       {:else}
         Checking the recorder
       {/if}
@@ -43,6 +45,12 @@
 
     {#if active || waiting}
       <p class="time num" aria-label="Ready to save: {stopwatch(recorder.buffered)}">{stopwatch(recorder.buffered)}</p>
+      {#if settings}
+        <div class="meter" aria-hidden="true">
+          <span class="bar"><i class:paused={recorder.phase !== 'on'} style:width="{filled}%"></i></span>
+          <span class="num">{settings.buffer_min} min</span>
+        </div>
+      {/if}
     {/if}
     {#if active && settings}
       <p class="line" title={active.surface.name}>ready to save, from {active.surface.name}</p>
@@ -59,7 +67,7 @@
     {:else if recorder.phase === 'unknown'}
       <p class="line">{recorder.error}</p>
     {:else if !supported}
-      <p class="line">This works on Windows only for now. macOS and Linux need their own way to capture a screen, and that is not built.</p>
+      <p class="line">{status?.unavailable}</p>
     {:else if recorder.phase === 'off'}
       <p class="line">
         Pick a screen or a window. Parallax then takes a picture of it {status ? pictureEvery(status.interval_ms) : ''} and holds the last {settings?.buffer_min} minutes, so you can save something after it happened.
@@ -68,6 +76,9 @@
     {/if}
     {#if recorder.ended}
       <p class="line strong">Capture is over. {END_WORDS[recorder.ended]}.</p>
+    {/if}
+    {#if status?.sealed_away}
+      <p class="line strong">Your recordings cannot be opened right now, so they are not listed. {status.sealed_away}</p>
     {/if}
     {#if expiring}
       <p class="line strong">{expiring}</p>
@@ -111,6 +122,15 @@
       {/if}
     </div>
   {/if}
+
+  {#if supported && settings && status}
+    <dl class="specs">
+      <div><dt>Holds the last</dt><dd>{settings.buffer_min} minutes</dd></div>
+      <div><dt>A picture</dt><dd>{pictureEvery(status.interval_ms)}</dd></div>
+      <div><dt>Save shortcut</dt><dd>{status.shortcut_problem ? 'Not working' : (settings.shortcut ?? 'Off')}</dd></div>
+      <div><dt>Project sessions</dt><dd>{settings.keep_sessions ? 'Kept for a week' : 'Not kept'}</dd></div>
+    </dl>
+  {/if}
 </section>
 
 <SourcePicker bind:open={picking} />
@@ -146,9 +166,52 @@
     display: flex;
     align-items: center;
     gap: 10px;
+    font-size: var(--text-xl);
+    font-weight: 600;
+    line-height: 24px;
+  }
+  .meter {
+    display: flex;
+    align-items: center;
+    gap: var(--s-3);
+    max-width: 420px;
+    margin-top: var(--s-2);
+    color: var(--muted);
+    font-size: var(--text-xs);
+  }
+  .bar {
+    flex: 1;
+    height: 8px;
+    overflow: hidden;
+    border-radius: var(--r-bar);
+    background: var(--track);
+  }
+  .bar i {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    transition: width var(--m-in) var(--ease);
+  }
+  .bar i.paused {
+    background: var(--neutral);
+  }
+  .specs {
+    flex-basis: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--s-3) var(--s-4);
+    margin: 0;
+    padding-top: var(--s-4);
+    border-top: 1px solid var(--line);
+  }
+  .specs dt {
+    color: var(--muted);
+    font-size: var(--text-xs);
+  }
+  .specs dd {
+    margin: 2px 0 0;
     font-size: var(--text-card);
     font-weight: 600;
-    line-height: 20px;
   }
   .time {
     margin-top: var(--s-2);
@@ -184,9 +247,20 @@
     margin: 0 0 0 var(--s-2);
     font-size: var(--text-xs);
   }
+  @media (max-width: 980px) {
+    .specs {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
   @media (forced-colors: active) {
     .panel {
       border: 1px solid CanvasText;
+    }
+    .bar {
+      border: 1px solid CanvasText;
+    }
+    .bar i {
+      background: Highlight;
     }
   }
 </style>

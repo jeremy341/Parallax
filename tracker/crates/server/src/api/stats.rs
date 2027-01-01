@@ -16,7 +16,7 @@ use crate::limits::{self, Bucket};
 use crate::util::{bearer, err, now, Res};
 use crate::St;
 
-const HEARTBEAT_SPAN: f64 = 120.0;
+pub(crate) const HEARTBEAT_SPAN: f64 = 120.0;
 const MAX_WINDOW: f64 = 366.0 * 86_400.0;
 
 #[derive(Deserialize, Default)]
@@ -196,27 +196,38 @@ pub async fn load_agent_runs(st: &St, user_id: i64, start: f64, end: f64) -> Res
         .collect())
 }
 
-fn overlap(a: &[Interval], s: f64, e: f64) -> f64 {
+pub(crate) fn overlap(a: &[Interval], s: f64, e: f64) -> f64 {
     let i = a.partition_point(|x| x.1 <= s);
     a[i..].iter().take_while(|x| x.0 < e).map(|x| x.1.min(e) - x.0.max(s)).filter(|d| *d > 0.0).sum()
 }
 
 /// Editor heartbeats never add time: they label credited time with a language.
-pub async fn languages(st: &St, user_id: i64, credited: &[Interval], start: f64, end: f64) -> Res<Vec<(String, f64)>> {
-    let c = st.pool.get().await?;
+/// What language an editor plugin reported, and from when until when it holds: until the next report, two minutes at most.
+pub async fn reported_languages(c: &impl GenericClient, user_id: i64, start: f64, end: f64) -> Res<Vec<(Interval, String)>> {
     let hb = c
         .query(
             "SELECT time, language FROM heartbeats WHERE user_id = $1 AND time >= $2 AND time < $3 AND language IS NOT NULL ORDER BY time",
             &[&user_id, &(start - HEARTBEAT_SPAN), &end],
         )
         .await?;
+    Ok(hb
+        .iter()
+        .enumerate()
+        .map(|(i, r)| {
+            let t: f64 = r.get(0);
+            let next = hb.get(i + 1).map_or(t + HEARTBEAT_SPAN, |n| n.get::<_, f64>(0));
+            ((t, next.min(t + HEARTBEAT_SPAN)), r.get(1))
+        })
+        .collect())
+}
+
+pub async fn languages(st: &St, user_id: i64, credited: &[Interval], start: f64, end: f64) -> Res<Vec<(String, f64)>> {
+    let c = st.pool.get().await?;
     let mut langs: HashMap<String, f64> = HashMap::new();
-    for (i, r) in hb.iter().enumerate() {
-        let t: f64 = r.get(0);
-        let next = hb.get(i + 1).map_or(t + HEARTBEAT_SPAN, |n| n.get::<_, f64>(0));
-        let secs = overlap(credited, t, next.min(t + HEARTBEAT_SPAN));
+    for ((from, to), language) in reported_languages(&**c, user_id, start, end).await? {
+        let secs = overlap(credited, from, to);
         if secs > 0.0 {
-            *langs.entry(r.get(1)).or_default() += secs;
+            *langs.entry(language).or_default() += secs;
         }
     }
     let mut out: Vec<(String, f64)> = langs.into_iter().collect();

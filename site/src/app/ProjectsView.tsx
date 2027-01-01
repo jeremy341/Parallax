@@ -7,6 +7,9 @@ import { navigateWithinApp } from "./Shell";
 import type { ViewProps } from "./AnalyticsFrame";
 import { duration, shortDate } from "./format";
 import type { Entry } from "./types";
+import { Tags, TimeByTag } from "./ProjectLabels";
+import { tagsOf, withTag } from "./project-labels";
+import { sampleTags } from "./sample";
 import { ArchiveAction, RepositoryLink, useProjectCatalog } from "./project-management";
 import { projectSplits, splitParts, type Split } from "./split";
 import { Button } from "./ui/Button";
@@ -26,6 +29,7 @@ interface ProjectRow {
   repo_suggested?: boolean;
   archived?: boolean;
   split?: Split;
+  tags?: string[];
 }
 
 const projectName = (name: string) => (name === "" ? "No project" : name);
@@ -47,13 +51,21 @@ function activity(history: Entry[], today: string) {
   return out;
 }
 
-export default function ProjectsView({ data, entries, rangeLabel, filters }: ViewProps) {
+export default function ProjectsView({ data, entries, dates, rangeLabel, filters }: ViewProps) {
   const location = useLocation();
   const demo = isDemo(location);
   const { load, retry, setArchived } = useProjectCatalog(!demo);
   const account = useMe(!demo);
   const status = new URL(location, "http://parallax.local").searchParams.get("project_status") === "archived" ? "archived" : "active";
   const [message, setMessage] = useState("");
+  const tag = new URL(location, "http://parallax.local").searchParams.get("tag") ?? "";
+  const chooseTag = (next: string) => {
+    const url = new URL(window.location.href);
+    if (next) url.searchParams.set("tag", next);
+    else url.searchParams.delete("tag");
+    window.history.replaceState(null, "", url);
+    window.dispatchEvent(new Event("parallax:navigate"));
+  };
 
   const choose = (next: "active" | "archived") => {
     const url = new URL(window.location.href);
@@ -65,18 +77,32 @@ export default function ProjectsView({ data, entries, rangeLabel, filters }: Vie
   };
 
   const history = data.history ?? [];
+  const tagPicker = (all: ProjectRow[]) => {
+    const known = tagsOf(all);
+    if (tag && !known.includes(tag)) known.push(tag);
+    return known.length > 0 && (
+      <select className="ui-control" aria-label="Filter by tag" value={tag} onChange={(event) => chooseTag(event.target.value)}>
+        <option value="">All tags</option>
+        {known.map((t) => <option key={t} value={t}>{t}</option>)}
+      </select>
+    );
+  };
   if (demo) {
     const splits = projectSplits(entries ?? []);
     const rows: ProjectRow[] = entries === undefined
       ? data.projects.map((p) => ({ name: p.name, counted_s: p.seconds, agent_s: p.agent_s }))
-      : totalsBy(entries, "project").map((t) => ({ name: t.name, counted_s: t.counted_s, agent_s: t.agent_s, language: mainLanguage(entries.filter((e) => e.project === t.name)), split: splits.get(t.name) }));
+      : totalsBy(entries, "project").map((t) => ({ name: t.name, tags: sampleTags(t.name), counted_s: t.counted_s, agent_s: t.agent_s, language: mainLanguage(entries.filter((e) => e.project === t.name)), split: splits.get(t.name) }));
     if (entries !== undefined && total(entries).counted_s === 0 && total(entries).agent_s === 0) {
       return <EmptyState title="Nothing in this range" text="No time matches this range and these filters." />;
     }
+    const shown = withTag(rows, tag);
     return (
-      <Widget title="Sample projects" meta={entries === undefined ? "Counted time for the last 30 days." : `Counted time, ${rangeLabel.toLowerCase()}.`}>
-        {rows.length ? <ProjectList rows={rows} history={history} today={data.today.date} /> : <EmptyState title="No sample projects" />}
-      </Widget>
+      <div className="grid min-w-0 gap-3">
+        <Widget title="Sample projects" meta={entries === undefined ? "Counted time for the last 30 days." : `Counted time, ${rangeLabel.toLowerCase()}.`} actions={tagPicker(rows)}>
+          {shown.length ? <ProjectList rows={shown} history={history} today={data.today.date} /> : <EmptyState title={rows.length ? "No project has this tag" : "No sample projects"} />}
+        </Widget>
+        <TimeByTag dates={dates} />
+      </div>
     );
   }
 
@@ -99,14 +125,15 @@ export default function ProjectsView({ data, entries, rangeLabel, filters }: Vie
     const unassigned = data.projects.find((p) => p.name === "");
     if (totals ? totals.has("") : unassigned) catalog.push({ name: "", counted_s: unassigned?.seconds ?? 0, agent_s: unassigned?.agent_s });
   }
-  const rows = catalog.filter(matches).map(inRange);
+  const rows = withTag(catalog, tag).filter(matches).map(inRange);
   const csrf = account.state === "ready" ? account.data.csrf : undefined;
 
   return (
+    <div className="grid min-w-0 gap-3">
     <Widget
       title={archived ? "Archived projects" : "Active projects"}
       meta={`Time for ${entries === undefined ? "the last 30 days" : rangeLabel === "Custom" ? "the chosen dates" : rangeLabel.toLowerCase()}. Archiving changes this list only. It doesn't stop tracking or change public visibility.`}
-      actions={<SegmentedControl label="Project status" value={status} options={[["active", "Active"], ["archived", "Archived"]] as const} onChange={choose} />}
+      actions={<div className="flex flex-wrap items-center gap-2">{tagPicker(load.state === "ready" ? load.data : [])}<SegmentedControl label="Project status" value={status} options={[["active", "Active"], ["archived", "Archived"]] as const} onChange={choose} /></div>}
     >
       {message && <p className="ui-caption mb-2" role="status">{message}</p>}
       {load.state === "loading" ? <div className="ui-skeleton h-24 !bg-card-2" aria-label="Loading projects" aria-busy="true" /> :
@@ -119,9 +146,11 @@ export default function ProjectsView({ data, entries, rangeLabel, filters }: Vie
           else setArchived(name, next);
           setMessage(next ? `${name} moved to Archived.` : `${name} restored to Active.`);
         }} /> :
-        catalog.length ? <EmptyState title="No matching projects" text="No project has time that matches this range and these filters." /> :
+        catalog.length ? <EmptyState title="No matching projects" text={tag && !withTag(catalog, tag).length ? `No ${status} project is tagged ${tag}.` : "No project has time that matches this range and these filters."} /> :
         <EmptyState title={archived ? "No archived projects" : "No active projects"} text={archived ? "Projects you archive will appear here." : "Projects appear here when Parallax records them. You can also restore projects from Archived."} />}
     </Widget>
+    <TimeByTag dates={dates} />
+    </div>
   );
 }
 
@@ -153,7 +182,7 @@ function ProjectList({ rows, history, today, csrf, onChanged }: { rows: ProjectR
     return b.counted_s - a.counted_s || byName(a, b);
   });
   const needle = query.trim().toLocaleLowerCase();
-  const visible = needle ? sorted.filter((row) => `${projectName(row.name)} ${row.language ?? ""} ${row.repo_url ?? ""}`.toLocaleLowerCase().includes(needle)) : sorted;
+  const visible = needle ? sorted.filter((row) => `${projectName(row.name)} ${row.language ?? ""} ${row.repo_url ?? ""} ${(row.tags ?? []).join(" ")}`.toLocaleLowerCase().includes(needle)) : sorted;
 
   const ago = (days: number) => iso(addDays(fromIso(today), -days));
   const groups: [string, ProjectRow[]][] = sort === "recent"
@@ -168,7 +197,7 @@ function ProjectList({ rows, history, today, csrf, onChanged }: { rows: ProjectR
     <>
       <div className="project-tools">
         <label className="sr-only" htmlFor={searchId}>Search projects</label>
-        <input id={searchId} className="project-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, language or repository" aria-describedby={`${searchId}-count`} />
+        <input id={searchId} className="project-search" type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, tag, language or repository" aria-describedby={`${searchId}-count`} />
         <SegmentedControl label="Sort by" value={sort} options={dated ? SORTS : SORTS.slice(1)} onChange={setPicked} />
       </div>
       <p className="sr-only" id={`${searchId}-count`} aria-live="polite">Showing {visible.length} of {rows.length} {rows.length === 1 ? "project" : "projects"}</p>
@@ -188,6 +217,7 @@ function ProjectList({ rows, history, today, csrf, onChanged }: { rows: ProjectR
                       ? <a className="project-name hover:underline" href={projectHref(row.name)} onClick={navigateWithinApp}>{row.name}</a>
                       : <span className="project-name text-dim">{projectName(row.name)}</span>}
                     <p className="ui-caption">{row.language ?? (seen ? `Last active ${shortDate(seen.last)}` : "")}</p>
+                    <Tags tags={row.tags} />
                     <RepositoryLink href={row.repo_url} name={row.name} suggested={row.repo_suggested} />
                   </div>
                   <span className="project-weeks" role="img" aria-label={seen ? `Counted time over the last ${WEEKS} weeks, ${duration(seen.weeks.reduce((s, w) => s + w, 0))} in all` : "No weekly history"}>

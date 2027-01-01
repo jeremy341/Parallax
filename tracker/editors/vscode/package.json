@@ -1,0 +1,38 @@
+{
+  "name": "parallax",
+  "displayName": "Parallax",
+  "description": "Tells the Parallax tracker on this computer which project is in front, which saves were typed and which parts of a file are on screen. No file text, nothing online.",
+  "version": "0.1.0",
+  "publisher": "parallax",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "repository": { "type": "git", "url": "https://github.com/jeremy341/Parallax.git", "directory": "tracker/editors/vscode" },
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Other"],
+  "main": "./out/extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "capabilities": { "untrustedWorkspaces": { "supported": true }, "virtualWorkspaces": false },
+  "contributes": {
+    "commands": [
+      { "command": "parallax.openDashboard", "title": "Open dashboard", "category": "Parallax" },
+      { "command": "parallax.pause", "title": "Pause for 30 minutes", "category": "Parallax" },
+      { "command": "parallax.resume", "title": "Resume tracking", "category": "Parallax" }
+    ],
+    "configuration": {
+      "title": "Parallax",
+      "properties": {
+        "parallax.statusBar": { "type": "boolean", "default": true, "description": "Show today's counted time in the status bar." }
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "tsc -p . && node --test test/*.test.mjs",
+    "package": "npx --yes @vscode/vsce@3 package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "~1.80.0",
+    "typescript": "^5.6.0"
+  }
+}

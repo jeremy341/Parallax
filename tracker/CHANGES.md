@@ -82,3 +82,34 @@ Parallax's own part is pauses. A new pause replaces the one before it, tracking 
 ## New: submissions and review (server)
 - Migration 0029, `crates/server/src/submissions/`, `docs/review.md`. Off until an admin opens a program.
 - New review signal `regular_input`, also asked about by picture checks. Large-commit, cross-account and GitHub checks apply to submissions only.
+
+## Programs take submissions themselves (2027-01-01)
+
+- The submit link is gone: `/submit/{program}`, its pages, its setting under Programs and its `link-` claims. Parallax has no form to send a project in. A program takes submissions and reviews them on its own site, and reads what the person allowed from the API.
+- The approval page lists permissions only. There are no projects or dates to pick. A program names the projects and dates it wants in each request; left out means every project that isn't hidden. Hidden projects are never named or readable, and one request still covers at most 366 days.
+- The sentence about `review` now says it opens the whole record. A connection approved on the older text opens none of it until the person approves again (`app_grants.review_terms`). `record_open` says which, in the lookup, the connected apps and the export.
+- Resuming on any computer ends a timed pause all of them share (`credit::REVISION` 19). Before, the other computers stayed paused until the time ran out.
+
+## The API works like Hackatime's (2027-01-01)
+
+A program that works against Hackatime changes only the base URL, its client id and secret, and its key. Counted time still comes from `parallax_1`, so totals differ. The remaining differences are in the docs under "For programs".
+
+- New: `authenticated/project_time`, `authenticated/heartbeats/latest`, `my/heartbeats`, `my/heartbeats/most_recent`, `stats`, `banned_users/counts` and `currently_hacking` under `/api/v1`; the WakaTime-style reads under `/api/hackatime/v1/users`; `/api/summary`; badges by person and project under `/api/v1/badge`; `/oauth/token/info` and `/oauth/introspect`.
+- **Changed answers, for programs already using the API:** a private account is 403 `user has disabled public stats`, not 404. A banned account shows as red instead of missing. The trust level of any account is public, private ones included. One heartbeat is answered with 202 and a bulk with 201; it was the other way round.
+- Reads cover at most 2 years instead of 366 days. Program tokens and keys may make 300 requests a minute.
+- Signing in again with a connected program skips the approval page when it asks for no more than was allowed, at the same return address. Each sign-in gives a new token and the earlier ones keep working (migration 0042). Removing the program ends them all.
+- The `review` scope, `/api/v1/program/*` and claims are only for programs a Parallax admin has verified. **When upgrading, mark the programs that review with Parallax as verified on the admin page, or their keys get 403 `not_verified`.** Taking verification away stops that access at once. Everything else works for programs that aren't verified.
+
+## What other trackers had and Parallax did not (2027-01-01)
+
+From the list in `docs/competitors.md`, kept to tracking time, showing it and letting programs read it. How time is counted did not change.
+
+- **Website:** AI usage at list prices, a recap of a month or year with a picture to save, goals by month and language with days off and a history, leaderboards for the month and per language with a person search, project tags, time per commit and per branch, time by computer, "Is my time being counted?", live figures on Today, the change from the period before in Trends, language colours, a light and dark switch, and settings screens for webhooks, API tokens and the account log.
+- **Sharing:** switches for what a public profile shows, up to five https links on it, one project by an address that can't be guessed, and README cards (`/card/{username}/totals.svg`, `languages.svg`, `year.svg`). Every public answer obeys the switches. The AI tools switch had done nothing since the profile moved to the website; now that it works again it starts off for everyone.
+- **Deleting history:** days or one project, for good. Uploads and imports can't bring it back, and no other project gains the time (`deleted_history`).
+- **Tracker and command line:** `parallax today`, `week`, `projects` and `statusline`; `parallax doctor` and `status` say what can keep time from being counted; the tray shows today's top three projects; VS Code and the browser popup show today's time. Hidden projects are left out where others could see them.
+- **Proxies:** the system's proxy settings and SOCKS proxies are used now, except for calls to this computer.
+- **Desktop app:** Week and Day beside Today, a shortcut to pause (off until set), a warning when no time is being counted (off until turned on), and a time-lapse made from a kept recording, on this computer only.
+- **Removed:** `parallax note` and `parallax notes`. Old `note` lines in a log are still read and uploaded; nothing writes new ones, and an old `notes.jsonl` is left alone. The separate "focus hint" about video, social, game and chat windows is gone; those are plain totals beside the other window kinds, and what a verified program reads is the same.
+- The public profile named nobody on a real server (`@undefined`). It names its owner again.
+- Server migrations 0043 to 0047.

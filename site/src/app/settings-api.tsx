@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import type { Load } from "./api";
+import { isDemo, type Load } from "./api";
+import { sampleSettings } from "./settings-sample";
 
 export interface SettingsProfile {
   username: string; display_name: string; is_public: boolean; show_ai_tools: boolean; hide_projects: boolean;
@@ -32,6 +33,10 @@ export function useSettingsData(enabled: boolean) {
     setRevision(n => n + 1);
   }, []);
   useEffect(() => {
+    if (isDemo()) {
+      setLoad({ state: "ready", data: sampleSettings() });
+      return;
+    }
     if (!enabled) return;
     const controller = new AbortController();
     let active = true;
@@ -87,6 +92,7 @@ export function SettingsForm({ action, csrf, refresh, confirm, onSaved, children
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (inFlight.current) return;
+    if (isDemo()) return setNotice({ text: "Sample data. Nothing is saved." });
     const form = new FormData(event.currentTarget);
     const prompt = typeof confirm === "function" ? confirm(form) : confirm;
     if (prompt && !window.confirm(prompt)) return;

@@ -1,9 +1,9 @@
 // The signup stage: a flat field and the logo in big pixels, drawn on a small 2D canvas.
 //
-// The mark is brand/parallax-mark.svg, to its proportions: an ink block and a long bar, then the long bar and a faded
-// block, the two bars exactly in line. Front faces are flat and crisp; only the shallow extrusion behind them is
-// dithered. It travels: it follows a "slot" element that the page's CSS moves, and a change of field colour spreads
-// from whatever was pressed as a dithered wave. The two rows slide apart while it moves and settle back into the logo.
+// The mark is brand/parallax-mark.svg, to its proportions: two rounded squares on a diagonal, and a third colour where
+// they overlap. Front faces are flat and crisp; only the shallow extrusion behind them is dithered. It travels: it
+// follows a "slot" element that the page's CSS moves, and a change of field colour spreads from whatever was pressed as
+// a dithered wave. The two squares slide apart while it moves and settle back into the logo.
 //
 // No dependencies, and this file is the same in three places (desktop app, site, server). A test keeps them identical:
 // apps/desktop/tests/signup-stage.test.mjs. Reduced motion draws still frames and nothing travels.
@@ -22,26 +22,36 @@ export const FIELDS = {
   clear: { color: null, mark: 'light', stir: DEEP }
 };
 
-// Each mark palette, for the three kinds of piece (0 the long bars, 1 the top block, 2 the faded bottom block):
+// Each mark palette, for the three kinds of piece (0 the front square, 1 the back square, 2 where they overlap):
 // a flat front colour, and the two colours its sides are dithered from, never the front itself, which would notch it.
 const MARKS = {
   orange: [[PAPER, DEEP, ORANGE], [INK, DEEP, ORANGE], ['#935025', '#6b310c', DEEP]],
-  light: [[ORANGE, DEEP, ORANGE], ['#17191d', '#77736f', '#a8a6a4'], ['#a8a6a4', '#77736f', '#a8a6a4']],
-  dark: [['#e8854a', DEEP, '#e8854a'], ['#eef0f3', '#55565c', '#a8a9ae'], ['#66676c', '#2f3035', '#66676c']]
+  light: [[ORANGE, DEEP, ORANGE], ['#17191d', '#77736f', '#a8a6a4'], ['#8a4a23', '#6b310c', DEEP]],
+  dark: [['#e8854a', DEEP, '#e8854a'], ['#eef0f3', '#55565c', '#a8a9ae'], ['#f8cba9', DEEP, '#e8854a']]
 };
 // How much of the lighter side colour shows on the face below or above, and on the face at either end.
 const SIDE_MIX = [0.3, 0.15];
 
-// The logo's four pieces around its centre, in logo units (52 by 32). `row` is which way it slides when they split.
-const BLOCKS = [
-  { x: -26, y: -16, w: 12, h: 13, row: -1, kind: 1 },
-  { x: -12, y: -16, w: 24, h: 13, row: -1, kind: 0 },
-  { x: -12, y: 3, w: 24, h: 13, row: 1, kind: 0 },
-  { x: 14, y: 3, w: 12, h: 13, row: 1, kind: 2 }
+// The logo's two squares around its centre, in logo units (34 by 34). `way` is which way each moves when they part;
+// the later one is in front.
+const SIDE = 25;
+const ROUND = 6.5;
+const SQUARES = [
+  { x: -17, y: -17, way: -1 },
+  { x: -8, y: -8, way: 1 }
 ];
-// The extrusion stays well inside the gaps (2 units across, 6 between the rows).
+// The extrusion stays shallow.
 const clampX = (v) => Math.max(-0.8, Math.min(0.8, v));
 const clampY = (v) => Math.max(-1.8, Math.min(1.8, v));
+
+// Whether a point is on a square with rounded corners.
+const on = (square, x, y) => {
+  const { left, right, top, bottom, round } = square;
+  if (x <= left || x >= right || y <= top || y >= bottom) return false;
+  const dx = Math.max(left + round - x, 0, x - right + round);
+  const dy = Math.max(top + round - y, 0, y - bottom + round);
+  return dx * dx + dy * dy <= round * round;
+};
 
 let bayer = [[0]];
 for (let size = 1; size < 8; size *= 2) {
@@ -62,7 +72,7 @@ const PACKED = Object.fromEntries(Object.entries(MARKS).map(([name, kinds]) => [
 const field = (name) => {
   const f = FIELDS[name] ?? FIELDS.orange;
   // A clear field shows the page, so the mark takes the colours that read on the system's theme.
-  const mark = f.color ? f.mark : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  const mark = f.color ? f.mark : (document.documentElement.dataset.appearance ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
   return { name, color: pack(f.color), mark: PACKED[mark], stir: pack(f.stir) };
 };
 
@@ -109,7 +119,7 @@ export function mountStage(host, options) {
   let sparks = [];
   let snapAt = 0;
 
-  // `spread` is how far the two rows have slid apart, in logo units. It is only ever away from 0 in passing.
+  // `spread` is how far each square has slid from its place, in logo units. It is only ever away from 0 in passing.
   const goal = { spread: 0, leanX: options.leanX ?? 0.4, leanY: options.leanY ?? 1.5 };
   const now = { x: 0, y: 0, unit: 0, spread: 0, leanX: goal.leanX, leanY: goal.leanY };
   const speed = { x: 0, y: 0, unit: 0, spread: 0, leanX: 0, leanY: 0 };
@@ -201,8 +211,8 @@ export function mountStage(host, options) {
     }
   };
 
-  // The four pieces on the pixel grid: first every extrusion, then every flat front over it. Edges are snapped from one
-  // origin, so the two long bars always share their columns exactly.
+  // The two squares on the pixel grid: first both extrusions, then the flat fronts over them. Where the fronts overlap
+  // takes the third colour, worked out here so it follows the squares as they part.
   const drawMark = () => {
     code.fill(0);
     if (!placed || now.unit <= 0) return;
@@ -211,24 +221,22 @@ export function mountStage(host, options) {
     const originRow = Math.round(now.y / cell);
     const ex = now.leanX * unit;
     const ey = now.leanY * unit;
-    const rects = BLOCKS.map((block) => {
-      const x = block.x + block.row * now.spread;
+    const squares = SQUARES.map((square) => {
+      const x = square.x + square.way * now.spread;
+      const y = square.y + square.way * now.spread;
       return {
-        kind: block.kind,
         left: originCol + Math.round(x * unit),
-        right: originCol + Math.round((x + block.w) * unit),
-        top: originRow + Math.round(block.y * unit),
-        bottom: originRow + Math.round((block.y + block.h) * unit)
+        right: originCol + Math.round((x + SIDE) * unit),
+        top: originRow + Math.round(y * unit),
+        bottom: originRow + Math.round((y + SIDE) * unit),
+        round: ROUND * unit
       };
     });
-    // The part of the way back (0 to 1) along the extrusion for which `at` lies between `from` and `to`.
-    const span = (at, from, to, shift) => {
-      if (Math.abs(shift) < 0.001) return at > from && at < to ? [0, 1] : [1, 0];
-      const a = (at - to) / shift;
-      const b = (at - from) / shift;
-      return a < b ? [a, b] : [b, a];
-    };
-    for (const r of rects) {
+    const [back, front] = squares;
+    // Steps of at most a cell along the extrusion, so no gap opens in a side.
+    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(ex), Math.abs(ey))));
+    [1, 0].forEach((kind, i) => {
+      const r = squares[i];
       const firstRow = Math.max(0, Math.floor(r.top + Math.min(0, ey)));
       const lastRow = Math.min(rows - 1, Math.ceil(r.bottom + Math.max(0, ey)));
       const firstCol = Math.max(0, Math.floor(r.left + Math.min(0, ex)));
@@ -237,16 +245,23 @@ export function mountStage(host, options) {
         for (let col = firstCol; col <= lastCol; col++) {
           const x = col + 0.5;
           const y = row + 0.5;
-          const [x0, x1] = span(x, r.left, r.right, ex);
-          const [y0, y1] = span(y, r.top, r.bottom, ey);
-          if (Math.max(0, x0, y0) > Math.min(1, x1, y1)) continue;
-          code[row * cols + col] = r.kind * 3 + (x > r.left && x < r.right ? 2 : 3);
+          for (let step = 1; step <= steps; step++) {
+            if (!on(r, x - (ex * step) / steps, y - (ey * step) / steps)) continue;
+            code[row * cols + col] = kind * 3 + (x > r.left && x < r.right ? 2 : 3);
+            break;
+          }
         }
       }
-    }
-    for (const r of rects) {
-      for (let row = Math.max(0, r.top); row < Math.min(rows, r.bottom); row++) {
-        for (let col = Math.max(0, r.left); col < Math.min(cols, r.right); col++) code[row * cols + col] = r.kind * 3 + 1;
+    });
+    const top = Math.max(0, Math.min(back.top, front.top));
+    const bottom = Math.min(rows, Math.max(back.bottom, front.bottom));
+    const left = Math.max(0, Math.min(back.left, front.left));
+    const right = Math.min(cols, Math.max(back.right, front.right));
+    for (let row = top; row < bottom; row++) {
+      for (let col = left; col < right; col++) {
+        const behind = on(back, col + 0.5, row + 0.5);
+        const ahead = on(front, col + 0.5, row + 0.5);
+        if (behind || ahead) code[row * cols + col] = (behind && ahead ? 2 : ahead ? 0 : 1) * 3 + 1;
       }
     }
   };
@@ -429,8 +444,8 @@ export function mountStage(host, options) {
       const angle = noise(i, 7) * Math.PI * 2;
       const force = 260 + noise(i, 8) * 900;
       sparks.push({
-        x: now.x + (noise(i, 9) - 0.5) * now.unit * 48,
-        y: now.y + (noise(i, 10) - 0.5) * now.unit * 24,
+        x: now.x + (noise(i, 9) - 0.5) * now.unit * 32,
+        y: now.y + (noise(i, 10) - 0.5) * now.unit * 32,
         vx: Math.cos(angle) * force,
         vy: Math.sin(angle) * force - 160,
         born: time,
@@ -508,7 +523,7 @@ export function mountStage(host, options) {
   return {
     /**
      * Change what is shown. A new `field` spreads as a wave from `origin` (an element or a point in client pixels).
-     * `travel` slides the rows apart for a moment, as when the mark is sent somewhere else. `pulse` is for waiting.
+     * `travel` slides the squares apart for a moment, as when the mark is sent somewhere else. `pulse` is for waiting.
      * @param {{ field?: string, slot?: Element | null, units?: number, leanX?: number, leanY?: number,
      *   travel?: boolean, pulse?: boolean, origin?: Element | { x: number, y: number } | null }} next
      */
@@ -538,7 +553,7 @@ export function mountStage(host, options) {
       ringAt(at.x, at.y, clock());
       wake();
     },
-    /** The rows draw apart, snap back into the logo and burst. */
+    /** The squares draw apart, snap back into the logo and burst. */
     celebrate() {
       goal.leanX = 0;
       goal.leanY = 0;

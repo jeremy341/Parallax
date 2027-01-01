@@ -3,6 +3,7 @@ mod daemon;
 mod doctor;
 mod editors;
 mod exclude;
+mod figures;
 mod hackatime;
 #[cfg_attr(not(unix), allow(dead_code))]
 #[cfg(any(unix, test))]
@@ -13,6 +14,7 @@ mod install;
 mod local_api;
 mod pwsh;
 mod report;
+mod run;
 mod update;
 mod wakatime;
 
@@ -23,7 +25,7 @@ use parallax_core::{analyze, find_session_files, parse_file, Options, Report};
 use anyhow::{bail, Context, Result};
 use chrono::Local;
 
-const USAGE: &str = "usage: parallax analyze [--days N] [--json] [--think-secs S] [DIR...]\n       parallax report [--date YYYY-MM-DD] [--rule v1|v3|v4|v5|v6|v7|v8|v9|v10|v11] [--json [--spans [--tune KEY=VALUE]...]]\n       parallax verify [--date YYYY-MM-DD]\n       parallax install [--no-login] [--keep-wakatime] [--server URL]\n       parallax uninstall\n       parallax wakatime [on|off]\n       parallax hackatime\n       parallax exclude [PATH | --list | --remove PATH]\n       parallax login [--server URL]\n       parallax logout\n       parallax status\n       parallax tracking on|off\n       parallax pause [30m|1h|2h|tomorrow]\n       parallax resume\n       parallax update [--check]\n       parallax doctor\n       parallax hook\n       parallax hooks print";
+const USAGE: &str = "usage: parallax analyze [--days N] [--json] [--think-secs S] [DIR...]\n       parallax report [--date YYYY-MM-DD] [--rule v1|v3|v4|v5|v6|v7|v8|v9|v10|v11|parallax_1] [--json [--spans [--tune KEY=VALUE]...]]\n       parallax verify [--date YYYY-MM-DD]\n       parallax verify-claim FILE (--key ID:KEY | --keys KEYS.json)\n       parallax install [--no-login] [--keep-wakatime] [--server URL]\n       parallax uninstall\n       parallax wakatime [on|off]\n       parallax hackatime\n       parallax exclude [PATH | --list | --remove PATH]\n       parallax login [--server URL]\n       parallax logout\n       parallax status\n       parallax today [--json]\n       parallax week [--json]\n       parallax projects [--days N] [--json]\n       parallax statusline [--format \"{today} {project}\"]\n       parallax tracking on|off\n       parallax window-kinds on|off\n       parallax programs on|off|delete\n       parallax pause [30m|1h|2h|tomorrow]\n       parallax resume\n       parallax update [--check]\n       parallax doctor\n       parallax run [--] <command> [args...]\n       parallax hook\n       parallax hooks print";
 
 struct Args {
     opts: Options,
@@ -105,6 +107,10 @@ fn hook_tracking_on() -> bool {
 }
 
 fn run() -> Result<ExitCode> {
+    // Before the arguments are read as text: the command's own may not be.
+    if std::env::args_os().nth(1).is_some_and(|a| a == "run") {
+        match run::run(std::env::args_os().skip(2).collect())? {}
+    }
     let raw: Vec<String> = std::env::args().skip(1).collect();
     match raw.first().map(String::as_str) {
         None | Some("-h" | "--help") => {
@@ -169,8 +175,32 @@ fn run() -> Result<ExitCode> {
             daemon::print_status()?;
             return Ok(ExitCode::SUCCESS);
         }
+        Some("today") => {
+            figures::today_command(&raw[1..])?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        Some("week") => {
+            figures::week_command(&raw[1..])?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        Some("projects") => {
+            figures::projects_command(&raw[1..])?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        Some("statusline") => {
+            figures::statusline_command(&raw[1..])?;
+            return Ok(ExitCode::SUCCESS);
+        }
         Some("tracking") => {
             daemon::tracking(&raw[1..])?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        Some("window-kinds") => {
+            daemon::window_kinds(&raw[1..])?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        Some("programs") => {
+            daemon::programs(&raw[1..])?;
             return Ok(ExitCode::SUCCESS);
         }
         Some("pause") => {
@@ -211,6 +241,9 @@ fn run() -> Result<ExitCode> {
         }
         Some("verify") => {
             return Ok(if report::verify(&raw[1..])? { ExitCode::SUCCESS } else { ExitCode::from(1) });
+        }
+        Some("verify-claim") => {
+            return Ok(if report::verify_claim(&raw[1..])? { ExitCode::SUCCESS } else { ExitCode::from(1) });
         }
         _ => {}
     }

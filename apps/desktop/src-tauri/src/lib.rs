@@ -1,8 +1,12 @@
+mod alerts;
 mod bridge;
 mod local_report;
 mod notice;
+mod prefs;
 mod recorder;
+mod shortcuts;
 mod tray;
+mod updates;
 #[cfg(any(target_os = "linux", test))]
 mod webkit;
 mod webviews;
@@ -147,6 +151,7 @@ fn quit_app(app: AppHandle) -> Result<(), String> {
 fn after_poll(app: &AppHandle) {
     webviews::discard_idle(app);
     notice::tick(app);
+    updates::tick(app);
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -163,12 +168,17 @@ pub fn run() {
                 .app_name("Parallax")
                 .build(),
         )
-        .plugin(recorder::shortcut_plugin())
+        .plugin(shortcuts::plugin())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             bridge::daemon_status,
             bridge::daemon_pause,
             bridge::daemon_resume,
             bridge::daemon_set_tracking,
+            bridge::daemon_set_window_kinds,
+            bridge::daemon_set_programs,
+            bridge::daemon_delete_programs,
+            bridge::daemon_programs,
             bridge::daemon_start,
             local_report::local_report,
             app_info,
@@ -202,13 +212,24 @@ pub fn run() {
             recorder::recording_edits,
             recorder::recording_edit,
             recorder::recording_erase_cut,
+            recorder::recording_timelapse_get,
+            recorder::recording_timelapse_make,
+            recorder::recording_timelapse_delete,
+            recorder::recording_timelapse_open_folder,
             recorder::recording_review_frame,
             recorder::proof_list,
             recorder::proof_set,
             recorder::proof_prepare,
             recorder::proof_picture,
             recorder::proof_send,
-            recorder::proof_withdraw
+            recorder::proof_withdraw,
+            updates::update_status,
+            updates::update_check,
+            updates::update_install,
+            alerts::alerts_get,
+            alerts::alerts_set,
+            shortcuts::pause_shortcut_get,
+            shortcuts::pause_shortcut_set
         ])
         .on_window_event(|window, event| match event {
             // Neither window is ever destroyed by closing it: the app stays in the tray.
@@ -231,10 +252,16 @@ pub fn run() {
         })
         .setup(|app| {
             recorder::init(app.handle())?;
+            shortcuts::apply(app.handle());
+            alerts::init(app.handle());
             tray::build_tray(app.handle())?;
-            if let Err(error) = webviews::open_first(app.handle()) {
-                eprintln!("parallax-desktop: {error}");
+            // After an update installed from the tray, the app comes back without a window.
+            if !updates::take_stay_hidden(app.handle()) {
+                if let Err(error) = webviews::open_first(app.handle()) {
+                    eprintln!("parallax-desktop: {error}");
+                }
             }
+            updates::start(app.handle());
             bridge::spawn_status_poller(app.handle().clone(), after_poll);
             Ok(())
         })
@@ -249,7 +276,9 @@ fn handle_run_event(app: &AppHandle, event: RunEvent) {
         RunEvent::ExitRequested {
             code: None, api, ..
         } => api.prevent_exit(),
-        RunEvent::Exit => recorder::shutdown(app),
+        RunEvent::Exit => {
+            recorder::shutdown(app);
+        }
         // A Dock click while every window is hidden.
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => show_main_window_later(app),

@@ -835,7 +835,7 @@ impl Client {
 
     pub fn with_keys(server: &str, keys: Vec<VerifyingKey>) -> Result<Client> {
         let server = validate_server_url(server)?;
-        let http = reqwest::blocking::Client::builder()
+        let builder = reqwest::blocking::Client::builder()
             .connect_timeout(Duration::from_secs(15))
             .timeout(Duration::from_secs(15 * 60))
             .redirect(reqwest::redirect::Policy::custom(|attempt| {
@@ -850,7 +850,8 @@ impl Client {
                 }
                 attempt.follow()
             }))
-            .user_agent(concat!("parallax/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("parallax/", env!("CARGO_PKG_VERSION")));
+        let http = crate::net::bypass(builder, &server)
             .build()?;
         Ok(Client { http, server, keys })
     }

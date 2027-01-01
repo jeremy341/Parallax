@@ -103,11 +103,12 @@ fn ask(account: &Account, call: Call, body: Vec<u8>) -> (u16, Value) {
         Call::List => (Method::GET, String::new(), None),
         Call::Set => (Method::PUT, String::new(), Some("application/json")),
         Call::Picture { id, at_ms } => (Method::PUT, format!("/{id}/pictures/{at_ms}"), Some("image/jpeg")),
-        Call::Send { id } => (Method::POST, format!("/{id}/send"), None),
+        // Only what the app sent: it says which Send text the person saw, and this computer must not say it for them.
+        Call::Send { id } => (Method::POST, format!("/{id}/send"), (!body.is_empty()).then_some("application/json")),
         Call::Withdraw { id } => (Method::DELETE, format!("/{id}/pictures"), None),
     };
     // Never follows a redirect: pictures and the token go to the server signed in to and nowhere else.
-    let Ok(client) = crate::http::direct() else {
+    let Ok(client) = crate::http::direct(&account.server) else {
         return offline();
     };
     let url = format!("{}/api/v1/proof{path}", account.server.trim_end_matches('/'));
@@ -244,7 +245,7 @@ mod tests {
         assert_eq!((status, &list["state"], &list["requests"][0]["id"]), (200, &json!("ok"), &json!(7)));
         assert_eq!(proof.answer(Call::Set, br#"{"on":false}"#).0, 200);
         assert_eq!(proof.answer(Call::Picture { id: 7, at_ms: 90 }, JPEG).0, 200);
-        assert_eq!(proof.answer(Call::Send { id: 7 }, b"").0, 200);
+        assert_eq!(proof.answer(Call::Send { id: 7 }, br#"{"terms":1}"#).0, 200);
         assert_eq!(proof.answer(Call::Withdraw { id: 7 }, b"").0, 200);
 
         let seen = seen.lock().unwrap();
@@ -261,6 +262,7 @@ mod tests {
         );
         assert!(seen.iter().all(|r| r.1 == "Bearer device-token"));
         assert_eq!((seen[2].2.as_str(), seen[2].3.as_slice()), ("image/jpeg", JPEG));
+        assert_eq!((seen[3].2.as_str(), seen[3].3.as_slice()), ("application/json", br#"{"terms":1}"#.as_slice()));
         let _ = std::fs::remove_dir_all(dir);
     }
 

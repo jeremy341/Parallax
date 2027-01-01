@@ -4,7 +4,8 @@ use axum::body::Body;
 use axum::http::{header, Method, Request, StatusCode};
 use base64::Engine;
 use common::{day_seconds, upload, user_id, Chain, Resp, TestApp};
-use parallax_server::{accounts, programs};
+use parallax_core::{credit::Rule, event::Event};
+use parallax_server::{accounts, credit::rebuild_all, programs};
 use serde_json::{json, Value};
 
 const D: f64 = 1_780_272_000.0;
@@ -236,7 +237,7 @@ async fn stats_have_hackatimes_shape() {
     assert_eq!(sum, 3120);
 
     let default = get(&app, "/api/v1/users/ada/stats", None).await.json();
-    assert_eq!(default["data"]["total_seconds"], 3120, "the default historical window is capped at 366 days");
+    assert_eq!(default["data"]["total_seconds"], 3120, "the default historical window is capped at two years");
     assert!(default["data"]["end"].as_str().unwrap().ends_with("T23:59:59Z"));
     app.finish().await;
 }
@@ -564,11 +565,13 @@ async fn private_users_need_a_key_and_hidden_project_time_is_kept_private() {
     let url = format!("/api/v1/users/ada/stats?{WINDOW}&total_seconds=true");
 
     let anon = get(&app, &url, None).await;
-    assert_eq!((anon.status, anon.json()), (StatusCode::NOT_FOUND, json!({ "error": "User not found" })));
-    for path in ["projects", "projects/details", "heartbeats/spans", "project/open"] {
-        assert_eq!(get(&app, &format!("/api/v1/users/ada/{path}"), None).await.status, StatusCode::NOT_FOUND, "{path}");
+    let disabled = json!({ "error": "user has disabled public stats" });
+    assert_eq!((anon.status, anon.json()), (StatusCode::FORBIDDEN, disabled.clone()));
+    for path in ["stats", "projects", "projects/details", "heartbeats/spans", "project/open"] {
+        let r = get(&app, &format!("/api/v1/users/ada/{path}"), None).await;
+        assert_eq!((r.status, r.json()), (StatusCode::FORBIDDEN, disabled.clone()), "{path}");
     }
-    assert_eq!(get(&app, "/api/v1/users/ada/trust_factor", None).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(get(&app, "/api/v1/users/ada/trust_factor", None).await.status, StatusCode::OK, "as Hackatime");
 
     let own = accounts::new_editor_key(&app.st, ada).await.unwrap();
     let theirs = accounts::new_editor_key(&app.st, bob).await.unwrap();
@@ -605,8 +608,8 @@ async fn private_users_need_a_key_and_hidden_project_time_is_kept_private() {
         .await;
     assert_eq!(total(&r), 900, "Basic base64(key:)");
     assert_eq!(total(&get(&app, &format!("{url}&api_key={own}"), None).await), 900, "?api_key=");
-    assert_eq!(get(&app, &url, Some(&theirs)).await.status, StatusCode::NOT_FOUND, "another user's key is no use");
-    assert_eq!(get(&app, &url, Some("not-a-key")).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(get(&app, &url, Some(&theirs)).await.status, StatusCode::FORBIDDEN, "another user's key is no use");
+    assert_eq!(get(&app, &url, Some("not-a-key")).await.status, StatusCode::FORBIDDEN);
 
     app.exec("UPDATE users SET is_public = true WHERE username = 'ada'").await;
     assert_eq!(total(&get(&app, &url, None).await), 900, "hidden-project seconds remain in public totals");
@@ -631,21 +634,19 @@ async fn private_users_need_a_key_and_hidden_project_time_is_kept_private() {
 }
 
 #[tokio::test]
-async fn private_and_missing_accounts_have_identical_public_read_responses() {
+async fn private_and_missing_accounts_answer_as_on_hackatime() {
     let app = TestApp::new().await;
     user(&app, "ada").await;
     app.exec("UPDATE users SET is_public = false WHERE username = 'ada'").await;
-    for (private, missing) in [
-        ("/api/v1/users/ada/stats?features=", "/api/v1/users/nobody/stats?features="),
-        ("/api/v1/users/ada/heartbeats/spans", "/api/v1/users/nobody/heartbeats/spans"),
-        ("/api/v1/users/ada/trust_factor", "/api/v1/users/nobody/trust_factor"),
-        ("/api/v1/users/ada/spans", "/api/v1/users/nobody/spans"),
-    ] {
-        let hidden = get(&app, private, None).await;
-        let absent = get(&app, missing, None).await;
-        assert_eq!((hidden.status, hidden.body), (absent.status, absent.body), "{private} vs {missing}");
-        assert_eq!(hidden.status, StatusCode::NOT_FOUND);
+    for path in ["stats", "heartbeats/spans", "projects"] {
+        let private = get(&app, &format!("/api/v1/users/ada/{path}"), None).await;
+        assert_eq!((private.status, private.json()), (StatusCode::FORBIDDEN, json!({ "error": "user has disabled public stats" })), "{path}");
+        let absent = get(&app, &format!("/api/v1/users/nobody/{path}"), None).await;
+        assert_eq!((absent.status, absent.json()), (StatusCode::NOT_FOUND, json!({ "error": "User not found" })), "{path}");
     }
+    // Parallax's own listing, which Hackatime has no counterpart of, says nothing either way.
+    let (private, absent) = (get(&app, "/api/v1/users/ada/spans", None).await, get(&app, "/api/v1/users/nobody/spans", None).await);
+    assert_eq!((private.status, private.body), (absent.status, absent.body));
     app.finish().await;
 }
 
@@ -664,13 +665,13 @@ async fn program_keys_read_public_data_but_do_not_expand_user_scope() {
     let url = format!("/api/v1/users/ada/stats?{WINDOW}&total_seconds=true");
 
     let private = get(&app, &url, Some(&key)).await;
-    assert_eq!(private.status, StatusCode::NOT_FOUND, "a program key alone is not a participant grant");
+    assert_eq!(private.status, StatusCode::FORBIDDEN, "a program key alone is not a participant grant");
     let basic = base64::engine::general_purpose::STANDARD.encode(&key);
     let r = app.send(Request::builder().uri(&url).header(header::AUTHORIZATION, format!("Basic {basic}")).body(Body::empty()).unwrap()).await;
-    assert_eq!(r.status, StatusCode::NOT_FOUND);
-    assert_eq!(get(&app, &format!("{url}&api_key={key}"), None).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    assert_eq!(get(&app, &format!("{url}&api_key={key}"), None).await.status, StatusCode::FORBIDDEN);
     for path in ["projects", "projects/details?start=2026-06-01&end=2026-06-03", "heartbeats/spans", "project/secret?start=2026-06-01&end=2026-06-03"] {
-        assert_eq!(get(&app, &format!("/api/v1/users/ada/{path}"), Some(&key)).await.status, StatusCode::NOT_FOUND, "{path}");
+        assert_eq!(get(&app, &format!("/api/v1/users/ada/{path}"), Some(&key)).await.status, StatusCode::FORBIDDEN, "{path}");
     }
     let my = get(&app, "/api/v1/users/my/stats", Some(&key)).await;
     assert_eq!(my.status, StatusCode::NOT_FOUND, "a program has no `my`");
@@ -815,7 +816,7 @@ async fn program_reads_are_audited_at_most_once_per_hour() {
 }
 
 #[tokio::test]
-async fn banned_users_are_hidden_from_public_reads_and_cannot_use_their_key() {
+async fn banned_users_show_red_and_cannot_use_their_key() {
     let app = TestApp::new().await;
     let mal = user(&app, "mal").await;
     app.exec("UPDATE users SET trust = 'banned' WHERE username = 'mal'")
@@ -823,16 +824,17 @@ async fn banned_users_are_hidden_from_public_reads_and_cannot_use_their_key() {
     let dev = device(&app, mal, "laptop").await;
     span(&app, mal, dev, 0.0, 600.0, Some("o/p"), "editing").await;
     let key = accounts::new_editor_key(&app.st, mal).await.unwrap();
+    let red = json!({ "trust_level": "red", "trust_value": 1 });
 
     let r = get(&app, &format!("/api/v1/users/mal/stats?{WINDOW}"), None).await;
-    assert_eq!(r.status, StatusCode::NOT_FOUND);
-    assert_eq!(get(&app, "/api/v1/users/mal/trust_factor", None).await.status, StatusCode::NOT_FOUND);
+    assert_eq!((r.status, r.json()["trust_factor"].clone()), (StatusCode::OK, red.clone()));
+    assert_eq!(get(&app, "/api/v1/users/mal/trust_factor", None).await.json(), red);
     assert_eq!(get(&app, "/api/v1/users/my/stats", Some(&key)).await.status, StatusCode::NOT_FOUND, "the key is refused, so `my` finds nobody");
 
     app.exec("UPDATE users SET is_public = false WHERE username = 'mal'").await;
-    assert_eq!(get(&app, "/api/v1/users/mal/stats", Some(&key)).await.status, StatusCode::NOT_FOUND, "and it is not the owner's key either");
+    assert_eq!(get(&app, "/api/v1/users/mal/stats", Some(&key)).await.status, StatusCode::FORBIDDEN, "and it is not the owner's key either");
     let pk = program_key(&app, "stardance").await;
-    assert_eq!(get(&app, "/api/v1/users/mal/stats", Some(&pk)).await.status, StatusCode::NOT_FOUND, "a program key cannot override a private profile");
+    assert_eq!(get(&app, "/api/v1/users/mal/stats", Some(&pk)).await.status, StatusCode::FORBIDDEN, "a program key cannot override a private profile");
     app.finish().await;
 }
 
@@ -866,7 +868,7 @@ async fn trust_factor_masks_suspicion() {
             json!({ "trust_level": level, "trust_value": value })
         );
     }
-    assert_eq!(get(&app, "/api/v1/users/t4/trust_factor", None).await.status, StatusCode::NOT_FOUND, "banned accounts are hidden");
+    assert_eq!(get(&app, "/api/v1/users/t4/trust_factor", None).await.json(), json!({ "trust_level": "red", "trust_value": 1 }));
     let r = get(&app, "/api/v1/users/2/trust_factor", None).await;
     assert_eq!(r.json()["trust_level"], "blue", "numeric ids work");
     let r = get(&app, "/api/v1/users/nobody/trust_factor", None).await;
@@ -1181,7 +1183,9 @@ async fn leaderboards() {
     assert_eq!(weekly["period"], "last_7_days");
     assert!(weekly["date_range"].as_str().unwrap().contains(" - "));
     let today = chrono::Utc::now().date_naive();
-    assert_eq!(weekly["start_date"], today.checked_sub_days(chrono::Days::new(6)).unwrap().to_string());
+    assert_eq!(weekly["start_date"], today.to_string(), "Hackatime dates this board by its last day");
+    let from = today.checked_sub_days(chrono::Days::new(6)).unwrap();
+    assert_eq!(weekly["date_range"], format!("{} - {}", from.format("%b %d"), today.format("%b %d, %Y")));
     let rows: Vec<_> = weekly["entries"].as_array().unwrap().iter().map(|e| (e["rank"].as_i64().unwrap(), e["user"]["handle"].as_str().unwrap(), e["total_seconds"].as_i64().unwrap())).collect();
     assert_eq!(rows, [(1, "ada", 4200), (2, "bob", 1800)]);
     assert_eq!(
@@ -1418,6 +1422,23 @@ async fn stat_total(app: &TestApp, path: String) -> f64 {
         .unwrap()
 }
 
+/// What a server stored before `parallax_1`: each computer counted alone, so two computers' spans can overlap.
+async fn store_as_v11(app: &TestApp, name: &str, rows: Vec<Value>) {
+    let events: Vec<Event> = rows.into_iter().map(|r| serde_json::from_value(r).unwrap()).collect();
+    let c = app.st.pool.get().await.unwrap();
+    let dev = c.query_one("SELECT id, user_id FROM devices WHERE name = $1", &[&name]).await.unwrap();
+    let (dev, user): (i64, i64) = (dev.get(0), dev.get(1));
+    c.execute("DELETE FROM spans WHERE device_id = $1", &[&dev]).await.unwrap();
+    for span in Rule::V11.apply(&events) {
+        c.execute(
+            "INSERT INTO spans (device_id,user_id,start_ts,end_ts,project,class,rule) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+            &[&dev, &user, &span.start, &span.end, &span.project, &span.class.as_str(), &Rule::V11.name()],
+        )
+        .await
+        .unwrap();
+    }
+}
+
 #[tokio::test]
 async fn projects_share_each_second_across_a_users_devices_as_the_days_do() {
     let app = TestApp::new().await;
@@ -1432,10 +1453,9 @@ async fn projects_share_each_second_across_a_users_devices_as_the_days_do() {
         let token = ada.pair(name).await;
         let mut chain = Chain::default();
         chain.editing(project, t0 + from, t0 + to);
-        assert_eq!(
-            upload(&app, &token, chain.take()).await.status,
-            StatusCode::OK
-        );
+        let rows = chain.take();
+        assert_eq!(upload(&app, &token, rows.clone()).await.status, StatusCode::OK);
+        store_as_v11(&app, name, rows).await;
     }
     let mut bea = app.browser();
     bea.sign_in("Bea Hacker", "bea@example.com").await;
@@ -1448,7 +1468,10 @@ async fn projects_share_each_second_across_a_users_devices_as_the_days_do() {
     );
 
     let (ada_id, bea_id) = (user_id(&app, "ada").await, user_id(&app, "bea").await);
-    let c = app.st.pool.get().await.unwrap();
+    let mut c = app.st.pool.get().await.unwrap();
+    let tx = c.transaction().await.unwrap();
+    rebuild_all(&tx, ada_id, chrono_tz::UTC).await.unwrap();
+    tx.commit().await.unwrap();
     let (wall, per_device): (f64, f64) = {
         let r = c.query_one("SELECT max(end_ts) - min(start_ts), sum(end_ts - start_ts) FROM spans WHERE user_id = $1", &[&ada_id]).await.unwrap();
         (r.get(0), r.get(1))

@@ -5,7 +5,7 @@ use tauri::ipc::Response;
 use tauri::{AppHandle, Manager, State};
 
 use super::edit::{Change, Edited};
-use super::{change_written, lock, Shared};
+use super::{change_written, lock, sweep, Shared};
 
 /// The edits of a kept recording, and what a reviewer would get of it.
 #[tauri::command(async)]
@@ -16,6 +16,8 @@ pub fn recording_edits(shared: State<'_, Shared>, id: String) -> Result<Edited, 
 #[tauri::command(async)]
 pub fn recording_edit(app: AppHandle, id: String, change: Change) -> Result<Edited, String> {
     let (edited, _, written) = change_written(&app, |inner| inner.recorder.edit(&id, change));
+    // A time-lapse made before the edit may show what is hidden now.
+    sweep(&app);
     if !written {
         return Err("Could not save the change to the disk. It is tried again.".to_string());
     }
@@ -28,6 +30,7 @@ pub fn recording_edit(app: AppHandle, id: String, change: Change) -> Result<Edit
 #[tauri::command(async)]
 pub fn recording_erase_cut(app: AppHandle, id: String) -> Result<Edited, String> {
     let (edited, _, written) = change_written(&app, |inner| inner.recorder.erase_cut(&id));
+    sweep(&app);
     if !written {
         return Err("Some pictures could not be deleted yet. It is tried again.".to_string());
     }

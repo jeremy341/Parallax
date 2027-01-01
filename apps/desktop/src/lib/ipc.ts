@@ -16,6 +16,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { mockRecorder } from './recording/mock';
 import { mockProof } from './proof/mock';
+import type { AlertPrefs, Timelapse, PauseShortcut } from './extras/types';
 import type { Checks, Prepared, Sending } from './proof/types';
 import type { Change, Edited, Playback, RecorderSettings, Recording, RecordingSource, RecordingStatus } from './recording/types';
 
@@ -32,6 +33,10 @@ export type DaemonStatus = {
   paused_until: number | null;
   tracking_off: boolean;
   tracking_error: boolean;
+  /** Whether what known windows are for is noted; null when the tracker has no such setting. */
+  window_kinds: boolean | null;
+  /** Whether the programs in front are kept on this computer; null from a tracker that can't. */
+  programs: boolean | null;
   /** Why the tracker cannot write its log, while it cannot. */
   save_error: string | null;
   username: string | null;
@@ -59,6 +64,12 @@ export type AppInfo = {
 };
 
 export type PauseDuration = 'half_hour' | 'hour' | 'tomorrow';
+
+/** The app's own update. `off` is a build that does not update itself. `version` is the newer one. */
+export type AppUpdate = {
+  state: 'off' | 'unknown' | 'checking' | 'current' | 'downloading' | 'ready' | 'failed';
+  version: string | null;
+};
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 export const isMock = !isTauri;
@@ -112,6 +123,8 @@ function baseMock(): DaemonStatus {
     paused_until: null,
     tracking_off: false,
     tracking_error: false,
+    window_kinds: false,
+    programs: true,
     save_error: null,
     username: 'sample-user',
     server: 'https://parallax.example',
@@ -268,6 +281,75 @@ export async function daemonSetTracking(on: boolean): Promise<DaemonStatus> {
   return call<DaemonStatus>('daemon_set_tracking', { on });
 }
 
+export async function daemonSetWindowKinds(on: boolean): Promise<DaemonStatus> {
+  if (isMock) {
+    mockInit();
+    if (!mockStatus.reachable) throw new Error('The tracker is not running.');
+    mockStatus = { ...mockStatus, window_kinds: on };
+    mockEmit();
+    return { ...mockStatus };
+  }
+  return call<DaemonStatus>('daemon_set_window_kinds', { on });
+}
+
+/** One day of the programs kept on this computer (tracker/docs/programs-in-front.md). */
+export type ProgramDay = {
+  on: boolean;
+  date: string;
+  /** Whether any day at all has something kept. */
+  any: boolean;
+  rows: { hour: number; program: string; project: string | null; seconds: number }[];
+};
+
+export async function daemonSetPrograms(on: boolean): Promise<DaemonStatus> {
+  if (isMock) {
+    mockInit();
+    if (!mockStatus.reachable) throw new Error('The tracker is not running.');
+    mockStatus = { ...mockStatus, programs: on };
+    mockEmit();
+    return { ...mockStatus };
+  }
+  return call<DaemonStatus>('daemon_set_programs', { on });
+}
+
+let mockDeleted = false;
+
+export async function daemonDeletePrograms(): Promise<DaemonStatus> {
+  if (isMock) {
+    mockInit();
+    if (!mockStatus.reachable) throw new Error('The tracker is not running.');
+    mockDeleted = true;
+    return { ...mockStatus };
+  }
+  return call<DaemonStatus>('daemon_delete_programs');
+}
+
+/** SAMPLE values, for the browser mock alone. */
+function mockPrograms(date: string): ProgramDay {
+  const rows: ProgramDay['rows'] = [];
+  const add = (hour: number, program: string, minutes: number, project: string | null = null) =>
+    rows.push({ hour, program, project, seconds: minutes * 60 });
+  if (!mockDeleted) {
+    add(9, 'VS Code', 41, 'sample-user/site');
+    add(9, 'Chrome', 9);
+    add(10, 'Windows Terminal', 22, 'sample-user/site');
+    add(10, 'VS Code', 26, 'sample-user/site');
+    add(14, 'VS Code', 34, 'sample-user/parallax');
+    add(14, 'Chrome', 12);
+    add(14, 'Discord', 3);
+  }
+  return { on: mockStatus.programs === true, date, any: !mockDeleted, rows };
+}
+
+export async function daemonPrograms(date: string): Promise<ProgramDay> {
+  if (isMock) {
+    mockInit();
+    if (!mockStatus.reachable) throw new Error('The tracker is not running.');
+    return mockPrograms(date);
+  }
+  return call<ProgramDay>('daemon_programs', { date });
+}
+
 export async function daemonStart(): Promise<DaemonStatus> {
   if (isMock) {
     mockInit();
@@ -291,6 +373,24 @@ export async function setAutostart(on: boolean): Promise<AppInfo> {
   return call<AppInfo>('set_autostart', { on });
 }
 
+export async function updateStatus(): Promise<AppUpdate> {
+  return isMock ? { state: 'off', version: null } : call<AppUpdate>('update_status');
+}
+
+export async function updateCheck(): Promise<AppUpdate> {
+  return isMock ? { state: 'off', version: null } : call<AppUpdate>('update_check');
+}
+
+/** Restarts the app into the downloaded version. */
+export async function updateInstall(): Promise<void> {
+  if (!isMock) await call('update_install');
+}
+
+export async function onAppUpdate(cb: (s: AppUpdate) => void): Promise<UnlistenFn> {
+  if (isMock) return () => {};
+  return listen<AppUpdate>('app://update', (event) => cb(event.payload));
+}
+
 /** Whether Windows is told to notify about new picture requests. */
 export async function noticeGet(): Promise<boolean> {
   return isMock ? true : call('notice_get');
@@ -298,6 +398,57 @@ export async function noticeGet(): Promise<boolean> {
 
 export async function noticeSet(on: boolean): Promise<boolean> {
   return isMock ? on : call('notice_set', { on });
+}
+
+let mockAlerts: AlertPrefs = { stopped: false };
+
+/** The app's own alert (Settings, App). */
+export async function alertsGet(): Promise<AlertPrefs> {
+  if (!isMock) return call('alerts_get');
+  // `?alerts=on` shows them turned on.
+  if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('alerts') === 'on') {
+    mockAlerts = { stopped: true };
+  }
+  return mockAlerts;
+}
+
+export async function alertsSet(alerts: AlertPrefs): Promise<AlertPrefs> {
+  return isMock ? (mockAlerts = alerts) : call('alerts_set', { alerts });
+}
+
+let mockPauseKeys: PauseShortcut = { shortcut: null, duration: 'half_hour', choices: ['Ctrl+Alt+F9', 'Ctrl+Alt+F11', 'Ctrl+Shift+F11'], problem: null };
+
+/** The global shortcut that pauses and resumes tracking (Settings, App). */
+export async function pauseShortcutGet(): Promise<PauseShortcut> {
+  return isMock ? mockPauseKeys : call('pause_shortcut_get');
+}
+
+export async function pauseShortcutSet(shortcut: string | null, duration: PauseShortcut['duration']): Promise<PauseShortcut> {
+  return isMock ? (mockPauseKeys = { ...mockPauseKeys, shortcut, duration }) : call('pause_shortcut_set', { shortcut, duration });
+}
+
+const mockLapses = new Map<string, Timelapse>();
+
+/** The sped-up video of a kept recording. The browser only pretends to make one. */
+export async function timelapseGet(id: string): Promise<Timelapse | null> {
+  return isMock ? (mockLapses.get(id) ?? null) : call('recording_timelapse_get', { id });
+}
+
+export async function timelapseMake(id: string, speed: number): Promise<Timelapse> {
+  if (!isMock) return call('recording_timelapse_make', { id, speed });
+  const seconds = (await recordingEdits(id)).review.covered_ms / 1000 / speed;
+  const made: Timelapse = { id, speed, seconds, bytes: Math.round(seconds * 180_000), path: `${id}.mp4` };
+  mockLapses.set(id, made);
+  return made;
+}
+
+export async function timelapseDelete(id: string): Promise<void> {
+  if (isMock) return void mockLapses.delete(id);
+  return call('recording_timelapse_delete', { id });
+}
+
+export async function timelapseOpenFolder(): Promise<void> {
+  if (!isMock) return call('recording_timelapse_open_folder');
 }
 
 export async function openMainWindow(page?: string): Promise<void> {

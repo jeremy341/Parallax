@@ -1,12 +1,18 @@
 <script lang="ts">
+	// Projects: the range's counted total and a few facts, when each project got its time and its share of the range,
+	// and under them every project in a list that can be searched, sorted and, on an account, archived.
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { dashboard } from '$lib/data/dashboard.svelte';
-	import { select, view } from '$lib/data/view.svelte';
-	import { sumTotals, totalsBy } from '$lib/data/analytics';
-	import { duration } from '$lib/data/format';
-	import { accountsFor, projectSplits } from '$lib/data/split';
+	import { select, view, viewQuery } from '$lib/data/view.svelte';
+	import { shiftIso, sumTotals, totalsBy } from '$lib/data/analytics';
+	import { lanesOf, shortNames } from '$lib/data/breakdown';
+	import { duration, percentText, projectName } from '$lib/data/format';
+	import { accountsFor, projectSplits, splitOf, splitParts, splitSum } from '$lib/data/split';
+	import Facts from '$lib/calm/Facts.svelte';
 	import GroupKey from '$lib/calm/GroupKey.svelte';
+	import SplitKey from '$lib/calm/SplitKey.svelte';
+	import type { Fact } from '$lib/calm/types';
 	import { manageSource, type ProjectSettings } from '$lib/data/extra';
 	import { Loader } from '$lib/data/load.svelte';
 	import type { Dashboard, Entry } from '$lib/data/types';
@@ -14,10 +20,16 @@
 	import PageState from '$lib/charts/page/PageState.svelte';
 	import Filters from '$lib/pages/projects/Filters.svelte';
 	import NoResults from '$lib/pages/projects/NoResults.svelte';
+	import Lanes from '$lib/pages/projects/Lanes.svelte';
 	import ProjectList from '$lib/pages/projects/ProjectList.svelte';
+	import Shares from '$lib/pages/projects/Shares.svelte';
 	import { activity, matchesName, SORT_OPTIONS, sortRows, withArchived, type ProjectRow, type ProjectSort } from '$lib/pages/projects/rows';
 
 	const PATH = '/projects';
+	/** Past this many days a square is a week. */
+	const DAILY_UP_TO = 62;
+	const LANES = 9;
+	const SHARES = 6;
 	$effect(() => {
 		dashboard.ensure(page.url);
 		view.attach(page.url, PATH);
@@ -31,11 +43,8 @@
 		void settings.run();
 	});
 
-	function mainLanguage(list: Entry[]): string {
-		const seconds = new Map<string, number>();
-		for (const e of list) if (e.language && e.counted_s > 0) seconds.set(e.language, (seconds.get(e.language) ?? 0) + e.counted_s);
-		return [...seconds.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
-	}
+	/** The language, or app, most of a project's time was in. "" when none was reported. */
+	const main = (list: Entry[], key: 'language' | 'editor') => totalsBy(list, key).find((t) => t.name !== '' && t.counted_s > 0)?.name ?? '';
 
 	function rowsOf(data: Dashboard, entries: Entry[] | undefined): ProjectRow[] {
 		if (!entries) {
@@ -53,11 +62,48 @@
 				name: t.name,
 				counted_s: t.counted_s,
 				agent_s: data.local ? undefined : t.agent_s,
-				language: mainLanguage(by.get(t.name) ?? []),
+				language: main(by.get(t.name) ?? [], 'language'),
+				app: main(by.get(t.name) ?? [], 'editor') || undefined,
 				archived: false,
 				split: split && accountsFor(split, t.counted_s) ? split : undefined
 			};
 		});
+	}
+
+	/** The facts beside the total. Rows are the projects of the range, whatever the search box says. */
+	function facts(data: Dashboard, rows: ProjectRow[], entries: Entry[] | undefined, dates: string[], total: number, agent: number | undefined): Fact[] {
+		const share = (seconds: number) => percentText((seconds / total) * 100);
+		const named = rows.filter((r) => r.name !== '' && r.counted_s > 0).sort((a, b) => b.counted_s - a.counted_s);
+		const top = named[0];
+		const none = rows.find((r) => r.name === '')?.counted_s ?? 0;
+		const last: Fact = data.local
+			? { label: 'Days with counted time', value: `${new Set(entries?.filter((e) => e.counted_s > 0).map((e) => e.date)).size} of ${dates.length}` }
+			: agent === undefined
+				? { label: 'Agent runtime', value: 'Not reported', missing: true }
+				: { label: 'Agent runtime', value: duration(agent), note: 'not added', striped: true };
+		// Only where the range holds all of the last seven days: otherwise the count would be of part of them.
+		const whole = dates.includes(data.today.date) && dates.includes(shiftIso(data.today.date, -6));
+		const active = entries && whole ? new Set(entries.filter((e) => e.counted_s > 0 && e.project !== '' && e.date >= shiftIso(data.today.date, -6)).map((e) => e.project)).size : undefined;
+		return [
+			{ label: 'Projects with time', value: String(named.length), note: active === undefined ? undefined : `${active} in the last 7 days` },
+			top
+				? { label: 'Most time on', value: projectName(shortNames(named.map((r) => r.name))[0]), note: `${duration(top.counted_s)} · ${share(top.counted_s)}`, title: top.name }
+				: { label: 'Most time on', value: 'No project', missing: true },
+			{ label: 'Outside a project', value: duration(none), note: none > 0 ? share(none) : undefined },
+			last
+		];
+	}
+
+	/** The largest projects for the share bars, and what is left over. */
+	function shares(rows: ProjectRow[]) {
+		const sorted = rows.filter((r) => r.counted_s > 0).sort((a, b) => b.counted_s - a.counted_s);
+		const shown = sorted.length > SHARES + 1 ? sorted.slice(0, SHARES) : sorted;
+		const left = sorted.slice(shown.length);
+		const names = shortNames(shown.map((r) => r.name));
+		return {
+			items: shown.map((r, i) => ({ id: r.name, label: projectName(names[i]), full: projectName(r.name), seconds: r.counted_s })),
+			rest: { projects: left.length, seconds: left.reduce((n, r) => n + r.counted_s, 0) }
+		};
 	}
 
 	let query = $state('');
@@ -96,6 +142,38 @@
 				{@const known = activity(data.history ?? [], data.today.date)}
 				{@const sort = picked ?? (known.size ? 'recent' : 'counted')}
 				{@const sorts = (known.size ? SORT_OPTIONS : SORT_OPTIONS.slice(1)).filter((o) => !data.local || o.value !== 'agent')}
+				{#if sum.counted_s > 0}
+					{@const split = s.entries ? splitOf(s.entries.map((e) => ({ kind: e.kind, seconds: e.counted_s }))) : undefined}
+					<section class="hero-card" aria-label="Counted in this range">
+						<div class="hero-main">
+							<p class="hero-label">Counted · {rangeText}</p>
+							<p class="hero-total num">{duration(sum.counted_s)}</p>
+							{#if split && splitSum(split) > 0 && accountsFor(split, sum.counted_s)}
+								<SplitKey label="Counted time by activity" parts={splitParts(split)} />
+							{/if}
+						</div>
+						<Facts items={facts(data, rows, s.entries, s.dates, sum.counted_s, agentReported ? sum.agent_s : undefined)} />
+					</section>
+
+					<!-- One day has no "when", and one project has no share to compare. -->
+					{@const when = s.entries && s.dates.length > 1 ? lanesOf(s.entries, s.dates, s.dates.length > DAILY_UP_TO, LANES) : undefined}
+					{@const share = shares(rows)}
+					{#if when?.lanes.length || share.items.length > 1}
+						<div class="pair">
+							{#if when?.lanes.length}
+								<section class="box">
+									<Lanes data={when} weekly={s.dates.length > DAILY_UP_TO} rangeLabel={rangeText} href={(name) => `/projects/${encodeURIComponent(name)}${viewQuery()}`} />
+								</section>
+							{/if}
+							{#if share.items.length > 1}
+								<section class="box">
+									<Shares items={share.items} rest={share.rest} total={sum.counted_s} rangeLabel={rangeText} />
+								</section>
+							{/if}
+						</div>
+					{/if}
+				{/if}
+
 				<section class="box" aria-labelledby="projects-list">
 					<div class="card-head">
 						<h2 id="projects-list">All projects</h2>
@@ -114,7 +192,7 @@
 							text={[
 								data.local ? 'Where your counted time went. This computer’s report doesn’t split agent runtime by project.' : 'Where your counted time went. Agent runtime sits in its own column and is never added.',
 								`${data.local ? 'Counted time' : 'Counted time and agent runtime'} for this range: ${rangeText}, for the projects shown.`,
-								'The small columns are counted time in each of the last twelve weeks, whatever the range.'
+								...(known.size ? ['The small columns are counted time in each of the last twelve weeks, whatever the range.'] : [])
 							]}
 						/>
 					</div>
@@ -138,12 +216,14 @@
 						{@const active = sortRows(flagged.filter((r) => !r.archived && matchesName(r, query)), sort, known)}
 						{@const archived = sortRows(flagged.filter((r) => r.archived && matchesName(r, query)), sort, known)}
 						{@const archivedInRange = flagged.filter((r) => r.archived).length}
+						{@const most = Math.max(0, ...rows.map((r) => r.counted_s))}
 						<p class={needle ? 'status' : 'sr-only'} aria-live="polite">
 							Showing {active.length + archived.length} of {rows.length} projects{needle ? ` for “${needle}”` : ''}.
 						</p>
 						<ProjectList
 							rows={active}
 							{known}
+							{most}
 							today={data.today.date}
 							grouped={sort === 'recent'}
 							label={data.local ? 'Projects, with counted time and when each was last active' : 'Active projects, with counted time, agent runtime and main language'}
@@ -156,6 +236,7 @@
 							<ProjectList
 								rows={archived}
 								{known}
+								{most}
 								today={data.today.date}
 								grouped={false}
 								label="Archived projects, with counted time, agent runtime and main language"
@@ -171,13 +252,14 @@
 </div>
 
 <style>
-	.page {
-		display: grid;
-		gap: var(--s-4);
-		align-content: start;
+	.page { gap: var(--s-3); }
+	.pair { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: var(--s-3); }
+	.pair > :only-child { grid-column: 1 / -1; }
+	@media (max-width: 1060px) {
+		.pair { grid-template-columns: minmax(0, 1fr); }
 	}
 	.note {
-		margin: calc(var(--s-4) * -1) 0 0;
+		margin: 0;
 		color: var(--muted);
 		font-size: 12px;
 	}
