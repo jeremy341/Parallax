@@ -9,6 +9,7 @@ import { buttonClass } from "./ui/Button";
 import { Icon } from "./ui/icons";
 import { PageSkeleton } from "./ui/Skeleton";
 import { SegmentedControl } from "./ui/SegmentedControl";
+import { Keys, showShortcuts } from "./Keys";
 import { APPEARANCES, setAppearance, useAppearance } from "./appearance";
 import { ConnectedMoment } from "./signup/ConnectedMoment";
 import { SignedOut } from "./signup/SignedOut";
@@ -29,10 +30,21 @@ export function navigateWithinApp(event: MouseEvent<HTMLAnchorElement>) {
   const destination = new URL(link.href, window.location.href);
   if (destination.origin !== window.location.origin || !destination.pathname.startsWith("/app/")) return;
   event.preventDefault();
+  push(destination);
+}
+
+function push(destination: URL) {
   if (destination.href === window.location.href) return;
   window.history.pushState(null, "", destination);
   window.scrollTo(0, 0);
   window.dispatchEvent(new Event("parallax:navigate"));
+}
+
+/** The same for an address that no link was clicked for. */
+export function goTo(href: string) {
+  const destination = new URL(href, window.location.href);
+  if (destination.origin === window.location.origin && destination.pathname.startsWith("/app/")) push(destination);
+  else window.location.assign(destination);
 }
 
 export function Shell({ children, staffPage, profilePage, settingsPage, programsPage, account }: { children: ReactNode; staffPage?: "admin" | "review"; profilePage?: boolean; settingsPage?: boolean; programsPage?: boolean; account?: ReturnType<typeof useMe> }) {
@@ -74,6 +86,7 @@ export function Shell({ children, staffPage, profilePage, settingsPage, programs
           </a>
           {leads && <a className="ui-nav-row" aria-current={programsPage ? "page" : undefined} href="/app/programs/" onClick={follow}><Icon name="review" />Programs</a>}
           <a className="ui-nav-row" href="/docs/"><Icon name="docs" />Docs</a>
+          <button type="button" className="ui-nav-row app-keys-row" onClick={() => { drawer.current?.close(); showShortcuts(); }}><Icon name="keys" />Shortcuts<kbd aria-hidden="true">?</kbd></button>
         </div>
         {staff && <div className="app-nav-group">
           <p className="app-nav-heading">Staff</p>
@@ -92,6 +105,7 @@ export function Shell({ children, staffPage, profilePage, settingsPage, programs
   return (
     <div className="app-ui app-shell min-h-screen bg-canvas text-ink">
       <HatchDefs />
+      <Keys go={goTo} />
       {user && !demo && <ConnectedMoment />}
       <div className="app-shell-layout">
         <aside className="app-sidebar">{sidebar}</aside>

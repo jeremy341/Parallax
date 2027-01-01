@@ -161,6 +161,9 @@ A sidebar docked to the left edge (a drawer on narrow windows) holds Today, Insi
 Leaderboard, then Settings and Docs. Insights holds Trends, Habits, Languages & tools and Prompts. On a wide window
 there is no top bar: each page has its own heading.
 
+**Keys** (`app/Keys.tsx`, rules in `shortcuts.ts`): Ctrl/Cmd+K opens a palette of pages and actions, G then a letter
+opens a page, ? lists them. Never while in a field or dialog. The single-key ones can be switched off in that list.
+
 ### Today and the exact timeline
 
 Today: the hero card for today (agent runtime marked "not added", the usual same weekday, last seven days, days in a
