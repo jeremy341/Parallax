@@ -13,7 +13,7 @@ The seams between the Rust side (`src-tauri/`) and the frontend (`src/`). Looks 
   captures stays on this computer unless the user sends pictures for a check and never changes counted time. It works on
   Windows; [other systems](#recording-outside-windows) differ. See [Screen recorder](#screen-recorder) and
   [Checks](#checks).
-- Navigation, in order: Today, Projects, Trends, Languages & Tools, Habits, Prompts, Focus, Snapshots, Computers,
+- Navigation, in order: Today, Week, Projects, Trends, Languages & Tools, Habits, Prompts, Focus, Snapshots, Computers,
   Settings, Recording.
 
 Dev: `npm run dev` (Vite on fixed port 1420) or `npm run tauri dev`. Build: `npm run build`, output in `build/`.
@@ -466,6 +466,12 @@ resumes it when it is paused. A Windows notification says what happened, or why 
 pause_shortcut_get(): PauseShortcut
 pause_shortcut_set(shortcut: string | null, duration: 'half_hour' | 'hour' | 'tomorrow'): PauseShortcut
 ```
+
+### Week (`src/routes/(app)/week`, `src/lib/data/week.ts`)
+
+This week, or an earlier one within the report's 90 days, beside the one before: counted time, days worked, best day,
+top project, days in a row, the split by activity, the days and, while that alert is on, how often the daily target was
+reached. It only adds up `local_report`. The running week is compared over the same number of days.
 
 ## Data for the pages
 
