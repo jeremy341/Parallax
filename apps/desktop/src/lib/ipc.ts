@@ -18,7 +18,7 @@ import { mockRecorder } from './recording/mock';
 import { mockProof } from './proof/mock';
 import { mockSnapshots } from './extras/snapshot-mock';
 import { mockTimer } from './extras/timer-mock';
-import type { Snapshot, SnapshotSettings, TimerLengths, TimerMode, TimerState } from './extras/types';
+import type { AlertPrefs, Snapshot, SnapshotSettings, TimerLengths, TimerMode, TimerState } from './extras/types';
 import type { Checks, Prepared, Sending } from './proof/types';
 import type { Change, Edited, Playback, RecorderSettings, Recording, RecordingSource, RecordingStatus } from './recording/types';
 
@@ -400,6 +400,22 @@ export async function noticeGet(): Promise<boolean> {
 
 export async function noticeSet(on: boolean): Promise<boolean> {
   return isMock ? on : call('notice_set', { on });
+}
+
+let mockAlerts: AlertPrefs = { target: false, target_min: 240, breaks: false, break_after_min: 50, summary: false, summary_hour: 18, stopped: false };
+
+/** The app's own alerts (Settings, App). */
+export async function alertsGet(): Promise<AlertPrefs> {
+  if (!isMock) return call('alerts_get');
+  // `?alerts=on` shows them turned on.
+  if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('alerts') === 'on') {
+    mockAlerts = { ...mockAlerts, target: true, breaks: true, summary: true, stopped: true };
+  }
+  return mockAlerts;
+}
+
+export async function alertsSet(alerts: AlertPrefs): Promise<AlertPrefs> {
+  return isMock ? (mockAlerts = alerts) : call('alerts_set', { alerts });
 }
 
 export async function openMainWindow(page?: string): Promise<void> {

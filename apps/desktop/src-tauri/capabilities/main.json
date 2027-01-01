@@ -65,6 +65,8 @@
     "allow-timer-resume",
     "allow-timer-stop",
     "allow-timer-skip",
-    "allow-timer-set-lengths"
+    "allow-timer-set-lengths",
+    "allow-alerts-get",
+    "allow-alerts-set"
   ]
 }

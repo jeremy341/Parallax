@@ -1,3 +1,4 @@
+mod alerts;
 mod bridge;
 mod focus_hint;
 mod local_report;
@@ -243,7 +244,9 @@ pub fn run() {
             timer::timer_resume,
             timer::timer_stop,
             timer::timer_skip,
-            timer::timer_set_lengths
+            timer::timer_set_lengths,
+            alerts::alerts_get,
+            alerts::alerts_set
         ])
         .on_window_event(|window, event| match event {
             // Neither window is ever destroyed by closing it: the app stays in the tray.
@@ -268,6 +271,7 @@ pub fn run() {
             recorder::init(app.handle())?;
             shortcuts::apply(app.handle());
             timer::init(app.handle());
+            alerts::init(app.handle());
             tray::build_tray(app.handle())?;
             // After an update installed from the tray, the app comes back without a window.
             if !updates::take_stay_hidden(app.handle()) {

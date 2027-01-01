@@ -52,3 +52,15 @@ export type TimerState = {
 	/** Newest first */
 	history: FocusDay[];
 };
+
+/** The app's own notifications, all off until turned on. */
+export type AlertPrefs = {
+	target: boolean;
+	target_min: number;
+	breaks: boolean;
+	break_after_min: number;
+	summary: boolean;
+	/** 0 to 23 */
+	summary_hour: number;
+	stopped: boolean;
+};

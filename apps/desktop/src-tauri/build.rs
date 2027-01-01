@@ -71,6 +71,8 @@ const COMMANDS: &[&str] = &[
     "timer_stop",
     "timer_skip",
     "timer_set_lengths",
+    "alerts_get",
+    "alerts_set",
 ];
 
 fn main() {
