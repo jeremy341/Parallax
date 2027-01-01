@@ -13,8 +13,9 @@ The seams between the Rust side (`src-tauri/`) and the frontend (`src/`). Looks 
   captures stays on this computer unless the user sends pictures for a check and never changes counted time. It works on
   Windows; [other systems](#recording-outside-windows) differ. See [Screen recorder](#screen-recorder) and
   [Checks](#checks).
-- Navigation, in order: Today, Week, Day, Projects, Trends, Languages & Tools, Habits, Prompts, Computers,
+- Navigation, in order: Today, Projects, Trends, Languages & Tools, Habits, Prompts, Computers,
   Settings, Recording.
+  Week and Day are tabs over Today and have no sidebar entry of their own.
 
 Dev: `npm run dev` (Vite on fixed port 1420) or `npm run tauri dev`. Build: `npm run build`, output in `build/`.
 
