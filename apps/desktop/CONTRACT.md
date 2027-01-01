@@ -445,18 +445,6 @@ alerts_get(): AlertPrefs
 alerts_set(alerts: AlertPrefs): AlertPrefs
 ```
 
-### Floating window (`floating.rs`, `src/routes/float`)
-
-A fourth window, `float`, off until turned on in Settings, App: today's counted time, the daily target while that alert
-is on, and the focus timer's buttons. It stays on top, starts in the lower right corner, remembers where it was dragged
-and its close button turns it off. Screen captures leave it out. It has its own capability (`capabilities/float.json`):
-it can read today and steer the focus timer, nothing else.
-
-```ts
-float_get(): boolean
-float_set(on: boolean): boolean
-```
-
 ### Pause shortcut (`shortcuts.rs`)
 
 A global shortcut, off until picked in Settings, App, that pauses tracking for 30 minutes, an hour or until tomorrow, and

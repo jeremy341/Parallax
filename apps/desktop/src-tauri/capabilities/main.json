@@ -68,8 +68,6 @@
     "allow-timer-set-lengths",
     "allow-alerts-get",
     "allow-alerts-set",
-    "allow-float-get",
-    "allow-float-set",
     "allow-pause-shortcut-get",
     "allow-pause-shortcut-set",
     "allow-notes-list",

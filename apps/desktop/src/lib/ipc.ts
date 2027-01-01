@@ -420,17 +420,6 @@ export async function alertsSet(alerts: AlertPrefs): Promise<AlertPrefs> {
   return isMock ? (mockAlerts = alerts) : call('alerts_set', { alerts });
 }
 
-let mockFloat = false;
-
-/** Whether the small floating window is on (Settings, App). */
-export async function floatGet(): Promise<boolean> {
-  return isMock ? mockFloat : call('float_get');
-}
-
-export async function floatSet(on: boolean): Promise<boolean> {
-  return isMock ? (mockFloat = on) : call('float_set', { on });
-}
-
 let mockPauseKeys: PauseShortcut = { shortcut: null, duration: 'half_hour', choices: ['Ctrl+Alt+F9', 'Ctrl+Alt+F11', 'Ctrl+Shift+F11'], problem: null };
 
 /** The global shortcut that pauses and resumes tracking (Settings, App). */
