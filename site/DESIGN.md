@@ -188,6 +188,8 @@ indicated rather than rendered as zero work.
 
 ### Pages
 
+- **Friend boards** (`/app/boards/`) are the second tab of Leaderboard. An invite page says what members will see before
+  anyone joins. Removing, renewing, leaving and deleting ask once more in place.
 - **AI usage** (`AiUsageView.tsx`) has the date range but no filters. Costs are labelled estimates at public list
   prices. A model without a price says "No price", never $0. Cache reads are numbers and a view of their own on the
   per-day chart, because on one scale they flatten everything else.
