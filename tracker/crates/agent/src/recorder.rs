@@ -976,6 +976,40 @@ mod tests {
     }
 
     #[test]
+    fn a_project_the_server_says_is_hidden_is_named_nowhere() {
+        let (mut rec, dir) = recorder("hidden-answer");
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let url = format!("http://127.0.0.1:{}", server.server_addr().to_ip().unwrap().port());
+        std::thread::spawn(move || {
+            for request in server.incoming_requests() {
+                let answer = r#"{"markdown_reading":false,"hidden_projects":["ada/game"]}"#;
+                let _ = request.respond(tiny_http::Response::from_string(answer));
+            }
+        });
+        let account = parallax_core::account::Account { server: url, token: "t".into(), username: "ada".into() };
+        parallax_core::account::save(&dir.0, &account).unwrap();
+        crate::reading_pref::ReadingPref::spawn(dir.0.clone(), Default::default(), rec.status.clone());
+        let started = std::time::Instant::now();
+        while !dir.0.join(summary::HIDDEN_FILE).exists() {
+            assert!(started.elapsed().as_secs() < 10, "the answer was not kept");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+
+        let at = parallax_core::day::bounds(Local::now().date_naive()).0;
+        let focus = || Kind::Focus { class: parallax_core::event::Class::Editor, app: None };
+        let present = || Kind::Present { input: Some("fffffffffffffff".into()) };
+        for (t, project, kind) in [(1.0, "ada/game", focus()), (31.0, "ada/game", present()), (91.0, "ada/open", focus()), (121.0, "ada/open", present())] {
+            rec.today.events.push(Event::new(at + t, Some(project.into()), kind));
+        }
+        rec.publish();
+        // The tray and the popup list `today_public`; the status line has its own file.
+        let public: Vec<String> = rec.status.read().unwrap().today_public.iter().map(|(p, _)| p.clone()).collect();
+        assert_eq!(public, ["ada/open"]);
+        assert!(!std::fs::read_to_string(dir.0.join(summary::STATUSLINE_FILE)).unwrap().contains("ada/game"));
+        std::fs::remove_file(dir.0.join("account.json")).ok();
+    }
+
+    #[test]
     fn nothing_is_recorded_until_the_excluded_folders_can_be_read() {
         let (rec, dir) = recorder("unread-exclusions");
         std::fs::write(dir.0.join("exclusions.json"), "{ nope").unwrap();
