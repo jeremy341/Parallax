@@ -58,6 +58,11 @@ stretch. **Play** runs through the day's counted time.
 The day is in the page's address, so you can keep a link to it. It is built from what Parallax already stores. Nothing
 on your screen is recorded, and only you can open it.
 
+## Computers
+
+With two or more computers, **Computers** sets them side by side for today, 7 days or 30 days, with the total apart.
+Time on two computers at once counts once in the total.
+
 ## Slack
 
 If your server has a Slack app, open **Settings → Slack**, make a code and type `/parallax link CODE` in Slack.
