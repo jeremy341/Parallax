@@ -163,7 +163,6 @@ pub fn router(st: St) -> Router {
         .route("/api/app/ai-usage/plan", post(api::ai_usage::plan))
         .route("/api/app/week", get(api::week::get))
         .route("/api/app/recap", get(api::recap::get))
-        .route("/api/app/levels", get(api::levels::get))
         .route("/api/app/focus", get(api::focus::get))
         .route("/api/app/tokens", get(api::api_tokens::list).post(api::api_tokens::create))
         .route("/api/app/tokens/revoke", post(api::api_tokens::revoke))
