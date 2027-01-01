@@ -18,7 +18,6 @@ const PATHS = {
   down: "M3.5 6 8 10.5 12.5 6",
   up: "M3.5 10 8 5.5l4.5 4.5",
   check: "M3 8.5 6.5 12 13 4.5",
-  keys: "M2.5 4h11a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM4.5 6.5h.01M8 6.5h.01M11.5 6.5h.01M5 9.5h6",
 } as const;
 
 export type IconName = keyof typeof PATHS;
