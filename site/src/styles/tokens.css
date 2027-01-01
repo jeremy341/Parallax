@@ -1,5 +1,6 @@
 /* Shared Parallax palette, type and radii for the landing page, dashboard and docs. Both themes are in each colour, as
-   light-dark(). The system chooses, unless the person did (public/theme.js sets data-appearance). */
+   light-dark(). The system chooses, unless the person did (public/theme.js sets data-appearance).
+   A browser without light-dark() gets the light ones: src/build/light-fallback.mjs writes them out again at build. */
 :root {
   color-scheme: light dark;
 
@@ -53,6 +54,9 @@
 
 :root[data-appearance="light"] { color-scheme: light; }
 :root[data-appearance="dark"] { color-scheme: dark; }
+@supports not (color: light-dark(red, red)) {
+  :root { color-scheme: light; } /* Fields and scrollbars match the light colours. */
+}
 
 @media (forced-colors: active) {
   :root { --hatch-fill: repeating-linear-gradient(135deg, GrayText 0 1.5px, Canvas 1.5px 5px); }

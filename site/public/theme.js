@@ -14,6 +14,12 @@
       meta.content = chosen ? chosen.dataset.system ?? chosen.content : meta.dataset.system;
     }
   };
+  // Without light-dark() the page is always light (styles/tokens.css), so there is nothing to choose.
+  if (typeof CSS !== "undefined" && !CSS.supports("color", "light-dark(red, red)")) {
+    for (const meta of document.querySelectorAll('meta[name="theme-color"][media*="dark"]')) meta.media = "not all";
+    for (const meta of document.querySelectorAll('meta[name="theme-color"][media*="light"]')) meta.media = "all";
+    return;
+  }
   apply();
   // Another tab chose, or the switch on this page did.
   addEventListener("storage", apply);
