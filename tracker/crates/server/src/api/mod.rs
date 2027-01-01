@@ -21,6 +21,7 @@ pub mod public_profile;
 pub mod read;
 pub mod recap;
 pub mod replay;
+pub mod shares;
 pub mod sharing;
 pub mod site_counts;
 pub mod slack;

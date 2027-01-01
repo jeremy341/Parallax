@@ -32,7 +32,8 @@ pub struct Line {
     pub username: String,
     pub name: String,
     pub counted_s: f64,
-    pub streak_days: u32,
+    /// Null if the person's profile doesn't show it.
+    pub streak_days: Option<u32>,
 }
 
 /// Everyone ranked in one period, and the streaks of those a board shows.
@@ -152,6 +153,7 @@ async fn compute(st: &St) -> Res<Boards> {
 }
 
 /// Each public person's time in each language over the period's days, worked out as their own language totals are.
+/// Whoever shows no languages on their profile is on none of these.
 async fn by_language(st: &St, period: Period) -> Res<HashMap<String, Vec<Entry>>> {
     let at = crate::util::now();
     let today = Utc::now().date_naive();
@@ -164,7 +166,7 @@ async fn by_language(st: &St, period: Period) -> Res<HashMap<String, Vec<Entry>>
         .await?
         .query(
             "SELECT u.id, u.username, u.display_name, u.avatar_url, u.timezone FROM users u
-             WHERE u.is_public AND u.trust <> 'banned'
+             WHERE u.is_public AND u.trust <> 'banned' AND u.profile_languages
                AND EXISTS (SELECT 1 FROM heartbeats h WHERE h.user_id = u.id AND h.time >= $1 AND h.language IS NOT NULL)
              ORDER BY u.id",
             &[&since],
@@ -215,14 +217,23 @@ async fn lines(st: &St, entries: &[Entry], known: &HashMap<i64, u32>, find: Opti
             .collect(),
     };
     let missing: Vec<i64> = shown.iter().map(|e| e.user_id).filter(|id| !known.contains_key(id)).collect();
-    let more = if missing.is_empty() { HashMap::new() } else { streaks(&st.pool.get().await?, &missing).await? };
+    let c = st.pool.get().await?;
+    let more = if missing.is_empty() { HashMap::new() } else { streaks(&c, &missing).await? };
+    let ids: Vec<i64> = shown.iter().map(|e| e.user_id).collect();
+    let unshown: HashSet<i64> = c
+        .query("SELECT id FROM users WHERE id = ANY($1) AND NOT profile_streak", &[&ids])
+        .await?
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
     Ok(shown
         .into_iter()
         .map(|e| Line {
             rank: e.rank,
             name: e.display_name.clone().unwrap_or_else(|| e.username.clone()),
             counted_s: e.seconds,
-            streak_days: known.get(&e.user_id).or_else(|| more.get(&e.user_id)).copied().unwrap_or(0),
+            streak_days: (!unshown.contains(&e.user_id))
+                .then(|| known.get(&e.user_id).or_else(|| more.get(&e.user_id)).copied().unwrap_or(0)),
             username: e.username.clone(),
         })
         .collect())

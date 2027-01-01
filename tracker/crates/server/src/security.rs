@@ -57,6 +57,8 @@ pub async fn astro_page(req: Request, next: Next) -> Response {
     let path = req.uri().path().to_owned();
     let app_document = path.strip_prefix("/app").is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
     let built_asset = path.starts_with("/_astro/");
+    // A project shared by link is for those given the link, not for search engines.
+    let unlisted = path.starts_with("/share");
     let res = next.run(req).await;
     let (mut parts, body) = res.into_parts();
     let is_html = parts
@@ -82,6 +84,9 @@ pub async fn astro_page(req: Request, next: Next) -> Response {
     } else {
         Response::from_parts(parts, body)
     };
+    if unlisted {
+        res.headers_mut().insert("x-robots-tag", HeaderValue::from_static("noindex"));
+    }
     if app_document {
         // Read the current HTML on each open so it never points at bundles from a previous deploy.
         res.headers_mut()
@@ -223,6 +228,7 @@ mod tests {
                 }),
             )
             .route("/_astro/app.ABCD.js", get(|| async { StatusCode::NOT_MODIFIED }))
+            .route("/share/", get(|| async { Html("<title>Shared project</title>") }))
             .layer(from_fn(astro_page));
         let doc = routes
             .clone()
@@ -235,6 +241,10 @@ mod tests {
             .unwrap();
         assert_eq!(doc.headers()[header::CACHE_CONTROL], "no-store");
         assert!(doc.extensions().get::<AstroPage>().is_some());
+
+        let shared = routes.clone().oneshot(Request::get("/share/?p=x").body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(shared.headers()["x-robots-tag"], "noindex");
+        assert!(doc.headers().get("x-robots-tag").is_none());
 
         let asset = routes
             .oneshot(

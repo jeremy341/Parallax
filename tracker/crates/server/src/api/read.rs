@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 
 use crate::aliases;
 use crate::api::api_tokens;
+use crate::api::sharing::{self, Shows};
 use crate::api::stats::{by, hidden_projects, languages, load_carved, Span};
 use crate::api::{heartbeat_reads, project_time, site_counts};
 use crate::auth::{User, USER_COLUMNS};
@@ -251,6 +252,13 @@ struct Access {
     spans: bool,
 }
 
+impl Access {
+    /// Reads only what anyone may, so the person's profile switches apply. A connected program was allowed more.
+    fn anyone(&self) -> bool {
+        !self.owner && !self.spans
+    }
+}
+
 const OWNER: Access = Access { owner: true, exact: true, spans: true };
 const CONNECTED: Access = Access { owner: false, exact: true, spans: true };
 const PUBLIC: Access = Access { owner: false, exact: false, spans: false };
@@ -374,8 +382,26 @@ fn window_for(coarse: bool, window: (f64, f64)) -> (f64, f64) {
 async fn hidden_for(st: &St, t: &Target, a: &Access) -> Res<HashSet<String>> {
     if a.owner {
         Ok(HashSet::new())
+    } else if a.anyone() {
+        sharing::unnamed(st, t.user.id).await
     } else {
         hidden_projects(st, t.user.id).await
+    }
+}
+
+/// What the profile shows to a caller with this access.
+async fn shown_to(st: &St, t: &Target, a: &Access) -> Res<Shows> {
+    if !a.anyone() {
+        return Ok(sharing::ALL);
+    }
+    Ok(sharing::shows(&st.pool.get().await?, t.user.id).await?)
+}
+
+fn without_languages(rows: &mut [Value], shows: Shows) {
+    if !shows.languages {
+        for row in rows {
+            row["languages"] = json!([]);
+        }
     }
 }
 
@@ -750,6 +776,7 @@ async fn stats(
     let hidden_for_count = if projects.is_none() { HashSet::new() } else { hidden.clone() };
     let not_ai = |class: &str| !no_ai || category(class) != "ai coding";
     let coarse = to_the_day(&access);
+    let shows = shown_to(&st, &t, &access).await?;
 
     if p.is_true("total_seconds") {
         // Only this branch reads filter_by_category, and not in strict (test_param) mode. Parallax credit is
@@ -790,12 +817,8 @@ async fn stats(
         "human_readable_daily_average": detailed(average),
     });
     if features.iter().any(|f| f == "languages") {
-        data["languages"] = json!(chunk(
-            &languages(&st, u.id, &credit, win.0, win.1).await?,
-            total,
-            limit,
-            true
-        ));
+        let list = if shows.languages { languages(&st, u.id, &credit, win.0, win.1).await? } else { Vec::new() };
+        data["languages"] = json!(chunk(&list, total, limit, true));
     }
     if features.iter().any(|f| f == "projects") {
         let by_project = by(&spans.iter().collect::<Vec<_>>(), |s| {
@@ -812,7 +835,8 @@ async fn stats(
         let c = st.pool.get().await?;
         streak::current(&c, u.id, today).await?
     };
-    data["streak"] = json!(streak);
+    // Hackatime's answer always has a number here, so a streak that isn't shown reads as none.
+    data["streak"] = json!(if shows.streak { streak } else { 0 });
 
     let carved = carve(&spans.iter().collect::<Vec<_>>());
     let mut cats: BTreeMap<&str, f64> = CATEGORIES.iter().map(|c| (*c, 0.0)).collect();
@@ -1001,7 +1025,8 @@ async fn project(
         return Err(err(StatusCode::BAD_REQUEST, "whats the name?"));
     }
     let hidden = hidden_for(&st, &t, &access).await?;
-    let rows = project_rows(&st, &t, &hidden, details_window(&p), Some(&[name]), to_the_day(&access)).await?;
+    let mut rows = project_rows(&st, &t, &hidden, details_window(&p), Some(&[name]), to_the_day(&access)).await?;
+    without_languages(&mut rows, shown_to(&st, &t, &access).await?);
     rows.into_iter()
         .find(|r| r["archived"] == false)
         .map(Json)
@@ -1027,6 +1052,7 @@ async fn projects_details(
     let only = (!names.is_empty()).then_some(names.as_slice());
     let mut rows = project_rows(&st, &t, &hidden, details_window(&p), only, to_the_day(&access)).await?;
     rows.retain(|r| r["archived"] == false);
+    without_languages(&mut rows, shown_to(&st, &t, &access).await?);
     Ok(Json(json!({ "projects": rows })))
 }
 

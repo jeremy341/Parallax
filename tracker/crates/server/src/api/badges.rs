@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 
 use super::app::{reply, signed};
 use crate::aliases::{self, canon_projects};
+use crate::api::sharing;
 use crate::auth::{MaybeSignedIn, Session};
 use crate::util::{err, form_decode, hash, random_token, Res};
 use crate::St;
@@ -248,8 +249,10 @@ struct Shown {
 impl Shown {
     async fn load(st: &St, user_id: i64) -> Res<Shown> {
         let c = st.pool.get().await?;
+        let shows = sharing::shows(&c, user_id).await?;
+        // A profile that shows no projects has none to name here either.
         let repos = c
-            .query(&format!("SELECT p.id, p.repo_url FROM {} p WHERE NOT p.hidden", canon_projects!()), &[&user_id])
+            .query(&format!("SELECT p.id, p.repo_url FROM {} p WHERE NOT p.hidden AND $2", canon_projects!()), &[&user_id, &shows.projects])
             .await?
             .iter()
             .map(|r| (r.get(0), r.get(1)))

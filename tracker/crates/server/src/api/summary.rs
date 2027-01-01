@@ -14,7 +14,8 @@ use serde_json::{json, Value};
 
 use crate::api::badges::public_user;
 use crate::api::read::{bounded, cors, iso, parse_time};
-use crate::api::stats::{by, hidden_projects, languages, load_carved};
+use crate::api::sharing;
+use crate::api::stats::{by, languages, load_carved};
 use crate::limits::{self, Bucket};
 use crate::util::{err, Res};
 use crate::St;
@@ -74,7 +75,8 @@ async fn summary(State(st): State<St>, h: HeaderMap, ext: Extensions, Query(q): 
     let midnight = |d: NaiveDate| d.signed_duration_since(NaiveDate::default()).num_days() as f64 * DAY;
     let (start, end) = bounded((midnight(first), midnight(last) + DAY));
 
-    let hidden: HashSet<String> = hidden_projects(&st, user_id).await?;
+    let hidden: HashSet<String> = sharing::unnamed(&st, user_id).await?;
+    let shows = sharing::shows(&st.pool.get().await?, user_id).await?;
     let spans = load_carved(&st, user_id, start, end).await?;
     let spans: Vec<_> = spans.iter().filter(|s| s.end > s.start).collect();
     let credit = union(spans.iter().map(|s| (s.start, s.end)).collect());
@@ -87,7 +89,7 @@ async fn summary(State(st): State<St>, h: HeaderMap, ext: Extensions, Query(q): 
         "from": iso(start),
         "to": iso(end - 1.0),
         "projects": keyed(projects),
-        "languages": keyed(languages(&st, user_id, &credit, start, end).await?),
+        "languages": keyed(if shows.languages { languages(&st, user_id, &credit, start, end).await? } else { Vec::new() }),
         "editors": {},
         "operating_systems": {},
         "machines": {},

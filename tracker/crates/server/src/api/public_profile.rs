@@ -10,17 +10,19 @@ use axum::response::Response;
 use chrono::{DateTime, Days, NaiveDate, Utc};
 use parallax_core::union;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::aliases::{self, canon_projects};
 use crate::api::app::reply;
 use crate::api::labels::{self, Label};
-use crate::api::stats::{hidden_projects, languages, load_spans, user_by_name};
+use crate::api::sharing::{self, Shows};
+use crate::api::stats::{languages, load_spans, user_by_name};
 use crate::auth::User;
 use crate::credit::{day_start, local_day};
 use crate::live;
 use crate::streak;
 use crate::util::{err, now, Res};
-use crate::web::pages::{total_since, user_days};
+use crate::web::pages::{tool_name, total_since, user_days};
 use crate::web::Ctx;
 use crate::St;
 
@@ -62,6 +64,13 @@ pub struct Totals {
 pub struct NamedTotal {
     name: String,
     seconds: i64,
+}
+
+#[derive(Serialize)]
+pub struct ToolPrompts {
+    id: String,
+    name: String,
+    prompts: i64,
 }
 
 /// A project's row, with what the owner said about it where that may be shown.
@@ -108,7 +117,13 @@ pub struct ClassTotal {
 #[derive(Serialize)]
 pub struct PublicProfile {
     user: PublicUser,
-    streak_days: u32,
+    /// What the owner shows. The owner themself is sent everything but the AI tools they left off.
+    shows: Shows,
+    links: Vec<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ai_tools: Option<Vec<ToolPrompts>>,
+    /// Null if the owner doesn't show it.
+    streak_days: Option<u32>,
     all_time_counted_s: i64,
     today: DayTotal,
     week: Totals,
@@ -194,7 +209,9 @@ async fn profile_body(st: &St, ctx: &Ctx, username: &str) -> Res<PublicProfile> 
     let tz = u.tz();
     let today = local_day(tz, now());
     let first = today.checked_sub_days(Days::new(29)).unwrap_or(today);
-    let hidden: HashSet<String> = if own { HashSet::new() } else { hidden_projects(st, u.id).await? };
+    let hidden: HashSet<String> = if own { HashSet::new() } else { sharing::unnamed(st, u.id).await? };
+    let shows = sharing::shows(&st.pool.get().await?, u.id).await?;
+    let seen = if own { sharing::ALL } else { shows };
 
     let mut per_day: BTreeMap<NaiveDate, (f64, f64)> = BTreeMap::new();
     let mut projects: BTreeMap<String, f64> = BTreeMap::new();
@@ -233,6 +250,26 @@ async fn profile_body(st: &St, ctx: &Ctx, username: &str) -> Res<PublicProfile> 
     let credited = union(spans.iter().map(|sp| (sp.start, sp.end)).collect());
     let langs = languages(st, u.id, &credited, lo, hi).await?;
 
+    let c = st.pool.get().await?;
+    let links = sharing::shown_links(&c, u.id).await?;
+    let ai_tools = match shows.ai_tools {
+        false => None,
+        true => Some(
+            c.query(
+                "SELECT harness, sum(prompts)::int8 FROM user_tool_days WHERE user_id = $1 AND day >= $2 AND day <= $3
+                 GROUP BY harness ORDER BY 2 DESC, harness",
+                &[&u.id, &first, &today],
+            )
+            .await?
+            .iter()
+            .map(|r| {
+                let id: String = r.get(0);
+                ToolPrompts { name: tool_name(&id), prompts: r.get(1), id }
+            })
+            .collect(),
+        ),
+    };
+    drop(c);
     let details = own || details_on(st, u.id).await?;
     let mut labels = labels::load(&st.pool.get().await?, u.id).await?;
     let projects = named(projects.into_iter().collect())
@@ -246,14 +283,17 @@ async fn profile_body(st: &St, ctx: &Ctx, username: &str) -> Res<PublicProfile> 
 
     Ok(PublicProfile {
         user: PublicUser { username: u.username.clone(), display_name: u.display_name.clone(), timezone: tz.name().to_string() },
-        streak_days,
+        shows,
+        links,
+        ai_tools,
+        streak_days: seen.streak.then_some(streak_days),
         all_time_counted_s: secs(all_time),
         today: day_total(today, &per_day),
         week,
-        days: last_30(today).into_iter().map(|d| day_total(d, &per_day)).collect(),
-        projects,
+        days: last_30(today).into_iter().filter(|_| seen.activity).map(|d| day_total(d, &per_day)).collect(),
+        projects: if seen.projects { projects } else { Vec::new() },
         classes: class_list(classes),
-        languages: named(langs),
+        languages: if seen.languages { named(langs) } else { Vec::new() },
     })
 }
 
@@ -272,7 +312,8 @@ async fn project_body(st: &St, ctx: &Ctx, q: ProjectQuery) -> Res<PublicProject>
         .await?
         .ok_or_else(not_found)?;
     let (hidden, first_seen, last_seen): (bool, f64, f64) = (row.get(0), row.get(1), row.get(2));
-    if hidden && !own {
+    let seen = if own { sharing::ALL } else { sharing::shows(&c, u.id).await? };
+    if (hidden || !seen.projects) && !own {
         return Err(not_found());
     }
 
@@ -309,9 +350,9 @@ async fn project_body(st: &St, ctx: &Ctx, q: ProjectQuery) -> Res<PublicProject>
         // Others see the day only: a time to the second says when this person was at work.
         first_seen: stamp(if own { first_seen } else { (first_seen / 86_400.0).floor() * 86_400.0 }),
         last_seen: stamp(if own { last_seen } else { (last_seen / 86_400.0).floor() * 86_400.0 }),
-        days: last_30(today).into_iter().map(|d| day_total(d, &per_day)).collect(),
+        days: last_30(today).into_iter().filter(|_| seen.activity).map(|d| day_total(d, &per_day)).collect(),
         classes: class_list(classes),
-        languages: named(langs),
+        languages: if seen.languages { named(langs) } else { Vec::new() },
         name: project,
     })
 }
