@@ -95,22 +95,18 @@ const LOOK: Record<string, { language: string; editor: string }[]> = {
 };
 const KINDS: ClassId[] = ["editing", "typing", "reading", "terminal", "editing", "testing", "reading", "terminal"];
 
-const LABELS: Record<string, { color: string; description: string; tags: string[] }> = {
-  [GAME]: { color: "teal", description: "An old game, ported to Rust", tags: ["game", "rust"] },
-  [SITE]: { color: "purple", description: "The page that says what we do", tags: ["web"] },
-  "sample/robot-firmware": { color: "blue", description: "", tags: ["game", "hardware"] },
-};
-export const sampleLabels = (name: string) => LABELS[name] ?? { color: "", description: "", tags: [] };
+const TAGS: Record<string, string[]> = { [GAME]: ["game", "rust"], [SITE]: ["web"], "sample/robot-firmware": ["game", "hardware"] };
+export const sampleTags = (name: string) => TAGS[name] ?? [];
 
 export function sampleTagTotals(from: string, to: string): TagTotals {
   const variant = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("demo");
   const entries = variant === "empty" ? [] : history(iso(new Date())).filter((e) => e.date >= from && e.date <= to);
   const sum = (list: Entry[]) => list.reduce((a, e) => a + e.counted_s, 0);
-  const tags = [...new Set(Object.values(LABELS).flatMap((l) => l.tags))].map((tag) => {
-    const mine = entries.filter((e) => LABELS[e.project]?.tags.includes(tag));
+  const tags = [...new Set(Object.values(TAGS).flat())].map((tag) => {
+    const mine = entries.filter((e) => TAGS[e.project]?.includes(tag));
     return { tag, counted_s: sum(mine), projects: [...new Set(mine.map((e) => e.project))] };
   }).filter((t) => t.counted_s > 0).sort((a, b) => b.counted_s - a.counted_s);
-  return { total_s: sum(entries), untagged_s: sum(entries.filter((e) => !LABELS[e.project])), tags };
+  return { total_s: sum(entries), untagged_s: sum(entries.filter((e) => !TAGS[e.project])), tags };
 }
 
 /** Splits a span at the hour marks. Rounding the two ends, not the length, keeps the pieces adding up exactly. */
@@ -256,7 +252,7 @@ export function sampleProject(name: string): Project {
   const now = Math.floor(Date.now() / 1000);
   return {
     name: name || "sample/game-port",
-    ...sampleLabels(name || "sample/game-port"),
+    tags: sampleTags(name || "sample/game-port"),
     repo_url: null,
     hidden: false,
     first_seen: now - 60 * 86400,

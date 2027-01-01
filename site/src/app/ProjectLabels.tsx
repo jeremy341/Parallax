@@ -1,98 +1,69 @@
-// Colour, description and tags of a project: shown, edited, and added up by tag.
-import { useId, useState, type FormEvent } from "react";
+// A project's tags: shown, edited, and counted time added up by tag.
+import { useState, type FormEvent } from "react";
 import { useLoad } from "./api";
 import { duration } from "./format";
-import { change, said, useOwn } from "./own";
-import { LABEL_COLOURS, labelColour, parseTags, type Labels, type TagTotals } from "./project-labels";
+import { change, said } from "./own";
+import { parseTags, type TagTotals } from "./project-labels";
 import { sampleTagTotals } from "./sample";
 import { Button } from "./ui/Button";
 import { SeriesList } from "./ui/calm";
 import { Widget } from "./ui/Widget";
 
-/** The colour as a dot, with its name for those who don't see it. The project's name always stands beside it. */
-export function Dot({ color }: { color?: string }) {
-  const value = labelColour(color);
-  return value ? <><i aria-hidden="true" className="label-dot" style={{ background: value }} /><span className="sr-only">{color} </span></> : null;
-}
-
 export function Tags({ tags }: { tags?: string[] }) {
   return tags?.length ? <ul className="label-tags" aria-label="Tags">{tags.map((t) => <li key={t}>{t}</li>)}</ul> : null;
 }
 
-export function LabelsEditor({ name, labels, csrf, onSaved, onClose }: {
-  name: string; labels: Labels; csrf: string; onSaved: (labels: Labels) => void; onClose: () => void;
-}) {
-  const [color, setColor] = useState(labels.color ?? "");
-  const [description, setDescription] = useState(labels.description ?? "");
-  const [tags, setTags] = useState((labels.tags ?? []).join(", "));
+/** The project's tags with one small field to change them. */
+export function TagEditor({ name, tags, csrf, onSaved }: { name: string; tags: string[]; csrf: string; onSaved: (tags: string[]) => void }) {
+  const [text, setText] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const list = useId();
-  const used = useOwn<{ used: string[] }>("/api/app/projects/tags", () => ({ used: ["game", "hardware", "rust", "web"] })).data?.used ?? [];
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || text === undefined) return;
     setBusy(true);
     setError("");
     try {
-      onSaved(await change<Labels>("/api/app/projects/labels", { name, color, description: description.trim(), tags: parseTags(tags), csrf }));
+      onSaved((await change<{ tags: string[] }>("/api/app/projects/labels", { name, tags: parseTags(text), csrf })).tags);
+      setText(undefined);
     } catch (problem) {
       setError(said(problem));
-      setBusy(false);
     }
+    setBusy(false);
   }
 
-  return (
-    <form className="grid w-full max-w-[560px] gap-3 rounded-(--r-card) bg-card p-3" onSubmit={save} aria-label={`Colour, description and tags of ${name}`}>
-      <fieldset className="min-w-0 border-0 p-0">
-        <legend className="ui-label mb-1.5">Colour</legend>
-        <div className="flex flex-wrap gap-1.5">
-          {["", ...LABEL_COLOURS].map((c) => (
-            <label key={c || "none"} className="label-choice">
-              <input type="radio" name="color" value={c} checked={color === c} onChange={() => setColor(c)} />
-              {c && <i aria-hidden="true" className="label-dot" style={{ background: labelColour(c) }} />}
-              {c || "None"}
-            </label>
-          ))}
-        </div>
-      </fieldset>
-      <label className="ui-label grid gap-1.5">
-        Description
-        <input className="min-h-10 w-full rounded-[10px] border border-line bg-card-2 px-3 font-normal text-ink" value={description} maxLength={160} onChange={(e) => setDescription(e.target.value)} placeholder="One line about it" />
-      </label>
-      <label className="ui-label grid gap-1.5">
-        Tags
-        <input className="min-h-10 w-full rounded-[10px] border border-line bg-card-2 px-3 font-normal text-ink" value={tags} list={list} onChange={(e) => setTags(e.target.value)} placeholder="game, jam" />
-        <span className="ui-caption font-normal">Up to 5, separated by commas.{used.length ? ` In use: ${used.join(", ")}.` : ""}</span>
-      </label>
-      <datalist id={list}>{used.map((t) => <option key={t} value={t} />)}</datalist>
-      <p className="ui-caption">Only you see these, unless you switch on descriptions and tags for your public profile. The colour shows there too.</p>
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="primary" type="submit" disabled={busy}>{busy ? "Saving…" : "Save"}</Button>
-        <Button size="sm" disabled={busy} onClick={onClose}>Cancel</Button>
+  if (text === undefined) {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <Tags tags={tags} />
+        <Button size="sm" variant="ghost" onClick={() => { setText(tags.join(", ")); setError(""); }}>{tags.length ? "Edit tags" : "Add tags"}</Button>
       </div>
-      {error && <p className="ui-caption" role="alert">{error}</p>}
+    );
+  }
+  return (
+    <form className="flex flex-wrap items-center gap-2" onSubmit={save}>
+      <input className="min-h-9 w-[240px] max-w-full rounded-[10px] border border-line bg-card px-3 text-ink" aria-label="Tags, separated by commas"
+        value={text} autoFocus onChange={(e) => setText(e.target.value)} placeholder="game, school" />
+      <Button size="sm" variant="primary" type="submit" disabled={busy}>{busy ? "Saving…" : "Save"}</Button>
+      <Button size="sm" disabled={busy} onClick={() => setText(undefined)}>Cancel</Button>
+      <p className="ui-caption w-full">Tags group your projects. Separate up to 5 with commas.</p>
+      {error && <p className="ui-caption w-full" role="alert">{error}</p>}
     </form>
   );
 }
 
-/** Counted time by tag over the dates the page shows. The server takes at most 366 days. */
+/** Counted time by tag over the dates the page shows. Nothing is drawn until some project has a tag. The server takes
+    at most 366 days. */
 export function TimeByTag({ dates }: { dates: string[] }) {
   const [from, to] = [dates[0] ?? "", dates[dates.length - 1] ?? ""];
-  const long = dates.length > 366;
-  const load = useLoad<TagTotals>(`/api/app/projects/tags?from=${from}&to=${to}`, () => sampleTagTotals(from, to), !long && from !== "");
-  const data = load.state === "ready" ? load.data : undefined;
+  const load = useLoad<TagTotals>(`/api/app/projects/tags?from=${from}&to=${to}`, () => sampleTagTotals(from, to), dates.length <= 366 && from !== "");
+  const data = dates.length <= 366 && load.state === "ready" ? load.data : undefined;
+  if (!data?.tags.length) return null;
   return (
-    <Widget title="Time by tag" meta="Counted time in this range, not narrowed by the filters above. A project with two tags counts under both, so tags can add up to more than the total.">
-      {long ? <p className="text-dim">Choose a year or less to see totals by tag.</p>
-        : load.state === "loading" ? <div className="ui-skeleton h-16 !bg-card-2" aria-label="Loading totals by tag" aria-busy="true" />
-        : !data ? <p className="ui-caption" role="alert">Couldn't load the totals by tag.</p>
-        : data.tags.length === 0 ? <p className="text-dim">No tagged project has time here. Add tags on a project's page.</p>
-        : <>
-          <SeriesList rows={data.tags.map((t) => ({ key: t.tag, label: t.tag, value: t.counted_s, note: t.projects.join(", ") }))} empty="" />
-          <p className="ui-caption mt-2">{duration(data.total_s)} counted in all, {duration(data.untagged_s)} of it without a tag.</p>
-        </>}
+    <Widget title="Time by tag" meta="All counted time in these dates. A project with two tags counts under both.">
+      <SeriesList rows={data.tags.map((t) => ({ key: t.tag, label: t.tag, value: t.counted_s, note: t.projects.join(", ") }))} empty="" />
+      <p className="ui-caption mt-2">{duration(data.untagged_s)} of {duration(data.total_s)} has no tag.</p>
     </Widget>
   );
 }

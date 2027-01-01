@@ -5,7 +5,7 @@ import { duration } from "../format";
 import { languageColour } from "../language-colours";
 import { GROUPS, splitParts, type Split } from "../split";
 
-export function PageHead({ title, line, children, actions }: { title: ReactNode; line?: ReactNode; children?: ReactNode; actions?: ReactNode }) {
+export function PageHead({ title, line, children, actions }: { title: string; line?: ReactNode; children?: ReactNode; actions?: ReactNode }) {
   return (
     <header className="page-head">
       <div className="min-w-0">
