@@ -11,7 +11,7 @@ use common::review::{self, ago, allow, consent, date, Person, Program, H};
 use common::{Resp, TestApp};
 use parallax_core::attest::PublicKey;
 use parallax_core::claim;
-use parallax_server::db;
+use parallax_server::{db, programs};
 use parallax_server::util::now;
 use serde_json::{json, Value};
 
@@ -527,6 +527,72 @@ async fn an_approval_from_before_opens_nothing_until_approved_again() {
     // Nothing comes back with a connection made after that.
     consent(&app, &mut ada, &one, "review", false).await;
     refused(&get(&app, &one, &time).await, StatusCode::FORBIDDEN, "not_allowed");
+    app.finish().await;
+}
+
+/// Only a verified program asks for `review`, reads records and freezes claims, and that is looked at on every request.
+#[tokio::test]
+async fn taking_verification_away_closes_the_record_at_once_and_nothing_else() {
+    let folder = Folder(std::env::temp_dir().join(format!("parallax-program-verified-{}-{}", std::process::id(), now() as u64)));
+    let app = TestApp::with(&[("PARALLAX_PROOF_DIR", folder.0.to_str().unwrap()), KEY]).await;
+    let mut ada = review::person(&app, "Ada").await;
+    let one = review::program(&app, "one").await;
+    let at = worked(&app, &ada).await;
+    let shown = picture(&app, &ada, at + 60.0, Some(Some(json!({ "terms": 1 })))).await;
+    let person = format!("/people/{}", ada.id);
+    let claim_body = |r: &str| json!({ "user": "ada", "projects": ["game"], "start": date(ago(10.0)), "end": date(ago(2.0)), "external_ref": r });
+    allow(&app, &mut ada, &one, "read+review").await;
+    let claim = format!("/claims/{}", post(&app, &one, "/claims", claim_body("old")).await.json()["id"]);
+    read(&app, &one, &claim).await;
+    assert_eq!(read(&app, &one, "/key").await["reads"].as_array().unwrap().len(), 6);
+
+    programs::set_verified(&app.st.pool, None, "one", false, "test").await.unwrap();
+    let mut answers = vec![
+        get(&app, &one, &format!("{person}/pictures/{}/{}", shown.0, shown.1)).await,
+        get(&app, &one, &claim).await,
+        post(&app, &one, "/claims", claim_body("old")).await,
+        post(&app, &one, "/claims", claim_body("new")).await,
+        post(&app, &one, "/people/lookup", json!({ "id": ada.id })).await,
+    ];
+    for what in READS {
+        answers.push(get(&app, &one, &format!("{person}/{what}?{}", days())).await);
+    }
+    for res in &answers {
+        refused(res, StatusCode::FORBIDDEN, "not_verified");
+    }
+    let key = read(&app, &one, "/key").await;
+    assert_eq!((&key["program"]["verified"], &key["reads"]), (&json!(false), &json!([])));
+    assert_eq!(ada.read("/api/app/apps").await[0]["record_open"], json!(false));
+    assert_eq!(ada.read("/settings/export").await["connected_apps"][0]["record_open"], json!(false));
+    // What every program reads goes on.
+    assert_eq!(review::api(&app, &one, "/api/v1/users/ada/stats", None).await.status, StatusCode::OK);
+
+    // No approval for it is shown or taken, and a page for something else doesn't bring it up.
+    let link = |scope: &str| {
+        format!("/oauth/authorize?response_type=code&client_id=one&redirect_uri=https://hours.example.com/callback&scope={scope}")
+    };
+    for scope in ["review", "profile+review"] {
+        let page = ada.get(&link(scope)).await;
+        assert_eq!(page.status, StatusCode::FORBIDDEN, "{}", page.body);
+        assert!(page.body.contains("Only verified programs can request the review scope."), "{}", page.body);
+        assert!(!page.body.contains("Your whole record"), "{}", page.body);
+    }
+    let csrf = ada.browser.csrf().await;
+    let forced = [
+        ("csrf", csrf.as_str()), ("client_id", "one"), ("redirect_uri", "https://hours.example.com/callback"),
+        ("response_type", "code"), ("scope", "review"), ("review_terms", "1"), ("decision", "authorize"),
+    ];
+    assert_eq!(ada.browser.post("/oauth/authorize", &forced).await.status, StatusCode::FORBIDDEN);
+    let page = ada.get(&link("profile+read")).await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+    assert!(!page.body.contains("review_terms"), "{}", page.body);
+    allow(&app, &mut ada, &one, "profile+read").await;
+    refused(&get(&app, &one, &claim).await, StatusCode::FORBIDDEN, "not_verified");
+
+    // Verified again, what the person approved opens again.
+    programs::set_verified(&app.st.pool, None, "one", true, "test").await.unwrap();
+    read(&app, &one, &claim).await;
+    read(&app, &one, &format!("{person}/time?{}", days())).await;
     app.finish().await;
 }
 

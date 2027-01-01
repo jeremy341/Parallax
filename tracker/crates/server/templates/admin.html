@@ -92,7 +92,7 @@
   </section>
   <section id="programs">
     <h2>Programs</h2>
-    <p class="muted">A verified program's keys read public profiles. Any program reads the people who connected to it. A new key is shown once.</p>
+    <p class="muted">Any program reads the people who connected to it. Marking one verified lets it ask for review, read the whole record of people who allow that, and freeze claims; its keys also get exact times on public profiles. A new key is shown once.</p>
     {% for p in programs %}
       <div class="card px prog">
         <h3>{{ p.name }} <code>{{ p.slug }}</code></h3>

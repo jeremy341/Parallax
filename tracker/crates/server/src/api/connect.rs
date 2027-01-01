@@ -402,7 +402,7 @@ async fn list_apps(st: &St, session: Option<Session>) -> Res<Vec<Connected>> {
     let mut apps = Vec::with_capacity(rows.len());
     for r in &rows {
         apps.push(Connected {
-            record_open: record_open(&r.get::<_, Vec<String>>(6), r.get(8)),
+            record_open: r.get(7) && record_open(&r.get::<_, Vec<String>>(6), r.get(8)),
             id: r.get(0),
             app: r.get(1),
             host: host_of(r.get(2)),
