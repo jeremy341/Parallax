@@ -86,6 +86,6 @@ export default defineConfig({
   vite: {
     plugins: [tailwindcss()],
     css: { postcss: { plugins: [lightFallback()] } },
-    server: { proxy: Object.fromEntries(["/api", "/auth", "/mock-auth", "/device", "/admin", "/review", "/settings", "/oauth", "/static", "/me/live"].map((path) => [path, "http://127.0.0.1:8787"])) },
+    server: { proxy: Object.fromEntries(["/api", "/auth", "/mock-auth", "/device", "/admin", "/review", "/settings", "/oauth", "/static", "/me/live", "/card"].map((path) => [path, "http://127.0.0.1:8787"])) },
   },
 });
