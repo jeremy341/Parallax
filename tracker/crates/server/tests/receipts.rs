@@ -207,7 +207,7 @@ async fn a_claim_verifies_offline_from_the_programs_copy_and_from_the_owners_exp
     let mut chain = Chain::default();
     chain.editing("ada/game", ago(2.0) + 3600.0, ago(2.0) + 7200.0);
     accepted(&app, &ada.token, &mut chain).await;
-    allow(&app, &mut ada, &games, "review", &["ada/game"], &date(ago(3.0)), &date(ago(1.0))).await;
+    allow(&app, &mut ada, &games, "review").await;
     let body = serde_json::json!({ "user": "ada", "projects": ["ada/game"], "start": date(ago(3.0)), "end": date(ago(1.0)),
                                     "external_ref": "ext-1" });
     let answer = ok(&api(&app, &games, "/api/v1/program/claims", Some(body)).await);

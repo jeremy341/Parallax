@@ -1,4 +1,4 @@
-// /app/programs/: what a program's lead manages. Keys, return addresses, the client secret and the submit link.
+// /app/programs/: what a program's lead manages. Keys, return addresses and the client secret.
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Gate, Shell } from "./Shell";
 import { useMe, type Load } from "./api";
@@ -13,7 +13,6 @@ interface Home { csrf: string; can_create: boolean; programs: { slug: string; na
 interface Key { prefix: string; name: string; created_ms: number; last_used_ms: number | null }
 interface Developers {
   client_id: string; has_secret: boolean; addresses: string[]; connected: number; keys: Key[];
-  form_url: string; submit_url: string;
 }
 
 const control = "ui-control w-full max-w-full";
@@ -125,17 +124,6 @@ function Program({ slug, name, verified, csrf }: { slug: string; name: string; v
           });
         }}>Make a secret</Button>
       </section>
-
-      <form className="grid justify-items-start gap-2" onSubmit={event => {
-        const form = submitted(event);
-        void save("form", { url: form.get("url") }, "Submit link saved.");
-      }}>
-        <label className="ui-label" htmlFor={`${slug}-form`}>Your form, for the submit link</label>
-        <input id={`${slug}-form`} className={control} name="url" type="text" key={data.form_url} defaultValue={data.form_url} placeholder="https://forms.example.com/f?hours={hours}&claim={claim_id}" />
-        <p className="ui-caption">Parallax fills {"{hours}, {claim_id}, {user_id}, {username}, {project}, {from} and {to}"}. A person can edit a filled form, so fetch the claim by its ID. Leave empty to turn the link off.</p>
-        {data.form_url && <p className="ui-caption">Send people to <code className="ui-mono break-all">{data.submit_url}</code></p>}
-        <Button size="sm" type="submit" disabled={pending}>Save form</Button>
-      </form>
     </div>}
   </Widget>;
 }
@@ -147,7 +135,7 @@ function Programs() {
   useEffect(() => { void refresh().catch(e => setLoad({ state: "error", message: (e as Error).message })); }, [refresh]);
 
   return <Gate load={load}>{data => <div className="grid gap-4">
-    {data.programs.length === 0 && <EmptyState title="You run no program" text="Make one to get API keys and a submit link." />}
+    {data.programs.length === 0 && <EmptyState title="You run no program" text="Make one to get API keys." />}
     {data.programs.map(p => <Program key={p.slug} {...p} csrf={data.csrf} />)}
     {data.can_create && <Widget title="Make a program">
       <form className="flex flex-wrap items-center gap-2" onSubmit={event => {

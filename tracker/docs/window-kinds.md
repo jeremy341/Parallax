@@ -32,11 +32,11 @@ input in that same minute** is time "in a video, social, game or chat window". U
 
 - It decides nothing: no total, goal, streak or approval reads it. It is worded as a hint. A video can be a tutorial and a
   chat can be about the work.
-- The person sees it first, per day and per kind. A program sees only a summary for the dates and projects it was allowed:
-  seconds per kind, and how much of the counted time had a window of any kind known. Never when, or which site. Nothing
-  records whether the setting was on, so "off" and "on, but on no list" both read as not known.
-- Consent text says that programs get it. Projects and dates ticked on a page without that text never open it
-  (`grant_windows.window_terms`).
+- The person sees it first, per day and per kind. A program allowed to review their work sees only a summary for the dates
+  and projects it asks about: seconds per kind, and how much of the counted time had a window of any kind known. Never when,
+  or which site. Nothing records whether the setting was on, so "off" and "on, but on no list" both read as not known.
+- Consent text says that programs get it. A connection approved on a page without that text reads nothing until the person
+  approves again (`app_grants.review_terms`).
 
 ## How it is worked out
 

@@ -1,5 +1,5 @@
-//! The program data API: only people who allowed the program, only the projects and dates they ticked, only the pictures
-//! they sent. All data here is made up.
+//! The program data API: only people who allowed the program, their record only after the approval page said what
+//! `review` covers, never a hidden project, only the pictures they sent. All data here is made up.
 
 mod common;
 
@@ -7,10 +7,11 @@ use std::path::PathBuf;
 
 use axum::body::Body;
 use axum::http::{header, Method, Request, StatusCode};
-use common::review::{self, ago, allow, date, Person, Program, H};
+use common::review::{self, ago, allow, consent, date, Person, Program, H};
 use common::{Resp, TestApp};
 use parallax_core::attest::PublicKey;
 use parallax_core::claim;
+use parallax_server::db;
 use parallax_server::util::now;
 use serde_json::{json, Value};
 
@@ -41,9 +42,16 @@ async fn disconnect_all(p: &mut Person<'_>) {
     }
 }
 
-/// The days the person allows: ten days ago to two days ago.
+/// Days that hold what `worked` counted.
 fn days() -> String {
     format!("start={}&end={}", date(ago(10.0)), date(ago(2.0)))
+}
+
+/// What reads a person's record, with no project named.
+const READS: [&str; 5] = ["time", "timeline", "checks", "pictures", "windows"];
+
+async fn hide(app: &TestApp, p: &Person<'_>, project: &str) {
+    app.exec(&format!("UPDATE projects SET hidden = TRUE WHERE user_id = {} AND id = '{project}'", p.id)).await;
 }
 
 /// An hour of `game`, two hours of `diary` after it, and half an hour of a hidden project, five days ago.
@@ -57,13 +65,16 @@ async fn worked(app: &TestApp, p: &Person<'_>) -> f64 {
 }
 
 #[tokio::test]
-async fn a_key_reads_only_who_allowed_it_in_the_projects_and_dates_they_ticked() {
+async fn a_key_reads_only_who_allowed_it_and_never_a_hidden_project() {
     let app = TestApp::new().await;
     let mut ada = review::person(&app, "Ada").await;
-    let bob = review::person(&app, "Bob").await;
+    let mut bob = review::person(&app, "Bob").await;
     let one = review::program(&app, "one").await;
     let two = review::program(&app, "two").await;
     let at = worked(&app, &ada).await;
+    // Work from long before anyone connected, and from today.
+    review::counted(&app, &ada, "old", ago(40.0), ago(40.0) + H).await;
+    review::counted(&app, &ada, "fresh", ago(0.0), ago(0.0) + 60.0).await;
     app.exec(&format!(
         "INSERT INTO events (device_id, seq, ts, kind, project, body)
          SELECT id, 900001, {at}, 'prompt', 'game', '{{\"words\": 4, \"text\": \"a private sentence\"}}'::jsonb
@@ -95,14 +106,16 @@ async fn a_key_reads_only_who_allowed_it_in_the_projects_and_dates_they_ticked()
     refused(&there, StatusCode::NOT_FOUND, "not_found");
     assert_eq!(there.body, gone.body);
 
-    allow(&app, &mut ada, &one, "profile+review", &["game"], &date(ago(10.0)), &date(ago(2.0))).await;
-    allow(&app, &mut ada, &two, "review", &["diary"], &date(ago(10.0)), &date(ago(2.0))).await;
+    allow(&app, &mut ada, &one, "profile+review").await;
+    // `two` has only `review`.
+    allow(&app, &mut ada, &two, "review").await;
 
     for by in [json!({ "id": ada.id }), json!({ "username": "Ada" }), json!({ "email": "ADA@example.test" })] {
         let res = post(&app, &one, "/people/lookup", by.clone()).await;
         assert_eq!(res.status, StatusCode::OK, "{by}: {}", res.body);
         assert_eq!(res.json()["id"], json!(ada.id));
-        assert_eq!(res.json()["allowed"][0]["projects"], json!(["game"]));
+        assert_eq!(res.json()["record_open"], json!(true));
+        assert!(res.json().get("allowed").is_none(), "{}", res.body);
     }
     // `two` was not allowed the profile, so the email finds nobody.
     let held = post(&app, &two, "/people/lookup", json!({ "email": "ada@example.test" })).await;
@@ -112,65 +125,87 @@ async fn a_key_reads_only_who_allowed_it_in_the_projects_and_dates_they_ticked()
     assert_eq!((&held.body, &held.body), (&none.body, &other.body));
     refused(&post(&app, &one, "/people/lookup", json!({ "id": ada.id, "username": "ada" })).await, StatusCode::BAD_REQUEST, "invalid");
 
-    let time = read(&app, &one, &format!("{person}/time?{}", days())).await;
-    assert_eq!(time["projects"], json!([{ "name": "game", "total_seconds": 3600 }]));
-    assert_eq!(time["total_seconds"], json!(3600));
-    let other = read(&app, &two, &format!("{person}/time?{}", days())).await;
-    assert_eq!(other["total_seconds"], json!(7200));
+    // With no project named, every one that isn't hidden is listed, also one with no time in these dates.
+    let time = read(&app, &two, &format!("{person}/time?{}", days())).await;
+    assert_eq!(
+        time["projects"],
+        json!([
+            { "name": "diary", "total_seconds": 7200 }, { "name": "fresh", "total_seconds": 0 },
+            { "name": "game", "total_seconds": 3600 }, { "name": "old", "total_seconds": 0 },
+        ])
+    );
+    assert_eq!(time["total_seconds"], json!(10800));
+    // Dates from before the connection and today.
+    let all = read(&app, &one, &format!("{person}/time?start={}&end={}", date(ago(40.0)), date(ago(0.0)))).await;
+    assert_eq!(all["total_seconds"], json!(10800 + 3600 + 60), "{all}");
+    let named = read(&app, &one, &format!("{person}/time?{}&projects=game", days())).await;
+    assert_eq!(named["projects"], json!([{ "name": "game", "total_seconds": 3600 }]));
 
-    let timeline = get(&app, &one, &format!("{person}/timeline?{}", days())).await;
+    let timeline = get(&app, &one, &format!("{person}/timeline?{}&projects=game", days())).await;
     assert_eq!(timeline.status, StatusCode::OK, "{}", timeline.body);
     for hidden in ["diary", "veiled", "private sentence", "laptop"] {
         assert!(!timeline.body.contains(hidden), "{hidden}: {}", timeline.body);
     }
     let stretches = timeline.json()["stretches"].as_array().unwrap().clone();
-    assert_eq!(timeline.json()["environment"]["remote_sessions"], json!([]), "seen only during a project that was not allowed");
-    let its_own = read(&app, &two, &format!("{person}/timeline?{}", days())).await;
-    assert_eq!(its_own["environment"]["remote_sessions"], json!(["ssh"]));
+    assert_eq!(timeline.json()["environment"]["remote_sessions"], json!([]), "seen only during a project that was not asked about");
+    let whole = get(&app, &one, &format!("{person}/timeline?{}", days())).await;
+    assert!(!whole.body.contains("veiled") && !whole.body.contains("private sentence"), "{}", whole.body);
+    assert_eq!(whole.json()["environment"]["remote_sessions"], json!(["ssh"]));
     assert_eq!(stretches.len(), 1, "{stretches:?}");
     assert_eq!((stretches[0]["project"].as_str(), stretches[0]["computer"].as_i64()), (Some("game"), Some(1)));
     assert_eq!(stretches[0]["end_ms"].as_i64().unwrap() - stretches[0]["start_ms"].as_i64().unwrap(), 3_600_000);
 
     let checks = get(&app, &one, &format!("{person}/checks?{}", days())).await;
     assert_eq!(checks.status, StatusCode::OK, "{}", checks.body);
-    assert!(!checks.body.contains("diary") && !checks.body.contains("private sentence"), "{}", checks.body);
+    assert!(!checks.body.contains("veiled") && !checks.body.contains("private sentence"), "{}", checks.body);
 
-    // Projects and days that were not ticked.
-    for what in ["time", "timeline", "checks", "pictures"] {
-        for query in [
-            format!("{}&projects=diary", days()),
-            format!("{}&projects=game,diary", days()),
-            format!("{}&projects=veiled", days()),
-            format!("start={}&end={}", date(ago(11.0)), date(ago(2.0))),
-            format!("start={}&end={}", date(ago(10.0)), date(ago(1.0))),
-        ] {
-            refused(&get(&app, &one, &format!("{person}/{what}?{query}")).await, StatusCode::FORBIDDEN, "not_allowed");
+    // A hidden project reads as one that does not exist.
+    for what in READS {
+        let ask = |projects: &str| format!("{person}/{what}?{}&projects={projects}", days());
+        let hidden = get(&app, &one, &ask("veiled")).await;
+        let missing = get(&app, &one, &ask("nothing")).await;
+        let mixed = get(&app, &one, &ask("game,veiled")).await;
+        refused(&hidden, StatusCode::FORBIDDEN, "not_allowed");
+        assert_eq!((&hidden.body, &hidden.body), (&missing.body, &mixed.body), "{what}");
+        refused(&get(&app, &one, &ask("")).await, StatusCode::BAD_REQUEST, "invalid");
+        let long = format!("{person}/{what}?start={}&end={}", date(ago(400.0)), date(ago(0.0)));
+        refused(&get(&app, &one, &long).await, StatusCode::BAD_REQUEST, "invalid");
+    }
+
+    // An account with no projects answers with nothing.
+    allow(&app, &mut bob, &one, "review").await;
+    for what in READS {
+        let got = read(&app, &one, &format!("/people/{}/{what}?{}", bob.id, days())).await;
+        if what != "pictures" && what != "checks" {
+            assert_eq!(got["total_seconds"], json!(0), "{what}: {got}");
         }
     }
 
-    // A connection from before the page asked for projects and dates opens none of this.
-    let three = review::program(&app, "three").await;
-    review::connect(&app, &three, &ada, review::ALL).await;
-    for what in ["time", "timeline", "checks", "pictures"] {
-        refused(&get(&app, &three, &format!("{person}/{what}?{}", days())).await, StatusCode::FORBIDDEN, "not_allowed");
+    // A project hidden later is gone from every read.
+    hide(&app, &ada, "diary").await;
+    let time = read(&app, &one, &format!("{person}/time?{}", days())).await;
+    assert_eq!(time["total_seconds"], json!(3600));
+    for what in READS {
+        let res = get(&app, &one, &format!("{person}/{what}?{}", days())).await;
+        assert_eq!(res.status, StatusCode::OK, "{what}: {}", res.body);
+        assert!(!res.body.contains("diary"), "{what}: {}", res.body);
+        let res = get(&app, &one, &format!("{person}/{what}?{}&projects=diary", days())).await;
+        refused(&res, StatusCode::FORBIDDEN, "not_allowed");
     }
 
     let logged = "SELECT count(DISTINCT detail->>'endpoint') FROM audit_log WHERE action = 'program.read' AND target_user_id = $1";
-    assert_eq!(app.count(logged, ada.id).await, 4, "lookup, time, timeline, checks");
+    assert_eq!(app.count(logged, ada.id).await, 6, "lookup, time, timeline, checks, pictures, windows");
 
     // Taking the program off stops it at once.
     let apps = ada.read("/api/app/apps").await;
     let grant = apps.as_array().unwrap().iter().find(|a| a["app"] == "ONE").unwrap().clone();
-    assert_eq!(grant["allowed"][0]["projects"], json!(["game"]));
+    assert_eq!(grant["record_open"], json!(true));
+    assert!(grant.get("allowed").is_none(), "{grant}");
     ada.write("/api/app/apps/disconnect", json!({ "id": grant["id"] })).await;
-    for what in ["time", "timeline", "checks", "pictures"] {
+    for what in READS {
         refused(&get(&app, &one, &format!("{person}/{what}?{}", days())).await, StatusCode::NOT_FOUND, "not_found");
     }
     refused(&post(&app, &one, "/people/lookup", json!({ "id": ada.id })).await, StatusCode::NOT_FOUND, "not_found");
-
-    // Connecting again starts with what is ticked now, not with what was there before.
-    allow(&app, &mut ada, &one, "review", &[], &date(ago(10.0)), &date(ago(2.0))).await;
-    refused(&get(&app, &one, &format!("{person}/time?{}", days())).await, StatusCode::FORBIDDEN, "not_allowed");
 
     app.st.limits.stop_clock();
     let mut limited = false;
@@ -187,12 +222,36 @@ async fn a_key_reads_only_who_allowed_it_in_the_projects_and_dates_they_ticked()
 }
 
 #[tokio::test]
+async fn the_approval_page_lists_permissions_only() {
+    let app = TestApp::new().await;
+    let mut ada = review::person(&app, "Ada").await;
+    let one = review::program(&app, "one").await;
+    worked(&app, &ada).await;
+    let page = |scope: &str| {
+        format!(
+            "/oauth/authorize?response_type=code&client_id={}&redirect_uri=https://hours.example.com/callback&scope={scope}\
+             &from=2026-01-01&to=2026-02-01",
+            one.slug
+        )
+    };
+    let body = ada.get(&page("review")).await.body;
+    for part in ["Your whole record, for review", "except hidden ones, on any date", "name=\"review_terms\" value=\"1\""] {
+        assert!(body.contains(part), "no {part}: {body}");
+    }
+    for gone in ["checkbox", "type=\"date\"", "diary", "veiled", "2026-01-01", "fieldset"] {
+        assert!(!body.contains(gone), "{gone}: {body}");
+    }
+    assert!(!ada.get(&page("profile")).await.body.contains("review_terms"));
+    app.finish().await;
+}
+
+#[tokio::test]
 async fn a_window_is_final_only_when_every_computer_has_sent_past_it() {
     let app = TestApp::new().await;
     let mut ada = review::person(&app, "Ada").await;
     let one = review::program(&app, "one").await;
     worked(&app, &ada).await;
-    allow(&app, &mut ada, &one, "review", &["game"], &date(ago(10.0)), &date(ago(2.0))).await;
+    allow(&app, &mut ada, &one, "review").await;
     let time = format!("/people/{}/time?{}", ada.id, days());
     let finished = || async { read(&app, &one, &time).await["final"].as_bool().unwrap() };
 
@@ -267,27 +326,28 @@ async fn picture(app: &TestApp, p: &Person<'_>, at: f64, send: Option<Option<Val
 }
 
 #[tokio::test]
-async fn only_pictures_sent_as_fetchable_and_taken_on_an_allowed_project_are_given() {
+async fn only_pictures_sent_as_fetchable_and_taken_on_a_visible_project_are_given() {
     let folder = Folder(std::env::temp_dir().join(format!("parallax-program-test-{}-{}", std::process::id(), now() as u64)));
     let app = TestApp::with(&[("PARALLAX_PROOF_DIR", folder.0.to_str().unwrap())]).await;
     let mut ada = review::person(&app, "Ada").await;
     let one = review::program(&app, "one").await;
-    let two = review::program(&app, "two").await;
     let at = worked(&app, &ada).await;
-    allow(&app, &mut ada, &one, "review", &["game"], &date(ago(10.0)), &date(ago(2.0))).await;
-    allow(&app, &mut ada, &two, "review", &["diary"], &date(ago(10.0)), &date(ago(2.0))).await;
+    allow(&app, &mut ada, &one, "review").await;
 
     let terms = Some(Some(json!({ "terms": 1 })));
     let shown = picture(&app, &ada, at + 60.0, terms.clone()).await;
     let old_app = picture(&app, &ada, at + 900.0, Some(None)).await;
     let kept_back = picture(&app, &ada, at + 1800.0, None).await;
-    let other_work = picture(&app, &ada, at + 2.0 * H + 60.0, terms).await;
+    let diary = picture(&app, &ada, at + 2.0 * H + 60.0, terms.clone()).await;
+    let veiled = picture(&app, &ada, at + 5.0 * H + 60.0, terms).await;
 
     let person = format!("/people/{}", ada.id);
+    let listed = |list: Value| -> Vec<i64> { list["pictures"].as_array().unwrap().iter().map(|p| p["request"].as_i64().unwrap()).collect() };
     let list = read(&app, &one, &format!("{person}/pictures?{}", days())).await;
-    let listed: Vec<i64> = list["pictures"].as_array().unwrap().iter().map(|p| p["request"].as_i64().unwrap()).collect();
-    assert_eq!(listed, [shown.0, shown.0], "{list}");
     assert_eq!(list["pictures"][0]["type"], "picture");
+    assert_eq!(listed(list), [shown.0, shown.0, diary.0, diary.0]);
+    let of_game = read(&app, &one, &format!("{person}/pictures?{}&projects=game", days())).await;
+    assert_eq!(listed(of_game), [shown.0, shown.0]);
 
     let res = get(&app, &one, &format!("{person}/pictures/{}/{}", shown.0, shown.1)).await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
@@ -295,20 +355,25 @@ async fn only_pictures_sent_as_fetchable_and_taken_on_an_allowed_project_are_giv
     assert_eq!(res.headers[header::CONTENT_TYPE], "image/png");
     assert_eq!(res.headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
     assert_eq!(res.headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(get(&app, &one, &format!("{person}/pictures/{}/{}", diary.0, diary.1)).await.status, StatusCode::OK);
 
-    for (request, at_ms) in [old_app, kept_back, other_work] {
+    for (request, at_ms) in [old_app, kept_back, veiled] {
         let res = get(&app, &one, &format!("{person}/pictures/{request}/{at_ms}")).await;
         refused(&res, StatusCode::NOT_FOUND, "not_found");
     }
-    // The other program sees the picture of its own project and not this one.
-    assert_eq!(get(&app, &two, &format!("{person}/pictures/{}/{}", other_work.0, other_work.1)).await.status, StatusCode::OK);
-    refused(&get(&app, &two, &format!("{person}/pictures/{}/{}", shown.0, shown.1)).await, StatusCode::NOT_FOUND, "not_found");
+    hide(&app, &ada, "diary").await;
+    refused(&get(&app, &one, &format!("{person}/pictures/{}/{}", diary.0, diary.1)).await, StatusCode::NOT_FOUND, "not_found");
+    assert_eq!(listed(read(&app, &one, &format!("{person}/pictures?{}", days())).await), [shown.0, shown.0]);
+
+    // A connection approved on the old text is given none.
+    app.exec("UPDATE app_grants SET review_terms = 0").await;
+    let res = get(&app, &one, &format!("{person}/pictures/{}/{}", shown.0, shown.1)).await;
+    refused(&res, StatusCode::FORBIDDEN, "not_allowed");
+    refused(&get(&app, &one, &format!("{person}/pictures?{}", days())).await, StatusCode::FORBIDDEN, "not_allowed");
 
     disconnect_all(&mut ada).await;
-    for program in [&one, &two] {
-        let res = get(&app, program, &format!("{person}/pictures/{}/{}", shown.0, shown.1)).await;
-        refused(&res, StatusCode::NOT_FOUND, "not_found");
-    }
+    let res = get(&app, &one, &format!("{person}/pictures/{}/{}", shown.0, shown.1)).await;
+    refused(&res, StatusCode::NOT_FOUND, "not_found");
     app.finish().await;
 }
 
@@ -328,8 +393,8 @@ async fn a_claim_freezes_the_window_once_for_each_ref_and_says_when_it_no_longer
         body
     };
     refused(&post(&app, &one, "/claims", body("ship-1", &["game"], None)).await, StatusCode::NOT_FOUND, "not_found");
-    allow(&app, &mut ada, &one, "review", &["game"], &from, &to).await;
-    allow(&app, &mut ada, &two, "review", &["game"], &from, &to).await;
+    allow(&app, &mut ada, &one, "review").await;
+    allow(&app, &mut ada, &two, "review").await;
 
     let res = post(&app, &one, "/claims", body("ship-1", &["game"], Some(2.0))).await;
     assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
@@ -351,10 +416,10 @@ async fn a_claim_freezes_the_window_once_for_each_ref_and_says_when_it_no_longer
     assert_eq!((again.status, again.json()["id"].clone()), (StatusCode::OK, first["id"].clone()), "{}", again.body);
     assert_eq!(again.json()["claim"], first["claim"]);
     refused(&post(&app, &one, "/claims", body("ship-1", &["game"], Some(3.0))).await, StatusCode::CONFLICT, "conflict");
-    refused(&post(&app, &one, "/claims", body("ship-2", &["diary"], None)).await, StatusCode::FORBIDDEN, "not_allowed");
-    let mut outside = body("ship-2", &["game"], None);
-    outside["start"] = json!(date(ago(11.0)));
-    refused(&post(&app, &one, "/claims", outside).await, StatusCode::FORBIDDEN, "not_allowed");
+    let hidden = post(&app, &one, "/claims", body("ship-3", &["veiled"], None)).await;
+    let missing = post(&app, &one, "/claims", body("ship-3", &["nothing"], None)).await;
+    refused(&hidden, StatusCode::FORBIDDEN, "not_allowed");
+    assert_eq!(hidden.body, missing.body);
 
     // The same ref is another program's own, and neither is told about the other's claim.
     let theirs = post(&app, &two, "/claims", body("ship-1", &["game"], None)).await;
@@ -375,7 +440,122 @@ async fn a_claim_freezes_the_window_once_for_each_ref_and_says_when_it_no_longer
     let export = ada.get("/settings/export").await;
     assert!(export.body.contains("program_claims") && export.body.contains("ship-2"), "{}", export.status);
 
+    // A claim made about a project stays readable after it is merged into another, which can't be claimed by the old
+    // name, and goes when the project it is now part of is hidden.
+    let res = post(&app, &one, "/claims", body("ship-4", &["diary"], None)).await;
+    assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
+    let diary = format!("/claims/{}", res.json()["id"]);
+    app.exec(&format!("INSERT INTO project_aliases (user_id, alias, canonical) VALUES ({}, 'diary', 'game')", ada.id)).await;
+    assert_eq!(read(&app, &one, &diary).await["projects"], json!(["game"]));
+    refused(&post(&app, &one, "/claims", body("ship-5", &["diary"], None)).await, StatusCode::FORBIDDEN, "not_allowed");
+    app.exec(&format!("DELETE FROM project_aliases WHERE user_id = {}", ada.id)).await;
+    hide(&app, &ada, "diary").await;
+    let res = get(&app, &one, &diary).await;
+    refused(&res, StatusCode::FORBIDDEN, "not_allowed");
+    assert_eq!(res.body, missing.body);
+
     disconnect_all(&mut ada).await;
     refused(&get(&app, &one, &path).await, StatusCode::NOT_FOUND, "not_found");
+    app.finish().await;
+}
+
+/// Every read of `ada`'s record, and claims new and old, are refused, and the program is told the record is closed.
+async fn closed(app: &TestApp, ada: &mut Person<'_>, program: &Program, claim: &str, picture: (i64, i64)) {
+    let person = format!("/people/{}", ada.id);
+    let mut answers = Vec::new();
+    for what in READS {
+        answers.push(get(app, program, &format!("{person}/{what}?{}", days())).await);
+    }
+    answers.push(get(app, program, &format!("{person}/pictures/{}/{}", picture.0, picture.1)).await);
+    answers.push(get(app, program, claim).await);
+    for external in ["old", "new"] {
+        let body = json!({ "user": "ada", "projects": ["game"], "start": date(ago(10.0)), "end": date(ago(2.0)),
+                           "external_ref": external });
+        answers.push(post(app, program, "/claims", body).await);
+    }
+    for res in &answers {
+        refused(res, StatusCode::FORBIDDEN, "not_allowed");
+        assert!(res.json()["error"].as_str().unwrap().contains("review scope"), "{}", res.body);
+    }
+    let found = post(app, program, "/people/lookup", json!({ "id": ada.id })).await;
+    assert_eq!(found.json()["record_open"], json!(false), "{}", found.body);
+    assert_eq!(ada.read("/api/app/apps").await[0]["record_open"], json!(false));
+    assert_eq!(ada.read("/settings/export").await["connected_apps"].as_array().unwrap().last().unwrap()["record_open"], json!(false));
+}
+
+#[tokio::test]
+async fn an_approval_from_before_opens_nothing_until_approved_again() {
+    let folder = Folder(std::env::temp_dir().join(format!("parallax-program-terms-{}-{}", std::process::id(), now() as u64)));
+    let app = TestApp::with(&[("PARALLAX_PROOF_DIR", folder.0.to_str().unwrap()), KEY]).await;
+    let mut ada = review::person(&app, "Ada").await;
+    let one = review::program(&app, "one").await;
+    let at = worked(&app, &ada).await;
+    let shown = picture(&app, &ada, at + 60.0, Some(Some(json!({ "terms": 1 })))).await;
+    let person = format!("/people/{}", ada.id);
+    let time = format!("{person}/time?{}", days());
+
+    // A form without the field, as from a page opened before this version, opens nothing.
+    consent(&app, &mut ada, &one, "review", false).await;
+    refused(&get(&app, &one, &time).await, StatusCode::FORBIDDEN, "not_allowed");
+    allow(&app, &mut ada, &one, "review").await;
+    let body = json!({ "user": "ada", "projects": ["game"], "start": date(ago(10.0)), "end": date(ago(2.0)), "external_ref": "old" });
+    let res = post(&app, &one, "/claims", body).await;
+    assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
+    let claim = format!("/claims/{}", res.json()["id"]);
+
+    // A live connection with `review` from before.
+    app.exec("UPDATE app_grants SET review_terms = 0").await;
+    closed(&app, &mut ada, &one, &claim, shown).await;
+    // Connecting again with a page that did not show the sentence leaves it so.
+    consent(&app, &mut ada, &one, "profile", false).await;
+    closed(&app, &mut ada, &one, &claim, shown).await;
+
+    allow(&app, &mut ada, &one, "review").await;
+    read(&app, &one, &time).await;
+    read(&app, &one, &claim).await;
+    assert_eq!(get(&app, &one, &format!("{person}/pictures/{}/{}", shown.0, shown.1)).await.status, StatusCode::OK);
+
+    // Connecting again for something else never takes the approval away.
+    consent(&app, &mut ada, &one, "profile", false).await;
+    read(&app, &one, &time).await;
+    assert_eq!(ada.read("/api/app/apps").await[0]["record_open"], json!(true));
+
+    disconnect_all(&mut ada).await;
+    for path in [&time, &claim] {
+        refused(&get(&app, &one, path).await, StatusCode::NOT_FOUND, "not_found");
+    }
+    // Nothing comes back with a connection made after that.
+    consent(&app, &mut ada, &one, "review", false).await;
+    refused(&get(&app, &one, &time).await, StatusCode::FORBIDDEN, "not_allowed");
+    app.finish().await;
+}
+
+/// A connection made before the migration that added `review_terms` has the value that opens nothing.
+#[tokio::test]
+async fn a_connection_from_before_the_migration_has_no_approval_of_the_record() {
+    let app = TestApp::new().await;
+    let c = app.st.pool.get().await.unwrap();
+    let schema: String = c.query_one("SELECT current_schema()", &[]).await.unwrap().get(0);
+    let mut before = format!(
+        "DROP SCHEMA {schema} CASCADE; CREATE SCHEMA {schema};
+         CREATE TABLE schema_migrations (version INT PRIMARY KEY, name TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now());"
+    );
+    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("migrations");
+    let mut files: Vec<PathBuf> = std::fs::read_dir(folder).unwrap().map(|e| e.unwrap().path()).collect();
+    files.sort();
+    for (path, version) in files.iter().zip(1..=29) {
+        before += &std::fs::read_to_string(path).unwrap();
+        before += &format!(";\nINSERT INTO schema_migrations (version, name) VALUES ({version}, 'before');\n");
+    }
+    before += "INSERT INTO users (hca_sub, username) VALUES ('sub', 'ada');
+        INSERT INTO programs (slug, name) VALUES ('one', 'ONE');
+        INSERT INTO app_grants (user_id, program_id, redirect_uri, expires_at, code_hash, code_challenge, code_expires_at, scopes)
+        SELECT u.id, p.id, 'https://hours.example.com/callback', now() + interval '1 day', 'code', '', now(), '{review}'
+        FROM users u, programs p;";
+    c.batch_execute(&before).await.unwrap();
+    db::migrate(&app.st.pool).await.unwrap();
+    let terms: i32 = c.query_one("SELECT review_terms FROM app_grants", &[]).await.unwrap().get(0);
+    assert_eq!(terms, 0);
+    drop(c);
     app.finish().await;
 }

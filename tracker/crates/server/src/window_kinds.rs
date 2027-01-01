@@ -2,12 +2,11 @@
 //! person, a summary for a program they allowed. Read from the events when asked, nothing stored. No total, goal,
 //! streak, badge, leaderboard, check or approval reads it.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 
 use axum::extract::{Query, State};
 use axum::response::Response;
 use chrono::NaiveDate;
-use deadpool_postgres::GenericClient;
 use parallax_core::event::{Category, Event};
 use parallax_core::window_time::{window_time, Computer, Counted, WindowTime};
 use parallax_core::Interval;
@@ -18,8 +17,7 @@ use crate::api::app::{reply, signed};
 use crate::api::stats::carved;
 use crate::auth::{MaybeSignedIn, Session};
 use crate::credit::{day_start, local_day};
-use crate::util::{err, now, Res};
-use crate::windows::{Window, DAYS_MAX};
+use crate::util::{err, now, Res, DAYS_MAX};
 use crate::St;
 
 /// A category still in front this long after its event, with nothing to end it, is no longer looked for.
@@ -80,35 +78,6 @@ pub(crate) fn by_category(time: &WindowTime) -> BTreeMap<Category, f64> {
         *out.entry(*category).or_default() += secs;
     }
     out
-}
-
-/// Notes that the consent page the person just answered said programs get window kind totals: the newest projects and
-/// dates of this connection are the ones ticked there.
-pub(crate) async fn told(c: &impl GenericClient, grant: i64) -> Res<()> {
-    c.execute(
-        "UPDATE grant_windows SET window_terms = 1 WHERE id = (SELECT max(id) FROM grant_windows WHERE grant_id = $1)",
-        &[&grant],
-    )
-    .await?;
-    Ok(())
-}
-
-/// Those of `windows` (a connection's, as `windows::load` gives them) ticked on a page that said so.
-pub(crate) async fn told_windows(c: &deadpool_postgres::Client, grant: i64, user_id: i64, windows: &[Window]) -> Res<Vec<Window>> {
-    let map = aliases::map(c, user_id).await?;
-    // What `load` left out, a hidden project, stays out.
-    let shown: BTreeSet<&str> = windows.iter().flat_map(|w| &w.projects).map(String::as_str).collect();
-    let rows = c
-        .query("SELECT projects, from_day, to_day FROM grant_windows WHERE grant_id = $1 AND window_terms >= 1 ORDER BY id", &[&grant])
-        .await?;
-    Ok(rows
-        .iter()
-        .filter_map(|r| {
-            let stored: Vec<String> = r.get(0);
-            let projects: BTreeSet<String> = stored.iter().map(|p| aliases::canonical(&map, p)).filter(|p| shown.contains(p)).map(String::from).collect();
-            (!projects.is_empty()).then(|| Window { projects: projects.into_iter().collect(), start: r.get(1), end: r.get(2) })
-        })
-        .collect())
 }
 
 #[derive(Deserialize)]

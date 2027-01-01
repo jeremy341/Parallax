@@ -18,11 +18,15 @@ out). The `app_` token reads `/api/v1/authenticated/{me,hours,projects,streak}`.
 the participant removes the app, when the account is banned, or when the address is removed. A hidden project's time is
 in totals and its name is never given.
 
+The approval page lists permissions only. There are no projects or dates to pick, and no submit link: a program takes
+submissions on its own site. `review` opens every project that isn't hidden, on any date. A connection approved before the
+page said so (`app_grants.review_terms`) opens none of it until the person approves again.
+
 ### Program API
 
 With the program's key (`kp_`) as a bearer token: `/api/v1/program/key`, `.../people/*` and `.../claims`, in
 [`docs/program-api.md`](../../docs/program-api.md). The code is in `src/submissions/` and `src/web/programs.rs`, the
-tests in `tests/program_api.rs`, `tests/programs.rs`, `tests/submit_link.rs` and `tests/connections.rs`. Nothing there
+tests in `tests/program_api.rs`, `tests/programs.rs` and `tests/connections.rs`. Nothing there
 changes counted time or trust levels. A server run with `PARALLAX_AUTH=mock` and `PARALLAX_LOCAL_WEBHOOKS=1` also takes
 `http` webhook addresses on `localhost`; no other server does.
 

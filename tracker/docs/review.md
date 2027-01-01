@@ -1,20 +1,12 @@
 # Programs: what Parallax does and does not do
 
-A program runs its own site, form and review tool. Parallax is where the data comes from: the person allows the
-program, ticks projects and dates, and the program reads their time, timeline, checks, pictures and signed claims
-([program-api.md](program-api.md), proposed, to be agreed). Parallax makes no decision about their work and is not told
-one. The developer guide is `site/src/content/docs/docs/programs.md`.
+A program runs its own site, submission form and review tool. Parallax is where the data comes from: the program is an
+OAuth app, the person allows it on a page that lists permissions only, and the program reads their time, timeline, checks,
+pictures and signed claims ([program-api.md](program-api.md), proposed, to be agreed). Which projects a person sends in is
+asked on the program's site. Parallax makes no decision about their work and is not told one. The developer guide is
+`site/src/content/docs/docs/programs.md`.
 
-A program's lead manages keys, return addresses, the client secret and the submit link at `/app/programs/`.
-
-## Submit link
-
-`/submit/{program}` is off until a lead saves a form address. It signs the person in, asks for projects and dates, adds
-them to what that program may read (the same as ticking them on the consent page, with the `review` scope only), freezes
-a claim and sends them to the form. Placeholders: `{hours}`, `{claim_id}`, `{user_id}`, `{username}`, `{project}`,
-`{from}`, `{to}`. A person can edit a filled form, so the program fetches the claim by id. The claim's `external_ref`
-begins with `link-` and holds a hash of the projects, dates and counted stretches, so the same record gives the same
-claim. A program's own `external_ref` may not begin with `link-`.
+A program's lead manages keys, return addresses and the client secret at `/app/programs/`.
 
 ## The review desk that was here
 
@@ -28,9 +20,11 @@ submissions, decisions, bans and claims, and `/api/app/claims/{submission}` stil
 **The live desk stays until the owner deploys this version.** Before that:
 
 1. Tell every program using the desk. Waiting submissions, appeals and holds stop being reachable, so decide them first.
-2. Tell them what replaces it: the program API, and the new submit link names. `{review_url}`, `{submission_id}`,
-   `{title}`, `{description}`, `{repo_url}` and `{demo_url}` are no longer filled in, so a lead saves the form again.
-3. Program bans stop applying: a program that wants one keeps its own list.
+2. Tell them what replaces it: the [program API](program-api.md). There is no submission form and no link to one in
+   Parallax, so each program takes submissions on its own site.
+3. Tell them to send people through the approval page (`/oauth/authorize` with the `review` scope) again. An existing
+   connection with `review` reads nothing of the record until the person approves again.
+4. Program bans stop applying: a program that wants one keeps its own list.
 
 Program webhooks stop: anything still queued for one stays in the database and is not sent.
 

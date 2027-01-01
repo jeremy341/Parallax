@@ -117,8 +117,10 @@ Start. What it takes stays on your computer, encrypted for your account. Where i
 - **macOS:** written, never run, and it cannot be turned on.
 
 With them on, the server can ask for pictures of a few short stretches of your counted time, at most 30 minutes each.
-You can cut or cover parts before sending, and what you cut is not uploaded. Parallax staff, and programs you allowed,
-can then look at what you sent, and your account activity says when they do. You can take pictures back until it is
+You can cut or cover parts before sending, and what you cut is not uploaded. Parallax staff get them. A program you let
+review your work can also fetch the ones taken while you worked on a project you haven't hidden, now or later (also one
+you connect afterwards), and can keep copies, also after you disconnect it. Your account activity says when anyone looks.
+You can take pictures back until it is
 answered. They are deleted
 30 days after an answer, 60 days after sending if nobody answered, and at the due date if never sent. They are stored on
 the server without extra encryption.
@@ -128,10 +130,10 @@ the server without extra encryption.
 A [program](/docs/submissions/) reads only what you allow it, and reviews in its own tool. Parallax keeps no decision
 about your work and is not told the program's. Removing the program in Settings stops the reading at once.
 
-When a program asks for a claim, or you use its [submit link](/docs/submissions/#submit-links), the server keeps a signed
-copy of what the record showed: the counted stretches with their project names, the totals per day, how far each
-computer's log had got with its latest receipt, and how much was uploaded late. It does not change afterwards, also if
-your counted time does or you hide a project later.
+When a program asks for a claim, the server keeps a signed copy of what the record showed: the counted stretches with
+their project names, the totals per day, how far each computer's log had got with its latest receipt, and how much was
+uploaded late. It does not change afterwards, also if your counted time does or you hide a project later. The program can
+read it only while it stays connected and none of its projects is hidden.
 
 Older servers had a review desk inside Parallax. What was stored there (submissions, decisions, program bans and
 reviewers' notes) is still in the database and nothing serves it, except that [your data export](/app/settings/) keeps
@@ -139,23 +141,26 @@ your submissions, final decisions and bans, and their signed claims stay yours.
 
 ### What a program's server can fetch
 
-When you allow a program to review your work, you also tick projects and a date range on the same page. For those, and
-only those, the program's own server can fetch:
+Parallax has no page where you pick projects or send work in: you do that on the program's own site. When you allow a
+program to review your work, you allow it your whole record. It covers **all your projects except hidden ones, for any
+dates**: past ones, and later ones while it stays connected. The program's own server can fetch:
 
 - your counted time, and your timeline: when you worked, on which project, the kind of work, agent runtime, input seen
   and late uploads. Computers are numbers, not names;
 - what the checks found;
-- the pictures you send for a [picture check](#picture-checks) from a tracker that says so before you send. Your tracker
-  asks first; a program cannot ask for pictures;
+- the pictures you pressed Send on for a [picture check](#picture-checks), from a tracker that says so before you send,
+  if they were taken while that computer was counting a project you haven't hidden. Your tracker asks first; a program
+  cannot ask for pictures;
 - signed claims: a frozen copy of the record it asked for;
 - totals of how much counted time had a video, social, game or chat window in front, and how much had a window of a
   known kind at all, if you have window kinds on. Never when, or which site. A video can be a tutorial and a chat can be
-  about the work. Only for projects and dates you ticked on a page that said so: ones ticked before are not included
-  until you tick them again.
+  about the work;
+- your username, name, time zone, join date and number of computers, and whether one was a virtual machine or used
+  remotely.
 
 **It can keep copies**, also after you remove it. It never gets the text of your prompts, notes or check-ins, file
-contents, or commits. If you connected a program before this page listed projects and dates, it can fetch none of this
-until you connect it again.
+contents, or commits. If you gave a program review before it covered your whole record, it can fetch none of this until
+you approve it again on the same page.
 
 ## Optional documentation context
 
@@ -180,7 +185,7 @@ The native foreground observer looks only for a Markdown filename in the identif
 - **Local mode:** [tracking in local mode](/docs/first-look/#start-local-tracking) keeps your log on your computer and skips account sync.
 - **Linked computers:** if you connect your tracker to an account, it sends batches of recorded events to the Parallax server you linked, normally `https://parallax.dino.icu`. The [dashboard](/app/) uses this data to show your activity. Keep in mind that project names, relative file paths, and activity times can be sensitive even without code or prompt text.
 - **Visibility:** sharing a profile is separate from signing in or linking a computer. The signed-in [leaderboard](/app/leaderboard/) includes only public profiles. Use [Settings](/app/settings/) to control profile visibility and manage linked computers.
-- **Connected apps:** a program can ask to connect to your account. Nothing is shared until you press **Authorize**, and the page says what it asks for: your profile (username, account number, name, email, Slack ID and trust level), your hours (every stretch of counted time with its start and end, your projects with their repository and languages, kinds of work, agent runtime, your streak and your trust level, also if your profile is private), or review of your work (your time, timeline, check results and sent pictures for the projects and dates you tick, which it can keep copies of). Hidden projects are not named, and it cannot change your record. Access lasts while the program keeps using it, and ends by itself after 90 days without a read. Remove one in [Settings → Connected apps](/app/settings/#apps) and it ends at once. Parallax can't control what a program does with what it has already read.
+- **Connected apps:** a program can ask to connect to your account. Nothing is shared until you press **Authorize**, and the page says what it asks for: your profile (username, account number, name, email, Slack ID and trust level), your hours (every stretch of counted time with its start and end, your projects with their repository and languages, kinds of work, agent runtime, your streak and your trust level, also if your profile is private), or review of your work (your whole record: all projects except hidden ones, for any dates, with your time, timeline, check results, window totals and sent pictures, which it can keep copies of). Hidden projects are not named, and it cannot change your record. Access lasts while the program keeps using it, and ends by itself after 90 days without a read. Remove one in [Settings → Connected apps](/app/settings/#apps) and it ends at once. Parallax can't control what a program does with what it has already read.
 - **Desktop app updates:** on Windows the desktop app asks GitHub for a newer version shortly after it starts and every six hours, and downloads it from there. It sends nothing from your log; GitHub sees the request and your address, as with any download.
 - **WakaTime heartbeats:** if your editor plugins are pointed at Parallax, each heartbeat is passed on to where it went before, such as Hackatime. See [WakaTime and Hackatime](/docs/wakatime/).
 - **Token stats:** if you connect an account, you can opt in to token totals in [Settings](/settings). Supported readers report token counts and model names without prompt text. Counts that [another tool's plug-in](/docs/agents/#token-counts-from-other-tools) writes on your computer are sent the same way, marked self-reported. Sharing those totals on your public profile is a separate choice. Local mode skips token collection and upload.

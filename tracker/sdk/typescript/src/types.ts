@@ -137,13 +137,6 @@ export interface ProgramKey {
   rate_limit: { per_second: number; burst: number };
 }
 
-/** Projects the person ticked and the days, `YYYY-MM-DD`, in their time zone. */
-export interface AllowedWindow {
-  projects: string[];
-  start: string;
-  end: string;
-}
-
 /** Exactly one of them. */
 export type PeopleLookup = { id: number } | { email: string } | { slack_id: string } | { username: string };
 
@@ -152,7 +145,11 @@ export interface Person {
   username: string;
   timezone: string;
   scopes: Scope[];
-  allowed: AllowedWindow[];
+  /**
+   * Whether their record can be read: time, timeline, checks, pictures, window totals and claims. False without `review`,
+   * and for a connection approved before `review` covered the whole record, until they approve your program again.
+   */
+  record_open: boolean;
 }
 
 export interface PersonTime {
@@ -209,7 +206,7 @@ export interface PersonWindows {
   user_id: number;
   start: string;
   end: string;
-  /** Those answered for: only ticked on a consent page that named these totals, so maybe fewer than `time` covers. */
+  /** The projects answered for. */
   projects: string[];
   total_seconds: number;
   /** Counted time with a window of any known kind in front. The rest is not known, never "focused". */

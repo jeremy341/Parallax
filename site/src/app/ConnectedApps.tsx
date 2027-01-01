@@ -8,19 +8,20 @@ import { Skeleton } from "./ui/Skeleton";
 
 interface ConnectedApp {
   id: number; app: string; host: string; connected_at: string; expires_at: string; last_read_at: string | null;
-  scopes: string[]; verified: boolean; allowed?: { projects: string[]; start: string; end: string }[];
+  scopes: string[]; verified: boolean; record_open: boolean;
 }
 
 const MAY_READ = {
   profile: "Your profile: account number, username, name, email, Slack ID and trust level.",
   read: "Your hours: every stretch of counted time with its start and end, your projects with their repository and languages, kinds of work, agent runtime, your streak and your trust level, also if your profile is private. Hidden projects are not named.",
-  review: "Review of your work: for the projects and dates listed below, your time, your timeline, what the checks found and the pictures you send. It can keep copies. Also your username, name, time zone, join date and number of computers.",
+  review: "Your whole record, for review: all your projects except hidden ones, for any dates, past ones and later ones while it stays connected. Your counted time, your timeline, what the checks found, totals of time with a video, social, game or chat window in front, and pictures you have sent or send later. It can keep copies. Also your username, name, time zone, join date, number of computers, and whether one was a virtual machine or used remotely.",
 };
+
+// Approved before "review" covered the whole record, so the server opens none of it.
+const REVIEW_CLOSED = "Review of your work: you approved it before this covered your whole record, so it can read none of it until you approve it again from the program's site.";
 
 const words: Intl.DateTimeFormatOptions = { day: "numeric", month: "long", year: "numeric" };
 const moment = (iso: string, timeZone: string) => new Date(iso).toLocaleDateString("en-GB", { ...words, timeZone });
-
-const day = (date: string) => moment(`${date}T00:00:00Z`, "UTC");
 
 const lastRead = (app: ConnectedApp) =>
   app.last_read_at ? `Last read ${ago((Date.now() - Date.parse(app.last_read_at)) / 1000)}` : "Has not read anything yet";
@@ -88,16 +89,11 @@ export function ConnectedApps({ csrf, timezone }: { csrf: string; timezone: stri
             <div className="settings-item">
               <div className="min-w-0">
                 <p className="ui-label break-words">{app.app}{!app.verified && <span className="ui-caption"> · Not verified</span>}</p>
-                {app.host ? <p className="ui-mono break-all text-dim">{app.host}</p> : <p className="ui-caption">Through its submit link</p>}
+                <p className="ui-mono break-all text-dim">{app.host}</p>
                 <ul className="mt-2 grid gap-1" aria-label={`${app.app} may read`}>
-                  {Object.entries(MAY_READ).map(([scope, text]) => app.scopes.includes(scope) && <li key={scope}>{text}</li>)}
+                  {Object.entries(MAY_READ).map(([scope, text]) => app.scopes.includes(scope) &&
+                    <li key={scope}>{scope === "review" && !app.record_open ? REVIEW_CLOSED : text}</li>)}
                 </ul>
-                {app.scopes.includes("review") && (app.allowed?.length
-                  ? <ul className="mt-2 grid gap-1" aria-label={`Projects and dates ${app.app} may fetch`}>
-                    {app.allowed.map((a, i) => <li key={i} className="break-words">{a.projects.join(", ")}: {day(a.start)} to {day(a.end)}</li>)}
-                  </ul>
-                  : <p className="mt-2">No projects or dates are ticked, so it can't fetch your timeline, checks or pictures.</p>)}
-                {app.scopes.includes("review") && !!app.allowed?.length && <p className="mt-2">For those ticked since window kinds were added, also totals of counted time with a video, social, game or chat window in front, and how much of it had a window of a known kind.</p>}
                 <p className="ui-caption mt-2">{lastRead(app)} · connected {moment(app.connected_at, timezone)} · ends {moment(app.expires_at, timezone)} if not used</p>
               </div>
               <div className="settings-device-actions">

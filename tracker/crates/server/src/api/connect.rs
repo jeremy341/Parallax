@@ -15,10 +15,9 @@ use serde_json::{json, Value};
 use super::app::{reply, signed};
 use crate::audit;
 use crate::auth::{MaybeSignedIn, Session};
-use crate::connections::{stamp, union_scopes, CODE_PREFIX, TOKEN_PREFIX};
+use crate::connections::{record_open, stamp, union_scopes, CODE_PREFIX, TOKEN_PREFIX};
 use crate::limits::{self, Bucket};
 use crate::util::{err, form_decode, hash, random_token, scheme, Res};
-use crate::windows;
 use crate::St;
 
 /// OAuth's words, so ordinary libraries understand them.
@@ -123,7 +122,7 @@ pub async fn token(State(st): State<St>, h: HeaderMap, ext: Extensions, req: Req
         .query_opt(
             "SELECT g.id, g.user_id, p.slug, g.redirect_uri, g.code_challenge, g.token_hash IS NOT NULL,
                     g.revoked_at IS NULL AND g.expires_at > now(), g.code_expires_at > now(),
-                    u.trust <> 'banned' AND g.redirect_uri = ANY(p.redirect_uris), g.scopes, g.program_id
+                    u.trust <> 'banned' AND g.redirect_uri = ANY(p.redirect_uris), g.scopes, g.program_id, g.review_terms
              FROM app_grants g JOIN programs p ON p.id = g.program_id JOIN users u ON u.id = g.user_id
              WHERE g.code_hash = $1 FOR UPDATE OF g",
             &[&hash(&f.code)],
@@ -164,15 +163,24 @@ pub async fn token(State(st): State<St>, h: HeaderMap, ext: Extensions, req: Req
         .query(
             "UPDATE app_grants SET revoked_at = now()
              WHERE user_id = $1 AND program_id = $2 AND revoked_at IS NULL AND token_hash IS NOT NULL
-             RETURNING scopes, expires_at > now()",
+             RETURNING scopes, expires_at > now(), review_terms",
             &[&user_id, &program_id],
         )
         .await?;
     let kept: Vec<String> = before.iter().filter(|r| r.get(1)).flat_map(|r| r.get::<_, Vec<String>>(0)).collect();
     let scopes = union_scopes(&scopes.iter().map(String::as_str).collect::<Vec<_>>(), &kept);
+    // An approval of the record is never taken away by connecting again for something else.
+    let terms = before
+        .iter()
+        .filter(|r| r.get(1) && r.get::<_, Vec<String>>(0).iter().any(|s| s == "review"))
+        .map(|r| r.get::<_, i32>(2))
+        .fold(r.get::<_, i32>(11), i32::max);
     let token = random_token(TOKEN_PREFIX)?;
     let created: DateTime<Utc> = tx
-        .query_one("UPDATE app_grants SET token_hash = $2, scopes = $3 WHERE id = $1 RETURNING created_at", &[&id, &hash(&token), &scopes])
+        .query_one(
+            "UPDATE app_grants SET token_hash = $2, scopes = $3, review_terms = $4 WHERE id = $1 RETURNING created_at",
+            &[&id, &hash(&token), &scopes, &terms],
+        )
         .await?
         .get(0);
     audit::log(&tx, None, "app.token", Some(user_id), json!({ "program": slug })).await?;
@@ -237,8 +245,8 @@ pub struct Connected {
     /// The site the app sends people back to: where the hours go.
     host: String,
     scopes: Vec<String>,
-    /// The projects and dates the person ticked for it.
-    allowed: Vec<windows::Window>,
+    /// Whether the program can read the person's record for review.
+    record_open: bool,
     verified: bool,
     connected_at: String,
     expires_at: String,
@@ -253,7 +261,7 @@ async fn list_apps(st: &St, session: Option<Session>) -> Res<Vec<Connected>> {
         .query(
             "SELECT * FROM (
                  SELECT DISTINCT ON (g.program_id) g.id, p.name, g.redirect_uri, g.created_at, g.expires_at, g.last_read_at,
-                        g.scopes, p.verified
+                        g.scopes, p.verified, g.review_terms
                  FROM app_grants g JOIN programs p ON p.id = g.program_id
                  WHERE g.user_id = $1 AND g.revoked_at IS NULL AND g.expires_at > now()
                    AND (g.token_hash IS NOT NULL OR g.code_expires_at > now())
@@ -265,7 +273,7 @@ async fn list_apps(st: &St, session: Option<Session>) -> Res<Vec<Connected>> {
     let mut apps = Vec::with_capacity(rows.len());
     for r in &rows {
         apps.push(Connected {
-            allowed: windows::load(&c, r.get(0), session.user.id).await?,
+            record_open: record_open(&r.get::<_, Vec<String>>(6), r.get(8)),
             id: r.get(0),
             app: r.get(1),
             host: host_of(r.get(2)),

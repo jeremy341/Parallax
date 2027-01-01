@@ -82,3 +82,10 @@ Parallax's own part is pauses. A new pause replaces the one before it, tracking 
 ## New: submissions and review (server)
 - Migration 0029, `crates/server/src/submissions/`, `docs/review.md`. Off until an admin opens a program.
 - New review signal `regular_input`, also asked about by picture checks. Large-commit, cross-account and GitHub checks apply to submissions only.
+
+## Programs take submissions themselves (2027-01-01)
+
+- The submit link is gone: `/submit/{program}`, its pages, its setting under Programs and its `link-` claims. Parallax has no form to send a project in. A program takes submissions and reviews them on its own site, and reads what the person allowed from the API.
+- The approval page lists permissions only. There are no projects or dates to pick. A program names the projects and dates it wants in each request; left out means every project that isn't hidden. Hidden projects are never named or readable, and one request still covers at most 366 days.
+- The sentence about `review` now says it opens the whole record. A connection approved on the older text opens none of it until the person approves again (`app_grants.review_terms`). `record_open` says which, in the lookup, the connected apps and the export.
+- Resuming on any computer ends a timed pause all of them share (`credit::REVISION` 19). Before, the other computers stayed paused until the time ran out.
