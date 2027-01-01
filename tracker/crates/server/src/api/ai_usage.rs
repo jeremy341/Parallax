@@ -6,7 +6,6 @@ use std::collections::BTreeMap;
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::Response;
-use axum::Json;
 use chrono::{Days, NaiveDate};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -23,9 +22,6 @@ use crate::web::pages::tool_name;
 use crate::St;
 
 const ESTIMATE: &str = "Costs are estimates at public API list prices, not what you paid.";
-/// $100,000 a month: far past any plan, and inside the column.
-const MAX_PLAN_CENTS: i64 = 10_000_000;
-
 #[derive(Serialize, Default, Clone, Copy)]
 struct Tokens {
     input: i64,
@@ -112,7 +108,6 @@ async fn body(st: &St, s: Option<Session>, q: UsageQ) -> Res<Value> {
     let map = aliases::map(&c, u.id).await?;
     let collecting = tokens::settings(&c, u.id).await?.on;
     let has_data = tokens::any(&c, u.id, None).await?;
-    let plan: Option<i32> = c.query_one("SELECT ai_plan_month_cents FROM users WHERE id = $1", &[&u.id]).await?.get(0);
     drop(c);
 
     let mut total = Group::default();
@@ -173,7 +168,7 @@ async fn body(st: &St, s: Option<Session>, q: UsageQ) -> Res<Value> {
 
     Ok(json!({
         "from": from.to_string(), "to": to.to_string(), "today": today.to_string(), "timezone": tz.name(),
-        "collecting": collecting, "has_data": has_data, "estimate": ESTIMATE, "plan_month_cents": plan,
+        "collecting": collecting, "has_data": has_data, "estimate": ESTIMATE,
         "totals": timed(&total, counted_s),
         "days": per_day, "models": models, "tools": tools, "projects": projects,
     }))
@@ -182,29 +177,4 @@ async fn body(st: &St, s: Option<Session>, q: UsageQ) -> Res<Value> {
 /// `GET /api/app/ai-usage`.
 pub async fn get(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Query(q): Query<UsageQ>) -> Response {
     reply(body(&st, s, q).await)
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PlanRequest {
-    /// Null or absent forgets it.
-    #[serde(default)]
-    month_cents: Option<i64>,
-    csrf: String,
-}
-
-async fn plan_body(st: &St, s: Option<Session>, req: PlanRequest) -> Res<Value> {
-    let s = signed(s)?;
-    s.check_csrf(&req.csrf)?;
-    if req.month_cents.is_some_and(|c| !(0..=MAX_PLAN_CENTS).contains(&c)) {
-        return Err(err(StatusCode::BAD_REQUEST, "Enter a monthly amount from $0 to $100,000."));
-    }
-    let cents = req.month_cents.map(|c| c as i32);
-    st.pool.get().await?.execute("UPDATE users SET ai_plan_month_cents = $2 WHERE id = $1", &[&s.user.id, &cents]).await?;
-    Ok(json!({ "ok": true, "plan_month_cents": cents }))
-}
-
-/// `POST /api/app/ai-usage/plan`.
-pub async fn plan(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Json(req): Json<PlanRequest>) -> Response {
-    reply(plan_body(&st, s, req).await)
 }

@@ -47,12 +47,11 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (40, "window_kinds", include_str!("../migrations/0040_window_kinds.sql")),
     (41, "self_reported_tokens", include_str!("../migrations/0041_self_reported_tokens.sql")),
     (42, "older_tokens", include_str!("../migrations/0042_older_tokens.sql")),
-    (43, "ai_plan", include_str!("../migrations/0043_ai_plan.sql")),
-    (44, "goal_options", include_str!("../migrations/0044_goal_options.sql")),
-    (45, "project_labels", include_str!("../migrations/0045_project_labels.sql")),
-    (46, "sharing", include_str!("../migrations/0046_sharing.sql")),
-    (47, "device_clock", include_str!("../migrations/0047_device_clock.sql")),
-    (48, "deleted_history", include_str!("../migrations/0048_deleted_history.sql")),
+    (43, "goal_options", include_str!("../migrations/0043_goal_options.sql")),
+    (44, "project_labels", include_str!("../migrations/0044_project_labels.sql")),
+    (45, "sharing", include_str!("../migrations/0045_sharing.sql")),
+    (46, "device_clock", include_str!("../migrations/0046_device_clock.sql")),
+    (47, "deleted_history", include_str!("../migrations/0047_deleted_history.sql")),
 ];
 const MIGRATION_LOCK: i64 = 0x6b61_6972_6f73;
 
