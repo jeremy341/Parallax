@@ -18,6 +18,8 @@ A WakaTime client that supports additional API URLs sends a copy to each tracker
 
 **Without an existing primary local tracker on port `24816`**, Parallax can set itself as the primary route, record the heartbeats, and forward them to the previous destination. Parallax’s local route cannot receive heartbeats while its listener on port `24826` is unavailable.
 
+For Godot, Blender, Unity, KiCad and other programs, see [Tools beyond code editors](/docs/tools/).
+
 ## Control it
 
 ```sh
