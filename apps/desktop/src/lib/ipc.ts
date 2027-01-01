@@ -17,8 +17,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { mockRecorder } from './recording/mock';
 import { mockProof } from './proof/mock';
 import { mockSnapshots } from './extras/snapshot-mock';
-import { mockNotes } from './extras/notes-mock';
-import type { AlertPrefs, Timelapse, Notes, PauseShortcut, Snapshot, SnapshotSettings } from './extras/types';
+import type { AlertPrefs, Timelapse, PauseShortcut, Snapshot, SnapshotSettings } from './extras/types';
 import type { Checks, Prepared, Sending } from './proof/types';
 import type { Change, Edited, Playback, RecorderSettings, Recording, RecordingSource, RecordingStatus } from './recording/types';
 
@@ -427,19 +426,6 @@ export async function pauseShortcutGet(): Promise<PauseShortcut> {
 
 export async function pauseShortcutSet(shortcut: string | null, duration: PauseShortcut['duration']): Promise<PauseShortcut> {
   return isMock ? (mockPauseKeys = { ...mockPauseKeys, shortcut, duration }) : call('pause_shortcut_set', { shortcut, duration });
-}
-
-/** The notes of `parallax note`, for the day timeline. */
-export async function notesList(): Promise<Notes> {
-  return isMock ? mockNotes.list() : call('notes_list');
-}
-
-export async function noteAdd(text: string, project: string | null): Promise<Notes> {
-  return isMock ? mockNotes.add(text, project) : call('note_add', { text, project });
-}
-
-export async function noteDelete(id: number): Promise<Notes> {
-  return isMock ? mockNotes.delete(id) : call('note_delete', { id });
 }
 
 const mockLapses = new Map<string, Timelapse>();

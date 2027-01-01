@@ -43,10 +43,5 @@ export type AlertPrefs = {
 
 export type PauseShortcut = { shortcut: string | null; duration: 'half_hour' | 'hour' | 'tomorrow'; choices: string[]; problem: string | null };
 
-/** A note written with `parallax note`. */
-export type Note = { id: number; at_ms: number; project: string | null; text: string };
-export type Notes = { notes: Note[]; /** those with a known folder */ projects: string[] };
-
-
 /** A sped-up video of what a reviewer would get of a kept recording. */
 export type Timelapse = { id: string; speed: number; seconds: number; bytes: number; path: string };
