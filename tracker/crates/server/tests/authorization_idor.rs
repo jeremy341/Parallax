@@ -195,8 +195,8 @@ async fn a_program_key_cannot_read_an_unenrolled_private_users_data_over_local_h
         "/api/v1/users/lookup_email/ada.private%40example.test",
         "/api/v1/users/lookup_slack_uid/SLACK_ADA",
     ] {
-        // Profile routes conceal the account; a lookup finds nobody and only repeats what was asked.
-        let expected = 404;
+        // A private profile answers as on Hackatime; a lookup finds nobody and only repeats what was asked.
+        let expected = if path.contains("/lookup_") { 404 } else { 403 };
         let direct = app
             .api(axum::http::Method::GET, path, None, Some(&program_key))
             .await;

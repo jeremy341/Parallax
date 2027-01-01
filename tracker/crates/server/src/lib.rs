@@ -233,6 +233,8 @@ pub fn router(st: St) -> Router {
         .route("/api/v1/device/logout", post(api::device::logout))
         .route("/oauth/token", post(api::connect::token).layer(DefaultBodyLimit::max(4 * KB)))
         .route("/oauth/revoke", post(api::connect::revoke).layer(DefaultBodyLimit::max(4 * KB)))
+        .route("/oauth/token/info", get(api::connect::token_info))
+        .route("/oauth/introspect", post(api::connect::introspect).layer(DefaultBodyLimit::max(4 * KB)))
         .route("/api/v1/events", post(api::events::upload).layer(DefaultBodyLimit::max(8 * KB * KB)))
         .route("/api/v1/keys", get(api::events::keys))
         .route("/api/v1/proof", get(api::proof::list).put(api::proof::set).layer(DefaultBodyLimit::max(KB)))
@@ -242,13 +244,15 @@ pub fn router(st: St) -> Router {
         .route("/api/v1/device/tracking-preferences", get(api::device::tracking_preferences))
         .route("/api/v1/tokens", get(tokens::state).post(tokens::upload).layer(DefaultBodyLimit::max(KB * KB)))
         .route("/api/v1/users/{username}/spans", get(api::stats::spans))
-        .route("/api/hackatime/v1/users/current/heartbeats", post(wakatime::one))
-        .route("/api/hackatime/v1/users/current/heartbeats.bulk", post(wakatime::bulk))
+        .route("/api/hackatime/v1/users/{id}/heartbeats", post(wakatime::one))
+        .route("/api/hackatime/v1/users/{id}/heartbeats.bulk", post(wakatime::bulk))
         .route("/api/v1/users/current/heartbeats", post(wakatime::one))
         .route("/api/v1/users/current/heartbeats.bulk", post(wakatime::bulk))
         .merge(submissions::api_routes())
         .layer(DefaultBodyLimit::max(2 * KB * KB))
-        .merge(api::read::router());
+        .merge(api::read::router())
+        .merge(api::wakatime_reads::routes())
+        .merge(api::summary::routes());
     if st.mock.is_some() {
         api = api.merge(
             Router::new()
@@ -264,6 +268,7 @@ pub fn router(st: St) -> Router {
     let public = Router::new()
         .route("/healthz", get(health))
         .route("/badge/{file}", get(api::badges::serve))
+        .route("/api/v1/badge/{user_id}/{*project}", get(api::badges::public))
         .route("/static/{*path}", get(assets::serve))
         .route("/og.png", get(web::pages::og))
         .route("/parallax-og.png", get(web::pages::og))

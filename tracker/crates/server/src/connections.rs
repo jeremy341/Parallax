@@ -4,6 +4,9 @@
 //! registered address and trades it once, with its client secret or its PKCE verifier, for a token. What the token and
 //! the program's keys may then read is what the person allowed (the scopes). Codes, tokens and secrets are stored as
 //! hashes.
+//!
+//! Signing in again gives a new token and the earlier ones keep working: the new grant carries their hashes, so whatever
+//! ends the grant ends them all.
 
 use std::collections::BTreeSet;
 
@@ -26,6 +29,9 @@ pub const SCOPES: [&str; 3] = ["profile", "read", "review"];
 /// A connection that works now, for queries joining `app_grants g`, `programs p` and `users u`.
 pub const LIVE: &str = "g.revoked_at IS NULL AND g.expires_at > now() AND g.token_hash IS NOT NULL
     AND g.redirect_uri = ANY(p.redirect_uris) AND u.trust <> 'banned'";
+/// The same, a banned person's included.
+const LIVE_ANY_TRUST: &str = "g.revoked_at IS NULL AND g.expires_at > now() AND g.token_hash IS NOT NULL
+    AND g.redirect_uri = ANY(p.redirect_uris)";
 /// Which text about `review` the consent page shows now (`app_grants.review_terms`). 1: all projects that aren't hidden,
 /// any dates, and the window kind totals. A connection approved on an older text opens none of the person's record.
 pub const REVIEW_TERMS: i32 = 1;
@@ -33,6 +39,10 @@ pub const REVIEW_TERMS: i32 = 1;
 pub const CODE_SECS: f64 = 60.0;
 /// A connection ends this long after the app last read with it (or after Authorize, if it never did).
 pub const ACCESS_DAYS: i32 = 90;
+/// What a token says it lasts, Hackatime's 16 years in seconds. `ACCESS_DAYS` without use ends it far sooner.
+pub const TOKEN_SECS: i64 = 504_911_232;
+/// How many earlier tokens a sign-in keeps working.
+pub const MAX_OLDER_TOKENS: usize = 20;
 const MAX_REDIRECTS: usize = 5;
 const MAX_REDIRECT_LEN: usize = 200;
 
@@ -104,17 +114,31 @@ pub struct Token {
     pub user_id: i64,
     pub slug: String,
     pub allowed: Allowed,
+    pub banned: bool,
 }
 
+/// Whether the grant `g` was given this token (`$1`): its own, or one from an earlier sign-in that it carried over.
+pub const HAS_TOKEN: &str = "(g.token_hash = $1 OR g.older_token_hashes @> ARRAY[$1::text])";
+
 pub async fn by_token(c: &impl GenericClient, token: &str) -> Result<Option<Token>> {
+    find_token(c, token, LIVE).await
+}
+
+/// `by_token`, also finding a banned person's otherwise live token.
+pub async fn by_token_any_trust(c: &impl GenericClient, token: &str) -> Result<Option<Token>> {
+    find_token(c, token, LIVE_ANY_TRUST).await
+}
+
+async fn find_token(c: &impl GenericClient, token: &str, live: &str) -> Result<Option<Token>> {
     if !token.starts_with(TOKEN_PREFIX) || token.len() > 128 {
         return Ok(None);
     }
     Ok(c
         .query_opt(
             &format!(
-                "SELECT g.id, g.user_id, p.slug, g.scopes, g.review_terms FROM app_grants g JOIN programs p ON p.id = g.program_id
-                 JOIN users u ON u.id = g.user_id WHERE g.token_hash = $1 AND {LIVE}"
+                "SELECT g.id, g.user_id, p.slug, g.scopes, g.review_terms, u.trust = 'banned'
+                 FROM app_grants g JOIN programs p ON p.id = g.program_id JOIN users u ON u.id = g.user_id
+                 WHERE {HAS_TOKEN} AND {live}"
             ),
             &[&hash(token)],
         )
@@ -123,6 +147,7 @@ pub async fn by_token(c: &impl GenericClient, token: &str) -> Result<Option<Toke
             user_id: r.get(1),
             slug: r.get(2),
             allowed: Allowed { grant: r.get(0), scopes: r.get(3), review_terms: r.get(4) },
+            banned: r.get(5),
         }))
 }
 

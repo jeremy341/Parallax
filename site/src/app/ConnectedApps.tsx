@@ -13,7 +13,7 @@ interface ConnectedApp {
 
 const MAY_READ = {
   profile: "Your profile: account number, username, name, email, Slack ID and trust level.",
-  read: "Your hours: every stretch of counted time with its start and end, your projects with their repository and languages, kinds of work, agent runtime, your streak and your trust level, also if your profile is private. Hidden projects are not named.",
+  read: "Your hours: every stretch of counted time with its start and end, when your editor plugins reported work and in which editor, your projects with their repository and languages, kinds of work, agent runtime, your streak and your trust level, also if your profile is private. Hidden projects are not named.",
   review: "Your whole record, for review: all your projects except hidden ones, for any dates, past ones and later ones while it stays connected. Your counted time, your timeline, what the checks found, totals of time with a video, social, game or chat window in front, and pictures you have sent or send later. It can keep copies. Also your username, name, time zone, join date, number of computers, and whether one was a virtual machine or used remotely.",
 };
 

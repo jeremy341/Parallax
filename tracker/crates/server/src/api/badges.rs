@@ -1,8 +1,13 @@
 //! Badges: an SVG with one project's counted hours, at an address nobody can guess. Off until the owner makes one for
 //! that project; turning it off ends the address, and making one again gives a new one. A hidden project has none.
+//!
+//! Also Hackatime's badge paths, by account and project name, for public profiles. Hackatime sends those on to
+//! shields.io; they are drawn here, so nothing about anybody leaves the server.
 
-use axum::extract::{Path, State};
-use axum::http::{header, HeaderMap, StatusCode};
+use std::collections::{BTreeSet, HashMap};
+
+use axum::extract::{Path, Query, State};
+use axum::http::{header, HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Deserialize;
@@ -11,7 +16,7 @@ use serde_json::{json, Value};
 use super::app::{reply, signed};
 use crate::aliases::{self, canon_projects};
 use crate::auth::{MaybeSignedIn, Session};
-use crate::util::{err, hash, random_token, Res};
+use crate::util::{err, form_decode, hash, random_token, Res};
 use crate::St;
 
 const DEFAULT_LABEL: &str = "coding time";
@@ -161,20 +166,203 @@ fn hours(secs: f64) -> String {
 
 /// Two boxes side by side, drawn with the reader's own fonts: nothing is fetched.
 fn svg(label: &str, value: &str) -> String {
+    draw(label, value, ("#3a3733", "#fff"), ("#ff8c37", "#1a1714"))
+}
+
+/// Each side is its background and text colors, which must already be safe to put in an attribute.
+fn draw(label: &str, value: &str, left: (&str, &str), right: (&str, &str)) -> String {
     let width = |t: &str| t.chars().count() as u32 * 7 + 12;
     let (l, v) = (width(label), width(value));
     let (label, value, all) = (escape(label), escape(value), l + v);
     format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{all}\" height=\"20\" role=\"img\" aria-label=\"{label}: {value}\">\
-<title>{label}: {value}</title><rect width=\"{l}\" height=\"20\" fill=\"#3a3733\"/><rect x=\"{l}\" width=\"{v}\" height=\"20\" fill=\"#ff8c37\"/>\
+<title>{label}: {value}</title><rect width=\"{l}\" height=\"20\" fill=\"{}\"/><rect x=\"{l}\" width=\"{v}\" height=\"20\" fill=\"{}\"/>\
 <g font-family=\"Verdana,DejaVu Sans,sans-serif\" font-size=\"11\" text-anchor=\"middle\">\
-<text x=\"{}\" y=\"14\" fill=\"#fff\" textLength=\"{}\">{label}</text>\
-<text x=\"{}\" y=\"14\" fill=\"#1a1714\" textLength=\"{}\">{value}</text></g></svg>",
+<text x=\"{}\" y=\"14\" fill=\"{}\" textLength=\"{}\">{label}</text>\
+<text x=\"{}\" y=\"14\" fill=\"{}\" textLength=\"{}\">{value}</text></g></svg>",
+        left.0,
+        right.0,
         l / 2,
+        left.1,
         l - 12,
         l + v / 2,
+        right.1,
         v - 12,
     )
+}
+
+/// A shields.io color name or a hex color, as `#...`. None for anything else.
+fn color(given: &str) -> Option<String> {
+    let named = match given {
+        "brightgreen" | "success" => "4c1",
+        "green" => "97ca00",
+        "yellowgreen" => "a4a61d",
+        "yellow" => "dfb317",
+        "orange" | "important" => "fe7d37",
+        "red" | "critical" => "e05d44",
+        "blue" | "informational" => "007ec6",
+        "blueviolet" => "8a2be2",
+        "grey" | "gray" => "555",
+        "lightgrey" | "lightgray" | "inactive" => "9f9f9f",
+        hex => hex.strip_prefix('#').unwrap_or(hex),
+    };
+    (matches!(named.len(), 3 | 6) && named.bytes().all(|b| b.is_ascii_hexdigit())).then(|| format!("#{named}"))
+}
+
+/// White text, or dark on a light background.
+fn text_on(background: &str) -> &'static str {
+    let hex = background.trim_start_matches('#');
+    let width = hex.len() / 3;
+    let part = |i: usize| u8::from_str_radix(&hex[i * width..(i + 1) * width], 16).map_or(0.0, |n| f64::from(if width == 1 { n * 17 } else { n }));
+    if (part(0) * 299.0 + part(1) * 587.0 + part(2) * 114.0) / 255_000.0 > 0.69 { "#333" } else { "#fff" }
+}
+
+/// The account a public path names, by username or numeric id, if its profile is public. Hackatime's errors.
+pub(crate) async fn public_user(st: &St, ident: &str) -> Res<i64> {
+    let numeric: Option<i64> = ident.parse().ok().filter(|_| ident.bytes().all(|b| b.is_ascii_digit()));
+    let row = st
+        .pool
+        .get()
+        .await?
+        .query_opt(
+            "SELECT id, is_public FROM users WHERE trust <> 'banned' AND (id = $2 OR username = lower($1))
+             ORDER BY id = $2 DESC LIMIT 1",
+            &[&ident, &numeric],
+        )
+        .await?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "User not found"))?;
+    if !row.get::<_, bool>(1) {
+        return Err(err(StatusCode::FORBIDDEN, "User has disabled public stats"));
+    }
+    Ok(row.get(0))
+}
+
+const MAX_LISTED: usize = 20;
+
+/// A person's projects that may be named: the visible ones, and the names merged into them.
+struct Shown {
+    repos: HashMap<String, Option<String>>,
+    merged: HashMap<String, String>,
+}
+
+impl Shown {
+    async fn load(st: &St, user_id: i64) -> Res<Shown> {
+        let c = st.pool.get().await?;
+        let repos = c
+            .query(&format!("SELECT p.id, p.repo_url FROM {} p WHERE NOT p.hidden", canon_projects!()), &[&user_id])
+            .await?
+            .iter()
+            .map(|r| (r.get(0), r.get(1)))
+            .collect();
+        Ok(Shown { repos, merged: aliases::map(&c, user_id).await? })
+    }
+
+    fn named(&self, name: &str) -> Option<String> {
+        let canon = aliases::canonical(&self.merged, name);
+        self.repos.contains_key(canon).then(|| canon.to_string())
+    }
+
+    fn of_repo(&self, owner_name: &str) -> BTreeSet<String> {
+        let path = |url: &str| {
+            let (_, path) = url.split_once("://")?.1.split_once('/')?;
+            Some(path.trim_end_matches('/').trim_end_matches(".git").to_string())
+        };
+        self.repos.iter().filter(|(_, url)| url.as_deref().and_then(path).as_deref() == Some(owner_name)).map(|(id, _)| id.clone()).collect()
+    }
+
+    /// An exact project name wins over `owner/repo`.
+    fn legacy(&self, path: &str) -> BTreeSet<String> {
+        match self.named(path) {
+            Some(name) => BTreeSet::from([name]),
+            None if path.contains('/') => self.of_repo(path),
+            None => BTreeSet::new(),
+        }
+    }
+
+    /// The projects for what follows the account in the address, in Hackatime's order of routes. `raw` is still
+    /// percent-encoded, so a comma inside a name can be sent as %2C.
+    fn matching(&self, raw: &str) -> BTreeSet<String> {
+        let decode = |s: &str| form_decode(&s.replace('+', "%2B"));
+        let whole = decode(raw);
+        let mut found = self.legacy(&whole);
+        if !found.is_empty() {
+            return found;
+        }
+        match raw.split('/').collect::<Vec<_>>()[..] {
+            ["repo", owner, name] if !owner.is_empty() && !name.is_empty() => self.of_repo(&format!("{}/{}", decode(owner), decode(name))),
+            ["project", _, ..] => {
+                let list = &raw["project/".len()..];
+                found.extend(self.named(&decode(list)));
+                if found.is_empty() {
+                    let mut names: Vec<String> = Vec::new();
+                    for name in list.split(',').map(|n| decode(n).trim().to_string()).filter(|n| !n.is_empty()) {
+                        if !names.contains(&name) && names.len() < MAX_LISTED {
+                            names.push(name);
+                        }
+                    }
+                    found.extend(names.iter().filter_map(|n| self.named(n)));
+                }
+                found
+            }
+            _ => found,
+        }
+    }
+}
+
+async fn public_badge(st: &St, uri: &Uri, ident: &str, q: &HashMap<String, String>) -> Res<Option<String>> {
+    let user_id = public_user(st, ident).await?;
+    // "", "api", "v1", "badge", the account, and the rest.
+    let raw = uri.path().splitn(6, '/').nth(5).unwrap_or_default();
+    let shown = Shown::load(st, user_id).await?;
+    let mut projects = shown.matching(raw);
+    if projects.is_empty() {
+        return Err(err(StatusCode::NOT_FOUND, "Project not found"));
+    }
+    let c = st.pool.get().await?;
+    let seconds = |projects: Vec<String>| {
+        let c = &c;
+        async move {
+            let row = c
+                .query_one(
+                    "SELECT COALESCE(sum(seconds), 0)::float8 FROM user_days WHERE user_id = $1 AND project = ANY($2) AND class <> 'agent'",
+                    &[&user_id, &projects],
+                )
+                .await?;
+            Res::Ok(row.get::<_, f64>(0).round() as i64)
+        }
+    };
+    if seconds(projects.iter().cloned().collect()).await? <= 0 {
+        return Ok(None);
+    }
+    if let Some(more) = q.get("aliases") {
+        projects.extend(more.split(',').take(MAX_LISTED).filter_map(|n| shown.named(n.trim())));
+    }
+    let total = seconds(projects.into_iter().collect()).await?;
+    let (h, m) = (total / 3600, (total % 3600) / 60);
+    let value = if h > 0 { format!("{h}h {m}m") } else { format!("{m}m") };
+    let label: String = q.get("label").map_or(DEFAULT_LABEL, String::as_str).chars().take(100).collect();
+    let picked = |key: &str, default: &str| q.get(key).and_then(|c| color(c)).unwrap_or_else(|| default.to_string());
+    let (left, right) = (picked("labelColor", "#555"), picked("color", "#007ec6"));
+    Ok(Some(draw(&label, &value, (&left, text_on(&left)), (&right, text_on(&right)))))
+}
+
+/// `/api/v1/badge/{user_id}/project/{project}`, `.../repo/{owner}/{name}` and `.../{project}`.
+pub async fn public(
+    State(st): State<St>,
+    uri: Uri,
+    Path((ident, _)): Path<(String, String)>,
+    Query(q): Query<HashMap<String, String>>,
+) -> Response {
+    let any = (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*".to_string());
+    match public_badge(&st, &uri, &ident, &q).await {
+        Ok(Some(body)) => {
+            let cache = (header::CACHE_CONTROL, format!("public, max-age={MAX_AGE_SECS}"));
+            ([(header::CONTENT_TYPE, "image/svg+xml; charset=utf-8".to_string()), cache, any], body).into_response()
+        }
+        // Hackatime's answer for a project with no time: a bare 400.
+        Ok(None) => (StatusCode::BAD_REQUEST, [any]).into_response(),
+        Err(e) => ([any], e).into_response(),
+    }
 }
 
 pub async fn serve(State(st): State<St>, Path(file): Path<String>, asked: HeaderMap) -> Response {

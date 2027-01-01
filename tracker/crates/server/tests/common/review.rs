@@ -174,8 +174,14 @@ pub async fn consent(app: &TestApp, p: &mut Person<'_>, program: &Program, scope
             urlenc(BACK)
         ))
         .await;
-    assert_eq!(page.status, StatusCode::OK, "{}", page.body);
-    let csrf = page.csrf();
+    // An app that is connected for all of this is sent straight back. The form is posted all the same, as one from a page
+    // opened before would be.
+    let csrf = if page.status == StatusCode::FOUND {
+        p.browser.csrf().await
+    } else {
+        assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+        page.csrf()
+    };
     let spaced = scope.replace('+', " ");
     let mut pairs = vec![
         ("csrf", csrf.as_str()),

@@ -122,7 +122,7 @@ async fn a_banned_account_stores_nothing_more() {
     let key = accounts::new_editor_key(&app.st, uid).await.ok().unwrap();
     let beat = json!({ "time": parallax_server::util::now().floor() - 60.0, "entity": "/x/a.rs", "project": "acme" });
     let heartbeats = "/api/v1/users/current/heartbeats";
-    assert_eq!(app.api(Method::POST, heartbeats, Some(beat.clone()), Some(&key)).await.status, StatusCode::CREATED);
+    assert_eq!(app.api(Method::POST, heartbeats, Some(beat.clone()), Some(&key)).await.status, StatusCode::ACCEPTED);
 
     app.exec("UPDATE users SET trust = 'banned'").await;
     let events = upload(&app, &token, &[]).await;
@@ -151,7 +151,7 @@ async fn editor_projects_get_rows_that_can_be_hidden() {
     let (_, uid) = signed_in(&app).await;
     let key = accounts::new_editor_key(&app.st, uid).await.ok().unwrap();
     let beat = json!({ "time": parallax_server::util::now().floor() - 60.0, "entity": "/x/a.rs", "project": "ada/side" });
-    assert_eq!(app.api(Method::POST, "/api/v1/users/current/heartbeats", Some(beat), Some(&key)).await.status, StatusCode::CREATED);
+    assert_eq!(app.api(Method::POST, "/api/v1/users/current/heartbeats", Some(beat), Some(&key)).await.status, StatusCode::ACCEPTED);
     const ROWS: &str = "SELECT count(*) FROM projects WHERE user_id = $1 AND id = 'ada/side' AND NOT hidden AND repo_url = 'https://github.com/ada/side'";
     assert_eq!(app.count(ROWS, uid).await, 1);
 
