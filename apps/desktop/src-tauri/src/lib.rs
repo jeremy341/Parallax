@@ -1,6 +1,5 @@
 mod alerts;
 mod bridge;
-mod floating;
 mod focus_hint;
 mod local_report;
 mod notes;
@@ -254,8 +253,6 @@ pub fn run() {
             timer::timer_set_lengths,
             alerts::alerts_get,
             alerts::alerts_set,
-            floating::float_get,
-            floating::float_set,
             shortcuts::pause_shortcut_get,
             shortcuts::pause_shortcut_set,
             notes::notes_list,
@@ -271,21 +268,10 @@ pub fn run() {
                 if window.label() == recorder::INDICATOR_LABEL {
                     return;
                 }
-                if window.label() == floating::LABEL {
-                    floating::close_requested(window.app_handle());
-                    return;
-                }
                 let _ = webviews::hide(window.app_handle(), window.label());
             }
             WindowEvent::Focused(false) if window.label() == TRAY_LABEL => {
                 tray::hide_on_blur(window);
-            }
-            WindowEvent::Moved(position) if window.label() == floating::LABEL => {
-                floating::moved(*position);
-            }
-            WindowEvent::Focused(false) if window.label() == floating::LABEL => {
-                let app = window.app_handle().clone();
-                tauri::async_runtime::spawn_blocking(move || floating::save_place(&app));
             }
             // Minimizing and restoring, also from the taskbar, arrive as a change of size.
             WindowEvent::Resized(_) | WindowEvent::Focused(true) => {
@@ -298,7 +284,6 @@ pub fn run() {
             shortcuts::apply(app.handle());
             timer::init(app.handle());
             alerts::init(app.handle());
-            floating::init(app.handle());
             tray::build_tray(app.handle())?;
             // After an update installed from the tray, the app comes back without a window.
             if !updates::take_stay_hidden(app.handle()) {
@@ -322,7 +307,6 @@ fn handle_run_event(app: &AppHandle, event: RunEvent) {
             code: None, api, ..
         } => api.prevent_exit(),
         RunEvent::Exit => {
-            floating::save_place(app);
             timer::shutdown();
             recorder::shutdown(app);
         }

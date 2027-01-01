@@ -33,7 +33,7 @@ test('every command is named to the build, so that it needs a permission', () =>
 test('every command the pages call exists, and some window may call it', () => {
 	const called = new Set(names(read('../src/lib/ipc.ts'), /\b(?:call|invoke)(?:<[^()]*>)?\('([a-z_]+)'/g));
 	assert.ok(called.size > 30, `only ${called.size} calls found in ipc.ts`);
-	const anywhere = new Set(['main', 'tray', 'indicator', 'float'].flatMap(allowed));
+	const anywhere = new Set(['main', 'tray', 'indicator'].flatMap(allowed));
 	for (const command of called) assert.ok(anywhere.has(command), `${command} is not allowed in any window`);
 	for (const command of anywhere) assert.ok(registered.includes(command), `${command} is allowed but does not exist`);
 });
@@ -43,12 +43,6 @@ const trayOnly = ['hide_tray_window', 'open_main_window', 'quit_app', 'take_acti
 
 test('the indicator can do no more than steer a running recording', () => {
 	assert.deepEqual(allowed('indicator'), indicator);
-});
-
-const float = ['alerts_get', 'app_info', 'daemon_status', 'float_set', 'recording_status', 'timer_pause', 'timer_resume', 'timer_skip', 'timer_start', 'timer_state', 'timer_stop'];
-
-test('the floating window can read today and steer the focus timer, and nothing else', () => {
-	assert.deepEqual(allowed('float'), float);
 });
 
 test('the tray popup can steer the tracker and the recorder, and cannot read a recording', () => {

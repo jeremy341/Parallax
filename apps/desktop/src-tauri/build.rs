@@ -73,8 +73,6 @@ const COMMANDS: &[&str] = &[
     "timer_set_lengths",
     "alerts_get",
     "alerts_set",
-    "float_get",
-    "float_set",
     "pause_shortcut_get",
     "pause_shortcut_set",
     "notes_list",

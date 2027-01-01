@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Select, Toggle, toast } from '$lib/ui';
-  import { floatGet, floatSet, noticeGet, noticeSet, pauseShortcutGet, pauseShortcutSet, setAutostart } from '$lib/ipc';
+  import { noticeGet, noticeSet, pauseShortcutGet, pauseShortcutSet, setAutostart } from '$lib/ipc';
   import { theme } from '$lib/theme.svelte';
   import { daemon } from '$lib/stores/daemon.svelte';
   import type { PauseShortcut } from '$lib/extras/types';
@@ -15,29 +15,6 @@
   $effect(() => {
     if (info && !autostartBusy) autostart = info.autostart;
   });
-
-  let float = $state(false);
-  let floatBusy = $state(true);
-  onMount(async () => {
-    try {
-      float = await floatGet();
-      floatBusy = false;
-    } catch {
-      // The switch stays off limits: its value is not known.
-    }
-  });
-
-  async function changeFloat(on: boolean) {
-    floatBusy = true;
-    try {
-      float = await floatSet(on);
-    } catch (reason) {
-      float = !on;
-      toast.error('Could not change the floating window', reason instanceof Error ? reason.message : 'The app could not change this.');
-    } finally {
-      floatBusy = false;
-    }
-  }
 
   let keys = $state<PauseShortcut | null>(null);
   onMount(async () => {
@@ -177,16 +154,6 @@
         />
       </div>
     {/if}
-
-    <div class="set-row">
-      <Toggle
-        label="Floating timer window"
-        description="A small window that stays on top, with today's time, your daily target and the focus timer. Screen captures leave it out."
-        bind:checked={float}
-        disabled={floatBusy}
-        onchange={(on) => void changeFloat(on)}
-      />
-    </div>
 
     {#if keys}
       <div class="set-row">

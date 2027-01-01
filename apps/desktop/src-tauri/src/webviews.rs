@@ -20,7 +20,7 @@ use tauri::{
     WebviewWindowBuilder,
 };
 
-use crate::{bridge, floating, tray};
+use crate::{bridge, tray};
 
 pub(crate) const TRAY_LABEL: &str = "tray";
 pub(crate) const MAIN_LABEL: &str = "main";
@@ -121,8 +121,7 @@ fn sync_now(app: &AppHandle, label: &str) {
             };
         }
     }
-    // The floating window shows today's time, so it counts for how often the tracker is asked.
-    let visible = [TRAY_LABEL, MAIN_LABEL, floating::LABEL].into_iter().any(|label| {
+    let visible = [TRAY_LABEL, MAIN_LABEL].into_iter().any(|label| {
         app.get_webview_window(label)
             .map(|window| {
                 window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false)
