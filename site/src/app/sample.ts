@@ -466,7 +466,6 @@ export function sampleAiUsage(from: string, to: string): AiUsage {
     collecting: variant !== "off",
     has_data: !empty,
     estimate: "Costs are estimates at public API list prices, not what you paid.",
-    plan_month_cents: empty ? null : 2000,
     totals: spend(n, counted, hidden),
     days,
     models: empty ? [] : [{ model: "claude-sonnet", ...row(0.7) }, { model: "gpt-codex", ...row(0.2) }, { model: "local-model", ...spend(Math.round(hidden), 0, Math.round(hidden)) }],
