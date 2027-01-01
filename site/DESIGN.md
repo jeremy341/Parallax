@@ -162,7 +162,7 @@ the larger of a minute and 2%). Otherwise the bar is one neutral piece. Agent ru
 ## The dashboard (`/app/`)
 
 A sidebar docked to the left edge (a drawer on narrow windows) holds Today, Insights, Projects, Computers and
-Leaderboard, then Settings and Docs. Insights holds Trends, Habits, Languages & tools and Prompts. On a wide window
+Leaderboard, then Settings and Docs. Insights holds Trends, Habits, Languages & tools, Prompts and AI usage. On a wide window
 there is no top bar: each page has its own heading.
 
 **Keys** (`app/Keys.tsx`, rules in `shortcuts.ts`): Ctrl/Cmd+K opens a palette of pages and actions, G then a letter
@@ -188,6 +188,9 @@ indicated rather than rendered as zero work.
 
 ### Pages
 
+- **AI usage** (`AiUsageView.tsx`) has the date range but no filters. Costs are labelled estimates at public list
+  prices. A model without a price says "No price", never $0. Cache reads are numbers and a view of their own on the
+  per-day chart, because on one scale they flatten everything else.
 - **The analytics pages** share a date range and filters for project, language, editor and system, kept in the address.
   The range's arrows move by its own length and are kept as a custom range.
 - **Filters take several choices** (`ui/MultiSelect.tsx`: a Radix Popover with a search box, real checkbox rows and

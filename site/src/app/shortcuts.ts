@@ -8,6 +8,7 @@ export const PAGE_KEYS = [
   ["h", "habits", "Habits"],
   ["l", "tools", "Languages & tools"],
   ["m", "prompts", "Prompts"],
+  ["a", "ai", "AI usage"],
   ["p", "projects", "Projects"],
   ["c", "computers", "Computers"],
   ["b", "leaderboard", "Leaderboard"],

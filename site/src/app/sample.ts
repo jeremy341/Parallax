@@ -1,6 +1,7 @@
 // Keep invented dashboard values here so pages share one sample source; demo pages label the data as sample data.
 import { datesIn, fromIso, iso, perDay, total, totalsBy } from "./analytics.ts";
 import { lengthSeconds, segments } from "./day.ts";
+import type { AiUsage, Timed, Tokens } from "./ai-usage.ts";
 import type { ReplayDay } from "./replay.ts";
 import type { ClassId, ClassTotal, Dashboard, DayTotal, Entry, Me, Period, Project, ProjectTotal, Prompts, TodaySpan, Week, WindowDays } from "./types";
 
@@ -350,5 +351,38 @@ export function sampleWeek(params: URLSearchParams): Week {
       { id: 2, period: "week", project: null, target_s: 20 * H, made: shiftDays(from, 1), done_s: total.counted_s, reached_days: 0 },
     ],
     later_goals: 0,
+  };
+}
+
+/** `?demo=empty`: nothing reported yet. `?demo=off`: counting never turned on. */
+export function sampleAiUsage(from: string, to: string): AiUsage {
+  const variant = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("demo");
+  const today = iso(new Date());
+  const empty = variant === "empty" || variant === "off";
+  const tokens = (n: number): Tokens => ({ input: 9_000 * n, output: 24_000 * n, cache_write: 160_000 * n, cache_read: 2_900_000 * n, total: 3_093_000 * n });
+  // `n` is a number of sample units; `unpriced` units are from a model with no price.
+  const spend = (n: number, counted_s: number, unpriced = 0): Timed => {
+    const cost_usd = n === 0 ? 0 : n === unpriced ? null : (n - unpriced) * 2.27;
+    return { tokens: tokens(n), cost_usd, unpriced_tokens: tokens(unpriced).total, self_reported: false, counted_s, cost_per_counted_hour_usd: cost_usd && counted_s >= 60 ? cost_usd / (counted_s / H) : null };
+  };
+  const days = datesIn("custom", today, from, to).map((date, i) => {
+    const n = empty ? 0 : (i * 5) % 7;
+    return { date, ...spend(n, n * 0.6 * H, n === 6 ? 1 : 0) };
+  });
+  const n = days.reduce((sum, d) => sum + d.tokens.total / 3_093_000, 0);
+  const hidden = days.reduce((sum, d) => sum + d.unpriced_tokens / 3_093_000, 0);
+  const counted = days.reduce((sum, d) => sum + d.counted_s, 0);
+  const row = (share: number, unpriced = 0) => spend(Math.round(n * share), 0, unpriced);
+  return {
+    from, to, today, timezone: "UTC",
+    collecting: variant !== "off",
+    has_data: !empty,
+    estimate: "Costs are estimates at public API list prices, not what you paid.",
+    plan_month_cents: empty ? null : 2000,
+    totals: spend(n, counted, hidden),
+    days,
+    models: empty ? [] : [{ model: "claude-sonnet", ...row(0.7) }, { model: "gpt-codex", ...row(0.2) }, { model: "local-model", ...spend(Math.round(hidden), 0, Math.round(hidden)) }],
+    tools: empty ? [] : [{ id: "claude-code", name: "Claude Code", ...row(0.75, hidden) }, { id: "codex", name: "Codex", ...row(0.25) }],
+    projects: empty ? [] : [{ project: GAME, ...spend(Math.round(n * 0.65), counted * 0.6, hidden) }, { project: SITE, ...spend(Math.round(n * 0.35), counted * 0.4) }],
   };
 }

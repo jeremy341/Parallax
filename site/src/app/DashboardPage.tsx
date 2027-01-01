@@ -1,4 +1,5 @@
 // Today and Projects have their own sidebar entries. Four analytics views belong to Insights.
+import AiUsageView from "./AiUsageView";
 import AnalyticsFrame from "./AnalyticsFrame";
 import InsightsNavigation from "./InsightsNavigation";
 import { isInsight } from "./dashboard-navigation";
@@ -23,6 +24,14 @@ const PAGES = {
 function DashboardView({ data }: { data: Dashboard }) {
   const location = useLocation();
   const view = here(location);
+  if (view === "ai") {
+    return (
+      <div className="grid min-w-0 gap-5">
+        <InsightsNavigation current={view} location={location} />
+        <AiUsageView today={data.today.date} />
+      </div>
+    );
+  }
   if (view !== "today" && view !== "week" && view !== "computers" && view !== "leaderboard") {
     const [title, Page] = PAGES[view];
     return (

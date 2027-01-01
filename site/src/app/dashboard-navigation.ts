@@ -6,6 +6,7 @@ export const INSIGHT_VIEWS = [
   ["habits", "Habits"],
   ["tools", "Languages & tools"],
   ["prompts", "Prompts"],
+  ["ai", "AI usage"],
 ] as const;
 export type InsightView = (typeof INSIGHT_VIEWS)[number][0];
 
