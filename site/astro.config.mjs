@@ -3,6 +3,7 @@ import react from "@astrojs/react";
 import starlight from "@astrojs/starlight";
 import tailwindcss from "@tailwindcss/vite";
 import docsCsp from "./src/build/docs-csp.mjs";
+import lightFallback from "./src/build/light-fallback.mjs";
 
 // Static output. The landing page (src/pages/index.astro) is React with Tailwind.
 // The docs under /docs/ are Starlight, themed in src/styles/docs.css.
@@ -84,6 +85,7 @@ export default defineConfig({
   // PUBLIC_URL must be this dev server's address.
   vite: {
     plugins: [tailwindcss()],
+    css: { postcss: { plugins: [lightFallback()] } },
     server: { proxy: Object.fromEntries(["/api", "/auth", "/mock-auth", "/device", "/admin", "/review", "/settings", "/oauth", "/static", "/me/live"].map((path) => [path, "http://127.0.0.1:8787"])) },
   },
 });

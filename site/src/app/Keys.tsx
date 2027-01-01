@@ -1,6 +1,6 @@
 // The command palette (Ctrl/Cmd+K), the "G then a letter" shortcuts and their help list (?). Mounted by the Shell.
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from "react";
-import { APPEARANCES, setAppearance } from "./appearance";
+import { APPEARANCES, canChooseAppearance, setAppearance } from "./appearance";
 import { navHref, profileHref, settingsHref } from "./api";
 import { matches, PAGE_KEYS, shortcutFor, WAIT_MS, type PageKeyTarget } from "./shortcuts";
 
@@ -86,7 +86,7 @@ export function Keys({ go }: { go: (href: string) => void }) {
     ...PAGE_KEYS.map(([, page, label]): Item => ({ id: page, label, kind: "Page", run: () => go(hrefFor(page)) })),
     { id: "profile", label: "Profile", kind: "Page", run: () => go(profileHref()) },
     { id: "docs", label: "Documentation", kind: "Page", run: () => go("/docs/") },
-    ...APPEARANCES.map(([id, label]): Item => ({ id: `appearance-${id}`, label: `${label} appearance`, kind: "Action", run: () => setAppearance(id) })),
+    ...(canChooseAppearance() ? APPEARANCES : []).map(([id, label]): Item => ({ id: `appearance-${id}`, label: `${label} appearance`, kind: "Action", run: () => setAppearance(id) })),
     { id: "shortcuts", label: "Keyboard shortcuts", kind: "Action", run: openHelp },
   ];
   // Addresses are read when an item runs, and nothing is listed until the page is in a browser.

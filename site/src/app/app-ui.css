@@ -358,6 +358,8 @@
   .palette-switch { display: flex; align-items: center; gap: 8px; color: var(--dim); }
   @media (forced-colors: active) { .palette-box li[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
   .app-appearance { margin-top: auto; padding: 8px 0; }
+  /* No light-dark(), so no theme to choose (styles/tokens.css). The account link stays at the foot. */
+  @supports not (color: light-dark(red, red)) { .app-appearance { visibility: hidden; height: 0; padding: 0; overflow: hidden; } }
   .app-appearance .ui-segmented { display: flex; }
   .app-appearance .ui-segment { flex: 1; justify-content: center; padding: 0 6px; }
   .app-appearance + .app-account { margin-top: 0; }

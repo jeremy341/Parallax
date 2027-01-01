@@ -4,7 +4,8 @@ A landing page, the docs, public profiles, and the signed-in pages under `/app/`
 
 The look: a warm light canvas, white rounded cards, the logo's orange as the one accent, grey hatching for agent
 runtime, and Geist. It follows the system's light or dark setting unless the person picks one with the
-System, Light, Dark control at the foot of the sidebar, kept in that browser. The signed-in pages use the calm system below.
+System, Light, Dark control at the foot of the sidebar, kept in that browser. A browser without `light-dark()` (before
+Chrome 123, Safari 17.5, Firefox 120) gets the light palette, written out by `src/build/light-fallback.mjs`, and no control. The signed-in pages use the calm system below.
 
 ## Stack
 
