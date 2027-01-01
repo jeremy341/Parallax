@@ -153,9 +153,12 @@ type Totals = std::collections::BTreeMap<(NaiveDate, String), f64>;
 async fn store(st: &St, user_id: i64, from: NaiveDate, to: NaiveDate, totals: &Totals, source: &str) -> Res<()> {
     let mut c = st.pool.get().await?;
     let tx = c.transaction().await?;
+    let tz = crate::credit::lock_user(&tx, user_id).await?;
+    let erased = crate::history::load(&*tx, user_id).await?;
     tx.execute("DELETE FROM hackatime_days WHERE user_id = $1 AND day >= $2 AND day <= $3", &[&user_id, &from, &to]).await?;
     let (mut days, mut projects, mut secs) = (Vec::new(), Vec::new(), Vec::new());
-    for ((day, project), s) in totals.iter().filter(|((day, _), _)| (from..=to).contains(day)) {
+    let kept = |day: &NaiveDate, project: &str| !erased.day_gone(*day, project, |t| local_day(tz, t));
+    for ((day, project), s) in totals.iter().filter(|((day, project), _)| (from..=to).contains(day) && kept(day, project)) {
         days.push(*day);
         projects.push(project.clone());
         secs.push(*s);

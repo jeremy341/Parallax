@@ -53,6 +53,7 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (46, "project_labels", include_str!("../migrations/0046_project_labels.sql")),
     (47, "sharing", include_str!("../migrations/0047_sharing.sql")),
     (48, "device_clock", include_str!("../migrations/0048_device_clock.sql")),
+    (49, "deleted_history", include_str!("../migrations/0049_deleted_history.sql")),
 ];
 const MIGRATION_LOCK: i64 = 0x6b61_6972_6f73;
 

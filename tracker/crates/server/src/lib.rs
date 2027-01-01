@@ -16,6 +16,7 @@ pub mod desk;
 pub mod downloads;
 pub mod github;
 pub mod hackatime;
+pub mod history;
 pub mod intake;
 pub mod jobs;
 pub mod leaderboard;
@@ -158,6 +159,7 @@ pub fn router(st: St) -> Router {
         .route("/api/app/computers/time", get(api::computers::time))
         .route("/api/app/computers/status", get(api::computers::status))
         .merge(api::boards::routes())
+        .merge(api::history::routes())
         .route("/api/app/ai-usage", get(api::ai_usage::get))
         .route("/api/app/ai-usage/plan", post(api::ai_usage::plan))
         .route("/api/app/week", get(api::week::get))

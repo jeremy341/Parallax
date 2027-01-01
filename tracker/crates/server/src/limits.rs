@@ -41,6 +41,7 @@ pub enum Bucket {
     SlackCommand,
     SlackLink,
     BoardInvite,
+    Delete,
 }
 
 impl Bucket {
@@ -86,6 +87,8 @@ impl Bucket {
             Bucket::SlackLink => (60.0, 5.0),
             // Looking at an invite and joining, per person. Codes are too long to guess; this slows trying.
             Bucket::BoardInvite => (6.0, 30.0),
+            // Deleting history, per person. Each goes through a lot of their data.
+            Bucket::Delete => (60.0, 10.0),
         }
     }
 }
