@@ -141,7 +141,7 @@ async fn shown(st: &St, token: &str) -> Res<Option<(String, f64)>> {
     Ok(Some((label, secs)))
 }
 
-fn escape(text: &str) -> String {
+pub(crate) fn escape(text: &str) -> String {
     text.chars()
         .map(|c| match c {
             '&' => "&amp;".to_string(),

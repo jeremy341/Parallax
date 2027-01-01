@@ -283,6 +283,7 @@ pub fn router(st: St) -> Router {
     let public = Router::new()
         .route("/healthz", get(health))
         .route("/badge/{file}", get(api::badges::serve))
+        .route("/card/{username}/{card}", get(api::cards::serve))
         .route("/api/app/share", get(api::shares::shown))
         .route("/api/v1/badge/{user_id}/{*project}", get(api::badges::public))
         .route("/static/{*path}", get(assets::serve))

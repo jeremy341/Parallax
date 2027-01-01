@@ -71,6 +71,7 @@ JSON for the site, by session cookie; writes carry the session's `csrf`. Only th
 | `GET`, `POST /api/app/sharing` | What the public profile shows (`projects`, `languages`, `activity`, `streak`, `ai_tools`, `project_details`) and up to 5 `https` links (`tests/sharing.rs`) |
 | `GET`, `POST /api/app/shares`, `POST /api/app/shares/delete` | Show one project by link; `renew` gives a new address |
 | `GET /api/app/share?p=` | Open to whoever has the address: name, counted total, time by day, languages, last active day. `noindex` |
+| `GET /card/{username}/{totals,languages,year}.svg?theme=` | README cards for a public profile, by its switches; `theme` is `light`, `dark` or left out to follow the reader (`tests/cards.rs`) |
 
 ### What the switches cover
 

@@ -27,6 +27,10 @@ fn csp(nonce: &str, workspace_frame: bool) -> String {
 #[derive(Clone)]
 struct AstroPage;
 
+/// A response that sets its own Content-Security-Policy.
+#[derive(Clone)]
+pub(crate) struct OwnPolicy;
+
 /// Only authorized handlers mark dashboard workspace HTML.
 #[derive(Clone)]
 pub(crate) struct WorkspaceDocument;
@@ -126,7 +130,9 @@ pub async fn headers(State(st): State<St>, mut req: Request, next: Next) -> Resp
     let mut res = next.run(req).await;
     let workspace_frame = frame_request && res.extensions().get::<WorkspaceDocument>().is_some();
     // A 304 keeps the cached page, whose own policy a new one would replace and so block its scripts.
-    let own_policy = res.extensions().get::<AstroPage>().is_some() || res.status() == StatusCode::NOT_MODIFIED;
+    let own_policy = res.extensions().get::<AstroPage>().is_some()
+        || res.extensions().get::<OwnPolicy>().is_some()
+        || res.status() == StatusCode::NOT_MODIFIED;
     let h = res.headers_mut();
     if !own_policy {
         if let Ok(v) = HeaderValue::from_str(&csp(&nonce, workspace_frame)) {
