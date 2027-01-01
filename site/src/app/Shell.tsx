@@ -8,6 +8,8 @@ import { profileHref, settingsHref } from "./api";
 import { buttonClass } from "./ui/Button";
 import { Icon } from "./ui/icons";
 import { PageSkeleton } from "./ui/Skeleton";
+import { SegmentedControl } from "./ui/SegmentedControl";
+import { APPEARANCES, setAppearance, useAppearance } from "./appearance";
 import { ConnectedMoment } from "./signup/ConnectedMoment";
 import { SignedOut } from "./signup/SignedOut";
 import "./app-ui.css";
@@ -44,6 +46,7 @@ export function Shell({ children, staffPage, profilePage, settingsPage, programs
   const staff = admin || (!demo && user?.role === "reviewer");
   const leads = currentAccount.state === "ready" && currentAccount.data.programs === true;
   const drawer = useRef<HTMLDialogElement>(null);
+  const appearance = useAppearance();
   const follow = (event: MouseEvent<HTMLAnchorElement>) => {
     navigateWithinApp(event);
     if (!event.defaultPrevented || event.button === 0) drawer.current?.close();
@@ -78,6 +81,7 @@ export function Shell({ children, staffPage, profilePage, settingsPage, programs
           {admin && <a className="ui-nav-row" aria-current={staffPage === "admin" ? "page" : undefined} href="/app/admin/" onClick={follow}><Icon name="admin" />Admin</a>}
         </div>}
       </nav>
+      <div className="app-appearance"><SegmentedControl label="Appearance" value={appearance} options={APPEARANCES} onChange={setAppearance} /></div>
       {user && <a className="app-account" href={profileHref(location)} onClick={follow} aria-current={profilePage ? "page" : undefined}>
         <span className="app-account-avatar" aria-hidden="true">{(user.display_name || user.username).slice(0, 1).toUpperCase()}</span>
         <span className="app-account-name"><strong>{user.display_name ?? user.username}</strong><small>View profile</small></span>

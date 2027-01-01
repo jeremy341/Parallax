@@ -3,7 +3,8 @@
 A landing page, the docs, public profiles, and the signed-in pages under `/app/` (`src/app/`, in progress).
 
 The look: a warm light canvas, white rounded cards, the logo's orange as the one accent, grey hatching for agent
-runtime, and Geist. It follows the system's light or dark setting. There is no theme switch. The signed-in pages use the calm system below.
+runtime, and Geist. It follows the system's light or dark setting unless the person picks one with the
+System, Light, Dark control at the foot of the sidebar, kept in that browser. The signed-in pages use the calm system below.
 
 ## Stack
 
@@ -138,7 +139,8 @@ the larger of a minute and 2%). Otherwise the bar is one neutral piece. Agent ru
   -0.04em; a fact 20 at 600. Geist Mono for dates and small numbers. Figures are tabular.
 - Motion: 90 to 150 ms transitions on `cubic-bezier(.23, 1, .32, 1)`; bars grow once (700 ms, 12 ms stagger); pointing at
   a row, block or column dims the others. Under reduced motion nothing grows or slides. Forced colours outline every mark.
-- Theme: the web follows the system; the desktop keeps its System, Light and Dark setting. Same layout in both.
+- Theme: web and desktop both offer System, Light and Dark. Same layout in both. Write a themed colour as
+  `light-dark(light, dark)`, not as a `prefers-color-scheme` query, or the choice is missed.
 
 **Parts** (web `app/ui/calm.tsx`, `ui/DayColumns.tsx`, `ui/HourColumns.tsx`, `today/DayStrip.tsx`, rules in `split.ts`; desktop `lib/calm/`,
 `lib/data/split.ts`)

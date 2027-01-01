@@ -9,26 +9,15 @@
      neutral surfaces, one accent, and colour only for data. Anything declared on :root from another token
      (--counted, the hatch, the chart names) is declared again here, or it would keep the site's value. */
   .app-ui {
-    --canvas: #f5f4f2; --card: #ffffff; --card-2: #efedea; --line: #e7e4e0; --line-2: #d8d4cf;
-    --ink: #1b1a18; --dim: #66635e; --subtle: #6b6862; --neutral: #8b8882; --faint: #dedbd6;
-    --accent: #d9702f; --accent-hover: #c4601f; --accent-deep: #8f4312; --accent-ink: #111111; --accent-text: #a4490f;
-    --accent-tint: rgb(217 112 47 / .13);
+    --canvas: light-dark(#f5f4f2, #0e0e0f); --card: light-dark(#ffffff, #19191b); --card-2: light-dark(#efedea, #232326); --line: light-dark(#e7e4e0, #29292d); --line-2: light-dark(#d8d4cf, #3a3a40);
+    --ink: light-dark(#1b1a18, #f4f2ee); --dim: light-dark(#66635e, #9b9993); --subtle: light-dark(#6b6862, #94928c); --neutral: light-dark(#8b8882, #7d7d84); --faint: light-dark(#dedbd6, #33333a);
+    --accent: light-dark(#d9702f, #e8813f); --accent-hover: light-dark(#c4601f, #f09452); --accent-deep: light-dark(#8f4312, #a9582a); --accent-ink: #111111; --accent-text: light-dark(#a4490f, #f0965a);
+    --accent-tint: light-dark(rgb(217 112 47 / .13), rgb(232 129 63 / .18));
     /* The split. Every bar, block and list that shows counted time by kind uses these, in this order. */
-    --edit: #d9702f; --talk: #f0b083; --term: #8f4a22; --gap: #b6b2ac; --other: #7f7b75;
-    --track: #f0eeeb; --series: #9a968f; --stripe: #a29e97;
-    --ok: #1a7f45; --off: #c4352b;
+    --edit: light-dark(#d9702f, #e8813f); --talk: light-dark(#f0b083, #f3b58a); --term: #8f4a22; --gap: light-dark(#b6b2ac, #55555c); --other: light-dark(#7f7b75, #85838a);
+    --track: light-dark(#f0eeeb, #121214); --series: light-dark(#9a968f, #86848c); --stripe: light-dark(#a29e97, #6a6a72);
+    --ok: light-dark(#1a7f45, #3dbb72); --off: light-dark(#c4352b, #ef6a5e);
     --r-bar: 3px; --r-block: 6px;
-  }
-  @media (prefers-color-scheme: dark) {
-    .app-ui {
-      --canvas: #0e0e0f; --card: #19191b; --card-2: #232326; --line: #29292d; --line-2: #3a3a40;
-      --ink: #f4f2ee; --dim: #9b9993; --subtle: #94928c; --neutral: #7d7d84; --faint: #33333a;
-      --accent: #e8813f; --accent-hover: #f09452; --accent-deep: #a9582a; --accent-text: #f0965a;
-      --accent-tint: rgb(232 129 63 / .18);
-      --edit: #e8813f; --talk: #f3b58a; --term: #8f4a22; --gap: #55555c; --other: #85838a;
-      --track: #121214; --series: #86848c; --stripe: #6a6a72;
-      --ok: #3dbb72; --off: #ef6a5e;
-    }
   }
   .app-ui {
     --counted: var(--accent); --you: var(--accent); --agent: var(--stripe); --hatch: var(--stripe);
@@ -70,8 +59,7 @@
     font-weight: 450;
     font-variant-numeric: tabular-nums;
   }
-  :root:has(.app-shell, .public-shell) body { background: #f5f4f2; }
-  @media (prefers-color-scheme: dark) { :root:has(.app-shell, .public-shell) body { background: #0e0e0f; } }
+  :root:has(.app-shell, .public-shell) body { background: light-dark(#f5f4f2, #0e0e0f); }
   @media (max-width: 640px), (pointer: coarse) {
     .app-ui { --h-sm: 40px; --h: 40px; --h-lg: 44px; --h-nav: 40px; --h-option: 40px; --h-segment: 40px; }
   }
@@ -193,8 +181,7 @@
   .series-track { display: block; height: 6px; overflow: hidden; border-radius: var(--r-bar); background: var(--track); }
   .series-track i { display: block; height: 100%; min-width: 2px; border-radius: var(--r-bar); background: var(--series); }
   .series-track i[data-stripe] { background: var(--hatch-fill); }
-  .series-track i[data-language] { background: var(--language-light); }
-  @media (prefers-color-scheme: dark) { .series-track i[data-language] { background: var(--language-dark); } }
+  .series-track i[data-language] { background: light-dark(var(--language-light), var(--language-dark)); }
   .series-value { text-align: right; font: 12px/16px var(--mono); white-space: nowrap; }
   @media (max-width: 480px) {
     .series > li { grid-template-columns: minmax(0, 96px) minmax(0, 1fr) 58px; gap: 8px; }
@@ -343,6 +330,10 @@
   .app-sidebar-nav { display: grid; align-content: start; gap: 18px; overflow-y: auto; min-height: 0; padding-bottom: 4px; }
   .app-nav-group { display: grid; gap: 2px; }
   .app-nav-heading { padding: 0 10px 4px; color: var(--subtle); font-size: 11px; font-weight: 500; }
+  .app-appearance { margin-top: auto; padding: 8px 0; }
+  .app-appearance .ui-segmented { display: flex; }
+  .app-appearance .ui-segment { flex: 1; justify-content: center; padding: 0 6px; }
+  .app-appearance + .app-account { margin-top: 0; }
   .app-account { display: flex; align-items: center; gap: 10px; margin-top: auto; padding: 8px; border-radius: var(--r); color: var(--dim); }
   .app-account:hover, .app-account[aria-current="page"] { background: var(--card); color: var(--ink); }
   .app-account-avatar { display: grid; width: 30px; height: 30px; flex: none; place-items: center; border-radius: 50%; background: var(--card-2); color: var(--ink); font-size: 13px; font-weight: 600; }
