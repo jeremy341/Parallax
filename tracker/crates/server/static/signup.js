@@ -72,7 +72,7 @@ const PACKED = Object.fromEntries(Object.entries(MARKS).map(([name, kinds]) => [
 const field = (name) => {
   const f = FIELDS[name] ?? FIELDS.orange;
   // A clear field shows the page, so the mark takes the colours that read on the system's theme.
-  const mark = f.color ? f.mark : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  const mark = f.color ? f.mark : (document.documentElement.dataset.appearance ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
   return { name, color: pack(f.color), mark: PACKED[mark], stir: pack(f.stir) };
 };
 
