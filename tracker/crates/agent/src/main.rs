@@ -103,11 +103,16 @@ pub fn now() -> f64 {
     (d.as_secs_f64() * 1000.0).round() / 1000.0
 }
 
-fn run(replace: Option<u32>, local_only: bool) -> Result<()> {
+fn run(replace: Option<u32>, local_only: bool, keep_alive: bool) -> Result<()> {
     let dir = paths::ensure_data_dir().map_err(|e| {
         eprintln!("parallaxd: refusing to start: {e:#}");
         e
     })?;
+    let quit = paths::quit_marker(&dir);
+    // The restart task looks every few minutes: leave no trace when there is nothing to do.
+    if keep_alive && (quit.exists() || instance::acquire(&dir)?.is_none()) {
+        return Ok(());
+    }
     parallax_core::account::remove_stale_tmp(&dir);
     diag::init(&dir);
     let wait = match replace {
@@ -121,6 +126,7 @@ fn run(replace: Option<u32>, local_only: bool) -> Result<()> {
         diag!("parallaxd: already running, exiting");
         return Ok(());
     };
+    let _ = std::fs::remove_file(&quit);
     // Started from a terminal, parallaxd would keep that terminal's folder (often a project) as its own, and Windows
     // won't delete or rename a folder a running process is in. The updater passes it on, so it lasted until a reboot.
     if dir.is_absolute() {
@@ -194,18 +200,25 @@ fn run(replace: Option<u32>, local_only: bool) -> Result<()> {
     focus::spawn(frx, tx.clone(), wtx, browser.clone(), excluded.clone(), tracking.clone(), reading, window_kinds);
     let backends = platform::spawn(Sinks { foreground: ftx, events: tx.clone() });
     platform::watch_awake(tx.clone());
-    let waka = api::Wakatime { shadow, sessions, bound };
+    let waka = api::Wakatime { shadow, sessions, bound: bound.clone() };
+    let data = dir.clone();
     api::spawn(api::Ctx::new(paths::API_PORT, dir.clone(), status.clone(), browser, excluded, tx.clone(), relay, waka).with_programs(kept), paths::API_PORT);
     diag!("parallaxd: started, log dir {}", dir.display());
 
     thread::Builder::new().name("recorder".into()).spawn(move || {
         let code = match recorder.run(backends, rx) {
-            Ok(()) => 0,
+            Ok(()) => {
+                let _ = std::fs::write(paths::quit_marker(&data), "");
+                0
+            }
             Err(e) => {
                 diag!("parallaxd: {e:#}");
                 1
             }
         };
+        if !local_only {
+            wakatime::give_back(&data, &bound);
+        }
         std::process::exit(code)
     })?;
     // The tray owns the main thread (macOS and Windows need it there) and is not needed for
@@ -237,7 +250,8 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let local_only = std::env::args().any(|arg| arg == "--local");
-    match run(replaces(), local_only) {
+    let keep_alive = std::env::args().any(|arg| arg == "--keep-alive");
+    match run(replaces(), local_only, keep_alive) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             diag!("parallaxd: {e:#}");
