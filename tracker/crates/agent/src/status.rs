@@ -49,6 +49,8 @@ pub struct Status {
     pub server: Option<String>,
     pub last_upload: Option<f64>,
     pub upload_error: Option<String>,
+    /// This computer's clock minus the server's, while signed in.
+    pub clock_skew_secs: Option<f64>,
     pub token_rejected: bool,
     pub update: Option<String>,
     pub update_required: bool,

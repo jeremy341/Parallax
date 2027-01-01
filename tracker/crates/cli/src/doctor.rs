@@ -6,7 +6,7 @@ use std::time::Duration;
 use anyhow::Result;
 use parallax_core::sources::{claude, codex, opencode};
 use parallax_core::upload::{self, State};
-use parallax_core::{account, exclude, paths, update, wakatime, wakatime_cli};
+use parallax_core::{account, exclude, health, paths, update, wakatime, wakatime_cli};
 use reqwest::blocking::Client;
 use serde_json::Value;
 
@@ -94,6 +94,12 @@ fn last_run(data: &Path) -> String {
         Some(e) => format!("last run {when} failed: {e}"),
         None => format!("last ran {when}, took {:.1}s", v["secs"].as_f64().unwrap_or(0.0)),
     }
+}
+
+/// This computer's clock minus the server's, by a reply's Date header.
+fn clock_skew(date: &str, here: chrono::DateTime<chrono::Utc>) -> Option<f64> {
+    let there = chrono::DateTime::parse_from_rfc2822(date).ok()?;
+    Some((here.timestamp() - there.timestamp()) as f64)
 }
 
 fn duration(secs: f64) -> String {
@@ -232,10 +238,16 @@ pub fn doctor() -> Result<()> {
     row("Claude Code", found(claude::default_roots(), Path::is_dir));
     row("Codex", found(codex::default_roots(), Path::is_dir));
     row("opencode", found(vec![opencode::default_db()], Path::is_file));
+    let mut skew = None;
+    let signed_in = account::load(&data).is_some();
     row(
         "server",
         match http.get(format!("{server}/healthz")).send() {
-            Ok(r) if r.status().is_success() => format!("{server} (reachable)"),
+            Ok(r) if r.status().is_success() => {
+                // Only a signed-in computer uploads, and only then does its clock matter here.
+                skew = r.headers().get("date").and_then(|d| clock_skew(d.to_str().ok()?, chrono::Utc::now())).filter(|_| signed_in);
+                format!("{server} (reachable)")
+            }
             Ok(r) => format!("{server} (answered {})", r.status()),
             Err(e) => format!("{server} (not reachable: {})", sanitize_err(e)),
         },
@@ -249,6 +261,24 @@ pub fn doctor() -> Result<()> {
         },
     );
     row("upload backlog", format!("{} events not uploaded yet", upload::pending(&data, &State::load(&data))));
+
+    let facts = crate::daemon::health(skew);
+    println!("\nIs my time being counted?");
+    let problems = health::problems(&facts);
+    if problems.is_empty() {
+        println!("  Nothing found that stops it.");
+    }
+    for problem in problems {
+        println!("  {}", redact(problem.what));
+        println!("    {}", problem.fix);
+    }
+    println!("\nLast heard from, in the past 14 days:");
+    if facts.heard.is_empty() {
+        println!("  no agent log and no editor");
+    }
+    for tool in &facts.heard {
+        println!("  {:<8}{:<20}{}", tool.kind, redact(&tool.name), health::when(tool.last));
+    }
 
     let warnings = recent_warnings(&data);
     if warnings.is_empty() {
@@ -286,6 +316,13 @@ mod tests {
             "update_required": true, "update_min_version": "0.1.18", "update_latest_version": "0.1.20"
         });
         assert_eq!(daemon_line(&status), "running 0.1.17, browser extension seen 3s ago, Update required (server minimum 0.1.18, latest 0.1.20); when automatic updates are enabled, parallaxd installs a signed release and resumes queued uploads after restart");
+    }
+
+    #[test]
+    fn the_clock_is_compared_with_the_servers_date_header() {
+        let here = chrono::DateTime::parse_from_rfc3339("2027-01-01T12:10:00Z").unwrap().to_utc();
+        assert_eq!(clock_skew("Fri, 01 Jan 2027 12:00:00 GMT", here), Some(600.0));
+        assert_eq!(clock_skew("yesterday", here), None);
     }
 
     #[test]

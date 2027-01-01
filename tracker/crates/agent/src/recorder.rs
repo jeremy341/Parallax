@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use chrono::{Local, NaiveDate};
+#[cfg(test)]
 use parallax_core::credit::{total_credit_secs, Rule};
 use parallax_core::event::{input_bits, load_events, log_files, Category, Event, Kind, Place, INPUT_WINDOW_SECS};
 use parallax_core::event::{Remote, Vm};
@@ -88,6 +89,8 @@ pub struct Recorder {
     // The last virtual machine and remote session state written, and when to look again. Unset until `run` starts.
     environment: Option<(Vm, Remote)>,
     next_environment: Option<Instant>,
+    /// When the tracker has been running (`parallax_core::health`).
+    alive: parallax_core::health::Alive,
     /// The excluded list, when it was looked through, and the project names found in it.
     excluded_ids: Option<(Arc<parallax_core::exclude::Exclusions>, Instant, std::collections::HashSet<String>)>,
     /// What the status line file says.
@@ -312,6 +315,7 @@ impl Recorder {
         let paused_until = pending_pause(dir).filter(|u| *u != INDEFINITE);
         Ok(Recorder {
             excluded: None,
+            alive: parallax_core::health::Alive::load(dir),
             excluded_ids: None,
             status_line: None,
             tracking,
@@ -487,6 +491,7 @@ impl Recorder {
     fn publish(&mut self) {
         // With nothing recorded since midnight, the last day's total would still show.
         self.today.roll(Local::now().date_naive());
+        self.alive.beat(self.log.dir(), now());
         let today = self.today.figures();
         let secs = today.secs;
         let public = self.public_projects(&today);

@@ -11,6 +11,7 @@ pub mod reconciliation;
 pub mod privacy;
 pub mod event;
 pub mod exclude;
+pub mod health;
 #[cfg(target_os = "linux")]
 pub mod gnome_extension;
 pub mod label;

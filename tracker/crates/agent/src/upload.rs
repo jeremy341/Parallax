@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use parallax_core::account::{self, Account};
 use parallax_core::attest::Receipt;
+use parallax_core::health;
 use parallax_core::upload::{self, State};
 use reqwest::blocking::Client;
 use reqwest::StatusCode;
@@ -170,7 +171,10 @@ pub fn spawn(dir: PathBuf, status: Shared, updates: Sender<()>) {
                 s.username = acct.as_ref().map(|a| a.username.clone());
                 s.server = acct.as_ref().map(|a| a.server.clone());
             });
-            let Some(acct) = acct else { continue };
+            let Some(acct) = acct else {
+                health::note_upload(&dir, false, now());
+                continue;
+            };
             if halted.as_ref() == Some(&acct) {
                 continue;
             }
@@ -183,6 +187,7 @@ pub fn spawn(dir: PathBuf, status: Shared, updates: Sender<()>) {
             let Some(client) = &client else { continue };
             match sync(&dir, &acct, client, BATCH) {
                 Ok(n) => {
+                    health::note_upload(&dir, false, now());
                     backoff = EVERY;
                     if n > 0 {
                         diag!("parallaxd: uploaded {n} events");
@@ -194,17 +199,20 @@ pub fn spawn(dir: PathBuf, status: Shared, updates: Sender<()>) {
                     });
                 }
                 Err(Fail::Retry(e)) => {
+                    health::note_upload(&dir, true, now());
                     diag!("parallaxd: upload failed: {e}, retrying in {}s", backoff.as_secs());
                     status::set(&status, |s| s.upload_error = Some(e));
                     wait = backoff;
                     backoff = (backoff * 2).min(MAX_BACKOFF);
                 }
                 Err(Fail::Refused(e)) => {
+                    health::note_upload(&dir, true, now());
                     diag!("parallaxd: upload refused: {e}, trying again in {}s", REFUSED_EVERY.as_secs());
                     status::set(&status, |s| s.upload_error = Some(e));
                     wait = REFUSED_EVERY;
                 }
                 Err(Fail::Rejected) => {
+                    health::note_upload(&dir, true, now());
                     diag!("parallaxd: upload stopped: the server rejected the token");
                     status::set(&status, |s| {
                         s.upload_error = Some(REJECTED.into());
@@ -213,6 +221,7 @@ pub fn spawn(dir: PathBuf, status: Shared, updates: Sender<()>) {
                     halted = Some(acct);
                 }
                 Err(Fail::UpdateRequired { min_version, latest_version }) => {
+                    health::note_upload(&dir, true, now());
                     diag!("parallaxd: server requires an agent update (minimum {}, latest {})", min_version.as_deref().unwrap_or("unknown"), latest_version.as_deref().unwrap_or("unknown"));
                     request_update(&status, &updates, min_version, latest_version);
                     // sync did not advance upload.json, so this batch stays queued for the updated daemon.
