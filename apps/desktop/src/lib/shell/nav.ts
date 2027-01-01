@@ -6,6 +6,7 @@ export type NavItem = { id: string; label: string; href: string; icon: IconName;
 /** Order is fixed by CONTRACT.md. Routes live in src/routes/(app)/<id>. */
 export const NAV: NavItem[] = [
   { id: 'today', label: 'Today', href: '/today', icon: 'today' },
+  { id: 'week', label: 'Week', href: '/week', icon: 'calendar' },
   { id: 'projects', label: 'Projects', href: '/projects', icon: 'projects' },
   { id: 'trends', label: 'Trends', href: '/trends', icon: 'trends' },
   { id: 'languages', label: 'Languages & Tools', href: '/languages', icon: 'languages' },
