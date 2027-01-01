@@ -22,6 +22,13 @@ one. On the project's page, under **Badge**, make one and copy the Markdown.
 - **Turn off** ends the address. A browser or image proxy may keep showing its copy for five minutes, sometimes longer.
 - A hidden project has no badge, and hiding a project stops its badge until you show it again.
 
+## README cards
+
+A card is a small picture of your own coding time, for a GitHub profile or a project page. In **Settings**, under
+**README card**, pick totals, top languages or the last year, then copy the Markdown or HTML. Cards need a public
+profile. Switch something off under **What others see** and its card stops too. A browser or image proxy may keep
+showing its copy for a few minutes.
+
 ## Week
 
 **Week** sets one week beside the one before: counted time, days worked, the best day, the top project, your goals and

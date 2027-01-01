@@ -5,6 +5,7 @@ import { ConnectedApps } from "./ConnectedApps";
 import { HackatimeSettings } from "./HackatimeSettings";
 import { SlackSettings } from "./SlackSettings";
 import { SharingSettings } from "./SharingSettings";
+import { ReadmeCards } from "./ReadmeCards";
 import { SignedOut } from "./signup/SignedOut";
 import { isDemo, useLocation, useMe } from "./api";
 import { RepositoryLink } from "./project-management";
@@ -21,7 +22,7 @@ import "./settings-ui.css";
 interface Actions { csrf: string; refresh: () => void }
 
 const settingsGroups = [
-  { label: "Account", items: [["profile", "Profile"], ["sharing", "What others see"], ["sessions", "Sessions"], ["activity", "Account log"]] },
+  { label: "Account", items: [["profile", "Profile"], ["sharing", "What others see"], ["cards", "README card"], ["sessions", "Sessions"], ["activity", "Account log"]] },
   { label: "Tracking", items: [["tracking", "Time tracking"]] },
   { label: "Privacy", items: [["projects", "Projects"], ["apps", "Connected apps"], ["tokens", "Token stats"]] },
   { label: "Devices", items: [["devices", "Computers"]] },
@@ -139,6 +140,9 @@ function Settings({ data, csrf, refresh, refreshError }: Actions & { data: Setti
     <ProfileSettings data={data} {...actions} />
     <Section id="sharing" title="What others see" meta="Choose what your public profile shows. Changes are saved at once.">
       <SharingSettings csrf={csrf} username={data.profile.username} isPublic={data.profile.is_public} />
+    </Section>
+    <Section id="cards" title="README card" meta="A small picture of your coding time for a GitHub profile or project page.">
+      <ReadmeCards username={data.profile.username} isPublic={data.profile.is_public} />
     </Section>
     <SessionSettings csrf={csrf} />
     <TrackingSettings key={data.profile.timezone} timezone={data.profile.timezone} data={data} {...actions} />
