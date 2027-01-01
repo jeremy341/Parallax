@@ -383,17 +383,14 @@ What the app keeps beside the tracker's report. None of it is sent anywhere, non
 thing that does something on its own is off until it is set. The choices are in `prefs.json` in the app's local data
 folder (`prefs.rs`). All these commands are the main window's; the types are in `src/lib/extras/types.ts`.
 
-### Alerts (`alerts.rs`)
+### Tracker alert (`alerts.rs`)
 
-Four Windows notifications, each off until turned on in Settings, App: a daily target in counted minutes, a break
-reminder after N minutes of work without a 5 minute break, the day's counted time at a chosen hour, and a word when the
-tracker has stopped or is turned off while the computer is in use (5 minutes; not for a timed pause). They run on a
-thread of their own, looking every half minute while any is on. Work is counted time that grows while there was input
-in the last 5 minutes. Each is told once per event; `alerts.json` remembers the day's and the stopped one over a
-restart. Turning one on does not tell what is already past.
+One Windows notification, off until turned on in Settings, App: a word when the tracker has stopped or is turned off
+while the computer is in use for 5 minutes (not for a timed pause). It looks every half minute while it is on, and
+`alerts.json` remembers over a restart that it was told.
 
 ```ts
-alerts_get(): AlertPrefs
+alerts_get(): AlertPrefs                      // { stopped }
 alerts_set(alerts: AlertPrefs): AlertPrefs
 ```
 
@@ -410,8 +407,7 @@ pause_shortcut_set(shortcut: string | null, duration: 'half_hour' | 'hour' | 'to
 ### Week (`src/routes/(app)/week`, `src/lib/data/week.ts`)
 
 This week, or an earlier one within the report's 90 days, beside the one before: counted time, days worked, best day,
-top project, days in a row, the split by activity, the days and, while that alert is on, how often the daily target was
-reached. It only adds up `local_report`. The running week is compared over the same number of days.
+top project, days in a row, the split by activity and the days. It only adds up `local_report`. The running week is compared over the same number of days.
 
 ### Day (`src/routes/(app)/day`, `src/lib/data/day.ts`)
 
