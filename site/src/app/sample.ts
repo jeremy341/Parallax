@@ -469,7 +469,10 @@ export function sampleRecap(kind: "month" | "year", asked: string | null): Recap
   const to = iso(end);
   const running = today <= to;
   const days: Recap["days"] = [];
-  for (let d = from, i = 0; d <= (running ? today : to); d = shiftDays(d, 1), i++) days.push({ date: d, counted_s: empty ? 0 : ((i * 7) % 11) * 0.4 * H });
+  // Today is the day Today's sample shows, so the two agree.
+  for (let d = from, i = 0; d <= (running ? today : to); d = shiftDays(d, 1), i++) {
+    days.push({ date: d, counted_s: empty ? 0 : d === today ? lengthSeconds(COUNTED) : ((i * 7) % 11) * 0.4 * H });
+  }
   const counted_s = days.reduce((a, d) => a + d.counted_s, 0);
   const worked = days.filter((d) => d.counted_s >= 60);
   const part = (share: number) => Math.round(counted_s * share);
@@ -487,7 +490,7 @@ export function sampleRecap(kind: "month" | "year", asked: string | null): Recap
     weekday_seconds: [], hour_seconds: [], month_seconds,
     busiest_weekday: counted_s ? { weekday: 2, counted_s: part(0.2) } : null,
     busiest_hour: counted_s ? { hour: 16, counted_s: part(0.12) } : null,
-    previous: counted_s ? { from: shiftDays(from, -days.length), to: shiftDays(from, -1), counted_s: part(0.85), active_days: 12, change_s: part(0.15) } : null,
+    previous: counted_s ? { from: shiftDays(from, -days.length), to: shiftDays(from, -1), counted_s: part(0.85), active_days: Math.min(12, worked.length), change_s: part(0.15) } : null,
   };
 }
 

@@ -50,6 +50,21 @@ export const bars = (recap: Recap) =>
     ? recap.month_seconds.map((counted_s, i) => ({ key: String(i), label: MONTHS[i], counted_s }))
     : recap.days.map((d) => ({ key: d.date, label: shortDate(d.date), counted_s: d.counted_s }));
 
+/** The picture's columns: all of a month, so that a month which has only begun is not one wide bar. */
+export function pictureColumns(recap: Recap): { key: string; label: string; counted_s: number }[] {
+  const columns = bars(recap);
+  if (recap.month_seconds) return columns;
+  const rest = Array.from({ length: Math.max(0, Number(recap.to.slice(8)) - columns.length) }, (_, i) => {
+    const day = String(columns.length + i + 1).padStart(2, "0");
+    return { key: `${recap.from.slice(0, 8)}${day}`, label: "", counted_s: 0 };
+  });
+  return [...columns, ...rest];
+}
+
+/** What is written under the picture's columns: every month of a year, every seventh day of a month. */
+export const columnLabels = (columns: { key: string; label: string }[], year: boolean) =>
+  columns.map((b, i) => (year ? b.label : i % 7 === 0 ? String(Number(b.key.slice(8))) : ""));
+
 /** The part of /api/app/settings that says which projects are hidden from others. */
 export interface Hiding { profile: { hide_projects: boolean }; projects: { id: string; hidden: boolean; merged: string[] }[] }
 

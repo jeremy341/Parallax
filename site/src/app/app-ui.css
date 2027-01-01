@@ -312,6 +312,15 @@
   .ui-table .num { text-align: right; font-variant-numeric: tabular-nums; }
   .ui-table tbody .num { white-space: nowrap; }
   @media (max-width: 480px) { .ui-table th, .ui-table td { padding-inline: 10px; } }
+  @media (max-width: 560px) {
+    .ui-table-stack, .ui-table-stack tbody, .ui-table-stack tr, .ui-table-stack tbody th { display: block; }
+    .ui-table-stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .ui-table-stack tr { padding-block: 8px; border-bottom: 1px solid var(--line); }
+    .ui-table-stack tr:last-child { border-bottom: 0; }
+    .ui-table.ui-table-stack tbody th, .ui-table.ui-table-stack tbody td { height: auto; border: 0; padding: 2px 4px; }
+    .ui-table-stack tbody td { display: flex; justify-content: space-between; gap: 12px; }
+    .ui-table-stack td::before { content: attr(data-label); color: var(--dim); }
+  }
   .ui-sort { display: inline-flex; min-height: var(--h-sm); align-items: center; justify-content: flex-end; gap: 4px; border-radius: var(--r-sm); font-weight: 550; color: var(--dim); text-align: right; }
   .ui-sort:hover { color: var(--ink); }
   th[aria-sort="ascending"] .ui-sort, th[aria-sort="descending"] .ui-sort { color: var(--ink); }
