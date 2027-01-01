@@ -8,6 +8,7 @@ mod codex;
 mod grok;
 mod opencode;
 pub mod plugin;
+pub mod usage;
 
 use std::borrow::Cow;
 use std::path::PathBuf;
