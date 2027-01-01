@@ -78,7 +78,6 @@ const COMMANDS: &[&str] = &[
     "notes_list",
     "note_add",
     "note_delete",
-    "search",
     "recording_timelapse_get",
     "recording_timelapse_make",
     "recording_timelapse_delete",
