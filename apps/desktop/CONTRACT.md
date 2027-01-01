@@ -431,6 +431,20 @@ timer_set_lengths(lengths: TimerLengths): TimerState
 
 Event `timer://state` with a `TimerState` after changes that were not a page's own call.
 
+### Alerts (`alerts.rs`)
+
+Four Windows notifications, each off until turned on in Settings, App: a daily target in counted minutes, a break
+reminder after N minutes of work without a 5 minute break, the day's counted time at a chosen hour, and a word when the
+tracker has stopped or is turned off while the computer is in use (5 minutes; not for a timed pause). They run on a
+thread of their own, looking every half minute while any is on. Work is counted time that grows while there was input
+in the last 5 minutes. Each is told once per event; `alerts.json` remembers the day's and the stopped one over a
+restart. Turning one on does not tell what is already past.
+
+```ts
+alerts_get(): AlertPrefs
+alerts_set(alerts: AlertPrefs): AlertPrefs
+```
+
 ## Data for the pages
 
 The dashboard and project views are intended to use `/api/app/dashboard` and `/api/app/project`, whose types are mirrored
