@@ -89,13 +89,6 @@ other, from a fixed list of known tools), whether it passed, failed or was stopp
 which editor ran it. The command,
 its arguments, the task's name and everything it printed stay where they were.
 
-## Notes
-
-`parallax note` writes what you type into `notes.jsonl` in Parallax's data folder. That file is never uploaded. The log
-gets only that a note was written and when: no text, length or project. `parallax notes delete` removes the note from
-this computer; the line in the log saying one was written stays, as the log is never rewritten. Nothing reads your notes
-for you, and Parallax does not ask you to write any.
-
 ## Picture checks
 
 A picture check is a request for pictures of your screen. It is not one of the automatic checks on a
@@ -158,7 +151,7 @@ dates**: past ones, and later ones while it stays connected. The program's own s
 - your username, name, time zone, join date and number of computers, and whether one was a virtual machine or used
   remotely.
 
-**It can keep copies**, also after you remove it. It never gets the text of your prompts, notes or check-ins, file
+**It can keep copies**, also after you remove it. It never gets the text of your prompts or check-ins, file
 contents, or commits. If you gave a program review before it covered your whole record, it can fetch none of this until
 you approve it again on the same page.
 

@@ -25,7 +25,7 @@ allowed and uses the same return address. That stops when you remove it.
 
 Hidden projects are not named to a program. A program marked **Not verified** has not been checked by the server's
 staff. It cannot ask for Review. If the server's admin takes a program's verification away, it can read none of your
-record, by Review or claim, until it is verified again. No text of your prompts, notes or check-ins is sent, and no code.
+record, by Review or claim, until it is verified again. No text of your prompts or check-ins is sent, and no code.
 
 [Settings → Connected apps](/app/settings/#apps) lists your programs, what each may read and when it last did. Every
 read is in your account activity. **Remove** ends it at once. What a program already read stays with it.

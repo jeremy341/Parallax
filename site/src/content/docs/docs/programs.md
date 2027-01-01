@@ -349,7 +349,7 @@ pictures and claims answer `403 not_allowed`, and `lookup` says `record_open: fa
 | `GET /api/v1/program/key` | What your key is, what it reads and its rate limit. Answers without verification too, with `verified: false` and an empty `reads` |
 | `POST /api/v1/program/people/lookup` | Send `{ "id" }`, `{ "username" }`, `{ "email" }` or `{ "slack_id" }`: `{ id, username, timezone, scopes, record_open }`. Email and Slack ID need `profile` |
 | `GET /api/v1/program/people/{id}/time?start=&end=&projects=a,b` | Time per project and `final` |
-| `GET /api/v1/program/people/{id}/timeline?...` | Each stretch: times, project, kind, agent and input seconds. No text of prompts, notes or check-ins |
+| `GET /api/v1/program/people/{id}/timeline?...` | Each stretch: times, project, kind, agent and input seconds. No text of prompts or check-ins |
 | `GET /api/v1/program/people/{id}/checks?...` | What the checks noticed. For information only |
 | `GET /api/v1/program/people/{id}/pictures?...` | Pictures they sent, then `.../pictures/{request}/{at_ms}` for one |
 | `GET /api/v1/program/people/{id}/windows?...` | Seconds of counted time with a video, social, game or chat window in front, and how much had any known window kind. Totals only |
