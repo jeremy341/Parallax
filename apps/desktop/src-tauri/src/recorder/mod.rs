@@ -27,6 +27,7 @@ mod old;
 mod platform;
 mod private;
 mod proof;
+mod timelapse;
 mod replay;
 mod seal;
 mod settings;
@@ -47,6 +48,7 @@ use tauri_plugin_global_shortcut::GlobalShortcutExt as _;
 use crate::bridge;
 pub use edit_commands::*;
 pub use proof::*;
+pub use timelapse::*;
 pub(crate) use proof::asked;
 use footage::{End, Miss, Surface, SurfaceKind, Why, FRAME_INTERVAL_MS};
 use grabber::Grabber;
@@ -338,6 +340,9 @@ pub fn init(app: &AppHandle) -> tauri::Result<()> {
                 let _ = locked.send(());
                 inner.recorder.load(platform::clock(), wall_ms());
                 inner.loaded = true;
+                drop(inner);
+                // A recording may have expired, with a time-lapse of it left behind.
+                timelapse::sweep(&house);
             }
             #[cfg(not(windows))]
             {
@@ -854,6 +859,7 @@ pub fn recording_set_forever(app: AppHandle, id: String, on: bool) -> Result<Sta
 #[tauri::command(async)]
 pub fn recording_delete(app: AppHandle, id: String) -> Result<Status, String> {
     let (result, status, written) = change_written(&app, |inner| inner.recorder.delete(&id));
+    timelapse::sweep(&app);
     if !written {
         return Err("Not all of it could be deleted from the disk yet. It is tried again.".into());
     }
