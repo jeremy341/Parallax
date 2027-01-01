@@ -67,6 +67,8 @@
     "allow-timer-skip",
     "allow-timer-set-lengths",
     "allow-alerts-get",
-    "allow-alerts-set"
+    "allow-alerts-set",
+    "allow-float-get",
+    "allow-float-set"
   ]
 }

@@ -57,6 +57,23 @@
         "create": false
       },
       {
+        "label": "float",
+        "title": "Parallax timer",
+        "url": "/float",
+        "width": 260,
+        "height": 172,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "contentProtected": true,
+        "focus": false,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "skipTaskbar": true,
+        "visible": false,
+        "create": false
+      },
+      {
         "label": "indicator",
         "title": "Parallax is recording",
         "url": "/indicator",

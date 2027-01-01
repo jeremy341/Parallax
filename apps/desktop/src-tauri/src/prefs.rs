@@ -19,6 +19,7 @@ pub struct Prefs {
     pub snapshot: SnapshotPrefs,
     pub timer: crate::timer::Lengths,
     pub alerts: crate::alerts::AlertPrefs,
+    pub float: crate::floating::FloatPrefs,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
