@@ -16,8 +16,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { mockRecorder } from './recording/mock';
 import { mockProof } from './proof/mock';
-import { mockSnapshots } from './extras/snapshot-mock';
-import type { AlertPrefs, Timelapse, PauseShortcut, Snapshot, SnapshotSettings } from './extras/types';
+import type { AlertPrefs, Timelapse, PauseShortcut } from './extras/types';
 import type { Checks, Prepared, Sending } from './proof/types';
 import type { Change, Edited, Playback, RecorderSettings, Recording, RecordingSource, RecordingStatus } from './recording/types';
 
@@ -645,67 +644,6 @@ export async function proofWithdraw(id: number): Promise<Checks> {
 export async function onProofSending(cb: (s: Sending) => void): Promise<UnlistenFn> {
   if (isMock) return mockProof.listen(cb);
   return listen<Sending>('proof://sending', (e) => cb(e.payload));
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Devlog snapshots. Taken only when asked, shown before they are kept, kept on this computer.
-// ---------------------------------------------------------------------------------------------------------------
-
-export async function snapshotSettings(): Promise<SnapshotSettings> {
-  return isMock ? mockSnapshots.settings() : call('snapshot_settings');
-}
-
-export async function snapshotSetSettings(shortcut: string | null, takes: SnapshotSettings['takes'], introSeen: boolean): Promise<SnapshotSettings> {
-  return isMock ? mockSnapshots.setSettings(shortcut, takes, introSeen) : call('snapshot_set_settings', { shortcut, takes, introSeen });
-}
-
-/** Takes one picture of a screen or window and holds it. Nothing is kept until `snapshotKeep`. */
-export async function snapshotTake(source: string): Promise<Snapshot> {
-  return isMock ? mockSnapshots.take(source) : call('snapshot_take', { source });
-}
-
-export async function snapshotPending(): Promise<Snapshot | null> {
-  return isMock ? mockSnapshots.pending() : call('snapshot_pending');
-}
-
-export async function snapshotPendingPicture(): Promise<Blob> {
-  return isMock ? mockSnapshots.pendingPicture() : pictureBlob(await call<ArrayBuffer>('snapshot_pending_picture'));
-}
-
-export async function snapshotKeep(note: string): Promise<Snapshot> {
-  return isMock ? mockSnapshots.keep(note) : call('snapshot_keep', { note });
-}
-
-export async function snapshotDiscard(): Promise<void> {
-  return isMock ? mockSnapshots.discard() : call('snapshot_discard');
-}
-
-/** Everything kept, newest first. */
-export async function snapshotList(): Promise<Snapshot[]> {
-  return isMock ? mockSnapshots.list() : call('snapshot_list');
-}
-
-export async function snapshotPicture(id: string): Promise<Blob> {
-  return isMock ? mockSnapshots.picture(id) : pictureBlob(await call<ArrayBuffer>('snapshot_picture', { id }));
-}
-
-export async function snapshotDelete(id: string): Promise<void> {
-  return isMock ? mockSnapshots.delete(id) : call('snapshot_delete', { id });
-}
-
-/** Puts a copy into the Downloads folder and says where. */
-export async function snapshotSaveCopy(id: string): Promise<string> {
-  return isMock ? mockSnapshots.saveCopy(id) : call('snapshot_save_copy', { id });
-}
-
-export async function snapshotOpenFolder(): Promise<void> {
-  return isMock ? mockSnapshots.openFolder() : call('snapshot_open_folder');
-}
-
-/** `snapshot://pending`: a picture was taken with the shortcut and waits to be kept. */
-export async function onSnapshotPending(cb: () => void): Promise<UnlistenFn> {
-  if (isMock) return () => {};
-  return listen('snapshot://pending', () => cb());
 }
 
 // ---------------------------------------------------------------------------------------------------------------

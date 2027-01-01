@@ -4,9 +4,7 @@ mod local_report;
 mod notice;
 mod prefs;
 mod recorder;
-mod repo;
 mod shortcuts;
-mod snapshots;
 mod tray;
 mod updates;
 #[cfg(any(target_os = "linux", test))]
@@ -228,18 +226,6 @@ pub fn run() {
             updates::update_status,
             updates::update_check,
             updates::update_install,
-            snapshots::snapshot_take,
-            snapshots::snapshot_pending,
-            snapshots::snapshot_pending_picture,
-            snapshots::snapshot_keep,
-            snapshots::snapshot_discard,
-            snapshots::snapshot_list,
-            snapshots::snapshot_picture,
-            snapshots::snapshot_delete,
-            snapshots::snapshot_save_copy,
-            snapshots::snapshot_open_folder,
-            snapshots::snapshot_settings,
-            snapshots::snapshot_set_settings,
             alerts::alerts_get,
             alerts::alerts_set,
             shortcuts::pause_shortcut_get,

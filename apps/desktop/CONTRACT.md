@@ -13,7 +13,7 @@ The seams between the Rust side (`src-tauri/`) and the frontend (`src/`). Looks 
   captures stays on this computer unless the user sends pictures for a check and never changes counted time. It works on
   Windows; [other systems](#recording-outside-windows) differ. See [Screen recorder](#screen-recorder) and
   [Checks](#checks).
-- Navigation, in order: Today, Week, Day, Projects, Trends, Languages & Tools, Habits, Prompts, Snapshots, Computers,
+- Navigation, in order: Today, Week, Day, Projects, Trends, Languages & Tools, Habits, Prompts, Computers,
   Settings, Recording.
 
 Dev: `npm run dev` (Vite on fixed port 1420) or `npm run tauri dev`. Build: `npm run build`, output in `build/`.
@@ -383,33 +383,6 @@ What the app keeps beside the tracker's report. None of it is sent anywhere, non
 thing that does something on its own is off until it is set. The choices are in `prefs.json` in the app's local data
 folder (`prefs.rs`). All these commands are the main window's; the types are in `src/lib/extras/types.ts`.
 
-### Snapshots (`snapshots.rs`, `recorder/snapshot.rs`, `repo.rs`)
-
-A picture of a screen or window with the project, git branch, newest commit (short id and subject) and a note. The
-picture is taken by the recorder's code and rules, so an excluded app, a private browser window or a locked screen means
-no picture. It is held in memory and shown; only Keep writes it, as a PNG or JPEG and a JSON file in `snapshots` in the
-app's local data folder. These are ordinary files, not encrypted like recordings. The project is the one of the newest
-sign of work in the tracker's log in the last half hour; its folder comes from the tracker's `project-ids.json`, skipping
-excluded folders. A global shortcut (off until picked) takes the window in front or the main screen. While a picture of a
-screen is taken from the page, the main window is minimized.
-
-```ts
-snapshot_take(source: string): Snapshot       // a source id from recording_sources; not kept yet
-snapshot_pending(): Snapshot | null
-snapshot_pending_picture(): ArrayBuffer
-snapshot_keep(note: string): Snapshot
-snapshot_discard(): void
-snapshot_list(): Snapshot[]                   // newest first
-snapshot_picture(id: string): ArrayBuffer
-snapshot_delete(id: string): void
-snapshot_save_copy(id: string): string        // copies into Downloads, returns the path
-snapshot_open_folder(): void
-snapshot_settings(): SnapshotSettings
-snapshot_set_settings(shortcut: string | null, takes: 'front' | 'screen', introSeen: boolean): SnapshotSettings
-```
-
-Event `snapshot://pending`: the shortcut took a picture that waits to be kept.
-
 ### Alerts (`alerts.rs`)
 
 Four Windows notifications, each off until turned on in Settings, App: a daily target in counted minutes, a break
@@ -442,8 +415,7 @@ reached. It only adds up `local_report`. The running week is compared over the s
 
 ### Day (`src/routes/(app)/day`, `src/lib/data/day.ts`)
 
-One day of the report's 90 in order: stretches with project and kind (the same work less than a minute apart is one),
-with snapshots at their times.
+One day of the report's 90 in order: stretches with project and kind (the same work less than a minute apart is one).
 
 ### Time-lapse (`recorder/timelapse.rs`, Windows)
 

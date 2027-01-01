@@ -10,10 +10,7 @@ use tauri::{AppHandle, Wry};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt as _, Shortcut, ShortcutState};
 
 use crate::bridge::{self, DaemonStatus};
-use crate::{notice, prefs, recorder, snapshots};
-
-/// What can be picked for the snapshot shortcut.
-pub const SNAPSHOT_KEYS: [&str; 3] = ["Ctrl+Alt+F8", "Ctrl+Shift+F8", "Alt+F8"];
+use crate::{notice, prefs, recorder};
 
 /// What can be picked for pausing and resuming.
 pub const PAUSE_KEYS: [&str; 3] = ["Ctrl+Alt+F9", "Ctrl+Alt+F11", "Ctrl+Shift+F11"];
@@ -22,15 +19,11 @@ const PAUSES: [&str; 3] = ["half_hour", "hour", "tomorrow"];
 
 /// The shortcuts registered here, by what they do, and what went wrong.
 struct Held {
-    snapshot: Option<String>,
-    snapshot_problem: Option<String>,
     pause: Option<String>,
     pause_problem: Option<String>,
 }
 
 static HELD: Mutex<Held> = Mutex::new(Held {
-    snapshot: None,
-    snapshot_problem: None,
     pause: None,
     pause_problem: None,
 });
@@ -53,13 +46,8 @@ pub(crate) fn plugin() -> TauriPlugin<Wry> {
             let app = app.clone();
             let shortcut = *shortcut;
             tauri::async_runtime::spawn_blocking(move || {
-                let (snapshot, pause) = {
-                    let held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
-                    (is(&shortcut, &held.snapshot), is(&shortcut, &held.pause))
-                };
-                if snapshot {
-                    snapshots::from_shortcut(&app);
-                } else if pause {
+                let pause = is(&shortcut, &HELD.lock().unwrap_or_else(PoisonError::into_inner).pause);
+                if pause {
                     toggle_pause(&app);
                 } else {
                     recorder::save(&app);
@@ -89,15 +77,7 @@ pub(crate) fn apply(app: &AppHandle) {
     let prefs = prefs::get(app);
     let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
     let held = &mut *held;
-    held.snapshot_problem = set(app, &mut held.snapshot, prefs.snapshot.shortcut);
     held.pause_problem = set(app, &mut held.pause, prefs.pause.shortcut);
-}
-
-pub(crate) fn snapshot_problem() -> Option<String> {
-    HELD.lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .snapshot_problem
-        .clone()
 }
 
 /// Pauses tracking, or resumes it if it is paused, and says which: the press may come with no window open.
@@ -205,10 +185,9 @@ mod tests {
     }
 
     #[test]
-    fn the_offered_keys_are_read_and_differ_from_the_snapshot_ones() {
+    fn the_offered_keys_are_read() {
         for keys in PAUSE_KEYS {
             assert!(Shortcut::from_str(keys).is_ok(), "{keys}");
-            assert!(!SNAPSHOT_KEYS.contains(&keys));
         }
     }
 }

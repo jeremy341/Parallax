@@ -1,9 +1,9 @@
-// One day in order: stretches and snapshots.
+// One day in order: its stretches.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import './resolve-ts.mjs';
 
-const { dateOf, stretchesOf, timelineOf } = await import('../src/lib/data/day.ts');
+const { stretchesOf } = await import('../src/lib/data/day.ts');
 
 const at = (hour, minute = 0) => new Date(2026, 11, 30, hour, minute).getTime() / 1000;
 const span = (from, to, project = 'game', kind = 'editing') => ({ start: from, end: to, project, class: kind });
@@ -20,14 +20,4 @@ test('stretches of the same work join over a short gap, and only counted time is
 		]
 	);
 	assert.deepEqual(stretchesOf(report, '2026-12-29'), []);
-});
-
-test('snapshots of that day fall in their places', () => {
-	const shots = [
-		{ id: 'a', at_ms: at(8) * 1000 },
-		{ id: 'b', at_ms: (at(10) - 86_400) * 1000 }
-	];
-	const items = timelineOf(stretchesOf(report, '2026-12-30'), shots, '2026-12-30');
-	assert.deepEqual(items.map((i) => i.key), ['pa', `s${at(9)}`, `s${at(9, 40)}`, `s${at(11)}`]);
-	assert.equal(dateOf(at(0) * 1000), '2026-12-30');
 });

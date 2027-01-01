@@ -13,7 +13,6 @@ export const NAV: NavItem[] = [
   { id: 'languages', label: 'Languages & Tools', href: '/languages', icon: 'languages' },
   { id: 'habits', label: 'Habits', href: '/habits', icon: 'habits' },
   { id: 'prompts', label: 'Prompts', href: '/prompts', icon: 'prompts' },
-  { id: 'snapshots', label: 'Snapshots', href: '/snapshots', icon: 'camera' },
   { id: 'computers', label: 'Computers', href: '/computers', icon: 'computers' },
   { id: 'settings', label: 'Settings', href: '/settings', icon: 'settings' },
   { id: 'recording', label: 'Recording', href: '/recording', icon: 'recording' }
