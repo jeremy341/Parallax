@@ -54,10 +54,18 @@ pub trait Reader: Send {
 }
 
 pub fn all() -> Vec<Box<dyn Reader>> {
-    vec![
+    let mut all: Vec<Box<dyn Reader>> = vec![
         Box::new(claude::Claude::new(sources::claude::default_roots())),
-        Box::new(codex::Codex::new(sources::codex::default_roots())),
         Box::new(opencode::OpenCode::new(sources::opencode::default_db())),
+    ];
+    all.extend(others());
+    all
+}
+
+/// The readers of the stores that stay small or are read from the start anyway.
+fn others() -> Vec<Box<dyn Reader>> {
+    vec![
+        Box::new(codex::Codex::new(sources::codex::default_roots())),
         Box::new(antigravity::Antigravity::new(sources::antigravity::default_roots())),
         Box::new(grok::Grok::new(sources::grok::default_root())),
         Box::new(plugin::Plugin::new(crate::paths::data_dir().join(plugin::FOLDER))),

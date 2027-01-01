@@ -1,6 +1,10 @@
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 use serde::Deserialize;
+use walkdir::WalkDir;
 
 use super::{keep, tail_since, unix, Counts, Reader, Use};
 use crate::sources::claude::{log_folder_name, skip, started_name};
@@ -77,6 +81,74 @@ fn reply(log: &Path, line: &str, since: f64) -> Option<Use> {
     keep(Use { ts: unix(e.timestamp.as_deref())?, harness: "claude-code".into(), model: m.model?, cwd, key, n }, since)
 }
 
+/// This much of older lines in a row, going back from a log's end, and what is before them is older too. Lines are
+/// appended in time order; the leeway is for the few that are not.
+const OLDER_RUN: usize = 256 * 1024;
+const FIRST_READ: u64 = 512 * 1024;
+
+/// What the line says about its age: true when any time in it is `since` or later. None for a line with no time.
+fn dated(line: &str, since: f64) -> Option<bool> {
+    const KEY: &str = "\"timestamp\":\"";
+    let mut times = line.match_indices(KEY).filter_map(|(at, _)| unix(line[at + KEY.len()..].split('"').next())).peekable();
+    times.peek()?;
+    Some(times.any(|t| t >= since))
+}
+
+/// The replies since `since` in one log, reading back from its end only as far as they can be.
+fn recent_in(log: &Path, since: f64) -> Vec<Use> {
+    let Ok(mut file) = File::open(log) else { return Vec::new() };
+    let Ok(len) = file.metadata().map(|m| m.len()) else { return Vec::new() };
+    let mut size = FIRST_READ;
+    loop {
+        let from = len.saturating_sub(size);
+        let mut bytes = Vec::new();
+        if file.seek(SeekFrom::Start(from)).is_err() || (&mut file).take(len - from).read_to_end(&mut bytes).is_err() {
+            return Vec::new();
+        }
+        // Only whole lines: the first is cut off unless the read began at the start, the last may be half written.
+        let start = if from == 0 { 0 } else { bytes.iter().position(|&b| b == b'\n').map_or(bytes.len(), |i| i + 1) };
+        let end = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+        let text = String::from_utf8_lossy(&bytes[start.min(end)..end]);
+        let lines: Vec<&str> = text.lines().collect();
+        let mut older = 0;
+        let first = lines.iter().rposition(|line| {
+            match dated(line, since) {
+                Some(true) => older = 0,
+                Some(false) => older += line.len(),
+                None => {}
+            }
+            older >= OLDER_RUN
+        });
+        if first.is_some() || from == 0 {
+            return lines[first.unwrap_or(0)..].iter().filter_map(|line| reply(log, line, since)).collect();
+        }
+        size *= 4;
+    }
+}
+
+/// What [`Claude`] reads first, for one question about the last hours: a log not written since is left shut, and of
+/// the others only the end is read. In the same order, so the last copy of a reply is the same one.
+pub(crate) fn recent(roots: &[PathBuf], since: f64) -> Vec<Use> {
+    let written = |e: &walkdir::DirEntry| {
+        let time = std::fs::metadata(e.path()).ok().and_then(|m| m.modified().ok());
+        time.and_then(|t| t.duration_since(UNIX_EPOCH).ok()).is_some_and(|t| t.as_secs_f64() >= since - 5.0)
+    };
+    let logs: Vec<PathBuf> = roots
+        .iter()
+        .flat_map(|root| WalkDir::new(root).into_iter().filter_map(Result::ok))
+        .filter(|e| e.file_type().is_file() && e.path().extension().is_some_and(|x| x == "jsonl") && !skip(e.path()) && written(e))
+        .map(|e| e.into_path())
+        .collect();
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
+    let mut found: Vec<Vec<Use>> = logs.iter().map(|_| Vec::new()).collect();
+    std::thread::scope(|scope| {
+        for (logs, found) in logs.chunks(logs.len().div_ceil(threads).max(1)).zip(found.chunks_mut(logs.len().div_ceil(threads).max(1))) {
+            scope.spawn(move || logs.iter().zip(found).for_each(|(log, out)| *out = recent_in(log, since)));
+        }
+    });
+    found.concat()
+}
+
 impl Reader for Claude {
     fn read(&mut self, since: f64) -> Vec<Use> {
         let roots = &self.roots;
@@ -118,6 +190,27 @@ mod tests {
         assert_eq!((got[0].harness.as_ref(), got[0].model.as_str()), ("claude-code", "claude-opus-5-5"));
         assert_eq!(got[0].ts, 1_795_702_152.358);
         assert_eq!(got[0].cwd.as_deref(), Some(Path::new("/w/p")), "the folder the log is filed under, not where the agent cd'd");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn reading_back_from_the_end_finds_what_reading_it_all_does() {
+        let root = dir("claude-recent");
+        let old = line("msg_0", "req_0", "2023-01-01T00:00:00Z", 1);
+        let new = |i: u64| line(&format!("msg_{i}"), "req", "2026-11-26T14:09:12Z", i);
+        let pad = format!(r#"{{"type":"user","timestamp":"2023-01-01T00:00:00Z","text":"{}"}}"#, "x".repeat(3000)) + "\n";
+        let mut text = old.repeat(3) + &pad.repeat(400);
+        // A few older lines between newer ones, as copied history is, and then a long stretch of recent ones.
+        text += &(new(1) + &pad.repeat(20) + &new(2) + &"{\"type\":\"summary\"}\n".repeat(5));
+        for i in 3..900 {
+            text += &new(i);
+        }
+        text += "{\"type\":\"assistant\",\"half";
+        write(&root.join("-w-p/s1.jsonl"), &text);
+        write(&root.join("-w-p/s2.jsonl"), &(new(900) + &new(901)));
+        let all = Claude::new(vec![root.clone()]).read(SINCE);
+        assert_eq!(all.len(), 901);
+        assert_eq!(recent(std::slice::from_ref(&root), SINCE), all);
         let _ = fs::remove_dir_all(&root);
     }
 
