@@ -15,6 +15,7 @@ pub mod project_time;
 pub mod proof;
 pub mod public_profile;
 pub mod read;
+pub mod recap;
 pub mod replay;
 pub mod site_counts;
 pub mod slack;

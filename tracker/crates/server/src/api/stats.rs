@@ -16,7 +16,7 @@ use crate::limits::{self, Bucket};
 use crate::util::{bearer, err, now, Res};
 use crate::St;
 
-const HEARTBEAT_SPAN: f64 = 120.0;
+pub(crate) const HEARTBEAT_SPAN: f64 = 120.0;
 const MAX_WINDOW: f64 = 366.0 * 86_400.0;
 
 #[derive(Deserialize, Default)]

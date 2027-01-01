@@ -59,6 +59,7 @@ JSON for the site, by session cookie; writes carry the session's `csrf`. Only th
 | `POST /api/app/boards/{join,leave,remove,rename,renew,delete}` | `join` takes `code`, the others `id` (`tests/boards.rs`) |
 | `GET`, `POST /api/app/goals`, `POST /api/app/goals/delete` | Daily, weekly and monthly goals, optionally one project, some languages, days off (`tests/goals.rs`) |
 | `GET /api/app/goals/history` | Hits, misses and days off for the last 30 days, 12 weeks or 12 months |
+| `GET /api/app/recap?month=YYYY-MM` or `?year=YYYY` | A month or year looked back on, beside the one before (`tests/recap.rs`) |
 
 ## Signed webhooks
 
