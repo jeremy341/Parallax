@@ -67,6 +67,12 @@ export default defineConfig({
           label: "The tracker",
           items: ["docs/commands", "docs/install", "docs/exclude-and-pause", "docs/goals-badges-replay", "docs/agents", "docs/wakatime"],
         },
+        {
+          label: "Other tools",
+          collapsed: true,
+          items: ["docs/tools", "godot", "blender", "unity", "roblox-studio", "figma", "kicad", "arduino", "aseprite", "jetbrains", "neovim", "zed", "xcode"]
+            .map((page) => (page.startsWith("docs/") ? page : `docs/tools/${page}`)),
+        },
         { label: "Programs", items: ["docs/submissions", "docs/programs"] },
         { label: "Project", items: ["docs/repository", "docs/site", "docs/credits"] },
       ],
