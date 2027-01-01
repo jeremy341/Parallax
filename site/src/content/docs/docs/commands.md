@@ -134,7 +134,7 @@ The hosted server is `https://parallax.dino.icu`. For a source build, pass its U
 
 ## Environment variables
 
-Behind a proxy, `parallax` and the tracker use `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`, and on Windows and macOS the proxy set in system settings. Calls to this computer never use it. Automatic proxy scripts (PAC) are not read.
+Behind a proxy, `parallax` and the tracker use `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`, and on Windows and macOS the proxy set in system settings. SOCKS 4 and 5 proxies work when written as `socks4://` or `socks5://`. A Windows entry for SOCKS alone is not used, and the connection goes direct. Calls to this computer never use it. Automatic proxy scripts (PAC) are not read.
 
 | Variable | Changes |
 | --- | --- |
