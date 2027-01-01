@@ -191,6 +191,8 @@ indicated rather than rendered as zero work.
 - **Recap** (`/app/recap/`, beside Week) is a month or a year. "Save picture" draws a PNG on a canvas in the browser,
   always in the light colours, with the mark from `brand/parallax-mark.svg`. Project names are off unless ticked, and
   hidden projects are never offered.
+- **Habits** also has levels with dated milestones over all time. They are
+  plain lists, with no badges or celebration.
 - **Goals** (on Today) are daily, weekly or monthly. History is behind a button: one square a past period, with a sign
   for reached, missed and day off, so colour is not the only mark.
 - **Friend boards** (`/app/boards/`) are the second tab of Leaderboard. An invite page says what members will see before

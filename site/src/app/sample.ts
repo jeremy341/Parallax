@@ -4,6 +4,7 @@ import { lengthSeconds, segments } from "./day.ts";
 import type { AiUsage, Timed, Tokens } from "./ai-usage.ts";
 import type { Board, BoardList, Invite } from "./boards.ts";
 import type { Hiding, Recap } from "./recap.ts";
+import type { Level, Levels, Milestone } from "./levels.ts";
 import type { GoalHistory, GoalList, GoalScope, PastPeriod } from "./goal-rules.ts";
 import type { ReplayDay } from "./replay.ts";
 import type { ClassId, ClassTotal, Dashboard, DayTotal, Entry, Me, Period, Project, ProjectTotal, Prompts, TodaySpan, Week, WindowDays } from "./types";
@@ -492,3 +493,21 @@ export const sampleHiding = (): Hiding => ({
   profile: { hide_projects: false },
   projects: [{ id: GAME, hidden: false, merged: [] }, { id: SITE, hidden: true, merged: [] }],
 });
+
+export function sampleLevels(): Levels {
+  const today = iso(new Date());
+  const level = (hours: number, back: number): Level => {
+    const n = Math.floor(Math.sqrt(hours));
+    return { level: n, counted_s: hours * H, level_from_s: n * n * H, next_level_s: (n + 1) * (n + 1) * H, reached_on: n ? shiftDays(today, -back) : null };
+  };
+  const marks: [Milestone["kind"], number, number][] = [
+    ["hours", 1, 132], ["hours", 10, 132], ["hours", 50, 132], ["hours", 100, 132], ["hours", 250, 132], ["hours", 500, 132], ["hours", 1000, 132],
+    ["streak", 7, 19], ["streak", 14, 19], ["streak", 30, 19], ["streak", 90, 19], ["streak", 365, 19],
+    ["commit", 1, 1], ["projects", 5, 3], ["projects", 20, 3], ["languages", 5, 2],
+  ];
+  return {
+    overall: level(132, 6),
+    languages: [{ language: "Rust", ...level(70, 11) }, { language: "TypeScript", ...level(41, 30) }],
+    milestones: marks.map(([kind, target, value], i) => ({ id: `${kind}-${target}`, kind, target, value, reached_on: value >= target ? shiftDays(today, -(90 - i * 4)) : null })),
+  };
+}
