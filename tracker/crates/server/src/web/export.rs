@@ -182,6 +182,11 @@ const SECTIONS: &[(&str, &str)] = &[
          FROM slack_links WHERE user_id = $1",
     ),
     (
+        "deleted_history",
+        "SELECT json_build_object('kind', kind, 'project', project, 'start', start_ts, 'end', end_ts, 'deleted_at', at)
+         FROM deleted_history WHERE user_id = $1 ORDER BY id",
+    ),
+    (
         "events",
         "SELECT json_build_object('device_id', e.device_id, 'seq', e.seq, 'received_at', e.received_at, 'event', e.body)
          FROM events e JOIN devices d ON d.id = e.device_id WHERE d.user_id = $1 ORDER BY e.device_id, e.seq",

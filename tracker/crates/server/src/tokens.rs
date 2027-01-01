@@ -110,7 +110,9 @@ pub async fn upload(State(st): State<St>, request: Request) -> Res<Response> {
     if !on {
         return Ok(Json(answer(false)).into_response());
     }
-    let rows = in_window(hours.items, now() as i64);
+    let erased = crate::history::load(&*tx, dev.user_id).await?;
+    let mut rows = in_window(hours.items, now() as i64);
+    rows.retain(|(hour, _, _, project), _| !erased.hour_gone(*hour as f64, project));
     let stored = rows.len();
     let mut hour = Vec::with_capacity(rows.len());
     let (mut harness, mut model, mut project) = (Vec::new(), Vec::new(), Vec::new());

@@ -13,6 +13,7 @@ pub mod focus;
 pub mod goals;
 pub mod hackatime;
 pub mod heartbeat_reads;
+pub mod history;
 pub mod labels;
 pub mod levels;
 pub mod project_management;

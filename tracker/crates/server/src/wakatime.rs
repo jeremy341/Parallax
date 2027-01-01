@@ -154,7 +154,23 @@ async fn store(st: &St, uid: i64, ua: Option<&str>, beats: &[Value], size: usize
         // Every project an editor reports gets a row, or it would be public and missing from the list that hides it.
         let seen: Vec<(String, f64, f64)> =
             projects.iter().zip(&times).filter_map(|(p, &t): (&Option<String>, &f64)| Some((p.clone()?, t, t))).collect();
+        // What the person deleted is answered as stored and dropped, so the plugin does not send it again.
+        let erased = crate::history::load(&*tx, uid).await?;
+        let seen: Vec<(String, f64, f64)> = seen.into_iter().filter(|(p, t, _)| !erased.gone(*t, Some(p))).collect();
         crate::aliases::list_unlisted(&tx, uid, &seen, hide).await?;
+        let keep: Vec<bool> = times.iter().zip(&projects).map(|(&t, p)| !erased.gone(t, p.as_deref())).collect();
+        fn retain<T>(list: &mut Vec<T>, keep: &[bool]) {
+            let mut keep = keep.iter();
+            list.retain(|_| keep.next() == Some(&true));
+        }
+        retain(&mut times, &keep);
+        retain(&mut entity_hashes, &keep);
+        retain(&mut projects, &keep);
+        retain(&mut languages, &keep);
+        retain(&mut editors, &keep);
+        retain(&mut branches, &keep);
+        retain(&mut categories, &keep);
+        retain(&mut writes, &keep);
         tx.execute(
             "INSERT INTO heartbeats (user_id, time, entity_hash, project, language, editor, branch, category, is_write)
              SELECT $1, * FROM UNNEST($2::float8[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::bool[])

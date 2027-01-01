@@ -64,6 +64,8 @@ JSON for the site, by session cookie; writes carry the session's `csrf`. Only th
 | `GET /api/app/leaderboard?period=today\|week\|month&language=&find=` | Public profiles, top 100; one language for the week or month; find a person at their rank (`tests/leaderboard.rs`) |
 | `GET /api/app/leaderboard/languages?period=week\|month` | The languages that have a board |
 | `GET /api/app/computers/time?from=&to=` | Counted time by computer and day; time two computers had at once is once in the total (`tests/computers.rs`) |
+| `GET /api/app/history/preview?from=&to=` or `?project=` | What deleting those days, or that project, would remove: counted and agent time, days, events, commits, heartbeats (`tests/history.rs`) |
+| `POST /api/app/history/delete` | `{"from","to"}` or `{"project"}`, with `confirm` (`delete`, or the project's name) and `csrf`. No undo. See below |
 | `GET /api/app/computers/status` | Per computer, agent and editor when last heard from, and findings: clock ahead, nothing sent, uploads stuck, a home folder or drive as a project |
 | `GET /api/app/focus?from=&to=` | The longest counted stretches (gaps under 2 minutes don't break one) and how many pass 25 minutes (`tests/focus.rs`) |
 | `POST /api/app/projects/labels` | `{"name", "color", "description", "tags", "csrf"}`: the owner's colour, description and tags for a project (`tests/project_labels.rs`) |
@@ -74,6 +76,16 @@ JSON for the site, by session cookie; writes carry the session's `csrf`. Only th
 | `GET`, `POST /api/app/shares`, `POST /api/app/shares/delete` | Show one project by link; `renew` gives a new address |
 | `GET /api/app/share?p=` | Open to whoever has the address: name, counted total, time by day, languages, last active day. `noindex` |
 | `GET /card/{username}/{totals,languages,year}.svg?theme=` | README cards for a public profile, by its switches; `theme` is `light`, `dark` or left out to follow the reader (`tests/cards.rs`) |
+
+### Deleting history
+
+A deletion removes the events, stretches, daily totals, editor heartbeats, commits, token counts, Hackatime imports and
+pictures of those days or that project, and for a project also its goals, badge, share link and label. Totals, streaks,
+boards and goals follow. `deleted_history` keeps only times and project ids, so a later upload, a plugin or an import
+cannot bring it back, and credit worked out again is not given to another project. Work done on a deleted project
+afterwards counts as new. Claims and submissions already given to programs are left as they were, and a picture
+request a reviewer decided keeps the decision without the pictures. The account log records only that days or a project
+were deleted. Backups made by whoever runs the server are not touched.
 
 ### What the switches cover
 
