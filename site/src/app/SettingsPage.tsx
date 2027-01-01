@@ -4,6 +4,7 @@ import { ActivityLog, ApiTokenSettings, WebhookSettings } from "./AccountAccess"
 import { ConnectedApps } from "./ConnectedApps";
 import { HackatimeSettings } from "./HackatimeSettings";
 import { SlackSettings } from "./SlackSettings";
+import { SharingSettings } from "./SharingSettings";
 import { SignedOut } from "./signup/SignedOut";
 import { isDemo, useLocation, useMe } from "./api";
 import { RepositoryLink } from "./project-management";
@@ -20,7 +21,7 @@ import "./settings-ui.css";
 interface Actions { csrf: string; refresh: () => void }
 
 const settingsGroups = [
-  { label: "Account", items: [["profile", "Profile"], ["sessions", "Sessions"], ["activity", "Account log"]] },
+  { label: "Account", items: [["profile", "Profile"], ["sharing", "What others see"], ["sessions", "Sessions"], ["activity", "Account log"]] },
   { label: "Tracking", items: [["tracking", "Time tracking"]] },
   { label: "Privacy", items: [["projects", "Projects"], ["apps", "Connected apps"], ["tokens", "Token stats"]] },
   { label: "Devices", items: [["devices", "Computers"]] },
@@ -136,6 +137,9 @@ function Settings({ data, csrf, refresh, refreshError }: Actions & { data: Setti
       <p>The change may have saved, but the page couldn't reload your settings.</p><Button onClick={refresh}>Refresh settings</Button>
     </div>}
     <ProfileSettings data={data} {...actions} />
+    <Section id="sharing" title="What others see" meta="Choose what your public profile shows. Changes are saved at once.">
+      <SharingSettings csrf={csrf} username={data.profile.username} isPublic={data.profile.is_public} />
+    </Section>
     <SessionSettings csrf={csrf} />
     <TrackingSettings key={data.profile.timezone} timezone={data.profile.timezone} data={data} {...actions} />
     <ProjectSettings data={data} {...actions} />
@@ -405,8 +409,8 @@ function ProfileSettings({ data: { profile: p, timezones }, csrf, refresh }: Act
             description="Let people visit your profile page." />
           <SwitchField name="show_ai_tools" defaultChecked={p.show_ai_tools} label="Show AI tools on my profile"
             description="Display the tools connected to your tracked work." />
-          <SwitchField name="hide_projects" defaultChecked={p.hide_projects} label="Hide projects on my profile"
-            description="Keep project names off your public profile while preserving private totals." />
+          <SwitchField name="hide_projects" defaultChecked={p.hide_projects} label="Keep every project hidden"
+            description="Hides each project you have, and new ones. Your own totals stay. Show single ones again under Projects." />
         </div>
         <div className={buttonRow}><Submit pending={pending}>Save profile</Submit></div>
       </div>}

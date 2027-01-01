@@ -1,14 +1,15 @@
 ---
 import "../styles/app.css";
 import DashboardStartup from "../components/DashboardStartup.astro";
-interface Props { title?: string; description?: string }
-const { title = "Parallax", description = "Two views. One honest hour. A passive time tracker for building with AI agents." } = Astro.props;
+interface Props { title?: string; description?: string; noindex?: boolean }
+const { title = "Parallax", description = "Two views. One honest hour. A passive time tracker for building with AI agents.", noindex = false } = Astro.props;
 ---
 <!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    {noindex && <meta name="robots" content="noindex" />}
     <title>{title}</title>
     <meta name="description" content={description} />
     <meta name="color-scheme" content="light dark" />

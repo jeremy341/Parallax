@@ -1,5 +1,6 @@
 // Public-profile demos reuse the dashboard sample so their example totals stay consistent.
 import { sampleDashboard, sampleProject } from "./sample";
+import type { ProfileLink, Sharing } from "./sharing";
 import type { ClassTotal, DayTotal, NamedTotal, ProjectTotal } from "./types";
 
 /** GET /api/app/profile?username=. Only what the owner has made public. 404 when there is no public profile. */
@@ -10,7 +11,12 @@ export interface PublicProfile {
   today: DayTotal;
   week: { counted_s: number; agent_s: number }; // the last 7 days including today
   all_time_counted_s: number;
-  streak_days: number;
+  /** Null when the owner doesn't show it. */
+  streak_days: number | null;
+  /** What visitors get. The owner is sent the figures anyway. Absent from an older server. */
+  shows?: Omit<Sharing, "links">;
+  links?: ProfileLink[];
+  ai_tools?: { id: string; name: string; prompts: number }[];
   days: DayTotal[]; // exactly 30 entries, oldest first, today last
   projects: ProjectTotal[]; // last 30 days, counted, largest first
   classes: ClassTotal[]; // last 30 days, counted, largest first
@@ -37,6 +43,8 @@ export function sampleProfile(username: string): PublicProfile {
     week: dashboard.week,
     all_time_counted_s: dashboard.all_time_counted_s,
     streak_days: dashboard.streak_days,
+    shows: { projects: true, languages: true, activity: true, streak: true, ai_tools: false },
+    links: [{ label: "", url: "https://example.com/me", host: "example.com" }],
     days: dashboard.days,
     projects: dashboard.projects,
     classes: dashboard.classes,

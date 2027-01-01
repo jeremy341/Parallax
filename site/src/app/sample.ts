@@ -3,6 +3,7 @@ import { datesIn, fromIso, iso, perDay, total, totalsBy } from "./analytics.ts";
 import { lengthSeconds, segments } from "./day.ts";
 import type { AiUsage, Timed, Tokens } from "./ai-usage.ts";
 import type { Hiding, Recap } from "./recap.ts";
+import type { Share, SharedProject } from "./sharing.ts";
 import type { TagTotals } from "./project-labels.ts";
 import type { ProjectBranches, ProjectCommits } from "./project-time.ts";
 import type { GoalHistory, GoalList, GoalScope, PastPeriod } from "./goal-rules.ts";
@@ -292,6 +293,20 @@ export function sampleBranches(): ProjectBranches {
   const today = iso(new Date());
   const [main, feature, none] = [9.5 * H, 4.2 * H, 15.1 * H];
   return { from: shiftDays(today, -29), to: today, counted_s: main + feature + none, branches: [{ branch: "main", counted_s: main }, { branch: "save-states", counted_s: feature }], other_branches_s: 0, no_branch_s: none };
+}
+
+export function sampleShares(): { shares: Share[] } {
+  return { shares: [{ project: GAME, url: "https://parallax.dino.icu/share/?p=sSampleAddress", token: "sSampleAddress" }] };
+}
+
+export function sampleSharedProject(): SharedProject {
+  const to = iso(new Date());
+  const days = datesIn("365", to).filter((_, i) => (i * 7) % 11 > 4).map((date, i) => ({ date, counted_s: (1 + (i % 4)) * 1800 }));
+  const counted_s = days.reduce((sum, d) => sum + d.counted_s, 0);
+  return {
+    name: GAME, counted_s, last_active: days[days.length - 1].date, from: shiftDays(to, -364), to, days,
+    languages: [{ name: "Rust", seconds: Math.round(counted_s * 0.7) }, { name: "TOML", seconds: Math.round(counted_s * 0.05) }],
+  };
 }
 
 /** Made-up prompt counts in the contract's shape. The range is the one asked for; a project scales the counts down. */
