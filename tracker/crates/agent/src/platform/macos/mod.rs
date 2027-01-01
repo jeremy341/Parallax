@@ -74,7 +74,7 @@ pub fn lock_probe() -> impl FnMut() -> Option<bool> {
 fn session_locked() -> Option<bool> {
     let session = CGSessionCopyCurrentDictionary()?;
     // SAFETY: the session dictionary is keyed by CFString.
-    let session = unsafe { session.cast_unchecked::<CFDictionary<CFString, CFType>>() };
+    let session = unsafe { session.cast_unchecked::<CFString, CFType>() };
     let flag = |key: &'static str| session.get(&CFString::from_static_str(key)).and_then(|v| v.downcast::<CFBoolean>().ok()).map(|b| b.value());
     // The lock key is there only while locked, so a dictionary without the console key is not one to trust.
     let on_console = flag("kCGSSessionOnConsoleKey")?;
