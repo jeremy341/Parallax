@@ -9,6 +9,7 @@ use std::time::Instant;
 use parallax_core::credit::{agent_turns, total_credit_secs, Credit, Rule, PAUSE_MAX_SECS, TRACKING_OFF_UNTIL, TURN_MAX_SECS};
 use parallax_core::event::{decode_input_mask, App, Category, Class, Event, Kind, Place, TextBlock};
 use parallax_core::parallax1::{parallax_1, TRIP_SECS};
+use parallax_core::window_rules;
 use parallax_core::window_time::{window_time, Computer, Counted};
 use propgen::{cases, generate, meet, norm, seed, Iv, Profile, Rng};
 
@@ -490,7 +491,18 @@ fn window_kinds_change_no_total() {
     use Category::*;
     let kinds = [Some(Video), Some(Social), Some(Game), Some(Chat), Some(Design), Some(Mail), Some(Unknown), None];
     let mut seen = 0.0;
+    // And the labels the person's own rules choose, for made-up programs of any name.
+    let all = ["video", "social", "game", "chat", "debugging", "code_review", "deploying", "planning", "design", "meeting", "mail"];
+    let rules: Vec<_> = all
+        .iter()
+        .map(|label| window_rules::Rule {
+            kind: window_rules::Match::Program,
+            name: format!("app-{label}"),
+            label: window_rules::label(label).expect("a label"),
+        })
+        .collect();
     property("window kinds", FULL, 200, |rng, logs| {
+        let by_rule = |rng: &mut Rng| window_rules::for_program(&rules, &format!("app-{}", rng.pick(&all)), "");
         let with: Logs = logs
             .iter()
             .map(|log| {
@@ -499,7 +511,8 @@ fn window_kinds_change_no_total() {
                     if rng.chance(0.3) {
                         let at = if rng.chance(0.5) { e.ts } else { e.ts + rng.range(-90.0, 90.0) };
                         let project = if rng.chance(0.2) { Some("only-here".to_string()) } else { e.project.clone() };
-                        out.push(Event::new(at, project, Kind::WindowKind { category: rng.pick(&kinds) }));
+                        let category = if rng.chance(0.5) { by_rule(rng) } else { rng.pick(&kinds) };
+                        out.push(Event::new(at, project, Kind::WindowKind { category }));
                     }
                     out.push(e.clone());
                 }

@@ -103,7 +103,7 @@ fn run(reports: &Receiver<Option<Foreground>>, events: &Sender<Msg>, watch: &Sen
                         browsing = Some(c.app.clone());
                         browser_category(&c.app, fg, browser)
                     } else {
-                        window_kind::of(&c, &fg.wclass, "", browser)
+                        window_kind::by_rule(&kinds.rules(), &c, &fg.wclass).or_else(|| window_kind::of(&c, &fg.wclass, "", browser))
                     };
                 }
                 if reading.enabled() && c.class == Class::Editor && fg.window != 0 {
