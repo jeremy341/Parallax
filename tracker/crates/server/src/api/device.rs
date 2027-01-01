@@ -48,9 +48,23 @@ fn banned() -> crate::util::AppError {
 
 pub async fn tracking_preferences(State(st): State<St>, h: HeaderMap) -> Res<Response> {
     let d = auth(&st, &h).await?;
-    let reading: bool = st.pool.get().await?
-        .query_one("SELECT markdown_reading FROM users WHERE id = $1", &[&d.user_id]).await?.get(0);
-    Ok(([(header::CACHE_CONTROL, "no-store")], Json(json!({ "markdown_reading": reading }))).into_response())
+    let c = st.pool.get().await?;
+    let reading: bool = c.query_one("SELECT markdown_reading FROM users WHERE id = $1", &[&d.user_id]).await?.get(0);
+    // The tracker leaves these out where someone else may see the screen, so every name one of them has gone by is listed.
+    let hidden: Vec<String> = c
+        .query(
+            "SELECT id FROM projects WHERE user_id = $1 AND hidden
+             UNION SELECT a.alias FROM project_aliases a JOIN projects p ON p.user_id = a.user_id AND p.id = a.canonical
+             WHERE a.user_id = $1 AND p.hidden
+             ORDER BY 1",
+            &[&d.user_id],
+        )
+        .await?
+        .iter()
+        .map(|r| r.get(0))
+        .collect();
+    let body = json!({ "markdown_reading": reading, "hidden_projects": hidden });
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(body)).into_response())
 }
 
 pub fn client_version(h: &HeaderMap) -> Option<String> {
