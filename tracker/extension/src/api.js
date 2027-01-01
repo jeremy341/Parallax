@@ -38,6 +38,13 @@ export function sendText({ browser, blocks }) {
   });
 }
 
+// Today's top projects, for the popup. It only reads; an app from before this has no such call.
+export function fetchToday() {
+  return request('/v1/today', {
+    headers: { 'X-Parallax-Extension-Version': EXTENSION_VERSION },
+  });
+}
+
 export function fetchStatus() {
   return request('/v1/status', {
     headers: { 'X-Parallax-Extension-Version': EXTENSION_VERSION },

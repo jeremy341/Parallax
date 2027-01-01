@@ -414,6 +414,7 @@ fn handle_request_inner(ctx: &Ctx, request: &mut Request) -> Resp {
                 | Route::Heartbeats
                 | Route::Shadow
                 | Route::Evidence
+                | Route::FolderFigures
                 | Route::Proof(_) => read_body(request.as_reader(), limit, &mut body),
                 _ => Ok(()),
             };
@@ -474,6 +475,10 @@ enum Route {
     Heartbeats,
     Shadow,
     Today,
+    /// Today's time and top projects, for the extension's popup and the command.
+    Figures,
+    /// The same, with one folder's project: for the editor plugin.
+    FolderFigures,
     Evidence,
     Preflight,
     Proof(api_proof::Call),
@@ -588,6 +593,8 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
     let (route, method) = match path {
         local_auth::CHALLENGE_PATH => (Route::Challenge, "GET"),
         "/v1/status" => (Route::Status, "GET"),
+        "/v1/today" => (Route::Figures, "GET"),
+        "/v1/today/folder" => (Route::FolderFigures, "POST"),
         "/v1/browser/tab" => (Route::Tab, "POST"),
         "/v1/browser/text" => (Route::Text, "POST"),
         "/v1/pause" => (Route::Pause, "POST"),
@@ -612,7 +619,7 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
     };
     let v1 = matches!(
         route,
-        Route::Status | Route::Tab | Route::Text | Route::Pause | Route::Resume | Route::Tracking | Route::WindowKinds | Route::Programs | Route::SetPrograms | Route::DeletePrograms | Route::Evidence | Route::Proof(_)
+        Route::Status | Route::Figures | Route::FolderFigures | Route::Tab | Route::Text | Route::Pause | Route::Resume | Route::Tracking | Route::WindowKinds | Route::Programs | Route::SetPrograms | Route::DeletePrograms | Route::Evidence | Route::Proof(_)
     );
     if route == Route::Challenge && req.origin.is_some() {
         return Err(fail(403, "this call is for the parallax CLI"));
@@ -621,14 +628,14 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
         && (req.origin.is_some()
             || !matches!(
                 route,
-                Route::Challenge | Route::Status | Route::Pause | Route::Resume | Route::Tracking | Route::WindowKinds | Route::Programs | Route::SetPrograms | Route::DeletePrograms | Route::Evidence
+                Route::Challenge | Route::Status | Route::Figures | Route::FolderFigures | Route::Pause | Route::Resume | Route::Tracking | Route::WindowKinds | Route::Programs | Route::SetPrograms | Route::DeletePrograms | Route::Evidence
             ))
     {
         return Err(Resp::error(404, "not found in local mode"));
     }
     if req.method == "OPTIONS" {
         return match ext {
-            Some(_) if matches!(route, Route::Tab | Route::Text | Route::Status) => Ok(Route::Preflight),
+            Some(_) if matches!(route, Route::Tab | Route::Text | Route::Status | Route::Figures) => Ok(Route::Preflight),
             _ => Err(fail(403, "preflight refused")),
         };
     }
@@ -639,8 +646,8 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
     }
     if v1 && !req.authed {
         // Extension auth with a per-install token is deferred; allow only extension-origin
-        // status/tab/text requests without the secret, and never expose pairing codes to them.
-        let ext_deferred = ext.is_some() && matches!(route, Route::Status | Route::Tab | Route::Text);
+        // status/today/tab/text requests without the secret, and never expose pairing codes to them.
+        let ext_deferred = ext.is_some() && matches!(route, Route::Status | Route::Figures | Route::Tab | Route::Text);
         if !ext_deferred {
             return Err(fail(401, "local API secret required: the request has to be signed, so update this program"));
         }
@@ -648,6 +655,10 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
     match route {
         Route::Evidence if req.origin.is_some() => return Err(fail(403, "this call is for Parallax's editor plugin and command")),
         Route::Tab | Route::Text if ext.is_none() => return Err(fail(403, "extension origin required")),
+        // Takes a folder's path, so only what holds the secret may ask.
+        Route::FolderFigures if req.origin.is_some() || req.client != Some("cli") => {
+            return Err(fail(403, "this call is for Parallax's editor plugin"))
+        }
         // For the desktop app alone: an extension never reads or sends proof.
         Route::Proof(call) if req.origin.is_some() || (call != api_proof::Call::List && req.client != Some("cli")) => {
             return Err(fail(403, "this call is for the parallax app"))
@@ -720,6 +731,8 @@ fn dispatch(ctx: &Ctx, req: &Req, route: Route, body: &[u8]) -> Resp {
             Resp::json(status, &reply)
         }
         Route::Status => status(ctx, req.authed),
+        Route::Figures => figures(ctx, None),
+        Route::FolderFigures => folder_figures(ctx, body),
         Route::Tab => tab(ctx, body),
         Route::Text => page_text(ctx, body),
         Route::Pause => pause(ctx, body),
@@ -778,6 +791,47 @@ fn status(ctx: &Ctx, authed: bool) -> Resp {
             extension_seen_secs_ago: ctx.extension_seen_secs_ago(),
         },
     )
+}
+
+/// Today's time and the three projects with most of it. No excluded or hidden project is named.
+fn figures(ctx: &Ctx, folder: Option<serde_json::Value>) -> Resp {
+    let Ok(status) = ctx.status.read() else {
+        return Resp::error(500, "status unavailable");
+    };
+    let projects: Vec<_> =
+        status.today_public.iter().take(3).map(|(project, secs)| serde_json::json!({ "project": project, "secs": secs })).collect();
+    let mut body = serde_json::json!({
+        "secs": status.today_secs,
+        "projects": projects,
+        "paused_until": status.paused_until,
+        "tracking_off": status.tracking_off,
+    });
+    if let Some(folder) = folder {
+        body["folder"] = folder;
+    }
+    Resp::json(200, &body)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FolderReq {
+    folder: PathBuf,
+}
+
+/// The same figures, with today's time for the project a folder belongs to. An excluded folder has none.
+fn folder_figures(ctx: &Ctx, body: &[u8]) -> Resp {
+    let req: FolderReq = match parse(body) {
+        Ok(req) => req,
+        Err(resp) => return resp,
+    };
+    let readable = req.folder.is_absolute() && ctx.excluded.known() && !ctx.excluded.covers(&req.folder);
+    let project = readable.then(|| project_of(&req.folder)).flatten().map(|p| p.id);
+    let secs = project.as_ref().and_then(|p| ctx.status.read().ok()?.today.projects.get(&Some(p.clone())).copied());
+    let folder = match project {
+        Some(project) => serde_json::json!({ "project": project, "secs": secs.unwrap_or(0.0) }),
+        None => serde_json::Value::Null,
+    };
+    figures(ctx, Some(folder))
 }
 
 fn parse<'a, T: Deserialize<'a>>(body: &'a [u8]) -> Result<T, Resp> {
@@ -1343,6 +1397,52 @@ mod tests {
         );
         assert_eq!(handle(&ctx, &cli, br#"{"enabled":true}"#).status, 500);
         recorder.join().unwrap();
+    }
+
+    #[test]
+    fn todays_figures_are_never_for_a_website_and_name_no_private_project() {
+        let base = std::env::temp_dir().join(format!("parallax-api-figures-{}", std::process::id()));
+        let (data, secret, open) = (base.join("data"), base.join("secret"), base.join("open"));
+        for dir in [&data, &secret.join(".git"), &open.join(".git")] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        parallax_core::exclude::add(&data, &secret).unwrap();
+        let (ctx, _rx) = ctx_with(PORT, Arc::new(Excluded::new(data)));
+        status::set(&ctx.status, |s| {
+            s.today_secs = 600.0;
+            s.today.projects.insert(Some("open".into()), 240.0);
+            s.today.projects.insert(Some("secret".into()), 360.0);
+            s.today_public = vec![("open".into(), 240.0), ("b".into(), 3.0), ("c".into(), 2.0), ("d".into(), 1.0)];
+        });
+        let web = Some("https://web.example");
+        for (call, expected) in [
+            (req("GET", "/v1/today"), 401),
+            (Req { origin: web, ..req("GET", "/v1/today") }, 403),
+            (Req { origin: web, authed: true, ..req("GET", "/v1/today") }, 403),
+            (Req { origin: Some("chrome-extension://someoneelses"), ..req("GET", "/v1/today") }, 403),
+            (Req { host: Some("web.example:24816"), ..authed("GET", "/v1/today") }, 403),
+        ] {
+            let resp = handle(&ctx, &call, b"");
+            assert_eq!(resp.status, expected);
+            assert!(!resp.body.contains("open"), "{}", resp.body);
+        }
+        let popup = handle(&ctx, &Req { origin: Some(EXT), ..req("GET", "/v1/today") }, b"");
+        assert_eq!(popup.status, 200);
+        let popup = json_of(&popup);
+        assert_eq!(popup["secs"], 600.0);
+        assert_eq!(popup["projects"].as_array().unwrap().len(), 3);
+        assert_eq!(popup["projects"][0], json!({ "project": "open", "secs": 240.0 }));
+        assert!(!popup.to_string().contains("secret"));
+        assert!(!handle(&ctx, &authed("GET", "/v1/status"), b"").body.contains("open"), "status names no project");
+
+        let ask = |dir: &Path| json!({ "folder": dir }).to_string().into_bytes();
+        let cli = post("/v1/today/folder", None, Some("cli"));
+        assert_eq!(json_of(&handle(&ctx, &cli, &ask(&open)))["folder"], json!({ "project": "open", "secs": 240.0 }));
+        assert_eq!(json_of(&handle(&ctx, &cli, &ask(&secret)))["folder"], Value::Null);
+        assert_eq!(handle(&ctx, &post("/v1/today/folder", Some(EXT), Some("cli")), &ask(&open)).status, 403);
+        assert_eq!(handle(&ctx, &post("/v1/today/folder", web, Some("cli")), &ask(&open)).status, 403);
+        assert_eq!(handle(&ctx, &post("/v1/today/folder", None, None), &ask(&open)).status, 401);
+        std::fs::remove_dir_all(&base).ok();
     }
 
     #[test]

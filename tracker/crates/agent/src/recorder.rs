@@ -489,12 +489,15 @@ impl Recorder {
         self.today.roll(Local::now().date_naive());
         let today = self.today.figures();
         let secs = today.secs;
-        self.write_status_line(&today);
+        let public = self.public_projects(&today);
+        self.write_status_line(&today, &public);
         let paused_until = self.paused_until;
         let blind = self.blind().then(|| "exclusions.json can't be read".to_string());
         status::set(&self.status, |s| {
             s.exclusions_error = blind;
             s.today_secs = secs;
+            s.today = today;
+            s.today_public = public;
             s.paused_until = paused_until;
             s.tracking_off = !self.tracking.active();
         });
@@ -502,8 +505,7 @@ impl Recorder {
     }
 
     /// Keeps the file `parallax statusline` prints from. It names no excluded or hidden project.
-    fn write_status_line(&mut self, today: &summary::Day) {
-        let public = self.public_projects(today);
+    fn write_status_line(&mut self, today: &summary::Day, public: &[(String, f64)]) {
         let project = today.last.clone().filter(|last| public.iter().any(|(p, _)| p == last));
         let line = summary::StatusLine {
             written_at: now(),
