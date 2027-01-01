@@ -342,30 +342,6 @@
   .app-sidebar-nav { display: grid; align-content: start; gap: 18px; overflow-y: auto; min-height: 0; padding-bottom: 4px; }
   .app-nav-group { display: grid; gap: 2px; }
   .app-nav-heading { padding: 0 10px 4px; color: var(--subtle); font-size: 11px; font-weight: 500; }
-  .app-keys-row { width: 100%; border: 0; background: none; text-align: left; cursor: pointer; }
-  .app-keys-row kbd { margin-left: auto; }
-  @media (hover: none) { .app-keys-row { display: none; } }
-  .app-ui kbd { padding: 1px 5px; border-radius: 4px; background: var(--card-2); color: var(--ink); font: 11px/16px var(--mono); }
-  /* The palette and the shortcut list: dialogs, the only things that cast a shadow. */
-  .app-palette { width: min(520px, calc(100vw - 24px)); max-width: none; max-height: min(70vh, 560px); margin: 12vh auto auto; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--card); color: var(--ink); box-shadow: 0 20px 60px rgb(0 0 0 / .3); }
-  .app-palette::backdrop { background: rgb(0 0 0 / .45); }
-  .app-palette[open] { display: flex; flex-direction: column; }
-  .palette-box { display: flex; min-height: 0; flex-direction: column; }
-  .palette-box > input { width: 100%; padding: 14px 16px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); font-size: 16px; }
-  .palette-box > input:focus-visible { outline: none; border-bottom-color: var(--accent); }
-  .palette-box ul { min-height: 0; margin: 0; padding: 6px; overflow-y: auto; list-style: none; }
-  .palette-box li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--h-nav); padding: 0 10px; border-radius: var(--radius-control); cursor: pointer; }
-  .palette-box li[aria-selected="true"] { background: var(--card-2); }
-  .palette-box li small { color: var(--subtle); font-size: 11px; }
-  .palette-empty { padding: 4px 16px 14px; color: var(--dim); }
-  .palette-help { gap: 12px; padding: 16px; overflow-y: auto; }
-  .palette-help-head { display: flex; align-items: center; justify-content: space-between; }
-  .palette-help dl { display: grid; margin: 0; }
-  .palette-help dl > div { display: flex; justify-content: space-between; flex-direction: row-reverse; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
-  .palette-help dt { color: var(--dim); white-space: nowrap; }
-  .palette-help dd { margin: 0; }
-  .palette-switch { display: flex; align-items: center; gap: 8px; color: var(--dim); }
-  @media (forced-colors: active) { .palette-box li[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
   .app-appearance { margin-top: auto; padding: 8px 0; }
   /* No light-dark(), so no theme to choose (styles/tokens.css). The account link stays at the foot. */
   @supports not (color: light-dark(red, red)) { .app-appearance { visibility: hidden; height: 0; padding: 0; overflow: hidden; } }

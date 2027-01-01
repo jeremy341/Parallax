@@ -9,7 +9,6 @@ import { buttonClass } from "./ui/Button";
 import { Icon } from "./ui/icons";
 import { PageSkeleton } from "./ui/Skeleton";
 import { SegmentedControl } from "./ui/SegmentedControl";
-import { Keys, showShortcuts } from "./Keys";
 import { APPEARANCES, setAppearance, useAppearance } from "./appearance";
 import { ConnectedMoment } from "./signup/ConnectedMoment";
 import { SignedOut } from "./signup/SignedOut";
@@ -86,7 +85,6 @@ export function Shell({ children, staffPage, profilePage, settingsPage, programs
           </a>
           {leads && <a className="ui-nav-row" aria-current={programsPage ? "page" : undefined} href="/app/programs/" onClick={follow}><Icon name="review" />Programs</a>}
           <a className="ui-nav-row" href="/docs/"><Icon name="docs" />Docs</a>
-          <button type="button" className="ui-nav-row app-keys-row" onClick={() => { drawer.current?.close(); showShortcuts(); }}><Icon name="keys" />Shortcuts<kbd aria-hidden="true">?</kbd></button>
         </div>
         {staff && <div className="app-nav-group">
           <p className="app-nav-heading">Staff</p>
@@ -105,7 +103,6 @@ export function Shell({ children, staffPage, profilePage, settingsPage, programs
   return (
     <div className="app-ui app-shell min-h-screen bg-canvas text-ink">
       <HatchDefs />
-      <Keys go={goTo} />
       {user && !demo && <ConnectedMoment />}
       <div className="app-shell-layout">
         <aside className="app-sidebar">{sidebar}</aside>
