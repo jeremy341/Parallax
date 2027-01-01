@@ -8,7 +8,6 @@ pub mod computers;
 pub mod connect;
 pub mod device;
 pub mod events;
-pub mod focus;
 pub mod goals;
 pub mod hackatime;
 pub mod heartbeat_reads;
