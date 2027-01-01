@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ago } from "./format";
 import { withRequestTimeout } from "./request-timeout";
+import { isDemo } from "./api";
+import { sampleApps } from "./settings-sample";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
 import { Skeleton } from "./ui/Skeleton";
@@ -38,6 +40,10 @@ export function ConnectedApps({ csrf, timezone }: { csrf: string; timezone: stri
   const status = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
+    if (isDemo()) {
+      setApps(sampleApps());
+      return;
+    }
     const controller = new AbortController();
     let active = true;
     void withRequestTimeout(async signal => {
@@ -53,6 +59,7 @@ export function ConnectedApps({ csrf, timezone }: { csrf: string; timezone: stri
 
   async function remove(app: ConnectedApp) {
     if (pending !== null) return;
+    if (isDemo()) return setNotice({ text: "Sample data. Nothing is saved." });
     setPending(app.id);
     setAsking(null);
     setNotice(undefined);

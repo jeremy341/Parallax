@@ -1,12 +1,13 @@
 // Linking a Slack account to this one, by a code typed into Slack.
 import { useState } from "react";
 import { change, said, useOwn } from "./own";
+import { sampleSlack } from "./settings-sample";
 import { Button } from "./ui/Button";
 
 interface Status { available: boolean; linked: string | null; daily: boolean; daily_hour: number }
 
 export function SlackSettings({ csrf }: { csrf: string }) {
-  const { data, failed, reload } = useOwn<Status>("/api/app/slack");
+  const { data, failed, reload } = useOwn<Status>("/api/app/slack", sampleSlack);
   const [problem, setProblem] = useState("");
   const [code, setCode] = useState<{ code: string; minutes: number }>();
 

@@ -1,6 +1,7 @@
 // A person's own Hackatime account: import what it has, and send counted time to it if they turn that on.
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { change, said, useOwn } from "./own";
+import { sampleHackatime } from "./settings-sample";
 import { Button } from "./ui/Button";
 
 interface Status {
@@ -19,7 +20,7 @@ async function read(file: File) {
 }
 
 export function HackatimeSettings({ csrf }: { csrf: string }) {
-  const { data, failed, reload } = useOwn<Status>("/api/app/hackatime");
+  const { data, failed, reload } = useOwn<Status>("/api/app/hackatime", sampleHackatime);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
 
