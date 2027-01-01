@@ -11,11 +11,8 @@
   .project-row:last-child { border-bottom: 0; }
   .project-what { min-width: 0; }
   .project-name { display: inline-block; max-width: 100%; overflow-wrap: anywhere; font-size: 13px; font-weight: 600; }
-  .label-dot { display: inline-block; width: 8px; height: 8px; flex: none; margin-right: 6px; border-radius: 50%; }
   .label-tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
   .label-tags li { border-radius: var(--r-sm); padding: 1px 8px; background: var(--card-2); color: var(--dim); font-size: 11px; line-height: 18px; overflow-wrap: anywhere; }
-  .label-choice { display: inline-flex; min-height: 36px; align-items: center; gap: 2px; border-radius: var(--r-sm); padding: 0 10px 0 8px; background: var(--card-2); font-size: 12px; text-transform: capitalize; cursor: pointer; }
-  .label-choice input { margin: 0 6px 0 0; accent-color: var(--accent); }
   .project-weeks { display: flex; height: 24px; align-items: flex-end; gap: 2px; }
   .project-weeks i { display: block; flex: 1; max-width: 10px; border-radius: 2px; background: var(--series); }
   .project-weeks i[data-empty] { height: 2px; background: var(--faint); }
@@ -35,7 +32,7 @@
   .project-detail-badge { display: inline-flex; min-height: 28px; align-items: center; border-radius: var(--r-sm); padding: 4px 10px; background: var(--card-2); color: var(--dim); font-size: 12px; font-weight: 550; }
 
   @media (pointer: coarse) {
-    .project-detail :is(.ui-btn, .ui-sort), .project-list .ui-btn, .label-choice { min-height: 44px; }
+    .project-detail :is(.ui-btn, .ui-sort), .project-list .ui-btn { min-height: 44px; }
     .project-list a.ui-caption { min-height: 44px; }
   }
   @media (max-width: 760px) {

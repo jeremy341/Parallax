@@ -11,9 +11,7 @@ import { columnsOf, DayColumns } from "./ui/DayColumns";
 import { Icon } from "./ui/icons";
 import { Widget } from "./ui/Widget";
 import { BadgeSettings } from "./BadgeSettings";
-import { Dot, LabelsEditor, Tags } from "./ProjectLabels";
-import type { Labels } from "./project-labels";
-import { Button } from "./ui/Button";
+import { Tags, TagEditor } from "./ProjectLabels";
 import { ArchiveAction, RepositoryEditor, RepositoryLink } from "./project-management";
 import type { Project } from "./types";
 import "./projects/projects.css";
@@ -90,8 +88,7 @@ function ProjectHeader({ project: p, csrf, demo, location }: { project: Project;
   const [archived, setArchived] = useState(!!p.archived);
   const [repo, setRepo] = useState({ url: p.repo_url, suggested: p.repo_suggested ?? true });
   const [message, setMessage] = useState("");
-  const [labels, setLabels] = useState<Labels>({ color: p.color, description: p.description, tags: p.tags });
-  const [editing, setEditing] = useState(false);
+  const [tags, setTags] = useState(p.tags ?? []);
   const back = navHref("projects", location) + (archived ? "&project_status=archived" : "");
   const month = p.days.reduce((sum, d) => sum + d.counted_s, 0);
   const split = splitOf(p.classes.map((c) => ({ kind: c.id, seconds: c.seconds })));
@@ -100,16 +97,14 @@ function ProjectHeader({ project: p, csrf, demo, location }: { project: Project;
       <Icon name="left" /> Projects
     </a>
     <PageHead
-      title={<><Dot color={labels.color} />{p.name}</>}
+      title={p.name}
       line={`First seen ${unixDate(p.first_seen)} · last seen ${unixDate(p.last_seen)}`}
       actions={(archived || p.hidden) && <span className="flex flex-wrap gap-2">
         {archived && <span className="project-detail-badge">Archived</span>}
         {p.hidden && <span className="project-detail-badge">Hidden from your public profile</span>}
       </span>}
-    >
-      {labels.description}
-    </PageHead>
-    <Tags tags={labels.tags} />
+    />
+    {csrf ? <TagEditor name={p.name} tags={tags} csrf={csrf} onSaved={setTags} /> : <Tags tags={tags} />}
     <section className="hero-card" aria-label="This project">
       <div className="hero-main">
         <p className="hero-label">Counted, last 30 days</p>
@@ -125,7 +120,7 @@ function ProjectHeader({ project: p, csrf, demo, location }: { project: Project;
         { label: "Commits", value: p.commit_count.toLocaleString("en-US") },
       ]} />
     </section>
-    {(repo.url || csrf || message) && <div className="project-detail-tools">
+    {(repo.url || (!demo && csrf) || message) && <div className="project-detail-tools">
       <RepositoryLink href={repo.url} name={p.name} suggested={repo.suggested} />
       {!demo && csrf && <RepositoryEditor name={p.name} csrf={csrf} value={repo.url} suggested={repo.suggested} onChanged={(url, suggested) => {
         setRepo({ url, suggested });
@@ -134,12 +129,6 @@ function ProjectHeader({ project: p, csrf, demo, location }: { project: Project;
       {!demo && csrf && <ArchiveAction name={p.name} archived={archived} csrf={csrf} onChanged={(_, next) => {
         setArchived(next);
         setMessage(next ? "Moved to Archived. Tracking and visibility are unchanged." : "Restored to Active.");
-      }} />}
-      {csrf && !editing && <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>Colour, description and tags</Button>}
-      {csrf && editing && <LabelsEditor name={p.name} labels={labels} csrf={csrf} onClose={() => setEditing(false)} onSaved={(next) => {
-        setLabels(next);
-        setEditing(false);
-        setMessage("Saved.");
       }} />}
       {message && <p className="ui-caption" role="status" aria-live="polite">{message}</p>}
     </div>}

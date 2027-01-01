@@ -1,12 +1,6 @@
-// A project's colour, description and tags. The owner sets them; they label time and never change it.
+// A project's tags. The owner sets them to group projects; they never change counted time.
 
-export const LABEL_COLOURS = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"] as const;
-
-export interface Labels { color?: string; description?: string; tags?: string[] }
-
-/** The theme colour of a named colour; none for "" or a name this build doesn't know. */
-export const labelColour = (color?: string) =>
-  (LABEL_COLOURS as readonly string[]).includes(color ?? "") ? `var(--label-${color})` : undefined;
+export interface Labels { tags?: string[] }
 
 /** What was typed in the tags field. The server cleans it again and has the last word. */
 export const parseTags = (text: string) =>

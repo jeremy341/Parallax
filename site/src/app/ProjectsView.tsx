@@ -7,9 +7,9 @@ import { navigateWithinApp } from "./Shell";
 import type { ViewProps } from "./AnalyticsFrame";
 import { duration, shortDate } from "./format";
 import type { Entry } from "./types";
-import { Dot, Tags, TimeByTag } from "./ProjectLabels";
+import { Tags, TimeByTag } from "./ProjectLabels";
 import { tagsOf, withTag } from "./project-labels";
-import { sampleLabels } from "./sample";
+import { sampleTags } from "./sample";
 import { ArchiveAction, RepositoryLink, useProjectCatalog } from "./project-management";
 import { projectSplits, splitParts, type Split } from "./split";
 import { Button } from "./ui/Button";
@@ -29,8 +29,6 @@ interface ProjectRow {
   repo_suggested?: boolean;
   archived?: boolean;
   split?: Split;
-  color?: string;
-  description?: string;
   tags?: string[];
 }
 
@@ -93,7 +91,7 @@ export default function ProjectsView({ data, entries, dates, rangeLabel, filters
     const splits = projectSplits(entries ?? []);
     const rows: ProjectRow[] = entries === undefined
       ? data.projects.map((p) => ({ name: p.name, counted_s: p.seconds, agent_s: p.agent_s }))
-      : totalsBy(entries, "project").map((t) => ({ name: t.name, ...sampleLabels(t.name), counted_s: t.counted_s, agent_s: t.agent_s, language: mainLanguage(entries.filter((e) => e.project === t.name)), split: splits.get(t.name) }));
+      : totalsBy(entries, "project").map((t) => ({ name: t.name, tags: sampleTags(t.name), counted_s: t.counted_s, agent_s: t.agent_s, language: mainLanguage(entries.filter((e) => e.project === t.name)), split: splits.get(t.name) }));
     if (entries !== undefined && total(entries).counted_s === 0 && total(entries).agent_s === 0) {
       return <EmptyState title="Nothing in this range" text="No time matches this range and these filters." />;
     }
@@ -184,7 +182,7 @@ function ProjectList({ rows, history, today, csrf, onChanged }: { rows: ProjectR
     return b.counted_s - a.counted_s || byName(a, b);
   });
   const needle = query.trim().toLocaleLowerCase();
-  const visible = needle ? sorted.filter((row) => `${projectName(row.name)} ${row.language ?? ""} ${row.repo_url ?? ""} ${row.description ?? ""} ${(row.tags ?? []).join(" ")}`.toLocaleLowerCase().includes(needle)) : sorted;
+  const visible = needle ? sorted.filter((row) => `${projectName(row.name)} ${row.language ?? ""} ${row.repo_url ?? ""} ${(row.tags ?? []).join(" ")}`.toLocaleLowerCase().includes(needle)) : sorted;
 
   const ago = (days: number) => iso(addDays(fromIso(today), -days));
   const groups: [string, ProjectRow[]][] = sort === "recent"
@@ -216,9 +214,8 @@ function ProjectList({ rows, history, today, csrf, onChanged }: { rows: ProjectR
                 <li key={row.name} className="project-row">
                   <div className="project-what">
                     {row.name
-                      ? <a className="project-name hover:underline" href={projectHref(row.name)} onClick={navigateWithinApp}><Dot color={row.color} />{row.name}</a>
+                      ? <a className="project-name hover:underline" href={projectHref(row.name)} onClick={navigateWithinApp}>{row.name}</a>
                       : <span className="project-name text-dim">{projectName(row.name)}</span>}
-                    {row.description && <p className="ui-caption [overflow-wrap:anywhere]">{row.description}</p>}
                     <p className="ui-caption">{row.language ?? (seen ? `Last active ${shortDate(seen.last)}` : "")}</p>
                     <Tags tags={row.tags} />
                     <RepositoryLink href={row.repo_url} name={row.name} suggested={row.repo_suggested} />
