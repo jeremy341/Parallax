@@ -64,6 +64,13 @@ const COMMANDS: &[&str] = &[
     "snapshot_open_folder",
     "snapshot_settings",
     "snapshot_set_settings",
+    "timer_state",
+    "timer_start",
+    "timer_pause",
+    "timer_resume",
+    "timer_stop",
+    "timer_skip",
+    "timer_set_lengths",
 ];
 
 fn main() {

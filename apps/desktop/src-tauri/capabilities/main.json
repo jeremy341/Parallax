@@ -58,6 +58,13 @@
     "allow-snapshot-save-copy",
     "allow-snapshot-open-folder",
     "allow-snapshot-settings",
-    "allow-snapshot-set-settings"
+    "allow-snapshot-set-settings",
+    "allow-timer-state",
+    "allow-timer-start",
+    "allow-timer-pause",
+    "allow-timer-resume",
+    "allow-timer-stop",
+    "allow-timer-skip",
+    "allow-timer-set-lengths"
   ]
 }

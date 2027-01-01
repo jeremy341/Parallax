@@ -23,6 +23,11 @@ pub fn data_dir() -> std::path::PathBuf {
     )
 }
 
+/// The tracker's status as it is now. Blocks.
+pub(crate) fn observe() -> DaemonStatus {
+    BridgeClient::new().observe()
+}
+
 /// A call about proof requests (`tracker/docs/proof.md`), which the tracker passes on to the server. Blocks.
 pub fn proof_call(
     post: bool,

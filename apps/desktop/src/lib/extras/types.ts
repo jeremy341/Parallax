@@ -28,3 +28,27 @@ export type SnapshotSettings = {
 	folder: string;
 	keys: string[];
 };
+
+export type TimerMode = 'countdown' | 'pomodoro' | 'up';
+export type TimerPhase = 'focus' | 'break' | 'long_break';
+
+/** Lengths in minutes. `hint` asks for a notice when a game, video or social window is in front in a focus block. */
+export type TimerLengths = { countdown_min: number; focus_min: number; break_min: number; long_break_min: number; long_every: number; hint: boolean };
+
+export type FocusDay = { date: string; focus_s: number; blocks: number };
+
+export type TimerState = {
+	/** null while it is off */
+	mode: TimerMode | null;
+	phase: TimerPhase;
+	running: boolean;
+	paused: boolean;
+	rounds: number;
+	elapsed_ms: number;
+	/** null while counting up */
+	target_ms: number | null;
+	lengths: TimerLengths;
+	today: FocusDay;
+	/** Newest first */
+	history: FocusDay[];
+};
