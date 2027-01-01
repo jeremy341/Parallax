@@ -11,7 +11,7 @@ import { COLOURS, duration, shortDate } from "./format";
 import { minuteTicks, minutesText, ValueTicks } from "./stack";
 import { EmptyState } from "./ui/EmptyState";
 import { Facts } from "./ui/calm";
-import { LevelsAndMilestones } from "./FocusAndLevels";
+import { FocusStretches, LevelsAndMilestones } from "./FocusAndLevels";
 import { WeekHourGrid } from "./WeekHourGrid";
 import { Widget } from "./ui/Widget";
 import type { DayTotal } from "./types";
@@ -25,9 +25,11 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const pad = (h: number) => String(h).padStart(2, "0");
 
 export default function HabitsView(props: ViewProps) {
+  const { dates } = props;
   return (
     <div className="grid min-w-0 gap-3">
       <Habits {...props} />
+      {dates.length > 0 && <FocusStretches from={dates[0]} to={dates[dates.length - 1]} />}
       <LevelsAndMilestones />
     </div>
   );
