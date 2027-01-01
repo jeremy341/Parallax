@@ -1,6 +1,6 @@
 ---
 title: Goals, badges, recaps, days and Slack
-description: Coding targets and their history, a badge for a project, weeks, months and years looked back on, and friend boards.
+description: Coding targets and their history, a badge for a project, and weeks, months and years looked back on.
 ---
 
 These use the counted time you already see on your dashboard. Agent runtime is never part of them.
@@ -39,12 +39,6 @@ included.
 
 **Insights**, then **Habits**, also lists your longest unbroken stretches, a level for all your counted time and for each
 language (level n takes n × n hours), and the day you first reached each milestone. Only you see them.
-
-## Friend boards
-
-Under **Leaderboard**, then **Friends**, make a board and send its invite link. Members see each other's username, display
-name, counted time for today, the last 7 days and this month, and streak. No projects, languages or times of day. A
-private profile can be on a board. Days are UTC dates, as on the leaderboard.
 
 ## AI usage
 

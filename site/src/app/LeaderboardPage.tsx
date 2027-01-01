@@ -2,7 +2,6 @@ import type { FormEvent } from "react";
 import { isDemo, useLoad, useLocation } from "./api";
 import { duration } from "./format";
 import { leaderboardFrom, leaderboardQuery, PERIODS, type LeaderboardAsk } from "./leaderboard-query";
-import LeaderboardTabs from "./LeaderboardTabs";
 import { Gate, goTo, Shell, navigateWithinApp } from "./Shell";
 import { Button } from "./ui/Button";
 import { DataTable } from "./ui/DataTable";
@@ -32,7 +31,6 @@ export default function LeaderboardPage() {
   return (
     <Shell>
       <div className="grid min-w-0 gap-3">
-        <LeaderboardTabs current="everyone" />
         <PageHead title="Leaderboard" actions={
           <nav className="ui-segmented" aria-label="Leaderboard period">
             {PERIODS.map(([id, label]) => <a className="ui-segment" aria-current={id === period ? "page" : undefined}
