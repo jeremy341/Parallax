@@ -70,3 +70,8 @@ export type PauseShortcut = { shortcut: string | null; duration: 'half_hour' | '
 /** A note written with `parallax note`. */
 export type Note = { id: number; at_ms: number; project: string | null; text: string };
 export type Notes = { notes: Note[]; /** those with a known folder */ projects: string[] };
+
+export type SearchKind = 'project' | 'tool' | 'commit' | 'note' | 'snapshot';
+export type SearchHit = { kind: SearchKind; date: string; at_ms: number | null; project: string | null; text: string; detail: string | null };
+export type SearchQuery = { text: string; project: string | null; from: string | null; to: string | null };
+export type SearchFound = { /** newest first, at most 200 */ hits: SearchHit[]; total: number; projects: string[]; first_day: string | null };

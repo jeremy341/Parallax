@@ -13,7 +13,7 @@ The seams between the Rust side (`src-tauri/`) and the frontend (`src/`). Looks 
   captures stays on this computer unless the user sends pictures for a check and never changes counted time. It works on
   Windows; [other systems](#recording-outside-windows) differ. See [Screen recorder](#screen-recorder) and
   [Checks](#checks).
-- Navigation, in order: Today, Week, Day, Projects, Trends, Languages & Tools, Habits, Prompts, Focus, Snapshots, Computers,
+- Navigation, in order: Today, Week, Day, Projects, Trends, Languages & Tools, Habits, Prompts, Search, Focus, Snapshots, Computers,
   Settings, Recording.
 
 Dev: `npm run dev` (Vite on fixed port 1420) or `npm run tauri dev`. Build: `npm run build`, output in `build/`.
@@ -484,6 +484,16 @@ tracker stays the only writer. A note counts no time.
 notes_list(): Notes                                   // { notes, projects }
 note_add(text: string, project: string | null): Notes
 note_delete(id: number): Notes
+```
+
+### Search (`search.rs`, `src/routes/(app)/search`)
+
+Over every day with a log on this computer, not only the report's 90: projects, apps and editors, the commits made here
+(with their subjects, asked of git in the known folders), notes and snapshots, filtered by project and dates. A day's log
+is read once and held until the file changes. It sends the newest 200 results and the count of all of them.
+
+```ts
+search(query: SearchQuery): SearchFound
 ```
 
 ## Data for the pages
