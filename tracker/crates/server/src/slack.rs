@@ -69,8 +69,16 @@ pub async fn summary(st: &St, user_id: i64, tz: Tz, now: f64) -> Res<(String, f6
     let today = totals::of(&counted.day, None);
     let mut text = format!("Today: {} counted.", short(today));
     for g in goals {
-        let period = if g.period == "day" { "Today's goal" } else { "This week's goal" };
-        let project = g.project.map(|p| format!(" for {}", escape(&p))).unwrap_or_default();
+        let period = match g.period.as_str() {
+            "day" if g.off_today => "Today's goal (day off)",
+            "day" => "Today's goal",
+            "week" => "This week's goal",
+            _ => "This month's goal",
+        };
+        let mut project = g.project.map(|p| format!(" for {}", escape(&p))).unwrap_or_default();
+        if !g.languages.is_empty() {
+            project.push_str(&format!(" in {}", escape(&g.languages.join(", "))));
+        }
         let percent = (g.done_s * 100.0 / g.target_s as f64).floor() as i64;
         text.push_str(&format!("\n• {period}{project}: {} of {} ({percent}%)", short(g.done_s), short(g.target_s as f64)));
     }

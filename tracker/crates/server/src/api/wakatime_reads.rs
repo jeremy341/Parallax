@@ -237,7 +237,7 @@ async fn status_bar_today(
     let (all, counted) = goals::progress(&st, u.id, u.tz(), now()).await?;
     let total = totals::of(&counted.day, None).round() as i64;
     let mut text = if total == 0 { "Start coding!".to_string() } else { simple(total) };
-    let goal = all.iter().find(|g| g.period == "day");
+    let goal = all.iter().find(|g| g.period == "day" && g.languages.is_empty());
     if let Some(g) = goal {
         text = format!("{text} / {} goal", simple(g.target_s));
     }
