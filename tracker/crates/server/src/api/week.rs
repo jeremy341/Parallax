@@ -21,7 +21,7 @@ use crate::totals::{self, ByDay};
 use crate::St;
 
 /// A day with less than this counted is not a day worked: it would show as 0m.
-const WORKED_SECONDS: f64 = 60.0;
+pub(crate) const WORKED_SECONDS: f64 = 60.0;
 
 fn text<S: Serializer>(date: &NaiveDate, s: S) -> Result<S::Ok, S::Error> {
     s.collect_str(date)
@@ -125,7 +125,7 @@ fn total_of(by: Option<&BTreeMap<(String, String), f64>>) -> f64 {
     by.map_or(0.0, |by| by.values().sum())
 }
 
-fn sum_of(days: &ByDay, from: NaiveDate, count: u32) -> Sum {
+pub(crate) fn sum_of(days: &ByDay, from: NaiveDate, count: u32) -> Sum {
     let mut sum = Sum { counted_s: 0.0, days_worked: 0, best: None, top: None };
     let mut projects: BTreeMap<&str, f64> = BTreeMap::new();
     for date in (0..count).map(|i| add(from, i)) {
