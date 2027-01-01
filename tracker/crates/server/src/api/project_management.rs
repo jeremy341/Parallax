@@ -28,8 +28,6 @@ struct ProjectEntry {
     archived: bool,
     counted_s: f64,
     agent_s: f64,
-    color: String,
-    description: String,
     tags: Vec<String>,
 }
 
@@ -55,7 +53,7 @@ async fn catalog(st: &St, session: Option<Session>) -> Res<Vec<ProjectEntry>> {
         let name: String = r.get(0);
         let label = labels.remove(&name).unwrap_or_default();
         ProjectEntry { name, repo_url, repo_suggested, archived: r.get(2),
-            counted_s: r.get(3), agent_s: r.get(4), color: label.color, description: label.description, tags: label.tags }
+            counted_s: r.get(3), agent_s: r.get(4), tags: label.tags }
     }).collect())
 }
 

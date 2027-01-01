@@ -26,19 +26,21 @@ async fn labels_are_cleaned_totalled_by_tag_and_kept_through_a_merge() {
     let saved = ada
         .write(
             "/api/app/projects/labels",
-            json!({ "name": "ada/game", "color": "teal", "description": "  A\u{202e}  small\n game ", "tags": ["Game", "game ", "Jam"] }),
+            json!({ "name": "ada/game", "tags": ["Game", "game ", " small\u{202e}\n jam "] }),
         )
         .await;
-    assert_eq!(saved, json!({ "name": "ada/game", "color": "teal", "description": "A small game", "tags": ["game", "jam"] }));
-    ada.write("/api/app/projects/labels", json!({ "name": "ada/old", "color": "red", "tags": ["jam"] })).await;
+    assert_eq!(saved, json!({ "name": "ada/game", "tags": ["game", "small jam"] }));
+    ada.write("/api/app/projects/labels", json!({ "name": "ada/old", "tags": ["small jam"] })).await;
 
     for (body, why) in [
-        (json!({ "name": "ada/game", "color": "#fff" }), "colour"),
-        (json!({ "name": "ada/game", "description": "x".repeat(161) }), "long description"),
         (json!({ "name": "ada/game", "tags": ["a", "b", "c", "d", "e", "f"] }), "too many tags"),
         (json!({ "name": "ada/game", "tags": ["x".repeat(25)] }), "long tag"),
     ] {
         assert_eq!(ada.send("/api/app/projects/labels", body).await.status, StatusCode::BAD_REQUEST, "{why}");
+    }
+    for gone in ["color", "description"] {
+        let res = ada.send("/api/app/projects/labels", json!({ "name": "ada/game", gone: "teal" })).await;
+        assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY, "{gone}");
     }
     assert_eq!(eve.send("/api/app/projects/labels", json!({ "name": "ada/game" })).await.status, StatusCode::NOT_FOUND);
     assert_eq!(ada.send("/api/app/projects/labels", json!({ "name": "ada/game", "csrf": "no" })).await.status, StatusCode::FORBIDDEN);
@@ -48,7 +50,7 @@ async fn labels_are_cleaned_totalled_by_tag_and_kept_through_a_merge() {
     assert_eq!(
         totals["tags"],
         json!([
-            { "tag": "jam", "counted_s": 700.0, "projects": ["ada/game", "ada/old"] },
+            { "tag": "small jam", "counted_s": 700.0, "projects": ["ada/game", "ada/old"] },
             { "tag": "game", "counted_s": 600.0, "projects": ["ada/game"] },
         ])
     );
@@ -59,13 +61,13 @@ async fn labels_are_cleaned_totalled_by_tag_and_kept_through_a_merge() {
     let res = ada.browser.post("/settings/projects/merge", &[("csrf", &csrf), ("from", "ada/game"), ("into", "ada/tool")]).await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
     let tool = ada.read("/api/app/project?name=ada%2Ftool").await;
-    assert_eq!((&tool["color"], &tool["tags"]), (&json!("teal"), &json!(["game", "jam"])));
-    ada.write("/api/app/projects/labels", json!({ "name": "ada/tool", "color": "blue" })).await;
+    assert_eq!(tool["tags"], json!(["game", "small jam"]));
+    ada.write("/api/app/projects/labels", json!({ "name": "ada/tool" })).await;
     let tool = ada.read("/api/app/project?name=ada%2Ftool").await;
-    assert_eq!((&tool["color"], &tool["tags"]), (&json!("blue"), &json!([])));
+    assert_eq!(tool["tags"], json!([]));
     let res = ada.browser.post("/settings/projects/unmerge", &[("csrf", &csrf), ("alias", "ada/game")]).await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
-    assert_eq!(ada.read("/api/app/project?name=ada%2Fgame").await["color"], "teal");
+    assert_eq!(ada.read("/api/app/project?name=ada%2Fgame").await["tags"], json!(["game", "small jam"]));
 
     let export = ada.get("/settings/export").await.json();
     assert_eq!(export["project_labels"].as_array().unwrap().len(), 3);
@@ -76,7 +78,7 @@ async fn labels_are_cleaned_totalled_by_tag_and_kept_through_a_merge() {
 }
 
 #[tokio::test]
-async fn others_see_the_colour_but_the_words_only_when_turned_on() {
+async fn others_see_tags_only_when_turned_on() {
     let app = TestApp::new().await;
     let mut ada = person(&app, "Ada").await;
     let mut eve = person(&app, "Eve").await;
@@ -89,20 +91,20 @@ async fn others_see_the_colour_but_the_words_only_when_turned_on() {
              INSERT INTO user_days (user_id, day, project, class, seconds) VALUES ({id}, '{today}', '{project}', 'editing', 600)"
         ))
         .await;
-        ada.write("/api/app/projects/labels", json!({ "name": project, "color": "pink", "description": "Words", "tags": ["tag"] })).await;
+        ada.write("/api/app/projects/labels", json!({ "name": project, "tags": ["tag"] })).await;
     }
 
     let seen = eve.read("/api/app/profile?username=ada").await;
     let rows = seen["projects"].as_array().unwrap();
     let row = |name: &str| rows.iter().find(|r| r["name"] == name).unwrap();
-    assert_eq!(row("ada/game"), &json!({ "name": "ada/game", "seconds": 600, "color": "pink" }));
+    assert_eq!(row("ada/game"), &json!({ "name": "ada/game", "seconds": 600 }));
     assert_eq!(row("Private projects"), &json!({ "name": "Private projects", "seconds": 600 }));
     let page = eve.read("/api/app/profile/project?username=ada&name=ada%2Fgame").await;
-    assert_eq!((&page["color"], page.get("description"), page.get("tags")), (&json!("pink"), None, None));
+    assert_eq!(page.get("tags"), None);
 
     assert_eq!(ada.write("/api/app/sharing", json!({ "project_details": true })).await["project_details"], true);
     let page = eve.read("/api/app/profile/project?username=ada&name=ada%2Fgame").await;
-    assert_eq!((&page["description"], &page["tags"]), (&json!("Words"), &json!(["tag"])));
+    assert_eq!(page["tags"], json!(["tag"]));
     let seen: Value = eve.read("/api/app/profile?username=ada").await;
     assert!(!seen.to_string().contains("ada/secret"));
     assert_eq!(eve.get("/api/app/profile/project?username=ada&name=ada%2Fsecret").await.status, StatusCode::NOT_FOUND);

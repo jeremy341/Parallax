@@ -1,5 +1,5 @@
-//! The owner's own colour, description and tags for a project. Others see them only where they already see the
-//! project, and the description and tags only if the owner turns that on (`/api/app/sharing`).
+//! The owner's own tags for a project. Others see them only where they already see the project, and only if the
+//! owner turns that on (`/api/app/sharing`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -19,16 +19,11 @@ use crate::credit::local_day;
 use crate::util::{err, now, Res};
 use crate::St;
 
-/// Names only: each page picks the shade that reads well in its light and dark theme.
-pub const COLORS: [&str; 8] = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"];
 const MAX_TAGS: usize = 5;
 const TAG_MAX: usize = 24;
-const DESCRIPTION_MAX: usize = 160;
 
 #[derive(Clone, Default)]
 pub struct Label {
-    pub color: String,
-    pub description: String,
     pub tags: Vec<String>,
 }
 
@@ -36,14 +31,14 @@ pub struct Label {
 pub async fn load(c: &impl GenericClient, user_id: i64) -> Result<HashMap<String, Label>> {
     let map = aliases::map(c, user_id).await?;
     let rows = c
-        .query("SELECT project, color, description, tags FROM project_labels WHERE user_id = $1 ORDER BY updated_at, project", &[&user_id])
+        .query("SELECT project, tags FROM project_labels WHERE user_id = $1 ORDER BY updated_at, project", &[&user_id])
         .await?;
     let mut out: HashMap<String, (bool, Label)> = HashMap::new();
     for r in &rows {
         let id: String = r.get(0);
         let canonical = aliases::canonical(&map, &id);
         let own = canonical == id;
-        let label = Label { color: r.get(1), description: r.get(2), tags: r.get(3) };
+        let label = Label { tags: r.get(1) };
         if own || !out.get(canonical).is_some_and(|kept| kept.0) {
             out.insert(canonical.to_string(), (own, label));
         }
@@ -83,10 +78,6 @@ fn tags(given: &[String]) -> Res<Vec<String>> {
 pub struct LabelRequest {
     name: String,
     #[serde(default)]
-    color: String,
-    #[serde(default)]
-    description: String,
-    #[serde(default)]
     tags: Vec<String>,
     csrf: String,
 }
@@ -95,13 +86,6 @@ async fn set_body(st: &St, s: Option<Session>, req: LabelRequest) -> Res<Value> 
     let s = signed(s)?;
     s.check_csrf(&req.csrf)?;
     let user_id = s.user.id;
-    if !req.color.is_empty() && !COLORS.contains(&req.color.as_str()) {
-        return Err(err(StatusCode::BAD_REQUEST, "Choose one of the listed colours."));
-    }
-    let description = plain(&req.description);
-    if description.chars().count() > DESCRIPTION_MAX {
-        return Err(err(StatusCode::BAD_REQUEST, "Keep the description to 160 characters."));
-    }
     let tags = tags(&req.tags)?;
     let missing = || err(StatusCode::NOT_FOUND, "no such project");
     if req.name.is_empty() || req.name.len() > 2048 {
@@ -115,13 +99,12 @@ async fn set_body(st: &St, s: Option<Session>, req: LabelRequest) -> Res<Value> 
         .ok_or_else(missing)?;
     // An empty label is kept: it must win over one saved under an older id.
     c.execute(
-        "INSERT INTO project_labels (user_id, project, color, description, tags) VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT (user_id, project) DO UPDATE SET color = EXCLUDED.color, description = EXCLUDED.description,
-            tags = EXCLUDED.tags, updated_at = now()",
-        &[&user_id, &project, &req.color, &description, &tags],
+        "INSERT INTO project_labels (user_id, project, tags) VALUES ($1, $2, $3)
+         ON CONFLICT (user_id, project) DO UPDATE SET tags = EXCLUDED.tags, updated_at = now()",
+        &[&user_id, &project, &tags],
     )
     .await?;
-    Ok(json!({ "name": project, "color": req.color, "description": description, "tags": tags }))
+    Ok(json!({ "name": project, "tags": tags }))
 }
 
 pub async fn set(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Json(req): Json<LabelRequest>) -> Response {
@@ -171,7 +154,6 @@ async fn totals_body(st: &St, s: Option<Session>, q: RangeQ) -> Res<Value> {
         "untagged_s": untagged,
         "tags": list.iter().map(|(tag, (secs, projects))| json!({ "tag": tag, "counted_s": secs, "projects": projects })).collect::<Vec<_>>(),
         "used": used,
-        "colors": COLORS,
     }))
 }
 
