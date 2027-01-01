@@ -134,6 +134,8 @@ The hosted server is `https://parallax.dino.icu`. For a source build, pass its U
 
 ## Environment variables
 
+Behind a proxy, `parallax` and the tracker use `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`, and on Windows and macOS the proxy set in system settings. Calls to this computer never use it. Automatic proxy scripts (PAC) are not read.
+
 | Variable | Changes |
 | --- | --- |
 | `PARALLAX_DIR` | The data folder |

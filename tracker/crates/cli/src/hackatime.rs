@@ -126,7 +126,7 @@ impl Oauth {
 
     /// The API key of the account that signed in. The access token is only used for this and is not kept.
     fn key(&self, code: &str, redirect: &str, verifier: &str) -> Result<String> {
-        let http = client()?;
+        let http = client(&self.base)?;
         let token: Value = http
             .post(format!("{}/oauth/token", self.base))
             .form(&[
@@ -230,16 +230,17 @@ fn is_key(key: &str) -> bool {
 }
 
 /// Asks Hackatime for today's total with the key, the way wakatime-cli's `--today` does.
-fn client() -> Result<reqwest::blocking::Client> {
-    reqwest::blocking::Client::builder()
+fn client(url: &str) -> Result<reqwest::blocking::Client> {
+    let builder = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(30))
-        .user_agent(concat!("parallax/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("parallax/", env!("CARGO_PKG_VERSION")));
+    parallax_core::net::bypass(builder, url)
         .build()
         .context("building the http client")
 }
 
 fn accepted(key: &str) -> Result<bool> {
-    let status = client()?
+    let status = client(HACKATIME_API_URL)?
         .get(format!("{HACKATIME_API_URL}/users/current/statusbar/today"))
         .header("Authorization", format!("Basic {}", BASE64.encode(key)))
         .send()?

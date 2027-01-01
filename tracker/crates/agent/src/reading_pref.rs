@@ -20,15 +20,17 @@ impl ReadingPref {
 
     pub fn spawn(dir: PathBuf, pref: Arc<Self>, status: Shared) {
         thread::spawn(move || {
-            // As for uploads: no client until an account is linked.
-            let mut client = None;
             let mut refused = Refused::default();
             loop {
+                // As for uploads: no client until an account is linked.
                 let account = account::load(&dir);
-                if account.is_some() && client.is_none() {
-                    let Ok(built) = crate::http::direct() else { return };
-                    client = Some(built);
-                }
+                let client = match &account {
+                    Some(a) => match crate::http::direct(&a.server) {
+                        Ok(c) => Some(c),
+                        Err(_) => return,
+                    },
+                    None => None,
+                };
                 let asking = account.as_ref().zip(client.as_ref());
                 let said = asking.filter(|(a, _)| !refused.holds(a, Instant::now())).and_then(|(a, client)| {
                     let url = format!("{}/api/v1/device/tracking-preferences", a.server.trim_end_matches('/'));
