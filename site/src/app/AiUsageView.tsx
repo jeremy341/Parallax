@@ -1,19 +1,18 @@
 // AI usage: tokens reported by the person's AI tools and what they would cost at public list prices. Estimates, not a
 // bill. The server takes a date range only, so there are no project or editor filters here.
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { Bar } from "@/components/charts/bar";
 import { BarChart } from "@/components/charts/bar-chart";
 import { BarXAxis } from "@/components/charts/bar-x-axis";
 import { ChartTooltip } from "@/components/charts/tooltip";
-import { compact, costText, money, NO_PRICE, planCents, type AiUsage, type Spend } from "./ai-usage";
+import { compact, costText, money, NO_PRICE, type AiUsage, type Spend } from "./ai-usage";
 import { datesIn, RANGES, type RangeId } from "./analytics";
-import { isDemo, settingsHref, useLoad, useLocation, useMe } from "./api";
+import { settingsHref, useLoad, useLocation } from "./api";
 import { duration, shortDate } from "./format";
-import { change, said } from "./own";
 import { sampleAiUsage } from "./sample";
 import { Gate, navigateWithinApp } from "./Shell";
 import { countTicks, ValueTicks } from "./stack";
-import { Button, buttonClass } from "./ui/Button";
+import { buttonClass } from "./ui/Button";
 import { Facts, PageHead } from "./ui/calm";
 import { DataTable } from "./ui/DataTable";
 import { DateRange, type RangeValue } from "./ui/DateRange";
@@ -91,7 +90,6 @@ function Usage({ data }: { data: AiUsage }) {
       {totals.tokens.total === 0 ? (
         <Widget title="No tokens in this range"><p className="text-dim">Choose other dates. Older ranges can have counted time and no token counts.</p></Widget>
       ) : <Figures data={data} />}
-      <Plan key={String(data.plan_month_cents)} cents={data.plan_month_cents} />
     </>
   );
 }
@@ -228,44 +226,6 @@ function PerDay({ data }: { data: AiUsage }) {
           <tbody>{data.days.filter((d) => d.tokens.total > 0).map((d) => <tr key={d.date}><th scope="row">{d.date}</th><td>{d.tokens.total.toLocaleString("en-US")}</td><td>{d.cost_usd === null ? NO_PRICE : money(d.cost_usd)}</td></tr>)}</tbody>
         </table>
       </div>
-    </Widget>
-  );
-}
-
-function Plan({ cents }: { cents: number | null }) {
-  const me = useMe(!isDemo());
-  const [saved, setSaved] = useState(cents);
-  const [problem, setProblem] = useState("");
-  const [note, setNote] = useState("");
-  const csrf = me.state === "ready" ? me.data.csrf : "";
-
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setProblem("");
-    setNote("");
-    const next = planCents(String(new FormData(event.currentTarget).get("price") ?? ""));
-    if (next === undefined) return setProblem("Enter a price from 0 to 100000.");
-    try {
-      await change("/api/app/ai-usage/plan", { month_cents: next, csrf });
-      setSaved(next);
-      setNote("Saved.");
-    } catch (error) {
-      setProblem(said(error));
-    }
-  }
-
-  return (
-    <Widget title="Your plan" meta="Optional. What your AI plan costs a month, to read beside the estimate. Only you see it.">
-      <p className="mb-2">{saved === null ? "No monthly price set." : <><b>{money(saved / 100)}</b> a month</>}</p>
-      <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => void save(e)}>
-        <label className="grid gap-1">
-          <span className="ui-caption">Price a month, in US dollars</span>
-          <input name="price" type="number" min="0" max="100000" step="0.01" className="ui-control w-36" defaultValue={saved === null ? "" : saved / 100} />
-        </label>
-        <Button type="submit" variant="primary" disabled={!csrf && !isDemo()}>Save</Button>
-      </form>
-      <p className="ui-caption mt-2" role="status">{note}</p>
-      {problem && <p className="ui-caption" role="alert">{problem}</p>}
     </Widget>
   );
 }

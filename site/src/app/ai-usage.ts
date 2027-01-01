@@ -18,7 +18,6 @@ export interface AiUsage {
   collecting: boolean;
   has_data: boolean;
   estimate: string;
-  plan_month_cents: number | null;
   totals: Timed;
   days: (Timed & { date: string })[];
   models: (Spend & { model: string })[];
@@ -39,10 +38,3 @@ export const compact = (n: number) => n.toLocaleString("en-US", { notation: "com
 
 /** A cost that leaves some tokens out says so. */
 export const costText = (row: Spend) => (row.cost_usd !== null && row.unpriced_tokens > 0 ? `${money(row.cost_usd)} + no price` : money(row.cost_usd));
-
-/** The typed monthly price in whole cents. "" forgets it; undefined: not a price the server takes. */
-export function planCents(text: string): number | null | undefined {
-  if (!text.trim()) return null;
-  const cents = Math.round(Number(text) * 100);
-  return Number.isFinite(cents) && cents >= 0 && cents <= 10_000_000 ? cents : undefined;
-}
