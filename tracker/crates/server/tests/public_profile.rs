@@ -62,7 +62,7 @@ async fn a_public_user_gets_the_profile_shape() {
     let body = res.json();
     let mut keys: Vec<&str> = body.as_object().unwrap().keys().map(String::as_str).collect();
     keys.sort();
-    assert_eq!(keys, ["all_time_counted_s", "classes", "days", "languages", "projects", "streak_days", "today", "user", "week"]);
+    assert_eq!(keys, ["all_time_counted_s", "classes", "days", "languages", "links", "projects", "shows", "streak_days", "today", "user", "week"]);
 
     assert_eq!(body["user"]["username"], "ada");
     assert_eq!(body["user"]["timezone"], "UTC");

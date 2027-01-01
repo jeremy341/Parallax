@@ -68,7 +68,18 @@ JSON for the site, by session cookie; writes carry the session's `csrf`. Only th
 | `GET /api/app/projects/tags?from=&to=` | Counted time by tag, and time with no tag |
 | `GET /api/app/project/commits?name=` | Counted time before each of the last 50 commits, at most a week back (`tests/project_work.rs`) |
 | `GET /api/app/project/branches?name=&from=&to=` | Counted time by the branch an editor plugin reported, and time with no branch |
-| `GET`, `POST /api/app/sharing` | What the public profile shows: `project_details` (descriptions and tags, off by default) |
+| `GET`, `POST /api/app/sharing` | What the public profile shows (`projects`, `languages`, `activity`, `streak`, `ai_tools`, `project_details`) and up to 5 `https` links (`tests/sharing.rs`) |
+| `GET`, `POST /api/app/shares`, `POST /api/app/shares/delete` | Show one project by link; `renew` gives a new address |
+| `GET /api/app/share?p=` | Open to whoever has the address: name, counted total, time by day, languages, last active day. `noindex` |
+
+### What the switches cover
+
+The profile's switches apply wherever a stranger is answered: the profile and project JSON, the language boards (off
+them with `languages` off), `streak_days` on the leaderboard (null), `/api/summary`, the Hackatime-shaped public reads
+and badge paths. With `projects` off those name every project "Private projects" or not at all. Their shape has no room
+for some of it: `streak` off reads as 0 there, and `activity` off can't stop someone asking them for one day's total. A
+connected program, a badge address and a project link were each allowed by name, so they don't follow the switches. A
+hidden project stops all of them.
 
 ## Signed webhooks
 

@@ -51,6 +51,7 @@ const MIGRATIONS: &[(i32, &str, &str)] = &[
     (44, "boards", include_str!("../migrations/0044_boards.sql")),
     (45, "goal_options", include_str!("../migrations/0045_goal_options.sql")),
     (46, "project_labels", include_str!("../migrations/0046_project_labels.sql")),
+    (47, "sharing", include_str!("../migrations/0047_sharing.sql")),
 ];
 const MIGRATION_LOCK: i64 = 0x6b61_6972_6f73;
 
