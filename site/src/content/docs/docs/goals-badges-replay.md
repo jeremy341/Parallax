@@ -35,10 +35,9 @@ Beside **Week**, **Month and year** sums up one of either. **Save picture** make
 username, the figures and your languages. Project names are left off unless you tick them, and hidden projects are never
 included.
 
-## Levels and focus
+## Focus
 
-**Insights**, then **Habits**, also lists your longest unbroken stretches, a level for all your counted time and for each
-language (level n takes n × n hours), and the day you first reached each milestone. Only you see them.
+**Insights**, then **Habits**, also lists your longest unbroken stretches. Only you see them.
 
 ## AI usage
 
