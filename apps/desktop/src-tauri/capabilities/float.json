@@ -1,0 +1,24 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "float",
+  "description": "The small floating window: read today and steer the focus timer",
+  "windows": [
+    "float"
+  ],
+  "permissions": [
+    "core:window:allow-start-dragging",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-daemon-status",
+    "allow-app-info",
+    "allow-recording-status",
+    "allow-timer-state",
+    "allow-timer-start",
+    "allow-timer-pause",
+    "allow-timer-resume",
+    "allow-timer-stop",
+    "allow-timer-skip",
+    "allow-alerts-get",
+    "allow-float-set"
+  ]
+}

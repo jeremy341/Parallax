@@ -73,6 +73,8 @@ const COMMANDS: &[&str] = &[
     "timer_set_lengths",
     "alerts_get",
     "alerts_set",
+    "float_get",
+    "float_set",
 ];
 
 fn main() {
