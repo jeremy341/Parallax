@@ -7,6 +7,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use deadpool_postgres::GenericClient;
+use parallax_core::health::CLOCK_SECS;
 use parallax_core::credit::{PAUSE_MAX_SECS, TRACKING_OFF_UNTIL};
 use parallax_core::event::{
     verify_chain, MAX_CHANGES, MAX_PATH_LEN, TEXT_BLOCKS_MAX, TEXT_BLOCK_WORDS_MAX, TEXT_KEY_LEN,
@@ -28,7 +29,7 @@ const MAX_BATCH: usize = 5000;
 pub const MAX_BODY: usize = 8 * 1024 * 1024;
 const MAX_PROJECTS_PER_BATCH: usize = 1000;
 const MAX_REPLY_WORDS: u64 = 100_000;
-const FUTURE_SECS: f64 = 300.0;
+pub(crate) const FUTURE_SECS: f64 = 300.0;
 const MAX_EVENT_BYTES: usize = 256 * 1024;
 const GIT_DATE_SLACK: f64 = 86_400.0;
 const VIA: [&str; 7] = ["commit", "amend", "cherry_pick", "revert", "rebase", "arrived", "unknown"];
@@ -203,6 +204,10 @@ pub async fn upload(State(st): State<St>, request: Request) -> Res<Response> {
     let mut distinct_projects = HashSet::new();
     for (i, v) in events.iter().enumerate() {
         let Some(ts) = v.get("ts").and_then(Value::as_f64).filter(|t| t.is_finite() && *t > 0.0 && *t <= limit) else {
+            // A clock this far ahead has every upload refused. Keep by how much, so the person can be told.
+            if let Some(ts) = v.get("ts").and_then(Value::as_f64).filter(|t| t.is_finite() && *t > limit) {
+                st.pool.get().await?.execute("UPDATE devices SET clock_ahead_s = $2 WHERE id = $1", &[&dev.id, &(ts - now())]).await?;
+            }
             return Ok(bad("bad_ts", i));
         };
         if let Some(error) = client_fields_error(v, ts, limit) {
@@ -271,9 +276,9 @@ pub async fn upload(State(st): State<St>, request: Request) -> Res<Response> {
     tx.execute(
         "UPDATE devices SET head = $2, event_count = event_count + $3, anchor = COALESCE(anchor, $4), last_seen_at = now(),
             client_version = COALESCE($5, client_version), backends = COALESCE($6, backends),
-            first_event_ts = LEAST(first_event_ts, $7), last_event_ts = GREATEST(last_event_ts, $8)
+            first_event_ts = LEAST(first_event_ts, $7), last_event_ts = GREATEST(last_event_ts, $8), clock_ahead_s = $9
          WHERE id = $1",
-        &[&dev.id, &new_head, &n, &first_prev, &version, &backends, &lo, &hi],
+        &[&dev.id, &new_head, &n, &first_prev, &version, &backends, &lo, &hi, &Some(hi - now()).filter(|s| *s >= CLOCK_SECS)],
     )
     .await?;
 
