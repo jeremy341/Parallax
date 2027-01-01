@@ -59,7 +59,7 @@ test('popup refreshes its device total and stops when closed', async (t) => {
   await new Promise(setImmediate);
   assert.equal(count, 1);
   assert.equal(element('today').textContent, '1m');
-  assert.equal(element('today').children[0].textContent, 'focus time today on this device');
+  assert.equal(element('today').children[0].textContent, 'counted time today on this device');
   assert.equal(element('dashboard').href, 'https://parallax.dino.icu/me');
   assert.equal(element('top').textContent, 'Most today: game, 1m');
   result = { today_secs: 180 };

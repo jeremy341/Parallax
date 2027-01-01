@@ -43,7 +43,7 @@ function render(state, status, top) {
     today.hidden = false;
     today.textContent = focusTime(status.today_secs);
     const caption = document.createElement('small');
-    caption.textContent = 'focus time today on this device';
+    caption.textContent = 'counted time today on this device';
     today.append(caption);
   }
   showTop(ok ? top : null);
