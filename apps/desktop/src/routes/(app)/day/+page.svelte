@@ -1,6 +1,6 @@
 <script lang="ts">
-	// One day in order: what the tracker counted, with notes and snapshots at their times. Notes can be added to today
-	// and deleted from any day. Everything here stays on this computer.
+	// One day in order: what the tracker counted, with notes (from `parallax note`) and snapshots at their times. Notes
+	// can be deleted here. Everything here stays on this computer.
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { fromIso, iso, shiftIso } from '$lib/data/analytics';
@@ -9,8 +9,8 @@
 	import type { LocalReport } from '$lib/data/local';
 	import Picture from '$lib/extras/Picture.svelte';
 	import type { Note, Notes, Snapshot } from '$lib/extras/types';
-	import { localReport, noteAdd, noteDelete, notesList, snapshotList, snapshotPicture } from '$lib/ipc';
-	import { Button, Dialog, EmptyState, ErrorState, IconButton, PageHeader, Select, Skeleton, toast } from '$lib/ui';
+	import { localReport, noteDelete, notesList, snapshotList, snapshotPicture } from '$lib/ipc';
+	import { Button, Dialog, EmptyState, ErrorState, IconButton, PageHeader, Skeleton, toast } from '$lib/ui';
 
 	let report = $state.raw<LocalReport | null>(null);
 	let notes = $state.raw<Notes>({ notes: [], projects: [] });
@@ -50,24 +50,6 @@
 	const clock = (secs: number) => new Date(secs * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 	const name = $derived(fromIso(date).toLocaleDateString('en-US', { weekday: 'long' }));
 
-	let text = $state('');
-	let project = $state('');
-	let saving = $state(false);
-
-	async function add(event: SubmitEvent) {
-		event.preventDefault();
-		if (!text.trim() || saving) return;
-		saving = true;
-		try {
-			notes = await noteAdd(text, project || null);
-			text = '';
-		} catch (reason) {
-			toast.error('The note was not saved', why(reason));
-		} finally {
-			saving = false;
-		}
-	}
-
 	let doomed = $state<Note | null>(null);
 	let asking = $state(false);
 
@@ -85,24 +67,13 @@
 <svelte:head><title>Day · Parallax</title></svelte:head>
 
 <div class="page">
-	<PageHeader title="Day" description="{name}, {shortDate(date)}, {date.slice(0, 4)}. Notes stay on this computer." local={{ rule: report?.rule, busy, onrefresh: () => void load() }} />
+	<PageHeader title="Day" description="{name}, {shortDate(date)}, {date.slice(0, 4)}." local={{ rule: report?.rule, busy, onrefresh: () => void load() }} />
 
 	<nav class="days" aria-label="Days">
 		<Button size="sm" icon="chevron-left" href="/day?date={shiftIso(date, -1)}" disabled={!!report && date <= report.since}>Day before</Button>
 		<Button size="sm" iconEnd="chevron-right" href="/day?date={shiftIso(date, 1)}" disabled={date >= today}>Day after</Button>
 		{#if date !== today}<Button size="sm" href="/day">Today</Button>{/if}
 	</nav>
-
-	{#if date === today}
-		<form class="box add" onsubmit={add}>
-			<label class="sr-only" for="note">New note</label>
-			<textarea id="note" rows="2" maxlength="2000" placeholder="What did you do, or plan to do?" bind:value={text}></textarea>
-			<div class="row">
-				<Select label="Project" hideLabel options={[{ value: '', label: 'No project' }, ...notes.projects.map((p) => ({ value: p, label: p }))]} bind:value={project} />
-				<Button type="submit" variant="primary" icon="plus" loading={saving} disabled={!text.trim()}>Add note</Button>
-			</div>
-		</form>
-	{/if}
 
 	{#if error}
 		<ErrorState title="The day could not be read" message={error} onretry={() => void load()} />
@@ -156,32 +127,11 @@
 </Dialog>
 
 <style>
-	.days,
-	.row {
+	.days {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		justify-content: space-between;
 		gap: var(--s-2);
-	}
-	.days {
-		justify-content: flex-start;
-	}
-	.add {
-		display: flex;
-		flex-direction: column;
-		gap: var(--s-3);
-	}
-	textarea {
-		width: 100%;
-		resize: vertical;
-		padding: var(--s-3);
-		border: 0;
-		border-radius: var(--r-control);
-		background: var(--well);
-		color: var(--ink);
-		font: inherit;
-		font-size: var(--text-md);
 	}
 	ol {
 		margin: 0;
