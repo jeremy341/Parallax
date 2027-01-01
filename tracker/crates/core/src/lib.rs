@@ -19,6 +19,8 @@ pub mod local_auth;
 #[cfg(feature = "client")]
 pub mod loopback;
 #[cfg(feature = "client")]
+pub mod net;
+#[cfg(feature = "client")]
 pub mod open_link;
 mod parse;
 #[cfg(feature = "client")]

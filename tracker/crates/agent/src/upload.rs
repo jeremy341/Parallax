@@ -149,8 +149,6 @@ fn request_update(status: &Shared, updates: &Sender<()>, min_version: Option<Str
 
 pub fn spawn(dir: PathBuf, status: Shared, updates: Sender<()>) {
     thread::spawn(move || {
-        // Built for the first linked account: a client loads the system's certificates and starts a thread of its own.
-        let mut client = None;
         let mut wait = FIRST;
         let mut backoff = EVERY;
         let mut halted: Option<Account> = None;
@@ -178,14 +176,11 @@ pub fn spawn(dir: PathBuf, status: Shared, updates: Sender<()>) {
             if halted.as_ref() == Some(&acct) {
                 continue;
             }
-            if client.is_none() {
-                client = match crate::http::following() {
-                    Ok(c) => Some(c),
-                    Err(e) => return diag!("parallaxd: upload disabled: {e}"),
-                };
-            }
-            let Some(client) = &client else { continue };
-            match sync(&dir, &acct, client, BATCH) {
+            let client = match crate::http::following(&acct.server) {
+                Ok(c) => c,
+                Err(e) => return diag!("parallaxd: upload disabled: {e}"),
+            };
+            match sync(&dir, &acct, &client, BATCH) {
                 Ok(n) => {
                     health::note_upload(&dir, false, now());
                     backoff = EVERY;

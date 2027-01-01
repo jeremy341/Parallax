@@ -163,10 +163,10 @@ fn recent_warnings(data: &Path) -> Vec<String> {
 
 pub fn doctor() -> Result<()> {
     let data = paths::data_dir();
-    let http = Client::builder().timeout(Duration::from_secs(5)).build()?;
     let target = update::current_target();
     let dir = install::install_dir().ok();
     let server = update::server_for(&data);
+    let http = parallax_core::net::bypass(Client::builder().timeout(Duration::from_secs(5)), &server).build()?;
 
     println!("Parallax doctor. Copy everything below when you ask for help.\n");
     row("parallax", format!("{} ({})", env!("CARGO_PKG_VERSION"), std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default()));
