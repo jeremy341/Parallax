@@ -513,7 +513,8 @@ async fn tracking_comparison_body(
     crate::limits::check(st, crate::limits::Bucket::TrackingComparison, &u.id.to_string())?;
 
     let (start, end) = local_day_bounds(tz, day);
-    // A day plus rule context. Seed focus and the latest pause/resume state
+    // A day plus rule context, which holds every resume that can end another computer's pause in the day: a timed pause
+    // lasts 25 h at most. Seed focus and the latest pause/resume state
     // even when that state precedes the window; tracking off can be indefinite.
     // Up to V10 the pause with the latest deadline holds, in V11 the one written last.
     let from = start - 28.0 * 3600.0;

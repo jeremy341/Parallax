@@ -949,11 +949,13 @@ fn resume(ctx: &Ctx, body: &[u8]) -> Resp {
     {
         return Resp::error(400, "resume takes no fields");
     }
+    // Whether this computer had a pause of its own, so the caller can say what a resume without one still does.
+    let local_pause = ctx.status.read().is_ok_and(|s| s.paused_until.is_some_and(|until| until > now()));
     if ctx.msgs.send(Msg::Resume).is_err() {
         return Resp::error(503, "recorder is not running");
     }
     status::set(&ctx.status, |s| s.paused_until = None);
-    Resp::json(200, &serde_json::json!({}))
+    Resp::json(200, &serde_json::json!({ "local_pause": local_pause }))
 }
 
 #[derive(Deserialize)]
@@ -1765,13 +1767,12 @@ mod tests {
             content_type: None,
             ..post("/v1/resume", None, Some("cli"))
         };
-        assert_eq!(handle(&ctx, &cli_empty, b"").status, 200);
+        let lifted = handle(&ctx, &cli_empty, b"");
+        assert_eq!((lifted.status, json_of(&lifted)["local_pause"].as_bool()), (200, Some(true)));
         assert!(matches!(rx.try_recv(), Ok(Msg::Resume)));
         assert_eq!(shown(), None);
-        assert_eq!(
-            handle(&ctx, &post("/v1/resume", None, Some("cli")), b"{}").status,
-            200
-        );
+        let again = handle(&ctx, &post("/v1/resume", None, Some("cli")), b"{}");
+        assert_eq!((again.status, json_of(&again)["local_pause"].as_bool()), (200, Some(false)));
         assert_eq!(
             handle(&ctx, &post("/v1/resume", None, Some("cli")), br#"{"x":1}"#).status,
             400

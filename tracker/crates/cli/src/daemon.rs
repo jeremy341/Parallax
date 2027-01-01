@@ -258,14 +258,29 @@ pub fn pause(args: &[String]) -> Result<()> {
 }
 
 pub fn resume() -> Result<()> {
-    checked(post("/v1/resume", &json!({}))?)?;
-    println!("Resumed");
+    let reply = checked(post("/v1/resume", &json!({}))?)?;
+    println!("{}", resumed(&reply));
     Ok(())
+}
+
+/// An older parallaxd says nothing about a pause of its own.
+fn resumed(reply: &serde_json::Value) -> &'static str {
+    match reply["local_pause"].as_bool() {
+        Some(false) => "Resumed. This also ends a timed pause from another of your computers.",
+        _ => "Resumed",
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_resume_with_no_pause_here_says_what_it_still_does() {
+        assert!(resumed(&json!({ "local_pause": false })).contains("another of your computers"));
+        assert_eq!(resumed(&json!({ "local_pause": true })), "Resumed");
+        assert_eq!(resumed(&json!({})), "Resumed");
+    }
 
     #[test]
     fn durations_become_minutes_or_tomorrow() {

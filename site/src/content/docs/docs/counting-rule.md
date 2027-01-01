@@ -41,7 +41,8 @@ A turn that no person's prompt began, such as a scheduled task or a headless run
 - Time is counted once, however many computers saw it.
 - Your editor on a laptop counts as working alongside an agent on a server.
 - A window on one computer can take its project from a prompt another computer logged, when both name the same agent app.
-- A timed pause on any computer pauses all of them. Switching tracking off stops only that computer.
+- A timed pause on any computer pauses all of them, and `parallax resume` on any of them ends it for counting. The computer where you set it records nothing until its own pause ends or you resume there.
+- Switching tracking off stops only that computer. Switching it on again doesn't end a pause set elsewhere.
 
 ### Which project
 

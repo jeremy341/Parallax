@@ -589,7 +589,15 @@ impl Recorder {
     }
 
     fn resume(&mut self, explicit: bool) {
-        if self.paused_until.is_none() || !self.tracking.active() {
+        if !self.tracking.active() {
+            return;
+        }
+        if self.paused_until.is_none() {
+            // A timed pause set on another computer also stops counting here, and this is what lifts it. Nothing was
+            // paused here, so nothing else changes.
+            if explicit {
+                self.write(Event::new(now(), None, Kind::Resume {}));
+            }
             return;
         }
         self.paused_until = None;
@@ -1157,6 +1165,26 @@ mod tests {
         front(&mut rec, None);
         rec.handle(Msg::Resume);
         assert_eq!(logged(&rec)[9..], ["pause", "resume", "focus"], "the category of the window left is not carried over");
+    }
+
+    #[test]
+    fn a_resume_with_no_pause_here_is_written_and_changes_nothing_else() {
+        let (mut rec, _dir) = recorder("resume-elsewhere");
+        rec.handle(Msg::PresenceReady);
+        rec.handle(Msg::InputReady);
+        let input = now() - 5.0;
+        rec.handle(Msg::Input(input));
+        rec.held_focus = Some(Event::new(1.0, None, Kind::Idle {}));
+        rec.handle(Msg::Resume);
+        assert_eq!(logged(&rec), ["resume"]);
+        assert_eq!((rec.inputs.as_slice(), rec.last_input), (&[input][..], Some(input)), "input is kept");
+        assert!(rec.held_focus.is_some());
+        // An expiring pause writes nothing, and neither does a resume while tracking is off.
+        rec.resume(false);
+        assert_eq!(logged(&rec), ["resume"]);
+        assert!(rec.set_tracking(false));
+        rec.handle(Msg::Resume);
+        assert_eq!(logged(&rec), ["resume", "pause"]);
     }
 
     #[test]

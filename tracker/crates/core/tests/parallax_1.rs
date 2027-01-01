@@ -524,9 +524,51 @@ fn a_timed_pause_stops_every_computer_and_tracking_off_only_its_own() {
     let mut back = pause(253_402_300_799.0);
     back.push(ev(60.0, None, Kind::Resume {}));
     close(of(&p1(&[back]), "lib"), 60.0);
-    // Another computer's resume does not.
-    let resumed = vec![ev(60.0, None, Kind::Resume {})];
-    close(secs(&p1(&[hand_edit("app"), vec![ev(0.0, None, Kind::Pause { until: T0 + 300.0 })], resumed])), 300.0);
+}
+
+/// Ten minutes of "app" by hand on one computer, beside the logs of the others, in either order.
+fn beside_editing(others: &[Vec<Event>]) -> f64 {
+    let mut logs = vec![hand_edit("app")];
+    logs.extend_from_slice(others);
+    let total = secs(&p1(&logs));
+    logs.reverse();
+    close(secs(&p1(&logs)), total);
+    total
+}
+
+#[test]
+fn a_resume_on_any_computer_ends_a_shared_timed_pause() {
+    let pause = |at: f64, until: f64| ev(at, None, Kind::Pause { until: T0 + until });
+    let resume = |at: f64| ev(at, None, Kind::Resume {});
+    let off = |at: f64| ev(at, None, Kind::Pause { until: 253_402_300_799.0 });
+    let paused = vec![pause(0.0, 300.0)];
+    close(beside_editing(std::slice::from_ref(&paused)), 300.0);
+    close(beside_editing(&[paused.clone(), vec![resume(60.0)]]), 540.0);
+    // The first one lifts it, and the computer that paused has its own time back too.
+    close(beside_editing(&[paused.clone(), vec![resume(200.0)], vec![resume(60.0)]]), 540.0);
+    let mut lib = vec![window(0.0, Class::Terminal, Some("lib")), pause(0.0, 300.0)];
+    lib.extend(present(0, 120));
+    close(of(&p1(&[lib.clone()]), "lib"), 0.0);
+    close(of(&p1(&[lib.clone(), vec![resume(60.0)]]), "lib"), 60.0);
+    close(of(&p1(&[vec![resume(60.0)], lib]), "lib"), 60.0);
+    // One before the pause, or at the moment it began, does nothing.
+    close(beside_editing(&[paused.clone(), vec![resume(-10.0)]]), 300.0);
+    close(beside_editing(&[paused.clone(), vec![resume(0.0)]]), 300.0);
+    // Tracking turned on elsewhere writes a resume too, which only ends that computer's off stretch.
+    close(beside_editing(&[paused.clone(), vec![off(-100.0), resume(60.0)]]), 300.0);
+    // A later resume there is a real one.
+    close(beside_editing(&[paused.clone(), vec![off(-100.0), resume(-50.0), resume(60.0)]]), 540.0);
+    // It lifts the other computer's pause even when a new one follows, which stops everything again.
+    close(beside_editing(&[paused.clone(), vec![resume(60.0), pause(100.0, 200.0)]]), 440.0);
+    // Another computer's new pause doesn't shorten the first.
+    close(beside_editing(&[paused, vec![pause(100.0, 200.0)]]), 300.0);
+}
+
+#[test]
+fn another_computers_resume_leaves_tracking_off_alone() {
+    let mut log = vec![window(0.0, Class::Terminal, Some("lib")), ev(0.0, None, Kind::Pause { until: 253_402_300_799.0 })];
+    log.extend(present(0, 120));
+    close(of(&p1(&[log, vec![ev(60.0, None, Kind::Resume {})]]), "lib"), 0.0);
 }
 
 #[test]
