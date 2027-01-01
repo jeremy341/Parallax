@@ -261,7 +261,7 @@ function Reported({ languages, tools }: { languages: Map<string, number>; tools?
   return (
     <>
       <p className="ui-caption">Languages</p>
-      <SeriesList empty="No editor plugin reported a language." rows={rowsOf(languages, (name) => name)} />
+      <SeriesList empty="No editor plugin reported a language." rows={rowsOf(languages, (name) => name).map((r) => ({ ...r, language: r.key }))} />
       {tools && <>
         <p className="ui-caption mt-3">AI tool prompts</p>
         <SeriesList empty="No prompts reported." rows={rowsOf(prompts, (name) => name).map((r) => ({ ...r, text: String(r.value) }))} />
