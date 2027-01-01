@@ -1,6 +1,5 @@
 mod alerts;
 mod bridge;
-mod focus_hint;
 mod local_report;
 mod notes;
 mod notice;
@@ -9,7 +8,6 @@ mod recorder;
 mod repo;
 mod shortcuts;
 mod snapshots;
-mod timer;
 mod tray;
 mod updates;
 #[cfg(any(target_os = "linux", test))]
@@ -243,13 +241,6 @@ pub fn run() {
             snapshots::snapshot_open_folder,
             snapshots::snapshot_settings,
             snapshots::snapshot_set_settings,
-            timer::timer_state,
-            timer::timer_start,
-            timer::timer_pause,
-            timer::timer_resume,
-            timer::timer_stop,
-            timer::timer_skip,
-            timer::timer_set_lengths,
             alerts::alerts_get,
             alerts::alerts_set,
             shortcuts::pause_shortcut_get,
@@ -280,7 +271,6 @@ pub fn run() {
         .setup(|app| {
             recorder::init(app.handle())?;
             shortcuts::apply(app.handle());
-            timer::init(app.handle());
             alerts::init(app.handle());
             tray::build_tray(app.handle())?;
             // After an update installed from the tray, the app comes back without a window.
@@ -305,7 +295,6 @@ fn handle_run_event(app: &AppHandle, event: RunEvent) {
             code: None, api, ..
         } => api.prevent_exit(),
         RunEvent::Exit => {
-            timer::shutdown();
             recorder::shutdown(app);
         }
         // A Dock click while every window is hidden.
