@@ -8,6 +8,7 @@ mod notice;
 mod prefs;
 mod recorder;
 mod repo;
+mod search;
 mod shortcuts;
 mod snapshots;
 mod timer;
@@ -255,7 +256,8 @@ pub fn run() {
             shortcuts::pause_shortcut_set,
             notes::notes_list,
             notes::note_add,
-            notes::note_delete
+            notes::note_delete,
+            search::search
         ])
         .on_window_event(|window, event| match event {
             // Neither window is ever destroyed by closing it: the app stays in the tray.

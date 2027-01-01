@@ -80,6 +80,7 @@ const COMMANDS: &[&str] = &[
     "notes_list",
     "note_add",
     "note_delete",
+    "search",
 ];
 
 fn main() {

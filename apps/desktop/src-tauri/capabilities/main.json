@@ -74,6 +74,7 @@
     "allow-pause-shortcut-set",
     "allow-notes-list",
     "allow-note-add",
-    "allow-note-delete"
+    "allow-note-delete",
+    "allow-search"
   ]
 }
