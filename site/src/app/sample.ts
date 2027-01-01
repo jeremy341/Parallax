@@ -3,6 +3,7 @@ import { datesIn, fromIso, iso, perDay, total, totalsBy } from "./analytics.ts";
 import { lengthSeconds, segments } from "./day.ts";
 import type { AiUsage, Timed, Tokens } from "./ai-usage.ts";
 import type { Board, BoardList, Invite } from "./boards.ts";
+import type { GoalHistory, GoalList, GoalScope, PastPeriod } from "./goal-rules.ts";
 import type { ReplayDay } from "./replay.ts";
 import type { ClassId, ClassTotal, Dashboard, DayTotal, Entry, Me, Period, Project, ProjectTotal, Prompts, TodaySpan, Week, WindowDays } from "./types";
 
@@ -348,8 +349,8 @@ export function sampleWeek(params: URLSearchParams): Week {
     from, to: shiftDays(from, 6), today, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, running, first_day, compared_days, days, total, previous,
     streak: total.counted_s ? 2 : 0,
     goals: variant === "empty" || variant === "first" ? [] : [
-      { id: 1, period: "day", project: null, target_s: 4 * H, made: null, done_s: total.counted_s, reached_days: days.slice(0, compared_days).filter((d) => d.counted_s >= 4 * H).length },
-      { id: 2, period: "week", project: null, target_s: 20 * H, made: shiftDays(from, 1), done_s: total.counted_s, reached_days: 0 },
+      { id: 1, period: "day", project: null, languages: [], days_off: [7], off_days: compared_days === 7 ? 1 : 0, target_s: 4 * H, made: null, done_s: total.counted_s, reached_days: days.slice(0, compared_days).filter((d) => d.counted_s >= 4 * H).length },
+      { id: 2, period: "week", project: null, languages: [], days_off: [], off_days: 0, target_s: 20 * H, made: shiftDays(from, 1), done_s: total.counted_s, reached_days: 0 },
     ],
     later_goals: 0,
   };
@@ -413,3 +414,43 @@ export function sampleBoard(id: number): Board {
 export const sampleInvite = (): Invite => ({
   name: "Sample club", owner: { username: "sample-river", display_name: "Sample River" }, members: 3, max_members: 50, full: false, joined: false, id: null,
 });
+
+const GOALS: (GoalScope & { id: number })[] = [
+  { id: 1, period: "day", project: null, languages: [], days_off: [6, 7], target_s: 4 * H },
+  { id: 2, period: "week", project: null, languages: [], days_off: [], target_s: 20 * H },
+  { id: 3, period: "month", project: GAME, languages: ["Rust"], days_off: [], target_s: 40 * H },
+];
+
+export function sampleGoals(): GoalList {
+  const done = [2.6, 14, 31];
+  return {
+    limit: 10,
+    projects: [GAME, SITE],
+    languages: ["Rust", "TypeScript"],
+    goals: GOALS.map((goal, i) => ({ ...goal, done_s: done[i] * H, off_today: goal.days_off.includes(((new Date().getDay() + 6) % 7) + 1) })),
+  };
+}
+
+export function sampleGoalHistory(): GoalHistory {
+  const today = iso(new Date());
+  const day = (back: number, off: number[], target_s: number): PastPeriod => {
+    const from = shiftDays(today, -back);
+    const done_s = ((back * 7) % 9) * 0.8 * H;
+    const result = off.includes(((fromIso(from).getDay() + 6) % 7) + 1) ? "off" : done_s >= target_s ? "hit" : "miss";
+    return { from, to: from, done_s, result };
+  };
+  return {
+    goals: GOALS.map((goal) => {
+      const count = goal.period === "day" ? 30 : goal.period === "week" ? 12 : 3;
+      const step = goal.period === "day" ? 1 : goal.period === "week" ? 7 : 30;
+      const periods = Array.from({ length: count }, (_, i): PastPeriod => {
+        const back = (count - i) * step;
+        if (goal.period === "day") return day(back, goal.days_off, goal.target_s);
+        const done_s = goal.target_s * (0.5 + ((i * 5) % 8) / 10);
+        const start = goal.period === "week" ? shiftDays(today, -back - ((fromIso(today).getDay() + 6) % 7)) : iso(new Date(fromIso(today).getFullYear(), fromIso(today).getMonth() - (count - i), 1));
+        return { from: start, to: start, done_s, result: done_s >= goal.target_s ? "hit" : "miss" };
+      });
+      return { ...goal, periods };
+    }),
+  };
+}
