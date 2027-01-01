@@ -5,6 +5,7 @@ pub mod app;
 pub mod badges;
 pub mod boards;
 pub mod cards;
+pub mod computers;
 pub mod connect;
 pub mod device;
 pub mod events;
