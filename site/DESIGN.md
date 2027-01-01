@@ -61,6 +61,9 @@ scrolling shifts one view against the other. The pointer stirs the field, a clic
 bottom edge is a dithered wave. Reduced motion gets one still frame. Without scripts, the flat logo and a static edge show.
 White is for large type on the orange; small type is ink.
 
+**Installed app:** `public/manifest.webmanifest` with icons drawn from `brand/parallax-favicon.svg`, the same tile
+as the desktop app. There is no service worker: nothing of a person's data is kept for offline use.
+
 ## References
 
 [Orchard](https://orchard.hackclub.com/) for the warm canvas, rounded cards and pill buttons, and on the home page the
