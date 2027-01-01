@@ -30,6 +30,16 @@
   --hatch: light-dark(rgb(17 17 17 / .22), rgb(241 241 242 / .24));
   --hatch-fill: repeating-linear-gradient(135deg, var(--hatch) 0 1.5px, transparent 1.5px 5px), var(--faint);
 
+  /* Colours a person gives a project. Always beside its name, never the only sign of which it is. */
+  --label-red: light-dark(#c2413b, #f08a84);
+  --label-orange: light-dark(#b35a14, #f0a35e);
+  --label-yellow: light-dark(#8a6d00, #e0c14a);
+  --label-green: light-dark(#2f7a3d, #7fce8c);
+  --label-teal: light-dark(#0f766e, #5fcfc2);
+  --label-blue: light-dark(#2563ab, #82b4f0);
+  --label-purple: light-dark(#7048a8, #b79ae6);
+  --label-pink: light-dark(#b0376f, #ee8fbd);
+
   --ok: light-dark(#1a7f45, #3dbb72);
   --off: light-dark(#c4352b, #ef6a5e);
 
