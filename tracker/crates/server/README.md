@@ -60,6 +60,7 @@ JSON for the site, by session cookie; writes carry the session's `csrf`. Only th
 | `GET`, `POST /api/app/goals`, `POST /api/app/goals/delete` | Daily, weekly and monthly goals, optionally one project, some languages, days off (`tests/goals.rs`) |
 | `GET /api/app/goals/history` | Hits, misses and days off for the last 30 days, 12 weeks or 12 months |
 | `GET /api/app/recap?month=YYYY-MM` or `?year=YYYY` | A month or year looked back on, beside the one before (`tests/recap.rs`) |
+| `GET /api/app/levels` | Levels (n at n x n counted hours, overall and per language) and milestones, with the day each was reached (`tests/levels.rs`) |
 
 ## Signed webhooks
 

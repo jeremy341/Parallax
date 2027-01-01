@@ -10,6 +10,7 @@ pub mod events;
 pub mod goals;
 pub mod hackatime;
 pub mod heartbeat_reads;
+pub mod levels;
 pub mod project_management;
 pub mod project_time;
 pub mod proof;

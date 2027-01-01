@@ -94,7 +94,7 @@ fn by_hour(tz: Tz, stretches: &[Interval]) -> [f64; 24] {
 }
 
 /// Counted time between `lo` and `hi` on any computer, as stretches in order that don't overlap.
-async fn stretches(st: &St, user_id: i64, lo: f64, hi: f64) -> Res<Vec<Interval>> {
+pub(crate) async fn stretches(st: &St, user_id: i64, lo: f64, hi: f64) -> Res<Vec<Interval>> {
     let rows = st
         .pool
         .get()
@@ -110,7 +110,7 @@ async fn stretches(st: &St, user_id: i64, lo: f64, hi: f64) -> Res<Vec<Interval>
 
 /// What editor plugins reported, as `reported_languages` has it: each report holds until the next, two minutes at most.
 /// Reports of one language that follow on from each other are joined in the database, a year holding a great many.
-async fn language_runs(st: &St, user_id: i64, lo: f64, hi: f64) -> Res<Vec<(Interval, String)>> {
+pub(crate) async fn language_runs(st: &St, user_id: i64, lo: f64, hi: f64) -> Res<Vec<(Interval, String)>> {
     let rows = st
         .pool
         .get()

@@ -100,6 +100,17 @@ pub async fn days_by(st: &St, user_id: i64, tz: Tz, from: NaiveDate, to: NaiveDa
     Ok(days)
 }
 
+/// Calls `f` with each local day's part of the stretch from `a` to `end`.
+pub fn each_day(tz: Tz, mut a: f64, end: f64, mut f: impl FnMut(NaiveDate, f64, f64)) {
+    while a < end {
+        let day = local_day(tz, a);
+        let next = day.succ_opt().map_or(end, |next| day_start(tz, next));
+        let b = if next > a { end.min(next) } else { end };
+        f(day, a, b);
+        a = b;
+    }
+}
+
 /// `now` is a parameter so tests can pick the time.
 pub async fn counted(st: &St, user_id: i64, tz: Tz, now: f64) -> Res<Counted> {
     let today = local_day(tz, now);
