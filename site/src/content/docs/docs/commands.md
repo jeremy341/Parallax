@@ -75,8 +75,12 @@ Claude Code shows the line only in folders you have trusted.
 | `parallax programs on\|off\|delete` | Keeps [which programs were in front](/docs/privacy/#programs-in-front), on this computer only. Off by default |
 | `parallax window-kinds on\|off` | Notes [what known windows are for](/docs/privacy/#what-windows-are-for). Off by default |
 | `parallax tracking on\|off` | Turns [tracking on or off on this computer](/docs/exclude-and-pause/#turn-tracking-off-or-on). Off persists across restarts |
-| `parallax status` | Shows whether `parallaxd` is running, with today's time |
+| `parallax status` | Shows whether `parallaxd` is running, with today's time and anything keeping time from being counted |
 | `parallax doctor` | Prints details to copy when asking for help. Read it before you share it |
+
+### Is my time being counted?
+
+`parallax status` and `parallax doctor` say what they find and what to do about it: a clock more than two minutes off the server's (when signed in), times in the last 14 days when `parallaxd` was not running while agent logs show prompts, a whole home folder or drive taken as one project, and uploads that are failing, since when. `parallax doctor` also lists each agent and editor with when it was last heard from. Times the tracker was not running are known from this version on.
 
 ## Note what a command was for
 

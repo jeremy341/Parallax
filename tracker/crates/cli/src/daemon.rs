@@ -3,6 +3,7 @@ use anyhow::{bail, Result};
 use chrono::{Local, TimeZone};
 use parallax_core::credit::{total_credit_secs, Rule};
 use parallax_core::day;
+use parallax_core::health;
 use parallax_core::paths;
 use reqwest::Method;
 use serde::Deserialize;
@@ -104,11 +105,32 @@ fn offline_today_secs() -> f64 {
     total_credit_secs(&day::clip(Rule::CURRENT.apply(&events), today))
 }
 
+/// What can keep time from being counted: from the tracker when it answers, else from the files on this computer.
+/// `skew` is this computer's clock minus the server's, for when the tracker can't say.
+pub(crate) fn health(skew: Option<f64>) -> health::Facts {
+    let reply = local_api::call(Method::GET, "/v1/health", None).ok().filter(|r| r.ok);
+    // A tracker from before this has no such call.
+    if let Some(facts) = reply.and_then(|r| serde_json::from_value::<health::Facts>(r.body["facts"].clone()).ok()) {
+        return health::Facts { clock_skew_secs: facts.clock_skew_secs.or(skew), ..facts };
+    }
+    let mut facts = health::from_log(&paths::data_dir(), chrono::Utc::now().timestamp() as f64);
+    facts.clock_skew_secs = skew;
+    facts
+}
+
+fn print_problems() {
+    for problem in health::problems(&health(None)) {
+        println!("check    {}", problem.what);
+        println!("         {}", problem.fix);
+    }
+}
+
 pub fn print_status() -> Result<()> {
     let live = live();
     if let Err(why) = &live {
         println!("parallaxd  {why}");
         println!("today    {} of focus time (from the local log)", focus_time(offline_today_secs()));
+        print_problems();
         return crate::account::status();
     }
     match live.ok().flatten() {
@@ -141,6 +163,7 @@ pub fn print_status() -> Result<()> {
             }
             if s.local_only {
                 println!("mode     local");
+                print_problems();
                 return Ok(());
             }
             match s.extension_seen_secs_ago {
@@ -171,6 +194,7 @@ pub fn print_status() -> Result<()> {
             println!("today    {} of focus time (from the local log)", focus_time(offline_today_secs()));
         }
     }
+    print_problems();
     crate::account::status()
 }
 

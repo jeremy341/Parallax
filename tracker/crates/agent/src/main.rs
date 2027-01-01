@@ -189,7 +189,7 @@ fn run(replace: Option<u32>, local_only: bool) -> Result<()> {
         Arc::new(relay::spawn(dir.clone()))
     });
     let reading = Arc::new(reading_pref::ReadingPref::default());
-    if !local_only { reading_pref::ReadingPref::spawn(dir.clone(), reading.clone()); }
+    if !local_only { reading_pref::ReadingPref::spawn(dir.clone(), reading.clone(), status.clone()); }
     let (ftx, frx) = mpsc::channel();
     focus::spawn(frx, tx.clone(), wtx, browser.clone(), excluded.clone(), tracking.clone(), reading, window_kinds);
     let backends = platform::spawn(Sinks { foreground: ftx, events: tx.clone() });

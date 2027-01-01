@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use chrono::Local;
+use parallax_core::health;
 use parallax_core::local_auth::{self, Exchange};
 use parallax_core::project::project_of;
 use serde::{Deserialize, Serialize};
@@ -85,6 +86,7 @@ pub struct Ctx {
     plugin_heard: evidence::Heard,
     salt: Salt,
     programs: Option<Arc<programs::Kept>>,
+    data: PathBuf,
 }
 
 /// What the WakaTime calls need besides the editor key.
@@ -111,6 +113,7 @@ impl Ctx {
         let secret = new_secret(&data);
         let proof = Proof::new(Some(data.clone()));
         let salt = Salt::new(Some(data.clone()));
+        let data_dir = data.clone();
         let mut ctx = Ctx::with_lookups(
             port,
             secret,
@@ -130,6 +133,7 @@ impl Ctx {
         ctx.local_only = local_only;
         ctx.proof = proof;
         ctx.salt = salt;
+        ctx.data = data_dir;
         ctx
     }
 
@@ -167,6 +171,7 @@ impl Ctx {
             plugin_heard: Default::default(),
             salt: Salt::new(None),
             programs: None,
+            data: PathBuf::new(),
         }
     }
 
@@ -479,6 +484,8 @@ enum Route {
     Figures,
     /// The same, with one folder's project: for the editor plugin.
     FolderFigures,
+    /// Whether time is being counted (`parallax_core::health`).
+    Health,
     Evidence,
     Preflight,
     Proof(api_proof::Call),
@@ -594,6 +601,7 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
         local_auth::CHALLENGE_PATH => (Route::Challenge, "GET"),
         "/v1/status" => (Route::Status, "GET"),
         "/v1/today" => (Route::Figures, "GET"),
+        "/v1/health" => (Route::Health, "GET"),
         "/v1/today/folder" => (Route::FolderFigures, "POST"),
         "/v1/browser/tab" => (Route::Tab, "POST"),
         "/v1/browser/text" => (Route::Text, "POST"),
@@ -619,7 +627,7 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
     };
     let v1 = matches!(
         route,
-        Route::Status | Route::Figures | Route::FolderFigures | Route::Tab | Route::Text | Route::Pause | Route::Resume | Route::Tracking | Route::WindowKinds | Route::Programs | Route::SetPrograms | Route::DeletePrograms | Route::Evidence | Route::Proof(_)
+        Route::Status | Route::Figures | Route::FolderFigures | Route::Health | Route::Tab | Route::Text | Route::Pause | Route::Resume | Route::Tracking | Route::WindowKinds | Route::Programs | Route::SetPrograms | Route::DeletePrograms | Route::Evidence | Route::Proof(_)
     );
     if route == Route::Challenge && req.origin.is_some() {
         return Err(fail(403, "this call is for the parallax CLI"));
@@ -628,7 +636,7 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
         && (req.origin.is_some()
             || !matches!(
                 route,
-                Route::Challenge | Route::Status | Route::Figures | Route::FolderFigures | Route::Pause | Route::Resume | Route::Tracking | Route::WindowKinds | Route::Programs | Route::SetPrograms | Route::DeletePrograms | Route::Evidence
+                Route::Challenge | Route::Status | Route::Figures | Route::FolderFigures | Route::Health | Route::Pause | Route::Resume | Route::Tracking | Route::WindowKinds | Route::Programs | Route::SetPrograms | Route::DeletePrograms | Route::Evidence
             ))
     {
         return Err(Resp::error(404, "not found in local mode"));
@@ -655,6 +663,10 @@ fn check(ctx: &Ctx, req: &Req) -> Result<Route, Resp> {
     match route {
         Route::Evidence if req.origin.is_some() => return Err(fail(403, "this call is for Parallax's editor plugin and command")),
         Route::Tab | Route::Text if ext.is_none() => return Err(fail(403, "extension origin required")),
+        // Names folders of this computer.
+        Route::Health if req.origin.is_some() || req.client != Some("cli") => {
+            return Err(fail(403, "this call is for the parallax command and app"))
+        }
         // Takes a folder's path, so only what holds the secret may ask.
         Route::FolderFigures if req.origin.is_some() || req.client != Some("cli") => {
             return Err(fail(403, "this call is for Parallax's editor plugin"))
@@ -732,6 +744,7 @@ fn dispatch(ctx: &Ctx, req: &Req, route: Route, body: &[u8]) -> Resp {
         }
         Route::Status => status(ctx, req.authed),
         Route::Figures => figures(ctx, None),
+        Route::Health => health_facts(ctx),
         Route::FolderFigures => folder_figures(ctx, body),
         Route::Tab => tab(ctx, body),
         Route::Text => page_text(ctx, body),
@@ -791,6 +804,18 @@ fn status(ctx: &Ctx, authed: bool) -> Resp {
             extension_seen_secs_ago: ctx.extension_seen_secs_ago(),
         },
     )
+}
+
+/// What can keep time from being counted, as facts and as sentences.
+fn health_facts(ctx: &Ctx) -> Resp {
+    let Ok(status) = ctx.status.read().map(|s| s.clone()) else {
+        return Resp::error(500, "status unavailable");
+    };
+    let mut facts = health::from_log(&ctx.data, now());
+    facts.clock_skew_secs = status.clock_skew_secs;
+    facts.upload_error = status.upload_error.clone();
+    let problems = health::problems(&facts);
+    Resp::json(200, &serde_json::json!({ "problems": problems, "facts": facts }))
 }
 
 /// Today's time and the three projects with most of it. No excluded or hidden project is named.
@@ -1443,6 +1468,31 @@ mod tests {
         assert_eq!(handle(&ctx, &post("/v1/today/folder", web, Some("cli")), &ask(&open)).status, 403);
         assert_eq!(handle(&ctx, &post("/v1/today/folder", None, None), &ask(&open)).status, 401);
         std::fs::remove_dir_all(&base).ok();
+    }
+
+    #[test]
+    fn health_is_for_the_command_and_app_alone() {
+        let data = std::env::temp_dir().join(format!("parallax-api-health-{}", std::process::id()));
+        std::fs::create_dir_all(&data).unwrap();
+        parallax_core::health::note_upload(&data, true, 100.0);
+        let (mut ctx, _rx) = ctx();
+        Arc::get_mut(&mut ctx).unwrap().data = data.clone();
+        status::set(&ctx.status, |s| s.clock_skew_secs = Some(900.0));
+        let cli = Req { client: Some("cli"), ..authed("GET", "/v1/health") };
+        let resp = handle(&ctx, &cli, b"");
+        assert_eq!(resp.status, 200, "{}", resp.body);
+        let body = json_of(&resp);
+        assert_eq!(body["facts"]["upload_failing_since"], 100.0);
+        assert_eq!(body["problems"].as_array().unwrap().len(), 2, "{body}");
+        for (call, expected) in [
+            (req("GET", "/v1/health"), 401),
+            (Req { origin: Some(EXT), ..req("GET", "/v1/health") }, 401),
+            (Req { origin: Some(EXT), ..cli }, 403),
+            (Req { origin: Some("https://web.example"), ..cli }, 403),
+        ] {
+            assert_eq!(handle(&ctx, &call, b"").status, expected);
+        }
+        std::fs::remove_dir_all(data).ok();
     }
 
     #[test]
