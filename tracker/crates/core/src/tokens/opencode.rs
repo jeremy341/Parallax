@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use rusqlite::Connection;
 
@@ -38,13 +38,11 @@ fn count(r: &rusqlite::Row, i: usize) -> rusqlite::Result<u64> {
     Ok(r.get::<_, Option<f64>>(i)?.map_or(0, |n| n.max(0.0) as u64))
 }
 
-fn query(c: &Connection, schema: Schema, since: f64, from_ms: i64, made_ms: Option<i64>) -> rusqlite::Result<(Vec<Use>, i64)> {
-    let sql = match schema {
+fn query(c: &Connection, schema: Schema, since: f64, from_ms: i64) -> rusqlite::Result<(Vec<Use>, i64)> {
+    let mut st = c.prepare(match schema {
         Schema::Legacy => LEGACY,
         Schema::V2 { .. } => V2,
-    };
-    let bound = made_ms.map_or_else(String::new, |at| format!(" AND m.time_created >= {at}"));
-    let mut st = c.prepare(&format!("{sql}{bound}"))?;
+    })?;
     let mut newest = 0;
     let mut out = Vec::new();
     let mut rows = st.query([from_ms])?;
@@ -60,22 +58,13 @@ fn query(c: &Connection, schema: Schema, since: f64, from_ms: i64, made_ms: Opti
     Ok((out, newest))
 }
 
-/// What [`OpenCode`] reads first, for one question about the last hours. The 2.x store is indexed by when a message was
-/// made, which saves reading all of a large one: a reply does not take a day to finish.
-pub(crate) fn recent(db: &Path, since: f64) -> Vec<Use> {
-    let Some(c) = open(db) else { return Vec::new() };
-    let Some(schema) = Schema::detect(&c) else { return Vec::new() };
-    let made = matches!(schema, Schema::V2 { .. }).then(|| (since * 1000.0) as i64 - 86_400_000);
-    query(&c, schema, since, (since * 1000.0) as i64, made).map_or_else(|_| Vec::new(), |(out, _)| out)
-}
-
 impl Reader for OpenCode {
     fn read(&mut self, since: f64) -> Vec<Use> {
         let Some(pending) = self.quiet.check(&self.db) else { return Vec::new() };
         let Some(c) = open(&self.db) else { return Vec::new() };
         let Some(schema) = Schema::detect(&c) else { return Vec::new() };
         let from = self.cursor.unwrap_or((since * 1000.0) as i64);
-        match query(&c, schema, since, from, None) {
+        match query(&c, schema, since, from) {
             Ok((out, newest)) => {
                 self.cursor = Some(from.max(newest - OVERLAP_MS));
                 self.quiet.done(pending);
@@ -88,6 +77,8 @@ impl Reader for OpenCode {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use rusqlite::params;
     use serde_json::json;
 
@@ -143,7 +134,6 @@ mod tests {
         assert_eq!((u.harness.as_ref(), u.model.as_str(), u.key.as_str()), ("opencode", "deepseek-v4", "opencode:m1"));
         assert_eq!(u.n, Counts { input: 36, output: 17, cache_read: 18536, cache_write: 4 });
         assert_eq!((u.ts, u.cwd.as_deref()), (1_795_512_001.0, Some(Path::new("/w/p"))));
-        assert_eq!(recent(&root.join("opencode.db"), SINCE), got);
 
         put(&c, "m2", T0 + 5000, &assistant("deepseek-v4", Some((9, 9, 9, 9, 9)), Some(T0 + 4900)));
         put(&c, "m1", T0 + 6000, &assistant("deepseek-v4", Some((40, 2, 15, 18536, 4)), Some(T0 + 1000)));
