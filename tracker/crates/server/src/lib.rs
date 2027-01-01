@@ -39,7 +39,6 @@ pub mod wakatime;
 pub mod web;
 pub mod webhooks;
 pub mod window_kinds;
-pub mod windows;
 
 use std::sync::Arc;
 use std::time::Duration;

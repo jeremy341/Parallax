@@ -8,9 +8,9 @@ records (each computer's chain head, event count and latest [receipt](receipts.m
 JSON (BLAKE3) and signs it with `PARALLAX_SERVER_KEY`. The text is stored as it was signed and never rewritten: later
 counting and cuts do not touch it. A server without a key still keeps the claim, unsigned.
 
-A program asks for one ([program-api.md](program-api.md#claims)), or the submit link makes it
-([review.md](review.md#submit-link)). Only that program fetches it, and only while the person still allows those
-projects and dates. The person gets it in the account export. Deleting the account deletes its claims.
+Only a program asks for one ([program-api.md](program-api.md#claims)), naming the projects. Only that program fetches it,
+and only while the person stays connected, their record is open to it and none of those projects is hidden. The person
+gets it in the account export. Deleting the account deletes its claims.
 
 Claims made for submissions to the old review desk stay: their owner fetches them at
 `/api/app/claims/{submission}` and in the export. No program can fetch them.
@@ -20,12 +20,13 @@ Claims made for submissions to the old review desk stay: their owner fetches the
 The file is `{round, claim, hash, key_id, signature}`, where `claim` is the signed text.
 
 The person's copy also has `chains`: the records as JSON text, whose BLAKE3 hash is the claim's `chains_hash`. A
-program does not get them, because the counts, heads and receipt times show work outside the projects it was allowed.
+program does not get them, because the counts, heads and receipt times show work outside the projects of the claim, also
+hidden ones.
 `parallax verify-claim` checks `chains` against the hash when the file has it.
 
 **To be agreed with Joel:** the program endpoint and the shape of the claim are a proposal. It follows the rules of the
 other program reads (the key's own program, the `review` scope still allowed, each read in the person's activity log). It
-gives a program's server one thing it did not get before: the stretches, with start and end, of what it was allowed.
+gives a program's server one thing it did not get before: the stretches, with start and end, of what it asked for.
 
 ## Checking one
 

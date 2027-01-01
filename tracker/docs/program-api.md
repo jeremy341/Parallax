@@ -5,15 +5,19 @@
 Parallax is a data source here. A program asks about a person who allowed it, reviews in its own tool, and decides and
 shows results there. Nothing comes back to Parallax. Commits are not part of it: a program reads repositories itself.
 
-Code: `crates/server/src/submissions/data.rs`, `crates/server/src/windows.rs`, the TypeScript SDK's `people` and `claims`.
+Code: `crates/server/src/submissions/data.rs`, the TypeScript SDK's `people` and `claims`.
 
 ## Who can be read
 
-A person connects the program ([programs.md](../../site/src/content/docs/docs/programs.md)), allows `review`, and on the
-same page ticks projects and a date range. Only that is readable.
+A person connects the program ([programs.md](../../site/src/content/docs/docs/programs.md)) and allows `review` on the
+approval page. That page lists the permissions only: no projects, no dates. Which project a person sends in, the
+submission form, the review and the decision are in the program's own site. Parallax has no submission form.
 
-- A connection made before this page asked opens nothing. The person has to allow it again.
-- Allowing again adds a range to what was allowed before. The dates are at most 366 days, ending at most a year ahead.
+- `review` covers all the person's projects except hidden ones, for any dates, past ones and later ones while connected:
+  counted time, timeline, checks, window-kind totals and the pictures the person sent, which the program can keep.
+- A connection approved before the page said this opens none of the record: time, timeline, checks, windows, pictures and
+  claims answer `403 not_allowed`. The person approves again on the same page: send them through `/oauth/authorize` with
+  the `review` scope. `app_grants.review_terms` is 0 for the old text and 1 for this one.
 - Taking the program off under Settings → Connected apps stops every read at once, claims included. What the program
   already fetched stays with it, and the consent page says so.
 - Every read is in the person's account activity, once an hour for each kind of read.
@@ -25,7 +29,7 @@ Each request takes the key as `Authorization: Bearer kp_…`. Days are `YYYY-MM-
 | Request | Answer |
 | --- | --- |
 | `GET /api/v1/program/key` | What the key is, its program, what it reads and the rate limit |
-| `POST /api/v1/program/people/lookup` | `{ id }`, `{ username }`, `{ email }` or `{ slack_id }` → id, username, time zone, scopes, allowed projects and dates |
+| `POST /api/v1/program/people/lookup` | `{ id }`, `{ username }`, `{ email }` or `{ slack_id }` → `{ id, username, timezone, scopes, record_open }` |
 | `GET /api/v1/program/people/{id}/time` | Seconds by project, the total, and `final` |
 | `GET /api/v1/program/people/{id}/timeline` | Counted stretches: times, project, kind, rule, computer number, agent seconds, seconds with input on any of their computers, late-upload seconds |
 | `GET /api/v1/program/people/{id}/checks` | What the checks noticed and what was clear |
@@ -35,14 +39,18 @@ Each request takes the key as `Authorization: Bearer kp_…`. Days are `YYYY-MM-
 | `POST /api/v1/program/claims` | Freezes and signs the record of some projects and dates |
 | `GET /api/v1/program/claims/{id}` | The claim, and how the record stands today |
 
-The reads of one person after `lookup` take `start`, `end` and optionally `projects` (comma-separated). Without `projects` they
-cover every project allowed for all of those days.
+The reads of one person after `lookup` take `start`, `end` and optionally `projects` (comma-separated, at most 50). One
+request covers at most 366 days. Without `projects` they cover every project that isn't hidden.
 
-An email or Slack ID finds only a person who also allowed `profile`.
+`record_open` says whether the record can be read. An email or Slack ID finds only a person who also allowed `profile`.
+
+`GET .../time` without `projects` lists every project that isn't hidden with its counted seconds for the dates, also those
+with zero.
 
 **Errors** are `{ "error", "code" }`. A person who did not allow the program and a person who does not exist give the same
-`404 not_found`. A project or day outside what was ticked is `403 not_allowed`. A picture that was not sent, was deleted,
-or falls outside the request is `404`. The rate limit is 20 requests a second with bursts of 400, then `429`.
+`404 not_found`. A project that is hidden and one that does not exist give the same `403 not_allowed`, and so does a
+record that is not open. A picture that was not sent, was deleted, or falls outside the request is `404`. The rate limit is
+20 requests a second with bursts of 400, then `429`.
 
 ### `windows`
 
@@ -59,10 +67,7 @@ or falls outside the request is `404`. The rate limit is 20 requests a second wi
   video can be a tutorial and a chat can be about the work. It is not a decision, not part of any score and no check.
 - One figure for all that was asked: no times, no days, no sites, nothing minute by minute, and none of the finer kinds.
   Asking for one day answers for that day.
-- **Only projects and dates ticked on a consent page that named these totals.** Anything ticked earlier stays readable
-  by the other requests and not by this one, also after the person connects again without ticking it anew. With nothing
-  such, the answer is `403 not_allowed`. `projects` in the answer says what was covered, which can be less than what
-  `time` covers. The person allows these by ticking the projects and dates again.
+- `projects` in the answer says what was covered.
 
 ### `final`
 
@@ -79,10 +84,13 @@ They inform. None of them adds, removes or blocks time, and none touches trust. 
 ### Pictures
 
 Listed only if the person pressed Send in an app whose text said programs can fetch them, the server has not deleted
-them, and each was taken while that computer was counting an allowed project. Pictures sent from an older app are not
-listed. There are pictures only where Parallax asked for them: the server asks, a program cannot.
+them, and each was taken while that computer was counting a project that isn't hidden. Pictures sent from an older app
+are not listed. There are pictures only where Parallax asked for them: the server asks, a program cannot.
 
 ### Claims
+
+Only a program makes a claim. `projects` is required here. The claim can be read while the person stays connected, their
+record is open and none of its projects is hidden.
 
 ```json
 { "user": "ada", "projects": ["game"], "start": "2026-12-01", "end": "2026-12-14",

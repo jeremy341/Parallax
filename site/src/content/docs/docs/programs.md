@@ -1,13 +1,14 @@
 ---
 title: "For programs"
-description: "Connect participants and read their hours and record. You review in your own tool."
+description: "Connect participants and read their hours and record. You take submissions and review in your own site."
 ---
 
 This page is for the developer of a program's site. You keep your own site, form and review tool. Parallax is where the
 data comes from: participants allow you, and you read their hours, their timeline, what the checks noticed and the
 pictures they sent. Parallax makes no decision and hears none back.
 
-If you only want hours on your form, a [submit link](#the-quick-way-a-submit-link) does that with almost no code.
+**Parallax has no submission form.** It has no page where a person picks projects or dates for you, or sends work in.
+You do that on your own site and ask Parallax's API for the figures.
 
 ## Make a program
 
@@ -24,41 +25,16 @@ A new program is **not verified**, and the consent page says so. Its keys read p
 everyone else they get what anybody without a key gets. A Parallax admin marks a program verified. Then its keys read
 public profiles too. Ask whoever runs your Parallax server.
 
-## The quick way: a submit link
+## How a submission works
 
-Link to this from your form, your site or your Slack channel:
+1. [Connect the participant](#connect-a-participant) with OAuth, asking for `read`.
+2. List their projects with `GET /api/v1/authenticated/projects` and their token, as on Hackatime.
+3. Take the submission in your own form: the project, the dates and whatever else you ask for.
+4. [Read their hours](#read-hours) with the same token.
+5. Decide, and tell them, on your site.
 
-```text
-https://parallax.dino.icu/submit/my-program
-```
-
-The person signs in with Hack Club, ticks projects and dates, allows you to read them, and lands on your form with
-their hours and a claim id filled in. No app or secret. To read the claim you need a program key.
-
-To turn it on, open [/app/programs/](/app/programs/) and save your form's address. Put these names where each value
-belongs, after the `?`. This one fills an Airtable form:
-
-```text
-https://airtable.com/appXXXXXXXX/shrXXXXXXXX?prefill_Hours={hours}&prefill_Claim={claim_id}&prefill_User={user_id}
-```
-
-| Name | What is filled in |
-| --- | --- |
-| `{hours}` | Counted hours, like `12.50` |
-| `{claim_id}` | The claim: `GET /api/v1/program/claims/{claim_id}` |
-| `{user_id}`, `{username}` | Who |
-| `{project}` | The ticked projects, joined by commas |
-| `{from}`, `{to}` | The first and last day |
-
-The address is `https` with a domain name, or `http` on your own computer while you develop.
-
-- **A person can edit what is filled into a form.** Fetch the claim by its id with your key and use its figures, not
-  the hours in your sheet.
-- Add `?from=2026-12-01` to the link to start the days at your program's first day.
-- Sending the same record again gives the same claim. More work gives a new one.
-- A claim made by the link has an `external_ref` that begins with `link-`; your own may not.
-- Pictures are not attached by the link. A person with open picture requests is told to send them from the app, and you
-  then fetch them like the rest.
+Parallax also has an extra for reviewing: ask for `review`, then [read their record](#read-a-persons-record) with your
+program key and, if you want to keep exactly what you saw, [freeze a claim](#the-signed-claim).
 
 ## Connect a participant
 
@@ -72,10 +48,11 @@ https://parallax.dino.icu/oauth/authorize?client_id=my-program&redirect_uri=http
 | --- | --- |
 | `profile` | Account id, username, name, email, Slack ID and trust level |
 | `read` | Every stretch of counted time with its start and end, projects with their repository and languages, kinds of work, agent runtime, the streak and the trust level, also of a private profile. Hidden projects are not named |
-| `review` | For the projects and dates the person ticks: [their record](#read-a-persons-record) |
+| `review` | [Their whole record](#read-a-persons-record): all their projects except hidden ones, for any dates |
 
-Without `scope` you get `profile`. `state` can be up to 1,024 characters and comes back unchanged; check it. The person
-is asked every time, and connecting again adds to what they allowed before. There is one token per person and program:
+The page lists the permissions you ask for, with **Authorize** and **Cancel**. There is nothing to pick on it. Without
+`scope` you get `profile`. `state` can be up to 1,024 characters and comes back unchanged; check it. The person is asked
+every time, and connecting again adds to the scopes they allowed before. There is one token per person and program:
 connecting again ends the earlier one once you trade the new code.
 
 A return address must match the registered one character for character, port included: `https` with a domain name, or
@@ -265,25 +242,34 @@ Dates work as on Hackatime: `end_date` is left out on `/users/.../stats` and inc
 **Proposed, to be agreed.** You review in your own tool: fetch the evidence, decide there, and tell the person there.
 Nothing comes back to Parallax. Commits are not included; read your repositories yourself.
 
-The person allows `review` and ticks projects and a date range on the consent page. Everything below is limited to that,
-and stops the moment they remove your program. Send your key in the header.
+The person allows `review`. That covers all their projects except hidden ones, for any dates: past ones, and later ones
+while they stay connected. It is their counted time, timeline, checks, window-kind totals and the pictures they sent,
+which you can keep. It stops the moment they remove your program. Send your key in the header.
+
+A connection approved before `review` covered the whole record opens none of it: time, timeline, checks, windows,
+pictures and claims answer `403 not_allowed`, and `lookup` says `record_open: false`. Send the person through
+[`/oauth/authorize`](#connect-a-participant) with the `review` scope again.
 
 | Request | Answer |
 | --- | --- |
 | `GET /api/v1/program/key` | What your key is, what it reads and its rate limit |
-| `POST /api/v1/program/people/lookup` | Send `{ "id" }`, `{ "username" }`, `{ "email" }` or `{ "slack_id" }`: who it is and what they ticked. Email and Slack ID need `profile` |
+| `POST /api/v1/program/people/lookup` | Send `{ "id" }`, `{ "username" }`, `{ "email" }` or `{ "slack_id" }`: `{ id, username, timezone, scopes, record_open }`. Email and Slack ID need `profile` |
 | `GET /api/v1/program/people/{id}/time?start=&end=&projects=a,b` | Time per project and `final` |
 | `GET /api/v1/program/people/{id}/timeline?...` | Each stretch: times, project, kind, agent and input seconds. No text of prompts, notes or check-ins |
 | `GET /api/v1/program/people/{id}/checks?...` | What the checks noticed. For information only |
 | `GET /api/v1/program/people/{id}/pictures?...` | Pictures they sent, then `.../pictures/{request}/{at_ms}` for one |
-| `GET /api/v1/program/people/{id}/windows?...` | Seconds of counted time with a video, social, game or chat window in front, and how much had any known window kind. Totals only, and only for what was ticked on a consent page that named them |
+| `GET /api/v1/program/people/{id}/windows?...` | Seconds of counted time with a video, social, game or chat window in front, and how much had any known window kind. Totals only |
 | `POST /api/v1/program/claims` | `{ "user", "projects", "start", "end", "external_ref", "hours_claimed" }`: a signed copy of the record |
 | `GET /api/v1/program/claims/{id}` | The claim, and `still_matches`: whether the figures are the same today |
 
-`start` and `end` are days in the person's time zone. Leave `projects` out for everything ticked for those days.
-`final` is true when every computer has sent well past the end of the dates; while a computer is silent it is false.
-The same `external_ref` with the same content returns the claim you have, other content is `409 conflict`. Outside what
-was ticked is `403 not_allowed`; a person who did not allow you is `404 not_found`, the same as nobody.
+- `start` and `end` are days in the person's time zone. A request covers at most 366 days.
+- `projects` is comma separated, at most 50. Left out, it means all projects that aren't hidden. A claim must name its
+  projects.
+- A project that is hidden or doesn't exist is `403 not_allowed`, the same for both. A person who did not allow you is
+  `404 not_found`, the same as nobody.
+- Only pictures the person pressed Send on are there, taken while that computer was counting a project that isn't hidden.
+- `final` is true when every computer has sent well past the end of the dates; while a computer is silent it is false.
+- The same `external_ref` with the same content returns the claim you have, other content is `409 conflict`.
 
 ### The signed claim
 
@@ -291,8 +277,8 @@ A claim answers with `claim`, `hash`, `key_id` and `signature`, and `still_match
 exactly as written: the counted stretches with their projects, the counting rules, totals per day, how much was uploaded
 more than 48 hours late (`written`), and `chains_hash`, which commits to each computer's log head and latest upload
 receipt without showing them. Check it with `parallax verify-claim` and the keys from `GET /api/v1/keys`, or check the
-ed25519 `signature` over the bytes of `claim` yourself. It never changes, so keep it beside what you pay out. It stops
-being served when the participant removes your program. `overlaps` names your own claims for the same person that share
+ed25519 `signature` over the bytes of `claim` yourself. It never changes, so keep it beside what you pay out. It is served
+while the participant stays connected, their record is open to you and none of its projects is hidden. `overlaps` names your own claims for the same person that share
 time. Parallax does not tell you what another program holds.
 
 ## Limits and errors
@@ -309,7 +295,7 @@ Too many requests are answered with `429`; wait as long as `Retry-After` says, w
 | `code` | Status | Meaning |
 | --- | --- | --- |
 | `unauthorized` | 401 | The program key is missing or wrong. It goes in the header |
-| `not_allowed` | 403 | Outside the projects and dates they ticked |
+| `not_allowed` | 403 | Their record is not open to you, or a project is hidden or doesn't exist |
 | `not_found` | 404 | No such person connected to you, claim or picture |
 | `invalid` | 400 | Something in the request is wrong |
 | `conflict` | 409 | This `external_ref` has a claim with other content |

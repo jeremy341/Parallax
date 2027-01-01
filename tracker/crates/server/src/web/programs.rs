@@ -1,5 +1,5 @@
-//! What a program's owner manages from the dashboard: the keys, return addresses, client secret and submit link. Only the
-//! program's leads get in; to anyone else it does not exist.
+//! What a program's owner manages from the dashboard: the keys, return addresses and client secret. Only the program's
+//! leads get in; to anyone else it does not exist.
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{DefaultBodyLimit, Path, State};
@@ -66,7 +66,6 @@ pub fn routes() -> Router<St> {
         .route("/api/programs", get(home).post(create))
         .route("/api/programs/{p}/developers", get(developers))
         .route("/api/programs/{p}/developers/addresses", post(addresses).layer(small()))
-        .route("/api/programs/{p}/developers/form", post(submit_form).layer(small()))
         .route("/api/programs/{p}/developers/secret", post(secret).layer(small()))
         .route("/api/programs/{p}/developers/keys", post(new_key).layer(small()))
         .route("/api/programs/{p}/developers/keys/revoke", post(revoke_key).layer(small()))
@@ -139,8 +138,7 @@ async fn developers_body(st: &St, s: Option<Session>, slug: &str) -> Res<Value> 
         .query_one(
             "SELECT client_secret_hash IS NOT NULL, redirect_uris,
                     (SELECT count(*) FROM app_grants g WHERE g.program_id = programs.id AND g.revoked_at IS NULL
-                       AND g.expires_at > now() AND g.token_hash IS NOT NULL),
-                    form_url
+                       AND g.expires_at > now() AND g.token_hash IS NOT NULL)
              FROM programs WHERE id = $1",
             &[&m.program],
         )
@@ -159,27 +157,11 @@ async fn developers_body(st: &St, s: Option<Session>, slug: &str) -> Res<Value> 
     Ok(json!({
         "name": m.name, "client_id": m.slug, "has_secret": p.get::<_, bool>(0), "addresses": p.get::<_, Vec<String>>(1),
         "connected": p.get::<_, i64>(2), "keys": keys,
-        "form_url": p.get::<_, &str>(3), "submit_url": format!("{}/submit/{}", st.config.public_url, m.slug),
     }))
 }
 
 async fn developers(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Path(slug): Path<String>) -> Response {
     reply(developers_body(&st, s, &slug).await)
-}
-
-#[derive(Deserialize)]
-struct SubmitFormForm {
-    url: String,
-}
-
-async fn submit_form_body(st: &St, s: Option<Session>, slug: &str, form: Form) -> Res<Value> {
-    let (m, f): (Member, SubmitFormForm) = lead_write(st, s, slug, form).await?;
-    let url = crate::submissions::set_form(&st.pool, m.id(), &m.slug, &f.url).await?;
-    Ok(json!({ "form_url": url }))
-}
-
-async fn submit_form(State(st): State<St>, MaybeSignedIn(s): MaybeSignedIn, Path(slug): Path<String>, form: Form) -> Response {
-    reply(submit_form_body(&st, s, &slug, form).await)
 }
 
 #[derive(Deserialize)]

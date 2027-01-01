@@ -14,7 +14,7 @@ export async function pkceChallenge(verifier: string): Promise<string> {
 }
 
 export interface Authorization {
-  /** Send the person here. They press Authorize or Deny. */
+  /** Send the person here. They press Authorize or Cancel. */
   url: string;
   /** Keep both in this person's own session until they come back. */
   state: string;

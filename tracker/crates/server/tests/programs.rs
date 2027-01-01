@@ -63,13 +63,27 @@ async fn programs_and_keys_are_managed_and_audited() {
     app.finish().await;
 }
 
+/// The submit link is gone: a program takes what people send on its own site.
+#[tokio::test]
+async fn there_is_no_submit_link() {
+    let app = TestApp::new().await;
+    let mut lea = person(&app, "Lea").await;
+    let games = program(&app, "games").await;
+    member(&app, &games, &lea, "lead").await;
+    assert_eq!(lea.get("/submit/games").await.status, StatusCode::NOT_FOUND);
+    let res = lea.send("/api/programs/games/developers/form", json!({ "url": "" })).await;
+    assert_eq!(res.status, StatusCode::NOT_FOUND, "{}", res.body);
+    let settings = lea.read("/api/programs/games/developers").await;
+    assert!(settings.get("form_url").is_none() && settings.get("submit_url").is_none(), "{settings}");
+    app.finish().await;
+}
+
 /// Every route of one program's page, with a body good enough to get past everything but who is asking.
 fn routes(slug: &str) -> Vec<(&'static str, String, Value)> {
     let p = format!("/api/programs/{slug}/developers");
     let mut all = vec![("GET", p.clone(), Value::Null)];
     for (path, body) in [
         ("addresses", json!({ "addresses": [] })),
-        ("form", json!({ "url": "" })),
         ("secret", json!({})),
         ("keys", json!({ "name": "x" })),
         ("keys/revoke", json!({ "prefix": "kp_abcdefgh" })),

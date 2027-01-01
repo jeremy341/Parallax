@@ -159,7 +159,13 @@ pub async fn api(app: &TestApp, program: &Program, path: &str, body: Option<Valu
 const VERIFIER: &str = "a-verifier-of-at-least-forty-three-characters-000";
 
 /// The person's own answer on the consent page, then the program trading its code.
-pub async fn allow(app: &TestApp, p: &mut Person<'_>, program: &Program, scope: &str, projects: &[&str], from: &str, to: &str) {
+pub async fn allow(app: &TestApp, p: &mut Person<'_>, program: &Program, scope: &str) {
+    consent(app, p, program, scope, true).await;
+}
+
+/// As `allow`. With `shown` false the form leaves out `review_terms`, as one from a page without the sentence about the
+/// whole record would.
+pub async fn consent(app: &TestApp, p: &mut Person<'_>, program: &Program, scope: &str, shown: bool) {
     let challenge = pkce::challenge(VERIFIER);
     let page = p
         .get(&format!(
@@ -171,7 +177,6 @@ pub async fn allow(app: &TestApp, p: &mut Person<'_>, program: &Program, scope: 
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
     let csrf = page.csrf();
     let spaced = scope.replace('+', " ");
-    let names: Vec<String> = (0..projects.len()).map(|i| format!("pick{i}")).collect();
     let mut pairs = vec![
         ("csrf", csrf.as_str()),
         ("client_id", program.slug.as_str()),
@@ -180,11 +185,11 @@ pub async fn allow(app: &TestApp, p: &mut Person<'_>, program: &Program, scope: 
         ("code_challenge", challenge.as_str()),
         ("code_challenge_method", "S256"),
         ("scope", spaced.as_str()),
-        ("allow_from", from),
-        ("allow_to", to),
         ("decision", "authorize"),
     ];
-    pairs.extend(names.iter().map(String::as_str).zip(projects.iter().copied()));
+    if shown && page.body.contains("name=\"review_terms\" value=\"1\"") {
+        pairs.push(("review_terms", "1"));
+    }
     let res = p.browser.post("/oauth/authorize", &pairs).await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
     let at = res.body.find("content=\"0;url=").expect("a page that moves on") + "content=\"0;url=".len();

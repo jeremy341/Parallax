@@ -773,7 +773,7 @@ async fn connecting_again_keeps_what_was_allowed_and_unknown_scopes_are_refused(
     let code = plain_code(&mut ada, "").await;
     assert_eq!(trade(code).await.json()["scope"], "profile");
     let page = ada.get(&link("stardance", BACK).replace("scope=read", "scope=review")).await;
-    assert!(page.body.contains("Your profile") && page.body.contains("Review of your work"), "the sum of both");
+    assert!(page.body.contains("Your profile") && page.body.contains("Your whole record, for review"), "the sum of both");
     let code = plain_code(&mut ada, "review").await;
     assert_eq!(trade(code).await.json()["scope"], "profile review");
     assert_eq!(ada.get(&link("stardance", BACK).replace("scope=read", "scope=read+admin")).await.status, StatusCode::BAD_REQUEST);

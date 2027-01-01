@@ -50,6 +50,12 @@ test("key, lookup and the reads about a person", async (t) => {
   await assert.rejects(program.people.time(0, days), ParallaxError);
 });
 
+test("time without projects sends no projects param", async (t) => {
+  const { server, program } = await client(t, () => ({ json: {} }));
+  await program.people.time(3, { start: "2026-12-01", end: "2026-12-07" });
+  assert.deepEqual(server.seen[0].query, { start: "2026-12-01", end: "2026-12-07" });
+});
+
 test("claims: 201 is new, 200 is the one already held", async (t) => {
   const input = { user: "ada", projects: ["game"], start: "2026-12-01", end: "2026-12-07", external_ref: "ship-1", hours_claimed: 5 };
   const { server, program } = await client(t, (_, n) => ({ status: n === 1 ? 201 : 200, json: { id: 8 } }));

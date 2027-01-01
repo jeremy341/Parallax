@@ -1,12 +1,11 @@
-//! What a program is given about a person who allowed it: the data API its server calls (`docs/program-api.md`), the
-//! signed claims (`docs/claims.md`) and the submit link. Programs review in their own tools; nothing here decides
+//! What a program is given about a person who allowed it: the data API its server calls (`docs/program-api.md`) and the
+//! signed claims (`docs/claims.md`). Programs take submissions and review on their own sites; nothing here decides
 //! anything, and nothing here changes counted time or trust. One program never sees another's.
 
 mod api;
 pub(crate) mod checks;
 mod claims;
 mod data;
-mod link;
 mod run;
 mod time;
 
@@ -20,17 +19,14 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-pub(crate) use link::set_form;
-
 use crate::auth::Session;
 use crate::util::{err, Res};
 use crate::St;
 
-/// A person's own claims and a program's submit link.
+/// A person's own claims.
 pub fn routes() -> Router<St> {
     Router::new()
         .route("/api/app/claims/{id}", get(claims::own))
-        .route("/submit/{program}", get(link::page).post(link::send).layer(DefaultBodyLimit::max(128 * 1024)))
 }
 
 /// The endpoints a program's server calls with its key.
