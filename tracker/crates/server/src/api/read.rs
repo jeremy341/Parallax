@@ -1204,7 +1204,7 @@ async fn board(
     let today = Utc::now().date_naive();
     let (name, start, range) = match period {
         Period::Today => ("daily", today, "Today".to_string()),
-        Period::Week => {
+        _ => {
             let from = today.checked_sub_days(chrono::Days::new(6)).unwrap_or(today);
             // Hackatime dates this board by its last day.
             ("last_7_days", today, format!("{} - {}", from.format("%b %d"), today.format("%b %d, %Y")))

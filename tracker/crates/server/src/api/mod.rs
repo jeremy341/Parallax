@@ -3,6 +3,7 @@ pub mod ai_usage;
 pub mod api_tokens;
 pub mod app;
 pub mod badges;
+pub mod boards;
 pub mod connect;
 pub mod device;
 pub mod events;

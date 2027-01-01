@@ -53,6 +53,10 @@ JSON for the site, by session cookie; writes carry the session's `csrf`. Only th
 | --- | --- |
 | `GET /api/app/ai-usage?from=&to=` | Tokens and list-price cost by day, model, tool and project, with counted time (`tests/ai_usage.rs`) |
 | `POST /api/app/ai-usage/plan` | `{"month_cents", "csrf"}`: what the person pays a month for AI plans; `null` forgets it |
+| `GET`, `POST /api/app/boards` | Your friend boards; make one (`{"name", "csrf"}`). 10 made, 30 joined, 50 members |
+| `GET /api/app/boards/board?id=` | Members' names, today, 7 days, month and streak, by the leaderboard's days; the invite code for its maker |
+| `GET /api/app/boards/invite?code=` | What joining would show: name, maker, member count. Rate limited |
+| `POST /api/app/boards/{join,leave,remove,rename,renew,delete}` | `join` takes `code`, the others `id` (`tests/boards.rs`) |
 
 ## Signed webhooks
 
