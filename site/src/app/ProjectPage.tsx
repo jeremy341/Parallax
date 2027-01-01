@@ -55,11 +55,12 @@ export default function ProjectPage() {
               {csrf && <ShareProject key={"share:" + p.name} project={p.name} hidden={p.hidden} csrf={csrf} />}
 
               {!demo && csrf && !p.hidden && <BadgeSettings key={"badge:" + p.name} project={p.name} csrf={csrf} />}
-              {csrf && <p className="ui-caption"><a className="ui-link" href={`${settingsHref(location)}${demo ? "&" : "?"}delete=${encodeURIComponent(p.name)}#history`}>Delete this project's history</a></p>}
 
               <BranchTime key={"branches:" + p.name} name={p.name} />
 
               <CommitTime key={"commits:" + p.name} name={p.name} repo={p.repo_url} />
+
+              {csrf && <p className="ui-caption"><a className="ui-link" href={`${settingsHref(location)}${demo ? "&" : "?"}delete=${encodeURIComponent(p.name)}#history`}>Delete this project's history</a></p>}
             </div>
           );
         }}
