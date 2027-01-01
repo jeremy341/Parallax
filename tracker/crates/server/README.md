@@ -82,6 +82,12 @@ for some of it: `streak` off reads as 0 there, and `activity` off can't stop som
 connected program, a badge address and a project link were each allowed by name, so they don't follow the switches. A
 hidden project stops all of them.
 
+## A computer's preferences
+
+`GET /api/v1/device/tracking-preferences` (device token) answers `markdown_reading` and `hidden_projects`: every name of
+the owner's hidden projects, which the tracker keeps out of the tray, popup and status line (`tests/tracker_preferences.rs`).
+A project made since the last upload is not known here yet. Older trackers ignore the list.
+
 ## Signed webhooks
 
 A person can register up to three HTTPS URLs to receive signed JSON `POST`s for these events:
