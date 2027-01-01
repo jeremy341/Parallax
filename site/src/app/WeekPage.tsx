@@ -15,6 +15,7 @@ import { buttonClass } from "./ui/Button";
 import { DataTable } from "./ui/DataTable";
 import { Icon } from "./ui/icons";
 import { Widget } from "./ui/Widget";
+import WeekTabs from "./WeekTabs";
 
 const weekday = (date: string) => fromIso(date).toLocaleDateString("en-US", { weekday: "long" });
 const dayName = (date: string) => `${weekday(date)}, ${shortDate(date)}`;
@@ -40,6 +41,7 @@ export default function WeekPage() {
   return (
     <Shell>
       <div className="grid min-w-0 gap-3">
+        <WeekTabs current="week" />
         <PageHead title="Week" line={shown ? `${shortDate(shown.from)} to ${shortDate(shown.to)}, ${shown.to.slice(0, 4)}` : undefined}>
           Only you see this. Weeks start on a Monday{shown ? `, in ${shown.timezone} time` : ""}.
         </PageHead>

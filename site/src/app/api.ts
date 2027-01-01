@@ -130,6 +130,11 @@ export const boardsHref = (query = "", location?: string) => {
   const all = [query, isDemo(location) && demo(location)].filter(Boolean).join("&");
   return `/app/boards/${all ? `?${all}` : ""}`;
 };
+/** A month or year. `query` names which; this month without one. */
+export const recapHref = (query = "", location?: string) => {
+  const all = [query, isDemo(location) && demo(location)].filter(Boolean).join("&");
+  return `/app/recap/${all ? `?${all}` : ""}`;
+};
 export const replayHref = (date: string, location?: string) => `/app/replay/?date=${encodeURIComponent(date)}${isDemo(location) ? `&${demo(location)}` : ""}`;
 /** The week a day is in; the running one without a day. */
 export const weekHref = (day?: string, location?: string) => {
@@ -161,7 +166,7 @@ export function here(location?: string): NavId {
   if (url.pathname === "/app/leaderboard/" || url.pathname === "/app/leaderboard") return "leaderboard";
   if (url.pathname.startsWith("/app/computers")) return "computers";
   if (url.pathname.startsWith("/app/boards")) return "leaderboard";
-  if (url.pathname.startsWith("/app/week")) return "week";
+  if (url.pathname.startsWith("/app/week") || url.pathname.startsWith("/app/recap")) return "week";
   if (url.pathname.startsWith("/app/project")) return "projects";
   const view = url.searchParams.get("view");
   return NAV.find(([id]) => id !== "leaderboard" && id !== "week" && id === view)?.[0] ?? "today";
