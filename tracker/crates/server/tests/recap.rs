@@ -95,5 +95,8 @@ async fn a_heavy_year_is_read_quickly() {
     let began = Instant::now();
     assert!(ada.read("/api/app/levels").await["overall"]["level"].as_u64().unwrap() > 10);
     println!("heavy year levels: {:?}", began.elapsed());
+    let began = Instant::now();
+    assert_eq!(ada.read("/api/app/focus?from=2025-01-01&to=2025-12-31").await["longest"].as_array().unwrap().len(), 10);
+    println!("heavy year focus: {:?}", began.elapsed());
     app.finish().await;
 }
