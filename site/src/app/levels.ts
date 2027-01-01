@@ -1,7 +1,13 @@
-// Levels and milestones (GET /api/app/levels): their shapes and wording.
+// Levels and milestones (GET /api/app/levels) and focus stretches (GET /api/app/focus): their shapes and wording.
 export interface Level { level: number; counted_s: number; level_from_s: number; next_level_s: number; reached_on: string | null }
 export interface Milestone { id: string; kind: "hours" | "streak" | "commit" | "projects" | "languages"; target: number; value: number; reached_on: string | null }
 export interface Levels { overall: Level; languages: (Level & { language: string })[]; milestones: Milestone[] }
+export interface Focus {
+  longest: { date: string; seconds: number; project: string }[];
+  over_25_min: number;
+  average_over_25_min_s: number | null;
+}
+
 /** 0 to 1 of the way from the level's start to the next one. */
 export const levelProgress = (l: Level) => Math.max(0, Math.min(1, (l.counted_s - l.level_from_s) / (l.next_level_s - l.level_from_s)));
 
