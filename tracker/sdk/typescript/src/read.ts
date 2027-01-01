@@ -2,7 +2,7 @@
 import { ParallaxError } from "./errors.js";
 import { checkCredential, segment, Transport, type ClientOptions, type Query, type RequestOptions } from "./http.js";
 import type {
-  Category, Hours, Leaderboard, Me, MyProject, ProjectDetail, Span, StatsResponse, TrustFactor,
+  Category, Hours, Leaderboard, Me, MyProject, ProjectDetail, ProjectTime, Span, StatsResponse, TokenInfo, TrustFactor,
 } from "./types.js";
 
 export interface TotalSecondsQuery {
@@ -75,7 +75,7 @@ export class UserReads {
     this.#base = `/api/v1/users/${segment(who, "who")}`;
   }
 
-  // GET /api/v1/users/{who}/stats: api/read.rs (stats)
+  // GET /api/v1/users/{who}/stats: api/read.rs (stats). A read covers at most 731 days.
   stats(query: StatsQuery = {}, options?: RequestOptions): Promise<StatsResponse> {
     return this.#get("/api/v1/users/{who}/stats", `${this.#base}/stats`, {
       start_date: query.start_date,
@@ -223,6 +223,21 @@ export class AppClient {
   // GET /api/v1/authenticated/me: api/read.rs (my_profile). Scope `profile`.
   me(options?: RequestOptions): Promise<Me> {
     return this.#get("/api/v1/authenticated/me", "/api/v1/authenticated/me", undefined, options);
+  }
+
+  // GET /oauth/token/info: api/connect.rs (token_info). Any scope. It counts as a read.
+  tokenInfo(options?: RequestOptions): Promise<TokenInfo> {
+    return this.#get("/oauth/token/info", "/oauth/token/info", undefined, options);
+  }
+
+  // GET /api/v1/authenticated/project_time: api/project_time.rs. Scope `read`. 1 to 50 names, at most 366 days. A day is
+  // `YYYY-MM-DD` in UTC with the end day included; Unix seconds leave the end out.
+  async projectTime(
+    query: { projects: string[]; start_date: string; end_date: string }, options?: RequestOptions,
+  ): Promise<ProjectTime> {
+    const projects = list(query.projects, "projects");
+    return this.#get("/api/v1/authenticated/project_time", "/api/v1/authenticated/project_time",
+      { projects, start_date: query.start_date, end_date: query.end_date }, options);
   }
 
   // GET /api/v1/authenticated/hours: api/read.rs (my_hours). Scope `read`. Whole UTC days, both included.

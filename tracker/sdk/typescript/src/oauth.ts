@@ -14,7 +14,10 @@ export async function pkceChallenge(verifier: string): Promise<string> {
 }
 
 export interface Authorization {
-  /** Send the person here. They press Authorize or Cancel. */
+  /**
+   * Send the person here. They press Authorize or Cancel. If they are connected at this address and allowed all you ask,
+   * they come straight back with a code.
+   */
   url: string;
   /** Keep both in this person's own session until they come back. */
   state: string;
@@ -59,7 +62,7 @@ export class OAuthClient {
       : checkCredential(options.clientSecret, "pls_", "clientSecret");
   }
 
-  // GET /oauth/authorize: web/connect.rs (page). A page for a person's browser, not something to fetch.
+  // GET /oauth/authorize: web/connect.rs (page). For a person's browser, not something to fetch.
   async authorize(input: { redirectUri: string; scopes?: Scope[] }): Promise<Authorization> {
     const state = random();
     const codeVerifier = random();
@@ -112,8 +115,8 @@ export class OAuthClient {
     return data as TokenResponse;
   }
 
-  // POST /oauth/revoke: api/connect.rs (revoke). The server takes the token in the form, and answers the same whether
-  // or not it meant anything.
+  // POST /oauth/revoke: api/connect.rs (revoke). Ends every token of the connection. A token that means nothing is a
+  // success. Another program's token, or a wrong client, throws `403 unauthorized_client`.
   async revoke(token: string, options?: RequestOptions): Promise<void> {
     await this.#form("/oauth/revoke", { token }, [token], options);
   }

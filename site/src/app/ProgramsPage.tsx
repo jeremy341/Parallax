@@ -73,6 +73,7 @@ function Program({ slug, name, verified, csrf }: { slug: string; name: string; v
   return <Widget title={name} meta={`Client ID ${slug}${verified ? "" : " · Not verified"}${data ? ` · ${data.connected} connected` : ""}`}>
     {error && <p className="ui-label" role="alert">{error}</p>}
     {saved && <p className="ui-caption" role="status">{saved}</p>}
+    {!verified && <p className="ui-caption">The review scope, record reads and claims need verification. A Parallax admin gives it: ask whoever runs this server.</p>}
     {!data ? <p className="ui-caption">Loading</p> : <div className="grid gap-5">
       {shown && <p className="grid gap-1" role="status">
         <span className="ui-label">{shown.label}. It is shown only this once.</span>

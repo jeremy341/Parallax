@@ -8,15 +8,30 @@ Parallax makes no decision. One program never sees anything of another. [`docs/r
 what there is, and how to upgrade from the review desk.
 
 Anyone signed in can make a program; staff verify it on `/admin`. An unverified one reads only the people who connected
-to it. Return addresses are `https` with a domain name, or `http` on this computer, matched character for character.
+to it, and gets no `review` scope, program API or claims. Return addresses are `https` with a domain name, or `http` on this computer, matched character for character.
 
 ### OAuth
 
-`GET /oauth/authorize` (authorization code, optional PKCE `S256`, scopes `profile`, `read`, `review`), `POST /oauth/token`
-and `POST /oauth/revoke` (HTTP Basic or `client_id` and `client_secret` in the body; PKCE clients may leave the secret
-out). The `app_` token reads `/api/v1/authenticated/{me,hours,projects,streak}`. It ends after 90 days without use, when
-the participant removes the app, when the account is banned, or when the address is removed. A hidden project's time is
-in totals and its name is never given.
+`GET /oauth/authorize` (authorization code, optional PKCE `S256`, scopes `profile`, `read`, `review`), `POST /oauth/token`,
+`POST /oauth/revoke`, `GET /oauth/token/info` and `POST /oauth/introspect`, answering as Hackatime's do. Clients use HTTP
+Basic or `client_id` and `client_secret` in the body; PKCE clients may leave the secret out.
+
+Signing in again gives a new `app_` token. Up to 20 earlier ones for the same return address keep working
+(`app_grants.older_token_hashes`), and whatever ends the connection ends them all. `expires_in` says 16 years, but a
+connection ends after 90 days without use, when the participant removes the app, when any of its tokens is revoked, when
+the account is banned (`authenticated/me` still answers), or when the address is removed.
+
+The approval page is skipped for a program the person is connected to at the same address, asking for no more than they
+allowed. A `review` approved on an older text is asked again.
+
+### Read API
+
+The routes are Hackatime's, under `/api/v1` and `/api/summary`, with its WakaTime reads under `/api/hackatime/v1`. A token
+reads `/api/v1/authenticated/{me,hours,projects,project_time,streak,heartbeats/latest}`, `/api/v1/my/heartbeats` and
+`/api/v1/users/my/...`. A hidden project is never named to a program. A read covers at most 731 days, `project_time` 366.
+Time is counted by `parallax_1`. [For programs](../../../site/src/content/docs/docs/programs.md#coming-from-hackatime)
+lists what differs from Hackatime. The code is in `src/api/`, the contract tests in `tests/hackatime_reads.rs`,
+`tests/wakatime_routes.rs` and `tests/read_api.rs`.
 
 The approval page lists permissions only. There are no projects or dates to pick, and no submit link: a program takes
 submissions on its own site. `review` opens every project that isn't hidden, on any date. A connection approved before the
