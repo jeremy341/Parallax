@@ -1,4 +1,6 @@
-import { createContext, createElement, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, createElement, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { liveFeed } from "./live-feed";
+import { withRequestTimeout } from "./request-timeout";
 import type { Dashboard, Me, Project, Prompts } from "./types";
 import { sampleDashboard, sampleMe, sampleProject, samplePrompts } from "./sample";
 
@@ -57,6 +59,45 @@ export function useLoad<T>(path: string, sample: () => T, enabled = true): Load<
     };
   }, [path, enabled]);
   return load;
+}
+
+/**
+ * `load`, kept current while `enabled`: /me/live says when to read again, and the new figures replace the old ones in
+ * place. It stops while the tab is hidden. Where it fails, the page stays as it was read.
+ */
+export function useLive<T>(load: Load<T>, path: string, enabled: boolean): Load<T> {
+  const [next, setNext] = useState<{ from: Load<T>; load: Load<T> }>();
+  const ready = load.state === "ready";
+  // When this was read, to know whether coming back to it needs another read.
+  const seen = useRef({ load, at: Date.now() });
+  if (seen.current.load !== load) seen.current = { load, at: Date.now() };
+  useEffect(() => {
+    if (!enabled || !ready || isDemo() || typeof EventSource === "undefined") return;
+    const controller = new AbortController();
+    const feed = liveFeed(
+      () => new EventSource("/me/live"),
+      () => {
+        void withRequestTimeout((signal) => get<T>(path, signal), REQUEST_TIMEOUT_MS, "timeout", controller.signal).then(
+          // A failed read keeps what is shown; a signed-out one does not.
+          (answer) => {
+            if (!controller.signal.aborted && (answer.state === "ready" || answer.state === "signed-out")) setNext({ from: load, load: answer });
+          },
+          () => {},
+        );
+      },
+      { now: () => Date.now(), set: (run, ms) => window.setTimeout(run, ms), clear: (timer) => window.clearTimeout(timer as number) },
+      Date.now() - seen.current.at < 10_000,
+    );
+    const show = () => feed.show(document.visibilityState === "visible");
+    show();
+    document.addEventListener("visibilitychange", show);
+    return () => {
+      document.removeEventListener("visibilitychange", show);
+      feed.stop();
+      controller.abort();
+    };
+  }, [load, ready, enabled, path]);
+  return next?.from === load ? next.load : load;
 }
 
 export const useMe = (enabled = true) => useLoad<Me>("/api/app/me", sampleMe, enabled);

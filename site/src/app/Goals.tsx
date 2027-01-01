@@ -1,5 +1,5 @@
 // Coding goals on Today: a daily or weekly target, measured against the same counted time the page shows.
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { isDemo, useMe } from "./api";
 import { duration } from "./format";
 import { change, said, useOwn } from "./own";
@@ -20,8 +20,13 @@ const sample = (): Goals => ({
 
 const name = (goal: Goal) => `${goal.period === "day" ? "Today" : "This week"} · ${goal.project ?? "all projects"}`;
 
-export function GoalsWidget() {
+/** `at`: when the figures beside it were read. The goals are read again with them. */
+export function GoalsWidget({ at }: { at?: number }) {
   const { data, failed, reload } = useOwn<Goals>("/api/app/goals", sample);
+  const first = useRef(at);
+  useEffect(() => {
+    if (at !== first.current) reload();
+  }, [at, reload]);
   const me = useMe(!isDemo());
   const csrf = me.state === "ready" ? me.data.csrf : "";
   const [editing, setEditing] = useState(false);
