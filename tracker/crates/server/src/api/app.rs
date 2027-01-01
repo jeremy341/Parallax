@@ -895,18 +895,18 @@ const PROMPT_SPAN_DAYS: i64 = 366;
 
 /// `to` defaults to today and `from` to 29 days before it. Anything else that is not a date, a range that runs backwards,
 /// or a span over `PROMPT_SPAN_DAYS` is a 400.
-fn prompt_range(q: &PromptsQ, today: NaiveDate) -> Res<(NaiveDate, NaiveDate)> {
+pub(crate) fn date_range(from: &Option<String>, to: &Option<String>, today: NaiveDate) -> Res<(NaiveDate, NaiveDate)> {
     let date = |s: &str, what: &str| {
         NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|_| err(StatusCode::BAD_REQUEST, &format!("{what} must be a date as YYYY-MM-DD")))
     };
     fn given(s: &Option<String>) -> Option<&str> {
         s.as_deref().filter(|s| !s.is_empty())
     }
-    let to = match given(&q.to) {
+    let to = match given(to) {
         Some(s) => date(s, "to")?,
         None => today,
     };
-    let from = match given(&q.from) {
+    let from = match given(from) {
         Some(s) => date(s, "from")?,
         None => to.checked_sub_days(Days::new(29)).unwrap_or(to),
     };
@@ -923,7 +923,7 @@ async fn prompts_body(st: &St, s: Option<Session>, q: PromptsQ) -> Res<PromptsBo
     let s = signed(s)?;
     let u = &s.user;
     let today = local_day(u.tz(), now());
-    let (from, to) = prompt_range(&q, today)?;
+    let (from, to) = date_range(&q.from, &q.to, today)?;
     let project = q.project.filter(|p| !p.is_empty());
 
     let c = st.pool.get().await?;

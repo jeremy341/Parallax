@@ -45,6 +45,15 @@ tests in `tests/program_api.rs`, `tests/programs.rs` and `tests/connections.rs`.
 changes counted time or trust levels. A server run with `PARALLAX_AUTH=mock` and `PARALLAX_LOCAL_WEBHOOKS=1` also takes
 `http` webhook addresses on `localhost`; no other server does.
 
+## Dashboard routes
+
+JSON for the site, by session cookie; writes carry the session's `csrf`. Only the signed-in person's own data unless said.
+
+| Method and path | What it answers |
+| --- | --- |
+| `GET /api/app/ai-usage?from=&to=` | Tokens and list-price cost by day, model, tool and project, with counted time (`tests/ai_usage.rs`) |
+| `POST /api/app/ai-usage/plan` | `{"month_cents", "csrf"}`: what the person pays a month for AI plans; `null` forgets it |
+
 ## Signed webhooks
 
 A person can register up to three HTTPS URLs to receive signed JSON `POST`s for these events:

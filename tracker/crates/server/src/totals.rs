@@ -74,6 +74,32 @@ pub async fn today_by(st: &St, user_id: i64, tz: Tz, now: f64) -> Res<BTreeMap<(
     Ok(by)
 }
 
+/// Counted seconds by day, then by project and class.
+pub type ByDay = BTreeMap<NaiveDate, BTreeMap<(String, String), f64>>;
+
+/// The days `from` through `to`, none after today: earlier days from the daily totals, today as the dashboard has it.
+pub async fn days_by(st: &St, user_id: i64, tz: Tz, from: NaiveDate, to: NaiveDate, now: f64) -> Res<ByDay> {
+    let today = local_day(tz, now);
+    // Read before a connection is held: it takes its own.
+    let live = if (from..=to).contains(&today) { today_by(st, user_id, tz, now).await? } else { BTreeMap::new() };
+    let c = st.pool.get().await?;
+    let rows = c
+        .query(
+            "SELECT day, project, class, sum(seconds)::float8 FROM user_days
+             WHERE user_id = $1 AND day >= $2 AND day <= $3 AND class <> 'agent' GROUP BY day, project, class",
+            &[&user_id, &from, &to.min(today)],
+        )
+        .await?;
+    let mut days = ByDay::new();
+    for r in &rows {
+        days.entry(r.get(0)).or_default().insert((r.get(1), r.get(2)), r.get(3));
+    }
+    if !live.is_empty() {
+        days.insert(today, live);
+    }
+    Ok(days)
+}
+
 /// `now` is a parameter so tests can pick the time.
 pub async fn counted(st: &St, user_id: i64, tz: Tz, now: f64) -> Res<Counted> {
     let today = local_day(tz, now);
