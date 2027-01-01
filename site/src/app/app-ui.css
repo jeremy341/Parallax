@@ -447,12 +447,3 @@
   .goal-key span { display: inline-flex; align-items: center; gap: 6px; }
   @media (forced-colors: active) { .goal-mark { box-shadow: inset 0 0 0 1px CanvasText; } }
 }
-
-/* Milestones: reached ones carry a sign and a date, the rest are dim with how far they are. */
-@layer components {
-  .milestones { display: grid; margin: 0; padding: 0; list-style: none; }
-  .milestones li { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--line); color: var(--dim); }
-  .milestones li:first-child { border-top: 0; }
-  .milestones li[data-reached] { color: var(--ink); }
-  .milestones li span:last-child { font: 12px/16px var(--mono); }
-}
