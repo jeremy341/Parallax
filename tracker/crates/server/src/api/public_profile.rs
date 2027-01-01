@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::aliases::{self, canon_projects};
 use crate::api::app::reply;
+use crate::api::labels::{self, Label};
 use crate::api::stats::{hidden_projects, languages, load_spans, user_by_name};
 use crate::auth::User;
 use crate::credit::{day_start, local_day};
@@ -63,6 +64,41 @@ pub struct NamedTotal {
     seconds: i64,
 }
 
+/// A project's row, with what the owner said about it where that may be shown.
+#[derive(Serialize)]
+pub struct ProjectTotal {
+    name: String,
+    seconds: i64,
+    #[serde(flatten)]
+    label: Said,
+}
+
+#[derive(Serialize, Default)]
+pub struct Said {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    color: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    description: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tags: Vec<String>,
+}
+
+/// The colour goes wherever the project is named; the description and tags only if `details`.
+fn said(label: Option<Label>, details: bool) -> Said {
+    let Some(label) = label else { return Said::default() };
+    if details {
+        Said { color: label.color, description: label.description, tags: label.tags }
+    } else {
+        Said { color: label.color, ..Said::default() }
+    }
+}
+
+/// Whether others see the descriptions and tags.
+async fn details_on(st: &St, user_id: i64) -> Res<bool> {
+    let c = st.pool.get().await?;
+    Ok(c.query_one("SELECT profile_project_details FROM users WHERE id = $1", &[&user_id]).await?.get(0))
+}
+
 #[derive(Serialize)]
 pub struct ClassTotal {
     id: &'static str,
@@ -77,7 +113,7 @@ pub struct PublicProfile {
     today: DayTotal,
     week: Totals,
     days: Vec<DayTotal>,
-    projects: Vec<NamedTotal>,
+    projects: Vec<ProjectTotal>,
     classes: Vec<ClassTotal>,
     languages: Vec<NamedTotal>,
 }
@@ -85,6 +121,8 @@ pub struct PublicProfile {
 #[derive(Serialize)]
 pub struct PublicProject {
     name: String,
+    #[serde(flatten)]
+    label: Said,
     first_seen: Option<String>,
     last_seen: Option<String>,
     days: Vec<DayTotal>,
@@ -195,6 +233,17 @@ async fn profile_body(st: &St, ctx: &Ctx, username: &str) -> Res<PublicProfile> 
     let credited = union(spans.iter().map(|sp| (sp.start, sp.end)).collect());
     let langs = languages(st, u.id, &credited, lo, hi).await?;
 
+    let details = own || details_on(st, u.id).await?;
+    let mut labels = labels::load(&st.pool.get().await?, u.id).await?;
+    let projects = named(projects.into_iter().collect())
+        .into_iter()
+        .map(|p| {
+            // The folded rows are not projects.
+            let label = labels.remove(&p.name).filter(|_| !hidden.contains(&p.name));
+            ProjectTotal { name: p.name, seconds: p.seconds, label: said(label, details) }
+        })
+        .collect();
+
     Ok(PublicProfile {
         user: PublicUser { username: u.username.clone(), display_name: u.display_name.clone(), timezone: tz.name().to_string() },
         streak_days,
@@ -202,7 +251,7 @@ async fn profile_body(st: &St, ctx: &Ctx, username: &str) -> Res<PublicProfile> 
         today: day_total(today, &per_day),
         week,
         days: last_30(today).into_iter().map(|d| day_total(d, &per_day)).collect(),
-        projects: named(projects.into_iter().collect()),
+        projects,
         classes: class_list(classes),
         languages: named(langs),
     })
@@ -252,7 +301,11 @@ async fn project_body(st: &St, ctx: &Ctx, q: ProjectQuery) -> Res<PublicProject>
     let credited = union(spans.iter().filter(|sp| sp.project.as_deref() == Some(project.as_str())).map(|sp| (sp.start, sp.end)).collect());
     let langs = languages(st, u.id, &credited, lo, hi).await?;
 
+    let details = own || details_on(st, u.id).await?;
+    let label = labels::load(&st.pool.get().await?, u.id).await?.remove(&project);
+
     Ok(PublicProject {
+        label: said(label, details),
         // Others see the day only: a time to the second says when this person was at work.
         first_seen: stamp(if own { first_seen } else { (first_seen / 86_400.0).floor() * 86_400.0 }),
         last_seen: stamp(if own { last_seen } else { (last_seen / 86_400.0).floor() * 86_400.0 }),

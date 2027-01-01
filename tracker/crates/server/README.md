@@ -64,6 +64,9 @@ JSON for the site, by session cookie; writes carry the session's `csrf`. Only th
 | `GET /api/app/leaderboard?period=today\|week\|month&language=&find=` | Public profiles, top 100; one language for the week or month; find a person at their rank (`tests/leaderboard.rs`) |
 | `GET /api/app/leaderboard/languages?period=week\|month` | The languages that have a board |
 | `GET /api/app/focus?from=&to=` | The longest counted stretches (gaps under 2 minutes don't break one) and how many pass 25 minutes (`tests/focus.rs`) |
+| `POST /api/app/projects/labels` | `{"name", "color", "description", "tags", "csrf"}`: the owner's colour, description and tags for a project (`tests/project_labels.rs`) |
+| `GET /api/app/projects/tags?from=&to=` | Counted time by tag, and time with no tag |
+| `GET`, `POST /api/app/sharing` | What the public profile shows: `project_details` (descriptions and tags, off by default) |
 
 ## Signed webhooks
 
