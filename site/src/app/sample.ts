@@ -3,6 +3,7 @@ import { datesIn, fromIso, iso, perDay, total, totalsBy } from "./analytics.ts";
 import { lengthSeconds, segments } from "./day.ts";
 import type { AiUsage, Timed, Tokens } from "./ai-usage.ts";
 import type { Board, BoardList, Invite } from "./boards.ts";
+import type { Hiding, Recap } from "./recap.ts";
 import type { GoalHistory, GoalList, GoalScope, PastPeriod } from "./goal-rules.ts";
 import type { ReplayDay } from "./replay.ts";
 import type { ClassId, ClassTotal, Dashboard, DayTotal, Entry, Me, Period, Project, ProjectTotal, Prompts, TodaySpan, Week, WindowDays } from "./types";
@@ -454,3 +455,40 @@ export function sampleGoalHistory(): GoalHistory {
     }),
   };
 }
+
+/** `?demo=empty`: nothing counted. */
+export function sampleRecap(kind: "month" | "year", asked: string | null): Recap {
+  const empty = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("demo") === "empty";
+  const today = iso(new Date());
+  const from = kind === "year" ? `${asked ?? today.slice(0, 4)}-01-01` : `${asked ?? today.slice(0, 7)}-01`;
+  const start = fromIso(from);
+  const end = kind === "year" ? new Date(start.getFullYear(), 11, 31) : new Date(start.getFullYear(), start.getMonth() + 1, 0);
+  const to = iso(end);
+  const running = today <= to;
+  const days: Recap["days"] = [];
+  for (let d = from, i = 0; d <= (running ? today : to); d = shiftDays(d, 1), i++) days.push({ date: d, counted_s: empty ? 0 : ((i * 7) % 11) * 0.4 * H });
+  const counted_s = days.reduce((a, d) => a + d.counted_s, 0);
+  const worked = days.filter((d) => d.counted_s >= 60);
+  const part = (share: number) => Math.round(counted_s * share);
+  const month_seconds = kind === "year" ? Array.from({ length: 12 }, (_, m) => days.filter((d) => Number(d.date.slice(5, 7)) === m + 1).reduce((a, d) => a + d.counted_s, 0)) : null;
+  return {
+    kind, from, to, today, timezone: "UTC", running, days, counted_s, active_days: worked.length,
+    best_day: worked.reduce<Recap["best_day"]>((best, d) => (!best || d.counted_s > best.counted_s ? d : best), null),
+    longest_streak_days: counted_s ? Math.min(worked.length, 9) : 0,
+    projects: counted_s ? [{ project: GAME, counted_s: part(0.55) }, { project: SITE, counted_s: part(0.3) }] : [],
+    project_count: counted_s ? 2 : 0, new_projects: counted_s ? 1 : 0,
+    languages: counted_s ? [{ name: "Rust", seconds: part(0.5) }, { name: "TypeScript", seconds: part(0.3) }] : [],
+    kinds: classes(counted_s).map((c) => ({ kind: c.id, seconds: c.seconds })),
+    ai_tools: counted_s ? [{ id: "claude-code", name: "Claude Code", prompts: 214 }, { id: "codex", name: "Codex", prompts: 63 }] : [],
+    prompts: counted_s ? 277 : 0, commits: counted_s ? 41 : 0,
+    weekday_seconds: [], hour_seconds: [], month_seconds,
+    busiest_weekday: counted_s ? { weekday: 2, counted_s: part(0.2) } : null,
+    busiest_hour: counted_s ? { hour: 16, counted_s: part(0.12) } : null,
+    previous: counted_s ? { from: shiftDays(from, -days.length), to: shiftDays(from, -1), counted_s: part(0.85), active_days: 12, change_s: part(0.15) } : null,
+  };
+}
+
+export const sampleHiding = (): Hiding => ({
+  profile: { hide_projects: false },
+  projects: [{ id: GAME, hidden: false, merged: [] }, { id: SITE, hidden: true, merged: [] }],
+});

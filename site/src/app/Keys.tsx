@@ -1,7 +1,7 @@
 // The command palette (Ctrl/Cmd+K), the "G then a letter" shortcuts and their help list (?). Mounted by the Shell.
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from "react";
 import { APPEARANCES, canChooseAppearance, setAppearance } from "./appearance";
-import { boardsHref, navHref, profileHref, settingsHref } from "./api";
+import { boardsHref, recapHref, navHref, profileHref, settingsHref } from "./api";
 import { matches, PAGE_KEYS, shortcutFor, WAIT_MS, type PageKeyTarget } from "./shortcuts";
 
 const OFF_KEY = "parallax.letter-keys";
@@ -86,6 +86,7 @@ export function Keys({ go }: { go: (href: string) => void }) {
     ...PAGE_KEYS.map(([, page, label]): Item => ({ id: page, label, kind: "Page", run: () => go(hrefFor(page)) })),
     { id: "profile", label: "Profile", kind: "Page", run: () => go(profileHref()) },
     { id: "boards", label: "Friend boards", kind: "Page", run: () => go(boardsHref()) },
+    { id: "recap", label: "Month and year recap", kind: "Page", run: () => go(recapHref()) },
     { id: "docs", label: "Documentation", kind: "Page", run: () => go("/docs/") },
     ...(canChooseAppearance() ? APPEARANCES : []).map(([id, label]): Item => ({ id: `appearance-${id}`, label: `${label} appearance`, kind: "Action", run: () => setAppearance(id) })),
     { id: "shortcuts", label: "Keyboard shortcuts", kind: "Action", run: openHelp },
