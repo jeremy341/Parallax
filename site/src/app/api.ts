@@ -34,10 +34,8 @@ async function get<T>(path: string, signal: AbortSignal): Promise<Load<T>> {
   }
 }
 
-/** A new `revision` reads the same address again, keeping what is shown until the answer is in. */
-export function useLoad<T>(path: string, sample: () => T, enabled = true, revision = 0): Load<T> {
+export function useLoad<T>(path: string, sample: () => T, enabled = true): Load<T> {
   const [load, setLoad] = useState<Load<T>>({ state: "loading" });
-  const shown = useRef("");
   useEffect(() => {
     if (!enabled) return;
     if (isDemo()) {
@@ -46,8 +44,7 @@ export function useLoad<T>(path: string, sample: () => T, enabled = true, revisi
     }
     const controller = new AbortController();
     let active = true;
-    if (shown.current !== path) setLoad({ state: "loading" });
-    shown.current = path;
+    setLoad({ state: "loading" });
     const timeout = window.setTimeout(() => {
       setLoad({ state: "error", message: "The server took too long to respond. Try reloading the page." });
       controller.abort();
@@ -61,7 +58,7 @@ export function useLoad<T>(path: string, sample: () => T, enabled = true, revisi
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [path, enabled, revision]);
+  }, [path, enabled]);
   return load;
 }
 
@@ -125,11 +122,6 @@ export const dashboardHref = (location?: string) => `/app/${isDemo(location) ? `
 export const computersHref = (location?: string) => `/app/computers/${isDemo(location) ? `?${demo(location)}` : ""}`;
 export const profileHref = (location?: string) => `/app/profile/${isDemo(location) ? `?${demo(location)}` : ""}`;
 export const leaderboardHref = (location?: string) => "/app/leaderboard/" + (isDemo(location) ? "?" + demo(location) : "");
-/** Friend boards. `query` picks one board or an invite. */
-export const boardsHref = (query = "", location?: string) => {
-  const all = [query, isDemo(location) && demo(location)].filter(Boolean).join("&");
-  return `/app/boards/${all ? `?${all}` : ""}`;
-};
 /** A month or year. `query` names which; this month without one. */
 export const recapHref = (query = "", location?: string) => {
   const all = [query, isDemo(location) && demo(location)].filter(Boolean).join("&");
@@ -165,7 +157,6 @@ export function here(location?: string): NavId {
   const url = new URL(current, "http://parallax.local");
   if (url.pathname === "/app/leaderboard/" || url.pathname === "/app/leaderboard") return "leaderboard";
   if (url.pathname.startsWith("/app/computers")) return "computers";
-  if (url.pathname.startsWith("/app/boards")) return "leaderboard";
   if (url.pathname.startsWith("/app/week") || url.pathname.startsWith("/app/recap")) return "week";
   if (url.pathname.startsWith("/app/project")) return "projects";
   const view = url.searchParams.get("view");

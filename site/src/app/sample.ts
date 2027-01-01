@@ -2,7 +2,6 @@
 import { datesIn, fromIso, iso, perDay, total, totalsBy } from "./analytics.ts";
 import { lengthSeconds, segments } from "./day.ts";
 import type { AiUsage, Timed, Tokens } from "./ai-usage.ts";
-import type { Board, BoardList, Invite } from "./boards.ts";
 import type { Hiding, Recap } from "./recap.ts";
 import type { TagTotals } from "./project-labels.ts";
 import type { ProjectBranches, ProjectCommits } from "./project-time.ts";
@@ -433,38 +432,6 @@ export function sampleAiUsage(from: string, to: string): AiUsage {
     projects: empty ? [] : [{ project: GAME, ...spend(Math.round(n * 0.65), counted * 0.6, hidden) }, { project: SITE, ...spend(Math.round(n * 0.35), counted * 0.4) }],
   };
 }
-
-/** `?demo=empty`: on no board yet. */
-export function sampleBoards(): BoardList {
-  const empty = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("demo") === "empty";
-  return {
-    max_made: 10, max_joined: 30, max_members: 50,
-    boards: empty ? [] : [
-      { id: 1, name: "Sample club", owner: true, owner_username: "sample", members: 3 },
-      { id: 2, name: "Sample game jam", owner: false, owner_username: "sample-river", members: 8 },
-    ],
-  };
-}
-
-export function sampleBoard(id: number): Board {
-  const owner = id !== 2;
-  const member = (username: string, display_name: string, today: number, me = false, made = false) =>
-    ({ username, display_name, me, owner: made, today_s: today, week_s: today * 4 + 3600, month_s: today * 11 + 7200, streak_days: Math.round(today / H) * 2 });
-  return {
-    id, name: owner ? "Sample club" : "Sample game jam", owner, code: owner ? "sample-invite-code" : null, max_members: 50,
-    members: [member("sample", "Sample Person", 9000, true, owner), member("sample-river", "Sample River", 12360, false, !owner), member("sample-jules", "Sample Jules", 0)],
-  };
-}
-
-export const sampleInvite = (): Invite => ({
-  name: "Sample club", owner: { username: "sample-river", display_name: "Sample River" }, members: 3, max_members: 50, full: false, joined: false, id: null,
-});
-
-const GOALS: (GoalScope & { id: number })[] = [
-  { id: 1, period: "day", project: null, languages: [], days_off: [6, 7], target_s: 4 * H },
-  { id: 2, period: "week", project: null, languages: [], days_off: [], target_s: 20 * H },
-  { id: 3, period: "month", project: GAME, languages: ["Rust"], days_off: [], target_s: 40 * H },
-];
 
 export function sampleGoals(): GoalList {
   const done = [2.6, 14, 31];

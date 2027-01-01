@@ -436,16 +436,6 @@
 @keyframes ui-grow { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 @keyframes ui-rise { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0 0 0 0); } }
 
-/* Friend boards: one row per board, the whole row a link. */
-@layer components {
-  .board-list { display: grid; margin: 0; padding: 0; list-style: none; }
-  .board-list li { border-top: 1px solid var(--line); }
-  .board-list li:first-child { border-top: 0; }
-  .board-list a { display: grid; gap: 2px; padding: 10px 4px; border-radius: var(--r-block); }
-  .board-list a:hover { background: var(--f-row); }
-  .board-list b { overflow-wrap: anywhere; }
-}
-
 /* Goal history: one square a period. The sign says how it went; the colour only repeats it. */
 @layer components {
   .goal-past { display: flex; flex-wrap: wrap; gap: 3px; margin: 0; padding: 0; list-style: none; }
