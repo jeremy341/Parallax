@@ -25,9 +25,9 @@ pub struct WindowTime {
     /// All the counted seconds looked at.
     pub counted: f64,
     /// Those with a window of any category in front. The rest is not known: the setting was off, or the window is on no
-    /// list. Never read it as time spent focused.
+    /// list.
     pub known: f64,
-    /// Seconds by project and category. For a category that may be away, only those in a minute that also had input.
+    /// Seconds by project and category. For video, social, game and chat, only those in a minute that also had input.
     pub by: BTreeMap<(Option<String>, Category), f64>,
 }
 
@@ -88,7 +88,7 @@ pub fn window_time(computers: &[Computer], range: Interval) -> WindowTime {
             for &((from, to), category) in held[first..].iter().take_while(|h| h.0 .0 < hi) {
                 let part = (from.max(lo), to.min(hi));
                 out.known += part.1 - part.0;
-                let secs = if category.may_be_away() { inside(&input, part) } else { part.1 - part.0 };
+                let secs = if category.needs_input() { inside(&input, part) } else { part.1 - part.0 };
                 if secs > 0.0 {
                     *out.by.entry((span.project.clone(), category)).or_default() += secs;
                 }
@@ -148,7 +148,7 @@ mod tests {
     }
 
     #[test]
-    fn what_may_be_away_needs_input_in_the_minute_and_labels_do_not() {
+    fn some_kinds_need_input_in_the_minute_and_the_others_do_not() {
         // Minutes before 60 and 180 had input (one by mask, one whole), the one before 120 had none.
         let presence = [input(60.0, Some("000000000000001")), input(120.0, Some("000000000000000")), input(180.0, None)];
         for (category, expected) in [(Category::Video, 120.0), (Category::Social, 120.0), (Category::Deploying, 240.0)] {

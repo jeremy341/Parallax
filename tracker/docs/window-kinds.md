@@ -1,8 +1,8 @@
 # What a window is for
 
 An optional event, `window_kind`, says which of a fixed list of uses the window in front has: `video`, `social`, `game`,
-`chat`, `debugging`, `code_review`, `deploying`, `planning`, `design`, `meeting` or `mail`. It feeds two things: a hint that
-someone may not have been focused, and finer labels on time already counted. **It changes no total.**
+`chat`, `debugging`, `code_review`, `deploying`, `planning`, `design`, `meeting` or `mail`. It gives totals of the counted time
+by kind of window. **It changes no total.**
 
 ## Why an event and not a field on `focus`
 
@@ -23,17 +23,17 @@ on. `window_kind` is an event the rule does not read (`Kind::is_aside`), so a lo
 - Nothing is written while paused, with tracking off, or for an excluded folder's window.
 
 It holds from its event until the next `window_kind`, the next `focus`, `idle`, a pause or tracking going off, so after each
-`focus` the tracker writes it again when it is known. Missing always means not known, never "focused".
+`focus` the tracker writes it again when it is known. Missing always means not known.
 
-## The focus hint
+## Totals by kind
 
-Counted time (`parallax_1`, after everything else is settled) with a `video`, `social`, `game` or `chat` window in front **and
-input in that same minute** is time "in a video, social, game or chat window". Unknown windows and idle time never are.
+Counted time (`parallax_1`, after everything else is settled) with a window of some kind in front is added up by that
+kind, next to the kinds of work there are already. For `video`, `social`, `game` and `chat`, only time in a minute that
+also had input is added. Unknown windows and idle time never are.
 
-- It decides nothing: no total, goal, streak or approval reads it. It is worded as a hint. A video can be a tutorial and a
-  chat can be about the work.
-- The person sees it first, per day and per kind. A program allowed to review their work sees only a summary for the dates
-  and projects it asks about: seconds per kind, and how much of the counted time had a window of any kind known. Never when,
+- It decides nothing: no total, goal, streak or approval reads it. Time that did not count before still does not.
+- The person sees it per day and per kind. A program allowed to review their work sees only a summary for the dates and
+  projects it asks about: seconds per kind, and how much of the counted time had a window of any kind known. Never when,
   or which site. Nothing records whether the setting was on, so "off" and "on, but on no list" both read as not known.
 - Consent text says that programs get it. A connection approved on a page without that text reads nothing until the person
   approves again (`app_grants.review_terms`).
@@ -43,8 +43,3 @@ input in that same minute** is time "in a video, social, game or chat window". U
 `parallax_core::window_time` reads the computer's own log beside the counted time the server already stored. "A minute
 that had input" is the 60 seconds before a presence report with any input. The server reads the events when asked
 (`crates/server/src/window_kinds.rs`), looks back at most 6 hours for a category still in front, and stores nothing.
-
-## The finer labels
-
-`debugging`, `code_review`, `deploying`, `planning`, `design`, `meeting` and `mail` label time that is already counted, next to
-the kinds of work there are now. A page that did not count before still does not.
