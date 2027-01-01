@@ -166,12 +166,6 @@ const SECTIONS: &[(&str, &str)] = &[
         "SELECT json_build_object('project', project, 'label', label, 'created_at', created_at) FROM badges WHERE user_id = $1 ORDER BY project",
     ),
     (
-        "boards",
-        // Friend boards the person is on. The invite code is left out, as other secrets are.
-        "SELECT json_build_object('name', b.name, 'made_by_you', b.owner_id = $1, 'made_at', b.created_at, 'joined_at', m.joined_at)
-         FROM board_members m JOIN boards b ON b.id = m.board_id WHERE m.user_id = $1 ORDER BY b.id",
-    ),
-    (
         "hackatime_imports",
         "SELECT json_build_object('day', day, 'project', project, 'seconds', seconds, 'source', source)
          FROM hackatime_days WHERE user_id = $1 ORDER BY day, project",

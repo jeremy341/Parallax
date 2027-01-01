@@ -15,7 +15,7 @@ use crate::api::recap::{language_runs, stretches};
 use crate::api::stats::overlap;
 use crate::auth::MaybeSignedIn;
 use crate::credit::{day_start, local_day};
-use crate::leaderboard::{self, Entry, Figures, Period};
+use crate::leaderboard::{self, Entry, Period};
 use crate::streak::{self, DAY_SECONDS, MAX_DAYS};
 use crate::util::{clean, err, Res};
 use crate::St;
@@ -61,21 +61,10 @@ impl Boards {
 /// The people ranked in each language.
 type ByLanguage = Arc<HashMap<String, Vec<Entry>>>;
 
-/// A member's line on a friend board.
-#[derive(Clone, Copy, Default)]
-pub struct Standing {
-    pub figures: Figures,
-    pub streak_days: u32,
-}
-
-type Standings = Arc<HashMap<i64, Standing>>;
-
 /// Kept for a minute so a crowd refreshing costs one set of queries.
 #[derive(Default)]
 pub struct Cache {
     global: Mutex<Option<(Instant, Arc<Boards>)>>,
-    /// By friend board.
-    friends: Mutex<HashMap<i64, (Instant, Standings)>>,
     /// The week's, then the month's.
     languages: [Mutex<Option<(Instant, ByLanguage)>>; 2],
 }
@@ -83,34 +72,9 @@ pub struct Cache {
 impl Cache {
     pub async fn invalidate(&self) {
         *self.global.lock().await = None;
-        self.friends.lock().await.clear();
         for slot in &self.languages {
             *slot.lock().await = None;
         }
-    }
-
-    /// Everyone in `ids` has a standing. Worked out again after a minute, or when someone has joined since.
-    pub async fn standings(&self, st: &St, board: i64, ids: &[i64]) -> Res<Standings> {
-        if let Some((at, known)) = self.friends.lock().await.get(&board) {
-            if at.elapsed() < TTL && ids.iter().all(|id| known.contains_key(id)) {
-                return Ok(known.clone());
-            }
-        }
-        let c = st.pool.get().await?;
-        let figures = leaderboard::figures(&c, ids).await?;
-        let streaks = streaks(&c, ids).await?;
-        let fresh: Standings = Arc::new(
-            ids.iter()
-                .map(|id| {
-                    let standing = Standing { figures: figures.get(id).copied().unwrap_or_default(), streak_days: streaks.get(id).copied().unwrap_or(0) };
-                    (*id, standing)
-                })
-                .collect(),
-        );
-        let mut all = self.friends.lock().await;
-        all.retain(|_, (at, _)| at.elapsed() < TTL);
-        all.insert(board, (Instant::now(), fresh.clone()));
-        Ok(fresh)
     }
 
     async fn languages(&self, st: &St, period: Period) -> Res<ByLanguage> {

@@ -1,7 +1,5 @@
 //! Leaderboard periods use UTC day buckets for a consistent public date range.
-//! Only public, non-banned profiles are listed. Friend boards (`api/boards.rs`) take their members' figures from here.
-
-use std::collections::HashMap;
+//! Only public, non-banned profiles are listed.
 
 use anyhow::Result;
 use chrono::{Datelike, Days, NaiveDate};
@@ -33,32 +31,6 @@ impl Period {
             Period::Month => today.with_day(1).unwrap_or(today),
         }
     }
-}
-
-/// One person's counted seconds in each period.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Figures {
-    pub today: f64,
-    pub week: f64,
-    pub month: f64,
-}
-
-/// The figures of these people, by the same days as the leaderboard. Whoever has nothing is left out.
-pub async fn figures(c: &impl GenericClient, ids: &[i64]) -> Result<HashMap<i64, Figures>> {
-    let today = chrono::Utc::now().date_naive();
-    let (week, month) = (Period::Week.first(today), Period::Month.first(today));
-    let rows = c
-        .query(
-            "SELECT user_id,
-                    COALESCE(sum(seconds) FILTER (WHERE day = $4), 0)::float8,
-                    COALESCE(sum(seconds) FILTER (WHERE day >= $2), 0)::float8,
-                    COALESCE(sum(seconds) FILTER (WHERE day >= $3), 0)::float8
-             FROM user_days WHERE user_id = ANY($1) AND class <> 'agent' AND day >= LEAST($2::date, $3::date) AND day <= $4
-             GROUP BY user_id",
-            &[&ids, &week, &month, &today],
-        )
-        .await?;
-    Ok(rows.iter().map(|r| (r.get(0), Figures { today: r.get(1), week: r.get(2), month: r.get(3) })).collect())
 }
 
 #[derive(Debug, Clone)]
