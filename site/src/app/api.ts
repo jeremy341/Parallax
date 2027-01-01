@@ -138,6 +138,7 @@ export const NAV = [
   ["leaderboard", "Leaderboard"],
   ["tools", "Languages & tools"],
   ["prompts", "Prompts"],
+  ["ai", "AI usage"],
   ["habits", "Habits"],
   ["computers", "Computers"],
 ] as const;
