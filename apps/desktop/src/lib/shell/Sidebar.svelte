@@ -6,12 +6,14 @@
   import { recorder } from '$lib/stores/recorder.svelte';
   import { updates } from '$lib/stores/update.svelte';
   import { onMount } from 'svelte';
-  import { NAV } from './nav';
+  import { NAV, TIME_TABS } from './nav';
   import Logo from './Logo.svelte';
   import MockBadge from './MockBadge.svelte';
   import ThemeSwitch from './ThemeSwitch.svelte';
 
-  const active = (href: string) => page.url.pathname === href || page.url.pathname.startsWith(href + '/');
+  const under = (href: string) => page.url.pathname === href || page.url.pathname.startsWith(href + '/');
+  // The Today entry also stands for its tabs.
+  const active = (href: string) => under(href) || (href === '/today' && TIME_TABS.some((t) => under(t.href)));
 
   onMount(() => updates.watch());
 

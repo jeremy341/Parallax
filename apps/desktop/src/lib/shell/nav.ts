@@ -3,11 +3,16 @@ import type { IconName } from '$lib/ui';
 /** `note` is small muted text after the label (not a badge). */
 export type NavItem = { id: string; label: string; href: string; icon: IconName; note?: string };
 
+/** Tabs of the Today entry: they have no line of their own in the sidebar. */
+export const TIME_TABS: NavItem[] = [
+  { id: 'today', label: 'Today', href: '/today', icon: 'today' },
+  { id: 'week', label: 'Week', href: '/week', icon: 'calendar' },
+  { id: 'day', label: 'Day', href: '/day', icon: 'clock' }
+];
+
 /** Order is fixed by CONTRACT.md. Routes live in src/routes/(app)/<id>. */
 export const NAV: NavItem[] = [
   { id: 'today', label: 'Today', href: '/today', icon: 'today' },
-  { id: 'week', label: 'Week', href: '/week', icon: 'calendar' },
-  { id: 'day', label: 'Day', href: '/day', icon: 'clock' },
   { id: 'projects', label: 'Projects', href: '/projects', icon: 'projects' },
   { id: 'trends', label: 'Trends', href: '/trends', icon: 'trends' },
   { id: 'languages', label: 'Languages & Tools', href: '/languages', icon: 'languages' },
