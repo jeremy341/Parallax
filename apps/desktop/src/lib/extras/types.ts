@@ -1,0 +1,30 @@
+/** What the app keeps on this computer beside the tracker's report (src-tauri). Nothing of it is sent anywhere. */
+
+export type Snapshot = {
+	id: string;
+	/** Unix milliseconds */
+	at_ms: number;
+	project: string | null;
+	branch: string | null;
+	/** The short id and the subject of the newest commit. */
+	commit: string | null;
+	subject: string | null;
+	note: string;
+	kind: 'screen' | 'window';
+	app: string | null;
+	width: number;
+	height: number;
+	file: 'png' | 'jpg';
+};
+
+export type SnapshotSettings = {
+	/** One of `keys`, or null while it is off. */
+	shortcut: string | null;
+	/** What the shortcut takes. */
+	takes: 'front' | 'screen';
+	intro_seen: boolean;
+	/** Why the shortcut does not work. */
+	problem: string | null;
+	folder: string;
+	keys: string[];
+};

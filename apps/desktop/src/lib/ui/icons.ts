@@ -3,6 +3,7 @@
 import type { Component } from 'svelte';
 import ArrowRightIcon from '@lucide/svelte/icons/arrow-right';
 import CalendarIcon from '@lucide/svelte/icons/calendar';
+import CameraIcon from '@lucide/svelte/icons/camera';
 import ChartColumnIcon from '@lucide/svelte/icons/chart-column';
 import ChartLineIcon from '@lucide/svelte/icons/chart-line';
 import CheckIcon from '@lucide/svelte/icons/check';
@@ -124,6 +125,7 @@ export const icons = {
   gauge: GaugeIcon,
   rows: Rows3Icon,
   table: TableIcon,
+  camera: CameraIcon,
   cut: ScissorsIcon,
   area: SquareDashedIcon
 } satisfies Record<string, Component<any>>;

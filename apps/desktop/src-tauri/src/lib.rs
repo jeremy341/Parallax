@@ -1,7 +1,11 @@
 mod bridge;
 mod local_report;
 mod notice;
+mod prefs;
 mod recorder;
+mod repo;
+mod shortcuts;
+mod snapshots;
 mod tray;
 mod updates;
 #[cfg(any(target_os = "linux", test))]
@@ -165,7 +169,7 @@ pub fn run() {
                 .app_name("Parallax")
                 .build(),
         )
-        .plugin(recorder::shortcut_plugin())
+        .plugin(shortcuts::plugin())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             bridge::daemon_status,
@@ -218,7 +222,19 @@ pub fn run() {
             recorder::proof_withdraw,
             updates::update_status,
             updates::update_check,
-            updates::update_install
+            updates::update_install,
+            snapshots::snapshot_take,
+            snapshots::snapshot_pending,
+            snapshots::snapshot_pending_picture,
+            snapshots::snapshot_keep,
+            snapshots::snapshot_discard,
+            snapshots::snapshot_list,
+            snapshots::snapshot_picture,
+            snapshots::snapshot_delete,
+            snapshots::snapshot_save_copy,
+            snapshots::snapshot_open_folder,
+            snapshots::snapshot_settings,
+            snapshots::snapshot_set_settings
         ])
         .on_window_event(|window, event| match event {
             // Neither window is ever destroyed by closing it: the app stays in the tray.
@@ -241,6 +257,7 @@ pub fn run() {
         })
         .setup(|app| {
             recorder::init(app.handle())?;
+            shortcuts::apply(app.handle());
             tray::build_tray(app.handle())?;
             // After an update installed from the tray, the app comes back without a window.
             if !updates::take_stay_hidden(app.handle()) {

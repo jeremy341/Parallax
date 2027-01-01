@@ -608,6 +608,11 @@ impl From<Miss> for Not {
 }
 
 /// Every screen and every window a person could pick. Names and sizes only: no picture is taken.
+/// Which window is in front is not asked for here, so a snapshot shortcut has to take the screen.
+pub fn front() -> Option<isize> {
+    None
+}
+
 pub fn sources(excluded: &[String]) -> Vec<(Source, Target)> {
     let (off, no_screens) = limits();
     let Some(x) = X::open().filter(|_| off.is_none()) else {
