@@ -29,7 +29,6 @@
 
   .project-detail :is(.ui-btn, .ui-sort) { min-height: 36px; }
   .project-detail a.ui-caption, .project-list a.ui-caption { display: inline-flex; min-height: 24px; align-items: center; }
-  .project-table-scroll-hint { display: none; margin: 0 0 8px; }
   .project-back { display: inline-flex; min-height: 36px; align-items: center; gap: 6px; color: var(--dim); font-size: 12px; font-weight: 550; }
   .project-back:hover { color: var(--ink); }
   .project-detail-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
@@ -44,9 +43,6 @@
     .project-weeks { display: none; }
     .project-agent { grid-column: 1; grid-row: 2; flex-direction: row; align-items: baseline; justify-content: flex-start; gap: 6px; text-align: left; }
     .project-action { grid-column: 2; grid-row: 2; justify-content: flex-end; }
-  }
-  @media (max-width: 640px) {
-    .project-table-scroll-hint { display: block; }
   }
   @media (forced-colors: active) {
     .project-weeks i { background: CanvasText; }
