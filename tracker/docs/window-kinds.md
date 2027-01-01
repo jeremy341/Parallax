@@ -14,10 +14,6 @@ on. `window_kind` is an event the rule does not read (`Kind::is_aside`), so a lo
 
 - On the person's computer only, by fixed lists: the program, the end of a window title (`... - YouTube - Google Chrome`), or,
   with the browser extension, the site's host name. No model.
-- The person's own rules (`parallax window-kinds rule add`) come first: a program's name or a site, each given one of the
-  labels above. They are kept in `window-rules.json` on the computer. The tracker applies program rules to windows that are
-  not a browser's. Site rules go to the browser extension with `/v1/status`, and the extension applies them, so a site's
-  name still never leaves the browser. Without the extension a site rule does nothing.
 - Only the category is written. The title, address, host name and program name are not written or uploaded.
 - What is not on a list has no category. A private or incognito window the tracker can recognise has none. Chrome's window
   titles do not say, so a title alone can give an Incognito window a category. The lists are in

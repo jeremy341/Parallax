@@ -9,8 +9,6 @@ const REPORT_ALARM = 'report';
 const CONTEXT_KEY = 'optionalBrowserContext';
 const BADGE_CHECK_INTERVAL_MS = 60_000;
 let lastBadgeCheck = 0;
-const RULES_EVERY_MS = 60_000;
-let rulesReadAt = 0;
 
 async function refreshUpdateBadge() {
   const action = ext.action ?? ext.browserAction;
@@ -46,19 +44,13 @@ async function reportActiveTab() {
   await sendTab({ browser: family, ...result, category: await wantedCategory(tab.url) });
 }
 
-// Sent only when the app says it wants it: an older app refuses a report with a field it doesn't know. The status also
-// carries the person's own site rules, which are applied here so that the site's name stays in the browser.
-let siteRules = [];
+// Sent only when the app says it wants it: an older app refuses a report with a field it doesn't know.
 async function wantedCategory(url) {
-  const listed = categoryOf(url, siteRules);
-  // A page no list or earlier rule names is asked about at most once a minute, for a rule added since.
-  if (!listed && Date.now() - rulesReadAt < RULES_EVERY_MS) return undefined;
+  const category = categoryOf(url);
+  if (!category) return undefined;
   // A status that can't be read costs the category, never the report.
   const status = await fetchStatus().catch(() => null);
-  if (!status) return undefined;
-  rulesReadAt = Date.now();
-  siteRules = Array.isArray(status.window_site_rules) ? status.window_site_rules : [];
-  return status.window_kinds === true ? categoryOf(url, siteRules) : undefined;
+  return status?.window_kinds === true ? category : undefined;
 }
 
 let running = false;
