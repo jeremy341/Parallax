@@ -107,7 +107,7 @@ export default function DayView({ data }: { data: Dashboard }) {
         <ExactTimeline data={data} />
       </Widget>
 
-      <GoalsWidget />
+      <GoalsWidget at={data.generated_at} />
 
       <div className="two-up">
         <Projects data={data} />

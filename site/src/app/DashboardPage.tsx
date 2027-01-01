@@ -3,7 +3,7 @@ import AnalyticsFrame from "./AnalyticsFrame";
 import InsightsNavigation from "./InsightsNavigation";
 import { isInsight } from "./dashboard-navigation";
 import { Gate, Shell } from "./Shell";
-import { here, useDashboard, useLocation } from "./api";
+import { here, useDashboard, useLive, useLocation } from "./api";
 import DayView from "./DayView";
 import HabitsView from "./HabitsView";
 import ProjectsView from "./ProjectsView";
@@ -48,7 +48,9 @@ function DashboardView({ data }: { data: Dashboard }) {
 }
 
 export default function DashboardPage() {
-  const load = useDashboard();
+  const read = useDashboard();
+  // Only Today changes as you watch it. What it last read is also what the other views start from.
+  const load = useLive(read, "/api/app/dashboard", here(useLocation()) === "today");
   return (
     <Shell>
       <Gate load={load}>{(data) => <DashboardView data={data} />}</Gate>
