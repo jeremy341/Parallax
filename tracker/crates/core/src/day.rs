@@ -53,18 +53,23 @@ pub fn around(events: Vec<Event>, date: NaiveDate) -> Vec<Event> {
 
 /// `around`, read from the logs in `dir`.
 pub fn load(dir: &Path, date: NaiveDate) -> std::io::Result<Vec<Event>> {
+    assemble(date, |day| journal(dir, day))
+}
+
+/// One day's journal file, empty when there is none.
+pub(crate) fn journal(dir: &Path, day: NaiveDate) -> std::io::Result<Vec<Event>> {
+    let path = dir.join(format!("events-{day}.jsonl"));
+    if path.exists() { load_events(&path) } else { Ok(Vec::new()) }
+}
+
+/// `load`, with the journal files read by `read`: a caller counting many days reads each file once.
+pub(crate) fn assemble(date: NaiveDate, mut read: impl FnMut(NaiveDate) -> std::io::Result<Vec<Event>>) -> std::io::Result<Vec<Event>> {
     let mut events = Vec::new();
     if let Some(day) = date.pred_opt().and_then(|d| d.pred_opt()) {
-        let path = dir.join(format!("events-{day}.jsonl"));
-        if path.exists() {
-            events.extend(load_events(&path)?.into_iter().filter(|e| matches!(e.kind, Kind::ScreenText { .. })));
-        }
+        events.extend(read(day)?.into_iter().filter(|e| matches!(e.kind, Kind::ScreenText { .. })));
     }
     for day in [date.pred_opt(), Some(date), date.succ_opt()].into_iter().flatten() {
-        let path = dir.join(format!("events-{day}.jsonl"));
-        if path.exists() {
-            events.extend(load_events(&path)?);
-        }
+        events.extend(read(day)?);
     }
     Ok(around(events, date))
 }
