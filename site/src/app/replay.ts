@@ -65,6 +65,15 @@ export function stretches(spans: readonly ReplaySpan[]): Stretch[] {
 
 export const secondsOf = (spans: readonly ReplaySpan[]) => spans.reduce((sum, s) => sum + s.end_s - s.start_s, 0);
 
+/** Counted seconds of a day on each computer that has any, the longest first. */
+export function byComputer(day: Pick<ReplayDay, "computers" | "spans">) {
+  const seconds = new Map<number, number>();
+  for (const s of day.spans) seconds.set(s.computer, (seconds.get(s.computer) ?? 0) + s.end_s - s.start_s);
+  return [...seconds]
+    .sort((a, b) => b[1] - a[1])
+    .map(([computer, value]) => ({ key: String(computer), label: day.computers[computer] || "Unnamed computer", value }));
+}
+
 /** Seconds by language within these spans, which are in order. */
 export function languagesIn(spans: readonly ReplaySpan[], languages: readonly LanguageSpan[]) {
   const out = new Map<string, number>();

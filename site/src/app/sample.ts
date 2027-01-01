@@ -219,7 +219,7 @@ function fullDashboard(): Dashboard {
     today_detail: { you: YOU, agent: AGENT, projects: todayProjects() },
     devices: [
       { id: 1, name: "Sample laptop", os: "windows", version: "0.1.19", online: true, last_seen_s_ago: 40, events: 18432, focus_backend: "GetForegroundWindow", idle_backend: "GetLastInputInfo" },
-      { id: 2, name: "Old desktop", os: "linux", version: "", online: false, last_seen_s_ago: 3 * 86400, events: 912, focus_backend: "none", idle_backend: null },
+      { id: 2, name: "Sample desktop", os: "linux", version: "", online: false, last_seen_s_ago: 3 * 3600, events: 912, focus_backend: "none", idle_backend: null },
     ],
   };
 }
