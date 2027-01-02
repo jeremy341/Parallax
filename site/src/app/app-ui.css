@@ -14,7 +14,7 @@
     --accent: light-dark(#d9702f, #e8813f); --accent-hover: light-dark(#c4601f, #f09452); --accent-deep: light-dark(#8f4312, #a9582a); --accent-ink: #111111; --accent-text: light-dark(#a4490f, #f0965a);
     --accent-tint: light-dark(rgb(217 112 47 / .13), rgb(232 129 63 / .18));
     /* The split. Every bar, block and list that shows counted time by kind uses these, in this order. */
-    --edit: light-dark(#d9702f, #e8813f); --talk: light-dark(#f0b083, #f3b58a); --term: #8f4a22; --gap: light-dark(#b6b2ac, #55555c); --other: light-dark(#7f7b75, #85838a);
+    --edit: light-dark(#d9702f, #e8813f); --write: light-dark(#f0b083, #f3b58a); --read: light-dark(#4f7cc4, #6f9be0); --term: #8f4a22; --gap: light-dark(#b6b2ac, #55555c); --other: light-dark(#7f7b75, #85838a);
     --track: light-dark(#f0eeeb, #121214); --series: light-dark(#9a968f, #86848c); --stripe: light-dark(#a29e97, #6a6a72);
     --ok: light-dark(#1a7f45, #3dbb72); --off: light-dark(#c4352b, #ef6a5e);
     --r-bar: 3px; --r-block: 6px;

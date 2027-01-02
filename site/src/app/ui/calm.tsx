@@ -101,7 +101,7 @@ export function SplitRows({ rows, label }: { rows: readonly SplitRow[]; label: s
   );
 }
 
-/** The key alone, above rows: the four named parts, and "Other" when a row has some. */
+/** The key alone, above rows: the five named parts, and "Other" when a row has some. */
 export function GroupKey({ rows }: { rows: readonly { split?: Split }[] }) {
   const other = rows.some((r) => (r.split?.other ?? 0) > 0);
   return (

@@ -24,9 +24,9 @@ import "./below.css";
     p, h1, h2, h3, h4, h5, h6, code { overflow-wrap: break-word; }
   }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  /* One scale for the whole page: 1px up to a 1440 by 860 window, then everything grows with it. */
+  /* One scale for the whole page. It stays at 1px: a bigger window gets more room, not bigger type. */
   body {
-    --s: clamp(1px, min(.069444vw, .11628svh), 1.8px);
+    --s: 1px;
     --hero: #d9702f;
     --hero-deep: #8f4312;
     --hero-ink: #111111;

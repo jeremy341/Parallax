@@ -30,7 +30,8 @@
 
 	const PART_NOTES: Record<GroupId, string> = {
 		edit: 'Time in an editor window with evidence that you edited.',
-		talk: 'Writing prompts and reading replies. Both are estimates.',
+		write: 'Estimated from what you typed, with other input in agent windows.',
+		read: 'Agent replies and documentation. An estimate.',
 		term: 'Time in a terminal or testing window.',
 		gap: 'Short joined pauses and short visits to another window.',
 		other: 'Counted by an older rule, or with no category.'

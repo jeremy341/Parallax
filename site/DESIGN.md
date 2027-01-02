@@ -35,8 +35,8 @@ system setting. The rules for copy below apply to the docs too.
 the sections under the hero (`Below.tsx`, `below.css`). `Homepage.astro` and its sections are the previous page, kept
 for the development-only `/hero-preview/` routes.
 
-The whole page has the hero's size. `--s` (on `body`, in `Home.astro`) is 1px up to a 1440 by 860 window and grows
-with bigger ones, up to 1.8px, so type, controls and cards keep their proportions on large screens. Big headings, few
+The whole page has the hero's size. `--s` (on `body`, in `Home.astro`) is 1px at every window size: a bigger screen
+gets more room around the page, not bigger type, controls or cards. Big headings, few
 words, one wide thing under each. Orange bands alternate with the quiet ground and dissolve into it through the hero's
 ordered dither (`Dither.tsx`). No pointer effects below the hero, no typing demos or wordmarks.
 
@@ -115,7 +115,8 @@ the docs header art and the signing-in and first-run screens.
 | Group | Kinds | Dark | Light |
 |---|---|---|---|
 | Editing | `editing` | #e8813f | #d9702f |
-| Agents, reading | `interaction`, `typing`, `reading`, `docs` | #f3b58a | #f0b083 |
+| Writing prompts | `typing`, `interaction` | #f3b58a | #f0b083 |
+| Reading replies | `reading`, `docs` | #6f9be0 | #4f7cc4 |
 | Terminal, testing | `terminal`, `testing` | #8f4a22 | #8f4a22 |
 | Short gaps | `bridge`, `trip` | #55555c | #b6b2ac |
 | Other (only when not zero) | anything else | #85838a | #7f7b75 |

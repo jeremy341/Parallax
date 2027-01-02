@@ -31,7 +31,7 @@
   .activity-timeline-selection::after { content: ""; position: absolute; width: 5px; height: 7px; bottom: 0; left: -2px; border-radius: 1px; background: var(--ink); }
   .activity-timeline-row { position: relative; height: var(--activity-row); border-bottom: 1px solid var(--line); pointer-events: none; --lane-fill: var(--edit); }
   .activity-timeline-row:last-of-type { border-bottom-color: transparent; }
-  .activity-timeline-row[data-activity="assisted"] { --lane-fill: var(--talk); }
+  .activity-timeline-row[data-activity="assisted"] { --lane-fill: var(--write); }
   .activity-timeline-row[data-activity="agent"] { --lane-fill: var(--agent); }
   .activity-timeline-row[data-activity="agent"] .activity-timeline-interval { background: var(--hatch-fill); }
   .activity-timeline-row[data-activity="input"] { --lane-fill: var(--dim); }

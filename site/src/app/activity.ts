@@ -173,7 +173,7 @@ export function activityClock(detail?: Partial<Pick<TodayDetail, "day_start_ts" 
  * simultaneous runtime, or add that runtime to a human-work total. */
 export const TIMELINE_LANES = [
   { id: "human", label: "Human work", colour: "var(--edit)" },
-  { id: "assisted", label: "AI-assisted work", colour: "var(--talk)" },
+  { id: "assisted", label: "AI-assisted work", colour: "var(--write)" },
   { id: "agent", label: "Agent runtime", colour: "var(--hatch-fill)" },
 ] as const;
 const ASSISTED_CLASSES = new Set<ClassId>(["interaction", "typing", "reading"]);

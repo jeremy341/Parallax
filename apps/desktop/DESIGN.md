@@ -11,7 +11,7 @@ Defined in `src/app.css`; components only use them. The names differ from the we
 
 - **Accent** (`--accent`, dark `#e8813f`): the primary action, focus and a switch that is on. Text on it is
   `--accent-ink`; orange text uses `--accent-text`. Links are ink and underlined.
-- **The split:** `--edit`, `--talk`, `--term`, `--gap`, `--other`. `--series` is a list of one measure. `--stripe` and
+- **The split:** `--edit`, `--write`, `--read`, `--term`, `--gap`, `--other`. `--series` is a list of one measure. `--stripe` and
   `--hatch-fill` are agent runtime.
 - **Languages, apps, editors and systems** are drawn in their own colours (`lib/data/brand.ts`): Python blue, CSS
   purple, Claude its terracotta. Black or white text, whichever reads better (`inkOn`). The accent stays for the app

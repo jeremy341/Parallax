@@ -12,7 +12,7 @@
 	--pxc-track: var(--track, #f0eeeb);
 	--pxc-surface: var(--panel-bg, #f5f4f3);
 	--pxc-counted: var(--accent, #d9702f);
-	--pxc-assisted: var(--talk, #f0b083);
+	--pxc-assisted: var(--write, #f0b083);
 	--pxc-you: var(--ink, #111111);
 	--pxc-focus: var(--accent, #d9702f);
 	--pxc-tip-bg: var(--surface, #ffffff);

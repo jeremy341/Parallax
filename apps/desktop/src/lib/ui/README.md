@@ -5,7 +5,7 @@ folder; if something is missing, build a local component in your own folder.
 
 Direction: the calm system (see `apps/desktop/DESIGN.md`, binding), shared with the signed-in website. Neutral
 canvas, flat rounded cards on `--surface` with no border or shadow; only overlays cast `--shadow-pop`. Colour is only for
-data: the split tokens (`--edit`, `--talk`, `--term`, `--gap`, `--other`) and the accent for the primary action. Agent
+data: the split tokens (`--edit`, `--write`, `--read`, `--term`, `--gap`, `--other`) and the accent for the primary action. Agent
 runtime is striped (`.hatched` or `background: var(--hatch-fill)`) and never added to counted time. Controls and tracks
 use `--well`, `--well-on` and `--control-bg`. Icons are Lucide (2 px, `currentColor`). Numbers use `.num`; dates and
 small numbers use `.mono`. The first-run screens keep the older bold look under `[data-look='bold']`.

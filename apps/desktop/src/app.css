@@ -37,7 +37,8 @@
 
   /* The split. Every bar, block and list that shows counted time by kind uses these, in this order. */
   --edit: #d9702f;
-  --talk: #f0b083;
+  --write: #f0b083;
+  --read: #4f7cc4;
   --term: #8f4a22;
   --gap: #b6b2ac;
   --other: #7f7b75;
@@ -142,7 +143,8 @@
   --accent-deep: #a9582a;
 
   --edit: #e8813f;
-  --talk: #f3b58a;
+  --write: #f3b58a;
+  --read: #6f9be0;
   --term: #8f4a22;
   --gap: #55555c;
   --other: #85838a;

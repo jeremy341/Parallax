@@ -1,4 +1,4 @@
-// The one split every page draws: counted time in four parts, plus "Other" for the kinds outside them. It
+// The one split every page draws: counted time in five parts, plus "Other" for the kinds outside them. It
 // only regroups what the server counted. Nothing here adds agent runtime, and the parts of a split always
 // add up to the counted seconds that went in.
 import { mergePeriods } from "./activity.ts";
@@ -6,7 +6,8 @@ import type { Entry, TodaySpan } from "./types";
 
 export const GROUPS = [
   { id: "edit", label: "Editing", colour: "var(--edit)", classes: ["editing"] },
-  { id: "talk", label: "Agents, reading", colour: "var(--talk)", classes: ["interaction", "typing", "reading", "docs"] },
+  { id: "write", label: "Writing prompts", colour: "var(--write)", classes: ["typing", "interaction"] },
+  { id: "read", label: "Reading replies", colour: "var(--read)", classes: ["reading", "docs"] },
   { id: "term", label: "Terminal, testing", colour: "var(--term)", classes: ["terminal", "testing"] },
   { id: "gap", label: "Short gaps", colour: "var(--gap)", classes: ["bridge", "trip"] },
   // Unclassified time, and kinds a newer server may add.
@@ -19,7 +20,7 @@ export type Split = Record<GroupId, number>;
 export const groupOf = (kind: string): GroupId => GROUPS.find((g) => (g.classes as readonly string[]).includes(kind))?.id ?? "other";
 export const groupInfo = (id: GroupId) => GROUPS.find((g) => g.id === id)!;
 
-export const emptySplit = (): Split => ({ edit: 0, talk: 0, term: 0, gap: 0, other: 0 });
+export const emptySplit = (): Split => ({ edit: 0, write: 0, read: 0, term: 0, gap: 0, other: 0 });
 export const splitSum = (split: Split) => GROUPS.reduce((sum, g) => sum + split[g.id], 0);
 
 export function splitOf(rows: readonly { kind: string; seconds: number }[]): Split {
@@ -28,7 +29,7 @@ export function splitOf(rows: readonly { kind: string; seconds: number }[]): Spl
   return out;
 }
 
-/** The parts to print: the four named ones always, "Other" only when there is some. */
+/** The parts to print: the five named ones always, "Other" only when there is some. */
 export const splitParts = (split: Split) =>
   GROUPS.map((g) => ({ id: g.id, label: g.label, colour: g.colour, seconds: split[g.id] })).filter((p) => p.id !== "other" || p.seconds > 0);
 

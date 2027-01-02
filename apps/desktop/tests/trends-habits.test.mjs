@@ -39,7 +39,7 @@ test("weeks start on Monday and count only the chosen days", () => {
 
 test("kinds are stacked in the order of the split and leave out what never happened", () => {
   const { series, values } = kindStacks([entry("2026-12-02", 9, 100, { kind: "bridge" }), entry("2026-12-01", 9, 50), entry("2026-12-01", 10, 25, { kind: "reading" }), entry("2026-11-01", 9, 999)], dec(1, 3), false);
-  assert.deepEqual(series.map((s) => [s.key, s.value]), [["edit", 50], ["talk", 25], ["gap", 100]]);
+  assert.deepEqual(series.map((s) => [s.key, s.value]), [["edit", 50], ["read", 25], ["gap", 100]]);
   assert.deepEqual(values, [[50, 25, 0], [0, 0, 100], [0, 0, 0]]);
 });
 
