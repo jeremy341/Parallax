@@ -25,7 +25,7 @@ export interface LocalReport {
 	/** The first date asked about. */
 	since: string;
 	/** Oldest first; dates with nothing to read are left out. */
-	days: { date: string; agent_s: number; spans: LocalSpan[] }[];
+	days: { date: string; agent_s: number; agent_alone?: Record<string, number>; spans: LocalSpan[] }[];
 	commits: { at: number; project: string | null; sha: string; files: number; added: number; removed: number }[];
 	prompts: { date: string; agent: string; prompts: number; words: number }[];
 	heard: { agents: Record<string, number>; editors: Record<string, number> };
@@ -180,6 +180,9 @@ export function localProject(report: LocalReport, name: string, now: Date, os: s
 	const days = dayTotals(dates30, entries, {});
 	const last30 = entries.filter((e) => e.date >= dates30[0]);
 	const commits = report.commits.filter((c) => c.project === name);
+	// An older tracker doesn't say how long agents ran alone: then it is unknown, not zero.
+	const month = report.days.filter((d) => d.date >= dates30[0]);
+	const alone = month.every((d) => d.agent_alone) ? month.reduce((s, d) => s + (d.agent_alone?.[name] ?? 0), 0) : undefined;
 	return {
 		name,
 		repo_url: null,
@@ -189,6 +192,7 @@ export function localProject(report: LocalReport, name: string, now: Date, os: s
 		total_counted_s: entries.reduce((s, e) => s + e.counted_s, 0),
 		week_counted_s: days.slice(-7).reduce((s, d) => s + d.counted_s, 0),
 		week_agent_s: undefined,
+		agent_alone_s: alone,
 		commit_count: commits.length,
 		days,
 		classes: classTotals(last30),

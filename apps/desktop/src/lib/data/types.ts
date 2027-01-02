@@ -138,6 +138,8 @@ export interface Project {
 	week_counted_s: number;
 	/** undefined: not reported. */
 	week_agent_s: number | undefined;
+	/** Last 30 days: this project's agent ran and nothing was counted. Never added. Left out where not reported. */
+	agent_alone_s?: number;
 	commit_count: number;
 	days: DayTotal[]; // exactly 30 entries, oldest first, today last
 	classes: ClassTotal[];

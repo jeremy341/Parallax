@@ -58,6 +58,18 @@
   :root { color-scheme: light; } /* Fields and scrollbars match the light colours. */
 }
 
+/* The page's own scrollbar: the same slim thumb as the panels inside the app. */
+:root { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink) 22%, transparent) transparent; }
+/* Chrome ignores ::-webkit-scrollbar where scrollbar-color is set, so the pill and hover shade need the reset */
+@supports selector(::-webkit-scrollbar) {
+  :root { scrollbar-width: auto; scrollbar-color: auto; }
+  :root::-webkit-scrollbar { width: 10px; height: 10px; }
+  :root::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--ink) 22%, transparent) padding-box; border: 2px solid transparent; border-radius: 999px;
+  }
+  :root::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--ink) 38%, transparent); }
+}
+
 @media (forced-colors: active) {
   :root { --hatch-fill: repeating-linear-gradient(135deg, GrayText 0 1.5px, Canvas 1.5px 5px); }
 }

@@ -134,6 +134,13 @@
 					{#if splitSum(split) > 0}
 						<SplitKey label="Counted time by activity, last 30 days" parts={splitParts(split)} />
 					{/if}
+					{#if p.agent_alone_s !== undefined}
+						<p class="uncounted">
+							<i class="swatch swatch-stripe" aria-hidden="true"></i>
+							<b class="num">{duration(p.agent_alone_s)}</b>
+							<span>not counted: an agent ran here while none of your time was being counted</span>
+						</p>
+					{/if}
 				</div>
 				<Facts
 					items={[
@@ -281,6 +288,29 @@
 	.back:focus-visible {
 		outline: 2px solid var(--accent);
 		outline-offset: 2px;
+	}
+	/* Under the split and apart from it: this time is no part of the total. */
+	.uncounted {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 4px 8px;
+		margin: var(--s-3) 0 0;
+		padding-top: var(--s-3);
+		border-top: 1px solid var(--line);
+		color: var(--muted);
+		font-size: 13px;
+	}
+	/* Wide enough for the hatching to read as stripes. */
+	.uncounted .swatch {
+		width: 18px;
+		height: 10px;
+		align-self: center;
+	}
+	.uncounted b {
+		color: var(--ink);
+		font-size: var(--text-md);
+		font-weight: 600;
 	}
 	.muted {
 		margin: 0;

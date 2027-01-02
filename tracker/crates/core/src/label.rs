@@ -40,18 +40,26 @@ struct Marks<'a> {
     windows: Vec<(f64, Option<&'static str>)>,
 }
 
-/// The sessions T3 Code ran: it noted at least half of their replies.
+/// The sessions T3 Code ran: it noted at least half of the replies it could have noted. One with no note of any
+/// project within reach came while nothing was listening to T3 Code (the tracker was off, and read the agent's log
+/// afterwards), so it says nothing either way.
 fn t3_sessions(events: &[Event]) -> HashSet<&str> {
     let mut offers: HashMap<Option<&str>, Vec<f64>> = HashMap::new();
+    let mut heard: Vec<f64> = Vec::new();
     for e in events {
         if matches!(e.kind, Kind::ReadingOffer {}) && e.harness.as_deref() == Some(T3) {
             offers.entry(e.project.as_deref()).or_default().push(e.ts);
+            heard.push(e.ts);
         }
     }
     offers.values_mut().for_each(|at| at.sort_by(f64::total_cmp));
+    heard.sort_by(f64::total_cmp);
     let mut replies: HashMap<&str, (usize, usize)> = HashMap::new();
     for e in events {
         let Kind::ReplyDone { session, .. } = &e.kind else { continue };
+        if !heard.get(heard.partition_point(|&t| t < e.ts - REACH_SECS)).is_some_and(|&t| t <= e.ts + REACH_SECS) {
+            continue;
+        }
         let noted = offers.get(&e.project.as_deref()).is_some_and(|at| {
             let i = at.partition_point(|&t| t < e.ts - T3_SECS);
             at.get(i).is_some_and(|&t| t <= e.ts + T3_SECS)

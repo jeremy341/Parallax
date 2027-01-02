@@ -41,6 +41,9 @@ pub struct Span {
 pub struct Day {
     pub date: String,
     pub agent_s: f64,
+    /// Per project, how long its agent ran while nothing was counted. Missing from a tracker too old to say.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent_alone: Option<BTreeMap<String, f64>>,
     pub spans: Vec<Span>,
 }
 
@@ -263,6 +266,8 @@ struct Summary {
     #[serde(default)]
     agent_runtime_secs: f64,
     #[serde(default)]
+    agent_alone_secs: Option<BTreeMap<String, f64>>,
+    #[serde(default)]
     labels: bool,
 }
 
@@ -275,6 +280,7 @@ fn report_day(cli: &Path, date: NaiveDate) -> Result<(String, bool, Day), Failur
     let day = Day {
         date,
         agent_s: summary.agent_runtime_secs.max(0.0),
+        agent_alone: summary.agent_alone_secs,
         spans,
     };
     Ok((summary.rule, summary.labels, day))

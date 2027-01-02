@@ -35,7 +35,7 @@ export async function mockLocalReport(now = new Date(), state = mockState()): Pr
 			spans.push({ start: at, end: at + seconds, project: PROJECTS[(ago + Math.floor(i / 2)) % PROJECTS.length], class: KINDS[(ago + i) % KINDS.length], tool: TOOLS[(ago + i) % TOOLS.length], language: LANGUAGES[(ago + i) % LANGUAGES.length] });
 			at += seconds + 240;
 		}
-		report.days.push({ date, agent_s: 1800 + (ago % 5) * 900, spans });
+		report.days.push({ date, agent_s: 1800 + (ago % 5) * 900, agent_alone: { 'sample-game': 600 + (ago % 4) * 300, 'sample-site': 300 + (ago % 3) * 240 }, spans });
 		report.prompts.push({ date, agent: 'claude-code', prompts: 3 + (ago % 6), words: 90 + ago * 4 });
 		if (ago % 3 === 0) report.prompts.push({ date, agent: 'codex', prompts: 2, words: 41 });
 		for (const s of spans.slice(0, 1)) {

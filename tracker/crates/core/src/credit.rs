@@ -1766,6 +1766,20 @@ pub fn agent_runtime(events: &[Event]) -> Vec<Interval> {
     union(agent_turns(events).into_iter().map(|t| t.0).collect())
 }
 
+/// For each project, when its agent ran and none of the user's time was being counted, on this project or any other.
+/// It is shown beside counted time and never added to it. A project whose agent only ran while the user was counted
+/// has an empty list.
+pub fn agent_alone(events: &[Event], credits: &[Credit]) -> BTreeMap<String, Vec<Interval>> {
+    let counted = union(credits.iter().map(|c| (c.start, c.end)).collect());
+    let mut turns: BTreeMap<&str, Vec<Interval>> = BTreeMap::new();
+    for (turn, project) in agent_turns(events) {
+        if let Some(project) = project {
+            turns.entry(project).or_default().push(turn);
+        }
+    }
+    turns.into_iter().map(|(project, ran)| (project.to_string(), minus(&union(ran), &counted))).collect()
+}
+
 /// The pieces of agent_runtime with their projects: credit_v7's turns, started by agent_start only, each in the
 /// project its start names or keeps (a reply in another project doesn't move it). A piece that neither the session's
 /// next agent_start nor its reply_done ends runs until the last event at most TURN_MAX after it, so a turn still

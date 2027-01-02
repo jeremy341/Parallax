@@ -40,6 +40,22 @@ fn a_session_t3_code_noted_is_named_for_it() {
 }
 
 #[test]
+fn replies_from_while_nothing_listened_do_not_count_against_t3_code() {
+    // The tracker was off for the first replies, so T3 Code's notes of them were never heard.
+    let events = [
+        reply(100.0, "claude-code", "in-t3"),
+        reply(200.0, "claude-code", "in-t3"),
+        reply(300.0, "claude-code", "in-t3"),
+        event(20_000.5, Some("t3-code"), Kind::ReadingOffer {}),
+        reply(20_000.0, "claude-code", "in-t3"),
+        // T3 Code was being heard from here, and did not note this one.
+        reply(21_000.0, "claude-code", "in-a-terminal"),
+    ];
+    let out = label(&[span(19_900.0, 20_000.0, CreditClass::Reading), span(20_900.0, 21_000.0, CreditClass::Reading)], &events);
+    assert_eq!(shown(&out), [(19_900.0, 20_000.0, Some("t3-code"), None), (20_900.0, 21_000.0, Some("claude-code"), None)]);
+}
+
+#[test]
 fn editing_is_the_editors_even_beside_an_agent() {
     let heartbeat = Kind::Heartbeat {
         at: 50.0,

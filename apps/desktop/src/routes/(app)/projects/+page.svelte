@@ -231,7 +231,7 @@
 							empty={needle ? `No active project matches “${needle}”.` : 'No active projects in this range.'}
 						/>
 						{#if !data.local}
-						<details class="archived">
+						<details class="archived disclosure">
 							<summary>{needle ? `Archived, ${archived.length} matching` : `Archived (${archivedInRange})`}</summary>
 							<ProjectList
 								rows={archived}

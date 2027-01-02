@@ -3,7 +3,7 @@ use std::fs;
 
 use parallax_core::attest::PublicKey;
 use parallax_core::claim::{self, Signed};
-use parallax_core::credit::{agent_runtime, credit_v6_with, credit_v7_with, credit_v8_with, credit_v9_with, credit_v11_with, total_credit_secs, unattributed_ai_secs, CreditClass, Rule, V6Params};
+use parallax_core::credit::{agent_alone, agent_runtime,credit_v6_with, credit_v7_with, credit_v8_with, credit_v9_with, credit_v11_with, total_credit_secs, unattributed_ai_secs, CreditClass, Rule, V6Params};
 use parallax_core::event::{load_events, log_files, verify_chain, Event, GENESIS};
 use parallax_core::{day, label, paths};
 use anyhow::{bail, Context, Result};
@@ -118,14 +118,23 @@ struct Summary {
     by_project: Vec<ProjectSecs>,
     unattributed_ai_secs: Option<f64>,
     agent_runtime_secs: f64,
+    /// Per project, how long its agent ran while none of the user's time was counted. Never added to counted time.
+    agent_alone_secs: BTreeMap<String, f64>,
     event_counts: BTreeMap<String, usize>,
     /// `--spans` names the app or editor and the language of each span.
     labels: bool,
 }
 
 fn summarize(date: NaiveDate, events: &[Event], rule: Rule) -> Summary {
-    let credits = day::clip(rule.apply(events), date);
+    let all = rule.apply(events);
     let (start, end) = day::bounds(date);
+    let on_day = |&(s, e): &(f64, f64)| (e.min(end) - s.max(start)).max(0.0);
+    let agent_alone_secs: BTreeMap<String, f64> = agent_alone(events, &all)
+        .into_iter()
+        .map(|(project, ran)| (project, ran.iter().map(on_day).sum::<f64>()))
+        .filter(|&(_, secs)| secs > 0.0)
+        .collect();
+    let credits = day::clip(all, date);
     let mut by_class = ClassSecs::default();
     let mut projects: BTreeMap<String, ClassSecs> = BTreeMap::new();
     for c in &credits {
@@ -163,7 +172,8 @@ fn summarize(date: NaiveDate, events: &[Event], rule: Rule) -> Summary {
         by_class,
         by_project,
         unattributed_ai_secs: (rule == Rule::V3).then(|| unattributed_ai_secs(&on_the_day)),
-        agent_runtime_secs: agent_runtime(events).iter().map(|&(s, e)| (e.min(end) - s.max(start)).max(0.0)).sum(),
+        agent_runtime_secs: agent_runtime(events).iter().map(on_day).sum(),
+        agent_alone_secs,
         event_counts,
         labels: true,
     }
@@ -426,6 +436,22 @@ mod tests {
             assert!((s.active_secs - 300.0).abs() < 1.0, "{date}: {}", s.active_secs);
             assert_eq!(s.event_counts["present"], presents, "{date}");
         }
+    }
+
+    #[test]
+    fn the_time_an_agent_ran_alone_is_named_by_project_and_not_counted() {
+        let today = NaiveDate::from_ymd_opt(2026, 11, 20).unwrap();
+        let noon = parallax_core::day::bounds(today).0 + 12.0 * 3600.0;
+        let project = || Some("demo/project".to_string());
+        // The agent works for ten minutes with nobody at the computer.
+        let events = vec![
+            Event::new(noon, project(), Kind::AgentStart { session: "s".into() }),
+            Event::new(noon + 600.0, project(), Kind::ReplyDone { session: "s".into(), reply_words: 100, tools: 1, files_changed: 1, model: None }),
+        ];
+        let s = summarize(today, &events, Rule::CURRENT);
+        assert_eq!(s.active_secs, 0.0);
+        assert!((s.agent_alone_secs["demo/project"] - 600.0).abs() < 1.0, "{:?}", s.agent_alone_secs);
+        assert!(summarize(today.succ_opt().unwrap(), &events, Rule::CURRENT).agent_alone_secs.is_empty());
     }
 
     #[test]

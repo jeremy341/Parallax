@@ -14,7 +14,8 @@
   let open = $state<string[]>([]);
 
   const isListed = (app: string) => apps.some((known) => known.toLowerCase() === app.toLowerCase());
-  const offered = $derived(open.filter((app) => !isListed(app)));
+  const typed = $derived(name.trim().toLowerCase());
+  const offered = $derived(open.filter((app) => !isListed(app) && app.toLowerCase() !== typed && app.toLowerCase().includes(typed)).slice(0, 8));
 
   /** The apps with a window, so that nobody has to know what a program is called. Typing a name works without it. */
   async function lookUp() {
@@ -61,10 +62,14 @@
     <form onsubmit={add}>
       <label for="{uid}-app">App to exclude</label>
       <div class="row">
-        <input id="{uid}-app" list="{uid}-open" maxlength="100" autocomplete="off" spellcheck="false" placeholder="Name of the program, like Discord" bind:value={name} onfocus={lookUp} />
-        <datalist id="{uid}-open">{#each offered as app (app)}<option value={app}></option>{/each}</datalist>
+        <input id="{uid}-app" maxlength="100" autocomplete="off" spellcheck="false" placeholder="Name of the program, like Discord" bind:value={name} onfocus={lookUp} />
         <Button type="submit" disabled={recorder.busy || !name.trim()}>Exclude</Button>
       </div>
+      {#if offered.length > 0}
+        <div class="offers" role="group" aria-label="Apps with a window now">
+          {#each offered as app (app)}<button type="button" onclick={() => (name = app)}>{app}</button>{/each}
+        </div>
+      {/if}
     </form>
     <p class="note">This applies from now on. Delete the buffer to remove what is already in it.</p>
   </section>
@@ -125,6 +130,26 @@
   .row {
     display: flex;
     gap: var(--s-2);
+  }
+  .offers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-1);
+    margin-top: var(--s-2);
+  }
+  .offers button {
+    max-width: 100%;
+    overflow: hidden;
+    padding: 4px 10px;
+    border: 0;
+    border-radius: var(--r-control);
+    background: var(--well);
+    font-size: 13px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .offers button:hover {
+    background: var(--control-hover);
   }
   input {
     flex: 1;

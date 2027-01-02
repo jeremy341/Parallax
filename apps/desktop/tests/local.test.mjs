@@ -113,6 +113,15 @@ test("a project's page is its own time and commits", () => {
 	assert.equal(localProject(report, '', NOW, 'windows'), undefined);
 });
 
+test('the time an agent ran alone is added up for the project, and unknown from an older tracker', () => {
+	const day = (date, alone) => ({ date, agent_s: 900, ...(alone && { agent_alone: alone }), spans: date === '2026-12-26' ? [span(26, [10, 0], [10, 30], 'game', 'editing')] : [] });
+	const told = { ...report, days: [day('2026-11-01', { game: 999 }), day('2026-12-26', { game: 600, site: 50 }), day('2026-12-27', { game: 120 })] };
+	// The first day is older than the 30 on the page.
+	assert.equal(localProject(told, 'game', NOW, 'windows').agent_alone_s, 720);
+	const untold = { ...report, days: [day('2026-12-26'), day('2026-12-27', { game: 120 })] };
+	assert.equal(localProject(untold, 'game', NOW, 'windows').agent_alone_s, undefined);
+});
+
 test('prompts are counted for the chosen days, under the names of the apps', () => {
 	const week = localPrompts(report, { days: 7, project: null }, NOW);
 	assert.deepEqual([week.total_prompts, week.avg_words, week.from, week.to], [4, 9, '2026-12-21', '2026-12-27']);

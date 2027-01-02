@@ -237,17 +237,11 @@
 		background: transparent;
 		padding: 0;
 		cursor: pointer;
-		color-scheme: light dark;
-		appearance: none;
 		field-sizing: content;
 	}
 	select:focus-visible,
 	input[type='date']:focus-visible {
 		outline: none;
-	}
-	select option {
-		background: var(--raised);
-		color: var(--ink);
 	}
 	.panel {
 		position: absolute;

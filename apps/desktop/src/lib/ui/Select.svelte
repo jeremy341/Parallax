@@ -44,7 +44,6 @@
     position: relative;
   }
   select {
-    appearance: none;
     width: 100%;
     height: var(--control-h);
     padding: 0 32px 0 var(--s-3);
@@ -66,10 +65,6 @@
   }
   select:disabled {
     opacity: 0.45;
-  }
-  select option {
-    background: var(--bg);
-    color: var(--ink);
   }
   .caret {
     position: absolute;
