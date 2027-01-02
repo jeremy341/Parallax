@@ -48,7 +48,7 @@ pub fn describe() -> Result<String> {
     }
     if wakatime::parked(&paths::data_dir()) {
         out = format!(
-            "{out}\nAnother program is using Parallax's port ({}), so Parallax gave WakaTime plugins their earlier settings back. It takes them again once the port is free.",
+            "{out}\nParallax is closed or another program is using its port ({}), so WakaTime plugins have their earlier settings back. Parallax takes them again once it runs with that port.",
             paths::API_PORT
         );
     }

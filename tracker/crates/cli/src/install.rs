@@ -363,6 +363,8 @@ pub fn uninstall(args: &[String]) -> Result<()> {
     if let Some(acct) = saved::load(&data) {
         parallax_core::pairing::give_up(&acct);
     }
+    // So the restart task does not bring it back while it is being removed.
+    let _ = fs::write(paths::quit_marker(&data), "");
     os::stop();
     os::disable()?;
     remove_desktop_integration();

@@ -41,6 +41,18 @@ fn launch_agent_stays_quit_but_restarts_after_crashes() {
 }
 
 #[test]
+fn windows_task_restarts_parallaxd_without_limits() {
+    let t = keep_running_task(Path::new(r"C:\Users\a&b\parallaxd.exe"), r"PC\a<b");
+    assert!(t.contains(r"<Command>C:\Users\a&amp;b\parallaxd.exe</Command><Arguments>--keep-alive</Arguments>"));
+    assert!(t.contains(r"<UserId>PC\a&lt;b</UserId>"));
+    assert!(t.contains("<Interval>PT5M</Interval>"));
+    // Task Scheduler would otherwise end parallaxd after 3 days, or not start it on battery.
+    assert!(t.contains("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>"));
+    assert!(t.contains("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"));
+    assert!(t.contains("<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>"));
+}
+
+#[test]
 fn windows_registry_values() {
     let dir = Path::new(r"C:\Users\a b\AppData\Local\Programs\Parallax");
     assert_eq!(

@@ -70,6 +70,18 @@ pub fn keep(data: PathBuf, bound: Arc<AtomicBool>) {
     });
 }
 
+/// Before parallaxd stops: gives the config back, because wakatime-cli holds every heartbeat, including those for
+/// Hackatime, while one of its servers is closed. The next start takes it again.
+pub fn give_back(data: &Path, bound: &AtomicBool) {
+    // So that `keep` does not take it again on the way out.
+    bound.store(false, Ordering::Relaxed);
+    match wakatime::park(data) {
+        Ok(Some(Released::Restored(p))) => diag!("parallaxd: stopping, gave {} back its earlier settings", p.display()),
+        Ok(_) => {}
+        Err(e) => diag!("parallaxd: could not give back the WakaTime config: {e:#}"),
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Via {
     /// From the person's editor plugins and agent hooks, passed on to where they send.

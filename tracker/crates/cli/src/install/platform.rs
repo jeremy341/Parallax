@@ -77,6 +77,36 @@ pub(super) mod gen {
         format!("\"{}\"", daemon.display())
     }
 
+    /// A task that looks every 5 minutes and starts a parallaxd which stopped without being quit. Windows' Run key
+    /// only starts it at sign-in. No time limit and no battery rules: the task's process is parallaxd itself.
+    pub fn keep_running_task(daemon: &Path, user: &str) -> String {
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>Starts Parallax again if it stopped without being quit.</Description></RegistrationInfo>
+  <Triggers>
+    <TimeTrigger>
+      <Repetition><Interval>PT5M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>
+      <StartBoundary>2020-01-01T00:00:00</StartBoundary>
+    </TimeTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author"><UserId>{user}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+  </Settings>
+  <Actions Context="Author"><Exec><Command>{daemon}</Command><Arguments>--keep-alive</Arguments></Exec></Actions>
+</Task>
+"#,
+            user = xml(user),
+            daemon = xml(&daemon.display().to_string()),
+        )
+    }
+
     pub fn uninstall_values(
         dir: &Path,
         version: &str,
@@ -461,11 +491,42 @@ pub(super) mod os {
             &[("Parallax", RegValue::Str(gen::run_value(daemon)))],
         )
         .context("could not register Parallax to start when you log in")?;
+        keep_running(daemon);
         write_entry(
             daemon.parent().context("bad install folder")?,
             env!("CARGO_PKG_VERSION"),
         )?;
         start(daemon, &[])
+    }
+
+    fn task_name() -> String {
+        format!("Parallax keep running ({})", std::env::var("USERNAME").unwrap_or_default())
+    }
+
+    /// Without this task Parallax still works, it just stays closed until the next sign-in, so a refusal is only said.
+    fn keep_running(daemon: &Path) {
+        if let Err(e) = register_task(daemon) {
+            println!("Could not set Parallax to start again if it stops ({e:#}).");
+        }
+    }
+
+    fn register_task(daemon: &Path) -> Result<()> {
+        let user = format!(
+            "{}\\{}",
+            std::env::var("USERDOMAIN").context("no USERDOMAIN")?,
+            std::env::var("USERNAME").context("no USERNAME")?
+        );
+        // schtasks reads the file as UTF-16.
+        let bytes: Vec<u8> = std::iter::once(0xfeffu16)
+            .chain(gen::keep_running_task(daemon, &user).encode_utf16())
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        let file = daemon.with_file_name("keep-running.xml");
+        fs::write(&file, bytes).with_context(|| format!("writing {}", file.display()))?;
+        let ok = run("schtasks", &["/Create", "/F", "/TN", &task_name(), "/XML", &file.to_string_lossy()]);
+        let _ = fs::remove_file(&file);
+        anyhow::ensure!(ok, "Task Scheduler refused the task");
+        Ok(())
     }
 
     fn write_entry(dir: &Path, version: &str) -> Result<()> {
@@ -484,12 +545,17 @@ pub(super) mod os {
 
     pub fn refresh_entry(version: &str) -> Result<()> {
         if reg::get(gen::UNINSTALL_KEY, "DisplayName").is_some() {
-            write_entry(&install_dir()?, version)?;
+            let dir = install_dir()?;
+            write_entry(&dir, version)?;
+            // The updater runs this, so installs from before the task get it.
+            keep_running(&dir.join("parallaxd.exe"));
         }
         Ok(())
     }
 
     pub fn disable() -> Result<()> {
+        // Fails when there is no task, which is fine.
+        run("schtasks", &["/Delete", "/F", "/TN", &task_name()]);
         reg::delete_value(gen::RUN_KEY, "Parallax")
             .context("could not remove Parallax from the apps that start at login")?;
         reg::delete_key(gen::UNINSTALL_KEY)
@@ -510,7 +576,12 @@ pub(super) mod os {
             Some(v) => format!("Apps & features entry {v}"),
             None => "no Apps & features entry".to_string(),
         };
-        format!("{run}, {entry}")
+        let task = if super::run("schtasks", &["/Query", "/TN", &task_name()]) {
+            "restart task"
+        } else {
+            "no restart task"
+        };
+        format!("{run}, {task}, {entry}")
     }
 
     pub fn restart(daemon: &Path, pid: u32) -> Result<&'static str> {

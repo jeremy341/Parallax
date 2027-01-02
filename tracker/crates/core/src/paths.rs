@@ -134,6 +134,11 @@ pub fn install_dir() -> Option<PathBuf> {
     }
 }
 
+/// Left by Quit, so the task that restarts a parallaxd which stopped by itself leaves this one closed.
+pub fn quit_marker(data: &Path) -> PathBuf {
+    data.join("quit")
+}
+
 pub fn socket_path() -> PathBuf {
     if let Some(s) = std::env::var_os("PARALLAX_SOCK") {
         return PathBuf::from(s);

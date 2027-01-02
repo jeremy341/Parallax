@@ -113,3 +113,7 @@ From the list in `docs/competitors.md`, kept to tracking time, showing it and le
 - **Removed:** `parallax note` and `parallax notes`. Old `note` lines in a log are still read and uploaded; nothing writes new ones, and an old `notes.jsonl` is left alone. The separate "focus hint" about video, social, game and chat windows is gone; those are plain totals beside the other window kinds, and what a verified program reads is the same.
 - The public profile named nobody on a real server (`@undefined`). It names its owner again.
 - Server migrations 0043 to 0047.
+
+## Staying up
+- Windows starts parallaxd again within 5 minutes if it stops without being quit, through a per-user scheduled task. Quit keeps it closed until the next sign-in. The installer and the updater register the task, and uninstalling removes it.
+- When parallaxd stops, it gives the WakaTime config back its earlier settings, and takes it again at the next start. wakatime-cli holds every heartbeat back, Hackatime's too, while one of its servers is closed.

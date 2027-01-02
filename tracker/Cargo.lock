@@ -1671,7 +1671,7 @@ dependencies = [
 
 [[package]]
 name = "parallax-agent"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1703,7 +1703,7 @@ dependencies = [
 
 [[package]]
 name = "parallax-cli"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1720,7 +1720,7 @@ dependencies = [
 
 [[package]]
 name = "parallax-core"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1743,7 +1743,7 @@ dependencies = [
 
 [[package]]
 name = "parallax-release"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1754,7 +1754,7 @@ dependencies = [
 
 [[package]]
 name = "parallax-server"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "anyhow",
  "askama",
@@ -1784,7 +1784,7 @@ dependencies = [
 
 [[package]]
 name = "parallax-sim"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "anyhow",
  "chrono",

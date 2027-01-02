@@ -492,7 +492,7 @@ struct Parked {
     config: PathBuf,
 }
 
-/// Whether parallaxd gave the config back because another program has Parallax's port.
+/// Whether parallaxd gave the config back, because it stopped or another program has Parallax's port.
 pub fn parked(data: &Path) -> bool {
     data.join(PARKED).exists()
 }
@@ -504,9 +504,10 @@ fn unmark_parked(data: &Path) -> Result<()> {
     }
 }
 
-/// Gives the config Parallax holds back while another program has Parallax's port (another account's parallaxd on the same
-/// computer), so editor heartbeats go where they went before instead of to a program that turns them away. [`unpark`]
-/// takes it again once the port is parallaxd's. `None` when Parallax holds no config.
+/// Gives the config Parallax holds back while parallaxd is closed or another program has Parallax's port (another
+/// account's parallaxd on the same computer), so editor heartbeats go where they went before instead of queuing for a
+/// server that won't take them. [`unpark`] takes it again once parallaxd has the port. `None` when Parallax holds no
+/// config.
 pub fn park(data: &Path) -> Result<Option<Released>> {
     if state(data).is_none() {
         return Ok(None);
